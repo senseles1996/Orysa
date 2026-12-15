@@ -4750,3 +4750,10 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 @media (forced-colors: active) {
   .wardrobe-camera button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
+/* Позначка «ШІ» на фото-картці: компактна таблетка, а не смуга на всю ширину
+   (у колонковому flex-оверлеї дитина інакше розтягується). */
+.person-overlay > .badge {
+  align-self: flex-start; width: fit-content; max-width: 100%;
+  padding: .15rem .55rem; font-size: var(--fs-caption); line-height: 1.4;
+  margin-block: 2px;
+}
