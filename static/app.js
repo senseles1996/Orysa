@@ -4062,6 +4062,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
         });
       if (watchFeed && !added) throw new Error("No new slides");
       if (added) {
+        prepareFeedCards(batch);
         bindVideoEdits(batch);
         bindPostPhotos(batch);
         if (typeof initPosters === "function") initPosters(batch);
@@ -4961,6 +4962,51 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   });
 })();
 /* Keep feed geometry intact, including cards appended by the pager. */
+// Home feed only. Preserve disclosure labels, polls, reposts and transcripts.
+function prepareFeedCards(root) {
+  if (!document.querySelector("main > .feed-tabs, main > .hero .btn-hero")) return;
+  const uk = document.documentElement.lang === "uk";
+  for (const post of root.querySelectorAll("article.card.post")) {
+    const caption = post.querySelector(":scope > .post-body");
+    const media = caption?.nextElementSibling;
+    if (media?.matches("img.post-image, video.post-video, .video-wrap, .duet-pair")) {
+      media.after(caption);
+      caption.classList.add("media-caption");
+    }
+    const head = post.querySelector(":scope > .post-head");
+    const remove = head?.querySelector(':scope > form[action$="/delete"][data-confirm]');
+    if (!remove) continue;
+    const invite = head.querySelector('form[action$="/collab/invite"]')?.closest("details");
+    const actions = document.createElement("div");
+    actions.className = "feed-owner";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.textContent = "•••";
+    toggle.setAttribute("aria-label", uk ? "Дії з дописом" : "Post options");
+    const panel = document.createElement("div");
+    panel.id = post.id + "-options";
+    toggle.setAttribute("aria-controls", panel.id);
+    function expand(open) {
+      toggle.setAttribute("aria-expanded", String(open));
+      panel.hidden = !open;
+    }
+    expand(false);
+    toggle.addEventListener("click", () => expand(panel.hidden));
+    if (invite) panel.append(invite);
+    const button = remove.querySelector("button");
+    button.append(button.getAttribute("aria-label"));
+    panel.append(remove);
+    actions.append(toggle, panel);
+    head.append(actions);
+    actions.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      expand(false);
+      toggle.focus();
+    });
+  }
+}
+prepareFeedCards(document);
+
 function bindPostPhotos(root) {
   if (typeof HTMLDialogElement === "undefined" || !HTMLDialogElement.prototype.showModal) return;
   root.querySelectorAll("article.post > img.post-image").forEach(photo => {

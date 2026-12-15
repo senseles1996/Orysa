@@ -31,6 +31,8 @@ def check(tmp, port):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(url + "/")
         photo = page.locator("article.post > img.post-image").first
+        post = page.locator("article.post").first
+        expect(post.locator("img.post-image + .media-caption")).to_have_text("Фото")
         photo.evaluate("p=>p.scrollIntoView({block:'center',behavior:'instant'})")
         before = page.evaluate("scrollY")
         viewer = page.locator(".post-viewer")
@@ -59,6 +61,34 @@ def check(tmp, port):
             expect(viewer).to_have_count(0)
             touch.detach()
             assert abs(page.evaluate("scrollY") - before) < 2
+        toggle = post.locator(".feed-owner > button")
+        remove = post.locator('.feed-owner form[action$="/delete"] button')
+        expect(remove).to_be_hidden()
+        toggle.press("Enter")
+        expect(remove).to_be_visible()
+        post.locator(".feed-owner .post-menu summary").click()
+        expect(post.locator('[data-testid="collab-invite-btn"]')).to_be_visible()
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert post.evaluate("p => p.scrollWidth <= p.clientWidth + 1")
+            assert post.locator(".post-meta").bounding_box()["width"] > 120
+            assert post.locator(".feed-owner > div").bounding_box()["width"] >= post.bounding_box()["width"] - 40
+        page.set_viewport_size({"width":390,"height":844})
+        remove.click()
+        page.locator(".confirm-sheet .btn-secondary").click()
+        expect(post).to_be_visible()
+        toggle.press("Escape")
+        expect(remove).to_be_hidden()
+        expect(toggle).to_be_focused()
+        # Measure from the tap itself, after any browser scrolling to reach the photo.
+        photo.evaluate("""el => el.addEventListener('click', () => {
+            window.photoTapY = scrollY;
+        }, {once: true, capture: true})""")
+        photo.tap()
+        expect(viewer).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(photo).to_be_focused()
+        assert page.evaluate("Math.abs(scrollY - window.photoTapY) < 2")
         assert not errors, errors
         browser.close()
 
