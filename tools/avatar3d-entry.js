@@ -132,7 +132,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   const camTarget = new THREE.Vector3(0, face ? 1.5 : 0.88, 0);
 
   const key = new THREE.DirectionalLight(0xffe3cf, 3.0);
-  key.position.set(1.6, 2.6, 2.4); key.castShadow = !softwareGl;
+  key.position.set(2.4, 2.35, 2.0); key.castShadow = !softwareGl;
   // Тінь 2048 на десктопі, 1024 на телефоні/Save-Data: різниця на
   // маленькому екрані непомітна, а кадр помітно легший.
   const shadowSize = smallScreen ? 1024 : 2048;
@@ -150,7 +150,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   // Catchlight: маленьке тепле джерело перед обличчям — живий блиск
   // у рогівці, головна ознака «живих» очей на фото.
   const catchlight = new THREE.PointLight(0xfff4e0, face ? 2.9 : 2.2, 4, 2);
-  catchlight.position.set(0.35, 1.75, 1.1); scene.add(catchlight);
+  catchlight.position.set(0.48, 1.96, 1.7); scene.add(catchlight);
 
   const ground = new THREE.Mesh(new THREE.CircleGeometry(0.85, 48),
     new THREE.ShadowMaterial({ opacity: 0.22 }));
@@ -209,6 +209,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
     color: 0xffd9b8, size: 0.008, transparent: true, opacity: 0.5,
     depthWrite: false, blending: THREE.AdditiveBlending,
     sizeAttenuation: true }));
+  dust.visible = !face;
   scene.add(dust);
 
   const group = new THREE.Group(); scene.add(group);
@@ -358,20 +359,20 @@ export async function mountAvatar3D(canvas, opts = {}) {
       if (tex) tex.anisotropy = maxAniso;
     }
     if (mat.name === 'Skin') {
-      // SSS-фейк: теплий підшкірний відтінок + clearcoat вологи шкіри.
-      p.roughness = 0.62; p.clearcoat = 0.14; p.clearcoatRoughness = 0.55;
+      // Keep glancing highlights subtle and let the skin texture carry the colour.
+      p.roughness = 0.68; p.clearcoat = 0.045; p.clearcoatRoughness = 0.55;
       p.specularColor = new THREE.Color(0xffd9c4);
       if (!p.roughnessMap) p.roughnessMap = makeDetailRoughness();
-      p.sheen = 0.35; p.sheenColor = new THREE.Color(0xffb08a);
+      p.sheen = 0.08; p.sheenColor = new THREE.Color(0xffb08a);
       p.envMapIntensity = 0.5;  // менше пластикового відблиску середовища (people-skin P0)
       p.sheenRoughness = 0.6; p.specularIntensity = 0.55; p.ior = 1.4;
-      p.emissive = new THREE.Color(0x2a0f08); p.emissiveIntensity = 0.16;
+      p.emissiveIntensity = 0;
       if (p.normalScale) p.normalScale.multiplyScalar(1.15);
       if (!p.normalMap) {  // пори шкіри процедурно
         p.normalMap = makeDetailNormal();
         p.normalScale = new THREE.Vector2(0.35, 0.35);
       }
-      addDawnRim(p, 0xff9e7a, 0.16, 3.0);
+      addDawnRim(p, 0xff9e7a, 0.035, 3.0);
     } else if (/eyebrow|eyelash/i.test(mat.name)) {
       // Брови й вії — не волосся голови: м'якший alphaTest зберігає
       // тонкі волоски, менший блиск не дає «намальованих» дуг.
@@ -382,12 +383,13 @@ export async function mountAvatar3D(canvas, opts = {}) {
       p.shadowSide = THREE.DoubleSide; p.depthWrite = true;
       p.envMapIntensity = 0.3; p.alphaToCoverage = true;
     } else if (/hair/i.test(mat.name)) {
-      p.roughness = 0.5; p.sheen = 0.45; p.sheenRoughness = 0.45; p.envMapIntensity = 0.35;
-      p.sheenColor = new THREE.Color(0xffc9a3); p.anisotropy = 0.85;
+      p.roughness = 0.62; p.sheen = 0.16; p.sheenRoughness = 0.55;
+      p.specularIntensity = 0.35; p.envMapIntensity = 0.25;
+      p.sheenColor.copy(mat.color); p.anisotropy = 0.65;
       p.anisotropyRotation = Math.PI / 2; p.alphaHash = false;
       // Легка іридесценція: волосся на світанку переливається, не блищить
       // рівномірно, як пластик.
-      p.iridescence = 0.18; p.iridescenceIOR = 1.3;
+      p.iridescence = 0.035; p.iridescenceIOR = 1.3;
       // Чистий alphaTest без hash-шуму на лінії волосся.
       p.alphaTest = Math.max(p.alphaTest || 0, 0.32);
       p.transparent = false;
@@ -399,15 +401,15 @@ export async function mountAvatar3D(canvas, opts = {}) {
         p.normalMap.needsUpdate = true;
         p.normalScale = new THREE.Vector2(0.12, 0.12);
       }
-      addDawnRim(p, 0xffb37a, 0.10, 2.5);
+      addDawnRim(p, 0xffb37a, 0.012, 2.5);
     } else if (/^cornea$/i.test(mat.name)) {
       p.roughness = 0.03; p.clearcoat = 1; p.clearcoatRoughness = 0.03;
       p.envMapIntensity = 1.6; p.ior = 1.38;
       p.transparent = true; p.depthWrite = false;
       p.specularIntensity = 1;
     } else if (/^iris$/i.test(mat.name)) {
-      p.roughness = 0.12; p.clearcoat = 1; p.clearcoatRoughness = 0.08;
-      p.envMapIntensity = 1.25; p.ior = 1.38; p.specularIntensity = 0.9;
+      p.roughness = 0.46; p.clearcoat = 0.08; p.clearcoatRoughness = 0.2;
+      p.envMapIntensity = 0.28; p.ior = 1.38; p.specularIntensity = 0.18;
     } else if (/^eye$/i.test(mat.name)) {
       // Склера не дзеркальна: тепла, волога, з м'яким clearcoat.
       p.roughness = 0.18; p.clearcoat = 0.7; p.clearcoatRoughness = 0.16;
@@ -542,6 +544,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   function setZoom(level) {
     if (face || posterMode || ![1, 2, 3].includes(level)) return;
     zoom = level;
+    dust.visible = level === 1;
     const eyes = level === 1 ? null : eyeLandmarks(current.body);
     const height = eyes?.center.y ?? 1.52;
     const y = level === 1 ? 0.88 : height - (level === 2 ? 0.25 : 0.035);
@@ -623,16 +626,15 @@ export async function mountAvatar3D(canvas, opts = {}) {
   function applyLook() {
     tint((slotMats.body || []).filter(m => m.name === 'Skin'),
          cfg.skin_tone || cfg.skinTone);
-    // Колір очей (people-face P2): райдужка — окремий матеріал тіла;
-    // помʼякшення до білого на 25% зберігає глибину текстури райдужки,
-    // а не зафарбовує її пласко.
-    if (cfg.eye_color) {
-      const eye = new THREE.Color(cfg.eye_color)
-        .lerp(new THREE.Color(0xffffff), 0.25);
-      (slotMats.body || []).filter(m => /^iris$/i.test(m.name))
-        .forEach(m => m.color.copy(eye));
+    // Use the iris texture's own calibration. The cornea supplies the highlight.
+    tint((slotMats.body || []).filter(m => /^iris$/i.test(m.name)), cfg.eye_color);
+    const hairColor = cfg.hair_color || cfg.hairColor;
+    tint(slotMats.hair, hairColor);
+    if (hairColor) {
+      for (const mat of slotMats.hair || []) {
+        if (/hair/i.test(mat.name)) mat.sheenColor.set(hairColor);
+      }
     }
-    tint(slotMats.hair, cfg.hair_color || cfg.hairColor);
     tint(slotMats.top, cfg.top_color);
     for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
     for (const mat of slotMats.inner || []) setGarmentPrint(mat, 'inner');
@@ -1003,14 +1005,16 @@ export async function mountAvatar3D(canvas, opts = {}) {
         : pose === 'dance' ? Math.abs(Math.sin(t * 5)) * 0.045 : 0;
       contact.position.x = group.position.x;
       // Дрейф пилу: повільний підйом і погойдування, без різких рухів.
-      const dp = dustGeo.attributes.position;
-      for (let i = 0; i < dustCount; i++) {
-        dp.array[i * 3 + 1] += dt * 0.012;
-        if (dp.array[i * 3 + 1] > 2.05) dp.array[i * 3 + 1] = 0.02;
-        dp.array[i * 3] += Math.sin(t * 0.4 + dustSeed[i]) * dt * 0.006;
+      if (dust.visible) {
+        const dp = dustGeo.attributes.position;
+        for (let i = 0; i < dustCount; i++) {
+          dp.array[i * 3 + 1] += dt * 0.012;
+          if (dp.array[i * 3 + 1] > 2.05) dp.array[i * 3 + 1] = 0.02;
+          dp.array[i * 3] += Math.sin(t * 0.4 + dustSeed[i]) * dt * 0.006;
+        }
+        dp.needsUpdate = true;
+        dust.material.opacity = 0.38 + Math.sin(t * 0.7) * 0.12;
       }
-      dp.needsUpdate = true;
-      dust.material.opacity = 0.38 + Math.sin(t * 0.7) * 0.12;
       const air = Math.min(1, group.position.y * 3);
       contact.scale.setScalar(1 - air * 0.25);
       contact.material.opacity = 1 - air * 0.45;

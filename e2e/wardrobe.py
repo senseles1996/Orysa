@@ -37,6 +37,18 @@ def check_wardrobe():
             { poster: true, top: 'jacket', bottoms: 'cargo', shoes: 'boots' });
           const check = (ok, why) => { if (!ok) throw Error(why); };
           for (const body of ['female', 'male']) {
+            const material = pattern => v.group.getObjectsByProperty('isSkinnedMesh', true)
+              .find(o => pattern.test(o.material.name)).material;
+            await v.setConfig({body, eye_color:'#3b2314', hair_color:'#1a1a1a'});
+            const irisColor = material(/^iris$/i).color.clone();
+            check(irisColor.r < 0.2 && irisColor.r > irisColor.b, 'washed out brown iris');
+            const hair = material(/^hair/i);
+            check(hair.sheenColor.getHexString() === '1a1a1a', 'warm cast on black hair');
+            await v.setConfig({eye_color:'#3f6d8e', hair_color:'#d9b36c'});
+            check(material(/^iris$/i).color.b > irisColor.b, 'blue iris');
+            check(hair.sheenColor.getHexString() === 'd9b36c', 'stale hair highlight');
+            await v.setConfig({eye_color:'#3b2314'});
+            check(material(/^iris$/i).color.equals(irisColor), 'cumulative tint');
             for (const accessory of ['glasses','sunglasses','cap','headphones','none']) {
               const cfg = {body, accessory, face_width: body === 'male' ? 1.1 : 0.93,
                            face_length: body === 'male' ? 0.94 : 1.04};
