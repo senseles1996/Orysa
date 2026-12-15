@@ -71,6 +71,11 @@ def check(tmp, port):
         touch = page.context.new_cdp_session(page)
         for motion in ("no-preference", "reduce"):
             page.emulate_media(reduced_motion=motion)
+            page.evaluate("""async () => {
+                await Promise.allSettled(document.getAnimations().filter(a =>
+                    Number.isFinite(a.effect.getComputedTiming().endTime)).map(a => a.finished));
+                document.querySelector(".story-rail").scrollIntoView({block:"center", behavior:"instant"});
+            }""")
             box = active.locator("img").bounding_box()
             for i in range(9):
                 kind = "touchMove" if i else "touchStart"
