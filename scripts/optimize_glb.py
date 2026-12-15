@@ -65,7 +65,10 @@ def cluster(pos, nrm, idx, target):
     ok = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) \
         & (tris[:, 0] != tris[:, 2])
     tris = tris[ok]
-    tris = np.unique(np.sort(tris, axis=1), axis=0)
+    # Sorted vertex IDs identify duplicates but discard face winding.
+    # Keep the original order so front faces remain visible in WebGL.
+    _, first = np.unique(np.sort(tris, axis=1), axis=0, return_index=True)
+    tris = tris[first]
     return new_pos.astype(np.float32), new_nrm.astype(np.float32), \
         tris.ravel().astype(np.uint32)
 
