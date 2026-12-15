@@ -1766,6 +1766,65 @@ function initLookStudio() {
   window.addEventListener("pageshow", restore);
 }
 initLookStudio();
+function initFeedHome() {
+  const tabs = document.querySelector("main > .feed-tabs");
+  const guest = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
+  if (!tabs && !guest) return;
+  const uk = document.documentElement.lang === "uk";
+  const rail = document.createElement("nav");
+  rail.className = "home-links";
+  rail.setAttribute("aria-label", uk ? "Розділи Orysa" : "Explore Orysa");
+  function add(url, ua, en, path) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>';
+    link.append(uk ? ua : en);
+    rail.append(link);
+  }
+  if (guest) {
+    add("/people", "Люди", "People", "M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5");
+    add("/watch", "Відео", "Watch", "M9 3h6q5 0 5 5v8q0 5-5 5H9q-5 0-5-5V8q0-5 5-5M10 8l6 4-6 4z");
+    add("/trending", "Тренди", "Trends", "M3 17l6-6 4 4 8-9m-6 0h6v6");
+    guest.after(rail);
+  } else {
+    const profile = document.querySelector('.bottom-nav a[href^="/profile/"]');
+    const mini = document.querySelector(".bottom-nav canvas[data-avatar-mini]");
+    if (profile && mini) {
+      const world = document.createElement("section");
+      world.className = "home-world";
+      const room = document.createElement("a");
+      room.href = profile.pathname + "#world-room";
+      room.textContent = uk ? "Мій світ" : "My world";
+      const poster = document.createElement("canvas");
+      poster.width = 432;
+      poster.height = 540;
+      poster.className = "hero-poster";
+      poster.setAttribute("aria-hidden", "true");
+      poster.dataset.avatarPoster = mini.dataset.avatarMini;
+      poster.dataset.initials = mini.dataset.initials || "";
+      room.append(poster);
+      const wardrobe = document.createElement("a");
+      wardrobe.href = "/avatar";
+      wardrobe.textContent = uk ? "Гардероб" : "Wardrobe";
+      world.append(room, wardrobe);
+      tabs.before(world);
+    }
+    add("/looks", "Образи", "Looks", "M9 4l-6 3 2 5 2-1v9h10v-9l2 1 2-5-6-3a3 3 0 0 1-6 0Z");
+    add("/tryon", "Примірка", "Try on", "M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M12 6q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6Z");
+    add("/studio", "Студія", "Studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
+    tabs.before(rail);
+    const first = document.querySelector("main > article.post, main > .empty-state");
+    const people = document.querySelector("main > .hero-people");
+    if (first) {
+      const extras = [...document.querySelectorAll("main > .h-rail-wrap")];
+      if (people) extras.unshift(people);
+      first.after(...extras);
+    }
+  }
+  add("/live", "Live", "Live", "M9 9a4 4 0 0 0 0 6m6-6a4 4 0 0 1 0 6M6 5a9 9 0 0 0 0 14M18 5a9 9 0 0 1 0 14M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0");
+  add("/marketplace", "Маркет", "Market", "M4 8h16l1 13H3zM8 10V7a4 4 0 0 1 8 0v3");
+}
+initFeedHome();
 initPosters();
 
 /* Форма обличчя з фото: вершинні морфи голови — static/face-morphs.js
@@ -4990,7 +5049,7 @@ bindPostPhotos(document);
 (function () {
   const hero = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
   if (!hero) return;
-  const heading = hero.nextElementSibling;
+  const heading = hero.parentElement.querySelector(":scope > h2");
   const firstPost = hero.parentElement.querySelector(":scope > article.post");
   if (heading?.matches("h2")) {
     if (firstPost) firstPost.before(heading);
