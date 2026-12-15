@@ -4927,3 +4927,20 @@ html:has(.post-viewer[open]) { overflow: hidden; }
 .conversation:has(+ .message-form .chat-reply:not([hidden])) .bubble-row {
   scroll-margin-bottom: 124px;
 }
+.chat-reply a, .conversation .bubble-quote a {
+  display: block; color: inherit; text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.chat-reply a { line-height: 44px; }
+.conversation .bubble-quote:has(a) {
+  background: rgb(128 110 180 / .14); border-radius: 8px; opacity: 1;
+}
+.conversation .bubble-mine .bubble-quote:has(a) {
+  background: rgb(22 8 58 / .27); border-color: #e5d5ff;
+}
+.conversation .bubble-quote a { padding-block: 6px; }
+.conversation .bubble-row[tabindex="-1"]:focus { outline: none; box-shadow: none; }
+.conversation .bubble-row[tabindex="-1"]:focus .bubble {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  outline: 2px solid transparent; outline-offset: -2px;
+}
