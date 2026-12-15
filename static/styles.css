@@ -5208,3 +5208,27 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
   position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
 }
 .story-card .post-menu > summary { min-height: 44px; display: flex; align-items: center; gap: 6px; }
+
+.story-review {
+  width: min(420px, calc(100% - 24px)); max-height: 90dvh; margin: auto;
+  padding: 16px; border: 1px solid var(--border); border-radius: 24px;
+  color: var(--text); background: var(--surface-solid); overscroll-behavior: contain;
+}
+.story-review[open] {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  align-items: center; gap: 10px;
+}
+.story-review::backdrop { background: rgb(6 3 16 / 76%); }
+.story-review h2 { font-size: 1.15rem; margin: 0; text-wrap: balance; }
+.story-review > :is(div, small, textarea, select) { grid-column: 1 / -1; min-width: 0; }
+.story-review > div:empty { display: none; }
+.story-review :is(img, video) {
+  display: block; object-fit: contain; background: #0b0814;
+  width: 100%; height: min(38svh, 380px); border-radius: 16px;
+}
+.story-review small { line-height: 1.4; }
+.story-review .btn { min-height: 44px; padding: 6px; font-size: .9rem; white-space: normal; }
+.story-review :is(textarea, select) { font-size: 1rem; width: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .story-review[open] { animation: rise .2s ease-out; }
+}
