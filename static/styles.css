@@ -3177,3 +3177,111 @@ body.watch-page .watch-tabs a.chip.selected {
     background: none; box-shadow: none; }
   .bottom-nav a[aria-current="page"] .bn-icon { transform: none; }
 }
+
+/* =====================================================================
+   Дизайн v25 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   док iOS 26 — підпис лише в активного розділу (док стрункіший),
+   скляний відблиск Liquid Glass поверх дока; поява екранів через
+   @starting-style (найновіший CSS, Baseline 2025) — герої, дописи
+   й док мʼяко піднімаються при першому кадрі; кільце історій повільно
+   обертає градієнт (@property --ring-angle); великі люди — радіус 36px,
+   snap по центру й живе збільшення фото при наведенні; заголовок
+   профілю — iOS Large Title 32px; поле композера саме росте за текстом
+   (field-sizing). Перф: картки людей поза екраном пропускають рендер
+   (content-visibility) у браузерах без scroll-timeline. Лише CSS
+   поверх v24 — розмітка, класи й дані без змін; reduced-motion/
+   transparency/data та forced-colors поважано.
+   ===================================================================== */
+
+/* --- Док: підпис лише в активного, решта — чисті іконки (компактно) --- */
+@media (max-width: 760px) {
+  .bottom-nav { border-radius: 36px; }
+  .bottom-nav a > span:last-child {
+    max-height: 0; opacity: 0; overflow: hidden; line-height: 1.15;
+    transition: max-height .35s var(--spring-snappy),
+      opacity .25s ease;
+  }
+  .bottom-nav a[aria-current="page"] > span:last-child {
+    max-height: 1.2em; opacity: 1;
+  }
+  /* Liquid Glass: мʼякий відблиск зверху дока одним градієнтом. */
+  .bottom-nav {
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,0) 55%),
+      color-mix(in srgb, var(--surface-solid) 68%, transparent);
+  }
+}
+
+/* --- Найновіше: поява при першому кадрі через @starting-style --- */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-person, .card.post { transition: opacity .5s ease, transform .5s var(--spring-gentle, ease); }
+  @starting-style {
+    .hero-person { opacity: 0; transform: translateY(18px) scale(.98); }
+    .card.post { opacity: 0; transform: translateY(12px); }
+    .bottom-nav { opacity: 0; transform: translateY(16px); }
+  }
+  .bottom-nav { transition: opacity .45s ease, transform .45s var(--spring-snappy); }
+}
+
+/* --- Історії: градієнт кільця повільно обертається (@property) --- */
+@property --ring-angle {
+  syntax: "<angle>"; inherits: false; initial-value: 210deg;
+}
+@keyframes v25-ring-spin { to { --ring-angle: 570deg; } }
+@media (prefers-reduced-motion: no-preference) {
+  .story-ring .avatar-mini {
+    background:
+      linear-gradient(var(--surface-solid, var(--surface)),
+        var(--surface-solid, var(--surface))) padding-box,
+      conic-gradient(from var(--ring-angle), var(--dawn), #E86AA8,
+        var(--accent), var(--neon), var(--dawn)) border-box;
+    animation: v25-ring-spin 7s linear infinite;
+  }
+}
+
+/* --- Великі люди: радіус 36, snap по центру, живе фото --- */
+.hero-person { scroll-snap-align: center; }
+.hero-person-photo { border-radius: 36px; }
+.hero-person-photo .person-overlay .author-name { font-size: 22px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hero-person-photo canvas {
+    transition: transform .6s var(--spring-gentle, ease); }
+  .hero-person-photo:hover canvas { transform: scale(1.04); }
+}
+
+/* --- Профіль: імʼя як iOS Large Title --- */
+.profile-head .profile-meta h1 {
+  font-size: 32px; line-height: 38px; letter-spacing: -0.022em;
+}
+
+/* --- Композер: поле саме росте за текстом (field-sizing) --- */
+@supports (field-sizing: content) {
+  textarea { field-sizing: content; max-height: 40vh; resize: none; }
+}
+
+/* --- Перф: люди поза екраном не рендеряться, де немає scroll-timeline --- */
+@supports not (animation-timeline: view()) {
+  .hero-person {
+    content-visibility: auto; contain-intrinsic-size: 320px 430px;
+  }
+}
+
+/* Доступність і економія: нове v25 вимикається чисто. */
+@media (prefers-reduced-motion: reduce) {
+  .story-ring .avatar-mini { animation: none; }
+  .bottom-nav a > span:last-child { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  @media (max-width: 760px) {
+    .bottom-nav { background: var(--surface-solid, var(--surface)); }
+  }
+}
+@media (prefers-reduced-data: reduce) {
+  .story-ring .avatar-mini { animation: none; }
+  .hero-person-photo canvas { transition: none; }
+}
+@media (forced-colors: active) {
+  .hero-person { content-visibility: visible; }
+  .bottom-nav a > span:last-child { max-height: none; opacity: 1; }
+}
