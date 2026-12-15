@@ -4798,3 +4798,14 @@ input[type="number"], textarea { font-size: 1.0625rem; }
   padding: .15rem .55rem; font-size: var(--fs-caption); line-height: 1.4;
   margin-block: 2px;
 }
+/* Порожня стрічка: той самий «дихаючий» знак, що й у людях, з чітким заголовком
+   і кнопкою без стрибка розкладки. */
+.card.empty-state { display: flex; flex-direction: column; align-items: center;
+  gap: var(--sp-2); min-height: 0; padding: var(--sp-8) var(--sp-4); border-style: solid; }
+.card.empty-state .empty-title { color: var(--text); font-size: 1.15rem;
+  font-weight: 700; letter-spacing: -.01em; max-width: 22ch; text-wrap: balance; }
+.card.empty-state .muted { max-width: 32ch; text-wrap: balance; }
+.card.empty-state .btn { margin-top: var(--sp-2); }
+@media (prefers-reduced-motion: reduce) {
+  .empty-state .empty-ring, .empty-state .btn { animation: none; }
+}
