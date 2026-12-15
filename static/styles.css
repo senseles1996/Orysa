@@ -6,7 +6,7 @@
   --border: rgba(247,243,238,.09);
   --accent: #8B6FF0; --accent-strong: #7555E8; --dawn: #FF9E7A;
   --primary: var(--accent); --primary-2: var(--dawn);
-    --danger: #FF6B81; --focus: #B79CFF; --link: #D4B5FF;
+    --danger: #FF6B81; --focus: #B79CFF; --link: #FF9E7A;
   --gradient: linear-gradient(120deg,#8B6FF0,#E86AA8 55%,#FF9E7A);
   --gradient-strong: var(--accent-strong);
   --gradient-dawn: var(--gradient);
@@ -3764,115 +3764,6 @@ body { font-optical-sizing: auto; }
   .hero-person-photo::after { box-shadow: none; }
 }
 
-.caption-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-l);
-  background: var(--surface-2);
-}
-.caption-bar { display: flex; flex-wrap: wrap; gap: 6px; }
-.caption-bar button {
-  min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-s);
-  background: var(--surface);
-  color: var(--text);
-  font: 600 .875rem system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.caption-bar button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
-.caption-bar button:disabled { opacity: .55; cursor: default; }
-.caption-bar button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.caption-panel small { color: var(--muted); line-height: 1.5; }
-
-/* Orysa — фіолетова стрічка. Зберігаємо вибір теми й системний контраст. */
-@media (forced-colors: none) {
-  :root[data-theme="dark"] {
-    --bg: #090810;
-    --surface: #14121f;
-    --surface-solid: #100e1a;
-    --surface-2: #211b31;
-    --text: #faf8ff;
-    --muted: #b8b2ca;
-    --accent: #ac81ff;
-    --accent-strong: #6931db;
-    --focus: #e7bdff;
-    --ambient-dawn: rgba(107, 44, 216, .12);
-    --ambient-violet: rgba(110, 57, 213, .23);
-    --gradient: linear-gradient(115deg, #7950ff, #d28aff 54%, #9952ff);
-  }
-  .topbar .logo {
-    text-transform: capitalize;
-    letter-spacing: -.045em;
-    gap: 6px;
-  }
-  .topbar .logo > svg { display: none; }
-  .topbar .logo::before {
-    content: "";
-    flex: none;
-    width: 1.85em;
-    height: 1em;
-    background: url("/static/orysa-infinity.svg") center / contain no-repeat;
-  }
-  .topbar, nav.bottom-nav {
-    background: color-mix(in srgb, var(--surface-solid) 94%, transparent);
-    border-color: var(--border);
-  }
-  nav.bottom-nav a[aria-current="page"] { color: var(--link); }
-  nav.bottom-nav .bn-center .ring {
-    background: var(--gradient);
-    box-shadow: 0 0 14px color-mix(in srgb, var(--neon) 45%, transparent);
-  }
-  nav:is(.feed-tabs,.world-tabs) a.chip:is(.selected,.chip-active),
-  body.watch-page .watch-tabs a.chip.selected {
-    position: relative;
-    border-radius: 12px;
-    background: linear-gradient(0deg, color-mix(in srgb, var(--neon) 24%, transparent), transparent 88%);
-    box-shadow: none;
-    color: var(--text);
-  }
-  nav:is(.feed-tabs,.world-tabs) a.chip:is(.selected,.chip-active)::after,
-  body.watch-page .watch-tabs a.chip.selected::after {
-    content: "";
-    display: block;
-    position: absolute;
-    inset: auto 14% 2px;
-    width: auto;
-    height: 3px;
-    transform: none;
-    border-radius: 99px;
-    background: var(--neon);
-    box-shadow: 0 0 8px var(--neon), 0 -3px 16px var(--accent);
-  }
-  :root[data-theme="dark"] .btn-primary {
-    color: #fff;
-    background: linear-gradient(172deg, #7741dc, #5820cd 66%, #8025bc);
-    box-shadow: inset 0 1px 2px #e3c5ff99, 0 4px 16px #6c2cc73d;
-  }
-  :root[data-theme="dark"] :is(.hero-people-head h2,.world-head .world-title) {
-    color: var(--text);
-    background: none;
-    -webkit-text-fill-color: currentColor;
-    letter-spacing: -.035em;
-  }
-  :root[data-theme="dark"] :is(.person-photo,.hero-person-photo,.market-stage,.wardrobe-stage) {
-    background-color: #1a132d;
-    background-image: radial-gradient(ellipse at 50% 36%, #573084 0%, #24173e 53%, #110f1c 95%);
-  }
-  :root[data-theme="dark"] .market-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 18px;
-  }
-  :root[data-theme="dark"] .live-card .person-photo {
-    box-shadow: 0 0 0 2px #cd65ff, 0 0 14px #9d41ef55;
-  }
-
 /* =====================================================================
    Дизайн v30 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
    трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
@@ -3923,4 +3814,55 @@ body { font-optical-sizing: auto; }
   .feed-tabs { box-shadow: inset 0 0 0 1px CanvasText; }
   .feed-tabs a.chip.selected { background: Highlight; color: HighlightText;
     box-shadow: none; }
+}
+
+/* =====================================================================
+   Дизайн v31 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   вордмарк у шапці — щільний заголовний трекінг останньої iOS
+   (800/-0.03em, 22px), скляна плашка імені великого героя — глибше
+   скло (blur 18px / saturate 1.8) з верхнім глянцевим відблиском,
+   імʼя автора допису — вага 650 з трекінгом -0.012em, а час у
+   метаданих — табличні цифри; головна кнопка — глянець і мʼяка
+   кольорова тінь замість плаского градієнта; мобільний док трохи
+   компактніший (padding .45rem/.4rem), активна пігулка — глибший
+   неон (26%). Лише CSS поверх v30 — розмітка, класи й дані без
+   змін; reduced-transparency знімає нове скло плашки героя,
+   forced-colors — тінь кнопки й неон дока.
+   ===================================================================== */
+
+/* --- Шапка: вордмарк як заголовок iOS --- */
+.logo { font-weight: 800; letter-spacing: -.03em; font-size: 22px; }
+
+/* --- Люди: глибше скло плашки імені героя --- */
+.hero-person-photo .person-overlay {
+  backdrop-filter: blur(18px) saturate(1.8);
+  -webkit-backdrop-filter: blur(18px) saturate(1.8);
+  box-shadow: inset 0 1px 0 var(--gloss-line);
+}
+
+/* --- Дописи: імʼя автора й табличний час --- */
+.post-head .author-name { font-weight: 650; letter-spacing: -.012em; }
+.post-meta { font-variant-numeric: tabular-nums; }
+
+/* --- Головна кнопка: глянець і кольорова тінь --- */
+.btn-primary { box-shadow: inset 0 1px 0 var(--gloss-line),
+  0 8px 22px color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* --- Док: компактніший, активна пігулка глибша --- */
+@media (max-width: 760px) {
+  .bottom-nav { padding: .45rem .4rem; }
+  .bottom-nav a[aria-current="page"] {
+    background: color-mix(in srgb, var(--neon) 26%, transparent);
+  }
+}
+
+/* Доступність і економія: нове v31 вимикається чисто. */
+@media (prefers-reduced-transparency: reduce) {
+  .hero-person-photo .person-overlay { backdrop-filter: none;
+    -webkit-backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .btn-primary { box-shadow: none; }
+  .bottom-nav a[aria-current="page"] { background: Highlight; }
 }
