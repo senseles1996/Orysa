@@ -4,6 +4,10 @@
 (function () {
   "use strict";
   var T = document.documentElement.lang === "uk" ? {
+    cover: "Обкладинка", sec: "с", coverMark: "Вибрати кадр", coverShow: "Показати", coverSave: "↓ PNG",
+    coverHint: "Виберіть кадр або введіть час і натисніть «Показати». PNG містить кадр оригіналу. Час зберігається в монтажі, обкладинка в стрічці не змінюється.",
+    coverRange: "Введіть час від нуля до кінця відео з точністю до десятої секунди.",
+    coverError: "Не вдалося зберегти кадр.",
     markStart: "Почати тут", markEnd: "Завершити тут", cancel: "Скасувати",
     trimHint: "Виберіть кадр у відео. Кінець 0 означає до кінця відео.",
     badTrim: "Перевірте межі. Початок має бути у відео, а кінець — пізніше або 0.",
@@ -26,6 +30,10 @@
     interrupted: "Експорт перервано. Файл не збережено. Повторіть експорт і тримайте вкладку відкритою.",
     playFailed: "Не вдалося відтворити відео для експорту.",
   } : {
+    cover: "Cover", sec: "s", coverMark: "Pick frame", coverShow: "Show", coverSave: "↓ PNG",
+    coverHint: "Pick a frame or enter a time and press Show. PNG uses the original frame. Saving the edit stores the time without changing the feed cover.",
+    coverRange: "Enter a time before the end of the video in tenths of a second.",
+    coverError: "Could not save the frame.",
     markStart: "Start here", markEnd: "End here", cancel: "Cancel",
     trimHint: "Select a frame in the video. End 0 means the end of the video.",
     badTrim: "Start must be within the video. End must be later or 0.",
@@ -145,6 +153,86 @@
     sync();
   }
 
+  function setupCover(video, form, panel) {
+    const field = form.elements.cover_at;
+    const details = document.createElement("details");
+    details.className = "studio-cover";
+    const summary = document.createElement("summary");
+    const tools = document.createElement("div");
+    const note = document.createElement("small");
+    note.setAttribute("role", "status");
+    note.textContent = T.coverHint;
+    function action(text, handler) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.addEventListener("click", handler);
+      tools.append(button);
+      return button;
+    }
+    const mark = action(T.coverMark, () => {
+      video.pause();
+      // Rounding the last frame up to duration would seek past the video.
+      const last = Math.max(0, (Math.ceil(video.duration * 10) - 1) / 10);
+      field.value = Math.min(video.currentTime, last).toFixed(1);
+      field.dispatchEvent(new Event("input", {bubbles: true}));
+      video.currentTime = field.valueAsNumber;
+    });
+    const show = action(T.coverShow, () => {
+      video.pause();
+      video.currentTime = field.valueAsNumber;
+    });
+    let saving = false;
+    const save = action(T.coverSave, () => {
+      if (!atCover()) return;
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 3840 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      saving = true;
+      sync();
+      function done(blob) {
+        saving = false;
+        sync();
+        if (!blob) { note.textContent = T.coverError; return; }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "orysa-cover.png";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+      }
+      try {
+        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(done, "image/png");
+      } catch { done(null); }
+    });
+    function atCover() {
+      return video.paused && !video.seeking && video.readyState >= 2 &&
+        Math.abs(video.currentTime - field.valueAsNumber) < 0.001;
+    }
+    function sync() {
+      const ready = video.controls && !video.error && Number.isFinite(video.duration);
+      const valid = field.validity.valid && field.valueAsNumber < video.duration;
+      mark.disabled = !ready || video.currentTime > 3600 || video.seeking;
+      show.disabled = !ready || !valid;
+      save.disabled = saving || show.disabled || !atCover();
+      const title = T.cover + (field.value ? " · " + field.value + " " + T.sec : "");
+      if (summary.textContent !== title) summary.textContent = title;
+    }
+    field.addEventListener("input", () => {
+      sync();
+      note.textContent = !mark.disabled && show.disabled ? T.coverRange : T.coverHint;
+    });
+    for (const event of ["loadeddata", "durationchange", "emptied", "error", "controlschange",
+                         "seeking", "seeked", "timeupdate", "pause", "play"]) {
+      video.addEventListener(event, sync);
+    }
+    field.addEventListener("invalid", () => { details.open = true; });
+    details.append(summary, field.closest("label"), tools, note);
+    panel.append(details);
+    sync();
+  }
+
   function setupCaptions(video) {
     const form = video.closest(".card")?.querySelector('form[action^="/studio/edit/"]');
     if (!form || !form.elements.captions || !form.elements.captions_en) return;
@@ -157,6 +245,7 @@
     video.setAttribute("aria-label", T.preview);
     panel.append(video);
     setupTrim(video, form, panel);
+    setupCover(video, form, panel);
     const bar = document.createElement("div");
     bar.className = "caption-bar";
     panel.append(bar);
