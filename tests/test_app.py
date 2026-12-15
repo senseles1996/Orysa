@@ -3374,7 +3374,9 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(i18n.plural_word("en", 1, "posts"), "post")
 
     def test_video_hls_worker_and_serving(self):
-        import os, subprocess, sys
+        import os, shutil, subprocess, sys
+        if shutil.which("ffmpeg") is None:
+            self.skipTest("ffmpeg не встановлено")
         stem = "a" * 32
         upload = Path(self.tmp.name) / "uploads"
         upload.mkdir(parents=True, exist_ok=True)
