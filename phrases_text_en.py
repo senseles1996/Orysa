@@ -415,6 +415,10 @@ TEXT_EN: dict[str, str] = {
     "Змінити нік": "Change nickname",
     "Офіційний помічник: питання про застосунок, образи й безпеку · відповідає одразу":
         "Official assistant: questions about the app, looks and safety · replies instantly",
+    "Збережіть ключ зараз — він більше не показується:":
+        "Save the key now — it will not be shown again:",
+    "Ключ бачить лише каталог і аналітику вашого бренду в межах обраних скоупів. Доступу до повідомлень, підписників і даних неповнолітніх ключі не дають. Секрет показується один раз при створенні; у базі — лише хеш.":
+        "A key sees only your brand catalog and analytics within the chosen scopes. Keys give no access to messages, followers or data of minors. The secret is shown once at creation; only its hash is stored.",
 }
 
 # Шаблони вузлів із підстановками (числа, імена): {} — захоплення.

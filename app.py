@@ -996,6 +996,13 @@ MISSIONS = [
 MISSION_BY_KEY = {m["key"]: m for m in MISSIONS}
 # Ймовірності рідкості у ящику (показуються користувачу як є).
 CRATE_ODDS = {"rare": 60, "epic": 30, "legendary": 10}
+# Партнерські скоупи фази 3 (API_DESIGN §4.3): лише каталог/аналітика
+# бренду, маркетплейс-читання й вебхуки. Скоупів на повідомлення, списки
+# підписників чи дані неповнолітніх немає і не планується.
+PARTNER_SCOPES = ("brand:catalog:read", "brand:catalog:write",
+                  "brand:analytics:read", "marketplace:read",
+                  "webhooks:manage")
+MEDIA_UPLOAD_TTL_HOURS = 1
 
 
 def mission_progress(conn: sqlite3.Connection, user_id: int) -> dict[str, int]:
@@ -1531,6 +1538,39 @@ CREATE TABLE IF NOT EXISTS webhooks (
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS partner_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    key_prefix TEXT NOT NULL DEFAULT '',
+    scopes TEXT NOT NULL DEFAULT 'brand:catalog:read',
+    last_used_at TEXT,
+    expires_at TEXT,
+    revoked_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_partner_keys_user
+    ON partner_keys(user_id, revoked_at);
+CREATE TABLE IF NOT EXISTS media_uploads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    upload_id TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('image', 'video')),
+    declared_size INTEGER NOT NULL DEFAULT 0,
+    size INTEGER NOT NULL DEFAULT 0,
+    media_name TEXT,
+    media_width INTEGER NOT NULL DEFAULT 0,
+    media_height INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'initiated'
+        CHECK (status IN ('initiated', 'uploaded', 'consumed', 'expired')),
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_media_uploads_user
+    ON media_uploads(user_id, status);
 CREATE TABLE IF NOT EXISTS webhook_outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     webhook_id INTEGER NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
@@ -3933,6 +3973,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/api/v1/catalog/gifts": self.api_v1_catalog_gifts,
             "/api/v1/me/wallet": self.api_v1_wallet,
             "/api/v1/me/bookmarks": self.api_v1_bookmarks,
+            "/api/v1/brands/me/analytics": self.api_v1_brand_analytics,
+            "/api/v1/brands/me/products": self.api_v1_brand_products,
             "/api/search/suggest": self.api_search_suggest,
             "/api/username-available": self.api_username_available,
             "/feed.xml": self.page_rss,
@@ -4026,6 +4068,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/v1/communities/([^/]+)", path)
         if method == "GET" and m:
             self.api_v1_community(unquote(m.group(1)).lower())
+            return
+        m = re.fullmatch(r"/api/v1/media/uploads/([a-f0-9]{32})", path)
+        if method == "GET" and m:
+            self.api_v1_media_status(m.group(1))
             return
         m = re.fullmatch(r"/groups/([^/]+)/channels/(\d+)/call", path)
         if method == "GET" and m:
@@ -4282,6 +4328,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_business_settings()
             if path == "/brand/products":
                 return self.action_submit_product()
+            if path == "/brand/partner-keys":
+                return self.action_create_partner_key()
+            m = re.fullmatch(r"/brand/partner-keys/(\d+)/revoke", path)
+            if m:
+                return self.action_revoke_partner_key(int(m.group(1)))
             m = re.fullmatch(r"/brand/editions/(\d+)/codes", path)
             if m:
                 return self.action_generate_codes(int(m.group(1)))
@@ -4373,6 +4424,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.api_v1_like(parse_public_id("post", m.group(1)) or 0)
             if path == "/api/v1/posts":
                 return self.api_v1_create_post()
+            if path == "/api/v1/media/uploads":
+                return self.api_v1_media_init()
+            if path == "/api/v1/brands/me/products":
+                return self.api_v1_brand_create_product()
             m = re.fullmatch(r"/api/v1/posts/([A-Za-z0-9_]+)/comments", path)
             if m:
                 return self.api_v1_create_comment(
@@ -4501,6 +4556,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_toggle_follow(unquote(m.group(1)))
 
         if method in ("PUT", "DELETE"):
+            if method == "PUT":
+                m = re.fullmatch(
+                    r"/api/v1/media/uploads/([a-f0-9]{32})/content", path)
+                if m:
+                    return self.api_v1_media_content(m.group(1))
             m = re.fullmatch(r"/api/v1/posts/([A-Za-z0-9_]+)/like", path)
             if m:
                 return self.api_v1_set_like(
@@ -4758,7 +4818,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     def current_user(self, conn: sqlite3.Connection) -> sqlite3.Row | None:
         token = self._session_cookie_value()
         if not token:
-            return self._api_token_user(conn)
+            return self._api_token_user(conn) or self._partner_key_user(conn)
         idle_limit = (datetime.now(timezone.utc)
                       - timedelta(days=SESSION_IDLE_DAYS)).isoformat(
                           timespec="seconds")
@@ -4771,7 +4831,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             (_token_hash(token), now_iso(), idle_limit),
         ).fetchone()
         if row is None:
-            row = self._api_token_user(conn)
+            row = self._api_token_user(conn) or self._partner_key_user(conn)
         if row is not None and "session_last_seen" in row.keys():
             # Оновлюємо активність не частіше разу на годину.
             touch_limit = (datetime.now(timezone.utc)
@@ -4831,6 +4891,54 @@ class SocialHandler(BaseHTTPRequestHandler):
             pass
         return row
 
+    def _partner_key_user(self, conn: sqlite3.Connection):
+        """Партнерський ключ бренду (фаза 3): хеш у базі, скоупи на ключі.
+
+        Ключ діє лише на /api/v1/brands/me/*, лише для дорослого
+        бізнес-акаунта; ротація — відкликанням старого й створенням
+        нового (кілька активних дозволено), секрети повторно не
+        показуються."""
+        header = self.headers.get("Authorization") or ""
+        if not header.startswith("Bearer "):
+            return None
+        token = header[len("Bearer "):].strip()
+        if not token.startswith("ory_pk_live_"):
+            return None
+        path = urlparse(self.path).path
+        if not path.startswith("/api/v1/brands/me"):
+            return None
+        row = conn.execute(
+            "SELECT u.*, '' AS csrf_token, '' AS session_last_seen,"
+            " k.id AS api_token_id, k.id AS partner_key_id,"
+            " k.scopes AS partner_scopes"
+            " FROM partner_keys k JOIN users u ON u.id = k.user_id"
+            " WHERE k.key_hash = ? AND k.revoked_at IS NULL"
+            " AND (k.expires_at IS NULL OR k.expires_at > ?)"
+            " AND u.is_business = 1 AND u.age_band = '18+'",
+            (_token_hash(token), now_iso())).fetchone()
+        if row is None:
+            return None
+        if row["banned_until"] and row["banned_until"] > now_iso():
+            return None
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE partner_keys SET last_used_at = ? WHERE id = ?"
+                    " AND (last_used_at IS NULL OR last_used_at < ?)",
+                    (now_iso(), row["partner_key_id"],
+                     (datetime.now(timezone.utc)
+                      - timedelta(hours=1)).isoformat(timespec="seconds")))
+        except sqlite3.Error:
+            pass
+        return row
+
+    def _partner_scope_ok(self, user, needed: str) -> bool:
+        """Сесійний власник бренду має всі скоупи свого кабінету;
+        партнерський ключ — лише перелічені в ньому."""
+        if "partner_key_id" not in user.keys() or not user["partner_key_id"]:
+            return bool(user["is_business"])
+        return needed in (user["partner_scopes"] or "").split(",")
+
     def _cookie_header(self, token: str, max_age: int) -> tuple[str, str]:
         parts = [f"{SESSION_COOKIE}={token}", "Path=/", f"Max-Age={max_age}",
                  "HttpOnly", "SameSite=Lax"]
@@ -4853,6 +4961,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         # Обхід лише коли автентифікація справді за API-токеном (рядок
         # із _api_token_user), а не коли клієнт просто додав заголовок
         # Authorization поверх cookie-сесії.
+        if "partner_key_id" in user.keys() and user["partner_key_id"]:
+            return True  # партнерський ключ — не ambient-авторитет
         if "api_token_id" in user.keys() and user["api_token_id"]:
             return True  # токен не є ambient-авторитетом, як cookie
         supplied = str(data.get("csrf_token") or self.headers.get("X-CSRF-Token") or "")
@@ -14697,21 +14807,44 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._send_json(saved, HTTPStatus.CREATED)
         body = str(data.get("body") or "").strip()
-        if not body or len(body) > LIMITS["post"]:
+        # Двофазне медіа: допис може посилатися на завершене власне
+        # завантаження (media_upload_id з фази 1–2) замість multipart.
+        media = None
+        if data.get("media_upload_id"):
+            media = conn.execute(
+                "SELECT * FROM media_uploads WHERE upload_id = ?"
+                " AND user_id = ? AND status = 'uploaded'",
+                (str(data["media_upload_id"]), user["id"])).fetchone()
+            if media is None:
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "bad-media",
+                    "Медіа не знайдено, не ваше або ще не завантажене")
+        if len(body) > LIMITS["post"] or (not body and media is None):
             conn.close()
             return self._problem(
                 HTTPStatus.BAD_REQUEST, "bad-post",
-                f"Текст допису: 1–{LIMITS['post']} символів")
+                f"Текст допису: 1–{LIMITS['post']} символів або медіа")
         risk = moderation.classify_text(body)
         held = 1 if risk["action"] == "hold" else 0
         with conn:
             cursor = conn.execute(
-                "INSERT INTO posts (author_id, body, held, held_reason,"
-                " ai_generated, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (user["id"], body, held,
+                "INSERT INTO posts (author_id, body, image_name,"
+                " media_kind, media_width, media_height, held,"
+                " held_reason, ai_generated, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (user["id"], body,
+                 media["media_name"] if media else None,
+                 media["kind"] if media else "image",
+                 media["media_width"] if media else 0,
+                 media["media_height"] if media else 0, held,
                  f"score={risk['score']}" if held else "",
                  1 if user["is_ai"] else 0, now_iso()))
             post_id = cursor.lastrowid
+            if media is not None:
+                conn.execute(
+                    "UPDATE media_uploads SET status = 'consumed'"
+                    " WHERE id = ?", (media["id"],))
             if not held:
                 for tag in extract_hashtags(body):
                     conn.execute(
@@ -15060,6 +15193,307 @@ class SocialHandler(BaseHTTPRequestHandler):
                 for r in rows],
             "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
         })
+
+    # -- API v1 фаза 3: партнерські ключі бренду -------------------------
+
+    def _brand_api_user(self, conn, needed: str):
+        """Власник бренду (сесія) або партнерський ключ зі скоупом."""
+        viewer = self.current_user(conn)
+        if viewer is None:
+            self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                          "Потрібна авторизація")
+            return None
+        if not viewer["is_business"] or viewer["age_band"] != "18+":
+            self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                          "Кабінет бренду не знайдено")
+            return None
+        if not self._partner_scope_ok(viewer, needed):
+            self._problem(HTTPStatus.FORBIDDEN, "insufficient-scope",
+                          f"Ключу бракує скоупу {needed}")
+            return None
+        return viewer
+
+    def api_v1_brand_analytics(self) -> None:
+        """Аналітика бренду для партнера: ті самі цифри, що й у кабінеті.
+        Жодних даних про окремих користувачів чи неповнолітніх."""
+        with connect(self.db_path) as conn:
+            viewer = self._brand_api_user(conn, "brand:analytics:read")
+            if viewer is None:
+                return
+            stats = self._brand_stats(conn, viewer["id"])
+        self._send_json({"data": {
+            "brand": viewer["business_name"],
+            "revenue_coins": stats["revenue_coins"],
+            "wearing_now": stats["wearing_now"],
+            "editions": [{
+                "id": e["id"], "title": e["title"],
+                "edition_size": e["edition_size"], "minted": e["minted"],
+                "owners": e["owners"], "resales": e["resales"],
+                "price_coins": e["price_coins"],
+                "release_at": e["release_at"],
+            } for e in stats["editions"]]}})
+
+    def api_v1_brand_products(self) -> None:
+        """Продукти бренду в черзі 3D-конверсії (скоуп catalog:read)."""
+        with connect(self.db_path) as conn:
+            viewer = self._brand_api_user(conn, "brand:catalog:read")
+            if viewer is None:
+                return
+            rows = conn.execute(
+                "SELECT id, title, slot, color, status, edition_size,"
+                " price_coins, review_note, edition_id, created_at,"
+                " updated_at FROM product_submissions"
+                " WHERE brand_id = ? ORDER BY id DESC LIMIT 100",
+                (viewer["id"],)).fetchall()
+        self._send_json({"data": [dict(r) for r in rows]})
+
+    def api_v1_brand_create_product(self) -> None:
+        """Створення продукту партнером (скоуп catalog:write).
+
+        Фото продукту партнер завантажує двофазним медіа-API й передає
+        media_upload_id-и; права на продукт підтверджуються явно
+        (rights_confirmed), без нього — 422, як і у вебформі."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if not user["is_business"] or user["age_band"] != "18+":
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Кабінет бренду не знайдено")
+        if not self._partner_scope_ok(user, "brand:catalog:write"):
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN,
+                                 "insufficient-scope",
+                                 "Ключу бракує скоупу brand:catalog:write")
+        title = str(data.get("title") or "").strip()[:120]
+        slot = str(data.get("slot") or "").strip()
+        if not title or slot not in SLOT_TEMPLATES:
+            conn.close()
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-product",
+                                 "Потрібні title і відомий slot продукту")
+        if data.get("rights_confirmed") is not True:
+            conn.close()
+            return self._problem(
+                HTTPStatus.UNPROCESSABLE_ENTITY, "rights-not-confirmed",
+                "Підтвердьте права на продукт (rights_confirmed)")
+        try:
+            edition_size = int(data.get("edition_size") or 100)
+            price = int(data.get("price_coins") or 100)
+        except (TypeError, ValueError):
+            edition_size, price = 0, 0
+        if not (1 <= edition_size <= 100000 and price > 0):
+            conn.close()
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-product",
+                                 "edition_size 1–100000, price_coins > 0")
+        color = str(data.get("color") or "#22252a").strip()[:16]
+        photos = []
+        upload_ids = data.get("media_upload_ids") or []
+        if not isinstance(upload_ids, list) or len(upload_ids) > 8:
+            conn.close()
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-media",
+                                 "media_upload_ids: список до 8")
+        for upload_id in upload_ids:
+            row = conn.execute(
+                "SELECT * FROM media_uploads WHERE upload_id = ?"
+                " AND user_id = ? AND status = 'uploaded'",
+                (str(upload_id), user["id"])).fetchone()
+            if row is None or row["kind"] != "image":
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "bad-media",
+                    "Медіа не знайдено, не ваше або ще не завантажене")
+            photos.append({"name": row["media_name"],
+                           "width": row["media_width"],
+                           "height": row["media_height"],
+                           "bytes": row["size"]})
+        quality = product_photo_quality(slot, photos)
+        status = "in_review" if quality["ready_for_review"] \
+            else "needs_photos"
+        fit = validate_slot_fit(slot, data.get("fit")) or {}
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO product_submissions (brand_id, title, slot,"
+                " color, status, photos_json, quality_json, fit_json,"
+                " edition_size, price_coins, rights_confirmed,"
+                " created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+                (user["id"], title, slot, color, status,
+                 json.dumps(photos), json.dumps(quality), json.dumps(fit),
+                 edition_size, price, now_iso(), now_iso()))
+            submission_id = cursor.lastrowid
+            for upload_id in upload_ids:
+                conn.execute(
+                    "UPDATE media_uploads SET status = 'consumed'"
+                    " WHERE upload_id = ? AND user_id = ?",
+                    (str(upload_id), user["id"]))
+        conn.close()
+        self._send_json({"data": {"id": submission_id, "status": status,
+                                  "quality": quality}},
+                        HTTPStatus.CREATED)
+
+    # -- API v1: двофазне медіа ------------------------------------------
+
+    def api_v1_media_init(self) -> None:
+        """Фаза 1: оголосити завантаження (kind + розмір) → upload_id
+        і короткий URL фази 2. Файл на цій фазі не приймається."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        kind = str(data.get("kind") or "")
+        try:
+            size = int(data.get("size") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        limit = MAX_IMAGE_BYTES if kind == "image" else \
+            MAX_VIDEO_BYTES if kind == "video" else 0
+        if not limit or not (0 < size <= limit):
+            conn.close()
+            return self._problem(
+                HTTPStatus.BAD_REQUEST, "bad-media-init",
+                "kind: image|video; size у межах ліміту типу")
+        guard = self._media_guard(conn, user, size)
+        if guard:
+            conn.close()
+            return self._problem(HTTPStatus.INSUFFICIENT_STORAGE,
+                                 "media-quota", guard)
+        upload_id = secrets.token_hex(16)
+        expires = (datetime.now(timezone.utc)
+                   + timedelta(hours=MEDIA_UPLOAD_TTL_HOURS)).isoformat(
+                       timespec="seconds")
+        with conn:
+            conn.execute(
+                "INSERT INTO media_uploads (upload_id, user_id, kind,"
+                " declared_size, expires_at, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (upload_id, user["id"], kind, size, expires, now_iso()))
+        conn.close()
+        self._send_json({"data": {
+            "upload_id": upload_id,
+            "upload_url": f"/api/v1/media/uploads/{upload_id}/content",
+            "method": "PUT", "max_bytes": limit, "expires_at": expires}},
+            HTTPStatus.CREATED)
+
+    def api_v1_media_status(self, upload_id: str) -> None:
+        """Стан власного завантаження; чуже — 404 без оракула."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED,
+                                     "unauthorized", "Потрібна авторизація")
+            row = conn.execute(
+                "SELECT upload_id, kind, status, media_name, size,"
+                " media_width, media_height, expires_at"
+                " FROM media_uploads WHERE upload_id = ? AND user_id = ?",
+                (upload_id, viewer["id"])).fetchone()
+        if row is None:
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Завантаження не знайдено")
+        data = dict(row)
+        if data["media_name"]:
+            data["url"] = f"/media/{data['media_name']}"
+        self._send_json({"data": data})
+
+    def api_v1_media_content(self, upload_id: str) -> None:
+        """Фаза 2: сирі байти файлу. Валідація за сигнатурою (не за
+        Content-Type клієнта), EXIF/GPS стрипиться, як у вебзавантаженні.
+        Повтор із тими самими байтами — ідемпотентний успіх; з іншими —
+        409."""
+        conn = connect(self.db_path)
+        user = self.current_user(conn)
+        if user is None:
+            conn.close()
+            return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                 "Потрібна авторизація")
+        if "partner_key_id" in user.keys() and user["partner_key_id"]:
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "forbidden",
+                                 "Партнерським ключам медіа недоступне")
+        if "api_token_id" not in user.keys() or not user["api_token_id"]:
+            supplied = self.headers.get("X-CSRF-Token") or ""
+            if not supplied or not hmac.compare_digest(
+                    supplied, user["csrf_token"] or ""):
+                conn.close()
+                return self._problem(HTTPStatus.FORBIDDEN, "bad-csrf",
+                                     "Потрібен X-CSRF-Token сесії")
+        row = conn.execute(
+            "SELECT * FROM media_uploads WHERE upload_id = ?"
+            " AND user_id = ?", (upload_id, user["id"])).fetchone()
+        if row is None:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Завантаження не знайдено")
+        limit = MAX_IMAGE_BYTES if row["kind"] == "image" \
+            else MAX_VIDEO_BYTES
+        try:
+            length = self._content_length(limit)
+        except ValueError:
+            conn.close()
+            return self._problem(HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                                 "media-too-large", "Файл завеликий")
+        payload = self._read_exactly(length) if length else b""
+        if row["kind"] == "image":
+            inspected = inspect_image(payload)
+            if inspected is None:
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "media-unsupported",
+                    "Зображення лише PNG/JPEG/GIF/WebP за сигнатурою")
+            extension, _mime, width, height = inspected
+        else:
+            video = inspect_video(payload)
+            if video is None:
+                conn.close()
+                return self._problem(
+                    HTTPStatus.BAD_REQUEST, "media-unsupported",
+                    "Відео лише MP4/WebM за сигнатурою")
+            extension, _mime = video
+            width = height = 0
+        cleaned = strip_media_metadata(payload, extension)
+        digest = hashlib.sha256(cleaned).hexdigest()
+        if row["status"] == "uploaded":
+            conn.close()
+            if hmac.compare_digest(row["sha256"] or "", digest):
+                return self._send_json({"data": {
+                    "upload_id": upload_id, "status": "uploaded",
+                    "media_name": row["media_name"],
+                    "url": f"/media/{row['media_name']}",
+                    "size": row["size"]}})
+            return self._problem(HTTPStatus.CONFLICT, "media-conflict",
+                                 "Завантаження вже має інший файл")
+        if row["status"] != "initiated" or row["expires_at"] <= now_iso():
+            conn.close()
+            return self._problem(HTTPStatus.GONE, "media-expired",
+                                 "Завантаження прострочене або використане")
+        if row["declared_size"] and len(payload) != row["declared_size"]:
+            conn.close()
+            return self._problem(
+                HTTPStatus.BAD_REQUEST, "media-size-mismatch",
+                "Розмір файлу не збігається з оголошеним у фазі 1")
+        guard = self._media_guard(conn, user, len(payload))
+        if guard:
+            conn.close()
+            return self._problem(HTTPStatus.INSUFFICIENT_STORAGE,
+                                 "media-quota", guard)
+        media_name = f"{secrets.token_hex(16)}.{extension}"
+        upload_dir = Path(self.upload_dir)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        (upload_dir / media_name).write_bytes(cleaned)
+        with conn:
+            conn.execute(
+                "UPDATE media_uploads SET status = 'uploaded',"
+                " media_name = ?, size = ?, media_width = ?,"
+                " media_height = ?, sha256 = ?, completed_at = ?"
+                " WHERE id = ?",
+                (media_name, len(cleaned), width, height, digest,
+                 now_iso(), row["id"]))
+        conn.close()
+        self._send_json({"data": {
+            "upload_id": upload_id, "status": "uploaded",
+            "media_name": media_name, "url": f"/media/{media_name}",
+            "size": len(cleaned), "width": width, "height": height}},
+            HTTPStatus.CREATED)
 
     def api_v1_user_posts(self, username: str) -> None:
         """Дописи публічного дорослого автора; ті самі ворота, що й
@@ -22198,6 +22632,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT status, COUNT(*) AS c FROM product_submissions"
                 " WHERE brand_id = ? GROUP BY status",
                 (viewer["id"],)).fetchall()
+            partner_keys = conn.execute(
+                "SELECT id, name, key_prefix, scopes, last_used_at,"
+                " expires_at, created_at FROM partner_keys"
+                " WHERE user_id = ? AND revoked_at IS NULL"
+                " ORDER BY id DESC", (viewer["id"],)).fetchall()
         cards = "".join(f"""
             <div class="item-card">
               <strong>{esc(e['title'])}</strong>
@@ -22214,6 +22653,38 @@ class SocialHandler(BaseHTTPRequestHandler):
                   QR-коди для упаковки</button>
               </form>
             </div>""" for e in stats["editions"])
+        scope_boxes = "".join(
+            f'<label><input type="checkbox" name="scope_{sc}" value="1"'
+            f'{" checked" if sc == "brand:catalog:read" else ""}> {sc}</label>'
+            for sc in PARTNER_SCOPES)
+        key_rows = "".join(f"""
+            <li><strong>{esc(k['name'])}</strong> · <code>{esc(k['key_prefix'])}…</code>
+              · {esc(k['scopes'])}
+              · <span class="muted">останнє використання:
+              {esc(k['last_used_at'] or 'ще не було')}</span>
+              <form method="post" action="/brand/partner-keys/{k['id']}/revoke"
+                    class="inline-form">
+                <input type="hidden" name="csrf_token"
+                       value="{esc(viewer['csrf_token'])}">
+                <button type="submit" class="btn btn-secondary">Відкликати</button>
+              </form></li>""" for k in partner_keys)
+        keys_section = f"""
+        <section class="card">
+          <h2>{self._p('Партнерські ключі API (фаза 3)')}</h2>
+          <p class="muted">Ключ бачить лише каталог і аналітику вашого
+             бренду в межах обраних скоупів. Доступу до повідомлень,
+             підписників і даних неповнолітніх ключі не дають.
+             Секрет показується один раз при створенні; у базі — лише хеш.</p>
+          <ul>{key_rows or '<li class="muted">Ключів ще немає.</li>'}</ul>
+          <form method="post" action="/brand/partner-keys" class="form">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer['csrf_token'])}">
+            <label>Назва ключа
+              <input type="text" name="name" maxlength="60" required></label>
+            <fieldset><legend>Скоупи</legend>{scope_boxes}</fieldset>
+            <button type="submit" class="btn btn-primary">Створити ключ</button>
+          </form>
+        </section>"""
         content = f"""
         <h1>{icon('building')} {self._p('Кабінет бренду')}</h1>
         <section class="card">
@@ -22230,9 +22701,93 @@ class SocialHandler(BaseHTTPRequestHandler):
              <a class="btn btn-secondary" href="/registry">
                Публічний реєстр тиражів</a></p>
         </section>
+        {keys_section}
         <h2>{self._p('Ваші дропи')}</h2>
         <div class="item-grid">{cards or '<p class="muted">Дропів ще немає.</p>'}</div>"""
         self._send_html(self._page("Кабінет бренду", content, viewer))
+
+    def action_create_partner_key(self) -> None:
+        """Ключ створює лише вебсесія дорослого власника бренду;
+        секрет (ory_pk_live_…) показується один раз, у базі — хеш."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if (self.headers.get("Authorization") or "").startswith("Bearer "):
+            conn.close()
+            return self._error(
+                "Партнерські ключі створюють лише з вебсесії бренду.",
+                HTTPStatus.FORBIDDEN)
+        if not user["is_business"] or user["age_band"] != "18+":
+            conn.close()
+            return self._error("Кабінет бренду — для дорослих бізнес-сторінок.",
+                               HTTPStatus.FORBIDDEN)
+        name = str(data.get("name") or "").strip()[:60]
+        raw_scopes = data.get("scopes") or ""
+        if isinstance(raw_scopes, str):
+            scopes = [sc.strip() for sc in raw_scopes.split(",")]
+        else:
+            scopes = [str(sc).strip() for sc in raw_scopes]
+        # Вебформа: по одному checkbox на скоуп (parse_qs тримає
+        # лише перше значення повторюваного імені поля).
+        scopes += [sc for sc in PARTNER_SCOPES
+                   if str(data.get(f"scope_{sc}") or "") in ("1", "on")]
+        scopes = [sc for sc in dict.fromkeys(scopes) if sc in PARTNER_SCOPES]
+        if not name or not scopes:
+            conn.close()
+            return self._error("Назва ключа й хоча б один скоуп зі списку.",
+                               HTTPStatus.BAD_REQUEST)
+        count = conn.execute(
+            "SELECT COUNT(*) FROM partner_keys WHERE user_id = ?"
+            " AND revoked_at IS NULL", (user["id"],)).fetchone()[0]
+        if count >= 5:
+            conn.close()
+            return self._error("Максимум 5 активних партнерських ключів.",
+                               HTTPStatus.BAD_REQUEST)
+        secret = "ory_pk_live_" + secrets.token_urlsafe(32)
+        expires = (datetime.now(timezone.utc)
+                   + timedelta(days=365)).isoformat(timespec="seconds")
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO partner_keys (user_id, name, key_hash,"
+                " key_prefix, scopes, expires_at, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (user["id"], name, _token_hash(secret), secret[:18],
+                 ",".join(scopes), expires, now_iso()))
+        key_id = cursor.lastrowid
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "id": key_id, "key": secret,
+                             "scopes": scopes, "expires_at": expires},
+                            HTTPStatus.CREATED)
+        else:
+            self._send_html(self._page(
+                "Партнерський ключ",
+                f"<h1>{icon('key')} {self._p('Партнерський ключ створено')}</h1>"
+                "<section class=\"card\">"
+                "<p>Збережіть ключ зараз — він більше не показується:</p>"
+                f"<p><code>{esc(secret)}</code></p>"
+                f"<p class=\"muted\">Скоупи: {esc(', '.join(scopes))}</p>"
+                "<p><a class=\"btn btn-primary\" href=\"/brand\">"
+                "До кабінету бренду</a></p></section>", user))
+
+    def action_revoke_partner_key(self, key_id: int) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        with conn:
+            cursor = conn.execute(
+                "UPDATE partner_keys SET revoked_at = ?"
+                " WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+                (now_iso(), key_id, user["id"]))
+        conn.close()
+        if cursor.rowcount != 1:
+            return self._error("Ключ не знайдено.", HTTPStatus.NOT_FOUND)
+        if self._wants_json():
+            self._send_json({"ok": True, "revoked": True})
+        else:
+            self._redirect("/brand")
 
     def api_brand_report(self) -> None:
         with connect(self.db_path) as conn:

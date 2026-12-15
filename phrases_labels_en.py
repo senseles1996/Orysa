@@ -540,4 +540,12 @@ LABELS_EN: dict[str, str] = {
     'Новий нік': 'New nickname',
     'Змінити нік': 'Change nickname',
     "Швидкі питання": "Quick questions",
+    'Партнерські ключі API (фаза 3)': 'Partner API keys (phase 3)',
+    'Партнерський ключ створено': 'Partner key created',
+    'Партнерський ключ': 'Partner key',
+    'Назва ключа': 'Key name',
+    'Скоупи': 'Scopes',
+    'Створити ключ': 'Create key',
+    'Ключів ще немає.': 'No keys yet.',
+    'До кабінету бренду': 'To the brand cabinet',
 }
