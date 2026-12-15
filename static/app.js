@@ -4474,3 +4474,78 @@ bindPostPhotos(document);
     otp.focus();
   });
 })();
+
+// Enhance the existing welcome page only when all three sections are present.
+(function () {
+  const composer = document.querySelector("details.composer");
+  if (composer && location.hash === "#compose") {
+    composer.open = true;
+    composer.scrollIntoView({block: "start", behavior: "instant"});
+    composer.querySelector("textarea[name=body]")?.focus({preventScroll: true});
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+  const rail = document.querySelector(".welcome-progress");
+  const finish = document.querySelector(".welcome-finish");
+  const panels = Array.from(document.querySelectorAll(".welcome-step"));
+  if (!rail || !finish || panels.length !== 3) return;
+  const uk = document.documentElement.lang === "uk";
+  const names = uk ? ["Образ", "Люди", "Допис"] : ["Avatar", "People", "Post"];
+  const submit = finish.querySelector('button[type="submit"]');
+  const done = submit.textContent.trim();
+  const next = document.createElement("button");
+  next.type = "button";
+  next.className = "btn btn-primary";
+  next.textContent = uk ? "Далі" : "Next";
+  finish.prepend(next);
+  const write = panels[2].querySelector('a[href="/"]');
+  write.href = "/#compose";
+  write.textContent = uk ? "Написати допис" : "Write a post";
+  write.className = "btn btn-primary";
+  const tabs = names.map((name, i) => {
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.textContent = name;
+    tab.id = "welcome-tab-" + i;
+    const panel = panels[i];
+    panel.id = "welcome-panel-" + i;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    panel.tabIndex = 0;
+    tab.addEventListener("click", () => select(i));
+    tab.addEventListener("keydown", event => {
+      const direction = document.documentElement.dir === "rtl" ? -1 : 1;
+      const offsets = {ArrowRight: direction, ArrowLeft: -direction, Home: -i, End: 2-i};
+      if (!Object.hasOwn(offsets, event.key)) return;
+      event.preventDefault();
+      select((i + offsets[event.key] + 3) % 3);
+    });
+    return tab;
+  });
+  rail.removeAttribute("aria-hidden");
+  rail.setAttribute("role", "tablist");
+  rail.setAttribute("aria-label", uk ? "Знайомство з Orysa" : "Explore Orysa");
+  rail.replaceChildren(...tabs);
+  let current = 0;
+  function select(index, initial = false) {
+    current = index;
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      panels[i].hidden = i !== index;
+    });
+    next.hidden = index === 2;
+    submit.textContent = index === 2 ? done : (uk ? "Пропустити" : "Skip");
+    if (!initial) {
+      const url = new URL(location.href);
+      url.hash = "step-" + (index + 1);
+      history.replaceState(history.state, "", url);
+      tabs[index].focus({preventScroll: true});
+      rail.scrollIntoView({block: "nearest", behavior: "instant"});
+    }
+  }
+  next.addEventListener("click", () => select(Math.min(current + 1, 2)));
+  const step = /^#step-([123])$/.exec(location.hash);
+  select(step ? Number(step[1])-1 : 0, true);
+})();
