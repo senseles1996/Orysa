@@ -2,10 +2,13 @@
    Статика — stale-while-revalidate (оновлення доїжджають),
    сторінки — network-first з офлайн-заглушкою.
    Приватні дані (повідомлення, налаштування) свідомо не кешуємо. */
-const CACHE = "orysa-shell-v3";
+// __SW_VERSION__ підставляє сервер (serve_sw в app.py): це версія
+// статики поточного деплою. Кожен деплой = нове ім'я кешу, тож activate
+// нижче викидає оболонку попередньої версії, а не тримає її тижнями.
+const CACHE = "orysa-shell-__SW_VERSION__";
 const SHELL = [
-  "/static/styles.css",
-  "/static/app.js",
+  "/static/styles.css?v=__SW_VERSION__",
+  "/static/app.js?v=__SW_VERSION__",
   "/static/manifest.json",
   "/static/icon-192.png",
   "/static/icon-512.png",
@@ -16,8 +19,11 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE)
       // Не addAll: один недоступний файл не має вбивати весь SW.
+      // cache:"reload": оболонка тягнеться повз HTTP-кеш, інакше в новий
+      // кеш могла потрапити вчорашня копія файла з max-age.
       .then((cache) => Promise.all(
-        SHELL.map((path) => cache.add(path).catch(() => {}))))
+        SHELL.map((path) => cache.add(
+          new Request(path, { cache: "reload" })).catch(() => {}))))
       .then(() => self.skipWaiting())
   );
 });
