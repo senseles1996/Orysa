@@ -50,6 +50,29 @@ def check(port):
         expect(page.locator(".person-card")).to_have_count(1)
         page.locator(".person-photo").click()
         page.wait_for_url(base + "/profile/person_demo_4")
+        people = page.locator('.bottom-nav a[href="/people"]')
+        page.locator('.world-tabs a[href="#world-wardrobe"]').click()
+        people.click()
+        page.wait_for_url(base + "/people?q=person_demo_4")
+        expect(page.locator(".person-photo")).to_be_focused()
+        expect(page.locator(".search-form input[name=q]")).to_have_value("person_demo_4")
+        assert page.evaluate("!history.state?.peopleReturn")
+
+        page.emulate_media(reduced_motion="reduce")
+        page.set_viewport_size({"width": 320, "height": 510})
+        page.goto(base + "/people")
+        summary.click()
+        last = page.locator('a.person-photo[href="/profile/person_demo_1"]')
+        page.wait_for_function("!document.querySelector('.people-packs').getAnimations().length")
+        last.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+        top = last.bounding_box()["y"]
+        last.click()
+        page.wait_for_url(base + "/profile/person_demo_1")
+        page.go_back()
+        expect(last).to_be_focused()
+        expect(page.locator(".starter-packs")).to_be_visible()
+        page.wait_for_timeout(700)  # Check the final position after deferred row layout.
+        assert abs(last.bounding_box()["y"] - top) < 3
         browser.close()
 
 

@@ -1544,6 +1544,13 @@ function attachLookViewer(poster, name, uk) {
   });
 }
 
+// Ignore press, hover and entrance transforms when measuring history positions.
+function offsetInView(link) {
+  let top = -window.scrollY;
+  for (let node = link; node; node = node.offsetParent) top += node.offsetTop;
+  return top;
+}
+
 function initLookStudio() {
   if (!/^\/looks(?:\/\d+)?$/.test(window.location?.pathname)) return;
   const seen = new Set(), sections = new Map(), entries = [];
@@ -1731,11 +1738,6 @@ function initLookStudio() {
   });
   // Keep the query in this history entry only, out of URLs and shared storage.
   const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
-  function offsetInView(link) {
-    let top = -window.scrollY;
-    for (let node = link; node; node = node.offsetParent) top += node.offsetTop;
-    return top;
-  }
   for (const {link} of entries) {
     link.addEventListener("click", event => {
       if (!profile || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
@@ -3968,6 +3970,58 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   search.addEventListener("submit", () => {
     if (input) input.value = input.value.trim().replace(/^@(?=\w)/, "");
   });
+  // Keep the selection on this history entry only. Results can reorder after a follow.
+  const grid = document.querySelector(".discover-grid");
+  const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  if (grid && viewer) {
+    grid.addEventListener("click", event => {
+      const photo = event.target.closest("a.person-photo");
+      if (!photo || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
+          event.altKey || event.shiftKey) return;
+      const peopleReturn = {viewer, path: photo.pathname,
+        top: offsetInView(photo), expanded: !!document.querySelector(".people-packs[open]")};
+      try { history.replaceState({...history.state, peopleReturn}, ""); }
+      catch { /* Native restoration still works. */ }
+    });
+    window.addEventListener("pageshow", event => {
+      const saved = history.state?.peopleReturn;
+      if (!saved) return;
+      const {peopleReturn, ...rest} = history.state;
+      try { history.replaceState(rest, ""); } catch { /* Read-only history. */ }
+      if (saved.viewer !== viewer || !Number.isFinite(saved.top)) return;
+      if (!event.persisted && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") return;
+      const photo = Array.from(grid.querySelectorAll("a.person-photo")).find(a => a.pathname === saved.path);
+      if (!photo) return;
+      const details = document.querySelector(".people-packs");
+      if (details && saved.expanded) {
+        details.open = true;
+        for (const animation of details.getAnimations()) {
+          if (animation.transitionProperty === "block-size") animation.finish();
+        }
+      }
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const top = document.querySelector(".topbar")?.offsetHeight || 0;
+        const bottom = innerHeight - (document.querySelector(".bottom-nav")?.offsetHeight || 0);
+        const offset = Math.max(top, Math.min(saved.top, bottom - 80));
+        photo.focus({preventScroll: true});
+        // Offscreen rows initially use contain-intrinsic-size. Realign as their
+        // actual heights arrive, but release control immediately on user input.
+        const align = () => window.scrollBy({top: offsetInView(photo) - offset, behavior: "instant"});
+        align();
+        if (!window.ResizeObserver) return;
+        const observer = new ResizeObserver(align);
+        observer.observe(grid);
+        if (details) observer.observe(details);
+        const inputs = ["wheel", "pointerdown", "keydown", "touchstart", "pagehide"];
+        function stop() {
+          observer.disconnect();
+          for (const type of inputs) window.removeEventListener(type, stop, true);
+        }
+        for (const type of inputs) window.addEventListener(type, stop, {capture:true, passive:true});
+        setTimeout(stop, 600);
+      }));
+    });
+  }
   const packs = document.querySelector("main > .starter-packs");
   if (!packs) return;
   const details = document.createElement("details");
@@ -4280,6 +4334,31 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     return;
   }
   const path = location.pathname;
+  // On a profile opened from People, return through any room/wardrobe anchors
+  // to the exact list entry. Keep the normal link for direct visits and new tabs.
+  if (path.startsWith("/profile/") && document.referrer) {
+    const source = new URL(document.referrer);
+    if (source.origin === location.origin && source.pathname === "/people") {
+      tab("/people")?.addEventListener("click", event => {
+        if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+            event.altKey || event.shiftKey) return;
+        const navigation = window.navigation;
+        const entries = navigation?.entries();
+        let index = navigation?.currentEntry?.index;
+        while (index > 0 && entries[index - 1]?.sameDocument) index--;
+        const previous = entries?.[index - 1];
+        const url = previous?.url && new URL(previous.url);
+        if (url && url.origin === source.origin && url.pathname === source.pathname &&
+            url.search === source.search) {
+          event.preventDefault();
+          navigation.traverseTo(previous.key);
+        } else if (source.search) {
+          event.preventDefault();
+          location.assign(source.pathname + source.search);
+        }
+      });
+    }
+  }
   const active = nav.querySelector('a[aria-current="page"]');
   if (!active) {
     let target;
