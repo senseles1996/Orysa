@@ -2927,6 +2927,74 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   notice.className = "tryon-notice";
   notice.setAttribute("role", "status");
   frame.append(mode, notice);
+  const uk = document.documentElement.lang === "uk";
+  const align = document.createElement("button");
+  align.type = "button";
+  align.className = "btn btn-secondary";
+  align.id = "tryon-align";
+  bar.append(align);
+  const rotation = document.createElement("label");
+  rotation.textContent = uk ? "Нахил" : "Tilt";
+  const roll = document.createElement("input");
+  roll.type = "range";
+  roll.id = "tryon-roll";
+  roll.min = -45; roll.max = 45; roll.value = 0;
+  rotation.append(roll);
+  controls.append(rotation);
+  const guide = document.createElement("span");
+  guide.className = "tryon-guide";
+  guide.setAttribute("role", "status");
+  frame.append(guide);
+  let aligning = false, firstEye = null, fit = null;
+  const canAlign = () => !!photoImg && !modelFile(item.value);
+  function alignment(active) {
+    aligning = active && canAlign();
+    firstEye = null;
+    align.hidden = rotation.hidden = !canAlign();
+    notice.hidden = aligning;
+    align.setAttribute("aria-pressed", String(aligning));
+    align.textContent = aligning ? (uk ? "Скасувати" : "Cancel")
+      : (uk ? "За очима" : "Align eyes");
+    guide.textContent = aligning ? (uk ? "Торкніться центру одного ока" : "Tap the centre of either eye") : "";
+    overlay.classList.toggle("aligning", aligning);
+    photo.disabled = aligning;
+    pointers.clear();
+    if (photoImg) renderSoon();
+  }
+  align.addEventListener("click", () => {
+    alignment(!aligning);
+    if (aligning) frame.scrollIntoView({block: "nearest", behavior: "instant"});
+  });
+  item.addEventListener("input", () => alignment(false));
+  roll.addEventListener("input", renderSoon);
+  overlay.addEventListener("click", event => {
+    if (!aligning) return;
+    const rect = overlay.getBoundingClientRect();
+    const point = {
+      x: (event.clientX - rect.left) * overlay.width / rect.width,
+      y: (event.clientY - rect.top) * overlay.height / rect.height
+    };
+    if (!firstEye) {
+      firstEye = point;
+      guide.textContent = uk ? "Тепер торкніться центру другого ока" : "Now tap the centre of the other eye";
+      renderSoon();
+      return;
+    }
+    const [a, b] = point.x < firstEye.x ? [point, firstEye] : [firstEye, point];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    if (dx < 24 || Math.abs(dy) > dx) {
+      guide.textContent = uk ? "Уточніть положення другого ока" : "Check the second eye position";
+      return;
+    }
+    // The lens centres are 124 canvas units apart at the default model scale.
+    fit = {cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, s: Math.hypot(dx, dy) / 124};
+    roll.value = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+    xShift.value = yShift.value = yaw.value = 0;
+    scale.value = 100;
+    alignment(false);
+  });
+  alignment(false);
+
   let renderer = null, loading = false, wanted = !navigator.connection?.saveData;
   let visible = true;
   function updateMode() {
@@ -3018,6 +3086,18 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         s: face.width * zoom / 220
       };
     }
+    if (aligning) {
+      if (firstEye) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(firstEye.x, firstEye.y, 14, 0, Math.PI * 2);
+        ctx.lineWidth = 8; ctx.strokeStyle = "#4216ae"; ctx.stroke();
+        ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.stroke();
+        ctx.restore();
+      }
+      return;
+    }
+    if (fit && canAlign()) target = fit;
     if (item.value === "sneakers") {
       target = {cx: w / 2, cy: h * .80, s: 1.2};
     } else if (garment(item.value) && !(live && face)) {
@@ -3031,6 +3111,13 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     // The necklace rests at the neck, below the eye-centred fitting origin.
     const cy = smooth.cy + Number(yShift.value) + (item.value === "necklace" ? 85 * s : 0);
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
+    ctx.save();
+    if (canAlign() && Number(roll.value)) {
+      const eyeY = smooth.cy + Number(yShift.value);
+      ctx.translate(cx, eyeY);
+      ctx.rotate(Number(roll.value) * Math.PI / 180);
+      ctx.translate(-cx, -eyeY);
+    }
     if (ready3D() && dimensions[item.value]) {
       try {
         const image = renderer.render(item.value, color.value, yawRad);
@@ -3038,6 +3125,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         const top = item.value === "hoodie" ? cy + 12 * s :
           garment(item.value) ? cy + 88 * s : cy - size / 2;
         ctx.drawImage(image, cx - size / 2, top, size, size);
+        ctx.restore();
         return;
       } catch {
         fallback();
@@ -3045,7 +3133,6 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     }
     // Canvas fallback for unsupported devices and items without a mesh.
     const persp = Math.max(0.45, Math.cos(yawRad));
-    ctx.save();
     ctx.translate(cx + Math.sin(yawRad) * 26 * s, cy);
     ctx.scale(persp, 1);
     ctx.translate(-cx, -cy);
@@ -3141,7 +3228,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   }
   let pinch;
   overlay.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || pointers.size >= 2) return;
+    if (aligning || e.button !== 0 || pointers.size >= 2) return;
     overlay.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY,
       left: Number(xShift.value), top: Number(yShift.value) });
@@ -3169,7 +3256,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     });
   }
   reset.addEventListener("click", () => {
-    pointers.clear();
+    fit = null;
+    roll.value = 0;
+    alignment(false);
     xShift.value = yShift.value = yaw.value = 0;
     scale.value = 100;
     renderSoon();
@@ -3186,7 +3275,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     cancelAnimationFrame(paint); paint = 0;
     stream?.getTracks().forEach(t => t.stop());
     video.srcObject = null;
-    stream = face = smooth = photoImg = null;
+    stream = face = smooth = photoImg = fit = null;
+    roll.value = 0;
+    alignment(false);
     releaseUrl();
     starting = start.hidden = start.disabled = false;
     stop.hidden = clear.hidden = photo.hidden = true;
@@ -3279,6 +3370,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       if (id !== generation) return;
       releaseUrl();
       photoImg = img;
+      alignment(false);
       clear.hidden = photo.hidden = false;
       status.textContent = T.photoLocal;
       draw();
@@ -3292,7 +3384,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     img.src = objectUrl;
   });
   photo.addEventListener("click", () => {
-    if (!stream && !photoImg) return;
+    if (aligning || (!stream && !photoImg)) return;
     draw();
     const link = document.createElement("a");
     link.href = overlay.toDataURL("image/png");

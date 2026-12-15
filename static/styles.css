@@ -5263,3 +5263,11 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
 @media (forced-colors: active) {
   .look-palette button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
+
+.tryon-guide:not(:empty) {
+  display: block; text-align: center; font-weight: 600; font-size: .92rem;
+  position: absolute; inset-inline: 8px; bottom: 8px; pointer-events: none;
+  padding: 8px; color: white; background: #171124ed; border-radius: 12px;
+}
+#tryon-overlay.aligning { cursor: crosshair; }
+#tryon-align[aria-pressed="true"] { color: white; background: #6331bf; }

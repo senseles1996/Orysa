@@ -73,6 +73,33 @@ def check_tryon(port):
         upload.set_input_files(file)
         expect(page.locator("#tryon-clear")).to_be_visible()
         assert not upload.input_value()
+        align = page.locator("#tryon-align")
+        roll = page.locator("#tryon-roll")
+        align.tap()
+        expect(page.locator("#tryon-photo")).to_be_disabled()
+        stage.tap(position={"x": 140, "y": 120})
+        stage.tap(position={"x": 140, "y": 120})
+        expect(page.locator(".tryon-guide")).to_contain_text("Уточніть")
+        expect(page.locator(".tryon-guide")).to_be_in_viewport(ratio=.99)
+        stage.tap(position={"x": 80, "y": 100})
+        expect(roll).to_have_value("18")
+        expect(page.locator("#tryon-photo")).to_be_enabled()
+        page.evaluate(await_frame)
+        aligned = stage.evaluate("c => c.toDataURL()")
+        align.tap()
+        stage.tap(position={"x": 95, "y": 100})
+        align.tap()
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") == aligned
+        page.click('.tryon-choices button[value="sneakers"]')
+        expect(align).to_be_hidden()
+        page.click('.tryon-choices button[value="glasses"]')
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") == aligned
+        page.click("#tryon-reset")
+        expect(roll).to_have_value("0")
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") != aligned
         page.click(".tryon-adjust summary")
         expect(page.locator("#tryon-y")).to_be_visible()
         page.locator("#tryon-y").fill("200")
@@ -81,8 +108,13 @@ def check_tryon(port):
         with page.expect_download() as result:
             page.click("#tryon-photo")
         assert result.value.path().read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+        roll.fill("-15")
+        upload.set_input_files(file)
+        expect(align).to_be_visible()
+        expect(roll).to_have_value("0")
         page.click("#tryon-clear")
         expect(page.locator("#tryon-photo")).to_be_hidden()
+        expect(align).to_be_hidden()
         page.evaluate("""() => {
           const devices = navigator.mediaDevices;
           window.getMedia=devices.getUserMedia.bind(devices);
