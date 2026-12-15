@@ -3601,7 +3601,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   const path = form.getAttribute("action");
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const reply = form.elements.reply_to;
-  const draftKey = "orysa-draft:" + account + ":" + path + ":" + (reply?.value || "");
+  // One draft follows the conversation when a quote is changed or cancelled.
+  const draftKey = "orysa-draft:" + account + ":" + path + ":";
   function saveDraft() {
     if (!account) return;
     try {
@@ -3610,7 +3611,14 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     } catch {}
   }
   try {
-    if (account && !input.value) input.value = sessionStorage.getItem(draftKey) || "";
+    if (account && !input.value) {
+      input.value = (reply.value && sessionStorage.getItem(draftKey + reply.value)) ||
+        sessionStorage.getItem(draftKey) || "";
+      if (reply.value && input.value) {
+        sessionStorage.setItem(draftKey, input.value);
+        sessionStorage.removeItem(draftKey + reply.value);
+      }
+    }
   } catch {}
   let lastTyping = 0;
   input.addEventListener("input", () => {
@@ -3630,6 +3638,92 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   jump.hidden = true;
   form.prepend(status, jump);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const preview = document.createElement("div");
+  preview.className = "chat-reply";
+  const quote = document.createElement("span");
+  quote.setAttribute("role", "status");
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "×";
+  cancel.setAttribute("aria-label", T.cancel + " · " + T.chatReply);
+  preview.append(quote, cancel);
+  form.prepend(preview);
+  const sentQuotes = new Map();
+  function excerpt(row) {
+    const content = row?.querySelector(".bubble > p");
+    return content?.querySelector("audio") ? T.voiceNote : content?.textContent.slice(0, 120);
+  }
+  function selectReply(id, focus = true) {
+    reply.value = id;
+    preview.hidden = !id;
+    quote.textContent = id ? T.chatReply + " · " + (excerpt(document.getElementById("msg-" + id)) || "#" + id) : "";
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("reply", id);
+    else url.searchParams.delete("reply");
+    if (url.hash === "#reply-box") url.hash = "";
+    if (url.href !== location.href) {
+      try { history.replaceState(history.state, "", url); } catch {}
+    }
+    if (focus) input.focus({preventScroll: true});
+  }
+  selectReply(reply.value, false);
+  cancel.addEventListener("click", () => selectReply(""));
+  function answerRow(row) {
+    const follow = nearLatest();
+    row.querySelector(".chat-options")?.removeAttribute("open");
+    selectReply(row.id.slice(4));
+    if (follow) showLatest();
+  }
+  box.addEventListener("click", e => {
+    const link = e.target.closest('a[href^="?reply="]');
+    if (!link || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (!send.disabled) answerRow(link.closest(".bubble-row"));
+  });
+
+  // Keep vertical scrolling, pinch zoom and the browser's back edge available.
+  let drag;
+  function resetDrag() {
+    if (!drag) return;
+    drag.bubble.classList.remove("reply-drag");
+    drag.bubble.style.translate = "";
+    drag = null;
+  }
+  box.addEventListener("pointerdown", e => {
+    resetDrag();
+    if (e.pointerType !== "touch" || !e.isPrimary || e.clientX < 40 || send.disabled ||
+        e.target.closest("a,button,input,select,audio,details,form")) return;
+    const bubble = e.target.closest(".bubble");
+    if (bubble) drag = {bubble, id:e.pointerId, x:e.clientX, y:e.clientY};
+  });
+  box.addEventListener("pointermove", e => {
+    if (drag?.id !== e.pointerId) return;
+    const dx = e.clientX - drag.x;
+    if (dx < -8 || Math.abs(e.clientY - drag.y) > Math.max(10, dx * .6)) return resetDrag();
+    if (dx < 6) {
+      drag.bubble.style.translate = "";
+      return;
+    }
+    if (reduced?.matches) return;
+    drag.bubble.classList.add("reply-drag");
+    drag.bubble.style.translate = Math.min(dx * .75, 54) + "px 0";
+  });
+  box.addEventListener("pointercancel", resetDrag);
+  box.addEventListener("pointerup", e => {
+    if (drag?.id !== e.pointerId) return;
+    const row = drag.bubble.closest(".bubble-row");
+    const activate = e.clientX - drag.x >= 68 && Math.abs(e.clientY - drag.y) < 45;
+    resetDrag();
+    if (activate && !send.disabled) answerRow(row);
+  });
+  function addQuote(row, id) {
+    if (!sentQuotes.has(id)) return;
+    const block = document.createElement("blockquote");
+    block.className = "bubble-quote";
+    block.textContent = sentQuotes.get(id);
+    row.querySelector(".bubble").prepend(block);
+    sentQuotes.delete(id);
+  }
   let unseen = 0;
   function nearLatest() {
     const bottom = Math.min(form.getBoundingClientRect().top, window.innerHeight);
@@ -3693,6 +3787,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     answer.textContent = T.chatReply;
     bubble.append(p, time, answer);
     row.append(bubble);
+    addQuote(row, m.id);
     return row;
   }
   function receive(data) {
@@ -3763,13 +3858,23 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     send.setAttribute("aria-busy", "true");
     status.textContent = "";
     try {
-      const result = await postJson(path, {body, reply_to: reply?.value || ""});
+      const target = reply.value;
+      const snippet = target && excerpt(document.getElementById("msg-" + target));
+      const result = await postJson(path, {body, reply_to: target});
       if (!result.ok || !result.id) throw new Error(T.requestError);
       if (input.value === body) {
         input.value = "";
         saveDraft();
       }
-      if (!live || reply?.value) {
+      if (target) {
+        if (snippet) {
+          sentQuotes.set(result.id, snippet);
+          const existing = document.getElementById("msg-" + result.id);
+          if (existing) addQuote(existing, result.id);
+        }
+        selectReply("", false);
+      }
+      if (!live) {
         location.assign(path);
         return;
       }

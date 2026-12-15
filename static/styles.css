@@ -4903,3 +4903,27 @@ html:has(.post-viewer[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .post-viewer img:not(.dragging) { transition: translate .22s ease-out; }
 }
+
+.conversation[data-poll-user] .bubble { touch-action: pan-y pinch-zoom; }
+.conversation[data-poll-user] .bubble-row { overflow-x: clip; }
+.message-form:has(.chat-reply:not([hidden])) { flex-wrap: wrap; }
+.chat-reply:not([hidden]) {
+  display: flex; flex: 0 0 100%; align-items: center; min-width: 0;
+  border-inline-start: 3px solid var(--accent); background: var(--surface-2);
+  border-radius: 12px; color: var(--text);
+}
+.chat-reply span {
+  padding-inline-start: 10px; flex: 1; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; font-size: .875rem;
+}
+.chat-reply button {
+  flex: none; width: 44px; height: 44px; font-size: 22px;
+  background: transparent; color: inherit; border: none; cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .conversation[data-poll-user] .bubble:not(.reply-drag) { transition: translate .2s ease-out; }
+  .chat-reply:not([hidden]) { animation: rise .18s ease-out; }
+}
+.conversation:has(+ .message-form .chat-reply:not([hidden])) .bubble-row {
+  scroll-margin-bottom: 124px;
+}

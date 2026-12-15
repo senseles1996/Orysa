@@ -30,7 +30,7 @@ def test_chat(port):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
         page = browser.new_page(viewport={"width": 390, "height": 780}, locale="uk-UA",
-                                reduced_motion="reduce", service_workers="block")
+                                has_touch=True, reduced_motion="reduce", service_workers="block")
         page.set_default_timeout(15000)
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in a.cookies.items()])
         errors = []
@@ -71,6 +71,39 @@ def test_chat(port):
         for width in (320, 390):
             page.set_viewport_size({"width": width, "height": 780})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        original = page.get_by_text("Сукня чи худі?", exact=True)
+        original.scroll_into_view_if_needed()
+        text.fill("Обираю худі")
+        preview = page.locator(".chat-reply")
+        touch = page.context.new_cdp_session(page)
+        for distance in (30, 96):
+            rect = original.bounding_box()
+            for kind, dx in (("touchStart", 0), ("touchMove", distance), ("touchEnd", None)):
+                points = [] if dx is None else [{"x":rect["x"]+25+dx, "y":rect["y"]+8}]
+                touch.send("Input.dispatchTouchEvent", {"type":kind, "touchPoints":points})
+            if distance == 30:
+                expect(preview).to_be_hidden()
+        for width in (320, 390):
+            page.set_viewport_size({"width":width, "height":780})
+            expect(preview).to_contain_text("Сукня чи худі?")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        preview.locator("button").click()
+        expect(preview).to_be_hidden()
+        expect(text).to_have_value("Обираю худі")
+        row = original.locator("xpath=../..")
+        row.locator("summary").click()
+        row.locator("a[href^='?reply=']").click()
+        page.reload()
+        expect(preview).to_contain_text("Сукня чи худі?")
+        expect(text).to_have_value("Обираю худі")
+        page.evaluate("window.originalDocument = true")
+        send.click()
+        expect(preview).to_be_hidden()
+        expect(page.locator(".mine .bubble-quote")).to_have_text("Сукня чи худі?")
+        assert page.evaluate("window.originalDocument")
+        assert "reply=" not in page.url
+        page.reload()
+        expect(page.locator(".mine .bubble-quote")).to_have_text("Сукня чи худі?")
         page.goto(path + "?q=худі")
         count = page.locator(".bubble-row").count()
         assert b.post_json("/messages/lilia_demo", {"body": "Інша тема"})[0] == 201
