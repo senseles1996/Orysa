@@ -365,6 +365,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Збереження нового образу
         new_look = {
             "body": "female", "skin_tone": "#c68642", "hair_style": "long", "hair_color": "#3b6fd4",
+            "eye_color": "#3b2314",
             "top": "hoodie", "top_color": "#d64545", "bottoms": "skirt",
             "bottom_color": "#22252a", "shoes": "boots", "shoe_color": "#22252a",
             "accessory": "glasses", "accessory_color": "#f2c94c",

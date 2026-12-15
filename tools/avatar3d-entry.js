@@ -556,6 +556,15 @@ export async function mountAvatar3D(canvas, opts = {}) {
   function applyLook() {
     tint((slotMats.body || []).filter(m => m.name === 'Skin'),
          cfg.skin_tone || cfg.skinTone);
+    // Колір очей (people-face P2): райдужка — окремий матеріал тіла;
+    // помʼякшення до білого на 25% зберігає глибину текстури райдужки,
+    // а не зафарбовує її пласко.
+    if (cfg.eye_color) {
+      const eye = new THREE.Color(cfg.eye_color)
+        .lerp(new THREE.Color(0xffffff), 0.25);
+      (slotMats.body || []).filter(m => /^iris$/i.test(m.name))
+        .forEach(m => m.color.copy(eye));
+    }
     tint(slotMats.hair, cfg.hair_color || cfg.hairColor);
     tint(slotMats.top, cfg.top_color);
     for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
@@ -1045,6 +1054,41 @@ export async function mountAvatar3D(canvas, opts = {}) {
            getConfig: () => ({ ...cfg }) };
 }
 
+// Процедурна мікротекстура речей вітрини: одна спільна 128px roughness-
+// мапа на всі вітрини (не на кожну річ), памʼять під контролем.
+let itemDetailRoughness = null;
+function makeItemDetailRoughness() {
+  if (itemDetailRoughness) return itemDetailRoughness;
+  const S = 128, c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(S, S);
+  let seed = 424242;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff)
+    / 0x7fffffff;
+  const grid = Array.from({ length: 32 * 32 }, rnd);
+  const sample = (x, y) => {
+    const gx = (x / S * 32) % 32, gy = (y / S * 32) % 32;
+    const x0 = Math.floor(gx), y0 = Math.floor(gy);
+    const fx = gx - x0, fy = gy - y0;
+    const at = (xx, yy) => grid[((yy + 32) % 32) * 32 + ((xx + 32) % 32)];
+    return at(x0, y0) * (1 - fx) * (1 - fy) + at(x0 + 1, y0) * fx * (1 - fy)
+      + at(x0, y0 + 1) * (1 - fx) * fy + at(x0 + 1, y0 + 1) * fx * fy;
+  };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const v = Math.round(150 + sample(x, y) * 90);
+    const i = (y * S + x) * 4;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  itemDetailRoughness = new THREE.CanvasTexture(c);
+  itemDetailRoughness.wrapS = itemDetailRoughness.wrapT =
+    THREE.RepeatWrapping;
+  itemDetailRoughness.repeat.set(10, 10);
+  return itemDetailRoughness;
+}
+
 // Вітрина 3D-речі (Hyper3D): обертання, плавання, світанкове світіння.
 // Моделі без текстур — колір дає матеріал і світло сцени, чесно й гарно.
 export async function mountItem3D(canvas, opts = {}) {
@@ -1067,12 +1111,37 @@ export async function mountItem3D(canvas, opts = {}) {
   const gltf = await loader.loadAsync(opts.src);
   const model = gltf.scene;
   const tint = new THREE.Color(opts.color || 0xd9d2e8);
+  const accent = new THREE.Color(opts.accent || opts.color || 0xd9d2e8);
+  // Фініш речі з каталогу: тканина/хутро матові, глянець — clearcoat.
+  const FINISH = { fabric: { rough: 0.92, coat: 0.08, metal: 0.0 },
+                   fur: { rough: 1.0, coat: 0.04, metal: 0.0 },
+                   matte: { rough: 0.68, coat: 0.18, metal: 0.02 },
+                   gloss: { rough: 0.26, coat: 0.85, metal: 0.25 } };
+  const finish = FINISH[opts.finish] || FINISH.matte;
+  const detailRough = makeItemDetailRoughness();
+  let meshIndex = 0;
   model.traverse((obj) => {
     if (obj.isMesh) {
+      // Двотонове фарбування (dir-3d): детермінований хеш імені меша —
+      // частина деталей іде в акцент, решта коливається ±5% світлоти:
+      // сіра форма читається зібраною річчю, а не одним пластиком.
+      let h = 2166136261;
+      const key = (obj.name || '') + '#' + meshIndex++;
+      for (let i = 0; i < key.length; i++) {
+        h ^= key.charCodeAt(i); h = Math.imul(h, 16777619);
+      }
+      const frac = ((h >>> 0) % 1000) / 1000;
+      const color = tint.clone();
+      if (frac > 0.7) color.lerp(accent, 0.5);
+      color.offsetHSL(0, 0, (frac - 0.5) * 0.1);
       obj.material = new THREE.MeshPhysicalMaterial({
-        color: tint, roughness: 0.42, metalness: 0.05,
-        clearcoat: 0.35, clearcoatRoughness: 0.5,
-        sheen: 0.4, sheenColor: new THREE.Color(0xff9e7a),
+        color, roughness: finish.rough, metalness: finish.metal,
+        roughnessMap: detailRough,
+        clearcoat: finish.coat, clearcoatRoughness: 0.5,
+        // Sheen тонується власним кольором деталі (people-clothing P0),
+        // не фіксованим персиком для всіх речей.
+        sheen: 0.4, sheenColor: color.clone()
+          .lerp(new THREE.Color(0xffffff), 0.55),
         emissive: new THREE.Color(opts.rim || 0x8b6ff0),
         emissiveIntensity: 0.04 });
     }
@@ -1123,8 +1192,13 @@ export async function mountItem3D(canvas, opts = {}) {
   const t0 = performance.now();
   const frame = (now) => {
     if (stopped) return;
+    if (!visible || document.hidden) {
+      // Поза екраном/у фоні не крутимо rAF 60 разів на секунду заради
+      // пропуску кадру: перевірка видимості — раз на 250 мс таймером.
+      setTimeout(() => { if (!stopped) requestAnimationFrame(frame); }, 250);
+      return;
+    }
     requestAnimationFrame(frame);
-    if (!visible || document.hidden) return;
     const t = (now - t0) / 1000;
     if (!reduced && !dragging) targetYaw += 0.0035;
     yaw += (targetYaw - yaw) * 0.08;

@@ -35,7 +35,7 @@
     starting: "Вмикаємо мікрофон", camera: " і камеру",
     noAccess: "Немає доступу до мікрофона/камери.",
     left: "Ви вийшли з дзвінка.", endedAll: "Дзвінок завершено для всіх.",
-    pip: "🗔 Мінімізувати",
+    pip: "🗔 Мінімізувати", videoOf: "Відео учасника: ",
     pipFallback: "Картинка-в-картинці недоступна в цьому браузері — плитку зменшено на сторінці.",
     pipRestored: "Плитку повернуто.",
     qGood: "●●● добра", qOk: "●●○ середня", qPoor: "●○○ слабка",
@@ -50,7 +50,7 @@
     starting: "Turning on the microphone", camera: " and camera",
     noAccess: "No access to the microphone/camera.",
     left: "You left the call.", endedAll: "Call ended for everyone.",
-    pip: "🗔 Minimize",
+    pip: "🗔 Minimize", videoOf: "Participant video: ",
     pipFallback: "Picture-in-picture is unavailable in this browser — the tile was shrunk on the page instead.",
     pipRestored: "Tile restored.",
     qGood: "●●● good", qOk: "●●○ fair", qPoor: "●○○ poor",
@@ -177,6 +177,8 @@
       '<button type="button" class="btn btn-secondary group-call-pip" ' +
       'hidden></button>' +
       '<div class="group-call-mod"></div>';
+    tile.querySelector("video").setAttribute(
+      "aria-label", T.videoOf + person.name);
     tile.querySelector(".group-call-avatar").textContent = initials(person.name);
     tile.querySelector("strong").textContent = person.name;
     var pipBtn = tile.querySelector(".group-call-pip");

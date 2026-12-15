@@ -403,6 +403,21 @@ document.querySelectorAll("input[data-image-preview]").forEach((input) => {
   });
 });
 
+/* Автосабміт форми після вибору файла (додавання історії з головного
+   екрана): inline onchange блокує CSP script-src 'self', тож єдина
+   кнопка історії працює лише через цей слухач. */
+document.querySelectorAll("input[data-autosubmit-form]").forEach((input) => {
+  input.addEventListener("change", () => {
+    if (input.files && input.files.length && input.form) input.form.submit();
+  });
+});
+
+/* Виділення вмісту readonly-поля одним кліком (посилання-подарунок);
+   inline onclick CSP теж блокує. */
+document.querySelectorAll("input[data-select-on-click]").forEach((input) => {
+  input.addEventListener("click", () => input.select());
+});
+
 /* ============================ 3D-аватар ============================ */
 
 function hexRgb(hex) {

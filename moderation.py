@@ -49,10 +49,27 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
-def classify_text(text: str) -> dict:
-    """Повертає score 0..100, action allow/review/hold і причини."""
-    raw = text or ""
-    normalized = _normalize(raw)
+# Кириличні двійники латинських літер: підміна однієї літери в
+# англійському слові — класична обфускація спаму/скаму.
+_HOMOGLYPHS = str.maketrans({
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x",
+    "у": "y", "і": "i", "ѕ": "s", "ԁ": "d", "п": "n",
+})
+_ZERO_WIDTH = dict.fromkeys(
+    [0x200b, 0x200c, 0x200d, 0xfeff, 0x2060], None)
+
+
+def _second_normalize(text: str) -> str:
+    """Жорсткіша нормалізація другого проходу (dir-moderation P0-1):
+    прибирає zero-width символи, кириличних двійників і розтягнуті
+    повтори літер (freeee → fre), щоб обфускований текст знову
+    збігався із сигнальними патернами першого проходу."""
+    text = (text or "").translate(_ZERO_WIDTH)
+    text = _normalize(text).translate(_HOMOGLYPHS)
+    return re.sub(r"(\w)\1{2,}", r"\1", text)
+
+
+def _score(raw: str, normalized: str) -> dict:
     score = 0
     categories: list[str] = []
     reasons: list[str] = []
@@ -90,3 +107,20 @@ def classify_text(text: str) -> dict:
         action = "review"
     return {"score": score, "action": action,
             "categories": categories, "reasons": reasons}
+
+
+def classify_text(text: str) -> dict:
+    """Повертає score 0..100, action allow/review/hold і причини.
+
+    Другий прохід (лише локальний, без зовнішніх класифікаторів):
+    доки перший прохід не дав hold, той самий текст проганяється
+    крізь жорсткішу нормалізацію; вищий бал другого проходу
+    перемагає — обфускація не знижує ризик."""
+    raw = text or ""
+    result = _score(raw, _normalize(raw))
+    if result["action"] != "hold":
+        second = _score(raw, _second_normalize(raw))
+        if second["score"] > result["score"]:
+            second["reasons"] = second["reasons"] + ["другий прохід"]
+            result = second
+    return result

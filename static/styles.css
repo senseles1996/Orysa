@@ -739,7 +739,7 @@ input[type="date"], select, textarea {
   border-radius: var(--r-l) var(--r-l) 0 0; padding: 1.1rem; }
 .wardrobe-group legend { font-size: .92rem; color: var(--muted);
   text-transform: uppercase; letter-spacing: .05em; }
-.swatch { width: 36px; height: 36px; }
+.swatch { width: 44px; height: 44px; }
 .chip.locked { opacity: .5; }
 
 /* Редизайн етап 8: вітрини речей, не стіни тексту */
@@ -874,8 +874,43 @@ summary { min-height: 44px; }
   :focus-visible { outline: 3px solid Highlight; }
 }
 /* Довгі стрічки: браузер не рендерить картки поза екраном. */
-.card.post, .event-card, .item-card {
+.card.post, .event-card, .item-card, .story-card {
   content-visibility: auto; contain-intrinsic-size: auto 420px; }
+/* Довгі списки рядків: коментарі під дописом і рядки людей
+   (діалоги/сповіщення/підписники — до 100 на сторінку) теж не
+   рендеряться поза екраном; auto зберігає реальну висоту після
+   першого рендера, тож скролбар і переходи за якорем стабільні. */
+.comment, .person {
+  content-visibility: auto; contain-intrinsic-size: auto 72px; }
+/* Історія дзвінків (до 50 однорідних рядків) — той самий прийом. */
+.call-history-row {
+  content-visibility: auto; contain-intrinsic-size: auto 64px; }
+/* Черга модерації: до 100 карток скарг із ~7 формами кожна плюс
+   апеляції й held-дописи — поза екраном не рендеряться. Клас лише
+   для цієї черги: загальний .card чіпати не можна (форми/якорі). */
+.mod-card {
+  content-visibility: auto; contain-intrinsic-size: auto 180px; }
+/* Чернетки автора (/drafts): запит без LIMIT, кожна картка з двома
+   формами — той самий прийом окремим класом, загальний .card не чіпано. */
+.draft-card {
+  content-visibility: auto; contain-intrinsic-size: auto 180px; }
+/* Пропозиції ціни маркетплейсу: до 30 однорідних рядків, у кожного
+   до трьох форм дій — поза екраном не рендеряться. */
+.offer-row {
+  content-visibility: auto; contain-intrinsic-size: auto 64px; }
+/* Студія образів (/looks): до 50 своїх + 50 публічних карток образів
+   (кожна з canvas і рейкою речей) — поза екраном не рендеряться;
+   загальний .card не чіпано, як і в попередніх проходах. */
+.look-card {
+  content-visibility: auto; contain-intrinsic-size: auto 320px; }
+/* Роботи конкурсів спільноти: до 50 на подію × до 20 подій на сторінці,
+   кожна з canvas аватара й формою голосування — поза екраном не
+   рендеряться, як картки образів вище. */
+.contest-entry {
+  content-visibility: auto; contain-intrinsic-size: auto 180px; }
+/* Голосове повідомлення: нативний <audio> (~300px) ширший за
+   бульбашку (max-width 75%) — на 320px екрані переповнював її. */
+.bubble audio { display: block; width: 100%; max-width: 260px; }
 /* Полірування: виділення, скролбар, натискання, друк. */
 ::selection { background: var(--accent-strong); color: #fff; }
 html { scrollbar-color: var(--accent) transparent; scrollbar-width: thin; }
@@ -1058,7 +1093,9 @@ a.btn:hover { text-decoration: none; }
   background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 999px; box-shadow: var(--shadow); z-index: 15; }
 .reaction-btn { border: none; background: none; font-size: 22px;
-  padding: 6px 8px; border-radius: 999px; cursor: pointer; color: var(--text); }
+  padding: 6px 8px; border-radius: 999px; cursor: pointer; color: var(--text);
+  min-width: 44px; min-height: 44px; display: inline-flex;
+  align-items: center; justify-content: center; }
 .reaction-btn.mine { background: rgba(157,107,255,.25); }
 .reaction-btn span { font-size: var(--fs-caption); font-weight: 700; }
 .share-menu-body { position: absolute; bottom: calc(100% + 6px);
@@ -1281,7 +1318,7 @@ body.watch-page .pager { position: fixed; bottom: 84px; right: var(--sp-3);
 .story-ring { display: flex; flex-direction: column; align-items: center; }
 .composer-cam { margin-inline-start: auto; }
 .post-meta details.post-menu > summary { font-size: var(--fs-secondary);
-  color: var(--muted); font-weight: 600; min-height: 36px; gap: 6px; }
+  color: var(--muted); font-weight: 600; min-height: 44px; gap: 6px; }
 .post-meta details.post-menu > summary .icon { width: 18px; height: 18px; }
 body.watch-page .watch-tabs { flex-wrap: nowrap; gap: 1rem;
   padding: 2px 16px; max-width: 94vw; }
@@ -1308,7 +1345,7 @@ body.watch-page .watch-tabs { flex-wrap: nowrap; gap: 1rem;
 .back-link a { text-decoration: none; font-weight: 600; }
 .voice-form { gap: var(--sp-2); flex-wrap: wrap; }
 .btn-voice { padding: .5rem .9rem; font-size: var(--fs-secondary);
-  min-height: 40px; display: inline-flex; align-items: center; gap: 7px; }
+  min-height: 44px; display: inline-flex; align-items: center; gap: 7px; }
 .btn-voice .icon { width: 18px; height: 18px; color: var(--neon); }
 .message-form input[type="text"] { flex: 1; border-radius: 999px;
   padding: .65rem 1rem; }
@@ -1320,7 +1357,7 @@ body.watch-page .watch-tabs { flex-wrap: nowrap; gap: 1rem;
 .slide-info { background: none; padding: 0; }
 body.watch-page .watch-tabs { background: rgba(18,16,26,.32);
   padding: 0 14px; }
-body.watch-page .watch-tabs a.chip { font-size: 15px; min-height: 40px; }
+body.watch-page .watch-tabs a.chip { font-size: 15px; min-height: 44px; }
 .slide-3d { object-position: center 12%; }
 
 /* Discover (референс Андрія): люди великими фото-картками */
@@ -1365,7 +1402,7 @@ body.watch-page .watch-tabs a.chip { font-size: 15px; min-height: 40px; }
   border-bottom: 1px solid var(--border); margin-bottom: var(--sp-4); }
 .world-tabs::-webkit-scrollbar { display: none; }
 .world-tabs a.chip { white-space: nowrap; flex: none; font-size: 15px;
-  min-height: 40px; display: inline-flex; align-items: center; }
+  min-height: 44px; display: inline-flex; align-items: center; }
 .world-room { position: relative; border-radius: var(--r-scene);
   padding: var(--sp-4) var(--sp-3) var(--sp-3);
   background:
@@ -2751,4 +2788,506 @@ body { font-size: 1.0625rem; line-height: 1.47; }
   .post { transition: transform .3s var(--spring-snappy), box-shadow .3s ease; }
   .post.longpress-active { transform: scale(.985);
     box-shadow: 0 10px 34px rgba(10, 6, 24, .22); }
+}
+
+/* =====================================================================
+   Дизайн v21 (вимога власника 2026-12-14, референс glossy purple-neon):
+   головний екран починається з ВЕЛИКИХ людей — картки 4:5 на більшу
+   частину екрана з неоновим сяйвом і скляним підписом; профіль —
+   герой-аватар на всю ширину сцени, імʼя й статистика — скляною
+   плашкою поверх кімнати. Помітно з першого погляду, не мікроправки.
+   ===================================================================== */
+
+/* --- Головний екран: великі люди угорі --- */
+.hero-people { margin: var(--sp-1) 0 var(--sp-4); }
+.hero-people-head { display: flex; align-items: baseline;
+  justify-content: space-between; margin-bottom: var(--sp-2); }
+.hero-people-head h2 { margin: 0; }
+.hero-people-rail { display: flex; gap: var(--sp-3); overflow-x: auto;
+  scroll-snap-type: x mandatory; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  padding: var(--sp-1) 2px var(--sp-3); }
+.hero-people-rail::-webkit-scrollbar { display: none; }
+.hero-person { flex: 0 0 min(76vw, 276px); scroll-snap-align: start;
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  content-visibility: auto; contain-intrinsic-size: auto 400px; }
+.hero-person-photo { position: relative; isolation: isolate;
+  display: block; border-radius: 26px; overflow: hidden;
+  aspect-ratio: 4/5; background: #241C33;
+  border: 1px solid var(--neon-edge);
+  box-shadow: var(--neon-glow), 0 18px 42px rgba(10,6,20,.5); }
+.hero-person-photo:hover { text-decoration: none; }
+.hero-person-photo::before { content: ""; position: absolute; inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(120% 90% at 20% 0%, rgba(255,158,122,.55), transparent 55%),
+    radial-gradient(120% 100% at 85% 15%, rgba(139,111,240,.65), transparent 60%),
+    linear-gradient(165deg, #241b3d, #12101a 70%); }
+.hero-person-photo.hue-1::before { filter: hue-rotate(35deg); }
+.hero-person-photo.hue-2::before { filter: hue-rotate(75deg); }
+.hero-person-photo.hue-3::before { filter: hue-rotate(130deg); }
+.hero-person-photo.hue-4::before { filter: hue-rotate(200deg); }
+.hero-person-photo.hue-5::before { filter: hue-rotate(285deg); }
+.hero-person-photo canvas { width: 100%; height: 100%; display: block;
+  object-fit: cover; object-position: center 12%; }
+.hero-person-photo::after { content: ""; position: absolute;
+  inset: auto 0 0 0; height: 56%;
+  background: linear-gradient(transparent, rgba(10,6,18,.9)); }
+.hero-person-photo .person-overlay .author-name { font-size: 19px; }
+.hero-person .btn { width: 100%; text-align: center; }
+@media (min-width: 900px) {
+  .hero-person { flex-basis: 252px; }
+}
+
+/* --- Профіль: герой-сцена на всю ширину + скляна плашка --- */
+.profile-head { flex-direction: column; align-items: stretch;
+  flex-wrap: nowrap; }
+.profile-head .world-room { width: 100%; max-width: 640px; }
+.world-room .avatar-3d { width: min(432px, 86vw); }
+.profile-head .profile-meta { position: relative; z-index: 4;
+  margin: -36px auto 0; width: min(94%, 540px); text-align: center;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4); border-radius: 24px;
+  border: 1px solid var(--neon-edge);
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow: var(--neon-glow), 0 16px 40px rgba(10,6,20,.4); }
+.profile-head .profile-meta h1 { font-size: 1.8rem; margin: 0 0 2px; }
+.profile-head .profile-stats { justify-content: center;
+  gap: var(--sp-2); margin-top: var(--sp-2); }
+.profile-head .profile-stats > span {
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: 4px 14px;
+  background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.profile-head .profile-actions { display: flex; justify-content: center;
+  gap: var(--sp-2); flex-wrap: wrap; width: 100%;
+  margin-top: var(--sp-3); }
+@media (forced-colors: active) {
+  .hero-person-photo, .profile-head .profile-meta {
+    border: 1px solid CanvasText; }
+  .profile-head .profile-meta { background: Canvas; }
+}
+
+/* =====================================================================
+   Дизайн v22 (вимога власника 2026-12-15: швидше, трендовіше, видиміше):
+   Liquid Glass док знизу на кожному екрані, великі люди зі скляною
+   плашкою імені всередині фото, більші кільця історій, скляна панель
+   підпису у Watch, неонова рамка сцени профілю. Лише CSS поверх v21 —
+   розмітка, класи й дані без змін, reduced-motion/data поважано.
+   ===================================================================== */
+
+/* --- Нижня навігація: плаваючий Liquid Glass док --- */
+@media (max-width: 760px) {
+  .bottom-nav {
+    left: max(1rem, env(safe-area-inset-left));
+    right: max(1rem, env(safe-area-inset-right));
+    bottom: calc(1rem + env(safe-area-inset-bottom));
+    border-radius: 32px;
+    border: 1px solid var(--neon-edge);
+    background: color-mix(in srgb, var(--surface-solid) 68%, transparent);
+    backdrop-filter: blur(26px) saturate(1.9);
+    -webkit-backdrop-filter: blur(26px) saturate(1.9);
+    box-shadow: inset 0 1px 0 var(--gloss-line), var(--neon-glow),
+      0 20px 44px rgba(10,6,20,.48);
+    padding: .5rem .45rem;
+  }
+  .bottom-nav a { border-radius: 22px; padding: .35rem 0; }
+  /* Активний розділ — скляна пігулка на всю комірку, не лише іконка. */
+  .bottom-nav a[aria-current="page"] {
+    background: color-mix(in srgb, var(--neon) 20%, transparent);
+    box-shadow: inset 0 1px 0 var(--gloss-line),
+      inset 0 0 0 1px color-mix(in srgb, var(--neon-edge) 55%, transparent);
+    color: var(--text);
+  }
+  .bottom-nav a[aria-current="page"] .bn-icon {
+    background: none; padding-inline: 0; }
+  /* Центральний аватар: вище над доком, неонове кільце й сяйво. */
+  .bottom-nav .bn-center .bn-icon,
+  .bottom-nav .bn-center .ring {
+    box-shadow: 0 0 0 2px var(--neon), var(--neon-glow),
+      0 12px 28px rgba(10,6,20,.5);
+  }
+  .container { padding-bottom: 7.5rem; }
+}
+
+/* --- Головний екран: люди ще більші, імʼя — скляна плашка у фото --- */
+.hero-people-head h2 { font-size: 26px; line-height: 30px; }
+.hero-person { flex: 0 0 min(84vw, 320px); }
+@media (min-width: 900px) { .hero-person { flex-basis: 300px; } }
+.hero-person-photo { border-radius: 32px; }
+.hero-person-photo .person-overlay {
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3);
+  padding: 10px 14px 12px; border-radius: 20px;
+  border: 1px solid rgba(255,255,255,.22);
+  background: rgba(14,9,26,.42);
+  backdrop-filter: blur(16px) saturate(1.7);
+  -webkit-backdrop-filter: blur(16px) saturate(1.7);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.20);
+}
+.hero-person-photo .person-overlay .author-name { font-size: 20px; }
+.hero-person .btn { border-radius: 999px; min-height: 48px; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-person { animation: card-in .55s var(--ease-pulse) both; }
+  .hero-person:nth-child(2) { animation-delay: .06s; }
+  .hero-person:nth-child(3) { animation-delay: .12s; }
+  .hero-person:nth-child(4) { animation-delay: .18s; }
+}
+
+/* --- Історії: більші кільця 72px, градієнт світанку, підпис чіткіший --- */
+.story-ring { min-width: 76px; font-size: 13px; }
+.story-ring .avatar-mini { width: 72px; height: 72px;
+  box-shadow: 0 0 0 2.5px var(--accent), var(--neon-glow); }
+.story-plus { width: 24px; height: 24px;
+  background: var(--gradient-dawn, var(--accent-strong)); }
+
+/* --- Watch: підпис — скляна картка, рейл — скляні кола --- */
+.slide-info {
+  padding: 12px 16px; border-radius: 20px;
+  border: 1px solid rgba(255,255,255,.20);
+  background: rgba(14,9,26,.40);
+  backdrop-filter: blur(16px) saturate(1.7);
+  -webkit-backdrop-filter: blur(16px) saturate(1.7);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18);
+}
+.slide .rail-btn {
+  width: 52px; height: 52px; border-radius: 50%;
+  background: rgba(14,9,26,.42);
+  border: 1px solid rgba(255,255,255,.22);
+  backdrop-filter: blur(14px) saturate(1.6);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.20),
+    0 8px 22px rgba(10,6,20,.35);
+  filter: none;
+}
+.slide .rail-btn.rail-author { background: none; border: none;
+  box-shadow: none; backdrop-filter: none;
+  -webkit-backdrop-filter: none; }
+
+/* --- Профіль: сцена героя у неоновій рамці 32px --- */
+.profile-head .world-room { border-radius: 32px;
+  box-shadow: inset 0 1px 0 var(--gloss-line), var(--neon-glow),
+    0 24px 56px rgba(10,6,20,.5); }
+.profile-head .profile-meta { border-radius: 26px; }
+
+/* Гість: герой першого екрана — більша людина у кільці світанку. */
+.hero-ring { width: min(264px, 68vw); border-radius: 32px; }
+
+/* Доступність і економія: скло v22 не коштує дорожче за v21. */
+@media (prefers-reduced-data: reduce) {
+  .hero-person-photo .person-overlay, .slide-info, .slide .rail-btn {
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    background: rgba(14,9,26,.82); }
+}
+@media (forced-colors: active) {
+  .hero-person-photo .person-overlay, .slide-info, .slide .rail-btn {
+    border: 1px solid CanvasText; background: Canvas; color: CanvasText;
+    backdrop-filter: none; -webkit-backdrop-filter: none; }
+  @media (max-width: 760px) {
+    .bottom-nav a[aria-current="page"] { background: Highlight;
+      color: HighlightText; box-shadow: none; }
+  }
+}
+
+/* =====================================================================
+   Дизайн v23 (вимога власника 2026-12-15: швидше, якісніше, трендовіше;
+   пріоритет — люди/аватари, iOS-відчуття, компактність): плавуча скляна
+   шапка на телефоні (пара до плавучого дока v22), активні вкладки —
+   скляні пігулки замість крапок, подвійне світанкове кільце історій,
+   градієнтний заголовок великих людей і snap по центру, пружинний
+   натиск кнопок/чипів, компактніші відступи стрічки. Лише CSS поверх
+   v22 — розмітка, класи й дані без змін; reduced-motion/transparency/
+   data та forced-colors поважано.
+   ===================================================================== */
+
+/* --- Шапка: плавуча скляна пігулка на телефоні --- */
+@media (max-width: 760px) {
+  .topbar {
+    top: calc(8px + env(safe-area-inset-top));
+    margin: 8px 12px 0;
+    padding: .55rem 1rem;
+    border: 1px solid var(--neon-edge);
+    border-radius: 26px;
+    background: color-mix(in srgb, var(--surface-solid) 66%, transparent);
+    backdrop-filter: blur(24px) saturate(1.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
+    box-shadow: inset 0 1px 0 var(--gloss-line), var(--neon-glow),
+      0 14px 34px rgba(10,6,20,.34);
+  }
+  .topbar .logo { font-size: 1.5rem; }
+  .container { padding-top: .9rem; }
+}
+
+/* --- Вкладки: активна — скляна пігулка, не крапка --- */
+.feed-tabs a.chip.selected,
+.world-tabs a.chip.chip-active,
+body.watch-page .watch-tabs a.chip.selected {
+  background: color-mix(in srgb, var(--neon) 18%, transparent);
+  border-radius: 999px; padding: .4rem .95rem;
+  box-shadow: inset 0 1px 0 var(--gloss-line),
+    inset 0 0 0 1px color-mix(in srgb, var(--neon-edge) 55%, transparent);
+}
+.feed-tabs a.chip.selected::after,
+.world-tabs a.chip.chip-active::after { display: none; }
+
+/* --- Великі люди: градієнтний заголовок, snap по центру, імʼя 22px --- */
+.hero-people-head h2 {
+  background: var(--gradient); -webkit-background-clip: text;
+  background-clip: text; color: transparent;
+}
+.hero-person { scroll-snap-align: center; }
+.hero-person-photo {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dawn) 65%, transparent),
+    var(--neon-glow), 0 20px 46px rgba(10,6,20,.52);
+}
+.hero-person-photo .person-overlay .author-name { font-size: 22px; }
+.hero-person-photo .person-overlay .person-sub {
+  color: rgba(255,255,255,.88); font-size: 13.5px; }
+
+/* --- Історії: подвійне кільце світанок+неон --- */
+.story-ring .avatar-mini {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--dawn),
+    0 0 0 6px var(--neon), var(--neon-glow);
+}
+
+/* --- Дописи: автор із неоновим кільцем, лайк — пігулка світанку --- */
+.post-head .avatar-mini {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--neon-edge) 70%, transparent);
+}
+.like-btn.liked {
+  background: color-mix(in srgb, var(--dawn) 16%, transparent);
+  border-radius: 999px; padding-inline: .6rem;
+}
+
+/* --- iOS-відчуття: пружинний натиск інтерактиву --- */
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .chip, .rail-btn, .story-ring, .bottom-nav a {
+    transition: transform .3s var(--spring-snappy),
+      background-color .2s ease, box-shadow .25s ease;
+  }
+  .btn:active, .chip:active, .rail-btn:active { transform: scale(.96); }
+  .story-ring:active, .bottom-nav a:active { transform: scale(.94); }
+}
+
+/* --- Компактність: стрічка щільніша, картки не роздуті --- */
+.card { margin-bottom: .8rem; }
+.stories-row { padding-bottom: .3rem; }
+
+/* Доступність і економія: скло v23 вимикається так само, як v22. */
+@media (prefers-reduced-transparency: reduce) {
+  @media (max-width: 760px) {
+    .topbar { backdrop-filter: none; -webkit-backdrop-filter: none;
+      background: var(--surface-solid, var(--surface)); }
+  }
+}
+@media (prefers-reduced-data: reduce) {
+  @media (max-width: 760px) {
+    .topbar { backdrop-filter: none; -webkit-backdrop-filter: none;
+      background: color-mix(in srgb, var(--surface-solid) 92%, transparent); }
+  }
+}
+@media (forced-colors: active) {
+  @media (max-width: 760px) {
+    .topbar { border: 1px solid CanvasText; background: Canvas; }
+  }
+  .feed-tabs a.chip.selected, .world-tabs a.chip.chip-active {
+    background: Highlight; color: HighlightText; box-shadow: none; }
+  .hero-people-head h2 { background: none; color: CanvasText; }
+  .story-ring .avatar-mini, .post-head .avatar-mini { box-shadow: none; }
+}
+
+/* =====================================================================
+   Дизайн v24 (вимога власника 2026-12-15: новітньо й трендово;
+   пріоритет — люди/аватари, iOS-відчуття, компактність): scroll-driven
+   анімації CSS (animation-timeline) — карусель людей фокусується на
+   центральній картці, дописи мʼяко входять у кадр при скролі; конічне
+   градієнтне кільце історій; плашка профілю глибше заходить на сцену
+   героя (sheet-відчуття iOS); активна іконка дока піднята; шапка на
+   скролі — щільніше скло. Лише CSS поверх v23 — розмітка, класи й
+   дані без змін; браузери без scroll-timeline лишають статичний
+   вигляд, reduced-motion/transparency/data та forced-colors поважано.
+   ===================================================================== */
+
+/* --- Новітнє: scroll-driven фокус каруселі людей і вхід дописів --- */
+@keyframes v24-hero-focus {
+  0% { transform: scale(.94); opacity: .72; }
+  38%, 62% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(.94); opacity: .72; }
+}
+@keyframes v24-card-in {
+  from { opacity: 0; transform: translateY(16px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .hero-person {
+      animation: v24-hero-focus linear both;
+      animation-timeline: view(inline);
+    }
+    .card.post {
+      animation: v24-card-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+  }
+}
+
+/* --- Історії: конічне градієнтне кільце замість пласких кілець --- */
+.story-ring .avatar-mini {
+  box-sizing: border-box;
+  border: 3px solid transparent;
+  background:
+    linear-gradient(var(--surface-solid, var(--surface)),
+      var(--surface-solid, var(--surface))) padding-box,
+    conic-gradient(from 210deg, var(--dawn), #E86AA8, var(--accent),
+      var(--neon), var(--dawn)) border-box;
+  box-shadow: var(--neon-glow);
+}
+
+/* --- Профіль: плашка-sheet глибше на сцені героя, статистика скляніша --- */
+.profile-head .profile-meta { margin-top: -52px; }
+.profile-head .profile-stats > span {
+  backdrop-filter: blur(12px) saturate(1.6);
+  -webkit-backdrop-filter: blur(12px) saturate(1.6);
+}
+
+/* --- Док: активна іконка піднята й збільшена (iOS-акцент) --- */
+@media (max-width: 760px) {
+  .bottom-nav a[aria-current="page"] .bn-icon {
+    transform: translateY(-2px) scale(1.1);
+  }
+  .bottom-nav .bn-icon { transition: transform .3s var(--spring-snappy); }
+}
+
+/* --- Шапка на скролі: щільніше скло й тінь --- */
+.topbar.scrolled {
+  background: color-mix(in srgb, var(--surface-solid) 82%, transparent);
+  backdrop-filter: blur(28px) saturate(2);
+  -webkit-backdrop-filter: blur(28px) saturate(2);
+  box-shadow: inset 0 1px 0 var(--gloss-line),
+    0 10px 30px rgba(10,6,20,.30);
+}
+
+/* --- Компактність: дописи щільніші, рейка людей без зайвого повітря --- */
+.card.post { margin-bottom: .65rem; }
+.hero-people { margin-bottom: var(--sp-3); }
+
+/* Доступність і економія: scroll-driven і скло v24 вимикаються. */
+@media (prefers-reduced-transparency: reduce) {
+  .topbar.scrolled { backdrop-filter: none; -webkit-backdrop-filter: none;
+    background: var(--surface-solid, var(--surface)); }
+  .profile-head .profile-stats > span {
+    backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .story-ring .avatar-mini { border: 3px solid CanvasText;
+    background: none; box-shadow: none; }
+  .bottom-nav a[aria-current="page"] .bn-icon { transform: none; }
+}
+
+/* =====================================================================
+   Дизайн v25 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   док iOS 26 — підпис лише в активного розділу (док стрункіший),
+   скляний відблиск Liquid Glass поверх дока; поява екранів через
+   @starting-style (найновіший CSS, Baseline 2025) — герої, дописи
+   й док мʼяко піднімаються при першому кадрі; кільце історій повільно
+   обертає градієнт (@property --ring-angle); великі люди — радіус 36px,
+   snap по центру й живе збільшення фото при наведенні; заголовок
+   профілю — iOS Large Title 32px; поле композера саме росте за текстом
+   (field-sizing). Перф: картки людей поза екраном пропускають рендер
+   (content-visibility) у браузерах без scroll-timeline. Лише CSS
+   поверх v24 — розмітка, класи й дані без змін; reduced-motion/
+   transparency/data та forced-colors поважано.
+   ===================================================================== */
+
+/* --- Док: підпис лише в активного, решта — чисті іконки (компактно) --- */
+@media (max-width: 760px) {
+  .bottom-nav { border-radius: 36px; }
+  .bottom-nav a > span:last-child {
+    max-height: 0; opacity: 0; overflow: hidden; line-height: 1.15;
+    transition: max-height .35s var(--spring-snappy),
+      opacity .25s ease;
+  }
+  .bottom-nav a[aria-current="page"] > span:last-child {
+    max-height: 1.2em; opacity: 1;
+  }
+  /* Liquid Glass: мʼякий відблиск зверху дока одним градієнтом. */
+  .bottom-nav {
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,0) 55%),
+      color-mix(in srgb, var(--surface-solid) 68%, transparent);
+  }
+}
+
+/* --- Найновіше: поява при першому кадрі через @starting-style --- */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-person, .card.post { transition: opacity .5s ease, transform .5s var(--spring-gentle, ease); }
+  @starting-style {
+    .hero-person { opacity: 0; transform: translateY(18px) scale(.98); }
+    .card.post { opacity: 0; transform: translateY(12px); }
+    .bottom-nav { opacity: 0; transform: translateY(16px); }
+  }
+  .bottom-nav { transition: opacity .45s ease, transform .45s var(--spring-snappy); }
+}
+
+/* --- Історії: градієнт кільця повільно обертається (@property) --- */
+@property --ring-angle {
+  syntax: "<angle>"; inherits: false; initial-value: 210deg;
+}
+@keyframes v25-ring-spin { to { --ring-angle: 570deg; } }
+@media (prefers-reduced-motion: no-preference) {
+  .story-ring .avatar-mini {
+    background:
+      linear-gradient(var(--surface-solid, var(--surface)),
+        var(--surface-solid, var(--surface))) padding-box,
+      conic-gradient(from var(--ring-angle), var(--dawn), #E86AA8,
+        var(--accent), var(--neon), var(--dawn)) border-box;
+    animation: v25-ring-spin 7s linear infinite;
+  }
+}
+
+/* --- Великі люди: радіус 36, snap по центру, живе фото --- */
+.hero-person { scroll-snap-align: center; }
+.hero-person-photo { border-radius: 36px; }
+.hero-person-photo .person-overlay .author-name { font-size: 22px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hero-person-photo canvas {
+    transition: transform .6s var(--spring-gentle, ease); }
+  .hero-person-photo:hover canvas { transform: scale(1.04); }
+}
+
+/* --- Профіль: імʼя як iOS Large Title --- */
+.profile-head .profile-meta h1 {
+  font-size: 32px; line-height: 38px; letter-spacing: -0.022em;
+}
+
+/* --- Композер: поле саме росте за текстом (field-sizing) --- */
+@supports (field-sizing: content) {
+  textarea { field-sizing: content; max-height: 40vh; resize: none; }
+}
+
+/* --- Перф: люди поза екраном не рендеряться, де немає scroll-timeline --- */
+@supports not (animation-timeline: view()) {
+  .hero-person {
+    content-visibility: auto; contain-intrinsic-size: 320px 430px;
+  }
+}
+
+/* Доступність і економія: нове v25 вимикається чисто. */
+@media (prefers-reduced-motion: reduce) {
+  .story-ring .avatar-mini { animation: none; }
+  .bottom-nav a > span:last-child { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  @media (max-width: 760px) {
+    .bottom-nav { background: var(--surface-solid, var(--surface)); }
+  }
+}
+@media (prefers-reduced-data: reduce) {
+  .story-ring .avatar-mini { animation: none; }
+  .hero-person-photo canvas { transition: none; }
+}
+@media (forced-colors: active) {
+  .hero-person { content-visibility: visible; }
+  .bottom-nav a > span:last-child { max-height: none; opacity: 1; }
 }

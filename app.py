@@ -72,6 +72,30 @@ def static_version() -> str:
     _static_version_cache = (now, version)
     return version
 
+
+_media_probe_cache: dict[str, tuple[float, bool]] = {}
+
+
+def _media_derived_exists(path: Path) -> bool:
+    """Існування похідного медіа (постер/HLS) без stat на кожен рендер:
+    _post_image питав is_file() до 3 разів на кожен відеодопис стрічки,
+    на слабкому диску Railway це десятки системних викликів на сторінку.
+    Позитивний результат кешуємо на 5 с, негативний — на 1 с (постер/HLS
+    зʼявляються асинхронно після обробки, тож довгий негативний кеш
+    ховав би їх); кеш обмежений, витісняється найстаріший запис — як
+    кеші статики/gzip."""
+    key = str(path)
+    now = time.monotonic()
+    hit = _media_probe_cache.get(key)
+    if hit is not None and now - hit[0] < (5.0 if hit[1] else 1.0):
+        return hit[1]
+    exists = path.is_file()
+    if key not in _media_probe_cache:
+        while len(_media_probe_cache) >= 512:
+            _media_probe_cache.pop(next(iter(_media_probe_cache)))
+    _media_probe_cache[key] = (now, exists)
+    return exists
+
 # Єдине місце, де задається робоча назва мережі та теглайн.
 # Orysa — назва, обрана Андрієм 2026-12-14 (раніше робоча ZHYVO);
 # доступність домену й товарного знака ще належить перевірити.
@@ -692,6 +716,13 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("#3b6fd4", "Синій"), ("#d44a8a", "Рожевий"), ("#e8e0cc", "Платиновий"),
         ("#6b3fa0", "Фіолетовий"),
     ],
+    # Колір очей (people-face P2): райдужка — окрема ознака живої людини;
+    # значення — лише колір, застосовується до матеріалу Iris у бандлі.
+    "eye_color": [
+        ("#3b2314", "Карий"), ("#8a5a2b", "Горіховий"),
+        ("#b07a2e", "Бурштиновий"), ("#4a6741", "Зелений"),
+        ("#3f6d8e", "Синій"), ("#7a7f85", "Сірий"),
+    ],
     "top": [
         ("tshirt", "Футболка"), ("hoodie", "Худі"), ("shirt", "Сорочка"),
         ("jacket", "Куртка"), ("sweater", "Светр"), ("blazer", "Піджак"),
@@ -745,6 +776,7 @@ AVATAR_LABELS = {
     "skin_tone": "Тон шкіри",
     "hair_style": "Зачіска",
     "hair_color": "Колір волосся",
+    "eye_color": "Колір очей",
     "top": "Верхній одяг",
     "top_color": "Колір верху",
     "bottoms": "Низ",
@@ -762,6 +794,7 @@ DEFAULT_AVATAR = {
     "skin_tone": "#f1c27d",
     "hair_style": "short",
     "hair_color": "#4a2c14",
+    "eye_color": "#3b2314",
     "top": "tshirt",
     "top_color": "#7b5cd6",
     "bottoms": "jeans",
@@ -849,6 +882,17 @@ BASIC_3D_ITEMS = (
     ("puppy", "Цуценя", "pets", "item-puppy.glb", "#d9b48c", "#ff9e7a"),
     ("car", "Авто", "cars", "item-car.glb", "#7a86a8", "#8b6ff0"),
 )
+# Текстурування базових речей (dir-3d): акцент двотонового фарбування
+# деталей і фініш матеріалу (fabric/fur/matte/gloss) за ключем речі;
+# сама текстура — процедурна в бандлі, нових файлів немає.
+BASIC_3D_FINISH = {
+    "room": ("#b09a7a", "matte"),
+    "sneakers": ("#d64545", "fabric"),
+    "jacket": ("#2e3a52", "fabric"),
+    "dress": ("#8e445e", "fabric"),
+    "puppy": ("#8a5a2b", "fur"),
+    "car": ("#22252a", "gloss"),
+}
 def market_category(field: str, rarity: str = "") -> str:
     if field == "scene":
         return "rooms"
@@ -863,6 +907,27 @@ STARTER_ITEMS = [
     for field in ITEM_FIELDS
     for value, rarity in ITEM_RARITY[field].items() if rarity == "common"
 ]
+
+# Реферальні набори (dir-growth P0-2): фіксований прозорий набір обом
+# сторонам — жодної випадковості, жодних монет, жодного спаму контактам.
+# Лише дорослі: для неповнолітніх економічних механік немає взагалі.
+REFERRAL_SET = [("accessory", "glasses"), ("scene", "sunset")]
+REFERRAL_REWARD_CAP = 20  # стеля винагород одному запрошувачу (антиферма)
+
+
+def referral_code_for(conn: sqlite3.Connection, user_id: int) -> str:
+    """Особистий код запрошення користувача; створюється на вимогу."""
+    row = conn.execute(
+        "SELECT code FROM referral_codes WHERE user_id = ?",
+        (user_id,)).fetchone()
+    if row:
+        return row[0]
+    code = "ORF-" + secrets.token_urlsafe(6).replace("-", "").replace("_", "")[:8].upper()
+    conn.execute(
+        "INSERT INTO referral_codes (user_id, code, created_at)"
+        " VALUES (?, ?, ?)", (user_id, code, now_iso()))
+    conn.commit()
+    return code
 
 
 # Шаблони слотів посадки 3D-продуктів брендів (помічник №15): скан/фото
@@ -1611,7 +1676,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     actor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL CHECK (kind IN ('like', 'comment', 'follow', 'message', 'mention', 'repost', 'gift', 'duet', 'collab', 'watch', 'offer')),
+    kind TEXT NOT NULL CHECK (kind IN ('like', 'comment', 'follow', 'message', 'mention', 'repost', 'gift', 'duet', 'collab', 'watch', 'offer', 'referral')),
     post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE,
     message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL,
@@ -2102,6 +2167,18 @@ CREATE TABLE IF NOT EXISTS beta_invites (
     revoked_at TEXT,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS referral_codes (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    code TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS referrals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    referrer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    referred_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    rewarded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS beta_applications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -2387,7 +2464,7 @@ def init_db(db_path: str) -> None:
         notif_sql = conn.execute(
             "SELECT sql FROM sqlite_master WHERE type = 'table'"
             " AND name = 'notifications'").fetchone()
-        if notif_sql and "'offer'" not in notif_sql[0]:
+        if notif_sql and "'referral'" not in notif_sql[0]:
             conn.executescript("""
                 ALTER TABLE notifications RENAME TO notifications_old;
                 CREATE TABLE notifications (
@@ -2395,7 +2472,7 @@ def init_db(db_path: str) -> None:
                     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     actor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     kind TEXT NOT NULL CHECK (kind IN
-                        ('like', 'comment', 'follow', 'message', 'mention', 'repost', 'gift', 'duet', 'collab', 'watch', 'offer')),
+                        ('like', 'comment', 'follow', 'message', 'mention', 'repost', 'gift', 'duet', 'collab', 'watch', 'offer', 'referral')),
                     post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE,
                     message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE,
                     created_at TEXT NOT NULL,
@@ -3096,6 +3173,30 @@ def coin_balance(conn: sqlite3.Connection, user_id: int) -> int:
     return row[0] if row else 0
 
 
+def fee_share(price: int, percent: int) -> int:
+    """Комісія/роялті у відсотках від ціни: округлення ВНИЗ.
+
+    Єдине правило округлення грошей (dir-money P0-2): відсоткові
+    відрахування платформі й третім особам округлюються вниз, а весь
+    залишок дістається отримувачу (автору/продавцю/власнику), тож
+    сума часток завжди дорівнює ціні — жодна монета не губиться
+    й не створюється округленням.
+    """
+    return price * percent // 100
+
+
+def recipient_split(price: int, commission_percent: int) -> tuple[int, int]:
+    """(частка отримувача, комісія) — отримувач тримає залишок."""
+    platform_share = fee_share(price, commission_percent)
+    return price - platform_share, platform_share
+
+
+def creator_share(price: int, percent: int = CREATOR_SHARE_PERCENT) -> int:
+    """Частка автора у відсотках, округлена ВГОРУ на його користь
+    (тотожно recipient_split(price, 100 - percent)[0])."""
+    return -(-price * percent // 100)
+
+
 def pay_split(conn: sqlite3.Connection, buyer_id: int, recipient_id: int,
               price: int, stream: str, ref_id: int,
               commission_percent: int = 10) -> tuple[int, int]:
@@ -3112,8 +3213,8 @@ def pay_split(conn: sqlite3.Connection, buyer_id: int, recipient_id: int,
     if recipient is None or recipient["age_band"] != "18+" \
             or recipient["is_ai"]:
         raise _RaceLost
-    platform_share = price * commission_percent // 100
-    recipient_share = price - platform_share
+    recipient_share, platform_share = recipient_split(
+        price, commission_percent)
     cursor = conn.execute(
         "UPDATE wallets SET balance = balance - ?"
         " WHERE user_id = ? AND balance >= ?",
@@ -3929,6 +4030,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/wallet": self.page_wallet,
             "/rules": self.page_rules,
             "/beta": self.page_beta,
+            "/referrals": self.page_referrals,
             "/trust": self.page_trust,
             "/help": self.page_help,
             "/pricing": self.page_pricing,
@@ -4717,8 +4819,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 if packed is None:
                     packed = gzip.compress(body, compresslevel=6)
                     with self._static_lock:
-                        if len(self._gzip_cache) > 32:
-                            self._gzip_cache.clear()
+                        # Витісняємо лише найстаріший запис (порядок
+                        # вставлення dict), а не весь кеш: clear() на
+                        # кожному 33-му ключі давав сплески повторного
+                        # gzip великих бандлів на слабкому CPU Railway.
+                        while len(self._gzip_cache) >= 32:
+                            self._gzip_cache.pop(next(iter(self._gzip_cache)))
                         self._gzip_cache[key] = packed
                 body = packed
             else:
@@ -5141,7 +5247,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 </main>
 <footer class="footer">{esc(APP_NAME)} · {t("tagline")} ·
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
-<a href="/pricing">{self._p('Ціни')}</a> · <a href="/beta">{self._p('Бета')}</a></footer>
+<a href="/pricing">{self._p('Ціни')}</a> · <a href="/beta">{self._p('Бета')}</a> · <a href="/referrals">{self._p('Запрошення')}</a></footer>
 {bottom_nav}
 <script src="/static/app.js?v={static_version()}" defer></script>
 </body>
@@ -5207,15 +5313,24 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not posts:
                 return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
             viewer_id = viewer["id"] if viewer else 0
+            # Найновіші 500 у хронологічному порядку — той самий
+            # підзапит, що й у каналі спільноти: прямий ASC LIMIT 500
+            # назавжди заморожував сторінку на перших 500 коментарях
+            # і нові не зʼявлялися ніколи. Відповідь завжди новіша
+            # за корінь, тож корінь у вибірці ⇒ відповідь теж у ній.
             rows = conn.execute(
                 """
-                SELECT c.*, u.username, u.display_name, u.avatar_config, u.is_ai
-                FROM comments c JOIN users u ON u.id = c.author_id
-                WHERE c.post_id = ?
-                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
-                      (b.blocker_id = ? AND b.blocked_id = c.author_id)
-                      OR (b.blocker_id = c.author_id AND b.blocked_id = ?))
-                ORDER BY c.id ASC LIMIT 500
+                SELECT * FROM (
+                    SELECT c.*, u.username, u.display_name,
+                           u.avatar_config, u.is_ai
+                    FROM comments c JOIN users u ON u.id = c.author_id
+                    WHERE c.post_id = ?
+                      AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                          (b.blocker_id = ? AND b.blocked_id = c.author_id)
+                          OR (b.blocker_id = c.author_id
+                              AND b.blocked_id = ?))
+                    ORDER BY c.id DESC LIMIT 500
+                ) ORDER BY id ASC
                 """, (post_id, viewer_id, viewer_id)).fetchall()
         def comment_html(r, depth=0):
             reply_form = ""
@@ -5635,9 +5750,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         except (KeyError, IndexError):
             media_kind = "image"
         if media_kind == "video":
+            # preload="none" і поза Watch: стрічка/профіль/пошук із
+            # багатьма відеодописами не мають тягнути метадані кожного
+            # відео до взаємодії — як дует-оригінал, історії й голосові.
             attrs = ('controls muted loop playsinline preload="none"'
                      ' data-autoplay-video'
-                     if autoplay else 'controls preload="metadata"')
+                     if autoplay else 'controls preload="none"')
             try:
                 captions = post["captions"]
             except (KeyError, IndexError):
@@ -5656,12 +5774,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             stem = image_name.rsplit(".", 1)[0]
             upload = Path(self.upload_dir)
             poster = (f' poster="/media/{stem}.poster.jpg"'
-                      if (upload / f"{stem}.poster.jpg").is_file() else "")
+                      if _media_derived_exists(
+                          upload / f"{stem}.poster.jpg") else "")
             hls_name = ("master.m3u8"
-                        if (upload / f"{stem}-hls" / "master.m3u8").is_file()
+                        if _media_derived_exists(
+                            upload / f"{stem}-hls" / "master.m3u8")
                         else "index.m3u8")
             hls = (f' data-hls="/media/{stem}-hls/{hls_name}"'
-                   if (upload / f"{stem}-hls" / hls_name).is_file()
+                   if _media_derived_exists(
+                       upload / f"{stem}-hls" / hls_name)
                    else "")
             graph = self._edit_graph(post)
             edit_attrs = ""
@@ -6387,8 +6508,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 # Обмеження кешу: статика невелика, але моделі .glb
                 # не тримаємо всі в пам'яті процесу.
                 if len(data) <= 2 * 1024 * 1024:
-                    if len(self._static_cache) > 64:
-                        self._static_cache.clear()
+                    # Як у gzip-кеші: витіснення найстарішого замість
+                    # повного clear(), щоб не перечитувати й не
+                    # перехешовувати всю статику одним запитом.
+                    while len(self._static_cache) >= 64:
+                        self._static_cache.pop(
+                            next(iter(self._static_cache)))
                     self._static_cache[cache_key] = (
                         stat.st_mtime_ns, stat.st_size, etag, data)
         # Версіонований URL (?v=mtime+розмір) ніколи не змінює вміст:
@@ -6728,6 +6853,24 @@ class SocialHandler(BaseHTTPRequestHandler):
                 GROUP BY u.id ORDER BY MAX(s.created_at) DESC LIMIT 30
                 """, (now_iso(), _vid, _vid, _vid, _vid, _vid, _vid,
                       _vid, _vid)).fetchall()
+            hero_people = []
+            if page == 1:
+                vis_sql, vis_params = self._people_visibility(viewer)
+                hero_people = conn.execute(
+                    f"""
+                    SELECT u.id, u.username, u.display_name, u.bio,
+                           u.avatar_config, u.is_ai,
+                           u.follower_count AS follower_count,
+                           EXISTS(SELECT 1 FROM follows f
+                                  WHERE f.follower_id = ?
+                                    AND f.following_id = u.id)
+                               AS is_following
+                    FROM users u
+                    WHERE u.id <> ?
+                      AND {vis_sql}
+                    ORDER BY follower_count DESC, u.id DESC
+                    LIMIT 8
+                    """, (_vid, _vid, *vis_params)).fetchall()
             rails = self._home_rails(conn, viewer) if page == 1 else ""
         has_next = len(posts) > per_page
         posts = posts[:per_page]
@@ -6863,7 +7006,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <span>{t("your_story")}</span>
                 <input type="file" name="image" required
                        accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
-                       onchange="this.form.submit()">
+                       data-autosubmit-form>
               </label>
             </form>
             {story_items}
@@ -6872,8 +7015,39 @@ class SocialHandler(BaseHTTPRequestHandler):
         elif story_items:
             stories_row = (f'<section class="card stories-row" aria-label="{t("stories")}">'
                            f'<div class="stories-list">{story_items}</div></section>')
-        body = (heading + tabs + stories_row + rails + composer if viewer
-                else composer + heading + stories_row + rails)
+        hero_people_html = ""
+        if hero_people:
+            hp_cards = ""
+            for p in hero_people:
+                bio_html = (f'<span class="person-bio">{esc(p["bio"])}</span>'
+                            if p["bio"] else "")
+                hp_cards += (
+                    f'<article class="hero-person">'
+                    f'<a class="hero-person-photo hue-{sum(p["username"].encode()) % 6}"'
+                    f' href="/profile/{quote(p["username"])}"'
+                    f' aria-label="{esc(p["display_name"])}">'
+                    f'<canvas width="432" height="540"'
+                    f' data-avatar-poster="{esc(json.dumps(avatar_config_of(p)))}"'
+                    f' data-initials="{esc(initials(p["display_name"], p["username"]))}"'
+                    f' aria-hidden="true"></canvas>'
+                    f'<span class="person-overlay">'
+                    f'<span class="author-name">{esc(p["display_name"])}</span>'
+                    f'{self._ai_badge(p)}'
+                    f'<span class="person-sub">@{esc(p["username"])} · '
+                    f'{p["follower_count"]} '
+                    f'{plural_uk(p["follower_count"], ("підписник", "підписники", "підписників"))}</span>'
+                    f'{bio_html}</span></a>'
+                    f'{self._follow_button(viewer, p, bool(p["is_following"]))}'
+                    f'</article>')
+            hero_people_html = (
+                f'<section class="hero-people" aria-label="{self._p("Люди")}">'
+                f'<div class="hero-people-head"><h2>{self._p("Люди")}</h2>'
+                f'<a href="/people">{self._p("Усі")}</a></div>'
+                f'<div class="hero-people-rail">{hp_cards}</div></section>')
+        body = (heading + hero_people_html + tabs + stories_row + rails
+                + composer if viewer
+                else composer + heading + hero_people_html + stories_row
+                + rails)
         self._send_html(self._page(i18n.translate("feed", lang),
                                    body + cards + pager, viewer))
 
@@ -6889,9 +7063,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 values.get("acquisition_source")
                 or self.query.get("source", [""])[0]
                 or self.query.get("utm_source", [""])[0])
+            ref_code = (values.get("ref")
+                        or self.query.get("ref", [""])[0]).strip()[:32]
             extra_fields = f"""
               <input type="hidden" name="acquisition_source"
                      value="{esc(acquisition_source)}">
+              <input type="hidden" name="ref" value="{esc(ref_code)}">
               <label>{t("display_name_label")}
                 <input type="text" name="display_name" maxlength="{LIMITS["display_name"]}" required
                        value="{esc(values.get("display_name", ""))}" autocomplete="name">
@@ -7108,7 +7285,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <canvas class="avatar-3d slide-3d" width="432" height="504"
                         data-avatar-poster="{esc(json.dumps(avatar_config_of(post)))}"
                         data-initials="{esc(initials(post["display_name"], post["username"]))}"
-                        aria-label="3D-аватар: {esc(post["display_name"])}"></canvas>
+                        role="img" aria-label="3D-аватар: {esc(post["display_name"])}"></canvas>
               </div>
               {self._post_image(post, autoplay=True)}
               <div class="slide-info">
@@ -8035,7 +8212,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                if adult else "")
             + (f' · квиток {icon("coin", "icon coin-inline")} {e["price_coins"]} '
                f'(організатор отримає '
-               f'{e["price_coins"] - e["price_coins"] * 10 // 100})'
+               f'{recipient_split(e["price_coins"], 10)[0]})'
                + (f'<form method="post" class="inline-form" '
                   f'action="/city/events/{e["id"]}/ticket">'
                   f'<input type="hidden" name="csrf_token" '
@@ -8510,7 +8687,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT c.*, (SELECT COUNT(*) FROM channel_messages cm"
                 " WHERE cm.channel_id = c.id) AS message_count"
                 " FROM group_channels c WHERE c.group_id = ?"
-                " ORDER BY c.id ASC", (group["id"],)).fetchall()
+                " ORDER BY c.id ASC LIMIT 100", (group["id"],)).fetchall()
             viewer_id = viewer["id"] if viewer else 0
             self._finalize_due_contests(conn)
             events = [] if not group["my_role"] else conn.execute(
@@ -8541,7 +8718,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                         WHERE ce.event_id IN ({ph})
                         ORDER BY vote_count DESC, ce.id ASC
                         """, [viewer_id] + event_ids).fetchall():
-                    entries_by_event.setdefault(row["event_id"], []).append(row)
+                    # Стеля 50 на подію, як у «Битви образів»: запит
+                    # іде за голосами, тож лишаються найсильніші роботи,
+                    # а сторінка спільноти не росте безмежно.
+                    bucket = entries_by_event.setdefault(row["event_id"], [])
+                    if len(bucket) < 50:
+                        bucket.append(row)
         has_next = len(posts) > per_page
         posts = posts[:per_page]
         my_role = group["my_role"]
@@ -8716,7 +8898,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "SELECT u.id, u.username, u.display_name"
                     " FROM group_join_requests r"
                     " JOIN users u ON u.id = r.user_id"
-                    " WHERE r.group_id = ? ORDER BY r.created_at",
+                    " WHERE r.group_id = ? ORDER BY r.created_at LIMIT 100",
                     (group["id"],)).fetchall()
             request_items = "".join(f"""
               <p>{esc(r['display_name'])} (@{esc(r['username'])})
@@ -8869,7 +9051,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (channel_id, viewer["id"])).fetchone() is not None)
             if not has_access:
                 price = channel["price_coins"]
-                owner_share = price - price * 10 // 100
+                owner_share = recipient_split(price, 10)[0]
                 content = f"""
                 <p><a href="/groups/{quote(slug)}">← {esc(group["name"])}</a></p>
                 <h1># {esc(channel["name"])}</h1>
@@ -8888,10 +9070,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                 </section>"""
                 return self._send_html(
                     self._page(channel["name"], content, viewer))
+            # Найновіші 100 у хронологічному порядку — той самий
+            # підзапит, що й у DM: прямий ASC LIMIT 100 назавжди
+            # заморожував канал на першій сотні повідомлень.
             messages = conn.execute(
                 "SELECT cm.*, u.username, u.display_name, u.avatar_config"
-                " FROM channel_messages cm JOIN users u ON u.id = cm.author_id"
-                " WHERE cm.channel_id = ? ORDER BY cm.id ASC LIMIT 100",
+                " FROM (SELECT * FROM channel_messages"
+                "       WHERE channel_id = ?"
+                "       ORDER BY id DESC LIMIT 100) cm"
+                " JOIN users u ON u.id = cm.author_id"
+                " ORDER BY cm.id ASC",
                 (channel_id,)).fetchall()
             active_call = conn.execute(
                 "SELECT r.id, COUNT(p.user_id) AS participants"
@@ -9233,7 +9421,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         </nav>
         <section class="card profile-head" id="world-room">
           <div class="profile-avatar world-room">
-            <canvas class="avatar-3d" width="360" height="420"
+            <canvas class="avatar-3d" width="432" height="540"
                     data-avatar-3d="{avatar_config_json}" data-avatar-hero="1"
                     role="img" aria-label="3D-аватар користувача {esc(profile["display_name"])}"></canvas>
             <p class="muted avatar-hint">Перетягніть, щоб обернути аватар</p>
@@ -9302,7 +9490,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 + "".join(
                     f'<option value="{key}">{item["emoji"]} {esc(item["label"])}'
                     f' — {item["price"]} (автору '
-                    f'{-(-item["price"] * CREATOR_SHARE_PERCENT // 100)})</option>'
+                    f'{creator_share(item["price"])})</option>'
                     for key, item in GIFT_CATALOG.items()
                     if item["rarity"] == rarity)
                 + "</optgroup>"
@@ -9394,11 +9582,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT field, value, source FROM inventory"
                 " WHERE user_id = ? ORDER BY acquired_at DESC LIMIT 60",
                 (uid,)).fetchall()
+            # Та сама стеля 60, що й у гардероба вище: колекціонер може
+            # мати сотні екземплярів, а вітрина профілю — одна сітка.
             limited = conn.execute(
                 "SELECT i.serial, e.title, e.edition_size"
                 " FROM edition_items i"
                 " JOIN limited_editions e ON e.id = i.edition_id"
-                " WHERE i.owner_id = ? ORDER BY i.acquired_at DESC",
+                " WHERE i.owner_id = ? ORDER BY i.acquired_at DESC"
+                " LIMIT 60",
                 (uid,)).fetchall()
             contest_votes = conn.execute(
                 "SELECT COUNT(*) FROM contest_votes v"
@@ -10005,7 +10196,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                   <button type="submit" class="btn btn-secondary">{self._p('Видалити вміст')}</button>
                 </form>"""
             items.append(f"""
-            <section class="card">
+            <section class="card mod-card">
               <p><strong>Скарга #{report["id"]}</strong> від
                  @{esc(report["reporter_name"])} на {target}</p>
               <p class="muted">Категорія: {esc(REPORT_CATEGORIES.get(report["category"], (report["category"], 0))[0])}
@@ -10035,13 +10226,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             appeals = conn.execute(
                 "SELECT a.*, u.username FROM appeals a"
                 " JOIN users u ON u.id = a.user_id"
-                " WHERE a.status = 'open' ORDER BY a.id ASC").fetchall()
+                " WHERE a.status = 'open' ORDER BY a.id ASC"
+                " LIMIT 100").fetchall()
             held_posts = conn.execute(
                 "SELECT p.id, p.body, p.held_reason, u.username FROM posts p"
                 " JOIN users u ON u.id = p.author_id"
                 " WHERE p.held = 1 ORDER BY p.id ASC LIMIT 50").fetchall()
         appeals_html = "".join(
-            f'<section class="card"><p><strong>Апеляція #{a["id"]}</strong>'
+            f'<section class="card mod-card"><p><strong>Апеляція #{a["id"]}</strong>'
             f' від @{esc(a["username"])}: {esc(a["body"])}</p>'
             + "".join(
                 f'<form method="post" class="inline-form" '
@@ -10054,7 +10246,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                    ("uphold", "Лишити в силі")))
             + "</section>" for a in appeals)
         held_html = "".join(
-            f'<section class="card"><p>{icon("shield")} На модерації: допис'
+            f'<section class="card mod-card"><p>{icon("shield")} На модерації: допис'
             f' @{esc(h["username"])}: {esc(h["body"][:200])}'
             f'<br><span class="muted">{esc(h["held_reason"])}</span></p></section>'
             for h in held_posts)
@@ -10328,7 +10520,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         <section class="card welcome-step">
           <h2>{self._p('1. Створіть свій образ')}</h2>
           <canvas class="avatar-3d" width="300" height="350"
-                  data-avatar-3d="{config_json}" data-avatar-hero="1" aria-label="Ваш 3D-аватар"></canvas>
+                  data-avatar-3d="{config_json}" data-avatar-hero="1" role="img" aria-label="Ваш 3D-аватар"></canvas>
           <p><a class="btn btn-primary" href="/avatar">{self._p('Відкрити гардероб')}</a></p>
           <p class="muted">Стартовий набір уже ваш. Рідкісніші речі
              відкриваються з ящиків за активність.</p>
@@ -10381,12 +10573,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT fr.id, u.username, u.display_name"
                 " FROM follow_requests fr"
                 " JOIN users u ON u.id = fr.requester_id"
-                " WHERE fr.target_id = ? ORDER BY fr.created_at",
+                " WHERE fr.target_id = ? ORDER BY fr.created_at LIMIT 100",
                 (viewer["id"],)).fetchall()
             close_friends = conn.execute(
                 "SELECT u.username, u.display_name FROM close_friends cf"
                 " JOIN users u ON u.id = cf.friend_id WHERE cf.owner_id = ?"
-                " ORDER BY cf.created_at", (viewer["id"],)).fetchall()
+                " ORDER BY cf.created_at LIMIT 100", (viewer["id"],)).fetchall()
             following_people = conn.execute(
                 "SELECT u.username, u.display_name FROM follows f"
                 " JOIN users u ON u.id = f.following_id"
@@ -10403,7 +10595,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             sessions = conn.execute(
                 "SELECT token_hash, created_at, last_seen_at, user_agent"
                 " FROM sessions WHERE user_id = ? AND expires_at > ?"
-                " ORDER BY last_seen_at DESC",
+                " ORDER BY last_seen_at DESC LIMIT 50",
                 (viewer["id"], now_iso())).fetchall()
         current_hash = _token_hash(self._session_cookie_value() or "")
         session_items = "".join(
@@ -11458,7 +11650,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             </div>
             <div id="look-video-box" hidden>
               <video id="look-video-preview" class="look-video-preview"
-                     controls playsinline></video>
+                     controls playsinline
+                     aria-label="{self._p('Відео образу')}"></video>
               <button type="button" class="btn btn-primary btn-block"
                       id="look-video-publish" data-testid="look-video-publish">
                 {self._p('Опублікувати відео образу')}</button>
@@ -11536,7 +11729,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <li>Доступно лише повнолітнім.</li>
           </ul>
           <canvas id="photo3d-preview" class="avatar-3d avatar-3d-large" width="360"
-                  height="420" data-testid="photo3d-preview"
+                  height="420" data-testid="photo3d-preview" role="img"
                   aria-label="Попередній перегляд вашого 3D-аватара"></canvas>
           <div class="form">
             <label><input type="checkbox" id="photo3d-consent"
@@ -11771,6 +11964,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               {f'''
               <div class="studio-export">
                 <video class="studio-export-source" preload="metadata"
+                       aria-hidden="true"
                        src="/media/{esc(post["image_name"])}"
                        data-trim-start="{esc(graph.get("trim_start", 0))}"
                        data-trim-end="{esc(graph.get("trim_end", 0))}"
@@ -11924,7 +12118,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     # застосовуються. Ідентичність (тіло, тон шкіри, форма обличчя)
     # чужий образ ніколи не змінює.
 
-    LOOK_IDENTITY_FIELDS = ("body", "skin_tone")
+    LOOK_IDENTITY_FIELDS = ("body", "skin_tone", "eye_color")
 
     def _look_card(self, viewer, look, own: bool) -> str:
         config = validate_avatar_config(
@@ -12480,7 +12674,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             cards.append(
                 f'<section class="card game-card">'
                 f'<canvas class="avatar-3d" width="300" height="350" '
-                f'data-avatar-3d="{cfg}" data-avatar-hero="1"></canvas>'
+                f'data-avatar-3d="{cfg}" data-avatar-hero="1" '
+                f'aria-hidden="true"></canvas>'
                 f'<p><strong>{esc(e["display_name"])}</strong> '
                 f'@{esc(e["username"])} · {e["votes"]} голосів</p>{vote}</section>')
         leader_html = "".join(
@@ -12680,14 +12875,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p><a class="btn btn-primary" href="/avatar">До гардероба</a></p>
             </section>"""
             return self._send_html(self._page("AR-примірка", content, viewer))
-        content = """
+        content = f"""
         <section class="card tryon-card">
           <h1>AR-примірка</h1>
           <p class="muted">Кадр ніколи не покидає ваш телефон: камера працює
           лише локально, без запису, біометрії й надсилання на сервер.</p>
           <div class="tryon-stage">
-            <video id="tryon-video" playsinline muted></video>
-            <canvas id="tryon-overlay" width="720" height="960"></canvas>
+            <video id="tryon-video" playsinline muted
+                   aria-label="{self._p('Відео з камери для AR-примірки')}"></video>
+            <canvas id="tryon-overlay" width="720" height="960"
+                    aria-hidden="true"></canvas>
           </div>
           <div class="tryon-controls">
             <label>Річ <select id="tryon-item">
@@ -12744,7 +12941,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                        "mention": "notify_mentions", "repost": "notify_likes",
                        "gift": "notify_follows", "duet": "notify_likes",
                        "collab": "notify_mentions",
-                       "watch": "notify_follows", "offer": "notify_follows"}[kind]
+                       "watch": "notify_follows", "offer": "notify_follows",
+                       "referral": "notify_follows"}[kind]
         pref = conn.execute(
             f"SELECT {pref_column} AS enabled FROM user_prefs WHERE user_id = ?",
             (recipient_id,)).fetchone()
@@ -12864,11 +13062,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             "collab": "запросив(ла) вас до співавторства або прийняв(ла) його",
             "watch": "виставив(ла) на продаж річ, за якою ви стежите",
             "offer": "надіслав(ла) пропозицію ціни на маркетплейсі",
+            "referral": "зареєструвався(лася) за вашим запрошенням — ви обоє отримали набір",
         }
         icons = {"like": "heart", "comment": "comment", "follow": "person",
                  "message": "comment", "mention": "sparkles",
                  "repost": "repost", "gift": "gift", "duet": "play",
-                 "collab": "users", "watch": "eye", "offer": "coin"}
+                 "collab": "users", "watch": "eye", "offer": "coin",
+                 "referral": "gift"}
         # Бандлінг P2: однакові дії на один допис за день — одним рядком
         # «Анна і ще N людей вподобали ваш допис».
         bundled: list = []
@@ -13138,7 +13338,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             if message["voice_name"]:
                 seconds = int(message["voice_seconds"] or 0)
                 voice_html = (
-                    f'<p><audio controls preload="metadata"'
+                    # preload="none": історія до 100 повідомлень не має
+                    # тягнути метадані кожного голосового при відкритті
+                    # чату — тривалість і так надрукована поруч сервером.
+                    f'<p><audio controls preload="none"'
+                    f' aria-label="Голосове повідомлення"'
                     f' src="/voice/{message["id"]}"></audio>'
                     f' <span class="muted">{seconds // 60}:{seconds % 60:02d}'
                     f'</span></p>')
@@ -15990,7 +16194,41 @@ class SocialHandler(BaseHTTPRequestHandler):
                     if used.rowcount != 1:
                         conn.rollback()
                         return fail("Код запрошення вже вичерпаний.")
-                grant_items(conn, cursor.lastrowid, STARTER_ITEMS, "starter")
+                new_user_id = cursor.lastrowid
+                grant_items(conn, new_user_id, STARTER_ITEMS, "starter")
+                # Реферал (dir-growth P0-2): фіксований набір обом,
+                # лише коли обидві сторони дорослі й запрошувач ще не
+                # досяг стелі винагород; код чужий/неіснуючий — тиша.
+                ref = str(data.get("ref") or "").strip()[:32]
+                if ref and age_band == "18+":
+                    ref_row = conn.execute(
+                        "SELECT user_id FROM referral_codes WHERE code = ?",
+                        (ref,)).fetchone()
+                    if ref_row and ref_row[0] != new_user_id:
+                        referrer = conn.execute(
+                            "SELECT age_band, is_assistant FROM users"
+                            " WHERE id = ?", (ref_row[0],)).fetchone()
+                        rewarded_count = conn.execute(
+                            "SELECT COUNT(*) FROM referrals"
+                            " WHERE referrer_id = ? AND rewarded = 1",
+                            (ref_row[0],)).fetchone()[0]
+                        rewarded = 1 if (
+                            referrer is not None
+                            and referrer["age_band"] == "18+"
+                            and not referrer["is_assistant"]
+                            and rewarded_count < REFERRAL_REWARD_CAP) else 0
+                        conn.execute(
+                            "INSERT OR IGNORE INTO referrals"
+                            " (referrer_id, referred_id, rewarded, created_at)"
+                            " VALUES (?, ?, ?, ?)",
+                            (ref_row[0], new_user_id, rewarded, now_iso()))
+                        if rewarded:
+                            grant_items(conn, ref_row[0], REFERRAL_SET,
+                                        "referral")
+                            grant_items(conn, new_user_id, REFERRAL_SET,
+                                        "referral")
+                            self._notify(conn, ref_row[0], new_user_id,
+                                         "referral")
                 record_event(conn, cursor.lastrowid, "account_created",
                              {"age_band": age_band,
                               "source": acquisition_source},
@@ -17404,7 +17642,7 @@ class SocialHandler(BaseHTTPRequestHandler):
              реєстрації. Не забере — річ повернеться вам.</p>
           <input type="text" readonly value="{esc(url)}"
                  aria-label="Посилання-подарунок"
-                 onclick="this.select()">
+                 data-select-on-click>
           <p><a class="btn btn-primary" href="{esc(url)}">
              {self._p('Відкрити подарунок')}</a>
              <a class="btn" href="/collections">{self._p('Колекції')}</a></p>
@@ -17556,13 +17794,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                     author["age_band"] != "18+" and viewer is None)):
                 return self._error("Історії недоступні.",
                                    HTTPStatus.FORBIDDEN)
+            # Найновіші 50 історій у хронологічному порядку: раніше
+            # запит не мав жодної стелі (кожна історія — окрема картка
+            # з медіа), хоча сусідні списки обмежені всюди.
             stories = conn.execute(
-                "SELECT * FROM stories WHERE user_id = ? AND expires_at > ?"
+                "SELECT * FROM (SELECT * FROM stories"
+                " WHERE user_id = ? AND expires_at > ?"
                 " AND ((audience = 'public' AND ? = 1) OR user_id = ?"
                 " OR (EXISTS(SELECT 1 FROM close_friends cf"
                 " WHERE cf.owner_id = stories.user_id AND cf.friend_id = ?)"
                 " AND ? = 1))"
-                " ORDER BY created_at ASC",
+                " ORDER BY id DESC LIMIT 50)"
+                " ORDER BY created_at ASC, id ASC",
                 (author["id"], now_iso(), 1 if public_ok else 0,
                  viewer_id, viewer_id, 1 if age_ok else 0)).fetchall()
         items = []
@@ -17577,13 +17820,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                             'controls preload="none" muted loop playsinline')
                     media = (f'<video class="post-image post-video" '
                              f'src="/media/{story["image_name"]}" '
+                             f'aria-label="Відеоісторія користувача '
+                             f'{esc(author["display_name"])}" '
                              f'{play}></video>')
                 else:
+                    # Як і з відео вище: пріоритет — лише першій історії.
+                    # Усі фото з fetchpriority="high" змагалися за канал
+                    # і гальмували перший екран; решта — lazy/low.
+                    prio = ('fetchpriority="high"' if story_index == 0
+                            else 'loading="lazy" fetchpriority="low"')
                     media = (f'<img class="post-image" '
                              f'src="/media/{story["image_name"]}" '
                              f'alt="Історія користувача {esc(author["display_name"])}"'
                              f'{self._dims_attr(story)} '
-                             'decoding="async" fetchpriority="high">')
+                             f'decoding="async" {prio}>')
             delete = ""
             if viewer is not None and viewer["id"] == author["id"]:
                 delete = f"""
@@ -17920,7 +18170,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "INSERT INTO animated_gifts (sender_id, recipient_id,"
                     " gift_key, message, created_at) VALUES (?, ?, ?, ?, ?)",
                     (user["id"], recipient["id"], gift_key, message, now_iso()))
-                author_share = -(-price * CREATOR_SHARE_PERCENT // 100)
+                author_share = creator_share(price)
                 conn.execute(
                     "INSERT INTO gift_ledger (sender_id, recipient_id,"
                     " gift_key, coins, author_share, platform_share,"
@@ -19042,8 +19292,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         <h1>{icon('phone')} {esc(target["display_name"])}</h1>
         <section class="card call-card" data-call-target="{esc(target["username"])}">
           <div class="call-stage">
-            <video id="call-remote" autoplay playsinline></video>
-            <video id="call-local" autoplay playsinline muted></video>
+            <video id="call-remote" autoplay playsinline
+                   aria-label="{self._p('Відео співрозмовника')}"></video>
+            <video id="call-local" autoplay playsinline muted
+                   aria-label="{self._p('Ваше відео')}"></video>
             <canvas class="avatar-3d" width="300" height="360"
               data-avatar-3d="{esc(json.dumps(avatar_config_of(target)))}" data-avatar-hero="1"
               role="img" aria-label="Аватар співрозмовника"></canvas>
@@ -20107,7 +20359,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     if row["status"] == "scheduled"
                     else f"{icon('pen')} {self._p('Чернетка')}")
             cards.append(f"""
-            <article class="card">
+            <article class="card draft-card">
               <p class="muted">{when}</p>
               <p>{esc(row['body'][:300])}</p>
               <form method="post" action="/posts/{row['id']}/publish"
@@ -21612,12 +21864,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 # Комісія первинного дропу: бренди 15%, UGC 20%.
                 commission_rate = (15 if edition["creator_type"] == "brand"
                                    else 20)
-                creator_share = -(-edition["price_coins"]
-                                  * (100 - commission_rate) // 100)
+                creator_share = recipient_split(
+                    edition["price_coins"], commission_rate)[0]
                 community_coins = 0
                 if edition["group_id"] and edition["community_share_percent"]:
-                    community_coins = (creator_share
-                                       * edition["community_share_percent"] // 100)
+                    community_coins = fee_share(
+                        creator_share, edition["community_share_percent"])
                     owner = conn.execute(
                         "SELECT g.owner_id FROM groups g"
                         " JOIN users u ON u.id = g.owner_id"
@@ -21755,8 +22007,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Купівля недоступна.", HTTPStatus.FORBIDDEN)
         price = listing["price_coins"]
-        royalty = price * listing["royalty_percent"] // 100
-        commission = price * 5 // 100  # Orysa 5%, округлення на користь продавця
+        royalty = fee_share(price, listing["royalty_percent"])
+        commission = fee_share(price, 5)  # Orysa 5%, округлення на користь продавця
         seller_share = price - royalty - commission
         try:
             with immediate(conn):
@@ -22098,8 +22350,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Пропозиція недоступна.",
                                HTTPStatus.BAD_REQUEST)
-        royalty = final_price * offer["royalty_percent"] // 100
-        commission = final_price * 5 // 100
+        royalty = fee_share(final_price, offer["royalty_percent"])
+        commission = fee_share(final_price, 5)
         seller_share = final_price - royalty - commission
         try:
             with immediate(conn):
@@ -22535,11 +22787,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (item_id,)).fetchone()
             if item is None:
                 return self._error("Річ не знайдено.", HTTPStatus.NOT_FOUND)
+            # Історія росте з кожним перепродажем безмежно: показуємо
+            # найновіші 100 записів, порядок лишаємо хронологічним
+            # (той самий прийом підзапиту, що й у DM/каналі спільноти).
             history = conn.execute(
-                "SELECT h.kind, h.price_coins, h.created_at,"
-                " t.username AS to_name FROM ownership_history h"
+                "SELECT * FROM (SELECT h.id, h.kind, h.price_coins,"
+                " h.created_at, t.username AS to_name"
+                " FROM ownership_history h"
                 " JOIN users t ON t.id = h.to_user_id"
-                " WHERE h.item_id = ? ORDER BY h.id", (item_id,)).fetchall()
+                " WHERE h.item_id = ? ORDER BY h.id DESC LIMIT 100)"
+                " ORDER BY id ASC", (item_id,)).fetchall()
         rows = "".join(
             f'<li>{esc(h["kind"])} → @{esc(h["to_name"])} · '
             f'{icon("coin", "icon coin-inline")} {h["price_coins"]} · {esc(format_datetime(h["created_at"]))}</li>'
@@ -23389,7 +23646,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<div class="item-card basic3d-card">'
             f'<div class="item-stage basic3d-stage">'
             f'<canvas class="basic3d-canvas" width="480" height="480" '
-            f'data-item-3d="{esc(json.dumps({"src": "/static/models/" + fname, "color": color, "rim": rim}))}" '
+            f'data-item-3d="{esc(json.dumps({"src": "/static/models/" + fname, "color": color, "rim": rim, "accent": BASIC_3D_FINISH[_key][0], "finish": BASIC_3D_FINISH[_key][1]}))}" '
             f'role="img" aria-label="{esc(self._p(label))} — 3D"></canvas>'
             f'<span class="rarity-tag rarity-common">'
             f'{self._p("3D-форма · базова · для всіх")}</span></div>'
@@ -23526,6 +23783,40 @@ class SocialHandler(BaseHTTPRequestHandler):
              вебі ціна в межах країни однакова.</p>
         </section>"""
         self._send_html(self._page("Ціни й монетизація", content, viewer))
+
+    def page_referrals(self) -> None:
+        """Запрошення друзів (dir-growth P0-2): особисте посилання,
+        фіксований косметичний набір обом сторонам, без випадковості,
+        монет і розсилок контактам. Лише для дорослих."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._redirect("/login")
+            if viewer["age_band"] != "18+":
+                return self._send_html(self._page(
+                    self._p("Запрошення"), f"""
+        <section class="card">
+          <h1>{self._p('Запроси друга')}</h1>
+          <p>{self._p('Запрошення з подарунками доступні лише дорослим '
+                      'користувачам.')}</p>
+        </section>""", viewer))
+            code = referral_code_for(conn, viewer["id"])
+            invited, rewarded = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(rewarded), 0) FROM referrals"
+                " WHERE referrer_id = ?", (viewer["id"],)).fetchone()
+        link = f"/register?ref={code}"
+        content = f"""
+        <section class="card">
+          <h1>{self._p('Запроси друга')}</h1>
+          <p>{self._p('Поділися своїм посиланням. Коли друг зареєструється '
+                      'за ним, ви обоє отримаєте однаковий фіксований набір: '
+                      'окуляри й сцену «Захід». Без випадковості, без монет, '
+                      'без таймерів.')}</p>
+          <p><code>{esc(link)}</code></p>
+          <p class="muted">{self._p('Запрошено друзів')}: {invited} ·
+          {self._p('Наборів видано')}: {rewarded} / {REFERRAL_REWARD_CAP}</p>
+        </section>"""
+        self._send_html(self._page(self._p("Запрошення"), content, viewer))
 
     def page_beta(self) -> None:
         """Закрита бета (№65): заявка, інвайт, фідбек, бейдж тестера.
@@ -23922,8 +24213,32 @@ class SocialHandler(BaseHTTPRequestHandler):
             ai_posts = conn.execute(
                 "SELECT COUNT(*) FROM posts WHERE ai_generated = 1"
                 " AND created_at >= ?", (since,)).fetchone()[0]
+            # Медіанний час рішення за скаргами (dir-moderation P0-2):
+            # навантаження й швидкість модерації — публічний агрегат.
+            decision_hours = sorted(
+                r[0] for r in conn.execute(
+                    "SELECT (julianday(resolved_at)"
+                    " - julianday(created_at)) * 24 FROM reports"
+                    " WHERE created_at >= ? AND status = 'resolved'"
+                    " AND resolved_at IS NOT NULL", (since,)).fetchall()
+                if r[0] is not None and r[0] >= 0)
         def shown(n: int) -> str:
             return str(n) if n >= 10 else "менше 10"
+        if len(decision_hours) >= 10:
+            mid = len(decision_hours) // 2
+            median_h = (decision_hours[mid] if len(decision_hours) % 2
+                        else (decision_hours[mid - 1]
+                              + decision_hours[mid]) / 2)
+            median_min = round(median_h * 60)
+            if median_min < 120:
+                decision_text = f"{max(1, median_min)} хв"
+            elif median_h < 48:
+                decision_text = f"{median_h:.1f} год"
+            else:
+                decision_text = f"{median_h / 24:.1f} доби"
+        else:
+            # Той самий поріг приватності, що й для лічильників.
+            decision_text = "ще недостатньо даних"
         category_rows = "".join(
             f"<li>{esc(REPORT_CATEGORIES.get(r['category'], (r['category'], 0))[0])}: "
             f"{shown(r['c'])}</li>" for r in by_category)
@@ -23938,6 +24253,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <ul>
             <li>Скарг подано: {shown(reports_total)}</li>
             <li>Скарг розглянуто: {shown(reports_resolved)}</li>
+            <li>Медіанний час рішення за скаргою: {decision_text}</li>
             <li>Апеляцій: {shown(appeals_total)}, з них задоволено:
                 {shown(appeals_overturned)}</li>
             <li>Дописів із позначкою ШІ: {shown(ai_posts)}</li>
