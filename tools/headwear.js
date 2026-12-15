@@ -65,6 +65,36 @@ export function makeHeadwear(kind, color) {
       add(new THREE.SphereGeometry(0.003,12,8),trim,edge,0.008,0.019);
     }
     line([[-0.009,0.008,0.017],[0,0.011,0.019],[0.009,0.008,0.017]],0.002,trim);
+  } else if (kind === 'earrings' || kind === 'necklace') {
+    // Coordinates are in metres relative to the eye line, as for glasses.
+    shell.roughness = 0.19;
+    shell.metalness = 0.22;
+    shell.flatShading = true;
+    const pendant = (x, y, z, radius) => {
+      const gem = add(new THREE.IcosahedronGeometry(radius, 0), shell, x, y, z);
+      gem.scale.set(1, 1.48, 0.65);
+      const bezel = add(new THREE.TorusGeometry(radius, 0.0016, 8, 32), trim, x, y, z);
+      bezel.scale.y = 1.48;
+      add(new THREE.TorusGeometry(0.0036, 0.0013, 8, 16), trim,
+        x, y + radius * 1.48 + 0.0036, z);
+    };
+    if (kind === 'earrings') {
+      for (const side of sides) {
+        const x = side * 0.081;
+        add(new THREE.SphereGeometry(0.006, 16, 10), trim, x, -0.039, -0.067);
+        add(new THREE.SphereGeometry(0.0045, 12, 8), shell, x, -0.039, -0.063);
+        pendant(x, -0.065, -0.067, 0.0105);
+      }
+    } else {
+      // Only the front arc is visible. The ends curve back around the neck.
+      line([[-0.067,-0.081,-0.052],[-0.056,-0.105,-0.010],
+        [-0.032,-0.121,0.015],[0,-0.130,0.023],[0.032,-0.121,0.015],
+        [0.056,-0.105,-0.010],[0.067,-0.081,-0.052]], 0.0021, trim);
+      for (const side of sides) {
+        add(new THREE.SphereGeometry(0.004, 12, 8), trim, side * 0.032, -0.121, 0.015);
+      }
+      pendant(0, -0.155, 0.023, 0.0125);
+    }
   } else if (kind === 'cap') {
     const thread = finish(0xffe2b6,0.78);
     const crown = add(new THREE.SphereGeometry(1,48,24,0,2*Math.PI,0,Math.PI/2),
