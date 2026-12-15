@@ -49,6 +49,7 @@ PHRASES_EN: dict[str, str] = {
     "Знайдіть своїх людей і напишіть першим.": "Find your people and say hello first.",
     "Знайти людей": "Find people",
     "Відео образу": "Look video",
+    "Відео з камери для AR-примірки": "Camera video for AR try-on",
     "Груповий чат": "Group chat",
     "Групові чати": "Group chats",
     "Дуєт": "Duet",

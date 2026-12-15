@@ -6,6 +6,10 @@
 """
 
 DESCRIPTIONS_EN: dict[str, str] = {
+    "Запрошення з подарунками доступні лише дорослим користувачам.":
+        "Gift invites are available to adult users only.",
+    "Поділися своїм посиланням. Коли друг зареєструється за ним, ви обоє отримаєте однаковий фіксований набір: окуляри й сцену «Захід». Без випадковості, без монет, без таймерів.":
+        "Share your link. When a friend signs up through it, you both receive the same fixed set: glasses and the “Sunset” scene. No randomness, no coins, no timers.",
     "Чесно й прозоро: платять за красу, зручність і підтримку авторів — без платного гемблінгу, продажу випадковості та pay-to-win. Гроші не дають бусту у стрічці.":
         "Honest and transparent: people pay for beauty, convenience and supporting creators — no paid gambling, no selling randomness, no pay-to-win. Money never boosts you in the feed.",
     "Платна доріжка косметики за прогрес місій. Увесь вміст видно наперед, прогрес не згорає після сезону — можна доробити пізніше. Жодних випадкових нагород.":

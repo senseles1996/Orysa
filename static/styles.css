@@ -739,7 +739,7 @@ input[type="date"], select, textarea {
   border-radius: var(--r-l) var(--r-l) 0 0; padding: 1.1rem; }
 .wardrobe-group legend { font-size: .92rem; color: var(--muted);
   text-transform: uppercase; letter-spacing: .05em; }
-.swatch { width: 36px; height: 36px; }
+.swatch { width: 44px; height: 44px; }
 .chip.locked { opacity: .5; }
 
 /* Редизайн етап 8: вітрини речей, не стіни тексту */
@@ -874,8 +874,43 @@ summary { min-height: 44px; }
   :focus-visible { outline: 3px solid Highlight; }
 }
 /* Довгі стрічки: браузер не рендерить картки поза екраном. */
-.card.post, .event-card, .item-card {
+.card.post, .event-card, .item-card, .story-card {
   content-visibility: auto; contain-intrinsic-size: auto 420px; }
+/* Довгі списки рядків: коментарі під дописом і рядки людей
+   (діалоги/сповіщення/підписники — до 100 на сторінку) теж не
+   рендеряться поза екраном; auto зберігає реальну висоту після
+   першого рендера, тож скролбар і переходи за якорем стабільні. */
+.comment, .person {
+  content-visibility: auto; contain-intrinsic-size: auto 72px; }
+/* Історія дзвінків (до 50 однорідних рядків) — той самий прийом. */
+.call-history-row {
+  content-visibility: auto; contain-intrinsic-size: auto 64px; }
+/* Черга модерації: до 100 карток скарг із ~7 формами кожна плюс
+   апеляції й held-дописи — поза екраном не рендеряться. Клас лише
+   для цієї черги: загальний .card чіпати не можна (форми/якорі). */
+.mod-card {
+  content-visibility: auto; contain-intrinsic-size: auto 180px; }
+/* Чернетки автора (/drafts): запит без LIMIT, кожна картка з двома
+   формами — той самий прийом окремим класом, загальний .card не чіпано. */
+.draft-card {
+  content-visibility: auto; contain-intrinsic-size: auto 180px; }
+/* Пропозиції ціни маркетплейсу: до 30 однорідних рядків, у кожного
+   до трьох форм дій — поза екраном не рендеряться. */
+.offer-row {
+  content-visibility: auto; contain-intrinsic-size: auto 64px; }
+/* Студія образів (/looks): до 50 своїх + 50 публічних карток образів
+   (кожна з canvas і рейкою речей) — поза екраном не рендеряться;
+   загальний .card не чіпано, як і в попередніх проходах. */
+.look-card {
+  content-visibility: auto; contain-intrinsic-size: auto 320px; }
+/* Роботи конкурсів спільноти: до 50 на подію × до 20 подій на сторінці,
+   кожна з canvas аватара й формою голосування — поза екраном не
+   рендеряться, як картки образів вище. */
+.contest-entry {
+  content-visibility: auto; contain-intrinsic-size: auto 180px; }
+/* Голосове повідомлення: нативний <audio> (~300px) ширший за
+   бульбашку (max-width 75%) — на 320px екрані переповнював її. */
+.bubble audio { display: block; width: 100%; max-width: 260px; }
 /* Полірування: виділення, скролбар, натискання, друк. */
 ::selection { background: var(--accent-strong); color: #fff; }
 html { scrollbar-color: var(--accent) transparent; scrollbar-width: thin; }
@@ -1058,7 +1093,9 @@ a.btn:hover { text-decoration: none; }
   background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 999px; box-shadow: var(--shadow); z-index: 15; }
 .reaction-btn { border: none; background: none; font-size: 22px;
-  padding: 6px 8px; border-radius: 999px; cursor: pointer; color: var(--text); }
+  padding: 6px 8px; border-radius: 999px; cursor: pointer; color: var(--text);
+  min-width: 44px; min-height: 44px; display: inline-flex;
+  align-items: center; justify-content: center; }
 .reaction-btn.mine { background: rgba(157,107,255,.25); }
 .reaction-btn span { font-size: var(--fs-caption); font-weight: 700; }
 .share-menu-body { position: absolute; bottom: calc(100% + 6px);
@@ -1281,7 +1318,7 @@ body.watch-page .pager { position: fixed; bottom: 84px; right: var(--sp-3);
 .story-ring { display: flex; flex-direction: column; align-items: center; }
 .composer-cam { margin-inline-start: auto; }
 .post-meta details.post-menu > summary { font-size: var(--fs-secondary);
-  color: var(--muted); font-weight: 600; min-height: 36px; gap: 6px; }
+  color: var(--muted); font-weight: 600; min-height: 44px; gap: 6px; }
 .post-meta details.post-menu > summary .icon { width: 18px; height: 18px; }
 body.watch-page .watch-tabs { flex-wrap: nowrap; gap: 1rem;
   padding: 2px 16px; max-width: 94vw; }
@@ -1308,7 +1345,7 @@ body.watch-page .watch-tabs { flex-wrap: nowrap; gap: 1rem;
 .back-link a { text-decoration: none; font-weight: 600; }
 .voice-form { gap: var(--sp-2); flex-wrap: wrap; }
 .btn-voice { padding: .5rem .9rem; font-size: var(--fs-secondary);
-  min-height: 40px; display: inline-flex; align-items: center; gap: 7px; }
+  min-height: 44px; display: inline-flex; align-items: center; gap: 7px; }
 .btn-voice .icon { width: 18px; height: 18px; color: var(--neon); }
 .message-form input[type="text"] { flex: 1; border-radius: 999px;
   padding: .65rem 1rem; }
@@ -1320,7 +1357,7 @@ body.watch-page .watch-tabs { flex-wrap: nowrap; gap: 1rem;
 .slide-info { background: none; padding: 0; }
 body.watch-page .watch-tabs { background: rgba(18,16,26,.32);
   padding: 0 14px; }
-body.watch-page .watch-tabs a.chip { font-size: 15px; min-height: 40px; }
+body.watch-page .watch-tabs a.chip { font-size: 15px; min-height: 44px; }
 .slide-3d { object-position: center 12%; }
 
 /* Discover (референс Андрія): люди великими фото-картками */
@@ -1357,7 +1394,7 @@ body.watch-page .watch-tabs a.chip { font-size: 15px; min-height: 40px; }
   border-bottom: 1px solid var(--border); margin-bottom: var(--sp-4); }
 .world-tabs::-webkit-scrollbar { display: none; }
 .world-tabs a.chip { white-space: nowrap; flex: none; font-size: 15px;
-  min-height: 40px; display: inline-flex; align-items: center; }
+  min-height: 44px; display: inline-flex; align-items: center; }
 .world-room { position: relative; border-radius: var(--r-scene);
   padding: var(--sp-4) var(--sp-3) var(--sp-3);
   background:
@@ -2745,4 +2782,82 @@ body { font-size: 1.0625rem; line-height: 1.47; }
   .post { transition: transform .3s var(--spring-snappy), box-shadow .3s ease; }
   .post.longpress-active { transform: scale(.985);
     box-shadow: 0 10px 34px rgba(10, 6, 24, .22); }
+}
+
+/* =====================================================================
+   Дизайн v21 (вимога власника 2026-12-14, референс glossy purple-neon):
+   головний екран починається з ВЕЛИКИХ людей — картки 4:5 на більшу
+   частину екрана з неоновим сяйвом і скляним підписом; профіль —
+   герой-аватар на всю ширину сцени, імʼя й статистика — скляною
+   плашкою поверх кімнати. Помітно з першого погляду, не мікроправки.
+   ===================================================================== */
+
+/* --- Головний екран: великі люди угорі --- */
+.hero-people { margin: var(--sp-1) 0 var(--sp-4); }
+.hero-people-head { display: flex; align-items: baseline;
+  justify-content: space-between; margin-bottom: var(--sp-2); }
+.hero-people-head h2 { margin: 0; }
+.hero-people-rail { display: flex; gap: var(--sp-3); overflow-x: auto;
+  scroll-snap-type: x mandatory; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  padding: var(--sp-1) 2px var(--sp-3); }
+.hero-people-rail::-webkit-scrollbar { display: none; }
+.hero-person { flex: 0 0 min(76vw, 276px); scroll-snap-align: start;
+  display: flex; flex-direction: column; gap: var(--sp-2);
+  content-visibility: auto; contain-intrinsic-size: auto 400px; }
+.hero-person-photo { position: relative; isolation: isolate;
+  display: block; border-radius: 26px; overflow: hidden;
+  aspect-ratio: 4/5; background: #241C33;
+  border: 1px solid var(--neon-edge);
+  box-shadow: var(--neon-glow), 0 18px 42px rgba(10,6,20,.5); }
+.hero-person-photo:hover { text-decoration: none; }
+.hero-person-photo::before { content: ""; position: absolute; inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(120% 90% at 20% 0%, rgba(255,158,122,.55), transparent 55%),
+    radial-gradient(120% 100% at 85% 15%, rgba(139,111,240,.65), transparent 60%),
+    linear-gradient(165deg, #241b3d, #12101a 70%); }
+.hero-person-photo.hue-1::before { filter: hue-rotate(35deg); }
+.hero-person-photo.hue-2::before { filter: hue-rotate(75deg); }
+.hero-person-photo.hue-3::before { filter: hue-rotate(130deg); }
+.hero-person-photo.hue-4::before { filter: hue-rotate(200deg); }
+.hero-person-photo.hue-5::before { filter: hue-rotate(285deg); }
+.hero-person-photo canvas { width: 100%; height: 100%; display: block;
+  object-fit: cover; object-position: center 12%; }
+.hero-person-photo::after { content: ""; position: absolute;
+  inset: auto 0 0 0; height: 56%;
+  background: linear-gradient(transparent, rgba(10,6,18,.9)); }
+.hero-person-photo .person-overlay .author-name { font-size: 19px; }
+.hero-person .btn { width: 100%; text-align: center; }
+@media (min-width: 900px) {
+  .hero-person { flex-basis: 252px; }
+}
+
+/* --- Профіль: герой-сцена на всю ширину + скляна плашка --- */
+.profile-head { flex-direction: column; align-items: stretch;
+  flex-wrap: nowrap; }
+.profile-head .world-room { width: 100%; max-width: 640px; }
+.world-room .avatar-3d { width: min(432px, 86vw); }
+.profile-head .profile-meta { position: relative; z-index: 4;
+  margin: -36px auto 0; width: min(94%, 540px); text-align: center;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4); border-radius: 24px;
+  border: 1px solid var(--neon-edge);
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow: var(--neon-glow), 0 16px 40px rgba(10,6,20,.4); }
+.profile-head .profile-meta h1 { font-size: 1.8rem; margin: 0 0 2px; }
+.profile-head .profile-stats { justify-content: center;
+  gap: var(--sp-2); margin-top: var(--sp-2); }
+.profile-head .profile-stats > span {
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: 4px 14px;
+  background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.profile-head .profile-actions { display: flex; justify-content: center;
+  gap: var(--sp-2); flex-wrap: wrap; width: 100%;
+  margin-top: var(--sp-3); }
+@media (forced-colors: active) {
+  .hero-person-photo, .profile-head .profile-meta {
+    border: 1px solid CanvasText; }
+  .profile-head .profile-meta { background: Canvas; }
 }

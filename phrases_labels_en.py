@@ -6,6 +6,12 @@
 """
 
 LABELS_EN: dict[str, str] = {
+    "Відео співрозмовника": "Call partner's video",
+    "Ваше відео": "Your video",
+    "Запрошення": "Invites",
+    "Запроси друга": "Invite a friend",
+    "Запрошено друзів": "Friends invited",
+    "Наборів видано": "Sets granted",
     "Базові 3D-речі": "Basic 3D items",
     "3D-форма · базова · для всіх": "3D shape · basic · for everyone",
     "Покрути пальцем · рідкісні версії — за активність":
@@ -128,6 +134,7 @@ LABELS_EN: dict[str, str] = {
     "Тон шкіри": "Skin tone",
     "Зачіска": "Hairstyle",
     "Колір волосся": "Hair color",
+    "Колір очей": "Eye color",
     "Верхній одяг": "Top",
     "Колір верху": "Top color",
     "Низ": "Bottoms",
@@ -428,6 +435,7 @@ LABELS_EN: dict[str, str] = {
     "Поки порожньо.": "Nothing here yet.",
     "Порожньо.": "Empty.",
     # Плейсхолдери й aria-label
+    "Голосове повідомлення": "Voice message",
     "Пошук спільнот": "Search communities",
     "Текст повідомлення": "Message text",
     "Повідомлення (необов'язково)": "Message (optional)",
