@@ -6,7 +6,7 @@
   --border: rgba(247,243,238,.09);
   --accent: #8B6FF0; --accent-strong: #7555E8; --dawn: #FF9E7A;
   --primary: var(--accent); --primary-2: var(--dawn);
-    --danger: #FF6B81; --focus: #B79CFF; --link: #FF9E7A;
+    --danger: #FF6B81; --focus: #B79CFF; --link: #D4B5FF;
   --gradient: linear-gradient(120deg,#8B6FF0,#E86AA8 55%,#FF9E7A);
   --gradient-strong: var(--accent-strong);
   --gradient-dawn: var(--gradient);
@@ -3801,7 +3801,6 @@ body { font-optical-sizing: auto; }
     --muted: #b8b2ca;
     --accent: #ac81ff;
     --accent-strong: #6931db;
-    --link: #d4b5ff;
     --focus: #e7bdff;
     --ambient-dawn: rgba(107, 44, 216, .12);
     --ambient-violet: rgba(110, 57, 213, .23);
