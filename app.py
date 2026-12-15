@@ -7397,13 +7397,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             return cached[1]
         # Свіжі агрегати читаємо як є; якщо їх ще немає або вони
         # старші за годину — перераховуємо один раз (далі це робить
-        # офлайн-скрипт за розкладом, а не кожен запит).
+        # офлайн-скрипт за розкладом, а не кожен запит). Свіжість —
+        # лише за часом: новий допис НЕ знецінює агрегати (раніше
+        # умова «computed_at новіший за найновіший допис» майже
+        # ніколи не виконувалась, і GET платив повним перерахунком).
         fresh = conn.execute(
             "SELECT COUNT(*) FROM trend_aggregates"
             " WHERE computed_at >= datetime('now', '-1 hour')"
-            " AND computed_at > COALESCE((SELECT MAX(created_at)"
-            "  FROM posts WHERE status = 'published' AND held = 0),"
-            "  computed_at)").fetchone()[0]
+        ).fetchone()[0]
         if not fresh:
             self.refresh_trend_aggregates(conn)
         rows = [dict(row) for row in conn.execute(
