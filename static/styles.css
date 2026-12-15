@@ -4043,3 +4043,67 @@ body:has(.item-viewer[open]) { overflow: hidden; }
   .btn-primary { box-shadow: none; }
   .bottom-nav a[aria-current="page"] { background: Highlight; }
 }
+
+/* =====================================================================
+   Дизайн v32 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   пошук — скляна пігулка останньої iOS (blur 14px / saturate 1.6,
+   внутрішня кромка, текст 17px — без авто-зуму iOS при фокусі,
+   неонова тінь фокусу); згорнутий композер — та сама скляна пігулка;
+   міні-аватари людей — чітке кільце й мʼяка тінь замість пласкої
+   рамки; імʼя на картках людей Discover/Live — вага 700, підпис —
+   табличні цифри; виділення тексту — неонове, дотик без сірого
+   спалаху (-webkit-tap-highlight-color); сітка Discover компактніша
+   (sp-4 → sp-3). Лише CSS поверх v31 — розмітка, класи й дані без
+   змін; reduced-transparency знімає нове скло, forced-colors —
+   неон виділення й тіні.
+   ===================================================================== */
+
+/* --- Дотик і виділення: чисто, як в iOS --- */
+html { -webkit-tap-highlight-color: transparent; }
+::selection { background: color-mix(in srgb, var(--neon) 38%, transparent); }
+
+/* --- Пошук: скляна пігулка iOS --- */
+.search-form input[type="search"] {
+  background: color-mix(in srgb, var(--surface-solid) 74%, transparent);
+  backdrop-filter: blur(14px) saturate(1.6);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: 1.0625rem; padding: .65rem 1.1rem;
+}
+.search-form input[type="search"]:focus {
+  box-shadow: inset 0 0 0 1px var(--neon),
+    0 6px 20px color-mix(in srgb, var(--neon) 28%, transparent);
+  outline: none;
+}
+
+/* --- Композер: згорнутий — скляна пігулка --- */
+.composer-collapsed { border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-solid) 74%, transparent);
+  backdrop-filter: blur(14px) saturate(1.6);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+}
+
+/* --- Люди: чітке кільце міні-аватарів --- */
+.avatar-mini { box-shadow: inset 0 0 0 1px rgba(255,255,255,.08),
+  0 2px 10px rgba(10,6,20,.25); }
+
+/* --- Картки людей: імʼя й табличний підпис --- */
+.person-overlay .author-name { font-weight: 700; font-size: 17px; }
+.person-overlay .person-sub { font-variant-numeric: tabular-nums; }
+
+/* --- Discover: компактніша сітка --- */
+.discover-grid { margin-top: var(--sp-3); }
+
+/* Доступність і економія: нове v32 вимикається чисто. */
+@media (prefers-reduced-transparency: reduce) {
+  .search-form input[type="search"], .composer-collapsed {
+    background: var(--surface-solid); backdrop-filter: none;
+    -webkit-backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  ::selection { background: Highlight; color: HighlightText; }
+  .avatar-mini { box-shadow: none; }
+  .search-form input[type="search"]:focus { box-shadow: none;
+    outline: 2px solid Highlight; }
+}
