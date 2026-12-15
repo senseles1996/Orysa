@@ -18,7 +18,7 @@ const T = (document.documentElement &&
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
-  chatActions: "Дії з повідомленням", chatReply: "Відповісти", chatTyping: "Друкує…", newMessages: "Нові повідомлення",
+  chatActions: "Дії з повідомленням", chatReply: "Відповісти", chatOriginal: "Перейти до повідомлення", chatTyping: "Друкує…", newMessages: "Нові повідомлення",
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте розмову перед повтором.",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
@@ -70,7 +70,7 @@ const T = (document.documentElement &&
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
-  chatActions: "Message actions", chatReply: "Reply", chatTyping: "Typing…", newMessages: "New messages",
+  chatActions: "Message actions", chatReply: "Reply", chatOriginal: "Go to original message", chatTyping: "Typing…", newMessages: "New messages",
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the conversation before retrying.",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
@@ -3653,10 +3653,40 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     const content = row?.querySelector(".bubble > p");
     return content?.querySelector("audio") ? T.voiceNote : content?.textContent.slice(0, 120);
   }
+  function messageRow(id, batch) {
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    const key = "msg-" + id;
+    const row = batch?.getElementById(key) || document.getElementById(key);
+    return row?.matches(".bubble-row") && (box.contains(row) || batch?.contains(row)) ? row : null;
+  }
+  function linkQuote(container, original, label) {
+    if (!original) {
+      container.textContent = label;
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = "#" + original.id;
+    link.textContent = label;
+    link.setAttribute("aria-label", T.chatOriginal + " · " + label);
+    link.addEventListener("click", event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+      event.preventDefault();
+      original.tabIndex = -1;
+      original.focus({preventScroll: true});
+      original.scrollIntoView({block: "center", behavior: reduced?.matches ? "instant" : "smooth"});
+    });
+    container.replaceChildren(link);
+  }
+  // Server-rendered history can opt in without matching ambiguous text.
+  for (const block of box.querySelectorAll(".bubble-quote[data-reply-to]")) {
+    const original = messageRow(Number(block.dataset.replyTo));
+    if (original) linkQuote(block, original, block.textContent);
+  }
   function selectReply(id, focus = true) {
     reply.value = id;
     preview.hidden = !id;
-    quote.textContent = id ? T.chatReply + " · " + (excerpt(document.getElementById("msg-" + id)) || "#" + id) : "";
+    const original = messageRow(Number(id));
+    linkQuote(quote, original, id ? T.chatReply + " · " + (excerpt(original) || "#" + id) : "");
     const url = new URL(location.href);
     if (id) url.searchParams.set("reply", id);
     else url.searchParams.delete("reply");
@@ -3716,13 +3746,17 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     resetDrag();
     if (activate && !send.disabled) answerRow(row);
   });
-  function addQuote(row, id) {
-    if (!sentQuotes.has(id)) return;
+  function addQuote(row, id, replyId, batch) {
+    const target = sentQuotes.get(id) ?? replyId;
+    sentQuotes.delete(id);
+    if (!Number.isSafeInteger(target) || target >= id || row.querySelector(".bubble-quote")) return;
+    const original = messageRow(target, batch);
+    const label = excerpt(original);
+    if (!label) return;
     const block = document.createElement("blockquote");
     block.className = "bubble-quote";
-    block.textContent = sentQuotes.get(id);
+    linkQuote(block, original, label);
     row.querySelector(".bubble").prepend(block);
-    sentQuotes.delete(id);
   }
   let unseen = 0;
   function nearLatest() {
@@ -3756,7 +3790,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     clearTimeout(timer);
     if (live && !document.hidden) timer = setTimeout(tick, ms);
   }
-  function makeRow(m) {
+  function makeRow(m, batch) {
     const row = document.createElement("div");
     row.className = "bubble-row bubble-new" + (m.mine ? " mine" : "");
     row.id = "msg-" + m.id;
@@ -3787,7 +3821,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     answer.textContent = T.chatReply;
     bubble.append(p, time, answer);
     row.append(bubble);
-    addQuote(row, m.id);
+    addQuote(row, m.id, m.reply_to_id, batch);
     return row;
   }
   function receive(data) {
@@ -3798,7 +3832,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (!Number.isSafeInteger(m.id) || m.id <= last) continue;
       last = m.id;
       if (document.getElementById("msg-" + m.id)) continue;
-      batch.append(makeRow(m));
+      batch.append(makeRow(m, batch));
       if (!m.mine) incoming++;
     }
     const head = document.querySelector(".conversation-head");
@@ -3859,7 +3893,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     status.textContent = "";
     try {
       const target = reply.value;
-      const snippet = target && excerpt(document.getElementById("msg-" + target));
+      const original = messageRow(Number(target));
       const result = await postJson(path, {body, reply_to: target});
       if (!result.ok || !result.id) throw new Error(T.requestError);
       if (input.value === body) {
@@ -3867,8 +3901,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
         saveDraft();
       }
       if (target) {
-        if (snippet) {
-          sentQuotes.set(result.id, snippet);
+        if (original) {
+          sentQuotes.set(result.id, Number(target));
           const existing = document.getElementById("msg-" + result.id);
           if (existing) addQuote(existing, result.id);
         }

@@ -71,7 +71,7 @@ def test_chat(port):
         for width in (320, 390):
             page.set_viewport_size({"width": width, "height": 780})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        original = page.get_by_text("Сукня чи худі?", exact=True)
+        original = page.locator(".bubble > p", has_text="Сукня чи худі?")
         original.scroll_into_view_if_needed()
         text.fill("Обираю худі")
         preview = page.locator(".chat-reply")
@@ -87,6 +87,9 @@ def test_chat(port):
             page.set_viewport_size({"width":width, "height":780})
             expect(preview).to_contain_text("Сукня чи худі?")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        preview.get_by_role("link").click()
+        expect(original.locator("xpath=../..")).to_be_focused()
+        expect(text).to_have_value("Обираю худі")
         preview.locator("button").click()
         expect(preview).to_be_hidden()
         expect(text).to_have_value("Обираю худі")
@@ -101,9 +104,39 @@ def test_chat(port):
         expect(preview).to_be_hidden()
         expect(page.locator(".mine .bubble-quote")).to_have_text("Сукня чи худі?")
         assert page.evaluate("window.originalDocument")
+        page.locator(".mine .bubble-quote a").press("Enter")
+        expect(row).to_be_focused()
+        expect(original).to_be_in_viewport()
         assert "reply=" not in page.url
         page.reload()
         expect(page.locator(".mine .bubble-quote")).to_have_text("Сукня чи худі?")
+        original_id = row.get_attribute("id").split("-")[1]
+        def history_with_id(route):
+            response = route.fetch()
+            html = response.text().replace('class="bubble-quote"',
+                f'class="bubble-quote" data-reply-to="{original_id}"')
+            route.fulfill(response=response, body=html)
+        page.route(path, history_with_id, times=1)
+        page.reload()
+        page.locator(".mine .bubble-quote a").click()
+        expect(row).to_be_focused()
+        # Simulate an additive poll API field. The current server omits it.
+        last = int(page.locator(".conversation").get_attribute("data-last-id"))
+        batch = [
+            {"id": last+1, "body": "Повтор"},
+            {"id": last+2, "body": "Повтор"},
+            {"id": last+3, "body": "Другий", "reply_to_id": last+2},
+            {"id": last+4, "body": "Відсутній", "reply_to_id": 0},
+            {"id": last+5, "body": "Попередній", "reply_to_id": last},
+            {"id": last+6, "body": "Некоректний", "reply_to_id": "1"},
+        ]
+        page.route(path + "/poll?*", lambda r: r.fulfill(json={"messages": batch}), times=1)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.locator(f"#msg-{last+3} .bubble-quote a").click()
+        expect(page.locator(f"#msg-{last+2}")).to_be_focused()
+        expect(page.locator(f"#msg-{last+5} .bubble-quote")).to_have_text("Обираю худі")
+        for offset in (4, 6):
+            expect(page.locator(f"#msg-{last+offset} .bubble-quote")).to_have_count(0)
         page.goto(path + "?q=худі")
         count = page.locator(".bubble-row").count()
         assert b.post_json("/messages/lilia_demo", {"body": "Інша тема"})[0] == 201
