@@ -326,6 +326,7 @@ function confirmSheet(message) {
     dlg.className = "confirm-sheet";
     const text = document.createElement("p");
     text.textContent = message;
+    dlg.setAttribute("aria-label", message);
     const row = document.createElement("div");
     row.className = "confirm-sheet-row";
     const cancel = document.createElement("button");
@@ -345,26 +346,50 @@ function confirmSheet(message) {
   });
 }
 document.querySelectorAll("form[data-confirm]").forEach((form) => {
-  form.addEventListener("submit", (event) => {
-    if (form.dataset.confirmed) return;
+  let pending = false;
+  let replay = false;
+  form.addEventListener("submit", async (event) => {
+    if (replay || event.defaultPrevented) return;
     event.preventDefault();
-    confirmSheet(form.dataset.confirm).then((yes) => {
-      if (yes) { form.dataset.confirmed = "1"; form.requestSubmit(); }
-    });
+    // Лише підтверджена дія має дійти до інших обробників форми.
+    event.stopImmediatePropagation();
+    if (pending || form.dataset.submitting) return;
+    pending = true;
+    const button = event.submitter;
+    try {
+      if (!await confirmSheet(form.dataset.confirm) || !form.isConnected) return;
+      if (button && (button.form !== form || button.disabled)) return;
+      replay = true;
+      form.requestSubmit(button || undefined);
+    } finally {
+      replay = false;
+      pending = false;
+    }
   });
 });
-/* Подвійний дотик не списує двічі: після першого submit форма зайнята,
-   кнопка вимкнена до відповіді сервера (навігація все одно перезавантажить). */
+/* Блокуємо повторну відправку одразу. Даємо браузеру спочатку
+   зчитати ім’я та значення кнопки, а AJAX-обробникам — скасувати перехід. */
 document.querySelectorAll("form[method=post i], form[method=POST]").forEach((form) => {
-  form.addEventListener("submit", () => {
-    if (form.dataset.submitting) return;
+  form.addEventListener("submit", (event) => {
+    if (event.defaultPrevented) return;
+    if (form.dataset.submitting) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     form.dataset.submitting = "1";
-    form.querySelectorAll("button[type=submit], button:not([type])")
-      .forEach((b) => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
-    setTimeout(() => { delete form.dataset.submitting;
-      form.querySelectorAll("button[aria-busy]")
-        .forEach((b) => { b.disabled = false; b.removeAttribute("aria-busy"); });
-    }, 15000);
+    setTimeout(() => {
+      if (event.defaultPrevented) {
+        delete form.dataset.submitting;
+        return;
+      }
+      const buttons = form.querySelectorAll("button:enabled[type=submit], button:enabled:not([type])");
+      buttons.forEach((b) => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
+      setTimeout(() => {
+        delete form.dataset.submitting;
+        buttons.forEach((b) => { b.disabled = false; b.removeAttribute("aria-busy"); });
+      }, 15000);
+    }, 0);
   });
 });
 
