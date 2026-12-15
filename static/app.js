@@ -1187,7 +1187,7 @@ function initPosters(root = document) {
   }
 }
 function initLookStudio() {
-  if (!/^\/looks(?:\/\d+)?$/.test(location.pathname)) return;
+  if (!/^\/looks(?:\/\d+)?$/.test(window.location?.pathname)) return;
   const seen = new Set(), sections = new Map(), entries = [];
   for (const card of document.querySelectorAll(".look-card")) {
     const form = card.querySelector('form[action$="/apply"]');
