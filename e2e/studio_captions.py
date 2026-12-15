@@ -43,6 +43,30 @@ def check_studio(tmp, port):
         expect(video).to_have_js_property("duration", 4)
         video.evaluate("v => v.currentTime = 1.5")
         expect(video).to_have_js_property("seeking", False)
+        cover = page.locator(".studio-cover")
+        cover.locator("summary").click()
+        frame = cover.locator("[name=cover_at]")
+        show = cover.get_by_role("button", name="Показати")
+        png = cover.get_by_role("button", name="↓ PNG")
+        cover.get_by_role("button", name="Вибрати кадр").click()
+        expect(frame).to_have_value("1.5")
+        expect(png).to_be_enabled()
+        frame.fill("5")
+        expect(show).to_be_disabled()
+        expect(cover).to_contain_text("Введіть час")
+        expect(png).to_be_disabled()
+        frame.fill("1.5")
+        video.evaluate("v => v.currentTime = 2.5")
+        expect(png).to_be_disabled()
+        show.click()
+        expect(video).to_have_js_property("currentTime", 1.5)
+        with page.expect_download() as picture:
+            png.click()
+        data = picture.value.path().read_bytes()
+        assert data.startswith(bytes.fromhex("89504e470d0a1a0a"))
+        assert int.from_bytes(data[16:20], "big") == 320
+        assert int.from_bytes(data[20:24], "big") == 180
+        cover.locator("summary").click()
         uk = page.locator("textarea[name=captions]")
         uk.fill("[00:00-00:03] Привіт")
         page.locator(".caption-bar button").nth(2).click()
@@ -53,7 +77,7 @@ def check_studio(tmp, port):
         page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
         picker = page.locator(".caption-panel input[type=file]")
         review = page.locator(".caption-review")
-        note = page.locator(".caption-panel small[role=status]")
+        note = page.locator(".caption-panel > small[role=status]")
 
         def choose(name, data):
             picker.set_input_files({"name": name, "mimeType": "text/plain", "buffer": data})
@@ -175,6 +199,7 @@ def check_studio(tmp, port):
         expect(video).to_be_visible()
         assert uk.input_value() == "[00:01-00:03] Привіт"
         assert "Start" in en.input_value()
+        assert float(frame.input_value()) == 1.5
         # Previous saved trim must not rewind an export using a new range.
         expect(video).to_have_js_property("duration", 4)
         start.fill("0")
