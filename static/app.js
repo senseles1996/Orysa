@@ -1459,6 +1459,73 @@ function initPosters(root = document) {
     }
   }
 }
+function attachLookViewer(poster, name, uk) {
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "look-expand";
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.setAttribute("aria-label", (uk ? "Переглянути в 3D · " : "View in 3D · ") + name);
+  poster.before(trigger);
+  trigger.append(poster);
+  trigger.addEventListener("click", async () => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "look-inspector";
+    dialog.setAttribute("aria-label", name);
+    const title = document.createElement("strong");
+    title.textContent = name;
+    title.dir = "auto";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", T.close);
+    const stage = document.createElement("div");
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    const hint = document.createElement("p");
+    hint.setAttribute("role", "status");
+    hint.textContent = uk ? "Завантажуємо образ…" : "Loading look…";
+    stage.append(canvas);
+    dialog.append(title, close, stage, hint);
+    document.body.append(dialog);
+    let viewer;
+    const dismiss = () => dialog.close();
+    close.addEventListener("click", dismiss);
+    window.addEventListener("pagehide", dismiss);
+    dialog.addEventListener("close", () => {
+      window.removeEventListener("pagehide", dismiss);
+      viewer?.stop();
+      dialog.remove();
+      trigger.focus({preventScroll: true});
+    }, {once: true});
+    dialog.showModal();
+    try {
+      const config = JSON.parse(poster.dataset.avatarPoster);
+      await loadAvatarChunks();
+      if (!dialog.open) return;
+      const model = await window.OrysaAvatar3D.mountAvatar3D(canvas, {...config, pose: "idle", scene: "studio"});
+      if (!dialog.open) { model.stop(); return; }
+      viewer = model;
+      viewer.camera.zoom = 0.9;
+      viewer.camera.updateProjectionMatrix();
+      window.OrysaApplyFaceShape(viewer, config);
+      mountWardrobeCamera(canvas, viewer);
+      hint.textContent = uk ? "Поверніть образ свайпом або стрілками ← →" : "Swipe or use ← → to rotate";
+      canvas.setAttribute("aria-label", hint.textContent);
+    } catch {
+      if (!dialog.open) return;
+      viewer?.stop();
+      viewer = null;
+      const copy = poster.cloneNode(false);
+      copy.removeAttribute("class");
+      copy.removeAttribute("data-avatar-poster");
+      copy.getContext("2d").drawImage(poster, 0, 0);
+      stage.replaceChildren(copy);
+      hint.textContent = uk ? "3D недоступне. Речі можна переглянути в картці." :
+        "3D unavailable. See the items on the look card.";
+    }
+  });
+}
+
 function initLookStudio() {
   if (!/^\/looks(?:\/\d+)?$/.test(window.location?.pathname)) return;
   const seen = new Set(), sections = new Map(), entries = [];
@@ -1500,6 +1567,7 @@ function initLookStudio() {
     }
     card.append(more);
     card.classList.add("look-preview");
+    attachLookViewer(canvas, name.textContent, uk);
     const text = [name, card.querySelector('a[href^="/profile/"]'),
       ...more.querySelectorAll(".chip")].map(el => el?.textContent).join(" ").toLowerCase();
     let colour;

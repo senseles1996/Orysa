@@ -5428,3 +5428,43 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
   margin: 4px 0 12px;
   color: var(--link);
 }
+
+.look-expand {
+  grid-row: 1 / 4; position: relative; padding: 0; border: 0;
+  background: transparent; border-radius: var(--r-m); cursor: zoom-in;
+}
+.look-expand canvas { display: block; }
+.look-expand::after {
+  content: "3D"; position: absolute; right: 5px; bottom: 5px;
+  font: 600 .75rem system-ui; padding: 3px 7px; border-radius: 99px;
+  color: white; background: #100c21cc; border: 1px solid #ffffff40;
+}
+html:has(.look-inspector[open]) { overflow: hidden; }
+.look-inspector {
+  width: min(92vw, 470px); max-height: 92dvh; margin: auto;
+  padding: 12px; color: var(--text); background: var(--surface-solid);
+  border: 1px solid var(--border); border-radius: var(--r-l); overscroll-behavior: contain;
+}
+.look-inspector[open] { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; gap: 10px; }
+.look-inspector::backdrop { background: #090515c9; }
+.look-inspector strong { padding-inline: 6px; overflow-wrap: anywhere; font-size: 1.125rem; }
+.look-inspector > button {
+  width: 44px; height: 44px; cursor: pointer; border-radius: 50%; border: 1px solid var(--border);
+  color: var(--text); background: var(--surface-2); font-size: 24px;
+}
+.look-inspector > div {
+  grid-column: 1 / -1; position: relative; border-radius: var(--r-m);
+  background: radial-gradient(ellipse at 55% 35%, #774a72, #332446 57%, #161029);
+}
+.look-inspector canvas { display: block; width: 100%; height: clamp(165px, 55dvh, 125vw); border-radius: inherit; }
+.look-inspector p { grid-column: 1 / -1; margin: 3px; text-align: center; font-size: .9rem; }
+.look-expand:focus-visible, .look-inspector canvas:focus-visible { outline: 2px solid var(--focus); }
+@media (prefers-reduced-motion: no-preference) {
+  .look-inspector[open] { animation: rise .2s ease-out; }
+}
+.look-inspector .wardrobe-camera {
+  position: static; transform: none; display: flex; justify-content: center;
+  width: fit-content; margin: 0 auto; gap: 6px;
+}
+.look-inspector > div { padding-bottom: 6px; }
+.look-inspector > div:not(:has(.wardrobe-camera)) { padding-bottom: 56px; }
