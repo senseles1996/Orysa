@@ -24,7 +24,7 @@ class RailwayReleaseTest(TestCase):
         healthy = b'{"ok":true}'
         request.side_effect = [Response(data) for data in [
             b'{"data":{"serviceInstanceRedeploy":true}}', healthy, healthy, b"old",
-            healthy, healthy, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
+            healthy, healthy, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
         release.main()
         self.assertEqual(sleep.call_count, 2)
         self.assertEqual(request.call_args_list[0].args[0].full_url, release.API)

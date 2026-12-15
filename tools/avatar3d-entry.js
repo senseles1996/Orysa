@@ -1228,3 +1228,69 @@ export async function mountItem3D(canvas, opts = {}) {
                o.material?.dispose?.(); });
              renderer.dispose(); renderer.forceContextLoss?.(); } };
 }
+
+// Render only the accessory. Camera frames and local photos stay on the 2D canvas.
+export function createTryOnRenderer() {
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+  renderer.setSize(512, 512, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-0.18, 0.18, 0.18, -0.18, 0.01, 2);
+  camera.position.z = 1;
+  const key = new THREE.DirectionalLight(0xfff0dd, 2.5);
+  key.position.set(-2, 4, 3);
+  const rim = new THREE.DirectionalLight(0xd4bbff, 3.2);
+  rim.position.set(2, 1, -2);
+  scene.add(key, rim, new THREE.HemisphereLight(0xfff6ff, 0x9984b7, 1.5));
+  const pivot = new THREE.Group();
+  scene.add(pivot);
+  // Approximate the head behind the lenses so the far temple or ear cup
+  // disappears behind the face on rotation. No facial mesh is collected.
+  const mask = new THREE.Mesh(new THREE.SphereGeometry(1,32,24),
+    new THREE.MeshBasicMaterial({colorWrite:false}));
+  mask.scale.set(0.073, 0.112, 0.089);
+  mask.position.set(0, -0.009, -0.082);
+  mask.renderOrder = -1;
+  pivot.add(mask);
+  const snapshot = document.createElement('canvas');
+  snapshot.width = snapshot.height = 512;
+  const ctx = snapshot.getContext('2d');
+  let model, previousKind, previousColor, previousYaw;
+  function disposeMesh(root) {
+    const materials = new Set();
+    root.traverse(obj => {
+      if (!obj.isMesh) return;
+      obj.geometry.dispose();
+      materials.add(obj.material);
+    });
+    materials.forEach(m => m.dispose());
+    root.removeFromParent();
+  }
+  return {
+    render(kind, color, yaw) {
+      if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');
+      if (previousKind === kind && previousColor === color && yaw === previousYaw) return snapshot;
+      if (previousKind !== kind) {
+        if (model) disposeMesh(model);
+        model = makeHeadwear(kind, color);
+        pivot.add(model);
+        previousKind = kind;
+      }
+      if (previousColor !== color) model.userData.shell.color.set(color);
+      previousColor = color;
+      previousYaw = yaw;
+      pivot.rotation.y = yaw;
+      renderer.render(scene, camera);
+      ctx.clearRect(0, 0, 512, 512);
+      ctx.drawImage(renderer.domElement, 0, 0);
+      return snapshot;
+    },
+    dispose() {
+      if (model) disposeMesh(model);
+      disposeMesh(mask);
+      snapshot.width = snapshot.height = 0;
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
+  };
+}

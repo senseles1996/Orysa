@@ -72,6 +72,8 @@ def check_tryon(port):
         upload.set_input_files(file)
         expect(page.locator("#tryon-clear")).to_be_visible()
         assert not upload.input_value()
+        page.click(".tryon-adjust summary")
+        expect(page.locator("#tryon-y")).to_be_visible()
         page.locator("#tryon-y").fill("200")
         page.evaluate(await_frame)
         assert stage.evaluate("c=>c.getContext('2d').getImageData(360,554,1,1).data[0] < 100")

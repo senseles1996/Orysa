@@ -4578,19 +4578,103 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 .tryon-card :is(input,select) { min-height: 44px; width: 100%; }
 .tryon-card input[type=range] { accent-color: var(--accent); }
 .tryon-card input[type=color] { padding: 4px; border-radius: 14px; }
-.tryon-card input[type=file]::file-selector-button {
-  background: var(--surface-solid); color: var(--text); border: 1px solid var(--border);
-  padding: 10px 14px; border-radius: 16px; min-height: 44px;
-}
 @media (max-width: 480px) {
-  .tryon-card .tryon-controls { grid-template-columns: minmax(0,1fr) 76px; }
-  .tryon-controls label:nth-child(n+3) { grid-column: 1/-1; }
+  .tryon-card .tryon-controls { grid-template-columns: minmax(0,1fr); }
 }
 @media (min-height: 660px) {
   .tryon-frame {
     position: sticky; top: 74px; z-index: 2;
     background: var(--surface-solid); border-radius: 24px;
   }
-  .tryon-card :is(input,button,select) { scroll-margin-block: calc(40svh + 85px) 100px; }
+  .tryon-controls input { scroll-margin-block: calc(40svh + 85px) 100px; }
   .tryon-card { isolation: isolate; }
+}
+
+/* Перемикач локальної 3D-примірки */
+.tryon-frame .tryon-mode {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-end: 12px;
+  min-width: 50px;
+  min-height: 44px;
+  color: white;
+  background: #201632ed;
+  border: 1px solid #ffffff63;
+  border-radius: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tryon-mode[aria-pressed="true"] {
+  background: linear-gradient(135deg, #7a3cd4, #482283);
+  box-shadow: 0 3px 16px #240d5880;
+}
+.tryon-notice:not(:empty) {
+  position: absolute;
+  inset-inline: 10px;
+  bottom: 10px;
+  color: white;
+  background: #171124ed;
+  padding: 7px 10px;
+  font-size: .82rem;
+  border-radius: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+.tryon-choices {
+  display: flex; gap: 8px; margin-block: 6px 12px; padding: 4px 2px;
+  position: relative; overflow-x: auto; scrollbar-width: none;
+  scroll-snap-type: x proximity; overscroll-behavior-inline: contain;
+}
+.tryon-choices button {
+  display: grid; place-items: center; min-height: 46px; min-width: 44px; flex: 0 0 52px; scroll-snap-align: center;
+  border: 1px solid var(--border); color: var(--text); background: var(--surface-solid);
+  border-radius: 16px; cursor: pointer;
+}
+.tryon-choices button[aria-pressed="true"] {
+  background: linear-gradient(145deg, #7941e4, #5720b1); color: white;
+  border-color: #af83ff; box-shadow: 0 3px 14px #813aff4a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tryon-choices button { transition: transform .22s var(--spring-snappy), box-shadow .2s ease; }
+  .tryon-choices button:active { transform: scale(.94); }
+}
+.item-viewer .item-tryon { grid-column: 1 / -1; }
+.tryon-card:has(.tryon-frame) {
+  max-width: 560px; margin-inline: auto; padding: 0 4px 16px;
+  background: transparent; border: 0; box-shadow: none;
+}
+.tryon-card h1 { display: flex; align-items: center; gap: 10px; font-size: 1.5rem; margin-block: 8px; }
+.tryon-back, #tryon-reset {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  background: var(--surface-solid); color: var(--text); border: 1px solid var(--border);
+}
+.tryon-card h1 + p { font-size: .88rem; margin: 0 0 12px; }
+.tryon-frame {
+  background: radial-gradient(ellipse at 50% 38%, #d4baf7, #7555a2 55%, #211336);
+  border-radius: 24px;
+}
+.tryon-frame .tryon-stage { background: transparent; box-shadow: none; border-radius: 0; }
+#tryon-reset { position: absolute; top: 12px; inset-inline-start: 12px; padding: 0; color: white; background: #201632ed; }
+.tryon-name { display: block; margin-top: 12px; text-align: center; }
+.tryon-card .tryon-upload { position: relative; overflow: hidden; cursor: pointer; }
+.tryon-upload input[type=file] { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+.tryon-upload:focus-within { outline: 3px solid var(--accent); }
+.tryon-card .tryon-adjust { border-block: 1px solid var(--border); margin-top: 14px; }
+.tryon-adjust summary { padding-block: 12px; font-weight: 600; }
+.tryon-card #tryon-photo { margin-top: 8px; }
+@media (max-height: 659px) { .tryon-frame { position: relative; } }
+.tryon-adjust summary { justify-content: space-between; }
+.tryon-adjust summary::after {
+  content: ""; width: 9px; height: 9px; margin-inline-end: 8px;
+  border-bottom: 2px solid currentColor; border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+.tryon-adjust[open] summary::after { transform: rotate(225deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .tryon-adjust summary::after { transition: transform .24s var(--spring-snappy); }
+}
+[dir="rtl"] .tryon-back svg { transform: scaleX(-1); }
+.tryon-choices button:focus-visible { outline: 2px solid var(--text); outline-offset: -3px; }
+@media (max-height: 740px) {
+  .tryon-frame .tryon-stage { width: min(100%, 26svh); }
 }
