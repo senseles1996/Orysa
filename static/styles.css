@@ -4897,7 +4897,7 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 }
 
 @media (forced-colors: none) {
-  main .card.look-card.look-preview { border: 0; box-shadow: 0 6px 18px #12082a12; }
+  main .card.look-card.look-preview, main.container .card.look-save-panel { border: 0; box-shadow: 0 6px 18px #12082a12; }
 }
 .look-preview:not([hidden]) {
   display: grid; grid-template-columns: minmax(96px, 35%) minmax(0, 1fr);

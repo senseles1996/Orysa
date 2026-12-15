@@ -1632,6 +1632,8 @@ function initLookStudio() {
   title.textContent = save.querySelector("h2").textContent;
   save.querySelector("h2").remove();
   panel.append(title, ...save.childNodes);
+  const intro = save.previousElementSibling;
+  if (intro?.matches("h1 + p.muted")) title.after(intro);
   save.append(panel);
   save.classList.add("look-save-panel");
   const search = document.createElement("input");
