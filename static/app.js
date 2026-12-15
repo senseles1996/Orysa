@@ -11,6 +11,7 @@ const T = (document.documentElement &&
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
+  baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне",
   posterNote: "Ваш образ уже тут — 3D завантажується",
@@ -48,6 +49,7 @@ const T = (document.documentElement &&
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
+  baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
   inspectItem: "View in 3D", itemFailed: "3D unavailable",
   posterNote: "Your look is already here — 3D is loading",
@@ -1454,6 +1456,127 @@ if (watchFeed) {
   });
 }
 
+// Keep the page still while revealing a selected control in a horizontal row.
+function revealControl(row, control, instant = false) {
+  const rect = control.getBoundingClientRect();
+  const bounds = row.getBoundingClientRect();
+  if (rect.left >= bounds.left && rect.right <= bounds.right) return;
+  row.scrollBy({
+    left: rect.left + rect.width / 2 - bounds.left - bounds.width / 2,
+    behavior: instant || matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+  });
+}
+
+function setupWorldNavigation() {
+  const nav = document.querySelector(".world-head + .world-tabs");
+  if (!nav) return;
+  const items = Array.from(nav.querySelectorAll('a[href^="#world-"]'), link => ({
+    link, section: document.getElementById(link.hash.slice(1))
+  })).filter(item => item.section);
+  if (!items.length) return;
+  const topbar = document.querySelector(".topbar");
+  let current, frame, offset;
+  function update() {
+    frame = 0;
+    const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+    const line = offset + Math.min(64, innerHeight * .08);
+    let selected = items[0];
+    for (const item of items) {
+      if (item.section.getBoundingClientRect().top <= line || atEnd) selected = item;
+    }
+    if (selected === current) return;
+    for (const {link} of items) {
+      link.classList.toggle("chip-active", link === selected.link);
+      if (link === selected.link) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
+    revealControl(nav, selected.link, !current);
+    current = selected;
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(update);
+  }
+  function measure() {
+    const height = topbar?.offsetHeight || 0;
+    offset = height + nav.offsetHeight + 12;
+    nav.style.setProperty("--world-top", height + "px");
+    nav.parentElement.style.setProperty("--world-offset", offset + "px");
+    schedule();
+  }
+  if ("ResizeObserver" in window) {
+    const observer = new ResizeObserver(measure);
+    if (topbar) observer.observe(topbar);
+    observer.observe(nav);
+    observer.observe(nav.parentElement);
+  }
+  window.addEventListener("scroll", schedule, {passive: true});
+  window.addEventListener("resize", measure);
+  window.addEventListener("pageshow", measure);
+  measure();
+}
+setupWorldNavigation();
+
+// The profile currently supplies the category and source as one metadata line.
+// Keep unrecognised entries (including limited editions) visible under All.
+function setupCollection() {
+  const grid = document.querySelector("#world-wardrobe .item-grid");
+  if (!grid) return;
+  const categories = new Map([
+    ["Зачіска", ["hair", "Hair", "M5 19Q2 15 4 9C5 1 18 1 20 9Q22 15 19 19M4 12Q11 11 13 6Q15 11 20 12M8 15Q12 23 16 15"]],
+    ["Верхній одяг", ["tops", "Tops", "M8 4L3 6L1 12L6 14L7 11V21H17V11L18 14L23 12L21 6L16 4C16 9 8 9 8 4Z"]],
+    ["Низ", ["bottoms", "Bottoms", "M6 3H18L20 21H14L12 11L10 21H4ZM6 7H18"]],
+    ["Взуття", ["shoes", "Shoes", "M3 8L7 10Q10 11 12 7L16 12L21 14Q23 15 22 19H3ZM3 16H22M14 10L12 12"]],
+    ["Аксесуар", ["extras", "Accessories", "M2 10H10V13A4 4 0 0 1 2 13ZM14 10H22V13A4 4 0 0 1 14 13ZM10 12H14"]],
+    ["Кімната / сцена", ["rooms", "Rooms", "M3 11L12 3L21 11V21H3ZM9 21V14H15V21"]]
+  ]);
+  const cards = Array.from(grid.querySelectorAll(".item-card"));
+  const counts = new Map();
+  const uk = document.documentElement.lang === "uk";
+  for (const card of cards) {
+    const meta = card.querySelector(".muted");
+    if (!meta) continue;
+    const [label, source] = meta.textContent.split(" · ");
+    const type = categories.get(label);
+    if (!type || !source) continue;
+    const [id, english, path] = type;
+    counts.set(id, (counts.get(id) || 0) + 1);
+    card.dataset.collection = id;
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    const line = document.createElementNS(icon.namespaceURI, "path");
+    line.setAttribute("d", path);
+    icon.append(line);
+    card.prepend(icon);
+    const origin = source === "starter" ? T.baseItem : source;
+    meta.textContent = (uk ? label : english) + " · " + origin;
+  }
+  if (!counts.size || cards.length < 2) return;
+  const row = document.createElement("div");
+  row.className = "collection-filter";
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", T.filterLooks);
+  function addFilter(id, name, count) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name + " · " + count;
+    button.setAttribute("aria-pressed", String(!id));
+    button.addEventListener("click", () => {
+      for (const other of row.children) other.setAttribute("aria-pressed", String(other === button));
+      for (const card of cards) card.hidden = !!id && card.dataset.collection !== id;
+      revealControl(row, button);
+    });
+    row.append(button);
+  }
+  addFilter("", T.allItems, cards.length);
+  for (const [label, [id, english]] of categories) {
+    if (counts.has(id)) addFilter(id, uk ? label : english, counts.get(id));
+  }
+  grid.before(row);
+}
+setupCollection();
+
+
 // Назви беремо з перекладених легенд. Без JS усі поля лишаються на сторінці.
 function setupWardrobe(wardrobe) {
   const controls = wardrobe.querySelector(".wardrobe-controls");
@@ -1464,7 +1587,7 @@ function setupWardrobe(wardrobe) {
     shoe_color: "shoes", accessory_color: "accessory" };
   for (const group of controls.querySelectorAll(".wardrobe-group")) {
     const field = group.querySelector("[data-avatar-field]")?.dataset.avatarField;
-    const key = pairs[field] || field || group;
+    const key = pairs[field] || field || group.querySelector("input[id]")?.id || group;
     if (!sections.has(key)) sections.set(key, []);
     sections.get(key).push(group);
   }
@@ -1472,10 +1595,15 @@ function setupWardrobe(wardrobe) {
   const picker = document.createElement("div");
   picker.className = "wardrobe-picker";
   const buttons = new Map();
-  const activate = (key) => {
+  const lastCategory = "orysa:wardrobe-category";
+  const activate = (key, initial = false) => {
     for (const [name, fields] of sections) {
       fields.forEach(field => { field.hidden = name !== key; });
       buttons.get(name).setAttribute("aria-pressed", String(name === key));
+    }
+    revealControl(picker, buttons.get(key), initial);
+    if (!initial && typeof key === "string") {
+      try { sessionStorage.setItem(lastCategory, key); } catch {}
     }
   };
   for (const [key, fields] of sections) {
@@ -1483,15 +1611,30 @@ function setupWardrobe(wardrobe) {
     button.type = "button";
     button.textContent = fields[0].querySelector("legend").textContent;
     buttons.set(key, button);
-    button.addEventListener("click", () => {
-      activate(key);
-      button.scrollIntoView({ block: "nearest", inline: "center" });
-    });
+    button.addEventListener("click", () => activate(key));
     if (key === "top") picker.prepend(button);
     else picker.append(button);
   }
   controls.prepend(picker);
-  activate(sections.has("top") ? "top" : sections.keys().next().value);
+  picker.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) ||
+        event.altKey || event.ctrlKey || event.metaKey) return;
+    const order = Array.from(picker.children);
+    const dir = getComputedStyle(picker).direction === "rtl" ? -1 : 1;
+    const index = order.indexOf(event.target);
+    const step = event.key === "ArrowRight" ? dir : -dir;
+    const next = event.key === "Home" ? order[0] : event.key === "End" ? order.at(-1)
+      : order[(index + step + order.length) % order.length];
+    event.preventDefault();
+    next.focus({preventScroll: true});
+    next.click();
+  });
+  let initial = sections.has("top") ? "top" : sections.keys().next().value;
+  try {
+    const saved = sessionStorage.getItem(lastCategory);
+    if (sections.has(saved)) initial = saved;
+  } catch {}
+  activate(initial, true);
   const tools = document.createElement("div");
   tools.className = "wardrobe-exports";
   for (const element of stage.querySelectorAll(".wardrobe-tools, #look-video-box, #avatar-gltf")) {
@@ -2756,7 +2899,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
 /* Рейки з нативною інерцією дотику й трекпада. Власна інерція лише для миші. */
 (function () {
   const selector = ".h-rail, .starter-packs, .stories-list, .feed-tabs, .world-tabs, .live-rings," +
-    " .wardrobe-options, .item-rail, .hero-people-rail";
+    " .wardrobe-options, .item-rail, .hero-people-rail, .collection-filter";
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   document.querySelectorAll(selector).forEach((rail, i) => {
     const key = "orysa-rail:" + location.pathname + ":" + i;
@@ -2970,7 +3113,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   var blocked = function (target) {
     return !target || (target.closest && target.closest(
       "input, textarea, select, canvas, video, audio, [contenteditable]," +
-      " .item-rail, .rail, .story-rail, .hero-people-rail, .stories-list, .live-rings," +
+      " .item-rail, .rail, .story-rail, .collection-filter, .wardrobe-picker, .hero-people-rail, .stories-list, .live-rings," +
       " .feed-tabs, .world-tabs, .watch-feed, dialog, [data-no-edge-back]"));
   };
   document.addEventListener("touchstart", function (e) {
@@ -3059,7 +3202,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
    без JS сторінка лишається звичайною. */
 (function () {
   var main = document.querySelector("main.container");
-  if (!main) return;
+  if (!main || main.querySelector(".world-head + .world-tabs")) return;
   var heads = Array.prototype.slice.call(main.querySelectorAll("h2"))
     .filter(function (h) { return h.textContent.trim(); });
   if (heads.length < 4) return;
@@ -3114,10 +3257,11 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       room.appendChild(dust);
     }
   });
-  /* 3D-нахил карток за пальцем/мишею: річ і людина «живі» під рукою. */
+  // Let swipes and the 3D viewer own touch input. Only tilt on mouse hover.
   document.querySelectorAll(".market-card, .item-card, .person-card")
     .forEach((card) => {
       card.addEventListener("pointermove", (event) => {
+        if (event.pointerType !== "mouse" || event.buttons || event.target.closest("canvas[data-item-3d]")) return;
         const rect = card.getBoundingClientRect();
         const x = (event.clientX - rect.left) / rect.width - .5;
         const y = (event.clientY - rect.top) / rect.height - .5;

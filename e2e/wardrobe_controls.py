@@ -49,6 +49,18 @@ def check_controls():
           });
         }""")
         assert page.locator(".wardrobe-picker button").count() == 3
+        picker = page.locator(".wardrobe-picker")
+        picker.locator("button").first.focus()
+        page.keyboard.press("End")
+        assert page.locator("#avatar-build").is_visible()
+        page.keyboard.press("Home")
+        assert page.locator("[data-avatar-field=top_color]").is_visible()
+        page.keyboard.press("ArrowRight")
+        assert page.locator("[data-avatar-field=body]").is_visible()
+        page.evaluate("document.documentElement.dir='rtl'")
+        page.keyboard.press("ArrowRight")
+        assert page.locator("[data-avatar-field=top_color]").is_visible()
+        page.evaluate("document.documentElement.dir='ltr'")
         assert page.locator(".wardrobe-exports #avatar-poster").is_visible()
         page.get_by_role("button", name="Статура").click()
         assert page.locator("#avatar-build").is_visible()
