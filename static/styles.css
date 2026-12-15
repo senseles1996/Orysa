@@ -5571,3 +5571,49 @@ main:has(> .home-world) { padding-top: 10px; }
   margin: 10px 0; padding: 0; border: 0; box-shadow: none; background: none;
   color: var(--text); font-size: 1rem; font-weight: 400; line-height: 1.5;
 }
+
+/* The profile viewer uses one continuous stage behind the live model. */
+#world-room .world-room {
+  padding: 0 0 12px; isolation: isolate; overflow: hidden;
+  border-radius: 22px; background: #120e20; max-width: 520px;
+}
+#world-room .world-room::before, #world-room .world-room::after { display: none; }
+#world-room .world-room .avatar-stage {
+  display: block; width: 100%; max-width: none; border-radius: 0;
+  background: radial-gradient(ellipse, #55378b, #120e20);
+  padding-bottom: 60px;
+}
+#world-room .world-room canvas.avatar-3d {
+  width: 100%; height: clamp(240px, 41svh, 440px); max-width: none;
+  background: transparent; box-shadow: none; border: 0; border-radius: 0;
+}
+#world-room .wardrobe-camera {
+  display: flex; gap: 4px; top: auto; bottom: 4px; right: 50%; transform: translateX(50%);
+}
+#world-room .world-room .avatar-hint { color: #e1d9f4; font-size: .85rem; margin: 6px 0 10px; }
+#world-room .world-room .world-customize { width: calc(100% - 24px); }
+@media (forced-colors: active) {
+  #world-room .world-skyline { display: none; }
+  #world-room .world-room .avatar-stage { background: Canvas; }
+  #world-room .world-room .avatar-hint { color: CanvasText; }
+}
+#world-room .world-skyline {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+}
+#world-room :is([data-scene="sunset"], [data-scene="dawn_studio"], [data-scene="warm_paper"]) .world-skyline {
+  filter: hue-rotate(48deg) saturate(1.15) brightness(1.15);
+}
+#world-room :is([data-scene="neon"], [data-scene="neon_tokyo"]) .world-skyline {
+  filter: saturate(1.8);
+}
+#world-room :is([data-scene="space"], [data-scene="space_station"]) .world-skyline {
+  filter: hue-rotate(-34deg) brightness(.8);
+}
+#world-room .world-room .avatar-stage { overflow: hidden; }
+#world-room .world-skyline { transform-origin: center bottom; }
+#world-room [data-framing="shoes"] .world-skyline { transform: scale(1.49); }
+#world-room .wardrobe-camera button[aria-pressed="true"] svg { color: #271546; }
+#world-room .avatar-stage canvas:focus-visible { outline: 2px solid #e2d5ff; outline-offset: -4px; }
+@media (prefers-reduced-motion: no-preference) {
+  #world-room .world-skyline { transition: transform .35s ease-in-out; }
+}
