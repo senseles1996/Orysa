@@ -58,6 +58,9 @@ def check(port):
             for path in paths:
                 response = page.goto(base + path)
                 assert response.ok and page.url.split("?")[0] == base + path, (path, page.url)
+                if path == "/watch":
+                    assert page.locator(".home-world, .home-links").count() == 0
+                    assert page.locator(".watch-tabs a").first.is_visible()
                 for width, height in ((320, 640), (390, 844), (768, 960), (844, 390)):
                     page.set_viewport_size({"width": width, "height": height})
                     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))")
