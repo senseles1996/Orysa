@@ -1893,28 +1893,33 @@ if ("serviceWorker" in navigator) {
     video.addEventListener("durationchange", update);
     update();
   }
+  let listening = false;
   function observeAutoplay(root) {
-    root.querySelectorAll("video[data-autoplay-video]:not([data-autoplay-bound])")
-      .forEach(video => {
-        video.dataset.autoplayBound = "1";
-        bindProgress(video);
-        video.controls = true;
-        video.addEventListener("pause", () => {
-          playing.delete(video);
-          if (video.dataset.autoPaused) delete video.dataset.autoPaused;
-          else video.dataset.userPaused = "1";
-        });
-        video.addEventListener("play", () => {
-          delete video.dataset.userPaused;
-          playing.add(video);
-        });
-        if (observer) observer.observe(video);
+    const fresh = root.querySelectorAll("video[data-autoplay-video]:not([data-autoplay-bound])");
+    if (!fresh.length) return;
+    if (!listening) {
+      document.addEventListener("visibilitychange", syncPlayback);
+      window.addEventListener("pageshow", syncPlayback);
+      listening = true;
+    }
+    fresh.forEach(video => {
+      video.dataset.autoplayBound = "1";
+      bindProgress(video);
+      video.controls = true;
+      video.addEventListener("pause", () => {
+        playing.delete(video);
+        if (video.dataset.autoPaused) delete video.dataset.autoPaused;
+        else video.dataset.userPaused = "1";
       });
+      video.addEventListener("play", () => {
+        delete video.dataset.userPaused;
+        playing.add(video);
+      });
+      if (observer) observer.observe(video);
+    });
   }
   observeAutoplay(document);
   window.__orysaObserveAutoplay = observeAutoplay;
-  document.addEventListener("visibilitychange", syncPlayback);
-  window.addEventListener?.("pageshow", syncPlayback);
 })();
 
 // Web Push: керування підпискою з налаштувань
