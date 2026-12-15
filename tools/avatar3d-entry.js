@@ -1200,6 +1200,7 @@ export async function mountItem3D(canvas, opts = {}) {
       if (frac > 0.7) color.lerp(accent, 0.5);
       color.offsetHSL(0, 0, (frac - 0.5) * 0.1);
       obj.material = new THREE.MeshPhysicalMaterial({
+        side: opts.finish === 'fabric' ? obj.material.side : THREE.FrontSide,
         color, roughness: finish.rough, metalness: finish.metal,
         roughnessMap: detailRough,
         clearcoat: finish.coat, clearcoatRoughness: 0.5,
@@ -1209,6 +1210,21 @@ export async function mountItem3D(canvas, opts = {}) {
           .lerp(new THREE.Color(0xffffff), 0.55),
         emissive: new THREE.Color(opts.rim || 0x8b6ff0),
         emissiveIntensity: 0.04 });
+      // The two cloth layers can share vertices with opposite normals. Orient
+      // them before interpolation, fading grazing contributions through zero
+      // so rotating the garment doesn't abruptly flip a triangle's lighting.
+      if (opts.finish === 'fabric' && obj.material.side === THREE.DoubleSide) {
+        obj.material.onBeforeCompile = shader => {
+          shader.vertexShader = shader.vertexShader.replace(
+            '#include <project_vertex>', `#include <project_vertex>
+            vec3 toEye = normalize(-mvPosition.xyz);
+            vNormal = vNormal * dot(vNormal, toEye) + 0.015 * toEye;`);
+          // The vertex shader already accounts for both sides.
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <normal_fragment_begin>',
+            THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+        };
+      }
     }
   });
   const box = new THREE.Box3().setFromObject(model);
