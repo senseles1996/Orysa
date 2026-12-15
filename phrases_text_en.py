@@ -408,8 +408,8 @@ TEXT_EN: dict[str, str] = {
     "(однакові значення — вимкнено)": "(equal values mean off)",
     "Отримано подарунків:": "Gifts received:",
     ", ваша частка (70%):": ", your share (70%):",
-    "Колекції, сезон, ефіри, спільноти, тренди, чернетки й аналітика — у стрічці та розділі «Люди».":
-        "Collections, season, live, communities, trends, drafts and analytics live in the feed and the People tab.",
+    "Колекції, ефіри, спільноти, тренди, чернетки й аналітика — у стрічці та розділі «Люди».":
+        "Collections, live, communities, trends, drafts and analytics live in the feed and the People tab.",
     "Перший бейдж — за перший допис.": "Your first badge is for your first post.",
     "Ваш нік:": "Your nickname:",
     "Змінити нік": "Change nickname",

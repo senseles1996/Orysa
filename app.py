@@ -6965,11 +6965,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             heading = f"<h2>{t('latest_posts')}</h2>"
         cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
         if not cards:
+            people_btn = ('' if hero_people else
+                          '<p><a class="btn btn-primary" href="/people">'
+                          'Знайти людей</a></p>')
             cards = (f'<section class="card empty"><p>{t("feed_empty")}</p>'
                      f'<p class="muted">{self._p("Ідея дня")}: '
                      f'{self._day1_hint(lang)}</p>'
-                     '<p><a class="btn btn-primary" href="/people">'
-                     'Знайти людей</a></p></section>')
+                     f'{people_btn}</section>')
         tabs = ""
         if viewer is not None:
             def tab(value: str, label: str) -> str:
@@ -9547,11 +9549,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <a href="/avatar">{icon('person')} {self._p('Мій образ')}</a>
                 <a href="/shop">{icon('bag')} {self._p('Магазин')}</a>
                 <a href="/missions">{icon('target')} {self._p('Місії')}</a>
+                <a href="/season">{icon('star')} {self._p('Сезон')}</a>
+                <a href="/games">{icon('trophy')} {self._p('Битва образів')}</a>
                 <a href="/wallet">{icon('wallet')} {self._p('Гаманець')}</a>
                 <a href="/saved">{icon('bookmark')} {self._p('Збережене')}</a>
                 <a href="/settings">{icon('gear')} {self._p('Налаштування')}</a>
               </nav>
-              <p class="muted more-note">Колекції, сезон, ефіри, спільноти,
+              <p class="muted more-note">Колекції, ефіри, спільноти,
                  тренди, чернетки й аналітика — у стрічці та розділі «Люди».</p>
               <form method="post" action="/logout">
                 <input type="hidden" name="csrf_token"
