@@ -14,7 +14,7 @@ def current():
         with urlopen(BASE + path, timeout=10) as response:
             if response.status != 200 or json.load(response).get("ok") is not True:
                 return False
-    for name in ("revision.txt", "styles.css", "app.js", "studio-export.js", "group-calls.js", "photo3d.js"):
+    for name in ("revision.txt", "styles.css", "app.js", "studio-export.js", "group-calls.js", "photo3d.js", "avatar3d.js"):
         path = "static/" + name
         with urlopen(BASE + "/" + path + "?release=" + os.environ["GITHUB_SHA"],
                      timeout=10) as response:

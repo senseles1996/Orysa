@@ -30,6 +30,7 @@ export function makeHeadwear(kind, color) {
   const finish = (color, roughness, metalness = 0) =>
     new THREE.MeshStandardMaterial({color, roughness, metalness});
   const shell = finish(color, kind === 'cap' ? 0.83 : 0.26);
+  root.userData.shell = shell;
   const trim = finish(0xe4b572, 0.28, 0.68);
   const add = (geo, mat, x=0, y=0, z=0) => {
     const m = new THREE.Mesh(geo, mat);

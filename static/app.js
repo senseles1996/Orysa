@@ -42,7 +42,9 @@ const T = (document.documentElement &&
   cameraTracked: "Камера працює локально, обличчя відстежується на пристрої.",
   cameraManual: "Камера працює локально. Налаштуйте розмір і висоту вручну.",
   cameraFailed: "Не вдалося увімкнути камеру. Перевірте дозвіл браузера.",
-  fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
+  inspectFit: "Приміряти у 2D", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Гардероб",
+  fitPrivate: "Фото й відео залишаються на пристрої.", fitItems: "Речі", fitMode: "Об’ємна примірка", fitFallback: "3D недоступне. Примірка працює у 2D.",
+  fitLoading: "Завантажуємо 3D…", fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
   fitReset: "Скинути позицію", fitClear: "Прибрати фото", fitX: "По горизонталі",
   fitFailed: "Не вдалося відкрити фото. Виберіть інше.",
   cameraOff: "Камеру вимкнено.",
@@ -85,7 +87,9 @@ const T = (document.documentElement &&
   cameraTracked: "The camera works locally; your face is tracked on the device.",
   cameraManual: "The camera works locally. Adjust size and height manually.",
   cameraFailed: "Could not turn on the camera. Check browser permission.",
-  fitHint: "Drag the item. Resize with two fingers or the slider.",
+  inspectFit: "Try in 2D", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Wardrobe",
+  fitPrivate: "Photos and video stay on this device.", fitItems: "Items", fitMode: "3D fitting", fitFallback: "3D unavailable. Using 2D fitting.",
+  fitLoading: "Loading 3D…", fitHint: "Drag the item. Resize with two fingers or the slider.",
   fitReset: "Reset position", fitClear: "Remove photo", fitX: "Horizontal position",
   fitFailed: "Could not open this photo. Choose another.",
   cameraOff: "Camera is off.",
@@ -1311,6 +1315,19 @@ if (itemCanvases.length) {
       expand.setAttribute("aria-label", T.inspectItem + " · " + name);
       expand.setAttribute("aria-haspopup", "dialog");
       card.append(expand);
+      // A tap opens details. A drag rotates the model without opening it.
+      let tap;
+      stage.addEventListener("pointerdown", e => {
+        tap = e.isPrimary && !e.button ? {x:e.clientX, y:e.clientY} : null;
+      });
+      stage.addEventListener("pointermove", e => {
+        if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 7) tap = null;
+      });
+      stage.addEventListener("pointercancel", () => { tap = null; });
+      stage.addEventListener("click", e => {
+        if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 7) expand.click();
+        tap = null;
+      });
       expand.addEventListener("click", () => {
         const dialog = document.createElement("dialog");
         dialog.className = "item-viewer";
@@ -1338,6 +1355,21 @@ if (itemCanvases.length) {
         hint.className = "muted";
         hint.textContent = card.querySelector(".market-meta").textContent;
         dialog.append(heading, close, frame, hint);
+        const config = JSON.parse(canvas.getAttribute("data-item-3d"));
+        const match = config.src.match(/item-(sneakers|jacket)\.glb$/);
+        if (match) {
+          const link = document.createElement("a");
+          link.className = "btn btn-primary item-tryon";
+          link.href = "/tryon#" + new URLSearchParams({item:match[1], color:config.color, from:"market"});
+          link.textContent = T.inspectFit;
+          dialog.append(link);
+        }
+        dialog.addEventListener("click", e => {
+          if (e.target !== dialog) return;
+          const r = dialog.getBoundingClientRect();
+          if (e.clientX < r.left || e.clientX > r.right ||
+              e.clientY < r.top || e.clientY > r.bottom) dismiss();
+        });
         document.body.append(dialog);
         dialog.addEventListener("close", () => {
           moveItem(stage, canvas);
@@ -1658,6 +1690,14 @@ function bindWardrobeEditor() {
   bindWardrobeEditor.bound = true;
   const wardrobe = document.querySelector(".wardrobe");
   if (wardrobe) setupWardrobe(wardrobe);
+  const fitLink = wardrobe?.querySelector('[data-testid="tryon-link"]');
+  function updateFitLink() {
+    if (!fitLink) return;
+    const {accessory, accessory_color} = editorConfig;
+    fitLink.hash = ["glasses","sunglasses","cap","headphones"].includes(accessory)
+      ? new URLSearchParams({item:accessory, color:accessory_color}).toString() : "";
+  }
+  updateFitLink();
   document.querySelectorAll("[data-avatar-field]").forEach((button) => {
     button.addEventListener("click", () => {
       const status = document.getElementById("avatar-status");
@@ -1669,6 +1709,7 @@ function bindWardrobeEditor() {
       }
       const field = button.dataset.avatarField;
       editorConfig[field] = button.dataset.avatarValue;
+      updateFitLink();
       document.querySelectorAll(`[data-avatar-field="${field}"]`)
         .forEach((b) => {
           b.classList.toggle("selected", b === button);
@@ -2307,6 +2348,31 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   const fileInput = document.getElementById("tryon-file");
   try { if ("FaceDetector" in window) detector = new FaceDetector({ fastMode: true }); } catch (e) {}
   const stage = overlay.parentElement;
+  const card = stage.closest(".tryon-card");
+  card.classList.remove("card");
+  const title = card.querySelector("h1");
+  const params = new URLSearchParams(location.hash.slice(1));
+  const market = params.get("from") === "market";
+  const back = document.createElement("a");
+  back.className = "tryon-back";
+  back.href = market ? "/marketplace?cat=items" : "/avatar";
+  back.setAttribute("aria-label", market ? T.fitMarket : T.fitBack);
+  back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  back.addEventListener("click", event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !document.referrer) return;
+    const previous = new URL(document.referrer);
+    if (previous.origin === location.origin && previous.pathname === back.pathname && history.length > 1) {
+      event.preventDefault();
+      history.back();
+    }
+  });
+  title.prepend(back);
+  const privacy = title.nextElementSibling;
+  privacy.textContent = T.fitPrivate;
+  if (Array.from(item.options).some(o => o.value === params.get("item"))) {
+    item.value = params.get("item");
+    if (/^#[0-9a-f]{6}$/i.test(params.get("color"))) color.value = params.get("color");
+  }
   const controls = item.closest(".tryon-controls");
   const horizontal = document.createElement("label");
   horizontal.textContent = T.fitX;
@@ -2331,17 +2397,143 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   clear.hidden = true;
   const bar = document.createElement("div");
   bar.className = "tryon-bar";
-  bar.append(start, stop, clear, reset);
-  stage.after(bar, hint);
-  bar.after(status);
-  controls.before(fileInput.parentElement);
+  const upload = fileInput.parentElement;
+  upload.className = "btn btn-secondary tryon-upload";
+  upload.replaceChildren(T.fitPhoto, fileInput);
+  start.textContent = T.fitCamera;
+  reset.setAttribute("aria-label", T.fitReset);
+  reset.title = T.fitReset;
+  reset.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  bar.append(start, stop, upload, clear);
+  stage.after(bar);
+  const adjust = document.createElement("details");
+  adjust.className = "tryon-adjust";
+  const summary = document.createElement("summary");
+  summary.textContent = T.fitAdjust;
+  controls.before(adjust);
+  adjust.append(summary, controls, hint);
+  item.parentElement.hidden = true;
+  bar.after(photo);
+  photo.after(status);
+  adjust.addEventListener("toggle", () => {
+    if (!adjust.open) return;
+    const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (motion && controls.animate) controls.animate([
+      {opacity:0, transform:"translateY(-8px)"}, {opacity:1, transform:"none"}
+    ], {duration:210, easing:"ease-out"});
+    const top = summary.getBoundingClientRect().top - frame.getBoundingClientRect().height - 82;
+    window.scrollBy({top, behavior:motion ? "smooth" : "instant"});
+  });
   const frame = document.createElement("div");
   frame.className = "tryon-frame";
   stage.before(frame);
-  frame.append(stage);
+  frame.append(stage, reset);
   overlay.dataset.noEdgeBack = "";
   const pointers = new Map();
   let generation = 0, detectTimer, paint = 0;
+  const dimensions = {glasses: 640, sunglasses: 610, cap: 440, headphones: 440};
+  const icons = {
+    hoodie: '<path d="M8 6q4-8 8 0l6 4-2 10-3-1V10v12H7V10v9l-3 1-2-10zM8 6l4 4 4-4M9 18l1-3h4l1 3"/>',
+    jacket: '<path d="M8 4h8l6 5-2 11-3-1V9v12H7V9v10l-3 1-2-11zM8 4l4 6 4-6m-4 6v11"/>',
+    earrings: '<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><ellipse cx="6" cy="15" rx="4" ry="6"/><ellipse cx="18" cy="15" rx="4" ry="6"/>',
+    necklace: '<path d="M3 3q1 12 9 12t9-12M12 15l3 3-3 4-3-4z"/>',
+    sneakers: '<path d="M2 11l3-5 8 6 7 2q3 1 2 5H2zM2 16h20M10 10l-2 2m5 0-2 2"/>',
+    glasses: '<circle cx="6" cy="14" r="4.5"/><circle cx="18" cy="14" r="4.5"/><path d="M10.5 13q1.5-2 3 0M2 12l2-6h2m16 6-2-6h-2"/>',
+    sunglasses: '<path fill="currentColor" d="M2 10h8v4q0 4-4 4t-4-4zm12 0h8v4q0 4-4 4t-4-4z"/><path d="M10 12h4M2 10l2-4h2m16 4-2-4h-2"/>',
+    cap: '<path d="M2 15v-2a8 8 0 0 1 16 0v2H2Zm9 0q6 5 12 3l-5-3M10 5q5 2 4 10"/>',
+    headphones: '<path d="M3 16v-4a9 9 0 0 1 18 0v4"/><rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/>'
+  };
+  const choices = document.createElement("div");
+  choices.dataset.noEdgeBack = "";
+  choices.className = "tryon-choices";
+  choices.setAttribute("role", "group");
+  choices.setAttribute("aria-label", T.fitItems);
+  for (const option of item.options) {
+    if (!icons[option.value]) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.value = option.value;
+    button.title = option.text;
+    button.setAttribute("aria-label", option.text);
+    button.innerHTML = '<svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + icons[option.value] + '</svg>';
+    button.addEventListener("click", () => {
+      item.value = option.value;
+      item.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    choices.append(button);
+  }
+  const selectedName = document.createElement("strong");
+  selectedName.className = "tryon-name";
+  selectedName.setAttribute("aria-live", "polite");
+  frame.after(selectedName, choices);
+  const mode = document.createElement("button");
+  mode.type = "button";
+  mode.className = "tryon-mode";
+  mode.setAttribute("aria-label", T.fitMode);
+  const notice = document.createElement("span");
+  notice.className = "tryon-notice";
+  notice.setAttribute("role", "status");
+  frame.append(mode, notice);
+  let renderer = null, loading = false, wanted = !navigator.connection?.saveData;
+  let visible = true;
+  function updateMode() {
+    if (selectedName.textContent !== item.selectedOptions[0].text) {
+      selectedName.textContent = item.selectedOptions[0].text;
+      const active = choices.querySelector('[value="' + item.value + '"]');
+      if (active) {
+        const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        choices.scrollTo({left:active.offsetLeft - (choices.clientWidth - active.offsetWidth) / 2,
+          behavior:motion ? "smooth" : "instant"});
+        if (motion && overlay.animate) overlay.animate([{opacity:.7}, {opacity:1}], {duration:150});
+      }
+    }
+    for (const button of choices.children) {
+      button.setAttribute("aria-pressed", String(button.value === item.value));
+    }
+    mode.hidden = !dimensions[item.value];
+    mode.disabled = loading;
+    mode.setAttribute("aria-pressed", String(!!renderer));
+    mode.textContent = renderer ? "3D" : "2D";
+    if (mode.hidden) notice.textContent = "";
+  }
+  function stopRenderer() {
+    renderer?.dispose();
+    renderer = null;
+    updateMode();
+  }
+  function fallback() {
+    wanted = false;
+    stopRenderer();
+    notice.textContent = T.fitFallback;
+  }
+  async function enableRenderer() {
+    updateMode();
+    if (!visible || mode.hidden || !wanted || loading || renderer) return;
+    loading = true;
+    updateMode();
+    notice.textContent = T.fitLoading;
+    try {
+      await loadAvatarChunks();
+      if (visible && wanted && dimensions[item.value]) {
+        renderer = window.OrysaAvatar3D.createTryOnRenderer();
+      }
+      notice.textContent = "";
+    } catch {
+      if (visible && dimensions[item.value]) fallback();
+    } finally {
+      loading = false;
+      updateMode();
+      if (visible) renderSoon();
+    }
+  }
+  mode.addEventListener("click", () => {
+    wanted = !renderer;
+    notice.textContent = "";
+    if (wanted) enableRenderer();
+    else stopRenderer();
+    renderSoon();
+  });
+  item.addEventListener("input", enableRenderer);
   function draw() {
     const w = overlay.width, h = overlay.height;
     ctx.clearRect(0, 0, w, h);
@@ -2369,9 +2561,18 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     const cx = smooth.cx + Number(xShift.value);
     const cy = smooth.cy + Number(yShift.value);
     const s = smooth.s * Number(scale.value) / 100;
-    /* Псевдо-3D (етап 3 без MediaPipe): поворот голови стискає річ
-       за косинусом і зсуває центр, тінь під річчю дає глибину. */
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
+    if (renderer && dimensions[item.value]) {
+      try {
+        const image = renderer.render(item.value, color.value, yawRad);
+        const size = dimensions[item.value] * s;
+        ctx.drawImage(image, cx - size / 2, cy - size / 2, size, size);
+        return;
+      } catch {
+        fallback();
+      }
+    }
+    // Canvas fallback for unsupported devices and items without a mesh.
     const persp = Math.max(0.45, Math.cos(yawRad));
     ctx.save();
     ctx.translate(cx + Math.sin(yawRad) * 26 * s, cy);
@@ -2558,7 +2759,16 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   });
   stop.addEventListener("click", stopCamera);
   clear.addEventListener("click", release);
-  window.addEventListener("pagehide", release);
+  window.addEventListener("pagehide", () => {
+    visible = false;
+    stopRenderer();
+    release();
+  });
+  window.addEventListener("pageshow", e => {
+    if (!e.persisted) return;
+    visible = true;
+    enableRenderer();
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && (stream || starting)) stopCamera();
   });
@@ -2595,6 +2805,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   for (const el of [item, color, scale, xShift, yShift, yaw])
     el.addEventListener("input", renderSoon);
   draw();
+  enableRenderer();
 })();
 
 // Доступність: помилка форми отримує фокус і звʼязується з полями.

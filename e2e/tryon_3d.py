@@ -1,0 +1,143 @@
+"""Exercise the bundled headwear meshes in the real fitting UI."""
+from hashlib import sha256
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+
+def check_models(port):
+    owner = Client(port)
+    assert owner.request("POST", "/register", data={
+        "username": "fit_3d", "display_name": "Орися",
+        "password": "temporary123", "date_of_birth": "1990-01-01",
+        "rules_accepted": "1"})[0] == 303
+    url = f"http://127.0.0.1:{port}"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"),
+                                     args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
+                                service_workers="block", reduced_motion="reduce")
+        page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in owner.cookies.items()])
+        errors, unexpected = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("request", lambda r: unexpected.append(r.url)
+                if r.method != "GET" or not r.url.startswith((url + "/", "blob:" + url + "/")) else None)
+        page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
+        page.goto(url + "/tryon")
+        mode = page.locator(".tryon-mode")
+        expect(mode).to_have_text("2D")
+        mode.click()
+        expect(mode).to_have_text("3D", timeout=30000)
+        overlay = page.locator("#tryon-overlay")
+
+        def capture():
+            image = overlay.evaluate("""async c => {
+              await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+              return c.toDataURL();
+            }""")
+            assert len(image) > 10000
+            return sha256(image.encode()).digest()
+
+        page.click(".tryon-adjust summary")
+        snapshots = set()
+        for kind in ("glasses", "cap", "headphones", "sunglasses"):
+            choice = page.locator(f'.tryon-choices button[value="{kind}"]')
+            choice.click()
+            expect(choice).to_have_attribute("aria-pressed", "true")
+            expect(page.locator("#tryon-item")).to_have_value(kind)
+            for angle in ("0", "35"):
+                page.fill("#tryon-yaw", angle)
+                shot = capture()
+                assert shot not in snapshots
+                snapshots.add(shot)
+                expect(mode).to_have_text("3D")
+            page.fill("#tryon-color", "#8455fd")
+            assert capture() != shot
+            page.fill("#tryon-color", "#22252a")
+        page.click('.tryon-choices button[value="hoodie"]')
+        expect(mode).to_be_hidden()
+        page.click('.tryon-choices button[value="sunglasses"]')
+        expect(mode).to_be_visible()
+        assert capture() == shot
+        mode.click()
+        expect(mode).to_have_text("2D")
+        assert capture() != shot
+        mode.click()
+        expect(mode).to_have_text("3D")
+        assert capture() == shot
+        photo = overlay.evaluate("""async c => {
+          const blank = document.createElement("canvas");
+          blank.width = 90; blank.height = 120;
+          blank.getContext("2d").fillRect(0,0,90,120);
+          const blob = await new Promise(done => blank.toBlob(done));
+          return Array.from(new Uint8Array(await blob.arrayBuffer()));
+        }""")
+        page.locator("#tryon-file").set_input_files(
+            {"name": "test.png", "mimeType": "image/png", "buffer": bytes(photo)})
+        expect(page.locator("#tryon-photo")).to_be_visible()
+        current = capture()
+        assert current != shot
+        with page.expect_download() as saved:
+            page.click("#tryon-photo")
+        from base64 import b64encode
+        encoded = b"data:image/png;base64," + b64encode(saved.value.path().read_bytes())
+        assert sha256(encoded).digest() == current
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto(url + "/marketplace?cat=items")
+        stage = page.locator(".basic3d-stage").first
+        stage.scroll_into_view_if_needed()
+        rect = stage.bounding_box()
+        x, y = rect["x"] + rect["width"]/2, rect["y"] + rect["height"]/2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x+20, y, steps=5)
+        page.mouse.up()
+        expect(page.locator("dialog.item-viewer")).to_have_count(0)
+        stage.click()
+        details = page.locator("dialog.item-viewer[open]")
+        expect(details).to_be_visible()
+        page.mouse.click(2, 2)
+        expect(details).to_have_count(0)
+        page.locator(".item-expand").first.click()
+        details.locator(".item-tryon").click()
+        expect(page.locator("#tryon-item")).to_have_value("sneakers")
+        expect(page.locator("#tryon-color")).to_have_value("#f2f0ea")
+        expect(page.locator(".tryon-mode")).to_be_hidden()
+        page.click(".tryon-back")
+        page.wait_for_url(url + "/marketplace?cat=items")
+        page.goto(url + "/avatar")
+        page.locator('[data-testid="tryon-link"]').click()
+        expect(page.locator(".tryon-choices button")).to_have_count(9)
+        for button in page.locator(".tryon-choices button").all():
+            button.click()
+            expect(button).to_have_attribute("aria-pressed", "true")
+            expect(page.locator("#tryon-item")).to_have_value(button.get_attribute("value"))
+        page.locator(".tryon-adjust summary").click()
+        expect(page.locator("#tryon-yaw")).to_be_visible()
+        page.locator(".tryon-adjust summary").click()
+        expect(page.locator("#tryon-yaw")).to_be_hidden()
+        page.click(".tryon-back")
+        page.wait_for_url(url + "/avatar")
+        assert not errors and not unexpected, (errors, unexpected)
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check_models(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()
