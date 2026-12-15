@@ -3403,6 +3403,10 @@ body.watch-page .watch-tabs a.chip.selected {
 
 /* Profile anchors account for the actual height of both sticky rows. */
 html:has(.world-head + .world-tabs) { scroll-padding-top: 0; }
+main.container:has(.world-head + .world-tabs) {
+  --world-top: var(--topbar-h);
+  --world-offset: calc(var(--world-top) + 76px);
+}
 main.container .world-head + .world-tabs {
   top: var(--world-top, var(--topbar-h));
   background: var(--bg);
