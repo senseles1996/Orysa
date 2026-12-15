@@ -4327,3 +4327,37 @@ bindPostPhotos(document);
   shop.insertAdjacentHTML("afterbegin", '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h16l1 14H3z"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg>');
   header.querySelector(".logo")?.after(shop);
 })();
+
+// A guest arriving from the marketplace goes through /tryon → /login.
+// Keep the selection in the fragment across the form POST and its redirect.
+// No account data, arbitrary return URLs or persistent storage are involved.
+(function () {
+  if (typeof location === "undefined" || !location.hash) return;
+  if (location.pathname !== "/login" && location.pathname !== "/") return;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const kind = params.get("item");
+  const color = params.get("color");
+  if (params.get("from") !== "market" || !["dress", "jacket", "sneakers"].includes(kind) ||
+      !/^#[0-9a-f]{6}$/i.test(color)) return;
+  const fragment = "#" + new URLSearchParams({ item: kind, color, from: "market" });
+  if (location.pathname === "/") {
+    if (document.querySelector('.bottom-nav a[href="/avatar"]')) {
+      location.replace("/tryon" + fragment);
+    }
+    return;
+  }
+  const form = document.querySelector('.auth-card form[action="/login"]');
+  if (!form) return;
+  form.action = "/login" + fragment;
+  const uk = document.documentElement.lang === "uk";
+  const names = uk ? {dress:"Сукня", jacket:"Куртка", sneakers:"Кросівки"}
+                   : {dress:"Dress", jacket:"Jacket", sneakers:"Sneakers"};
+  const hint = document.createElement("p");
+  hint.className = "fit-return";
+  const label = document.createElement("strong");
+  label.textContent = names[kind];
+  const note = document.createElement("span");
+  note.textContent = uk ? "Увійдіть для примірки (18+)" : "Sign in to try on (18+)";
+  hint.append(label, note);
+  form.before(hint);
+})();

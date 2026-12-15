@@ -44,7 +44,7 @@ def current():
         version = json.load(response)
         if response.status != 200 or not isinstance(version, dict) or version.get("commit") != sha:
             return False
-    for name in ("revision.txt", "styles.css", "app.js", "studio-export.js", "group-calls.js", "photo3d.js", "avatar3d.js"):
+    for name in ("revision.txt", "styles.css", "app.js", "studio-export.js", "group-calls.js", "passkeys.js", "photo3d.js", "avatar3d.js"):
         path = "static/" + name
         with urlopen(BASE + "/" + path + "?release=" + sha,
                      timeout=10) as response:

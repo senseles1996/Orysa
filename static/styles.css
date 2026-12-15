@@ -5013,3 +5013,11 @@ main > .hero:has(.btn-hero) a[href="/login"] {
 :is(.hero-person-photo,.person-photo)[href="/profile/orysa_assistant"]:has(.badge-ai)::before {
   display: none;
 }
+
+.auth-card:has(.fit-return) { margin-block: 8px; }
+.fit-return {
+  display: grid; gap: 3px; margin: 0 0 16px; padding: 10px 14px;
+  background: var(--surface-2); border-inline-start: 3px solid var(--accent);
+  border-radius: 12px; font-size: .9rem; color: var(--muted);
+}
+.fit-return strong { color: var(--text); }

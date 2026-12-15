@@ -26,7 +26,7 @@ class RailwayReleaseTest(TestCase):
         low = b'{"ok":true,"checks":{"disk":"ok"},"disk_free_mb":310}'
         request.side_effect = [Response(data) for data in [
             b'{"data":{"serviceInstanceRedeploy":true}}', healthy, low, version, b"old",
-            healthy, low, version, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
+            healthy, low, version, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
         with mock.patch("builtins.print") as log:
             release.main()
         warnings = [call.args[0] for call in log.call_args_list if call.args[0].startswith("::warning::")]
