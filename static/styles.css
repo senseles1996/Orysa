@@ -2389,6 +2389,114 @@ main > .card > h1:first-child { margin-top: 0; }
   padding: var(--sp-2); box-shadow: var(--shadow); }
 @media (min-width: 900px) { .message-form { bottom: var(--sp-3); } }
 
+/* Direct messages: keep the composer and the newest bubble clear of the dock. */
+.people-list > .dialog { min-width: 0; gap: 12px; padding: 12px 8px; }
+.people-list > .dialog + .dialog { border-top: 1px solid var(--border); }
+.people-list .dialog .author-name, .conversation-head .author-name {
+  overflow-wrap: anywhere;
+  letter-spacing: -.015em;
+}
+.dialog .dialog-side { flex: none; max-width: 30%; text-align: end; }
+.dialog .dialog-side .badge { background: #692ad2; color: #fff; }
+.dialog .dialog-preview { max-width: 100%; text-align: start; }
+.dialog:has(.dialog-side .badge) .dialog-preview { color: var(--text); font-weight: 600; }
+.conversation-head > div { min-width: 0; overflow-wrap: anywhere; }
+.conversation-head .typing { flex: none; }
+.conversation[data-poll-user] .bubble-row { scroll-margin-bottom: 66px; min-width: 0; }
+.conversation[data-poll-user] .bubble {
+  min-width: 0;
+  max-width: min(86%, 38rem);
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+.conversation[data-poll-user] .bubble-mine {
+  color: #fff;
+  background: linear-gradient(145deg, #753ad8, #5621b1);
+}
+.conversation[data-poll-user] .bubble-mine a,
+.conversation[data-poll-user] .bubble-mine button { color: inherit; }
+.conversation .bubble-time { font-size: .75rem; font-variant-numeric: tabular-nums; }
+::view-transition-group(chat-partner) { animation-duration: .3s; }
+.chat-options { display: inline-block; vertical-align: middle; }
+.chat-options[open] { display: block; }
+.chat-options summary {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.chat-options summary::-webkit-details-marker { display: none; }
+.chat-options .bubble-actions form[action^="/report/"] {
+  order: 1;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.chat-options form :is(select, input) { min-width: 0; width: 100%; }
+.message-form .chat-status:not(:empty) + .chat-jump { display: none; }
+.conversation .bubble-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0;
+  align-items: center;
+}
+.bubble .chat-answer, .bubble-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: .82rem;
+}
+.bubble .chat-answer { margin-inline-start: 12px; }
+.message-form:has(#reply-box) {
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  gap: 6px;
+  background: var(--surface-solid);
+}
+.message-form #reply-box { min-width: 0; font-size: 1rem; min-height: 44px; }
+.message-form .chat-jump, .message-form .chat-status:not(:empty) {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--text);
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  padding: 10px 15px;
+  font-size: .875rem;
+  font-weight: 600;
+  border-radius: 18px;
+}
+.message-form .chat-jump {
+  min-height: 44px;
+  background: #6226c0;
+  color: #fff;
+  cursor: pointer;
+  border-radius: 999px;
+}
+.message-form .chat-status:empty, .message-form .chat-jump[hidden] { display: none; }
+@media (max-width: 480px) {
+  .message-form:has(#reply-box) { bottom: calc(86px + env(safe-area-inset-bottom)); }
+  .message-form:has(#reply-box) .btn-primary { min-width: 44px; padding-inline: 10px; font-size: .875rem; }
+  .conversation .bubble-actions button { padding-inline: 3px; }
+  .chat-search { flex-wrap: wrap; }
+  .chat-search input[type="search"] { min-width: 0; flex: 1 1 130px; }
+  .screen-head:has(.new-chat) { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dialog { transition: transform .23s var(--spring-snappy), background-color .16s ease; }
+  .dialog:active { transform: scale(.98); }
+  .message-form .chat-jump:not([hidden]) { animation: bubble-in .28s var(--spring-gentle) both; }
+  .conversation .bubble-row.bubble-new { animation: bubble-in .32s var(--spring-gentle) both; }
+}
+
 /* Рух всюди (Андрій): речі плавають/обертаються/сяють, кімната жива,
    людина дихає, картки живі. Лише transform/opacity — 60fps, GPU. */
 @keyframes item-float { 0%,100% { transform: translateY(0) rotate(-3deg) }

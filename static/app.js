@@ -11,6 +11,8 @@ const T = (document.documentElement &&
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
+  chatActions: "Дії з повідомленням", chatReply: "Відповісти", chatTyping: "Друкує…", newMessages: "Нові повідомлення",
+  voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте розмову перед повтором.",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне",
@@ -49,6 +51,8 @@ const T = (document.documentElement &&
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
+  chatActions: "Message actions", chatReply: "Reply", chatTyping: "Typing…", newMessages: "New messages",
+  voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the conversation before retrying.",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
   inspectItem: "View in 3D", itemFailed: "3D unavailable",
@@ -192,7 +196,7 @@ async function guarded(button, fn) {
 /* Коментарі без перезавантаження: жива поява, текст лише textContent. */
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("submit", (event) => {
   const form = event.target.closest(".comment-form");
-  if (!form || !window.fetch) return;
+  if (!form || event.defaultPrevented || form.classList?.contains("message-form") || !window.fetch) return;
   event.preventDefault();
   const input = form.querySelector('input[name="body"]');
   const button = form.querySelector('button[type="submit"]');
@@ -2687,41 +2691,6 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   }
 })();
 
-/* Чат: «друкує…» (тротлінг 4 с) і чернетка, що переживає перезавантаження. */
-(function () {
-  var form = document.querySelector(
-    '.message-form[action^="/messages/"]');
-  if (!form) return;
-  var input = form.querySelector('input[name="body"]');
-  if (!input) return;
-  var key = "orysa-draft:" + form.getAttribute("action");
-  try {
-    var draft = localStorage.getItem(key);
-    if (draft && !input.value) input.value = draft;
-  } catch (e) {}
-  var lastTyping = 0;
-  input.addEventListener("input", function () {
-    try {
-      if (input.value) localStorage.setItem(key, input.value);
-      else localStorage.removeItem(key);
-    } catch (e) {}
-    var now = Date.now();
-    if (now - lastTyping < 4000) return;
-    lastTyping = now;
-    var token = document.querySelector('meta[name="csrf-token"]');
-    fetch(form.getAttribute("action") + "/typing", {
-      method: "POST",
-      headers: { "X-CSRF-Token": token ? token.content : "",
-                 "Content-Type": "application/json" },
-      body: "{}",
-      keepalive: true
-    }).catch(function () {});
-  });
-  form.addEventListener("submit", function () {
-    try { localStorage.removeItem(key); } catch (e) {}
-  });
-})();
-
 /* Discover: свайп картки людини зі spring-поверненням; сильний свайп
    відкриває профіль. WebGPU лише детектиться для майбутнього bloom. */
 (function () {
@@ -3002,7 +2971,20 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     const other = e.type === "pageswap" ? act?.entry : act?.from;
     if (!other?.url) return;
     const url = new URL(other.url);
-    if (url.origin !== location.origin || !url.pathname.startsWith("/profile/")) return;
+    if (url.origin !== location.origin) return;
+    if (url.pathname === "/messages" || url.pathname.startsWith("/messages/")) {
+      const avatar = url.pathname === "/messages"
+        ? document.querySelector(".conversation-head .avatar-mini")
+        : Array.from(document.querySelectorAll("a.dialog")).find(a => a.pathname === url.pathname)
+          ?.querySelector(".avatar-mini");
+      if (!avatar) return;
+      const rect = avatar.getBoundingClientRect();
+      if (!rect.width || rect.bottom <= 0 || rect.top >= innerHeight) return;
+      avatar.style.viewTransitionName = "chat-partner";
+      vt.finished.finally(() => { avatar.style.viewTransitionName = ""; }).catch(() => {});
+      return;
+    }
+    if (!url.pathname.startsWith("/profile/")) return;
     // Match the actual profile in both directions, including BFCache restores.
     const photos = document.querySelectorAll("a.person-photo, a.hero-person-photo");
     const photo = Array.from(photos).find(a => {
@@ -3019,57 +3001,210 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   window.addEventListener?.("pagereveal", transition);
 })();
 
-/* Realtime чат: poll лише нових повідомлень, пауза у фоні, backoff
-   при помилках. Текст вставляється textContent — без XSS. */
+/* Direct messages. A filtered or historical page must keep its original rows. */
 (function () {
-  var box = document.querySelector(".conversation[data-poll-user]");
-  if (!box || !window.fetch) return;
-  var user = box.dataset.pollUser;
-  var last = parseInt(box.dataset.lastId || "0", 10) || 0;
-  var delay = 4000, timer = 0;
-  function schedule() { clearTimeout(timer); timer = setTimeout(tick, delay); }
-  function tick() {
-    if (document.hidden) { schedule(); return; }
-    fetch("/messages/" + encodeURIComponent(user) + "/poll?after=" + last,
-          { credentials: "same-origin",
-            headers: { "X-Requested-With": "fetch" } })
-      .then(function (r) { if (!r.ok) throw new Error(r.status);
-                           return r.json(); })
-      .then(function (data) {
-        delay = 4000;
-        var nearBottom = window.innerHeight + window.scrollY >
-          document.documentElement.scrollHeight - 240;
-        (data.messages || []).forEach(function (m) {
-          if (m.id <= last || document.getElementById("msg-" + m.id)) return;
-          last = m.id;
-          var row = document.createElement("div");
-          row.className = "bubble-row bubble-new" + (m.mine ? " mine" : "");
-          row.id = "msg-" + m.id;
-          var bubble = document.createElement("div");
-          bubble.className = "bubble" + (m.mine ? " bubble-mine" : "");
-          var p = document.createElement("p");
-          p.textContent = m.body || "🎙 Голосове повідомлення";
-          bubble.appendChild(p); row.appendChild(bubble);
-          box.appendChild(row);
-          if (nearBottom || m.mine)
-            row.scrollIntoView({ behavior: "smooth", block: "end" });
-        });
-        var t = document.querySelector(".typing");
-        if (data.typing && !t) {
-          t = document.createElement("div");
-          t.className = "typing";
-          t.setAttribute("aria-live", "polite");
-          t.innerHTML = '<span class="typing-dots"><i></i><i></i><i></i></span>';
-          box.appendChild(t);
-        } else if (!data.typing && t) t.remove();
-        schedule();
-      })
-      .catch(function () { delay = Math.min(delay * 2, 60000); schedule(); });
+  const form = document.querySelector('.message-form[action^="/messages/"]');
+  const box = document.querySelector(".conversation[data-poll-user]");
+  if (!form || !box || !window.fetch) return;
+  const input = form.querySelector('input[name="body"]');
+  const send = form.querySelector('button[type="submit"]');
+  if (!input || !send) return;
+  for (const actions of box.querySelectorAll(".bubble-actions")) {
+    const details = document.createElement("details");
+    details.className = "chat-options";
+    const toggle = document.createElement("summary");
+    toggle.textContent = "•••";
+    toggle.setAttribute("aria-label", T.chatActions);
+    actions.before(details);
+    details.append(toggle, actions);
   }
-  document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) { delay = 1000; schedule(); }
+  const params = new URLSearchParams(location.search);
+  const live = !params.get("q") && !params.get("before");
+  const path = form.getAttribute("action");
+  const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const reply = form.elements.reply_to;
+  const draftKey = "orysa-draft:" + account + ":" + path + ":" + (reply?.value || "");
+  function saveDraft() {
+    if (!account) return;
+    try {
+      if (input.value) sessionStorage.setItem(draftKey, input.value);
+      else sessionStorage.removeItem(draftKey);
+    } catch {}
+  }
+  try {
+    if (account && !input.value) input.value = sessionStorage.getItem(draftKey) || "";
+  } catch {}
+  let lastTyping = 0;
+  input.addEventListener("input", () => {
+    saveDraft();
+    const now = Date.now();
+    if (!input.value.trim() || now - lastTyping < 4000) return;
+    lastTyping = now;
+    postJson(path + "/typing", {}).catch(() => {});
   });
-  schedule();
+
+  const status = document.createElement("span");
+  status.className = "chat-status";
+  status.setAttribute("role", "status");
+  const jump = document.createElement("button");
+  jump.className = "chat-jump";
+  jump.type = "button";
+  jump.hidden = true;
+  form.prepend(status, jump);
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let unseen = 0;
+  function nearLatest() {
+    const bottom = Math.min(form.getBoundingClientRect().top, window.innerHeight);
+    return box.getBoundingClientRect().bottom <= bottom + 72;
+  }
+  function clearJump() {
+    unseen = 0;
+    jump.hidden = true;
+  }
+  function showLatest(instant = false) {
+    const row = box.querySelector(".bubble-row:last-of-type");
+    if (!row) return;
+    row.scrollIntoView({block: "end", behavior: instant || reduced?.matches ? "instant" : "smooth"});
+    clearJump();
+  }
+  jump.addEventListener("click", () => showLatest());
+  window.addEventListener("scroll", () => {
+    if (unseen && nearLatest()) clearJump();
+  }, {passive: true});
+  if (live && !location.hash && !params.get("reply") &&
+      performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
+    const divider = box.querySelector("#unread-divider");
+    if (divider) divider.scrollIntoView({block: "center", behavior: "instant"});
+    else if (box.getBoundingClientRect().bottom > innerHeight) showLatest(true);
+  }
+
+  let last = Number(box.dataset.lastId) || 0;
+  let pendingId = 0, delay = 4000, timer, polling = false, again = false;
+  function schedule(ms) {
+    clearTimeout(timer);
+    if (live && !document.hidden) timer = setTimeout(tick, ms);
+  }
+  function makeRow(m) {
+    const row = document.createElement("div");
+    row.className = "bubble-row bubble-new" + (m.mine ? " mine" : "");
+    row.id = "msg-" + m.id;
+    const bubble = document.createElement("div");
+    bubble.className = "bubble" + (m.mine ? " bubble-mine" : "");
+    const p = document.createElement("p");
+    if (m.voice) {
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.preload = "none";
+      audio.src = "/voice/" + m.id;
+      audio.setAttribute("aria-label", T.voiceNote);
+      p.append(audio);
+    } else {
+      p.textContent = m.body || "";
+    }
+    const time = document.createElement("time");
+    time.className = "bubble-time";
+    const date = new Date(m.created_at);
+    if (Number.isFinite(date.getTime())) {
+      time.dateTime = date.toISOString();
+      time.textContent = date.toLocaleTimeString(document.documentElement.lang || undefined,
+        {hour: "2-digit", minute: "2-digit"});
+    }
+    const answer = document.createElement("a");
+    answer.className = "chat-answer";
+    answer.href = "?reply=" + m.id + "#reply-box";
+    answer.textContent = T.chatReply;
+    bubble.append(p, time, answer);
+    row.append(bubble);
+    return row;
+  }
+  function receive(data) {
+    const follow = nearLatest();
+    const batch = document.createDocumentFragment();
+    let incoming = 0;
+    for (const m of data.messages || []) {
+      if (!Number.isSafeInteger(m.id) || m.id <= last) continue;
+      last = m.id;
+      if (document.getElementById("msg-" + m.id)) continue;
+      batch.append(makeRow(m));
+      if (!m.mine) incoming++;
+    }
+    const head = document.querySelector(".conversation-head");
+    let typing = head?.querySelector(".typing");
+    if (head && data.typing && !typing) {
+      typing = document.createElement("span");
+      typing.className = "typing";
+      typing.setAttribute("role", "status");
+      typing.setAttribute("aria-label", T.chatTyping);
+      typing.innerHTML = '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+      head.append(typing);
+    } else if (!data.typing) typing?.remove();
+    if (!batch.childElementCount) return;
+    box.querySelector(":scope > p.muted:only-child")?.remove();
+    box.append(batch);
+    box.dataset.lastId = String(last);
+    const sent = pendingId && last >= pendingId;
+    if (sent) pendingId = 0;
+    if (follow || sent) showLatest();
+    else if (incoming) {
+      unseen += incoming;
+      jump.textContent = "↓ " + T.newMessages + " · " + unseen;
+      jump.hidden = false;
+    }
+  }
+  async function tick() {
+    if (document.hidden || !live) return;
+    if (polling) { again = true; return; }
+    polling = true;
+    clearTimeout(timer);
+    try {
+      const response = await fetch(path + "/poll?after=" + last, {
+        credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
+      });
+      if (!response.ok) throw new Error(response.status);
+      const data = await response.json();
+      if (!document.hidden) receive(data);
+      delay = data.messages?.length === 50 ? 250 : 4000;
+    } catch {
+      delay = Math.min(delay * 2, 60000);
+    } finally {
+      polling = false;
+      schedule(again ? 0 : delay);
+      again = false;
+    }
+  }
+  document.addEventListener("visibilitychange", () => schedule(0));
+  window.addEventListener("pageshow", e => { if (e.persisted) schedule(0); });
+  schedule(delay);
+
+  form.addEventListener("submit", async event => {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    const body = input.value;
+    if (send.disabled || !body.trim()) return;
+    send.disabled = true;
+    send.setAttribute("aria-busy", "true");
+    status.textContent = "";
+    try {
+      const result = await postJson(path, {body, reply_to: reply?.value || ""});
+      if (!result.ok || !result.id) throw new Error(T.requestError);
+      if (input.value === body) {
+        input.value = "";
+        saveDraft();
+      }
+      if (!live || reply?.value) {
+        location.assign(path);
+        return;
+      }
+      pendingId = result.id;
+      if (last >= pendingId) { pendingId = 0; showLatest(); }
+      else tick();
+    } catch {
+      status.textContent = T.chatUnconfirmed;
+    } finally {
+      send.disabled = false;
+      send.removeAttribute("aria-busy");
+    }
+  });
 })();
 
 /* Кнопка «вгору»: з'являється після глибокого скролу, spring-поява,
