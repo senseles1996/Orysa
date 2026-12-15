@@ -3295,7 +3295,7 @@ body.watch-page .watch-tabs a.chip.selected {
   .hero-people-head h2 { font-size: 1.25rem; color: var(--text); background: none; }
   .hero-people-head a { display: grid; place-items: center; min-height: 44px;
     min-width: 44px; font-size: .9rem; font-weight: 600; }
-  .hero-people-rail { gap: 12px; padding: 2px 0 10px; scroll-snap-type: x proximity; }
+  .hero-people .hero-people-rail { mask-image: none; -webkit-mask-image: none; gap: 12px; padding: 2px 0 10px; scroll-snap-type: x proximity; }
   .hero-people .hero-person {
     flex: 0 0 calc((100% - 24px) / 3); min-width: 0; gap: 0;
     align-self: stretch; scroll-snap-align: start; animation: none;
@@ -3327,7 +3327,7 @@ body.watch-page .watch-tabs a.chip.selected {
     padding: 6px; font-size: .875rem; line-height: 1.25; min-height: 44px;
     border-radius: 13px; box-shadow: none; overflow-wrap: anywhere; flex: 1; }
   .hero-person .btn-primary { background: #6543ce; color: white; }
-  .hero-person-photo:focus-visible { outline: 3px solid var(--focus); outline-offset: -4px; }
+  .hero-person .hero-person-photo:focus-visible { outline: 3px solid var(--focus); outline-offset: -4px; }
   .feed-tabs { gap: 4px; padding: 4px 0; mask-image: none; margin-bottom: 6px; }
   .feed-tabs a.chip, .feed-tabs a.chip.selected { padding: 6px 12px;
     border: 0; border-radius: 14px; min-height: 44px; box-shadow: none;
@@ -3366,7 +3366,7 @@ body.watch-page .watch-tabs a.chip.selected {
   .hero-person .hero-person-photo:hover canvas { transform: scale(1.36); }
 }
 @media screen and (max-width: 600px) {
-  .hero-people-rail { gap: 10px; }
+  .hero-people .hero-people-rail { gap: 10px; }
   .hero-people .hero-person { flex-basis: calc((100% - 10px) / 2); }
   .hero-person-photo { aspect-ratio: .94; }
   .hero-person-photo .person-overlay .author-name { font-size: .925rem; }
@@ -3385,7 +3385,7 @@ body.watch-page .watch-tabs a.chip.selected {
     bottom: 0; left: 0; right: 0; border-radius: 0; border: 0;
     border-top: 1px solid var(--border); background: var(--surface-solid);
     box-shadow: none; padding: 5px 4px calc(5px + env(safe-area-inset-bottom)); }
-  body:has(.feed-tabs .chip-watch) .bottom-nav a { min-width: 0; padding: 4px 0; justify-content: center;
+  body:has(.feed-tabs .chip-watch) .bottom-nav a { flex: 1; min-width: 0; padding: 4px 0; justify-content: center;
     border-radius: 14px; gap: 2px; }
   body:has(.feed-tabs .chip-watch) .bottom-nav a > span:last-child { opacity: 1; max-height: none;
     max-width: 100%; white-space: nowrap; text-overflow: ellipsis; font-size: .7rem; }
@@ -3417,4 +3417,72 @@ body.watch-page .watch-tabs a.chip.selected {
 }
 @media (forced-colors: active) {
   .feed-tabs a.chip.selected { outline: 2px solid Highlight; outline-offset: -3px; }
+}
+
+/* =====================================================================
+   Дизайн v26 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   док iOS 26 морфиться — активна вкладка розширюється (flex-grow на
+   пружині), решта стискаються, тож підпис активного (v25) має простір;
+   горизонтальні рейки людей/історій/Live отримують крайовий фейд
+   маскою (як рейка речей) — кінець рейки чесно розчиняється замість
+   різкого обрізу; картки людей Discover/Live — радіус 28px й імʼя
+   17px; типографіка iOS-полірування: заголовки балансуються
+   (text-wrap: balance), текст дописів/коментарів — pretty (без
+   висячих рядків). Перф: усе — чистий CSS-композитор, без JS і без
+   слухачів скролу; морф дока анімує розкладку лише в момент зміни
+   розділу. Лише CSS поверх v25 — розмітка, класи й дані без змін;
+   reduced-motion/transparency/data та forced-colors поважано.
+   ===================================================================== */
+
+/* --- Док: активна вкладка розширюється, решта — вужчі (морф iOS 26) --- */
+@media (max-width: 760px) {
+  .bottom-nav a {
+    transition: flex-grow .45s var(--spring-snappy),
+      background-color .2s ease, color .2s ease;
+  }
+  .bottom-nav a[aria-current="page"] { flex-grow: 1.7; }
+}
+
+/* --- Рейки: крайовий фейд маскою замість різкого обрізу --- */
+.hero-people-rail, .stories-list, .live-rings {
+  mask-image: linear-gradient(90deg, transparent, #000 16px,
+    #000 calc(100% - 30px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px,
+    #000 calc(100% - 30px), transparent);
+}
+
+/* --- Люди Discover/Live: мʼякіший радіус, читабельніше імʼя --- */
+.person-photo { border-radius: 28px; }
+.person-overlay .author-name { font-size: 17px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .person-card:hover .person-photo, .live-card:hover .person-photo {
+    box-shadow: 0 18px 40px rgba(10,6,20,.5), var(--neon-glow);
+  }
+}
+
+/* --- Типографіка: баланс заголовків, pretty для тексту --- */
+h1, h2 { text-wrap: balance; }
+.post-body, .comment-body { text-wrap: pretty; }
+
+/* --- Фокус із клавіатури на фото людей — кільце образу --- */
+.hero-person-photo:focus-visible, .person-photo:focus-visible {
+  outline: 3px solid var(--neon); outline-offset: 3px;
+}
+
+/* Доступність і економія: нове v26 вимикається чисто. */
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav a { transition: none; }
+  .bottom-nav a[aria-current="page"] { flex-grow: 1; }
+}
+@media (prefers-reduced-data: reduce) {
+  .hero-people-rail, .stories-list, .live-rings {
+    mask-image: none; -webkit-mask-image: none; }
+}
+@media (forced-colors: active) {
+  .hero-people-rail, .stories-list, .live-rings {
+    mask-image: none; -webkit-mask-image: none; }
+  .bottom-nav a[aria-current="page"] { flex-grow: 1; }
+  .hero-person-photo:focus-visible, .person-photo:focus-visible {
+    outline-color: Highlight; }
 }
