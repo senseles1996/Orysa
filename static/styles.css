@@ -4510,6 +4510,13 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 .group-call .call-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); }
 .group-call .call-actions .btn { min-height: 48px; white-space: normal; }
 #group-call-end { grid-column: 1/-1; }
+.group-call .call-actions button[data-paused] { transition-property: transform; }
+.group-call .call-actions button[data-paused="true"] {
+  background: #57379b; border-color: #b79dff; color: #fff; opacity: 1;
+}
+.group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])) #group-call-end { grid-column: auto; }
+.group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])):has(#group-call-end[hidden]) #group-call-leave { grid-column: 1 / -1; }
 #group-call-leave { color: #fff; background: #ad234b; }
 @media (prefers-reduced-motion: no-preference) {
   .group-call-tile { animation: bubble-in .28s var(--spring-gentle) both; }
@@ -4546,7 +4553,10 @@ input[type="number"], textarea { font-size: 1.0625rem; }
   color: white; scroll-margin-top: 78px;
 }
 #photo3d-root #photo3d-preview { width: min(100%, 32svh); aspect-ratio: 6/7; }
-#photo3d-root[data-review] .photo-stage { position: sticky; top: 74px; z-index: 2; }
+#photo3d-root[data-review] .photo-stage {
+  position: sticky; top: var(--topbar-h); z-index: 2; border-radius: 0;
+}
+#photo3d-root #photo3d-preview:focus-visible { outline: 2px solid var(--focus); }
 #photo3d-root[data-review] #photo3d-preview { width: min(100%, 24svh); }
 #photo3d-confirm .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
 #photo3d-confirm .btn-row button { flex: 1; padding-inline: 8px; }
@@ -4558,6 +4568,19 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 .photo-stage > div { display: flex; gap: 5px; }
 .photo-stage .btn { flex: 1; min-height: 44px; padding: 6px; font-size: .85rem; white-space: normal; }
 #photo3d-confirm { scroll-margin-top: calc(28svh + 160px); }
+
+#photo3d-confirm .photo-adjustment {
+  display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: end; gap: 10px;
+}
+.photo-adjustment label { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+.photo-adjustment input { grid-column: 1 / -1; margin: 0; }
+.photo-value { font-variant-numeric: tabular-nums; font-size: .9rem; color: var(--muted); }
+.photo-adjustment button {
+  width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 50%;
+  color: var(--text); background: var(--surface-2); cursor: pointer; font-size: 1.35rem;
+}
+.photo-adjustment button:disabled { opacity: .45; cursor: default; }
+.photo-adjustment button:focus-visible { outline: 2px solid var(--focus); }
 
 /* Примірка на пристрої */
 .tryon-card [hidden], .tryon-card #tryon-status:empty { display: none; }
@@ -4809,3 +4832,34 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 @media (prefers-reduced-motion: reduce) {
   .empty-state .empty-ring, .empty-state .btn { animation: none; }
 }
+
+/* Кнопки: hover лише для вказівника. На дотику :hover «залипає» після тапу
+   і лишає кнопку яскравішою; на мишці додаємо м'який підйом з тінню. */
+@media (hover: none) {
+  .btn-primary:hover, .btn-secondary:hover { filter: none; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .btn-primary, .btn-secondary {
+    transition: filter var(--motion-micro, .15s) var(--ease-pulse),
+      transform .22s var(--spring-snappy, ease), box-shadow .22s ease; }
+  .btn-primary:hover:not(:disabled):not([aria-busy="true"]) {
+    transform: translateY(-1px); box-shadow: 0 8px 22px rgba(124, 58, 237, .38); }
+  .btn-secondary:hover:not(:disabled) { transform: translateY(-1px); }
+  .btn-primary:active:not(:disabled), .btn-secondary:active:not(:disabled) {
+    transform: scale(.97); transition-duration: .08s; }
+}
+/* Заголовки без «сиріт» в останньому рядку. */
+h1, h2, h3, .screen-head h1 { text-wrap: balance; }
+
+
+.studio-trim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.studio-trim > div { display: grid; align-content: end; gap: 6px; }
+.studio-trim input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.studio-trim button {
+  min-height: 44px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: 600 .875rem system-ui;
+  cursor: pointer; padding: 6px;
+}
+.studio-trim button:disabled { opacity: .55; cursor: default; }
+.studio-trim button:focus-visible { outline: 2px solid var(--focus); }
+.studio-cancel { min-height: 44px; margin-top: 8px; }

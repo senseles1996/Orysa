@@ -22,9 +22,61 @@ class RailwayReleaseTest(TestCase):
     @mock.patch.object(release.Path, "read_bytes", return_value=b"abc")
     def test_waits_for_exact_release(self, read, request, sleep):
         healthy = b'{"ok":true}'
+        low = b'{"ok":true,"checks":{"disk":"ok"},"disk_free_mb":310}'
         request.side_effect = [Response(data) for data in [
-            b'{"data":{"serviceInstanceRedeploy":true}}', healthy, healthy, b"old",
-            healthy, healthy, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
-        release.main()
+            b'{"data":{"serviceInstanceRedeploy":true}}', healthy, low, b"old",
+            healthy, low, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
+        with mock.patch("builtins.print") as log:
+            release.main()
+        warnings = [call.args[0] for call in log.call_args_list if call.args[0].startswith("::warning::")]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("310 МБ", warnings[0])
         self.assertEqual(sleep.call_count, 2)
         self.assertEqual(request.call_args_list[0].args[0].full_url, release.API)
+
+    @mock.patch.object(release, "urlopen")
+    def test_project_token_only_after_explicit_auth_rejection(self, request):
+        for denied in (self.denied(403), self.denied(401),
+                       Response(b'{"errors":[{"extensions":{"code":"UNAUTHENTICATED"}}]}')):
+            request.reset_mock()
+            request.side_effect = [denied, Response(b'{"data":{"serviceInstanceRedeploy":true}}')]
+            release.redeploy("test-token", "service", "env")
+            first, second = [call.args[0] for call in request.call_args_list]
+            self.assertEqual(first.get_header("Authorization"), "Bearer test-token")
+            self.assertFalse(first.has_header("Project-access-token"))
+            self.assertEqual(second.get_header("Project-access-token"), "test-token")
+            self.assertFalse(second.has_header("Authorization"))
+            self.assertEqual(first.data, second.data)
+            self.assertEqual(second.full_url, release.API)
+
+    @staticmethod
+    def denied(code):
+        return release.HTTPError(release.API, code, "test-token", {}, Response(b"test-token"))
+
+    @mock.patch.object(release, "urlopen")
+    def test_rejections_never_echo_response_data(self, request):
+        request.side_effect = [self.denied(401), self.denied(403)]
+        with self.assertRaises(SystemExit) as error:
+            release.redeploy("test-token", "service", "env")
+        self.assertEqual(request.call_count, 2)
+        self.assertNotIn("test-token", str(error.exception))
+        self.assertIn("HTTP 403", str(error.exception))
+
+    @mock.patch.object(release, "urlopen")
+    def test_no_duplicate_mutation_after_uncertain_result(self, request):
+        cases = [self.denied(429), self.denied(500), TimeoutError("test-token"),
+                 Response(b"invalid test-token"), Response(b'{"data": null}'),
+                 Response(b'{"errors":[{"message":"test-token"}]}'),
+                 Response(b'{"data":{"serviceInstanceRedeploy":true},'
+                          b'"errors":[{"extensions":{"code":"UNAUTHENTICATED"}}]}')]
+        for failed in cases:
+            request.reset_mock()
+            request.side_effect = [failed]
+            with self.assertRaises(SystemExit) as error:
+                release.redeploy("test-token", "service", "env")
+            self.assertNotIn("test-token", str(error.exception))
+            request.assert_called_once()
+
+    def test_redirect_cannot_forward_project_token(self):
+        self.assertIsNone(release.NoRedirect().redirect_request(
+            None, None, 302, "redirect", {}, "https://example.invalid/"))
