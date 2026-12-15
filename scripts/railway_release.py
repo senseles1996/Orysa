@@ -6,6 +6,11 @@ import time
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+if __package__:
+    from .monitor import storage_problem
+else:
+    from monitor import storage_problem
+
 BASE = os.getenv("ORYSA_BASE_URL", "https://orysa-production.up.railway.app").rstrip("/")
 API = "https://backboard.railway.com/graphql/v2"
 
@@ -27,14 +32,23 @@ urlopen = build_opener(NoRedirect()).open
 def current():
     for path in ("/health", "/ready"):
         with urlopen(BASE + path, timeout=10) as response:
-            if response.status != 200 or json.load(response).get("ok") is not True:
+            data = json.load(response)
+            if response.status != 200 or not isinstance(data, dict) or data.get("ok") is not True:
                 return False
+            if path == "/ready":
+                ready = data
     for name in ("revision.txt", "styles.css", "app.js", "studio-export.js", "group-calls.js", "photo3d.js", "avatar3d.js"):
         path = "static/" + name
         with urlopen(BASE + "/" + path + "?release=" + os.environ["GITHUB_SHA"],
                      timeout=10) as response:
             if response.read() != Path(path).read_bytes():
                 return False
+    # Only report storage for the verified revision, not on every polling attempt.
+    problem = storage_problem(ready)
+    if problem:
+        print("::warning::" + problem)
+    else:
+        print(f"Upload volume free: {ready['disk_free_mb']} MB")
     return True
 
 

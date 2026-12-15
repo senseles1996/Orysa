@@ -22,10 +22,15 @@ class RailwayReleaseTest(TestCase):
     @mock.patch.object(release.Path, "read_bytes", return_value=b"abc")
     def test_waits_for_exact_release(self, read, request, sleep):
         healthy = b'{"ok":true}'
+        low = b'{"ok":true,"checks":{"disk":"ok"},"disk_free_mb":310}'
         request.side_effect = [Response(data) for data in [
-            b'{"data":{"serviceInstanceRedeploy":true}}', healthy, healthy, b"old",
-            healthy, healthy, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
-        release.main()
+            b'{"data":{"serviceInstanceRedeploy":true}}', healthy, low, b"old",
+            healthy, low, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
+        with mock.patch("builtins.print") as log:
+            release.main()
+        warnings = [call.args[0] for call in log.call_args_list if call.args[0].startswith("::warning::")]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("310 МБ", warnings[0])
         self.assertEqual(sleep.call_count, 2)
         self.assertEqual(request.call_args_list[0].args[0].full_url, release.API)
 
