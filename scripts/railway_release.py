@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import time
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 BASE = os.getenv("ORYSA_BASE_URL", "https://orysa-production.up.railway.app").rstrip("/")
 API = "https://backboard.railway.com/graphql/v2"
@@ -12,6 +12,16 @@ API = "https://backboard.railway.com/graphql/v2"
 QUERY = """mutation Redeploy($service: String!, $env: String!) {
     serviceInstanceRedeploy(serviceId: $service, environmentId: $env)
 }"""
+
+
+class NoRedirect(HTTPRedirectHandler):
+    """Keep deployment credentials on the configured Railway API origin."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+urlopen = build_opener(NoRedirect()).open
 
 
 def current():
@@ -29,57 +39,60 @@ def current():
 
 
 def redeploy_once(service, environment, auth_header, auth_value):
-    """One redeploy request. Returns the parsed GraphQL response.
-
-    Raises HTTPError on an HTTP-level rejection so the caller can inspect
-    the status and body instead of dying with a bare traceback.
-    """
+    """Send exactly one request with the selected Railway authentication header."""
     payload = {"query": QUERY,
                "variables": {"service": service, "env": environment}}
     request = Request(API, data=json.dumps(payload).encode(),
                       headers={auth_header: auth_value,
+                               "User-Agent": "Orysa-Release/1.0",
                                "Content-Type": "application/json"})
     with urlopen(request, timeout=20) as response:
         return json.load(response)
 
 
 def redeploy(token, service, environment):
-    """Ask Railway to redeploy, accepting either token kind.
-
-    Account/workspace tokens authenticate with an Authorization Bearer
-    header; project tokens use the Project-Access-Token header instead.
-    A 401/403 on the first style retries once with the other style, and
-    any remaining rejection is reported with its status and body so the
-    Actions log shows exactly what Railway said.
-    """
+    """Retry only an explicit auth rejection. Never log response bodies or headers."""
     attempts = (("Authorization", "Bearer " + token),
                 ("Project-Access-Token", token))
-    last_error = None
+    rejections = []
     for header, value in attempts:
         try:
             result = redeploy_once(service, environment, header, value)
         except HTTPError as error:
-            body = error.read().decode("utf-8", "replace")[:500]
-            last_error = "HTTP %s: %s" % (error.code, body)
+            error.close()
             if error.code in (401, 403):
+                rejections.append(f"{header} HTTP {error.code}")
                 continue
-            raise SystemExit("Railway redeploy request failed: " + last_error)
+            raise SystemExit(f"Railway redeploy failed (HTTP {error.code}). "
+                             "Check the API status and deployment configuration.") from None
+        except (OSError, ValueError):
+            raise SystemExit("Railway response unavailable or invalid. "
+                             "Check deployment status before retrying.") from None
+        if not isinstance(result, dict):
+            raise SystemExit("Unexpected Railway response format.")
+        data = result.get("data")
+        accepted = isinstance(data, dict) and data.get("serviceInstanceRedeploy") is True
         errors = result.get("errors")
         if errors:
-            messages = "; ".join(
-                str(item.get("message", item)) for item in errors)
-            raise SystemExit("Railway rejected the redeploy request: "
-                             + messages)
-        if not result.get("data", {}).get("serviceInstanceRedeploy"):
-            raise SystemExit("Railway rejected the redeploy request: "
-                             "empty response")
+            if not accepted and isinstance(errors, list) and all(
+                isinstance(item, dict) and isinstance(item.get("extensions"), dict)
+                and item["extensions"].get("code") == "UNAUTHENTICATED" for item in errors
+            ):
+                rejections.append(f"{header} unauthenticated")
+                continue
+            raise SystemExit("Railway returned GraphQL errors. Check the service, "
+                             "environment and token permissions before retrying.")
+        if not accepted:
+            raise SystemExit("Railway did not confirm the redeploy request.")
+        print(f"Railway accepted the redeploy request via {header}. Verifying public files.")
         return
-    raise SystemExit("Railway rejected the redeploy request "
-                     "(tried account and project token auth): " + last_error)
+    raise SystemExit("Railway rejected both authentication methods ("
+                     + ", ".join(rejections) + "). Check RAILWAY_API_TOKEN scope, "
+                     "RAILWAY_SERVICE_ID and RAILWAY_ENVIRONMENT_ID.")
 
 
 def main():
-    token = os.getenv("RAILWAY_API_TOKEN")
+    token = os.getenv("RAILWAY_API_TOKEN", "").strip()
     service = os.getenv("RAILWAY_SERVICE_ID")
     environment = os.getenv("RAILWAY_ENVIRONMENT_ID")
     if not all((token, service, environment)):
