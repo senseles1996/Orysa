@@ -1,6 +1,7 @@
 // Orysa геройський 3D-аватар: реальна людина (MakeHuman CC0) на three.js.
 // Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
 // наживо через setConfig; моделі кешуються, кадр не блокується.
+import { setGarmentPrint } from './garment-print.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -429,8 +430,9 @@ export async function mountAvatar3D(canvas, opts = {}) {
     }
     group.updateMatrixWorld(true);
     const zAxis = new THREE.Vector3(0, 0, 1);
-    (bones.upperarm_l || []).forEach(b => b.rotateOnWorldAxis(zAxis, -0.94));
-    (bones.upperarm_r || []).forEach(b => b.rotateOnWorldAxis(zAxis, 0.94));
+    const armDrop = cfg.body === 'female' ? 0.55 : 0.78;
+    (bones.upperarm_l || []).forEach(b => b.rotateOnWorldAxis(zAxis, -armDrop));
+    (bones.upperarm_r || []).forEach(b => b.rotateOnWorldAxis(zAxis, armDrop));
     (bones.lowerarm_l || []).forEach(b => b.rotateOnWorldAxis(zAxis, 0.10));
     (bones.lowerarm_r || []).forEach(b => b.rotateOnWorldAxis(zAxis, -0.10));
     const rot = (n, x, y, z) => (bones[n] || []).forEach(b => {
@@ -550,6 +552,8 @@ export async function mountAvatar3D(canvas, opts = {}) {
          cfg.skin_tone || cfg.skinTone);
     tint(slotMats.hair, cfg.hair_color || cfg.hairColor);
     tint(slotMats.top, cfg.top_color);
+    for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
+    for (const mat of slotMats.inner || []) setGarmentPrint(mat, 'inner');
     tint(slotMats.bottoms, cfg.bottom_color);
     tint(slotMats.shoes, cfg.shoe_color);
     const female = cfg.body === 'female';
@@ -571,6 +575,8 @@ export async function mountAvatar3D(canvas, opts = {}) {
   }
 
   const wantedFile = slot => {
+    if (slot === 'inner')
+      return cfg.top === 'blazer' || cfg.top === 'jacket' ? FILES.top.tshirt : null;
     if (slot === 'body') return FILES.body[cfg.body] || FILES.body.male;
     if (slot === 'hair')
       return cfg.hair_style === 'bald' ? null
@@ -588,19 +594,20 @@ export async function mountAvatar3D(canvas, opts = {}) {
       // міняємо сцену одним махом: збій однієї моделі не лишає людину
       // напівпереодягненою, а старий образ лишається цілим.
       const changes = [];
-      for (const slot of ['body', 'hair', 'top', 'bottoms', 'shoes']) {
+      for (const slot of ['body', 'hair', 'top', 'inner', 'bottoms', 'shoes']) {
         const file = wantedFile(slot);
-        if (file === current[slot]?.userData.file) continue;
+        if (file === (current[slot]?.userData.file ?? null)) continue;
         changes.push({ slot, file });
       }
-      const parts = await Promise.all(changes.map(async ({ slot, file }) =>
-        file ? prepare(await load(file), slot) : null));
-      if (token !== swapToken) return cfg;  // новіший вибір уже в дорозі
+      const parts = await Promise.all(changes.map(({ file }) => file ? load(file) : null));
+      if (token !== swapToken) return cfg;
+      // The cached tee can move between outer and inner layers in one swap.
+      // Detach both first, then assign materials only for the winning request.
+      for (const { slot } of changes) {
+        if (current[slot]) group.remove(current[slot]);
+      }
       changes.forEach(({ slot, file }, i) => {
-        const part = parts[i];
-        if (current[slot] && current[slot] !== part) {
-          group.remove(current[slot]);
-        }
+        const part = parts[i] ? prepare(parts[i], slot) : null;
         current[slot] = part;
         if (!part) { slotMats[slot] = []; return; }
         part.userData.file = file;
