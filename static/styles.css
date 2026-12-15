@@ -5793,3 +5793,25 @@ body.watch-page .pager:empty { display: none; }
     color: white; filter: drop-shadow(0 1px 2px #0009);
   }
 }
+
+/* Watch: preserve the media element, playback position and authored overlays. */
+body.watch-page .watch-fit .icon { width: 24px; height: 24px; }
+.watch-fit[aria-pressed="false"] path:last-child,
+.watch-fit[aria-pressed="true"] path:first-child { display: none; }
+body.watch-page .watch-framed .post-image { object-fit: contain; background: #050408; }
+body.watch-page .watch-framed::after,
+body.watch-page .watch-framed :is(.slide-info,.watch-progress,.slide-avatar),
+body.watch-page .watch-framed .slide-rail > :not(.watch-fit),
+body.watch-page:has(.watch-framed) :is(.bottom-nav,.watch-tabs,.pager) { display: none; }
+body.watch-page .watch-framed .slide-rail {
+  inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto;
+  width: auto;
+}
+body.watch-page .watch-fit:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+@media (max-height: 560px) and (orientation: portrait) {
+  body.watch-page .slide-rail { gap: 2px; }
+  body.watch-page .slide-rail .rail-btn { height: 46px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  body.watch-page .slide:has(.watch-fit) .slide-info { inset-inline-end: 300px; }
+}
