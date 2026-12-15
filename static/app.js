@@ -3002,7 +3002,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
 /* Монтаж автора: обрізка й швидкість застосовуються при відтворенні. */
 function bindVideoEdits(root) {
   root.querySelectorAll("video[data-trim-start], video[data-trim-end], video[data-speed]").forEach((video) => {
-    if (video.dataset.editBound) return;
+    // The studio edits the original. Feed playback must not rewind its recorder.
+    if (video.dataset.editBound || video.classList.contains("studio-export-source")) return;
     video.dataset.editBound = "1";
     const start = parseFloat(video.dataset.trimStart || "0") || 0;
     const end = parseFloat(video.dataset.trimEnd || "0") || 0;

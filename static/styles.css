@@ -4510,6 +4510,13 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 .group-call .call-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); }
 .group-call .call-actions .btn { min-height: 48px; white-space: normal; }
 #group-call-end { grid-column: 1/-1; }
+.group-call .call-actions button[data-paused] { transition-property: transform; }
+.group-call .call-actions button[data-paused="true"] {
+  background: #57379b; border-color: #b79dff; color: #fff; opacity: 1;
+}
+.group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])) #group-call-end { grid-column: auto; }
+.group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])):has(#group-call-end[hidden]) #group-call-leave { grid-column: 1 / -1; }
 #group-call-leave { color: #fff; background: #ad234b; }
 @media (prefers-reduced-motion: no-preference) {
   .group-call-tile { animation: bubble-in .28s var(--spring-gentle) both; }
@@ -4815,3 +4822,16 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 }
 /* Заголовки без «сиріт» в останньому рядку. */
 h1, h2, h3, .screen-head h1 { text-wrap: balance; }
+
+
+.studio-trim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.studio-trim > div { display: grid; align-content: end; gap: 6px; }
+.studio-trim input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.studio-trim button {
+  min-height: 44px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: 600 .875rem system-ui;
+  cursor: pointer; padding: 6px;
+}
+.studio-trim button:disabled { opacity: .55; cursor: default; }
+.studio-trim button:focus-visible { outline: 2px solid var(--focus); }
+.studio-cancel { min-height: 44px; margin-top: 8px; }
