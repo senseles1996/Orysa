@@ -14,6 +14,7 @@
     rounded: "Час округлено до секунд. Мінімальна тривалість репліки — одна секунда.",
     review: "Перевірте текст і час. Щоб опублікувати зміни, збережіть монтаж.",
     preview: "Перегляд субтитрів на оригіналі", time: "Час ",
+    clip: "↓ VTT монтажу", original: "↓ VTT оригіналу", emptyClip: "У вибраному фрагменті немає субтитрів.",
     download: "Завантажити субтитри VTT", full: "Для таймкоду бракує місця в полі.",
     unreadable: "Відео не відтворюється. Субтитри можна редагувати й завантажувати.",
     ignored: "Текст до першого таймкоду не потрапить у субтитри.",
@@ -34,6 +35,7 @@
     rounded: "Times rounded to whole seconds. Each cue lasts at least one second.",
     review: "Check the text and timing. Save the edit to publish your changes.",
     preview: "Caption preview on original video", time: "Time ",
+    clip: "↓ Edited VTT", original: "↓ Original VTT", emptyClip: "No captions in the selected clip.",
     download: "Download VTT captions", full: "Not enough space for a timestamp.",
     unreadable: "Video unavailable. You can still edit and download captions.",
     ignored: "Text before the first timestamp will be omitted.",
@@ -70,7 +72,11 @@
 
   const pad = n => String(n).padStart(2, "0");
   const clock = n => pad(Math.floor(n / 60)) + ":" + pad(Math.floor(n % 60));
-  const stamp = n => pad(Math.floor(n / 3600)) + ":" + clock(n % 3600) + ".000";
+  function stamp(ms) {
+    const seconds = Math.floor(ms / 1000);
+    return pad(Math.floor(seconds / 3600)) + ":" + clock(seconds % 3600) +
+      "." + String(ms % 1000).padStart(3, "0");
+  }
 
   // Import plain SRT/WebVTT cues into the studio's whole-second format.
   function parseSubtitleFile(source, limit) {
@@ -241,17 +247,46 @@
       target.dispatchEvent(new Event("input", {bubbles: true}));
       target.focus();
     });
-    const save = action("↓ VTT", () => {
+    const {trim_start, trim_end, speed} = form.elements;
+    function download(edited) {
+      const start = edited ? Number(trim_start.value) : 0;
+      const end = edited ? Math.min(Number(trim_end.value) || Infinity, video.duration) : Infinity;
+      const rate = edited ? Number(speed.value) : 1;
+      if (edited && (!Number.isFinite(video.duration) || video.error)) {
+        note.textContent = T.unreadable;
+        return;
+      }
+      if (edited && (!trim_start.validity.valid || !trim_end.validity.valid || end <= start || !(rate > 0))) {
+        note.textContent = T.badTrim;
+        return;
+      }
       const lines = ["WEBVTT", ""];
-      for (const c of cues) lines.push(stamp(c.start) + " --> " + stamp(c.end), c.text, "");
+      const timeline = t => Math.round((t - start) * 1000 / rate);
+      for (const c of cues) {
+        const from = timeline(Math.max(c.start, start)), to = timeline(Math.min(c.end, end));
+        if (to > from) lines.push(stamp(from) + " --> " + stamp(to), c.text, "");
+      }
+      if (lines.length === 2) {
+        note.textContent = T.emptyClip;
+        return;
+      }
       const url = URL.createObjectURL(new Blob([lines.join("\n")], {type: "text/vtt;charset=utf-8"}));
       const link = document.createElement("a");
       link.href = url;
-      link.download = "orysa-" + (active ? "en" : "uk") + ".vtt";
+      link.download = "orysa-" + (active ? "en" : "uk") + (edited ? "-clip.vtt" : ".vtt");
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-    });
-    save.setAttribute("aria-label", T.download);
+    }
+    const clip = action(T.clip, () => download(true));
+    const save = action("↓ VTT", () => download(false));
+    function syncDownloads() {
+      clip.disabled = save.disabled || !Number.isFinite(video.duration) || !!video.error;
+      clip.hidden = !Number(trim_start.value) && !Number(trim_end.value) && Number(speed.value) === 1;
+      save.textContent = clip.hidden ? "↓ VTT" : T.original;
+      save.setAttribute("aria-label", clip.hidden ? T.download : T.original);
+      if ([T.emptyClip, T.badTrim].includes(note.textContent)) note.textContent = T.hint;
+    }
+    for (const field of [trim_start, trim_end, speed]) field.addEventListener("input", syncDownloads);
     const note = document.createElement("small");
     note.setAttribute("role", "status");
     panel.append(note);
@@ -261,6 +296,7 @@
       const result = captionCues(fields[i].value);
       cues = result.cues;
       save.disabled = !cues.length;
+      syncDownloads();
       note.textContent = video.error ? T.unreadable : (result.ignored ? T.ignored : T.hint);
       if (track) {
         track.mode = "showing";
@@ -276,6 +312,7 @@
       video.addEventListener(event, sync);
     }
     video.addEventListener("error", () => { note.textContent = T.unreadable; sync(); });
+    for (const event of ["durationchange", "emptied", "error"]) video.addEventListener(event, syncDownloads);
     select(0);
     sync();
   }
