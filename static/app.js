@@ -22,7 +22,7 @@ const T = (document.documentElement &&
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте розмову перед повтором.",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
-  inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне",
+  inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне", itemRetry: "Повторити",
   posterNote: "Ваш образ уже тут — 3D завантажується",
   lockedItem: "Цієї речі ще немає у вашій колекції — вона відкривається " +
     "з нагородних ящиків за активність.",
@@ -74,7 +74,7 @@ const T = (document.documentElement &&
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the conversation before retrying.",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
-  inspectItem: "View in 3D", itemFailed: "3D unavailable",
+  inspectItem: "View in 3D", itemFailed: "3D unavailable", itemRetry: "Retry",
   posterNote: "Your look is already here — 3D is loading",
   lockedItem: "This item is not in your collection yet — it unlocks " +
     "from reward crates for activity.",
@@ -2036,11 +2036,18 @@ if (itemCanvases.length) {
   const initItem = (canvas) => {
     if (startedItems.has(canvas)) return;
     startedItems.add(canvas);
+    canvas.setAttribute("aria-busy", "true");
+    if (!itemChunk && window.OrysaAvatar3D?.mountItem3D) itemChunk = Promise.resolve();
     if (!itemChunk) {
       itemChunk = new Promise((resolve, reject) => {
         const s = document.createElement("script");
         s.src = versioned("/static/avatar3d.js");
-        s.onload = resolve; s.onerror = reject;
+        s.onload = resolve;
+        s.onerror = () => {
+          s.remove();
+          itemChunk = null;
+          reject(new Error("3D script unavailable"));
+        };
         document.head.appendChild(s);
       });
     }
@@ -2056,10 +2063,26 @@ if (itemCanvases.length) {
         const status = document.createElement("span");
         status.setAttribute("role", "status");
         status.textContent = T.itemFailed;
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "item-retry";
+        retry.textContent = T.itemRetry;
+        retry.addEventListener("click", () => {
+          const dialog = canvas.closest("dialog");
+          dialog?.querySelector("button")?.focus({preventScroll: true});
+          status.remove();
+          failedItems.delete(canvas);
+          canvas.classList.remove("basic3d-failed");
+          canvas.hidden = false;
+          startedItems.delete(canvas);
+          initItem(canvas);
+        }, {once: true});
+        status.append(retry);
         canvas.hidden = true;
         failedItems.set(canvas, status);
         canvas.parentElement.append(status);
-      });
+      })
+      .finally(() => canvas.removeAttribute("aria-busy"));
   };
   // Reuse the same canvas so opening an item keeps its angle and GPU context.
   if (typeof HTMLDialogElement !== "undefined") {

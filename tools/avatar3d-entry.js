@@ -1179,6 +1179,10 @@ function shadeFabric(material) {
 export async function mountItem3D(canvas, opts = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     || navigator.connection?.saveData;
+  // A failed model download must not allocate a WebGL context on each retry.
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const gltf = await loader.loadAsync(opts.src);
   const renderer = new THREE.WebGLRenderer({
     canvas, antialias: true, alpha: true, stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1191,9 +1195,6 @@ export async function mountItem3D(canvas, opts = {}) {
   const rim = new THREE.DirectionalLight(opts.rim || 0x8b6ff0, 2.2);
   rim.position.set(-3, 1.5, -2.5); scene.add(rim);
   scene.add(new THREE.HemisphereLight(0xffd9c4, 0x241d3a, 0.9));
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(opts.src);
   const model = gltf.scene;
   const tint = new THREE.Color(opts.color || 0xd9d2e8);
   const accent = new THREE.Color(opts.accent || opts.color || 0xd9d2e8);

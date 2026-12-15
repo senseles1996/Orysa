@@ -4343,9 +4343,28 @@ body { font-optical-sizing: auto; }
   pointer-events: none;
 }
 .basic3d-canvas[data-item3d-ready="1"] + .item-poster { display: none; }
-.item-poster + [role="status"] {
+.basic3d-stage .item-poster + [role="status"] {
   position: absolute; inset: auto 0 0; background: #100a20d9; color: white;
   padding: 5px; font-size: .8rem; text-align: center; overflow-wrap: anywhere;
+}
+.basic3d-stage .item-retry { display: none; }
+/* Keep the entire poster visible while the model is unavailable. */
+.item-viewer-frame:has(.item-retry) {
+  aspect-ratio: auto; grid-template-columns: minmax(0, 1fr);
+  background: none; overflow: visible;
+}
+.item-viewer-frame:has(.item-retry) .item-poster {
+  position: static; height: auto; aspect-ratio: 1; border-radius: 18px;
+  background: radial-gradient(ellipse at 50% 75%, #624196, #291d42 60%, #191426);
+}
+.item-viewer-frame:has(.item-retry) + p { display: none; }
+.item-viewer-frame [role="status"] {
+  color: var(--text); margin-top: 8px; font-size: .9rem;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px;
+}
+.item-viewer-frame .item-retry {
+  min-height: 44px; padding-inline: 14px; background: #6132be; color: white;
+  font: inherit; font-weight: 650; border: 0; border-radius: 16px; cursor: pointer;
 }
 .item-viewer-frame canvas { cursor: grab; }
 .item-viewer-frame canvas:active { cursor: grabbing; }
