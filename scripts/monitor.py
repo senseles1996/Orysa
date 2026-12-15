@@ -11,8 +11,36 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
-DISK_WARN_MB = int(os.getenv("MONITOR_DISK_WARN_MB", "200"))
-SLOW_MS = int(os.getenv("MONITOR_SLOW_MS", "2000"))
+
+def nonnegative_setting(name, default):
+    try:
+        value = int(os.getenv(name, ""))
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
+def disk_warning_mb():
+    # Keep a buffer for media processing before the upload guard takes effect.
+    floor = nonnegative_setting("DISK_MIN_FREE_MB", 256)
+    requested = nonnegative_setting("MONITOR_DISK_WARN_MB", 384)
+    return max(requested, floor + 128)
+
+
+def storage_problem(data):
+    """Return a safe diagnostic for /ready, whose top-level ok excludes disk."""
+    checks = data.get("checks")
+    free = data.get("disk_free_mb")
+    if type(free) is not int or free < 0:
+        return "Не вдалося визначити вільне місце для завантажень."
+    if not isinstance(checks, dict) or checks.get("disk") not in ("ok", "low"):
+        return f"Стан диска невідомий. Вільно {free} МБ."
+    if checks["disk"] == "low":
+        return f"Сервер повідомляє про брак місця. Вільно {free} МБ. Перевірте завантаження."
+    threshold = disk_warning_mb()
+    if free < threshold:
+        return f"Залишилося {free} МБ на томі. Поріг попередження {threshold} МБ. Перевірте запас місця."
+    return None
 
 
 def fetch(base: str, path: str):
@@ -33,20 +61,19 @@ def fetch(base: str, path: str):
 
 
 def check(base: str) -> list[str]:
+    slow_ms = nonnegative_setting("MONITOR_SLOW_MS", 2000)
     problems = []
     for path in ("/health", "/ready"):
         status, data, ms, err = fetch(base, path)
         if status != 200 or not isinstance(data, dict) or data.get("ok") is not True:
             problems.append(f"{path}: status={status} {err}".strip())
             continue
-        if ms > SLOW_MS:
+        if ms > slow_ms:
             problems.append(f"{path}: повільно, {ms} мс")
         if path == "/ready":
-            free = data.get("disk_free_mb")
-            if data.get("checks", {}).get("disk") != "ok":
-                problems.append(f"диск майже заповнений: {free} МБ вільно")
-            elif isinstance(free, int) and free < DISK_WARN_MB:
-                problems.append(f"мало місця на томі: {free} МБ вільно")
+            problem = storage_problem(data)
+            if problem:
+                problems.append(problem)
     return problems
 
 
