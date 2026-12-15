@@ -1,0 +1,97 @@
+"""Verify top and bottom navigation with an isolated server and synthetic accounts."""
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+
+def check_tabs(port):
+    base = f"http://127.0.0.1:{port}"
+    owner, friend = Client(port), Client(port)
+    for client, name in ((owner, "lilia_demo"), (friend, "maks_demo")):
+        assert client.request("POST", "/register", data={
+            "username": name, "display_name": name, "password": "temporary123",
+            "date_of_birth": "1990-01-01", "rules_accepted": "1"})[0] == 303
+    assert friend.post_json("/messages/lilia_demo", {"body": "Побачимось на подіумі?"})[0] == 201
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        page = browser.new_page(viewport={"width":390, "height":844}, locale="uk-UA",
+                                reduced_motion="reduce", service_workers="block")
+        page.set_default_timeout(8000)
+        page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        tabs = page.locator(".bottom-nav a")
+        current = page.locator(".bottom-nav a[aria-current]")
+        page.goto(base + "/login")
+        assert len(set(tabs.evaluate_all("as => as.map(a=>a.pathname)"))) == 5
+        expect(current).to_have_attribute("href", "/login")
+        page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
+        page.goto(base + "/")
+        for target in ("/people", "/messages", "/profile/lilia_demo", "/avatar", "/"):
+            page.locator(f'.bottom-nav a[href="{target}"]').click()
+            page.wait_for_url(base + target)
+            expect(current).to_have_attribute("aria-current", "page")
+            expect(current).to_have_attribute("href", target)
+            for width in (320, 390, 761, 1280):
+                page.set_viewport_size({"width":width, "height":844})
+                assert page.evaluate("""() => {
+                  const anchors = [...document.querySelectorAll('.topbar a, .bottom-nav a')];
+                  return anchors.length === 9 && anchors.every(a => {
+                    const r = a.getBoundingClientRect();
+                    return r.width >= 44 && r.height >= 44 && r.left >= 0 &&
+                      r.right <= innerWidth && r.bottom <= innerHeight &&
+                      a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+                  });
+                }"""), (target, width)
+            page.set_viewport_size({"width":390, "height":844})
+        page.goto(base + "/messages/maks_demo")
+        expect(current).to_have_attribute("href", "/messages")
+        expect(current).to_have_attribute("aria-current", "location")
+        current.click()
+        page.wait_for_url(base + "/messages")
+        page.goto(base + "/profile/maks_demo")
+        expect(current).to_have_attribute("href", "/people")
+        page.goto(base + "/tryon")
+        expect(current).to_have_attribute("href", "/avatar")
+        page.goto(base + "/people")
+        page.evaluate("document.documentElement.dataset.theme='light'")
+        page.evaluate("""() => {
+          window.marker=true;
+          for (let i=0; i<30; i++) {
+            const row = document.createElement("p");
+            row.textContent = "Test " + i;
+            document.querySelector("main").append(row);
+          }
+          window.scrollTo({top:500, behavior:"instant"});
+        }""")
+        assert page.evaluate("scrollY>0")
+        current.click()
+        assert page.evaluate("window.marker && scrollY===0")
+        current.click()
+        assert page.evaluate("window.marker")
+        page.emulate_media(reduced_motion="no-preference")
+        page.locator('.bottom-nav a[href="/messages"]').click()
+        page.wait_for_url(base + "/messages")
+        page.go_back()
+        expect(current).to_have_attribute("href", "/people")
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check_tabs(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()
