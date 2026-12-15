@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 680" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#131435"/><stop offset=".46" stop-color="#514185"/>
+      <stop offset=".76" stop-color="#c577a7"/><stop offset=".9" stop-color="#ffad83"/>
+      <stop offset="1" stop-color="#774376"/>
+    </linearGradient>
+    <linearGradient id="floor" x2="0" y2="1">
+      <stop stop-color="#473560"/><stop offset=".5" stop-color="#231932"/><stop offset="1" stop-color="#0d0a1a"/>
+    </linearGradient>
+    <radialGradient id="pool">
+      <stop stop-color="#8c56fe" stop-opacity=".6"/><stop offset="1" stop-color="#7d43ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lamp"><stop stop-color="#fff5cf"/><stop offset=".18" stop-color="#ffae63" stop-opacity=".7"/><stop offset="1" stop-color="#ff8066" stop-opacity="0"/></radialGradient>
+    <pattern id="lights" width="36" height="48" patternUnits="userSpaceOnUse">
+      <path stroke="#ffcb9b" stroke-width="3" d="M7 6h5m9 13h5m-19 12h5m9 0h5"/>
+      <path stroke="#aaa6ff" stroke-width="3" d="M7 19h5m9 24h5"/>
+    </pattern>
+    <pattern id="stars" width="155" height="121" patternUnits="userSpaceOnUse">
+      <path stroke="#faf2ff" stroke-width="2" stroke-linecap="round" d="M39 21h.2M112 93h.2M91 51h.3M9 78h.1"/>
+    </pattern>
+    <path id="city" d="M0 406V222h76v91h31v-39h52v67h18v-96h47v103h46v-32h97v-22h39v38h38v-84h29v-26h12v26h22v77h32v-43h61v25h40v99Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h640v427H0z"/>
+  <path fill="url(#stars)" opacity=".55" d="M0 0h640v220H0z"/>
+  <circle cx="509" cy="88" r="22" fill="#ffe2cc"/>
+  <circle cx="509" cy="88" r="75" fill="url(#lamp)" opacity=".5"/>
+  <use href="#city" transform="translate(-60 12) scale(1.1 .87)" fill="#514069" opacity=".6"/>
+  <use href="#city" fill="#201c41"/><use href="#city" fill="url(#lights)" opacity=".62"/>
+  <path fill="#110f21" d="M0 0h46v420H0zM594 0h46v420h-46zM0 0h640v38H0zM156 0h10v419h-10zM401 0h8v419h-8zM0 392h640v32H0z"/>
+  <path stroke="#ffc585" stroke-width="3" d="M46 38h548M0 419h640"/>
+  <path fill="url(#floor)" d="M0 423h640v257H0z"/>
+  <path stroke="#a28dd3" opacity=".16" d="M166 423 0 565m401-142 210 257M0 484h640M0 580h640"/>
+  <ellipse cx="320" cy="519" rx="319" ry="136" fill="url(#pool)"/>
+  <ellipse cx="320" cy="519" rx="206" ry="47" fill="#36264b" stroke="#b38aff" stroke-width="3"/>
+  <ellipse cx="320" cy="519" rx="204" ry="46" fill="url(#pool)"/>
+  <path stroke="#141023" stroke-width="4" d="M90 0v192M558 0v137"/>
+  <g fill="url(#lamp)"><circle cx="90" cy="202" r="85"/><circle cx="558" cy="147" r="68"/></g>
+  <g fill="#ffebcc"><rect x="81" y="178" width="18" height="48" rx="9"/><rect x="550" y="126" width="16" height="42" rx="8"/></g>
+</svg>

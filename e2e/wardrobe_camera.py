@@ -60,6 +60,28 @@ def check_camera(port):
             expect(buttons.nth(2)).to_have_attribute("aria-pressed", "true")
             buttons.first.click()
             expect(buttons.first).to_have_attribute("aria-pressed", "true")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(url + "/profile/camera_3d#world-room")
+        stage = page.locator("#world-room .avatar-stage")
+        model = stage.locator("canvas[data-avatar3d-ready]")
+        expect(model).to_be_visible(timeout=30000)
+        expect(buttons).to_have_count(4)
+        assert stage.locator("img.world-skyline").evaluate("img => img.complete && img.naturalWidth > 0")
+        model.focus()
+        model.press("ArrowLeft")
+        for width, height in ((390, 844), (320, 640), (768, 900), (1280, 900)):
+            page.set_viewport_size({"width": width, "height": height})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert buttons.evaluate_all("""bs => bs.every(b => {
+                const rect = b.getBoundingClientRect();
+                return rect.top >= b.closest('.avatar-stage').querySelector('canvas').getBoundingClientRect().bottom
+                    && rect.left >= 0 && rect.right <= innerWidth;
+            })""")
+            shoes.click()
+            expect(shoes).to_have_attribute("aria-pressed", "true")
+            buttons.first.click()
+        page.locator(".world-customize").click()
+        page.wait_for_url(url + "/avatar")
         assert not errors, errors
         browser.close()
 

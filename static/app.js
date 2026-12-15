@@ -343,6 +343,15 @@ async function guarded(button, fn) {
       button.dataset.following = data.following ? "1" : "0";
       button.textContent = data.following ? T.following : T.follow;
       button.className = data.following ? "btn btn-secondary" : "btn btn-primary";
+      const stats = button.closest(".person-card")?.querySelector(".person-sub br");
+      if (stats?.nextSibling && Number.isInteger(data.follower_count)) {
+        const n = data.follower_count;
+        const uk = document.documentElement.lang === "uk";
+        const words = uk ? {one: "підписник", few: "підписники", many: "підписників"}
+                         : {one: "follower", other: "followers"};
+        const unit = words[new Intl.PluralRules(uk ? "uk" : "en").select(n)];
+        stats.nextSibling.textContent = n + " " + unit;
+      }
       const counter = document.querySelector("[data-follower-count]");
       if (counter && typeof data.follower_count === "number") {
         counter.textContent = data.follower_count;
@@ -1388,11 +1397,12 @@ function initPosters(root = document) {
     });
   };
   // Великі картки (Discover/Live) — першими в черзі, міні — після.
-  root.querySelectorAll(".hero-person-photo .person-sub").forEach(label => {
-    const parts = label.textContent.split(" · ");
+  root.querySelectorAll(".hero-person-photo .person-sub, .discover-grid:not(.live-grid) .person-sub").forEach(label => {
+    const parts = label.textContent.split(/\s+·\s+/);
     if (parts.length === 2) label.replaceChildren(parts[0], document.createElement("br"), parts[1]);
   });
   collect("canvas.hero-poster[data-avatar-poster], .hero-person-photo canvas[data-avatar-poster]", "cover");
+  collect(".discover-grid:not(.live-grid) .person-photo canvas[data-avatar-poster]", "cover");
   collect("canvas[data-avatar-poster]", "body");
   collect("canvas[data-avatar-mini]", "face");
   const saveData = navigator.connection && navigator.connection.saveData;
@@ -1532,6 +1542,13 @@ function attachLookViewer(poster, name, uk) {
         "3D unavailable. See the items on the look card.";
     }
   });
+}
+
+// Ignore press, hover and entrance transforms when measuring history positions.
+function offsetInView(link) {
+  let top = -window.scrollY;
+  for (let node = link; node; node = node.offsetParent) top += node.offsetTop;
+  return top;
 }
 
 function initLookStudio() {
@@ -1721,11 +1738,6 @@ function initLookStudio() {
   });
   // Keep the query in this history entry only, out of URLs and shared storage.
   const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
-  function offsetInView(link) {
-    let top = -window.scrollY;
-    for (let node = link; node; node = node.offsetParent) top += node.offsetTop;
-    return top;
-  }
   for (const {link} of entries) {
     link.addEventListener("click", event => {
       if (!profile || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
@@ -1770,6 +1782,23 @@ function initFeedHome() {
   const tabs = document.querySelector("main > .feed-tabs");
   const guest = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
   if (!tabs && !guest) return;
+  // Watch and search reuse feed tabs without the home layout.
+  if (location.pathname !== "/") return;
+  // These are page links. Arrow keys move focus, Enter follows the link.
+  tabs?.addEventListener("keydown", event => {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const links = Array.from(tabs.querySelectorAll("a[href]"));
+    const index = links.indexOf(event.target);
+    if (index < 0) return;
+    const step = getComputedStyle(tabs).direction === "rtl" ? -1 : 1;
+    const next = {ArrowLeft: index - step, ArrowRight: index + step,
+      Home: 0, End: links.length - 1}[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    const link = links[(next + links.length) % links.length];
+    link.focus({preventScroll: true});
+    revealControl(tabs, link);
+  });
   const uk = document.documentElement.lang === "uk";
   const rail = document.createElement("nav");
   rail.className = "home-links";
@@ -1852,6 +1881,7 @@ function mountWardrobeCamera(canvas, viewer) {
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-pressed") === "true") return;
       viewer.setZoom(preset);
+      canvas.parentElement.dataset.framing = String(preset);
       for (const option of rail.children)
         option.setAttribute("aria-pressed", String(option === button));
     });
@@ -1863,6 +1893,16 @@ const initHeroAvatar = (canvas, cfg) => {
   // Реальна людина (MakeHuman CC0) через three.js лінивим чанком;
   // постер — миттєвий перший кадр, примітив — фолбек при помилці.
   const poster = makeAvatarPoster(canvas, cfg);
+  const room = canvas.closest("#world-room .world-room");
+  if (room && canvas.parentElement.classList.contains("avatar-stage")) {
+    const skyline = document.createElement("img");
+    skyline.alt = "";
+    skyline.className = "world-skyline";
+    skyline.src = versioned("/static/world-studio.svg");
+    skyline.draggable = false;
+    room.dataset.scene = cfg.scene || "studio";
+    canvas.parentElement.prepend(skyline);
+  }
   loadAvatarChunks()
     .then(() => window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
     .then((viewer) => {
@@ -1874,6 +1914,12 @@ const initHeroAvatar = (canvas, cfg) => {
         viewer.setConfig = (next) => Promise.resolve(origSet(next))
           .then(() => window.OrysaApplyFaceShape(viewer, next))
           .catch(() => { /* старий образ лишається, сторінка робоча */ });
+      }
+      if (room) {
+        viewer.camera.zoom = 0.9;
+        viewer.camera.updateProjectionMatrix();
+        canvas.tabIndex = 0;
+        mountWardrobeCamera(canvas, viewer);
       }
       if (canvas.dataset.avatarEditor && viewer && viewer.setConfig) {
         editorViewer = viewer;
@@ -3916,6 +3962,76 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   }
 })();
 
+// Keep individual profiles visible before optional bulk subscriptions.
+(function () {
+  const search = document.querySelector('form.search-form[action="/people"]');
+  if (!search) return;
+  const input = search.querySelector('input[name="q"]');
+  search.addEventListener("submit", () => {
+    if (input) input.value = input.value.trim().replace(/^@(?=\w)/, "");
+  });
+  // Keep the selection on this history entry only. Results can reorder after a follow.
+  const grid = document.querySelector(".discover-grid");
+  const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  if (grid && viewer) {
+    grid.addEventListener("click", event => {
+      const photo = event.target.closest("a.person-photo");
+      if (!photo || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
+          event.altKey || event.shiftKey) return;
+      const peopleReturn = {viewer, path: photo.pathname,
+        top: offsetInView(photo), expanded: !!document.querySelector(".people-packs[open]")};
+      try { history.replaceState({...history.state, peopleReturn}, ""); }
+      catch { /* Native restoration still works. */ }
+    });
+    window.addEventListener("pageshow", event => {
+      const saved = history.state?.peopleReturn;
+      if (!saved) return;
+      const {peopleReturn, ...rest} = history.state;
+      try { history.replaceState(rest, ""); } catch { /* Read-only history. */ }
+      if (saved.viewer !== viewer || !Number.isFinite(saved.top)) return;
+      if (!event.persisted && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") return;
+      const photo = Array.from(grid.querySelectorAll("a.person-photo")).find(a => a.pathname === saved.path);
+      if (!photo) return;
+      const details = document.querySelector(".people-packs");
+      if (details && saved.expanded) {
+        details.open = true;
+        for (const animation of details.getAnimations()) {
+          if (animation.transitionProperty === "block-size") animation.finish();
+        }
+      }
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const top = document.querySelector(".topbar")?.offsetHeight || 0;
+        const bottom = innerHeight - (document.querySelector(".bottom-nav")?.offsetHeight || 0);
+        const offset = Math.max(top, Math.min(saved.top, bottom - 80));
+        photo.focus({preventScroll: true});
+        // Offscreen rows initially use contain-intrinsic-size. Realign as their
+        // actual heights arrive, but release control immediately on user input.
+        const align = () => window.scrollBy({top: offsetInView(photo) - offset, behavior: "instant"});
+        align();
+        if (!window.ResizeObserver) return;
+        const observer = new ResizeObserver(align);
+        observer.observe(grid);
+        if (details) observer.observe(details);
+        const inputs = ["wheel", "pointerdown", "keydown", "touchstart", "pagehide"];
+        function stop() {
+          observer.disconnect();
+          for (const type of inputs) window.removeEventListener(type, stop, true);
+        }
+        for (const type of inputs) window.addEventListener(type, stop, {capture:true, passive:true});
+        setTimeout(stop, 600);
+      }));
+    });
+  }
+  const packs = document.querySelector("main > .starter-packs");
+  if (!packs) return;
+  const details = document.createElement("details");
+  details.className = "people-packs";
+  const summary = document.createElement("summary");
+  summary.textContent = document.documentElement.lang === "uk" ? "Добірки людей" : "People collections";
+  packs.before(details);
+  details.append(summary, packs);
+})();
+
 /* Discover: свайп картки людини зі spring-поверненням; сильний свайп
    відкриває профіль. WebGPU лише детектиться для майбутнього bloom. */
 (function () {
@@ -3953,9 +4069,9 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.active) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+        suppressClick = true;
         if (Math.abs(dx) < Math.abs(dy) * 1.35) return reset();
         drag.active = true;
-        suppressClick = true;
         card.classList.remove("swipe-back");
         card.classList.add("swiping");
         card.setPointerCapture(e.pointerId);
@@ -4218,6 +4334,31 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     return;
   }
   const path = location.pathname;
+  // On a profile opened from People, return through any room/wardrobe anchors
+  // to the exact list entry. Keep the normal link for direct visits and new tabs.
+  if (path.startsWith("/profile/") && document.referrer) {
+    const source = new URL(document.referrer);
+    if (source.origin === location.origin && source.pathname === "/people") {
+      tab("/people")?.addEventListener("click", event => {
+        if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+            event.altKey || event.shiftKey) return;
+        const navigation = window.navigation;
+        const entries = navigation?.entries();
+        let index = navigation?.currentEntry?.index;
+        while (index > 0 && entries[index - 1]?.sameDocument) index--;
+        const previous = entries?.[index - 1];
+        const url = previous?.url && new URL(previous.url);
+        if (url && url.origin === source.origin && url.pathname === source.pathname &&
+            url.search === source.search) {
+          event.preventDefault();
+          navigation.traverseTo(previous.key);
+        } else if (source.search) {
+          event.preventDefault();
+          location.assign(source.pathname + source.search);
+        }
+      });
+    }
+  }
   const active = nav.querySelector('a[aria-current="page"]');
   if (!active) {
     let target;
