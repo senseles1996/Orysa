@@ -2071,8 +2071,7 @@ body.watch-page .pager {
 }
 .btn:active, .chip:active, .rail-btn:active { transform: scale(.94); }
 .person-card.swiping { transition: none; }
-.person-card.swipe-back {
-  transition: transform .45s cubic-bezier(.22, 1.56, .36, 1); }
+
 @media (prefers-reduced-motion: reduce) {
   .btn, .chip, .rail-btn, .person-card, .item-card { transition: none; }
   ::view-transition-group(hero-person) { animation: none; }
@@ -2165,8 +2164,6 @@ html { scroll-behavior: smooth; }
 .bottom-nav { view-transition-name: chrome-bottom; }
 ::view-transition-group(chrome-top),
 ::view-transition-group(chrome-bottom) { animation: none; }
-html:active-view-transition-type(back)::view-transition-old(root) {
-  animation: vt-in .18s var(--ease-pulse) reverse both; }
 .feed-tabs, .world-tabs, .live-rings {
   scroll-snap-type: x proximity; scrollbar-width: none;
   -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
@@ -2177,7 +2174,13 @@ html:active-view-transition-type(back)::view-transition-old(root) {
 }
 .feed-tabs::-webkit-scrollbar, .world-tabs::-webkit-scrollbar,
 .live-rings::-webkit-scrollbar { display: none; }
-.person-card { touch-action: pan-y; }
+.person-card { touch-action: pan-y pinch-zoom; }
+body .rail-dragging {
+  scroll-snap-type: none;
+  scroll-behavior: auto;
+  user-select: none;
+  cursor: grabbing;
+}
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(chrome-top),
   ::view-transition-group(chrome-bottom) { animation: none; }
@@ -2289,16 +2292,36 @@ details[open]::details-content { block-size: auto; }
 .bubble-row.mine.grouped .bubble { border-start-end-radius: 8px;
   border-start-start-radius: var(--r-card); }
 
-/* Переходи v3: напрямок back дзеркальний, морф сцени речі. */
-html:active-view-transition-type(forward)::view-transition-old(root) {
-  animation: vt-out .18s var(--ease-pulse) both; }
-html:active-view-transition-type(forward)::view-transition-new(root) {
-  animation: vt-in .24s var(--ease-pulse) both; }
-@media (prefers-reduced-motion: reduce) {
-  html:active-view-transition-type(forward)::view-transition-old(root),
+/* Поверхня, що закривається, рухається над попередньою сторінкою. */
+@media (prefers-reduced-motion: no-preference) {
+  html:active-view-transition-type(forward)::view-transition-old(root) {
+    animation: ios-push-out .38s var(--spring-gentle) both;
+  }
   html:active-view-transition-type(forward)::view-transition-new(root) {
-    animation: none; }
+    animation: ios-push-in .38s var(--spring-gentle) both;
+  }
+  html:active-view-transition-type(back)::view-transition-old(root) {
+    z-index: 1;
+    animation: ios-pop-out .34s var(--spring-gentle) both;
+  }
+  html:active-view-transition-type(back)::view-transition-new(root) {
+    animation: ios-pop-in .34s var(--spring-gentle) both;
+  }
+  .person-card.swipe-back {
+    transition: transform .36s var(--spring-snappy);
+  }
+  .person-card.swiping { transition: none; }
 }
+@media (prefers-reduced-motion: reduce) {
+  html, .watch-feed, .hero-people-rail, .stories-list, .item-rail { scroll-behavior: auto; }
+  html:active-view-transition-type(back)::view-transition-old(root),
+  html:active-view-transition-type(back)::view-transition-new(root),
+  html:active-view-transition-type(forward)::view-transition-old(root),
+  html:active-view-transition-type(forward)::view-transition-new(root),
+  ::view-transition-group(root) { animation: none; }
+}
+
+
 
 /* Дизайн audit-design3: менше рамок у рамках, компактні шапки. */
 .card .card { border: none; background: transparent; box-shadow: none;
@@ -2761,15 +2784,15 @@ body { font-size: 1.0625rem; line-height: 1.47; }
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root) { animation: ios-push-out .38s var(--spring-gentle) both; }
   ::view-transition-new(root) { animation: ios-push-in .38s var(--spring-gentle) both; }
-  [dir="rtl"] ::view-transition-old(root) { animation-name: ios-push-out-rtl; }
-  [dir="rtl"] ::view-transition-new(root) { animation-name: ios-push-in-rtl; }
   .sheet { animation: sheet-in .55s var(--spring-sheet) both; }
   .confirm-sheet[open] { animation: confirm-in .45s var(--spring-snappy) both; }
 }
-@keyframes ios-push-out { to { opacity: .55; transform: translateX(-6%); filter: brightness(.94); } }
-@keyframes ios-push-in { from { opacity: 0; transform: translateX(12%); } }
-@keyframes ios-push-out-rtl { to { opacity: .55; transform: translateX(6%); filter: brightness(.94); } }
-@keyframes ios-push-in-rtl { from { opacity: 0; transform: translateX(-12%); } }
+html { --page-near: 12%; --page-far: -6%; }
+html[dir="rtl"] { --page-near: -12%; --page-far: 6%; }
+@keyframes ios-push-out { to { opacity: .55; transform: translateX(var(--page-far)); } }
+@keyframes ios-push-in { from { opacity: 0; transform: translateX(var(--page-near)); } }
+@keyframes ios-pop-out { to { opacity: 0; transform: translateX(var(--page-near)); } }
+@keyframes ios-pop-in { from { opacity: .55; transform: translateX(var(--page-far)); } }
 @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
 /* Хедер на скролі: глибший блюр і тінь (клас ставить app.js). */
 .topbar { transition: box-shadow .25s ease, backdrop-filter .25s ease; }

@@ -22,7 +22,10 @@ class IosFeelTest(unittest.TestCase):
     def test_push_transition_with_rtl_mirror(self):
         self.assertIn("ios-push-in .38s var(--spring-gentle)", self.css)
         self.assertIn("ios-push-out", self.css)
-        self.assertIn('[dir="rtl"] ::view-transition-new(root)', self.css)
+        self.assertIn('html[dir="rtl"] { --page-near: -12%; --page-far: 6%; }', self.css)
+        self.assertIn("ios-pop-in", self.css)
+        self.assertIn("ios-pop-out", self.css)
+        self.assertIn("translateX(var(--page-near))", self.css)
 
     def test_sheets_on_spring(self):
         self.assertIn("sheet-in .55s var(--spring-sheet)", self.css)

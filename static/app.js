@@ -1288,7 +1288,7 @@ if (itemCanvases.length) {
     itemCanvases.forEach((canvas) => {
       const card = canvas.closest(".basic3d-card");
       if (!card) return;
-      const stage = canvas.parentElement;
+      const stage = canvas.closest(".item-stage") || canvas.parentElement;
       const name = card.querySelector("strong").textContent;
       const expand = document.createElement("button");
       expand.type = "button";
@@ -1307,7 +1307,17 @@ if (itemCanvases.length) {
         close.type = "button";
         close.className = "btn btn-secondary";
         close.textContent = T.close;
-        close.addEventListener("click", () => dialog.close());
+        let opening, closing = false;
+        const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+        function dismiss() {
+          if (closing) return;
+          if (!opening || reduced.matches) return dialog.close();
+          closing = true;
+          opening.reverse();
+          opening.finished.then(() => dialog.close(), () => dialog.close());
+        }
+        close.addEventListener("click", dismiss);
+        dialog.addEventListener("cancel", e => { e.preventDefault(); dismiss(); });
         const frame = document.createElement("div");
         frame.className = "item-viewer-frame";
         const hint = document.createElement("p");
@@ -1320,8 +1330,19 @@ if (itemCanvases.length) {
           dialog.remove();
           expand.focus({preventScroll: true});
         }, {once: true});
+        const origin = stage.getBoundingClientRect();
         dialog.showModal();
         moveItem(frame, canvas);
+        if (!reduced.matches && dialog.animate && origin.width) {
+          const dest = dialog.getBoundingClientRect();
+          const dx = origin.left + origin.width / 2 - dest.left - dest.width / 2;
+          const dy = origin.top + origin.height / 2 - dest.top - dest.height / 2;
+          const scale = Math.min(1, origin.width / dest.width);
+          opening = dialog.animate([
+            {transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + scale + ')', opacity: .3},
+            {transform: "none", opacity: 1}
+          ], {duration: 300, easing: "cubic-bezier(.2,.8,.25,1)"});
+        }
         initItem(canvas);
       });
     });
@@ -1353,31 +1374,43 @@ const watchFeed = document.querySelector(".watch-feed");
 if (watchFeed) {
   document.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey ||
+        document.activeElement.closest("input, textarea, select, [contenteditable], dialog, video")) return;
     event.preventDefault();
     watchFeed.scrollBy({
       top: (event.key === "ArrowDown" ? 1 : -1) * watchFeed.clientHeight,
-      behavior: "smooth",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   });
   // Жести watch (№78): подвійний тап по центру — лайк, по краях —
   // ±10 с відео, утримання — 2× до відпускання. Клавіатурний шлях
   // лишається кнопками рейла.
-  let lastTap = 0, holdTimer = 0, heldVideo = null;
+  let hold;
+  function endHold(e) {
+    if (!hold || (e?.pointerId != null && hold.id !== e.pointerId)) return;
+    clearTimeout(hold.timer);
+    if (hold.rate != null) hold.video.playbackRate = hold.rate;
+    hold = null;
+  }
   watchFeed.addEventListener("pointerdown", (e) => {
-    const slide = e.target.closest(".slide");
-    const video = slide && slide.querySelector("video");
+    endHold();
+    if (!e.isPrimary || e.button || e.target.closest("a, button, input, .slide-rail, .slide-info")) return;
+    const video = e.target.closest(".slide")?.querySelector("video");
     if (!video) return;
-    holdTimer = setTimeout(() => {
-      heldVideo = video; video.playbackRate = 2;
+    hold = {video, x: e.clientX, y: e.clientY, id: e.pointerId};
+    hold.timer = setTimeout(() => {
+      hold.rate = video.playbackRate;
+      video.playbackRate = 2;
     }, 450);
   });
-  const endHold = () => {
-    clearTimeout(holdTimer);
-    if (heldVideo) { heldVideo.playbackRate = 1; heldVideo = null; }
-  };
-  watchFeed.addEventListener("pointerup", endHold);
-  watchFeed.addEventListener("pointercancel", endHold);
+  document.addEventListener("pointermove", (e) => {
+    if (hold && hold.id === e.pointerId && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10)
+      endHold(e);
+  }, {passive: true});
+  for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, endHold);
+  watchFeed.addEventListener("scroll", endHold, {passive: true});
+  window.addEventListener("blur", endHold);
+  document.addEventListener("visibilitychange", endHold);
   watchFeed.addEventListener("dblclick", (e) => {
     if (e.target.closest("a, button, .slide-rail, .slide-info")) return;
     const slide = e.target.closest(".slide");
@@ -2509,43 +2542,79 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
    відкриває профіль. WebGPU лише детектиться для майбутнього bloom. */
 (function () {
   if (navigator.gpu) document.documentElement.dataset.webgpu = "1";
-  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  document.querySelectorAll(".person-card").forEach(function (card) {
-    var startX = null, startY = null, lastX = 0, lastT = 0, vel = 0;
-    card.addEventListener("pointerdown", function (e) {
-      startX = lastX = e.clientX; startY = e.clientY; vel = 0;
-      lastT = performance.now();
-      try { card.setPointerCapture(e.pointerId); } catch (err) {}
-      card.classList.add("swiping");
-    });
-    card.addEventListener("pointermove", function (e) {
-      if (startX === null) return;
-      var dx = e.clientX - startX;
-      if (Math.abs(e.clientY - startY) > Math.abs(dx) + 12) {
-        startX = null; card.classList.remove("swiping");
-        card.style.transform = ""; return;
-      }
-      var now = performance.now();
-      if (now > lastT) vel = (e.clientX - lastX) / (now - lastT);
-      lastX = e.clientX; lastT = now;
-      card.style.transform = "translateX(" + dx * 0.55 + "px) rotate(" +
-        dx * 0.012 + "deg)";
-    });
-    function end(e) {
-      if (startX === null) return;
-      var dx = e.clientX - startX;
-      startX = null;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  document.querySelectorAll(".person-card").forEach((card) => {
+    const link = card.querySelector("a.person-photo");
+    if (!link) return;
+    let drag, frame, settle, suppressClick = false;
+    link.draggable = false;
+    function reset() {
+      if (!drag) return;
+      const active = drag.active;
+      drag = null;
+      cancelAnimationFrame(frame);
+      frame = 0;
       card.classList.remove("swiping");
-      card.classList.add("swipe-back");
-      card.style.transform = "";
-      setTimeout(function () { card.classList.remove("swipe-back"); }, 480);
-      if (Math.abs(dx) > 110 || Math.abs(vel) > 0.55) {
-        var link = card.querySelector(".person-photo");
-        if (link) location.href = link.href;
+      if (active && !reduced?.matches) {
+        card.classList.add("swipe-back");
+        clearTimeout(settle);
+        settle = setTimeout(() => card.classList.remove("swipe-back"), 400);
       }
+      card.style.transform = "";
     }
-    card.addEventListener("pointerup", end);
-    card.addEventListener("pointercancel", end);
+    card.addEventListener("pointerdown", (e) => {
+      reset();
+      suppressClick = false;
+      if (!e.isPrimary || e.button || !link.contains(e.target) ||
+          e.clientX < 24 || e.clientX > innerWidth - 24) return;
+      drag = {id: e.pointerId, x: e.clientX, y: e.clientY,
+              lastX: e.clientX, time: e.timeStamp, speed: 0, active: false};
+    });
+    card.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.active) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+        if (Math.abs(dx) < Math.abs(dy) * 1.35) return reset();
+        drag.active = true;
+        suppressClick = true;
+        card.classList.remove("swipe-back");
+        card.classList.add("swiping");
+        card.setPointerCapture(e.pointerId);
+      }
+      const dt = e.timeStamp - drag.time;
+      if (dt > 0) drag.speed = (e.clientX - drag.lastX) / dt;
+      drag.lastX = e.clientX;
+      drag.time = e.timeStamp;
+      if (frame || reduced?.matches) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!drag) return;
+        const x = 64 * Math.tanh((drag.lastX - drag.x) / 118);
+        card.style.transform = 'translate3d(' + x + 'px,0,0) rotate(' + x * .023 + 'deg)';
+      });
+    });
+    card.addEventListener("pointerup", (e) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const dx = e.clientX - drag.x;
+      const vel = e.timeStamp - drag.time < 85 ? drag.speed : 0;
+      const flick = Math.abs(dx) >= 38 && Math.abs(vel) > 0.55 && dx * vel > 0;
+      const open = drag.active && Math.abs(dx) > Math.abs(e.clientY - drag.y) * 1.35 &&
+        (Math.abs(dx) >= 110 || flick);
+      reset();
+      if (open) link.click();
+    });
+    for (const name of ["pointercancel", "lostpointercapture"]) {
+      card.addEventListener(name, (e) => {
+        if (drag?.id === e.pointerId) reset();
+      });
+    }
+    card.addEventListener("click", (e) => {
+      if (!suppressClick || !e.detail) return;
+      suppressClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
   });
 })();
 
@@ -2625,89 +2694,127 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   bind();
 })();
 
-/* Рейки: drag мишею з інерцією + горизонтальне колесо на десктопі.
-   Дотик лишається нативним (momentum iOS/Android), клік після drag
-   пригнічується, щоб не відкривати картку випадково. */
+/* Рейки з нативною інерцією дотику й трекпада. Власна інерція лише для миші. */
 (function () {
-  document.querySelectorAll(".h-rail, .starter-packs, .stories-list, .feed-tabs, .world-tabs, .live-rings, .wardrobe-options, .item-rail")
-    .forEach(function (rail) {
-      rail.addEventListener("wheel", function (e) {
-        if (!e.shiftKey && Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-        if (rail.scrollWidth <= rail.clientWidth) return;
-        e.preventDefault();
-        rail.scrollLeft += e.shiftKey ? e.deltaY : e.deltaX;
-      }, { passive: false });
-      var down = false, startX = 0, startScroll = 0, moved = 0;
-      var lastX = 0, lastT = 0, velocity = 0, raf = 0;
-      rail.addEventListener("pointerdown", function (e) {
-        if (e.pointerType !== "mouse") return;
-        down = true; moved = 0; velocity = 0;
-        startX = lastX = e.clientX; startScroll = rail.scrollLeft;
-        lastT = performance.now();
-        cancelAnimationFrame(raf);
-      });
-      rail.addEventListener("pointermove", function (e) {
-        if (!down) return;
-        var dx = e.clientX - startX;
-        moved = Math.max(moved, Math.abs(dx));
-        rail.scrollLeft = startScroll - dx;
-        var now = performance.now();
-        if (now > lastT) velocity = (e.clientX - lastX) / (now - lastT);
-        lastX = e.clientX; lastT = now;
-      });
-      function release() {
-        if (!down) return;
-        down = false;
-        if (moved > 6) {
-          rail.dataset.dragged = "1";
-          setTimeout(function () { delete rail.dataset.dragged; }, 60);
-        }
-        var v = -velocity * 16;
-        (function glide() {
-          if (Math.abs(v) < 0.4) return;
-          rail.scrollLeft += v; v *= 0.94;
-          raf = requestAnimationFrame(glide);
-        })();
-      }
-      rail.addEventListener("pointerup", release);
-      rail.addEventListener("pointercancel", release);
-      rail.addEventListener("click", function (e) {
-        if (rail.dataset.dragged) { e.preventDefault(); e.stopPropagation(); }
-      }, true);
+  const selector = ".h-rail, .starter-packs, .stories-list, .feed-tabs, .world-tabs, .live-rings," +
+    " .wardrobe-options, .item-rail, .hero-people-rail";
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  document.querySelectorAll(selector).forEach((rail, i) => {
+    const key = "orysa-rail:" + location.pathname + ":" + i;
+    try {
+      const saved = Number(sessionStorage.getItem(key));
+      if (saved && Number.isFinite(saved)) rail.scrollTo({left: saved, behavior: "instant"});
+    } catch {}
+    let saveTimer;
+    function save() {
+      clearTimeout(saveTimer);
+      try { sessionStorage.setItem(key, String(rail.scrollLeft)); } catch {}
+    }
+    rail.addEventListener("scroll", () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, 140);
+    }, {passive: true});
+    window.addEventListener("pagehide", save);
+
+    let drag, blocked = false, raf = 0;
+    function stop() {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      rail.classList.remove("rail-dragging");
+    }
+    // Never consume vertical wheel events or browser zoom.
+    rail.addEventListener("wheel", stop, {passive: true});
+    rail.addEventListener("dragstart", e => { if (drag) e.preventDefault(); });
+    rail.addEventListener("pointerdown", e => {
+      stop();
+      blocked = false;
+      drag = null;
+      if (e.pointerType !== "mouse" || e.button !== 0 ||
+          rail.scrollWidth <= rail.clientWidth || e.target.closest("input, select, textarea, canvas")) return;
+      drag = {id: e.pointerId, x: e.clientX, prev: e.clientX, t: e.timeStamp,
+              left: rail.scrollLeft, speed: 0};
     });
+    rail.addEventListener("pointermove", e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      if (!blocked) {
+        if (Math.abs(dx) < 6) return;
+        blocked = true;
+        rail.setPointerCapture(e.pointerId);
+        rail.classList.add("rail-dragging");
+      }
+      const dt = e.timeStamp - drag.t;
+      if (dt > 0) drag.speed = Math.max(-2, Math.min(2, (drag.prev - e.clientX) / dt));
+      drag.prev = e.clientX;
+      drag.t = e.timeStamp;
+      rail.scrollLeft = drag.left - dx;
+    });
+    function release(e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      const gesture = drag;
+      drag = null;
+      if (!blocked || e.type !== "pointerup" || e.timeStamp - gesture.t > 80 ||
+          reduced?.matches) return stop();
+      const start = performance.now(), left = rail.scrollLeft;
+      // Integrate velocity over elapsed time, independent of refresh rate.
+      function glide(now) {
+        const decay = Math.exp(-Math.max(0, now - start) / 150);
+        const target = left + gesture.speed * 150 * (1 - decay);
+        rail.scrollLeft = target;
+        if (Math.abs(gesture.speed * decay) < .05 || Math.abs(rail.scrollLeft - target) > 2 ||
+            reduced?.matches) return stop();
+        raf = requestAnimationFrame(glide);
+      }
+      raf = requestAnimationFrame(glide);
+    }
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      rail.addEventListener(name, release);
+    }
+    rail.addEventListener("click", e => {
+      if (blocked && e.detail) {
+        blocked = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+  });
 })();
 
-/* View Transitions: клік по картці людини/речі зберігає її id,
-   pagereveal на новій сторінці дає hero те саме ім'я — морф замість
-   фейду. Напрямок forward/back через types, chrome не фейдиться. */
+/* Переходи між карткою та профілем за фактичним маршрутом. */
 (function () {
-  if (document.addEventListener) document.addEventListener("click", function (e) {
-    var card = e.target.closest(".person-card, .item-card, .rail-card");
-    if (!card) return;
-    var photo = card.querySelector(".person-photo, .item-stage, img");
-    if (photo) photo.style.viewTransitionName = "hero-person";
-    try { sessionStorage.setItem("orysa-vt", "forward"); } catch (err) {}
-  }, true);
   function navDir(e) {
-    var act = (e && e.activation) ||
-      (window.navigation && window.navigation.activation);
-    if (act && act.navigationType === "traverse") return "back";
-    try { return sessionStorage.getItem("orysa-vt") || "forward"; }
-    catch (err) { return "forward"; }
+    const act = e.activation || window.navigation?.activation;
+    if (act?.navigationType === "traverse" && act.entry && act.from &&
+        act.entry.index < act.from.index) return "back";
+    return "forward";
   }
-  window.addEventListener && window.addEventListener("pagereveal", function (e) {
-    if (!e.viewTransition) return;
-    var dir = navDir(e);
-    if (e.viewTransition.types) e.viewTransition.types.add(dir);
-    var hero = document.querySelector(
-      ".world-room .avatar-3d, .profile-head .avatar-3d, .item-hero," +
-      " .market-card .item-stage");
-    if (hero) hero.style.viewTransitionName = "hero-person";
-  });
-  window.addEventListener && window.addEventListener("pageswap", function (e) {
-    if (e.viewTransition && e.viewTransition.types)
-      e.viewTransition.types.add(navDir(e));
-  });
+  function transition(e) {
+    const vt = e.viewTransition;
+    if (!vt) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      vt.skipTransition();
+      return;
+    }
+    vt.types?.add(navDir(e));
+    const act = e.activation || window.navigation?.activation;
+    const other = e.type === "pageswap" ? act?.entry : act?.from;
+    if (!other?.url) return;
+    const url = new URL(other.url);
+    if (url.origin !== location.origin || !url.pathname.startsWith("/profile/")) return;
+    // Match the actual profile in both directions, including BFCache restores.
+    const photos = document.querySelectorAll("a.person-photo, a.hero-person-photo");
+    const photo = Array.from(photos).find(a => {
+      if (a.pathname !== url.pathname) return false;
+      const r = a.getBoundingClientRect();
+      return r.height && r.width && r.bottom > 0 && r.right > 0 &&
+        r.top < innerHeight && r.left < innerWidth;
+    });
+    if (!photo || document.querySelector(".profile-head .avatar-3d")) return;
+    photo.style.viewTransitionName = "hero-person";
+    vt.finished.finally(() => { photo.style.viewTransitionName = ""; }).catch(() => {});
+  }
+  window.addEventListener?.("pageswap", transition);
+  window.addEventListener?.("pagereveal", transition);
 })();
 
 /* Realtime чат: poll лише нових повідомлень, пауза у фоні, backoff
@@ -2763,29 +2870,6 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   schedule();
 })();
 
-/* Рейки пам'ятають позицію в межах сесії: повернення зі сторінки
-   не скидає горизонтальний скрол на початок. */
-(function () {
-  var rails = document.querySelectorAll(
-    ".h-rail, .starter-packs, .stories-list, .feed-tabs, .world-tabs, .live-rings, .wardrobe-options, .item-rail");
-  rails.forEach(function (rail, i) {
-    var key = "orysa-rail:" + location.pathname + ":" + i;
-    try {
-      var saved = parseInt(sessionStorage.getItem(key) || "0", 10);
-      if (saved > 0) rail.scrollLeft = saved;
-    } catch (e) {}
-    var ticking = false;
-    rail.addEventListener("scroll", function () {
-      if (ticking) return; ticking = true;
-      requestAnimationFrame(function () {
-        ticking = false;
-        try { sessionStorage.setItem(key, String(rail.scrollLeft)); }
-        catch (e) {}
-      });
-    }, { passive: true });
-  });
-})();
-
 /* Кнопка «вгору»: з'являється після глибокого скролу, spring-поява,
    поважає reduced-motion; у Watch не потрібна (snap-стрічка). */
 (function () {
@@ -2827,26 +2911,37 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   var blocked = function (target) {
     return !target || (target.closest && target.closest(
       "input, textarea, select, canvas, video, audio, [contenteditable]," +
-      " .item-rail, .rail, .story-rail, [data-no-edge-back]"));
+      " .item-rail, .rail, .story-rail, .hero-people-rail, .stories-list, .live-rings," +
+      " .feed-tabs, .world-tabs, .watch-feed, dialog, [data-no-edge-back]"));
   };
   document.addEventListener("touchstart", function (e) {
-    if (e.touches.length !== 1 || window.history.length < 2) return;
+    start = null;
+    // Safari already owns screen-edge navigation outside standalone mode.
+    if (navigator.standalone === false || e.touches.length !== 1 || window.history.length < 2 ||
+        window.navigation?.canGoBack === false) return;
     var t = e.touches[0];
     var atEdge = rtl ? t.clientX >= window.innerWidth - EDGE
                      : t.clientX <= EDGE;
     start = atEdge && !blocked(e.target)
-      ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+      ? { x: t.clientX, y: t.clientY, id: t.identifier, at: Date.now() } : null;
   }, { passive: true });
   document.addEventListener("touchend", function (e) {
     if (!start) return;
     var t = e.changedTouches[0], s = start; start = null;
-    if (!t || Date.now() - s.at > 700) return;
+    if (!t || t.identifier !== s.id || Date.now() - s.at > 700) return;
     var dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y);
     var back = rtl ? dx < -BACK_DX : dx > BACK_DX;
     if (back && dy < MAX_DY) window.history.back();
   }, { passive: true });
-  document.addEventListener("touchmove", function () { start = null; },
-    { passive: true });
+  document.addEventListener("touchmove", function (e) {
+    if (!start) return;
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || t.identifier !== start.id) { start = null; return; }
+    const dx = (t.clientX - start.x) * (rtl ? -1 : 1);
+    const dy = Math.abs(t.clientY - start.y);
+    if (dx < -8 || dy > MAX_DY || (dy > 10 && dy > dx)) start = null;
+  }, { passive: true });
+  document.addEventListener("touchcancel", function () { start = null; }, { passive: true });
 
   /* Long-press (550 мс, без руху) на картці допису відкриває її ж
      наявне меню дій (поділитися/закладка/скарга у details.share-menu) —
@@ -2857,22 +2952,24 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     timer = null; post = null;
   };
   document.addEventListener("pointerdown", function (e) {
-    if (e.pointerType === "mouse" || e.button) return;
+    cancel();
+    if (e.pointerType === "mouse" || e.button || !e.isPrimary) return;
     var card = e.target.closest && e.target.closest("article.post");
     if (!card || e.target.closest(
         "a, button, input, textarea, select, summary, form, video," +
         " canvas, details")) return;
     post = card; sx = e.clientX; sy = e.clientY;
     timer = setTimeout(function () {
-      timer = null; firedAt = Date.now();
+      timer = null;
       var menu = post && post.querySelector("details.share-menu");
       if (!menu) return;
+      firedAt = Date.now();
       document.querySelectorAll("details.share-menu[open]")
         .forEach(function (m) { if (m !== menu) m.open = false; });
       menu.open = true;
       post.classList.add("longpress-active");
       setTimeout(function () {
-        post && post.classList.remove("longpress-active");
+        card.classList.remove("longpress-active");
       }, 450);
       if (navigator.vibrate) navigator.vibrate(10);
       var summary = menu.querySelector("summary");
@@ -2893,7 +2990,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
         e.target.closest("article.post")) e.preventDefault();
   });
   document.addEventListener("click", function (e) {
-    if (Date.now() - firedAt < 350) { firedAt = 0; e.preventDefault(); }
+    if (Date.now() - firedAt < 350 && e.target.closest("article.post") &&
+        !e.target.closest("details.share-menu")) { firedAt = 0; e.preventDefault(); }
   }, true);
 })();
 
