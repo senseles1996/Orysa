@@ -2877,7 +2877,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   overlay.dataset.noEdgeBack = "";
   const pointers = new Map();
   let generation = 0, detectTimer, paint = 0;
-  const dimensions = {glasses: 640, sunglasses: 610, cap: 440, headphones: 440, jacket: 485, dress: 555, hoodie: 545, sneakers: 380};
+  const dimensions = {glasses: 640, sunglasses: 610, cap: 440, headphones: 440, earrings: 525, necklace: 490, jacket: 485, dress: 555, hoodie: 545, sneakers: 380};
   const garment = kind => kind === "jacket" || kind === "dress" || kind === "hoodie";
   const modelFile = kind => kind === "hoodie" ? "top-hoodie" :
     (garment(kind) || kind === "sneakers") ? "item-" + kind : null;
@@ -3027,8 +3027,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     if (!smooth || !live) smooth = target;
     else for (const key of ["cx", "cy", "s"]) smooth[key] += (target[key] - smooth[key]) * 0.35;
     const cx = smooth.cx + Number(xShift.value);
-    const cy = smooth.cy + Number(yShift.value);
     const s = smooth.s * Number(scale.value) / 100;
+    // The necklace rests at the neck, below the eye-centred fitting origin.
+    const cy = smooth.cy + Number(yShift.value) + (item.value === "necklace" ? 85 * s : 0);
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
     if (ready3D() && dimensions[item.value]) {
       try {

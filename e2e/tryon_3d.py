@@ -48,7 +48,7 @@ def check_models(port):
 
         page.click(".tryon-adjust summary")
         snapshots = set()
-        for kind in ("glasses", "cap", "headphones", "hoodie", "sneakers", "sunglasses"):
+        for kind in ("glasses", "cap", "headphones", "hoodie", "sneakers", "earrings", "necklace", "sunglasses"):
             choice = page.locator(f'.tryon-choices button[value="{kind}"]')
             choice.click()
             expect(choice).to_have_attribute("aria-pressed", "true")
@@ -63,8 +63,16 @@ def check_models(port):
             page.fill("#tryon-color", "#8455fd")
             assert capture() != shot
             page.fill("#tryon-color", "#22252a")
-        page.click('.tryon-choices button[value="earrings"]')
-        expect(mode).to_be_hidden()
+        for jewel in ("earrings", "necklace"):
+            page.click(f'.tryon-choices button[value="{jewel}"]')
+            expect(mode).to_have_text("3D")
+            crystal = capture()
+            mode.click()
+            expect(mode).to_have_text("2D")
+            assert capture() != crystal
+            mode.click()
+            expect(mode).to_have_text("3D")
+            assert capture() == crystal
         page.click('.tryon-choices button[value="sunglasses"]')
         expect(mode).to_be_visible()
         assert capture() == shot
