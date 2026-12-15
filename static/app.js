@@ -1101,6 +1101,12 @@ async function renderPosterDataUrl(cfg, framing) {
     await new Promise((r) => requestAnimationFrame(
       () => requestAnimationFrame(r)));
     window.OrysaApplyFaceShape(viewer, cfg);
+    if (framing === "cover") {
+      // Render the upper body directly instead of enlarging the full-body bitmap.
+      viewer.renderer.setPixelRatio(1);
+      viewer.renderer.setSize(720, 840, false);
+      viewer.camera.setViewOffset(1200, 1400, 240, 0, 720, 840);
+    }
     viewer.renderer.shadowMap.needsUpdate = true;
     viewer.renderer.render(viewer.scene, viewer.camera);
     const out = document.createElement("canvas");
@@ -1172,6 +1178,8 @@ function initPosters(root = document) {
       let cfg;
       try { cfg = JSON.parse(canvas.dataset.avatarMini
         || canvas.dataset.avatarPoster); } catch (e) { return; }
+      if (framing === "cover" && canvas.closest('.hero-person-photo[href="/profile/orysa_assistant"]')
+          && canvas.parentElement.querySelector(".badge-ai")) return;
       paintPosterFallback(canvas);
       const sig = posterSig(cfg, framing);
       if (!groups.has(sig)) groups.set(sig, { cfg, framing, sig, canvases: [] });
@@ -1179,6 +1187,11 @@ function initPosters(root = document) {
     });
   };
   // Великі картки (Discover/Live) — першими в черзі, міні — після.
+  root.querySelectorAll(".hero-person-photo .person-sub").forEach(label => {
+    const parts = label.textContent.split(" · ");
+    if (parts.length === 2) label.replaceChildren(parts[0], document.createElement("br"), parts[1]);
+  });
+  collect("canvas.hero-poster[data-avatar-poster], .hero-person-photo canvas[data-avatar-poster]", "cover");
   collect("canvas[data-avatar-poster]", "body");
   collect("canvas[data-avatar-mini]", "face");
   const saveData = navigator.connection && navigator.connection.saveData;
@@ -1200,7 +1213,7 @@ function initPosters(root = document) {
       const img = new Image();
       img.onload = () => job.canvases.forEach((c) => paintPosterImage(c, img));
       img.src = cached;
-    } else if (!saveData && !look && job.framing === "body"
+    } else if (!saveData && !look && (job.framing === "body" || job.framing === "cover")
                && posterQueue.length < 24) {
       posterQueue.push(job);
     } else if (!saveData && (look || job.framing === "face")) {
@@ -1244,7 +1257,7 @@ function initPosters(root = document) {
     // Великі картки Discover/Live — головний контент екрана: їхній
     // постер людини не чекає idle (інакше перший кадр — ініціал).
     // Міні-аватари, як і раніше, рендеряться після idle.
-    if (posterQueue.some((job) => job.framing === "body")) {
+    if (posterQueue.some((job) => job.framing === "body") || posterQueue[0].framing === "cover") {
       queueMicrotask(() => drainPosterQueue());
     } else if ("requestIdleCallback" in window) {
       requestIdleCallback(() => drainPosterQueue(), { timeout: 2500 });
