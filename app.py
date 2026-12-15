@@ -6965,7 +6965,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             heading = f"<h2>{t('latest_posts')}</h2>"
         cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
         if not cards:
-            cards = (f'<section class="card empty"><p>{t("feed_empty")}</p>'
+            cards = ('<section class="card empty empty-state">'
+                     f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
+                     f'<p class="empty-title">{t("feed_empty")}</p>'
                      f'<p class="muted">{self._p("Ідея дня")}: '
                      f'{self._day1_hint(lang)}</p>'
                      '<p><a class="btn btn-primary" href="/people">'
