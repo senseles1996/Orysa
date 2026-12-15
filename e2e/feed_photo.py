@@ -37,7 +37,7 @@ def check(tmp, port):
         photo.tap()
         expect(viewer.locator("img")).to_have_js_property("naturalWidth", 192)
         expect(viewer.locator("img")).to_have_attribute("alt", "Orysa")
-        assert viewer.locator("img").bounding_box()["width"] == 390
+        expect(viewer.locator("img")).to_have_js_property("clientWidth", 390)
         page.keyboard.press("Escape")
         expect(viewer).to_have_count(0)
         expect(photo).to_be_focused()
