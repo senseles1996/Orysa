@@ -22,7 +22,8 @@
     noExport: "Цей браузер не вміє експортувати відео.",
     noRecord: "Цей браузер не підтримує запис відео.",
     done: "Відео експортовано без водяного знака ✓",
-    exporting: "Експортуємо на пристрої… 🎬",
+    exporting: "Експорт триває. Залишайтеся на цій вкладці.",
+    interrupted: "Експорт перервано. Файл не збережено. Повторіть експорт і тримайте вкладку відкритою.",
     playFailed: "Не вдалося відтворити відео для експорту.",
   } : {
     markStart: "Start here", markEnd: "End here", cancel: "Cancel",
@@ -43,7 +44,8 @@
     noExport: "This browser cannot export video.",
     noRecord: "This browser does not support video recording.",
     done: "Video exported without a watermark ✓",
-    exporting: "Exporting on your device… 🎬",
+    exporting: "Exporting. Keep this tab visible.",
+    interrupted: "Export interrupted. No file saved. Try again and keep this tab visible.",
     playFailed: "Could not play the video for export.",
   };
   // Match captions_to_vtt, including continuations and implicit cue ends.
@@ -195,6 +197,7 @@
     picker.accept = ".vtt,.srt";
     picker.hidden = true;
     const load = action(T.importFile, () => picker.click());
+    video.addEventListener("controlschange", () => { load.disabled = !video.controls; });
     const review = document.createElement("dialog");
     review.className = "caption-review";
     review.setAttribute("aria-label", T.importFile);
@@ -221,7 +224,7 @@
     picker.addEventListener("change", async () => {
       const file = picker.files[0];
       picker.value = "";
-      if (!file) return;
+      if (!file || !video.controls) return;
       target = fields[active];
       video.pause();
       select(active);
@@ -238,7 +241,7 @@
       } catch (error) {
         note.textContent = error.message === T.tooLong ? T.tooLong : T.invalidFile;
       } finally {
-        load.disabled = false;
+        load.disabled = !video.controls;
       }
     });
     apply.addEventListener("click", () => {
@@ -391,11 +394,18 @@
         cancel.textContent = T.cancel;
         button.after(cancel);
         const fail = () => finish(T.playFailed);
+        const interrupted = () => {
+          if (recorder.state === "recording" && (document.hidden || (video.paused && !video.ended))) {
+            finish(T.interrupted);
+          }
+        };
         function finish(message) {
           if (finished) return;
           finished = true;
           cancelAnimationFrame(frame);
           video.removeEventListener("error", fail);
+          video.removeEventListener("pause", interrupted);
+          document.removeEventListener("visibilitychange", interrupted);
           video.pause();
           if (recorder.state !== "inactive") recorder.stop();
           release();
@@ -409,6 +419,8 @@
         cancel.onclick = () => { finish(T.cancelled); button.focus(); };
         recorder.onerror = fail;
         video.addEventListener("error", fail);
+        video.addEventListener("pause", interrupted);
+        document.addEventListener("visibilitychange", interrupted);
         var chunks = [];
         recorder.ondataavailable = function (e) {
           if (e.data.size) chunks.push(e.data);
@@ -426,7 +438,17 @@
           setTimeout(function () { URL.revokeObjectURL(link.href); }, 4000);
           finish(T.done);
         };
+        // Canvas capture runs in real time. A suspended animation loop can
+        // silently drop the end of a clip while the source keeps playing.
+        let lastDrawn = trimStart;
         function draw() {
+          if (finished) return;
+          const now = video.currentTime;
+          if (document.hidden || (now - lastDrawn) / speed > 0.5) {
+            finish(T.interrupted);
+            return;
+          }
+          lastDrawn = now;
           ctx.fillStyle = "#12101A";
           ctx.fillRect(0, 0, 720, 1280);
           if (video.videoWidth) {
@@ -437,7 +459,7 @@
             ctx.filter = filter;
             try {
               ctx.drawImage(video, (720 - w) / 2, (1280 - h) / 2, w, h);
-            } catch (e) { /* кадр лишиться фоном */ }
+            } catch (e) { fail(); return; }
             ctx.filter = "none";
           }
           if (text) {
@@ -464,7 +486,7 @@
         video.currentTime = trimStart;
         video.play().then(function () {
           if (finished) return;
-          recorder.start(250);
+          try { recorder.start(250); } catch (e) { fail(); return; }
           draw();
         }).catch(fail);
       });
