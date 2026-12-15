@@ -4838,6 +4838,24 @@ input[type="number"], textarea { font-size: 1.0625rem; }
   padding: .15rem .55rem; font-size: var(--fs-caption); line-height: 1.4;
   margin-block: 2px;
 }
+/* Кнопки: hover лише для вказівника. На дотику :hover «залипає» після тапу
+   і лишає кнопку яскравішою; на мишці додаємо м'який підйом з тінню. */
+@media (hover: none) {
+  .btn-primary:hover, .btn-secondary:hover { filter: none; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .btn-primary, .btn-secondary {
+    transition: filter var(--motion-micro, .15s) var(--ease-pulse),
+      transform .22s var(--spring-snappy, ease), box-shadow .22s ease; }
+  .btn-primary:hover:not(:disabled):not([aria-busy="true"]) {
+    transform: translateY(-1px); box-shadow: 0 8px 22px rgba(124, 58, 237, .38); }
+  .btn-secondary:hover:not(:disabled) { transform: translateY(-1px); }
+  .btn-primary:active:not(:disabled), .btn-secondary:active:not(:disabled) {
+    transform: scale(.97); transition-duration: .08s; }
+}
+/* Заголовки без «сиріт» в останньому рядку. */
+h1, h2, h3, .screen-head h1 { text-wrap: balance; }
+
 
 .studio-trim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .studio-trim > div { display: grid; align-content: end; gap: 6px; }
