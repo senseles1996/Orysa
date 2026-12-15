@@ -518,7 +518,8 @@ class DesignV14DiscoverLiveTest(unittest.TestCase):
         js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
         self.assertIn('posterQueue.some((job) => job.framing === "body")', js)
         self.assertIn("queueMicrotask(() => drainPosterQueue())", js)
-        self.assertIn("r * 0.52", js)
+        self.assertIn("Math.round(r * 0.82)", js)
+        self.assertIn("ctx.fillText(initials.toUpperCase(), cx, cy + r * 0.04, r * 1.55)", js)
 
 class DesignV14MarketTest(unittest.TestCase):
     def test_market_stage_rarity_glow_and_title_clamp(self):

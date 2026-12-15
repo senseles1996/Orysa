@@ -65,7 +65,10 @@ def cluster(pos, nrm, idx, target):
     ok = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) \
         & (tris[:, 0] != tris[:, 2])
     tris = tris[ok]
-    tris = np.unique(np.sort(tris, axis=1), axis=0)
+    # Sorted vertex IDs identify duplicates but discard face winding.
+    # Keep the original order so front faces remain visible in WebGL.
+    _, first = np.unique(np.sort(tris, axis=1), axis=0, return_index=True)
+    tris = tris[first]
     return new_pos.astype(np.float32), new_nrm.astype(np.float32), \
         tris.ravel().astype(np.uint32)
 
@@ -103,7 +106,7 @@ def write_glb(path, pos, nrm, idx, name):
                            "metallicFactor": 0.05,
                            "roughnessFactor": 0.45}}],
         "accessors": [
-            {"bufferView": 0, "componentType": 5123, "count": len(pos),
+            {"bufferView": 0, "componentType": 5122, "count": len(pos),
              "type": "VEC3",
              "min": [int(x) for x in q.min(0)],
              "max": [int(x) for x in q.max(0)]},
