@@ -1770,6 +1770,59 @@ body.watch-page .pager {
   margin: 0;
 }
 
+body.watch-page .slide .watch-progress {
+  inset-inline: 12px;
+  bottom: var(--nav-clear);
+  border-radius: 4px;
+  overflow: hidden;
+  pointer-events: none;
+  background: #ffffff40;
+}
+body.watch-page .slide .watch-progress i { background: var(--gradient); }
+/* Watch — коротка підказка над відео без зміни розміру слайда. */
+.watch-feedback {
+  position: absolute;
+  z-index: 5;
+  top: 36%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 16px;
+  border: 1px solid #ffffff42;
+  border-radius: 999px;
+  background: #110b23ed;
+  box-shadow: 0 4px 18px #120a264d;
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.watch-feedback[data-side="left"] { left: 22%; }
+.watch-feedback[data-side="right"] { left: 78%; }
+.watch-feedback[data-side="center"] { top: calc(env(safe-area-inset-top) + 88px); }
+@media (prefers-reduced-motion: no-preference) {
+  .watch-feedback { animation: watch-feedback-in .2s var(--spring-snappy) both; }
+}
+@keyframes watch-feedback-in {
+  from { transform: translateX(-50%) scale(.86); opacity: 0; }
+}
+body.watch-page .watch-paging:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+body.watch-page .watch-paging[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  width: 24px;
+  height: 4px;
+  border-radius: 8px;
+  background: var(--gradient);
+}
+body.watch-page .watch-paging[aria-busy="true"]:not(:focus-within) { opacity: 1; }
+body.watch-page .watch-paging[aria-busy="true"]:not(:focus-within) > * { opacity: 0; }
+
 /* Стрічка: пряме медіа допису — велике 4:5 від краю до краю картки
    (на телефоні — від краю до краю екрана), відео не ріжемо у 4:5. */
 .card.post { contain-intrinsic-size: auto 720px; }

@@ -11,6 +11,7 @@ const T = (document.documentElement &&
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
+  secondsUnit: "с",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне",
   posterNote: "Ваш образ уже тут — 3D завантажується",
   lockedItem: "Цієї речі ще немає у вашій колекції — вона відкривається " +
@@ -47,6 +48,7 @@ const T = (document.documentElement &&
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
+  secondsUnit: "s",
   inspectItem: "View in 3D", itemFailed: "3D unavailable",
   posterNote: "Your look is already here — 3D is loading",
   lockedItem: "This item is not in your collection yet — it unlocks " +
@@ -1072,10 +1074,10 @@ async function drainPosterQueue() {
   }
   posterBusy = false;
 }
-function initPosters() {
+function initPosters(root = document) {
   const groups = new Map();
   const collect = (selector, framing) => {
-    document.querySelectorAll(selector).forEach((canvas) => {
+    root.querySelectorAll(selector).forEach((canvas) => {
       if (canvas.dataset.posterInit) return;
       canvas.dataset.posterInit = "1";
       let cfg;
@@ -1385,11 +1387,29 @@ if (watchFeed) {
   // Жести watch (№78): подвійний тап по центру — лайк, по краях —
   // ±10 с відео, утримання — 2× до відпускання. Клавіатурний шлях
   // лишається кнопками рейла.
-  let hold;
+  let hold, feedback, feedbackTimer;
+  function clearFeedback() {
+    clearTimeout(feedbackTimer);
+    feedback?.remove();
+    feedback = null;
+  }
+  function showFeedback(slide, text, side) {
+    clearFeedback();
+    feedback = document.createElement("span");
+    feedback.className = "watch-feedback";
+    feedback.dataset.side = side;
+    feedback.setAttribute("aria-hidden", "true");
+    feedback.textContent = text;
+    slide.append(feedback);
+    if (side !== "center") feedbackTimer = setTimeout(clearFeedback, 650);
+  }
   function endHold(e) {
     if (!hold || (e?.pointerId != null && hold.id !== e.pointerId)) return;
     clearTimeout(hold.timer);
-    if (hold.rate != null) hold.video.playbackRate = hold.rate;
+    if (hold.rate != null) {
+      hold.video.playbackRate = hold.rate;
+      clearFeedback();
+    }
     hold = null;
   }
   watchFeed.addEventListener("pointerdown", (e) => {
@@ -1401,6 +1421,7 @@ if (watchFeed) {
     hold.timer = setTimeout(() => {
       hold.rate = video.playbackRate;
       video.playbackRate = 2;
+      showFeedback(video.closest(".slide"), "2×", "center");
     }, 450);
   });
   document.addEventListener("pointermove", (e) => {
@@ -1419,8 +1440,13 @@ if (watchFeed) {
     const x = (e.clientX - rect.left) / rect.width;
     const video = slide.querySelector("video");
     if (video && (x < 0.3 || x > 0.7)) {
-      video.currentTime = Math.max(0,
-        video.currentTime + (x < 0.3 ? -10 : 10));
+      const start = Number(video.dataset.trimStart) || 0;
+      const end = Math.min(Number(video.dataset.trimEnd) || Infinity, video.duration || Infinity);
+      const before = video.currentTime;
+      const target = before + (x < 0.3 ? -10 : 10);
+      video.currentTime = Math.max(start, Math.min(target, end - .05));
+      const delta = Math.round(video.currentTime - before);
+      showFeedback(slide, (delta > 0 ? "+" : "") + delta + " " + T.secondsUnit, x < 0.3 ? "left" : "right");
       return;
     }
     const like = slide.querySelector("[data-like]");
@@ -1811,79 +1837,89 @@ if ("serviceWorker" in navigator) {
 /* Відео: автоплей лише у зоні видимості, пауза поза нею.
    Поважаємо prefers-reduced-motion та економію трафіку (Save-Data). */
 (() => {
-  const videos = new Set();
-  const reducedMotion = window.matchMedia
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const saveData = navigator.connection && navigator.connection.saveData;
-  if (reducedMotion || saveData || !("IntersectionObserver" in window)) {
-    window.__orysaObserveAutoplay = (root) => {
-      (root || document)
-        .querySelectorAll("video[data-autoplay-video]")
-        .forEach((video) => { video.controls = true; });
-    };
-    window.__orysaObserveAutoplay(document);
-    return;
-  }
+  const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const ratios = new Map();
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach((entry) => ratios.set(entry.target, entry.intersectionRatio));
-    // Два відео поруч не грають одночасно: лише найвидиміше (батарея,
-    // трафік, декодери), решта — на паузі з постером/кадром.
-    let best = null, bestRatio = 0.6, userPausedVisible = false;
+  const playing = new Set();
+  function syncPlayback() {
+    const manual = motion?.matches || navigator.connection?.saveData;
+    let best = null, bestRatio = .6, userPausedVisible = false;
     ratios.forEach((ratio, video) => {
-      if (ratio >= 0.6 && video.dataset.userPaused) userPausedVisible = true;
-      if (ratio >= bestRatio && !video.dataset.userPaused) {
-        best = video; bestRatio = ratio;
+      if (ratio >= .6 && video.dataset.userPaused) userPausedVisible = true;
+      if (ratio >= bestRatio && !video.dataset.userPaused && (!manual || !video.paused)) {
+        best = video;
+        bestRatio = ratio;
       }
     });
-    if (userPausedVisible) best = null; // пауза глядача — тиша, не сусід
-    videos.forEach((video) => {
-      if (video === best && !document.hidden) video.play().catch(() => {});
-      else if (!video.paused) {
-        video.dataset.autoPaused = "1";
-        video.pause();
-      }
-    });
-  }, { threshold: [0, 0.6, 1] });
-  const observeAutoplay = (root) => {
-    (root || document)
-      .querySelectorAll("video[data-autoplay-video]:not([data-autoplay-bound])")
-      .forEach((video) => {
-        video.dataset.autoplayBound = "1";
-        video.controls = true;
-        videos.add(video);
-        video.addEventListener("pause", () => {
-          if (video.dataset.autoPaused) delete video.dataset.autoPaused;
-          else video.dataset.userPaused = "1";
-        });
-        video.addEventListener("play",
-          () => delete video.dataset.userPaused);
-        observer.observe(video);
-      });
-  };
-  observeAutoplay(document);
-  window.__orysaObserveAutoplay = observeAutoplay;
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      videos.forEach((video) => {
-        if (!video.paused) {
+    if (userPausedVisible || document.hidden) best = null;
+    // Work only on active players, even after many pages of swiping.
+    const pauseOthers = (selected) => {
+      playing.forEach((video) => {
+        if (video !== selected && !video.paused) {
           video.dataset.autoPaused = "1";
           video.pause();
         }
       });
-      return;
+    };
+    pauseOthers(best);
+    if (best?.paused && !manual) {
+      playing.add(best);
+      best.play().catch(() => { if (best.paused) playing.delete(best); });
     }
-    // Повернення у вкладку: IntersectionObserver може не стрельнути
-    // повторно, тож самі відновлюємо найвидиміше відео. Ручна пауза
-    // глядача (userPaused) і тут поважається.
-    let best = null, bestRatio = 0.6;
-    ratios.forEach((ratio, video) => {
-      if (ratio >= bestRatio && !video.dataset.userPaused) {
-        best = video; bestRatio = ratio;
-      }
+  }
+  const observer = "IntersectionObserver" in window && new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.intersectionRatio > 0) ratios.set(entry.target, entry.intersectionRatio);
+      else ratios.delete(entry.target);
+    }
+    syncPlayback();
+  }, {threshold: [0, .6, 1]});
+  function bindProgress(video) {
+    const slide = video.closest(".slide");
+    if (!slide) return;
+    const bar = document.createElement("span");
+    bar.className = "watch-progress";
+    bar.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("i");
+    bar.append(fill);
+    slide.append(bar);
+    const start = Number(video.dataset.trimStart) || 0;
+    const end = Number(video.dataset.trimEnd) || Infinity;
+    function update() {
+      const length = Math.min(video.duration, end) - start;
+      const fraction = length > 0 ? (video.currentTime - start) / length : 0;
+      fill.style.transform = "scaleX(" + Math.max(0, Math.min(1, fraction)) + ")";
+    }
+    video.addEventListener("timeupdate", update);
+    video.addEventListener("durationchange", update);
+    update();
+  }
+  let listening = false;
+  function observeAutoplay(root) {
+    const fresh = root.querySelectorAll("video[data-autoplay-video]:not([data-autoplay-bound])");
+    if (!fresh.length) return;
+    if (!listening) {
+      document.addEventListener("visibilitychange", syncPlayback);
+      window.addEventListener("pageshow", syncPlayback);
+      listening = true;
+    }
+    fresh.forEach(video => {
+      video.dataset.autoplayBound = "1";
+      bindProgress(video);
+      video.controls = true;
+      video.addEventListener("pause", () => {
+        playing.delete(video);
+        if (video.dataset.autoPaused) delete video.dataset.autoPaused;
+        else video.dataset.userPaused = "1";
+      });
+      video.addEventListener("play", () => {
+        delete video.dataset.userPaused;
+        playing.add(video);
+      });
+      if (observer) observer.observe(video);
     });
-    if (best) best.play().catch(() => {});
-  });
+  }
+  observeAutoplay(document);
+  window.__orysaObserveAutoplay = observeAutoplay;
 })();
 
 // Web Push: керування підпискою з налаштувань
@@ -2369,26 +2405,31 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
 })();
 
 /* Монтаж автора: обрізка й швидкість застосовуються при відтворенні. */
-document.querySelectorAll("video[data-trim-start], video[data-trim-end], video[data-speed]").forEach((video) => {
-  const start = parseFloat(video.dataset.trimStart || "0") || 0;
-  const end = parseFloat(video.dataset.trimEnd || "0") || 0;
-  const speed = parseFloat(video.dataset.speed || "1") || 1;
-  video.playbackRate = speed;
-  video.addEventListener("loadedmetadata", () => {
-    if (start && video.currentTime < start) video.currentTime = start;
-  });
-  video.addEventListener("play", () => {
+function bindVideoEdits(root) {
+  root.querySelectorAll("video[data-trim-start], video[data-trim-end], video[data-speed]").forEach((video) => {
+    if (video.dataset.editBound) return;
+    video.dataset.editBound = "1";
+    const start = parseFloat(video.dataset.trimStart || "0") || 0;
+    const end = parseFloat(video.dataset.trimEnd || "0") || 0;
+    const speed = parseFloat(video.dataset.speed || "1") || 1;
     video.playbackRate = speed;
-    if (start && video.currentTime < start) video.currentTime = start;
-    if (end && video.currentTime >= end) video.currentTime = start;
+    video.addEventListener("loadedmetadata", () => {
+      if (start && video.currentTime < start) video.currentTime = start;
+    });
+    video.addEventListener("play", () => {
+      video.playbackRate = speed;
+      if (start && video.currentTime < start) video.currentTime = start;
+      if (end && video.currentTime >= end) video.currentTime = start;
+    });
+    video.addEventListener("timeupdate", () => {
+      if (end && video.currentTime >= end) {
+        if (video.loop) { video.currentTime = start; }
+        else { video.pause(); video.currentTime = start; }
+      }
+    });
   });
-  video.addEventListener("timeupdate", () => {
-    if (end && video.currentTime >= end) {
-      if (video.loop) { video.currentTime = start; }
-      else { video.pause(); video.currentTime = start; }
-    }
-  });
-});
+}
+bindVideoEdits(document);
 
 /* Числові поля: цифрова клавіатура телефона замість повної.
    Цілі значення — numeric, дробові (step із крапкою) — decimal. */
@@ -2628,6 +2669,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   var conn = navigator.connection;
   if (conn && (conn.saveData || /2g/.test(conn.effectiveType || ""))) return;
   var loading = false;
+  const feed = document.querySelector(".watch-feed");
+  const seen = new Set();
   function bind() {
     var next = pager.querySelector("a[data-infinite-next]");
     if (!next) {
@@ -2640,7 +2683,14 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       }
       return;
     }
-    io.observe(next);
+    // Watch's fixed pager is always on screen. Observe the actual last slide.
+    const target = feed ? feed.lastElementChild : next;
+    if (!target || seen.has(next.href)) {
+      pager.classList.remove("watch-paging");
+      return;
+    }
+    if (feed) pager.classList.add("watch-paging");
+    io.observe(target);
   }
   var io = new IntersectionObserver(function (entries) {
     if (!entries.some(function (e) { return e.isIntersecting; }) ||
@@ -2648,7 +2698,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     var next = pager.querySelector("a[data-infinite-next]");
     if (!next) return;
     var url = new URL(next.href, location.href);
-    if (url.origin !== location.origin) return;
+    if (url.origin !== location.origin || seen.has(url.href)) return;
+    seen.add(url.href);
     loading = true;
     pager.dataset.loading = "1";
     pager.setAttribute("aria-busy", "true");
@@ -2662,35 +2713,43 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     }).then(function (htmlText) {
       var doc = new DOMParser().parseFromString(htmlText, "text/html");
       var added = 0;
-      var watchFeed = document.querySelector(".watch-feed");
+      const watchFeed = feed;
+      const batch = document.createDocumentFragment();
       doc.querySelectorAll("article.card.post[id], section.slide[id]")
         .forEach(function (card) {
           if (document.getElementById(card.id)) return;
           var node = document.importNode(card, true);
-          if (card.classList.contains("slide") && watchFeed)
-            watchFeed.appendChild(node);
-          else pager.before(node);
+          if (watchFeed && !card.classList.contains("slide")) return;
+          batch.appendChild(node);
           added += 1;
         });
+      if (watchFeed && !added) throw new Error("No new slides");
+      if (added) {
+        bindVideoEdits(batch);
+        if (typeof initPosters === "function") initPosters(batch);
+        window.__orysaObserveHls?.(batch);
+        window.__orysaObserveAutoplay?.(batch);
+        if (watchFeed) watchFeed.appendChild(batch);
+        else pager.before(batch);
+      }
       var newPager = doc.querySelector(".pager");
       pager.innerHTML = newPager ? newPager.innerHTML : "";
-      try { history.replaceState(null, "", url.pathname + url.search); }
-      catch (e) { /* адреса не критична */ }
-      if (added && typeof initPosters === "function") initPosters();
-      if (added && window.__orysaObserveHls) window.__orysaObserveHls(document);
-      if (added && window.__orysaObserveAutoplay)
-        window.__orysaObserveAutoplay(document);
+      if (!watchFeed) {
+        try { history.replaceState(null, "", url.pathname + url.search); }
+        catch (e) { /* адреса не критична */ }
+      }
       loading = false;
       delete pager.dataset.loading;
       pager.removeAttribute("aria-busy");
       bind();
     }).catch(function () {
       /* Мережа впала — кнопка лишається, людина тисне сама. */
+      pager.classList.remove("watch-paging");
       loading = false;
       delete pager.dataset.loading;
       pager.removeAttribute("aria-busy");
     });
-  }, { rootMargin: "900px" });
+  }, feed ? { root: feed, rootMargin: "0px 0px 240px" } : { rootMargin: "900px" });
   bind();
 })();
 
