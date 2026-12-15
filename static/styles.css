@@ -5716,7 +5716,9 @@ main:has(> .home-world) { padding-top: 10px; }
   .people-packs summary::after { transition: transform .18s ease; }
 }
 
-/* Home: the media meets both edges. Text and controls keep their gutters. */
+/* Home: keep the container gutter and full-bleed margins in sync even when
+   compact layouts use different default padding on other screens. */
+main.container:has(> .home-links) { padding-inline: var(--sp-4); }
 main:has(> .home-links) > article.card.post {
   border: 0; border-radius: 0; box-shadow: none; background: none;
   margin-inline: calc(-1 * var(--sp-4)); padding: 12px var(--sp-4);
@@ -5786,13 +5788,6 @@ body.watch-page .watch-tabs a.chip.selected::after { display: none; }
 }
 body.watch-page .watch-tabs { padding: 0; gap: clamp(2px, 2vw, 16px); }
 body.watch-page .watch-tabs a.chip { padding-inline: 5px; font-size: clamp(.8rem, 4vw, .95rem); }
-body.watch-page .pager:empty { display: none; }
-@media (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
-  body.watch-page nav.bottom-nav, body.watch-page nav.bottom-nav a {
-    background: none; box-shadow: none; border: none; backdrop-filter: none; -webkit-backdrop-filter: none;
-    color: white; filter: drop-shadow(0 1px 2px #0009);
-  }
-}
 
 /* Watch: preserve the media element, playback position and authored overlays. */
 body.watch-page .watch-fit .icon { width: 24px; height: 24px; }
@@ -5845,4 +5840,12 @@ body.watch-page .slide:has(> .watch-empty) {
   .watch-empty h2 { margin-bottom: 10px; font-size: 1.2rem; }
   .watch-empty h2::before { display: none; }
   .watch-empty .watch-more { margin-top: 0; }
+}
+
+body.watch-page .pager:empty { display: none; }
+@media (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
+  body.watch-page nav.bottom-nav, body.watch-page nav.bottom-nav a {
+    background: none; box-shadow: none; border: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    color: white; filter: drop-shadow(0 1px 2px #0009);
+  }
 }
