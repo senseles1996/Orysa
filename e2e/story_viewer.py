@@ -39,12 +39,20 @@ def check(tmp, port):
                                 service_workers="block", has_touch=True, is_mobile=True)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda msg: errors.append(msg.text)
+                if "duplicate view-transition-name" in msg.text else None)
+        page.add_init_script("""addEventListener('pagereveal', event => {
+            if (!event.viewTransition) return;
+            event.viewTransition.ready.then(() => window.storyTransition = 'ready',
+                () => window.storyTransition = 'failed');
+        })""")
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         page.goto(url + "/login#story=../admin")
         expect(page.locator('.auth-card form[action="/login"]')).to_have_count(1)
         page.goto(url + "/")
         page.locator('a.story-ring[href="/login#story=preview_demo"]').tap()
         expect(page.locator(".fit-return")).to_contain_text("@preview_demo")
+        page.wait_for_function("() => window.storyTransition === 'ready'", timeout=5000)
         page.fill("input[name=username]", "story_guest")
         page.fill("input[name=password]", "temporary123")
         page.locator(".auth-card button[type=submit]").click()

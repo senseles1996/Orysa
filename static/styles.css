@@ -4765,6 +4765,11 @@ input[type="number"], textarea { font-size: 1.0625rem; }
     background: color-mix(in srgb, var(--accent) 16%, transparent);
     pointer-events: none; view-transition-name: nav-pill;
   }
+  /* Before guest navigation initializes, both sign-in links can be current.
+     Reserve the shared transition for the last one, which remains Sign in. */
+  body:not(.watch-page) nav.bottom-nav a[aria-current]:has(~ a[aria-current])::before {
+    content: none; view-transition-name: none;
+  }
   ::view-transition-group(nav-pill) { animation-duration: .28s; animation-timing-function: cubic-bezier(.2,.8,.25,1); }
 }
 @media (forced-colors: active) {
