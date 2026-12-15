@@ -5,7 +5,7 @@ from pathlib import Path
 import time
 from urllib.request import Request, urlopen
 
-BASE = "https://orysa-production.up.railway.app"
+BASE = os.getenv("ORYSA_BASE_URL", "https://orysa-production.up.railway.app").rstrip("/")
 API = "https://backboard.railway.com/graphql/v2"
 
 
