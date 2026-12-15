@@ -1,6 +1,8 @@
 """Verify a guest can resume a selected marketplace item after sign-in."""
 from pathlib import Path
 from shutil import which
+import json
+import time
 import sys
 import tempfile
 import threading
@@ -27,6 +29,18 @@ def check(port):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
+        page.goto(url + "/register")
+        page.evaluate("document.documentElement.dataset.theme = 'light'")
+        new_password = page.locator('input[autocomplete="new-password"]')
+        expect(new_password).to_be_visible()
+        page.locator(".auth-password button").click()
+        expect(new_password).to_have_attribute("type", "text")
+        page.evaluate("""() => {
+            Object.defineProperty(document, "hidden", {value:true, configurable:true});
+            document.dispatchEvent(new Event("visibilitychange"));
+            delete document.hidden;
+        }""")
+        expect(new_password).to_have_attribute("type", "password")
         page.goto(url + "/login#item=unknown&color=%23abcdef&from=market")
         expect(page.locator(".fit-return")).to_have_count(0)
         expect(page.locator(".auth-card form")).to_have_attribute("action", "/login")
@@ -36,8 +50,26 @@ def check(port):
         expect(page.locator(".fit-return strong")).to_have_text("Сукня")
         for width in (320, 390):
             page.set_viewport_size({"width":width, "height":844})
+            page.evaluate("w => document.documentElement.dataset.theme = w === 320 ? 'light' : 'dark'", width)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.locator('.auth-card a[href="/register"]').evaluate("""a => {
+                const r = a.getBoundingClientRect();
+                return r.bottom <= document.querySelector(".bottom-nav").getBoundingClientRect().top;
+            }""")
         page.fill('input[name=username]', "guest_fit")
+        password = page.locator("input[name=password]")
+        reveal = page.get_by_role("button", name="Показати пароль")
+        reveal.click()
+        expect(password).to_have_attribute("type", "text")
+        reveal.click()
+        expect(password).to_have_attribute("type", "password")
+        otp = page.locator("input[name=totp_code]")
+        recovery_button = page.get_by_role("button", name="Резервний код")
+        recovery_button.click()
+        expect(otp).to_have_attribute("inputmode", "text")
+        expect(otp).to_be_focused()
+        page.get_by_role("button", name="Код 2FA").click()
+        expect(otp).to_have_attribute("inputmode", "numeric")
         page.fill('input[name=password]', "incorrect123")
         page.click('[data-testid=auth-submit]')
         expect(page.locator("#form-error")).to_be_visible()
@@ -67,6 +99,19 @@ def check(port):
         page.click("#passkey-login")
         expect(page.locator("#tryon-item")).to_have_value("jacket")
         expect(page.locator("#tryon-color")).to_have_value("#5a6b8c")
+        page.context.clear_cookies()
+        status, _, data = user.post_json("/settings/2fa/setup", {"password":"temporary123"})
+        assert status == 200
+        code = social_app.totp_code_at(json.loads(data)["secret"], int(time.time() // 30))
+        status, _, data = user.post_json("/settings/2fa/confirm", {"code":code})
+        assert status == 200
+        page.goto(url + "/login")
+        page.fill("input[name=username]", "guest_fit")
+        password.fill("temporary123")
+        recovery_button.click()
+        otp.fill(json.loads(data)["recovery_codes"][0])
+        page.click('[data-testid=auth-submit]')
+        expect(page.locator(".composer")).to_be_visible()
         assert not errors, errors
         browser.close()
 

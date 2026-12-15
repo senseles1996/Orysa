@@ -5018,6 +5018,34 @@ main > .hero:has(.btn-hero) a[href="/login"] {
 .fit-return {
   display: grid; gap: 3px; margin: 0 0 16px; padding: 10px 14px;
   background: var(--surface-2); border-inline-start: 3px solid var(--accent);
-  border-radius: 12px; font-size: .9rem; color: var(--muted);
+  border-radius: 12px; font-size: .9rem; color: var(--text);
 }
 .fit-return strong { color: var(--text); }
+
+/* Keep both authentication methods reachable above the mobile dock. */
+.auth-card:has(input[name="totp_code"]) {
+  margin-block: 6px 20px; padding: 18px; border-radius: 24px;
+}
+.auth-card:has(input[name="totp_code"]) h1 { margin: 0 0 14px; font-size: 1.7rem; }
+.auth-card .form:has(input[name="totp_code"]) { gap: 12px; }
+.auth-card .form:has(input[name="totp_code"]) label { font-size: .925rem; }
+.auth-card input { font-size: 1rem; min-width: 0; }
+.auth-password, .auth-code { position: relative; }
+.auth-password input { padding-inline-end: 48px; }
+.auth-password button, .auth-code button {
+  display: grid; place-items: center; min-height: 44px; min-width: 44px;
+  background: transparent; color: var(--link); cursor: pointer; border: 0;
+  border-radius: 12px; font-weight: 600;
+}
+.auth-password button { position: absolute; inset-inline-end: 2px; bottom: 2px; color: var(--text); }
+.auth-password:has(.field-hint) button { bottom: auto; top: 1.8rem; }
+.auth-password button[aria-pressed="false"] .eye-slash { display: none; }
+.auth-code { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+.auth-card .auth-code label { display: contents; }
+.auth-code input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+.auth-code button { grid-column: 2; grid-row: 1; font-size: .85rem; padding-inline: 6px; }
+.auth-code .muted { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.auth-card #passkey-status:empty { display: none; }
+.auth-card #passkey-login { font-size: .925rem; margin-block-start: 10px; padding-inline: 8px; }
+.auth-card #passkey-status ~ p { margin: 0; font-size: .9rem; }
+.auth-card #passkey-status ~ p a { display: inline-flex; align-items: center; min-height: 44px; }

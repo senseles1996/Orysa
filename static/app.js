@@ -4361,3 +4361,52 @@ bindPostPhotos(document);
   hint.append(label, note);
   form.before(hint);
 })();
+
+// Keep the original label, input and autocomplete tokens for password managers.
+(function () {
+  const password = document.querySelector('.auth-card input[name="password"]');
+  if (!password) return;
+  const uk = document.documentElement.lang === "uk";
+  const form = password.form;
+  function fieldWithButton(input, className) {
+    const group = document.createElement("div");
+    group.className = className;
+    const label = input.closest("label");
+    const button = document.createElement("button");
+    button.type = "button";
+    label.before(group);
+    group.append(label, button);
+    return button;
+  }
+  const reveal = fieldWithButton(password, "auth-password");
+  reveal.setAttribute("aria-label", uk ? "Показати пароль" : "Show password");
+  reveal.innerHTML = '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3L21 21"/></svg>';
+  function showPassword(show) {
+    password.type = show ? "text" : "password";
+    reveal.setAttribute("aria-pressed", String(show));
+  }
+  showPassword(false);
+  reveal.addEventListener("click", () => showPassword(password.type === "password"));
+  form.addEventListener("submit", () => showPassword(false));
+  window.addEventListener("pagehide", () => showPassword(false));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) showPassword(false);
+  });
+
+  const otp = form.elements.totp_code;
+  if (!otp) return;
+  otp.placeholder = uk ? "Якщо 2FA увімкнено" : "If 2FA is enabled";
+  const switchCode = fieldWithButton(otp, "auth-code");
+  const heading = otp.closest("label").firstChild;
+  const initial = heading.textContent;
+  const recovery = uk ? "Резервний код" : "Recovery code";
+  const regular = uk ? "Код 2FA" : "2FA code";
+  switchCode.textContent = recovery;
+  switchCode.addEventListener("click", () => {
+    const useRecovery = otp.inputMode === "numeric";
+    otp.inputMode = useRecovery ? "text" : "numeric";
+    heading.textContent = useRecovery ? recovery : initial;
+    switchCode.textContent = useRecovery ? regular : recovery;
+    otp.focus();
+  });
+})();
