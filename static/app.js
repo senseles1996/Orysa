@@ -435,6 +435,13 @@ document.querySelectorAll("textarea[data-counter]").forEach((area) => {
   update();
 });
 
+const isWebM = file => file.type === "video/webm" || /\.webm$/i.test(file.name);
+function webmNotice() {
+  return document.documentElement.lang === "uk"
+    ? "Після завантаження WebM може не відтворитися. Радимо вибрати MP4."
+    : "WebM may not play after upload. We recommend choosing MP4.";
+}
+
 /* Local attachments never leave the browser until the post form is submitted. */
 document.querySelectorAll('.composer-form input[type="file"][name="image"]').forEach(input => {
   const form = input.form;
@@ -488,6 +495,7 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
       input.setCustomValidity(feedback.textContent);
       return;
     }
+    if (isWebM(file)) feedback.textContent = webmNotice();
     preview = document.createElement(video ? "video" : "img");
     preview.className = "composer-preview";
     if (video) {
@@ -521,12 +529,115 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
   update();
 });
 
-/* Автосабміт форми після вибору файла (додавання історії з головного
-   екрана): inline onchange блокує CSP script-src 'self', тож єдина
-   кнопка історії працює лише через цей слухач. */
-document.querySelectorAll("input[data-autosubmit-form]").forEach((input) => {
+/* The picker only opens a local draft. Keep the original CSRF-protected form. */
+document.querySelectorAll("input[data-autosubmit-form]").forEach(input => {
+  const form = input.form;
+  if (!form) return;
+  const uk = document.documentElement.lang === "uk";
+  const dialog = document.createElement("dialog");
+  const title = uk ? "Ваша історія" : "Your story";
+  const publish = uk ? "Опублікувати" : "Publish";
+  if (!dialog.showModal) {
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const warning = isWebM(file) ? webmNotice() + "\n" : "";
+      if (confirm(warning + publish + "?")) input.form.submit();
+      else input.value = "";
+    });
+    return;
+  }
+  dialog.className = "story-review";
+  dialog.setAttribute("aria-label", title);
+  const add = (tag, text = "") => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    dialog.append(el);
+    return el;
+  };
+  add("h2", title);
+  const replace = add("button", uk ? "Змінити файл" : "Change file");
+  replace.type = "button";
+  replace.className = "btn btn-secondary";
+  replace.addEventListener("click", () => input.click());
+  const stage = add("div");
+  const note = add("small");
+  note.setAttribute("role", "status");
+  const caption = add("textarea");
+  caption.name = "body";
+  caption.rows = 2;
+  caption.maxLength = 280;
+  caption.placeholder = uk ? "Додайте підпис…" : "Add a caption…";
+  caption.setAttribute("aria-label", caption.placeholder);
+  const audience = add("select");
+  audience.name = "audience";
+  audience.setAttribute("aria-label", uk ? "Аудиторія" : "Audience");
+  audience.add(new Option(uk ? "Публічно, якщо дозволено" : "Public if allowed", "public"));
+  audience.add(new Option(uk ? "Лише близькі друзі" : "Close friends only", "close"));
+  const cancel = add("button", uk ? "Скасувати" : "Cancel");
+  cancel.type = "button";
+  cancel.className = "btn btn-secondary";
+  cancel.addEventListener("click", () => dialog.close());
+  const send = add("button", publish);
+  send.type = "submit";
+  send.className = "btn btn-primary";
+  form.append(dialog);
+  let url;
+  function release() {
+    const media = stage.firstElementChild;
+    if (media) {
+      media.onerror = null;
+      media.pause?.();
+      media.removeAttribute("src");
+      media.load?.();
+      media.remove();
+    }
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+  }
+  function clear() {
+    release();
+    input.value = "";
+    caption.value = "";
+    audience.selectedIndex = 0;
+    send.disabled = true;
+  }
+  dialog.addEventListener("close", clear);
+  window.addEventListener("pagehide", () => {
+    if (dialog.open) dialog.close();
+    clear();
+  });
   input.addEventListener("change", () => {
-    if (input.files && input.files.length && input.form) input.form.submit();
+    release();
+    const file = input.files?.[0];
+    send.disabled = true;
+    if (!file) {
+      note.textContent = uk ? "Виберіть файл" : "Choose a file";
+      return;
+    }
+    if (!dialog.open) dialog.showModal();
+    const video = file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name);
+    if (!file.size || file.size > (video ? 25 : 5) * 1024 * 1024) {
+      note.textContent = !file.size ? T.emptyFile : video ? T.largeVideo : T.largeImage;
+      return;
+    }
+    note.textContent = isWebM(file) ? webmNotice() : (uk ? "Доступна 24 години" : "Visible for 24 hours");
+    const media = document.createElement(video ? "video" : "img");
+    if (video) {
+      media.controls = true;
+      media.playsInline = true;
+      media.preload = "metadata";
+      media.setAttribute("aria-label", T.videoPreview);
+    } else media.alt = T.photoPreview;
+    media.onerror = () => {
+      note.textContent = T.previewUnavailable;
+      send.disabled = true;
+      release();
+    };
+    url = URL.createObjectURL(file);
+    media.src = url;
+    stage.append(media);
+    send.disabled = false;
   });
 });
 
