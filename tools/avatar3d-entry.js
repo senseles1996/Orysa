@@ -1,0 +1,1109 @@
+// Orysa геройський 3D-аватар: реальна людина (MakeHuman CC0) на three.js.
+// Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
+// наживо через setConfig; моделі кешуються, кадр не блокується.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+
+const FILES = {
+  body: { female: 'body-female', male: 'body-male' },
+  hair: { short: 'hair-short', long: 'hair-long', bun: 'hair-bob',
+          mohawk: 'hair-buzz', buzz: 'hair-buzz', ponytail: 'hair-ponytail' },
+  top: { tshirt: 'top-tshirt', hoodie: 'top-hoodie', shirt: 'top-shirt',
+         jacket: 'top-jacket', sweater: 'top-hoodie', blazer: 'top-jacket' },
+  bottoms: { jeans: 'bottoms-jeans', trousers: 'bottoms-jeans',
+             shorts: 'bottoms-shorts', skirt: 'bottoms-skirt',
+             cargo: 'bottoms-shorts' },
+  shoes: { sneakers: 'shoes', boots: 'shoes-boots', shoes: 'shoes',
+           sandals: 'shoes', platform: 'shoes-boots' },
+};
+const SCENES = {
+  studio: [0xffe3cf, 0xbcc8ff, 0xff9e7a],
+  sunset: [0xffb37a, 0xff7a59, 0x8b6ff0],
+  forest: [0xd8ffd8, 0x6fbf8f, 0xffe3cf],
+  neon: [0x8b6ff0, 0xff4fa3, 0x4fc3ff],
+  space: [0x9fc3ff, 0xff9e7a, 0xffffff],
+};
+
+export async function mountAvatar3D(canvas, opts = {}) {
+  let cfg = { body: 'male', hair_style: 'short', top: 'tshirt',
+              bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
+              pose: 'idle', scene: 'studio', ...opts };
+  const posterMode = !!opts.poster;
+  const reduced = posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const smallScreen = Math.min(innerWidth, innerHeight) < 760
+    || navigator.connection?.saveData;
+  const renderer = new THREE.WebGLRenderer({
+    canvas, antialias: true, alpha: true, stencil: false,
+    powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 1.18;
+  // Програмний рендер (SwiftShader/llvmpipe) ламає shadow-sampler:
+  // людина ставала невидимою. Там тіні вимикаємо, контактна тінь лишається.
+  const glExt = renderer.getContext().getExtension(
+    'WEBGL_debug_renderer_info');
+  const glName = glExt ? String(renderer.getContext().getParameter(
+    glExt.UNMASKED_RENDERER_WEBGL)) : '';
+  const softwareGl = /swiftshader|llvmpipe|software/i.test(glName);
+  renderer.shadowMap.enabled = !softwareGl;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  canvas.dataset.softwareGl = softwareGl ? '1' : '0';
+  // Тінь не перераховується щокадру: рух аватара мікроскопічний,
+  // оновлення через кадр непомітне, а GPU на телефоні відпочиває.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+  const scene = new THREE.Scene();
+  // Середовище «світанок»: градієнтна equirect-текстура для PBR-відбиттів
+  // шкіри, очей і тканини без зовнішніх HDR-файлів.
+  const envCanvas = document.createElement('canvas');
+  envCanvas.width = 512; envCanvas.height = 256;
+  const ectx = envCanvas.getContext('2d');
+  const grad = ectx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#3a2b55'); grad.addColorStop(0.45, '#ff9e7a');
+  grad.addColorStop(0.62, '#ffe3cf'); grad.addColorStop(1, '#171321');
+  ectx.fillStyle = grad; ectx.fillRect(0, 0, 512, 256);
+  // Диск сонця на горизонті: яскрава пляма дає живі відблиски на шкірі,
+  // волоссі й очах замість рівномірного «пластикового» середовища.
+  const sun = ectx.createRadialGradient(360, 128, 2, 360, 128, 90);
+  sun.addColorStop(0, 'rgba(255,244,224,1)');
+  sun.addColorStop(0.18, 'rgba(255,190,140,0.85)');
+  sun.addColorStop(1, 'rgba(255,158,122,0)');
+  ectx.fillStyle = sun; ectx.fillRect(0, 0, 512, 256);
+  const envTex = new THREE.CanvasTexture(envCanvas);
+  envTex.mapping = THREE.EquirectangularReflectionMapping;
+  envTex.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromEquirectangular(envTex).texture;
+  pmrem.dispose(); envTex.dispose();
+  scene.environmentIntensity = 0.55;
+
+  const face = opts.framing === 'face';
+  const camera = new THREE.PerspectiveCamera(face ? 28 : 30, 6 / 7, 0.05, 20);
+  if (face) { camera.position.set(0.06, 1.56, 0.98); camera.lookAt(0, 1.5, 0); }
+  else { camera.position.set(0, 0.98, 3.45); camera.lookAt(0, 0.88, 0); }
+  // Базова позиція камери для легкого паралаксу за поглядом глядача:
+  // сцена дихає глибиною, як живе фото, а не плоский рендер.
+  const camBase = camera.position.clone();
+  const camTarget = new THREE.Vector3(0, face ? 1.5 : 0.88, 0);
+
+  const key = new THREE.DirectionalLight(0xffe3cf, 3.0);
+  key.position.set(1.6, 2.6, 2.4); key.castShadow = !softwareGl;
+  // Тінь 2048 на десктопі, 1024 на телефоні/Save-Data: різниця на
+  // маленькому екрані непомітна, а кадр помітно легший.
+  const shadowSize = smallScreen ? 1024 : 2048;
+  key.shadow.mapSize.set(shadowSize, shadowSize);
+  key.shadow.camera.left = -1; key.shadow.camera.right = 1;
+  key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.2;
+  key.shadow.radius = 8; key.shadow.bias = -0.0003;
+  key.shadow.normalBias = 0.015;
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xbcc8ff, 0.75);
+  fill.position.set(-2.2, 1.4, 1.8); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xff9e7a, 1.9);
+  rim.position.set(-0.8, 2.2, -2.4); scene.add(rim);
+  scene.add(new THREE.HemisphereLight(0xfff1e6, 0x2a2138, 0.5));
+  // Catchlight: маленьке тепле джерело перед обличчям — живий блиск
+  // у рогівці, головна ознака «живих» очей на фото.
+  const catchlight = new THREE.PointLight(0xfff4e0, 2.2, 4, 2);
+  catchlight.position.set(0.35, 1.75, 1.1); scene.add(catchlight);
+
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(0.85, 48),
+    new THREE.ShadowMaterial({ opacity: 0.22 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+  scene.add(ground);
+  // Контактна тінь під ногами: м'яка радіальна пляма «приземлює» людину
+  // навіть коли спрямована тінь слабка або GPU слабкий.
+  const blobCanvas = document.createElement('canvas');
+  blobCanvas.width = blobCanvas.height = 256;
+  const bctx = blobCanvas.getContext('2d');
+  const blob = bctx.createRadialGradient(128, 128, 8, 128, 128, 126);
+  blob.addColorStop(0, 'rgba(10,6,18,0.55)');
+  blob.addColorStop(0.55, 'rgba(10,6,18,0.28)');
+  blob.addColorStop(1, 'rgba(10,6,18,0)');
+  bctx.fillStyle = blob; bctx.fillRect(0, 0, 256, 256);
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.62),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(blobCanvas),
+      transparent: true, depthWrite: false }));
+  contact.rotation.x = -Math.PI / 2; contact.position.y = 0.002;
+  scene.add(contact);
+  // Тепла пляма світанку під ногами: людина стоїть у світлі, а не на
+  // порожньому тлі. Радіальний градієнт, адитивне змішування.
+  const poolCanvas = document.createElement('canvas');
+  poolCanvas.width = poolCanvas.height = 256;
+  const pctx = poolCanvas.getContext('2d');
+  const poolGrad = pctx.createRadialGradient(128, 128, 6, 128, 128, 126);
+  poolGrad.addColorStop(0, 'rgba(255,158,122,0.34)');
+  poolGrad.addColorStop(0.55, 'rgba(139,111,240,0.14)');
+  poolGrad.addColorStop(1, 'rgba(139,111,240,0)');
+  pctx.fillStyle = poolGrad; pctx.fillRect(0, 0, 256, 256);
+  const dawnPool = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(poolCanvas),
+      transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending }));
+  dawnPool.rotation.x = -Math.PI / 2; dawnPool.position.y = 0.001;
+  scene.add(dawnPool);
+  // Пил у світанковому повітрі: 110 теплих цяток повільно дрейфують,
+  // як на фото проти сонця. Один Points-рендер, майже безкоштовно;
+  // reduced-motion — статичні.
+  const dustCount = smallScreen ? 55 : 110;
+  const dustPos = new Float32Array(dustCount * 3);
+  const dustSeed = new Float32Array(dustCount);
+  let dustRnd = 424242;
+  const drnd = () => (dustRnd = (dustRnd * 1103515245 + 12345)
+    & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < dustCount; i++) {
+    dustPos[i * 3] = (drnd() - 0.5) * 1.9;
+    dustPos[i * 3 + 1] = drnd() * 2.0;
+    dustPos[i * 3 + 2] = (drnd() - 0.5) * 1.2 + 0.25;
+    dustSeed[i] = drnd() * Math.PI * 2;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position',
+    new THREE.BufferAttribute(dustPos, 3));
+  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({
+    color: 0xffd9b8, size: 0.008, transparent: true, opacity: 0.5,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+    sizeAttenuation: true }));
+  scene.add(dust);
+
+  const group = new THREE.Group(); scene.add(group);
+  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+  const base = opts.base || '/static/models/';
+  const cache = new Map();
+  const load = name => {
+    if (!cache.has(name)) {
+      const promise = new Promise((res, rej) =>
+        loader.load(base + name + '.glb', g => res(g.scene), undefined, rej));
+      cache.set(name, promise);
+      // Тимчасовий збій мережі не отруює кеш назавжди: наступний
+      // вибір тієї самої речі чесно спробує завантажити ще раз.
+      promise.catch(() => {
+        if (cache.get(name) === promise) cache.delete(name);
+      });
+    }
+    return cache.get(name);
+  };
+
+  const current = {};       // slot -> scene
+  const slotMats = {};      // slot -> [materials]
+  let bones = {}, blinkMeshes = [], baseRot = {}, accessoryGroup = null;
+  // Передобчислені списки кісток для щокадрової анімації: без
+  // Object.keys+regex на кожен кадр (60 разів/с на телефоні).
+  let fingerBones = [], hairBones = [];
+
+  // Процедурна мікродеталь: тайлова normal-мапа з шуму дає шкірі пори,
+  // а тканині — переплетення, без зовнішніх текстур і ваги. Генерується
+  // один раз на канвасі; застосовується лише де модель не має власної.
+  let detailNormal = null, detailRoughness = null;
+  function makeDetailNormal() {
+    if (detailNormal) return detailNormal;
+    const S = 256, c = document.createElement('canvas');
+    c.width = c.height = S;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(S, S);
+    const h = new Float32Array(S * S);
+    let seed = 1234567;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const grid = [];
+    for (let i = 0; i < 64 * 64; i++) grid.push(rnd());
+    const sample = (x, y) => {
+      const gx = (x / S * 64) % 64, gy = (y / S * 64) % 64;
+      const x0 = Math.floor(gx), y0 = Math.floor(gy);
+      const fx = gx - x0, fy = gy - y0;
+      const at = (xx, yy) => grid[((yy + 64) % 64) * 64 + ((xx + 64) % 64)];
+      return at(x0, y0) * (1 - fx) * (1 - fy) + at(x0 + 1, y0) * fx * (1 - fy)
+        + at(x0, y0 + 1) * (1 - fx) * fy + at(x0 + 1, y0 + 1) * fx * fy;
+    };
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++)
+      h[y * S + x] = sample(x, y) * 0.7 + sample(x * 2 % S, y * 2 % S) * 0.3;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = h[y * S + (x + 1) % S] - h[y * S + (x + S - 1) % S];
+      const dy = h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x];
+      const i = (y * S + x) * 4, k = 2.2;
+      img.data[i] = 128 - dx * 127 * k;
+      img.data[i + 1] = 128 - dy * 127 * k;
+      img.data[i + 2] = 255; img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    detailNormal = new THREE.CanvasTexture(c);
+    detailNormal.wrapS = detailNormal.wrapT = THREE.RepeatWrapping;
+    detailNormal.repeat.set(24, 24);
+    detailNormal.anisotropy = maxAniso;
+    return detailNormal;
+  }
+
+  function makeDetailRoughness() {
+    if (detailRoughness) return detailRoughness;
+    const S = 256, c = document.createElement('canvas');
+    c.width = c.height = S;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(S, S);
+    let seed = 987654321;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff)
+      / 0x7fffffff;
+    const grid = Array.from({ length: 64 * 64 }, rnd);
+    const sample = (x, y) => {
+      const gx = (x / S * 64) % 64, gy = (y / S * 64) % 64;
+      const x0 = Math.floor(gx), y0 = Math.floor(gy);
+      const fx = gx - x0, fy = gy - y0;
+      const at = (xx, yy) => grid[((yy + 64) % 64) * 64 + ((xx + 64) % 64)];
+      return at(x0, y0) * (1 - fx) * (1 - fy) + at(x0 + 1, y0) * fx * (1 - fy)
+        + at(x0, y0 + 1) * (1 - fx) * fy + at(x0 + 1, y0 + 1) * fx * fy;
+    };
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      // М'яка варіація 0.62–0.92: шкіра й тканина перестають бути
+      // рівномірно «пластиковими», але не стають брудними.
+      const v = Math.round(158 + sample(x, y) * 76);
+      const i = (y * S + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    detailRoughness = new THREE.CanvasTexture(c);
+    detailRoughness.wrapS = detailRoughness.wrapT = THREE.RepeatWrapping;
+    detailRoughness.repeat.set(18, 18);
+    detailRoughness.anisotropy = maxAniso;
+    return detailRoughness;
+  }
+
+  // Світанковий контур (fresnel): краї шкіри й волосся ловлять тепле
+  // світло, як на фото проти сонця. Без постобробки й зайвої ваги —
+  // один рядок у фрагментному шейдері фізичного матеріалу.
+  function addDawnRim(p, hex, strength, power) {
+    p.onBeforeCompile = shader => {
+      shader.uniforms.orysaRimColor = { value: new THREE.Color(hex) };
+      shader.uniforms.orysaRimStrength = { value: strength };
+      shader.uniforms.orysaRimPower = { value: power };
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>',
+          '#include <common>\nuniform vec3 orysaRimColor;\n' +
+          'uniform float orysaRimStrength;\nuniform float orysaRimPower;')
+        .replace('#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\n' +
+          'float orysaFresnel = pow(1.0 - clamp(dot(normalize(normal), ' +
+          'normalize(vViewPosition)), 0.0, 1.0), orysaRimPower);\n' +
+          'totalEmissiveRadiance += orysaRimColor * orysaFresnel * ' +
+          'orysaRimStrength;');
+    };
+    p.customProgramCacheKey = () => 'orysa-dawn-rim';
+    return p;
+  }
+
+  function physicalize(mat, slot) {
+    if (mat.userData.physical) return mat;
+    const p = new THREE.MeshPhysicalMaterial({
+      name: mat.name, map: mat.map || null, normalMap: mat.normalMap || null,
+      normalScale: mat.normalScale || new THREE.Vector2(1, 1),
+      roughnessMap: mat.roughnessMap || null,
+      metalnessMap: mat.metalnessMap || null,
+      aoMap: mat.aoMap || null, alphaMap: mat.alphaMap || null,
+      bumpMap: mat.bumpMap || null, bumpScale: mat.bumpScale || 1,
+      emissive: mat.emissive ? mat.emissive.clone() : new THREE.Color(0),
+      emissiveMap: mat.emissiveMap || null,
+      emissiveIntensity: mat.emissiveIntensity ?? 1,
+      vertexColors: !!mat.vertexColors,
+      color: mat.color.clone(), roughness: mat.roughness ?? 0.8,
+      metalness: 0, transparent: mat.transparent, opacity: mat.opacity,
+      alphaTest: mat.alphaTest, side: mat.side, envMapIntensity: 0.65,
+    });
+    p.userData = { ...mat.userData, physical: true,
+                   baseColor: mat.color.clone() };
+    for (const tex of [p.map, p.normalMap, p.roughnessMap, p.aoMap,
+                       p.alphaMap, p.bumpMap, p.emissiveMap]) {
+      if (tex) tex.anisotropy = maxAniso;
+    }
+    if (mat.name === 'Skin') {
+      // SSS-фейк: теплий підшкірний відтінок + clearcoat вологи шкіри.
+      p.roughness = 0.62; p.clearcoat = 0.14; p.clearcoatRoughness = 0.55;
+      p.specularColor = new THREE.Color(0xffd9c4);
+      if (!p.roughnessMap) p.roughnessMap = makeDetailRoughness();
+      p.sheen = 0.35; p.sheenColor = new THREE.Color(0xffb08a);
+      p.sheenRoughness = 0.6; p.specularIntensity = 0.55; p.ior = 1.4;
+      p.emissive = new THREE.Color(0x2a0f08); p.emissiveIntensity = 0.16;
+      if (p.normalScale) p.normalScale.multiplyScalar(1.15);
+      if (!p.normalMap) {  // пори шкіри процедурно
+        p.normalMap = makeDetailNormal();
+        p.normalScale = new THREE.Vector2(0.35, 0.35);
+      }
+      addDawnRim(p, 0xff9e7a, 0.16, 3.0);
+    } else if (/eyebrow|eyelash/i.test(mat.name)) {
+      // Брови й вії — не волосся голови: м'якший alphaTest зберігає
+      // тонкі волоски, менший блиск не дає «намальованих» дуг.
+      p.roughness = 0.65; p.sheen = 0.2; p.sheenRoughness = 0.6;
+      p.sheenColor = new THREE.Color(0xffc9a3); p.anisotropy = 0.5;
+      p.alphaTest = Math.max(p.alphaTest || 0, 0.18);
+      p.transparent = false; p.side = THREE.DoubleSide;
+      p.shadowSide = THREE.DoubleSide; p.depthWrite = true;
+      p.envMapIntensity = 0.3; p.alphaToCoverage = true;
+    } else if (/hair/i.test(mat.name)) {
+      p.roughness = 0.5; p.sheen = 0.45; p.sheenRoughness = 0.45; p.envMapIntensity = 0.35;
+      p.sheenColor = new THREE.Color(0xffc9a3); p.anisotropy = 0.85;
+      p.anisotropyRotation = Math.PI / 2; p.alphaHash = false;
+      // Легка іридесценція: волосся на світанку переливається, не блищить
+      // рівномірно, як пластик.
+      p.iridescence = 0.18; p.iridescenceIOR = 1.3;
+      // Чистий alphaTest без hash-шуму на лінії волосся.
+      p.alphaTest = Math.max(p.alphaTest || 0, 0.32);
+      p.transparent = false;
+      p.side = THREE.DoubleSide; p.shadowSide = THREE.DoubleSide;
+      p.depthWrite = true; p.alphaToCoverage = true;
+      if (!p.normalMap) {
+        p.normalMap = makeDetailNormal().clone();
+        p.normalMap.repeat.set(48, 8);
+        p.normalMap.needsUpdate = true;
+        p.normalScale = new THREE.Vector2(0.12, 0.12);
+      }
+      addDawnRim(p, 0xffb37a, 0.10, 2.5);
+    } else if (/^cornea$/i.test(mat.name)) {
+      p.roughness = 0.03; p.clearcoat = 1; p.clearcoatRoughness = 0.03;
+      p.envMapIntensity = 1.6; p.ior = 1.38;
+      p.transparent = true; p.depthWrite = false;
+      p.specularIntensity = 1;
+    } else if (/^iris$/i.test(mat.name)) {
+      p.roughness = 0.12; p.clearcoat = 1; p.clearcoatRoughness = 0.08;
+      p.envMapIntensity = 1.25; p.ior = 1.38; p.specularIntensity = 0.9;
+    } else if (/^eye$/i.test(mat.name)) {
+      // Склера не дзеркальна: тепла, волога, з м'яким clearcoat.
+      p.roughness = 0.18; p.clearcoat = 0.7; p.clearcoatRoughness = 0.16;
+      p.envMapIntensity = 0.85; p.ior = 1.38;
+      p.sheen = 0.18; p.sheenColor = new THREE.Color(0xffd9c9);
+    } else if (/^teeth$/i.test(mat.name)) {
+      p.roughness = 0.28; p.clearcoat = 0.35; p.clearcoatRoughness = 0.22;
+      p.envMapIntensity = 0.7; p.sheen = 0.2;
+      p.sheenColor = new THREE.Color(0xfff2df);
+    } else if (/^tongue$/i.test(mat.name)) {
+      p.roughness = 0.38; p.clearcoat = 0.55; p.clearcoatRoughness = 0.28;
+      p.envMapIntensity = 0.55; p.sheen = 0.3;
+      p.sheenColor = new THREE.Color(0xff9d9d);
+    } else if (/cloth/i.test(mat.name) || slot !== 'body') {
+      p.roughness = 1; p.sheen = 0.25; p.sheenRoughness = 0.65; p.envMapIntensity = 0.35;
+      if (!p.roughnessMap) p.roughnessMap = makeDetailRoughness();
+      p.sheenColor = new THREE.Color(0xffffff);
+      if (!p.normalMap) {  // переплетення тканини процедурно
+        p.normalMap = makeDetailNormal();
+        p.normalScale = new THREE.Vector2(0.22, 0.22);
+      }
+      addDawnRim(p, 0xffc9a3, 0.025, 3.5);
+    }
+    return p;
+  }
+
+  function prepare(part, slot) {
+    const mats = [];
+    part.traverse(o => {
+      if (o.isBone && !o.userData.initRot) o.userData.initRot = o.rotation.clone();
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+        const list = Array.isArray(o.material) ? o.material : [o.material];
+        const converted = list.map(m => m ? physicalize(m, slot) : m);
+        o.material = Array.isArray(o.material) ? converted : converted[0];
+        mats.push(...converted.filter(Boolean));
+      }
+    });
+    slotMats[slot] = [...new Set(mats)];
+    return part;
+  }
+
+  function rebuildRig() {
+    bones = {}; blinkMeshes = [];
+    for (const part of Object.values(current)) {
+      if (!part) continue;
+      part.traverse(o => {
+        if (o.isBone) {
+          (bones[o.name] ||= []).push(o);
+          if (o.userData.initRot) o.rotation.copy(o.userData.initRot);
+        }
+        if ((o.isMesh || o.isSkinnedMesh) &&
+            o.morphTargetDictionary?.blink_left !== undefined)
+          blinkMeshes.push(o);
+      });
+    }
+    group.updateMatrixWorld(true);
+    const zAxis = new THREE.Vector3(0, 0, 1);
+    (bones.upperarm_l || []).forEach(b => b.rotateOnWorldAxis(zAxis, -0.94));
+    (bones.upperarm_r || []).forEach(b => b.rotateOnWorldAxis(zAxis, 0.94));
+    (bones.lowerarm_l || []).forEach(b => b.rotateOnWorldAxis(zAxis, 0.10));
+    (bones.lowerarm_r || []).forEach(b => b.rotateOnWorldAxis(zAxis, -0.10));
+    const rot = (n, x, y, z) => (bones[n] || []).forEach(b => {
+      b.rotation.x += x; b.rotation.y += y; b.rotation.z += z; });
+    rot('clavicle_l', 0, 0, 0.05); rot('clavicle_r', 0, 0, -0.05);
+    for (const n of Object.keys(bones)) {
+      const m = n.match(/^(index|middle|ring|pinky|thumb)_0([123])_[lr]$/);
+      if (!m) continue;
+      const curl = m[1] === 'thumb' ? 0.04 : 0.05 + Number(m[2]) * 0.025;
+      (bones[n] || []).forEach(b => { b.rotation.x += curl; });
+    }
+    rot('head', -0.02, face ? 0.03 : 0.06, 0);
+    baseRot = {};
+    for (const n of ['spine_03', 'spine_02', 'pelvis', 'head', 'neck_01',
+                     'clavicle_l', 'clavicle_r',
+                     'upperarm_l', 'upperarm_r',
+                     'lowerarm_l', 'lowerarm_r', 'eye_l', 'eye_r', 'jaw',
+                     ...Object.keys(bones).filter(n =>
+                       /^(index|middle|ring|pinky|thumb)_0[123]_[lr]$/.test(n)
+                       // Волосся теж: без базової ротації вторинний рух
+                       // волосся мовчки ніколи не застосовувався.
+                       || /hair/i.test(n))])
+      baseRot[n] = (bones[n] || []).map(b => b.rotation.clone());
+    const entries = re => Object.keys(bones)
+      .filter(n => re.test(n))
+      .map(n => [n, bones[n], baseRot[n] || []]);
+    fingerBones = entries(/^(index|middle|ring|pinky)_0[123]_[lr]$/);
+    hairBones = entries(/hair/i);
+  }
+
+  function tint(mats, hex) {
+    if (!hex || !mats) return;
+    const want = new THREE.Color(hex);
+    for (const mat of mats) {
+      const baseColor = mat.userData.baseColor;
+      if (!baseColor) continue;
+      const def = mat.userData.tint?.default
+        ? new THREE.Color(mat.userData.tint.default) : null;
+      if (def) {
+        mat.color.setRGB(
+          baseColor.r * want.r / Math.max(def.r, 0.02),
+          baseColor.g * want.g / Math.max(def.g, 0.02),
+          baseColor.b * want.b / Math.max(def.b, 0.02));
+      } else {
+        mat.color.setRGB(
+          Math.min(4, want.r / Math.max(baseColor.r, 0.04)),
+          Math.min(4, want.g / Math.max(baseColor.g, 0.04)),
+          Math.min(4, want.b / Math.max(baseColor.b, 0.04)));
+      }
+    }
+  }
+
+  function buildAccessory() {
+    if (accessoryGroup) {
+      group.remove(accessoryGroup);
+      // Кожна зміна образу перебудовує аксесуар: без dispose геометрії
+      // й матеріали течуть у GPU-памʼять на довгій сесії гардероба.
+      const geos = new Set(), mats = new Set();
+      accessoryGroup.traverse(o => {
+        if (o.geometry) geos.add(o.geometry);
+        const list = Array.isArray(o.material) ? o.material
+          : o.material ? [o.material] : [];
+        list.forEach(m => mats.add(m));
+      });
+      geos.forEach(g => g.dispose());
+      mats.forEach(m => m.dispose());
+      accessoryGroup = null;
+    }
+    const kind = cfg.accessory;
+    if (!kind || kind === 'none') return;
+    const color = new THREE.Color(cfg.accessory_color || '#22252a');
+    const mat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.35,
+      clearcoat: 0.6, sheen: 0.4 });
+    const dark = new THREE.MeshPhysicalMaterial({ color: 0x11131a,
+      roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.88 });
+    accessoryGroup = new THREE.Group();
+    const head = new THREE.Vector3(0, 1.58, 0);
+    bones.head?.[0]?.getWorldPosition(head);
+    const add = (geo, material, x, y, z, rx = 0, ry = 0, rz = 0, s = [1, 1, 1]) => {
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz);
+      mesh.scale.set(...s); mesh.castShadow = true;
+      accessoryGroup.add(mesh); return mesh;
+    };
+    if (kind === 'glasses' || kind === 'sunglasses') {
+      const lens = kind === 'sunglasses' ? dark : mat;
+      for (const dx of [-0.037, 0.037])
+        add(new THREE.TorusGeometry(0.031, 0.004, 10, 32), lens,
+            head.x + dx, head.y + 0.035, head.z + 0.105);
+      add(new THREE.BoxGeometry(0.025, 0.005, 0.005), mat,
+          head.x, head.y + 0.04, head.z + 0.105);
+    } else if (kind === 'cap') {
+      add(new THREE.SphereGeometry(0.105, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+          mat, head.x, head.y + 0.075, head.z - 0.01, 0, 0, 0, [1, 0.72, 1.08]);
+      add(new THREE.CylinderGeometry(0.085, 0.095, 0.012, 32), mat,
+          head.x, head.y + 0.075, head.z + 0.13, 0.12, 0, 0, [1, 1, 1.25]);
+    } else if (kind === 'headphones') {
+      add(new THREE.TorusGeometry(0.105, 0.012, 10, 40, Math.PI), mat,
+          head.x, head.y + 0.035, head.z, 0, 0, 0);
+      for (const dx of [-0.105, 0.105])
+        add(new THREE.CylinderGeometry(0.042, 0.042, 0.035, 24), mat,
+            head.x + dx, head.y + 0.03, head.z, 0, 0, Math.PI / 2);
+    } else if (kind === 'backpack') {
+      add(new THREE.BoxGeometry(0.34, 0.46, 0.17), mat, 0, 1.12, -0.24);
+      add(new THREE.BoxGeometry(0.24, 0.2, 0.05), dark, 0, 1.02, -0.345);
+    } else if (kind === 'watch') {
+      const hand = new THREE.Vector3(-0.42, 0.82, 0.05);
+      bones.hand_l?.[0]?.getWorldPosition(hand);
+      add(new THREE.TorusGeometry(0.04, 0.012, 10, 28), mat,
+          hand.x, hand.y + 0.07, hand.z, Math.PI / 2.4, 0, 0.4);
+    }
+    group.add(accessoryGroup);
+  }
+
+  function applyLook() {
+    tint((slotMats.body || []).filter(m => m.name === 'Skin'),
+         cfg.skin_tone || cfg.skinTone);
+    tint(slotMats.hair, cfg.hair_color || cfg.hairColor);
+    tint(slotMats.top, cfg.top_color);
+    tint(slotMats.bottoms, cfg.bottom_color);
+    tint(slotMats.shoes, cfg.shoe_color);
+    const female = cfg.body === 'female';
+    for (const [slot, part] of Object.entries(current)) {
+      if (!part || slot === 'body') continue;
+      part.traverse(o => {
+        const dict = o.morphTargetDictionary;
+        if (!dict || !o.morphTargetInfluences) return;
+        if (dict.gender_female !== undefined)
+          o.morphTargetInfluences[dict.gender_female] = female ? 0.92 : 0;
+        if (dict.gender_male !== undefined)
+          o.morphTargetInfluences[dict.gender_male] = female ? 0 : 0.88;
+      });
+    }
+    const lights = SCENES[cfg.scene] || SCENES.studio;
+    key.color.set(lights[0]); fill.color.set(lights[1]); rim.color.set(lights[2]);
+    buildAccessory();
+    canvas.dataset.avatarConfig = JSON.stringify(cfg);
+  }
+
+  const wantedFile = slot => {
+    if (slot === 'body') return FILES.body[cfg.body] || FILES.body.male;
+    if (slot === 'hair')
+      return cfg.hair_style === 'bald' ? null
+        : FILES.hair[cfg.hair_style] || FILES.hair.short;
+    return FILES[slot][cfg[slot]] || Object.values(FILES[slot])[0];
+  };
+
+  let swapToken = 0;
+  async function setConfig(next = {}) {
+    const prevCfg = cfg;
+    cfg = { ...cfg, ...next };
+    const token = ++swapToken;
+    try {
+      // Спочатку завантажуємо ВСІ нові частини паралельно й лише потім
+      // міняємо сцену одним махом: збій однієї моделі не лишає людину
+      // напівпереодягненою, а старий образ лишається цілим.
+      const changes = [];
+      for (const slot of ['body', 'hair', 'top', 'bottoms', 'shoes']) {
+        const file = wantedFile(slot);
+        if (file === current[slot]?.userData.file) continue;
+        changes.push({ slot, file });
+      }
+      const parts = await Promise.all(changes.map(async ({ slot, file }) =>
+        file ? prepare(await load(file), slot) : null));
+      if (token !== swapToken) return cfg;  // новіший вибір уже в дорозі
+      changes.forEach(({ slot, file }, i) => {
+        const part = parts[i];
+        if (current[slot] && current[slot] !== part) {
+          group.remove(current[slot]);
+        }
+        current[slot] = part;
+        if (!part) { slotMats[slot] = []; return; }
+        part.userData.file = file;
+        if (!part.parent) group.add(part);
+      });
+    } catch (err) {
+      if (token === swapToken) cfg = prevCfg;
+      throw err;
+    }
+    rebuildRig();
+    applyLook();
+    return cfg;
+  }
+
+  group.rotation.y = face ? -0.05 : -0.12;
+  await setConfig(cfg);
+  let introStart = performance.now();
+  const introFrom = group.rotation.y - (reduced ? 0 : 0.55);
+  let dragging = false;
+  // Один AbortController на всі слухачі mount: stop() знімає все,
+  // інакше кожен постер лишав мертві window-обробники.
+  const lifecycle = new AbortController();
+  const sig = { signal: lifecycle.signal };
+
+  let targetY = group.rotation.y, lastX = 0;
+  // Відео образу: плавний оберт 360° за заданий час (easing in-out).
+  let spinStart = 0, spinMs = 0, spinFrom = 0;
+  function spin(durationMs = 4000) {
+    if (reduced) return false;
+    spinStart = performance.now(); spinMs = durationMs;
+    spinFrom = group.rotation.y;
+    return true;
+  }
+  // Погляд за курсором/дотиком: людина дивиться на глядача, а не повз.
+  let gazeX = 0, gazeY = 0, gazeTX = 0, gazeTY = 0, gazePointerAt = -1e9;
+  let speaking = 0, speakingTarget = 0;
+  const onSpeaking = e => {
+    speakingTarget = Math.max(0, Math.min(1, Number(e.detail) || 0));
+  };
+  addEventListener('orysa:speaking', onSpeaking, sig);
+  canvas.addEventListener('pointermove', e => {
+    const r = canvas.getBoundingClientRect();
+    gazeTX = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+    gazeTY = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+    gazePointerAt = performance.now();
+  }, sig);
+  canvas.addEventListener('pointerleave', () => { gazePointerAt = -1e9; }, sig);
+  canvas.style.touchAction = 'pan-y';
+  canvas.addEventListener('pointerdown', e => {
+    dragging = true; lastX = e.clientX;
+    // Дотик глядача забирає керування: інтро-оберт і spin не борються
+    // з рукою й не стрибають після відпускання.
+    spinMs = 0; targetY = group.rotation.y;
+    introStart = performance.now() - 1000;
+  }, sig);
+  addEventListener('pointermove', e => {
+    if (!dragging) return;
+    targetY += (e.clientX - lastX) * 0.012; lastX = e.clientX;
+  }, sig);
+  addEventListener('pointerup', () => dragging = false, sig);
+  // Скасування дотику/втрата фокуса не лишають аватар «залиплим» у drag.
+  addEventListener('pointercancel', () => dragging = false, sig);
+  addEventListener('blur', () => dragging = false, sig);
+  let keyTurnAt = -1e9;
+  canvas.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    targetY += e.key === 'ArrowLeft' ? -0.35 : 0.35;
+    spinMs = 0;
+    introStart = performance.now() - 1000;
+    keyTurnAt = performance.now();
+  }, sig);
+
+  let currentDpr = Math.min(devicePixelRatio || 1, 2);
+  function resize() {
+    const w = canvas.clientWidth || 360, h = canvas.clientHeight || 420;
+    renderer.setPixelRatio(currentDpr);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  resize();
+  // Resize під час повороту телефона стріляє десятками подій:
+  // один перерахунок на кадр замість setSize на кожну подію.
+  let resizeQueued = false;
+  function queueResize() {
+    if (resizeQueued) return;
+    resizeQueued = true;
+    requestAnimationFrame(() => { resizeQueued = false; if (!stopped) resize(); });
+  }
+  addEventListener('resize', queueResize, sig);
+  // Контейнер може змінитися без resize вікна (вкладка My World,
+  // шрифт, розгорнутий details): без RO канвас лишається розтягнутим.
+  const ro = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(queueResize) : null;
+  if (ro) ro.observe(canvas);
+
+  // Втрата WebGL-контексту (скидання GPU, брак пам'яті на телефоні):
+  // без preventDefault браузер не відновить контекст і аватар назавжди
+  // стане порожнім прямокутником. Пауза рендеру + переініціалізація
+  // матеріалів після відновлення.
+  let contextLost = false;
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    canvas.dataset.avatarContext = 'lost';
+  }, sig);
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextLost = false;
+    canvas.dataset.avatarContext = 'restored';
+    scene.traverse((obj) => {
+      const mats = Array.isArray(obj.material) ? obj.material
+        : obj.material ? [obj.material] : [];
+      mats.forEach((m) => { m.needsUpdate = true; });
+    });
+    resize();
+  }, sig);
+
+  let visible = true;
+  // Економія батареї/трафіку: Save-Data — рендер через кадр (~30 FPS),
+  // рух лишається плавним, GPU відпочиває вдвічі більше.
+  const saveData = !!(navigator.connection && navigator.connection.saveData);
+  // Низький заряд без зарядки — той самий режим ~30 FPS, що й Save-Data.
+  let lowBattery = false;
+  if (navigator.getBattery) {
+    navigator.getBattery().then((b) => {
+      const upd = () => {
+        lowBattery = !b.charging && b.level <= 0.2;
+        canvas.dataset.lowBattery = lowBattery ? "1" : "0";
+      };
+      upd();
+      b.addEventListener("levelchange", upd);
+      b.addEventListener("chargingchange", upd);
+    }).catch(() => {});
+  }
+  let frameSkip = false;
+  const io = new IntersectionObserver(([e]) => visible = e.isIntersecting);
+  io.observe(canvas);
+  let nextBlink = 1.6, blinkT = -1, frames = 0, fpsT = 0;
+  let goodWindows = 0, shadowTick = 0;
+  let doubleBlink = false;
+  // Власний накопичений час анімації: після фону/прихованої вкладки
+  // дихання й кліпання продовжуються з того ж місця, а не стрибають
+  // на хвилини вперед (THREE.Clock elapsedTime так і робив).
+  let animT = 0, lastFrameAt = performance.now(), lastRenderAt = 0;
+  let stopped = false;
+  function frame(now) {
+    if (stopped) return;
+    requestAnimationFrame(frame);
+    now = now || performance.now();
+    if (!visible || document.hidden || contextLost) {
+      lastFrameAt = now;
+      return;
+    }
+    if (saveData || lowBattery) { frameSkip = !frameSkip; if (frameSkip) return; }
+    // Спокійна сцена (без drag/spin/інтро) не потребує 60 FPS:
+    // дихання й кліпання плавні й на 30, GPU/батарея відпочивають.
+    const introDone = reduced
+      || performance.now() - introStart > 950;
+    if (!dragging && !spinMs && introDone
+        && now - lastRenderAt < 33) { lastFrameAt = now; return; }
+    // Reduced-motion: сцена статична, рендер 5 кадрів/с вистачає для
+    // повороту клавішами й економить батарею; drag/spin — без тротлінгу.
+    if (reduced && !dragging && !spinMs
+        && now - keyTurnAt > 350 && now - lastRenderAt < 200) {
+      lastFrameAt = now;
+      return;
+    }
+    lastRenderAt = now;
+    const dt = Math.min((now - lastFrameAt) / 1000, 0.05);
+    lastFrameAt = now;
+    animT += dt;
+    const t = animT;
+    const introK = reduced ? 1
+      : Math.min(1, (performance.now() - introStart) / 900);
+    const introEase = 1 - Math.pow(1 - introK, 3);
+    if (spinMs && !dragging) {
+      const k = Math.min(1, (performance.now() - spinStart) / spinMs);
+      const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      group.rotation.y = spinFrom + Math.PI * 2 * ease;
+      if (k >= 1) { spinMs = 0; targetY = group.rotation.y; }
+    } else if (introK < 1 && !dragging)
+      group.rotation.y = introFrom + (targetY - introFrom) * introEase;
+    else
+      group.rotation.y += (targetY - group.rotation.y) * Math.min(1, dt * 10);
+    if (!reduced) {
+      // Дихання не чиста синусоїда: вдих коротший, видих довший,
+      // між ними пауза — як у живої людини, а не метронома.
+      const breathPhase = (t * 1.35 / (Math.PI * 2)) % 1;
+      const breathWave = breathPhase < 0.38
+        ? Math.sin(breathPhase / 0.38 * Math.PI / 2)
+        : breathPhase < 0.82
+          ? Math.cos((breathPhase - 0.38) / 0.44 * Math.PI / 2)
+          : 0;
+      const breath = (breathWave - 0.45) * 0.011;
+      // Світанковий контур дихає разом із людиною: ледь помітний
+      // пульс світла (±6%), не стробоскоп; reduced-motion — статично.
+      rim.intensity = 1.9 * (1 + breathWave * 0.06 - 0.03);
+      (bones.spine_03 || []).forEach((b, i) => {
+        if (baseRot.spine_03[i]) b.rotation.x = baseRot.spine_03[i].x + breath;
+      });
+      // Нижчий відділ хребта дихає у протифазі — грудна клітка рухається
+      // хвилею, а не одним шарніром.
+      (bones.spine_02 || []).forEach((b, i) => {
+        if (baseRot.spine_02?.[i])
+          b.rotation.x = baseRot.spine_02[i].x - breath * 0.55;
+      });
+      // Мікро-кивок: раз на ~7 секунд людина ледь киває, ніби слухає.
+      // Детермінований цикл без випадковості й різких рухів.
+      const nodPhase = (t % 7.3) / 1.2;
+      const microNod = nodPhase < 1
+        ? Math.sin(nodPhase * Math.PI) * 0.022 : 0;
+      (bones.pelvis || []).forEach((b, i) => {
+        if (baseRot.pelvis[i])
+          b.rotation.z = baseRot.pelvis[i].z + Math.sin(t * 0.32) * 0.012;
+      });
+      // Без курсора погляд рухається саккадами, як у живої людини:
+      // фіксація ~2.8 с на точці, потім швидкий стрибок до нової.
+      // Ціль детермінована (хеш номера фіксації), без випадковості.
+      let gazeSpeed = 4;
+      if (performance.now() - gazePointerAt > 2500) {
+        const fixation = Math.floor(t / 2.8);
+        const hash = Math.sin(fixation * 127.1) * 43758.5453;
+        const hash2 = Math.sin(fixation * 311.7) * 12543.123;
+        gazeTX = ((hash - Math.floor(hash)) - 0.5) * 1.1;
+        gazeTY = ((hash2 - Math.floor(hash2)) - 0.5) * 0.55;
+        gazeSpeed = 9;  // саккада швидка, голова наздоганяє м'якше
+      }
+      gazeX += (gazeTX - gazeX) * Math.min(1, dt * gazeSpeed);
+      gazeY += (gazeTY - gazeY) * Math.min(1, dt * gazeSpeed);
+      // Lip-sync (talking-avatar ідея, власна реалізація): рівень
+      // голосу з дзвінка рухає щелепу/голову, без запису аудіо.
+      speaking += (speakingTarget - speaking) * Math.min(1, dt * 18);
+      speakingTarget *= Math.pow(0.02, dt);
+      (bones.jaw || []).forEach((b, i) => {
+        if (baseRot.jaw?.[i]) b.rotation.x = baseRot.jaw[i].x + speaking * 0.22;
+      });
+      (bones.head || []).forEach((b, i) => {
+        if (!baseRot.head[i]) return;
+        b.rotation.y = baseRot.head[i].y + Math.sin(t * 0.45) * 0.04 + gazeX * 0.14;
+        b.rotation.x = baseRot.head[i].x + Math.sin(t * 0.8) * 0.01
+          + gazeY * 0.07 + microNod + speaking * 0.035;
+        // Нахил цікавості: голова ледь хилиться у бік погляду.
+        b.rotation.z = (baseRot.head[i].z || 0) + Math.sin(t * 0.27) * 0.012
+          + gazeX * 0.025;
+      });
+      (bones.neck_01 || []).forEach((b, i) => {
+        if (!baseRot.neck_01?.[i]) return;
+        b.rotation.y = baseRot.neck_01[i].y + gazeX * 0.06
+          + Math.sin(t * 0.45) * 0.015;
+        b.rotation.x = baseRot.neck_01[i].x + gazeY * 0.03;
+      });
+      for (const n of ['clavicle_l', 'clavicle_r'])
+        (bones[n] || []).forEach((b, i) => {
+          if (!baseRot[n]?.[i]) return;
+          b.rotation.z = baseRot[n][i].z
+            + breath * 1.3 * (n.endsWith('_l') ? 1 : -1);
+        });
+      // Пальці ледь «дихають» — руки живі, не манекенні.
+      for (const [n, list, base] of fingerBones)
+        list.forEach((b, i) => {
+          if (!base[i]) return;
+          b.rotation.x = base[i].x
+            + Math.sin(t * 0.9 + n.length + i) * 0.015;
+        });
+      // Вторинний рух волосся: легке погойдування за диханням і вагою.
+      for (const [, list, base] of hairBones)
+        list.forEach((b, i) => {
+          if (!base[i]) return;
+          b.rotation.x = base[i].x + breath * 2.6 + Math.sin(t * 0.9 + i) * 0.006;
+          b.rotation.z = (base[i].z || 0) + Math.sin(t * 0.32) * 0.03;
+        });
+      for (const n of ['upperarm_l', 'upperarm_r'])
+        (bones[n] || []).forEach((b, i) => {
+          if (baseRot[n][i]) b.rotation.copy(baseRot[n][i]);
+        });
+      // Руки ледь погойдуються за диханням і переносом ваги — вторинний
+      // рух замість застиглих «манекенних» рук. Пози додаються поверх.
+      const armSway = breath * 2.2
+        + Math.sin(t * 0.32) * 0.01;
+      (bones.upperarm_l || []).forEach(b => { b.rotation.z -= armSway; });
+      (bones.upperarm_r || []).forEach(b => { b.rotation.z += armSway; });
+      for (const n of ['lowerarm_l', 'lowerarm_r'])
+        (bones[n] || []).forEach((b, i) => {
+          if (!baseRot[n]?.[i]) return;
+          b.rotation.copy(baseRot[n][i]);
+          b.rotation.x += breath * 1.8;
+        });
+      // Паралакс камери за поглядом: кілька сантиметрів, глибина сцени.
+      camera.position.x = camBase.x + gazeX * 0.035;
+      camera.position.y = camBase.y - gazeY * 0.022;
+      camera.lookAt(camTarget);
+      const pose = cfg.pose || 'idle';
+      if (pose === 'wave')
+        (bones.upperarm_r || []).forEach(b =>
+          b.rotation.z += 2.25 + Math.sin(t * 6) * 0.35);
+      if (pose === 'hero') {
+        (bones.upperarm_r || []).forEach(b => b.rotation.z += 0.55);
+        (bones.upperarm_l || []).forEach(b => b.rotation.z -= 0.55);
+      }
+      if (pose === 'bow')
+        (bones.spine_03 || []).forEach((b, i) => {
+          if (baseRot.spine_03[i]) b.rotation.x = baseRot.spine_03[i].x + 0.55;
+        });
+      // Перенос ваги й саккади: тіло не стоїть як статуя, погляд
+      // мікрозсувається, як у живої людини.
+      group.position.x = Math.sin(t * 0.32) * 0.008;
+      const saccade = Math.sin(t * 0.9) * 0.03 + Math.sin(t * 2.7) * 0.012;
+      for (const n of ['eye_l', 'eye_r'])
+        (bones[n] || []).forEach((b, i) => {
+          if (!baseRot[n]?.[i]) return;
+          b.rotation.y = baseRot[n][i].y + saccade + gazeX * 0.18;
+          b.rotation.x = baseRot[n][i].x + gazeY * 0.1;
+        });
+      group.position.y = pose === 'jump' ? Math.abs(Math.sin(t * 4.2)) * 0.16
+        : pose === 'dance' ? Math.abs(Math.sin(t * 5)) * 0.045 : 0;
+      contact.position.x = group.position.x;
+      // Дрейф пилу: повільний підйом і погойдування, без різких рухів.
+      const dp = dustGeo.attributes.position;
+      for (let i = 0; i < dustCount; i++) {
+        dp.array[i * 3 + 1] += dt * 0.012;
+        if (dp.array[i * 3 + 1] > 2.05) dp.array[i * 3 + 1] = 0.02;
+        dp.array[i * 3] += Math.sin(t * 0.4 + dustSeed[i]) * dt * 0.006;
+      }
+      dp.needsUpdate = true;
+      dust.material.opacity = 0.38 + Math.sin(t * 0.7) * 0.12;
+      const air = Math.min(1, group.position.y * 3);
+      contact.scale.setScalar(1 - air * 0.25);
+      contact.material.opacity = 1 - air * 0.45;
+      group.rotation.z = pose === 'dance' ? Math.sin(t * 5) * 0.045 : 0;
+      if (blinkT < 0 && t > nextBlink) blinkT = 0;
+      if (blinkT >= 0) {
+        blinkT += dt / 0.18;
+        // Кліпання асиметричне: праве око запізнюється на ~12 мс і
+        // закривається трохи глибше — обличчя не виглядає синхронним.
+        const blinkCurve = x => x <= 0 || x >= 1 ? 0
+          : Math.sin(x * Math.PI);
+        const vL = blinkCurve(blinkT);
+        const vR = Math.min(1, blinkCurve(blinkT - 0.075) * 1.04);
+        for (const m of blinkMeshes) {
+          m.morphTargetInfluences[m.morphTargetDictionary.blink_left] = vL;
+          if (m.morphTargetDictionary.blink_right !== undefined)
+            m.morphTargetInfluences[m.morphTargetDictionary.blink_right] = vR;
+        }
+        if (blinkT >= 1.08) {
+          blinkT = -1;
+          if (doubleBlink) { doubleBlink = false; nextBlink = t + 0.28; }
+          else {
+            doubleBlink = Math.random() < 0.18;
+            nextBlink = t + 1.8 + Math.random() * 3.4;
+          }
+        }
+      }
+    }
+    // Під час оберту/стрибка/танцю тінь щокадру, у спокої — через кадр.
+    shadowTick++;
+    renderer.shadowMap.needsUpdate = dragging || !!spinMs
+      || cfg.pose === 'jump' || cfg.pose === 'dance'
+      || shadowTick % 4 === 0;
+    renderer.render(scene, camera);
+    frames++; fpsT += dt;
+    if (fpsT >= 2) {
+      const fps = Math.round(frames / fpsT);
+      canvas.dataset.fps = String(fps);
+      frames = 0; fpsT = 0;
+      // Адаптивна роздільність із гістерезисом: вниз одразу (смикання
+      // гірше за м'якість), вгору — лише після трьох добрих вікон
+      // поспіль, інакше DPR стрибає туди-сюди кожні 2 с із resize.
+      // Reduced-motion (5 FPS) і Save-Data (30 FPS) — свідомі тротлінги,
+      // не слабкий GPU: роздільність за ними не знижуємо.
+      const dpr = renderer.getPixelRatio();
+      if (reduced || saveData) goodWindows = 0;
+      else if (fps < 24 && dpr > 1) {
+        goodWindows = 0;
+        currentDpr = Math.max(1, dpr - 0.5); resize();
+      } else if (fps > 50 && dpr < Math.min(devicePixelRatio || 1, 2)) {
+        if (++goodWindows >= 3) {
+          goodWindows = 0;
+          currentDpr = Math.min(devicePixelRatio || 1, 2, dpr + 0.5);
+          resize();
+        }
+      } else goodWindows = 0;
+    }
+  }
+  frame();
+  group.updateMatrixWorld(true);
+  const wp = n => { const v = new THREE.Vector3();
+    bones[n]?.[0]?.getWorldPosition(v);
+    return [v.x, v.y, v.z].map(x => x.toFixed(2)).join(','); };
+  canvas.dataset.bones = `pelvis=${wp('pelvis')} head=${wp('head')} hand_l=${wp('hand_l')}`;
+  const bbox = new THREE.Box3().setFromObject(group);
+  canvas.dataset.bbox = [bbox.min, bbox.max].map(v =>
+    [v.x, v.y, v.z].map(n => n.toFixed(2)).join(',')).join(' / ');
+  canvas.dataset.avatar3dReady = '1';
+  return { scene, camera, renderer, group, setConfig, spin,
+           stop: () => { if (stopped) return; stopped = true;
+                         lifecycle.abort(); io.disconnect(); if (ro) ro.disconnect();
+                         scene.traverse((obj) => {
+                           obj.geometry?.dispose?.();
+                           const mats = Array.isArray(obj.material)
+                             ? obj.material
+                             : obj.material ? [obj.material] : [];
+                           mats.forEach((m) => {
+                             for (const v of Object.values(m))
+                               if (v && v.isTexture) v.dispose();
+                             m.dispose?.();
+                           });
+                         });
+                         scene.environment?.dispose?.();
+                         cache.clear();
+                         renderer.dispose();
+                         renderer.forceContextLoss?.(); },
+           getConfig: () => ({ ...cfg }) };
+}
+
+// Вітрина 3D-речі (Hyper3D): обертання, плавання, світанкове світіння.
+// Моделі без текстур — колір дає матеріал і світло сцени, чесно й гарно.
+export async function mountItem3D(canvas, opts = {}) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    || navigator.connection?.saveData;
+  const renderer = new THREE.WebGLRenderer({
+    canvas, antialias: true, alpha: true, stencil: false });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
+  const key = new THREE.DirectionalLight(0xffe3cf, 2.6);
+  key.position.set(2.5, 3.5, 3); scene.add(key);
+  const rim = new THREE.DirectionalLight(opts.rim || 0x8b6ff0, 2.2);
+  rim.position.set(-3, 1.5, -2.5); scene.add(rim);
+  scene.add(new THREE.HemisphereLight(0xffd9c4, 0x241d3a, 0.9));
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const gltf = await loader.loadAsync(opts.src);
+  const model = gltf.scene;
+  const tint = new THREE.Color(opts.color || 0xd9d2e8);
+  model.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.material = new THREE.MeshPhysicalMaterial({
+        color: tint, roughness: 0.42, metalness: 0.05,
+        clearcoat: 0.35, clearcoatRoughness: 0.5,
+        sheen: 0.4, sheenColor: new THREE.Color(0xff9e7a),
+        emissive: new THREE.Color(opts.rim || 0x8b6ff0),
+        emissiveIntensity: 0.04 });
+    }
+  });
+  const box = new THREE.Box3().setFromObject(model);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const holder = new THREE.Group();
+  model.position.sub(center);
+  holder.add(model); scene.add(holder);
+  const fit = Math.max(size.x, size.y, size.z) || 1;
+  camera.position.set(0, fit * 0.28, fit * 2.15);
+  camera.lookAt(0, 0, 0);
+  // Контактна тінь-світіння під річчю: пульс «кільця образу».
+  const glow = new THREE.Mesh(
+    new THREE.CircleGeometry(fit * 0.52, 48),
+    new THREE.MeshBasicMaterial({ color: opts.rim || 0x8b6ff0,
+      transparent: true, opacity: 0.22, depthWrite: false }));
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.y = -size.y / 2 - fit * 0.04;
+  scene.add(glow);
+  let yaw = opts.yaw || 0.5, targetYaw = yaw, dragging = false, lastX = 0;
+  canvas.style.touchAction = 'pan-y';
+  canvas.addEventListener('pointerdown', (e) => {
+    dragging = true; lastX = e.clientX;
+    canvas.setPointerCapture?.(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    targetYaw += (e.clientX - lastX) * 0.012; lastX = e.clientX;
+  });
+  const endDrag = () => { dragging = false; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  const resize = () => {
+    const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
+    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    renderer.setSize(w, h, false);
+    renderer.setPixelRatio(dpr);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  };
+  resize();
+  const ro = new ResizeObserver(resize); ro.observe(canvas);
+  let visible = true, stopped = false;
+  const io = new IntersectionObserver(
+    (es) => { visible = es[0].isIntersecting; }, { threshold: 0.05 });
+  io.observe(canvas);
+  const t0 = performance.now();
+  const frame = (now) => {
+    if (stopped) return;
+    requestAnimationFrame(frame);
+    if (!visible || document.hidden) return;
+    const t = (now - t0) / 1000;
+    if (!reduced && !dragging) targetYaw += 0.0035;
+    yaw += (targetYaw - yaw) * 0.08;
+    holder.rotation.y = yaw;
+    holder.position.y = reduced ? 0 : Math.sin(t * 1.6) * fit * 0.02;
+    holder.rotation.z = reduced ? 0 : Math.sin(t * 0.9) * 0.015;
+    const pulse = reduced ? 0.2 : 0.18 + Math.sin(t * 2.2) * 0.07;
+    glow.material.opacity = pulse;
+    const s = 1 + (reduced ? 0 : Math.sin(t * 2.2) * 0.05);
+    glow.scale.set(s, s, 1);
+    renderer.render(scene, camera);
+  };
+  requestAnimationFrame(frame);
+  canvas.dataset.item3dReady = '1';
+  return { stop: () => { stopped = true; io.disconnect(); ro.disconnect();
+             scene.traverse((o) => { o.geometry?.dispose?.();
+               o.material?.dispose?.(); });
+             renderer.dispose(); renderer.forceContextLoss?.(); } };
+}
