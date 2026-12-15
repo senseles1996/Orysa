@@ -5665,3 +5665,53 @@ main:has(> .home-world) { padding-top: 10px; }
   .home-links + .feed-tabs a.chip { transition: color .16s, background-color .16s, box-shadow .16s, transform .16s; }
   .home-links + .feed-tabs a.chip:active { transform: scale(.96); }
 }
+
+/* People discovery: keep the face clear, even with a long name or bio. */
+.screen-sub:has(+ form[action="/people"]) { display: none; }
+.people-packs summary {
+  display: flex; align-items: center; gap: 8px; min-height: 44px;
+  cursor: pointer; font-size: .9rem; font-weight: 650;
+}
+.people-packs summary::-webkit-details-marker { display: none; }
+.people-packs summary::after {
+  content: ""; width: 7px; height: 7px; border: solid currentColor;
+  border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg);
+}
+.people-packs[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.people-packs .starter-packs { display: grid; grid-template-columns: 1fr; margin: 0; }
+.people-packs .pack-card {
+  grid-template-columns: 1fr auto; align-items: center; font-size: .875rem;
+  padding: 6px 8px; border: none; transform: none;
+}
+.people-packs .pack-card .muted { display: none; }
+.people-packs .pack-card button { min-height: 44px; font-size: .8125rem; padding-inline: 10px; }
+.people-packs:not([open]) + .discover-grid { margin-top: 0; }
+.discover-grid:not(.live-grid) .person-card {
+  background: var(--surface); border-radius: 22px; gap: 4px; min-width: 0;
+  box-shadow: 0 10px 22px -10px #0a031b66;
+}
+.discover-grid:not(.live-grid) .person-photo {
+  flex: 1; display: flex; flex-direction: column; aspect-ratio: auto;
+  background: none; box-shadow: none; border-radius: 22px 22px 0 0;
+}
+.discover-grid:not(.live-grid) .person-photo canvas {
+  height: auto; aspect-ratio: 1.1; object-position: top; flex: none;
+}
+.discover-grid:not(.live-grid) .person-photo:not(:has(.badge-ai))::before,
+.discover-grid:not(.live-grid) .person-photo::after { display: none; }
+.discover-grid:not(.live-grid) .person-overlay {
+  position: relative; inset: auto; background: var(--surface-solid); flex: 1; padding: 9px 10px 4px;
+}
+.discover-grid:not(.live-grid) .person-overlay .author-name {
+  color: var(--text); text-shadow: none; font-size: 1.05rem; white-space: normal;
+}
+.discover-grid:not(.live-grid) :is(.person-sub,.person-bio) {
+  white-space: normal; color: var(--muted); font-size: .8rem; font-weight: 500; text-shadow: none;
+}
+.discover-grid:not(.live-grid) .person-card > .btn {
+  width: auto; margin: 0 8px 8px; padding-inline: 4px; min-height: 44px;
+  font-size: .875rem; overflow-wrap: anywhere; white-space: normal; box-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .people-packs summary::after { transition: transform .18s ease; }
+}
