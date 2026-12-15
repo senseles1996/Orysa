@@ -2861,3 +2861,123 @@ body { font-size: 1.0625rem; line-height: 1.47; }
     border: 1px solid CanvasText; }
   .profile-head .profile-meta { background: Canvas; }
 }
+
+/* =====================================================================
+   Дизайн v22 (вимога власника 2026-12-15: швидше, трендовіше, видиміше):
+   Liquid Glass док знизу на кожному екрані, великі люди зі скляною
+   плашкою імені всередині фото, більші кільця історій, скляна панель
+   підпису у Watch, неонова рамка сцени профілю. Лише CSS поверх v21 —
+   розмітка, класи й дані без змін, reduced-motion/data поважано.
+   ===================================================================== */
+
+/* --- Нижня навігація: плаваючий Liquid Glass док --- */
+@media (max-width: 760px) {
+  .bottom-nav {
+    left: max(1rem, env(safe-area-inset-left));
+    right: max(1rem, env(safe-area-inset-right));
+    bottom: calc(1rem + env(safe-area-inset-bottom));
+    border-radius: 32px;
+    border: 1px solid var(--neon-edge);
+    background: color-mix(in srgb, var(--surface-solid) 68%, transparent);
+    backdrop-filter: blur(26px) saturate(1.9);
+    -webkit-backdrop-filter: blur(26px) saturate(1.9);
+    box-shadow: inset 0 1px 0 var(--gloss-line), var(--neon-glow),
+      0 20px 44px rgba(10,6,20,.48);
+    padding: .5rem .45rem;
+  }
+  .bottom-nav a { border-radius: 22px; padding: .35rem 0; }
+  /* Активний розділ — скляна пігулка на всю комірку, не лише іконка. */
+  .bottom-nav a[aria-current="page"] {
+    background: color-mix(in srgb, var(--neon) 20%, transparent);
+    box-shadow: inset 0 1px 0 var(--gloss-line),
+      inset 0 0 0 1px color-mix(in srgb, var(--neon-edge) 55%, transparent);
+    color: var(--text);
+  }
+  .bottom-nav a[aria-current="page"] .bn-icon {
+    background: none; padding-inline: 0; }
+  /* Центральний аватар: вище над доком, неонове кільце й сяйво. */
+  .bottom-nav .bn-center .bn-icon,
+  .bottom-nav .bn-center .ring {
+    box-shadow: 0 0 0 2px var(--neon), var(--neon-glow),
+      0 12px 28px rgba(10,6,20,.5);
+  }
+  .container { padding-bottom: 7.5rem; }
+}
+
+/* --- Головний екран: люди ще більші, імʼя — скляна плашка у фото --- */
+.hero-people-head h2 { font-size: 26px; line-height: 30px; }
+.hero-person { flex: 0 0 min(84vw, 320px); }
+@media (min-width: 900px) { .hero-person { flex-basis: 300px; } }
+.hero-person-photo { border-radius: 32px; }
+.hero-person-photo .person-overlay {
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3);
+  padding: 10px 14px 12px; border-radius: 20px;
+  border: 1px solid rgba(255,255,255,.22);
+  background: rgba(14,9,26,.42);
+  backdrop-filter: blur(16px) saturate(1.7);
+  -webkit-backdrop-filter: blur(16px) saturate(1.7);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.20);
+}
+.hero-person-photo .person-overlay .author-name { font-size: 20px; }
+.hero-person .btn { border-radius: 999px; min-height: 48px; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-person { animation: card-in .55s var(--ease-pulse) both; }
+  .hero-person:nth-child(2) { animation-delay: .06s; }
+  .hero-person:nth-child(3) { animation-delay: .12s; }
+  .hero-person:nth-child(4) { animation-delay: .18s; }
+}
+
+/* --- Історії: більші кільця 72px, градієнт світанку, підпис чіткіший --- */
+.story-ring { min-width: 76px; font-size: 13px; }
+.story-ring .avatar-mini { width: 72px; height: 72px;
+  box-shadow: 0 0 0 2.5px var(--accent), var(--neon-glow); }
+.story-plus { width: 24px; height: 24px;
+  background: var(--gradient-dawn, var(--accent-strong)); }
+
+/* --- Watch: підпис — скляна картка, рейл — скляні кола --- */
+.slide-info {
+  padding: 12px 16px; border-radius: 20px;
+  border: 1px solid rgba(255,255,255,.20);
+  background: rgba(14,9,26,.40);
+  backdrop-filter: blur(16px) saturate(1.7);
+  -webkit-backdrop-filter: blur(16px) saturate(1.7);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18);
+}
+.slide .rail-btn {
+  width: 52px; height: 52px; border-radius: 50%;
+  background: rgba(14,9,26,.42);
+  border: 1px solid rgba(255,255,255,.22);
+  backdrop-filter: blur(14px) saturate(1.6);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.20),
+    0 8px 22px rgba(10,6,20,.35);
+  filter: none;
+}
+.slide .rail-btn.rail-author { background: none; border: none;
+  box-shadow: none; backdrop-filter: none;
+  -webkit-backdrop-filter: none; }
+
+/* --- Профіль: сцена героя у неоновій рамці 32px --- */
+.profile-head .world-room { border-radius: 32px;
+  box-shadow: inset 0 1px 0 var(--gloss-line), var(--neon-glow),
+    0 24px 56px rgba(10,6,20,.5); }
+.profile-head .profile-meta { border-radius: 26px; }
+
+/* Гість: герой першого екрана — більша людина у кільці світанку. */
+.hero-ring { width: min(264px, 68vw); border-radius: 32px; }
+
+/* Доступність і економія: скло v22 не коштує дорожче за v21. */
+@media (prefers-reduced-data: reduce) {
+  .hero-person-photo .person-overlay, .slide-info, .slide .rail-btn {
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    background: rgba(14,9,26,.82); }
+}
+@media (forced-colors: active) {
+  .hero-person-photo .person-overlay, .slide-info, .slide .rail-btn {
+    border: 1px solid CanvasText; background: Canvas; color: CanvasText;
+    backdrop-filter: none; -webkit-backdrop-filter: none; }
+  @media (max-width: 760px) {
+    .bottom-nav a[aria-current="page"] { background: Highlight;
+      color: HighlightText; box-shadow: none; }
+  }
+}
