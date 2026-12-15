@@ -1563,6 +1563,7 @@ function initLookStudio() {
     ["#3b6fd4", ["Синій", "Blue"]], ["#7b5cd6", ["Фіолетовий", "Purple"]],
     ["#d44a8a", ["Рожевий", "Pink"]], ["#8a8f98", ["Сірий", "Grey"]],
   ]);
+  const searchText = value => value.normalize("NFC").toLowerCase().replace(/[’‘ʼ]/g, "'");
   let heading;
   for (const card of document.querySelectorAll(".look-card")) {
     const form = card.querySelector('form[action$="/apply"]');
@@ -1593,8 +1594,8 @@ function initLookStudio() {
     card.append(more);
     card.classList.add("look-preview");
     attachLookViewer(canvas, name.textContent, uk);
-    const text = [name, card.querySelector('a[href^="/profile/"]'),
-      ...more.querySelectorAll(".chip")].map(el => el?.textContent).join(" ").toLowerCase();
+    const text = searchText([name, card.querySelector('a[href^="/profile/"]'),
+      ...more.querySelectorAll(".chip")].map(el => el?.textContent).join(" "));
     let colour;
     const garments = new Set();
     try {
@@ -1631,6 +1632,8 @@ function initLookStudio() {
   title.textContent = save.querySelector("h2").textContent;
   save.querySelector("h2").remove();
   panel.append(title, ...save.childNodes);
+  const intro = save.previousElementSibling;
+  if (intro?.matches("h1 + p.muted")) title.after(intro);
   save.append(panel);
   save.classList.add("look-save-panel");
   const search = document.createElement("input");
@@ -1674,8 +1677,22 @@ function initLookStudio() {
   const results = document.createElement("div");
   results.className = "look-results";
   results.append(status, clear);
-  save.after(search, palette, results);
+  const similarity = document.createElement("button");
+  similarity.type = "button";
+  similarity.className = "look-similarity";
+  const label = document.createElement("span");
+  const cross = document.createElement("span");
+  cross.textContent = "×";
+  cross.setAttribute("aria-hidden", "true");
+  similarity.append(label, cross);
+  save.after(search, palette, similarity, results);
   let similarTo = null;
+  similarity.addEventListener("click", () => {
+    similarTo = null;
+    filter();
+    if (results.hidden) search.focus();
+    else clear.focus({preventScroll: true});
+  });
   const matches = (source, candidate) => {
     if (source === candidate) return false;
     let shared = 0;
@@ -1702,7 +1719,7 @@ function initLookStudio() {
   const emptySections = [...save.parentElement.querySelectorAll(":scope > h2 + p.muted")]
     .filter(p => save.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING);
   function filter() {
-    const query = search.value.trim().toLowerCase();
+    const query = searchText(search.value.trim());
     const words = query.split(/\s+/);
     const active = !!(selected || query || similarTo);
     for (const button of palette.children)
@@ -1719,9 +1736,13 @@ function initLookStudio() {
       heading.hidden = !cards.some(card => !card.hidden);
     for (const note of emptySections)
       note.hidden = note.previousElementSibling.hidden = active;
-    const prefix = similarTo ? (uk ? "Схожі на «" + similarTo.name + "» · щонайменше дві спільні речі. "
-      : "Like “" + similarTo.name + "” · at least 2 shared items. ") : "";
-    status.textContent = prefix + (!count ? T.lookEmpty : active ? T.lookMatches + count : "");
+    similarity.hidden = !similarTo;
+    if (similarTo) {
+      label.textContent = uk ? "Схожі на «" + similarTo.name + "»" : "Like “" + similarTo.name + "”";
+      similarity.setAttribute("aria-label", (uk ? "Прибрати фільтр " : "Remove filter ") + label.textContent);
+      similarity.title = label.textContent + (uk ? " · щонайменше дві спільні речі" : " · at least 2 shared items");
+    }
+    status.textContent = !count ? T.lookEmpty : active ? T.lookMatches + count : "";
     results.hidden = !active;
   }
   function reset() {
