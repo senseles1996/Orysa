@@ -1852,6 +1852,7 @@ function mountWardrobeCamera(canvas, viewer) {
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-pressed") === "true") return;
       viewer.setZoom(preset);
+      canvas.parentElement.dataset.framing = String(preset);
       for (const option of rail.children)
         option.setAttribute("aria-pressed", String(option === button));
     });
@@ -1863,6 +1864,16 @@ const initHeroAvatar = (canvas, cfg) => {
   // Реальна людина (MakeHuman CC0) через three.js лінивим чанком;
   // постер — миттєвий перший кадр, примітив — фолбек при помилці.
   const poster = makeAvatarPoster(canvas, cfg);
+  const room = canvas.closest("#world-room .world-room");
+  if (room && canvas.parentElement.classList.contains("avatar-stage")) {
+    const skyline = document.createElement("img");
+    skyline.alt = "";
+    skyline.className = "world-skyline";
+    skyline.src = versioned("/static/world-studio.svg");
+    skyline.draggable = false;
+    room.dataset.scene = cfg.scene || "studio";
+    canvas.parentElement.prepend(skyline);
+  }
   loadAvatarChunks()
     .then(() => window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
     .then((viewer) => {
@@ -1874,6 +1885,12 @@ const initHeroAvatar = (canvas, cfg) => {
         viewer.setConfig = (next) => Promise.resolve(origSet(next))
           .then(() => window.OrysaApplyFaceShape(viewer, next))
           .catch(() => { /* старий образ лишається, сторінка робоча */ });
+      }
+      if (room) {
+        viewer.camera.zoom = 0.9;
+        viewer.camera.updateProjectionMatrix();
+        canvas.tabIndex = 0;
+        mountWardrobeCamera(canvas, viewer);
       }
       if (canvas.dataset.avatarEditor && viewer && viewer.setConfig) {
         editorViewer = viewer;
