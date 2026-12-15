@@ -1,0 +1,68 @@
+"""Exercise wardrobe camera presets on the editor page."""
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+
+def check_camera(port):
+    owner = Client(port)
+    assert owner.request("POST", "/register", data={
+        "username": "camera_3d", "display_name": "Орися",
+        "password": "temporary123", "date_of_birth": "1990-01-01",
+        "rules_accepted": "1"})[0] == 303
+    url = f"http://127.0.0.1:{port}"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"),
+                                     args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
+                                service_workers="block", reduced_motion="reduce")
+        page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in owner.cookies.items()])
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
+        page.goto(url + "/avatar", wait_until="domcontentloaded", timeout=90000)
+        buttons = page.locator(".wardrobe-camera button")
+        expect(buttons).to_have_count(3, timeout=120000)
+        original = page.evaluate("JSON.stringify(editorConfig)")
+        for level in (1, 3, 2, 1):
+            button = buttons.nth(level - 1)
+            button.focus()
+            page.keyboard.press("Enter")
+            expect(button).to_have_attribute("aria-pressed", "true")
+            assert page.evaluate("Math.abs(editorViewer.camera.position.z - 3.45/" + str(level) + ") < 0.001")
+            assert page.evaluate("JSON.stringify(editorConfig)") == original
+            page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+            if level == 3:
+                assert page.evaluate("editorViewer.camera.position.y > 1.4")
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width":width,"height":760})
+            assert buttons.evaluate_all("""bs => bs.every(b => {
+              const r = b.getBoundingClientRect();
+              return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
+                document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === b;
+            })""")
+            buttons.nth(2).click()
+            expect(buttons.nth(2)).to_have_attribute("aria-pressed", "true")
+            buttons.first.click()
+            expect(buttons.first).to_have_attribute("aria-pressed", "true")
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check_camera(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()
