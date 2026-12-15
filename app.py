@@ -100,6 +100,16 @@ def _media_derived_exists(path: Path) -> bool:
 # Orysa — назва, обрана Андрієм 2026-12-14 (раніше робоча ZHYVO);
 # доступність домену й товарного знака ще належить перевірити.
 APP_NAME = os.environ.get("APP_NAME", "Orysa")
+# Версія збірки: Railway підставляє RAILWAY_GIT_* у середовище; APP_COMMIT_SHA
+# — ручне перевизначення для інших хостингів.
+BUILD_COMMIT_SHA = (os.environ.get("APP_COMMIT_SHA")
+                    or os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "unknown")
+BUILD_INFO = {
+    "commit": BUILD_COMMIT_SHA,
+    "commit_short": BUILD_COMMIT_SHA[:7],
+    "branch": os.environ.get("RAILWAY_GIT_BRANCH", "unknown"),
+    "deployment_id": os.environ.get("RAILWAY_DEPLOYMENT_ID", "unknown"),
+}
 APP_TAGLINE = os.environ.get("APP_TAGLINE", "Твоє життя. Твій образ. Твої люди.")
 
 SESSION_COOKIE = "session"
@@ -4061,6 +4071,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/ai": self.page_ai_characters,
             "/migrate": self.page_migrate,
             "/health": self.health,
+            "/version": self.version,
             "/ready": self.ready,
             "/oembed": self.api_oembed,
             "/api/feed": self.api_feed,
@@ -6359,8 +6370,13 @@ class SocialHandler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             db_ok = False
         self._send_json(
-            {"ok": db_ok, "app": APP_NAME, "db": "ok" if db_ok else "error"},
+            {"ok": db_ok, "app": APP_NAME, "db": "ok" if db_ok else "error",
+             "commit": BUILD_INFO["commit_short"]},
             HTTPStatus.OK if db_ok else HTTPStatus.SERVICE_UNAVAILABLE)
+
+    def version(self) -> None:
+        """Яка збірка зараз працює: SHA коміту, гілка, деплой."""
+        self._send_json({"app": APP_NAME, **BUILD_INFO})
 
     def _disk_free_mb(self) -> int | None:
         try:
