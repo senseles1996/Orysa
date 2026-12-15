@@ -4203,24 +4203,88 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   const input = document.querySelector('form[action="/register"] input[name="username"], form[action="/settings/username"] input[name="username"]');
   if (!input) return;
   const hint = input.parentElement.querySelector(".field-hint");
-  const base = hint ? hint.textContent : "";
-  let timer = 0, seq = 0;
-  input.addEventListener("input", () => {
+  if (!hint) return;
+  const uk = document.documentElement.lang === "uk";
+  const base = uk ? hint.textContent : "3–30 letters (A–Z), digits or underscores";
+  const valid = name => /^[A-Za-z0-9_]{3,30}$/.test(name);
+  const choices = document.createElement("div");
+  choices.className = "username-choices";
+  input.parentElement.after(choices);
+  hint.setAttribute("role", "status");
+  hint.textContent = base;
+  let timer, seq = 0;
+  function checkName() {
     clearTimeout(timer);
-    const name = input.value.trim();
-    if (!hint || name.length < 3) { if (hint) hint.textContent = base; return; }
+    const mine = ++seq;
+    const name = input.value;
+    choices.replaceChildren();
+    hint.textContent = base;
+    if (!valid(name)) return;
     timer = setTimeout(async () => {
-      const mine = ++seq;
       try {
-        const r = await fetch("/api/username-available?u=" + encodeURIComponent(name),
-                              {headers: {"Accept": "application/json"}});
-        const d = await r.json();
-        if (mine !== seq || !d.ok) return;
-        hint.textContent = d.available ? "✓ @" + name + " вільне"
-          : d.reason === "format" ? base
-          : "Зайняте. Вільні: " + (d.suggestions || []).map(s => "@" + s).join("  ");
-      } catch (e) { /* офлайн — реєстрація перевірить сама */ }
+        const response = await fetch("/api/username-available?u=" + encodeURIComponent(name),
+          { headers: { Accept: "application/json" } });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (mine !== seq || input.value !== name || !data.ok) return;
+        if (data.available) {
+          hint.textContent = uk ? "✓ @" + name + " доступне" : "✓ @" + name + " is available";
+        } else if (data.reason === "taken") {
+          hint.textContent = uk ? "Ім’я недоступне. Спробуйте інше." : "Name unavailable. Try another.";
+          for (const suggestion of data.suggestions || []) {
+            if (typeof suggestion !== "string" || !valid(suggestion)) continue;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = "@" + suggestion;
+            button.addEventListener("click", () => {
+              input.value = suggestion;
+              input.focus({preventScroll: true});
+              input.dispatchEvent(new Event("input", {bubbles: true}));
+            });
+            choices.append(button);
+          }
+        }
+      } catch { /* Registration still validates names when the check is unavailable. */ }
     }, 450);
+  }
+  input.addEventListener("input", checkName);
+  if (input.value) checkName();
+
+  const form = input.form;
+  if (form.getAttribute("action") !== "/register") return;
+  const emailNote = form.elements.email.closest("label").querySelector(".muted");
+  if (emailNote && ["uk", "en"].includes(document.documentElement.lang)) {
+    emailNote.textContent = uk ? "Необов’язково. Потрібен для відновлення пароля."
+      : "Optional. Needed to reset your password.";
+  }
+  const password = form.elements.password;
+  const lengthHint = password.closest("label").querySelector(".field-hint");
+  if (lengthHint) {
+    const minimum = password.minLength;
+    lengthHint.setAttribute("role", "status");
+    function showLength() {
+      const left = minimum - Array.from(password.value).length;
+      password.setCustomValidity(password.value && left > 0
+        ? (uk ? "Мінімальна довжина пароля — " + minimum + " символів." : "Use at least " + minimum + " characters.") : "");
+      lengthHint.textContent = !password.value
+        ? (uk ? "Щонайменше " + minimum + " символів" : "At least " + minimum + " characters")
+        : left > 0
+          ? (uk ? "Бракує символів: " : "Characters needed: ") + left
+          : (uk ? "✓ Довжина достатня" : "✓ Length requirement met");
+    }
+    password.addEventListener("input", showLength);
+    showLength();
+  }
+  const birth = form.elements.date_of_birth;
+  // Mirror the UTC cutoff used by registration. Clamp leap day to February.
+  const latest = new Date();
+  const month = latest.getUTCMonth();
+  latest.setUTCFullYear(latest.getUTCFullYear() - 13);
+  if (latest.getUTCMonth() !== month) latest.setUTCDate(0);
+  birth.max = latest.toISOString().slice(0, 10);
+  birth.addEventListener("input", () => {
+    birth.setCustomValidity(birth.validity.rangeOverflow
+      ? (uk ? "Orysa доступна від 13 років." : "You must be at least 13 to join Orysa.") : "");
   });
 })();
 /* Keep feed geometry intact, including cards appended by the pager. */
