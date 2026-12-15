@@ -30,6 +30,7 @@ def check_tryon(port):
         page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
         page.add_init_script("""window.FaceDetector = class {
           async detect(v) {
+            window.detectCount = (window.detectCount || 0) + 1;
             const w=v.videoWidth, h=v.videoHeight;
             return [{boundingBox:{x:w*.3,y:h*.25,width:w*.2,height:h*.5}}];
           }
@@ -95,6 +96,14 @@ def check_tryon(port):
         expect(page.locator("#tryon-photo")).to_be_visible(timeout=12000)
         expect(page.locator("#tryon-status")).to_contain_text("відстежується")
         page.evaluate(await_frame)
+        page.click('.tryon-choices button[value="sneakers"]')
+        expect(page.locator("#tryon-status")).to_contain_text("вручну")
+        detections = page.evaluate("window.detectCount")
+        page.wait_for_timeout(450)
+        assert page.evaluate("window.detectCount") == detections
+        page.click('.tryon-choices button[value="glasses"]')
+        expect(page.locator("#tryon-status")).to_contain_text("відстежується")
+        assert page.evaluate("window.detectCount") > detections
         page.evaluate("window.track=document.querySelector('video#tryon-video').srcObject.getVideoTracks()[0]")
         upload.set_input_files(file)
         expect(page.locator("#tryon-clear")).to_be_visible()

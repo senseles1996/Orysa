@@ -1,4 +1,4 @@
-"""Exercise the bundled headwear meshes in the real fitting UI."""
+"""Exercise local accessories, clothing and shoes in the fitting UI."""
 from hashlib import sha256
 from pathlib import Path
 from shutil import which
@@ -48,11 +48,12 @@ def check_models(port):
 
         page.click(".tryon-adjust summary")
         snapshots = set()
-        for kind in ("glasses", "cap", "headphones", "sunglasses"):
+        for kind in ("glasses", "cap", "headphones", "hoodie", "sneakers", "sunglasses"):
             choice = page.locator(f'.tryon-choices button[value="{kind}"]')
             choice.click()
             expect(choice).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#tryon-item")).to_have_value(kind)
+            expect(mode).to_have_text("3D", timeout=30000)
             for angle in ("0", "35"):
                 page.fill("#tryon-yaw", angle)
                 shot = capture()
@@ -62,7 +63,7 @@ def check_models(port):
             page.fill("#tryon-color", "#8455fd")
             assert capture() != shot
             page.fill("#tryon-color", "#22252a")
-        page.click('.tryon-choices button[value="hoodie"]')
+        page.click('.tryon-choices button[value="earrings"]')
         expect(mode).to_be_hidden()
         page.click('.tryon-choices button[value="sunglasses"]')
         expect(mode).to_be_visible()
@@ -112,7 +113,13 @@ def check_models(port):
         details.locator(".item-tryon").click()
         expect(page.locator("#tryon-item")).to_have_value("sneakers")
         expect(page.locator("#tryon-color")).to_have_value("#f2f0ea")
-        expect(page.locator(".tryon-mode")).to_be_hidden()
+        expect(mode).to_have_text("2D")
+        mode.click()
+        expect(mode).to_have_text("3D", timeout=30000)
+        fitted_shoes = capture()
+        mode.click()
+        expect(mode).to_have_text("2D")
+        assert capture() != fitted_shoes
         page.click(".tryon-back")
         page.wait_for_url(url + "/marketplace?cat=items")
         page.set_viewport_size({"width": 390, "height": 844})
@@ -147,7 +154,23 @@ def check_models(port):
         expect(mode).to_have_text("3D", timeout=30000)
         assert capture() != before
         page.goto(url + "/avatar")
+        # Simulate a locally equipped hoodie without assigning items to the account.
+        page.evaluate("""() => {
+            editorConfig.top = 'hoodie';
+            editorConfig.accessory = 'none';
+            document.querySelector('[data-avatar-field="top_color"][data-avatar-value="#3fae6a"]').click();
+        }""")
+        page.route("**/models/top-hoodie.glb*", lambda route: route.abort(), times=1)
         page.locator('[data-testid="tryon-link"]').click()
+        expect(page.locator("#tryon-item")).to_have_value("hoodie")
+        expect(page.locator("#tryon-color")).to_have_value("#3fae6a")
+        before = capture()
+        mode.click()
+        expect(page.locator(".tryon-notice")).to_contain_text("3D недоступне")
+        assert capture() == before
+        mode.click()
+        expect(mode).to_have_text("3D", timeout=30000)
+        assert capture() != before
         expect(page.locator(".tryon-choices button")).to_have_count(10)
         for button in page.locator(".tryon-choices button").all():
             button.click()

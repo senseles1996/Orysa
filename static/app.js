@@ -49,7 +49,7 @@ const T = (document.documentElement &&
   cameraTracked: "Камера працює локально, обличчя відстежується на пристрої.",
   cameraManual: "Камера працює локально. Налаштуйте розмір і висоту вручну.",
   cameraFailed: "Не вдалося увімкнути камеру. Перевірте дозвіл браузера.",
-  inspectFit: "Приміряти у 2D", fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Гардероб",
+  fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Гардероб",
   fitPrivate: "Фото й відео залишаються на пристрої.", fitItems: "Речі", fitMode: "Об’ємна примірка", fitFallback: "3D недоступне. Примірка працює у 2D.",
   fitLoading: "Завантажуємо 3D…", fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
   fitReset: "Скинути позицію", fitClear: "Прибрати фото", fitX: "По горизонталі",
@@ -101,7 +101,7 @@ const T = (document.documentElement &&
   cameraTracked: "The camera works locally; your face is tracked on the device.",
   cameraManual: "The camera works locally. Adjust size and height manually.",
   cameraFailed: "Could not turn on the camera. Check browser permission.",
-  inspectFit: "Try in 2D", fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Wardrobe",
+  fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Wardrobe",
   fitPrivate: "Photos and video stay on this device.", fitItems: "Items", fitMode: "3D fitting", fitFallback: "3D unavailable. Using 2D fitting.",
   fitLoading: "Loading 3D…", fitHint: "Drag the item. Resize with two fingers or the slider.",
   fitReset: "Reset position", fitClear: "Remove photo", fitX: "Horizontal position",
@@ -1804,7 +1804,7 @@ if (itemCanvases.length) {
           const link = document.createElement("a");
           link.className = "btn btn-primary item-tryon";
           link.href = "/tryon#" + new URLSearchParams({item:match[1], color:config.color, from:"market"});
-          link.textContent = match[1] === "sneakers" ? T.inspectFit : T.fitCloth;
+          link.textContent = T.fitCloth;
           dialog.append(link);
         }
         dialog.addEventListener("click", e => {
@@ -2136,9 +2136,11 @@ function bindWardrobeEditor() {
   const fitLink = wardrobe?.querySelector('[data-testid="tryon-link"]');
   function updateFitLink() {
     if (!fitLink) return;
-    const {accessory, accessory_color} = editorConfig;
+    const {accessory, accessory_color, top, top_color} = editorConfig;
     fitLink.hash = ["glasses","sunglasses","cap","headphones"].includes(accessory)
-      ? new URLSearchParams({item:accessory, color:accessory_color}).toString() : "";
+      ? new URLSearchParams({item:accessory, color:accessory_color}).toString()
+      : ["hoodie","jacket"].includes(top)
+        ? new URLSearchParams({item:top, color:top_color}).toString() : "";
   }
   updateFitLink();
   document.querySelectorAll("[data-avatar-field]").forEach((button) => {
@@ -2875,11 +2877,13 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   overlay.dataset.noEdgeBack = "";
   const pointers = new Map();
   let generation = 0, detectTimer, paint = 0;
-  const dimensions = {glasses: 640, sunglasses: 610, cap: 440, headphones: 440, jacket: 485, dress: 555};
-  const garment = kind => kind === "jacket" || kind === "dress";
+  const dimensions = {glasses: 640, sunglasses: 610, cap: 440, headphones: 440, jacket: 485, dress: 555, hoodie: 545, sneakers: 380};
+  const garment = kind => kind === "jacket" || kind === "dress" || kind === "hoodie";
+  const modelFile = kind => kind === "hoodie" ? "top-hoodie" :
+    (garment(kind) || kind === "sneakers") ? "item-" + kind : null;
   const angleLabel = yaw.parentElement.firstChild;
   const originalLabel = angleLabel.textContent;
-  const ready3D = () => !!renderer && (!garment(item.value) || renderer.hasGarment(item.value));
+  const ready3D = () => !!renderer && (!modelFile(item.value) || renderer.hasGarment(item.value));
   const icons = {
     hoodie: '<path d="M8 6q4-8 8 0l6 4-2 10-3-1V10v12H7V10v9l-3 1-2-10zM8 6l4 4 4-4M9 18l1-3h4l1 3"/>',
     dress: '<path d="M8 3h2q2 4 4 0h2l2 4-3 2v2l5 10H4l5-10V9L6 7zM9 11h6"/>',
@@ -2928,7 +2932,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   function updateMode() {
     if (selectedName.textContent !== item.selectedOptions[0].text) {
       selectedName.textContent = item.selectedOptions[0].text;
-      angleLabel.textContent = garment(item.value) ? T.fitAngle + " " : originalLabel;
+      angleLabel.textContent = modelFile(item.value) ? T.fitAngle + " " : originalLabel;
       const active = choices.querySelector('[value="' + item.value + '"]');
       if (active) {
         const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2967,8 +2971,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       await loadAvatarChunks();
       if (visible && wanted && item.value === kind) {
         renderer ||= window.OrysaAvatar3D.createTryOnRenderer();
-        if (garment(kind)) {
-          await renderer.prepareGarment(kind, versioned("/static/models/item-" + kind + ".glb"));
+        if (modelFile(kind)) {
+          await renderer.prepareGarment(kind, versioned("/static/models/" + modelFile(kind) + ".glb"));
         }
       }
       notice.textContent = "";
@@ -3014,7 +3018,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         s: face.width * zoom / 220
       };
     }
-    if (garment(item.value) && !(live && face)) {
+    if (item.value === "sneakers") {
+      target = {cx: w / 2, cy: h * .80, s: 1.2};
+    } else if (garment(item.value) && !(live && face)) {
       target.cy = h * .10;
       target.s = 1.18;
     }
@@ -3028,7 +3034,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       try {
         const image = renderer.render(item.value, color.value, yawRad);
         const size = dimensions[item.value] * s;
-        const top = garment(item.value) ? cy + 88 * s : cy - size / 2;
+        const top = item.value === "hoodie" ? cy + 12 * s :
+          garment(item.value) ? cy + 88 * s : cy - size / 2;
         ctx.drawImage(image, cx - size / 2, top, size, size);
         return;
       } catch {
@@ -3079,7 +3086,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       ctx.lineTo(cx - 18 * s, cy + 196 * s); ctx.lineTo(cx, cy + 232 * s);
       ctx.lineTo(cx + 18 * s, cy + 196 * s); ctx.closePath(); ctx.fill();
     }
-    else if (garment(item.value)) {
+    else if (garment(item.value) && item.value !== "hoodie") {
       ctx.translate(cx, cy + 105 * s);
       ctx.scale(s, s);
       const dress = item.value === "dress";
@@ -3109,10 +3116,10 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     } else if (item.value === "sneakers") {
       for (const dx of [-92, 92]) {
         ctx.beginPath();
-        ctx.roundRect(cx + dx * s - 82 * s, h - 150 * s + Number(yShift.value), 164 * s, 62 * s, 28 * s);
+        ctx.roundRect(cx + dx * s - 82 * s, cy - 31 * s, 164 * s, 62 * s, 28 * s);
         ctx.fill();
         ctx.fillStyle = "#FAF6F0";
-        ctx.fillRect(cx + dx * s - 82 * s, h - 104 * s + Number(yShift.value), 164 * s, 14 * s);
+        ctx.fillRect(cx + dx * s - 82 * s, cy + 15 * s, 164 * s, 14 * s);
         ctx.fillStyle = color.value;
       }
     }
@@ -3185,17 +3192,27 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     status.textContent = "";
     draw();
   }
-  async function detect(id) {
-    if (id !== generation || !stream || !detector) return;
+  let tracking = 0;
+  function resetTracking() {
+    tracking++;
+    clearTimeout(detectTimer);
+    face = smooth = null;
+    if (!stream || starting) return;
+    status.textContent = T.cameraManual;
+    if (item.value !== "sneakers" && detector) detect(generation, tracking);
+  }
+  item.addEventListener("input", resetTracking);
+  async function detect(id, run) {
+    if (id !== generation || run !== tracking || !stream) return;
     try {
       const faces = await detector.detect(video);
-      if (id !== generation) return;
+      if (id !== generation || run !== tracking) return;
       face = faces[0]?.boundingBox || null;
       const message = face ? T.cameraTracked : T.cameraManual;
       if (status.textContent !== message) status.textContent = message;
-      detectTimer = setTimeout(() => detect(id), 180);
+      detectTimer = setTimeout(() => detect(id, run), 180);
     } catch {
-      if (id === generation) {
+      if (id === generation && run === tracking) {
         face = null;
         status.textContent = T.cameraManual;
       }
@@ -3227,9 +3244,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       if (id !== generation) return;
       starting = false;
       photo.hidden = false;
-      status.textContent = T.cameraManual;
+      resetTracking();
       loop();
-      detect(id);
     } catch {
       if (id !== generation) return;
       release();
