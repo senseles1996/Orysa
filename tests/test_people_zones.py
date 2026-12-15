@@ -71,6 +71,15 @@ class PeopleZonesTest(unittest.TestCase):
         self.assertIn("lerp(new THREE.Color(0xffffff), 0.55)", src)
         self.assertIn("1.26", bundle)
 
+    def test_swallow_micro_motion(self):
+        # people-motion P0 №1: ковтання раз на ~26 с, амплітуда ≤0.01,
+        # лише spine_03/neck_01, калібровані фази дихання/кліпання цілі.
+        src = (ROOT / "tools" / "avatar3d-entry.js").read_text(encoding="utf-8")
+        self.assertIn("swallowPhase = (t % 26) / 1.1", src)
+        self.assertIn("Math.sin(swallowPhase * Math.PI) * 0.008", src)
+        self.assertIn("breathPhase < 0.38", src)
+        self.assertIn("blinkCurve", src)
+
     def test_photo3d_page_has_cheek_slider(self):
         src = (ROOT / "app.py").read_text(encoding="utf-8")
         self.assertIn('("cheek_full", "Повнота щік", "0.85", "1.15"', src)

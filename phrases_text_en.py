@@ -243,6 +243,8 @@ TEXT_EN: dict[str, str] = {
     "📈 Залученість:": "📈 Engagement:",
     "(лайки+коментарі / перегляди)": "(likes + comments / views)",
     "Отримано подарунків:": "Gifts received:",
+    "до": "to",
+    "План публікацій": "Publishing plan",
     "Поки немає даних.": "No data yet.",
     "разів.": "times.",
     "Поки немає дописів.": "No posts yet.",
@@ -413,6 +415,10 @@ TEXT_EN: dict[str, str] = {
     "Змінити нік": "Change nickname",
     "Офіційний помічник: питання про застосунок, образи й безпеку · відповідає одразу":
         "Official assistant: questions about the app, looks and safety · replies instantly",
+    "Збережіть ключ зараз — він більше не показується:":
+        "Save the key now — it will not be shown again:",
+    "Ключ бачить лише каталог і аналітику вашого бренду в межах обраних скоупів. Доступу до повідомлень, підписників і даних неповнолітніх ключі не дають. Секрет показується один раз при створенні; у базі — лише хеш.":
+        "A key sees only your brand catalog and analytics within the chosen scopes. Keys give no access to messages, followers or data of minors. The secret is shown once at creation; only its hash is stored.",
 }
 
 # Шаблони вузлів із підстановками (числа, імена): {} — захоплення.
@@ -454,4 +460,51 @@ FRAGMENTS_EN: list[tuple[str, str]] = [
     ("Варіант сторінки: {}", "Page variant: {}"),
     ("{} речей зібрано ({}%)", "{} items collected ({}%)"),
     ("з {} монет вартості.", "of {} coins in value."),
+    # Абзаци з виразами всередині (рендер підставляє числа/імена):
+    # шаблон збігається з цілим вузлом, підстановки переносяться як є.
+    ("Щонайменше {} символів", "At least {} characters"),
+    ("Ще {} попереду", "{} more ahead"),
+    ("від @{} на {}", "from @{} on {}"),
+    ("від @{} ·", "from @{} ·"),
+    ("Знайдено повідомлень: {}", "Messages found: {}"),
+    ("учасників: {}", "participants: {}"),
+    ("Профіль {}", "Profile {}"),
+    ("Ласкаво просимо до Orysa, {}!", "Welcome to Orysa, {}!"),
+    ("Опублікуйте {} дописи цього сезону й отримайте нагородний ящик"
+     " із косметичною річчю.",
+     "Publish {} posts this season and receive a reward crate with"
+     " a cosmetic item."),
+    ("Сезон: {} — {}. Без поспіху: нагорода нікуди не зникне до кінця сезону.",
+     "Season: {} — {}. No rush: the reward will not disappear before"
+     " the season ends."),
+    ("Усередині — одна косметична річ, якої у вас ще немає."
+     " Ймовірності: {}. Ящики заробляються лише активністю й не продаються.",
+     "Inside is one cosmetic item you do not have yet. Odds: {}."
+     " Crates are earned only through activity and are never sold."),
+    ("разів ({} публічних з {}).", "times ({} public out of {})."),
+    ("Тираж {}/{} · власників {} · перепродажів {}",
+     "Edition {}/{} · owners {} · resales {}"),
+    ("Тираж {}/{}", "Edition {}/{}"),
+    (" · роялті {}%", " · royalty {}%"),
+    ("Угод: {} · остання ціна {}", "Deals: {} · last price {}"),
+    ("Код показується один раз; у базі лише його хеш. Нових заявок: {}.",
+     "The code is shown once; only its hash is stored."
+     " New applications: {}."),
+    ("Хвилі 100 → 300–500 → 1000 відкриваються за метриками"
+     " (активація ≥60%, D7 ≥20%), а не за датою. Тестерів зараз: {},"
+     " фідбеку отримано: {}.",
+     "Waves 100 → 300–500 → 1000 open by metrics (activation ≥60%,"
+     " D7 ≥20%), not by date. Testers now: {}, feedback received: {}."),
+    ("Апеляцій: {}, з них задоволено: {}", "Appeals: {}, of them granted: {}"),
+    ("Дописів із позначкою ШІ: {}", "Posts labeled as AI: {}"),
+    ("Тижневі осмислено активні користувачі. WAU (за подіями): {},"
+     " якість активності WMEU/WAU: {}%. NSM росте здорово, лише якщо"
+     " частка не падає.",
+     "Weekly meaningfully active users. WAU (by events): {}, activity"
+     " quality WMEU/WAU: {}%. The NSM grows healthily only if the"
+     " share does not fall."),
+    ("Скарг на 1000 дописів: {} (тривога: стійкий ріст)",
+     "Reports per 1000 posts: {} (alarm: steady growth)"),
+    ("«Показувати менше»: {} (тривога: ріст частки)",
+     "\"Show less\": {} (alarm: growing share)"),
 ]
