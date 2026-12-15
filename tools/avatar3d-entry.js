@@ -929,6 +929,21 @@ export async function mountAvatar3D(canvas, opts = {}) {
       contact.scale.setScalar(1 - air * 0.25);
       contact.material.opacity = 1 - air * 0.45;
       group.rotation.z = pose === 'dance' ? Math.sin(t * 5) * 0.045 : 0;
+      // Ковтання й мікро-опад плечей раз на ~26 с (people-motion P0):
+      // короткий м'який імпульс 1.1 с, амплітуда ≤0.01 рад, лише
+      // spine_03/neck_01 — фази дихання й кліпання не чіпаємо.
+      // Детермінований цикл, як мікро-кивок; reduced-motion сюди не
+      // доходить (увесь блок під if (!reduced)).
+      const swallowPhase = (t % 26) / 1.1;
+      if (swallowPhase < 1) {
+        const swallow = Math.sin(swallowPhase * Math.PI) * 0.008;
+        (bones.spine_03 || []).forEach((b, i) => {
+          if (baseRot.spine_03[i]) b.rotation.x += swallow;
+        });
+        (bones.neck_01 || []).forEach((b, i) => {
+          if (baseRot.neck_01?.[i]) b.rotation.x += swallow * 0.7;
+        });
+      }
       if (blinkT < 0 && t > nextBlink) blinkT = 0;
       if (blinkT >= 0) {
         blinkT += dt / 0.18;

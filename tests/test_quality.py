@@ -793,7 +793,9 @@ class SpeedQaTest(unittest.TestCase):
     def test_backslash_path_and_methods_and_bidi(self):
         app = (ROOT / "app.py").read_text(encoding="utf-8")
         self.assertIn("lambda m: f'<a href=\"{esc(current_path)}\"", app)
-        self.assertIn("do_PUT = do_DELETE = do_PATCH", app)
+        self.assertIn("def do_PUT(self)", app)
+        self.assertIn("def do_DELETE(self)", app)
+        self.assertIn("do_PATCH = do_OPTIONS = do_TRACE", app)
         self.assertIn("def strip_bidi", app)
         import importlib.util
         spec = importlib.util.spec_from_file_location("orysa_app", ROOT / "app.py")

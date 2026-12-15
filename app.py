@@ -3796,15 +3796,28 @@ class SocialHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._dispatch("POST")
 
+    def do_PUT(self) -> None:
+        # PUT/DELETE існують лише в API v1 (ідемпотентна семантика
+        # PUT/DELETE замість toggle-ендпоінтів вебу, API_DESIGN §5).
+        if urlparse(self.path).path.startswith("/api/v1/"):
+            self._dispatch("PUT")
+        else:
+            self._method_not_allowed()
+
+    def do_DELETE(self) -> None:
+        if urlparse(self.path).path.startswith("/api/v1/"):
+            self._dispatch("DELETE")
+        else:
+            self._method_not_allowed()
+
     def _method_not_allowed(self) -> None:
         self._send_html(
             "<!DOCTYPE html><html lang=\"uk\"><meta charset=\"utf-8\">"
             "<title>405</title><h1>Метод не підтримується</h1>",
             HTTPStatus.METHOD_NOT_ALLOWED,
-            [("Allow", "GET, HEAD, POST")])
+            [("Allow", "GET, HEAD, POST, PUT, DELETE")])
 
-    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = \
-        _method_not_allowed
+    do_PATCH = do_OPTIONS = do_TRACE = _method_not_allowed
 
     def _dispatch(self, method: str) -> None:
         parsed = urlparse(self.path)
@@ -3915,6 +3928,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/api/v1/search": self.api_v1_search,
             "/api/v1/trends": self.api_v1_trends,
             "/api/v1/communities": self.api_v1_communities,
+            "/api/v1/config": self.api_v1_config,
+            "/api/v1/catalog/avatar": self.api_v1_catalog_avatar,
+            "/api/v1/catalog/gifts": self.api_v1_catalog_gifts,
+            "/api/v1/me/wallet": self.api_v1_wallet,
+            "/api/v1/me/bookmarks": self.api_v1_bookmarks,
             "/api/search/suggest": self.api_search_suggest,
             "/api/username-available": self.api_username_available,
             "/feed.xml": self.page_rss,
@@ -3988,6 +4006,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/language/([A-Za-z-]{2,10})", path)
         if method == "GET" and m:
             self.action_language_cookie(m.group(1))
+            return
+        m = re.fullmatch(r"/api/v1/users/([^/]+)/posts", path)
+        if method == "GET" and m:
+            self.api_v1_user_posts(unquote(m.group(1)).lower())
             return
         m = re.fullmatch(r"/api/v1/users/([^/]+)", path)
         if method == "GET" and m:
@@ -4477,6 +4499,33 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/users/([^/]+)/follow", path)
             if m:
                 return self.action_toggle_follow(unquote(m.group(1)))
+
+        if method in ("PUT", "DELETE"):
+            m = re.fullmatch(r"/api/v1/posts/([A-Za-z0-9_]+)/like", path)
+            if m:
+                return self.api_v1_set_like(
+                    parse_public_id("post", m.group(1)) or 0,
+                    method == "PUT")
+            m = re.fullmatch(r"/api/v1/posts/([A-Za-z0-9_]+)/bookmark", path)
+            if m:
+                return self.api_v1_set_bookmark(
+                    parse_public_id("post", m.group(1)) or 0,
+                    method == "PUT")
+            m = re.fullmatch(r"/api/v1/users/([^/]+)/follow", path)
+            if m:
+                return self.api_v1_set_follow(
+                    unquote(m.group(1)).lower(), method == "PUT")
+            if method == "DELETE":
+                m = re.fullmatch(r"/api/v1/posts/([A-Za-z0-9_]+)", path)
+                if m:
+                    return self.api_v1_delete_post(
+                        parse_public_id("post", m.group(1)) or 0)
+                m = re.fullmatch(r"/api/v1/comments/([A-Za-z0-9_]+)", path)
+                if m:
+                    return self.api_v1_delete_comment(
+                        parse_public_id("comment", m.group(1)) or 0)
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Маршрут не знайдено")
 
         self._send_html(
             self._page("Сторінку не знайдено",
@@ -14898,6 +14947,330 @@ class SocialHandler(BaseHTTPRequestHandler):
                       for p in posts],
         }})
 
+    # -- API v1 фази 2–3: конфіг, каталоги, гаманець, PUT/DELETE ----------
+
+    def api_v1_config(self) -> None:
+        """Публічний конфіг клієнта: ліміти й чесні шанси ящиків.
+
+        Жодних внутрішніх деталей: лише те, що клієнт і так бачить
+        в інтерфейсі (шанси ящиків публічні за правилами етики)."""
+        self._send_json({"data": {
+            "api_version": "v1",
+            "crate_odds": CRATE_ODDS,
+            "limits": {"post": LIMITS["post"],
+                       "comment": LIMITS["comment"],
+                       "message": LIMITS["message"]},
+            "languages": len(i18n.LOCALES),
+        }})
+
+    def api_v1_catalog_avatar(self) -> None:
+        """Каталог опцій аватара — єдине джерело дозволених значень.
+
+        Умовний GET: каталог змінюється рідко, ETag економить трафік
+        мобільних клієнтів (API_DESIGN §3.6)."""
+        data = {field: [{"value": value, "label": label}
+                        for value, label in options]
+                for field, options in AVATAR_OPTIONS.items()}
+        etag = '"' + hashlib.sha256(json.dumps(
+            data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:32] + '"'
+        if (self.headers.get("If-None-Match") or "").strip() == etag:
+            return self._send_bytes(b"", "application/json; charset=utf-8",
+                                    HTTPStatus.NOT_MODIFIED,
+                                    [("ETag", etag)])
+        self._send_json({"data": data},
+                        extra_headers=[("ETag", etag)])
+
+    def api_v1_catalog_gifts(self) -> None:
+        """Каталог подарунків із цінами — прозоро, без прихованих умов."""
+        self._send_json({"data": [
+            {"key": key, "label": item["label"],
+             "label_en": item.get("label_en", item["label"]),
+             "price": item["price"], "rarity": item["rarity"]}
+            for key, item in GIFT_CATALOG.items()]})
+
+    def api_v1_wallet(self) -> None:
+        """Мій гаманець: баланс і курсорна історія власних транзакцій.
+
+        Лише власні дані; жодних чужих балансів API не віддає."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            before_id = int(cursor) if cursor else None
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            balance = coin_balance(conn, viewer["id"])
+            rows = conn.execute(
+                "SELECT id, amount, reason, created_at FROM coin_transactions"
+                " WHERE user_id = ? AND (? IS NULL OR id < ?)"
+                " ORDER BY id DESC LIMIT ?",
+                (viewer["id"], before_id, before_id, limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        self._send_json({"data": {
+            "balance": balance,
+            "transactions": [{
+                "id": r["id"], "amount": r["amount"], "reason": r["reason"],
+                "created_at": r["created_at"]} for r in rows],
+            "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
+        }})
+
+    def api_v1_bookmarks(self) -> None:
+        """Мої збережені дописи (курсор за часом збереження)."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            before_id = int(cursor) if cursor else None
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            rows = conn.execute(
+                "SELECT p.id, p.body, p.created_at, p.like_count,"
+                " p.comment_count, u.username, u.display_name"
+                " FROM bookmarks b JOIN posts p ON p.id = b.post_id"
+                " JOIN users u ON u.id = p.author_id"
+                " WHERE b.user_id = ? AND (? IS NULL OR p.id < ?)"
+                " AND p.status = 'published' AND p.held = 0"
+                " AND NOT EXISTS(SELECT 1 FROM blocks bl WHERE"
+                "  (bl.blocker_id = ? AND bl.blocked_id = u.id)"
+                "  OR (bl.blocker_id = u.id AND bl.blocked_id = ?))"
+                " ORDER BY b.created_at DESC, p.id DESC LIMIT ?",
+                (viewer["id"], before_id, before_id,
+                 viewer["id"], viewer["id"], limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        self._send_json({
+            "data": [{
+                "id": r["id"], "public_id": public_id("post", r["id"]),
+                "body": r["body"], "created_at": r["created_at"],
+                "like_count": r["like_count"],
+                "comment_count": r["comment_count"],
+                "author": {"username": r["username"],
+                           "display_name": r["display_name"]}}
+                for r in rows],
+            "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
+        })
+
+    def api_v1_user_posts(self, username: str) -> None:
+        """Дописи публічного дорослого автора; ті самі ворота, що й
+        api_v1_user: приватний/неповнолітній/заблокований — 404."""
+        try:
+            limit = min(50, max(1, int(self.query.get("limit", ["20"])[0])))
+            cursor = self.query.get("cursor", [None])[0]
+            before_id = int(cursor) if cursor else None
+        except ValueError:
+            return self._problem(HTTPStatus.BAD_REQUEST, "bad-cursor",
+                                 "Невірний курсор або limit")
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._problem(HTTPStatus.UNAUTHORIZED, "unauthorized",
+                                     "Потрібна авторизація")
+            author = conn.execute(
+                "SELECT id FROM users WHERE username = ?"
+                " AND is_private = 0 AND age_band = '18+'"
+                " AND NOT EXISTS (SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = users.id)"
+                "  OR (b.blocker_id = users.id AND b.blocked_id = ?))",
+                (username, viewer["id"], viewer["id"])).fetchone()
+            if author is None:
+                return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                     "Користувача не знайдено")
+            rows = conn.execute(
+                "SELECT id, body, created_at, like_count, comment_count"
+                " FROM posts WHERE author_id = ? AND status = 'published'"
+                " AND held = 0 AND audience = 'public' AND group_id IS NULL"
+                " AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?",
+                (author["id"], before_id, before_id, limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        self._send_json({
+            "data": [{
+                "id": r["id"], "public_id": public_id("post", r["id"]),
+                "body": r["body"], "created_at": r["created_at"],
+                "like_count": r["like_count"],
+                "comment_count": r["comment_count"]} for r in rows],
+            "next_cursor": str(rows[-1]["id"]) if has_more and rows else None,
+        })
+
+    def _api_visible_post(self, conn, user, post_id: int):
+        post = self._post_visible(conn, user["id"], post_id)
+        if post is None or post["status"] != "published" or post["held"]:
+            return None
+        if self._block_between(conn, user["id"], post["author_id"]):
+            return None
+        return post
+
+    def api_v1_set_like(self, post_id: int, liked: bool) -> None:
+        """PUT/DELETE лайка: ідемпотентний стан, не toggle."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        post = self._api_visible_post(conn, user, post_id)
+        if post is None:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        with conn:
+            if liked:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO likes (user_id, post_id,"
+                    " created_at) VALUES (?, ?, ?)",
+                    (user["id"], post_id, now_iso()))
+                if cur.rowcount:
+                    self._notify(conn, post["author_id"], user["id"], "like",
+                                 post_id=post_id)
+            else:
+                conn.execute(
+                    "DELETE FROM likes WHERE user_id = ? AND post_id = ?",
+                    (user["id"], post_id))
+            count = conn.execute(
+                "SELECT COUNT(*) AS c FROM likes WHERE post_id = ?",
+                (post_id,)).fetchone()["c"]
+        conn.close()
+        self._send_json({"data": {"post_id": post_id,
+                                  "public_id": public_id("post", post_id),
+                                  "liked": liked, "like_count": count}})
+
+    def api_v1_set_bookmark(self, post_id: int, saved: bool) -> None:
+        """PUT/DELETE закладки: повторний PUT безпечний."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        post = self._api_visible_post(conn, user, post_id)
+        if post is None:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        with conn:
+            if saved:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO bookmarks (user_id, post_id,"
+                    " created_at) VALUES (?, ?, ?)",
+                    (user["id"], post_id, now_iso()))
+                if cur.rowcount:
+                    self._learn_interests(conn, user["id"], post_id, 1.0)
+            else:
+                conn.execute(
+                    "DELETE FROM bookmarks WHERE user_id = ? AND post_id = ?",
+                    (user["id"], post_id))
+        conn.close()
+        self._send_json({"data": {"post_id": post_id,
+                                  "public_id": public_id("post", post_id),
+                                  "saved": saved}})
+
+    def api_v1_set_follow(self, username: str, want: bool) -> None:
+        """PUT/DELETE підписки: відомий кінцевий стан без toggle.
+
+        PUT на приватного/неповнолітнього створює запит (як POST-версія);
+        повторний PUT стан не змінює. DELETE знімає і підписку, і запит."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        target = conn.execute(
+            "SELECT id, is_private, age_band FROM users"
+            " WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
+        if target is None or target["id"] == user["id"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Користувача не знайдено")
+        if self._block_between(conn, user["id"], target["id"]):
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "blocked",
+                                 "Підписка недоступна")
+        existing = conn.execute(
+            "SELECT 1 FROM follows WHERE follower_id = ? AND following_id = ?",
+            (user["id"], target["id"])).fetchone()
+        requested = conn.execute(
+            "SELECT 1 FROM follow_requests WHERE requester_id = ?"
+            " AND target_id = ?", (user["id"], target["id"])).fetchone()
+        if want and not existing and not requested and \
+                (user["age_band"] == "18+") != (target["age_band"] == "18+"):
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "age",
+                                 "Підписка недоступна за віком")
+        with conn:
+            if not want:
+                conn.execute(
+                    "DELETE FROM follows WHERE follower_id = ?"
+                    " AND following_id = ?", (user["id"], target["id"]))
+                conn.execute(
+                    "DELETE FROM follow_requests WHERE requester_id = ?"
+                    " AND target_id = ?", (user["id"], target["id"]))
+                state = "none"
+            elif existing:
+                state = "following"
+            elif requested:
+                state = "requested"
+            elif target["is_private"] or target["age_band"] != "18+":
+                conn.execute(
+                    "INSERT OR IGNORE INTO follow_requests"
+                    " (requester_id, target_id, created_at) VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+                state = "requested"
+            else:
+                conn.execute(
+                    "INSERT OR IGNORE INTO follows"
+                    " (follower_id, following_id, created_at) VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+                self._notify(conn, target["id"], user["id"], "follow")
+                state = "following"
+        conn.close()
+        self._send_json({"data": {"username": username, "state": state}})
+
+    def api_v1_delete_post(self, post_id: int) -> None:
+        """DELETE власного допису; чужий — 404 (без оракула існування)."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        post = conn.execute("SELECT * FROM posts WHERE id = ?",
+                            (post_id,)).fetchone()
+        if post is None or post["author_id"] != user["id"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Допис не знайдено")
+        with conn:
+            clawback_coins(conn, user["id"], "post", post_id)
+            conn.execute("DELETE FROM posts WHERE id = ?", (post_id,))
+        conn.close()
+        self._remove_media_file(post["image_name"])
+        self._send_json({"data": {"deleted": True,
+                                  "public_id": public_id("post", post_id)}})
+
+    def api_v1_delete_comment(self, comment_id: int) -> None:
+        """DELETE власного коментаря; чужий — 404."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _data = ctx
+        comment = conn.execute("SELECT * FROM comments WHERE id = ?",
+                               (comment_id,)).fetchone()
+        if comment is None or comment["author_id"] != user["id"]:
+            conn.close()
+            return self._problem(HTTPStatus.NOT_FOUND, "not-found",
+                                 "Коментар не знайдено")
+        with conn:
+            clawback_coins(conn, user["id"], "comment", comment_id)
+            conn.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+        conn.close()
+        self._send_json({"data": {
+            "deleted": True,
+            "public_id": public_id("comment", comment_id)}})
+
     def api_v1_trends(self) -> None:
         """API v1: тренди за унікальними людьми (ті самі агрегати, що /trending)."""
         try:
@@ -19317,7 +19690,25 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <button type="submit" class="btn btn-secondary">{self._p('Видалити')}</button>
               </form>
             </article>""")
-        content = ("<h1>Чернетки й заплановані</h1>"
+        # Календар-план автора (CREATOR_TOOLS §8): заплановані дописи
+        # згруповано за днем публікації — чесний план без «секретних
+        # годин» і маніпулятивних підказок.
+        scheduled = [r for r in rows if r["status"] == "scheduled"
+                     and r["publish_at"]]
+        plan = ""
+        if scheduled:
+            by_day: dict[str, list] = {}
+            for row in sorted(scheduled, key=lambda r: r["publish_at"]):
+                by_day.setdefault(row["publish_at"][:10], []).append(row)
+            items = "".join(
+                f'<li><strong>{esc(day)}</strong> · {len(day_rows)} — '
+                + "; ".join(esc(r["body"][:60]) for r in day_rows)
+                + "</li>"
+                for day, day_rows in by_day.items())
+            plan = (f'<section class="card" data-testid="content-plan">'
+                    f'<h2>{self._p("План публікацій")}</h2>'
+                    f"<ul>{items}</ul></section>")
+        content = ("<h1>Чернетки й заплановані</h1>" + plan
                    + ("".join(cards) or
                       '<section class="card empty"><p>Порожньо. '
                       'Чернетки бачите лише ви.</p></section>'))
