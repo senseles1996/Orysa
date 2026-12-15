@@ -537,7 +537,29 @@ export async function mountAvatar3D(canvas, opts = {}) {
     }
   }
 
+  // Framing belongs to the viewer, never to the saved appearance.
+  let zoom = 1, transition;
+  function setZoom(level) {
+    if (face || posterMode || ![1, 2, 3].includes(level)) return;
+    zoom = level;
+    const eyes = level === 1 ? null : eyeLandmarks(current.body);
+    const height = eyes?.center.y ?? 1.52;
+    const y = level === 1 ? 0.88 : height - (level === 2 ? 0.25 : 0.035);
+    transition = { start: performance.now(), from: camBase.clone(),
+      to: new THREE.Vector3(0, y + (level === 1 ? 0.10 : 0.06), 3.45 / level),
+      fromY: camTarget.y, y };
+    if (reduced) updateZoom(1);
+  }
+  function updateZoom(progress) {
+    const k = progress * progress * (3 - 2 * progress);
+    camBase.lerpVectors(transition.from, transition.to, k);
+    camTarget.y = THREE.MathUtils.lerp(transition.fromY, transition.y, k);
+    camera.position.copy(camBase);
+    camera.lookAt(camTarget);
+    if (progress === 1) transition = null;
+  }
   function syncHeadwear() {
+    if (zoom > 1) setZoom(zoom);
     const worn = accessoryGroup?.name === 'headwear';
     if (!face && !worn) return;
     const eyes = eyeLandmarks(current.body);
@@ -821,7 +843,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
     // дихання й кліпання плавні й на 30, GPU/батарея відпочивають.
     const introDone = reduced
       || performance.now() - introStart > 950;
-    if (!turning && !spinMs && introDone
+    if (!turning && !transition && !spinMs && introDone
         && now - lastRenderAt < 33) return;
     // Reduced-motion: сцена статична, рендер 5 кадрів/с вистачає для
     // повороту клавішами й економить батарею; drag/spin — без тротлінгу.
@@ -829,6 +851,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
         && now - keyTurnAt > 350 && now - lastRenderAt < 200) {
       return;
     }
+    if (transition) updateZoom(THREE.MathUtils.clamp((now - transition.start) / 360, 0, 1));
     lastRenderAt = now;
     const dt = THREE.MathUtils.clamp((now - lastFrameAt) / 1000, 0, 0.05);
     lastFrameAt = now;
@@ -1071,7 +1094,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   canvas.dataset.bbox = [bbox.min, bbox.max].map(v =>
     [v.x, v.y, v.z].map(n => n.toFixed(2)).join(',')).join(' / ');
   canvas.dataset.avatar3dReady = '1';
-  return { scene, camera, renderer, group, setConfig, spin, syncHeadwear,
+  return { scene, camera, renderer, group, setConfig, spin, syncHeadwear, setZoom,
            stop: () => { if (stopped) return; stopped = true;
                          lifecycle.abort(); io.disconnect(); if (ro) ro.disconnect();
                          scene.traverse((obj) => {

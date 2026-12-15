@@ -4728,3 +4728,25 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 @media (forced-colors: active) {
   body:not(.watch-page) nav.bottom-nav a[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+.wardrobe-camera {
+  z-index: 3;
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  display: grid; padding: 2px; border-radius: 26px;
+  background: rgba(19, 14, 36, .84); border: 1px solid #ffffff30;
+}
+.wardrobe-camera button {
+  width: 44px; height: 44px; border: none; background: transparent;
+  border-radius: 50%; cursor: pointer; font: 600 14px system-ui;
+  color: #f1ecff; font-variant-numeric: tabular-nums;
+}
+.wardrobe-camera button[aria-pressed="true"] {
+  color: #271546; background: #e2d5ff;
+}
+.wardrobe-camera button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .wardrobe-camera button { transition: background-color .18s, color .18s; }
+}
+@media (forced-colors: active) {
+  .wardrobe-camera button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}

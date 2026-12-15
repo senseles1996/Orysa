@@ -7,6 +7,7 @@
    (як у calls.js; повні переклади 40 мов — вичитка носіями). */
 const T = (document.documentElement &&
   document.documentElement.lang === "uk") ? {
+  framing: "План камери", cameraViews: ["На повний зріст", "Верхній одяг", "Обличчя"],
   requestError: "Помилка запиту",
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
@@ -52,6 +53,7 @@ const T = (document.documentElement &&
   incomingCall: "Вхідний дзвінок",
   calling: (name, mode) => "📞 " + name + " дзвонить (" + mode + ") — відповісти",
 } : {
+  framing: "Camera framing", cameraViews: ["Full body", "Upper body", "Face"],
   requestError: "Request error",
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
@@ -1187,6 +1189,29 @@ initPosters();
 /* 3D-переглядачі (профіль) та редактор гардероба */
 let editorViewer = null;
 let editorConfig = null;
+function mountWardrobeCamera(canvas, viewer) {
+  if (!viewer.setZoom) return;
+  const rail = document.createElement("div");
+  rail.className = "wardrobe-camera";
+  rail.setAttribute("role", "group");
+  rail.setAttribute("aria-label", T.framing);
+  T.cameraViews.forEach((description, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = (index + 1) + "×";
+    button.title = description;
+    button.setAttribute("aria-label", button.textContent + " · " + description);
+    button.setAttribute("aria-pressed", String(index === 0));
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-pressed") === "true") return;
+      viewer.setZoom(index + 1);
+      for (const option of rail.children)
+        option.setAttribute("aria-pressed", String(option === button));
+    });
+    rail.append(button);
+  });
+  canvas.parentElement.append(rail);
+}
 const initHeroAvatar = (canvas, cfg) => {
   // Реальна людина (MakeHuman CC0) через three.js лінивим чанком;
   // постер — миттєвий перший кадр, примітив — фолбек при помилці.
@@ -1205,6 +1230,7 @@ const initHeroAvatar = (canvas, cfg) => {
       }
       if (canvas.dataset.avatarEditor && viewer && viewer.setConfig) {
         editorViewer = viewer;
+        mountWardrobeCamera(canvas, viewer);
         // Застосовуємо зміни, які людина встигла зробити під час
         // завантаження моделі, а не лише початкову конфігурацію.
         viewer.setConfig({ ...(editorConfig || cfg) });
