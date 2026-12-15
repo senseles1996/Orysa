@@ -21,7 +21,18 @@ class Basic3DTest(unittest.TestCase):
             j = json.loads(data[20:20 + ln])
             self.assertIn("KHR_mesh_quantization",
                           j.get("extensionsRequired", []))
-            verts = j["accessors"][0]["count"]
+            primitive = j["meshes"][0]["primitives"][0]
+            position = j["accessors"][primitive["attributes"]["POSITION"]]
+            # Quantized coordinates are signed, triangle indices are unsigned.
+            self.assertEqual(position["componentType"], 5122, fname)
+            self.assertEqual(j["accessors"][primitive["indices"]]["componentType"], 5123, fname)
+            verts = position["count"]
+            view = j["bufferViews"][position["bufferView"]]
+            start = 20 + ln + 8 + view.get("byteOffset", 0) + position.get("byteOffset", 0)
+            points = struct.iter_unpack("<hhh", data[start:start + verts * 6])
+            axes = list(zip(*points))
+            self.assertEqual([min(axis) for axis in axes], position["min"], fname)
+            self.assertEqual([max(axis) for axis in axes], position["max"], fname)
             self.assertLess(verts, 30_000, fname)
 
     def test_marketplace_showcase_lazy_canvas(self):

@@ -103,7 +103,7 @@ def write_glb(path, pos, nrm, idx, name):
                            "metallicFactor": 0.05,
                            "roughnessFactor": 0.45}}],
         "accessors": [
-            {"bufferView": 0, "componentType": 5123, "count": len(pos),
+            {"bufferView": 0, "componentType": 5122, "count": len(pos),
              "type": "VEC3",
              "min": [int(x) for x in q.min(0)],
              "max": [int(x) for x in q.max(0)]},

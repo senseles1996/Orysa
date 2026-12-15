@@ -1257,8 +1257,11 @@ if (itemCanvases.length) {
       });
     }
     itemChunk
-      .then(() => window.OrysaAvatar3D.mountItem3D(
-        canvas, JSON.parse(canvas.getAttribute("data-item-3d"))))
+      .then(() => {
+        const item = JSON.parse(canvas.getAttribute("data-item-3d"));
+        item.src = versioned(item.src);
+        return window.OrysaAvatar3D.mountItem3D(canvas, item);
+      })
       .catch(() => { canvas.classList.add("basic3d-failed"); });
   };
   if (navigator.connection?.saveData) {
