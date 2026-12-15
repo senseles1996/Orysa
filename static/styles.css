@@ -5302,3 +5302,21 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
 .tryon-frame:has(.tryon-comparison:not([hidden])) .tryon-notice:not(:empty) {
   display: block; position: static; border-radius: 0; padding: 6px;
 }
+
+.caption-review {
+  margin: auto; padding: 18px; width: min(480px, 92vw); max-height: 88dvh;
+  color: var(--text); background: var(--surface-solid);
+  border: 1px solid var(--border); border-radius: 22px; overscroll-behavior: contain;
+}
+.caption-review::backdrop { background: rgb(9 5 22 / 75%); }
+.caption-review p { font-size: .9rem; margin: 10px 0; }
+.caption-review pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto;
+  max-height: 38dvh; background: var(--surface-2); padding: 12px;
+  border-radius: 14px; font: inherit; font-variant-numeric: tabular-nums;
+}
+.caption-review > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.caption-review .btn { flex: 1 1 auto; min-height: 44px; padding-inline: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .caption-review[open] { animation: rise .2s ease-out; }
+}
