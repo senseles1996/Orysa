@@ -4562,3 +4562,103 @@ bindPostPhotos(document);
   const step = /^#step-([123])$/.exec(location.hash);
   select(step ? Number(step[1])-1 : 0, true);
 })();
+
+// Guests can discover stories, but only authenticated viewers may open them.
+(() => {
+  if (typeof location === "undefined") return;
+  const uk = document.documentElement.lang === "uk";
+  if (document.querySelector("main > .hero .btn-hero")) {
+    document.querySelectorAll(".stories-list a.story-ring").forEach(link => {
+      const match = /^\/stories\/([A-Za-z0-9_]{3,30})$/.exec(link.pathname);
+      if (!match) return;
+      link.href = "/login#story=" + match[1];
+      const hint = document.createElement("span");
+      hint.className = "story-login";
+      hint.textContent = uk ? "Увійти для перегляду" : "Sign in to watch";
+      link.append(hint);
+    });
+  }
+  const story = /^#story=([A-Za-z0-9_]{3,30})$/.exec(location.hash);
+  if (!story) return;
+  if (location.pathname === "/" && document.querySelector('.bottom-nav a[href="/avatar"]')) {
+    location.replace("/stories/" + story[1]);
+  } else if (location.pathname === "/login") {
+    const form = document.querySelector('.auth-card form[action="/login"]');
+    if (!form) return;
+    form.action = "/login" + story[0];
+    const hint = document.createElement("p");
+    hint.className = "fit-return";
+    hint.textContent = (uk ? "Увійдіть, щоб переглянути історії @" : "Sign in to view stories by @") + story[1];
+    form.before(hint);
+  }
+})();
+
+// Keep the server-rendered media, captions and moderation forms together.
+(() => {
+  const cards = Array.from(document.querySelectorAll("main > article.story-card"));
+  if (!cards.length) return;
+  const manual = navigator.connection?.saveData || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const card of cards) {
+    const video = card.querySelector("video");
+    if (!video) continue;
+    if (manual) {
+      video.autoplay = false;
+      video.pause();
+    }
+    video.addEventListener("play", () => { if (card.inert) video.pause(); });
+  }
+  if (cards.length < 2) return;
+  const rail = document.createElement("div");
+  rail.className = "story-rail";
+  rail.tabIndex = 0;
+  rail.setAttribute("role", "group");
+  const uk = document.documentElement.lang === "uk";
+  rail.setAttribute("aria-label", uk ? "Історії" : "Stories");
+  const controls = document.createElement("div");
+  controls.className = "story-controls";
+  const rtl = document.documentElement.dir === "rtl";
+  const makeButton = (text, label, delta) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.setAttribute("aria-label", label);
+    button.addEventListener("click", () => go(index + delta));
+    return button;
+  };
+  const prev = makeButton(rtl ? "›" : "‹", uk ? "Попередня історія" : "Previous story", -1);
+  const next = makeButton(rtl ? "‹" : "›", uk ? "Наступна історія" : "Next story", 1);
+  const count = document.createElement("span");
+  count.setAttribute("role", "status");
+  controls.append(prev, count, next);
+  cards[0].before(controls, rail);
+  rail.append(...cards);
+  let index = -1;
+  function update() {
+    const current = Math.min(cards.length - 1, Math.round(Math.abs(rail.scrollLeft) / rail.clientWidth) || 0);
+    if (current === index) return;
+    index = current;
+    cards.forEach((card, i) => {
+      card.inert = index !== i;
+      if (card.inert) card.querySelector("video")?.pause();
+    });
+    count.textContent = (index + 1) + " / " + cards.length;
+    prev.setAttribute("aria-disabled", String(index === 0));
+    next.setAttribute("aria-disabled", String(index === cards.length - 1));
+  }
+  function go(i) {
+    if (i < 0 || i >= cards.length) return;
+    rail.scrollTo({left: (rtl ? -1 : 1) * i * rail.clientWidth,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+  }
+  controls.parentElement.addEventListener("keydown", event => {
+    if (![rail, prev, next].includes(event.target) || event.altKey || event.metaKey || event.ctrlKey) return;
+    const step = rtl ? -1 : 1;
+    const targets = {ArrowRight: index + step, ArrowLeft: index - step, Home: 0, End: cards.length - 1};
+    if (!Object.hasOwn(targets, event.key)) return;
+    event.preventDefault();
+    go(targets[event.key]);
+  });
+  rail.addEventListener("scroll", update, {passive: true});
+  window.addEventListener("resize", update);
+  update();
+})();
