@@ -162,6 +162,8 @@ def check(port):
         search.fill("ранок")
         trigger = cards.locator(".look-expand")
         dialog = page.locator(".look-inspector")
+        pending_face = []
+        page.route("**/face-morphs.js*", lambda route: pending_face.append(route))
         page.route("**/avatar3d.js*", lambda route: route.abort())
         trigger.click()
         expect(dialog).to_contain_text("3D недоступне")
@@ -169,8 +171,13 @@ def check(port):
         expect(trigger).to_be_focused()
         page.unroute("**/avatar3d.js*")
         trigger.press("Enter")
+        expect(page.locator('script[src*="avatar3d.js"]')).to_have_count(2)
+        assert len(pending_face) == 1
+        pending_face[0].continue_()
+        page.unroute("**/face-morphs.js*")
         model = dialog.locator("canvas[data-avatar3d-ready]")
         expect(model).to_be_visible(timeout=20000)
+        expect(page.locator('script[src*="face-morphs.js"]')).to_have_count(1)
         model.focus()
         front = model.screenshot()
         model.press("ArrowRight")
@@ -179,9 +186,14 @@ def check(port):
         zoom = dialog.locator(".wardrobe-camera button")
         zoom.nth(1).click()
         expect(zoom.nth(1)).to_have_attribute("aria-pressed", "true")
-        for width, height in ((320, 568), (768, 480)):
+        shoes = dialog.get_by_role("button", name="Взуття", exact=True)
+        shoes.click()
+        expect(shoes).to_have_attribute("aria-pressed", "true")
+        expect(zoom.nth(1)).to_have_attribute("aria-pressed", "false")
+        for width, height in ((320, 568), (768, 480), (667, 375)):
             page.set_viewport_size({"width": width, "height": height})
             assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
+            expect(shoes).to_be_in_viewport(ratio=0.99)
             expect(dialog.get_by_role("button", name="Закрити")).to_be_in_viewport()
         dialog.get_by_role("button", name="Закрити").click()
         expect(dialog).to_have_count(0)

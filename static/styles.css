@@ -5468,3 +5468,18 @@ html:has(.look-inspector[open]) { overflow: hidden; }
 }
 .look-inspector > div { padding-bottom: 6px; }
 .look-inspector > div:not(:has(.wardrobe-camera)) { padding-bottom: 56px; }
+
+.wardrobe-camera svg { display: block; margin: auto; pointer-events: none; }
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 540px) {
+  .look-inspector[open] {
+    width: min(92vw, 740px);
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 44px;
+    grid-template-rows: auto 1fr;
+  }
+  .look-inspector > div {
+    grid-column: 1; grid-row: 1 / 3;
+    width: 100%;
+  }
+  .look-inspector canvas { height: calc(92dvh - 90px); }
+  .look-inspector p { grid-column: 2 / -1; }
+}
