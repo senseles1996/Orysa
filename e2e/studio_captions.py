@@ -49,6 +49,43 @@ def check_studio(tmp, port):
         assert uk.input_value() == "[00:01-00:03] Привіт"
         assert video.evaluate("v => v.textTracks[0].activeCues[0]?.text") == "Привіт"
         en = page.locator("textarea[name=captions_en]")
+        writes = []
+        page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
+        picker = page.locator(".caption-panel input[type=file]")
+        review = page.locator(".caption-review")
+        note = page.locator(".caption-panel small[role=status]")
+
+        def choose(name, data):
+            picker.set_input_files({"name": name, "mimeType": "text/plain", "buffer": data})
+
+        en.fill("Keep this draft")
+        choose("bad.srt", b"1\n00:00:02,000 --> 00:00:01,000\nBad")
+        expect(note).to_contain_text("UTF-8")
+        expect(review).to_be_hidden()
+        choose("big.vtt", b"x" * 262145)
+        expect(note).to_contain_text("4000")
+        expect(en).to_have_value("Keep this draft")
+        source = (b"\xef\xbb\xbf1\r\n00:00:00,100 --> 00:00:01,800\r\nHello\r\nworld\r\n\r\n"
+                  b"2\r\n00:00:02,100 --> 00:00:02,400\r\nWelcome")
+        with page.expect_file_chooser() as chooser:
+            page.get_by_role("button", name="Імпорт SRT / VTT").click()
+        chooser.value.set_files({"name": "demo.srt", "mimeType": "text/plain", "buffer": source})
+        expect(review).to_be_visible()
+        expect(review.locator("strong")).to_contain_text("EN")
+        expect(review).to_contain_text("округлено")
+        page.keyboard.press("Escape")
+        expect(en).to_have_value("Keep this draft")
+        choose("demo.srt", source)
+        review.locator(".btn-primary").click()
+        expect(en).to_have_value("[00:00-00:02] Hello\nworld\n[00:02-00:03] Welcome")
+        expect(uk).to_have_value("[00:01-00:03] Привіт")
+        assert video.evaluate("v=>v.textTracks[0].cues.length") == 2
+        uk.fill("")
+        choose("uk.vtt", "WEBVTT\n\nNOTE test\n\ncue-a\n00:01.000 --> 00:03.000 align:start\nПривіт".encode())
+        expect(review.locator("strong")).to_contain_text("UA")
+        review.locator(".btn-primary").click()
+        expect(uk).to_have_value("[00:01-00:03] Привіт")
+        assert not writes
         en.fill("[00:02] Next\nline --> 2\n[00:00] Start")
         assert video.evaluate("v => v.textTracks[0].cues[0].text") == "Start"
         for field, lang in [(en, "en"), (uk, "uk")]:

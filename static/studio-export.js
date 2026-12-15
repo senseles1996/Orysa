@@ -8,6 +8,11 @@
     trimHint: "Виберіть кадр у відео. Кінець 0 означає до кінця відео.",
     badTrim: "Перевірте межі. Початок має бути у відео, а кінець — пізніше або 0.",
     cancelled: "Експорт скасовано.",
+    importFile: "Імпорт SRT / VTT", apply: "Додати", replace: "Замінити текст",
+    invalidFile: "Перевірте формат SRT або VTT, таймкоди й кодування UTF-8.",
+    tooLong: "Межі імпорту — 256 КБ, 4000 символів після перетворення та час до 99:59.",
+    rounded: "Час округлено до секунд. Мінімальна тривалість репліки — одна секунда.",
+    review: "Перевірте текст і час. Щоб опублікувати зміни, збережіть монтаж.",
     preview: "Перегляд субтитрів на оригіналі", time: "Час ",
     download: "Завантажити субтитри VTT", full: "Для таймкоду бракує місця в полі.",
     unreadable: "Відео не відтворюється. Субтитри можна редагувати й завантажувати.",
@@ -23,6 +28,11 @@
     trimHint: "Select a frame in the video. End 0 means the end of the video.",
     badTrim: "Start must be within the video. End must be later or 0.",
     cancelled: "Export cancelled.",
+    importFile: "Import SRT / VTT", apply: "Add", replace: "Replace text",
+    invalidFile: "Check the SRT or VTT format, timestamps and UTF-8 encoding.",
+    tooLong: "Import limits are 256 KB, 4000 converted characters and a maximum time of 99:59.",
+    rounded: "Times rounded to whole seconds. Each cue lasts at least one second.",
+    review: "Check the text and timing. Save the edit to publish your changes.",
     preview: "Caption preview on original video", time: "Time ",
     download: "Download VTT captions", full: "Not enough space for a timestamp.",
     unreadable: "Video unavailable. You can still edit and download captions.",
@@ -61,6 +71,40 @@
   const pad = n => String(n).padStart(2, "0");
   const clock = n => pad(Math.floor(n / 60)) + ":" + pad(Math.floor(n % 60));
   const stamp = n => pad(Math.floor(n / 3600)) + ":" + clock(n % 3600) + ".000";
+
+  // Import plain SRT/WebVTT cues into the studio's whole-second format.
+  function parseSubtitleFile(source, limit) {
+    const blocks = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim().split(/\n(?:[ \t]*\n)+/);
+    const vtt = /^WEBVTT(?:[ \t]|$)/.test(blocks[0].split("\n", 1)[0]);
+    if (vtt && blocks.shift().includes("-->")) throw new Error(T.invalidFile);
+    const seconds = token => {
+      const match = token.match(/^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/);
+      if (!match) throw new Error(T.invalidFile);
+      return Number(match[1] || 0) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4]) / 1000;
+    };
+    const cues = [];
+    let rounded = false;
+    for (const block of blocks) {
+      if (vtt && /^(NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(block.split("\n", 1)[0])) continue;
+      const lines = block.split("\n").map(line => line.trim());
+      if (!lines[0].includes("-->") && (vtt || /^\d+$/.test(lines[0]))) lines.shift();
+      const timing = lines.shift()?.match(/^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t]+.*)?$/);
+      if (!timing || !lines.length || lines.some((line, i) =>
+          !line || line.includes("-->") || (i && /^\[\d{1,2}:[0-5]\d/.test(line)))) {
+        throw new Error(T.invalidFile);
+      }
+      const start = seconds(timing[1]), end = seconds(timing[2]);
+      if (end <= start) throw new Error(T.invalidFile);
+      const from = Math.round(start), to = Math.max(from + 1, Math.round(end));
+      if (to >= 6000) throw new Error(T.tooLong);
+      rounded ||= start !== from || end !== to;
+      cues.push("[" + clock(from) + "-" + clock(to) + "] " + lines.join("\n"));
+    }
+    const text = cues.join("\n");
+    if (!text || /[\0\v\f\u001c-\u001e\u0085\u2028\u2029]/.test(text)) throw new Error(T.invalidFile);
+    if (text.length > limit) throw new Error(T.tooLong);
+    return {text, rounded};
+  }
 
   function setupTrim(video, form, panel) {
     const strip = document.createElement("div");
@@ -139,6 +183,63 @@
       field.setRangeText(value, start, end, "end");
       field.focus();
       field.dispatchEvent(new Event("input", {bubbles: true}));
+    });
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = ".vtt,.srt";
+    picker.hidden = true;
+    const load = action(T.importFile, () => picker.click());
+    const review = document.createElement("dialog");
+    review.className = "caption-review";
+    review.setAttribute("aria-label", T.importFile);
+    const heading = document.createElement("strong");
+    const message = document.createElement("p");
+    const preview = document.createElement("pre");
+    preview.tabIndex = 0;
+    preview.dir = "auto";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn-secondary";
+    cancel.textContent = T.cancel;
+    cancel.autofocus = true;
+    cancel.addEventListener("click", () => review.close());
+    const apply = document.createElement("button");
+    apply.type = "button";
+    apply.className = "btn btn-primary";
+    const actions = document.createElement("div");
+    actions.append(cancel, apply);
+    review.append(heading, message, preview, actions);
+    panel.append(picker, review);
+    let target;
+    review.addEventListener("close", () => { if (!review.open) preview.textContent = ""; });
+    picker.addEventListener("change", async () => {
+      const file = picker.files[0];
+      picker.value = "";
+      if (!file) return;
+      target = fields[active];
+      video.pause();
+      select(active);
+      load.disabled = true;
+      try {
+        if (file.size > 256 * 1024) throw new Error(T.tooLong);
+        const source = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer());
+        const result = parseSubtitleFile(source, target.maxLength);
+        heading.textContent = T.importFile + " · " + (target === fields[0] ? "UA" : "EN");
+        preview.textContent = result.text;
+        message.textContent = (result.rounded ? T.rounded + " " : "") + T.review;
+        apply.textContent = target.value ? T.replace : T.apply;
+        review.showModal();
+      } catch (error) {
+        note.textContent = error.message === T.tooLong ? T.tooLong : T.invalidFile;
+      } finally {
+        load.disabled = false;
+      }
+    });
+    apply.addEventListener("click", () => {
+      target.value = preview.textContent;
+      review.close();
+      target.dispatchEvent(new Event("input", {bubbles: true}));
+      target.focus();
     });
     const save = action("↓ VTT", () => {
       const lines = ["WEBVTT", ""];
