@@ -3224,7 +3224,12 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       clearTimeout(saveTimer);
       saveTimer = setTimeout(save, 140);
     }, {passive: true});
-    window.addEventListener("pagehide", save);
+    window.addEventListener("pagehide", () => {
+      drag = null;
+      blocked = false;
+      stop();
+      save();
+    });
 
     let drag, blocked = false, raf = 0;
     function stop() {
@@ -3234,6 +3239,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     }
     // Never consume vertical wheel events or browser zoom.
     rail.addEventListener("wheel", stop, {passive: true});
+    rail.addEventListener("keydown", stop);
+    rail.addEventListener("focusin", () => { if (!drag) stop(); });
     rail.addEventListener("dragstart", e => { if (drag) e.preventDefault(); });
     rail.addEventListener("pointerdown", e => {
       stop();
@@ -3254,7 +3261,12 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
         rail.classList.add("rail-dragging");
       }
       const dt = e.timeStamp - drag.t;
-      if (dt > 0) drag.speed = Math.max(-2, Math.min(2, (drag.prev - e.clientX) / dt));
+      if (dt > 0) {
+        // Filter mouse jitter over time rather than trusting the last pointer event.
+        const velocity = Math.max(-2, Math.min(2, (drag.prev - e.clientX) / dt));
+        const weight = velocity * drag.speed < 0 ? 1 : 1 - Math.exp(-dt / 32);
+        drag.speed += (velocity - drag.speed) * weight;
+      }
       drag.prev = e.clientX;
       drag.t = e.timeStamp;
       rail.scrollLeft = drag.left - dx;
@@ -3288,6 +3300,54 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       }
     }, true);
   });
+})();
+
+// Keep the same tabs on detail pages. Only exact destinations are current pages.
+(function () {
+  const nav = document.querySelector(".bottom-nav");
+  if (!nav) return;
+  const tab = path => nav.querySelector('a[href="' + path + '"]');
+  if (!tab("/avatar")) {
+    // Guest markup has two /login targets. Reuse translated header actions.
+    const logins = nav.querySelectorAll('a[href="/login"]');
+    const login = document.querySelector('.topbar .nav a[href="/login"]');
+    const register = document.querySelector('.topbar .nav a[href="/register"]');
+    const search = document.querySelector('.topbar .nav a[href="/search"]');
+    if (logins.length !== 2 || !login || !register || !search || !tab("/register")) return;
+    logins[1].lastElementChild.textContent = login.textContent;
+    const join = tab("/register");
+    join.setAttribute("aria-label", register.textContent);
+    join.lastElementChild.textContent = document.documentElement.lang === "uk"
+      ? "Реєстрація" : register.textContent;
+    join.querySelector("svg").innerHTML = '<path d="M12 5v14M5 12h14"/>';
+    const find = logins[0];
+    find.href = search.href;
+    find.removeAttribute("aria-current");
+    find.firstElementChild.replaceChildren(search.querySelector("svg").cloneNode(true));
+    find.lastElementChild.textContent = search.getAttribute("aria-label");
+    if (find.pathname === location.pathname) find.setAttribute("aria-current", "page");
+    nav.dataset.guest = "true";
+    return;
+  }
+  const path = location.pathname;
+  const active = nav.querySelector('a[aria-current="page"]');
+  if (!active) {
+    let target;
+    if (/^\/(messages|chats|calls)(\/|$)/.test(path)) target = tab("/messages");
+    else if (/^\/(photo3d|tryon|looks)(\/|$)/.test(path)) target = tab("/avatar");
+    else if (/^\/(people|profile)\//.test(path)) target = tab("/people");
+    else if (/^\/(watch|posts|tags)(\/|$)/.test(path)) target = tab("/");
+    target?.setAttribute("aria-current", "location");
+  } else if (active.href === location.href) {
+    active.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+          event.shiftKey || event.altKey || active.href !== location.href) return;
+      event.preventDefault();
+      if (!window.scrollY) return;
+      window.scrollTo({top:0, behavior:matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant" : "smooth"});
+    });
+  }
 })();
 
 /* Переходи між карткою та профілем за фактичним маршрутом. */
