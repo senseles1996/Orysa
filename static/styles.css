@@ -5419,3 +5419,12 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
 .studio-cover button:disabled { opacity: .55; cursor: default; }
 .studio-cover :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .studio-cover small { display: block; padding-bottom: 12px; }
+
+.look-results .look-count { min-width: 0; overflow-wrap: anywhere; }
+.look-results .look-reset { flex-shrink: 0; }
+.look-preview details .look-similar {
+  display: flex;
+  width: 100%;
+  margin: 4px 0 12px;
+  color: var(--link);
+}

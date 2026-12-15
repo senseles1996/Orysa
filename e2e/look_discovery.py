@@ -103,6 +103,32 @@ def check(port):
         page.locator('[data-testid="look-save"]').click()
         expect(cards).to_have_count(3)
         expect(page.locator(".look-preview h3").filter(has_text="Прогулянка")).to_be_visible()
+        assert friend.post_json("/avatar/save", {"avatar": {
+            "top": "shirt", "bottoms": "trousers", "shoes": "sneakers"}})[0] == 200
+        save(friend, "Діловий")
+        page.reload()
+        expect(cards).to_have_count(4)
+        different = cards.filter(has_text="Діловий")
+        expect(different.locator(".look-similar")).to_have_count(0)
+        source = cards.filter(has_text="Вечір у Києві")
+        source.locator("summary").click()
+        before = list(requests)
+        source.locator(".look-similar").press("Enter")
+        expect(cards).to_have_count(2)
+        expect(cards.filter(has_text="Вечір у Києві")).to_have_count(0)
+        expect(different).to_have_count(0)
+        expect(page.locator(".look-reset")).to_be_focused()
+        expect(page.locator(".look-count")).to_contain_text("Вечір у Києві")
+        search.fill("ранок")
+        expect(cards.locator("h3")).to_have_text("Мій ранок")
+        green.click()
+        expect(cards).to_have_count(1)
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator(".look-reset").click()
+        expect(cards).to_have_count(4)
+        assert requests == before
         assert not errors, errors
         browser.close()
 
