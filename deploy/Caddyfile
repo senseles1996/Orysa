@@ -1,6 +1,6 @@
 {$ORYSA_DOMAIN} {
 	encode gzip
-	reverse_proxy orysa:8000 orysa:8001 {
+	reverse_proxy orysa:8000 {
 		lb_policy least_conn
 		health_uri /health
 		health_interval 15s
@@ -12,4 +12,8 @@
 	request_body {
 		max_size 64MB
 	}
+}
+
+www.{$ORYSA_DOMAIN} {
+	redir https://{$ORYSA_DOMAIN}{uri} permanent
 }

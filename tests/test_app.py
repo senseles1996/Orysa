@@ -2145,12 +2145,17 @@ class SocialNetworkTest(unittest.TestCase):
         scheduled_id = json.loads(body)["id"]
         _, _, body = guest.request("GET", "/")
         self.assertNotIn("Майбутній допис", body)
-        # Час настав (симулюємо в базі) — автопублікація при читанні стрічки
+        # Час настав (симулюємо в базі). GET стрічки НЕ публікує:
+        # читання не пише в БД і не нараховує монети (аудит P1) —
+        # автопублікація відбувається на найближчому записі (POST).
         with sqlite3.connect(self.db_path) as conn:
             conn.execute("UPDATE posts SET publish_at = ? WHERE id = ?",
                          ((datetime.now(timezone.utc)
                            - timedelta(minutes=1)).isoformat(),
                           scheduled_id))
+        _, _, body = guest.request("GET", "/")
+        self.assertNotIn("Майбутній допис", body)
+        author.post_json("/posts", {"body": "Тригер запису"})
         _, _, body = guest.request("GET", "/")
         self.assertIn("Майбутній допис", body)
         # Закріплення: один у профілі, першим; повторне знімає

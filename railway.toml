@@ -1,7 +1,9 @@
-# Orysa на Railway — закрита бета (рішення Андрія 2026-12-14).
-# Деплой лише після оплати Андрієм; тут лише конфігурація як код.
-# У панелі Railway вручну: Volume на /data, змінні оточення з BETA.md,
-# публічний домен. PORT Railway підставляє сам — app.py його читає.
+# Orysa на Railway — жива закрита бета з 2026-12-15
+# (https://orysa-production.up.railway.app/). У панелі: Volume на
+# /data, змінні оточення з BETA.md, публічний домен. PORT Railway
+# підставляє сам — app.py його читає. Автодеплой: Actions збирає
+# образ, крок Railway-redeploy у docker.yml (потрібен секрет
+# RAILWAY_API_TOKEN; без нього — Redeploy вручну в панелі).
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
