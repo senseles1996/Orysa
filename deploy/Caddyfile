@@ -1,0 +1,15 @@
+{$ORYSA_DOMAIN} {
+	encode gzip
+	reverse_proxy orysa:8000 orysa:8001 {
+		lb_policy least_conn
+		health_uri /health
+		health_interval 15s
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	request_body {
+		max_size 64MB
+	}
+}

@@ -1,0 +1,41 @@
+# Orysa закрита бета: деплой лише після оплати сервера/домену Андрієм (BETA.md).
+# VPS + Docker + Caddy: автоматичний HTTPS, кілька воркерів за проксі.
+services:
+  orysa:
+    build: ..
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8000"
+      WORKERS: "2"
+      DATABASE_PATH: /data/social.db
+      UPLOAD_DIR: /data/uploads
+      COOKIE_SECURE: "1"
+      TRUST_PROXY: "1"
+      MAX_CONNECTIONS: "128"
+      REGISTRATION_MODE: "invite"
+      USER_MEDIA_QUOTA_MB: "250"
+      DISK_MIN_FREE_MB: "1024"
+    volumes:
+      - orysa-data:/data
+    expose:
+      - "8000"
+      - "8001"
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ORYSA_DOMAIN: ${ORYSA_DOMAIN:?вкажіть домен}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - orysa
+volumes:
+  orysa-data:
+  caddy-data:
+  caddy-config:

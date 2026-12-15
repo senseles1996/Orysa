@@ -1,0 +1,2674 @@
+"use strict";
+/* Orysa: інтерактивність стрічки + власний WebGL-рендер 3D-аватара.
+   Без зовнішніх бібліотек: модель збирається з примітивів (сфери, циліндри,
+   коробки, тори). Пізніше цей шар можна замінити на glTF-моделі. */
+
+/* Інтерфейсні рядки JS: uk — українська, інші мови — чесний en fallback
+   (як у calls.js; повні переклади 40 мов — вичитка носіями). */
+const T = (document.documentElement &&
+  document.documentElement.lang === "uk") ? {
+  requestError: "Помилка запиту",
+  unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
+  following: "Ви підписані", follow: "Підписатися",
+  joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
+  posterNote: "Ваш образ уже тут — 3D завантажується",
+  lockedItem: "Цієї речі ще немає у вашій колекції — вона відкривається " +
+    "з нагородних ящиків за активність.",
+  unsaved: "Є незбережені зміни.",
+  posterSaved: "Постер образу збережено 📸",
+  noVideoRecord: "Цей браузер не вміє записувати відео — спробуйте постер образу.",
+  noVideoSupport: "Цей браузер не підтримує запис відео — спробуйте постер образу.",
+  recordingLook: "Записуємо відео образу… 🎬",
+  lookReady: "Відео образу готове 🎬 Перегляньте й опублікуйте, якщо подобається.",
+  lookBody: "Мій образ ✨ #образ",
+  lookAlt: "Відео образу: 3D-аватар обертається",
+  lookPublished: "Відео образу опубліковано ✓",
+  lookPublishFailed: "Не вдалося опублікувати — відео можна завантажити файлом.",
+  avatarSaved: "Аватар збережено ✓ Тепер він у вашому профілі та стрічці.",
+  saveFailed: "Не вдалося зберегти: ",
+  crateOpened: "Ви відкрили: ", crateWear: "Вдягнути в гардеробі",
+  timeReminder: (m) => `Ви вже ${m} хв в Orysa. Може, перерва? Світ зачекає 🙂`,
+  close: "Закрити",
+  pushOff: "Вимкнути push", pushOn: "Увімкнути push",
+  pushNotConfigured: "push не налаштовано на сервері",
+  voiceRecorded: "🎙 Записано — натисніть «Надіслати голосове»",
+  voiceStop: "⏹ Зупинити запис",
+  voiceNoMic: "🎙 Немає доступу до мікрофона",
+  cameraTracked: "Камера працює локально, обличчя відстежується на пристрої.",
+  cameraManual: "Камера працює локально. Налаштуйте розмір і висоту вручну.",
+  cameraFailed: "Не вдалося увімкнути камеру. Перевірте дозвіл браузера.",
+  cameraOff: "Камеру вимкнено.",
+  photoLocal: "Фото відкрито лише на цьому пристрої. Налаштуйте річ і збережіть результат.",
+  incomingCall: "Вхідний дзвінок",
+  calling: (name, mode) => "📞 " + name + " дзвонить (" + mode + ") — відповісти",
+} : {
+  requestError: "Request error",
+  unsavePost: "Remove from saved", savePost: "Save post",
+  following: "Following", follow: "Follow",
+  joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
+  posterNote: "Your look is already here — 3D is loading",
+  lockedItem: "This item is not in your collection yet — it unlocks " +
+    "from reward crates for activity.",
+  unsaved: "You have unsaved changes.",
+  posterSaved: "Look poster saved 📸",
+  noVideoRecord: "This browser cannot record video — try the look poster.",
+  noVideoSupport: "This browser does not support video recording — try the look poster.",
+  recordingLook: "Recording your look video… 🎬",
+  lookReady: "Look video is ready 🎬 Preview and publish if you like it.",
+  lookBody: "My look ✨ #look",
+  lookAlt: "Look video: the 3D avatar rotates",
+  lookPublished: "Look video published ✓",
+  lookPublishFailed: "Could not publish — you can download the video file.",
+  avatarSaved: "Avatar saved ✓ It is now in your profile and feed.",
+  saveFailed: "Could not save: ",
+  crateOpened: "You opened: ", crateWear: "Wear it in the wardrobe",
+  timeReminder: (m) => `You have been in Orysa for ${m} min. Maybe a break? The world will wait 🙂`,
+  close: "Close",
+  pushOff: "Turn off push", pushOn: "Turn on push",
+  pushNotConfigured: "push is not configured on the server",
+  voiceRecorded: "🎙 Recorded — tap “Send voice message”",
+  voiceStop: "⏹ Stop recording",
+  voiceNoMic: "🎙 No microphone access",
+  cameraTracked: "The camera works locally; your face is tracked on the device.",
+  cameraManual: "The camera works locally. Adjust size and height manually.",
+  cameraFailed: "Could not turn on the camera. Check browser permission.",
+  cameraOff: "Camera is off.",
+  photoLocal: "The photo is open only on this device. Adjust the item and save the result.",
+  incomingCall: "Incoming call",
+  calling: (name, mode) => "📞 " + name + " is calling (" + mode + ") — answer",
+};
+
+/* Динамічні значення оформлення без inline style (CSP style-src 'self'
+   їх блокує): сервер віддає data-*, тут застосовуємо через CSSOM. */
+document.querySelectorAll("[data-hue]").forEach((el) => {
+  el.style.setProperty("--hue", el.dataset.hue);
+});
+document.querySelectorAll("[data-pct]").forEach((el) => {
+  el.style.width = `${Math.max(0, Math.min(100, Number(el.dataset.pct) || 0))}%`;
+});
+document.querySelectorAll("[data-depth]").forEach((el) => {
+  el.style.marginInlineStart = `${(Number(el.dataset.depth) || 0) * 1.5}rem`;
+});
+document.querySelectorAll("[data-swatch]").forEach((el) => {
+  el.style.setProperty("--swatch", el.dataset.swatch);
+});
+
+const csrfToken = () => {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  return meta ? meta.getAttribute("content") : "";
+};
+
+async function postJson(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "X-Requested-With": "fetch",
+      "X-CSRF-Token": csrfToken(),
+    },
+    body: JSON.stringify(body || {}),
+  });
+  let data = {};
+  try { data = await response.json(); } catch (e) { /* порожня відповідь */ }
+  if (!response.ok) throw new Error(data.error || T.requestError);
+  return data;
+}
+
+/* Захист від подвійного дотику: другий клік під час запиту не
+   перемикає стан назад і не плодить паралельні запити. aria-disabled
+   замість disabled — фокус клавіатури не губиться. */
+async function guarded(button, fn) {
+  if (button.dataset.busy) return;
+  button.dataset.busy = "1";
+  button.setAttribute("aria-disabled", "true");
+  try { await fn(); } finally {
+    delete button.dataset.busy;
+    button.removeAttribute("aria-disabled");
+  }
+}
+
+
+
+/* Вступ/вихід зі спільноти без перезавантаження. */
+(document.addEventListener ? document.addEventListener.bind(document) : () => {})("submit", (event) => {
+  const form = event.target.closest('form[action^="/groups/"]');
+  if (!form || !window.fetch) return;
+  const action = form.getAttribute("action") || "";
+  if (!/\/(join|leave)$/.test(action) || form.dataset.busy) return;
+  event.preventDefault();
+  form.dataset.busy = "1";
+  const button = form.querySelector('button[type="submit"]');
+  if (button) button.setAttribute("aria-disabled", "true");
+  postJson(action)
+    .then((data) => {
+      if (!button) return;
+      button.classList.remove("pop"); void button.offsetWidth;
+      button.classList.add("pop");
+      if (data.requested) {
+        button.textContent = T.joinRequested;
+        button.disabled = true;
+      } else if (data.member) {
+        form.setAttribute("action", action.replace(/\/join$/, "/leave"));
+        button.textContent = T.leaveGroup;
+        button.className = "btn btn-secondary";
+      } else {
+        form.setAttribute("action", action.replace(/\/leave$/, "/join"));
+        button.textContent = T.joinGroup;
+        button.className = "btn btn-primary";
+      }
+    })
+    .catch((e) => alert(e.message))
+    .finally(() => {
+      delete form.dataset.busy;
+      if (button && !button.disabled) button.removeAttribute("aria-disabled");
+    });
+});
+
+/* Коментарі без перезавантаження: жива поява, текст лише textContent. */
+(document.addEventListener ? document.addEventListener.bind(document) : () => {})("submit", (event) => {
+  const form = event.target.closest(".comment-form");
+  if (!form || !window.fetch) return;
+  event.preventDefault();
+  const input = form.querySelector('input[name="body"]');
+  const button = form.querySelector('button[type="submit"]');
+  const body = (input.value || "").trim();
+  if (!body || form.dataset.busy) return;
+  form.dataset.busy = "1";
+  if (button) button.setAttribute("aria-disabled", "true");
+  const parent = form.querySelector('input[name="parent_id"]');
+  postJson(form.getAttribute("action"),
+           { body, parent_id: parent ? parent.value : "" })
+    .then((data) => {
+      input.value = "";
+      const card = form.closest(".post, .card") || document;
+      let list = card.querySelector(".comments");
+      if (!list) {
+        list = document.createElement("div");
+        list.className = "comments";
+        form.before(list);
+      }
+      const empty = list.querySelector(":scope > .muted");
+      if (empty) empty.remove();
+      const node = document.createElement("div");
+      node.className = "comment comment-new";
+      if (data.parent_id) node.dataset.depth = "1";
+      const wrap = document.createElement("div");
+      wrap.className = "comment-body";
+      const author = document.createElement("a");
+      author.className = "author-name";
+      author.href = "/profile/" + encodeURIComponent(data.username || "");
+      author.textContent = data.display_name || data.username || "";
+      const meta = document.createElement("span");
+      meta.className = "muted";
+      meta.textContent = " @" + (data.username || "");
+      const text = document.createElement("p");
+      text.dir = "auto";
+      text.textContent = data.body || body;
+      wrap.append(author, meta, text);
+      node.appendChild(wrap);
+      list.appendChild(node);
+      node.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    })
+    .catch((e) => alert(e.message))
+    .finally(() => {
+      delete form.dataset.busy;
+      if (button) button.removeAttribute("aria-disabled");
+      input.focus();
+    });
+});
+
+/* ---------- Лайки, підписки, підтвердження, лічильник символів ---------- */
+
+(document.addEventListener ? document.addEventListener.bind(document) : () => {})("click", (event) => {
+  const button = event.target.closest("[data-like]");
+  if (!button) return;
+  guarded(button, async () => {
+    try {
+      const data = await postJson(`/posts/${button.dataset.like}/like`);
+      button.classList.toggle("liked", data.liked);
+      button.setAttribute("aria-pressed", data.liked ? "true" : "false");
+      if (data.liked) {
+        button.classList.remove("pop");
+        void button.offsetWidth; // перезапуск анімації
+        button.classList.add("pop");
+        const burst = document.createElement("span");
+        burst.className = "heart-burst";
+        burst.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20.5C7 16.5 3.5 13.2 3.5 9.6 3.5 6.9 5.6 5 8 5c1.7 0 3.2.9 4 2.2C12.8 5.9 14.3 5 16 5c2.4 0 4.5 1.9 4.5 4.6 0 3.6-3.5 6.9-8.5 10.9Z"/></svg>';
+        burst.setAttribute("aria-hidden", "true");
+        button.appendChild(burst);
+        setTimeout(() => burst.remove(), 850);
+      }
+      button.querySelector("[data-like-count]").textContent = data.like_count;
+    } catch (e) { alert(e.message); }
+  });
+});
+
+(document.addEventListener ? document.addEventListener.bind(document) : () => {})("click", (event) => {
+  const button = event.target.closest("[data-reaction]");
+  if (!button) return;
+  guarded(button, async () => {
+    try {
+      const data = await postJson(
+        `/posts/${button.dataset.reaction}/reactions`,
+        { emoji: button.dataset.emoji });
+      const bar = button.closest(".reaction-bar");
+      bar.querySelectorAll("[data-reaction]").forEach((btn) => {
+        const mine = data.mine === btn.dataset.emoji;
+        btn.classList.toggle("mine", mine);
+        btn.setAttribute("aria-pressed", mine ? "true" : "false");
+        const count = data.counts[btn.dataset.emoji] || 0;
+        btn.querySelector("[data-reaction-count]").textContent =
+          count ? String(count) : "";
+      });
+      button.classList.remove("pop");
+      void button.offsetWidth;
+      button.classList.add("pop");
+    } catch (e) { alert(e.message); }
+  });
+});
+
+(document.addEventListener ? document.addEventListener.bind(document) : () => {})("click", (event) => {
+  const button = event.target.closest("[data-bookmark]");
+  if (!button) return;
+  guarded(button, async () => {
+    try {
+      const data = await postJson(`/posts/${button.dataset.bookmark}/bookmark`);
+      button.setAttribute("aria-pressed", data.saved ? "true" : "false");
+      button.setAttribute("aria-label",
+        data.saved ? T.unsavePost : T.savePost);
+      button.classList.toggle("saved", data.saved);
+    } catch (e) { alert(e.message); }
+  });
+});
+
+(document.addEventListener ? document.addEventListener.bind(document) : () => {})("click", (event) => {
+  const button = event.target.closest("[data-follow]");
+  if (!button) return;
+  guarded(button, async () => {
+    try {
+      const data = await postJson(`/users/${encodeURIComponent(button.dataset.follow)}/follow`);
+      button.dataset.following = data.following ? "1" : "0";
+      button.textContent = data.following ? T.following : T.follow;
+      button.className = data.following ? "btn btn-secondary" : "btn btn-primary";
+      const counter = document.querySelector("[data-follower-count]");
+      if (counter && typeof data.follower_count === "number") {
+        counter.textContent = data.follower_count;
+      }
+    } catch (e) { alert(e.message); }
+  });
+});
+
+document.querySelectorAll("form[data-confirm]").forEach((form) => {
+  form.addEventListener("submit", (event) => {
+    if (!confirm(form.dataset.confirm)) event.preventDefault();
+  });
+});
+
+document.querySelectorAll("textarea[data-counter]").forEach((area) => {
+  const counter = document.getElementById(area.dataset.counter);
+  if (!counter) return;
+  const update = () => { counter.textContent = `${area.value.length} / ${area.maxLength}`; };
+  area.addEventListener("input", update);
+  update();
+});
+
+/* Попередній перегляд фото перед публікацією */
+document.querySelectorAll("input[data-image-preview]").forEach((input) => {
+  const preview = document.getElementById(input.dataset.imagePreview);
+  if (!preview) return;
+  let previewUrl = null;
+  input.addEventListener("change", () => {
+    const file = input.files && input.files[0];
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+    if (!file) { preview.hidden = true; preview.removeAttribute("src"); return; }
+    previewUrl = URL.createObjectURL(file);
+    const url = previewUrl;
+    preview.onload = () => {
+      URL.revokeObjectURL(url);
+      if (previewUrl === url) previewUrl = null;
+    };
+    preview.onerror = () => {
+      URL.revokeObjectURL(url);
+      if (previewUrl === url) previewUrl = null;
+      preview.hidden = true;
+      preview.removeAttribute("src");
+    };
+    preview.src = url;
+    preview.hidden = false;
+  });
+});
+
+/* ============================ 3D-аватар ============================ */
+
+function hexRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+function shade(hex, factor) {
+  return hexRgb(hex).map((v) => Math.min(1, v * factor));
+}
+
+/* Матриці 4x4 (column-major, як у WebGL) */
+const M = {
+  identity: () => [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
+  multiply(a, b) {
+    const out = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++)
+      for (let r = 0; r < 4; r++)
+        for (let k = 0; k < 4; k++) out[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    return out;
+  },
+  translate: (x, y, z) => [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1],
+  scale: (x, y, z) => [x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1],
+  rotX(a) { const c = Math.cos(a), s = Math.sin(a);
+    return [1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]; },
+  rotY(a) { const c = Math.cos(a), s = Math.sin(a);
+    return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]; },
+  rotZ(a) { const c = Math.cos(a), s = Math.sin(a);
+    return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]; },
+  perspective(fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    return [f / aspect,0,0,0, 0,f,0,0, 0,0,(far + near) * nf,-1, 0,0,2 * far * near * nf,0];
+  },
+  apply(m, v) {
+    return [
+      m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
+      m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
+      m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14],
+    ];
+  },
+  applyDir(m, v) {
+    const out = [
+      m[0] * v[0] + m[4] * v[1] + m[8] * v[2],
+      m[1] * v[0] + m[5] * v[1] + m[9] * v[2],
+      m[2] * v[0] + m[6] * v[1] + m[10] * v[2],
+    ];
+    const len = Math.hypot(out[0], out[1], out[2]) || 1;
+    return out.map((x) => x / len);
+  },
+};
+
+/* Збирач геометрії: трикутники з позиціями, нормалями та кольорами */
+class Geometry {
+  constructor() { this.pos = []; this.norm = []; this.col = []; }
+  triangle(a, b, c, na, nb, nc, color, matrix) {
+    for (const [p, n] of [[a, na], [b, nb], [c, nc]]) {
+      this.pos.push(...M.apply(matrix, p));
+      this.norm.push(...M.applyDir(matrix, n));
+      this.col.push(...color);
+    }
+  }
+  quad(a, b, c, d, n, color, matrix) { // a-b-c-d проти годинникової
+    this.triangle(a, b, c, n, n, n, color, matrix);
+    this.triangle(a, c, d, n, n, n, color, matrix);
+  }
+  matrix(o) {
+    let m = M.translate(o.x || 0, o.y || 0, o.z || 0);
+    if (o.rz) m = M.multiply(m, M.rotZ(o.rz));
+    if (o.ry) m = M.multiply(m, M.rotY(o.ry));
+    if (o.rx) m = M.multiply(m, M.rotX(o.rx));
+    if (o.sx || o.sy || o.sz) m = M.multiply(m, M.scale(o.sx || 1, o.sy || 1, o.sz || 1));
+    return m;
+  }
+  box(w, h, d, color, o = {}) {
+    const m = this.matrix(o), x = w / 2, y = h / 2, z = d / 2;
+    const faces = [
+      { n: [0,0,1],  q: [[-x,-y,z],[x,-y,z],[x,y,z],[-x,y,z]] },
+      { n: [0,0,-1], q: [[x,-y,-z],[-x,-y,-z],[-x,y,-z],[x,y,-z]] },
+      { n: [1,0,0],  q: [[x,-y,z],[x,-y,-z],[x,y,-z],[x,y,z]] },
+      { n: [-1,0,0], q: [[-x,-y,-z],[-x,-y,z],[-x,y,z],[-x,y,-z]] },
+      { n: [0,1,0],  q: [[-x,y,z],[x,y,z],[x,y,-z],[-x,y,-z]] },
+      { n: [0,-1,0], q: [[-x,-y,-z],[x,-y,-z],[x,-y,z],[-x,-y,z]] },
+    ];
+    for (const f of faces) this.quad(...f.q, f.n, color, m);
+  }
+  cylinder(rTop, rBottom, h, color, o = {}, segments = 20) {
+    const m = this.matrix(o), y = h / 2;
+    for (let i = 0; i < segments; i++) {
+      const a1 = (i / segments) * Math.PI * 2, a2 = ((i + 1) / segments) * Math.PI * 2;
+      const p = (r, a, yy) => [r * Math.cos(a), yy, r * Math.sin(a)];
+      const n1 = [Math.cos(a1), 0, Math.sin(a1)], n2 = [Math.cos(a2), 0, Math.sin(a2)];
+      const b1 = p(rBottom, a1, -y), b2 = p(rBottom, a2, -y);
+      const t1 = p(rTop, a1, y), t2 = p(rTop, a2, y);
+      this.triangle(b1, b2, t2, n1, n2, n2, color, m);
+      this.triangle(b1, t2, t1, n1, n2, n1, color, m);
+      // кришки
+      this.triangle([0, y, 0], t1, t2, [0,1,0], [0,1,0], [0,1,0], color, m);
+      this.triangle([0, -y, 0], b2, b1, [0,-1,0], [0,-1,0], [0,-1,0], color, m);
+    }
+  }
+  sphere(r, color, o = {}, latSeg = 16, lonSeg = 22) {
+    const m = this.matrix(o);
+    const point = (lat, lon) => {
+      const phi = (lat / latSeg) * Math.PI, theta = (lon / lonSeg) * Math.PI * 2;
+      return [r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi),
+              r * Math.sin(phi) * Math.sin(theta)];
+    };
+    for (let lat = 0; lat < latSeg; lat++) {
+      for (let lon = 0; lon < lonSeg; lon++) {
+        const a = point(lat, lon), b = point(lat, lon + 1);
+        const c = point(lat + 1, lon + 1), d = point(lat + 1, lon);
+        const n = (p) => { const l = Math.hypot(...p) || 1; return p.map((v) => v / l); };
+        this.triangle(a, d, c, n(a), n(d), n(c), color, m);
+        this.triangle(a, c, b, n(a), n(c), n(b), color, m);
+      }
+    }
+  }
+  torus(radius, tube, color, o = {}, seg = 28, tubeSeg = 10) {
+    const m = this.matrix(o);
+    const point = (i, j) => {
+      const a = (i / seg) * Math.PI * 2, b = (j / tubeSeg) * Math.PI * 2;
+      const ring = radius + tube * Math.cos(b);
+      return { p: [ring * Math.cos(a), ring * Math.sin(a), tube * Math.sin(b)],
+               n: [Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a), Math.sin(b)] };
+    };
+    for (let i = 0; i < seg; i++) {
+      for (let j = 0; j < tubeSeg; j++) {
+        const a = point(i, j), b = point(i + 1, j), c = point(i + 1, j + 1), d = point(i, j + 1);
+        this.triangle(a.p, b.p, c.p, a.n, b.n, c.n, color, m);
+        this.triangle(a.p, c.p, d.p, a.n, c.n, d.n, color, m);
+      }
+    }
+  }
+}
+
+/* Побудова фігури аватара з конфігурації гардероба */
+function buildAvatar(cfg, time) {
+  const g = new Geometry();
+  const skin = hexRgb(cfg.skin_tone);
+  const hair = hexRgb(cfg.hair_color);
+  const top = hexRgb(cfg.top_color);
+  const topDark = shade(cfg.top_color, 0.78);
+  const bottom = hexRgb(cfg.bottom_color);
+  const bottomDark = shade(cfg.bottom_color, 0.8);
+  const shoe = hexRgb(cfg.shoe_color);
+  const accent = hexRgb(cfg.accessory_color);
+  const swing = Math.sin(time * 1.6) * 0.05; // легке «дихання»/гойдання рук
+
+  // Кімната/сцена: подіум і декорації
+  const scenes = {
+    studio: { podium: [0.86, 0.90, 0.98], accent: [0.72, 0.78, 0.90] },
+    sunset: { podium: [0.98, 0.72, 0.45], accent: [0.85, 0.45, 0.35] },
+    forest: { podium: [0.45, 0.72, 0.45], accent: [0.25, 0.5, 0.3] },
+    neon: { podium: [0.2, 0.15, 0.4], accent: [0.9, 0.25, 0.85] },
+    space: { podium: [0.12, 0.14, 0.3], accent: [0.55, 0.75, 1] },
+  };
+  if (!scenes[cfg.scene] && cfg.scene) {
+    let h = 0; for (const ch of cfg.scene) h = (h * 31 + ch.charCodeAt(0)) % 360;
+    const hsl = (l) => { const s2 = .55, l2 = l / 100, c2 = (1 - Math.abs(2 * l2 - 1)) * s2,
+      x = c2 * (1 - Math.abs((h / 60) % 2 - 1)), m = l2 - c2 / 2;
+      const rgb = h < 60 ? [c2, x, 0] : h < 120 ? [x, c2, 0] : h < 180 ? [0, c2, x]
+        : h < 240 ? [0, x, c2] : h < 300 ? [x, 0, c2] : [c2, 0, x];
+      return rgb.map((v) => v + m); };
+    scenes[cfg.scene] = { podium: hsl(62), accent: hsl(45) };
+  }
+  const scene = scenes[cfg.scene] || scenes.studio;
+  g.cylinder(1.05, 1.12, 0.07, scene.podium, { y: -0.035 });
+  g.cylinder(0.62, 0.62, 0.012, scene.accent, { y: 0.006, sx: 1, sz: 0.72 });
+  if (cfg.scene === "sunset") {
+    g.sphere(0.42, [1, 0.62, 0.25], { x: -1.15, y: 2.6, z: -1.2 });
+  } else if (cfg.scene === "forest") {
+    for (const x of [-1.2, 1.25]) {
+      g.cylinder(0.07, 0.09, 0.7, [0.4, 0.28, 0.18], { x, y: 0.35, z: -0.7 });
+      g.sphere(0.42, [0.22, 0.55, 0.3], { x, y: 1.05, z: -0.7, sy: 1.25 });
+    }
+  } else if (cfg.scene === "neon") {
+    g.torus(1.05, 0.035, [0.25, 0.85, 1], { y: 1.9, z: -0.85 });
+    g.torus(1.05, 0.03, [0.95, 0.3, 0.9], { y: 0.12, rx: Math.PI / 2 });
+  } else if (cfg.scene === "space") {
+    g.sphere(0.34, [0.65, 0.8, 1], { x: 1.2, y: 2.9, z: -1.1 });
+    g.torus(0.5, 0.045, [0.85, 0.75, 0.45], { x: 1.2, y: 2.9, z: -1.1, rx: 1.2 });
+    for (const [x, y] of [[-1.2, 3.2], [-0.8, 2.4], [0.9, 1.6], [-1.3, 1.4]]) {
+      g.sphere(0.045, [1, 1, 1], { x, y, z: -1.2 });
+    }
+  }
+
+  // Взуття
+  for (const side of [-1, 1]) {
+    const x = side * 0.22;
+    if (cfg.shoes === "boots") {
+      g.box(0.34, 0.44, 0.52, shoe, { x, y: 0.24, z: 0.05 });
+      g.box(0.37, 0.09, 0.58, shade(cfg.shoe_color, 0.65), { x, y: 0.045, z: 0.06 });
+    } else if (cfg.shoes === "sandals") {
+      g.box(0.3, 0.12, 0.5, skin, { x, y: 0.1, z: 0.05 });
+      g.box(0.34, 0.06, 0.56, shoe, { x, y: 0.03, z: 0.05 });
+      g.box(0.32, 0.05, 0.1, shoe, { x, y: 0.18, z: 0.12 });
+      g.box(0.32, 0.05, 0.1, shoe, { x, y: 0.18, z: -0.08 });
+    } else if (cfg.shoes === "shoes") {
+      g.box(0.32, 0.16, 0.56, shoe, { x, y: 0.13, z: 0.06 });
+      g.box(0.3, 0.12, 0.14, shoe, { x, y: 0.06, z: -0.18 });
+      g.box(0.34, 0.05, 0.58, shade(cfg.shoe_color, 0.6), { x, y: 0.025, z: 0.06 });
+    } else if (cfg.shoes === "platform") {
+      g.box(0.36, 0.18, 0.6, shoe, { x, y: 0.3, z: 0.06 });
+      g.box(0.39, 0.22, 0.64, shade(cfg.shoe_color, 0.7), { x, y: 0.11, z: 0.06 });
+      g.box(0.32, 0.05, 0.22, [0.97, 0.97, 0.97], { x, y: 0.41, z: 0.08 });
+    } else { // sneakers
+      g.box(0.34, 0.2, 0.58, shoe, { x, y: 0.15, z: 0.06 });
+      g.box(0.37, 0.09, 0.62, [0.97, 0.97, 0.97], { x, y: 0.045, z: 0.06 });
+      g.box(0.3, 0.05, 0.2, shade(cfg.shoe_color, 0.75), { x, y: 0.26, z: 0.08 });
+    }
+  }
+
+  // Ноги / низ
+  for (const side of [-1, 1]) {
+    const x = side * 0.22;
+    if (cfg.bottoms === "shorts") {
+      g.cylinder(0.2, 0.21, 0.55, bottom, { x, y: 1.08 });
+      g.cylinder(0.145, 0.125, 0.78, skin, { x, y: 0.55 });
+    } else if (cfg.bottoms === "skirt") {
+      g.cylinder(0.145, 0.125, 1.05, skin, { x, y: 0.68 });
+    } else {
+      g.cylinder(0.19, 0.155, 1.18, bottom, { x, y: 0.79 });
+      if (cfg.bottoms === "jeans") {
+        g.cylinder(0.165, 0.165, 0.09, bottomDark, { x, y: 0.26 }); // манжета
+      }
+    }
+  }
+  if (cfg.bottoms === "skirt") {
+    g.cylinder(0.44, 0.7, 0.68, bottom, { y: 1.14, sz: 0.82 });
+    g.cylinder(0.46, 0.46, 0.1, bottomDark, { y: 1.46, sz: 0.82 }); // пояс
+  } else {
+    g.cylinder(0.47, 0.45, 0.34, bottom, { y: 1.36, sz: 0.78 }); // стегна/пояс
+    g.box(0.5, 0.07, 0.06, bottomDark, { y: 1.5, z: 0.34 });      // ремінь спереду
+  }
+
+  if (cfg.bottoms === "cargo") {
+    for (const side of [-1, 1]) {
+      g.box(0.1, 0.34, 0.3, bottomDark, { x: side * 0.42, y: 0.92 });
+      g.box(0.11, 0.08, 0.32, bottom, { x: side * 0.42, y: 1.1 });
+    }
+  }
+
+  // Торс (верхній одяг)
+  g.cylinder(0.5, 0.43, 0.98, top, { y: 1.94, sz: 0.74 });
+  g.sphere(0.5, top, { y: 2.4, sy: 0.55, sz: 0.74 }); // плечі
+  if (cfg.top === "jacket") {
+    g.box(0.22, 0.9, 0.06, [0.96, 0.96, 0.96], { y: 1.94, z: 0.35 }); // футболка під курткою
+    g.box(0.05, 0.9, 0.03, topDark, { x: -0.13, y: 1.94, z: 0.38 });
+    g.box(0.05, 0.9, 0.03, topDark, { x: 0.13, y: 1.94, z: 0.38 });
+    g.box(0.2, 0.14, 0.04, topDark, { x: -0.3, y: 1.62, z: 0.33 });   // кишені
+    g.box(0.2, 0.14, 0.04, topDark, { x: 0.3, y: 1.62, z: 0.33 });
+  } else if (cfg.top === "blazer") {
+    g.box(0.2, 0.88, 0.06, [0.96, 0.96, 0.96], { y: 1.94, z: 0.35 });
+    g.box(0.16, 0.5, 0.04, topDark, { x: -0.2, y: 2.18, z: 0.37, rz: 0.35 });
+    g.box(0.16, 0.5, 0.04, topDark, { x: 0.2, y: 2.18, z: 0.37, rz: -0.35 });
+    g.sphere(0.04, [0.85, 0.7, 0.3], { y: 1.78, z: 0.39 });
+    g.box(0.16, 0.05, 0.03, [0.96, 0.96, 0.96], { x: -0.3, y: 2.2, z: 0.36 });
+  } else if (cfg.top === "hoodie") {
+    g.box(0.44, 0.26, 0.07, topDark, { y: 1.66, z: 0.34 });           // кишеня-кенгуру
+    g.sphere(0.34, topDark, { y: 2.52, z: -0.3, sy: 0.8, sz: 0.7 });  // капюшон ззаду
+    g.cylinder(0.025, 0.025, 0.3, [0.95, 0.95, 0.95], { x: -0.1, y: 2.24, z: 0.38, rz: 0.12 });
+    g.cylinder(0.025, 0.025, 0.3, [0.95, 0.95, 0.95], { x: 0.1, y: 2.24, z: 0.38, rz: -0.12 });
+  } else if (cfg.top === "shirt") {
+    for (let i = 0; i < 4; i++) {
+      g.sphere(0.035, [0.98, 0.98, 0.98], { y: 2.26 - i * 0.24, z: 0.38 });
+    }
+    g.box(0.34, 0.1, 0.05, topDark, { y: 2.46, z: 0.3, rx: 0.5 });    // комірець
+    g.box(0.18, 0.16, 0.04, topDark, { x: -0.26, y: 2.12, z: 0.34 }); // нагрудні кишені
+    g.box(0.18, 0.16, 0.04, topDark, { x: 0.26, y: 2.12, z: 0.34 });
+  } else if (cfg.top === "sweater") {
+    g.cylinder(0.24, 0.26, 0.18, topDark, { y: 2.5 });                 // висока горловина
+    g.cylinder(0.45, 0.45, 0.12, topDark, { y: 1.5, sz: 0.76 });      // резинка низу
+  } else { // tshirt
+    g.torus(0.2, 0.045, topDark, { y: 2.46, rx: Math.PI / 2 });       // виріз горловини
+  }
+
+  // Руки й поза/анімація
+  const pose = cfg.pose || "idle";
+  const armAngles = (side) => {
+    if (pose === "wave" && side === 1) {
+      return [2.75 + Math.sin(time * 6) * 0.28, 0.35];
+    }
+    if (pose === "dance" || pose.startsWith("dance_")) {
+      return [1.0 + Math.sin(time * 4.2 + (side > 0 ? 0 : Math.PI)) * 0.6,
+              Math.sin(time * 4.2) * 0.5];
+    }
+    if (pose === "hero") return [0.85, -1.85];
+    if (pose === "jump") return [2.9 + Math.sin(time * 5) * 0.15, 0.2];
+    if (pose === "bow") return [0.5, -0.4];
+    return [0.16 + swing, 0.08];
+  };
+  for (const side of [-1, 1]) {
+    const [angle, bend] = armAngles(side);
+    const shoulder = [side * 0.55, 2.34];
+    const dir = (a) => [side * Math.sin(a), -Math.cos(a)];
+    const upperDir = dir(angle);
+    const elbow = [shoulder[0] + upperDir[0] * 0.52,
+                   shoulder[1] + upperDir[1] * 0.52];
+    const foreAngle = angle + bend;
+    const foreDir = dir(foreAngle);
+    const hand = [elbow[0] + foreDir[0] * 0.55, elbow[1] + foreDir[1] * 0.55];
+    const sleeveColor = top;
+    const forearmColor = cfg.top === "tshirt" ? skin : top;
+    g.cylinder(0.155, 0.14, 0.52, sleeveColor, {
+      x: (shoulder[0] + elbow[0]) / 2, y: (shoulder[1] + elbow[1]) / 2,
+      rz: Math.PI + side * angle });
+    g.cylinder(0.125, 0.11, 0.55, forearmColor, {
+      x: (elbow[0] + hand[0]) / 2, y: (elbow[1] + hand[1]) / 2,
+      rz: Math.PI + side * foreAngle });
+    g.sphere(0.13, skin, { x: hand[0], y: hand[1], sy: 1.15 }); // долоня
+    if (cfg.accessory === "watch" && side === -1) {
+      const wrist = [elbow[0] + foreDir[0] * 0.42, elbow[1] + foreDir[1] * 0.42];
+      g.torus(0.13, 0.035, accent,
+              { x: wrist[0], y: wrist[1], rx: Math.PI / 2, rz: side * foreAngle });
+      g.box(0.13, 0.13, 0.05, [0.1, 0.1, 0.12],
+            { x: wrist[0], y: wrist[1] + 0.1, z: 0.08 });
+    }
+  }
+
+  // Шия й голова
+  g.cylinder(0.16, 0.18, 0.3, shade(cfg.skin_tone, 0.92), { y: 2.56 });
+  g.sphere(0.43, skin, { y: 3.02, sy: 1.08 });
+  for (const side of [-1, 1]) {
+    g.sphere(0.09, skin, { x: side * 0.43, y: 3.02, sz: 0.6 });        // вуха
+    g.sphere(0.055, [0.12, 0.1, 0.1], { x: side * 0.16, y: 3.08, z: 0.4 }); // очі
+    g.box(0.13, 0.03, 0.03, hair, { x: side * 0.16, y: 3.22, z: 0.41, rz: -side * 0.12 }); // брови
+    g.sphere(0.07, [0.96, 0.62, 0.58], { x: side * 0.27, y: 2.92, z: 0.36, sz: 0.35 }); // рум'янець
+  }
+  g.sphere(0.06, shade(cfg.skin_tone, 0.9), { y: 2.98, z: 0.44 });     // ніс
+  g.box(0.14, 0.035, 0.03, [0.72, 0.36, 0.34], { y: 2.82, z: 0.41 });  // рот
+
+  // Волосся
+  if (cfg.hair_style === "short") {
+    g.sphere(0.455, hair, { y: 3.2, z: -0.1, sy: 0.92 });
+  } else if (cfg.hair_style === "long") {
+    g.sphere(0.455, hair, { y: 3.2, z: -0.1, sy: 0.92 });
+    g.box(0.8, 1.35, 0.24, hair, { y: 2.5, z: -0.36 });
+    g.box(0.18, 0.95, 0.2, hair, { x: -0.44, y: 2.72, z: 0.05 });
+    g.box(0.18, 0.95, 0.2, hair, { x: 0.44, y: 2.72, z: 0.05 });
+  } else if (cfg.hair_style === "bun") {
+    g.sphere(0.455, hair, { y: 3.2, z: -0.1, sy: 0.92 });
+    g.sphere(0.21, hair, { y: 3.52, z: -0.2 });
+  } else if (cfg.hair_style === "buzz") {
+    g.sphere(0.44, hair, { y: 3.16, z: -0.08, sy: 0.95 });
+  } else if (cfg.hair_style === "ponytail") {
+    g.sphere(0.455, hair, { y: 3.2, z: -0.1, sy: 0.92 });
+    g.cylinder(0.11, 0.07, 0.95, hair, { y: 2.95, z: -0.48, rx: 0.18 });
+    g.sphere(0.09, accent, { y: 3.42, z: -0.4 });
+  } else if (cfg.hair_style === "mohawk") {
+    for (let i = 0; i < 6; i++) {
+      const z = 0.3 - i * 0.13;
+      const h = 0.42 - Math.abs(i - 2.5) * 0.05;
+      g.box(0.11, h, 0.14, hair, { y: 3.38 + h / 4, z, rx: (i - 2.5) * 0.16 });
+    }
+  }
+
+  // Аксесуари
+  if (cfg.accessory === "glasses" || cfg.accessory === "sunglasses") {
+    const dark = cfg.accessory === "sunglasses";
+    for (const side of [-1, 1]) {
+      if (dark) {
+        g.box(0.26, 0.19, 0.05, [0.08, 0.08, 0.1], { x: side * 0.17, y: 3.08, z: 0.43 });
+      } else {
+        g.torus(0.115, 0.02, accent, { x: side * 0.17, y: 3.08, z: 0.43 });
+      }
+      g.box(0.04, 0.04, 0.42, dark ? [0.08, 0.08, 0.1] : accent,
+            { x: side * 0.42, y: 3.14, z: 0.2 }); // дужки
+    }
+    g.box(0.12, 0.035, 0.04, dark ? [0.08, 0.08, 0.1] : accent, { y: 3.12, z: 0.44 });
+  } else if (cfg.accessory === "cap") {
+    g.sphere(0.48, accent, { y: 3.24, z: -0.04, sy: 0.82 });
+    g.cylinder(0.3, 0.34, 0.05, shade(cfg.accessory_color, 0.85),
+               { y: 3.2, z: 0.52, sx: 1.15, sz: 1.25 }); // козирок
+    g.sphere(0.06, shade(cfg.accessory_color, 0.8), { y: 3.62, z: -0.04 });
+  } else if (cfg.accessory === "backpack") {
+    g.box(0.72, 0.95, 0.34, accent, { y: 2.0, z: -0.52 });
+    g.box(0.56, 0.4, 0.1, shade(cfg.accessory_color, 0.75), { y: 1.78, z: -0.72 });
+    g.box(0.6, 0.12, 0.36, shade(cfg.accessory_color, 0.85), { y: 2.5, z: -0.52 });
+    for (const side of [-1, 1]) {
+      g.box(0.11, 0.72, 0.05, shade(cfg.accessory_color, 0.8),
+            { x: side * 0.3, y: 2.12, z: 0.36, rz: side * 0.08 }); // лямки
+    }
+  } else if (cfg.accessory === "headphones") {
+    g.torus(0.48, 0.05, accent, { y: 3.04 });
+    for (const side of [-1, 1]) {
+      g.cylinder(0.17, 0.17, 0.13, accent, { x: side * 0.46, y: 3.02, rz: Math.PI / 2 });
+      g.cylinder(0.12, 0.12, 0.15, shade(cfg.accessory_color, 0.65),
+                 { x: side * 0.46, y: 3.02, rz: Math.PI / 2 });
+    }
+  }
+  return g;
+}
+
+/* Експорт аватара у glTF 2.0: та сама геометрія, що й на екрані,
+   з кольорами вершин. Це міст до реалістичних glTF-моделей у майбутньому:
+   формат, конвеєр і місця інтеграції вже готові. */
+function avatarToGltf(cfg) {
+  const geo = buildAvatar(cfg, 0);
+  const positions = new Float32Array(geo.pos);
+  const normals = new Float32Array(geo.norm);
+  const colors = new Float32Array(geo.col);
+  const byteLength = positions.byteLength + normals.byteLength + colors.byteLength;
+  const buffer = new ArrayBuffer(byteLength);
+  const view = new Uint8Array(buffer);
+  view.set(new Uint8Array(positions.buffer), 0);
+  view.set(new Uint8Array(normals.buffer), positions.byteLength);
+  view.set(new Uint8Array(colors.buffer),
+           positions.byteLength + normals.byteLength);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < view.length; i += chunk) {
+    binary += String.fromCharCode(...view.subarray(i, i + chunk));
+  }
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i++) {
+    const axis = i % 3;
+    if (positions[i] < min[axis]) min[axis] = positions[i];
+    if (positions[i] > max[axis]) max[axis] = positions[i];
+  }
+  const count = positions.length / 3;
+  return {
+    asset: { version: "2.0", generator: "Orysa avatar exporter" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, name: "Orysa avatar" }],
+    meshes: [{ name: "avatar", primitives: [{
+      attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 },
+      material: 0, mode: 4,
+    }] }],
+    materials: [{ name: "avatar-material",
+                  pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1],
+                                          metallicFactor: 0, roughnessFactor: 0.85 } }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count, type: "VEC3", min, max },
+      { bufferView: 1, componentType: 5126, count, type: "VEC3" },
+      { bufferView: 2, componentType: 5126, count, type: "VEC3" },
+    ],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: positions.byteLength },
+      { buffer: 0, byteOffset: positions.byteLength,
+        byteLength: normals.byteLength },
+      { buffer: 0, byteOffset: positions.byteLength + normals.byteLength,
+        byteLength: colors.byteLength },
+    ],
+    buffers: [{ byteLength,
+                uri: "data:application/octet-stream;base64," + btoa(binary) }],
+    extras: { orysaAvatarConfig: cfg },
+  };
+}
+
+function makeAvatarPoster(canvas, config) {
+  const parent = canvas.parentElement;
+  if (!parent) return null;
+  const stage = document.createElement("span");
+  stage.className = "avatar-stage";
+  parent.insertBefore(stage, canvas);
+  stage.appendChild(canvas);
+  const poster = document.createElement("span");
+  poster.className = "avatar-poster";
+  poster.setAttribute("aria-hidden", "true");
+  // Лише hex-кольори в innerHTML: брудний конфіг не стане розміткою.
+  const safeColor = (value, fallback) =>
+    /^#[0-9a-fA-F]{6}$/.test(value || "") ? value : fallback;
+  void safeColor; void config;
+  poster.innerHTML =
+    '<svg viewBox="0 0 120 120" role="img">' +
+    '<defs><linearGradient id="poster-dawn" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/>' +
+    '<stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs>' +
+    '<circle cx="60" cy="60" r="42" fill="none" stroke="url(#poster-dawn)" stroke-width="7"/>' +
+    '<circle cx="93" cy="31" r="9" fill="#FF9E7A"/></svg>' +
+    '<span class="poster-title">Orysa 3D</span>' +
+    '<span class="poster-note">' + T.posterNote + '</span>';
+  stage.insertBefore(poster, canvas);
+  return poster;
+}
+
+/* Постер реальної людини всюди (аудит №73 P0.1): міні-аватари й watch
+   показують рендер того самого 3D-образу, що й профіль, а не мультяшного
+   чоловічка. Рендер — один офскрін на унікальний образ, результат
+   кешується в localStorage; фолбек — кільце світанку з ініціалами. */
+const POSTER_FIELDS = ["body", "hair_style", "hair_color", "skin_tone",
+  "top", "top_color", "bottoms", "bottom_color", "shoes", "shoe_color",
+  "accessory", "accessory_color",
+  "face_width", "face_length", "jaw_width"];
+const posterSig = (cfg, framing) =>
+  framing + ":" + POSTER_FIELDS.map((f) => cfg[f] || "").join("|");
+function paintPosterFallback(canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width, h = canvas.height;
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, "#2A2138"); grad.addColorStop(0.6, "#4A2E4D");
+  grad.addColorStop(1, "#8A4A3A");
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.30;
+  const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+  ring.addColorStop(0, "#8B6FF0"); ring.addColorStop(0.55, "#E86AA8");
+  ring.addColorStop(1, "#FF9E7A");
+  ctx.strokeStyle = ring; ctx.lineWidth = Math.max(3, r * 0.14);
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = "#FF9E7A";
+  ctx.beginPath();
+  ctx.arc(cx + r * 0.78, cy - r * 0.78, r * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  const initials = (canvas.dataset.initials || "").trim();
+  if (initials) {
+    ctx.fillStyle = "#F7F3EE";
+    ctx.font = `600 ${Math.round(r * 0.52)}px -apple-system, "Segoe UI", sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(initials.toUpperCase(), cx, cy + r * 0.04);
+  }
+}
+function paintPosterImage(canvas, img) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width, h = canvas.height;
+  const scale = Math.max(w / img.width, h / img.height);
+  const dw = img.width * scale, dh = img.height * scale;
+  ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  canvas.classList.add("poster-ready");
+}
+const assetV = (() => {
+  const tag = document.querySelector('script[src*="/static/app.js?v="]');
+  return tag ? tag.src.split("?v=")[1] : "";
+})();
+const versioned = (path) => assetV ? `${path}?v=${assetV}` : path;
+let posterChunk = null;
+const loadPosterChunk = () => {
+  if (!posterChunk) {
+    posterChunk = new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = versioned("/static/avatar3d.js");
+      el.onload = resolve; el.onerror = reject;
+      document.head.appendChild(el);
+    }).catch((e) => { posterChunk = null; throw e; });
+  }
+  return posterChunk;
+};
+async function renderPosterDataUrl(cfg, framing) {
+  await loadPosterChunk();
+  const off = document.createElement("canvas");
+  off.width = 720; off.height = 840;
+  const viewer = await window.OrysaAvatar3D.mountAvatar3D(off, {
+    ...cfg, pose: "idle", scene: "studio", poster: true,
+    framing: framing === "face" ? "face" : undefined,
+  });
+  try {
+    await new Promise((r) => requestAnimationFrame(
+      () => requestAnimationFrame(r)));
+    viewer.renderer.render(viewer.scene, viewer.camera);
+    const out = document.createElement("canvas");
+    if (framing === "face") { out.width = 240; out.height = 240; }
+    else { out.width = 720; out.height = 840; }
+    const ctx = out.getContext("2d");
+    const grad = ctx.createLinearGradient(0, 0, out.width, out.height);
+    grad.addColorStop(0, "#241C33"); grad.addColorStop(0.55, "#3D2745");
+    grad.addColorStop(1, "#6E3B34");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, out.width, out.height);
+    // Світанкове світло за людиною — та сама сцена, що в профілі.
+    const glow = ctx.createRadialGradient(
+      out.width * 0.72, out.height * 0.3, 8,
+      out.width * 0.72, out.height * 0.3, out.width * 0.75);
+    glow.addColorStop(0, "rgba(255,158,122,.5)");
+    glow.addColorStop(1, "rgba(255,158,122,0)");
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, out.width, out.height);
+    const scale = Math.max(out.width / off.width, out.height / off.height);
+    const dw = off.width * scale, dh = off.height * scale;
+    ctx.drawImage(off, (out.width - dw) / 2, (out.height - dh) / 2, dw, dh);
+    return out.toDataURL("image/jpeg", 0.86);
+  } finally {
+    if (viewer.stop) viewer.stop();
+  }
+}
+// Версія кешу постерів: піднімати, коли якість рендера аватара
+// змінюється, інакше люди вічно бачать старий постер.
+const POSTER_CACHE = "orysa-poster-v3:";
+const posterCacheGet = (sig) => {
+  try { return localStorage.getItem(POSTER_CACHE + sig); }
+  catch (e) { return null; }
+};
+const posterCacheSet = (sig, url) => {
+  try {
+    localStorage.setItem(POSTER_CACHE + sig, url);
+  } catch (e) {
+    // Квота: чистимо старі постери й пробуємо ще раз один раз.
+    try {
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith("orysa-poster-"))
+        .forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem(POSTER_CACHE + sig, url);
+    } catch (e2) { /* кеш — лише оптимізація */ }
+  }
+};
+const posterQueue = [];
+let posterBusy = false;
+async function drainPosterQueue() {
+  if (posterBusy) return;
+  posterBusy = true;
+  while (posterQueue.length) {
+    const job = posterQueue.shift();
+    try {
+      const url = await renderPosterDataUrl(job.cfg, job.framing);
+      posterCacheSet(job.sig, url);
+      const img = new Image();
+      img.onload = () => job.canvases.forEach((c) => paintPosterImage(c, img));
+      img.src = url;
+    } catch (e) { /* лишається кільце-і-ініціали */ }
+  }
+  posterBusy = false;
+}
+function initPosters() {
+  const groups = new Map();
+  const collect = (selector, framing) => {
+    document.querySelectorAll(selector).forEach((canvas) => {
+      if (canvas.dataset.posterInit) return;
+      canvas.dataset.posterInit = "1";
+      let cfg;
+      try { cfg = JSON.parse(canvas.dataset.avatarMini
+        || canvas.dataset.avatarPoster); } catch (e) { return; }
+      paintPosterFallback(canvas);
+      const sig = posterSig(cfg, framing);
+      if (!groups.has(sig)) groups.set(sig, { cfg, framing, sig, canvases: [] });
+      groups.get(sig).canvases.push(canvas);
+    });
+  };
+  // Великі картки (Discover/Live) — першими в черзі, міні — після.
+  collect("canvas[data-avatar-poster]", "body");
+  collect("canvas[data-avatar-mini]", "face");
+  const saveData = navigator.connection && navigator.connection.saveData;
+  const pendingMiniJobs = [];
+  groups.forEach((job) => {
+    const cached = posterCacheGet(job.sig);
+    if (!cached && job.framing === "body") {
+      // Кешоване обличчя того самого образу — миттєвий кадр людини,
+      // поки рендериться повний постер (не величезна літера-ініціал).
+      const face = posterCacheGet(posterSig(job.cfg, "face"));
+      if (face) {
+        const img = new Image();
+        img.onload = () => job.canvases.forEach((c) => paintPosterImage(c, img));
+        img.src = face;
+      }
+    }
+    if (cached) {
+      const img = new Image();
+      img.onload = () => job.canvases.forEach((c) => paintPosterImage(c, img));
+      img.src = cached;
+    } else if (!saveData && job.framing === "body"
+               && posterQueue.length < 24) {
+      posterQueue.push(job);
+    } else if (!saveData && job.framing === "face") {
+      // Міні-постер рендеримо лише біля екрана: інакше перший візит
+      // тягне 3D-чанк заради аватара внизу стрічки.
+      pendingMiniJobs.push(job);
+    }
+  });
+  if (pendingMiniJobs.length) {
+    const enqueueMini = (job) => {
+      if (posterQueue.length < 24) {
+        posterQueue.push(job);
+        if (!posterBusy) drainPosterQueue();
+      }
+    };
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((e) => {
+          if (!e.isIntersecting) return;
+          io.unobserve(e.target);
+          const job = pendingMiniJobs.find(
+            (j) => j.canvases.includes(e.target));
+          if (job) enqueueMini(job);
+        });
+      }, { rootMargin: "300px" });
+      pendingMiniJobs.forEach((job) => io.observe(job.canvases[0]));
+    } else {
+      pendingMiniJobs.forEach(enqueueMini);
+    }
+  }
+  if (posterQueue.length) {
+    // Великі картки Discover/Live — головний контент екрана: їхній
+    // постер людини не чекає idle (інакше перший кадр — ініціал).
+    // Міні-аватари, як і раніше, рендеряться після idle.
+    if (posterQueue.some((job) => job.framing === "body")) {
+      queueMicrotask(() => drainPosterQueue());
+    } else if ("requestIdleCallback" in window) {
+      requestIdleCallback(() => drainPosterQueue(), { timeout: 2500 });
+    } else {
+      setTimeout(drainPosterQueue, 600);
+    }
+  }
+}
+initPosters();
+
+/* Форма обличчя з фото: вершинні морфи голови — static/face-morphs.js
+   (window.OrysaApplyFaceShape), підвантажується разом із 3D-чанком. */
+
+/* 3D-переглядачі (профіль) та редактор гардероба */
+let editorViewer = null;
+let editorConfig = null;
+let heroChunk = null;
+const initHeroAvatar = (canvas, cfg) => {
+  // Реальна людина (MakeHuman CC0) через three.js лінивим чанком;
+  // постер — миттєвий перший кадр, примітив — фолбек при помилці.
+  const poster = makeAvatarPoster(canvas, cfg);
+  if (!heroChunk) {
+    // Морфи обличчя потрібні лише разом із 3D-людиною: обидва чанки
+    // ліниво й паралельно, звичайні сторінки їх не тягнуть.
+    const loadScript = (src) => new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src; s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+    heroChunk = Promise.all([
+      loadScript(versioned("/static/avatar3d.js")),
+      window.OrysaApplyFaceShape
+        ? Promise.resolve() : loadScript(versioned("/static/face-morphs.js")),
+    ]);
+  }
+  heroChunk
+    .then(() => window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
+    .then((viewer) => {
+      if (poster) poster.classList.add("poster-hidden");
+      window.OrysaApplyFaceShape(viewer, cfg);
+      if (viewer.setConfig && !viewer._faceShapeWrapped) {
+        viewer._faceShapeWrapped = true;
+        const origSet = viewer.setConfig.bind(viewer);
+        viewer.setConfig = (next) => Promise.resolve(origSet(next))
+          .then(() => window.OrysaApplyFaceShape(viewer, next))
+          .catch(() => { /* старий образ лишається, сторінка робоча */ });
+      }
+      if (canvas.dataset.avatarEditor && viewer && viewer.setConfig) {
+        editorViewer = viewer;
+        // Застосовуємо зміни, які людина встигла зробити під час
+        // завантаження моделі, а не лише початкову конфігурацію.
+        viewer.setConfig({ ...(editorConfig || cfg) });
+      }
+    })
+    .catch(() => {
+      // Невдалий чанк не кешуємо назавжди: наступний геройський
+      // аватар спробує ще раз, а тут лишається постер.
+      heroChunk = null;
+    });
+};
+const initAvatarCanvas = (canvas) => {
+  try {
+    const cfg = JSON.parse(canvas.getAttribute("data-avatar-3d"));
+    if (canvas.dataset.avatarHero) {
+      if (canvas.dataset.avatarEditor) {
+        editorConfig = { ...cfg };
+        // До готовності 3D зміни лише накопичуються в editorConfig;
+        // initHeroAvatar застосує їх одразу після mount.
+        editorViewer = { setConfig() {} };
+        bindWardrobeEditor();
+      }
+      initHeroAvatar(canvas, cfg);
+      return;
+    }
+    // Не-hero canvas: постер реальної людини, без примітивного WebGL.
+    makeAvatarPoster(canvas, cfg);
+  } catch (e) { /* WebGL недоступний — сторінка лишається робочою */ }
+};
+// Лінива ініціалізація: у вертикальній стрічці багато canvas, а WebGL-
+// контекстів браузер дає обмежено — створюємо лише видимі.
+const avatarCanvases = document.querySelectorAll("canvas[data-avatar-3d]");
+// Підказка «перетягніть» зникає після першого жесту — екран чистіший.
+avatarCanvases.forEach((canvas) => {
+  const hideHint = () => document.querySelectorAll(".avatar-hint")
+    .forEach((hint) => hint.classList.add("hint-gone"));
+  canvas.addEventListener("pointerdown", hideHint, { once: true });
+  canvas.addEventListener("keydown", hideHint, { once: true });
+});
+if ("IntersectionObserver" in window) {
+  const lazy = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        lazy.unobserve(entry.target);
+        initAvatarCanvas(entry.target);
+      }
+    });
+  }, { rootMargin: "200px" });
+  avatarCanvases.forEach((canvas, i) => {
+    // Перший/редакторський аватар — герой екрана: ініціалізуємо одразу,
+    // не чекаючи IntersectionObserver (headless його може не дати).
+    if (i === 0 || canvas.dataset.avatarEditor) initAvatarCanvas(canvas);
+    else lazy.observe(canvas);
+  });
+} else {
+  avatarCanvases.forEach(initAvatarCanvas);
+}
+
+/* Базові 3D-речі маркетплейсу: ліниво, лише видимі, рух — у чанку. */
+const itemCanvases = document.querySelectorAll("canvas[data-item-3d]");
+if (itemCanvases.length) {
+  let itemChunk = null;
+  const initItem = (canvas) => {
+    if (!itemChunk) {
+      itemChunk = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = versioned("/static/avatar3d.js");
+        s.onload = resolve; s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+    itemChunk
+      .then(() => window.OrysaAvatar3D.mountItem3D(
+        canvas, JSON.parse(canvas.getAttribute("data-item-3d"))))
+      .catch(() => { canvas.classList.add("basic3d-failed"); });
+  };
+  if (navigator.connection?.saveData) {
+    // Save-Data: 3D лише за тапом, трафік людини поважаємо.
+    itemCanvases.forEach((canvas) => {
+      canvas.classList.add("basic3d-tap");
+      canvas.addEventListener("click", () => initItem(canvas),
+        { once: true });
+    });
+  } else if ("IntersectionObserver" in window) {
+    const lazyItems = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          lazyItems.unobserve(entry.target);
+          initItem(entry.target);
+        }
+      });
+    }, { rootMargin: "160px" });
+    itemCanvases.forEach((canvas) => lazyItems.observe(canvas));
+  } else {
+    itemCanvases.forEach(initItem);
+  }
+}
+
+/* Вертикальна стрічка: стрілки клавіатури гортають слайди */
+const watchFeed = document.querySelector(".watch-feed");
+if (watchFeed) {
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (/INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+    event.preventDefault();
+    watchFeed.scrollBy({
+      top: (event.key === "ArrowDown" ? 1 : -1) * watchFeed.clientHeight,
+      behavior: "smooth",
+    });
+  });
+  // Жести watch (№78): подвійний тап по центру — лайк, по краях —
+  // ±10 с відео, утримання — 2× до відпускання. Клавіатурний шлях
+  // лишається кнопками рейла.
+  let lastTap = 0, holdTimer = 0, heldVideo = null;
+  watchFeed.addEventListener("pointerdown", (e) => {
+    const slide = e.target.closest(".slide");
+    const video = slide && slide.querySelector("video");
+    if (!video) return;
+    holdTimer = setTimeout(() => {
+      heldVideo = video; video.playbackRate = 2;
+    }, 450);
+  });
+  const endHold = () => {
+    clearTimeout(holdTimer);
+    if (heldVideo) { heldVideo.playbackRate = 1; heldVideo = null; }
+  };
+  watchFeed.addEventListener("pointerup", endHold);
+  watchFeed.addEventListener("pointercancel", endHold);
+  watchFeed.addEventListener("dblclick", (e) => {
+    if (e.target.closest("a, button, .slide-rail, .slide-info")) return;
+    const slide = e.target.closest(".slide");
+    if (!slide) return;
+    const rect = slide.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const video = slide.querySelector("video");
+    if (video && (x < 0.3 || x > 0.7)) {
+      video.currentTime = Math.max(0,
+        video.currentTime + (x < 0.3 ? -10 : 10));
+      return;
+    }
+    const like = slide.querySelector("[data-like]");
+    if (like && like.getAttribute("aria-pressed") !== "true") like.click();
+  });
+}
+
+function bindWardrobeEditor() {
+  if (!editorViewer || !editorConfig || bindWardrobeEditor.bound) return;
+  bindWardrobeEditor.bound = true;
+  document.querySelectorAll("[data-avatar-field]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const status = document.getElementById("avatar-status");
+      if (button.dataset.locked === "1") {
+        if (status) {
+          status.textContent = T.lockedItem;
+        }
+        return;
+      }
+      const field = button.dataset.avatarField;
+      editorConfig[field] = button.dataset.avatarValue;
+      document.querySelectorAll(`[data-avatar-field="${field}"]`)
+        .forEach((b) => {
+          b.classList.toggle("selected", b === button);
+          b.setAttribute("aria-pressed", b === button ? "true" : "false");
+        });
+      editorViewer.setConfig({ ...editorConfig });
+      if (status) status.textContent = T.unsaved;
+    });
+  });
+  const gltfButton = document.getElementById("avatar-gltf");
+  if (gltfButton) {
+    gltfButton.addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(avatarToGltf(editorConfig))],
+                            { type: "model/gltf+json" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "orysa-avatar.gltf";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+  }
+  const posterButton = document.getElementById("avatar-poster");
+  if (posterButton) {
+    posterButton.addEventListener("click", () => {
+      // Фотосесія аватара: вертикальний постер 1080×1920 для інших
+      // мереж — світанковий фон, людина по центру, маленьке кільце
+      // образу. Все на пристрої, нічого не надсилається.
+      const status = document.getElementById("avatar-status");
+      const source = document.querySelector("canvas[data-avatar-editor]");
+      if (!source) return;
+      if (editorViewer && editorViewer.renderer && editorViewer.scene) {
+        editorViewer.renderer.render(editorViewer.scene,
+                                     editorViewer.camera);
+      }
+      const out = document.createElement("canvas");
+      out.width = 1080; out.height = 1920;
+      const ctx = out.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 0, 1920);
+      grad.addColorStop(0, "#241b3a");
+      grad.addColorStop(0.55, "#4a2b4d");
+      grad.addColorStop(1, "#12101A");
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, 1080, 1920);
+      const glow = ctx.createRadialGradient(540, 760, 60, 540, 760, 720);
+      glow.addColorStop(0, "rgba(255,158,122,0.55)");
+      glow.addColorStop(1, "rgba(255,158,122,0)");
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, 1080, 1920);
+      const scale = Math.min(980 / source.width, 1500 / source.height);
+      const w = source.width * scale, h = source.height * scale;
+      try {
+        ctx.drawImage(source, (1080 - w) / 2, 190 + (1500 - h) / 2, w, h);
+      } catch (e) { /* постер лишиться фоном із кільцем */ }
+      ctx.strokeStyle = "#FF9E7A"; ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(540, 1760, 54, Math.PI * 0.25, Math.PI * 1.95);
+      ctx.stroke();
+      ctx.fillStyle = "#FF9E7A";
+      ctx.beginPath(); ctx.arc(540 + 54 * Math.cos(Math.PI * 0.12),
+        1760 + 54 * Math.sin(Math.PI * 0.12), 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#FAF6F0";
+      ctx.font = "600 64px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("orysa", 540, 1888);
+      out.toBlob((blob) => {
+        if (!blob) return;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "orysa-look-poster.png";
+        link.click();
+        URL.revokeObjectURL(link.href);
+        if (status) status.textContent = T.posterSaved;
+      }, "image/png");
+    });
+  }
+  const lookVideoButton = document.getElementById("look-video");
+  if (lookVideoButton) {
+    let lookVideoBlob = null;
+    lookVideoButton.addEventListener("click", () => {
+      // Відео образу: 5 секунд вертикального відео — світанковий фон,
+      // людина обертається на 360°. Запис лише на пристрої
+      // (canvas.captureStream + MediaRecorder); публікація — окремий
+      // свідомий дотик користувача.
+      const status = document.getElementById("avatar-status");
+      const source = document.querySelector("canvas[data-avatar-editor]");
+      if (!source || !source.captureStream ||
+          typeof MediaRecorder === "undefined") {
+        if (status) status.textContent =
+          T.noVideoRecord;
+        return;
+      }
+      const out = document.createElement("canvas");
+      out.width = 720; out.height = 1280;
+      const ctx = out.getContext("2d");
+      const mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8",
+                    "video/webm", "video/mp4"]
+        .find((m) => MediaRecorder.isTypeSupported(m));
+      if (!mime) {
+        if (status) status.textContent =
+          T.noVideoSupport;
+        return;
+      }
+      const stream = out.captureStream(30);
+      const recorder = new MediaRecorder(stream,
+        { mimeType: mime, videoBitsPerSecond: 2500000 });
+      const chunks = [];
+      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      const reduced = typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const duration = reduced ? 3000 : 5000;
+      const started = performance.now();
+      lookVideoButton.disabled = true;
+      if (status) status.textContent = T.recordingLook;
+      if (editorViewer && editorViewer.spin) editorViewer.spin(duration - 600);
+      function drawFrame(now) {
+        const grad = ctx.createLinearGradient(0, 0, 0, 1280);
+        grad.addColorStop(0, "#241b3a");
+        grad.addColorStop(0.55, "#4a2b4d");
+        grad.addColorStop(1, "#12101A");
+        ctx.fillStyle = grad; ctx.fillRect(0, 0, 720, 1280);
+        const glow = ctx.createRadialGradient(360, 520, 40, 360, 520, 520);
+        glow.addColorStop(0, "rgba(255,158,122,0.55)");
+        glow.addColorStop(1, "rgba(255,158,122,0)");
+        ctx.fillStyle = glow; ctx.fillRect(0, 0, 720, 1280);
+        if (editorViewer && editorViewer.renderer && editorViewer.scene) {
+          editorViewer.renderer.render(editorViewer.scene,
+                                       editorViewer.camera);
+        }
+        const scale = Math.min(660 / source.width, 1020 / source.height);
+        const w = source.width * scale, h = source.height * scale;
+        try {
+          ctx.drawImage(source, (720 - w) / 2, 90 + (1020 - h) / 2, w, h);
+        } catch (e) { /* кадр лишиться фоном із кільцем */ }
+        ctx.strokeStyle = "#FF9E7A"; ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(360, 1170, 38, Math.PI * 0.25, Math.PI * 1.95);
+        ctx.stroke();
+        ctx.fillStyle = "#FAF6F0";
+        ctx.font = "600 44px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("orysa", 360, 1252);
+        if (now - started < duration) requestAnimationFrame(drawFrame);
+        else recorder.stop();
+      }
+      recorder.onstop = () => {
+        lookVideoBlob = new Blob(chunks, { type: mime.split(";")[0] });
+        const url = URL.createObjectURL(lookVideoBlob);
+        const box = document.getElementById("look-video-box");
+        const preview = document.getElementById("look-video-preview");
+        const download = document.getElementById("look-video-download");
+        if (preview) preview.src = url;
+        if (download) {
+          download.href = url;
+          download.download = mime.startsWith("video/mp4")
+            ? "orysa-look.mp4" : "orysa-look.webm";
+        }
+        if (box) box.hidden = false;
+        lookVideoButton.disabled = false;
+        if (status) status.textContent =
+          T.lookReady;
+      };
+      recorder.start(250);
+      requestAnimationFrame(drawFrame);
+    });
+    const publishButton = document.getElementById("look-video-publish");
+    if (publishButton) {
+      publishButton.addEventListener("click", async () => {
+        const status = document.getElementById("avatar-status");
+        if (!lookVideoBlob) return;
+        publishButton.disabled = true;
+        try {
+          const form = new FormData();
+          const ext = lookVideoBlob.type === "video/mp4" ? "mp4" : "webm";
+          form.append("image", lookVideoBlob, `orysa-look.${ext}`);
+          form.append("body", T.lookBody);
+          form.append("image_alt", T.lookAlt);
+          const meta = document.querySelector('meta[name="csrf-token"]');
+          if (meta) form.append("csrf_token", meta.content);
+          const response = await fetch("/posts", {
+            method: "POST", body: form,
+            headers: { Accept: "application/json" },
+          });
+          if (!response.ok) throw new Error(String(response.status));
+          if (status) status.textContent = T.lookPublished;
+        } catch (e) {
+          if (status) status.textContent =
+            T.lookPublishFailed;
+        } finally {
+          publishButton.disabled = false;
+        }
+      });
+    }
+  }
+  const saveButton = document.getElementById("avatar-save");
+  if (saveButton) {
+    saveButton.addEventListener("click", async () => {
+      const status = document.getElementById("avatar-status");
+      saveButton.disabled = true;
+      try {
+        await postJson("/avatar/save", { avatar: editorConfig });
+        if (status) status.textContent = T.avatarSaved;
+      } catch (e) {
+        if (status) status.textContent = T.saveFailed + e.message;
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+  }
+}
+
+/* Відкриття нагородного ящика */
+const crateForm = document.getElementById("crate-open-form");
+if (crateForm) {
+  crateForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = document.getElementById("crate-open");
+    const result = document.getElementById("crate-result");
+    const emoji = document.querySelector(".crate-visual");
+    button.disabled = true;
+    if (emoji) emoji.classList.add("crate-shaking");
+    try {
+      const data = await postJson("/crates/open");
+      const reward = data.reward;
+      if (emoji) {
+        emoji.classList.remove("crate-shaking");
+        emoji.classList.add("crate-opened");
+      }
+      if (result) {
+        const rarity = ["common", "rare", "epic", "legendary", "mythic"]
+          .includes(reward.rarity) ? reward.rarity : "common";
+        result.innerHTML =
+          T.crateOpened + `<strong></strong> ` +
+          `<span class="rarity-tag rarity-${rarity}"></span> ` +
+          `<a href="/avatar">${T.crateWear}</a>`;
+        result.querySelector("strong").textContent = reward.label;
+        result.querySelector(".rarity-tag").textContent = reward.rarity_label;
+        result.classList.add("crate-reveal");
+      }
+      setTimeout(() => window.location.reload(), 2600);
+    } catch (e) {
+      if (emoji) emoji.classList.remove("crate-shaking");
+      if (result) result.textContent = e.message;
+      button.disabled = false;
+    }
+  });
+}
+
+/* Нагадування про час у застосунку (налаштування користувача) */
+const reminderMeta = document.querySelector('meta[name="time-reminder"]');
+if (reminderMeta) {
+  const minutes = parseInt(reminderMeta.getAttribute("content"), 10);
+  if (minutes > 0) {
+    setTimeout(() => {
+      const toast = document.createElement("div");
+      toast.className = "time-toast";
+      toast.setAttribute("role", "status");
+      toast.textContent =
+        T.timeReminder(minutes);
+      const close = document.createElement("button");
+      close.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+      close.setAttribute("aria-label", T.close);
+      close.addEventListener("click", () => toast.remove());
+      toast.appendChild(close);
+      document.body.appendChild(toast);
+    }, minutes * 60 * 1000);
+  }
+}
+
+/* PWA: офлайн-оболонка */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
+
+/* HLS: нативна підтримка (Safari/iOS) — плейлист, інші — MP4 як є. */
+(() => {
+  // Плейлист тягнемо лише біля екрана: 10-20 HLS-запитів на старті
+  // Watch/стрічки — трафік і декодери в нікуди.
+  const attach = (video) => {
+    if (!video.canPlayType("application/vnd.apple.mpegurl")) return;
+    const fallback = video.getAttribute("src");
+    video.addEventListener("error", () => {
+      if (fallback && video.src !== fallback) video.src = fallback;
+    }, { once: true });
+    video.src = video.dataset.hls;
+  };
+  const io = ("IntersectionObserver" in window)
+    ? new IntersectionObserver((entries) => {
+        entries.forEach((e) => {
+          if (e.isIntersecting) { io.unobserve(e.target); attach(e.target); }
+        });
+      }, { rootMargin: "300px" })
+    : null;
+  const observeHls = (root) => {
+    (root || document).querySelectorAll("video[data-hls]:not([data-hls-bound])")
+      .forEach((v) => {
+        v.dataset.hlsBound = "1";
+        if (io) io.observe(v); else attach(v);
+      });
+  };
+  observeHls(document);
+  window.__orysaObserveHls = observeHls;
+})();
+
+/* Відео: автоплей лише у зоні видимості, пауза поза нею.
+   Поважаємо prefers-reduced-motion та економію трафіку (Save-Data). */
+(() => {
+  const videos = new Set();
+  const reducedMotion = window.matchMedia
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const saveData = navigator.connection && navigator.connection.saveData;
+  if (reducedMotion || saveData || !("IntersectionObserver" in window)) {
+    window.__orysaObserveAutoplay = (root) => {
+      (root || document)
+        .querySelectorAll("video[data-autoplay-video]")
+        .forEach((video) => { video.controls = true; });
+    };
+    window.__orysaObserveAutoplay(document);
+    return;
+  }
+  const ratios = new Map();
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => ratios.set(entry.target, entry.intersectionRatio));
+    // Два відео поруч не грають одночасно: лише найвидиміше (батарея,
+    // трафік, декодери), решта — на паузі з постером/кадром.
+    let best = null, bestRatio = 0.6, userPausedVisible = false;
+    ratios.forEach((ratio, video) => {
+      if (ratio >= 0.6 && video.dataset.userPaused) userPausedVisible = true;
+      if (ratio >= bestRatio && !video.dataset.userPaused) {
+        best = video; bestRatio = ratio;
+      }
+    });
+    if (userPausedVisible) best = null; // пауза глядача — тиша, не сусід
+    videos.forEach((video) => {
+      if (video === best && !document.hidden) video.play().catch(() => {});
+      else if (!video.paused) {
+        video.dataset.autoPaused = "1";
+        video.pause();
+      }
+    });
+  }, { threshold: [0, 0.6, 1] });
+  const observeAutoplay = (root) => {
+    (root || document)
+      .querySelectorAll("video[data-autoplay-video]:not([data-autoplay-bound])")
+      .forEach((video) => {
+        video.dataset.autoplayBound = "1";
+        video.controls = true;
+        videos.add(video);
+        video.addEventListener("pause", () => {
+          if (video.dataset.autoPaused) delete video.dataset.autoPaused;
+          else video.dataset.userPaused = "1";
+        });
+        video.addEventListener("play",
+          () => delete video.dataset.userPaused);
+        observer.observe(video);
+      });
+  };
+  observeAutoplay(document);
+  window.__orysaObserveAutoplay = observeAutoplay;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      videos.forEach((video) => {
+        if (!video.paused) {
+          video.dataset.autoPaused = "1";
+          video.pause();
+        }
+      });
+      return;
+    }
+    // Повернення у вкладку: IntersectionObserver може не стрельнути
+    // повторно, тож самі відновлюємо найвидиміше відео. Ручна пауза
+    // глядача (userPaused) і тут поважається.
+    let best = null, bestRatio = 0.6;
+    ratios.forEach((ratio, video) => {
+      if (ratio >= bestRatio && !video.dataset.userPaused) {
+        best = video; bestRatio = ratio;
+      }
+    });
+    if (best) best.play().catch(() => {});
+  });
+})();
+
+// Web Push: керування підпискою з налаштувань
+(function () {
+  var button = document.getElementById("push-toggle");
+  if (!button || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  var status = document.getElementById("push-status");
+  function csrf() {
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute("content") : "";
+  }
+  function urlBase64ToUint8Array(base64) {
+    var padding = "=".repeat((4 - (base64.length % 4)) % 4);
+    var raw = atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+    var output = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+    return output;
+  }
+  navigator.serviceWorker.ready.then(function (registration) {
+    registration.pushManager.getSubscription().then(function (sub) {
+      button.textContent = sub ? T.pushOff : T.pushOn;
+    });
+    var pushBusy = false;
+    button.addEventListener("click", function () {
+      if (pushBusy) return;
+      pushBusy = true;
+      registration.pushManager.getSubscription().then(function (sub) {
+        if (sub) {
+          fetch("/push/unsubscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf() },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          }).then(function (r) {
+            if (!r.ok) throw new Error(T.pushOff);
+            return sub.unsubscribe();
+          })
+            .then(function () { button.textContent = T.pushOn; })
+            .catch(function (err) {
+              if (status) status.textContent = String(err.message || err);
+            })
+            .then(function () { pushBusy = false; });
+          return;
+        }
+        fetch("/push/vapid-public-key").then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data.public_key) throw new Error(T.pushNotConfigured);
+            return registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(data.public_key),
+            });
+          })
+          .then(function (sub) {
+            return fetch("/push/subscribe", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf() },
+              body: JSON.stringify(sub.toJSON()),
+            }).then(function (r) {
+              if (!r.ok) return sub.unsubscribe().then(function () {
+                throw new Error(T.pushOn);
+              });
+            });
+          })
+          .then(function () { button.textContent = T.pushOff; })
+          .catch(function (err) {
+            if (status) status.textContent = String(err.message || err);
+          })
+          .then(function () { pushBusy = false; });
+      });
+    });
+  });
+})();
+
+// Голосові повідомлення: запис через MediaRecorder
+(function () {
+  var button = document.getElementById("voice-record");
+  if (!button || !navigator.mediaDevices || !window.MediaRecorder) return;
+  var form = button.closest("form");
+  var fileInput = form.querySelector('input[type="file"][name="voice"]');
+  var secondsInput = document.getElementById("voice-seconds");
+  var recorder = null;
+  var starting = false;
+  var stopping = false;
+  var maxTimer = null;
+  var chunks = [];
+  var startedAt = 0;
+  button.addEventListener("click", function () {
+    if (recorder && recorder.state === "recording") {
+      stopping = true;
+      recorder.stop();
+      return;
+    }
+    if (starting || stopping) return; // другий дотик — не другий мікрофон
+    starting = true;
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      starting = false;
+      chunks = [];
+      var rec = new MediaRecorder(stream);
+      recorder = rec;
+      startedAt = Date.now();
+      rec.ondataavailable = function (event) { chunks.push(event.data); };
+      rec.onerror = function () {
+        clearTimeout(maxTimer); maxTimer = null;
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        if (recorder === rec) recorder = null;
+        stopping = false;
+        button.textContent = T.voiceNoMic;
+      };
+      rec.onstop = function () {
+        clearTimeout(maxTimer); maxTimer = null;
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        var blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+        var ext = blob.type.indexOf("ogg") >= 0 ? "ogg"
+          : blob.type.indexOf("mp4") >= 0 ? "m4a" : "webm";
+        var file = new File([blob], "voice." + ext, { type: blob.type });
+        var transfer = new DataTransfer();
+        transfer.items.add(file);
+        fileInput.files = transfer.files;
+        if (secondsInput) {
+          secondsInput.value = String(Math.round((Date.now() - startedAt) / 1000));
+        }
+        button.textContent = T.voiceRecorded;
+        if (recorder === rec) recorder = null;
+        stopping = false;
+      };
+      rec.start();
+      // Межа 2 хвилини: забутий запис не з'їдає мікрофон і трафік,
+      // файл не впирається в серверний ліміт після довгого монологу.
+      maxTimer = setTimeout(function () {
+        if (rec.state === "recording") { stopping = true; rec.stop(); }
+      }, 120000);
+      button.textContent = T.voiceStop;
+    }).catch(function () {
+      starting = false;
+      button.textContent = T.voiceNoMic;
+    });
+  });
+  // Закриття/перехід зі сторінки не лишає мікрофон увімкненим.
+  window.addEventListener("pagehide", function () {
+    if (recorder && recorder.state === "recording") {
+      stopping = true;
+      recorder.stop();
+    }
+  });
+})();
+
+/* Автодоповнення пошуку */
+document.querySelectorAll("[data-search-suggest]").forEach((input) => {
+  let timer = null, pending = null;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    if (pending) pending.abort();
+    const q = input.value.trim();
+    if (q.length < 2) {
+      if (pending) pending.abort();
+      const list = document.getElementById("search-suggestions");
+      if (list) list.innerHTML = "";
+      return;
+    }
+    timer = setTimeout(async () => {
+      // Скасовуємо попередній запит: застаріла відповідь не має
+      // перезаписувати підказки для нового тексту.
+      if (pending) pending.abort();
+      pending = new AbortController();
+      try {
+        const response = await fetch(
+          `/api/search/suggest?q=${encodeURIComponent(q)}`,
+          { headers: { "Accept": "application/json" },
+            signal: pending.signal });
+        const data = await response.json();
+        const list = document.getElementById("search-suggestions");
+        if (!list) return;
+        list.innerHTML = "";
+        (data.suggestions || []).forEach((item) => {
+          const option = document.createElement("option");
+          option.value = item.label;
+          option.label = item.hint || "";
+          list.appendChild(option);
+        });
+      } catch (e) { /* пошук працює і без підказок */ }
+    }, 200);
+  });
+});
+
+/* Подарунок дугою до аватара — фірмова анімація «пульс» */
+if (document.addEventListener) document.addEventListener("submit", (event) => {
+  const form = event.target;
+  if (!form.action || !form.action.includes("/gift")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const btn = form.querySelector("button[type=submit], button");
+  const target = document.querySelector("canvas[data-avatar-hero], .avatar-3d, .ring");
+  if (!btn || !target) return;
+  const from = btn.getBoundingClientRect();
+  const to = target.getBoundingClientRect();
+  const fly = document.createElement("span");
+  fly.className = "gift-fly";
+  fly.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5.5 12v8.5h13V12M12 8v12.5M12 8s-4.5.2-4.5-2.3C7.5 3.6 10 3 11 4.4 11.8 5.5 12 8 12 8Zm0 0s4.5.2 4.5-2.3C16.5 3.6 14 3 13 4.4 12.2 5.5 12 8 12 8Z"/></svg>';
+  fly.style.left = from.left + "px";
+  fly.style.top = from.top + "px";
+  document.body.appendChild(fly);
+  const dx = to.left + to.width / 2 - from.left;
+  const dy = to.top + to.height / 3 - from.top;
+  fly.animate([
+    { transform: "translate(0,0) scale(.7)", opacity: 0 },
+    { transform: `translate(${dx * .5}px, ${dy * .5 - 90}px) scale(1.15)`, opacity: 1, offset: .55 },
+    { transform: `translate(${dx}px, ${dy}px) scale(.9)`, opacity: 1 },
+  ], { duration: 900, easing: "cubic-bezier(.22,1,.36,1)" })
+    .onfinish = () => {
+      fly.remove();
+      target.classList.add("pulse");
+      setTimeout(() => target.classList.remove("pulse"), 650);
+    };
+});
+
+/* AR-примірка: кадр лишається на пристрої; FaceDetector — лише якщо є. */
+(() => {
+  const video = document.getElementById("tryon-video");
+  if (!video) return;
+  const overlay = document.getElementById("tryon-overlay");
+  const ctx = overlay.getContext("2d");
+  const item = document.getElementById("tryon-item");
+  const color = document.getElementById("tryon-color");
+  const scale = document.getElementById("tryon-scale");
+  const yShift = document.getElementById("tryon-y");
+  const yaw = document.getElementById("tryon-yaw");
+  const status = document.getElementById("tryon-status");
+  const start = document.getElementById("tryon-start");
+  const stop = document.getElementById("tryon-stop");
+  const photo = document.getElementById("tryon-photo");
+  let stream = null, raf = 0, face = null, detector = null, photoImg = null;
+  let starting = false, objectUrl = null;
+  let smooth = null;
+  const fileInput = document.getElementById("tryon-file");
+  try { if ("FaceDetector" in window) detector = new FaceDetector({ fastMode: true }); } catch (e) {}
+  function draw() {
+    const w = overlay.width, h = overlay.height;
+    ctx.clearRect(0, 0, w, h);
+    if (photoImg) {
+      const vr = photoImg.width / photoImg.height, cr = w / h;
+      let dw = w, dh = h, dx = 0, dy = 0;
+      if (vr > cr) { dh = h; dw = h * vr; dx = (w - dw) / 2; }
+      else { dw = w; dh = w / vr; dy = (h - dh) / 2; }
+      ctx.drawImage(photoImg, dx, dy, dw, dh);
+    } else if (video.readyState >= 2) {
+      const vr = video.videoWidth / video.videoHeight, cr = w / h;
+      let dw = w, dh = h, dx = 0, dy = 0;
+      if (vr > cr) { dh = h; dw = h * vr; dx = (w - dw) / 2; }
+      else { dw = w; dh = w / vr; dy = (h - dh) / 2; }
+      ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1);
+      ctx.drawImage(video, dx, dy, dw, dh); ctx.restore();
+    }
+    const rawCx = face && !photoImg ? w - (face.x + face.width / 2) / video.videoWidth * w : w / 2;
+    const rawCy = (face && !photoImg ? (face.y + face.height * 0.38) / video.videoHeight * h : h * 0.38)
+      + Number(yShift.value);
+    const rawS = (face && !photoImg ? face.width / video.videoWidth * w / 220 : 1.35)
+      * Number(scale.value) / 100;
+    if (!smooth) smooth = { cx: rawCx, cy: rawCy, s: rawS };
+    smooth.cx += (rawCx - smooth.cx) * 0.35;
+    smooth.cy += (rawCy - smooth.cy) * 0.35;
+    smooth.s += (rawS - smooth.s) * 0.35;
+    const { cx, cy, s } = smooth;
+    /* Псевдо-3D (етап 3 без MediaPipe): поворот голови стискає річ
+       за косинусом і зсуває центр, тінь під річчю дає глибину. */
+    const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
+    const persp = Math.max(0.45, Math.cos(yawRad));
+    ctx.save();
+    ctx.translate(cx + Math.sin(yawRad) * 26 * s, cy);
+    ctx.scale(persp, 1);
+    ctx.translate(-cx, -cy);
+    ctx.shadowColor = "rgba(18,16,26,0.35)";
+    ctx.shadowBlur = 14 * s; ctx.shadowOffsetY = 6 * s;
+    ctx.strokeStyle = color.value; ctx.fillStyle = color.value;
+    ctx.lineWidth = 9 * s; ctx.lineCap = "round";
+    if (item.value === "glasses" || item.value === "sunglasses") {
+      for (const dx of [-62, 62]) {
+        ctx.beginPath(); ctx.ellipse(cx + dx * s, cy, 52 * s, 38 * s, 0, 0, Math.PI * 2);
+        if (item.value === "sunglasses") { ctx.globalAlpha = 0.88; ctx.fill(); ctx.globalAlpha = 1; }
+        ctx.stroke();
+      }
+      ctx.beginPath(); ctx.moveTo(cx - 12 * s, cy - 8 * s); ctx.lineTo(cx + 12 * s, cy - 8 * s); ctx.stroke();
+    } else if (item.value === "cap") {
+      ctx.beginPath(); ctx.ellipse(cx, cy - 78 * s, 118 * s, 72 * s, 0, Math.PI, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx, cy - 72 * s, 150 * s, 24 * s, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (item.value === "headphones") {
+      ctx.beginPath(); ctx.ellipse(cx, cy - 12 * s, 122 * s, 118 * s, 0, Math.PI, Math.PI * 2); ctx.stroke();
+      for (const dx of [-122, 122]) {
+        ctx.beginPath(); ctx.roundRect(cx + dx * s - 24 * s, cy - 42 * s, 48 * s, 92 * s, 22 * s); ctx.fill();
+      }
+    }
+    else if (item.value === "earrings") {
+      for (const dx of [-118, 118]) {
+        ctx.beginPath(); ctx.arc(cx + dx * s, cy + 58 * s, 10 * s, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(cx + dx * s, cy + 102 * s, 16 * s, 26 * s, 0, 0, Math.PI * 2);
+        ctx.globalAlpha = 0.9; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        ctx.beginPath(); ctx.ellipse(cx + dx * s - 5 * s, cy + 92 * s, 5 * s, 9 * s, -0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = color.value;
+      }
+    } else if (item.value === "necklace") {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 96 * s, 96 * s, 74 * s, 0, Math.PI * 0.12, Math.PI * 0.88);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 168 * s);
+      ctx.lineTo(cx - 18 * s, cy + 196 * s); ctx.lineTo(cx, cy + 232 * s);
+      ctx.lineTo(cx + 18 * s, cy + 196 * s); ctx.closePath(); ctx.fill();
+    }
+    else if (item.value === "hoodie" || item.value === "jacket") {
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.roundRect(cx - 150 * s, cy + 105 * s, 300 * s, 330 * s, 70 * s);
+      ctx.fill(); ctx.globalAlpha = 1;
+      if (item.value === "hoodie") {
+        ctx.beginPath(); ctx.ellipse(cx, cy + 105 * s, 82 * s, 46 * s, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(cx - 78 * s, cy + 330 * s, 156 * s, 72 * s, 24 * s); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.moveTo(cx, cy + 105 * s); ctx.lineTo(cx, cy + 435 * s); ctx.stroke();
+      }
+    } else if (item.value === "sneakers") {
+      for (const dx of [-92, 92]) {
+        ctx.beginPath();
+        ctx.roundRect(cx + dx * s - 82 * s, h - 150 * s + Number(yShift.value), 164 * s, 62 * s, 28 * s);
+        ctx.fill();
+        ctx.fillStyle = "#FAF6F0";
+        ctx.fillRect(cx + dx * s - 82 * s, h - 104 * s + Number(yShift.value), 164 * s, 14 * s);
+        ctx.fillStyle = color.value;
+      }
+    }
+    ctx.restore();
+  }
+  function loop() {
+    draw();
+    // Цикл лише поки жива камера: статичне фото й порожній екран
+    // не мають крутити requestAnimationFrame вічно (батарея).
+    raf = stream ? requestAnimationFrame(loop) : 0;
+  }
+  async function detect() {
+    if (!stream || !detector) return;
+    try {
+      const faces = await detector.detect(video);
+      face = faces[0]?.boundingBox || face;
+    } catch (e) { detector = null; }
+    if (stream) setTimeout(detect, 180);
+  }
+  start.addEventListener("click", async () => {
+    if (starting || stream) return; // подвійний дотик — одна камера
+    starting = true;
+    start.disabled = true;
+    try {
+      photoImg = null; smooth = null;
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" }, audio: false });
+      video.srcObject = stream; await video.play();
+      start.hidden = true; stop.hidden = false; photo.hidden = false;
+      status.textContent = detector
+        ? T.cameraTracked
+        : T.cameraManual;
+      if (!raf) loop();
+      detect();
+    } catch (e) {
+      stream?.getTracks().forEach(t => t.stop()); stream = null;
+      status.textContent = T.cameraFailed;
+    } finally {
+      starting = false;
+      start.disabled = false;
+    }
+  });
+  stop.addEventListener("click", () => {
+    stream?.getTracks().forEach(t => t.stop()); stream = null;
+    face = null; smooth = null;
+    cancelAnimationFrame(raf); raf = 0;
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    start.hidden = false; stop.hidden = true; photo.hidden = true;
+    status.textContent = T.cameraOff;
+  });
+  fileInput?.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      // Фото замість камери: камера вимикається (приватність/батарея).
+      stream?.getTracks().forEach(t => t.stop()); stream = null;
+      face = null;
+      photoImg = img; smooth = null; photo.hidden = false;
+      start.hidden = false; stop.hidden = true;
+      status.textContent = T.photoLocal;
+      cancelAnimationFrame(raf); raf = 0; draw();
+    };
+    img.onerror = () => { status.textContent = T.cameraFailed; };
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(file);
+    img.src = objectUrl;
+  });
+  photo.addEventListener("click", () => {
+    const link = document.createElement("a");
+    link.href = overlay.toDataURL("image/png");
+    link.download = "orysa-tryon.png"; link.click();
+  });
+  for (const el of [item, color, scale, yShift, yaw])
+    el.addEventListener("input", () => { if (!stream) draw(); });
+  draw();
+})();
+
+// Доступність: помилка форми отримує фокус і звʼязується з полями.
+(() => {
+  const alertBox = document.getElementById("form-error");
+  if (alertBox) {
+    document.querySelectorAll("main form input, main form textarea, main form select")
+      .forEach((field) => {
+        if (field.type === "hidden") return;
+        const described = (field.getAttribute("aria-describedby") || "")
+          .split(/\s+/).filter(Boolean);
+        if (!described.includes("form-error")) described.push("form-error");
+        field.setAttribute("aria-describedby", described.join(" "));
+        // Порожнє необовʼязкове поле — не помилка; позначаємо лише
+        // обовʼязкові порожні, решту сервер уже описав у alert.
+        if (field.required && !field.value) {
+          field.setAttribute("aria-invalid", "true");
+        }
+      });
+    alertBox.focus();
+  }
+  window.orysaAnnounce = (text) => {
+    const region = document.getElementById("live-region");
+    if (region) { region.textContent = ""; requestAnimationFrame(() => { region.textContent = text; }); }
+  };
+})();
+
+// Вхідні дзвінки: банер лише для взаємних підписників (сервер перевіряє).
+(() => {
+  if (!document.querySelector('meta[name="csrf-token"]')) return;
+  let shownId = null;
+  // Backoff: офлайн або помилки сервера не мають бити запитами кожні
+  // 5 с — інтервал росте до хвилини й скидається після успіху.
+  let pollDelay = 5000, pollTimer = null, pollInFlight = false;
+  const schedule = () => {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(poll, pollDelay);
+  };
+  const poll = () => {
+    // Прихована вкладка не поллить: економія батареї й навантаження;
+    // при поверненні — миттєва перевірка нижче.
+    if (pollInFlight) return;
+    if (document.hidden || !navigator.onLine) { schedule(); return; }
+    pollInFlight = true;
+    fetch("/api/poll", { headers: { "Accept": "application/json" } })
+      .then((r) => {
+        if (!r.ok) throw new Error("poll");
+        return r.json();
+      })
+      .then((data) => {
+        pollDelay = 5000;
+        if (navigator.setAppBadge) {
+          const total = (data.unread_messages || 0) +
+            (data.unread_notifications || 0);
+          if (total > 0) navigator.setAppBadge(total).catch(() => {});
+          else if (navigator.clearAppBadge)
+            navigator.clearAppBadge().catch(() => {});
+        }
+        const call = (data.incoming || [])[0];
+        if (!call || call.id === shownId) return;
+        shownId = call.id;
+        const banner = document.createElement("div");
+        banner.className = "incoming-call";
+        banner.setAttribute("role", "alertdialog");
+        banner.setAttribute("aria-label", T.incomingCall);
+        const link = document.createElement("a");
+        link.className = "btn btn-primary";
+        link.href = "/calls/" + encodeURIComponent(call.from) +
+          "?incoming=" + call.id + "&mode=" + encodeURIComponent(call.mode);
+        link.textContent = T.calling(call.name, call.mode);
+        banner.appendChild(link);
+        document.body.appendChild(banner);
+        setTimeout(() => banner.remove(), 60000);
+      })
+      .catch(() => { pollDelay = Math.min(pollDelay * 2, 60000); })
+      .finally(() => { pollInFlight = false; schedule(); });
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) { pollDelay = 5000; poll(); }
+  });
+  addEventListener("online", () => { pollDelay = 5000; poll(); });
+  poll();
+})();
+
+/* Монтаж автора: обрізка й швидкість застосовуються при відтворенні. */
+document.querySelectorAll("video[data-trim-start], video[data-trim-end], video[data-speed]").forEach((video) => {
+  const start = parseFloat(video.dataset.trimStart || "0") || 0;
+  const end = parseFloat(video.dataset.trimEnd || "0") || 0;
+  const speed = parseFloat(video.dataset.speed || "1") || 1;
+  video.playbackRate = speed;
+  video.addEventListener("loadedmetadata", () => {
+    if (start && video.currentTime < start) video.currentTime = start;
+  });
+  video.addEventListener("play", () => {
+    video.playbackRate = speed;
+    if (start && video.currentTime < start) video.currentTime = start;
+    if (end && video.currentTime >= end) video.currentTime = start;
+  });
+  video.addEventListener("timeupdate", () => {
+    if (end && video.currentTime >= end) {
+      if (video.loop) { video.currentTime = start; }
+      else { video.pause(); video.currentTime = start; }
+    }
+  });
+});
+
+/* Числові поля: цифрова клавіатура телефона замість повної.
+   Цілі значення — numeric, дробові (step із крапкою) — decimal. */
+document.querySelectorAll('input[type="number"]:not([inputmode])')
+  .forEach((input) => {
+    const step = input.getAttribute("step") || "";
+    input.inputMode = step.includes(".") ? "decimal" : "numeric";
+  });
+
+/* М'яка поява медіа: клас лише для lazy-зображень, кешовані показуємо
+   одразу без блимання; помилка завантаження не ховає alt-текст. */
+(document.querySelectorAll ? document.querySelectorAll('img[loading="lazy"]') : []).forEach((img) => {
+  if (img.complete && img.naturalWidth) return;
+  img.classList.add("media-reveal");
+  const done = () => img.classList.add("media-loaded");
+  img.addEventListener("load", done, { once: true });
+  img.addEventListener("error", done, { once: true });
+});
+
+/* Продуктивність: prefetch сторінки за наміром (hover/дотик до посилання),
+   один раз на URL; Save-Data і повільні мережі не чіпаємо, зовнішні й
+   службові посилання пропускаємо. */
+(() => {
+  if (typeof document.addEventListener !== "function") return;
+  const conn = navigator.connection;
+  if (conn && (conn.saveData || /2g/.test(conn.effectiveType || ""))) return;
+  const seen = new Set();
+  const prefetch = (a) => {
+    const url = a && a.href;
+    if (!url || seen.has(url)) return;
+    const u = new URL(url, location.href);
+    if (u.origin !== location.origin || u.pathname === location.pathname
+        || u.pathname.startsWith("/media/") || u.pathname.startsWith("/api/")
+        || u.searchParams.has("logout")) return;
+    seen.add(url);
+    const link = document.createElement("link");
+    link.rel = "prefetch"; link.href = url; link.as = "document";
+    document.head.appendChild(link);
+  };
+  document.addEventListener("mouseover", (e) => {
+    prefetch(e.target.closest && e.target.closest("a[href]"));
+  }, { passive: true });
+  document.addEventListener("touchstart", (e) => {
+    prefetch(e.target.closest && e.target.closest("a[href]"));
+  }, { passive: true });
+})();
+
+/* Мобільний №94: легкий haptic на лайк/подарунок (reduced-motion — ні),
+   install-промпт лише після першої цінності й не частіше разу на 30 днів,
+   бейдж іконки застосунку з непрочитаних чатів. */
+(() => {
+  if (typeof addEventListener !== "function") return;
+  const reduced = typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduced && navigator.vibrate) {
+    document.addEventListener("click", (e) => {
+      if (e.target.closest("[data-like], .rail-gift, [data-reaction]"))
+        navigator.vibrate(12);
+    }, { passive: true });
+  }
+  let deferredInstall = null;
+  const showInstallBar = (ios) => {
+    try {
+      const last = Number(localStorage.getItem("orysa-install-asked") || 0);
+      const valued = localStorage.getItem("orysa-valued");
+      if (!valued || Date.now() - last < 30 * 864e5) return;
+      localStorage.setItem("orysa-install-asked", String(Date.now()));
+      const bar = document.createElement("div");
+      bar.className = "install-bar";
+      bar.setAttribute("role", "status");
+      bar.innerHTML = '<img src="/static/icon-192.png" alt="" width="40" height="40">' +
+        (ios
+          ? '<span>Orysa як застосунок: «Поділитися» → «На екран Домівки»</span>' +
+            '<button type="button" class="btn btn-primary">Зрозуміло</button>'
+          : '<span>Orysa на екрані Домівки — швидше й зручніше</span>' +
+            '<button type="button" class="btn btn-primary">Встановити</button>') +
+        '<button type="button" class="btn btn-secondary">Не зараз</button>';
+      bar.querySelector(".btn-primary").addEventListener("click", async () => {
+        bar.remove();
+        if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; }
+      });
+      bar.querySelector(".btn-secondary").addEventListener("click", () => {
+        // «Не зараз» — нагадати за 7 днів, а не за 30.
+        try { localStorage.setItem("orysa-install-asked",
+          String(Date.now() - 23 * 864e5)); } catch (err) {}
+        bar.remove();
+      });
+      document.body.appendChild(bar);
+    } catch (err) { /* localStorage недоступний — без промпта */ }
+  };
+  addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    showInstallBar(false);
+  });
+  // iOS Safari не має beforeinstallprompt: інструкція вручну.
+  if (/iPhone|iPad/.test(navigator.userAgent || "") &&
+      navigator.standalone === false) {
+    setTimeout(() => showInstallBar(true), 4000);
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-like], [data-follow]")) {
+      try { localStorage.setItem("orysa-valued", "1"); } catch (err) {}
+    }
+  }, { passive: true });
+  if (navigator.setAppBadge) {
+    const badge = document.querySelector(
+      '.bottom-nav a[href="/messages"] .badge');
+    const n = badge ? parseInt(badge.textContent, 10) || 0 : 0;
+    if (n > 0) navigator.setAppBadge(n).catch(() => {});
+    else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  }
+})();
+
+/* Чат: «друкує…» (тротлінг 4 с) і чернетка, що переживає перезавантаження. */
+(function () {
+  var form = document.querySelector(
+    '.message-form[action^="/messages/"]');
+  if (!form) return;
+  var input = form.querySelector('input[name="body"]');
+  if (!input) return;
+  var key = "orysa-draft:" + form.getAttribute("action");
+  try {
+    var draft = localStorage.getItem(key);
+    if (draft && !input.value) input.value = draft;
+  } catch (e) {}
+  var lastTyping = 0;
+  input.addEventListener("input", function () {
+    try {
+      if (input.value) localStorage.setItem(key, input.value);
+      else localStorage.removeItem(key);
+    } catch (e) {}
+    var now = Date.now();
+    if (now - lastTyping < 4000) return;
+    lastTyping = now;
+    var token = document.querySelector('meta[name="csrf-token"]');
+    fetch(form.getAttribute("action") + "/typing", {
+      method: "POST",
+      headers: { "X-CSRF-Token": token ? token.content : "",
+                 "Content-Type": "application/json" },
+      body: "{}",
+      keepalive: true
+    }).catch(function () {});
+  });
+  form.addEventListener("submit", function () {
+    try { localStorage.removeItem(key); } catch (e) {}
+  });
+})();
+
+/* Discover: свайп картки людини зі spring-поверненням; сильний свайп
+   відкриває профіль. WebGPU лише детектиться для майбутнього bloom. */
+(function () {
+  if (navigator.gpu) document.documentElement.dataset.webgpu = "1";
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  document.querySelectorAll(".person-card").forEach(function (card) {
+    var startX = null, startY = null, lastX = 0, lastT = 0, vel = 0;
+    card.addEventListener("pointerdown", function (e) {
+      startX = lastX = e.clientX; startY = e.clientY; vel = 0;
+      lastT = performance.now();
+      try { card.setPointerCapture(e.pointerId); } catch (err) {}
+      card.classList.add("swiping");
+    });
+    card.addEventListener("pointermove", function (e) {
+      if (startX === null) return;
+      var dx = e.clientX - startX;
+      if (Math.abs(e.clientY - startY) > Math.abs(dx) + 12) {
+        startX = null; card.classList.remove("swiping");
+        card.style.transform = ""; return;
+      }
+      var now = performance.now();
+      if (now > lastT) vel = (e.clientX - lastX) / (now - lastT);
+      lastX = e.clientX; lastT = now;
+      card.style.transform = "translateX(" + dx * 0.55 + "px) rotate(" +
+        dx * 0.012 + "deg)";
+    });
+    function end(e) {
+      if (startX === null) return;
+      var dx = e.clientX - startX;
+      startX = null;
+      card.classList.remove("swiping");
+      card.classList.add("swipe-back");
+      card.style.transform = "";
+      setTimeout(function () { card.classList.remove("swipe-back"); }, 480);
+      if (Math.abs(dx) > 110 || Math.abs(vel) > 0.55) {
+        var link = card.querySelector(".person-photo");
+        if (link) location.href = link.href;
+      }
+    }
+    card.addEventListener("pointerup", end);
+    card.addEventListener("pointercancel", end);
+  });
+})();
+
+/* Нескінченний скрол стрічки: sentinel довантажує наступну сторінку
+   без перезавантаження; пейджер лишається no-JS фолбеком. Save-Data —
+   лише вручну кнопкою. Чесний кінець: жодної нескінченної петлі. */
+(function () {
+  var pager = document.querySelector(".pager");
+  if (!pager || !("IntersectionObserver" in window) ||
+      !window.fetch || !window.DOMParser) return;
+  var conn = navigator.connection;
+  if (conn && (conn.saveData || /2g/.test(conn.effectiveType || ""))) return;
+  var loading = false;
+  function bind() {
+    var next = pager.querySelector("a[data-infinite-next]");
+    if (!next) {
+      /* Чесний кінець, але посилання «новіші» не ховаємо. */
+      if (!pager.querySelector("a")) {
+        var end = document.createElement("p");
+        end.className = "feed-end";
+        end.textContent = "—";
+        pager.replaceChildren(end);
+      }
+      return;
+    }
+    io.observe(next);
+  }
+  var io = new IntersectionObserver(function (entries) {
+    if (!entries.some(function (e) { return e.isIntersecting; }) ||
+        loading) return;
+    var next = pager.querySelector("a[data-infinite-next]");
+    if (!next) return;
+    var url = new URL(next.href, location.href);
+    if (url.origin !== location.origin) return;
+    loading = true;
+    pager.dataset.loading = "1";
+    pager.setAttribute("aria-busy", "true");
+    io.disconnect();
+    fetch(url.pathname + url.search, {
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "fetch" }
+    }).then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.text();
+    }).then(function (htmlText) {
+      var doc = new DOMParser().parseFromString(htmlText, "text/html");
+      var added = 0;
+      var watchFeed = document.querySelector(".watch-feed");
+      doc.querySelectorAll("article.card.post[id], section.slide[id]")
+        .forEach(function (card) {
+          if (document.getElementById(card.id)) return;
+          var node = document.importNode(card, true);
+          if (card.classList.contains("slide") && watchFeed)
+            watchFeed.appendChild(node);
+          else pager.before(node);
+          added += 1;
+        });
+      var newPager = doc.querySelector(".pager");
+      pager.innerHTML = newPager ? newPager.innerHTML : "";
+      try { history.replaceState(null, "", url.pathname + url.search); }
+      catch (e) { /* адреса не критична */ }
+      if (added && typeof initPosters === "function") initPosters();
+      if (added && window.__orysaObserveHls) window.__orysaObserveHls(document);
+      if (added && window.__orysaObserveAutoplay)
+        window.__orysaObserveAutoplay(document);
+      loading = false;
+      delete pager.dataset.loading;
+      pager.removeAttribute("aria-busy");
+      bind();
+    }).catch(function () {
+      /* Мережа впала — кнопка лишається, людина тисне сама. */
+      loading = false;
+      delete pager.dataset.loading;
+      pager.removeAttribute("aria-busy");
+    });
+  }, { rootMargin: "900px" });
+  bind();
+})();
+
+/* Рейки: drag мишею з інерцією + горизонтальне колесо на десктопі.
+   Дотик лишається нативним (momentum iOS/Android), клік після drag
+   пригнічується, щоб не відкривати картку випадково. */
+(function () {
+  document.querySelectorAll(".h-rail, .starter-packs, .stories-list, .feed-tabs, .world-tabs, .live-rings, .wardrobe-options, .item-rail")
+    .forEach(function (rail) {
+      rail.addEventListener("wheel", function (e) {
+        if (!e.shiftKey && Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+        if (rail.scrollWidth <= rail.clientWidth) return;
+        e.preventDefault();
+        rail.scrollLeft += e.shiftKey ? e.deltaY : e.deltaX;
+      }, { passive: false });
+      var down = false, startX = 0, startScroll = 0, moved = 0;
+      var lastX = 0, lastT = 0, velocity = 0, raf = 0;
+      rail.addEventListener("pointerdown", function (e) {
+        if (e.pointerType !== "mouse") return;
+        down = true; moved = 0; velocity = 0;
+        startX = lastX = e.clientX; startScroll = rail.scrollLeft;
+        lastT = performance.now();
+        cancelAnimationFrame(raf);
+      });
+      rail.addEventListener("pointermove", function (e) {
+        if (!down) return;
+        var dx = e.clientX - startX;
+        moved = Math.max(moved, Math.abs(dx));
+        rail.scrollLeft = startScroll - dx;
+        var now = performance.now();
+        if (now > lastT) velocity = (e.clientX - lastX) / (now - lastT);
+        lastX = e.clientX; lastT = now;
+      });
+      function release() {
+        if (!down) return;
+        down = false;
+        if (moved > 6) {
+          rail.dataset.dragged = "1";
+          setTimeout(function () { delete rail.dataset.dragged; }, 60);
+        }
+        var v = -velocity * 16;
+        (function glide() {
+          if (Math.abs(v) < 0.4) return;
+          rail.scrollLeft += v; v *= 0.94;
+          raf = requestAnimationFrame(glide);
+        })();
+      }
+      rail.addEventListener("pointerup", release);
+      rail.addEventListener("pointercancel", release);
+      rail.addEventListener("click", function (e) {
+        if (rail.dataset.dragged) { e.preventDefault(); e.stopPropagation(); }
+      }, true);
+    });
+})();
+
+/* View Transitions: клік по картці людини/речі зберігає її id,
+   pagereveal на новій сторінці дає hero те саме ім'я — морф замість
+   фейду. Напрямок forward/back через types, chrome не фейдиться. */
+(function () {
+  if (document.addEventListener) document.addEventListener("click", function (e) {
+    var card = e.target.closest(".person-card, .item-card, .rail-card");
+    if (!card) return;
+    var photo = card.querySelector(".person-photo, .item-stage, img");
+    if (photo) photo.style.viewTransitionName = "hero-person";
+    try { sessionStorage.setItem("orysa-vt", "forward"); } catch (err) {}
+  }, true);
+  function navDir(e) {
+    var act = (e && e.activation) ||
+      (window.navigation && window.navigation.activation);
+    if (act && act.navigationType === "traverse") return "back";
+    try { return sessionStorage.getItem("orysa-vt") || "forward"; }
+    catch (err) { return "forward"; }
+  }
+  window.addEventListener && window.addEventListener("pagereveal", function (e) {
+    if (!e.viewTransition) return;
+    var dir = navDir(e);
+    if (e.viewTransition.types) e.viewTransition.types.add(dir);
+    var hero = document.querySelector(
+      ".world-room .avatar-3d, .profile-head .avatar-3d, .item-hero," +
+      " .market-card .item-stage");
+    if (hero) hero.style.viewTransitionName = "hero-person";
+  });
+  window.addEventListener && window.addEventListener("pageswap", function (e) {
+    if (e.viewTransition && e.viewTransition.types)
+      e.viewTransition.types.add(navDir(e));
+  });
+})();
+
+/* Realtime чат: poll лише нових повідомлень, пауза у фоні, backoff
+   при помилках. Текст вставляється textContent — без XSS. */
+(function () {
+  var box = document.querySelector(".conversation[data-poll-user]");
+  if (!box || !window.fetch) return;
+  var user = box.dataset.pollUser;
+  var last = parseInt(box.dataset.lastId || "0", 10) || 0;
+  var delay = 4000, timer = 0;
+  function schedule() { clearTimeout(timer); timer = setTimeout(tick, delay); }
+  function tick() {
+    if (document.hidden) { schedule(); return; }
+    fetch("/messages/" + encodeURIComponent(user) + "/poll?after=" + last,
+          { credentials: "same-origin",
+            headers: { "X-Requested-With": "fetch" } })
+      .then(function (r) { if (!r.ok) throw new Error(r.status);
+                           return r.json(); })
+      .then(function (data) {
+        delay = 4000;
+        var nearBottom = window.innerHeight + window.scrollY >
+          document.documentElement.scrollHeight - 240;
+        (data.messages || []).forEach(function (m) {
+          if (m.id <= last || document.getElementById("msg-" + m.id)) return;
+          last = m.id;
+          var row = document.createElement("div");
+          row.className = "bubble-row bubble-new" + (m.mine ? " mine" : "");
+          row.id = "msg-" + m.id;
+          var bubble = document.createElement("div");
+          bubble.className = "bubble" + (m.mine ? " bubble-mine" : "");
+          var p = document.createElement("p");
+          p.textContent = m.body || "🎙 Голосове повідомлення";
+          bubble.appendChild(p); row.appendChild(bubble);
+          box.appendChild(row);
+          if (nearBottom || m.mine)
+            row.scrollIntoView({ behavior: "smooth", block: "end" });
+        });
+        var t = document.querySelector(".typing");
+        if (data.typing && !t) {
+          t = document.createElement("div");
+          t.className = "typing";
+          t.setAttribute("aria-live", "polite");
+          t.innerHTML = '<span class="typing-dots"><i></i><i></i><i></i></span>';
+          box.appendChild(t);
+        } else if (!data.typing && t) t.remove();
+        schedule();
+      })
+      .catch(function () { delay = Math.min(delay * 2, 60000); schedule(); });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) { delay = 1000; schedule(); }
+  });
+  schedule();
+})();
+
+/* Рейки пам'ятають позицію в межах сесії: повернення зі сторінки
+   не скидає горизонтальний скрол на початок. */
+(function () {
+  var rails = document.querySelectorAll(
+    ".h-rail, .starter-packs, .stories-list, .feed-tabs, .world-tabs, .live-rings, .wardrobe-options, .item-rail");
+  rails.forEach(function (rail, i) {
+    var key = "orysa-rail:" + location.pathname + ":" + i;
+    try {
+      var saved = parseInt(sessionStorage.getItem(key) || "0", 10);
+      if (saved > 0) rail.scrollLeft = saved;
+    } catch (e) {}
+    var ticking = false;
+    rail.addEventListener("scroll", function () {
+      if (ticking) return; ticking = true;
+      requestAnimationFrame(function () {
+        ticking = false;
+        try { sessionStorage.setItem(key, String(rail.scrollLeft)); }
+        catch (e) {}
+      });
+    }, { passive: true });
+  });
+})();
+
+/* Кнопка «вгору»: з'являється після глибокого скролу, spring-поява,
+   поважає reduced-motion; у Watch не потрібна (snap-стрічка). */
+(function () {
+  if (!document.body || document.body.classList.contains("watch-page")) return;
+  var btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "to-top";
+  btn.setAttribute("aria-label", "Вгору");
+  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M12 19V5m-6 6 6-6 6 6"/></svg>';
+  document.body.appendChild(btn);
+  var reduced = window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  btn.addEventListener("click", function () {
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  });
+  var ticking = false;
+  window.addEventListener("scroll", function () {
+    if (ticking) return; ticking = true;
+    requestAnimationFrame(function () {
+      ticking = false;
+      btn.classList.toggle("show", window.scrollY > 1400);
+    });
+  }, { passive: true });
+})();
+
+/* Довгі сторінки (налаштування/довіра/правила/ціни): липке
+   оглавлення-рейка з h2 + scrollspy. Будується на клієнті,
+   без JS сторінка лишається звичайною. */
+(function () {
+  var main = document.querySelector("main.container");
+  if (!main) return;
+  var heads = Array.prototype.slice.call(main.querySelectorAll("h2"))
+    .filter(function (h) { return h.textContent.trim(); });
+  if (heads.length < 4) return;
+  var nav = document.createElement("nav");
+  nav.className = "toc-rail";
+  nav.setAttribute("aria-label", "Розділи");
+  var links = heads.map(function (h, i) {
+    if (!h.id) h.id = "sec-" + i;
+    h.classList.add("toc-anchor");
+    var a = document.createElement("a");
+    a.className = "chip"; a.href = "#" + h.id;
+    a.textContent = h.textContent.trim();
+    nav.appendChild(a);
+    return a;
+  });
+  var h1 = main.querySelector("h1");
+  if (h1 && h1.parentNode === main) h1.after(nav);
+  else main.prepend(nav);
+  if (!("IntersectionObserver" in window)) return;
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var idx = heads.indexOf(e.target);
+      links.forEach(function (a, i) {
+        a.classList.toggle("selected", i === idx);
+        if (i === idx) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      });
+      var active = links[idx];
+      if (active) nav.scrollTo({ left: active.offsetLeft - 24,
+        behavior: "smooth" });
+    });
+  }, { rootMargin: "-30% 0px -60% 0px" });
+  heads.forEach(function (h) { spy.observe(h); });
+})();
+
+/* Жива кімната: світанковий пил-частинки у My World/гардеробі.
+   Reduced-motion і Save-Data — без частинок. */
+(function () {
+  if (window.matchMedia
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (navigator.connection && navigator.connection.saveData) return;
+  document.querySelectorAll(".world-room, .wardrobe-stage").forEach((room) => {
+    for (let i = 0; i < 14; i += 1) {
+      const dust = document.createElement("span");
+      dust.className = "motion-dust";
+      dust.setAttribute("aria-hidden", "true");
+      dust.style.left = (4 + Math.random() * 92) + "%";
+      dust.style.top = (18 + Math.random() * 74) + "%";
+      dust.style.animationDelay = (-Math.random() * 5) + "s";
+      dust.style.animationDuration = (3.6 + Math.random() * 3) + "s";
+      room.appendChild(dust);
+    }
+  });
+  /* 3D-нахил карток за пальцем/мишею: річ і людина «живі» під рукою. */
+  document.querySelectorAll(".market-card, .item-card, .person-card")
+    .forEach((card) => {
+      card.addEventListener("pointermove", (event) => {
+        const rect = card.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width - .5;
+        const y = (event.clientY - rect.top) / rect.height - .5;
+        card.style.transform = "perspective(700px) rotateY(" + (x * 7)
+          + "deg) rotateX(" + (-y * 7) + "deg) translateY(-3px)";
+      });
+      card.addEventListener("pointerleave", () => {
+        card.style.transform = "";
+      });
+    });
+})();
+
+/* Живі цифри: count-up статистики профілю при появі (пульс, не цирк).
+   Reduced-motion/Save-Data — одразу фінальне значення. */
+(() => {
+  const els = document.querySelectorAll("[data-countup]");
+  if (!els.length) return;
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    || (navigator.connection && navigator.connection.saveData);
+  els.forEach((el) => {
+    const target = parseInt(el.textContent.replace(/[^0-9]/g, ""), 10);
+    if (!Number.isFinite(target) || target < 2 || calm) return;
+    const run = () => { const start = performance.now(), dur = 700;
+    const tick = (now) => {
+      const k = Math.min(1, (now - start) / dur);
+      el.textContent = String(Math.round(target * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick); };
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver((es) => es.forEach((e) => {
+        if (e.isIntersecting) { io.disconnect(); run(); } }), {threshold: .4});
+      io.observe(el);
+    } else run();
+  });
+})();
