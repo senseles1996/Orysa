@@ -38,6 +38,13 @@ def check_tabs(port):
             expect(page.locator(".hero-people-head")).to_be_in_viewport()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width":390, "height":844})
+        shortcuts = page.locator(".home-links a")
+        expect(shortcuts).to_have_count(5)
+        for path in ("/people", "/watch", "/trending", "/live", "/marketplace"):
+            with page.expect_navigation() as response:
+                shortcuts.and_(page.locator(f'a[href="{path}"]')).click()
+            assert response.value.ok and page.url.startswith(base + path), (path, page.url)
+            page.go_back()
         page.locator(".guest-market").click()
         page.wait_for_url(base + "/marketplace")
         assert friend.post_json("/posts", {"body":"Весняний образ"})[0] == 201
@@ -48,6 +55,22 @@ def check_tabs(port):
         expect(current).to_have_attribute("href", "/login")
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
         page.goto(base + "/")
+        expect(page.locator(".home-world")).to_be_visible()
+        assert page.evaluate("""document.querySelector('article.post').getBoundingClientRect().top <
+            document.querySelector('.hero-people').getBoundingClientRect().top""")
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width":width, "height":844})
+            assert page.evaluate("""[...document.querySelectorAll('.home-links a,.home-world a')].every(a => {
+                const r = a.getBoundingClientRect();
+                return r.width >= 44 && r.height >= 44 && r.bottom < innerHeight &&
+                  a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+            })"""), width
+        page.set_viewport_size({"width":390, "height":844})
+        for path in ("/profile/lilia_demo#world-room", "/avatar", "/looks", "/tryon", "/studio", "/live", "/marketplace"):
+            with page.expect_navigation() as response:
+                page.locator(f':is(.home-world,.home-links) a[href="{path}"]').click()
+            assert response.value.ok and page.url.startswith(base + path.split("#")[0]), (path, page.url)
+            page.go_back()
         for target in ("/people", "/messages", "/profile/lilia_demo", "/avatar", "/"):
             page.locator(f'.bottom-nav a[href="{target}"]').click()
             page.wait_for_url(base + target)
