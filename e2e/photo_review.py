@@ -29,7 +29,8 @@ def check_photo(port):
         errors, posts = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: posts.append(r) if r.method == "POST" else None)
-        page.goto(url + "/photo3d")
+        page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
+        page.goto(url + "/photo3d", wait_until="domcontentloaded")
         page.locator('#photo3d-preview[data-avatar3d-ready="1"]').wait_for(timeout=90000)
         form = page.locator("#photo3d-confirm")
         upload = page.locator("#photo3d-file")
@@ -57,10 +58,25 @@ def check_photo(port):
         hair.select_option("short")
         form.locator('[data-photo3d-variant="0.5"]').click()
         expect(hair).to_have_value("short")
+        adjustments = form.locator(".photo-adjustment")
+        expect(adjustments).to_have_count(5)
+        width = page.locator("#photo3d-face-width")
+        initial = width.input_value()
+        width.fill("1.135")
+        expect(width).to_have_attribute("aria-valuetext", "113,5%")
+        expect(form.locator('[data-photo3d-variant][aria-pressed=true]')).to_have_count(0)
+        build = page.locator("#photo3d-build")
+        build.fill("1.08")
+        adjustments.first.locator("button").click()
+        expect(width).to_have_value(initial)
+        expect(build).to_have_value("1.08")
+        expect(form.locator('[data-photo3d-variant="0.5"]')).to_have_attribute("aria-pressed", "true")
+        adjustments.last.locator("button").click()
+        expect(build).to_have_value("1")
         framing, compare = page.locator(".photo-stage button").all()
-        framing.click()
         expect(framing).to_have_text("Обличчя")
         framing.click()
+        expect(framing).to_have_text("На повний зріст")
         compare.click()
         expect(submit).to_be_disabled()
         compare.click()
@@ -73,7 +89,7 @@ def check_photo(port):
         expect(submit).to_be_disabled()
         consent.check()
         page.evaluate("""window.OrysaFaceLandmarker = {
-          detect: () => new Promise(resolve => window.finishDetection=resolve)
+          detect: bitmap => { window.pendingPhoto = bitmap; return new Promise(resolve => window.finishDetection=resolve); }
         }""")
         upload.set_input_files(photo)
         for _ in range(100):
@@ -81,6 +97,7 @@ def check_photo(port):
                 break
             page.wait_for_timeout(50)
         consent.uncheck()
+        assert page.evaluate("window.pendingPhoto.width === 0")
         page.evaluate("window.finishDetection(null)")
         expect(form).to_be_hidden()
         assert not posts, posts
