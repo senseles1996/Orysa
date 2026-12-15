@@ -4798,3 +4798,15 @@ input[type="number"], textarea { font-size: 1.0625rem; }
   padding: .15rem .55rem; font-size: var(--fs-caption); line-height: 1.4;
   margin-block: 2px;
 }
+
+.studio-trim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.studio-trim > div { display: grid; align-content: end; gap: 6px; }
+.studio-trim input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.studio-trim button {
+  min-height: 44px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: 600 .875rem system-ui;
+  cursor: pointer; padding: 6px;
+}
+.studio-trim button:disabled { opacity: .55; cursor: default; }
+.studio-trim button:focus-visible { outline: 2px solid var(--focus); }
+.studio-cancel { min-height: 44px; margin-top: 8px; }
