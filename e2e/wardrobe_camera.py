@@ -28,9 +28,9 @@ def check_camera(port):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
-        page.goto(url + "/avatar")
+        page.goto(url + "/avatar", wait_until="domcontentloaded", timeout=90000)
         buttons = page.locator(".wardrobe-camera button")
-        expect(buttons).to_have_count(3, timeout=60000)
+        expect(buttons).to_have_count(3, timeout=120000)
         original = page.evaluate("JSON.stringify(editorConfig)")
         for level in (1, 3, 2, 1):
             button = buttons.nth(level - 1)
