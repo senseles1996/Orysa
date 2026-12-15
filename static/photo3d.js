@@ -10,6 +10,7 @@
  * 478 лендмарків; лендмарки теж не зберігаються й не надсилаються.
  * Без чанка працює власна оцінка пропорцій за областю шкіри.
  */
+(function () {
 "use strict";
 
 const clampFace = (v) => Math.min(1.15, Math.max(0.85, v));
@@ -90,8 +91,10 @@ const proportionsFromSkin = (data, w, h, skin) => {
 /* Пропорції з лендмарків MediaPipe (478 точок, нормалізовані 0..1).
  * Індекси: 234/454 — вилиці, 10 — чоло, 152 — підборіддя,
  * 172/397 — кути щелепи. Лендмарки нікуди не записуються. */
-const proportionsFromLandmarks = (lm) => {
-  const dist = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
+const proportionsFromLandmarks = (lm, w = 1, h = 1) => {
+  if (![234, 454, 10, 152, 172, 397].every(i =>
+    Number.isFinite(lm?.[i]?.x) && Number.isFinite(lm[i].y))) return null;
+  const dist = (a, b) => Math.hypot((lm[a].x - lm[b].x) * w, (lm[a].y - lm[b].y) * h);
   const cheekW = dist(234, 454), faceH = dist(10, 152), jawW = dist(172, 397);
   if (!cheekW || !faceH) return null;
   const ratio = cheekW / faceH;              // ~0.78 за лендмарками
@@ -119,7 +122,8 @@ const estimateFromPixels = (data, w, h, palettes, landmarks) => {
   if (hairLum > 215) hairStyle = "bald";
   else if (sideClose === 2) hairStyle = "long";
   else if (sideClose === 1) hairStyle = "ponytail";
-  const props = (landmarks && proportionsFromLandmarks(landmarks)) ||
+  const measured = proportionsFromLandmarks(landmarks, w, h);
+  const props = measured ||
     proportionsFromSkin(data, w, h, skin);
   return {
     skin_tone: nearestPalette(skin, palettes.skin_tone),
@@ -130,7 +134,7 @@ const estimateFromPixels = (data, w, h, palettes, landmarks) => {
     jaw_width: props.jaw_width,
     cheek_full: props.cheek_full ?? 1,
     face_found: props.found,
-    source: landmarks ? "mediapipe-on-device" : "local-estimator-v2",
+    source: measured ? "mediapipe-on-device" : "local-estimator-v2",
   };
 };
 
@@ -156,12 +160,18 @@ if (typeof document !== "undefined") {
     const $ = (id) => document.getElementById(id);
     const status = $("photo3d-status");
     const T = document.documentElement.lang === "uk" ? {
+      full: "На повний зріст", face: "Обличчя",
+      compare: "Показати поточний образ", edit: "Повернутися до змін",
+      discard: "Відкинути зміни", previewError: "Не вдалося показати 3D. Параметри можна змінити вручну.",
       consent: "Спершу дайте згоду й підтвердьте, що фото ваше.",
       analyzing: "Аналізуємо на вашому пристрої…",
       done: "Готово. Фото стерто з памʼяті — перевірте й підтвердьте образ.",
       notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
       readFailed: "Не вдалося прочитати фото. Спробуйте інше.",
     } : {
+      full: "Full body", face: "Face",
+      compare: "Show current look", edit: "Return to edits",
+      discard: "Discard changes", previewError: "3D unavailable. You can adjust the settings manually.",
       consent: "First give consent and confirm the photo is yours.",
       analyzing: "Analyzing on your device…",
       done: "Done. The photo is erased from memory — check and confirm your look.",
@@ -169,6 +179,48 @@ if (typeof document !== "undefined") {
       readFailed: "Could not read the photo. Try another one.",
     };
     let viewer = null, estimate = null, strength = 1;
+    let request = 0, revision = 0, original = false;
+    const form = $("photo3d-confirm");
+    const fileInput = $("photo3d-file");
+    const consent = [$("photo3d-consent"), $("photo3d-own")];
+    const allowed = () => consent.every(input => input.checked);
+    const stage = document.createElement("div");
+    stage.className = "photo-stage";
+    const preview = $("photo3d-preview");
+    form.before(stage);
+    const warning = document.createElement("p");
+    warning.setAttribute("role", "status");
+    const compare = document.createElement("button");
+    const discard = document.createElement("button");
+    for (const button of [compare, discard]) {
+      button.type = "button";
+      button.className = "btn btn-secondary";
+    }
+    compare.textContent = T.compare;
+    discard.textContent = T.discard;
+    const framing = document.createElement("button");
+    framing.type = "button";
+    framing.className = "btn btn-secondary";
+    let closeUp = true;
+    const frame = () => {
+      framing.textContent = closeUp ? T.full : T.face;
+      if (!viewer) return;
+      // Crop the top of the full-body camera without loading another model.
+      const camera = viewer.camera;
+      if (closeUp) camera.setViewOffset(720, 840, 240, 0, 240, 280);
+      else camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    };
+    framing.addEventListener("click", () => {
+      closeUp = !closeUp;
+      frame();
+    });
+    const controls = document.createElement("div");
+    controls.append(framing, compare);
+    stage.append(preview, warning, controls);
+    stage.after(status);
+    form.append(discard);
+    const unavailable = () => { warning.textContent = T.previewError; };
 
     /* Лінивий 3D-перегляд того самого CC0-аватара. */
     const mountPreview = () => {
@@ -178,8 +230,9 @@ if (typeof document !== "undefined") {
       s.src = "/static/avatar3d.js" + (tag ? "?v=" + tag.src.split("?v=")[1] : "");
       s.onload = () => window.OrysaAvatar3D
         .mountAvatar3D(canvas, { ...baseConfig })
-        .then((v) => { viewer = v; applyToPreview(); })
-        .catch(() => {});
+        .then((v) => { viewer = v; frame(); applyToPreview(); })
+        .catch(unavailable);
+      s.onerror = unavailable;
       document.head.appendChild(s);
     };
 
@@ -195,33 +248,79 @@ if (typeof document !== "undefined") {
       build: parseFloat($("photo3d-build").value),
     });
 
-    const applyToPreview = () => {
+    const applyToPreview = async () => {
+      compare.textContent = original ? T.edit : T.compare;
+      form.querySelector('[type="submit"]').disabled = original || !estimate || !allowed();
       if (!viewer) return;
-      const cfg = { ...baseConfig, ...currentParams() };
-      viewer.setConfig(cfg);
-      if (window.OrysaApplyFaceShape) window.OrysaApplyFaceShape(viewer, cfg);
+      const id = ++revision;
+      const cfg = original || !estimate ? baseConfig : { ...baseConfig, ...currentParams() };
+      try {
+        await viewer.setConfig(cfg);
+        if (id !== revision) return;
+        window.OrysaApplyFaceShape?.(viewer, cfg);
+        warning.textContent = "";
+      } catch {
+        if (id === revision) unavailable();
+      }
     };
 
-    const fillConfirm = (est) => {
-      const v = variantParams(est, strength);
-      $("photo3d-skin").value = est.skin_tone;
-      $("photo3d-hair-color").value = est.hair_color;
-      $("photo3d-hair-style").value = est.hair_style;
+    const fillShape = () => {
+      const v = variantParams(estimate, strength);
       $("photo3d-face-width").value = v.face_width.toFixed(3);
       $("photo3d-face-length").value = v.face_length.toFixed(3);
       $("photo3d-jaw-width").value = v.jaw_width.toFixed(3);
       $("photo3d-cheek-full").value = v.cheek_full.toFixed(3);
-      $("photo3d-source").value = est.source;
-      $("photo3d-confirm").hidden = false;
+      original = false;
       applyToPreview();
     };
 
+    const resetReview = () => {
+      request++;
+      estimate = null;
+      original = false;
+      strength = 1;
+      closeUp = true;
+      frame();
+      form.reset();
+      form.hidden = true;
+      root.removeAttribute("data-review");
+      form.querySelectorAll("[data-photo3d-variant]").forEach(button =>
+        button.setAttribute("aria-pressed", String(button.dataset.photo3dVariant === "1")));
+      for (const name of ["consent", "own_photo", "source"]) form.elements[name].value = "";
+      fileInput.value = "";
+      fileInput.disabled = !allowed();
+      status.textContent = "";
+      applyToPreview();
+    };
+    compare.addEventListener("click", () => {
+      original = !original;
+      applyToPreview();
+    });
+    discard.addEventListener("click", () => {
+      resetReview();
+      fileInput.focus();
+    });
+    for (const input of consent) input.addEventListener("change", resetReview);
+    form.addEventListener("submit", event => {
+      if (!allowed() || !estimate || original) {
+        event.preventDefault();
+        return;
+      }
+      form.elements.consent.value = "1";
+      form.elements.own_photo.value = "1";
+    });
+    window.addEventListener("pagehide", () => {
+      consent.forEach(input => { input.checked = false; });
+      resetReview();
+    });
+
     /* Опційний локальний чанк MediaPipe — без CDN. Немає файла —
        тихо працює власна оцінка пропорцій. */
-    const tryLandmarks = async (bitmap) => {
+    let detectorLoad;
+    const tryLandmarks = async (bitmap, valid) => {
       try {
         if (!window.OrysaFaceLandmarker) {
-          await Promise.race([
+          detectorLoad ??= Promise.race([
             new Promise((resolve, reject) => {
               const s = document.createElement("script");
               s.src = "/static/vendor/mediapipe-face.js";
@@ -231,8 +330,9 @@ if (typeof document !== "undefined") {
             new Promise((_, reject) =>
               setTimeout(() => reject(new Error("chunk timeout")), 3000)),
           ]);
+          await detectorLoad;
         }
-        if (window.OrysaFaceLandmarker) {
+        if (valid() && window.OrysaFaceLandmarker) {
           return await window.OrysaFaceLandmarker.detect(bitmap);
         }
       } catch (e) { /* чанка немає — власна оцінка */ }
@@ -240,38 +340,44 @@ if (typeof document !== "undefined") {
     };
 
     const analyze = async (file) => {
-      if (!$("photo3d-consent").checked || !$("photo3d-own").checked) {
+      resetReview();
+      if (!allowed()) {
         status.textContent = T.consent;
         return;
       }
+      const id = request;
+      const valid = () => id === request && allowed();
       status.textContent = T.analyzing;
-      let bitmap = null, url = null;
+      let bitmap, canvas;
       try {
         bitmap = await createImageBitmap(file);
-        const scale = Math.min(1, 512 / bitmap.width);
+        if (!valid()) return;
+        const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
         const w = Math.max(1, Math.round(bitmap.width * scale));
         const h = Math.max(1, Math.round(bitmap.height * scale));
-        const canvas = document.createElement("canvas");
+        canvas = document.createElement("canvas");
         canvas.width = w; canvas.height = h;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         ctx.drawImage(bitmap, 0, 0, w, h);
-        const landmarks = await tryLandmarks(bitmap);
+        const landmarks = await tryLandmarks(bitmap, valid);
+        if (!valid()) return;
         const pixels = ctx.getImageData(0, 0, w, h).data;
         estimate = estimateFromPixels(pixels, w, h, palettes, landmarks);
-        /* Фото й лендмарки одразу стираємо з памʼяті. */
-        canvas.width = 0; canvas.height = 0;
-        if (bitmap.close) bitmap.close();
-        bitmap = null;
-        fillConfirm(estimate);
-        status.textContent = estimate.face_found
-          ? T.done
-          : T.notFound;
-      } catch (e) {
-        status.textContent = T.readFailed;
+        $("photo3d-skin").value = estimate.skin_tone;
+        $("photo3d-hair-color").value = estimate.hair_color;
+        $("photo3d-hair-style").value = estimate.hair_style;
+        $("photo3d-source").value = estimate.source;
+        form.hidden = false;
+        root.dataset.review = "true";
+        fillShape();
+        status.textContent = estimate.face_found ? T.done : T.notFound;
+        stage.scrollIntoView({block: "start", behavior:
+          matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+      } catch {
+        if (valid()) status.textContent = T.readFailed;
       } finally {
-        if (bitmap && bitmap.close) bitmap.close();
-        if (url) URL.revokeObjectURL(url);
-        $("photo3d-file").value = "";
+        if (canvas) canvas.width = canvas.height = 0;
+        bitmap?.close();
       }
     };
 
@@ -283,12 +389,21 @@ if (typeof document !== "undefined") {
         strength = parseFloat(btn.dataset.photo3dVariant);
         document.querySelectorAll("[data-photo3d-variant]").forEach((b) =>
           b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
-        if (estimate) fillConfirm(estimate);
+        if (estimate) fillShape();
       });
     });
     ["photo3d-skin", "photo3d-hair-color", "photo3d-hair-style",
      "photo3d-face-width", "photo3d-face-length", "photo3d-jaw-width", "photo3d-cheek-full", "photo3d-build"]
-      .forEach((id) => $(id).addEventListener("input", applyToPreview));
+      .forEach((id) => $(id).addEventListener("input", () => {
+        original = false;
+        if (id === "photo3d-build" && closeUp) {
+          closeUp = false;
+          frame();
+        }
+        applyToPreview();
+      }));
+    resetReview();
     mountPreview();
   }
 }
+})();
