@@ -5049,3 +5049,25 @@ main > .hero:has(.btn-hero) a[href="/login"] {
 .auth-card #passkey-login { font-size: .925rem; margin-block-start: 10px; padding-inline: 8px; }
 .auth-card #passkey-status ~ p { margin: 0; font-size: .9rem; }
 .auth-card #passkey-status ~ p a { display: inline-flex; align-items: center; min-height: 44px; }
+
+.auth-card:has(form[action="/register"]) { margin-block: 6px 20px; padding: 18px; }
+.auth-card:has(form[action="/register"]) h1 { margin: 0 0 16px; font-size: 1.7rem; }
+.auth-card form[action="/register"] { gap: 12px; }
+.auth-card form[action="/register"] label { font-size: .925rem; }
+.auth-card form[action="/register"] :is(.muted, .field-hint) {
+  font-size: .84rem; line-height: 1.4; margin-top: 0; overflow-wrap: anywhere;
+}
+.auth-card input[type="date"] { width: 100%; max-width: 100%; }
+.auth-card .form .checkbox-row { flex-direction: row; flex-wrap: wrap; gap: 4px; margin: 0; }
+.auth-card .checkbox-row input { min-height: 24px; margin: 0 5px 0 0; }
+.username-choices:not(:empty) { display: flex; gap: 6px; flex-wrap: wrap; }
+.username-choices:empty { display: none; }
+.username-choices button {
+  border-radius: 16px; padding: 8px 12px; min-height: 44px; max-width: 100%;
+  border: 1px solid var(--border); color: var(--text); background: var(--surface-2);
+  cursor: pointer; font-size: .875rem; font-weight: 600; overflow-wrap: anywhere;
+}
+.username-choices button:active { background: var(--accent); color: white; }
+.auth-card :is(input, button, a) {
+  scroll-margin-block: calc(84px + env(safe-area-inset-top)) calc(100px + env(safe-area-inset-bottom));
+}
