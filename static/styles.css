@@ -199,8 +199,8 @@ textarea { resize: vertical; }
 
 /* Композитор і дописи */
 .composer-row { display: flex; gap: 0.8rem; }
-.composer-form { flex: 1; display: flex; flex-direction: column; gap: 0.5rem; }
-.composer-actions { display: flex; justify-content: space-between; align-items: center; }
+.composer-form { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 0.5rem; }
+.composer-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
 .post { animation: rise 0.35s ease both; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .post { animation: none; } }
@@ -443,8 +443,25 @@ textarea { resize: vertical; }
 .file-btn input[type="file"] { position: absolute; width: 1px; height: 1px;
   opacity: 0; overflow: hidden; }
 .file-btn:focus-within { outline: 2px solid var(--accent, #7b5cd6); outline-offset: 2px; }
-.composer-preview { max-width: 100%; max-height: 260px; border-radius: 14px;
-  object-fit: cover; }
+.attachment-preview:not([hidden]) {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
+  padding: 8px; background: var(--surface-2); border-radius: 18px;
+}
+.attachment-preview > div { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.attachment-preview span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; }
+.attachment-preview button { min-height: 44px; padding-inline: 12px; flex: none; }
+.attachment-preview small:empty { display: none; }
+.composer-preview {
+  width: 100%; max-height: min(44svh, 420px); border-radius: 12px;
+  object-fit: contain; background: #100d19;
+}
+@media (max-width: 420px) {
+  .composer-row > .avatar-mini { display: none; }
+  .composer-media input[type="text"] { min-width: 0; flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .attachment-preview:not([hidden]) { animation: rise .2s ease-out; }
+}
 .group-chip { margin-inline-start: 0.4rem; font-size: 0.8rem; }
 .btn-danger { background: #C23333; color: #fff; border: 1px solid #C23333; }
 .danger-zone { border-color: rgba(214, 69, 69, .45); }
@@ -4356,6 +4373,8 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 /* --- Композер: згорнутий — скляна пігулка --- */
+.composer-collapsed[open] { border-radius: 20px; padding-bottom: 16px; }
+.composer-collapsed[open] .composer-row { padding-inline: 3px; }
 .composer-collapsed { border-radius: 999px;
   background: color-mix(in srgb, var(--surface-solid) 74%, transparent);
   backdrop-filter: blur(14px) saturate(1.6);

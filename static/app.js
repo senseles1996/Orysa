@@ -7,6 +7,10 @@
    (як у calls.js; повні переклади 40 мов — вичитка носіями). */
 const T = (document.documentElement &&
   document.documentElement.lang === "uk") ? {
+  removeFile: "Прибрати", emptyFile: "Файл порожній. Виберіть інший.",
+  largeVideo: "Виберіть відео до 25 МБ.", largeImage: "Виберіть зображення до 5 МБ.",
+  videoPreview: "Перегляд відео", photoPreview: "Перегляд фото",
+  previewUnavailable: "Браузер не може показати цей файл. Перевірте формат перед публікацією.",
   lookDetails: "Речі та дії", lookSearch: "Назва, автор або річ",
   lookEmpty: "Збігів серед завантажених образів немає", lookMatches: "Знайдено образів • ",
   framing: "План камери", cameraViews: ["На повний зріст", "Верхній одяг", "Обличчя"],
@@ -55,6 +59,10 @@ const T = (document.documentElement &&
   incomingCall: "Вхідний дзвінок",
   calling: (name, mode) => "📞 " + name + " дзвонить (" + mode + ") — відповісти",
 } : {
+  removeFile: "Remove", emptyFile: "The file is empty. Choose another one.",
+  largeVideo: "Choose a video up to 25 MB.", largeImage: "Choose an image up to 5 MB.",
+  videoPreview: "Video preview", photoPreview: "Photo preview",
+  previewUnavailable: "Your browser cannot preview this file. Check its format before posting.",
   lookDetails: "Items and actions", lookSearch: "Name, creator or item",
   lookEmpty: "No matches in loaded looks", lookMatches: "Matching looks • ",
   framing: "Camera framing", cameraViews: ["Full body", "Upper body", "Face"],
@@ -427,31 +435,90 @@ document.querySelectorAll("textarea[data-counter]").forEach((area) => {
   update();
 });
 
-/* Попередній перегляд фото перед публікацією */
-document.querySelectorAll("input[data-image-preview]").forEach((input) => {
-  const preview = document.getElementById(input.dataset.imagePreview);
-  if (!preview) return;
+/* Local attachments never leave the browser until the post form is submitted. */
+document.querySelectorAll('.composer-form input[type="file"][name="image"]').forEach(input => {
+  const form = input.form;
+  const picker = input.closest("label");
+  if (!form || !picker) return;
+  const box = document.createElement("div");
+  box.className = "attachment-preview";
+  box.hidden = true;
+  const details = document.createElement("div");
+  const name = document.createElement("span");
+  name.dir = "auto";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "btn btn-secondary";
+  remove.textContent = T.removeFile;
+  const feedback = document.createElement("small");
+  feedback.setAttribute("role", "status");
+  details.append(name, remove);
+  box.append(details, feedback);
+  const alt = form.elements.image_alt;
+  const placeholder = form.querySelector("img.composer-preview");
+  if (placeholder) placeholder.replaceWith(box);
+  else form.querySelector(".composer-actions").before(box);
   let previewUrl = null;
-  input.addEventListener("change", () => {
-    const file = input.files && input.files[0];
+  let preview;
+  function release() {
+    if (preview) {
+      preview.onerror = null;
+      preview.pause?.();
+      preview.removeAttribute("src");
+      if (preview.tagName === "VIDEO") preview.load();
+      preview.remove();
+      preview = null;
+    }
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
-    if (!file) { preview.hidden = true; preview.removeAttribute("src"); return; }
-    previewUrl = URL.createObjectURL(file);
-    const url = previewUrl;
-    preview.onload = () => {
-      URL.revokeObjectURL(url);
-      if (previewUrl === url) previewUrl = null;
-    };
+  }
+  function update() {
+    release();
+    input.setCustomValidity("");
+    const file = input.files?.[0];
+    box.hidden = !file;
+    feedback.textContent = "";
+    name.textContent = file?.name || "";
+    const video = !!file && (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name));
+    if (alt) alt.hidden = alt.disabled = video;
+    if (!file) return;
+    const limit = video ? 25 : 5;
+    if (file.size > limit * 1024 * 1024 || !file.size) {
+      feedback.textContent = !file.size ? T.emptyFile : (video ? T.largeVideo : T.largeImage);
+      input.setCustomValidity(feedback.textContent);
+      return;
+    }
+    preview = document.createElement(video ? "video" : "img");
+    preview.className = "composer-preview";
+    if (video) {
+      preview.controls = true;
+      preview.playsInline = true;
+      preview.preload = "metadata";
+      preview.setAttribute("aria-label", T.videoPreview);
+    } else {
+      preview.alt = T.photoPreview;
+    }
     preview.onerror = () => {
-      URL.revokeObjectURL(url);
-      if (previewUrl === url) previewUrl = null;
-      preview.hidden = true;
-      preview.removeAttribute("src");
+      feedback.textContent = T.previewUnavailable;
+      release();
     };
-    preview.src = url;
-    preview.hidden = false;
+    previewUrl = URL.createObjectURL(file);
+    preview.src = previewUrl;
+    box.prepend(preview);
+  }
+  remove.addEventListener("click", () => {
+    input.value = "";
+    input.dispatchEvent(new Event("change", {bubbles: true}));
+    input.focus({preventScroll: true});
   });
+  input.addEventListener("change", update);
+  form.addEventListener("reset", () => queueMicrotask(update));
+  form.closest("details.composer")?.addEventListener("toggle", event => {
+    if (!event.target.open) preview?.pause?.();
+  });
+  window.addEventListener("pagehide", release);
+  window.addEventListener("pageshow", event => { if (event.persisted) update(); });
+  update();
 });
 
 /* Автосабміт форми після вибору файла (додавання історії з головного
