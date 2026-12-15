@@ -49,7 +49,7 @@ const T = (document.documentElement &&
   cameraTracked: "Камера працює локально, обличчя відстежується на пристрої.",
   cameraManual: "Камера працює локально. Налаштуйте розмір і висоту вручну.",
   cameraFailed: "Не вдалося увімкнути камеру. Перевірте дозвіл браузера.",
-  inspectFit: "Приміряти у 2D", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Гардероб",
+  inspectFit: "Приміряти у 2D", fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Гардероб",
   fitPrivate: "Фото й відео залишаються на пристрої.", fitItems: "Речі", fitMode: "Об’ємна примірка", fitFallback: "3D недоступне. Примірка працює у 2D.",
   fitLoading: "Завантажуємо 3D…", fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
   fitReset: "Скинути позицію", fitClear: "Прибрати фото", fitX: "По горизонталі",
@@ -101,7 +101,7 @@ const T = (document.documentElement &&
   cameraTracked: "The camera works locally; your face is tracked on the device.",
   cameraManual: "The camera works locally. Adjust size and height manually.",
   cameraFailed: "Could not turn on the camera. Check browser permission.",
-  inspectFit: "Try in 2D", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Wardrobe",
+  inspectFit: "Try in 2D", fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Wardrobe",
   fitPrivate: "Photos and video stay on this device.", fitItems: "Items", fitMode: "3D fitting", fitFallback: "3D unavailable. Using 2D fitting.",
   fitLoading: "Loading 3D…", fitHint: "Drag the item. Resize with two fingers or the slider.",
   fitReset: "Reset position", fitClear: "Remove photo", fitX: "Horizontal position",
@@ -1532,12 +1532,12 @@ if (itemCanvases.length) {
         hint.textContent = card.querySelector(".market-meta").textContent;
         dialog.append(heading, close, frame, hint);
         const config = JSON.parse(canvas.getAttribute("data-item-3d"));
-        const match = config.src.match(/item-(sneakers|jacket)\.glb$/);
+        const match = config.src.match(/item-(sneakers|jacket|dress)\.glb$/);
         if (match) {
           const link = document.createElement("a");
           link.className = "btn btn-primary item-tryon";
           link.href = "/tryon#" + new URLSearchParams({item:match[1], color:config.color, from:"market"});
-          link.textContent = T.inspectFit;
+          link.textContent = match[1] === "sneakers" ? T.inspectFit : T.fitCloth;
           dialog.append(link);
         }
         dialog.addEventListener("click", e => {
@@ -2510,6 +2510,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   const overlay = document.getElementById("tryon-overlay");
   const ctx = overlay.getContext("2d");
   const item = document.getElementById("tryon-item");
+  if (!item.querySelector('[value="dress"]')) item.add(new Option(T.fitDress, "dress"));
   const color = document.getElementById("tryon-color");
   const scale = document.getElementById("tryon-scale");
   const yShift = document.getElementById("tryon-y");
@@ -2607,9 +2608,14 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   overlay.dataset.noEdgeBack = "";
   const pointers = new Map();
   let generation = 0, detectTimer, paint = 0;
-  const dimensions = {glasses: 640, sunglasses: 610, cap: 440, headphones: 440};
+  const dimensions = {glasses: 640, sunglasses: 610, cap: 440, headphones: 440, jacket: 485, dress: 555};
+  const garment = kind => kind === "jacket" || kind === "dress";
+  const angleLabel = yaw.parentElement.firstChild;
+  const originalLabel = angleLabel.textContent;
+  const ready3D = () => !!renderer && (!garment(item.value) || renderer.hasGarment(item.value));
   const icons = {
     hoodie: '<path d="M8 6q4-8 8 0l6 4-2 10-3-1V10v12H7V10v9l-3 1-2-10zM8 6l4 4 4-4M9 18l1-3h4l1 3"/>',
+    dress: '<path d="M8 3h2q2 4 4 0h2l2 4-3 2v2l5 10H4l5-10V9L6 7zM9 11h6"/>',
     jacket: '<path d="M8 4h8l6 5-2 11-3-1V9v12H7V9v10l-3 1-2-11zM8 4l4 6 4-6m-4 6v11"/>',
     earrings: '<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><ellipse cx="6" cy="15" rx="4" ry="6"/><ellipse cx="18" cy="15" rx="4" ry="6"/>',
     necklace: '<path d="M3 3q1 12 9 12t9-12M12 15l3 3-3 4-3-4z"/>',
@@ -2655,6 +2661,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   function updateMode() {
     if (selectedName.textContent !== item.selectedOptions[0].text) {
       selectedName.textContent = item.selectedOptions[0].text;
+      angleLabel.textContent = garment(item.value) ? T.fitAngle + " " : originalLabel;
       const active = choices.querySelector('[value="' + item.value + '"]');
       if (active) {
         const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2668,8 +2675,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     }
     mode.hidden = !dimensions[item.value];
     mode.disabled = loading;
-    mode.setAttribute("aria-pressed", String(!!renderer));
-    mode.textContent = renderer ? "3D" : "2D";
+    mode.setAttribute("aria-pressed", String(ready3D()));
+    mode.textContent = ready3D() ? "3D" : "2D";
     if (mode.hidden) notice.textContent = "";
   }
   function stopRenderer() {
@@ -2684,20 +2691,28 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   }
   async function enableRenderer() {
     updateMode();
-    if (!visible || mode.hidden || !wanted || loading || renderer) return;
+    if (!visible || mode.hidden || !wanted || loading || ready3D()) return;
     loading = true;
     updateMode();
+    const kind = item.value;
     notice.textContent = T.fitLoading;
     try {
       await loadAvatarChunks();
-      if (visible && wanted && dimensions[item.value]) {
-        renderer = window.OrysaAvatar3D.createTryOnRenderer();
+      if (visible && wanted && item.value === kind) {
+        renderer ||= window.OrysaAvatar3D.createTryOnRenderer();
+        if (garment(kind)) {
+          await renderer.prepareGarment(kind, versioned("/static/models/item-" + kind + ".glb"));
+        }
       }
       notice.textContent = "";
     } catch {
-      if (visible && dimensions[item.value]) fallback();
+      if (visible && item.value === kind) fallback();
     } finally {
       loading = false;
+      if (kind !== item.value) {
+        notice.textContent = "";
+        enableRenderer();
+      }
       updateMode();
       if (visible) renderSoon();
     }
@@ -2732,17 +2747,22 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         s: face.width * zoom / 220
       };
     }
+    if (garment(item.value) && !(live && face)) {
+      target.cy = h * .10;
+      target.s = 1.18;
+    }
     if (!smooth || !live) smooth = target;
     else for (const key of ["cx", "cy", "s"]) smooth[key] += (target[key] - smooth[key]) * 0.35;
     const cx = smooth.cx + Number(xShift.value);
     const cy = smooth.cy + Number(yShift.value);
     const s = smooth.s * Number(scale.value) / 100;
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
-    if (renderer && dimensions[item.value]) {
+    if (ready3D() && dimensions[item.value]) {
       try {
         const image = renderer.render(item.value, color.value, yawRad);
         const size = dimensions[item.value] * s;
-        ctx.drawImage(image, cx - size / 2, cy - size / 2, size, size);
+        const top = garment(item.value) ? cy + 88 * s : cy - size / 2;
+        ctx.drawImage(image, cx - size / 2, top, size, size);
         return;
       } catch {
         fallback();
@@ -2792,17 +2812,33 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       ctx.lineTo(cx - 18 * s, cy + 196 * s); ctx.lineTo(cx, cy + 232 * s);
       ctx.lineTo(cx + 18 * s, cy + 196 * s); ctx.closePath(); ctx.fill();
     }
-    else if (item.value === "hoodie" || item.value === "jacket") {
+    else if (garment(item.value)) {
+      ctx.translate(cx, cy + 105 * s);
+      ctx.scale(s, s);
+      const dress = item.value === "dress";
+      const silhouette = new Path2D(dress
+        ? "M-55 0 Q0 45 55 0 L97 12 130 86 90 103 74 80 64 182 Q98 280 162 493 Q0 532 -162 493 Q-98 280 -64 182 L-74 80 -90 103 -130 86 -97 12 Z"
+        : "M-56 0 Q0 45 56 0 L170 40 220 355 160 367 121 142 132 392 Q0 406 -132 392 L-121 142 -160 367 -220 355 -170 40 Z");
+      ctx.fill(silhouette);
+      ctx.shadowColor = "transparent";
+      ctx.clip(silhouette);
+      const folds = ctx.createLinearGradient(-160, 0, 160, 0);
+      for (const [stop, tone] of [[0,"#0005"],[.28,"#fff3"],[.5,"#0002"],[.68,"#fff2"],[1,"#0005"]]) {
+        folds.addColorStop(stop, tone);
+      }
+      ctx.fillStyle = folds;
+      ctx.fillRect(-230, 0, 460, 530);
+      ctx.strokeStyle = "#0005";
+      ctx.lineWidth = 4;
+      ctx.stroke(new Path2D(dress ? "M-66 182 Q0 192 66 182" : "M0 22V400 M-115 284l60 34 M115 284l-60 34"));
+    }
+    else if (item.value === "hoodie") {
       ctx.globalAlpha = 0.92;
       ctx.beginPath();
       ctx.roundRect(cx - 150 * s, cy + 105 * s, 300 * s, 330 * s, 70 * s);
       ctx.fill(); ctx.globalAlpha = 1;
-      if (item.value === "hoodie") {
-        ctx.beginPath(); ctx.ellipse(cx, cy + 105 * s, 82 * s, 46 * s, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.roundRect(cx - 78 * s, cy + 330 * s, 156 * s, 72 * s, 24 * s); ctx.stroke();
-      } else {
-        ctx.beginPath(); ctx.moveTo(cx, cy + 105 * s); ctx.lineTo(cx, cy + 435 * s); ctx.stroke();
-      }
+      ctx.beginPath(); ctx.ellipse(cx, cy + 105 * s, 82 * s, 46 * s, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(cx - 78 * s, cy + 330 * s, 156 * s, 72 * s, 24 * s); ctx.stroke();
     } else if (item.value === "sneakers") {
       for (const dx of [-92, 92]) {
         ctx.beginPath();

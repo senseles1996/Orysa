@@ -1154,6 +1154,24 @@ function makeItemDetailRoughness() {
   return itemDetailRoughness;
 }
 
+function shadeFabric(material) {
+  // The two cloth layers can share vertices with opposite normals. Orient
+  // them before interpolation, fading grazing contributions through zero
+  // so rotating the garment doesn't abruptly flip a triangle's lighting.
+  if (material.side === THREE.DoubleSide) {
+    material.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <project_vertex>', `#include <project_vertex>
+        vec3 toEye = isOrthographic ? vec3(0., 0., 1.) : normalize(-mvPosition.xyz);
+        vNormal = vNormal * dot(vNormal, toEye) + 0.015 * toEye;`);
+      // The vertex shader already accounts for both sides.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
+    };
+  }
+}
+
 // Вітрина 3D-речі (Hyper3D): обертання, плавання, світанкове світіння.
 // Моделі без текстур — колір дає матеріал і світло сцени, чесно й гарно.
 export async function mountItem3D(canvas, opts = {}) {
@@ -1210,21 +1228,7 @@ export async function mountItem3D(canvas, opts = {}) {
           .lerp(new THREE.Color(0xffffff), 0.55),
         emissive: new THREE.Color(opts.rim || 0x8b6ff0),
         emissiveIntensity: 0.04 });
-      // The two cloth layers can share vertices with opposite normals. Orient
-      // them before interpolation, fading grazing contributions through zero
-      // so rotating the garment doesn't abruptly flip a triangle's lighting.
-      if (opts.finish === 'fabric' && obj.material.side === THREE.DoubleSide) {
-        obj.material.onBeforeCompile = shader => {
-          shader.vertexShader = shader.vertexShader.replace(
-            '#include <project_vertex>', `#include <project_vertex>
-            vec3 toEye = normalize(-mvPosition.xyz);
-            vNormal = vNormal * dot(vNormal, toEye) + 0.015 * toEye;`);
-          // The vertex shader already accounts for both sides.
-          shader.fragmentShader = shader.fragmentShader.replace(
-            '#include <normal_fragment_begin>',
-            THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''));
-        };
-      }
+      if (opts.finish === 'fabric') shadeFabric(obj.material);
     }
   });
   const box = new THREE.Box3().setFromObject(model);
@@ -1300,7 +1304,7 @@ export async function mountItem3D(canvas, opts = {}) {
              renderer.dispose(); renderer.forceContextLoss?.(); } };
 }
 
-// Render only the accessory. Camera frames and local photos stay on the 2D canvas.
+// Render only the selected item. Camera frames and local photos stay on the 2D canvas.
 export function createTryOnRenderer() {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setSize(512, 512, false);
@@ -1337,13 +1341,44 @@ export function createTryOnRenderer() {
     materials.forEach(m => m.dispose());
     root.removeFromParent();
   }
+  const garments = new Map();
+  let disposed = false;
+  function detach() {
+    if (garments.has(previousKind)) model.removeFromParent();
+    else disposeMesh(model);
+  }
   return {
+    hasGarment(kind) { return garments.has(kind); },
+    async prepareGarment(kind, url) {
+      if (garments.has(kind)) return;
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      const {scene: root} = await loader.loadAsync(url);
+      if (disposed) return disposeMesh(root);
+      const shell = new THREE.MeshStandardMaterial({roughness: 0.92, side: THREE.DoubleSide});
+      shadeFabric(shell);
+      root.traverse(obj => {
+        if (!obj.isMesh) return;
+        obj.material.dispose();
+        obj.material = shell;
+      });
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const fit = new THREE.Group();
+      root.position.sub(box.getCenter(new THREE.Vector3()));
+      fit.add(root);
+      fit.scale.setScalar(0.335 / Math.max(size.x, size.y, size.z));
+      fit.userData.shell = shell;
+      garments.set(kind, fit);
+    },
     render(kind, color, yaw) {
       if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');
       if (previousKind === kind && previousColor === color && yaw === previousYaw) return snapshot;
       if (previousKind !== kind) {
-        if (model) disposeMesh(model);
-        model = makeHeadwear(kind, color);
+        if (model) detach();
+        mask.visible = !garments.has(kind);
+        model = garments.get(kind) || makeHeadwear(kind, color);
+        previousColor = null;
         pivot.add(model);
         previousKind = kind;
       }
@@ -1357,7 +1392,10 @@ export function createTryOnRenderer() {
       return snapshot;
     },
     dispose() {
-      if (model) disposeMesh(model);
+      disposed = true;
+      if (model) detach();
+      garments.forEach(disposeMesh);
+      garments.clear();
       disposeMesh(mask);
       snapshot.width = snapshot.height = 0;
       renderer.dispose();
