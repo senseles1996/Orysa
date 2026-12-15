@@ -189,7 +189,7 @@ class SimplificationTest(OwnerTasksServer):
         self.assertNotIn('#world-items', tabs.group(0))
         more = re.search(r'<nav class="more-grid".*?</nav>', body, re.S)
         self.assertIsNotNone(more)
-        self.assertEqual(more.group(0).count("<a href="), 6)
+        self.assertEqual(more.group(0).count("<a href="), 8)
         # Редагування профілю сховане в компактні деталі.
         self.assertIn('<details class="card more-details">', body)
 
