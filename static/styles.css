@@ -4791,3 +4791,10 @@ input[type="number"], textarea { font-size: 1.0625rem; }
   .look-preview:not([hidden]) { padding: 12px; gap: 6px 10px; }
   .look-preview > form .btn { font-size: .9rem; padding-inline: 8px; }
 }
+/* Позначка «ШІ» на фото-картці: компактна таблетка, а не смуга на всю ширину
+   (у колонковому flex-оверлеї дитина інакше розтягується). */
+.person-overlay > .badge {
+  align-self: flex-start; width: fit-content; max-width: 100%;
+  padding: .15rem .55rem; font-size: var(--fs-caption); line-height: 1.4;
+  margin-block: 2px;
+}
