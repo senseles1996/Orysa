@@ -4107,3 +4107,57 @@ html { -webkit-tap-highlight-color: transparent; }
   .search-form input[type="search"]:focus { box-shadow: none;
     outline: 2px solid Highlight; }
 }
+/* =====================================================================
+   Дизайн v33 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   неон і акцент у широкій гамі Display P3 на екранах iPhone/Mac
+   (той самий відтінок, глибша насиченість — без зміни палітри sRGB);
+   прогресивні squircle-кути (corner-shape, Baseline 2025) для фото
+   великих людей, сцени профілю, головної кнопки й дока — браузери
+   без підтримки лишають звичайні радіуси; імена людей на фото —
+   мʼяка тінь для читабельності на світлих кадрах; скляна плашка
+   профілю — верхній дзеркальний відблиск Liquid Glass одним
+   градієнтом поверх скла; компактність: заголовки секцій щільніше
+   (sp-6 → sp-5), рейка великих людей — sp-2 знизу. Лише CSS поверх
+   v32 — розмітка, класи й дані без змін; forced-colors знімає
+   тіні імен і глянець плашки.
+   ===================================================================== */
+
+/* --- Широка гама Display P3: глибший неон на екранах Apple --- */
+@media (color-gamut: p3) {
+  :root {
+    --neon: color(display-p3 0.702 0.533 1);
+    --accent: color(display-p3 0.616 0.420 1);
+    --accent-strong: color(display-p3 0.486 0.302 1);
+  }
+}
+
+/* --- Squircle: кути як в останній iOS, прогресивно --- */
+@supports (corner-shape: squircle) {
+  .hero-person-photo, .profile-head .world-room,
+  .btn-primary, .bottom-nav { corner-shape: squircle; }
+}
+
+/* --- Люди: читабельні імена на будь-якому фото --- */
+.person-overlay .author-name,
+.hero-person-photo .person-overlay .author-name {
+  text-shadow: 0 1px 12px rgba(10,6,20,.45);
+}
+.person-overlay .person-sub { text-shadow: 0 1px 8px rgba(10,6,20,.4); }
+
+/* --- Профіль: дзеркальний відблиск скляної плашки --- */
+.profile-head .profile-meta {
+  background-image: linear-gradient(180deg,
+    rgba(255,255,255,.14), rgba(255,255,255,0) 42%);
+}
+
+/* --- Компактність: щільніші секції й рейка людей --- */
+h2 { margin-top: var(--sp-5); }
+.hero-people { margin-bottom: var(--sp-2); }
+
+/* Доступність: нове v33 вимикається чисто. */
+@media (forced-colors: active) {
+  .person-overlay .author-name, .person-overlay .person-sub {
+    text-shadow: none; }
+  .profile-head .profile-meta { background-image: none; }
+}
