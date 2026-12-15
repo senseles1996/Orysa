@@ -14,6 +14,7 @@ from test_app import Client, social_app
 def check_bounds(page):
     for width, height in ((320, 640), (568, 320), (844, 390), (390, 844)):
         page.set_viewport_size({"width": width, "height": height})
+        expect(page.locator(".watch-feed")).to_have_js_property("clientHeight", height)
         assert page.evaluate("""() => {
           const panel = document.querySelector('.watch-empty');
           return panel.scrollWidth <= panel.clientWidth && panel.scrollHeight <= panel.clientHeight &&

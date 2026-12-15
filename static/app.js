@@ -4214,7 +4214,11 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     var next = pager.querySelector("a[data-infinite-next]");
     if (!next) {
       /* Чесний кінець, але посилання «новіші» не ховаємо. */
-      if (!feed && !pager.querySelector("a")) {
+      if (feed) {
+        pager.classList.remove("watch-paging");
+        return;
+      }
+      if (!pager.querySelector("a")) {
         var end = document.createElement("p");
         end.className = "feed-end";
         end.textContent = "—";
