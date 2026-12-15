@@ -1288,7 +1288,7 @@ if (itemCanvases.length) {
     itemCanvases.forEach((canvas) => {
       const card = canvas.closest(".basic3d-card");
       if (!card) return;
-      const stage = canvas.parentElement;
+      const stage = canvas.closest(".item-stage") || canvas.parentElement;
       const name = card.querySelector("strong").textContent;
       const expand = document.createElement("button");
       expand.type = "button";
@@ -1307,7 +1307,17 @@ if (itemCanvases.length) {
         close.type = "button";
         close.className = "btn btn-secondary";
         close.textContent = T.close;
-        close.addEventListener("click", () => dialog.close());
+        let opening, closing = false;
+        const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+        function dismiss() {
+          if (closing) return;
+          if (!opening || reduced.matches) return dialog.close();
+          closing = true;
+          opening.reverse();
+          opening.finished.then(() => dialog.close(), () => dialog.close());
+        }
+        close.addEventListener("click", dismiss);
+        dialog.addEventListener("cancel", e => { e.preventDefault(); dismiss(); });
         const frame = document.createElement("div");
         frame.className = "item-viewer-frame";
         const hint = document.createElement("p");
@@ -1320,8 +1330,19 @@ if (itemCanvases.length) {
           dialog.remove();
           expand.focus({preventScroll: true});
         }, {once: true});
+        const origin = stage.getBoundingClientRect();
         dialog.showModal();
         moveItem(frame, canvas);
+        if (!reduced.matches && dialog.animate && origin.width) {
+          const dest = dialog.getBoundingClientRect();
+          const dx = origin.left + origin.width / 2 - dest.left - dest.width / 2;
+          const dy = origin.top + origin.height / 2 - dest.top - dest.height / 2;
+          const scale = Math.min(1, origin.width / dest.width);
+          opening = dialog.animate([
+            {transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + scale + ')', opacity: .3},
+            {transform: "none", opacity: 1}
+          ], {duration: 300, easing: "cubic-bezier(.2,.8,.25,1)"});
+        }
         initItem(canvas);
       });
     });
@@ -2782,7 +2803,12 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     if (url.origin !== location.origin || !url.pathname.startsWith("/profile/")) return;
     // Match the actual profile in both directions, including BFCache restores.
     const photos = document.querySelectorAll("a.person-photo, a.hero-person-photo");
-    const photo = Array.from(photos).find(a => a.pathname === url.pathname && a.getClientRects().length);
+    const photo = Array.from(photos).find(a => {
+      if (a.pathname !== url.pathname) return false;
+      const r = a.getBoundingClientRect();
+      return r.height && r.width && r.bottom > 0 && r.right > 0 &&
+        r.top < innerHeight && r.left < innerWidth;
+    });
     if (!photo || document.querySelector(".profile-head .avatar-3d")) return;
     photo.style.viewTransitionName = "hero-person";
     vt.finished.finally(() => { photo.style.viewTransitionName = ""; }).catch(() => {});
