@@ -42,6 +42,9 @@ const T = (document.documentElement &&
   cameraTracked: "Камера працює локально, обличчя відстежується на пристрої.",
   cameraManual: "Камера працює локально. Налаштуйте розмір і висоту вручну.",
   cameraFailed: "Не вдалося увімкнути камеру. Перевірте дозвіл браузера.",
+  fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
+  fitReset: "Скинути позицію", fitClear: "Прибрати фото", fitX: "По горизонталі",
+  fitFailed: "Не вдалося відкрити фото. Виберіть інше.",
   cameraOff: "Камеру вимкнено.",
   photoLocal: "Фото відкрито лише на цьому пристрої. Налаштуйте річ і збережіть результат.",
   incomingCall: "Вхідний дзвінок",
@@ -82,6 +85,9 @@ const T = (document.documentElement &&
   cameraTracked: "The camera works locally; your face is tracked on the device.",
   cameraManual: "The camera works locally. Adjust size and height manually.",
   cameraFailed: "Could not turn on the camera. Check browser permission.",
+  fitHint: "Drag the item. Resize with two fingers or the slider.",
+  fitReset: "Reset position", fitClear: "Remove photo", fitX: "Horizontal position",
+  fitFailed: "Could not open this photo. Choose another.",
   cameraOff: "Camera is off.",
   photoLocal: "The photo is open only on this device. Adjust the item and save the result.",
   incomingCall: "Incoming call",
@@ -2300,33 +2306,69 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   let smooth = null;
   const fileInput = document.getElementById("tryon-file");
   try { if ("FaceDetector" in window) detector = new FaceDetector({ fastMode: true }); } catch (e) {}
+  const stage = overlay.parentElement;
+  const controls = item.closest(".tryon-controls");
+  const horizontal = document.createElement("label");
+  horizontal.textContent = T.fitX;
+  const xShift = document.createElement("input");
+  xShift.type = "range";
+  xShift.id = "tryon-x";
+  xShift.min = -360; xShift.max = 360; xShift.value = 0;
+  yShift.min = -480; yShift.max = 480;
+  horizontal.append(xShift);
+  yShift.parentElement.before(horizontal);
+  const hint = document.createElement("p");
+  hint.className = "muted tryon-hint";
+  hint.textContent = T.fitHint;
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "btn btn-secondary";
+  reset.id = "tryon-reset";
+  reset.textContent = T.fitReset;
+  const clear = reset.cloneNode();
+  clear.id = "tryon-clear";
+  clear.textContent = T.fitClear;
+  clear.hidden = true;
+  const bar = document.createElement("div");
+  bar.className = "tryon-bar";
+  bar.append(start, stop, clear, reset);
+  stage.after(bar, hint);
+  bar.after(status);
+  controls.before(fileInput.parentElement);
+  const frame = document.createElement("div");
+  frame.className = "tryon-frame";
+  stage.before(frame);
+  frame.append(stage);
+  overlay.dataset.noEdgeBack = "";
+  const pointers = new Map();
+  let generation = 0, detectTimer, paint = 0;
   function draw() {
     const w = overlay.width, h = overlay.height;
     ctx.clearRect(0, 0, w, h);
-    if (photoImg) {
-      const vr = photoImg.width / photoImg.height, cr = w / h;
-      let dw = w, dh = h, dx = 0, dy = 0;
-      if (vr > cr) { dh = h; dw = h * vr; dx = (w - dw) / 2; }
-      else { dw = w; dh = w / vr; dy = (h - dh) / 2; }
-      ctx.drawImage(photoImg, dx, dy, dw, dh);
-    } else if (video.readyState >= 2) {
-      const vr = video.videoWidth / video.videoHeight, cr = w / h;
-      let dw = w, dh = h, dx = 0, dy = 0;
-      if (vr > cr) { dh = h; dw = h * vr; dx = (w - dw) / 2; }
-      else { dw = w; dh = w / vr; dy = (h - dh) / 2; }
-      ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1);
-      ctx.drawImage(video, dx, dy, dw, dh); ctx.restore();
+    const live = stream && video.readyState >= 2 && video.videoWidth && video.videoHeight;
+    const source = photoImg || (live ? video : null);
+    let target = { cx: w / 2, cy: h * 0.38, s: 1.35 };
+    if (source) {
+      const sw = photoImg ? source.naturalWidth : video.videoWidth;
+      const sh = photoImg ? source.naturalHeight : video.videoHeight;
+      const zoom = Math.max(w / sw, h / sh);
+      const dx = (w - sw * zoom) / 2, dy = (h - sh * zoom) / 2;
+      ctx.save();
+      if (!photoImg) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+      ctx.drawImage(source, dx, dy, sw * zoom, sh * zoom);
+      ctx.restore();
+      // Use the same crop and mirror for the detection box and the camera frame.
+      if (face && live && !photoImg) target = {
+        cx: w - dx - (face.x + face.width / 2) * zoom,
+        cy: dy + (face.y + face.height * 0.38) * zoom,
+        s: face.width * zoom / 220
+      };
     }
-    const rawCx = face && !photoImg ? w - (face.x + face.width / 2) / video.videoWidth * w : w / 2;
-    const rawCy = (face && !photoImg ? (face.y + face.height * 0.38) / video.videoHeight * h : h * 0.38)
-      + Number(yShift.value);
-    const rawS = (face && !photoImg ? face.width / video.videoWidth * w / 220 : 1.35)
-      * Number(scale.value) / 100;
-    if (!smooth) smooth = { cx: rawCx, cy: rawCy, s: rawS };
-    smooth.cx += (rawCx - smooth.cx) * 0.35;
-    smooth.cy += (rawCy - smooth.cy) * 0.35;
-    smooth.s += (rawS - smooth.s) * 0.35;
-    const { cx, cy, s } = smooth;
+    if (!smooth || !live) smooth = target;
+    else for (const key of ["cx", "cy", "s"]) smooth[key] += (target[key] - smooth[key]) * 0.35;
+    const cx = smooth.cx + Number(xShift.value);
+    const cy = smooth.cy + Number(yShift.value);
+    const s = smooth.s * Number(scale.value) / 100;
     /* Псевдо-3D (етап 3 без MediaPipe): поворот голови стискає річ
        за косинусом і зсуває центр, тінь під річчю дає глибину. */
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
@@ -2402,70 +2444,156 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     // не мають крутити requestAnimationFrame вічно (батарея).
     raf = stream ? requestAnimationFrame(loop) : 0;
   }
-  async function detect() {
-    if (!stream || !detector) return;
+  function renderSoon() {
+    if (!raf && !paint) paint = requestAnimationFrame(() => { paint = 0; draw(); });
+  }
+  function distance() {
+    const [a, b] = pointers.values();
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  let pinch;
+  overlay.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || pointers.size >= 2) return;
+    overlay.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY,
+      left: Number(xShift.value), top: Number(yShift.value) });
+    if (pointers.size === 2) pinch = Number(scale.value) / Math.max(1, distance());
+  });
+  overlay.addEventListener("pointermove", e => {
+    const point = pointers.get(e.pointerId);
+    if (!point) return;
+    if (pointers.size === 2) {
+      point.x = e.clientX; point.y = e.clientY;
+      scale.value = Math.round(distance() * pinch);
+    } else {
+      const rect = overlay.getBoundingClientRect();
+      xShift.value = Math.round(point.left + (e.clientX - point.x) * overlay.width / rect.width);
+      yShift.value = Math.round(point.top + (e.clientY - point.y) * overlay.height / rect.height);
+    }
+    renderSoon();
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    overlay.addEventListener(event, e => {
+      if (!pointers.delete(e.pointerId)) return;
+      for (const p of pointers.values()) {
+        p.left = Number(xShift.value); p.top = Number(yShift.value);
+      }
+    });
+  }
+  reset.addEventListener("click", () => {
+    pointers.clear();
+    xShift.value = yShift.value = yaw.value = 0;
+    scale.value = 100;
+    renderSoon();
+  });
+  function releaseUrl() {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = null;
+  }
+  function release() {
+    generation++;
+    pointers.clear();
+    clearTimeout(detectTimer);
+    cancelAnimationFrame(raf); raf = 0;
+    cancelAnimationFrame(paint); paint = 0;
+    stream?.getTracks().forEach(t => t.stop());
+    video.srcObject = null;
+    stream = face = smooth = photoImg = null;
+    releaseUrl();
+    starting = start.hidden = start.disabled = false;
+    stop.hidden = clear.hidden = photo.hidden = true;
+    status.textContent = "";
+    draw();
+  }
+  async function detect(id) {
+    if (id !== generation || !stream || !detector) return;
     try {
       const faces = await detector.detect(video);
-      face = faces[0]?.boundingBox || face;
-    } catch (e) { detector = null; }
-    if (stream) setTimeout(detect, 180);
+      if (id !== generation) return;
+      face = faces[0]?.boundingBox || null;
+      const message = face ? T.cameraTracked : T.cameraManual;
+      if (status.textContent !== message) status.textContent = message;
+      detectTimer = setTimeout(() => detect(id), 180);
+    } catch {
+      if (id === generation) {
+        face = null;
+        status.textContent = T.cameraManual;
+      }
+    }
+  }
+  function stopCamera() {
+    release();
+    status.textContent = T.cameraOff;
   }
   start.addEventListener("click", async () => {
-    if (starting || stream) return; // подвійний дотик — одна камера
-    starting = true;
-    start.disabled = true;
+    if (starting || stream) return;
+    release();
+    const id = generation;
+    starting = start.hidden = true;
+    stop.hidden = false;
     try {
-      photoImg = null; smooth = null;
-      stream = await navigator.mediaDevices.getUserMedia({
+      const media = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user" }, audio: false });
-      video.srcObject = stream; await video.play();
-      start.hidden = true; stop.hidden = false; photo.hidden = false;
-      status.textContent = detector
-        ? T.cameraTracked
-        : T.cameraManual;
-      if (!raf) loop();
-      detect();
-    } catch (e) {
-      stream?.getTracks().forEach(t => t.stop()); stream = null;
-      status.textContent = T.cameraFailed;
-    } finally {
+      if (id !== generation) {
+        media.getTracks().forEach(track => track.stop());
+        return;
+      }
+      stream = media;
+      media.getVideoTracks()[0]?.addEventListener("ended", () => {
+        if (id === generation) stopCamera();
+      });
+      video.srcObject = media;
+      await video.play();
+      if (id !== generation) return;
       starting = false;
-      start.disabled = false;
+      photo.hidden = false;
+      status.textContent = T.cameraManual;
+      loop();
+      detect(id);
+    } catch {
+      if (id !== generation) return;
+      release();
+      status.textContent = T.cameraFailed;
     }
   });
-  stop.addEventListener("click", () => {
-    stream?.getTracks().forEach(t => t.stop()); stream = null;
-    face = null; smooth = null;
-    cancelAnimationFrame(raf); raf = 0;
-    ctx.clearRect(0, 0, overlay.width, overlay.height);
-    start.hidden = false; stop.hidden = true; photo.hidden = true;
-    status.textContent = T.cameraOff;
+  stop.addEventListener("click", stopCamera);
+  clear.addEventListener("click", release);
+  window.addEventListener("pagehide", release);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && (stream || starting)) stopCamera();
   });
-  fileInput?.addEventListener("change", () => {
+  fileInput.addEventListener("change", () => {
     const file = fileInput.files?.[0];
     if (!file) return;
+    fileInput.value = "";
+    release();
+    const id = generation;
     const img = new Image();
     img.onload = () => {
-      // Фото замість камери: камера вимикається (приватність/батарея).
-      stream?.getTracks().forEach(t => t.stop()); stream = null;
-      face = null;
-      photoImg = img; smooth = null; photo.hidden = false;
-      start.hidden = false; stop.hidden = true;
+      if (id !== generation) return;
+      releaseUrl();
+      photoImg = img;
+      clear.hidden = photo.hidden = false;
       status.textContent = T.photoLocal;
-      cancelAnimationFrame(raf); raf = 0; draw();
+      draw();
     };
-    img.onerror = () => { status.textContent = T.cameraFailed; };
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    img.onerror = () => {
+      if (id !== generation) return;
+      releaseUrl();
+      status.textContent = T.fitFailed;
+    };
     objectUrl = URL.createObjectURL(file);
     img.src = objectUrl;
   });
   photo.addEventListener("click", () => {
+    if (!stream && !photoImg) return;
+    draw();
     const link = document.createElement("a");
     link.href = overlay.toDataURL("image/png");
     link.download = "orysa-tryon.png"; link.click();
   });
-  for (const el of [item, color, scale, yShift, yaw])
-    el.addEventListener("input", () => { if (!stream) draw(); });
+  for (const el of [item, color, scale, xShift, yShift, yaw])
+    el.addEventListener("input", renderSoon);
   draw();
 })();
 
