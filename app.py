@@ -62,7 +62,8 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js"):
+    for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
+                 "sw.js"):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -3075,6 +3076,12 @@ def cleanup_expired(db_path: str, upload_dir: str) -> dict:
             counts["signals"] = conn.execute(
                 "DELETE FROM webrtc_signals WHERE delivered_at IS NOT NULL"
                 " AND delivered_at < ?", (signal_cutoff,)).rowcount
+            # Недоставлені сигнали старші за добу — мертві (аудит
+            # msg-calls P1-8): дзвінок/ефір давно завершено, а раніше
+            # такі рядки жили вічно й таблиця росла без меж.
+            counts["signals"] += conn.execute(
+                "DELETE FROM webrtc_signals WHERE delivered_at IS NULL"
+                " AND created_at < ?", (signal_cutoff,)).rowcount
             # Ретеншн показів: reco дивиться 7 днів, 30 — із запасом.
             impression_cutoff = (datetime.now(timezone.utc)
                                  - timedelta(days=30)).isoformat(
@@ -4086,7 +4093,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             routes_get[path]()
             return
         if method == "GET" and path == "/sw.js":
-            self.serve_static("sw.js")
+            self.serve_sw()
             return
         if method == "GET" and path.startswith("/static/"):
             self.serve_static(path[len("/static/"):])
@@ -6477,6 +6484,30 @@ class SocialHandler(BaseHTTPRequestHandler):
             "author_name": author, "author_url": author_url,
             "provider_name": APP_NAME, "provider_url": "/",
             "cache_age": 3600})
+
+    def serve_sw(self) -> None:
+        """Service worker: завжди revalidate (no-cache) + версія статики
+        в імені кешу. Інакше телефон живе на старій версії застосунку:
+        звичайна статика має max-age=3600/SWR, а ім'я кешу в sw.js було
+        константою — новий деплой не міняв байти SW, тож браузер не
+        встановлював новий SW і не чистив старий кеш оболонки."""
+        target = STATIC_DIR / "sw.js"
+        if not target.is_file():
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        data = target.read_bytes().replace(
+            b"__SW_VERSION__", static_version().encode())
+        etag = '"' + hashlib.sha256(data).hexdigest()[:32] + '"'
+        if self.headers.get("If-None-Match") in (etag, etag[:-1] + '-gz"'):
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self._security_headers()
+            self.end_headers()
+            return
+        self._send_bytes(data, "text/javascript; charset=utf-8",
+                         extra_headers=[("Cache-Control", "no-cache"),
+                                        ("ETag", etag)],
+                         gzip_key=etag)
 
     def serve_static(self, name: str) -> None:
         # лише ім'я файлу або models/<ім'я>.glb, без переходів каталогами
@@ -19175,12 +19206,36 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn.close()
         self._send_json({"ok": True, "id": call_id, "status": status})
 
+    def _claim_webrtc_signals(self, conn, query, params):
+        """Атомарний claim WebRTC-сигналів (аудит msg-calls P1-6).
+
+        Раніше полінги робили SELECT, а позначку delivered_at ставили
+        окремою транзакцією без предиката: два паралельні полінги одного
+        акаунта (дві вкладки, телефон+десктоп) отримували той самий
+        набір сигналів і клієнт застосовував SDP/ICE двічі. Тепер вибірка
+        й claim — в одній BEGIN IMMEDIATE транзакції, а UPDATE має
+        предикат delivered_at IS NULL; віддаємо лише реально
+        заклеймлені рядки."""
+        claimed = []
+        with immediate(conn):
+            rows = conn.execute(query, params).fetchall()
+            stamp = now_iso()
+            for row in rows:
+                cur = conn.execute(
+                    "UPDATE webrtc_signals SET delivered_at = ?"
+                    " WHERE id = ? AND delivered_at IS NULL",
+                    (stamp, row["id"]))
+                if cur.rowcount == 1:
+                    claimed.append(row)
+        return claimed
+
     def api_call_signal_poll(self) -> None:
         with connect(self.db_path) as conn:
             user = self._require_user(conn)
             if user is None:
                 return
-            rows = conn.execute(
+            rows = self._claim_webrtc_signals(
+                conn,
                 "SELECT s.*, u.username AS sender_username"
                 " FROM webrtc_signals s JOIN users u ON u.id = s.sender_id"
                 " WHERE s.recipient_id = ? AND s.delivered_at IS NULL"
@@ -19189,13 +19244,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "  (b.blocker_id = ? AND b.blocked_id = s.sender_id)"
                 "  OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))"
                 " ORDER BY s.id ASC LIMIT 50",
-                (user["id"], user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+                (user["id"], user["id"], user["id"]))
         self._send_json({"signals": [
             {"id": row["id"], "call_id": row["call_id"],
              "from": row["sender_username"], "kind": row["kind"],
@@ -19837,7 +19886,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             if participant is None or room["status"] != "active":
                 return self._error("Ви не у цьому дзвінку.",
                                    HTTPStatus.FORBIDDEN)
-            rows = conn.execute(
+            rows = self._claim_webrtc_signals(
+                conn,
                 "SELECT s.*, u.username AS sender_username"
                 " FROM webrtc_signals s JOIN users u ON u.id = s.sender_id"
                 " WHERE s.recipient_id = ? AND s.delivered_at IS NULL"
@@ -19846,13 +19896,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "  (b.blocker_id = ? AND b.blocked_id = s.sender_id)"
                 "  OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))"
                 " ORDER BY s.id ASC LIMIT 100",
-                (user["id"], room_id, user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+                (user["id"], room_id, user["id"], user["id"]))
         self._send_json({"signals": [{
             "id": row["id"], "group_call_id": row["group_call_id"],
             "from": row["sender_username"], "from_id": row["sender_id"],
@@ -19922,7 +19966,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             user = self._require_user(conn)
             if user is None:
                 return
-            rows = conn.execute(
+            rows = self._claim_webrtc_signals(
+                conn,
                 """
                 SELECT s.*, u.username AS sender_username
                 FROM webrtc_signals s JOIN users u ON u.id = s.sender_id
@@ -19932,13 +19977,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                       (b.blocker_id = ? AND b.blocked_id = s.sender_id)
                       OR (b.blocker_id = s.sender_id AND b.blocked_id = ?))
                 ORDER BY s.id ASC LIMIT 50
-                """, (user["id"], user["id"], user["id"])).fetchall()
-            if rows:
-                with conn:
-                    conn.executemany(
-                        "UPDATE webrtc_signals SET delivered_at = ?"
-                        " WHERE id = ?",
-                        [(now_iso(), row["id"]) for row in rows])
+                """, (user["id"], user["id"], user["id"]))
         self._send_json({"signals": [
             {"id": row["id"], "from": row["sender_username"],
              "kind": row["kind"], "payload": json.loads(row["payload"])}
