@@ -160,10 +160,10 @@ def check_models(port):
             editorConfig.accessory = 'none';
             document.querySelector('[data-avatar-field="top_color"][data-avatar-value="#3fae6a"]').click();
         }""")
-        page.route("**/models/top-hoodie.glb*", lambda route: route.abort(), times=1)
         page.locator('[data-testid="tryon-link"]').click()
         expect(page.locator("#tryon-item")).to_have_value("hoodie")
         expect(page.locator("#tryon-color")).to_have_value("#3fae6a")
+        page.route("**/models/top-hoodie.glb*", lambda route: route.abort(), times=1)
         before = capture()
         mode.click()
         expect(page.locator(".tryon-notice")).to_contain_text("3D недоступне")
