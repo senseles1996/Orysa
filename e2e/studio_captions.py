@@ -161,9 +161,37 @@ def check_studio(tmp, port):
         start.fill("0")
         end.fill("0")
         page.locator("select[name=speed]").select_option("1.0")
+        # Simulate a delayed canvas callback while the source continues playing.
+        partial = []
+        page.on("download", lambda item: partial.append(item))
+        button.click()
+        expect(video).to_have_js_property("paused", False)
+        video.evaluate("v => new Promise(resolve => v.addEventListener('timeupdate', () => resolve(), {once:true}))")
+        expect(page.get_by_role("button", name="Імпорт SRT / VTT")).to_be_disabled()
+        video.evaluate("v => v.pause()")
+        expect(page.locator("[data-export-status]")).to_contain_text("Експорт перервано")
+        expect(page.get_by_role("button", name="Імпорт SRT / VTT")).to_be_enabled()
+        page.evaluate("""() => {
+            const raf = window.requestAnimationFrame;
+            window.requestAnimationFrame = function (cb) {
+                const video = document.querySelector('.caption-panel video');
+                if (cb.name === 'draw' && video.currentTime > 3.05) {
+                    window.requestAnimationFrame = raf;
+                    return raf(t => setTimeout(() => cb(t), 1150));
+                }
+                return raf(cb);
+            };
+        }""")
+        button.click()
+        expect(page.locator("[data-export-status]")).to_contain_text("Експорт перервано")
+        expect(button).to_be_enabled()
+        expect(video).to_have_js_property("controls", True)
+        assert not partial
+        assert uk.input_value() == "[00:01-00:03] Привіт"
         with page.expect_download(timeout=20000) as full:
             button.click()
         assert last_frame(full.value) > 3.5
+        assert len(partial) == 1
         # Chromium may skip a cross-document animation on the POST redirect.
         for message in errors:
             assert message == "Transition was aborted because of invalid state. ViewTransition opt-in disabled", message
