@@ -7876,6 +7876,41 @@ class SocialHandler(BaseHTTPRequestHandler):
         with conn:
             conn.execute("UPDATE users SET age_band = ? WHERE id = ?",
                          (band, user["id"]))
+            # sec-fresh4 P0-1: перехід смуги розриває звʼязки, що стали
+            # несумісними (дорослий↔неповнолітній, 13-15↔16-17): підписки,
+            # близькі друзі, запити, групові чати й спільноти не переживають
+            # зміну смуги — інакше самодекларація «відмивала» вік.
+            if band == "18+":
+                other = "u.age_band != '18+'"
+            else:  # 13-15 -> 16-17
+                other = "u.age_band = '13-15'"
+            uid = user["id"]
+            conn.execute(
+                "DELETE FROM follows WHERE (follower_id = ? AND following_id"
+                " IN (SELECT id FROM users u WHERE " + other + ")) OR"
+                " (following_id = ? AND follower_id IN"
+                " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
+            conn.execute(
+                "DELETE FROM close_friends WHERE (owner_id = ? AND friend_id"
+                " IN (SELECT id FROM users u WHERE " + other + ")) OR"
+                " (friend_id = ? AND owner_id IN"
+                " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
+            conn.execute(
+                "DELETE FROM follow_requests WHERE (requester_id = ? AND"
+                " target_id IN (SELECT id FROM users u WHERE " + other + "))"
+                " OR (target_id = ? AND requester_id IN"
+                " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
+            conn.execute(
+                "DELETE FROM chat_group_members WHERE user_id = ? AND"
+                " chat_id IN (SELECT m2.chat_id FROM chat_group_members m2"
+                " JOIN users u ON u.id = m2.user_id WHERE m2.user_id != ?"
+                " AND " + other + ")", (uid, uid))
+            conn.execute(
+                "DELETE FROM group_members WHERE (user_id = ? AND group_id IN"
+                " (SELECT g.id FROM groups g JOIN users u"
+                " ON u.id = g.owner_id WHERE " + other + ")) OR (group_id IN"
+                " (SELECT id FROM groups WHERE owner_id = ?) AND user_id IN"
+                " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
             conn.execute(
                 "INSERT INTO audit_log (user_id, action, detail, created_at)"
                 " VALUES (?, 'age_band_up', ?, ?)",
@@ -9279,6 +9314,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "DELETE FROM follows WHERE (follower_id = ? AND following_id = ?)"
                     " OR (follower_id = ? AND following_id = ?)",
                     (user["id"], target["id"], target["id"], user["id"]))
+                # sec-fresh4 P0-3: блок розриває й близьких друзів та
+                # очікуючі запити — розблокування не повертає close-доступ
+                # без нової явної згоди.
+                conn.execute(
+                    "DELETE FROM close_friends WHERE (owner_id = ? AND"
+                    " friend_id = ?) OR (owner_id = ? AND friend_id = ?)",
+                    (user["id"], target["id"], target["id"], user["id"]))
+                conn.execute(
+                    "DELETE FROM follow_requests WHERE (requester_id = ?"
+                    " AND target_id = ?) OR (requester_id = ? AND"
+                    " target_id = ?)",
+                    (user["id"], target["id"], target["id"], user["id"]))
                 blocked = True
         conn.close()
         if self._wants_json():
@@ -9306,9 +9353,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Некоректна частка перегляду.",
                                HTTPStatus.BAD_REQUEST)
         fraction = max(0.0, min(1.0, fraction))
-        exists = conn.execute("SELECT 1 FROM posts WHERE id = ?",
-                              (post_id,)).fetchone()
-        if exists is None:
+        # sec-fresh4 P1-1: дія за id лише на видимий допис (інакше оракул
+        # існування + навчання інтересів за чужими тегами).
+        if self._post_visible(conn, user["id"], post_id) is None:
             conn.close()
             return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
         with conn:
@@ -10491,8 +10538,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if ctx is None:
             return
         conn, user, _ = ctx
-        post = conn.execute("SELECT author_id FROM posts WHERE id = ?",
-                            (post_id,)).fetchone()
+        post = self._post_visible(conn, user["id"], post_id)
         if post is None:
             conn.close()
             return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
@@ -13160,13 +13206,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT id, age_band FROM users WHERE id = ?",
                 (a_id,)).fetchone()
             for b_id in member_ids[i + 1:]:
+                # sec-fresh4 P0-3: попарно — не лише вік, а й блоки між
+                # будь-якими двома учасниками, не тільки зі створювачем.
                 if self._chat_member_check(
                         conn, {"id": a_id, "age_band": a_row["age_band"]},
-                        b_id) == "minor":
+                        b_id) is not None:
                     conn.close()
                     return self._error(
-                        "Неповнолітніх у чат додають лише взаємні"
-                        " підписники.", HTTPStatus.FORBIDDEN)
+                        "Цих учасників не можна зібрати в один чат.",
+                        HTTPStatus.FORBIDDEN)
         with conn:
             cursor = conn.execute(
                 "INSERT INTO chat_groups (title, owner_id, created_at)"
@@ -13343,11 +13391,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (chat_id,)):
             member_row = {"id": member["id"],
                           "age_band": member["age_band"]}
-            if self._chat_member_check(
-                    conn, member_row, target["id"]) == "minor":
+            pair_problem = self._chat_member_check(
+                conn, member_row, target["id"])
+            if pair_problem is not None:
                 conn.close()
                 return self._error(
-                    "Неповнолітніх у чат додають лише взаємні підписники.",
+                    "Неповнолітніх у чат додають лише взаємні підписники."
+                    if pair_problem == "minor" else
+                    "Цього учасника не можна додати в цей чат.",
                     HTTPStatus.FORBIDDEN)
         count = conn.execute(
             "SELECT COUNT(*) FROM chat_group_members WHERE chat_id = ?",
@@ -15611,6 +15662,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Приватність: public або private.",
                                HTTPStatus.BAD_REQUEST)
+        # sec-fresh4 P0-4: спільнота неповнолітнього власника не може
+        # стати (чи лишитися) публічною через налаштування.
+        if user["age_band"] != "18+" and privacy == "public":
+            conn.close()
+            return self._error(
+                "Спільноти неповнолітніх можуть бути лише приватними.",
+                HTTPStatus.FORBIDDEN)
+        if user["age_band"] != "18+":
+            privacy = "private"
         with conn:
             conn.execute(
                 "UPDATE groups SET privacy = ?, rules = ?,"
@@ -15645,7 +15705,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " WHERE id = ?) AS requester_age",
                     (group["owner_id"], requester_id)).fetchone()
                 if (ages["owner_age"] == "18+") != \
-                        (ages["requester_age"] == "18+"):
+                        (ages["requester_age"] == "18+") or (
+                        "13-15" in {ages["owner_age"], ages["requester_age"]}
+                        and ages["owner_age"] != ages["requester_age"]):
                     conn.close()
                     return self._error(
                         "Спільноти дорослих і неповнолітніх розділені.",
@@ -15849,6 +15911,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "Брати участь можуть лише учасники спільноти.",
                 HTTPStatus.FORBIDDEN)
         if action == "rsvp":
+            # sec-fresh4 P0-4: офлайн-зустрічі — лише 18+ учасники
+            # (створення вже гейтиться, участь досі була без гейта).
+            if event["kind"] == "meetup" and user["age_band"] != "18+":
+                conn.close()
+                return self._error(
+                    "Офлайн-зустрічі доступні лише повнолітнім учасникам.",
+                    HTTPStatus.FORBIDDEN)
             existing = conn.execute(
                 "SELECT 1 FROM event_rsvps WHERE event_id = ? AND user_id = ?",
                 (event_id, user["id"])).fetchone()
