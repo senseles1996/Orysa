@@ -4,6 +4,10 @@
 (function () {
   "use strict";
   var T = document.documentElement.lang === "uk" ? {
+    markStart: "Почати тут", markEnd: "Завершити тут", cancel: "Скасувати",
+    trimHint: "Виберіть кадр у відео. Кінець 0 означає до кінця відео.",
+    badTrim: "Перевірте межі. Початок має бути у відео, а кінець — пізніше або 0.",
+    cancelled: "Експорт скасовано.",
     preview: "Перегляд субтитрів на оригіналі", time: "Час ",
     download: "Завантажити субтитри VTT", full: "Для таймкоду бракує місця в полі.",
     unreadable: "Відео не відтворюється. Субтитри можна редагувати й завантажувати.",
@@ -15,6 +19,10 @@
     exporting: "Експортуємо на пристрої… 🎬",
     playFailed: "Не вдалося відтворити відео для експорту.",
   } : {
+    markStart: "Start here", markEnd: "End here", cancel: "Cancel",
+    trimHint: "Select a frame in the video. End 0 means the end of the video.",
+    badTrim: "Start must be within the video. End must be later or 0.",
+    cancelled: "Export cancelled.",
     preview: "Caption preview on original video", time: "Time ",
     download: "Download VTT captions", full: "Not enough space for a timestamp.",
     unreadable: "Video unavailable. You can still edit and download captions.",
@@ -54,6 +62,37 @@
   const clock = n => pad(Math.floor(n / 60)) + ":" + pad(Math.floor(n % 60));
   const stamp = n => pad(Math.floor(n / 3600)) + ":" + clock(n % 3600) + ".000";
 
+  function setupTrim(video, form, panel) {
+    const strip = document.createElement("div");
+    strip.className = "studio-trim";
+    const markers = [];
+    for (const [name, label] of [["trim_start", T.markStart], ["trim_end", T.markEnd]]) {
+      const field = form.elements[name];
+      const column = document.createElement("div");
+      const mark = document.createElement("button");
+      mark.type = "button";
+      mark.textContent = label;
+      mark.addEventListener("click", () => {
+        video.pause();
+        field.value = video.currentTime.toFixed(1);
+        field.dispatchEvent(new Event("input", {bubbles: true}));
+      });
+      column.append(field.closest("label"), mark);
+      strip.append(column);
+      markers.push(mark);
+    }
+    const hint = document.createElement("small");
+    hint.textContent = T.trimHint;
+    panel.append(strip, hint);
+    function sync() {
+      for (const mark of markers)
+        mark.disabled = !!video.error || !video.controls || video.readyState < 1 || video.currentTime > 3600;
+    }
+    for (const event of ["loadedmetadata", "timeupdate", "emptied", "error", "controlschange"])
+      video.addEventListener(event, sync);
+    sync();
+  }
+
   function setupCaptions(video) {
     const form = video.closest(".card")?.querySelector('form[action^="/studio/edit/"]');
     if (!form || !form.elements.captions || !form.elements.captions_en) return;
@@ -65,6 +104,7 @@
     video.removeAttribute("aria-hidden");
     video.setAttribute("aria-label", T.preview);
     panel.append(video);
+    setupTrim(video, form, panel);
     const bar = document.createElement("div");
     bar.className = "caption-bar";
     panel.append(bar);
@@ -164,18 +204,28 @@
           say(T.noExport);
           return;
         }
-        var mime = ["video/webm;codecs=vp9", "video/webm;codecs=vp8",
+        var mime = ["video/webm;codecs=vp8", "video/webm;codecs=vp9",
                     "video/webm", "video/mp4"].find(function (m) {
           return MediaRecorder.isTypeSupported(m);
         });
         if (!mime) { say(T.noRecord); return; }
-        var trimStart = parseFloat(video.dataset.trimStart || "0") || 0;
-        var trimEnd = parseFloat(video.dataset.trimEnd || "0") || 0;
-        var speed = parseFloat(video.dataset.speed || "1") || 1;
-        var text = video.dataset.text || "";
+        const form = video.closest("form");
+        if (!form || !form.reportValidity()) return;
+        const fields = form.elements;
+        const trimStart = Number(fields.trim_start.value);
+        const trimEnd = Number(fields.trim_end.value);
+        if ((trimEnd && trimEnd <= trimStart) || trimStart >= video.duration) {
+          say(T.badTrim);
+          return;
+        }
+        if (video.error || video.readyState < 1) { say(T.unreadable); return; }
+        const speed = Number(fields.speed.value);
+        const text = fields.text_overlay.value;
+        const filter = FILTERS[fields.filter.value] || "none";
+        const original = {time: video.currentTime, rate: video.playbackRate, muted: video.muted};
         var out = document.createElement("canvas");
         out.width = 720; out.height = 1280;
-        var ctx = out.getContext("2d");
+        var ctx = out.getContext("2d", {alpha: false, willReadFrequently: true});
         var stream = out.captureStream(30);
         // Звук оригіналу, якщо браузер віддає його з відеоелемента.
         try {
@@ -184,23 +234,59 @@
             stream.addTrack(t);
           });
         } catch (e) { /* експорт лишиться без звуку, чесно скажемо */ }
-        var recorder = new MediaRecorder(stream,
-          { mimeType: mime, videoBitsPerSecond: 3000000 });
+        const release = () => {
+          for (const track of stream.getTracks()) track.stop();
+          if (vs) for (const track of vs.getTracks()) track.stop();
+        };
+        let recorder;
+        try {
+          recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3000000 });
+        } catch (error) {
+          release();
+          say(T.noRecord);
+          return;
+        }
+        let finished = false, frame;
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "btn btn-secondary studio-cancel";
+        cancel.textContent = T.cancel;
+        button.after(cancel);
+        const fail = () => finish(T.playFailed);
+        function finish(message) {
+          if (finished) return;
+          finished = true;
+          cancelAnimationFrame(frame);
+          video.removeEventListener("error", fail);
+          video.pause();
+          if (recorder.state !== "inactive") recorder.stop();
+          release();
+          cancel.remove();
+          video.muted = original.muted;
+          video.playbackRate = original.rate;
+          if (video.readyState >= 1) video.currentTime = original.time;
+          exporting(false);
+          say(message);
+        }
+        cancel.onclick = () => { finish(T.cancelled); button.focus(); };
+        recorder.onerror = fail;
+        video.addEventListener("error", fail);
         var chunks = [];
         recorder.ondataavailable = function (e) {
           if (e.data.size) chunks.push(e.data);
         };
         recorder.onstop = function () {
-          video.pause();
+          if (finished) return;
+
           var blob = new Blob(chunks, { type: mime.split(";")[0] });
+          if (blob.size < 16) { fail(); return; }
           var link = document.createElement("a");
           link.href = URL.createObjectURL(blob);
           link.download = mime.startsWith("video/mp4")
             ? "orysa-export.mp4" : "orysa-export.webm";
           link.click();
           setTimeout(function () { URL.revokeObjectURL(link.href); }, 4000);
-          exporting(false);
-          say(T.done);
+          finish(T.done);
         };
         function draw() {
           ctx.fillStyle = "#12101A";
@@ -210,7 +296,7 @@
                                  1280 / video.videoHeight);
             var w = video.videoWidth * scale;
             var h = video.videoHeight * scale;
-            ctx.filter = FILTERS[video.dataset.filter] || "none";
+            ctx.filter = filter;
             try {
               ctx.drawImage(video, (720 - w) / 2, (1280 - h) / 2, w, h);
             } catch (e) { /* кадр лишиться фоном */ }
@@ -228,7 +314,7 @@
           var end = trimEnd > trimStart ? trimEnd
             : (isFinite(video.duration) ? video.duration : 0);
           if (!video.ended && (!end || video.currentTime < end)) {
-            requestAnimationFrame(draw);
+            frame = requestAnimationFrame(draw);
           } else if (recorder.state === "recording") {
             recorder.stop();
           }
@@ -239,12 +325,10 @@
         video.playbackRate = speed;
         video.currentTime = trimStart;
         video.play().then(function () {
+          if (finished) return;
           recorder.start(250);
-          requestAnimationFrame(draw);
-        }).catch(function () {
-          exporting(false);
-          say(T.playFailed);
-        });
+          draw();
+        }).catch(fail);
       });
     });
 })();
