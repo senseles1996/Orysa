@@ -10,6 +10,7 @@
     python3 scripts/admin.py --db social.db revoke <username>
     python3 scripts/admin.py --db social.db list
     python3 scripts/admin.py --db social.db reset-password <username>
+    python3 scripts/admin.py --db social.db rename <old> <new>
 
 reset-password потрібен закритій беті, доки пошта не підключена:
 генерує тимчасовий пароль, друкує його ОДИН раз оператору (передати
@@ -47,8 +48,11 @@ def main() -> int:
     parser.add_argument("--db", default=os.environ.get(
         "DATABASE_PATH", "social.db"), help="шлях до SQLite-бази")
     parser.add_argument("action",
-                        choices=("grant", "revoke", "list", "reset-password"))
+                        choices=("grant", "revoke", "list", "reset-password",
+                                 "rename"))
     parser.add_argument("username", nargs="?", help="ім'я користувача")
+    parser.add_argument("new_username", nargs="?",
+                        help="новий нік (лише для rename)")
     parser.add_argument("--operator", default="operator",
                         help="хто виконує дію (для audit_log)")
     args = parser.parse_args()
@@ -70,6 +74,42 @@ def main() -> int:
         if not args.username:
             print("Вкажіть ім'я користувача.", file=sys.stderr)
             return 2
+        if args.action == "rename":
+            import re as _re
+            new_name = (args.new_username or "").strip()
+            if not _re.fullmatch(r"[A-Za-z0-9_]{3,30}", new_name):
+                print("Новий нік: 3–30 символів, латиниця, цифри або _.",
+                      file=sys.stderr)
+                return 2
+            row = conn.execute(
+                "SELECT id, username FROM users"
+                " WHERE username = ? COLLATE NOCASE",
+                (args.username,)).fetchone()
+            if row is None:
+                print(f"Користувача {args.username} не знайдено.",
+                      file=sys.stderr)
+                return 1
+            taken = conn.execute(
+                "SELECT id FROM users WHERE username = ? COLLATE NOCASE"
+                " AND id <> ?", (new_name, row[0])).fetchone()
+            if taken is not None:
+                print(f"Нік {new_name} уже зайнятий.", file=sys.stderr)
+                return 1
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            with conn:
+                conn.execute(
+                    "UPDATE users SET username = ? WHERE id = ?",
+                    (new_name, row[0]))
+                try:
+                    conn.execute(
+                        "INSERT INTO audit_log (user_id, action, detail,"
+                        " created_at) VALUES (?, 'admin_rename', ?, ?)",
+                        (row[0], f"{row[1]} -> {new_name};"
+                         f" operator:{args.operator}", now))
+                except sqlite3.Error:
+                    pass
+            print(f"{row[1]} -> {new_name}")
+            return 0
         if args.action == "reset-password":
             row = conn.execute(
                 "SELECT id, username FROM users"

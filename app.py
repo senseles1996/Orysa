@@ -125,7 +125,19 @@ RESERVED_USERNAMES = {
     "market", "marketplace", "people", "profile", "messages", "calls",
     "groups", "trending", "watch", "avatar", "wallet", "trust", "rules",
     "pricing", "feed", "notifications", "oembed", "admin_panel",
+    "assistant",
 }
+
+# Офіційний ШІ-помічник Orysa: єдиний ШІ-акаунт, якому дозволено чат.
+# Не людина, не веде приватних стосунків, не бере участі в економіці;
+# дітям відповідає лише довідково (білий список тем довідки).
+ASSISTANT_USERNAME = "orysa_assistant"
+ASSISTANT_NAME = "Помічник Orysa"
+ASSISTANT_DISCLOSURE = (
+    "Офіційний ШІ-помічник Orysa. Я не людина: допомагаю з питаннями про "
+    "застосунок, образи й безпеку. Не веду приватних стосунків і не маю "
+    "доступу до грошей чи покупок.")
+USERNAME_CHANGE_COOLDOWN_DAYS = 30
 EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+"
                       r"(\.[A-Za-z0-9-]+)+$")
 EMAIL_MAX = 254
@@ -2127,6 +2139,125 @@ class immediate:
         return False
 
 
+ASSISTANT_TOPICS = (
+    (("привіт", "вітаю", "hello", "hi", "добрий"),
+     "Привіт! Я офіційний ШІ-помічник Orysa. Можу підказати про дописи, "
+     "аватар і гардероб, місії й монети, магазин і маркетплейс, безпеку "
+     "та налаштування. Просто напишіть, що шукаєте."),
+    (("нік", "username", "ім'я користувача", "змінити ім"),
+     "Нік змінюється в «Налаштування» → «Нік (username)»: новий нік "
+     "3–30 символів (латиниця, цифри, _), зміна — раз на 30 днів. "
+     "Старий нік одразу звільняється."),
+    (("парол", "password", "забув", "віднов"),
+     "Пароль змінюється в «Налаштування» → «Email і пароль». Якщо ви "
+     "втратили доступ і email не підтверджено, напишіть у підтримку "
+     "через сторінку /help — оператор допоможе вручну."),
+    (("безпек", "скарж", "скарг", "report", "блок", "шахрай", "правил"),
+     "Безпека: кнопка «Скарга» є на дописах, профілях і повідомленнях. "
+     "Заблокувати людину можна в її профілі — блок одразу припиняє "
+     "спілкування. Правила спільноти — на сторінці /rules."),
+    (("допис", "пост", "опублікув", "створити", "post"),
+     "Допис створюється кнопкою «+» внизу або у стрічці: текст, фото "
+     "чи відео. Чернетки й заплановані дописи — на сторінці /drafts."),
+    (("аватар", "образ", "3d", "3д", "вигляд", "look"),
+     "Ваш 3D-аватар живе у вкладці «Аватар»: там поза, одяг, зачіска "
+     "й кімната. Образ із фото (18+) — на сторінці /photo3d, фото "
+     "обробляється лише на вашому пристрої й нікуди не надсилається."),
+    (("гардероб", "одяг", "речі", "скін", "wardrobe"),
+     "Гардероб — у профілі, вкладка «Гардероб»: усі ваші речі за "
+     "рідкістю й колекціями. Приміряти річ можна одним дотиком."),
+    (("монет", "coins", "зароб", "баланс", "гаманець"),
+     "Монети заробляються активністю: місії, дописи, турніри образів. "
+     "Баланс і історія — у «Гаманці» (/wallet). Монети не купуються "
+     "за випадковість: жодного платного гемблінгу в Orysa немає."),
+    (("місі", "ящик", "скринь", "crate", "завданн"),
+     "Місії дня й тижня — на сторінці /missions. За виконані місії "
+     "даються ящики з косметикою; вміст і шанси (60/30/10) відкриті "
+     "заздалегідь, ящики лише за активність, не за гроші."),
+    (("магазин", "купити", "shop", "цін", "price"),
+     "Магазин і маркетплейс — одна вітрина: кнопка «Приміряти» показує "
+     "річ на вашому аватарі до покупки. Ціни прозорі, тиражі видань "
+     "відкриті, таймерів тиску немає."),
+    (("подарун", "gift", "подарувати"),
+     "Подарунок надсилається зі сторінки автора або з його профілю "
+     "за два дотики. Автори отримують 70% вартості подарунків — "
+     "це відкрито на сторінці /pricing."),
+    (("підписк", "orysa+", "плюс", "premium"),
+     "Orysa+ — підписка з додатковою косметикою й бейджем; скасування "
+     "в один дотик у налаштуваннях, без прихованих умов. Ціни за "
+     "країнами — на /pricing."),
+    (("спільнот", "груп", "community", "group"),
+     "Спільноти — у розділі «Люди» та на головній рейці. У спільнотах "
+     "є сцени аватарів, канали й турніри образів. Приватні спільноти "
+     "видимі лише учасникам."),
+    (("ефір", "стрім", "live", "трансляц"),
+     "Ефіри — вкладка Live. Ведучий показує свій аватар, глядачі "
+     "пишуть у чат і дарують подарунки. ШІ-ефіри завжди позначені "
+     "міткою ШІ."),
+    (("дзвін", "дзвон", "call", "відеодзвін"),
+     "Дзвінки доступні взаємним підписникам: голос, відео або режим "
+     "аватара. Історія дзвінків — на сторінці /calls."),
+    (("налаштуван", "settings", "тема", "мов", "language"),
+     "Налаштування — у профілі: мова (40 мов), тема, сповіщення, "
+     "тихі години, приватність, сесії пристроїв і двофакторний захист."),
+    (("допомог", "help", "підтримк", "питання", "що ти вмієш"),
+     "Я відповідаю на питання про Orysa: дописи, аватар, гардероб, "
+     "місії й монети, магазин, спільноти, ефіри, дзвінки, безпеку й "
+     "налаштування. Повна довідка — на сторінці /help."),
+)
+
+
+def assistant_reply(body: str, age_band: str) -> str:
+    """Локальна відповідь ШІ-помічника: лише білий список тем Orysa.
+
+    Жодних зовнішніх API, жодних приватних стосунків чи порад фахівця.
+    Неповнолітнім — лише довідковий режим за тими самими темами довідки.
+    """
+    text = (body or "").lower()
+    for keywords, answer in ASSISTANT_TOPICS:
+        if any(word in text for word in keywords):
+            return answer
+    if age_band != "18+":
+        return ("Я — офіційний ШІ-помічник Orysa і відповідаю лише на "
+                "питання про застосунок. Оберіть тему: дописи, аватар, "
+                "гардероб, місії, магазин, безпека або налаштування. "
+                "Повна довідка — /help.")
+    return ("Можу допомогти лише з питаннями про Orysa. Спробуйте: "
+            "«як змінити нік», «як заробити монети», «як приміряти річ», "
+            "«як поскаржитися». Повна довідка — на сторінці /help.")
+
+
+def ensure_ai_assistant(db_path: str) -> None:
+    """Створює офіційний акаунт ШІ-помічника, якщо його ще немає.
+
+    Акаунт системний: пароль — випадковий хеш (вхід неможливий),
+    власника-людини немає, в економіці й підписках не бере участі.
+    """
+    try:
+        with connect(db_path) as conn:
+            row = conn.execute(
+                "SELECT id FROM users WHERE username = ?",
+                (ASSISTANT_USERNAME,)).fetchone()
+            if row is not None:
+                conn.execute(
+                    "UPDATE users SET is_ai = 1, is_assistant = 1,"
+                    " ai_active = 1 WHERE id = ?", (row["id"],))
+                conn.commit()
+                return
+            conn.execute(
+                "INSERT INTO users (username, display_name, bio,"
+                " password_hash, age_band, is_private, rules_accepted_at,"
+                " is_ai, is_assistant, ai_disclosure, created_at)"
+                " VALUES (?, ?, ?, ?, '18+', 0, ?, 1, 1, ?, ?)",
+                (ASSISTANT_USERNAME, ASSISTANT_NAME,
+                 "Офіційний ШІ-помічник Orysa. Не людина.",
+                 hash_password(secrets.token_urlsafe(48)),
+                 now_iso(), ASSISTANT_DISCLOSURE, now_iso()))
+            conn.commit()
+    except sqlite3.Error:
+        pass
+
+
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA)
@@ -2431,7 +2562,9 @@ def init_db(db_path: str) -> None:
                 ("beta_wave", "INTEGER"),
                 ("student_domain", "TEXT NOT NULL DEFAULT ''"),
                 ("acquisition_source",
-                 "TEXT NOT NULL DEFAULT 'unknown'")):
+                 "TEXT NOT NULL DEFAULT 'unknown'"),
+                ("is_assistant", "INTEGER NOT NULL DEFAULT 0"),
+                ("username_changed_at", "TEXT")):
             if column not in user_columns:
                 conn.execute(
                     f"ALTER TABLE users ADD COLUMN {column} {ddl}")
@@ -2689,6 +2822,7 @@ def init_db(db_path: str) -> None:
             conn.commit()
     except sqlite3.Error:
         pass
+    ensure_ai_assistant(db_path)
     # Версійні міграції (migrations.py): ідемпотентно при кожному старті.
     try:
         with connect(db_path) as conn:
@@ -3924,6 +4058,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_forgot_password()
             if path == "/reset-password":
                 return self.action_reset_password()
+            if path == "/settings/username":
+                return self.action_change_username()
             if path == "/settings/email":
                 return self.action_change_email()
             if path == "/settings/email/resend":
@@ -4758,7 +4894,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 {theme_color_meta}
 <meta name="description" content="{esc(t("tagline"))}">
 <meta property="og:site_name" content="{esc(APP_NAME)}">
@@ -8772,8 +8908,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         edit_form = ""
         if is_own:
             edit_form = f"""
-            <section class="card">
-              <h2>{self._p('Редагувати профіль')}</h2>
+            <details class="card more-details">
+              <summary>{self._p('Редагувати профіль')}</summary>
               <form method="post" action="/profile/edit" class="form">
                 <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
                 <label>Ім'я, яке бачитимуть інші
@@ -8786,7 +8922,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 </label>
                 <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
               </form>
-            </section>"""
+            </details>"""
 
         followers, following, post_count = (profile["follower_count"],
                                             profile["following_count"], profile["post_count"])
@@ -8802,9 +8938,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <span class="balance-pill">{icon("sparkles", "icon")}{esc(scene_label)}</span></div>
         <nav class="world-tabs" aria-label="{world_title}">
           <a class="chip chip-active" aria-current="true" href="#world-room">{self._p('Кімната')}</a>
-          <a class="chip" href="#world-looks">{self._p('Аватар')}</a>
           <a class="chip" href="#world-wardrobe">{self._p('Гардероб')}</a>
-          <a class="chip" href="#world-items">{self._p('Речі')}</a>
           <a class="chip" href="#world-posts">{self._p('Дописи')}</a>
         </nav>
         <section class="card profile-head" id="world-room">
@@ -8846,18 +8980,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
         if not cards:
             cards = '<section class="card empty"><p>Цей користувач ще нічого не публікував.</p></section>'
-        badge_items = "".join(
-            f'<span class="badge{" earned" if b["earned"] else " locked"}" '
-            f'title="{esc(b["detail"])}">{icon(b["icon"], "icon badge-icon")} {esc(b["label"])}'
-            f'{" " + icon("check", "icon badge-check") if b["earned"] else ""}</span>'
-            for b in badges)
+        def _badge_html(b):
+            return (
+                f'<span class="badge{" earned" if b["earned"] else " locked"}" '
+                f'title="{esc(b["detail"])}">{icon(b["icon"], "icon badge-icon")} {esc(b["label"])}'
+                f'{" " + icon("check", "icon badge-check") if b["earned"] else ""}</span>')
+        earned_items = "".join(_badge_html(b) for b in badges if b["earned"])
+        locked_items = "".join(
+            _badge_html(b) for b in badges if not b["earned"])
         earned_count = sum(1 for b in badges if b["earned"])
         badges_section = f"""
         <section class="card">
           <h2>Бейджі <span class="muted">({earned_count} з {len(badges)})</span></h2>
-          <div class="badges">{badge_items}</div>
-          <p class="muted">Бейджі відкриваються за справжню активність:
-             дописи, колекції, місії та спільноти.</p>
+          <div class="badges">{earned_items or '<span class="muted">Перший бейдж — за перший допис.</span>'}</div>
+          {f'<details class="more-details"><summary>Ще {len(badges) - earned_count} попереду</summary><div class="badges">{locked_items}</div></details>' if locked_items else ''}
         </section>"""
         gift_items = []
         for gift in received_gifts:
@@ -8932,18 +9068,13 @@ class SocialHandler(BaseHTTPRequestHandler):
               <nav class="more-grid" aria-label="Ще можливості">
                 <a href="/avatar">{icon('person')} {self._p('Мій образ')}</a>
                 <a href="/shop">{icon('bag')} {self._p('Магазин')}</a>
-                <a href="/collections">{icon('shirt')} {self._p('Колекції')}</a>
                 <a href="/missions">{icon('target')} {self._p('Місії')}</a>
-                <a href="/season">{icon('leaf')} {self._p('Сезон')}</a>
-                <a href="/live">{icon('bolt')} {self._p('Ефір')}</a>
-                <a href="/saved">{icon('bookmark')} {self._p('Збережене')}</a>
-                <a href="/drafts">{icon('doc')} {self._p('Чернетки')}</a>
                 <a href="/wallet">{icon('wallet')} {self._p('Гаманець')}</a>
-                <a href="/groups">{icon('users')} {self._p('Спільноти')}</a>
-                <a href="/trending">{icon('trend')} {self._p('Тренди')}</a>
-                <a href="/analytics">{icon('chart')} {self._p('Аналітика')}</a>
+                <a href="/saved">{icon('bookmark')} {self._p('Збережене')}</a>
                 <a href="/settings">{icon('gear')} {self._p('Налаштування')}</a>
               </nav>
+              <p class="muted more-note">Колекції, сезон, ефіри, спільноти,
+                 тренди, чернетки й аналітика — у стрічці та розділі «Люди».</p>
               <form method="post" action="/logout">
                 <input type="hidden" name="csrf_token"
                        value="{esc(viewer['csrf_token'])}">
@@ -9833,6 +9964,24 @@ class SocialHandler(BaseHTTPRequestHandler):
           </form>
         </section>''' if viewer["age_band"] != "18+" else ""}
         <section class="card">
+          <h2>{self._p('Нік (username)')}</h2>
+          <p class="muted">Ваш нік: <strong>@{esc(viewer["username"])}</strong>.
+            Новий нік: 3–30 символів (латиниця, цифри, _). Змінювати можна
+            раз на {USERNAME_CHANGE_COOLDOWN_DAYS} днів; старий нік одразу
+            звільняється, а посилання на старий профіль перестануть працювати.</p>
+          <form method="post" action="/settings/username" class="form">
+            <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <label>Новий нік
+              <input type="text" name="username" required
+                     pattern="[A-Za-z0-9_]{{3,30}}" maxlength="30"
+                     autocapitalize="none" spellcheck="false"
+                     autocomplete="username">
+              <span class="field-hint"></span>
+            </label>
+            <button type="submit" class="btn btn-primary">Змінити нік</button>
+          </form>
+        </section>
+        <section class="card">
           <h2>{self._p('Email і пароль')}</h2>
           {email_status}
           {resend_form}
@@ -10206,6 +10355,80 @@ class SocialHandler(BaseHTTPRequestHandler):
                             200, [self._language_cookie(lang)])
         else:
             self._redirect("/settings", [self._language_cookie(lang)])
+
+    def action_change_username(self) -> None:
+        """Зміна ніка: валідація, резерв, унікальність, кулдаун 30 днів."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if user["is_ai"]:
+            conn.close()
+            return self._error("ШІ-акаунти не змінюють нік.",
+                               HTTPStatus.FORBIDDEN)
+        new_name = str(data.get("username") or "").strip()
+        if not USERNAME_RE.fullmatch(new_name):
+            conn.close()
+            return self._error(
+                "Нік: 3–30 символів, лише латинські літери, цифри або _.",
+                HTTPStatus.BAD_REQUEST)
+        if new_name.lower() == str(user["username"]).lower():
+            conn.close()
+            return self._error("Це ваш поточний нік.",
+                               HTTPStatus.BAD_REQUEST)
+        reserved = {name.strip().lower() for name in
+                    os.environ.get("ADMIN_USERNAMES", "").split(",")
+                    if name.strip()}
+        if new_name.lower() in RESERVED_USERNAMES | reserved:
+            conn.close()
+            return self._error("Цей нік зарезервовано.",
+                               HTTPStatus.BAD_REQUEST)
+        changed_at = user["username_changed_at"] \
+            if "username_changed_at" in user.keys() else None
+        if changed_at:
+            try:
+                last = datetime.fromisoformat(str(changed_at))
+                if last.tzinfo is None:
+                    last = last.replace(tzinfo=timezone.utc)
+                wait = timedelta(days=USERNAME_CHANGE_COOLDOWN_DAYS) \
+                    - (datetime.now(timezone.utc) - last)
+                if wait.total_seconds() > 0:
+                    days = max(1, -(-wait.days // 1))
+                    conn.close()
+                    return self._error(
+                        f"Нік можна змінювати раз на "
+                        f"{USERNAME_CHANGE_COOLDOWN_DAYS} днів. "
+                        f"Залишилося днів: {days}.",
+                        HTTPStatus.BAD_REQUEST)
+            except ValueError:
+                pass
+        taken = conn.execute(
+            "SELECT id FROM users WHERE username = ? COLLATE NOCASE"
+            " AND id <> ?", (new_name, user["id"])).fetchone()
+        if taken is not None:
+            conn.close()
+            return self._error("Цей нік уже зайнятий.",
+                               HTTPStatus.BAD_REQUEST)
+        old_name = user["username"]
+        try:
+            with conn:
+                conn.execute(
+                    "UPDATE users SET username = ?, username_changed_at = ?"
+                    " WHERE id = ?",
+                    (new_name, now_iso(), user["id"]))
+                conn.execute(
+                    "INSERT INTO audit_log (user_id, action, detail,"
+                    " created_at) VALUES (?, 'username_change', ?, ?)",
+                    (user["id"], f"{old_name} -> {new_name}", now_iso()))
+        except sqlite3.IntegrityError:
+            conn.close()
+            return self._error("Цей нік уже зайнятий.",
+                               HTTPStatus.BAD_REQUEST)
+        conn.close()
+        if self._wants_json():
+            self._send_json({"ok": True, "username": new_name})
+        else:
+            self._redirect(f"/profile/{quote(new_name)}")
 
     def action_save_settings(self) -> None:
         ctx = self._authed_write()
@@ -12272,6 +12495,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                  aria-label="Пошук діалогів">
           <button type="submit" class="btn btn-secondary">Знайти</button>
         </form>
+        <section class="card people-list">
+          <a class="person dialog" href="/messages/{ASSISTANT_USERNAME}">
+            <span class="person-meta">
+              <span class="author-name">{ASSISTANT_NAME}
+                <span class="badge badge-ai" title="Штучний інтелект, не реальна людина">ШІ</span></span>
+              <span class="muted dialog-preview">Офіційний помічник: питання про застосунок, образи й безпеку · відповідає одразу</span>
+            </span>
+          </a>
+        </section>
         <section class="card people-list">{listing}</section>
         {f'<section class="card"><h2>{self._p("Групові чати")}</h2>'
           f'<div class="people-list">{chat_items}</div></section>'
@@ -12417,6 +12649,40 @@ class SocialHandler(BaseHTTPRequestHandler):
             </div>""")
         history = "".join(bubbles) or (
             '<p class="muted">Це початок вашої розмови. Напишіть щось приємне!</p>')
+        is_assistant_chat = bool(partner["is_ai"] and partner["is_assistant"])
+        assistant_banner = ""
+        assistant_chips = ""
+        if is_assistant_chat:
+            assistant_banner = (
+                f'<p class="ai-label">{icon("sparkles", "icon coin-inline")} '
+                f'ШІ-помічник, не реальна людина. '
+                f'{esc(partner["ai_disclosure"])}</p>')
+            chip_questions = ("Як змінити нік?", "Як заробити монети?",
+                              "Як приміряти річ?", "Як поскаржитися?",
+                              "Що таке місії?")
+            assistant_chips = '<div class="assistant-chips" role="group" aria-label="Швидкі питання">' + "".join(
+                f'<form method="post" action="/messages/{quote(partner["username"])}">'
+                f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+                f'<input type="hidden" name="body" value="{esc(q)}">'
+                f'<button type="submit" class="chip">{esc(q)}</button></form>'
+                for q in chip_questions) + "</div>"
+            if not rows:
+                history = ('<p class="muted">Привіт! Запитайте про дописи, '
+                           'аватар, монети, магазин або безпеку — або '
+                           'натисніть готове питання нижче.</p>')
+        voice_form = "" if is_assistant_chat else f"""
+        <form method="post" enctype="multipart/form-data"
+              action="/messages/{quote(partner["username"])}/voice"
+              class="comment-form voice-form">
+          <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+          <button type="button" class="btn btn-secondary btn-voice" id="voice-record">
+            {icon("mic")} {self._p('Голосове')}</button>
+          <label class="btn btn-secondary btn-voice">{icon("clip")} {self._p('Аудіофайл')}
+            <input type="file" name="voice" accept="audio/*" hidden>
+          </label>
+          <input type="hidden" name="seconds" id="voice-seconds" value="0">
+          <button type="submit" class="btn btn-secondary btn-voice">{self._p('Надіслати голосове')}</button>
+        </form>"""
         content = f"""
         <p class="back-link"><a href="/messages">← {self._p('Усі повідомлення')}</a></p>
         <section class="conversation-head">
@@ -12428,6 +12694,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <span class="muted"><a href="/profile/{quote(partner["username"])}#block">Заблокувати</a></span>
           </div>
         </section>
+        {assistant_banner}
         <form method="get" class="search-form chat-search" role="search">
           <input type="search" name="q" value="{esc(search_q)}"
                  enterkeyhint="search" maxlength="100"
@@ -12443,6 +12710,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-poll-user="{quote(partner["username"])}"
                  data-last-id="{rows[-1]["id"] if rows else 0}"
                  aria-label="Історія розмови">{history}</section>
+        {assistant_chips}
         <form method="post" action="/messages/{quote(partner["username"])}"
               class="comment-form message-form">
           <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
@@ -12451,19 +12719,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  placeholder="Написати повідомлення…" aria-label="Текст повідомлення"
                  autocomplete="off">
           <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
-        </form>
-        <form method="post" enctype="multipart/form-data"
-              action="/messages/{quote(partner["username"])}/voice"
-              class="comment-form voice-form">
-          <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-          <button type="button" class="btn btn-secondary btn-voice" id="voice-record">
-            {icon("mic")} {self._p('Голосове')}</button>
-          <label class="btn btn-secondary btn-voice">{icon("clip")} {self._p('Аудіофайл')}
-            <input type="file" name="voice" accept="audio/*" hidden>
-          </label>
-          <input type="hidden" name="seconds" id="voice-seconds" value="0">
-          <button type="submit" class="btn btn-secondary btn-voice">{self._p('Надіслати голосове')}</button>
-        </form>"""
+        </form>{voice_form}"""
         self._send_html(self._page(f"Розмова з {partner['display_name']}",
                                    content, viewer))
 
@@ -12521,6 +12777,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Користувача не знайдено.",
                                HTTPStatus.NOT_FOUND)
+        if partner["is_ai"] and partner["is_assistant"]:
+            conn.close()
+            return self._error(
+                "ШІ-помічнику можна писати лише текстом.",
+                HTTPStatus.FORBIDDEN)
         if user["is_ai"] or partner["is_ai"]:
             conn.close()
             return self._error(
@@ -12766,6 +13027,29 @@ class SocialHandler(BaseHTTPRequestHandler):
         if partner["id"] == user["id"]:
             conn.close()
             return self._error("Не можна писати самому собі.", HTTPStatus.BAD_REQUEST)
+        if partner["is_ai"] and partner["is_assistant"] \
+                and partner["ai_active"] and not user["is_ai"]:
+            # Офіційний ШІ-помічник: єдиний виняток із заборони DM для ШІ.
+            # Відповідь локальна й миттєва, без сповіщень і без економіки;
+            # дітям — лише довідкові теми (assistant_reply).
+            reply = assistant_reply(body, user["age_band"])
+            with conn:
+                conn.execute(
+                    "INSERT INTO messages (sender_id, recipient_id, body,"
+                    " created_at) VALUES (?, ?, ?, ?)",
+                    (user["id"], partner["id"], body, now_iso()))
+                cursor = conn.execute(
+                    "INSERT INTO messages (sender_id, recipient_id, body,"
+                    " created_at) VALUES (?, ?, ?, ?)",
+                    (partner["id"], user["id"], reply, now_iso()))
+            message_id = cursor.lastrowid
+            conn.close()
+            if self._wants_json():
+                self._send_json({"ok": True, "id": message_id,
+                                 "reply": reply}, HTTPStatus.CREATED)
+            else:
+                self._redirect(f"/messages/{quote(partner['username'])}")
+            return
         if user["is_ai"] or partner["is_ai"]:
             conn.close()
             return self._error(
@@ -14440,7 +14724,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             bootstrap_owner = False
             if os.environ.get("REGISTRATION_MODE", "").strip().lower() == "invite":
                 users_count = conn.execute(
-                    "SELECT COUNT(*) FROM users").fetchone()[0]
+                    "SELECT COUNT(*) FROM users WHERE is_assistant = 0"
+                ).fetchone()[0]
                 if users_count == 0:
                     # Bootstrap власника: якщо оператор задав
                     # BOOTSTRAP_SECRET у середовищі сервера, перший

@@ -492,4 +492,10 @@ PHRASES_EN: dict[str, str] = {
         "Offline meetups are for adults only.",
     "Тиражні речі передаються лише через маркетплейс, щоб серійник не дублювався.":
         "Limited-edition items move only through the marketplace, so serials never duplicate.",
+    'ШІ-акаунти не змінюють нік.': 'AI accounts cannot change their nickname.',
+    'Нік: 3–30 символів, лише латинські літери, цифри або _.': 'Nickname: 3-30 characters, Latin letters, digits or _ only.',
+    'Це ваш поточний нік.': 'That is your current nickname.',
+    'Цей нік зарезервовано.': 'This nickname is reserved.',
+    'Цей нік уже зайнятий.': 'This nickname is already taken.',
+    'ШІ-помічнику можна писати лише текстом.': 'You can only text the AI assistant.',
 }

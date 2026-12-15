@@ -406,6 +406,13 @@ TEXT_EN: dict[str, str] = {
     "(однакові значення — вимкнено)": "(equal values mean off)",
     "Отримано подарунків:": "Gifts received:",
     ", ваша частка (70%):": ", your share (70%):",
+    "Колекції, сезон, ефіри, спільноти, тренди, чернетки й аналітика — у стрічці та розділі «Люди».":
+        "Collections, season, live, communities, trends, drafts and analytics live in the feed and the People tab.",
+    "Перший бейдж — за перший допис.": "Your first badge is for your first post.",
+    "Ваш нік:": "Your nickname:",
+    "Змінити нік": "Change nickname",
+    "Офіційний помічник: питання про застосунок, образи й безпеку · відповідає одразу":
+        "Official assistant: questions about the app, looks and safety · replies instantly",
 }
 
 # Шаблони вузлів із підстановками (числа, імена): {} — захоплення.

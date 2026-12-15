@@ -2749,7 +2749,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
 
 /* Жива перевірка username при реєстрації: вільне/зайняте + варіанти. */
 (() => {
-  const input = document.querySelector('form[action="/register"] input[name="username"]');
+  const input = document.querySelector('form[action="/register"] input[name="username"], form[action="/settings/username"] input[name="username"]');
   if (!input) return;
   const hint = input.parentElement.querySelector(".field-hint");
   const base = hint ? hint.textContent : "";

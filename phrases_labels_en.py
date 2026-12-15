@@ -533,4 +533,8 @@ LABELS_EN: dict[str, str] = {
     "Імʼя або @username": "Name or @username",
     "Світанок у місті": "Dawn in the city",
     "Штучний інтелект, не реальна людина": "Artificial intelligence, not a real person",
+    'Нік (username)': 'Nickname (username)',
+    'Новий нік': 'New nickname',
+    'Змінити нік': 'Change nickname',
+    "Швидкі питання": "Quick questions",
 }
