@@ -3384,9 +3384,20 @@ class SocialNetworkTest(unittest.TestCase):
             capture_output=True, check=True)
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(
+                "INSERT INTO users (username, display_name, password_hash,"
+                " age_band, created_at) VALUES ('hls_owner', 'HLS', 'x',"
+                " '18+', '2026-12-14T00:00:00+00:00')")
+            uid = conn.execute(
+                "SELECT id FROM users WHERE username = 'hls_owner'"
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO posts (author_id, body, image_name, created_at)"
+                " VALUES (?, '', ?, '2026-12-14T00:00:00+00:00')",
+                (uid, src.name))
+            conn.execute(
                 "INSERT INTO media_jobs(post_id, source_name, kind, status,"
                 " created_at) VALUES (NULL, ?, 'video', 'queued',"
-                " '2026-12-14T00:00:00')", (src.name,))
+                " '2026-12-14T00:00:00+00:00')", (src.name,))
             conn.commit()
         env = {**os.environ, "DATABASE_PATH": self.db_path,
                "UPLOAD_DIR": str(upload)}

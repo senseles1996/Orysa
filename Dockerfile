@@ -1,5 +1,6 @@
 # Orysa — образ для майбутнього розгортання (зараз публічно не розгорнуто).
 FROM python:3.12-slim
+LABEL org.opencontainers.image.source=https://github.com/senseles1996/Orysa
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \

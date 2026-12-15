@@ -1,6 +1,7 @@
 """Аудит безпеки свіжими очима: CSRF, редиректи, Range медіа."""
 
 import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -66,6 +67,15 @@ class SecurityFreshTest(unittest.TestCase):
         upload_dir.mkdir(parents=True, exist_ok=True)
         name = "a" * 32 + ".mp4"
         (upload_dir / name).write_bytes(b"0123456789" * 100)
+        owner = self._register("mediaowner")
+        with sqlite3.connect(self.db) as conn:
+            uid = conn.execute(
+                "SELECT id FROM users WHERE username = 'mediaowner'"
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO posts (author_id, body, image_name,"
+                " created_at) VALUES (?, 'відео', ?,"
+                " '2026-12-14T00:00:00+00:00')", (uid, name))
         guest = Client(self.port)
         status, headers, body = guest.request(
             "GET", f"/media/{name}", headers={"Range": "bytes=10-19"})
@@ -105,6 +115,14 @@ class SecurityFreshTest(unittest.TestCase):
         upload_dir.mkdir(parents=True, exist_ok=True)
         name = "b" * 32 + ".mp4"
         (upload_dir / name).write_bytes(b"0123456789")
+        with sqlite3.connect(self.db) as conn:
+            uid = conn.execute(
+                "SELECT id FROM users WHERE username = 'cacheuser'"
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO posts (author_id, body, image_name,"
+                " created_at) VALUES (?, 'відео', ?,"
+                " '2026-12-14T00:00:00+00:00')", (uid, name))
         status, headers, _ = client.request("GET", f"/media/{name}")
         self.assertEqual(status, 200)
         self.assertEqual(

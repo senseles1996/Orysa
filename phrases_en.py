@@ -424,6 +424,16 @@ PHRASES_EN: dict[str, str] = {
     "Потрібні ім'я, розкриття 10–300 символів і підтвердження, ":
         "Name, disclosure of 10–300 characters and confirmation required, ",
     "Інвайти створює лише оператор.": "Only the operator creates invites.",
+    "Інвайти відкликає лише оператор.": "Only the operator revokes invites.",
+    "Заявки обробляє лише оператор.": "Only the operator handles applications.",
+    "Некоректний статус заявки.": "Invalid application status.",
+    "Заявку не знайдено або вже оброблено.":
+        "Application not found or already handled.",
+    "Інвайт не знайдено або вже відкликано.":
+        "Invite not found or already revoked.",
+    "Перший акаунт власника: потрібен код bootstrap із середовища сервера.":
+        "Owner's first account: the bootstrap code from the server"
+        " environment is required.",
     "Абонента не знайдено.": "Person not found.",
     "Вкажіть ім'я й погодьтеся з правилами бети.":
         "Enter your name and agree to the beta rules.",

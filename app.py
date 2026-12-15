@@ -2036,6 +2036,7 @@ CREATE TABLE IF NOT EXISTS beta_applications (
     interest TEXT NOT NULL DEFAULT 'look'
         CHECK (interest IN ('look','video','design','brand','community')),
     note TEXT NOT NULL DEFAULT '',
+    contact TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'new'
         CHECK (status IN ('new','invited','declined')),
     created_at TEXT NOT NULL
@@ -2097,9 +2098,9 @@ def connect(db_path: str) -> sqlite3.Connection:
     # останніх транзакцій при втраті живлення ОС, не пошкодження),
     # більший кеш сторінок і тимчасові таблиці в пам'яті.
     conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA cache_size = -16000")
+    conn.execute("PRAGMA cache_size = -4000")
     conn.execute("PRAGMA temp_store = MEMORY")
-    conn.execute("PRAGMA mmap_size = 67108864")
+    conn.execute("PRAGMA mmap_size = 16777216")
     # Unicode-нижній регістр для пошуку всіма мовами (LIKE у SQLite
     # ігнорує регістр лише для ASCII).
     conn.create_function(
@@ -2146,6 +2147,13 @@ def init_db(db_path: str) -> None:
         if "email_verified_at" not in columns:
             conn.execute(
                 "ALTER TABLE users ADD COLUMN email_verified_at TEXT")
+            conn.commit()
+        beta_columns = {row["name"] for row in conn.execute(
+            "PRAGMA table_info(beta_applications)")}
+        if "contact" not in beta_columns:
+            conn.execute(
+                "ALTER TABLE beta_applications ADD COLUMN contact"
+                " TEXT NOT NULL DEFAULT ''")
             conn.commit()
         coin_columns = {row["name"] for row in conn.execute(
             "PRAGMA table_info(coin_transactions)")}
@@ -3562,6 +3570,9 @@ def captions_to_vtt(text: str) -> str:
 class SocialHandler(BaseHTTPRequestHandler):
     server_version = "Orysa/0.1"
     protocol_version = "HTTP/1.1"  # keep-alive
+    # Nagle + delayed ACK додавали ~40 мс до кожного keep-alive запиту
+    # (полінг 46 мс замість 4 мс на $5 сервері) — вимикаємо.
+    disable_nagle_algorithm = True
     # Таймаут сокета: повільні клієнти (slowloris) не тримають потік вічно.
     timeout = 30
     db_path: str = str(BASE_DIR / "social.db")
@@ -3738,9 +3749,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             self.action_beta_apply()
             return
         if method == "POST" and path in (
-                "/beta/invites", "/beta/redeem", "/beta/feedback"):
+                "/beta/invites", "/beta/redeem", "/beta/feedback",
+                "/beta/invites/revoke", "/beta/applications/status"):
             {"invites": self.action_beta_create_invite,
              "redeem": self.action_beta_redeem,
+             "revoke": self.action_beta_revoke_invite,
+             "status": self.action_beta_application_status,
              "feedback": self.action_beta_feedback}[path.rsplit("/", 1)[1]]()
             return
         m = re.fullmatch(r"/gift/([A-Za-z0-9_-]{20,80})", path)
@@ -4903,7 +4917,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 + ("" if viewer is not None else
                    " AND p.status = 'published' AND p.held = 0"
                    " AND p.audience = 'public' AND u.is_private = 0"
-                   " AND u.age_band = '18+'"),
+                   " AND u.age_band = '18+' AND p.group_id IS NULL"),
                 (post_id,)).fetchone()
         if row is None or not row["text"]:
             return self._error("Субтитри не знайдено.", HTTPStatus.NOT_FOUND)
@@ -6059,6 +6073,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " WHERE substr(s.image_name, 1, 32) = ? LIMIT 1",
                     (stem,)).fetchone()
             owner = post or story
+            if owner is None:
+                # Orphan-файл без батьківського допису/історії
+                # (видалений контент, голосове, фото продукту):
+                # fail-closed, пряме посилання нічого не віддає.
+                return self._error("Файл не знайдено.",
+                                   HTTPStatus.NOT_FOUND)
             if owner is not None:
                 vid = viewer["id"] if viewer is not None else None
                 is_owner = vid == owner["author_id"]
@@ -6750,16 +6770,34 @@ class SocialHandler(BaseHTTPRequestHandler):
                    COUNT(DISTINCT p.author_id) AS people,
                    (SELECT COUNT(DISTINCT c.author_id) FROM comments c
                     JOIN post_tags pt2 ON pt2.post_id = c.post_id
+                    JOIN posts p2 ON p2.id = c.post_id
+                    JOIN users u2 ON u2.id = p2.author_id
                     WHERE pt2.tag = pt.tag
+                      AND p2.status = 'published' AND p2.held = 0
+                      AND p2.audience = 'public' AND p2.group_id IS NULL
+                      AND u2.age_band = '18+' AND u2.is_private = 0
                       AND c.created_at >= datetime('now', '-7 days'))
                        AS commenters,
                    (SELECT COUNT(DISTINCT bm.user_id) FROM bookmarks bm
                     JOIN post_tags pt3 ON pt3.post_id = bm.post_id
-                    WHERE pt3.tag = pt.tag) AS savers
+                    JOIN posts p3 ON p3.id = bm.post_id
+                    JOIN users u3 ON u3.id = p3.author_id
+                    WHERE pt3.tag = pt.tag
+                      AND p3.status = 'published' AND p3.held = 0
+                      AND p3.audience = 'public' AND p3.group_id IS NULL
+                      AND u3.age_band = '18+' AND u3.is_private = 0)
+                       AS savers
             FROM post_tags pt
             JOIN posts p ON p.id = pt.post_id
+            JOIN users u ON u.id = p.author_id
             WHERE p.created_at >= datetime('now', '-7 days')
               AND p.status = 'published' AND p.held = 0
+              -- Тренди бачать усі, включно з гостями: лише публічні
+              -- дорослі дописи поза групами. Теги приватних акаунтів,
+              -- неповнолітніх, close-friends і груп не витікають назовні.
+              AND p.audience = 'public' AND p.group_id IS NULL
+              AND u.age_band = '18+' AND u.is_private = 0
+              AND (u.banned_until IS NULL OR u.banned_until <= datetime('now'))
             GROUP BY pt.tag
             """).fetchall()
         merged: dict[str, dict] = {}
@@ -6858,7 +6896,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f"                       WHERE tag IN ({marks}))"
                 f" AND pt.tag NOT IN ({marks})"
                 " AND p.status = 'published' AND p.held = 0"
-                " AND p.audience = 'public' AND u.is_private = 0"
+                " AND p.audience = 'public' AND p.group_id IS NULL"
+                " AND u.age_band = '18+' AND u.is_private = 0"
                 " GROUP BY pt.tag",
                 (*aliases, *aliases)).fetchall()
         related: dict[str, int] = {}
@@ -7038,9 +7077,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             tag_prefix = escape_like(
                 query_text.lstrip("#").lower()) + "%"
             for row in conn.execute(
-                    "SELECT tag, COUNT(*) AS uses FROM post_tags"
-                    " WHERE tag LIKE ? ESCAPE '\\'"
-                    " GROUP BY tag ORDER BY uses DESC LIMIT 3",
+                    "SELECT pt.tag, COUNT(*) AS uses FROM post_tags pt"
+                    " JOIN posts p ON p.id = pt.post_id"
+                    " JOIN users u ON u.id = p.author_id"
+                    " WHERE pt.tag LIKE ? ESCAPE '\\'"
+                    " AND p.status = 'published' AND p.held = 0"
+                    " AND p.audience = 'public' AND p.group_id IS NULL"
+                    " AND u.age_band = '18+' AND u.is_private = 0"
+                    " GROUP BY pt.tag ORDER BY uses DESC LIMIT 3",
                     (tag_prefix,)):
                 suggestions.append({
                     "type": "tag", "label": f"#{row['tag']}",
@@ -7119,14 +7163,32 @@ class SocialHandler(BaseHTTPRequestHandler):
                                (SELECT COUNT(*) FROM group_members gm
                                 WHERE gm.group_id = g.id) AS member_count
                         FROM groups g
-                        WHERE ulower(g.name) LIKE ulower(?) ESCAPE '\\' OR ulower(g.description) LIKE ulower(?) ESCAPE '\\' OR ulower(g.slug) LIKE ulower(?) ESCAPE '\\'
+                        JOIN users o ON o.id = g.owner_id
+                        WHERE (ulower(g.name) LIKE ulower(?) ESCAPE '\\'
+                               OR ulower(g.description) LIKE ulower(?) ESCAPE '\\'
+                               OR ulower(g.slug) LIKE ulower(?) ESCAPE '\\')
+                          AND (g.privacy = 'public' OR EXISTS(
+                               SELECT 1 FROM group_members gm
+                               WHERE gm.group_id = g.id AND gm.user_id = ?))
+                          AND ((o.age_band = '18+') = (? = '18+')
+                               OR EXISTS(SELECT 1 FROM group_members gm
+                                         WHERE gm.group_id = g.id
+                                           AND gm.user_id = ?))
                         ORDER BY member_count DESC LIMIT 10
-                        """, (like, like, like)).fetchall()
+                        """, (like, like, like, viewer_id,
+                              viewer["age_band"] if viewer else "18+",
+                              viewer_id)).fetchall()
                 if tab in ("all", "tags"):
                     tag_query = query_text.lstrip("#").lower()
                     tags = conn.execute(
-                        "SELECT tag, COUNT(*) AS uses FROM post_tags"
-                        " WHERE ulower(tag) LIKE ulower(?) ESCAPE '\\' GROUP BY tag"
+                        "SELECT pt.tag, COUNT(*) AS uses FROM post_tags pt"
+                        " JOIN posts p ON p.id = pt.post_id"
+                        " JOIN users u ON u.id = p.author_id"
+                        " WHERE ulower(pt.tag) LIKE ulower(?) ESCAPE '\\'"
+                        " AND p.status = 'published' AND p.held = 0"
+                        " AND p.audience = 'public' AND p.group_id IS NULL"
+                        " AND u.age_band = '18+' AND u.is_private = 0"
+                        " GROUP BY pt.tag"
                         " ORDER BY uses DESC LIMIT 10",
                         (like_pattern(tag_query),)).fetchall()
                 if tab in ("all", "things"):
@@ -13689,7 +13751,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " u.display_name, u.is_ai AS author_is_ai"
                 " FROM posts p JOIN users u ON u.id = p.author_id"
                 " WHERE p.id = ? AND p.status = 'published' AND p.held = 0"
-                " AND p.audience = 'public'"
+                " AND p.audience = 'public' AND p.group_id IS NULL"
                 " AND u.is_private = 0 AND u.age_band = '18+'",
                 (post_id,)).fetchone()
             collaborators = []
@@ -14024,7 +14086,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " WHERE ulower(p.body) LIKE ulower(?) ESCAPE '\\'"
                 " AND p.status = 'published' AND p.held = 0"
                 " AND p.audience = 'public' AND u.is_private = 0"
-                " ORDER BY p.id DESC LIMIT 10", (pattern,)).fetchall()
+                " AND p.group_id IS NULL"
+                " AND ((u.age_band = '18+') = (? = '18+'))"
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id = u.id)"
+                "  OR (b.blocker_id = u.id AND b.blocked_id = ?))"
+                " ORDER BY p.id DESC LIMIT 10",
+                (pattern, viewer["age_band"], viewer["id"],
+                 viewer["id"])).fetchall()
         self._send_json({"data": {
             "users": [{"username": u["username"],
                        "display_name": u["display_name"],
@@ -14095,14 +14164,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                               WHERE gm.group_id = g.id AND gm.user_id = ?)
                            AS is_member
                 FROM groups g
+                JOIN users o ON o.id = g.owner_id
                 WHERE (g.privacy = 'public' OR EXISTS(
                            SELECT 1 FROM group_members gm
                            WHERE gm.group_id = g.id AND gm.user_id = ?))
+                  AND ((o.age_band = '18+') = (? = '18+')
+                       OR EXISTS(SELECT 1 FROM group_members gm
+                                 WHERE gm.group_id = g.id
+                                   AND gm.user_id = ?))
                   AND (? = '' OR g.kind = ?)
                 ORDER BY member_count DESC, g.created_at ASC
                 LIMIT ?
                 """,
-                (viewer["id"], viewer["id"], kind, kind, limit)).fetchall()
+                (viewer["id"], viewer["id"], viewer["age_band"],
+                 viewer["id"], kind, kind, limit)).fetchall()
         self._send_json({"data": [self._api_community_row(r) for r in rows]})
 
     def api_v1_community(self, slug: str) -> None:
@@ -14129,12 +14204,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                         WHERE u.id = g.owner_id AND u.is_private = 0
                           AND u.age_band = '18+') AS owner_username
                 FROM groups g
+                JOIN users o ON o.id = g.owner_id
                 WHERE g.slug = ? COLLATE NOCASE
                   AND (g.privacy = 'public' OR EXISTS(
                            SELECT 1 FROM group_members gm
                            WHERE gm.group_id = g.id AND gm.user_id = ?))
+                  AND ((o.age_band = '18+') = (? = '18+')
+                       OR EXISTS(SELECT 1 FROM group_members gm
+                                 WHERE gm.group_id = g.id
+                                   AND gm.user_id = ?))
                 """,
-                (viewer["id"], slug, viewer["id"])).fetchone()
+                (viewer["id"], slug, viewer["id"], viewer["age_band"],
+                 viewer["id"])).fetchone()
         if row is None:
             return self._problem(HTTPStatus.NOT_FOUND, "not-found",
                                  "Спільноту не знайдено")
@@ -14239,6 +14320,27 @@ class SocialHandler(BaseHTTPRequestHandler):
             if os.environ.get("REGISTRATION_MODE") == "invite":
                 users_count = conn.execute(
                     "SELECT COUNT(*) FROM users").fetchone()[0]
+                if users_count == 0:
+                    # Bootstrap власника: якщо оператор задав
+                    # BOOTSTRAP_SECRET у середовищі сервера, перший
+                    # акаунт створює лише той, хто знає секрет
+                    # (поле коду запрошення). Без секрету — локальний
+                    # режим розробки, у проді секрет обов'язковий (BETA.md).
+                    secret = os.environ.get("BOOTSTRAP_SECRET") or ""
+                    code = str(data.get("invite_code") or "").strip()
+                    # Fail-closed: invite-режим на порожній базі без
+                    # секрету = публічний URL, де перший акаунт власника
+                    # створить сторонній (ефемерний диск скидає базу
+                    # щоразу). Відкритий bootstrap — лише явно для dev.
+                    if not secret and os.environ.get(
+                            "ALLOW_OPEN_BOOTSTRAP") != "1":
+                        return fail(
+                            "Сервер не налаштовано: оператор має задати"
+                            " BOOTSTRAP_SECRET у середовищі.")
+                    if secret and not secrets.compare_digest(code, secret):
+                        return fail(
+                            "Перший акаунт власника: потрібен код"
+                            " bootstrap із середовища сервера.")
                 if users_count > 0:
                     code = str(data.get("invite_code") or "").strip()
                     invite = conn.execute(
@@ -14251,6 +14353,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                         return fail(
                             "Закрита бета: потрібен дійсний код запрошення."
                             " Заявка на участь — на сторінці /beta.")
+            if invite is not None and age_band == "18+" \
+                    and acquisition_source == "unknown":
+                acquisition_source = "beta"
             try:
                 cursor = conn.execute(
                     "INSERT INTO users (username, display_name, bio, password_hash,"
@@ -18372,8 +18477,22 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._back("/")
 
     def _remove_media_file(self, image_name: str | None) -> None:
-        if image_name and MEDIA_NAME_RE.fullmatch(image_name):
-            (Path(self.upload_dir) / image_name).unlink(missing_ok=True)
+        """Стирає все сімейство медіа: оригінал + похідні + HLS.
+
+        Веб-доступ до orphan закритий, але це не стирання: похідні
+        (270/480/720p, AV1, постер, сегменти) не мають лишатися на
+        диску й у бекапах після видалення контенту."""
+        if not image_name or not MEDIA_NAME_RE.fullmatch(image_name):
+            return
+        upload = Path(self.upload_dir)
+        stem = image_name[:32]
+        (upload / image_name).unlink(missing_ok=True)
+        for suffix in ("-270p.mp4", "-480p.mp4", "-720p.mp4",
+                       "-av1.webm", ".poster.jpg"):
+            (upload / f"{stem}{suffix}").unlink(missing_ok=True)
+        hls_dir = upload / f"{stem}-hls"
+        if hls_dir.is_dir():
+            shutil.rmtree(hls_dir, ignore_errors=True)
 
     def _post_visible(self, conn, viewer_id: int, post_id: int):
         """Допис, видимий глядачу, або None (QA P0: дії за id не
@@ -19925,7 +20044,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Купівля недоступна.", HTTPStatus.FORBIDDEN)
         price = listing["price_coins"]
         royalty = price * listing["royalty_percent"] // 100
-        commission = max(1, price * 5 // 100)  # Orysa 5%, мін. 1: без нульових переказів
+        commission = price * 5 // 100  # Orysa 5%, округлення на користь продавця
         seller_share = price - royalty - commission
         try:
             with immediate(conn):
@@ -20268,7 +20387,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Пропозиція недоступна.",
                                HTTPStatus.BAD_REQUEST)
         royalty = final_price * offer["royalty_percent"] // 100
-        commission = max(1, final_price * 5 // 100)
+        commission = final_price * 5 // 100
         seller_share = final_price - royalty - commission
         try:
             with immediate(conn):
@@ -21587,6 +21706,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " AS feedback, (SELECT COUNT(*) FROM beta_applications"
                 " WHERE status = 'new') AS applications").fetchone()
             my_feedback = []
+            admin_invites = []
+            admin_applications = []
+            if viewer is not None and viewer["is_admin"]:
+                admin_invites = conn.execute(
+                    "SELECT id, wave, uses, max_uses, expires_at,"
+                    " revoked_at FROM beta_invites"
+                    " ORDER BY id DESC LIMIT 20").fetchall()
+                admin_applications = conn.execute(
+                    "SELECT id, name, contact, language, interest, status"
+                    " FROM beta_applications WHERE status = 'new'"
+                    " ORDER BY id LIMIT 20").fetchall()
             if viewer is not None:
                 my_feedback = conn.execute(
                     "SELECT kind, status, created_at FROM beta_feedback"
@@ -21601,6 +21731,34 @@ class SocialHandler(BaseHTTPRequestHandler):
                         else "")
         admin_form = ""
         if viewer is not None and viewer["is_admin"]:
+            invite_rows = "".join(
+                f"<li>#{r['id']} · хвиля {r['wave']} · "
+                f"{r['uses']}/{r['max_uses']} · до "
+                f"{esc(format_date(r['expires_at']))}"
+                + (" · відкликано" if r["revoked_at"] else
+                   f' <form method="post" action="/beta/invites/revoke"'
+                   f' class="inline-form">'
+                   f'<input type="hidden" name="csrf_token" value="{csrf}">'
+                   f'<input type="hidden" name="invite_id" value="{r["id"]}">'
+                   f'<button class="btn btn-ghost" type="submit">'
+                   f'Відкликати</button></form>')
+                + "</li>" for r in admin_invites)
+            application_rows = "".join(
+                f"<li>{esc(r['name'])} · {esc(r['contact'])} · "
+                f"{esc(r['language'])} · {esc(r['interest'])}"
+                + "".join(
+                    f' <form method="post"'
+                    f' action="/beta/applications/status"'
+                    f' class="inline-form">'
+                    f'<input type="hidden" name="csrf_token" value="{csrf}">'
+                    f'<input type="hidden" name="application_id"'
+                    f' value="{r["id"]}">'
+                    f'<input type="hidden" name="status" value="{st}">'
+                    f'<button class="btn btn-ghost" type="submit">'
+                    f'{label}</button></form>'
+                    for st, label in (("invited", "Запрошено"),
+                                      ("declined", "Відхилити")))
+                + "</li>" for r in admin_applications)
             admin_form = f"""
         <section class="card"><h2>Оператор: створити інвайт</h2>
           <form method="post" action="/beta/invites" class="form">
@@ -21617,7 +21775,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button class="btn btn-primary" type="submit">Створити код</button>
           </form>
           <p class="muted">Код показується один раз; у базі лише його хеш.
-          Нових заявок: {stats["applications"]}.</p></section>"""
+          Нових заявок: {stats["applications"]}.</p>
+          <ul>{invite_rows or "<li>Інвайтів ще немає.</li>"}</ul>
+          <h3>Заявки</h3><ul>{application_rows or "<li>Нових заявок немає.</li>"}</ul></section>"""
         redeem_form = ""
         feedback_form = ""
         if viewer is not None:
@@ -21684,6 +21844,9 @@ class SocialHandler(BaseHTTPRequestHandler):
               <option value="design">Дизайн речей</option>
               <option value="brand">Бренд</option>
               <option value="community">Спільнота</option></select></label>
+            <label>Контакт для запрошення (email або @нік)
+              <input type="text" name="contact" maxlength="120" required
+                     autocomplete="email"></label>
             <label>Коротко про себе <textarea name="note" rows="3"
               maxlength="500"></textarea></label>
             <label><input type="checkbox" name="agree" value="1" required>
@@ -21706,17 +21869,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         interest = str(data.get("interest") or "look")
         if interest not in ("look", "video", "design", "brand", "community"):
             interest = "look"
-        if not name or not data.get("agree"):
+        contact = str(data.get("contact") or "").strip()[:120]
+        if not name or not contact or not data.get("agree"):
             return self._error("Вкажіть ім'я й погодьтеся з правилами бети.",
                                HTTPStatus.BAD_REQUEST)
         with connect(self.db_path) as conn:
             with conn:
                 conn.execute(
                     "INSERT INTO beta_applications (name, language, device,"
-                    " interest, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    " interest, note, contact, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (name, str(data.get("language") or "").strip()[:10],
                      str(data.get("device") or "").strip()[:60], interest,
-                     str(data.get("note") or "").strip()[:500], now_iso()))
+                     str(data.get("note") or "").strip()[:500], contact,
+                     now_iso()))
         if self._wants_json():
             self._send_json({"ok": True}, HTTPStatus.CREATED)
         else:
@@ -21761,6 +21927,65 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f"<p class=\"muted\">Використань: {max_uses}, діє до "
                 f"{esc(format_date(expires))}. Передайте особисто.</p>"
                 "<p><a href=\"/beta\">До бети</a></p></section>", user))
+
+    def action_beta_revoke_invite(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if not user["is_admin"]:
+            conn.close()
+            return self._error("Інвайти відкликає лише оператор.",
+                               HTTPStatus.FORBIDDEN)
+        try:
+            invite_id = int(data.get("invite_id") or 0)
+        except (TypeError, ValueError):
+            invite_id = 0
+        with conn:
+            cur = conn.execute(
+                "UPDATE beta_invites SET revoked_at = ?"
+                " WHERE id = ? AND revoked_at IS NULL",
+                (now_iso(), invite_id))
+        conn.close()
+        if cur.rowcount != 1:
+            return self._error("Інвайт не знайдено або вже відкликано.",
+                               HTTPStatus.BAD_REQUEST)
+        if self._wants_json():
+            self._send_json({"ok": True, "revoked": invite_id})
+        else:
+            self._redirect("/beta?revoked=1")
+
+    def action_beta_application_status(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if not user["is_admin"]:
+            conn.close()
+            return self._error("Заявки обробляє лише оператор.",
+                               HTTPStatus.FORBIDDEN)
+        status = str(data.get("status") or "")
+        if status not in ("invited", "declined"):
+            conn.close()
+            return self._error("Некоректний статус заявки.",
+                               HTTPStatus.BAD_REQUEST)
+        try:
+            application_id = int(data.get("application_id") or 0)
+        except (TypeError, ValueError):
+            application_id = 0
+        with conn:
+            cur = conn.execute(
+                "UPDATE beta_applications SET status = ?"
+                " WHERE id = ? AND status = 'new'",
+                (status, application_id))
+        conn.close()
+        if cur.rowcount != 1:
+            return self._error("Заявку не знайдено або вже оброблено.",
+                               HTTPStatus.BAD_REQUEST)
+        if self._wants_json():
+            self._send_json({"ok": True, "status": status})
+        else:
+            self._redirect("/beta")
 
     def action_beta_redeem(self) -> None:
         ctx = self._authed_write()

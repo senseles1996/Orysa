@@ -58,8 +58,14 @@ def probe(ffprobe: str, src: Path) -> tuple[int | None, float | None]:
 
 
 def run(ffmpeg: str, args: list[str]) -> bool:
-    return subprocess.run([ffmpeg, *args],
-                          capture_output=True).returncode == 0
+    # $5 сервер: один потік і таймаут, щоб ffmpeg не забирав весь vCPU
+    # і не вішав воркер назавжди на битому файлі.
+    try:
+        return subprocess.run(
+            [ffmpeg, "-threads", "1", *args],
+            capture_output=True, timeout=600).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def process(conn, job, ffmpeg: str, ffprobe: str | None) -> str:

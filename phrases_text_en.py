@@ -11,6 +11,9 @@ TEXT_EN: dict[str, str] = {
     "3–30 символів: латинські літери, цифри або _":
         "3–30 characters: Latin letters, digits or _",
     "Код запрошення закритої бети": "Closed beta invite code",
+    "Інвайтів ще немає.": "No invites yet.",
+    "Нових заявок немає.": "No new applications.",
+    "Заявки": "Applications",
     "Перший акаунт власника — без коду. Немає коду?":
         "The owner's first account needs no code. No code?",
     "Заявка на участь": "Apply to join",

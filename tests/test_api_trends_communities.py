@@ -102,7 +102,7 @@ class ApiTrendsCommunitiesTest(unittest.TestCase):
         status, _, body = outsider.request("GET", "/api/v1/communities")
         slugs = [c["slug"] for c in json.loads(body)["data"]]
         self.assertIn("dawn-club", slugs)
-        self.assertIn("teen-club", slugs)
+        self.assertNotIn("teen-club", slugs)  # дитяча спільнота дорослому не видна
         self.assertNotIn("secret-club", slugs)
         # Власник-учасник бачить свою приватну.
         status, _, body = owner.request("GET", "/api/v1/communities")
@@ -123,11 +123,10 @@ class ApiTrendsCommunitiesTest(unittest.TestCase):
             "GET", "/api/v1/communities/secret-club")
         self.assertEqual(status, 404)
 
-        # Власник-неповнолітній через API не розкривається.
-        status, _, body = outsider.request(
+        # Дитяча спільнота дорослому через API не розкривається взагалі.
+        status, _, _ = outsider.request(
             "GET", "/api/v1/communities/teen-club")
-        self.assertEqual(status, 200, body)
-        self.assertIsNone(json.loads(body)["data"]["owner"])
+        self.assertEqual(status, 404)
 
 
 if __name__ == "__main__":

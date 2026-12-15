@@ -71,6 +71,7 @@ class BetaDeployDryRunTest(unittest.TestCase):
                 "WORKERS": "1", "PBKDF2_ITERATIONS": "1000",
                 "DISK_MIN_FREE_MB": "1", "USER_MEDIA_QUOTA_MB": "1024",
                 "REGISTRATION_MODE": "invite",
+                "BOOTSTRAP_SECRET": "dry-run-secret",
             })
             proc = subprocess.Popen(
                 [sys.executable, "app.py"], cwd=ROOT, env=env,
@@ -101,7 +102,8 @@ class BetaDeployDryRunTest(unittest.TestCase):
                 status, hdrs, body, jar = request(port, "POST", "/register", {
                     "username": "beta_owner", "display_name": "Власник",
                     "password": "first-password-1",
-                    "date_of_birth": "1990-01-01", "rules_accepted": "1"})
+                    "date_of_birth": "1990-01-01", "rules_accepted": "1",
+                    "invite_code": "dry-run-secret"})
                 self.assertEqual(status, 303, body)
                 self.assertIn("session", jar)
                 cookie = hdrs["set-cookie"][0]
@@ -266,7 +268,7 @@ class BetaDeployDryRunTest(unittest.TestCase):
                 # Голосове через /media не віддається нікому.
                 status, _, _, _ = request(port, "GET", f"/media/{voice}",
                                           cookies=jar)
-                self.assertEqual(status, 200)  # webm = відео допису, не аудіо
+                self.assertEqual(status, 404)  # orphan webm без допису: fail-closed
                 audio = "e" * 32 + ".ogg"
                 (uploads / audio).write_bytes(b"voice")
                 status, _, _, _ = request(port, "GET", f"/media/{audio}",

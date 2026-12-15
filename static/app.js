@@ -78,6 +78,24 @@ const T = (document.documentElement &&
   calling: (name, mode) => "📞 " + name + " is calling (" + mode + ") — answer",
 };
 
+/* Тост замість нативного alert: скло/тема/мова застосунку, не блокує потік. */
+function showToast(message, kind) {
+  document.querySelectorAll(".app-toast").forEach((n) => n.remove());
+  const toast = document.createElement("div");
+  toast.className = "time-toast app-toast" + (kind === "error" ? " toast-error" : "");
+  toast.setAttribute("role", kind === "error" ? "alert" : "status");
+  const text = document.createElement("span");
+  text.textContent = message || T.requestError;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.setAttribute("aria-label", T.close);
+  close.textContent = "\u00d7";
+  close.addEventListener("click", () => toast.remove());
+  toast.append(text, close);
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 4500);
+}
+
 /* Динамічні значення оформлення без inline style (CSP style-src 'self'
    їх блокує): сервер віддає data-*, тут застосовуємо через CSSOM. */
 document.querySelectorAll("[data-hue]").forEach((el) => {
@@ -158,7 +176,7 @@ async function guarded(button, fn) {
         button.className = "btn btn-primary";
       }
     })
-    .catch((e) => alert(e.message))
+    .catch((e) => showToast(e.message, "error"))
     .finally(() => {
       delete form.dataset.busy;
       if (button && !button.disabled) button.removeAttribute("aria-disabled");
@@ -210,7 +228,7 @@ async function guarded(button, fn) {
       list.appendChild(node);
       node.scrollIntoView({ block: "nearest", behavior: "smooth" });
     })
-    .catch((e) => alert(e.message))
+    .catch((e) => showToast(e.message, "error"))
     .finally(() => {
       delete form.dataset.busy;
       if (button) button.removeAttribute("aria-disabled");
@@ -240,7 +258,7 @@ async function guarded(button, fn) {
         setTimeout(() => burst.remove(), 850);
       }
       button.querySelector("[data-like-count]").textContent = data.like_count;
-    } catch (e) { alert(e.message); }
+    } catch (e) { showToast(e.message, "error"); }
   });
 });
 
@@ -264,7 +282,7 @@ async function guarded(button, fn) {
       button.classList.remove("pop");
       void button.offsetWidth;
       button.classList.add("pop");
-    } catch (e) { alert(e.message); }
+    } catch (e) { showToast(e.message, "error"); }
   });
 });
 
@@ -278,7 +296,7 @@ async function guarded(button, fn) {
       button.setAttribute("aria-label",
         data.saved ? T.unsavePost : T.savePost);
       button.classList.toggle("saved", data.saved);
-    } catch (e) { alert(e.message); }
+    } catch (e) { showToast(e.message, "error"); }
   });
 });
 
@@ -295,7 +313,7 @@ async function guarded(button, fn) {
       if (counter && typeof data.follower_count === "number") {
         counter.textContent = data.follower_count;
       }
-    } catch (e) { alert(e.message); }
+    } catch (e) { showToast(e.message, "error"); }
   });
 });
 
@@ -2671,4 +2689,15 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       io.observe(el);
     } else run();
   });
+})();
+
+// Invite-посилання оператора: /register#invite=КОД — підставляємо код
+// і одразу чистимо URL, щоб код не лишився в історії/скриншотах.
+(function () {
+  if (typeof location === "undefined") return;
+  var m = location.hash.match(/invite=([^&]+)/);
+  if (!m) return;
+  var input = document.querySelector('input[name="invite_code"]');
+  if (input) input.value = decodeURIComponent(m[1]);
+  history.replaceState(null, "", location.pathname + location.search);
 })();
