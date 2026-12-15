@@ -887,7 +887,7 @@ function makeAvatarPoster(canvas, config) {
 const POSTER_FIELDS = ["body", "hair_style", "hair_color", "skin_tone",
   "top", "top_color", "bottoms", "bottom_color", "shoes", "shoe_color",
   "accessory", "accessory_color",
-  "face_width", "face_length", "jaw_width"];
+  "face_width", "face_length", "jaw_width", "cheek_full", "build"];
 const posterSig = (cfg, framing) =>
   framing + ":" + POSTER_FIELDS.map((f) => cfg[f] || "").join("|");
 function paintPosterFallback(canvas) {
@@ -1303,6 +1303,18 @@ function bindWardrobeEditor() {
       if (status) status.textContent = T.unsaved;
     });
   });
+  /* Статура (people-body P0): нейтральний слайдер 0.9–1.1, без
+     числових підписів і без ваги/зросту — лише пропорція торса. */
+  const buildSlider = document.getElementById("avatar-build");
+  if (buildSlider) {
+    buildSlider.addEventListener("input", () => {
+      editorConfig.build = Math.min(1.1, Math.max(0.9,
+        parseFloat(buildSlider.value) || 1));
+      editorViewer.setConfig({ ...editorConfig });
+      const status = document.getElementById("avatar-status");
+      if (status) status.textContent = T.unsaved;
+    });
+  }
   const gltfButton = document.getElementById("avatar-gltf");
   if (gltfButton) {
     gltfButton.addEventListener("click", () => {
@@ -2636,6 +2648,88 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (topbar) topbar.classList.toggle("scrolled", window.scrollY > 8);
     });
   }, { passive: true });
+})();
+
+/* 🍏 iOS feel P1 (people-iosfeel): свайп-назад від краю екрана й
+   long-press контекстне меню допису. Обидва жести — точкові й
+   обережні: MPA-навігація не перехоплюється, історія — рідна. */
+(function () {
+  if (!document.addEventListener) return;
+  var rtl = !!(document.documentElement &&
+               document.documentElement.dir === "rtl");
+  var EDGE = 24, BACK_DX = 72, MAX_DY = 48;
+  var start = null;
+  var blocked = function (target) {
+    return !target || (target.closest && target.closest(
+      "input, textarea, select, canvas, video, audio, [contenteditable]," +
+      " .item-rail, .rail, .story-rail, [data-no-edge-back]"));
+  };
+  document.addEventListener("touchstart", function (e) {
+    if (e.touches.length !== 1 || window.history.length < 2) return;
+    var t = e.touches[0];
+    var atEdge = rtl ? t.clientX >= window.innerWidth - EDGE
+                     : t.clientX <= EDGE;
+    start = atEdge && !blocked(e.target)
+      ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+  }, { passive: true });
+  document.addEventListener("touchend", function (e) {
+    if (!start) return;
+    var t = e.changedTouches[0], s = start; start = null;
+    if (!t || Date.now() - s.at > 700) return;
+    var dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y);
+    var back = rtl ? dx < -BACK_DX : dx > BACK_DX;
+    if (back && dy < MAX_DY) window.history.back();
+  }, { passive: true });
+  document.addEventListener("touchmove", function () { start = null; },
+    { passive: true });
+
+  /* Long-press (550 мс, без руху) на картці допису відкриває її ж
+     наявне меню дій (поділитися/закладка/скарга у details.share-menu) —
+     жодних нових дій і ендпоінтів, меню не дублюється в DOM. */
+  var timer = null, post = null, sx = 0, sy = 0, firedAt = 0;
+  var cancel = function () {
+    if (timer) clearTimeout(timer);
+    timer = null; post = null;
+  };
+  document.addEventListener("pointerdown", function (e) {
+    if (e.pointerType === "mouse" || e.button) return;
+    var card = e.target.closest && e.target.closest("article.post");
+    if (!card || e.target.closest(
+        "a, button, input, textarea, select, summary, form, video," +
+        " canvas, details")) return;
+    post = card; sx = e.clientX; sy = e.clientY;
+    timer = setTimeout(function () {
+      timer = null; firedAt = Date.now();
+      var menu = post && post.querySelector("details.share-menu");
+      if (!menu) return;
+      document.querySelectorAll("details.share-menu[open]")
+        .forEach(function (m) { if (m !== menu) m.open = false; });
+      menu.open = true;
+      post.classList.add("longpress-active");
+      setTimeout(function () {
+        post && post.classList.remove("longpress-active");
+      }, 450);
+      if (navigator.vibrate) navigator.vibrate(10);
+      var summary = menu.querySelector("summary");
+      if (summary) summary.focus({ preventScroll: true });
+    }, 550);
+  });
+  document.addEventListener("pointermove", function (e) {
+    if (timer && (Math.abs(e.clientX - sx) > 10 ||
+                  Math.abs(e.clientY - sy) > 10)) cancel();
+  }, { passive: true });
+  ["pointerup", "pointercancel"].forEach(function (name) {
+    document.addEventListener(name, cancel, { passive: true });
+  });
+  /* Після long-press браузерний contextmenu й наступний click на
+     картці глушимо, щоб меню не закрилося тим самим жестом. */
+  document.addEventListener("contextmenu", function (e) {
+    if (Date.now() - firedAt < 800 && e.target.closest &&
+        e.target.closest("article.post")) e.preventDefault();
+  });
+  document.addEventListener("click", function (e) {
+    if (Date.now() - firedAt < 350) { firedAt = 0; e.preventDefault(); }
+  }, true);
 })();
 
 /* Довгі сторінки (налаштування/довіра/правила/ціни): липке

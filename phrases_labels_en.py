@@ -219,6 +219,7 @@ LABELS_EN: dict[str, str] = {
     "До гардероба": "To wardrobe",
     "Колекції моди": "Fashion collections",
     "Мій аватар": "My avatar",
+    "Статура": "Build",
     "Зберегти аватар": "Save avatar",
     "AR-примірка камерою": "AR try-on with camera",
     "Образ із фото": "Look from a photo",

@@ -15,6 +15,9 @@
 "use strict";
 
 const clampMorph = (v) => Math.min(1.15, Math.max(0.85, Number(v) || 1));
+/* Статура (people-body P0): вужчий кламп 0.9–1.1 — межі, у яких
+   одяг ще сідає на тіло. */
+const clampBuild = (v) => Math.min(1.1, Math.max(0.9, Number(v) || 1));
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -29,11 +32,21 @@ const deformHeadPositions = (orig, params) => {
   const fl = clampMorph(params.face_length);
   const jaw = clampMorph(params.jaw_width);
   const cheek = clampMorph(params.cheek_full);
+  const build = clampBuild(params.build);
   const out = new Float32Array(orig);
-  if (fw === 1 && fl === 1 && jaw === 1 && cheek === 1) return out;
+  if (fw === 1 && fl === 1 && jaw === 1 && cheek === 1 && build === 1) return out;
   for (let i = 0; i < orig.length; i += 3) {
     const x = orig[i], y = orig[i + 1], z = orig[i + 2];
-    if (y < 1.28) continue;               // шия й нижче — нерухомі
+    /* Статура: масштаб x/z лише смуги торса (0.82–1.24, мʼякі краї),
+       зріст (y) незмінний, шия й голова (y ≥ 1.28) не масштабуються. */
+    if (build !== 1 && y > 0.76 && y < 1.30) {
+      const torsoW = band(y, 0.82, 1.24, 0.05);
+      if (torsoW > 0) {
+        out[i] = x * (1 + (build - 1) * torsoW);
+        out[i + 2] = z * (1 + (build - 1) * torsoW * 0.8);
+      }
+    }
+    if (y < 1.28) continue;               // шия й нижче — без морфів голови
     const cheekW = band(y, 1.44, 1.62, 0.05);
     const jawW = band(y, 1.30, 1.46, 0.045);
     const headW = smooth(1.30, 1.40, y);  // загальна вага голови
@@ -53,26 +66,34 @@ const deformHeadPositions = (orig, params) => {
   return out;
 };
 
+/* Лише статура: ті самі смуги торса, обличчя нейтральне. */
+const deformBodyPositions = (orig, params) =>
+  deformHeadPositions(orig, { face_width: 1, face_length: 1,
+    jaw_width: 1, cheek_full: 1, build: params && params.build });
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { deformHeadPositions, clampMorph };
+  module.exports = { deformHeadPositions, deformBodyPositions,
+                     clampMorph, clampBuild };
 }
 
 if (typeof window !== "undefined") {
   window.OrysaApplyFaceShape = (viewer, cfg) => {
     if (!viewer || !viewer.group || !cfg) return;
     const key = [cfg.face_width, cfg.face_length, cfg.jaw_width, cfg.cheek_full]
-      .map((v) => clampMorph(v).toFixed(3)).join("/");
+      .map((v) => clampMorph(v).toFixed(3)).join("/") +
+      "/" + clampBuild(cfg.build).toFixed(3);
     viewer.group.traverse((o) => {
       const geo = o.geometry;
       if (!geo || !geo.attributes || !geo.attributes.position) return;
       const pos = geo.attributes.position;
       if (!geo.userData.orysaOrig) {
-        /* Лише меші голови/волосся/аксесуарів: верх вище очей і
-           компактна ширина (тіло теж підходить — його голова
-           деформується, решта за y<1.28 нерухома). */
+        /* Меші, що перетинають голову або торс: верх вище пояса
+           (тіло, волосся, аксесуари й одяг торса — щоб статура
+           масштабувала й тканину; ноги/взуття нижче смуги морфів
+           не рухаються, але їхні меші зі стегнами теж підходять). */
         geo.computeBoundingBox();
         const bb = geo.boundingBox;
-        if (!bb || bb.max.y < 1.44) { geo.userData.orysaSkip = true; return; }
+        if (!bb || bb.max.y < 0.75) { geo.userData.orysaSkip = true; return; }
         geo.userData.orysaOrig = new Float32Array(pos.array);
       }
       if (geo.userData.orysaSkip || geo.userData.orysaKey === key) return;

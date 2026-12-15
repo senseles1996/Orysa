@@ -2737,3 +2737,12 @@ body { font-size: 1.0625rem; line-height: 1.47; }
 @media (prefers-reduced-motion: reduce) {
   .topbar { transition: none; }
 }
+
+/* 🍏 iOS feel v2 (people-iosfeel P1): візуальний відгук long-press —
+   картка ледь «натискається» пружиною, коли її контекстне меню
+   відкривається; свайп-назад від краю — рідна історія, без анімацій. */
+@media (prefers-reduced-motion: no-preference) {
+  .post { transition: transform .3s var(--spring-snappy), box-shadow .3s ease; }
+  .post.longpress-active { transform: scale(.985);
+    box-shadow: 0 10px 34px rgba(10, 6, 24, .22); }
+}

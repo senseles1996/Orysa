@@ -73,7 +73,7 @@ class PeopleZonesTest(unittest.TestCase):
 
     def test_photo3d_page_has_cheek_slider(self):
         src = (ROOT / "app.py").read_text(encoding="utf-8")
-        self.assertIn('("cheek_full", "Повнота щік")', src)
+        self.assertIn('("cheek_full", "Повнота щік", "0.85", "1.15"', src)
 
 
 if __name__ == "__main__":
