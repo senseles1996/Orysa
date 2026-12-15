@@ -1,6 +1,9 @@
 // Orysa геройський 3D-аватар: реальна людина (MakeHuman CC0) на three.js.
 // Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
 // наживо через setConfig; моделі кешуються, кадр не блокується.
+import { eyeLandmarks, fitHeadwear, makeHeadwear } from './headwear.js';
+import { fitPockets } from './cargo-pockets.js';
+import { setGarmentPrint } from './garment-print.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -13,7 +16,7 @@ const FILES = {
          jacket: 'top-jacket', sweater: 'top-hoodie', blazer: 'top-jacket' },
   bottoms: { jeans: 'bottoms-jeans', trousers: 'bottoms-jeans',
              shorts: 'bottoms-shorts', skirt: 'bottoms-skirt',
-             cargo: 'bottoms-shorts' },
+             cargo: 'bottoms-jeans' },
   shoes: { sneakers: 'shoes', boots: 'shoes-boots', shoes: 'shoes',
            sandals: 'shoes', platform: 'shoes-boots' },
 };
@@ -400,6 +403,20 @@ export async function mountAvatar3D(canvas, opts = {}) {
   function prepare(part, slot) {
     const mats = [];
     part.traverse(o => {
+      if (o.userData.pocket) return;
+      if (slot === 'bottoms' && o.isSkinnedMesh && !o.geometry.userData.hipEase) {
+        // Leave room for the hips at the waist seam on fitted models.
+        const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const y = pos.getY(i);
+          const ease = 1 - THREE.MathUtils.smoothstep(Math.abs(y - 0.847), 0.04, 0.13);
+          pos.setX(i, pos.getX(i) * (1 + 0.075 * ease));
+          pos.setZ(i, pos.getZ(i) * (1 + 0.082 * ease));
+        }
+        pos.needsUpdate = true;
+        o.geometry.computeVertexNormals();
+        o.geometry.userData.hipEase = true;
+      }
       if (o.isBone && !o.userData.initRot) o.userData.initRot = o.rotation.clone();
       if (o.isMesh || o.isSkinnedMesh) {
         o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
@@ -429,8 +446,9 @@ export async function mountAvatar3D(canvas, opts = {}) {
     }
     group.updateMatrixWorld(true);
     const zAxis = new THREE.Vector3(0, 0, 1);
-    (bones.upperarm_l || []).forEach(b => b.rotateOnWorldAxis(zAxis, -0.94));
-    (bones.upperarm_r || []).forEach(b => b.rotateOnWorldAxis(zAxis, 0.94));
+    const armDrop = cfg.body === 'female' ? 0.55 : 0.78;
+    (bones.upperarm_l || []).forEach(b => b.rotateOnWorldAxis(zAxis, -armDrop));
+    (bones.upperarm_r || []).forEach(b => b.rotateOnWorldAxis(zAxis, armDrop));
     (bones.lowerarm_l || []).forEach(b => b.rotateOnWorldAxis(zAxis, 0.10));
     (bones.lowerarm_r || []).forEach(b => b.rotateOnWorldAxis(zAxis, -0.10));
     const rot = (n, x, y, z) => (bones[n] || []).forEach(b => {
@@ -483,9 +501,23 @@ export async function mountAvatar3D(canvas, opts = {}) {
     }
   }
 
+  function syncHeadwear() {
+    const worn = accessoryGroup?.name === 'headwear';
+    if (!face && !worn) return;
+    const eyes = eyeLandmarks(current.body);
+    if (!eyes) return;
+    if (worn) fitHeadwear(eyes, accessoryGroup, cfg);
+    if (face) {
+      // Leave room above the eyes for headwear in the square poster crop.
+      camTarget.y = eyes.center.y - 0.018;
+      camera.position.y = camBase.y = camTarget.y + 0.06;
+      camera.lookAt(camTarget);
+    }
+  }
+
   function buildAccessory() {
     if (accessoryGroup) {
-      group.remove(accessoryGroup);
+      accessoryGroup.removeFromParent();
       // Кожна зміна образу перебудовує аксесуар: без dispose геометрії
       // й матеріали течуть у GPU-памʼять на довгій сесії гардероба.
       const geos = new Set(), mats = new Set();
@@ -502,38 +534,23 @@ export async function mountAvatar3D(canvas, opts = {}) {
     const kind = cfg.accessory;
     if (!kind || kind === 'none') return;
     const color = new THREE.Color(cfg.accessory_color || '#22252a');
+    if (['glasses','sunglasses','cap','headphones'].includes(kind)) {
+      accessoryGroup = makeHeadwear(kind, color);
+      current.body.getObjectByName('head').add(accessoryGroup);
+      return;
+    }
     const mat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.35,
       clearcoat: 0.6, sheen: 0.4 });
     const dark = new THREE.MeshPhysicalMaterial({ color: 0x11131a,
       roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.88 });
     accessoryGroup = new THREE.Group();
-    const head = new THREE.Vector3(0, 1.58, 0);
-    bones.head?.[0]?.getWorldPosition(head);
     const add = (geo, material, x, y, z, rx = 0, ry = 0, rz = 0, s = [1, 1, 1]) => {
       const mesh = new THREE.Mesh(geo, material);
       mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz);
       mesh.scale.set(...s); mesh.castShadow = true;
       accessoryGroup.add(mesh); return mesh;
     };
-    if (kind === 'glasses' || kind === 'sunglasses') {
-      const lens = kind === 'sunglasses' ? dark : mat;
-      for (const dx of [-0.037, 0.037])
-        add(new THREE.TorusGeometry(0.031, 0.004, 10, 32), lens,
-            head.x + dx, head.y + 0.035, head.z + 0.105);
-      add(new THREE.BoxGeometry(0.025, 0.005, 0.005), mat,
-          head.x, head.y + 0.04, head.z + 0.105);
-    } else if (kind === 'cap') {
-      add(new THREE.SphereGeometry(0.105, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-          mat, head.x, head.y + 0.075, head.z - 0.01, 0, 0, 0, [1, 0.72, 1.08]);
-      add(new THREE.CylinderGeometry(0.085, 0.095, 0.012, 32), mat,
-          head.x, head.y + 0.075, head.z + 0.13, 0.12, 0, 0, [1, 1, 1.25]);
-    } else if (kind === 'headphones') {
-      add(new THREE.TorusGeometry(0.105, 0.012, 10, 40, Math.PI), mat,
-          head.x, head.y + 0.035, head.z, 0, 0, 0);
-      for (const dx of [-0.105, 0.105])
-        add(new THREE.CylinderGeometry(0.042, 0.042, 0.035, 24), mat,
-            head.x + dx, head.y + 0.03, head.z, 0, 0, Math.PI / 2);
-    } else if (kind === 'backpack') {
+    if (kind === 'backpack') {
       add(new THREE.BoxGeometry(0.34, 0.46, 0.17), mat, 0, 1.12, -0.24);
       add(new THREE.BoxGeometry(0.24, 0.2, 0.05), dark, 0, 1.02, -0.345);
     } else if (kind === 'watch') {
@@ -559,8 +576,12 @@ export async function mountAvatar3D(canvas, opts = {}) {
     }
     tint(slotMats.hair, cfg.hair_color || cfg.hairColor);
     tint(slotMats.top, cfg.top_color);
+    for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
+    for (const mat of slotMats.inner || []) setGarmentPrint(mat, 'inner');
     tint(slotMats.bottoms, cfg.bottom_color);
     tint(slotMats.shoes, cfg.shoe_color);
+    for (const mat of slotMats.bottoms || []) setGarmentPrint(mat, cfg.bottoms || 'jeans');
+    for (const mat of slotMats.shoes || []) setGarmentPrint(mat, cfg.shoes || 'sneakers');
     const female = cfg.body === 'female';
     for (const [slot, part] of Object.entries(current)) {
       if (!part || slot === 'body') continue;
@@ -573,13 +594,17 @@ export async function mountAvatar3D(canvas, opts = {}) {
           o.morphTargetInfluences[dict.gender_male] = female ? 0 : 0.88;
       });
     }
+    fitPockets(current.bottoms, cfg.bottoms === 'cargo', cfg.bottom_color);
     const lights = SCENES[cfg.scene] || SCENES.studio;
     key.color.set(lights[0]); fill.color.set(lights[1]); rim.color.set(lights[2]);
     buildAccessory();
+    syncHeadwear();
     canvas.dataset.avatarConfig = JSON.stringify(cfg);
   }
 
   const wantedFile = slot => {
+    if (slot === 'inner')
+      return cfg.top === 'blazer' || cfg.top === 'jacket' ? FILES.top.tshirt : null;
     if (slot === 'body') return FILES.body[cfg.body] || FILES.body.male;
     if (slot === 'hair')
       return cfg.hair_style === 'bald' ? null
@@ -597,19 +622,20 @@ export async function mountAvatar3D(canvas, opts = {}) {
       // міняємо сцену одним махом: збій однієї моделі не лишає людину
       // напівпереодягненою, а старий образ лишається цілим.
       const changes = [];
-      for (const slot of ['body', 'hair', 'top', 'bottoms', 'shoes']) {
+      for (const slot of ['body', 'hair', 'top', 'inner', 'bottoms', 'shoes']) {
         const file = wantedFile(slot);
-        if (file === current[slot]?.userData.file) continue;
+        if (file === (current[slot]?.userData.file ?? null)) continue;
         changes.push({ slot, file });
       }
-      const parts = await Promise.all(changes.map(async ({ slot, file }) =>
-        file ? prepare(await load(file), slot) : null));
-      if (token !== swapToken) return cfg;  // новіший вибір уже в дорозі
+      const parts = await Promise.all(changes.map(({ file }) => file ? load(file) : null));
+      if (token !== swapToken) return cfg;
+      // The cached tee can move between outer and inner layers in one swap.
+      // Detach both first, then assign materials only for the winning request.
+      for (const { slot } of changes) {
+        if (current[slot]) group.remove(current[slot]);
+      }
       changes.forEach(({ slot, file }, i) => {
-        const part = parts[i];
-        if (current[slot] && current[slot] !== part) {
-          group.remove(current[slot]);
-        }
+        const part = parts[i] ? prepare(parts[i], slot) : null;
         current[slot] = part;
         if (!part) { slotMats[slot] = []; return; }
         part.userData.file = file;
@@ -1017,7 +1043,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   canvas.dataset.bbox = [bbox.min, bbox.max].map(v =>
     [v.x, v.y, v.z].map(n => n.toFixed(2)).join(',')).join(' / ');
   canvas.dataset.avatar3dReady = '1';
-  return { scene, camera, renderer, group, setConfig, spin,
+  return { scene, camera, renderer, group, setConfig, spin, syncHeadwear,
            stop: () => { if (stopped) return; stopped = true;
                          lifecycle.abort(); io.disconnect(); if (ro) ro.disconnect();
                          scene.traverse((obj) => {
