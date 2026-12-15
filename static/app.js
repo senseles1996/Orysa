@@ -454,6 +454,7 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
   feedback.setAttribute("role", "status");
   details.append(name, remove);
   box.append(details, feedback);
+  const alt = form.elements.image_alt;
   const placeholder = form.querySelector("img.composer-preview");
   if (placeholder) placeholder.replaceWith(box);
   else form.querySelector(".composer-actions").before(box);
@@ -478,8 +479,9 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     box.hidden = !file;
     feedback.textContent = "";
     name.textContent = file?.name || "";
+    const video = !!file && (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name));
+    if (alt) alt.hidden = alt.disabled = video;
     if (!file) return;
-    const video = file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name);
     const limit = video ? 25 : 5;
     if (file.size > limit * 1024 * 1024 || !file.size) {
       feedback.textContent = !file.size ? T.emptyFile : (video ? T.largeVideo : T.largeImage);

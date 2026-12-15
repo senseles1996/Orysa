@@ -52,6 +52,8 @@ def check(tmp, port):
             assert video.evaluate("v => v.paused && v.controls && v.playsInline")
             source = video.evaluate("v => v.src")
             if path == "/":
+                expect(form.locator('[name=image_alt]')).to_be_hidden()
+                assert page.locator(".composer").evaluate("e=>parseFloat(getComputedStyle(e).borderRadius)<40")
                 video.evaluate("async v => {v.muted = true; await v.play()}")
                 page.locator(".composer-open").click()
                 expect(video).to_have_js_property("paused", True)
@@ -72,6 +74,14 @@ def check(tmp, port):
             expect(box).to_be_hidden()
             expect(text).to_have_value("Мій перший образ")
             assert form.evaluate("f=>f.checkValidity() && !f.elements.image.files.length")
+            upload.set_input_files({"name":"empty.png", "mimeType":"image/png", "buffer":b""})
+            assert not form.evaluate("f=>f.checkValidity()")
+            upload.set_input_files(clip)
+            assert form.evaluate("f=>f.checkValidity()")
+            form.evaluate("f=>f.reset()")
+            expect(box).to_be_hidden()
+            if path == "/":
+                expect(form.locator('[name=image_alt]')).to_be_visible()
             assert not posts, posts
         assert not errors, errors
         browser.close()

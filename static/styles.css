@@ -4373,6 +4373,8 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 
 /* --- Композер: згорнутий — скляна пігулка --- */
+.composer-collapsed[open] { border-radius: 20px; padding-bottom: 16px; }
+.composer-collapsed[open] .composer-row { padding-inline: 3px; }
 .composer-collapsed { border-radius: 999px;
   background: color-mix(in srgb, var(--surface-solid) 74%, transparent);
   backdrop-filter: blur(14px) saturate(1.6);
