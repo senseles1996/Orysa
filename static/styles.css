@@ -3088,3 +3088,92 @@ body.watch-page .watch-tabs a.chip.selected {
   .hero-people-head h2 { background: none; color: CanvasText; }
   .story-ring .avatar-mini, .post-head .avatar-mini { box-shadow: none; }
 }
+
+/* =====================================================================
+   Дизайн v24 (вимога власника 2026-12-15: новітньо й трендово;
+   пріоритет — люди/аватари, iOS-відчуття, компактність): scroll-driven
+   анімації CSS (animation-timeline) — карусель людей фокусується на
+   центральній картці, дописи мʼяко входять у кадр при скролі; конічне
+   градієнтне кільце історій; плашка профілю глибше заходить на сцену
+   героя (sheet-відчуття iOS); активна іконка дока піднята; шапка на
+   скролі — щільніше скло. Лише CSS поверх v23 — розмітка, класи й
+   дані без змін; браузери без scroll-timeline лишають статичний
+   вигляд, reduced-motion/transparency/data та forced-colors поважано.
+   ===================================================================== */
+
+/* --- Новітнє: scroll-driven фокус каруселі людей і вхід дописів --- */
+@keyframes v24-hero-focus {
+  0% { transform: scale(.94); opacity: .72; }
+  38%, 62% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(.94); opacity: .72; }
+}
+@keyframes v24-card-in {
+  from { opacity: 0; transform: translateY(16px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .hero-person {
+      animation: v24-hero-focus linear both;
+      animation-timeline: view(inline);
+    }
+    .card.post {
+      animation: v24-card-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 38%;
+    }
+  }
+}
+
+/* --- Історії: конічне градієнтне кільце замість пласких кілець --- */
+.story-ring .avatar-mini {
+  box-sizing: border-box;
+  border: 3px solid transparent;
+  background:
+    linear-gradient(var(--surface-solid, var(--surface)),
+      var(--surface-solid, var(--surface))) padding-box,
+    conic-gradient(from 210deg, var(--dawn), #E86AA8, var(--accent),
+      var(--neon), var(--dawn)) border-box;
+  box-shadow: var(--neon-glow);
+}
+
+/* --- Профіль: плашка-sheet глибше на сцені героя, статистика скляніша --- */
+.profile-head .profile-meta { margin-top: -52px; }
+.profile-head .profile-stats > span {
+  backdrop-filter: blur(12px) saturate(1.6);
+  -webkit-backdrop-filter: blur(12px) saturate(1.6);
+}
+
+/* --- Док: активна іконка піднята й збільшена (iOS-акцент) --- */
+@media (max-width: 760px) {
+  .bottom-nav a[aria-current="page"] .bn-icon {
+    transform: translateY(-2px) scale(1.1);
+  }
+  .bottom-nav .bn-icon { transition: transform .3s var(--spring-snappy); }
+}
+
+/* --- Шапка на скролі: щільніше скло й тінь --- */
+.topbar.scrolled {
+  background: color-mix(in srgb, var(--surface-solid) 82%, transparent);
+  backdrop-filter: blur(28px) saturate(2);
+  -webkit-backdrop-filter: blur(28px) saturate(2);
+  box-shadow: inset 0 1px 0 var(--gloss-line),
+    0 10px 30px rgba(10,6,20,.30);
+}
+
+/* --- Компактність: дописи щільніші, рейка людей без зайвого повітря --- */
+.card.post { margin-bottom: .65rem; }
+.hero-people { margin-bottom: var(--sp-3); }
+
+/* Доступність і економія: scroll-driven і скло v24 вимикаються. */
+@media (prefers-reduced-transparency: reduce) {
+  .topbar.scrolled { backdrop-filter: none; -webkit-backdrop-filter: none;
+    background: var(--surface-solid, var(--surface)); }
+  .profile-head .profile-stats > span {
+    backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .story-ring .avatar-mini { border: 3px solid CanvasText;
+    background: none; box-shadow: none; }
+  .bottom-nav a[aria-current="page"] .bn-icon { transform: none; }
+}
