@@ -20,6 +20,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stamp image with the source revision
+        run: printf "%s" "$GITHUB_SHA" > static/revision.txt
       - uses: docker/build-push-action@v6
         with:
           context: .
