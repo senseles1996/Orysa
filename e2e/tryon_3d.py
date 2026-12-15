@@ -115,9 +115,40 @@ def check_models(port):
         expect(page.locator(".tryon-mode")).to_be_hidden()
         page.click(".tryon-back")
         page.wait_for_url(url + "/marketplace?cat=items")
+        page.set_viewport_size({"width": 390, "height": 844})
+        for kind, tint in (("dress", "#c96f8a"), ("jacket", "#5a6b8c")):
+            card = page.locator(".basic3d-card").filter(has=page.locator(f'canvas[data-item-3d*="{kind}.glb"]'))
+            card.locator(".item-expand").click()
+            details.locator(".item-tryon").click()
+            expect(page.locator("#tryon-item")).to_have_value(kind)
+            expect(page.locator("#tryon-color")).to_have_value(tint)
+            expect(mode).to_have_text("2D")
+            flat = capture()
+            mode.click()
+            expect(mode).to_have_text("3D", timeout=30000)
+            fitted = capture()
+            assert fitted != flat
+            page.click(".tryon-adjust summary")
+            expect(page.get_by_label("Поворот речі")).to_be_visible()
+            page.fill("#tryon-yaw", "30")
+            assert capture() != fitted
+            page.fill("#tryon-yaw", "0")
+            page.fill("#tryon-color", "#825afe")
+            assert capture() != fitted
+            page.click(".tryon-back")
+            page.wait_for_url(url + "/marketplace?cat=items")
+        page.route("**/models/item-dress.glb*", lambda route: route.abort(), times=1)
+        page.goto(url + "/tryon#item=dress&color=%23c96f8a&from=market")
+        before = capture()
+        mode.click()
+        expect(page.locator(".tryon-notice")).to_contain_text("3D недоступне")
+        assert capture() == before
+        mode.click()
+        expect(mode).to_have_text("3D", timeout=30000)
+        assert capture() != before
         page.goto(url + "/avatar")
         page.locator('[data-testid="tryon-link"]').click()
-        expect(page.locator(".tryon-choices button")).to_have_count(9)
+        expect(page.locator(".tryon-choices button")).to_have_count(10)
         for button in page.locator(".tryon-choices button").all():
             button.click()
             expect(button).to_have_attribute("aria-pressed", "true")
