@@ -3285,3 +3285,71 @@ body.watch-page .watch-tabs a.chip.selected {
   .hero-person { content-visibility: visible; }
   .bottom-nav a > span:last-child { max-height: none; opacity: 1; }
 }
+
+/* =====================================================================
+   Дизайн v26 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   док iOS 26 морфиться — активна вкладка розширюється (flex-grow на
+   пружині), решта стискаються, тож підпис активного (v25) має простір;
+   горизонтальні рейки людей/історій/Live отримують крайовий фейд
+   маскою (як рейка речей) — кінець рейки чесно розчиняється замість
+   різкого обрізу; картки людей Discover/Live — радіус 28px й імʼя
+   17px; типографіка iOS-полірування: заголовки балансуються
+   (text-wrap: balance), текст дописів/коментарів — pretty (без
+   висячих рядків). Перф: усе — чистий CSS-композитор, без JS і без
+   слухачів скролу; морф дока анімує розкладку лише в момент зміни
+   розділу. Лише CSS поверх v25 — розмітка, класи й дані без змін;
+   reduced-motion/transparency/data та forced-colors поважано.
+   ===================================================================== */
+
+/* --- Док: активна вкладка розширюється, решта — вужчі (морф iOS 26) --- */
+@media (max-width: 760px) {
+  .bottom-nav a {
+    transition: flex-grow .45s var(--spring-snappy),
+      background-color .2s ease, color .2s ease;
+  }
+  .bottom-nav a[aria-current="page"] { flex-grow: 1.7; }
+}
+
+/* --- Рейки: крайовий фейд маскою замість різкого обрізу --- */
+.hero-people-rail, .stories-list, .live-rings {
+  mask-image: linear-gradient(90deg, transparent, #000 16px,
+    #000 calc(100% - 30px), transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px,
+    #000 calc(100% - 30px), transparent);
+}
+
+/* --- Люди Discover/Live: мʼякіший радіус, читабельніше імʼя --- */
+.person-photo { border-radius: 28px; }
+.person-overlay .author-name { font-size: 17px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .person-card:hover .person-photo, .live-card:hover .person-photo {
+    box-shadow: 0 18px 40px rgba(10,6,20,.5), var(--neon-glow);
+  }
+}
+
+/* --- Типографіка: баланс заголовків, pretty для тексту --- */
+h1, h2 { text-wrap: balance; }
+.post-body, .comment-body { text-wrap: pretty; }
+
+/* --- Фокус із клавіатури на фото людей — кільце образу --- */
+.hero-person-photo:focus-visible, .person-photo:focus-visible {
+  outline: 3px solid var(--neon); outline-offset: 3px;
+}
+
+/* Доступність і економія: нове v26 вимикається чисто. */
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav a { transition: none; }
+  .bottom-nav a[aria-current="page"] { flex-grow: 1; }
+}
+@media (prefers-reduced-data: reduce) {
+  .hero-people-rail, .stories-list, .live-rings {
+    mask-image: none; -webkit-mask-image: none; }
+}
+@media (forced-colors: active) {
+  .hero-people-rail, .stories-list, .live-rings {
+    mask-image: none; -webkit-mask-image: none; }
+  .bottom-nav a[aria-current="page"] { flex-grow: 1; }
+  .hero-person-photo:focus-visible, .person-photo:focus-visible {
+    outline-color: Highlight; }
+}
