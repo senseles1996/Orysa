@@ -901,7 +901,7 @@ function makeAvatarPoster(canvas, config) {
    кешується в localStorage; фолбек — кільце світанку з ініціалами. */
 const POSTER_FIELDS = ["body", "hair_style", "hair_color", "skin_tone",
   "top", "top_color", "bottoms", "bottom_color", "shoes", "shoe_color",
-  "accessory", "accessory_color",
+  "accessory", "accessory_color", "eye_color",
   "face_width", "face_length", "jaw_width", "cheek_full", "build"];
 const posterSig = (cfg, framing) =>
   framing + ":headwear1:" + POSTER_FIELDS.map((f) => cfg[f] || "").join("|");
@@ -914,7 +914,7 @@ function paintPosterFallback(canvas) {
   grad.addColorStop(1, "#8A4A3A");
   ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
   // У картці нижню частину займають імʼя та опис.
-  const card = canvas.closest(".person-photo");
+  const card = canvas.closest(".person-photo, .hero-person-photo");
   const cx = w / 2, cy = h * (card ? 0.28 : 0.5);
   const r = Math.min(w, h) * (card ? 0.23 : 0.33);
   const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
@@ -1098,16 +1098,25 @@ function initPosters() {
       }
     };
     if ("IntersectionObserver" in window) {
+      // Один образ може одночасно бути в прихованій панелі та у стрічці.
+      const jobs = new WeakMap();
       const io = new IntersectionObserver((entries) => {
-        entries.forEach((e) => {
-          if (!e.isIntersecting) return;
-          io.unobserve(e.target);
-          const job = pendingMiniJobs.find(
-            (j) => j.canvases.includes(e.target));
-          if (job) enqueueMini(job);
-        });
+        for (const entry of entries) {
+          const job = jobs.get(entry.target);
+          if (!entry.isIntersecting || !job) continue;
+          for (const canvas of job.canvases) {
+            jobs.delete(canvas);
+            io.unobserve(canvas);
+          }
+          enqueueMini(job);
+        }
       }, { rootMargin: "300px" });
-      pendingMiniJobs.forEach((job) => io.observe(job.canvases[0]));
+      for (const job of pendingMiniJobs) {
+        for (const canvas of job.canvases) {
+          jobs.set(canvas, job);
+          io.observe(canvas);
+        }
+      }
     } else {
       pendingMiniJobs.forEach(enqueueMini);
     }

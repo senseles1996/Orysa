@@ -3,16 +3,20 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 
 // Both bodies share a skeleton but have different eye heights. Resolve the
 // optical centre after morphing, in head space, so yaw is applied only once.
-export function fitHeadwear(body, accessory, cfg) {
+export function eyeLandmarks(body) {
   const iris = body.getObjectsByProperty('isSkinnedMesh', true)
     .find(o => o.material.name === 'Iris');
   if (!iris) return;
   body.updateWorldMatrix(true, true);
   iris.computeBoundingBox();
   const center = iris.boundingBox.getCenter(new THREE.Vector3());
+  return { center: iris.localToWorld(center), width: iris.boundingBox.getSize(new THREE.Vector3()).x };
+}
+
+export function fitHeadwear(eyes, accessory, cfg) {
   const head = accessory.parent;
-  accessory.position.copy(head.worldToLocal(iris.localToWorld(center)));
-  const width = iris.boundingBox.getSize(center).x / 0.07;
+  accessory.position.copy(head.worldToLocal(eyes.center.clone()));
+  const width = eyes.width / 0.07;
   const length = THREE.MathUtils.clamp(Number(cfg.face_length) || 1, 0.85, 1.15);
   // Hair volume changes less than the face when narrowing the jaw.
   const rigid = cfg.accessory === 'headphones' || cfg.accessory === 'cap';

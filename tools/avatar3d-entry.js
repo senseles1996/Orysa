@@ -1,7 +1,7 @@
 // Orysa геройський 3D-аватар: реальна людина (MakeHuman CC0) на three.js.
 // Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
 // наживо через setConfig; моделі кешуються, кадр не блокується.
-import { fitHeadwear, makeHeadwear } from './headwear.js';
+import { eyeLandmarks, fitHeadwear, makeHeadwear } from './headwear.js';
 import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
 import * as THREE from 'three';
@@ -502,7 +502,17 @@ export async function mountAvatar3D(canvas, opts = {}) {
   }
 
   function syncHeadwear() {
-    if (accessoryGroup?.name === 'headwear') fitHeadwear(current.body, accessoryGroup, cfg);
+    const worn = accessoryGroup?.name === 'headwear';
+    if (!face && !worn) return;
+    const eyes = eyeLandmarks(current.body);
+    if (!eyes) return;
+    if (worn) fitHeadwear(eyes, accessoryGroup, cfg);
+    if (face) {
+      // Leave room above the eyes for headwear in the square poster crop.
+      camTarget.y = eyes.center.y - 0.018;
+      camera.position.y = camBase.y = camTarget.y + 0.06;
+      camera.lookAt(camTarget);
+    }
   }
 
   function buildAccessory() {
@@ -527,7 +537,6 @@ export async function mountAvatar3D(canvas, opts = {}) {
     if (['glasses','sunglasses','cap','headphones'].includes(kind)) {
       accessoryGroup = makeHeadwear(kind, color);
       current.body.getObjectByName('head').add(accessoryGroup);
-      syncHeadwear();
       return;
     }
     const mat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.35,
@@ -589,6 +598,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
     const lights = SCENES[cfg.scene] || SCENES.studio;
     key.color.set(lights[0]); fill.color.set(lights[1]); rim.color.set(lights[2]);
     buildAccessory();
+    syncHeadwear();
     canvas.dataset.avatarConfig = JSON.stringify(cfg);
   }
 
