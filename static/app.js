@@ -2151,8 +2151,47 @@ function bindWatchFraming(root) {
     rail.prepend(button);
   }
 }
+// The server renders one unnumbered slide only when the current feed is empty.
+function setupEmptyWatch(feed) {
+  const message = feed.querySelector(":scope > .slide:only-child:not([id]) > .slide-info > .slide-body");
+  const tabs = document.querySelector(".watch-tabs");
+  if (!message || !tabs) return;
+  const uk = document.documentElement.lang === "uk";
+  const label = (ua, en) => uk ? ua : en;
+  const following = tabs.querySelector('a[href$="mode=following"]');
+  const subscriptions = following?.hasAttribute("aria-current");
+  const previous = document.querySelector('.pager a[href*="page="]');
+  const panel = document.createElement("div");
+  panel.className = "watch-empty";
+  const title = document.createElement("h2");
+  title.textContent = previous ? label("Більше дописів немає", "No more posts")
+    : subscriptions ? label("У підписках поки тихо", "No posts from people you follow yet")
+    : label("Тут ще немає дописів", "No posts yet");
+  panel.append(title);
+  function action(href, text) {
+    const link = document.createElement("a");
+    link.href = href;
+    link.className = panel.childElementCount === 1 ? "btn btn-primary" : "watch-more";
+    link.textContent = text;
+    panel.append(link);
+  }
+  if (previous) {
+    action(tabs.querySelector('[aria-current="page"]')?.href || "/watch",
+      label("На початок стрічки", "Back to the start"));
+  } else if (!following || subscriptions) {
+    action("/people", label("Знайти людей", "Find people"));
+    if (subscriptions) action("/watch?mode=foryou", label("Для вас", "For you"));
+    else action("/login", label("Увійти", "Log in"));
+  } else {
+    action("/#compose", label("Створити допис", "Create a post"));
+    action("/people", label("Знайти людей", "Find people"));
+  }
+  message.parentElement.replaceWith(panel);
+}
+
 const watchFeed = document.querySelector(".watch-feed");
 if (watchFeed) {
+  setupEmptyWatch(watchFeed);
   bindWatchFraming(watchFeed);
   let framed;
   function clearFrame() {
@@ -4175,7 +4214,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     var next = pager.querySelector("a[data-infinite-next]");
     if (!next) {
       /* Чесний кінець, але посилання «новіші» не ховаємо. */
-      if (!pager.querySelector("a")) {
+      if (!feed && !pager.querySelector("a")) {
         var end = document.createElement("p");
         end.className = "feed-end";
         end.textContent = "—";
