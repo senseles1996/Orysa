@@ -3354,6 +3354,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (watchFeed && !added) throw new Error("No new slides");
       if (added) {
         bindVideoEdits(batch);
+        bindPostPhotos(batch);
         if (typeof initPosters === "function") initPosters(batch);
         window.__orysaObserveHls?.(batch);
         window.__orysaObserveAutoplay?.(batch);
@@ -4047,3 +4048,87 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     }, 450);
   });
 })();
+/* Keep feed geometry intact, including cards appended by the pager. */
+function bindPostPhotos(root) {
+  if (typeof HTMLDialogElement === "undefined" || !HTMLDialogElement.prototype.showModal) return;
+  root.querySelectorAll("article.post > img.post-image").forEach(photo => {
+    photo.tabIndex = 0;
+    photo.setAttribute("role", "button");
+    photo.setAttribute("aria-haspopup", "dialog");
+    photo.setAttribute("aria-label", [T.photoPreview, photo.alt].filter(Boolean).join(" — "));
+    photo.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      if (!event.repeat) photo.click();
+    });
+    photo.addEventListener("click", event => {
+      if (event.defaultPrevented) return; // Long press opened the share menu.
+      const viewer = document.createElement("dialog");
+      viewer.className = "post-viewer";
+      viewer.setAttribute("aria-label", T.photoPreview);
+      const close = document.createElement("button");
+      close.type = "button";
+      close.textContent = "×";
+      close.setAttribute("aria-label", T.close);
+      const image = document.createElement("img");
+      image.src = photo.currentSrc || photo.src;
+      image.alt = photo.alt;
+      image.draggable = false;
+      viewer.append(close, image);
+      document.body.append(viewer);
+      viewer.addEventListener("close", () => {
+        viewer.remove();
+        if (photo.isConnected) photo.focus({preventScroll: true});
+      });
+      viewer.showModal();
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+      let closing = false;
+      function dismiss() {
+        if (closing) return;
+        closing = true;
+        if (reduced.matches || !viewer.animate) return viewer.close();
+        viewer.animate([{opacity: 1}, {opacity: 0}], {duration: 150, fill: "forwards"})
+          .finished.finally(() => viewer.close());
+      }
+      viewer.addEventListener("cancel", e => { e.preventDefault(); dismiss(); });
+      close.addEventListener("click", dismiss);
+      viewer.addEventListener("click", e => { if (e.target === viewer) dismiss(); });
+      if (!reduced.matches && image.animate) {
+        image.animate([{opacity: 0, scale: ".96"}, {opacity: 1, scale: "1"}],
+          {duration: 220, easing: "ease-out"});
+      }
+
+      // Leave pinch zoom to the browser. Never dismiss a magnified view.
+      let start;
+      function restore() {
+        start = null;
+        image.style.translate = "";
+        image.classList.remove("dragging");
+      }
+      viewer.addEventListener("pointerdown", e => {
+        if (!e.isPrimary) return restore();
+        if (e.target !== image || e.button || window.visualViewport?.scale > 1) return;
+        start = {x: e.clientX, y: e.clientY, id: e.pointerId};
+        image.setPointerCapture(e.pointerId);
+      });
+      viewer.addEventListener("pointermove", e => {
+        if (start?.id !== e.pointerId) return;
+        const dy = e.clientY - start.y;
+        if (dy < 0 || Math.abs(e.clientX - start.x) > Math.max(12, dy)) return restore();
+        if (dy > 6 && !reduced.matches) {
+          image.classList.add("dragging");
+          image.style.translate = "0 " + dy + "px";
+        }
+      });
+      viewer.addEventListener("pointerup", e => {
+        if (start?.id !== e.pointerId) return;
+        const dy = e.clientY - start.y;
+        if (dy > Math.min(110, viewer.clientHeight * .15) &&
+            dy > Math.abs(e.clientX - start.x) && !(window.visualViewport?.scale > 1)) dismiss();
+        else restore();
+      });
+      viewer.addEventListener("pointercancel", restore);
+    });
+  });
+}
+bindPostPhotos(document);
