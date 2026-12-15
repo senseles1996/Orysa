@@ -112,6 +112,7 @@ def check(port):
         expect(different.locator(".look-similar")).to_have_count(0)
         source = cards.filter(has_text="Вечір у Києві")
         source.locator("summary").click()
+        expect(source.locator(".look-similar")).to_be_visible()
         before = list(requests)
         source.locator(".look-similar").press("Enter")
         expect(cards).to_have_count(2)
@@ -126,9 +127,36 @@ def check(port):
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert requests == before
+        page.set_viewport_size({"width": 320, "height": 510})
+        link = cards.locator("h3 a")
+        link.evaluate("a => a.scrollIntoView({block:'center', behavior:'instant'})")
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))")
+        initial = page.evaluate("scrollY")
+        for use_link in (True, False):
+            link.click()
+            page.wait_for_url(url + "/looks/*")
+            if use_link:
+                page.locator('main a[href="/looks"]').click()
+            else:
+                page.go_back()
+            page.wait_for_url(url + "/looks")
+            expect(search).to_have_value("ранок", timeout=2500)
+            expect(green).to_have_attribute("aria-pressed", "true")
+            expect(page.locator(".look-count")).to_contain_text("Вечір у Києві")
+            expect(cards).to_have_count(1)
+            expect(link).to_be_focused()
+            expect(link).to_be_in_viewport()
+            assert abs(page.evaluate("scrollY") - initial) <= 1
         page.locator(".look-reset").click()
         expect(cards).to_have_count(4)
-        assert requests == before
+        page.reload()
+        expect(cards).to_have_count(4)
+        expect(search).to_have_value("")
+        page.goto(url + f"/looks/{public}")
+        page.locator('main a[href="/looks"]').click()
+        page.wait_for_url(url + "/looks")
+        expect(cards).to_have_count(4)
         assert not errors, errors
         browser.close()
 

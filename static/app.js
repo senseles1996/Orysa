@@ -1513,12 +1513,26 @@ function initLookStudio() {
       }
     }
     catch { /* Keep the text search available for incomplete looks. */ }
-    entries.push({ card, text, colour, garments, name: name.textContent, more });
+    entries.push({ card, text, colour, garments, name: name.textContent, more, link });
     sections.get(heading)?.push(card);
   }
   for (const [heading, cards] of sections) if (!cards.length) heading.hidden = true;
   const save = document.querySelector('form[action="/looks/save"]')?.closest("section");
-  if (!save || !entries.length) return;
+  if (!save || !entries.length) {
+    const back = document.querySelector('main a[href="/looks"]');
+    if (back && document.referrer && history.length > 1) {
+      const from = new URL(document.referrer);
+      if (from.origin === location.origin && from.pathname === "/looks") {
+        back.addEventListener("click", event => {
+          if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+              event.altKey || event.shiftKey) return;
+          event.preventDefault();
+          history.back();
+        });
+      }
+    }
+    return;
+  }
   const panel = document.createElement("details");
   const title = document.createElement("summary");
   title.textContent = save.querySelector("h2").textContent;
@@ -1629,7 +1643,51 @@ function initLookStudio() {
   search.addEventListener("keydown", e => {
     if (e.key === "Escape") reset();
   });
+  // Keep the query in this history entry only, out of URLs and shared storage.
+  const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  function offsetInView(link) {
+    let top = -window.scrollY;
+    for (let node = link; node; node = node.offsetParent) top += node.offsetTop;
+    return top;
+  }
+  for (const {link} of entries) {
+    link.addEventListener("click", event => {
+      if (!profile || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+          event.altKey || event.shiftKey) return;
+      const lookReturn = {
+        profile, target: link.pathname, offset: offsetInView(link),
+        query: search.value, colour: selected, source: similarTo?.link.pathname,
+        expanded: entries.filter(e => e.more.open).map(e => e.link.pathname),
+        paletteX: palette.scrollLeft
+      };
+      try { history.replaceState({...history.state, lookReturn}, ""); }
+      catch { /* Native navigation still works with restricted history. */ }
+    });
+  }
+  function restore() {
+    const saved = history.state?.lookReturn;
+    if (!saved) return;
+    const {lookReturn, ...rest} = history.state;
+    try { history.replaceState(rest, ""); } catch { /* Read-only history. */ }
+    if (!profile || profile !== saved.profile) return;
+    const target = entries.find(e => e.link.pathname === saved.target);
+    if (!target) return;
+    search.value = saved.query;
+    selected = available.has(saved.colour) ? saved.colour : "";
+    similarTo = entries.find(e => e.link.pathname === saved.source) || null;
+    for (const entry of entries) entry.more.open = saved.expanded.includes(entry.link.pathname);
+    filter();
+    palette.scrollLeft = saved.paletteX;
+    if (target.card.hidden) return;
+    // Let browser scroll restoration and the filtered card layout settle first.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      target.link.focus({preventScroll: true});
+      const offset = Math.max(60, Math.min(saved.offset, innerHeight - 130));
+      window.scrollBy({top: offsetInView(target.link) - offset, behavior: "instant"});
+    }));
+  }
   filter();
+  window.addEventListener("pageshow", restore);
 }
 initLookStudio();
 initPosters();
