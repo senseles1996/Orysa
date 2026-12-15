@@ -160,6 +160,7 @@ if (typeof document !== "undefined") {
     const $ = (id) => document.getElementById(id);
     const status = $("photo3d-status");
     const T = document.documentElement.lang === "uk" ? {
+      restore: "Повернути початкове значення",
       full: "На повний зріст", face: "Обличчя",
       compare: "Показати поточний образ", edit: "Повернутися до змін",
       discard: "Відкинути зміни", previewError: "Не вдалося показати 3D. Параметри можна змінити вручну.",
@@ -169,6 +170,7 @@ if (typeof document !== "undefined") {
       notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
       readFailed: "Не вдалося прочитати фото. Спробуйте інше.",
     } : {
+      restore: "Restore initial value",
       full: "Full body", face: "Face",
       compare: "Show current look", edit: "Return to edits",
       discard: "Discard changes", previewError: "3D unavailable. You can adjust the settings manually.",
@@ -179,7 +181,8 @@ if (typeof document !== "undefined") {
       readFailed: "Could not read the photo. Try another one.",
     };
     let viewer = null, estimate = null, strength = 1;
-    let request = 0, revision = 0, original = false;
+    let request = 0, revision = 0, original = false, scheduled = 0;
+    let releasePhoto;
     const form = $("photo3d-confirm");
     const fileInput = $("photo3d-file");
     const consent = [$("photo3d-consent"), $("photo3d-own")];
@@ -205,7 +208,8 @@ if (typeof document !== "undefined") {
     const frame = () => {
       framing.textContent = closeUp ? T.full : T.face;
       if (!viewer) return;
-      // Crop the top of the full-body camera without loading another model.
+      if (viewer.setZoom) return viewer.setZoom(closeUp ? 3 : 1);
+      // Keep older cached bundles usable while the new camera loads.
       const camera = viewer.camera;
       if (closeUp) camera.setViewOffset(720, 840, 240, 0, 240, 280);
       else camera.clearViewOffset();
@@ -216,6 +220,7 @@ if (typeof document !== "undefined") {
       frame();
     });
     const controls = document.createElement("div");
+    controls.hidden = true;
     controls.append(framing, compare);
     stage.append(preview, warning, controls);
     stage.after(status);
@@ -230,7 +235,13 @@ if (typeof document !== "undefined") {
       s.src = "/static/avatar3d.js" + (tag ? "?v=" + tag.src.split("?v=")[1] : "");
       s.onload = () => window.OrysaAvatar3D
         .mountAvatar3D(canvas, { ...baseConfig })
-        .then((v) => { viewer = v; frame(); applyToPreview(); })
+        .then((v) => {
+          viewer = v;
+          preview.tabIndex = 0;
+          controls.hidden = false;
+          frame();
+          applyToPreview();
+        })
         .catch(unavailable);
       s.onerror = unavailable;
       document.head.appendChild(s);
@@ -264,18 +275,65 @@ if (typeof document !== "undefined") {
       }
     };
 
+    const percent = new Intl.NumberFormat(document.documentElement.lang || "uk",
+      {maximumFractionDigits: 1});
+    const adjustments = [...form.querySelectorAll('input[type="range"]')].map(input => {
+      const label = input.closest("label");
+      const name = label.textContent.trim();
+      const row = document.createElement("div");
+      row.className = "photo-adjustment";
+      const value = document.createElement("span");
+      value.className = "photo-value";
+      value.setAttribute("aria-hidden", "true");
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.textContent = "↶";
+      restore.title = T.restore;
+      restore.setAttribute("aria-label", T.restore + " · " + name);
+      label.before(row);
+      label.insertBefore(value, input);
+      row.append(label, restore);
+      let baseline = input.value;
+      const sync = () => {
+        value.textContent = percent.format(input.valueAsNumber * 100) + "%";
+        input.setAttribute("aria-valuetext", value.textContent);
+        restore.disabled = input.value === baseline;
+      };
+      restore.addEventListener("click", () => {
+        input.value = baseline;
+        input.focus({preventScroll: true});
+        input.dispatchEvent(new Event("input", {bubbles: true}));
+      });
+      input.addEventListener("input", sync);
+      return {input, restore, reset() { baseline = input.value; sync(); }};
+    });
+    const syncVariants = () => {
+      const adjusted = adjustments.some(({input, restore}) =>
+        input.name !== "build" && !restore.disabled);
+      form.querySelectorAll("[data-photo3d-variant]").forEach(button =>
+        button.setAttribute("aria-pressed", String(!adjusted &&
+          Number(button.dataset.photo3dVariant) === strength)));
+    };
+
     const fillShape = () => {
       const v = variantParams(estimate, strength);
       $("photo3d-face-width").value = v.face_width.toFixed(3);
       $("photo3d-face-length").value = v.face_length.toFixed(3);
       $("photo3d-jaw-width").value = v.jaw_width.toFixed(3);
       $("photo3d-cheek-full").value = v.cheek_full.toFixed(3);
+      for (const adjustment of adjustments) {
+        if (adjustment.input.name !== "build") adjustment.reset();
+      }
+      syncVariants();
       original = false;
       applyToPreview();
     };
 
     const resetReview = () => {
       request++;
+      releasePhoto?.();
+      cancelAnimationFrame(scheduled);
+      scheduled = 0;
       estimate = null;
       original = false;
       strength = 1;
@@ -283,6 +341,7 @@ if (typeof document !== "undefined") {
       frame();
       form.reset();
       form.hidden = true;
+      adjustments.forEach(adjustment => adjustment.reset());
       root.removeAttribute("data-review");
       form.querySelectorAll("[data-photo3d-variant]").forEach(button =>
         button.setAttribute("aria-pressed", String(button.dataset.photo3dVariant === "1")));
@@ -352,6 +411,12 @@ if (typeof document !== "undefined") {
       try {
         bitmap = await createImageBitmap(file);
         if (!valid()) return;
+        releasePhoto = () => {
+          if (canvas) canvas.width = canvas.height = 0;
+          bitmap?.close();
+          bitmap = null;
+          releasePhoto = null;
+        };
         const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
         const w = Math.max(1, Math.round(bitmap.width * scale));
         const h = Math.max(1, Math.round(bitmap.height * scale));
@@ -376,8 +441,8 @@ if (typeof document !== "undefined") {
       } catch {
         if (valid()) status.textContent = T.readFailed;
       } finally {
-        if (canvas) canvas.width = canvas.height = 0;
-        bitmap?.close();
+        if (id === request) releasePhoto?.();
+        else bitmap?.close();
       }
     };
 
@@ -387,8 +452,6 @@ if (typeof document !== "undefined") {
     document.querySelectorAll("[data-photo3d-variant]").forEach((btn) => {
       btn.addEventListener("click", () => {
         strength = parseFloat(btn.dataset.photo3dVariant);
-        document.querySelectorAll("[data-photo3d-variant]").forEach((b) =>
-          b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
         if (estimate) fillShape();
       });
     });
@@ -400,7 +463,12 @@ if (typeof document !== "undefined") {
           closeUp = false;
           frame();
         }
-        applyToPreview();
+        syncVariants();
+        // Coalesce repeated slider events before rebuilding the 3D geometry.
+        if (!scheduled) scheduled = requestAnimationFrame(() => {
+          scheduled = 0;
+          applyToPreview();
+        });
       }));
     resetReview();
     mountPreview();
