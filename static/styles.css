@@ -2433,6 +2433,52 @@ main > .card > h1:first-child { margin-top: 0; }
 .conversation[data-poll-user] .bubble-mine a,
 .conversation[data-poll-user] .bubble-mine button { color: inherit; }
 .conversation .bubble-time { font-size: .75rem; font-variant-numeric: tabular-nums; }
+/* Give messages a single surface. Long handles, audio and forms must fit. */
+main .screen-head:has(.new-chat) {
+  display: grid; grid-template-columns: minmax(0,1fr) 44px 44px;
+  gap: 6px; align-items: center; margin-bottom: 12px;
+}
+.screen-head:has(.new-chat) h1 { font-size: clamp(1.2rem, 6vw, 1.65rem); overflow-wrap: anywhere; margin: 0; }
+main .chat-icon {
+  display: grid; place-items: center; color: var(--text); width: 44px; height: 44px;
+  border-radius: 50%; flex: none; background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+}
+main .chat-call { margin-inline-start: auto; color: var(--link); }
+main .new-chat[open]::details-content { overflow: visible; }
+main .new-chat-form { width: min(320px, 100vw - 40px); overflow-wrap: anywhere; }
+main .new-chat-form input { min-width: 0; max-width: 100%; }
+main:has(.new-chat) .card:has(.dialog), main:has(.new-chat) .card.people-list,
+main .card.conversation, main .card.conversation-head {
+  padding-inline: 0; border: none; box-shadow: none; background: transparent;
+}
+main:has(.new-chat) .people-list { padding-block: 0; margin-block: 6px; }
+main .people-list > .dialog { border: none; background: transparent; padding-inline: 2px; }
+main .people-list > .dialog + .dialog { border: none; }
+main .dialog .person-meta, main .dialog .dialog-side { overflow-wrap: anywhere; min-width: 0; }
+main .conversation-head { gap: 8px; }
+main .conversation-head > div { display: grid; flex: 1; }
+main .conversation-head .muted { font-size: .83rem; }
+main .conversation-head .avatar-mini { flex: none; }
+main .conversation-head > .typing { position: absolute; inset-inline-end: 16px; top: 100%; }
+main .conversation-head:has(> .typing) { position: relative; margin-bottom: 26px; }
+main .conversation .bubble { min-width: 0; overflow-wrap: anywhere; border: none; box-shadow: none; }
+main .conversation .bubble :is(audio,img,video,form,input,select) { max-width: 100%; min-width: 0; }
+main .conversation .bubble-actions { max-width: 100%; }
+main .message-form, main .voice-form, main .chat-search { max-width: 100%; min-width: 0; flex-wrap: wrap; }
+main .message-form input[type="text"], main .chat-search input[type="search"] { min-width: 0; flex: 1 1 120px; }
+main .message-form:has(#reply-box) { border: 0; padding: 6px; box-shadow: 0 6px 18px #09031a20; }
+@media (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
+  main .conversation .bubble { background: color-mix(in srgb, var(--surface-2) 68%, transparent); }
+  main .conversation .bubble.bubble-mine {
+    background: linear-gradient(140deg, #7139d9eb, #5022afda); color: white;
+  }
+  main .message-form:has(#reply-box) {
+    background: color-mix(in srgb, var(--surface-solid) 76%, transparent);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  }
+  main .message-form #reply-box { border: 0; background: transparent; }
+}
+
 ::view-transition-group(chat-partner) { animation-duration: .3s; }
 .chat-options { display: inline-block; vertical-align: middle; }
 .chat-options[open] { display: block; }
@@ -3476,6 +3522,7 @@ body.watch-page .watch-tabs a.chip.selected {
 @media screen and (min-width:680px) and (min-height:660px) {
   .wardrobe > .wardrobe-stage { position: sticky; top: calc(var(--topbar-h) + 16px); }
 }
+#world-wardrobe > details summary { min-height: 44px; align-content: center; font-size: .9rem; cursor: pointer; }
 #world-wardrobe .item-card[hidden] { display: none; }
 #world-wardrobe .item-card {
   position: relative;
@@ -3549,6 +3596,22 @@ main.container :is(#world-room.profile-head, #world-wardrobe, #world-posts) {
 main.container :is(#world-room, #world-wardrobe, #world-posts):target:not(:focus-visible) {
   outline: none;
 }
+.wardrobe .wardrobe-picker.compact-picker {
+  display: flex; flex-wrap: wrap; gap: 4px; overflow: visible; padding: 0 0 8px; border: none;
+}
+.wardrobe .compact-picker button { flex: 1 1 auto; min-width: 44px; max-width: 100%; min-height: 44px;
+  padding: 6px 8px; overflow-wrap: anywhere; font-size: .86rem; }
+.wardrobe .compact-picker button[hidden] { display: none; }
+.wardrobe .compact-picker .wardrobe-more { background: none; color: var(--link); }
+.wardrobe-controls:has(.compact-picker) .wardrobe-group:not([hidden]) > legend {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.wardrobe .wardrobe-controls:has(.compact-picker) { border: none; box-shadow: none; background: none; padding: 0; }
+.wardrobe-controls:has(.compact-picker) .wardrobe-options .chip { min-height: 44px; border: none; }
+.wardrobe-controls:has(.compact-picker) .chip.locked { display: inline-flex; gap: 6px; align-items: center; }
+.wardrobe-controls:has(.compact-picker) .chip.locked svg { flex: none; }
+.wardrobe:has(.compact-picker) .wardrobe-stage { border: 0; }
+.wardrobe:has(.compact-picker) .avatar-hint { display: none; }
 .wardrobe-picker { scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
 .wardrobe-picker button { scroll-snap-align: start; }
 .wardrobe-picker button:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }

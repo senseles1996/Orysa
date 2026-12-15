@@ -31,6 +31,17 @@ def check_camera(port):
         page.goto(url + "/avatar", wait_until="domcontentloaded", timeout=90000)
         buttons = page.locator(".wardrobe-camera button")
         expect(buttons).to_have_count(4, timeout=120000)
+        picker = page.locator(".compact-picker")
+        tags = picker.locator("button:visible")
+        expect(tags).to_have_text(["Верх", "Низ", "Взуття", "Ще"])
+        tags.last.click()
+        expect(picker.get_by_role("button", name="Зачіска")).to_be_visible()
+        picker.get_by_role("button", name="Зачіска").click()
+        expect(tags).to_have_text(["Верх", "Низ", "Зачіска", "Ще"])
+        expect(page.locator('[data-avatar-field="hair_style"]').first).to_be_visible()
+        tags.first.click()
+        expect(tags).to_have_text(["Верх", "Низ", "Взуття", "Ще"])
+        expect(page.locator(".wardrobe-controls [data-avatar-field=top].locked svg").first).to_be_visible()
         original = page.evaluate("JSON.stringify(editorConfig)")
         for level in (1, 3, 2, 1):
             button = buttons.nth(level - 1)
@@ -51,6 +62,10 @@ def check_camera(port):
         assert page.evaluate("editorViewer.camera.position.z > 3")
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width":width,"height":760})
+            assert tags.evaluate_all("""tags=>tags.every(el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=0 && r.right<=innerWidth && r.height>=44 && r.width>=44;
+            })""")
             assert buttons.evaluate_all("""bs => bs.every(b => {
               const r = b.getBoundingClientRect();
               return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
@@ -72,6 +87,10 @@ def check_camera(port):
         for width, height in ((390, 844), (320, 640), (768, 900), (1280, 900)):
             page.set_viewport_size({"width": width, "height": height})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert tags.evaluate_all("""tags=>tags.every(el=>{
+                const r=el.getBoundingClientRect();
+                return r.left>=0 && r.right<=innerWidth && r.height>=44 && r.width>=44;
+            })""")
             assert buttons.evaluate_all("""bs => bs.every(b => {
                 const rect = b.getBoundingClientRect();
                 return rect.top >= b.closest('.avatar-stage').querySelector('canvas').getBoundingClientRect().bottom

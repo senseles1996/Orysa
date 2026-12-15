@@ -36,6 +36,31 @@ def test_chat(port):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         path = base + "/messages/maks_demo"
+        page.set_viewport_size({"width":320, "height":640})
+        page.goto(base + "/messages")
+        expect(page.locator(".screen-head .chat-icon")).to_have_attribute("href", "/calls")
+        page.locator(".new-chat summary").click()
+        group = page.locator(".new-chat-form")
+        expect(group).to_be_visible()
+        group.locator("input[name=title]").click()
+        assert group.evaluate("el => el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth")
+        page.locator(".new-chat summary").click()
+        page.locator('a.dialog[href="/messages/orysa_assistant"]').click()
+        expect(page.locator(".chat-call")).to_have_count(0)
+        page.goto(base + "/profile/maks_demo")
+        expect(page.locator('.profile-actions a[href^="/calls/"]')).to_have_count(0)
+        page.locator('.profile-actions a[href="/messages/maks_demo"]').click()
+        phone = page.locator(".chat-call")
+        expect(phone).to_have_attribute("href", "/calls/maks_demo")
+        phone.click()
+        page.wait_for_url(base + "/calls/maks_demo")
+        expect(page.locator(".call-card")).to_have_count(0)
+        for client, name in [(a,"maks_demo"), (b,"lilia_demo")]:
+            assert client.post_json(f"/users/{name}/follow", {})[0] == 200
+        page.goto(path)
+        phone.click()
+        expect(page.locator(".call-card")).to_have_attribute("data-call-target", "maks_demo")
+        page.set_viewport_size({"width":390, "height":780})
         page.goto(path)
         text = page.locator("#reply-box")
         send = page.locator(".message-form button[type=submit]")
@@ -143,6 +168,16 @@ def test_chat(port):
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         page.wait_for_timeout(300)
         expect(page.locator(".bubble-row")).to_have_count(count)
+        assert b.post_json("/messages/lilia_demo", {"body": "Л" * 600})[0] == 201
+        page.goto(path)
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width":width, "height":760})
+            assert page.evaluate("""() => document.documentElement.scrollWidth <= innerWidth &&
+                [...document.querySelectorAll('.chat-call,.conversation-head,.message-form,.bubble,.bubble p,.voice-form button')]
+                    .every(el => {
+                      const r = el.getBoundingClientRect();
+                      return r.left >= 0 && r.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
+                    })"""), width
         assert not errors, errors
         browser.close()
 

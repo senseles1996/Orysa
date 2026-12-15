@@ -2400,6 +2400,14 @@ function setupCollection() {
     const origin = source === "starter" ? T.baseItem : source;
     meta.textContent = (uk ? label : english) + " · " + origin;
   }
+  const stats = grid.parentElement.querySelector(":scope > h2 + p.muted");
+  if (stats) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = stats.previousElementSibling.textContent;
+    stats.previousElementSibling.replaceWith(details);
+    details.append(summary, stats);
+  }
   if (!counts.size || cards.length < 2) return;
   const row = document.createElement("div");
   row.className = "collection-filter";
@@ -2419,7 +2427,8 @@ function setupCollection() {
   }
   addFilter("", T.allItems, cards.length);
   for (const [label, [id, english]] of categories) {
-    if (counts.has(id)) addFilter(id, uk ? label : english, counts.get(id));
+    const shortLabel = {tops:"Верх", rooms:"Кімнати", extras:"Аксесуари"}[id] || label;
+    if (counts.has(id)) addFilter(id, uk ? shortLabel : english, counts.get(id));
   }
   grid.before(row);
 }
@@ -2444,13 +2453,28 @@ function setupWardrobe(wardrobe) {
   const picker = document.createElement("div");
   picker.className = "wardrobe-picker";
   const buttons = new Map();
+  const uk = document.documentElement.lang === "uk";
+  const short = uk ? {top:"Верх", bottoms:"Низ", shoes:"Взуття", scene:"Кімната", pose:"Поза"}
+    : {top:"Tops", bottoms:"Bottoms", shoes:"Shoes", scene:"Room", pose:"Pose"};
+  const quick = ["top", "bottoms", "shoes"];
+  let more, selected, expanded = false;
+  function layout() {
+    if (!more) return;
+    more.setAttribute("aria-expanded", String(expanded));
+    more.textContent = expanded ? (uk ? "Згорнути" : "Less") : (uk ? "Ще" : "More");
+    const visible = quick.includes(selected) ? quick : ["top", "bottoms", selected];
+    for (const [key, button] of buttons) button.hidden = !expanded && !visible.includes(key);
+  }
   const lastCategory = "orysa:wardrobe-category";
   const activate = (key, initial = false) => {
     for (const [name, fields] of sections) {
       fields.forEach(field => { field.hidden = name !== key; });
       buttons.get(name).setAttribute("aria-pressed", String(name === key));
     }
-    revealControl(picker, buttons.get(key), initial);
+    selected = key;
+    expanded = false;
+    layout();
+    if (!more) revealControl(picker, buttons.get(key), initial);
     if (!initial && typeof key === "string") {
       try { sessionStorage.setItem(lastCategory, key); } catch {}
     }
@@ -2464,11 +2488,34 @@ function setupWardrobe(wardrobe) {
     if (key === "top") picker.prepend(button);
     else picker.append(button);
   }
+  if (sections.size > 3 && quick.every(key => buttons.has(key))) {
+    picker.classList.add("compact-picker");
+    for (const key of quick) picker.append(buttons.get(key));
+    for (const [key, button] of buttons) {
+      if (!quick.includes(key)) picker.append(button);
+      button.textContent = short[key] || button.textContent;
+    }
+    more = document.createElement("button");
+    more.type = "button";
+    more.className = "wardrobe-more";
+    more.addEventListener("click", () => {
+      expanded = !expanded;
+      layout();
+      if (expanded) picker.children[quick.length].focus({preventScroll:true});
+    });
+    picker.append(more);
+    for (const button of controls.querySelectorAll('[data-locked="1"]')) {
+      const label = button.textContent.trim();
+      button.setAttribute("aria-label", label);
+      button.textContent = label.replace(/\s*\((?:замкнено|locked)\)$/i, "");
+      button.insertAdjacentHTML("beforeend", '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>');
+    }
+  }
   controls.prepend(picker);
   picker.addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) ||
         event.altKey || event.ctrlKey || event.metaKey) return;
-    const order = Array.from(picker.children);
+    const order = Array.from(picker.children).filter(button => !button.hidden);
     const dir = getComputedStyle(picker).direction === "rtl" ? -1 : 1;
     const index = order.indexOf(event.target);
     const step = event.key === "ArrowRight" ? dir : -dir;
@@ -2476,7 +2523,7 @@ function setupWardrobe(wardrobe) {
       : order[(index + step + order.length) % order.length];
     event.preventDefault();
     next.focus({preventScroll: true});
-    next.click();
+    if (!expanded && next !== more) next.click();
   });
   let initial = sections.has("top") ? "top" : sections.keys().next().value;
   try {
@@ -4521,6 +4568,33 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   }
   window.addEventListener?.("pageswap", transition);
   window.addEventListener?.("pagereveal", transition);
+})();
+
+// Place the call entry in a human conversation. The server checks mutual
+// follows and offers call modes before any device can be switched on.
+(function () {
+  const uk = document.documentElement?.lang === "uk";
+  const reply = document.querySelector(".message-form #reply-box");
+  if (reply) reply.placeholder = uk ? "Повідомлення…" : "Message…";
+  const history = document.querySelector('.screen-head > a[href="/calls"]');
+  if (history) {
+    history.className = "chat-icon";
+    history.title = uk ? "Історія дзвінків" : "Call history";
+    history.setAttribute("aria-label", history.title);
+    history.innerHTML = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5v5h5"/><path d="M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg>';
+  }
+  const profile = document.querySelector("#world-room .profile-actions");
+  if (profile?.querySelector('a[href^="/messages/"]')) profile.querySelector('a[href^="/calls/"]')?.remove();
+  const head = document.querySelector(".conversation-head");
+  const box = document.querySelector(".conversation[data-poll-user]");
+  if (!head || !box || !document.querySelector(".voice-form")) return;
+  const call = document.createElement("a");
+  call.href = "/calls/" + encodeURIComponent(box.dataset.pollUser);
+  call.className = "chat-icon chat-call";
+  call.title = uk ? "Дзвінок" : "Call";
+  call.setAttribute("aria-label", call.title);
+  call.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h4l2 5-3 2c1 3 4 6 7 7l2-3 5 2v4q0 2-3 1C10 20 4 14 3 6q-1-3 1-3Z"/></svg>';
+  head.append(call);
 })();
 
 /* Direct messages. A filtered or historical page must keep its original rows. */
