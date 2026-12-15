@@ -2963,6 +2963,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     const vt = e.viewTransition;
     if (!vt) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      vt.ready?.catch(() => {});
       vt.skipTransition();
       return;
     }

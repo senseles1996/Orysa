@@ -4528,3 +4528,33 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 .group-call[data-connected] #group-call-status { margin: 0; }
 .group-call[data-connected] .group-call-grid { margin-top: 0; }
 .group-call .call-actions .btn { padding-inline: 8px; }
+
+/* Фото → образ */
+#photo3d-root [hidden], #photo3d-root:not([data-review]) .photo-stage button,
+.photo-stage p:empty { display: none; }
+#photo3d-root .form, #photo3d-root label, #photo3d-root input, #photo3d-root select {
+  min-width: 0; max-width: 100%;
+}
+#photo3d-root .form { margin-block: 16px; }
+#photo3d-root input[type="checkbox"] { width: 21px; height: 21px; vertical-align: middle; }
+#photo3d-root input[type="range"] { width: 100%; min-height: 44px; accent-color: #a973fa; }
+#photo3d-root input[type="file"] { width: 100%; margin-top: 8px; }
+#photo3d-root input[type="file"]:disabled { opacity: .55; }
+#photo3d-root .photo-stage {
+  border-radius: 24px; text-align: center; padding: 8px;
+  background: radial-gradient(ellipse at 50% 30%, #5d3d85, #181126 80%);
+  color: white; scroll-margin-top: 78px;
+}
+#photo3d-root #photo3d-preview { width: min(100%, 32svh); aspect-ratio: 6/7; }
+#photo3d-root[data-review] .photo-stage { position: sticky; top: 74px; z-index: 2; }
+#photo3d-root[data-review] #photo3d-preview { width: min(100%, 24svh); }
+#photo3d-confirm .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+#photo3d-confirm .btn-row button { flex: 1; padding-inline: 8px; }
+#photo3d-confirm button[aria-pressed="true"] { background: #652bc4; color: white; }
+#photo3d-root[data-review] :is(button, input, select) { scroll-margin-block: calc(30svh + 155px) 100px; }
+@media (max-height: 600px) {
+  #photo3d-root[data-review] .photo-stage { position: static; }
+}
+.photo-stage > div { display: flex; gap: 5px; }
+.photo-stage .btn { flex: 1; min-height: 44px; padding: 6px; font-size: .85rem; white-space: normal; }
+#photo3d-confirm { scroll-margin-top: calc(28svh + 160px); }
