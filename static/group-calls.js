@@ -12,6 +12,13 @@
   var grid = document.getElementById("group-call-grid");
   var statusEl = document.getElementById("group-call-status");
   var muteBtn = document.getElementById("group-call-mute");
+  var cameraBtn = document.createElement("button");
+  cameraBtn.type = "button";
+  cameraBtn.id = "group-call-camera";
+  cameraBtn.className = "btn btn-secondary";
+  cameraBtn.hidden = true;
+  muteBtn.after(cameraBtn);
+  var mutePending = false, localMute = false, moderatorMute = false, cameraPaused = false;
   var leaveBtn = document.getElementById("group-call-leave");
   var endBtn = document.getElementById("group-call-end");
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
@@ -29,6 +36,10 @@
     avatar: "🧍 аватар", host: "ведучий", muted: "мікрофон вимкнено",
     unmute: "Увімкнути звук", mute: "Вимкнути звук", kick: "Видалити",
     unmuteShort: "Зняти мьют", micOn: "Увімкнути мікрофон",
+    paused: "Відео на паузі",
+    pauseCamera: "Призупинити відео", resumeCamera: "Відновити відео",
+    moderated: "Мікрофон вимкнув модератор",
+    localOnly: "Мікрофон вимкнено на пристрої. Не вдалося оновити стан дзвінка.",
     micOff: "Вимкнути мікрофон", ended: "Дзвінок завершено.",
     inCall: "У дзвінку: ", removed: "Ви більше не у дзвінку.",
     starting: "Вмикаємо мікрофон", camera: " і камеру",
@@ -44,6 +55,10 @@
     avatar: "🧍 avatar", host: "host", muted: "microphone muted",
     unmute: "Unmute", mute: "Mute", kick: "Remove",
     unmuteShort: "Unmute", micOn: "Unmute microphone",
+    paused: "Video paused",
+    pauseCamera: "Pause video", resumeCamera: "Resume video",
+    moderated: "Microphone muted by moderator",
+    localOnly: "Microphone muted on this device. Could not update the call status.",
     micOff: "Mute microphone", ended: "Call ended.",
     inCall: "In call: ", removed: "You are no longer in this call.",
     starting: "Turning on the microphone", camera: " and camera",
@@ -274,7 +289,7 @@
       video.srcObject = stream;
       video.classList.add("self-preview");
     }
-    video.hidden = person.mode !== "video" || !video.srcObject;
+    video.hidden = person.mode !== "video" || !video.srcObject || (self && cameraPaused);
     portrait.hidden = !video.hidden;
     tile.querySelector(".group-call-pip").hidden = self || video.hidden;
     var config = person.mode === "avatar" && person.avatar
@@ -292,6 +307,38 @@
       initPosters(portrait);
     }
   }
+  function showMediaState() {
+    if (!tiles[me]) return;
+    var label = tiles[me].querySelector(".muted");
+    var extra = [];
+    if (localMute || moderatorMute) extra.push(T.muted);
+    if (cameraPaused) extra.push(T.paused);
+    var text = [label.dataset.base].concat(extra).join(" · ");
+    if (label.textContent !== text) label.textContent = text;
+  }
+  function syncMic() {
+    var off = localMute || moderatorMute;
+    stream.getAudioTracks().forEach(function (track) { track.enabled = !off; });
+    showMediaState();
+    muteBtn.dataset.paused = String(off);
+    muteBtn.textContent = moderatorMute ? T.moderated : (off ? T.micOn : T.micOff);
+  }
+  function syncCamera() {
+    showMediaState();
+    cameraBtn.hidden = mode !== "video" || !stream.getVideoTracks().length;
+    cameraBtn.textContent = cameraPaused ? T.resumeCamera : T.pauseCamera;
+    cameraBtn.dataset.paused = String(cameraPaused);
+    stream.getVideoTracks().forEach(function (track) { track.enabled = !cameraPaused; });
+    if (!cameraBtn.hidden && tiles[me]) {
+      tiles[me].querySelector("video").hidden = cameraPaused;
+      tiles[me].querySelector(".group-call-avatar").hidden = !cameraPaused;
+    }
+  }
+  cameraBtn.addEventListener("click", function () {
+    if (!joined || cameraBtn.hidden) return;
+    cameraPaused = !cameraPaused;
+    syncCamera();
+  });
   function render(state) {
     if (state.status !== "active" || (joined && !state.joined)) {
       say(state.status !== "active" ? T.ended : T.removed);
@@ -305,10 +352,13 @@
       seen[person.username] = true;
       var tile = tileFor(person);
       var labels = { audio: T.audio, video: T.video, avatar: T.avatar };
-      tile.querySelector(".muted").textContent =
-        "@" + person.username + " · " + (labels[person.mode] || person.mode) +
-        (person.host ? " · " + T.host : "") +
-        (person.muted ? " · " + T.muted : "");
+      var label = tile.querySelector(".muted");
+      label.dataset.base = "@" + person.username + " · " + (labels[person.mode] || person.mode) +
+        (person.host ? " · " + T.host : "");
+      if (!joined || person.username !== me) {
+        var description = label.dataset.base + (person.muted ? " · " + T.muted : "");
+        if (label.textContent !== description) label.textContent = description;
+      }
       showParticipant(tile, person);
       var mod = tile.querySelector(".group-call-mod");
       var iAmStaff = state.participants.some(function (p) {
@@ -361,11 +411,12 @@
       return p.username === me;
     })[0];
     if (mine && stream) {
-      stream.getAudioTracks().forEach(function (track) {
-        track.enabled = !mine.muted;
-      });
-      muteBtn.textContent = mine.muted
-        ? T.micOn : T.micOff;
+      moderatorMute = !!mine.moderator_muted;
+      // A poll may close the microphone, never reopen it without a local tap.
+      if (mine.muted) localMute = true;
+      syncMic();
+      syncCamera();
+      muteBtn.disabled = moderatorMute || mutePending;
     }
     endBtn.hidden = !(joined && state.participants.some(function (p) {
       return p.username === me &&
@@ -474,6 +525,8 @@
     joining = false;
     root.removeAttribute("data-connected");
     muteBtn.disabled = false;
+    cameraBtn.hidden = true;
+    mutePending = localMute = moderatorMute = cameraPaused = false;
     Object.keys(tiles).forEach(removeTile);
     if (stateTimer) clearTimeout(stateTimer);
     if (signalTimer) clearTimeout(signalTimer);
@@ -542,11 +595,36 @@
     });
   });
   muteBtn.addEventListener("click", function () {
-    if (!joined || muteBtn.disabled) return;
-    muteBtn.disabled = true;
-    api("/group-calls/" + roomId + "/mute", {})
-      .then(refreshState).catch(function (err) { say(err.message); })
-      .then(function () { muteBtn.disabled = false; });
+    if (!joined || muteBtn.disabled || moderatorMute) return;
+    var current = generation;
+    var target = !localMute;
+    var path = "/group-calls/" + roomId;
+    mutePending = muteBtn.disabled = true;
+    localMute = true;
+    syncMic();
+    // The server endpoint toggles. Read its state before unmuting in case
+    // a previous request never arrived or a moderator changed the room.
+    var change = target ? api(path + "/mute", {}) : getJson(path).then(function (state) {
+      if (current !== generation) return;
+      render(state);
+      if (current !== generation || moderatorMute) return;
+      var self = state.participants.find(function (p) { return p.username === me; });
+      if (!self) throw new Error(T.error);
+      return self.muted ? api(path + "/mute", {}) : {muted: false};
+    });
+    change.then(function (result) {
+      if (current !== generation || !result) return;
+      stateSeq += 1;
+      if (!target && !moderatorMute && result.muted === false) localMute = false;
+      syncMic();
+      return refreshState();
+    }).catch(function () {
+      if (current === generation) say(T.localOnly);
+    }).then(function () {
+      if (current !== generation) return;
+      mutePending = false;
+      muteBtn.disabled = moderatorMute;
+    });
   });
   leaveBtn.addEventListener("click", function () {
     cleanup(true);
