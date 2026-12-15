@@ -71,7 +71,7 @@ class BetaDeployDryRunTest(unittest.TestCase):
                 "WORKERS": "1", "PBKDF2_ITERATIONS": "1000",
                 "DISK_MIN_FREE_MB": "1", "USER_MEDIA_QUOTA_MB": "1024",
                 "REGISTRATION_MODE": "invite",
-                "BOOTSTRAP_SECRET": "dry-run-secret",
+                "BOOTSTRAP_SECRET": "dry-run-secret-0123456789abcdefg",
             })
             proc = subprocess.Popen(
                 [sys.executable, "app.py"], cwd=ROOT, env=env,
@@ -103,12 +103,28 @@ class BetaDeployDryRunTest(unittest.TestCase):
                     "username": "beta_owner", "display_name": "Власник",
                     "password": "first-password-1",
                     "date_of_birth": "1990-01-01", "rules_accepted": "1",
-                    "invite_code": "dry-run-secret"})
+                    "invite_code": "dry-run-secret-0123456789abcdefg"})
                 self.assertEqual(status, 303, body)
                 self.assertIn("session", jar)
                 cookie = hdrs["set-cookie"][0]
                 self.assertIn("Secure", cookie)
                 self.assertIn("HttpOnly", cookie)
+                import sqlite3 as _sq
+                with _sq.connect(data / "social.db") as _c:
+                    row = _c.execute("SELECT is_admin, beta_tester FROM users"
+                                     " WHERE username='beta_owner'").fetchone()
+                self.assertEqual(row, (1, 1), "bootstrap-власник = адмін")
+                status, _, body, _ = request(
+                    port, "GET", "/api/username-available?u=beta_owner")
+                avail = json.loads(body)
+                self.assertFalse(avail["available"])
+                self.assertTrue(avail["suggestions"])
+                status, _, body, _ = request(
+                    port, "GET", "/api/username-available?u=free_name_1")
+                self.assertTrue(json.loads(body)["available"])
+                status, _, body, _ = request(
+                    port, "GET", "/api/username-available?u=orysa")
+                self.assertFalse(json.loads(body)["available"])
 
                 # Пошти нема: оператор скидає пароль через CLI.
                 reset = subprocess.run(

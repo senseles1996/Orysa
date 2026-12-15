@@ -51,7 +51,7 @@ Dockerfile, healthcheck path `/health`, restart ON_FAILURE.
    `DATABASE_PATH=/data/social.db`, `UPLOAD_DIR=/data/uploads`,
    `COOKIE_SECURE=1`, `TRUST_PROXY=1`, `WORKERS=1`,
    `USER_MEDIA_QUOTA_MB=250`, `DISK_MIN_FREE_MB=1024`,
-   `REGISTRATION_MODE=invite` (уже в образі), `BOOTSTRAP_SECRET=<довгий випадковий секрет>` — без нього перший акаунт на порожній базі міг би створити сторонній; секрет вводиться в поле коду запрошення при реєстрації власника, після цього змінну можна прибрати.
+   `REGISTRATION_MODE=invite` (уже в образі), `BOOTSTRAP_SECRET=<випадковий секрет ≥32 символів>` — без нього перший акаунт на порожній базі міг би створити сторонній; секрет вводиться в поле коду запрошення при реєстрації власника, після цього змінну можна прибрати.
    `PORT` Railway підставляє сам.
 4. Generate Domain → публічна адреса `*.up.railway.app`; власний домен
    підключається пізніше CNAME-записом.

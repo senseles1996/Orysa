@@ -3509,6 +3509,7 @@ def default_rate_limits() -> dict[str, tuple[int, float]]:
         "login": (_env_int("RATE_LIMIT_LOGIN", 10), 300),        # на IP+username
         "login_ip": (_env_int("RATE_LIMIT_LOGIN_IP", 60), 300),  # на IP
         "register": (_env_int("RATE_LIMIT_REGISTER", 20), 3600),  # на IP
+        "username_check": (60, 3600),  # на IP, жива перевірка імені
         "write": (_env_int("RATE_LIMIT_WRITE", 120), 60),        # на користувача
         "password_reset": (_env_int("RATE_LIMIT_PASSWORD_RESET", 5), 3600),  # на IP
     }
@@ -3720,6 +3721,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/api/v1/trends": self.api_v1_trends,
             "/api/v1/communities": self.api_v1_communities,
             "/api/search/suggest": self.api_search_suggest,
+            "/api/username-available": self.api_username_available,
             "/feed.xml": self.page_rss,
             "/api/users": self.api_users,
         }
@@ -6509,19 +6511,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <input type="text" name="display_name" maxlength="{LIMITS["display_name"]}" required
                        value="{esc(values.get("display_name", ""))}" autocomplete="name">
               </label>
-              <label>Email <span class="muted">({t("email_optional")})</span>
+              <label>Email <span class="muted">({t("email_optional")} — без нього пароль не відновити)</span>
                 <input type="email" name="email" maxlength="{EMAIL_MAX}"
                        value="{esc(values.get("email", ""))}" autocomplete="email" autocapitalize="none" spellcheck="false">
               </label>
               <label>Дата народження
                 <input type="date" name="date_of_birth" required
                        autocomplete="bday">
+                <span class="field-hint">Лише щоб визначити вікову групу й захистити дітей. Сама дата не зберігається.</span>
               </label>
               {"""<label>Код запрошення закритої бети
                 <input type="text" name="invite_code" maxlength="64"
                        autocomplete="off" autocapitalize="none"
                        spellcheck="false" placeholder="ORYSA-…">
-                <span class="muted">Перший акаунт власника — без коду.
+                <span class="muted">Перший акаунт власника: сюди код bootstrap із сервера.
                 Немає коду? <a href="/beta">Заявка на участь</a></span>
               </label>""" if os.environ.get("REGISTRATION_MODE") == "invite" else ""}
               <label class="checkbox-row">
@@ -6555,6 +6558,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               <input type="password" name="password" required
                      minlength="{LIMITS["password_min"]}" maxlength="{LIMITS["password_max"]}"
                      autocomplete="{"new-password" if mode == "register" else "current-password"}">
+              {f'<span class="field-hint">Щонайменше {LIMITS["password_min"]} символів</span>' if mode == "register" else ""}
             </label>
             {"""<label>Код 2FA <span class="muted">(якщо увімкнено)</span>
               <input type="text" name="totp_code" maxlength="20"
@@ -7033,6 +7037,39 @@ class SocialHandler(BaseHTTPRequestHandler):
             sql = ("(u.id = ? OR (u.is_private = 0 AND u.age_band = '18+')"
                    " AND ? >= 0 AND ? >= 0)")
         return sql, (vid, vid, vid)
+
+    def api_username_available(self) -> None:
+        """Жива перевірка імені при реєстрації: вільне/зайняте/зарезервоване
+        + вільні варіанти. Точний збіг лише (як сама реєстрація), rate-limit."""
+        if self._rate_limited("username_check", self._client_ip()):
+            return self._send_json({"ok": False, "error": "rate"},
+                                   HTTPStatus.TOO_MANY_REQUESTS)
+        name = (self.query.get("u", [""])[0] or "").strip()
+        if not USERNAME_RE.fullmatch(name):
+            return self._send_json({"ok": True, "available": False,
+                                    "reason": "format", "suggestions": []})
+        reserved = {n.strip().lower() for n in
+                    os.environ.get("ADMIN_USERNAMES", "").split(",") if n.strip()}
+        def taken(candidate: str) -> bool:
+            if candidate.lower() in RESERVED_USERNAMES | reserved:
+                return True
+            with connect(self.db_path) as conn:
+                return conn.execute(
+                    "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE",
+                    (candidate,)).fetchone() is not None
+        if not taken(name):
+            return self._send_json({"ok": True, "available": True,
+                                    "suggestions": []})
+        suggestions = []
+        for suffix in ("_orysa", ".look", "_world", "_live", "_style"):
+            cand = (name[:30 - len(suffix)] + suffix)
+            if USERNAME_RE.fullmatch(cand) and not taken(cand):
+                suggestions.append(cand)
+            if len(suggestions) >= 3:
+                break
+        return self._send_json({"ok": True, "available": False,
+                                "reason": "taken",
+                                "suggestions": suggestions})
 
     def api_search_suggest(self) -> None:
         """Автодоповнення пошуку: люди, спільноти, теги, речі брендів."""
@@ -14317,6 +14354,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             # кодом запрошення. Виняток: перший акаунт (власник) на
             # порожній базі, інакше нікому створити перший інвайт.
             invite = None
+            bootstrap_owner = False
             if os.environ.get("REGISTRATION_MODE") == "invite":
                 users_count = conn.execute(
                     "SELECT COUNT(*) FROM users").fetchone()[0]
@@ -14337,10 +14375,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                         return fail(
                             "Сервер не налаштовано: оператор має задати"
                             " BOOTSTRAP_SECRET у середовищі.")
+                    if secret and len(secret) < 32:
+                        return fail(
+                            "BOOTSTRAP_SECRET на сервері закороткий:"
+                            " потрібно щонайменше 32 символи.")
                     if secret and not secrets.compare_digest(code, secret):
                         return fail(
                             "Перший акаунт власника: потрібен код"
                             " bootstrap із середовища сервера.")
+                    bootstrap_owner = age_band == "18+"
                 if users_count > 0:
                     code = str(data.get("invite_code") or "").strip()
                     invite = conn.execute(
@@ -14360,12 +14403,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 cursor = conn.execute(
                     "INSERT INTO users (username, display_name, bio, password_hash,"
                     " email, age_band, is_private, rules_accepted_at,"
-                    " acquisition_source, beta_tester, beta_wave, created_at)"
-                    " VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " acquisition_source, beta_tester, beta_wave, is_admin,"
+                    " created_at)"
+                    " VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (username, display_name, hash_password(password), email,
                      age_band, is_private, now_iso(), acquisition_source,
-                     1 if invite is not None else 0,
+                     1 if invite is not None or bootstrap_owner else 0,
                      invite["wave"] if invite is not None else None,
+                     1 if bootstrap_owner else 0,
                      now_iso()),
                 )
                 if invite is not None:

@@ -14,8 +14,10 @@ TEXT_EN: dict[str, str] = {
     "Інвайтів ще немає.": "No invites yet.",
     "Нових заявок немає.": "No new applications.",
     "Заявки": "Applications",
-    "Перший акаунт власника — без коду. Немає коду?":
-        "The owner's first account needs no code. No code?",
+    "Перший акаунт власника: сюди код bootstrap із сервера. Немає коду?":
+        "Owner's first account: enter the server bootstrap code here. No code?",
+    "Лише щоб визначити вікову групу й захистити дітей. Сама дата не зберігається.":
+        "Only to determine the age group and protect children. The date itself is not stored.",
     "Заявка на участь": "Apply to join",
     "У закритій беті пошта ще не підключена, тож лист не прийде. Напишіть команді бети з того самого каналу, куди отримали запрошення, — скинемо пароль вручну після перевірки, що це ви.":
         "Email is not connected in the closed beta yet, so no letter will arrive. Message the beta team through the same channel where you got your invite — we will reset your password manually after verifying it is you.",

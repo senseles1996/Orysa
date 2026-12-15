@@ -2701,3 +2701,29 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   if (input) input.value = decodeURIComponent(m[1]);
   history.replaceState(null, "", location.pathname + location.search);
 })();
+
+/* Жива перевірка username при реєстрації: вільне/зайняте + варіанти. */
+(() => {
+  const input = document.querySelector('form[action="/register"] input[name="username"]');
+  if (!input) return;
+  const hint = input.parentElement.querySelector(".field-hint");
+  const base = hint ? hint.textContent : "";
+  let timer = 0, seq = 0;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    const name = input.value.trim();
+    if (!hint || name.length < 3) { if (hint) hint.textContent = base; return; }
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      try {
+        const r = await fetch("/api/username-available?u=" + encodeURIComponent(name),
+                              {headers: {"Accept": "application/json"}});
+        const d = await r.json();
+        if (mine !== seq || !d.ok) return;
+        hint.textContent = d.available ? "✓ @" + name + " вільне"
+          : d.reason === "format" ? base
+          : "Зайняте. Вільні: " + (d.suggestions || []).map(s => "@" + s).join("  ");
+      } catch (e) { /* офлайн — реєстрація перевірить сама */ }
+    }, 450);
+  });
+})();

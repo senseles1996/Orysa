@@ -110,7 +110,7 @@ class BootstrapSecretTest(unittest.TestCase):
         old = {k: os.environ.get(k) for k in
                ("REGISTRATION_MODE", "BOOTSTRAP_SECRET")}
         os.environ["REGISTRATION_MODE"] = "invite"
-        os.environ["BOOTSTRAP_SECRET"] = "boot-secret-123"
+        os.environ["BOOTSTRAP_SECRET"] = "boot-secret-1234567890abcdefghij"
         server = social_app.make_server("127.0.0.1", 0, db_path)
         for bucket in server.rate_limits:
             server.rate_limits[bucket] = (100000, 3600)
@@ -125,7 +125,7 @@ class BootstrapSecretTest(unittest.TestCase):
             self.assertEqual(status, 400)
             status, _, body = guest.request(
                 "POST", "/register",
-                data={**data, "invite_code": "boot-secret-123"})
+                data={**data, "invite_code": "boot-secret-1234567890abcdefghij"})
             self.assertEqual(status, 303, body)
         finally:
             server.shutdown()
