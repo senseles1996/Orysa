@@ -2981,3 +2981,110 @@ body { font-size: 1.0625rem; line-height: 1.47; }
       color: HighlightText; box-shadow: none; }
   }
 }
+
+/* =====================================================================
+   Дизайн v23 (вимога власника 2026-12-15: швидше, якісніше, трендовіше;
+   пріоритет — люди/аватари, iOS-відчуття, компактність): плавуча скляна
+   шапка на телефоні (пара до плавучого дока v22), активні вкладки —
+   скляні пігулки замість крапок, подвійне світанкове кільце історій,
+   градієнтний заголовок великих людей і snap по центру, пружинний
+   натиск кнопок/чипів, компактніші відступи стрічки. Лише CSS поверх
+   v22 — розмітка, класи й дані без змін; reduced-motion/transparency/
+   data та forced-colors поважано.
+   ===================================================================== */
+
+/* --- Шапка: плавуча скляна пігулка на телефоні --- */
+@media (max-width: 760px) {
+  .topbar {
+    top: calc(8px + env(safe-area-inset-top));
+    margin: 8px 12px 0;
+    padding: .55rem 1rem;
+    border: 1px solid var(--neon-edge);
+    border-radius: 26px;
+    background: color-mix(in srgb, var(--surface-solid) 66%, transparent);
+    backdrop-filter: blur(24px) saturate(1.8);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
+    box-shadow: inset 0 1px 0 var(--gloss-line), var(--neon-glow),
+      0 14px 34px rgba(10,6,20,.34);
+  }
+  .topbar .logo { font-size: 1.5rem; }
+  .container { padding-top: .9rem; }
+}
+
+/* --- Вкладки: активна — скляна пігулка, не крапка --- */
+.feed-tabs a.chip.selected,
+.world-tabs a.chip.chip-active,
+body.watch-page .watch-tabs a.chip.selected {
+  background: color-mix(in srgb, var(--neon) 18%, transparent);
+  border-radius: 999px; padding: .4rem .95rem;
+  box-shadow: inset 0 1px 0 var(--gloss-line),
+    inset 0 0 0 1px color-mix(in srgb, var(--neon-edge) 55%, transparent);
+}
+.feed-tabs a.chip.selected::after,
+.world-tabs a.chip.chip-active::after { display: none; }
+
+/* --- Великі люди: градієнтний заголовок, snap по центру, імʼя 22px --- */
+.hero-people-head h2 {
+  background: var(--gradient); -webkit-background-clip: text;
+  background-clip: text; color: transparent;
+}
+.hero-person { scroll-snap-align: center; }
+.hero-person-photo {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dawn) 65%, transparent),
+    var(--neon-glow), 0 20px 46px rgba(10,6,20,.52);
+}
+.hero-person-photo .person-overlay .author-name { font-size: 22px; }
+.hero-person-photo .person-overlay .person-sub {
+  color: rgba(255,255,255,.88); font-size: 13.5px; }
+
+/* --- Історії: подвійне кільце світанок+неон --- */
+.story-ring .avatar-mini {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--dawn),
+    0 0 0 6px var(--neon), var(--neon-glow);
+}
+
+/* --- Дописи: автор із неоновим кільцем, лайк — пігулка світанку --- */
+.post-head .avatar-mini {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--neon-edge) 70%, transparent);
+}
+.like-btn.liked {
+  background: color-mix(in srgb, var(--dawn) 16%, transparent);
+  border-radius: 999px; padding-inline: .6rem;
+}
+
+/* --- iOS-відчуття: пружинний натиск інтерактиву --- */
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .chip, .rail-btn, .story-ring, .bottom-nav a {
+    transition: transform .3s var(--spring-snappy),
+      background-color .2s ease, box-shadow .25s ease;
+  }
+  .btn:active, .chip:active, .rail-btn:active { transform: scale(.96); }
+  .story-ring:active, .bottom-nav a:active { transform: scale(.94); }
+}
+
+/* --- Компактність: стрічка щільніша, картки не роздуті --- */
+.card { margin-bottom: .8rem; }
+.stories-row { padding-bottom: .3rem; }
+
+/* Доступність і економія: скло v23 вимикається так само, як v22. */
+@media (prefers-reduced-transparency: reduce) {
+  @media (max-width: 760px) {
+    .topbar { backdrop-filter: none; -webkit-backdrop-filter: none;
+      background: var(--surface-solid, var(--surface)); }
+  }
+}
+@media (prefers-reduced-data: reduce) {
+  @media (max-width: 760px) {
+    .topbar { backdrop-filter: none; -webkit-backdrop-filter: none;
+      background: color-mix(in srgb, var(--surface-solid) 92%, transparent); }
+  }
+}
+@media (forced-colors: active) {
+  @media (max-width: 760px) {
+    .topbar { border: 1px solid CanvasText; background: Canvas; }
+  }
+  .feed-tabs a.chip.selected, .world-tabs a.chip.chip-active {
+    background: Highlight; color: HighlightText; box-shadow: none; }
+  .hero-people-head h2 { background: none; color: CanvasText; }
+  .story-ring .avatar-mini, .post-head .avatar-mini { box-shadow: none; }
+}
