@@ -5542,3 +5542,32 @@ main:has(> .home-world) { padding-top: 10px; }
 @media (max-width: 360px) {
   .home-links + .feed-tabs a.chip { padding-inline: 4px; }
 }
+
+/* Author controls expand in the flow so a narrow feed cannot clip the form. */
+.post-head:has(> .feed-owner) { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.post-head:has(> .feed-owner) .post-meta { min-width: 0; overflow-wrap: anywhere; }
+.feed-owner { display: contents; }
+.feed-owner > button {
+  background: transparent; border: none; padding: 0; font: 700 1rem system-ui;
+  grid-column: 3; grid-row: 1; display: grid; place-items: center;
+  width: 44px; height: 44px; color: var(--text); cursor: pointer;
+  list-style: none; letter-spacing: 2px; border-radius: 50%;
+}
+.feed-owner > button[aria-expanded="true"] { background: var(--surface-2); }
+.feed-owner > div { grid-column: 1 / -1; min-width: 0; padding: 6px; border-radius: var(--r-m); background: var(--surface-2); }
+.feed-owner .post-menu { margin: 0; }
+.feed-owner .post-menu summary, .feed-owner .icon-btn {
+  display: flex; align-items: center; justify-content: flex-start;
+  min-height: 44px; width: 100%; gap: 8px; padding: 8px;
+  font: 550 .94rem system-ui; color: var(--text);
+}
+.feed-owner .icon-btn { color: var(--danger); border-radius: var(--r-s); }
+.feed-owner .form { padding: 8px; }
+.feed-owner input[name="username"] {
+  min-height: 44px; width: 100%; min-width: 0; padding: 10px; font-size: 1rem;
+  border-radius: var(--r-s); border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.card.post > .post-body.media-caption {
+  margin: 10px 0; padding: 0; border: 0; box-shadow: none; background: none;
+  color: var(--text); font-size: 1rem; font-weight: 400; line-height: 1.5;
+}
