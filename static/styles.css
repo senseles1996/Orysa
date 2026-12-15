@@ -3712,3 +3712,54 @@ body { font-optical-sizing: auto; }
   .hero-person-photo canvas, .person-photo canvas, .person-photo img {
     filter: none; }
 }
+
+/* =====================================================================
+   Дизайн v29 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   фото великих людей отримують скляну глибину — скрім розтягнуто на
+   всю висоту картки з мʼяким стопом 42% (обличчя зверху не темніє),
+   а всередину додано верхню глянцеву кромку й нижню внутрішню тінь
+   (inset box-shadow на тому самому ::after — без нових елементів);
+   картка героя легко піднімається при наведенні миші (hover-підйом
+   -2px, лише hover-пристрої); мобільний док — глибше скло Liquid Glass
+   (blur 30px / saturate 2); фото героя тактильно натискається
+   (scale .985 на пружині spring-snappy — відчуття iOS); рейка
+   великих людей компактніша знизу (sp-3 → sp-2). Лише CSS поверх
+   v28 — розмітка, класи й дані без змін; reduced-motion знімає
+   натиск, forced-colors — глибину й підсвічування.
+   ===================================================================== */
+
+/* --- Люди: скляна глибина фото героя --- */
+.hero-person-photo::after { inset: 0; height: auto;
+  background: linear-gradient(transparent 42%, rgba(10,6,18,.9));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22),
+    inset 0 -34px 54px rgba(8,4,16,.38); }
+
+/* --- Люди: тактильний натиск фото героя (iOS-відчуття) --- */
+.hero-person-photo { transition: transform .35s var(--spring-snappy); }
+.hero-person-photo:active { transform: scale(.985); }
+
+/* --- Люди: підйом картки героя при наведенні (лише миша) --- */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hero-person-photo:hover { transform: translateY(-2px); }
+}
+
+/* --- Док: глибше скло Liquid Glass на телефоні --- */
+@media (max-width: 760px) {
+  .bottom-nav {
+    backdrop-filter: blur(30px) saturate(2);
+    -webkit-backdrop-filter: blur(30px) saturate(2);
+  }
+}
+
+/* --- Компактність: рейка великих людей щільніша знизу --- */
+.hero-people-rail { padding-bottom: var(--sp-2); }
+
+/* Доступність і економія: нове v29 вимикається чисто. */
+@media (prefers-reduced-motion: reduce) {
+  .hero-person-photo { transition: none; }
+  .hero-person-photo:active { transform: none; }
+}
+@media (forced-colors: active) {
+  .hero-person-photo::after { box-shadow: none; }
+}
