@@ -1767,11 +1767,11 @@ function initLookStudio() {
 }
 initLookStudio();
 function initFeedHome() {
-  // Watch and search reuse feed tabs without the home layout.
-  if (location.pathname !== "/") return;
   const tabs = document.querySelector("main > .feed-tabs");
   const guest = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
   if (!tabs && !guest) return;
+  // Watch and search reuse feed tabs without the home layout.
+  if (location.pathname !== "/") return;
   // These are page links. Arrow keys move focus, Enter follows the link.
   tabs?.addEventListener("keydown", event => {
     if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
