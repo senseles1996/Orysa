@@ -1471,14 +1471,14 @@ function initLookStudio() {
     ["#3b6fd4", ["Синій", "Blue"]], ["#7b5cd6", ["Фіолетовий", "Purple"]],
     ["#d44a8a", ["Рожевий", "Pink"]], ["#8a8f98", ["Сірий", "Grey"]],
   ]);
+  let heading;
   for (const card of document.querySelectorAll(".look-card")) {
     const form = card.querySelector('form[action$="/apply"]');
     const canvas = card.querySelector("canvas[data-avatar-mini]");
     const name = card.querySelector("h3");
     if (!form || !canvas || !name) continue;
     // The daily pick also occurs in the community list. Keep its first slot.
-    const heading = card.previousElementSibling?.matches("h2")
-      ? card.previousElementSibling : entries.at(-1)?.heading;
+    if (card.previousElementSibling?.matches("h2")) heading = card.previousElementSibling;
     if (heading && !sections.has(heading)) sections.set(heading, []);
     if (seen.has(form.action)) { card.remove(); continue; }
     seen.add(form.action);
@@ -1503,9 +1503,17 @@ function initLookStudio() {
     const text = [name, card.querySelector('a[href^="/profile/"]'),
       ...more.querySelectorAll(".chip")].map(el => el?.textContent).join(" ").toLowerCase();
     let colour;
-    try { colour = JSON.parse(canvas.dataset.avatarPoster).top_color?.toLowerCase(); }
+    const garments = new Set();
+    try {
+      const config = JSON.parse(canvas.dataset.avatarPoster);
+      colour = config.top_color?.toLowerCase();
+      for (const slot of ["top", "bottoms", "shoes", "accessory"]) {
+        const item = config[slot];
+        if (typeof item === "string" && item && item !== "none") garments.add(slot + ":" + item);
+      }
+    }
     catch { /* Keep the text search available for incomplete looks. */ }
-    entries.push({ card, text, colour });
+    entries.push({ card, text, colour, garments, name: name.textContent, more });
     sections.get(heading)?.push(card);
   }
   for (const [heading, cards] of sections) if (!cards.length) heading.hidden = true;
@@ -1560,18 +1568,43 @@ function initLookStudio() {
   results.className = "look-results";
   results.append(status, clear);
   save.after(search, palette, results);
+  let similarTo = null;
+  const matches = (source, candidate) => {
+    if (source === candidate) return false;
+    let shared = 0;
+    for (const garment of source.garments)
+      if (candidate.garments.has(garment) && ++shared >= 2) return true;
+    return false;
+  };
+  for (const entry of entries) {
+    if (!entries.some(candidate => matches(entry, candidate))) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary look-similar";
+    button.textContent = uk ? "Знайти схожі образи" : "Find similar looks";
+    button.addEventListener("click", () => {
+      similarTo = entry;
+      entry.more.open = false;
+      filter();
+      clear.focus({preventScroll: true});
+      results.scrollIntoView({block: "center",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+    });
+    entry.more.querySelector(".wardrobe-options").after(button);
+  }
   const emptySections = [...save.parentElement.querySelectorAll(":scope > h2 + p.muted")]
     .filter(p => save.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING);
   function filter() {
     const query = search.value.trim().toLowerCase();
     const words = query.split(/\s+/);
-    const active = !!(selected || query);
+    const active = !!(selected || query || similarTo);
     for (const button of palette.children)
       button.setAttribute("aria-pressed", String(button.value === selected));
     let count = 0;
-    for (const {card, text, colour} of entries) {
+    for (const entry of entries) {
+      const {card, text, colour} = entry;
       const names = colours.get(colour) || [];
-      card.hidden = (!!selected && selected !== colour) ||
+      card.hidden = (!!similarTo && !matches(similarTo, entry)) || (!!selected && selected !== colour) ||
         !words.every(word => text.includes(word) || names.some(name => name.toLowerCase() === word));
       if (!card.hidden) count++;
     }
@@ -1579,10 +1612,13 @@ function initLookStudio() {
       heading.hidden = !cards.some(card => !card.hidden);
     for (const note of emptySections)
       note.hidden = note.previousElementSibling.hidden = active;
-    status.textContent = !count ? T.lookEmpty : active ? T.lookMatches + count : "";
+    const prefix = similarTo ? (uk ? "Схожі на «" + similarTo.name + "» · щонайменше дві спільні речі. "
+      : "Like “" + similarTo.name + "” · at least 2 shared items. ") : "";
+    status.textContent = prefix + (!count ? T.lookEmpty : active ? T.lookMatches + count : "");
     results.hidden = !active;
   }
   function reset() {
+    similarTo = null;
     search.value = selected = "";
     palette.scrollLeft = 0;
     filter();
