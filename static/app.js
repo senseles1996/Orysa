@@ -4573,7 +4573,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
 // Place the call entry in a human conversation. The server checks mutual
 // follows and offers call modes before any device can be switched on.
 (function () {
-  const uk = document.documentElement.lang === "uk";
+  const uk = document.documentElement?.lang === "uk";
   const reply = document.querySelector(".message-form #reply-box");
   if (reply) reply.placeholder = uk ? "Повідомлення…" : "Message…";
   const history = document.querySelector('.screen-head > a[href="/calls"]');
