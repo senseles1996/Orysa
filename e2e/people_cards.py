@@ -65,14 +65,19 @@ def check(port):
         last = page.locator('a.person-photo[href="/profile/person_demo_1"]')
         page.wait_for_function("!document.querySelector('.people-packs').getAnimations().length")
         last.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
-        top = last.bounding_box()["y"]
+        # Measure at activation, after Playwright scrolls the target into view.
+        last.evaluate("""el => el.addEventListener('click', () => {
+            sessionStorage.setItem('testClickY', el.getBoundingClientRect().top);
+        }, {once: true})""")
         last.click()
         page.wait_for_url(base + "/profile/person_demo_1")
         page.go_back()
         expect(last).to_be_focused()
         expect(page.locator(".starter-packs")).to_be_visible()
         page.wait_for_timeout(700)  # Check the final position after deferred row layout.
-        assert abs(last.bounding_box()["y"] - top) < 3
+        top = float(page.evaluate("sessionStorage.getItem('testClickY')"))
+        restored = last.bounding_box()["y"]
+        assert abs(restored - top) < 3, (top, restored)
         browser.close()
 
 
