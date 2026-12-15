@@ -1,0 +1,67 @@
+"""Run with python e2e/wardrobe.py using Playwright and local Chromium.
+Only bundled meshes are served. No app server or database is needed.
+"""
+from base64 import b64decode
+from pathlib import Path
+from shutil import which
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def serve(route):
+    path = urlsplit(route.request.url).path
+    if path == "/":
+        return route.fulfill(body="<canvas></canvas>", content_type="text/html")
+    if path.startswith("/static/models/") and path.endswith(".glb"):
+        source = ROOT / "assets-b64/static/models" / (Path(path).name + ".b64")
+        return route.fulfill(body=b64decode(source.read_bytes()), content_type="model/gltf-binary")
+    route.abort()
+
+
+def check_wardrobe():
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"),
+                                     args=["--enable-unsafe-swiftshader"])
+        page = browser.new_page()
+        errors = []
+        page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+        page.route("**/*", serve)
+        page.goto("https://wardrobe.test/")
+        page.add_script_tag(path=ROOT / "static/avatar3d.js")
+        page.evaluate("""async () => {
+          const v = await OrysaAvatar3D.mountAvatar3D(document.querySelector('canvas'),
+            { poster: true, top: 'jacket', bottoms: 'cargo', shoes: 'boots' });
+          const check = (ok, why) => { if (!ok) throw Error(why); };
+          for (const body of ['female', 'male']) {
+            for (const bottoms of ['cargo','trousers','shorts','skirt','jeans','cargo']) {
+              await v.setConfig({ body, bottoms });
+              v.renderer.render(v.scene, v.camera);
+              const bags = [];
+              v.group.traverseVisible(o => { if (o.name === 'cargo-pocket') bags.push(o); });
+              check(bags.length === (bottoms === 'cargo' ? 2 : 0), bottoms);
+              for (const bag of bags) {
+                check(bag.parent.name.startsWith('thigh_'), 'missing thigh anchor');
+                const before = bag.matrixWorld.clone();
+                bag.parent.rotation.x += 0.2;
+                bag.updateWorldMatrix(true, false);
+                check(!before.equals(bag.matrixWorld), 'detached pocket');
+                bag.parent.rotation.x -= 0.2;
+              }
+            }
+            for (const top of ['tshirt','blazer','jacket','tshirt']) {
+              await v.setConfig({top});
+              const layers = v.group.children.filter(o => o.userData.file?.startsWith('top-'));
+              check(layers.length === (top === 'tshirt' ? 1 : 2), top);
+            }
+          }
+          v.stop();
+        }""")
+        browser.close()
+        assert not errors, errors
+
+
+if __name__ == "__main__":
+    check_wardrobe()

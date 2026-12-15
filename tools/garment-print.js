@@ -1,9 +1,11 @@
 // Print in rest coordinates (metres), before skinning. The same mesh can
 // change its fabric without reloading the GLB or recompiling the material.
-const styles = { tshirt: 1, hoodie: 2, sweater: 3, shirt: 4, blazer: 5, jacket: 6, inner: 7 };
+const styles = { tshirt: 1, hoodie: 2, sweater: 3, shirt: 4, blazer: 5, jacket: 6, inner: 7,
+  jeans: 8, shorts: 9, skirt: 10, trousers: 11, cargo: 12,
+  sneakers: 13, boots: 14, platform: 15, sandals: 16, shoes: 17 };
 
-export function setGarmentPrint(material, top) {
-  const style = styles[top] || 0;
+export function setGarmentPrint(material, item) {
+  const style = styles[item] || 0;
   if (material.userData.printStyle) {
     material.userData.printStyle.value = style;
     return;
@@ -78,6 +80,51 @@ vec3 garment(vec3 base) {
     base = mix(base, cream, ink(abs(panel)-0.003,aa));
   }
   if (orysaPrint == 7) return vec3(0.76, 0.69, 0.55);
+  if (orysaPrint == 8) {
+    // Turned denim cuff with a double row of honey-coloured thread.
+    base = mix(base, base * 1.8 + vec3(0.045,0.055,0.07), ink(p.y-0.148,aa));
+    float stitch = min(abs(p.y-0.144),abs(p.y-0.134));
+    base = mix(base,cream,0.66*ink(stitch-0.0018,aa));
+  } else if (orysaPrint == 9) {
+    float hem = p.y - 0.60;
+    base = mix(base,cream,ink(abs(hem)-0.012,aa));
+    base = mix(base,red,ink(abs(hem-0.026)-0.005,aa));
+  } else if (orysaPrint == 10) {
+    // Bias-cut tartan with contrasting hem tape.
+    vec2 bias = abs(mod(vec2(p.y+p.x,p.y-p.x)+0.065,0.13)-0.065);
+    vec2 bands = 1.0-smoothstep(vec2(0.017-aa),vec2(0.017+aa),bias);
+    base *= (1.0-0.56*bands.x)*(1.0-0.56*bands.y);
+    float stripe = min(abs(bias.x-0.038),abs(bias.y-0.038));
+    base = mix(base,cream,0.48*ink(stripe-0.0025,aa)*min(1.0,0.004/aa));
+    base = mix(base,navy,ink(p.y-0.591,aa));
+    base = mix(base,cream,ink(abs(p.y-0.584)-0.003,aa));
+  } else if (orysaPrint == 11) {
+    float pin = abs(mod(x+0.014,0.028)-0.014);
+    base = mix(base,cream,0.23*ink(pin-0.0012,aa)*min(1.0,0.002/aa));
+  } else if (orysaPrint == 12) {
+    base *= 1.0-0.55*ink(p.y-0.175,aa);
+    base *= 1.0-0.38*ink(abs(p.y-0.463)-0.054,aa);
+  } else if (orysaPrint >= 13) {
+    float z = clothPoint.z;
+    float sole = p.y - 0.025 - max(z-0.155,0.0)*0.23;
+    if (orysaPrint == 13) {
+      base = mix(base,cream,ink(sole,aa));
+      base = mix(base,red,ink(abs(sole-0.009)-0.005,aa));
+      base = mix(base,cream,ink(abs(z-0.04+p.y*0.6)-0.014,aa)*smoothstep(0.04,0.06,p.y));
+    } else if (orysaPrint == 14 || orysaPrint == 15) {
+      bool high = orysaPrint == 15;
+      base = mix(base,navy,ink(sole-(high ? 0.026 : 0.0),aa));
+      float trim = high ? 0.023 : 0.002;
+      base = mix(base,high ? cream : vec3(0.48,0.22,0.06),ink(abs(sole-trim)-0.004,aa));
+      base = mix(base,navy,ink(0.17-p.y,aa));
+    } else if (orysaPrint == 16) {
+      base = mix(base,cream,ink(sole,aa));
+      base = mix(base,navy,ink(abs(z-0.14)-0.023,aa)*smoothstep(0.024,0.045,p.y));
+    } else {
+      base *= 1.0-0.7*ink(sole,aa);
+      base *= 1.0-0.35*ink(0.15-z,aa);
+    }
+  }
   return base;
 }
 `;

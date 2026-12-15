@@ -889,7 +889,7 @@ const POSTER_FIELDS = ["body", "hair_style", "hair_color", "skin_tone",
   "accessory", "accessory_color",
   "face_width", "face_length", "jaw_width", "cheek_full", "build"];
 const posterSig = (cfg, framing) =>
-  framing + ":fabric1:" + POSTER_FIELDS.map((f) => cfg[f] || "").join("|");
+  framing + ":fabric2:" + POSTER_FIELDS.map((f) => cfg[f] || "").join("|");
 function paintPosterFallback(canvas) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;

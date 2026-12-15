@@ -1,6 +1,7 @@
 // Orysa геройський 3D-аватар: реальна людина (MakeHuman CC0) на three.js.
 // Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
 // наживо через setConfig; моделі кешуються, кадр не блокується.
+import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -14,7 +15,7 @@ const FILES = {
          jacket: 'top-jacket', sweater: 'top-hoodie', blazer: 'top-jacket' },
   bottoms: { jeans: 'bottoms-jeans', trousers: 'bottoms-jeans',
              shorts: 'bottoms-shorts', skirt: 'bottoms-skirt',
-             cargo: 'bottoms-shorts' },
+             cargo: 'bottoms-jeans' },
   shoes: { sneakers: 'shoes', boots: 'shoes-boots', shoes: 'shoes',
            sandals: 'shoes', platform: 'shoes-boots' },
 };
@@ -401,6 +402,20 @@ export async function mountAvatar3D(canvas, opts = {}) {
   function prepare(part, slot) {
     const mats = [];
     part.traverse(o => {
+      if (o.userData.pocket) return;
+      if (slot === 'bottoms' && o.isSkinnedMesh && !o.geometry.userData.hipEase) {
+        // Leave room for the hips at the waist seam on fitted models.
+        const pos = o.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const y = pos.getY(i);
+          const ease = 1 - THREE.MathUtils.smoothstep(Math.abs(y - 0.847), 0.04, 0.13);
+          pos.setX(i, pos.getX(i) * (1 + 0.075 * ease));
+          pos.setZ(i, pos.getZ(i) * (1 + 0.082 * ease));
+        }
+        pos.needsUpdate = true;
+        o.geometry.computeVertexNormals();
+        o.geometry.userData.hipEase = true;
+      }
       if (o.isBone && !o.userData.initRot) o.userData.initRot = o.rotation.clone();
       if (o.isMesh || o.isSkinnedMesh) {
         o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
@@ -556,6 +571,8 @@ export async function mountAvatar3D(canvas, opts = {}) {
     for (const mat of slotMats.inner || []) setGarmentPrint(mat, 'inner');
     tint(slotMats.bottoms, cfg.bottom_color);
     tint(slotMats.shoes, cfg.shoe_color);
+    for (const mat of slotMats.bottoms || []) setGarmentPrint(mat, cfg.bottoms || 'jeans');
+    for (const mat of slotMats.shoes || []) setGarmentPrint(mat, cfg.shoes || 'sneakers');
     const female = cfg.body === 'female';
     for (const [slot, part] of Object.entries(current)) {
       if (!part || slot === 'body') continue;
@@ -568,6 +585,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
           o.morphTargetInfluences[dict.gender_male] = female ? 0 : 0.88;
       });
     }
+    fitPockets(current.bottoms, cfg.bottoms === 'cargo', cfg.bottom_color);
     const lights = SCENES[cfg.scene] || SCENES.studio;
     key.color.set(lights[0]); fill.color.set(lights[1]); rim.color.set(lights[2]);
     buildAccessory();
