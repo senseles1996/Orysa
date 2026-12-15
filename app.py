@@ -3048,7 +3048,8 @@ def erase_media_family(upload_dir: str, image_name: str | None) -> None:
 def cleanup_expired(db_path: str, upload_dir: str) -> dict:
     """Прибирає прострочене: історії (+файли), сесії, токени, сигнали."""
     counts = {"stories": 0, "sessions": 0, "auth_tokens": 0,
-              "signals": 0, "impressions": 0, "quarantine": 0}
+              "signals": 0, "impressions": 0, "quarantine": 0,
+              "media_uploads": 0, "media_upload_rows": 0}
     now = now_iso()
     with connect(db_path) as conn:
         expired = conn.execute(
@@ -3082,6 +3083,27 @@ def cleanup_expired(db_path: str, upload_dir: str) -> dict:
             counts["impressions"] = conn.execute(
                 "DELETE FROM post_impressions WHERE created_at < ?",
                 (impression_cutoff,)).rowcount
+            # Двофазні завантаження (media_uploads): неспожиті після
+            # TTL — файл-сирота на диску й рядок назавжди. Стираємо
+            # файл-сім'ю і рядок. Спожиті рядки файлів не чіпаємо
+            # (файл належить допису), лише прибираємо сам рядок
+            # через 30 днів, щоб таблиця не росла безмежно.
+            stale_uploads = conn.execute(
+                "SELECT id, media_name FROM media_uploads"
+                " WHERE status IN ('initiated', 'uploaded')"
+                " AND expires_at <= ?", (now,)).fetchall()
+            for upload in stale_uploads:
+                conn.execute("DELETE FROM media_uploads WHERE id = ?",
+                             (upload["id"],))
+                erase_media_family(upload_dir, upload["media_name"])
+            counts["media_uploads"] = len(stale_uploads)
+            row_cutoff = (datetime.now(timezone.utc)
+                          - timedelta(days=30)).isoformat(
+                              timespec="seconds")
+            counts["media_upload_rows"] = conn.execute(
+                "DELETE FROM media_uploads"
+                " WHERE status IN ('consumed', 'expired')"
+                " AND created_at < ?", (row_cutoff,)).rowcount
             scrub_mail_tokens(conn)
     # TTL карантину доказів: старіші за 90 днів файли стираються
     # (обидві історичні локації), щоб докази не жили вічно.
@@ -3960,10 +3982,26 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     do_PATCH = do_OPTIONS = do_TRACE = _method_not_allowed
 
+    def _publish_due_sweep(self) -> None:
+        """Автопублікація scheduled-дописів — лише на шляху запису.
+
+        Раніше _publish_due викликався з GET стрічки/RSS/чернеток:
+        читання писало в БД, нараховувало монети й слало сповіщення —
+        перший гість чи краулер «випускав» чужий допис і тригерив
+        виплату. Тепер свіп іде перед обробкою POST/PUT/DELETE
+        (дешевий EXISTS за індексом, коли нема чого публікувати)."""
+        try:
+            with connect(self.db_path) as conn:
+                self._publish_due(conn)
+        except Exception:
+            pass  # свіп не має права ламати основний запит
+
     def _dispatch(self, method: str) -> None:
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         self.query = parse_qs(parsed.query)
+        if method in ("POST", "PUT", "DELETE"):
+            self._publish_due_sweep()
         try:
             self._route(method, path)
             if os.environ.get("ORYSA_JSON_LOG"):
@@ -5899,7 +5937,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         та свіжість. Користувач завжди може перемкнутися на хронологію
         або лише підписки — контроль лишається за ним.
         """
-        self._publish_due(conn)
+        # GET не пише: автопублікація scheduled — лише на записах
+        # (див. _publish_due_sweep у _dispatch).
         conditions: list[str] = [
             "(p.status = 'published' OR p.author_id = ?)",
             "(p.audience = 'public' OR p.author_id = ?"
@@ -6391,8 +6430,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " UNION ALL SELECT image_name FROM stories"
                 " WHERE user_id = ? AND image_name IS NOT NULL"
                 " UNION ALL SELECT voice_name FROM messages"
-                " WHERE sender_id = ? AND voice_name IS NOT NULL",
-                (user["id"], user["id"], user["id"])).fetchall()]
+                " WHERE sender_id = ? AND voice_name IS NOT NULL"
+                " UNION ALL SELECT media_name FROM media_uploads"
+                " WHERE user_id = ? AND media_name IS NOT NULL"
+                " AND status IN ('initiated', 'uploaded')",
+                (user["id"], user["id"], user["id"],
+                 user["id"])).fetchall()]
             used = 0
             upload_dir = Path(self.upload_dir)
             for name in names:
@@ -6516,10 +6559,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                             next(iter(self._static_cache)))
                     self._static_cache[cache_key] = (
                         stat.st_mtime_ns, stat.st_size, etag, data)
+        if name == "sw.js":
+            # Service worker: тіло підставляє поточну версію статики
+            # в ім'я кешу, тож кожен деплой = новий SW і новий кеш,
+            # а старий прибирає activate. Сам скрипт — no-cache:
+            # інакше HTTP-кеш (1 год + SWR) ховав би новий SW на добу
+            # і PWA жила б на старій версії після деплою.
+            data = data.replace(b"__SW_VERSION__",
+                                static_version().encode())
+            etag = ('"' + hashlib.sha256(data).hexdigest()[:32] + '"')
+            cache_control = "no-cache"
         # Версіонований URL (?v=mtime+розмір) ніколи не змінює вміст:
         # immutable на рік. Моделі .glb без версії — доба + SWR, щоб
         # повторні візити не качали мегабайти, а оновлення підхоплювалось.
-        if self.query.get("v", [""])[0] == static_version():
+        elif self.query.get("v", [""])[0] == static_version():
             cache_control = "public, max-age=31536000, immutable"
         elif target.suffix == ".glb":
             cache_control = ("public, max-age=86400, "
@@ -14203,7 +14256,6 @@ class SocialHandler(BaseHTTPRequestHandler):
         """RSS 2.0 публічних дописів: стрічка, профіль або тег."""
         from email.utils import format_datetime as rfc822
         with connect(self.db_path) as conn:
-            self._publish_due(conn)
             conditions = ["p.status = 'published'", "p.audience = 'public'",
                           "p.held = 0", "u.is_private = 0",
                           "u.age_band = '18+'",
@@ -14607,12 +14659,29 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._error(
                     "Refresh-токен уже використано; сесію пристрою відкликано.",
                     HTTPStatus.UNAUTHORIZED)
-            with conn:
-                conn.execute(
-                    "UPDATE api_tokens SET revoked_at = ? WHERE id = ?",
-                    (now_iso(), row["id"]))
-                pair = self._issue_token_pair(
-                    conn, row["user_id"], row["family_id"], row["scope"])
+            # CAS у BEGIN IMMEDIATE: два паралельні refresh з одним
+            # токеном — другий бачить rowcount 0 і трактується як
+            # повторне використання (крадіжка), а не як успіх.
+            try:
+                with immediate(conn):
+                    cursor = conn.execute(
+                        "UPDATE api_tokens SET revoked_at = ?"
+                        " WHERE id = ? AND revoked_at IS NULL",
+                        (now_iso(), row["id"]))
+                    if cursor.rowcount != 1:
+                        raise _RaceLost
+                    pair = self._issue_token_pair(
+                        conn, row["user_id"], row["family_id"],
+                        row["scope"])
+            except _RaceLost:
+                with conn:
+                    conn.execute(
+                        "UPDATE api_tokens SET revoked_at = ?"
+                        " WHERE family_id = ? AND revoked_at IS NULL",
+                        (now_iso(), row["family_id"]))
+                return self._error(
+                    "Refresh-токен уже використано; сесію пристрою"
+                    " відкликано.", HTTPStatus.UNAUTHORIZED)
         self._send_json(pair, HTTPStatus.CREATED)
 
     def api_auth_revoke(self) -> None:
@@ -16424,6 +16493,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "UPDATE api_tokens SET revoked_at = ?"
                         " WHERE user_id = ? AND revoked_at IS NULL",
                         (now_iso(), row["user_id"]))
+                    # Passkey і partner-ключі — обхідні входи повз пароль:
+                    # скидання через компрометацію має їх теж закривати.
+                    conn.execute("DELETE FROM passkeys WHERE user_id = ?",
+                                 (row["user_id"],))
+                    conn.execute(
+                        "UPDATE partner_keys SET revoked_at = ?"
+                        " WHERE user_id = ? AND revoked_at IS NULL",
+                        (now_iso(), row["user_id"]))
                     scrub_mail_tokens(conn, token)
             except _RaceLost:
                 return self._error("Посилання недійсне або застаріле.",
@@ -16511,6 +16588,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "UPDATE api_tokens SET revoked_at = ?"
                 " WHERE user_id = ? AND revoked_at IS NULL",
                 (now_iso(), user["id"]))
+            # Passkey, додані до зміни пароля, не переживають її:
+            # інакше чужий passkey лишається входом повз новий пароль.
+            conn.execute("DELETE FROM passkeys WHERE user_id = ?",
+                         (user["id"],))
         token, _ = create_session(
             conn, user["id"], self.headers.get("User-Agent") or "")
         conn.close()
@@ -19407,12 +19488,22 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "взаємними підписниками.")
         return None
 
-    def _livekit_token(self, room, user, can_publish: bool) -> dict | None:
+    def _livekit_token(self, room, user, can_publish: bool,
+                       conn=None) -> dict | None:
         url = os.environ.get("LIVEKIT_URL", "").strip()
         api_key = os.environ.get("LIVEKIT_API_KEY", "").strip()
         api_secret = os.environ.get("LIVEKIT_API_SECRET", "")
         if not (url and api_key and api_secret):
             return None
+        # Мут модератора діє і на SFU: зам'ючений не отримує publish.
+        if can_publish and conn is not None:
+            participant = conn.execute(
+                "SELECT moderator_muted FROM group_call_participants"
+                " WHERE room_id = ? AND user_id = ? AND left_at IS NULL"
+                " AND kicked_at IS NULL",
+                (room["id"], user["id"])).fetchone()
+            if participant is not None and participant["moderator_muted"]:
+                can_publish = False
         now = int(time.time())
 
         def encoded(value: dict) -> str:
@@ -19422,13 +19513,17 @@ class SocialHandler(BaseHTTPRequestHandler):
         header = encoded({"alg": "HS256", "typ": "JWT"})
         payload = encoded({
             "iss": api_key, "sub": user["username"],
-            "name": user["display_name"], "nbf": now, "exp": now + 3600,
+            "name": user["display_name"], "nbf": now,
+            # Короткий TTL — межа шкоди від невідкличного JWT: кік,
+            # бан або кінець кімнати «доживають» щонайбільше 10 хв,
+            # а не годину. jti — для аудиту виданих токенів.
+            "exp": now + 600, "jti": secrets.token_hex(8),
             "video": {
                 "roomJoin": True,
                 "room": f"orysa-group-{room['id']}",
                 "canPublish": can_publish,
                 "canSubscribe": True,
-                "canPublishData": True,
+                "canPublishData": can_publish,
             },
         })
         signature = hmac.new(
@@ -19600,7 +19695,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     outcome_error = (problem_text, HTTPStatus.FORBIDDEN, None)
                 else:
                     state = self._group_call_state(conn, room, user)
-                    sfu = self._livekit_token(room, user, True)
+                    sfu = self._livekit_token(room, user, True, conn)
         conn.close()
         if outcome_error:
             return self._error(outcome_error[0], outcome_error[1],
@@ -19657,7 +19752,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         outcome_error = (problem_text, HTTPStatus.FORBIDDEN)
                     else:
                         state = self._group_call_state(conn, room, user)
-                        sfu = self._livekit_token(room, user, True)
+                        sfu = self._livekit_token(room, user, True, conn)
             conn.close()
             if outcome_error:
                 return self._error(outcome_error[0], outcome_error[1])
@@ -20347,7 +20442,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
-            self._publish_due(conn)
             rows = conn.execute(
                 "SELECT * FROM posts WHERE author_id = ?"
                 " AND status IN ('draft', 'scheduled')"
@@ -23161,7 +23255,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, user, data = ctx
         code = str(data.get("code") or "").strip().upper()
         row = conn.execute(
-            "SELECT c.*, e.field, e.value, e.creator_id"
+            "SELECT c.*, e.field, e.value, e.creator_id, e.release_at,"
+            " e.group_id, e.limit_per_user"
             " FROM phygital_codes c"
             " JOIN limited_editions e ON e.id = c.edition_id"
             " WHERE c.code_hash = ?", (_token_hash(code),)).fetchone()
@@ -23173,8 +23268,28 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Творець не може погасити власний код.",
                                HTTPStatus.BAD_REQUEST)
+        # Умови видання діють і тут: спільнота й ліміт на руки —
+        # інакше коди з упаковки обходили ліміти видання. Виняток
+        # свідомий: release_at НЕ перевіряємо — фізичний продукт
+        # уже в руках покупця, це легітимний ранній доступ.
+        if row["group_id"]:
+            member = conn.execute(
+                "SELECT 1 FROM group_members WHERE group_id = ?"
+                " AND user_id = ?",
+                (row["group_id"], user["id"])).fetchone()
+            if member is None:
+                conn.close()
+                return self._error(
+                    "Цей дроп — лише для учасників спільноти.",
+                    HTTPStatus.FORBIDDEN)
         try:
             with immediate(conn):
+                owned_now = conn.execute(
+                    "SELECT COUNT(*) FROM edition_items"
+                    " WHERE edition_id = ? AND owner_id = ?",
+                    (row["edition_id"], user["id"])).fetchone()[0]
+                if owned_now >= row["limit_per_user"]:
+                    raise _RaceLost
                 cursor = conn.execute(
                     "UPDATE phygital_codes SET redeemed_by = ?,"
                     " redeemed_at = ? WHERE id = ?"

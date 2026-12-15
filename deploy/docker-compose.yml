@@ -7,20 +7,24 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: "8000"
-      WORKERS: "2"
+      WORKERS: "1"
       DATABASE_PATH: /data/social.db
       UPLOAD_DIR: /data/uploads
       COOKIE_SECURE: "1"
       TRUST_PROXY: "1"
-      MAX_CONNECTIONS: "128"
+      MAX_CONNECTIONS: "32"
       REGISTRATION_MODE: "invite"
       USER_MEDIA_QUOTA_MB: "250"
       DISK_MIN_FREE_MB: "1024"
     volumes:
       - orysa-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     expose:
       - "8000"
-      - "8001"
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -33,6 +37,11 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       - orysa
 volumes:

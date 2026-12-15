@@ -1,4 +1,4 @@
-# Orysa — образ для майбутнього розгортання (зараз публічно не розгорнуто).
+# Orysa — прод-образ закритої бети (живий на Railway з 2026-12-15).
 FROM python:3.12-slim
 LABEL org.opencontainers.image.source=https://github.com/senseles1996/Orysa
 

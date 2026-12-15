@@ -1,8 +1,9 @@
 # Orysa — закрита бета: запуск
 
-Рішення Андрія 2026-12-14: запускаємо закриту бету, щоб встановити
-Orysa як PWA і користуватися. Оплачує сервер і домен Андрій сам;
-команда деплоїть одразу після оплати. До оплати нічого не публікується.
+> ✅ Бета ЖИВА з 2026-12-15: Railway (Trial, без оплати),
+> https://orysa-production.up.railway.app/, том `/data`, власник
+> зареєстрований першим. Розділи нижче про вибір сервера — історія
+> рішення; актуальний шлях — «Варіант Railway» (він і працює).
 
 ## Що оплатити Андрію (2 речі)
 
@@ -22,7 +23,11 @@ Namecheap/Porkbun). Варіанти імені: `orysa.app`, `orysa.social`,
 - `A  @   → IP сервера`
 - `A  www → IP сервера`
 
-## Обрано: VPS Cloud Hostings + orysa.app (2026-12-14)
+## Обрано спершу: VPS Cloud Hostings + orysa.app (2026-12-14, не використано)
+
+> ⚠️ Платформа призупинила створення нових сервісів, тому бету
+> розгорнуто на Railway (див. нижче). VPS Cloud Hostings Pro лишається
+> безкоштовним до 14 січня 2027 як запасний варіант.
 
 Андрій зареєструвався, Pro безкоштовно до 14 січня 2027, проєкт
 «Orysa» створено. Домен `orysa.app` купує Андрій ($8.20 перший рік,
@@ -34,7 +39,7 @@ Deploy right away. Том даних `/data` обов'язковий, якщо �
 створенні сервісу. Домен підключається DNS-записом за інструкцією
 платформи після першого деплою.
 
-## Варіант Railway (запасний)
+## Варіант Railway (живий, основний)
 
 Андрій реєструється на railway.com під своєю поштою й оплачує сам;
 команда підключає репозиторій/код і деплоїть. `railway.toml` у репо —
@@ -48,9 +53,10 @@ Dockerfile, healthcheck path `/health`, restart ON_FAILURE.
 2. **Volume** на сервіс, mount path `/data` — без нього база й медіа
    зникнуть при першому редеплої.
 3. Змінні оточення сервісу:
-   `DATABASE_PATH=/data/social.db`, `UPLOAD_DIR=/data/uploads`,
+   `DATABASE_PATH=/data/orysa.db` (живий env; типово в образі —
+   `/data/social.db`), `UPLOAD_DIR=/data/uploads`,
    `COOKIE_SECURE=1`, `TRUST_PROXY=1`, `WORKERS=1`,
-   `USER_MEDIA_QUOTA_MB=250`, `DISK_MIN_FREE_MB=1024`,
+   `USER_MEDIA_QUOTA_MB=250`, `DISK_MIN_FREE_MB=128` (том 0.5 ГБ),
    `REGISTRATION_MODE=invite` (уже в образі), `BOOTSTRAP_SECRET=<випадковий секрет ≥32 символів>` — без нього перший акаунт на порожній базі міг би створити сторонній; секрет вводиться в поле коду запрошення при реєстрації власника, після цього змінну можна прибрати.
    `PORT` Railway підставляє сам.
 4. Generate Domain → публічна адреса `*.up.railway.app`; власний домен
@@ -58,9 +64,11 @@ Dockerfile, healthcheck path `/health`, restart ON_FAILURE.
 5. Перевірка: `/health` і `/ready` зелені, реєстрація першого акаунта,
    `railway run` або shell сервісу:
    `python3 scripts/admin.py --db /data/social.db grant <username>`.
-6. Бекап у тому ж сервісі (том лише там):
-   `python3 scripts/backup.py backup --out /data/backups`
-   (шляхи бази/медіа беруться з env, ротація 14 копій).
+6. Бекап автоматичний: контейнер щодоби робить
+   `scripts/backup.py backup --out /data/backups` (цикл у
+   entrypoint, ротація 14 копій; `BACKUP_LOOP=0` вимикає). Архіви
+   щотижня вивантажувати поза Railway — бекап на тому ж томі не
+   рятує від втрати тому.
 
 Сухий прогін цього сценарію локально покриває тест
 `tests/test_beta_deploy.py`.
@@ -115,12 +123,19 @@ WAL + завантаження) живуть у томі `orysa-data` і пер�
 
 ## Бекапи й відкат
 
-- Щоденний бекап бази: cron на сервері
+- Щоденний бекап бази: автоматично в контейнері (див. п.6 вище);
+  для VPS-варіанта — cron
   `docker compose exec -T orysa python3 scripts/backup.py backup --out /data/backups`
   (копія через SQLite Backup API, безпечна під час роботи);
   копії вивантажувати поза сервер (R2/S3) щотижня.
-- Відкат коду: `git checkout <попередній коміт> && docker compose up -d --build`;
-  база сумісна назад у межах міграцій.
+- Відкат коду на Railway: вказати сервісу попередній образ
+  `ghcr.io/senseles1996/orysa:sha-<коміт>` (Actions тегує кожну
+  збірку) і Redeploy. На VPS: `git checkout <попередній коміт> &&
+  docker compose up -d --build`; база сумісна назад у межах міграцій.
+- Оновлення PWA після деплою: service worker версіонується від
+  версії статики (app.py підставляє її в ім'я кешу sw.js, сам sw.js
+  віддається з `Cache-Control: no-cache`), тож телефон підхоплює
+  нову версію сам; версіоновані CSS/JS — immutable за `?v=`.
 
 ## Чесні межі бети
 
