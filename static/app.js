@@ -887,7 +887,7 @@ function makeAvatarPoster(canvas, config) {
 const POSTER_FIELDS = ["body", "hair_style", "hair_color", "skin_tone",
   "top", "top_color", "bottoms", "bottom_color", "shoes", "shoe_color",
   "accessory", "accessory_color",
-  "face_width", "face_length", "jaw_width"];
+  "face_width", "face_length", "jaw_width", "cheek_full"];
 const posterSig = (cfg, framing) =>
   framing + ":" + POSTER_FIELDS.map((f) => cfg[f] || "").join("|");
 function paintPosterFallback(canvas) {
@@ -898,7 +898,10 @@ function paintPosterFallback(canvas) {
   grad.addColorStop(0, "#2A2138"); grad.addColorStop(0.6, "#4A2E4D");
   grad.addColorStop(1, "#8A4A3A");
   ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
-  const cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.30;
+  // У картці нижню частину займають імʼя та опис.
+  const card = canvas.closest(".person-photo");
+  const cx = w / 2, cy = h * (card ? 0.28 : 0.5);
+  const r = Math.min(w, h) * (card ? 0.23 : 0.33);
   const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
   ring.addColorStop(0, "#8B6FF0"); ring.addColorStop(0.55, "#E86AA8");
   ring.addColorStop(1, "#FF9E7A");
@@ -911,9 +914,9 @@ function paintPosterFallback(canvas) {
   const initials = (canvas.dataset.initials || "").trim();
   if (initials) {
     ctx.fillStyle = "#F7F3EE";
-    ctx.font = `600 ${Math.round(r * 0.52)}px -apple-system, "Segoe UI", sans-serif`;
+    ctx.font = `600 ${Math.round(r * 0.82)}px -apple-system, "Segoe UI", sans-serif`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(initials.toUpperCase(), cx, cy + r * 0.04);
+    ctx.fillText(initials.toUpperCase(), cx, cy + r * 0.04, r * 1.55);
   }
 }
 function paintPosterImage(canvas, img) {
@@ -930,20 +933,31 @@ const assetV = (() => {
   return tag ? tag.src.split("?v=")[1] : "";
 })();
 const versioned = (path) => assetV ? `${path}?v=${assetV}` : path;
-let posterChunk = null;
-const loadPosterChunk = () => {
-  if (!posterChunk) {
-    posterChunk = new Promise((resolve, reject) => {
-      const el = document.createElement("script");
-      el.src = versioned("/static/avatar3d.js");
-      el.onload = resolve; el.onerror = reject;
-      document.head.appendChild(el);
-    }).catch((e) => { posterChunk = null; throw e; });
+// Спільний запит для постерів і профілю, щоб обидва показували те саме обличчя.
+let heroChunk = null;
+const loadAvatarChunks = () => {
+  if (!heroChunk) {
+    // Морфи обличчя потрібні лише разом із 3D-людиною: обидва чанки
+    // ліниво й паралельно, звичайні сторінки їх не тягнуть.
+    const loadScript = (src) => new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src; s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+    heroChunk = Promise.all([
+      window.OrysaAvatar3D
+        ? Promise.resolve() : loadScript(versioned("/static/avatar3d.js")),
+      window.OrysaApplyFaceShape
+        ? Promise.resolve() : loadScript(versioned("/static/face-morphs.js")),
+    ]).catch((err) => {
+      heroChunk = null;
+      throw err;
+    });
   }
-  return posterChunk;
+  return heroChunk;
 };
 async function renderPosterDataUrl(cfg, framing) {
-  await loadPosterChunk();
+  await loadAvatarChunks();
   const off = document.createElement("canvas");
   off.width = 720; off.height = 840;
   const viewer = await window.OrysaAvatar3D.mountAvatar3D(off, {
@@ -953,6 +967,8 @@ async function renderPosterDataUrl(cfg, framing) {
   try {
     await new Promise((r) => requestAnimationFrame(
       () => requestAnimationFrame(r)));
+    window.OrysaApplyFaceShape(viewer, cfg);
+    viewer.renderer.shadowMap.needsUpdate = true;
     viewer.renderer.render(viewer.scene, viewer.camera);
     const out = document.createElement("canvas");
     if (framing === "face") { out.width = 240; out.height = 240; }
@@ -1102,26 +1118,11 @@ initPosters();
 /* 3D-переглядачі (профіль) та редактор гардероба */
 let editorViewer = null;
 let editorConfig = null;
-let heroChunk = null;
 const initHeroAvatar = (canvas, cfg) => {
   // Реальна людина (MakeHuman CC0) через three.js лінивим чанком;
   // постер — миттєвий перший кадр, примітив — фолбек при помилці.
   const poster = makeAvatarPoster(canvas, cfg);
-  if (!heroChunk) {
-    // Морфи обличчя потрібні лише разом із 3D-людиною: обидва чанки
-    // ліниво й паралельно, звичайні сторінки їх не тягнуть.
-    const loadScript = (src) => new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = src; s.onload = resolve; s.onerror = reject;
-      document.head.appendChild(s);
-    });
-    heroChunk = Promise.all([
-      loadScript(versioned("/static/avatar3d.js")),
-      window.OrysaApplyFaceShape
-        ? Promise.resolve() : loadScript(versioned("/static/face-morphs.js")),
-    ]);
-  }
-  heroChunk
+  loadAvatarChunks()
     .then(() => window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
     .then((viewer) => {
       if (poster) poster.classList.add("poster-hidden");

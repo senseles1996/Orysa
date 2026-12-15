@@ -1334,12 +1334,20 @@ body.watch-page .watch-tabs a.chip { font-size: 15px; min-height: 40px; }
 .person-photo:hover { text-decoration: none; }
 .person-photo canvas { width: 100%; height: 100%; display: block;
   object-fit: cover; object-position: center 12%; }
-.person-photo::after { content: ""; position: absolute; inset: auto 0 0 0;
-  height: 52%; background: linear-gradient(transparent, rgba(10,6,18,.88)); }
-.person-overlay { position: absolute; z-index: 1; left: var(--sp-3);
-  right: var(--sp-3); bottom: var(--sp-3); color: #F7F3EE;
-  display: flex; flex-direction: column; gap: 2px; }
-.person-overlay .author-name { color: #fff; font-size: 16px; }
+/* Затемнення рухається разом із підписом, незалежно від висоти картки
+   та декоративного зерна, яке вимикається в режимі економії даних. */
+.person-photo:focus-visible { outline: 3px solid #ffb396; outline-offset: 3px; }
+.person-overlay {
+  position: absolute; z-index: 1; inset: auto 0 0;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 36px var(--sp-3) var(--sp-3);
+  background: linear-gradient(transparent, rgba(15,10,26,.75) 36px, rgba(12,8,22,.95));
+  color: #F7F3EE; line-height: 1.3; overflow-wrap: anywhere;
+}
+.person-overlay .author-name { color: #fff; font-size: 16px; letter-spacing: -.01em; }
+.person-overlay .author-name, .person-overlay .person-sub {
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .person-sub { font-size: var(--fs-caption); color: rgba(247,243,238,.78);
   font-weight: 600; }
 .person-bio { font-size: var(--fs-caption); color: rgba(247,243,238,.85);
@@ -1494,7 +1502,6 @@ h1 .icon, h2 .icon { width: 1.05em; height: 1.05em; color: var(--neon);
 /* Дизайн v14: Discover/Live — одна картка по центру, пошук компактний */
 .discover-grid:has(> :only-child) { justify-content: center; }
 .search-form .btn { font-size: 15px; padding-inline: .95rem; }
-.person-overlay .author-name { letter-spacing: -.01em; }
 
 /* Дизайн v14: маркетплейс — сцена світиться рідкістю, не іконкою */
 .market-stage .item-icon { width: 76px; height: 76px;
@@ -1874,7 +1881,6 @@ body.watch-page .pager {
   }
 }
 .person-photo { aspect-ratio: 4 / 5; }
-.person-overlay { inset-inline: var(--sp-3); }
 .discover-grid:has(> :only-child) {
   grid-template-columns: minmax(0, 420px);
   justify-content: center;
