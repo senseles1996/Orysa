@@ -3456,7 +3456,12 @@ body.watch-page .watch-tabs a.chip.selected {
   .world-head + .world-tabs a.chip { padding-inline: 9px; font-size: .875rem; }
   .wardrobe .wardrobe-picker { scrollbar-width: none; }
 }
-@media screen and (max-width: 525px) {
+@media screen and (min-width: 680px) {
+  .wardrobe-exports .wardrobe-tools:has(#look-story) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@media screen and (max-width: 679px) {
   .wardrobe-exports .wardrobe-tools { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
 @media screen and (min-width: 680px) {

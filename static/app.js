@@ -401,6 +401,88 @@ document.querySelectorAll("form[data-confirm]").forEach((form) => {
     }
   });
 });
+// Add the wardrobe draft before the standard submit guard and story picker bind.
+function prepareLookStory() {
+  const poster = document.getElementById("avatar-poster");
+  const csrf = document.querySelector('meta[name="csrf-token"]');
+  if (!poster || !csrf?.content || typeof DataTransfer !== "function" ||
+      typeof HTMLDialogElement === "undefined" || !HTMLDialogElement.prototype.showModal) return;
+
+  const form = document.createElement("form");
+  form.action = "/stories";
+  form.method = "post";
+  form.enctype = "multipart/form-data";
+  const token = document.createElement("input");
+  token.type = "hidden";
+  token.name = "csrf_token";
+  token.value = csrf.content;
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.name = "image";
+  picker.accept = "image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm";
+  picker.hidden = true;
+  picker.required = true;
+  picker.dataset.autosubmitForm = "";
+  form.append(token, picker);
+  document.body.append(form);
+
+  const button = document.createElement("button");
+  button.id = "look-story";
+  button.className = "tool-btn";
+  button.type = "button";
+  button.disabled = true;
+  button.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-9-9M8 12h8m-4-4v8"/><circle cx="18.5" cy="5.5" r="1.8"/></svg><span></span>';
+  const uk = document.documentElement.lang === "uk";
+  const label = button.lastElementChild;
+  const title = uk ? "В історію" : "Add to story";
+  label.textContent = title;
+  poster.before(button);
+  form.addEventListener("close", () => button.focus({preventScroll: true}), true);
+  button.addEventListener("click", async () => {
+    const {renderer, scene, camera} = editorViewer;
+    button.disabled = true;
+    label.textContent = uk ? "Готуємо…" : "Preparing…";
+    try {
+      if (renderer.getContext().isContextLost()) throw new Error("3D unavailable");
+      const source = renderer.domElement;
+      const out = document.createElement("canvas");
+      out.width = 900;
+      out.height = Math.round(out.width / camera.aspect);
+      const ctx = out.getContext("2d");
+      const glow = ctx.createRadialGradient(630, 300, 30, 480, 480, 850);
+      glow.addColorStop(0, "#865684");
+      glow.addColorStop(.55, "#422967");
+      glow.addColorStop(1, "#161026");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, out.width, out.height);
+      // Render the current camera and pose at photo resolution, then restore
+      // the drawing buffer before yielding control back to the editor.
+      const ratio = renderer.getPixelRatio();
+      const size = renderer.getSize({set: (width, height) => ({width, height})});
+      try {
+        renderer.setSize(out.width / ratio, out.height / ratio, false);
+        renderer.render(scene, camera);
+        ctx.drawImage(source, 0, 0, out.width, out.height);
+      } finally {
+        renderer.setSize(size.width, size.height, false);
+        renderer.render(scene, camera);
+      }
+      const blob = await new Promise(resolve => out.toBlob(resolve, "image/jpeg", .94));
+      if (!blob) throw new Error("Empty image");
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], "orysa-look.jpg", {type: blob.type}));
+      picker.files = transfer.files;
+      picker.dispatchEvent(new Event("change", {bubbles: true}));
+    } catch {
+      showToast(uk ? "Не вдалося створити фото образу" : "Could not capture the look");
+    } finally {
+      button.disabled = false;
+      label.textContent = title;
+    }
+  });
+}
+prepareLookStory();
+
 /* Блокуємо повторну відправку одразу. Даємо браузеру спочатку
    зчитати ім’я та значення кнопки, а AJAX-обробникам — скасувати перехід. */
 document.querySelectorAll("form[method=post i], form[method=POST]").forEach((form) => {
@@ -1505,6 +1587,8 @@ const initHeroAvatar = (canvas, cfg) => {
       if (canvas.dataset.avatarEditor && viewer && viewer.setConfig) {
         editorViewer = viewer;
         mountWardrobeCamera(canvas, viewer);
+        const story = document.getElementById("look-story");
+        if (story) story.disabled = false;
         // Застосовуємо зміни, які людина встигла зробити під час
         // завантаження моделі, а не лише початкову конфігурацію.
         viewer.setConfig({ ...(editorConfig || cfg) });
