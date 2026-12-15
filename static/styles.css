@@ -5715,3 +5715,81 @@ main:has(> .home-world) { padding-top: 10px; }
 @media (prefers-reduced-motion: no-preference) {
   .people-packs summary::after { transition: transform .18s ease; }
 }
+
+/* Home: the media meets both edges. Text and controls keep their gutters. */
+main:has(> .home-links) > article.card.post {
+  border: 0; border-radius: 0; box-shadow: none; background: none;
+  margin-inline: calc(-1 * var(--sp-4)); padding: 12px var(--sp-4);
+  width: auto; max-width: none;
+}
+main:has(> .home-links) > article.card.post > :is(img.post-image,video.post-image,.video-wrap,.duet-pair,.post-look) {
+  display: block; width: calc(100% + 2 * var(--sp-4)); max-width: none;
+  margin: 10px calc(-1 * var(--sp-4)); border-radius: 0; border: 0; box-shadow: none;
+}
+main:has(> .home-links) > article.card.post > .duet-pair { display: grid; }
+main:has(> .home-links) > article.card.post :is(.post-image,.post-look-canvas) {
+  border: 0; border-radius: 0; box-shadow: none;
+}
+main:has(> .home-links) > article.card.post > img.post-image {
+  aspect-ratio: auto; max-height: 100dvh; object-fit: contain;
+}
+main:has(> .home-links) > article.card.post :is(video.post-image,.video-wrap video) {
+  height: auto; max-height: 100dvh; object-fit: contain;
+}
+main:has(> .home-links) .post-actions { gap: 4px; flex-wrap: wrap; }
+main:has(> .home-links) .post-actions > .like-btn,
+main:has(> .home-links) .post-actions > details > summary {
+  background: none; border: 0; box-shadow: none; padding-inline: 5px;
+  min-height: 44px; min-width: 44px; justify-content: center;
+}
+
+/* Watch: shade the image once, leaving the live action targets transparent. */
+body.watch-page main.container { margin: 0; padding: 0; }
+body.watch-page :is(.watch-feed,.slide,.slide .post-image) {
+  border: 0; border-radius: 0; box-shadow: none;
+}
+body.watch-page .slide > .video-wrap { position: absolute; inset: 0; }
+body.watch-page .slide .post-image {
+  display: block; margin: 0; width: 100%; height: 100%; max-height: none;
+  max-width: none; object-fit: cover; object-position: center;
+}
+body.watch-page .slide::after {
+  inset: 0; height: auto;
+  background: linear-gradient(to bottom, #08051699, transparent 19%, transparent 48%, #050211d9),
+    linear-gradient(to left, #06031752, transparent 26%);
+}
+body.watch-page .slide :is(.slide-info,.rail-btn), body.watch-page .watch-tabs,
+body.watch-page .watch-tabs a.chip {
+  background: none; border: none; box-shadow: none; border-radius: 0;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  color: white; text-shadow: 0 1px 3px #000, 0 2px 8px #000b;
+}
+body.watch-page .slide-info { padding: 0; }
+body.watch-page .slide-info .slide-meta { color: #f4f2fa; }
+body.watch-page .slide-rail {
+  left: auto; right: auto; inset-inline-end: max(8px, env(safe-area-inset-right));
+  gap: clamp(4px, 1.5dvh, 14px);
+}
+body.watch-page .slide .rail-btn { min-width: 44px; min-height: 44px; padding: 0; }
+body.watch-page .rail-btn .icon { filter: drop-shadow(0 1px 2px #000c); }
+body.watch-page .rail-btn.liked .icon { color: #ff507d; }
+body.watch-page .watch-tabs a.chip.selected { background: none; border-radius: 0; color: white; font-weight: 750; text-decoration: underline; text-underline-offset: 7px; }
+body.watch-page .watch-tabs a.chip.selected::after { display: none; }
+@media (max-height: 480px) and (orientation: landscape) {
+  body.watch-page .slide-rail { flex-direction: row; width: auto; bottom: var(--nav-clear); }
+  body.watch-page .slide-info { inset-inline-end: 250px; max-height: 46dvh; overflow-y: auto; }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  body.watch-page .slide :is(.slide-info,.rail-btn), body.watch-page .watch-tabs {
+    background: #100b1d; text-shadow: none;
+  }
+}
+body.watch-page .watch-tabs { padding: 0; gap: clamp(2px, 2vw, 16px); }
+body.watch-page .watch-tabs a.chip { padding-inline: 5px; font-size: clamp(.8rem, 4vw, .95rem); }
+body.watch-page .pager:empty { display: none; }
+@media (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
+  body.watch-page nav.bottom-nav, body.watch-page nav.bottom-nav a {
+    background: none; box-shadow: none; border: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    color: white; filter: drop-shadow(0 1px 2px #0009);
+  }
+}
