@@ -2137,8 +2137,55 @@ if (itemCanvases.length) {
 }
 
 /* Вертикальна стрічка: стрілки клавіатури гортають слайди */
+// Show the original frame without replacing the player or interrupting playback.
+function bindWatchFraming(root) {
+  for (const rail of root.querySelectorAll(".slide > .slide-rail")) {
+    if (rail.querySelector(".watch-fit") || !rail.parentElement.querySelector(".post-image")) continue;
+    const button = document.createElement("button");
+    button.className = "rail-btn watch-fit";
+    button.type = "button";
+    button.title = document.documentElement.lang === "uk" ? "Показати весь кадр" : "Show full frame";
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-pressed", "false");
+    button.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/><path d="M6 6l12 12M6 18L18 6"/></svg>';
+    rail.prepend(button);
+  }
+}
 const watchFeed = document.querySelector(".watch-feed");
 if (watchFeed) {
+  bindWatchFraming(watchFeed);
+  let framed;
+  function clearFrame() {
+    if (!framed) return;
+    framed.querySelector(".watch-fit").setAttribute("aria-pressed", "false");
+    framed.classList.remove("watch-framed");
+    framed = null;
+  }
+  watchFeed.addEventListener("click", event => {
+    const button = event.target.closest(".watch-fit");
+    if (!button) return;
+    const slide = button.closest(".slide");
+    const entering = framed !== slide;
+    clearFrame();
+    if (entering) {
+      framed = slide;
+      slide.classList.add("watch-framed");
+      button.setAttribute("aria-pressed", "true");
+    }
+  });
+  watchFeed.addEventListener("scroll", () => {
+    if (!framed) return;
+    const rect = framed.getBoundingClientRect();
+    const center = watchFeed.getBoundingClientRect().top + watchFeed.clientHeight / 2;
+    if (rect.top > center || rect.bottom < center) clearFrame();
+  }, {passive: true});
+  document.addEventListener("keydown", event => {
+    if (framed && event.key === "Escape" && !event.defaultPrevented && !document.fullscreenElement) {
+      const button = framed.querySelector(".watch-fit");
+      clearFrame();
+      button.focus({preventScroll: true});
+    }
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey ||
@@ -4184,7 +4231,10 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
         if (typeof initPosters === "function") initPosters(batch);
         window.__orysaObserveHls?.(batch);
         window.__orysaObserveAutoplay?.(batch);
-        if (watchFeed) watchFeed.appendChild(batch);
+        if (watchFeed) {
+          bindWatchFraming(batch);
+          watchFeed.appendChild(batch);
+        }
         else pager.before(batch);
       }
       var newPager = doc.querySelector(".pager");

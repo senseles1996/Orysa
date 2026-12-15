@@ -15,7 +15,7 @@ def feed(first, next_page):
       <section class="slide" id="slide-{i}">
         <video class="post-image post-video" muted loop playsinline preload="none" data-autoplay-video
                src="/clip.mp4" data-speed="1.5" data-trim-start="2" data-trim-end="16"></video>
-        <div class="slide-info">Відео {i}</div>
+        <div class="slide-info">Відео {i}</div><div class="slide-rail"></div>
       </section>""" for i in range(first, first + 4))
     return f"""<!doctype html><html lang="uk"><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -65,8 +65,14 @@ def check(browser, clip, save_data=False):
     }""")
     if not save_data:
         expect(first).to_have_js_property("paused", False)
+    frame = page.locator("#slide-1 .watch-fit")
+    frame.tap()
+    expect(first).to_have_css("object-fit", "contain")
+    expect(page.locator("#slide-1 .slide-info")).to_be_hidden()
+    expect(first).to_have_js_property("paused", save_data)
     rail.evaluate("el=>el.scrollTo({top:el.clientHeight,behavior:'instant'})")
     page.wait_for_timeout(250)
+    expect(frame).to_have_attribute("aria-pressed", "false")
     assert not requests, requests
     expect(first).to_have_js_property("paused", True)
     rail.evaluate("el=>el.scrollTo({top:el.scrollHeight,behavior:'instant'})")
@@ -82,6 +88,7 @@ def check(browser, clip, save_data=False):
         assert page.url == URL
         video.evaluate("v=>v.parentElement.scrollIntoView({behavior:'instant'})")
         expect(video).to_have_js_property("paused", False)
+        expect(page.locator("#slide-5 .watch-fit")).to_have_count(1)
         expect(video).to_have_js_property("duration", 20)
         expect(video).to_have_js_property("seeking", False)
         video.evaluate("v=>v.pause()")

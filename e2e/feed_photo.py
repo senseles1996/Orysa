@@ -111,6 +111,18 @@ def check(tmp, port):
                            a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
                     });
             }"""), width
+            frame = page.locator(".watch-fit").first
+            frame.tap()
+            expect(page.locator(".slide img.post-image").first).to_have_css("object-fit", "contain")
+            expect(page.locator(".bottom-nav")).to_be_hidden()
+            expect(like).to_be_hidden()
+            if width == 320:
+                page.keyboard.press("Escape")
+                expect(frame).to_be_focused()
+            else:
+                frame.tap()
+            expect(like).to_be_visible()
+            expect(page.locator(".slide img.post-image").first).to_have_css("object-fit", "cover")
         like.tap()
         expect(like).to_have_attribute("aria-pressed", "true")
         like.tap()
