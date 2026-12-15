@@ -97,9 +97,14 @@ def check_studio(tmp, port):
         assert video.evaluate("v => v.parentElement.getBoundingClientRect().right <= innerWidth")
         start, end = page.locator("[name=trim_start]"), page.locator("[name=trim_end]")
         mark = page.locator(".studio-trim button")
+        clip_vtt = page.get_by_role("button", name="↓ VTT монтажу")
+        expect(clip_vtt).to_be_hidden()
         mark.first.click()
+        expect(clip_vtt).to_be_visible()
         assert float(start.input_value()) == 1.5
         end.fill("1")
+        clip_vtt.click()
+        expect(note).to_contain_text("межі")
         button = page.locator("[data-testid=studio-export]")
         button.click()
         expect(page.locator("[data-export-status]")).to_contain_text("межі")
@@ -113,6 +118,24 @@ def check_studio(tmp, port):
         expect(video).to_have_js_property("currentTime", 3.5)
         expect(page.locator("[data-export-status]")).to_contain_text("скасовано")
         page.locator("select[name=speed]").select_option("1.5")
+        with page.expect_download() as timed:
+            clip_vtt.click()
+        assert timed.value.suggested_filename == "orysa-uk-clip.vtt"
+        assert timed.value.path().read_text() == "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nПривіт\n"
+        en.focus()
+        with page.expect_download() as translated:
+            clip_vtt.click()
+        assert translated.value.path().read_text() == (
+            "WEBVTT\n\n00:00:00.000 --> 00:00:00.333\nStart\n\n"
+            "00:00:00.333 --> 00:00:01.333\nNext\nline -> 2\n")
+        uk.focus()
+        start.fill("3")
+        clip_vtt.click()
+        expect(note).to_contain_text("немає субтитрів")
+        start.fill("1.5")
+        with page.expect_download() as original:
+            page.locator(".caption-bar button").last.click()
+        assert original.value.path().read_text() == social_app.captions_to_vtt(uk.input_value())
         page.locator("select[name=filter]").select_option("mono")
         page.locator("[name=text_overlay]").fill("Orysa")
         with page.expect_download(timeout=20000) as export:
