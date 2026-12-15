@@ -1,0 +1,532 @@
+/* Групові дзвінки каналів Orysa: WebRTC mesh до 8 учасників.
+   Голос, відео й аватар-режим (голос + образ замість камери) для кожного.
+   Камера/мікрофон лише після дотику; запису немає. Якщо сервер видав
+   LiveKit-токен, він зберігається для SFU-транспорту, а mesh лишається
+   чесним фолбеком без зовнішнього CDN. */
+(function () {
+  "use strict";
+  var root = document.querySelector("[data-group-call]");
+  if (!root) return;
+  var group = root.getAttribute("data-group");
+  var channel = root.getAttribute("data-channel");
+  var roomId = parseInt(root.getAttribute("data-room") || "0", 10) || null;
+  var grid = document.getElementById("group-call-grid");
+  var statusEl = document.getElementById("group-call-status");
+  var muteBtn = document.getElementById("group-call-mute");
+  var leaveBtn = document.getElementById("group-call-leave");
+  var endBtn = document.getElementById("group-call-end");
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+  var stream = null, mode = "audio", me = null, sfu = null;
+  var peers = {}, tiles = {}, stateTimer = null, signalTimer = null;
+  var joined = false, joining = false, applyingRemote = {};
+  var pendingIce = {}, generation = 0, stateSeq = 0;
+  var disconnectTimers = {};
+  var qualityTimer = null;
+  var stateDelay = 2500, signalDelay = 1200;
+  // uk — українська; інші мови — чесний англійський fallback.
+  var uk = document.documentElement.lang === "uk";
+  var T = uk ? {
+    error: "Помилка дзвінка", audio: "🎙 голос", video: "🎥 відео",
+    avatar: "🧍 аватар", host: "ведучий", muted: "мікрофон вимкнено",
+    unmute: "Увімкнути звук", mute: "Вимкнути звук", kick: "Видалити",
+    unmuteShort: "Зняти мьют", micOn: "Увімкнути мікрофон",
+    micOff: "Вимкнути мікрофон", ended: "Дзвінок завершено.",
+    inCall: "У дзвінку: ", sfu: " · SFU готовий",
+    starting: "Вмикаємо мікрофон", camera: " і камеру",
+    noAccess: "Немає доступу до мікрофона/камери.",
+    left: "Ви вийшли з дзвінка.", endedAll: "Дзвінок завершено для всіх.",
+    pip: "🗔 Мінімізувати",
+    pipFallback: "Картинка-в-картинці недоступна в цьому браузері — плитку зменшено на сторінці.",
+    pipRestored: "Плитку повернуто.",
+    qGood: "●●● добра", qOk: "●●○ середня", qPoor: "●○○ слабка",
+    qMs: " мс", qLoss: "втрати "
+  } : {
+    error: "Call error", audio: "🎙 voice", video: "🎥 video",
+    avatar: "🧍 avatar", host: "host", muted: "microphone muted",
+    unmute: "Unmute", mute: "Mute", kick: "Remove",
+    unmuteShort: "Unmute", micOn: "Unmute microphone",
+    micOff: "Mute microphone", ended: "Call ended.",
+    inCall: "In call: ", sfu: " · SFU ready",
+    starting: "Turning on the microphone", camera: " and camera",
+    noAccess: "No access to the microphone/camera.",
+    left: "You left the call.", endedAll: "Call ended for everyone.",
+    pip: "🗔 Minimize",
+    pipFallback: "Picture-in-picture is unavailable in this browser — the tile was shrunk on the page instead.",
+    pipRestored: "Tile restored.",
+    qGood: "●●● good", qOk: "●●○ fair", qPoor: "●○○ poor",
+    qMs: " ms", qLoss: "loss "
+  };
+
+  function say(text) { if (statusEl) statusEl.textContent = text; }
+  function api(path, body) {
+    return fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json",
+                 "Accept": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify(body || {})
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; })
+        .then(function (data) {
+          if (!r.ok) throw new Error(data.error || T.error);
+          return data;
+        });
+    });
+  }
+  function getJson(path) {
+    return fetch(path, { headers: { "Accept": "application/json" } })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; })
+          .then(function (data) {
+            if (!r.ok) throw new Error(data.error || T.error);
+            return data;
+          });
+      });
+  }
+  function signal(toId, kind, payload) {
+    return api("/group-calls/" + roomId + "/signal",
+               { to_id: toId, kind: kind, payload: payload })
+      .catch(function () {});
+  }
+  function initials(name) {
+    return (name || "?").trim().split(/\s+/).slice(0, 2)
+      .map(function (part) { return part.charAt(0).toUpperCase(); }).join("");
+  }
+  // Мінімізація відео учасника: PiP, де браузер уміє (Safari — свій
+  // webkit-шлях); чесний фолбек — зменшення плитки на сторінці.
+  function toggleMinimize(tile) {
+    var video = tile.querySelector("video");
+    if (!video) return;
+    if (document.pictureInPictureElement === video) {
+      document.exitPictureInPicture().catch(function () {});
+      return;
+    }
+    if (video.requestPictureInPicture &&
+        document.pictureInPictureEnabled && !video.disablePictureInPicture) {
+      video.requestPictureInPicture().catch(function () {
+        shrinkTile(tile);
+      });
+    } else if (video.webkitSetPresentationMode &&
+               video.webkitSupportsPresentationMode &&
+               video.webkitSupportsPresentationMode("picture-in-picture")) {
+      video.webkitSetPresentationMode(
+        video.webkitPresentationMode === "picture-in-picture"
+          ? "inline" : "picture-in-picture");
+    } else {
+      shrinkTile(tile);
+    }
+  }
+  function shrinkTile(tile) {
+    var small = tile.dataset.minimized === "1";
+    tile.dataset.minimized = small ? "" : "1";
+    tile.style.maxWidth = small ? "" : "200px";
+    say(small ? T.pipRestored : T.pipFallback);
+  }
+  // Якість зв'язку з кожним учасником за getStats його peer-з'єднання:
+  // RTT активного candidate-pair + втрати пакетів inbound-rtp.
+  function pollQuality() {
+    Object.keys(peers).forEach(function (username) {
+      var pc = peers[username];
+      var tile = tiles[username];
+      if (!pc || !tile) return;
+      pc.getStats().then(function (report) {
+        if (peers[username] !== pc || tiles[username] !== tile) return;
+        var rtt = null, lost = 0, received = 0;
+        report.forEach(function (s) {
+          if (s.type === "candidate-pair" &&
+              (s.nominated || s.state === "succeeded") &&
+              typeof s.currentRoundTripTime === "number") {
+            rtt = s.currentRoundTripTime * 1000;
+          } else if (s.type === "inbound-rtp" && !s.isRemote) {
+            lost += Math.max(0, s.packetsLost || 0);
+            received += s.packetsReceived || 0;
+          }
+        });
+        var el = tile.querySelector(".group-call-quality");
+        if (!el) return;
+        if (rtt === null && !received) { el.hidden = true; return; }
+        var loss = received + lost ? (100 * lost / (received + lost)) : 0;
+        el.textContent = " · " + (
+          (rtt === null || rtt < 150) && loss < 2 ? T.qGood
+          : (rtt === null || rtt < 300) && loss < 5 ? T.qOk : T.qPoor) +
+          (rtt === null ? "" : " · " + Math.round(rtt) + T.qMs) +
+          " · " + T.qLoss + loss.toFixed(1) + "%";
+        el.hidden = false;
+      }).catch(function () { /* статистика недоступна — мовчимо */ });
+    });
+  }
+  function startQuality() {
+    if (qualityTimer) return;
+    pollQuality();
+    qualityTimer = setTimeout(function tick() { pollQuality(); qualityTimer = setTimeout(tick, 3000); }, 3000);
+  }
+  function stopQuality() {
+    if (qualityTimer) clearTimeout(qualityTimer);
+    qualityTimer = null;
+  }
+  function tileFor(person) {
+    var tile = tiles[person.username];
+    if (tile) return tile;
+    tile = document.createElement("article");
+    tile.className = "group-call-tile";
+    tile.innerHTML =
+      '<div class="group-call-avatar" aria-hidden="true"></div>' +
+      '<video autoplay playsinline></video>' +
+      '<div class="group-call-meta"><strong></strong>' +
+      '<span class="muted"></span>' +
+      '<span class="muted group-call-quality" hidden></span></div>' +
+      '<button type="button" class="btn btn-secondary group-call-pip" ' +
+      'hidden></button>' +
+      '<div class="group-call-mod"></div>';
+    tile.querySelector(".group-call-avatar").textContent = initials(person.name);
+    tile.querySelector("strong").textContent = person.name;
+    var pipBtn = tile.querySelector(".group-call-pip");
+    pipBtn.textContent = T.pip;
+    pipBtn.addEventListener("click", function () {
+      toggleMinimize(tile);
+    });
+    grid.appendChild(tile);
+    tiles[person.username] = tile;
+    return tile;
+  }
+  function removeTile(username) {
+    if (tiles[username]) tiles[username].remove();
+    delete tiles[username];
+  }
+  function closePeer(username) {
+    clearTimeout(disconnectTimers[username]);
+    delete disconnectTimers[username];
+    if (peers[username]) peers[username].close();
+    delete peers[username];
+    delete pendingIce[username];
+    removeTile(username);
+  }
+  function flushIce(username) {
+    var pc = peers[username];
+    if (!pc || !pc.remoteDescription) return;
+    var queued = pendingIce[username] || [];
+    pendingIce[username] = [];
+    queued.forEach(function (candidate) {
+      pc.addIceCandidate(candidate).catch(function () {});
+    });
+  }
+  function peerFor(person) {
+    if (peers[person.username]) return peers[person.username];
+    var pc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    });
+    peers[person.username] = pc;
+    if (stream) {
+      stream.getTracks().forEach(function (track) {
+        pc.addTrack(track, stream);
+      });
+    }
+    pc.ontrack = function (event) {
+      var tile = tileFor(person);
+      var video = tile.querySelector("video");
+      if (event.streams[0]) video.srcObject = event.streams[0];
+      video.hidden = person.mode !== "video";
+      tile.querySelector(".group-call-avatar").hidden =
+        person.mode === "video";
+    };
+    pc.onicecandidate = function (event) {
+      if (event.candidate) {
+        signal(person.id, "ice", event.candidate.toJSON());
+      }
+    };
+    pc.onconnectionstatechange = function () {
+      if (pc.connectionState === "connected") {
+        clearTimeout(disconnectTimers[person.username]);
+        delete disconnectTimers[person.username];
+      } else if (pc.connectionState === "disconnected") {
+        // Короткий провал мережі учасника — 6 с на відновлення,
+        // плитка не зникає від кожного моргання Wi-Fi.
+        clearTimeout(disconnectTimers[person.username]);
+        disconnectTimers[person.username] = setTimeout(function () {
+          if (peers[person.username] === pc &&
+              pc.connectionState !== "connected") closePeer(person.username);
+        }, 6000);
+      } else if (pc.connectionState === "failed" ||
+                 pc.connectionState === "closed") closePeer(person.username);
+    };
+    return pc;
+  }
+  function offerTo(person) {
+    var pc = peerFor(person);
+    if (pc.signalingState !== "stable") return;
+    pc.createOffer()
+      .then(function (offer) { return pc.setLocalDescription(offer); })
+      .then(function () {
+        return signal(person.id, "offer", pc.localDescription.toJSON());
+      }).catch(function () {});
+  }
+  function render(state) {
+    me = state.me;
+    var seen = {};
+    state.participants.forEach(function (person) {
+      seen[person.username] = true;
+      var tile = tileFor(person);
+      var labels = { audio: T.audio, video: T.video, avatar: T.avatar };
+      tile.querySelector(".muted").textContent =
+        "@" + person.username + " · " + (labels[person.mode] || person.mode) +
+        (person.host ? " · " + T.host : "") +
+        (person.muted ? " · " + T.muted : "");
+      tile.querySelector("video").hidden = person.mode !== "video";
+      tile.querySelector(".group-call-avatar").hidden =
+        person.mode === "video";
+      // PiP-кнопка лише на плитці з живим відео іншого учасника
+      // (у власної плитки потоку в <video> немає — мінімізувати нічого).
+      tile.querySelector(".group-call-pip").hidden =
+        !(person.mode === "video" && person.username !== me &&
+          tile.querySelector("video").srcObject);
+      var mod = tile.querySelector(".group-call-mod");
+      var iAmStaff = state.participants.some(function (p) {
+        return p.username === me &&
+          (p.host || p.group_role === "owner" ||
+           p.group_role === "moderator");
+      });
+      // Кнопки модерації перебудовуються лише коли щось змінилось:
+      // інакше полінг кожні 2.5 с краде фокус із клавіатури.
+      var modSig = [joined, iAmStaff, person.username === me,
+                    person.moderator_muted].join("|");
+      if (tile.dataset.modSig === modSig) {
+        // без змін — наявні кнопки й фокус лишаються
+      } else if (joined && iAmStaff && person.username !== me) {
+        tile.dataset.modSig = modSig;
+        mod.textContent = "";
+        [["mute", person.moderator_muted ? T.unmute : T.mute],
+         ["kick", T.kick]].forEach(function (pair) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-secondary";
+          btn.textContent = pair[0] === "mute" && person.moderator_muted
+            ? T.unmuteShort : pair[1];
+          btn.addEventListener("click", function () {
+            var action = pair[0] === "mute" && person.moderator_muted
+              ? "unmute" : pair[0];
+            api("/group-calls/" + roomId + "/moderate",
+                { user: person.username, moderation: action })
+              .then(refreshState).catch(function (err) { say(err.message); });
+          });
+          mod.appendChild(btn);
+        });
+      } else {
+        tile.dataset.modSig = modSig;
+        mod.textContent = "";
+      }
+      if (joined && person.username !== me && !peers[person.username]) {
+        // Детермінований offerer проти glare: менший id пропонує.
+        var mine = state.participants.filter(function (p) {
+          return p.username === me;
+        })[0];
+        if (mine && mine.id < person.id) offerTo(person);
+        else peerFor(person);
+      }
+    });
+    Object.keys(tiles).forEach(function (username) {
+      if (!seen[username]) closePeer(username);
+    });
+    var mine = state.participants.filter(function (p) {
+      return p.username === me;
+    })[0];
+    if (mine && stream) {
+      stream.getAudioTracks().forEach(function (track) {
+        track.enabled = !mine.muted;
+      });
+      muteBtn.textContent = mine.muted
+        ? T.micOn : T.micOff;
+    }
+    endBtn.hidden = !(joined && state.participants.some(function (p) {
+      return p.username === me &&
+        (p.host || p.group_role === "owner" ||
+         p.group_role === "moderator");
+    }));
+    if (state.status !== "active") {
+      say(T.ended);
+      cleanup(false);
+    } else if (joined) {
+      say(T.inCall + state.participants.length + "/" +
+          state.max_participants +
+          (sfu ? T.sfu : " · mesh"));
+    }
+  }
+  function refreshState() {
+    if (!roomId) return Promise.resolve();
+    var seq = ++stateSeq;
+    return getJson("/group-calls/" + roomId)
+      .then(function (state) {
+        stateDelay = 2500;
+        if (seq === stateSeq) render(state); // застаріла відповідь — геть
+      })
+      .catch(function (err) {
+        stateDelay = Math.min(15000, stateDelay * 2);
+        say(err.message);
+      });
+  }
+  function scheduleState() {
+    if (!joined) return; // вийшли під час запиту — ланцюг не воскресає
+    stateTimer = setTimeout(function () {
+      refreshState().then(scheduleState);
+    }, stateDelay);
+  }
+  function scheduleSignals() {
+    if (!joined) return;
+    signalTimer = setTimeout(function () {
+      pollSignals().then(scheduleSignals);
+    }, signalDelay);
+  }
+  function pollSignals() {
+    if (!roomId || !joined) return Promise.resolve();
+    var mine = generation;
+    return getJson("/group-calls/" + roomId + "/signal")
+      .then(function (data) {
+        signalDelay = 1200;
+        if (mine !== generation || !joined) return;
+        (data.signals || []).forEach(function (s) {
+          var person = { id: s.from_id, username: s.from,
+                         name: s.from, mode: "audio" };
+          var pc = peerFor(person);
+          if (s.kind === "offer") {
+            pc.setRemoteDescription(s.payload)
+              .then(function () { flushIce(s.from); return pc.createAnswer(); })
+              .then(function (answer) {
+                return pc.setLocalDescription(answer);
+              })
+              .then(function () {
+                return signal(s.from_id, "answer",
+                              pc.localDescription.toJSON());
+              }).catch(function () {});
+          } else if (s.kind === "answer") {
+            if (!applyingRemote[s.from]) {
+              applyingRemote[s.from] = true;
+              pc.setRemoteDescription(s.payload)
+                .then(function () { flushIce(s.from); })
+                .catch(function () {})
+                .then(function () { delete applyingRemote[s.from]; });
+            }
+          } else if (s.kind === "ice") {
+            // ICE раніше offer/answer не губиться, а чекає в черзі.
+            if (pc.remoteDescription) {
+              pc.addIceCandidate(s.payload).catch(function () {});
+            } else {
+              (pendingIce[s.from] = pendingIce[s.from] || [])
+                .push(s.payload);
+            }
+          }
+        });
+      }).catch(function () {
+        signalDelay = Math.min(8000, signalDelay * 2);
+      });
+  }
+  function media() {
+    // Шумоподавлення, прибирання луни й автопідсилення мікрофона —
+    // ideal-побажання: браузер без підтримки просто їх ігнорує.
+    var constraints = {
+      audio: { echoCancellation: true, noiseSuppression: true,
+               autoGainControl: true },
+      video: mode === "video" ? { facingMode: "user" } : false
+    };
+    return navigator.mediaDevices.getUserMedia(constraints)
+      .catch(function (err) {
+        // Браузер відхилив самі constraints — повтор зі звичайним
+        // аудіо; відмову в доступі людини не повторюємо.
+        if (err && err.name === "OverconstrainedError") {
+          constraints.audio = true;
+          return navigator.mediaDevices.getUserMedia(constraints);
+        }
+        throw err;
+      });
+  }
+  function cleanup(notify) {
+    generation += 1;
+    joining = false;
+    if (stateTimer) clearTimeout(stateTimer);
+    if (signalTimer) clearTimeout(signalTimer);
+    stateTimer = signalTimer = null;
+    stopQuality();
+    if (document.pictureInPictureElement) {
+      document.exitPictureInPicture().catch(function () {});
+    }
+    Object.keys(peers).forEach(closePeer);
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null;
+    joined = false;
+    document.querySelectorAll("[data-group-call-mode]")
+      .forEach(function (btn) { btn.disabled = false; });
+    muteBtn.hidden = true;
+    leaveBtn.hidden = true;
+    endBtn.hidden = true;
+    if (notify && roomId) {
+      api("/group-calls/" + roomId + "/leave", {}).catch(function () {});
+    }
+  }
+  function join(selectedMode) {
+    if (joined || joining) return; // подвійний дотик — один потік
+    joining = true;
+    generation += 1;
+    var mine = generation;
+    document.querySelectorAll("[data-group-call-mode]")
+      .forEach(function (btn) { btn.disabled = true; });
+    mode = selectedMode;
+    say(T.starting + (mode === "video" ? T.camera : "") + "…");
+    media().then(function (s) {
+      if (mine !== generation) {
+        s.getTracks().forEach(function (t) { t.stop(); });
+        throw new Error(T.ended);
+      }
+      stream = s;
+      var path = roomId
+        ? "/group-calls/" + roomId + "/join"
+        : "/groups/" + encodeURIComponent(group) + "/channels/" +
+          channel + "/call/start";
+      return api(path, { mode: mode });
+    }).then(function (data) {
+      joining = false;
+      roomId = data.room.id;
+      sfu = data.sfu || null;
+      joined = true;
+      muteBtn.hidden = false;
+      leaveBtn.hidden = false;
+      render(data.room);
+      startQuality();
+      scheduleState();
+      scheduleSignals();
+      pollSignals();
+    }).catch(function (err) {
+      joining = false;
+      document.querySelectorAll("[data-group-call-mode]")
+        .forEach(function (btn) { btn.disabled = false; });
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null;
+      if (mine === generation) say(err.message || T.noAccess);
+    });
+  }
+  document.querySelectorAll("[data-group-call-mode]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (!joined) join(btn.getAttribute("data-group-call-mode"));
+    });
+  });
+  muteBtn.addEventListener("click", function () {
+    if (!joined || muteBtn.disabled) return;
+    muteBtn.disabled = true;
+    api("/group-calls/" + roomId + "/mute", {})
+      .then(refreshState).catch(function (err) { say(err.message); })
+      .then(function () { muteBtn.disabled = false; });
+  });
+  leaveBtn.addEventListener("click", function () {
+    cleanup(true);
+    say(T.left);
+  });
+  endBtn.addEventListener("click", function () {
+    api("/group-calls/" + roomId + "/end", {})
+      .then(function () { cleanup(false); say(T.endedAll); })
+      .catch(function (err) { say(err.message); });
+  });
+  window.addEventListener("pagehide", function () {
+    if (joined && roomId && navigator.sendBeacon) {
+      var body = new Blob([JSON.stringify({ csrf_token: csrf })],
+                          { type: "application/json" });
+      navigator.sendBeacon("/group-calls/" + roomId + "/leave", body);
+    }
+  });
+  if (roomId) refreshState();
+})();

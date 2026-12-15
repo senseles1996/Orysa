@@ -1,0 +1,17 @@
+{
+  "name": "Orysa — Твоє життя. Твій образ. Твої люди.",
+  "short_name": "Orysa",
+  "description": "Соцмережа, де в кожного є 3D-аватар із речами, скінами та одягом, як у реальному житті.",
+  "lang": "uk",
+  "id": "/",
+  "start_url": "/",
+  "categories": ["social", "entertainment"],
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#12101A",
+  "theme_color": "#12101A",
+  "icons": [
+    { "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

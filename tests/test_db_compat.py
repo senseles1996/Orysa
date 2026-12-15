@@ -1,0 +1,76 @@
+"""DevOps/Postgres: транслятор SQL, аудит, версійні міграції."""
+
+import os
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("PBKDF2_ITERATIONS", "1000")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import app as social_app  # noqa: E402
+import db_compat  # noqa: E402
+import migrations  # noqa: E402
+
+
+class TranslateTest(unittest.TestCase):
+    def test_placeholders_outside_literals(self):
+        self.assertEqual(
+            db_compat.translate_sql(
+                "SELECT * FROM users WHERE id = ? AND bio LIKE '%?%'"),
+            "SELECT * FROM users WHERE id = %s AND bio LIKE '%?%'")
+        self.assertEqual(
+            db_compat.translate_sql("SELECT * FROM t WHERE x LIKE ? || '%'"),
+            "SELECT * FROM t WHERE x LIKE %s || '%'")
+
+    def test_insert_or_ignore(self):
+        self.assertEqual(
+            db_compat.translate_sql(
+                "INSERT OR IGNORE INTO likes (user_id, post_id) VALUES (?, ?)"),
+            "INSERT INTO likes (user_id, post_id) VALUES (%s, %s)"
+            " ON CONFLICT DO NOTHING")
+
+    def test_ulower_and_now(self):
+        self.assertEqual(
+            db_compat.translate_sql(
+                "SELECT * FROM users WHERE ulower(username) = ulower(?)"
+                " AND created_at < datetime('now')"),
+            "SELECT * FROM users WHERE lower(username) = lower(%s)"
+            " AND created_at < now()::text")
+
+    def test_untranslatable_raises(self):
+        with self.assertRaises(db_compat.UntranslatableSQL):
+            db_compat.translate_sql("INSERT OR REPLACE INTO t VALUES (?)")
+        with self.assertRaises(db_compat.UntranslatableSQL):
+            db_compat.translate_sql(
+                "SELECT * FROM posts_fts WHERE posts_fts MATCH ?")
+
+    def test_audit_counts_manual_work(self):
+        audit = db_compat.audit_source(
+            (ROOT / "app.py").read_text(encoding="utf-8"))
+        self.assertGreater(audit["lastrowid -> RETURNING id"], 0)
+        self.assertIn("FTS5 -> tsvector", audit)
+
+
+class MigrationsTest(unittest.TestCase):
+    def test_apply_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "m.db")
+            social_app.init_db(db)
+            with social_app.connect(db) as conn:
+                versions = [r[0] for r in conn.execute(
+                    "SELECT version FROM schema_migrations ORDER BY version")]
+                self.assertEqual(versions,
+                                 [v for v, _, _ in migrations.MIGRATIONS])
+                self.assertEqual(migrations.apply_migrations(conn), [])
+                indexes = {r[0] for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index'")}
+                self.assertIn("idx_posts_author_created", indexes)
+                self.assertIn("idx_messages_pair_created", indexes)
+
+
+if __name__ == "__main__":
+    unittest.main()
