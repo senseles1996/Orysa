@@ -69,7 +69,7 @@ const proportionsFromSkin = (data, w, h, skin) => {
     if (rowMax > rowMin) jawRows[y] = rowMax - rowMin;
   }
   if (found < 40 || maxX <= minX || maxY <= minY) {
-    return { face_width: 1, face_length: 1, jaw_width: 1, found: false };
+    return { face_width: 1, face_length: 1, jaw_width: 1, cheek_full: 1, found: false };
   }
   const faceW = maxX - minX, faceH = maxY - minY;
   const ratio = faceW / faceH;               // ~0.72 — типове
@@ -83,7 +83,8 @@ const proportionsFromSkin = (data, w, h, skin) => {
   const jawRatio = jawW / faceW;             // ~0.78 — типове
   const jawWidth = clampFace(1 + (jawRatio - 0.78) * 0.8);
   return { face_width: faceWidth, face_length: faceLength,
-           jaw_width: jawWidth, found: true };
+           jaw_width: jawWidth,
+           cheek_full: clampFace(1 + (ratio - 0.72) * 0.35), found: true };
 };
 
 /* Пропорції з лендмарків MediaPipe (478 точок, нормалізовані 0..1).
@@ -98,6 +99,7 @@ const proportionsFromLandmarks = (lm) => {
     face_width: clampFace(1 + (ratio - 0.78) * 0.9),
     face_length: clampFace(1 + (0.78 - ratio) * 0.7),
     jaw_width: clampFace(1 + (jawW / cheekW - 0.72) * 0.8),
+    cheek_full: clampFace(1 + (ratio - 0.78) * 0.35),
     found: true,
   };
 };
@@ -126,6 +128,7 @@ const estimateFromPixels = (data, w, h, palettes, landmarks) => {
     face_width: props.face_width,
     face_length: props.face_length,
     jaw_width: props.jaw_width,
+    cheek_full: props.cheek_full ?? 1,
     face_found: props.found,
     source: landmarks ? "mediapipe-on-device" : "local-estimator-v2",
   };
@@ -136,6 +139,7 @@ const variantParams = (base, strength) => ({
   face_width: clampFace(1 + (base.face_width - 1) * strength),
   face_length: clampFace(1 + (base.face_length - 1) * strength),
   jaw_width: clampFace(1 + (base.jaw_width - 1) * strength),
+  cheek_full: clampFace(1 + ((base.cheek_full ?? 1) - 1) * strength),
 });
 
 if (typeof module !== "undefined" && module.exports) {
@@ -186,6 +190,7 @@ if (typeof document !== "undefined") {
       face_width: parseFloat($("photo3d-face-width").value),
       face_length: parseFloat($("photo3d-face-length").value),
       jaw_width: parseFloat($("photo3d-jaw-width").value),
+      cheek_full: parseFloat($("photo3d-cheek-full").value),
     });
 
     const applyToPreview = () => {
@@ -203,6 +208,7 @@ if (typeof document !== "undefined") {
       $("photo3d-face-width").value = v.face_width.toFixed(3);
       $("photo3d-face-length").value = v.face_length.toFixed(3);
       $("photo3d-jaw-width").value = v.jaw_width.toFixed(3);
+      $("photo3d-cheek-full").value = v.cheek_full.toFixed(3);
       $("photo3d-source").value = est.source;
       $("photo3d-confirm").hidden = false;
       applyToPreview();
@@ -279,7 +285,7 @@ if (typeof document !== "undefined") {
       });
     });
     ["photo3d-skin", "photo3d-hair-color", "photo3d-hair-style",
-     "photo3d-face-width", "photo3d-face-length", "photo3d-jaw-width"]
+     "photo3d-face-width", "photo3d-face-length", "photo3d-jaw-width", "photo3d-cheek-full"]
       .forEach((id) => $(id).addEventListener("input", applyToPreview));
     mountPreview();
   }

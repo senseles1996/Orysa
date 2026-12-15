@@ -28,8 +28,9 @@ const deformHeadPositions = (orig, params) => {
   const fw = clampMorph(params.face_width);
   const fl = clampMorph(params.face_length);
   const jaw = clampMorph(params.jaw_width);
+  const cheek = clampMorph(params.cheek_full);
   const out = new Float32Array(orig);
-  if (fw === 1 && fl === 1 && jaw === 1) return out;
+  if (fw === 1 && fl === 1 && jaw === 1 && cheek === 1) return out;
   for (let i = 0; i < orig.length; i += 3) {
     const x = orig[i], y = orig[i + 1], z = orig[i + 2];
     if (y < 1.28) continue;               // шия й нижче — нерухомі
@@ -43,6 +44,11 @@ const deformHeadPositions = (orig, params) => {
     out[i + 1] = y + (y - 1.36) * (fl - 1) * headW;
     /* Глибина черепа трохи слідує за шириною вилиць. */
     out[i + 2] = 0.06 + (z - 0.06) * (1 + (fw - 1) * cheekW * 0.5);
+    /* Повнота щік: власна смуга 1.40–1.56 — щоки рухаються вперед
+       (+z) і трохи вшир, не чіпаючи щелепу й очі. */
+    const cheekFullW = band(y, 1.40, 1.56, 0.05);
+    out[i] = out[i] * (1 + (cheek - 1) * cheekFullW * 0.4);
+    out[i + 2] += (cheek - 1) * cheekFullW * 0.035;
   }
   return out;
 };
@@ -54,7 +60,7 @@ if (typeof module !== "undefined" && module.exports) {
 if (typeof window !== "undefined") {
   window.OrysaApplyFaceShape = (viewer, cfg) => {
     if (!viewer || !viewer.group || !cfg) return;
-    const key = [cfg.face_width, cfg.face_length, cfg.jaw_width]
+    const key = [cfg.face_width, cfg.face_length, cfg.jaw_width, cfg.cheek_full]
       .map((v) => clampMorph(v).toFixed(3)).join("/");
     viewer.group.traverse((o) => {
       const geo = o.geometry;

@@ -678,7 +678,8 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
     "body": [("female", "Жіноче"), ("male", "Чоловіче")],
     "skin_tone": [
         ("#ffe0bd", "Дуже світлий"), ("#f1c27d", "Світлий"), ("#e0ac69", "Середній"),
-        ("#c68642", "Смаглявий"), ("#8d5524", "Темний"), ("#5c3a21", "Дуже темний"),
+        ("#c68642", "Смаглявий"), ("#b87a45", "Середньо-смаглявий"),
+        ("#8d5524", "Темний"), ("#5c3a21", "Дуже темний"), ("#402a18", "Глибокий темний"),
     ],
     "hair_style": [
         ("short", "Коротке"), ("long", "Довге"), ("bun", "Пучок"),
@@ -688,7 +689,8 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
     "hair_color": [
         ("#1a1a1a", "Чорний"), ("#4a2c14", "Каштановий"), ("#8a5a2b", "Русий"),
         ("#d9b36c", "Блонд"), ("#b5522a", "Рудий"), ("#9aa0a6", "Сивий"),
-        ("#3b6fd4", "Синій"), ("#d44a8a", "Рожевий"),
+        ("#3b6fd4", "Синій"), ("#d44a8a", "Рожевий"), ("#e8e0cc", "Платиновий"),
+        ("#6b3fa0", "Фіолетовий"),
     ],
     "top": [
         ("tshirt", "Футболка"), ("hoodie", "Худі"), ("shirt", "Сорочка"),
@@ -775,9 +777,10 @@ DEFAULT_AVATAR = {
     "face_width": 1.0,
     "face_length": 1.0,
     "jaw_width": 1.0,
+    "cheek_full": 1.0,
 }
 
-FACE_PARAMS = ("face_width", "face_length", "jaw_width")
+FACE_PARAMS = ("face_width", "face_length", "jaw_width", "cheek_full")
 
 
 def clamp_face_param(value: object) -> float:
@@ -11331,7 +11334,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'value="{config[field]}"></label>'
             for field, label in (("face_width", "Ширина обличчя"),
                                  ("face_length", "Довжина обличчя"),
-                                 ("jaw_width", "Ширина щелепи")))
+                                 ("jaw_width", "Ширина щелепи"),
+                                 ("cheek_full", "Повнота щік")))
         content = f"""
         <section class="card" id="photo3d-root"
                  data-palettes="{esc(json.dumps(palettes))}"

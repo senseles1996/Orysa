@@ -81,6 +81,9 @@ export async function mountAvatar3D(canvas, opts = {}) {
   scene.environmentIntensity = 0.55;
 
   const face = opts.framing === 'face';
+  // Портрет експонуємо «по обличчю»: крупний план шкіри темніший за
+  // повний зріст за тієї самої експозиції (people-light P0).
+  if (face) renderer.toneMappingExposure = 1.26;
   const camera = new THREE.PerspectiveCamera(face ? 28 : 30, 6 / 7, 0.05, 20);
   if (face) { camera.position.set(0.06, 1.56, 0.98); camera.lookAt(0, 1.5, 0); }
   else { camera.position.set(0, 0.98, 3.45); camera.lookAt(0, 0.88, 0); }
@@ -107,7 +110,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   scene.add(new THREE.HemisphereLight(0xfff1e6, 0x2a2138, 0.5));
   // Catchlight: маленьке тепле джерело перед обличчям — живий блиск
   // у рогівці, головна ознака «живих» очей на фото.
-  const catchlight = new THREE.PointLight(0xfff4e0, 2.2, 4, 2);
+  const catchlight = new THREE.PointLight(0xfff4e0, face ? 2.9 : 2.2, 4, 2);
   catchlight.position.set(0.35, 1.75, 1.1); scene.add(catchlight);
 
   const ground = new THREE.Mesh(new THREE.CircleGeometry(0.85, 48),
@@ -321,6 +324,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
       p.specularColor = new THREE.Color(0xffd9c4);
       if (!p.roughnessMap) p.roughnessMap = makeDetailRoughness();
       p.sheen = 0.35; p.sheenColor = new THREE.Color(0xffb08a);
+      p.envMapIntensity = 0.5;  // менше пластикового відблиску середовища (people-skin P0)
       p.sheenRoughness = 0.6; p.specularIntensity = 0.55; p.ior = 1.4;
       p.emissive = new THREE.Color(0x2a0f08); p.emissiveIntensity = 0.16;
       if (p.normalScale) p.normalScale.multiplyScalar(1.15);
@@ -381,7 +385,9 @@ export async function mountAvatar3D(canvas, opts = {}) {
     } else if (/cloth/i.test(mat.name) || slot !== 'body') {
       p.roughness = 1; p.sheen = 0.25; p.sheenRoughness = 0.65; p.envMapIntensity = 0.35;
       if (!p.roughnessMap) p.roughnessMap = makeDetailRoughness();
-      p.sheenColor = new THREE.Color(0xffffff);
+      // Відблиск тканини тонується її власним кольором (до білого 55%):
+      // чисто білий sheen знебарвлював кольоровий одяг (people-clothing P0).
+      p.sheenColor = mat.color.clone().lerp(new THREE.Color(0xffffff), 0.55);
       if (!p.normalMap) {  // переплетення тканини процедурно
         p.normalMap = makeDetailNormal();
         p.normalScale = new THREE.Vector2(0.22, 0.22);

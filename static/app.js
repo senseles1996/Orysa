@@ -2626,11 +2626,14 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   });
   var ticking = false;
+  var topbar = document.querySelector(".topbar");
   window.addEventListener("scroll", function () {
     if (ticking) return; ticking = true;
     requestAnimationFrame(function () {
       ticking = false;
       btn.classList.toggle("show", window.scrollY > 1400);
+      // iOS feel: хедер ущільнюється на скролі (тінь + глибший блюр).
+      if (topbar) topbar.classList.toggle("scrolled", window.scrollY > 8);
     });
   }, { passive: true });
 })();

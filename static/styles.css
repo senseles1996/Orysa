@@ -2696,3 +2696,44 @@ input,select,textarea{max-width:100%}
   .reaction-bar{max-width:calc(100vw - 24px);flex-wrap:wrap}
   .post-actions{flex-wrap:wrap}
 }
+
+/* 🍏 iOS feel v1 (people-iosfeel P0): справжні пружини linear(),
+   push-паралакс переходів, шити на пружині, типографіка iOS.
+   Пружини згенеровано з фізики затухаючої пружини (response/damping
+   як в UIKit); браузери без linear() просто лишаються на ease-pulse. */
+:root {
+  --spring-gentle: linear(0, .18, .454, .67, .811, .896, .944, .97, .985, .992, .996, .998, .999, .999, 1);
+  --spring-snappy: linear(0, .196, .519, .774, .925, .995, 1.018, 1.019, 1.013, 1.007, 1.003, 1.001, 1);
+  --spring-sheet: linear(0, .19, .493, .732, .88, .957, .991, 1.003, 1.005, 1.004, 1.003, 1.001, 1.001, 1);
+  --fs-large-title: 2.125rem; --fs-title2: 1.375rem;
+}
+/* Типографіка iOS: Large Title / Title2 / Body 17pt, усе в rem —
+   динамічний розмір шрифту користувача зберігається. */
+h1 { font-size: var(--fs-large-title); line-height: 1.21;
+  letter-spacing: -0.022em; font-weight: 700; }
+h2 { font-size: var(--fs-title2); line-height: 1.27;
+  letter-spacing: -0.015em; font-weight: 700; }
+body { font-size: 1.0625rem; line-height: 1.47; }
+/* Push-перехід: новий екран під'їжджає, старий відходить назад
+   з паралаксом і затемненням, як стек навігації iOS. */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) { animation: ios-push-out .38s var(--spring-gentle) both; }
+  ::view-transition-new(root) { animation: ios-push-in .38s var(--spring-gentle) both; }
+  [dir="rtl"] ::view-transition-old(root) { animation-name: ios-push-out-rtl; }
+  [dir="rtl"] ::view-transition-new(root) { animation-name: ios-push-in-rtl; }
+  .sheet { animation: sheet-in .55s var(--spring-sheet) both; }
+  .confirm-sheet[open] { animation: confirm-in .45s var(--spring-snappy) both; }
+}
+@keyframes ios-push-out { to { opacity: .55; transform: translateX(-6%); filter: brightness(.94); } }
+@keyframes ios-push-in { from { opacity: 0; transform: translateX(12%); } }
+@keyframes ios-push-out-rtl { to { opacity: .55; transform: translateX(6%); filter: brightness(.94); } }
+@keyframes ios-push-in-rtl { from { opacity: 0; transform: translateX(-12%); } }
+@keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+/* Хедер на скролі: глибший блюр і тінь (клас ставить app.js). */
+.topbar { transition: box-shadow .25s ease, backdrop-filter .25s ease; }
+.topbar.scrolled { box-shadow: 0 8px 28px rgba(10, 6, 24, .18);
+  backdrop-filter: blur(20px) saturate(1.8);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8); }
+@media (prefers-reduced-motion: reduce) {
+  .topbar { transition: none; }
+}
