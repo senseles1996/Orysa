@@ -87,7 +87,7 @@ def check(port):
         expect(cards).to_have_count(2)
         page.locator(".look-save-panel summary").click()
         expect(page.locator('[data-testid="look-save"]')).to_be_visible()
-        expect(page.locator(".look-save-panel details > p.muted")).to_be_visible()
+        expect(page.locator(".look-save-panel summary + p.muted")).to_be_visible()
         page.locator(".look-save-panel summary").click()
         cards.last.locator("summary").click()
         expect(page.locator('[data-testid="look-publish"]')).to_be_visible()
