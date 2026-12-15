@@ -3828,7 +3828,7 @@ body { font-optical-sizing: auto; }
     background: var(--gradient);
     box-shadow: 0 0 14px color-mix(in srgb, var(--neon) 45%, transparent);
   }
-  :is(.feed-tabs,.world-tabs) a.chip:is(.selected,.chip-active),
+  nav:is(.feed-tabs,.world-tabs) a.chip:is(.selected,.chip-active),
   body.watch-page .watch-tabs a.chip.selected {
     position: relative;
     border-radius: 12px;
@@ -3836,7 +3836,7 @@ body { font-optical-sizing: auto; }
     box-shadow: none;
     color: var(--text);
   }
-  :is(.feed-tabs,.world-tabs) a.chip:is(.selected,.chip-active)::after,
+  nav:is(.feed-tabs,.world-tabs) a.chip:is(.selected,.chip-active)::after,
   body.watch-page .watch-tabs a.chip.selected::after {
     content: "";
     display: block;
@@ -3872,4 +3872,55 @@ body { font-optical-sizing: auto; }
   :root[data-theme="dark"] .live-card .person-photo {
     box-shadow: 0 0 0 2px #cd65ff, 0 0 14px #9d41ef55;
   }
+
+/* =====================================================================
+   Дизайн v30 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   вкладки стрічки стали справжнім сегментованим контролом останньої
+   iOS — одна скляна пігулка-контейнер, активний сегмент — піднята
+   скляна пігулка з мʼякою тінню (замість крапки-підкреслення);
+   перехід сегмента — пружина spring-snappy. Імʼя великого героя —
+   трекінг Large Title (-0.02em), лічильник підписників під ним —
+   табличні цифри (як у системних лічильниках iOS), тож цифра не
+   «стрибає» за шириною. Контейнер вкладок компактніший знизу
+   (sp-2). Лише CSS поверх v29 — розмітка, класи й дані без змін;
+   reduced-motion знімає перехід сегмента, reduced-transparency —
+   скло контейнера, forced-colors позначає активний сегмент
+   системним Highlight замість тіні й скла.
+   ===================================================================== */
+
+/* --- Стрічка: сегментований контроль iOS --- */
+.feed-tabs { gap: 2px; width: fit-content; max-width: 100%;
+  padding: 3px; border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-solid) 72%, transparent);
+  backdrop-filter: blur(14px) saturate(1.6);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: inset 0 0 0 1px var(--border);
+  margin-bottom: var(--sp-2); }
+.feed-tabs a.chip { border-radius: 999px; padding: .4rem .95rem;
+  transition: background .3s var(--spring-snappy),
+    box-shadow .3s var(--spring-snappy), color .2s ease; }
+.feed-tabs a.chip.selected { background: var(--surface-solid);
+  color: var(--text);
+  box-shadow: 0 2px 10px rgba(10,6,20,.22),
+    inset 0 1px 0 var(--gloss-line); }
+.feed-tabs a.chip.selected::after { display: none; }
+
+/* --- Люди: трекінг імені героя й табличні підписники --- */
+.hero-person-photo .person-overlay .author-name { letter-spacing: -.02em; }
+.hero-person-photo .person-overlay .person-sub {
+  font-variant-numeric: tabular-nums; }
+
+/* Доступність і економія: нове v30 вимикається чисто. */
+@media (prefers-reduced-motion: reduce) {
+  .feed-tabs a.chip { transition: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .feed-tabs { background: var(--surface-solid); backdrop-filter: none;
+    -webkit-backdrop-filter: none; }
+}
+@media (forced-colors: active) {
+  .feed-tabs { box-shadow: inset 0 0 0 1px CanvasText; }
+  .feed-tabs a.chip.selected { background: Highlight; color: HighlightText;
+    box-shadow: none; }
 }
