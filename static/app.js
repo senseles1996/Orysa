@@ -1537,7 +1537,7 @@ function initLookStudio() {
     button.type = "button";
     button.textContent = name;
     button.value = hex;
-    if (hex) button.style.setProperty("--look-colour", hex);
+    if (hex) button.style.setProperty("--swatch", hex);
     button.addEventListener("click", () => {
       selected = selected === hex ? "" : hex;
       filter();

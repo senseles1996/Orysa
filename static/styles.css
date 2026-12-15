@@ -5250,7 +5250,7 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
 }
 .look-palette button:not(:first-child)::before {
   content: ""; width: 18px; height: 18px; border-radius: 50%;
-  background: var(--look-colour); border: 1px solid var(--border);
+  background: var(--swatch); border: 1px solid var(--border);
 }
 .look-palette button[aria-pressed="true"] {
   border-color: var(--accent); background: var(--surface-2); font-weight: 700;
