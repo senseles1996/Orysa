@@ -17,6 +17,7 @@
     tooLong: "Межі імпорту — 256 КБ, 4000 символів після перетворення та час до 99:59.",
     rounded: "Час округлено до секунд. Мінімальна тривалість репліки — одна секунда.",
     review: "Перевірте текст і час. Щоб опублікувати зміни, збережіть монтаж.",
+    jump: "Перейти до репліки", outside: "За межами відео",
     preview: "Перегляд субтитрів на оригіналі", time: "Час ",
     clip: "↓ VTT монтажу", original: "↓ VTT оригіналу", emptyClip: "У вибраному фрагменті немає субтитрів.",
     download: "Завантажити субтитри VTT", full: "Для таймкоду бракує місця в полі.",
@@ -43,6 +44,7 @@
     tooLong: "Import limits are 256 KB, 4000 converted characters and a maximum time of 99:59.",
     rounded: "Times rounded to whole seconds. Each cue lasts at least one second.",
     review: "Check the text and timing. Save the edit to publish your changes.",
+    jump: "Jump to caption", outside: "Outside the video",
     preview: "Caption preview on original video", time: "Time ",
     clip: "↓ Edited VTT", original: "↓ Original VTT", emptyClip: "No captions in the selected clip.",
     download: "Download VTT captions", full: "Not enough space for a timestamp.",
@@ -233,6 +235,72 @@
     sync();
   }
 
+  function setupCueList(video, panel) {
+    const menu = document.createElement("details");
+    menu.className = "studio-cues";
+    const summary = document.createElement("summary");
+    const list = document.createElement("div");
+    menu.append(summary, list);
+    panel.append(menu);
+    let cues = [], rows = [], second = -1;
+    function update() {
+      if (!menu.open || menu.hidden) return;
+      // Studio timestamps are whole seconds. Avoid rewriting on every timeupdate.
+      const now = Math.floor(video.currentTime);
+      if (now === second) return;
+      second = now;
+      rows.forEach((button, index) => {
+        const cue = cues[index];
+        if (cue.start <= now && now < cue.end) button.setAttribute("aria-current", "time");
+        else button.removeAttribute("aria-current");
+      });
+    }
+    function availability() {
+      rows.forEach((button, index) => {
+        const outside = cues[index].start >= video.duration;
+        button.disabled = outside || !video.controls || !!video.error || video.readyState < 1;
+        button.title = outside ? T.outside : "";
+      });
+    }
+    function render() {
+      if (!menu.open || menu.hidden) return;
+      rows = cues.map(cue => {
+        const button = document.createElement("button");
+        button.type = "button";
+        const time = document.createElement("span");
+        time.textContent = clock(cue.start);
+        const line = document.createElement("span");
+        line.dir = "auto";
+        line.textContent = cue.text;
+        button.append(time, line);
+        button.addEventListener("click", () => {
+          if (!video.controls || button.disabled) return;
+          video.pause();
+          video.currentTime = cue.start;
+          video.scrollIntoView({block: "nearest", behavior: "instant"});
+          update();
+        });
+        return button;
+      });
+      list.replaceChildren(...rows);
+      second = -1;
+      availability();
+      update();
+    }
+    menu.addEventListener("toggle", render);
+    for (const event of ["timeupdate", "seeked"]) video.addEventListener(event, update);
+    for (const event of ["loadedmetadata", "durationchange", "controlschange", "emptied", "error"])
+      video.addEventListener(event, availability);
+    return (next, language) => {
+      cues = next;
+      rows = [];
+      list.replaceChildren();
+      menu.hidden = !cues.length;
+      summary.textContent = T.jump + " · " + language + " (" + cues.length + ")";
+      render();
+    };
+  }
+
   function setupCaptions(video) {
     const form = video.closest(".card")?.querySelector('form[action^="/studio/edit/"]');
     if (!form || !form.elements.captions || !form.elements.captions_en) return;
@@ -244,6 +312,7 @@
     video.removeAttribute("aria-hidden");
     video.setAttribute("aria-label", T.preview);
     panel.append(video);
+    const showCues = setupCueList(video, panel);
     setupTrim(video, form, panel);
     setupCover(video, form, panel);
     const bar = document.createElement("div");
@@ -387,13 +456,20 @@
       tabs.forEach((tab, j) => tab.setAttribute("aria-pressed", String(i === j)));
       const result = captionCues(fields[i].value);
       cues = result.cues;
+      showCues(cues, i ? "EN" : "UA");
       save.disabled = !cues.length;
       syncDownloads();
       note.textContent = video.error ? T.unreadable : (result.ignored ? T.ignored : T.hint);
       if (track) {
         track.mode = "showing";
         while (track.cues.length) track.removeCue(track.cues[0]);
-        for (const c of cues) track.addCue(new VTTCue(c.start, c.end, c.text));
+        // Chromium can retain the previous cue on an exact paused seek.
+        // Separate adjacent preview cues by 1 ms without changing either VTT export.
+        const starts = new Set(cues.map(c => c.start));
+        for (const c of cues) {
+          const end = starts.has(c.end) ? c.end - .001 : c.end;
+          track.addCue(new VTTCue(c.start, end, c.text));
+        }
       }
     }
     function sync() {
