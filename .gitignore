@@ -13,3 +13,7 @@ uploads/
 __pycache__/
 *.pyc
 backups/
+
+# Генеровано scripts/decode_assets.py з assets-b64/
+static/icon-*.png
+static/models/

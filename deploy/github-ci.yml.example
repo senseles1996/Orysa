@@ -1,0 +1,29 @@
+# Скопіюйте як .github/workflows/ci.yml (застосунок Railway не має права
+# створювати workflow-файли, тому це робить власник репозиторію вручну).
+# Тести — на кожен PR і push; публікація образу в docker.yml лише після зелених тестів.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: sh scripts/ci.sh
+  monitor:
+    # Щогодини перевіряє прод і стейджинг (задайте змінні репозиторію).
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ORYSA_BASE_URL=${{ vars.ORYSA_PROD_URL }} python3 scripts/monitor.py
+# Для щогодинного моніторингу додайте в `on:`  schedule: [{cron: "17 * * * *"}]
+# У docker.yml додайте `needs: test` до job build (або перенесіть кроки в ci.yml).
