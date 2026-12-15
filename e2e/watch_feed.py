@@ -13,14 +13,13 @@ URL = "https://orysa.test/watch"
 def feed(first, next_page):
     slides = "".join(f"""
       <section class="slide" id="slide-{i}">
-        <video muted loop playsinline preload="none" data-autoplay-video
+        <video class="post-image post-video" muted loop playsinline preload="none" data-autoplay-video
                src="/clip.mp4" data-speed="1.5" data-trim-start="2" data-trim-end="16"></video>
         <div class="slide-info">Відео {i}</div>
       </section>""" for i in range(first, first + 4))
     return f"""<!doctype html><html lang="uk"><meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <link href="/styles.css" rel="stylesheet"><script defer src="/app.js"></script>
-      <style>.slide video {{width:100%;height:100%;object-fit:cover}}</style>
       <body class="watch-page"><div class="watch-feed">{slides}</div>
       <nav class="pager"><a data-infinite-next href="/watch?page={next_page}">Далі</a></nav>
       </body></html>"""
@@ -59,6 +58,11 @@ def check(browser, clip, save_data=False):
     page.goto(URL)
     rail = page.locator(".watch-feed")
     first = page.locator("#slide-1 video")
+    assert first.evaluate("""v => {
+        const r = v.getBoundingClientRect();
+        return r.x === 0 && r.y === 0 && r.width === innerWidth && r.height === innerHeight &&
+          getComputedStyle(v).borderRadius === '0px';
+    }""")
     if not save_data:
         expect(first).to_have_js_property("paused", False)
     rail.evaluate("el=>el.scrollTo({top:el.clientHeight,behavior:'instant'})")

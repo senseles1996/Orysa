@@ -71,6 +71,11 @@ def check(tmp, port):
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 844})
             assert post.evaluate("p => p.scrollWidth <= p.clientWidth + 1")
+            assert photo.evaluate("""el => {
+                const r = el.getBoundingClientRect();
+                return Math.abs(r.left) < 1 && Math.abs(r.right - innerWidth) < 1 &&
+                    getComputedStyle(el).borderRadius === '0px';
+            }"""), width
             assert post.locator(".post-meta").bounding_box()["width"] > 120
             assert post.locator(".feed-owner > div").bounding_box()["width"] >= post.bounding_box()["width"] - 40
         page.set_viewport_size({"width":390,"height":844})
@@ -89,6 +94,27 @@ def check(tmp, port):
         page.keyboard.press("Escape")
         expect(photo).to_be_focused()
         assert page.evaluate("Math.abs(scrollY - window.photoTapY) < 2")
+        page.goto(url + "/watch")
+        like = page.locator(".slide-rail [data-like]").first
+        for width, height in ((320, 640), (390, 844), (844, 390)):
+            page.set_viewport_size({"width":width, "height":height})
+            expect(like).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            assert page.evaluate("""() => {
+                const media = document.querySelector('.slide img.post-image').getBoundingClientRect();
+                const tabs = document.querySelector('.watch-tabs');
+                return media.width === innerWidth && media.height === innerHeight &&
+                    tabs.scrollWidth <= tabs.clientWidth + 1 &&
+                    [...document.querySelectorAll('.slide:first-child .rail-btn, .watch-tabs a')].every(a => {
+                        const r = a.getBoundingClientRect();
+                        return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
+                           r.top >= 0 && r.bottom <= innerHeight &&
+                           a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+                    });
+            }"""), width
+        like.tap()
+        expect(like).to_have_attribute("aria-pressed", "true")
+        like.tap()
+        expect(like).to_have_attribute("aria-pressed", "false")
         assert not errors, errors
         browser.close()
 
