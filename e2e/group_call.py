@@ -50,6 +50,8 @@ def check_call(port):
         canvas = page.locator(".group-call-avatar canvas.poster-ready")
         canvas.wait_for(timeout=90000)
         assert page.evaluate("streams[0].getVideoTracks().length") == 0
+        camera = page.locator("#group-call-camera")
+        expect(camera).to_be_hidden()
         expect(page.locator("#group-call-status")).to_contain_text("mesh")
         expect(page.locator('[data-group-call-mode="audio"]')).to_be_hidden()
         for width in (390, 320):
@@ -62,11 +64,42 @@ def check_call(port):
             page.locator("#group-call-leave").click()
         expect(page.locator(".group-call-tile")).to_have_count(0)
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
+        page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         page.goto(path)
         page.locator('[data-group-call-mode="video"]').click()
         preview = page.locator("video.self-preview")
         expect(preview).to_be_visible(timeout=15000)
         assert preview.evaluate("v => v.muted && v.srcObject === streams[0]")
+        expect(camera).to_be_visible()
+        camera.click()
+        expect(preview).to_be_hidden()
+        assert page.evaluate("!streams[0].getVideoTracks()[0].enabled && streams[0].getAudioTracks()[0].enabled")
+        mute = page.locator("#group-call-mute")
+        blocked = []
+        page.route("**/group-calls/*/mute", lambda route: blocked.append(route))
+        with page.expect_request(lambda r: r.url.endswith("/mute")):
+            mute.click()
+        assert page.evaluate("!streams[0].getAudioTracks()[0].enabled")
+        expect(mute).to_be_disabled()
+        expect(page.locator(".group-call-meta .muted").first).to_contain_text("Відео на паузі")
+        blocked.pop().abort()
+        expect(mute).to_be_enabled()
+        # A stale unmuted poll must not reopen either local device.
+        with page.expect_response(lambda r: r.request.method == "GET" and
+                                  r.url.split("/")[-1].isdigit() and "/group-calls/" in r.url):
+            pass
+        assert page.evaluate("streams[0].getTracks().every(t=>!t.enabled)")
+        expect(preview).to_be_hidden()
+        page.unroute("**/group-calls/*/mute")
+        mute.click()
+        expect(mute).to_contain_text("Вимкнути")
+        assert page.evaluate("streams[0].getAudioTracks()[0].enabled")
+        camera.click()
+        expect(preview).to_be_visible()
+        assert page.evaluate("streams.length === 1 && streams[0].getVideoTracks()[0].enabled")
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width": width, "height": 720})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate("window.dispatchEvent(new Event('pagehide'))")
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
         expect(page.locator(".group-call-tile")).to_have_count(0)
