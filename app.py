@@ -1599,6 +1599,7 @@ CREATE TABLE IF NOT EXISTS reports (
     priority INTEGER NOT NULL DEFAULT 10,
     reason TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+    snapshot TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     resolved_at TEXT
 );
@@ -2496,6 +2497,11 @@ def init_db(db_path: str) -> None:
             conn.commit()
         report_columns = {row["name"] for row in conn.execute(
             "PRAGMA table_info(reports)")}
+        if "snapshot" not in report_columns:
+            conn.execute(
+                "ALTER TABLE reports ADD COLUMN snapshot"
+                " TEXT NOT NULL DEFAULT ''")
+            conn.commit()
         if "category" not in report_columns:
             conn.execute(
                 "ALTER TABLE reports ADD COLUMN category"
@@ -2883,10 +2889,28 @@ def strip_bidi(text: str) -> str:
     return text.translate(BIDI_CONTROLS)
 
 
+QUARANTINE_TTL_DAYS = 90
+
+
+def erase_media_family(upload_dir: str, image_name: str | None) -> None:
+    """Стирає все сімейство медіа: оригінал + похідні + HLS-каталог."""
+    if not image_name or not MEDIA_NAME_RE.fullmatch(image_name):
+        return
+    upload = Path(upload_dir)
+    stem = image_name[:32]
+    (upload / image_name).unlink(missing_ok=True)
+    for suffix in ("-270p.mp4", "-480p.mp4", "-720p.mp4",
+                   "-av1.webm", ".poster.jpg"):
+        (upload / f"{stem}{suffix}").unlink(missing_ok=True)
+    hls_dir = upload / f"{stem}-hls"
+    if hls_dir.is_dir():
+        shutil.rmtree(hls_dir, ignore_errors=True)
+
+
 def cleanup_expired(db_path: str, upload_dir: str) -> dict:
     """Прибирає прострочене: історії (+файли), сесії, токени, сигнали."""
     counts = {"stories": 0, "sessions": 0, "auth_tokens": 0,
-              "signals": 0, "impressions": 0}
+              "signals": 0, "impressions": 0, "quarantine": 0}
     now = now_iso()
     with connect(db_path) as conn:
         expired = conn.execute(
@@ -2896,10 +2920,9 @@ def cleanup_expired(db_path: str, upload_dir: str) -> dict:
             for story in expired:
                 conn.execute("DELETE FROM stories WHERE id = ?",
                              (story["id"],))
-                if story["image_name"] and MEDIA_NAME_RE.fullmatch(
-                        story["image_name"]):
-                    (Path(upload_dir) / story["image_name"]).unlink(
-                        missing_ok=True)
+                # Те саме сімейне стирання, що й ручне видалення:
+                # похідні відео-історій не лишаються сиротами.
+                erase_media_family(upload_dir, story["image_name"])
             counts["stories"] = len(expired)
             counts["sessions"] = conn.execute(
                 "DELETE FROM sessions WHERE expires_at <= ?",
@@ -2922,6 +2945,19 @@ def cleanup_expired(db_path: str, upload_dir: str) -> dict:
                 "DELETE FROM post_impressions WHERE created_at < ?",
                 (impression_cutoff,)).rowcount
             scrub_mail_tokens(conn)
+    # TTL карантину доказів: старіші за 90 днів файли стираються
+    # (обидві історичні локації), щоб докази не жили вічно.
+    cutoff = time.time() - QUARANTINE_TTL_DAYS * 86400
+    for qdir in (Path(upload_dir) / "quarantine",
+                 Path(upload_dir).parent / "quarantine-evidence"):
+        if qdir.is_dir():
+            for f in qdir.iterdir():
+                try:
+                    if f.is_file() and f.stat().st_mtime < cutoff:
+                        f.unlink()
+                        counts["quarantine"] += 1
+                except OSError:
+                    pass
     return counts
 
 
@@ -5019,6 +5055,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                       Надіслати</button>
                   </form>
                 </details>"""
+            report_form = ""
+            if viewer is not None and viewer["id"] != r["author_id"]:
+                report_form = self._report_form(
+                    viewer, "comment", r["id"], "Поскаржитися на коментар")
             return (
                 f'<div class="comment" data-depth="{depth}"><div class="comment-body">'
                 f'<a class="author-name" href="/profile/{quote(r["username"])}">'
@@ -5026,7 +5066,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<span class="muted">@{esc(r["username"])} · '
                 f'{esc(format_datetime(r["created_at"]))}</span>'
                 f'<p dir="auto">{linkify_hashtags(r["body"])}</p>'
-                f'{reply_form}</div></div>')
+                f'{reply_form}{report_form}</div></div>')
         roots = [r for r in rows if not r["parent_id"]]
         replies: dict[int, list] = {}
         for r in rows:
@@ -5498,6 +5538,26 @@ class SocialHandler(BaseHTTPRequestHandler):
                   <button type="submit" class="btn btn-secondary">{self._tr("send_report", viewer)}</button>
                 </form>
               </div>
+            </details>"""
+
+    def _report_form(self, viewer, target_type: str, target_id: int,
+                     label: str = "Поскаржитися") -> str:
+        """Форма скарги з категорією для будь-якого типу контенту."""
+        if viewer is None:
+            return ""
+        options = "".join(
+            f'<option value="{code}">{text}</option>'
+            for code, (text, _pr) in REPORT_CATEGORIES.items())
+        return f"""
+            <details class="post-menu"><summary>{icon("shield")} {esc(label)}</summary>
+              <form method="post" action="/report/{target_type}/{target_id}" class="form">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <select name="category" aria-label="Категорія скарги">{options}</select>
+                <input type="text" name="reason" maxlength="300" required
+                       placeholder="{self._tr("report_reason", viewer)}"
+                       aria-label="{self._tr("report_reason", viewer)}">
+                <button type="submit" class="btn btn-secondary">{self._tr("send_report", viewer)}</button>
+              </form>
             </details>"""
 
     def _report_controls(self, viewer: sqlite3.Row | None,
@@ -6215,6 +6275,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " WHERE substr(s.image_name, 1, 32) = ? LIMIT 1",
                     (stem,)).fetchone()
             owner = post or story
+            media_sensitive = bool(owner is not None and (
+                owner["age_band"] != "18+" or owner["is_private"]
+                or owner["audience"] == "close"))
             if owner is None:
                 # Orphan-файл без батьківського допису/історії
                 # (видалений контент, голосове, фото продукту):
@@ -6283,7 +6346,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         # private, не public: серед медіа є голосові DM, історії й
         # дописи близьких друзів — спільні проксі не мають їх зберігати.
         # Браузер власника кешує так само довго (immutable).
-        headers = [("Cache-Control", "private, max-age=31536000, immutable"),
+        media_cache = ("private, no-store" if media_sensitive else
+                       "private, max-age=31536000, immutable")
+        headers = [("Cache-Control", media_cache),
                    ("Content-Disposition", "inline"),
                    ("Accept-Ranges", "bytes")]
         range_header = self.headers.get("Range") or ""
@@ -7176,7 +7241,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             sql = ("(u.id = ? OR (u.is_private = 0 AND u.age_band = '18+')"
                    " AND ? >= 0 AND ? >= 0)")
-        return sql, (vid, vid, vid)
+        # Блок — межа на всіх поверхнях людей (ігри/учасники/пошук):
+        # заблокований в обидва боки не бачить і не бачиться.
+        sql += (" AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                " (b.blocker_id = ? AND b.blocked_id = u.id)"
+                " OR (b.blocker_id = u.id AND b.blocked_id = ?))")
+        return sql, (vid, vid, vid, vid, vid)
 
     def api_username_available(self) -> None:
         """Жива перевірка імені при реєстрації: вільне/зайняте/зарезервоване
@@ -8338,6 +8408,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 </div>
               </form>
             </section>"""
+        report_group = ""
+        if viewer is not None and group["owner_id"] != viewer["id"]:
+            report_group = self._report_form(
+                viewer, "group", group["id"], "Поскаржитися на спільноту")
         member_items = "".join(
             f'<div class="person">{self._mini_avatar(m, "avatar-mini-sm")}'
             f'<div class="person-meta"><a class="author-name" '
@@ -8585,6 +8659,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         <section class="card">
           <h2>{self._p('Учасники')}</h2>
           <div class="people-list">{member_items}</div>
+          {report_group}
         </section>"""
         self._send_html(self._page(group["name"], content, viewer))
 
@@ -9474,6 +9549,110 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._back("/moderation")
 
+    def _report_target(self, conn, reporter, target_type: str,
+                       target_id: int):
+        """Ціль скарги, видима саме скаржнику, або None.
+
+        Однаковий None для неіснуючих і невидимих цілей прибирає
+        оракул існування (чужий DM, приватна історія, закрита група);
+        автор і знімок вмісту потрібні черзі модерації для санкцій."""
+        rid = reporter["id"]
+        blocked = lambda other: self._block_between(conn, rid, other)
+        if target_type == "user":
+            row = conn.execute(
+                "SELECT id AS author_id, username AS author_name,"
+                " bio AS snippet, NULL AS media_name FROM users"
+                " WHERE id = ?", (target_id,)).fetchone()
+            return dict(row) if row else None
+        if target_type == "post":
+            if self._post_visible(conn, rid, target_id) is None:
+                return None
+            row = conn.execute(
+                "SELECT p.author_id, u.username AS author_name,"
+                " p.body AS snippet, p.image_name AS media_name"
+                " FROM posts p JOIN users u ON u.id = p.author_id"
+                " WHERE p.id = ?", (target_id,)).fetchone()
+            return dict(row) if row else None
+        if target_type == "comment":
+            row = conn.execute(
+                "SELECT c.author_id, c.post_id, u.username AS author_name,"
+                " c.body AS snippet, NULL AS media_name FROM comments c"
+                " JOIN users u ON u.id = c.author_id WHERE c.id = ?",
+                (target_id,)).fetchone()
+            if row is None or blocked(row["author_id"]):
+                return None
+            if self._post_visible(conn, rid, row["post_id"]) is None:
+                return None
+            return dict(row)
+        if target_type == "message":
+            row = conn.execute(
+                "SELECT m.sender_id AS author_id,"
+                " u.username AS author_name, m.body AS snippet,"
+                " m.voice_name AS media_name FROM messages m"
+                " JOIN users u ON u.id = m.sender_id"
+                " WHERE m.id = ? AND m.recipient_id = ?",
+                (target_id, rid)).fetchone()
+            return dict(row) if row else None
+        if target_type == "story":
+            row = conn.execute(
+                "SELECT s.user_id AS author_id,"
+                " u.username AS author_name, s.body AS snippet,"
+                " s.image_name AS media_name, s.audience,"
+                " s.expires_at, u.is_private, u.age_band"
+                " FROM stories s JOIN users u ON u.id = s.user_id"
+                " WHERE s.id = ?", (target_id,)).fetchone()
+            if row is None or row["expires_at"] <= now_iso():
+                return None
+            if blocked(row["author_id"]):
+                return None
+            if row["is_private"] and not conn.execute(
+                    "SELECT 1 FROM follows WHERE follower_id = ?"
+                    " AND following_id = ?",
+                    (rid, row["author_id"])).fetchone():
+                return None
+            if (row["age_band"] == "18+") != (reporter["age_band"] == "18+") \
+                    and not self._mutual_follow(conn, rid, row["author_id"]):
+                return None
+            if row["audience"] == "close" and not conn.execute(
+                    "SELECT 1 FROM close_friends WHERE owner_id = ?"
+                    " AND friend_id = ?",
+                    (row["author_id"], rid)).fetchone():
+                return None
+            return dict(row)
+        if target_type == "group":
+            row = conn.execute(
+                "SELECT g.owner_id AS author_id,"
+                " u.username AS author_name,"
+                " (g.name || ': ' || g.description) AS snippet,"
+                " NULL AS media_name, g.privacy FROM groups g"
+                " JOIN users u ON u.id = g.owner_id WHERE g.id = ?",
+                (target_id,)).fetchone()
+            if row is None or blocked(row["author_id"]):
+                return None
+            if row["privacy"] == "private" and not conn.execute(
+                    "SELECT 1 FROM group_members WHERE group_id = ?"
+                    " AND user_id = ?", (target_id, rid)).fetchone():
+                return None
+            return dict(row)
+        if target_type == "live":
+            row = conn.execute(
+                "SELECT l.host_id AS author_id,"
+                " u.username AS author_name, l.title AS snippet,"
+                " NULL AS media_name, u.is_private, u.age_band"
+                " FROM live_sessions l JOIN users u ON u.id = l.host_id"
+                " WHERE l.id = ?", (target_id,)).fetchone()
+            if row is None or blocked(row["author_id"]):
+                return None
+            if row["age_band"] != "18+" or reporter["age_band"] != "18+":
+                return None
+            if row["is_private"] and not conn.execute(
+                    "SELECT 1 FROM follows WHERE follower_id = ?"
+                    " AND following_id = ?",
+                    (rid, row["author_id"])).fetchone():
+                return None
+            return dict(row)
+        return None
+
     def action_report(self, target_type: str, target_id: int) -> None:
         ctx = self._authed_write()
         if ctx is None:
@@ -9489,36 +9668,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Невідомий тип скарги.",
                                HTTPStatus.BAD_REQUEST)
-        if target_type == "post":
-            exists = conn.execute("SELECT author_id FROM posts WHERE id = ?",
-                                  (target_id,)).fetchone()
-            if exists is None:
-                conn.close()
-                return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
-            if exists["author_id"] == user["id"]:
-                conn.close()
-                return self._error("Не можна скаржитися на власний допис.",
-                                   HTTPStatus.BAD_REQUEST)
-        elif target_type == "user":
-            if target_id == user["id"]:
-                conn.close()
-                return self._error("Не можна скаржитися на себе.",
-                                   HTTPStatus.BAD_REQUEST)
-            exists = conn.execute("SELECT id FROM users WHERE id = ?",
-                                  (target_id,)).fetchone()
-            if exists is None:
-                conn.close()
-                return self._error("Користувача не знайдено.", HTTPStatus.NOT_FOUND)
-        else:
-            table = {"comment": "comments", "message": "messages",
-                     "story": "stories", "group": "groups",
-                     "live": "live_sessions"}[target_type]
-            exists = conn.execute(
-                f"SELECT id FROM {table} WHERE id = ?", (target_id,)).fetchone()
-            if exists is None:
-                conn.close()
-                return self._error("Об'єкт скарги не знайдено.",
-                                   HTTPStatus.NOT_FOUND)
+        target = self._report_target(conn, user, target_type, target_id)
+        if target is None:
+            conn.close()
+            return self._error("Об'єкт скарги не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        if target["author_id"] == user["id"]:
+            conn.close()
+            return self._error("Не можна скаржитися на власний вміст.",
+                               HTTPStatus.BAD_REQUEST)
+        snapshot = json.dumps({
+            "author_id": target["author_id"],
+            "author_name": target["author_name"],
+            "snippet": (target["snippet"] or "")[:300],
+            "media_name": target["media_name"],
+        }, ensure_ascii=False)
         # Одна відкрита скарга від користувача на ціль — без спаму черги.
         duplicate = conn.execute(
             "SELECT 1 FROM reports WHERE reporter_id = ? AND target_type = ?"
@@ -9543,10 +9707,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         with conn:
             conn.execute(
                 "INSERT INTO reports (reporter_id, target_type, target_id,"
-                " category, priority, reason, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " category, priority, reason, snapshot, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (user["id"], target_type, target_id, category,
-                 REPORT_CATEGORIES[category][1], reason, now_iso()))
+                 REPORT_CATEGORIES[category][1], reason, snapshot,
+                 now_iso()))
             self._provisional_hold(conn, target_type, target_id, category)
             record_event(conn, user["id"], "report_filed",
                          {"category": category, "target": target_type})
@@ -9592,12 +9757,27 @@ class SocialHandler(BaseHTTPRequestHandler):
                 SELECT r.*, u.username AS reporter_name,
                        p.body AS post_body, p.author_id AS post_author_id,
                        pu.username AS post_author_name,
-                       tu.username AS target_user_name
+                       tu.username AS target_user_name,
+                       co.body AS comment_body, cu.username AS comment_author_name,
+                       me.body AS message_body, mu.username AS message_author_name,
+                       st.body AS story_body, su.username AS story_author_name,
+                       gr.name AS group_name, gu.username AS group_owner_name,
+                       lv.title AS live_title, lu.username AS live_host_name
                 FROM reports r
                 JOIN users u ON u.id = r.reporter_id
                 LEFT JOIN posts p ON r.target_type = 'post' AND p.id = r.target_id
                 LEFT JOIN users pu ON pu.id = p.author_id
                 LEFT JOIN users tu ON r.target_type = 'user' AND tu.id = r.target_id
+                LEFT JOIN comments co ON r.target_type = 'comment' AND co.id = r.target_id
+                LEFT JOIN users cu ON cu.id = co.author_id
+                LEFT JOIN messages me ON r.target_type = 'message' AND me.id = r.target_id
+                LEFT JOIN users mu ON mu.id = me.sender_id
+                LEFT JOIN stories st ON r.target_type = 'story' AND st.id = r.target_id
+                LEFT JOIN users su ON su.id = st.user_id
+                LEFT JOIN groups gr ON r.target_type = 'group' AND gr.id = r.target_id
+                LEFT JOIN users gu ON gu.id = gr.owner_id
+                LEFT JOIN live_sessions lv ON r.target_type = 'live' AND lv.id = r.target_id
+                LEFT JOIN users lu ON lu.id = lv.host_id
                 WHERE r.status = 'open'
                 ORDER BY r.priority DESC,
                          (SELECT COUNT(*) FROM reports r2
@@ -9606,20 +9786,44 @@ class SocialHandler(BaseHTTPRequestHandler):
                             AND r2.status = 'open') DESC,
                          r.id ASC LIMIT 100
                 """).fetchall()
+        type_labels = {"post": "допис", "user": "користувач",
+                       "comment": "коментар", "message": "повідомлення",
+                       "story": "історія", "group": "спільнота",
+                       "live": "ефір"}
         items = []
         for report in reports:
-            if report["target_type"] == "post":
-                target = (f'допис @{esc(report["post_author_name"] or "?")}: '
-                          f'«{esc((report["post_body"] or "[видалено]")[:200])}»')
+            live_fields = {
+                "post": (report["post_author_name"], report["post_body"]),
+                "user": (report["target_user_name"], ""),
+                "comment": (report["comment_author_name"],
+                            report["comment_body"]),
+                "message": (report["message_author_name"],
+                            report["message_body"]),
+                "story": (report["story_author_name"], report["story_body"]),
+                "group": (report["group_owner_name"], report["group_name"]),
+                "live": (report["live_host_name"], report["live_title"]),
+            }
+            author_name, snippet = live_fields.get(
+                report["target_type"], (None, None))
+            if not snippet and report["snapshot"]:
+                try:
+                    snap = json.loads(report["snapshot"])
+                    author_name = author_name or snap.get("author_name")
+                    snippet = snap.get("snippet") or ""
+                except (ValueError, TypeError):
+                    pass
+            target = (f'{type_labels.get(report["target_type"], report["target_type"])} '
+                      f'@{esc(author_name or "?")}: '
+                      f'«{esc((snippet or "[вміст недоступний]")[:200])}»')
+            if report["target_type"] == "user":
+                delete_btn = ""
+            else:
                 delete_btn = f"""
                 <form method="post" action="/moderation/reports/{report["id"]}/delete-post"
-                      class="inline-form" data-confirm="Видалити допис і закрити скаргу?">
+                      class="inline-form" data-confirm="Видалити вміст і закрити скаргу?">
                   <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-                  <button type="submit" class="btn btn-secondary">{self._p('Видалити допис')}</button>
+                  <button type="submit" class="btn btn-secondary">{self._p('Видалити вміст')}</button>
                 </form>"""
-            else:
-                target = f'користувач @{esc(report["target_user_name"] or "?")}'
-                delete_btn = ""
             items.append(f"""
             <section class="card">
               <p><strong>Скарга #{report["id"]}</strong> від
@@ -9694,24 +9898,100 @@ class SocialHandler(BaseHTTPRequestHandler):
         if report is None:
             conn.close()
             return self._error("Скаргу не знайдено.", HTTPStatus.NOT_FOUND)
-        # Цільовий користувач санкцій
+        # Цільовий користувач санкцій — для кожного типу скарги
+        # (message→sender, story→user, group→owner, live→host);
+        # якщо вміст уже зник, автора беремо зі знімка скарги.
         target_user_id = None
         post_row = None
+        content_row = None
         if report["target_type"] == "post":
             post_row = conn.execute(
                 "SELECT * FROM posts WHERE id = ?",
                 (report["target_id"],)).fetchone()
+            content_row = post_row
             target_user_id = post_row["author_id"] if post_row else None
         elif report["target_type"] == "user":
             target_user_id = report["target_id"]
         elif report["target_type"] == "comment":
-            row = conn.execute(
-                "SELECT author_id FROM comments WHERE id = ?",
+            content_row = conn.execute(
+                "SELECT * FROM comments WHERE id = ?",
                 (report["target_id"],)).fetchone()
-            target_user_id = row["author_id"] if row else None
+            target_user_id = (content_row["author_id"]
+                              if content_row else None)
+        elif report["target_type"] == "message":
+            content_row = conn.execute(
+                "SELECT * FROM messages WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["sender_id"]
+                              if content_row else None)
+        elif report["target_type"] == "story":
+            content_row = conn.execute(
+                "SELECT * FROM stories WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["user_id"]
+                              if content_row else None)
+        elif report["target_type"] == "group":
+            content_row = conn.execute(
+                "SELECT * FROM groups WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["owner_id"]
+                              if content_row else None)
+        elif report["target_type"] == "live":
+            content_row = conn.execute(
+                "SELECT * FROM live_sessions WHERE id = ?",
+                (report["target_id"],)).fetchone()
+            target_user_id = (content_row["host_id"]
+                              if content_row else None)
+        if target_user_id is None and report["snapshot"]:
+            try:
+                target_user_id = json.loads(
+                    report["snapshot"]).get("author_id")
+            except (ValueError, TypeError, AttributeError):
+                pass
         image_name = post_row["image_name"] if post_row else None
+        extra_media: list = []
+        if report["target_type"] == "story" and content_row:
+            extra_media.append(content_row["image_name"])
+        if report["target_type"] == "message" and content_row:
+            extra_media.append(content_row["voice_name"])
         now = datetime.now(timezone.utc)
         with conn:
+            if action == "delete-post" and content_row is not None \
+                    and report["target_type"] != "post":
+                snap_body = ""
+                if report["target_type"] == "comment":
+                    snap_body = content_row["body"]
+                    conn.execute("DELETE FROM comments WHERE id = ?",
+                                 (report["target_id"],))
+                elif report["target_type"] == "message":
+                    snap_body = content_row["body"]
+                    conn.execute("DELETE FROM messages WHERE id = ?",
+                                 (report["target_id"],))
+                elif report["target_type"] == "story":
+                    snap_body = content_row["body"]
+                    conn.execute("DELETE FROM stories WHERE id = ?",
+                                 (report["target_id"],))
+                elif report["target_type"] == "group":
+                    snap_body = content_row["name"]
+                    conn.execute("DELETE FROM groups WHERE id = ?",
+                                 (report["target_id"],))
+                elif report["target_type"] == "live":
+                    snap_body = content_row["title"]
+                    conn.execute(
+                        "UPDATE live_sessions SET ended_at = ?"
+                        " WHERE id = ? AND ended_at IS NULL",
+                        (now_iso(), report["target_id"]))
+                conn.execute(
+                    "INSERT INTO moderation_evidence (report_id,"
+                    " target_type, target_id, snapshot, media_name,"
+                    " created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (report_id, report["target_type"],
+                     report["target_id"],
+                     json.dumps({"body": snap_body,
+                                 "author_id": target_user_id,
+                                 "category": report["category"]},
+                                ensure_ascii=False),
+                     extra_media[0] if extra_media else None, now_iso()))
             if action == "delete-post" and post_row is not None:
                 # Карантин доказів: знімок і медіа зберігаються для
                 # апеляцій/правоохоронців, публічно вміст зникає.
@@ -9730,7 +10010,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                      now_iso()))
                 if image_name:
                     source = Path(self.upload_dir) / image_name
-                    quarantine = Path(self.upload_dir) / "quarantine"
+                    quarantine = (Path(self.upload_dir).parent
+                                  / "quarantine-evidence")
                     quarantine.mkdir(parents=True, exist_ok=True)
                     if source.is_file():
                         (quarantine / image_name).write_bytes(
@@ -9781,6 +10062,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn.close()
         if action == "delete-post":
             self._remove_media_file(image_name)
+            for extra in extra_media:
+                self._remove_media_file(extra)
         if self._wants_json():
             self._send_json({"ok": True})
         else:
@@ -12365,6 +12648,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                        u.display_name AS actor_name, u.avatar_config
                 FROM notifications n JOIN users u ON u.id = n.actor_id
                 WHERE n.user_id = ?
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id = n.user_id AND b.blocked_id = n.actor_id)
+                      OR (b.blocker_id = n.actor_id
+                          AND b.blocked_id = n.user_id))
                 ORDER BY n.id DESC LIMIT 100
                 """,
                 (viewer["id"],)).fetchall()
@@ -12685,7 +12972,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
                     <button type="submit" aria-label="Закріпити повідомлення">{'Відкріпити' if message["pinned"] else 'Закріпити'}</button>
                   </form>
-                  {f'<form method="post" action="/report/message/{message["id"]}"><input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}"><button type="submit" aria-label="Поскаржитися на повідомлення">Скарга</button></form>' if not mine else ''}
+                  {f'<form method="post" action="/report/message/{message["id"]}"><input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}"><select name="category" aria-label="Категорія скарги">' + ''.join(f'<option value="{code}">{text}</option>' for code, (text, _pr) in REPORT_CATEGORIES.items()) + f'</select><input type="text" name="reason" maxlength="300" required aria-label="Причина скарги"><button type="submit" aria-label="Поскаржитися на повідомлення">Скарга</button></form>' if not mine else ''}
                   <form method="post" action="/messages/{quote(partner["username"])}/{message["id"]}/react">
                     <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
                     <button type="submit" name="emoji" value="❤️" aria-label="Реакція серце">❤️</button>
@@ -14181,15 +14468,29 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " AND p.audience = 'public' AND p.group_id IS NULL"
                 " AND u.is_private = 0 AND u.age_band = '18+'",
                 (post_id,)).fetchone()
+            if row is not None and viewer is not None and conn.execute(
+                    "SELECT 1 FROM blocks b JOIN users au"
+                    " ON au.username = ? WHERE"
+                    " (b.blocker_id = ? AND b.blocked_id = au.id)"
+                    " OR (b.blocker_id = au.id AND b.blocked_id = ?)",
+                    (row["username"], viewer["id"],
+                     viewer["id"])).fetchone():
+                # Заблокований не читає автора і через API (той самий 404).
+                row = None
             collaborators = []
             if row is not None:
+                vid = viewer["id"] if viewer is not None else 0
                 collaborators = conn.execute(
                     "SELECT u.username, u.display_name"
                     " FROM post_collaborators pc"
                     " JOIN users u ON u.id = pc.user_id"
                     " WHERE pc.post_id = ? AND pc.status = 'accepted'"
                     " AND u.is_private = 0 AND u.age_band = '18+'"
-                    " ORDER BY pc.created_at", (post_id,)).fetchall()
+                    " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                    "  (b.blocker_id = ? AND b.blocked_id = u.id)"
+                    "  OR (b.blocker_id = u.id AND b.blocked_id = ?))"
+                    " ORDER BY pc.created_at",
+                    (post_id, vid, vid)).fetchall()
         if row is None:
             return self._problem(HTTPStatus.NOT_FOUND, "not-found",
                                  "Допис не знайдено")
@@ -14498,6 +14799,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " u.display_name AS actor_display_name"
                 " FROM notifications n JOIN users u ON u.id = n.actor_id"
                 " WHERE n.user_id = ? AND (? IS NULL OR n.id < ?)"
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = n.user_id AND b.blocked_id = n.actor_id)"
+                "  OR (b.blocker_id = n.actor_id"
+                "   AND b.blocked_id = n.user_id))"
                 " ORDER BY n.id DESC LIMIT ?",
                 (viewer["id"], before_id, before_id, limit + 1)).fetchall()
         has_more = len(rows) > limit
@@ -15386,6 +15691,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         image_names += [row[0] for row in conn.execute(
             "SELECT image_name FROM stories WHERE user_id = ?"
             " AND image_name IS NOT NULL", (user["id"],)).fetchall()]
+        # Голосові DM і фото продуктів бренду: каскад прибирає рядки,
+        # файли стирати треба явно, інакше лишаються сиротами.
+        image_names += [row[0] for row in conn.execute(
+            "SELECT voice_name FROM messages WHERE sender_id = ?"
+            " AND voice_name IS NOT NULL", (user["id"],)).fetchall()]
+        for (photos_json,) in conn.execute(
+                "SELECT photos_json FROM product_submissions"
+                " WHERE brand_id = ?", (user["id"],)).fetchall():
+            try:
+                for name in json.loads(photos_json or "[]"):
+                    if isinstance(name, str):
+                        image_names.append(name)
+            except (ValueError, TypeError):
+                pass
         with immediate(conn):
             # Чуже ескроу не горить при видаленні продавця: відкриті
             # пропозиції на його лотах повертаються покупцям.
@@ -16438,6 +16757,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               {f'<p class="post-body">{linkify_hashtags(story["body"])}</p>' if story["body"] else ""}
               <p class="muted">{esc(format_datetime(story["created_at"]))}</p>
               {delete}
+              {self._report_form(viewer, "story", story["id"], "Поскаржитися на історію") if viewer is not None and viewer["id"] != author["id"] else ""}
             </article>""")
         if not items:
             items.append('<section class="card empty"><p>Активних історій '
@@ -16989,7 +17309,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             profile = conn.execute(
                 "SELECT * FROM users WHERE username = ? COLLATE NOCASE"
-                " AND is_private = 0", (username,)).fetchone()
+                " AND is_private = 0 AND age_band = '18+'",
+                (username,)).fetchone()
+            if profile is not None and viewer is not None \
+                    and self._block_between(conn, viewer["id"],
+                                            profile["id"]):
+                profile = None
             if profile is None:
                 return self._error("Картку не знайдено.", HTTPStatus.NOT_FOUND)
             items = conn.execute(
@@ -17017,9 +17342,15 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def outfit_card_svg(self, username: str) -> None:
         with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
             profile = conn.execute(
                 "SELECT * FROM users WHERE username = ? COLLATE NOCASE"
-                " AND is_private = 0", (username,)).fetchone()
+                " AND is_private = 0 AND age_band = '18+'",
+                (username,)).fetchone()
+            if profile is not None and viewer is not None \
+                    and self._block_between(conn, viewer["id"],
+                                            profile["id"]):
+                profile = None
         if profile is None:
             return self._error("Картку не знайдено.", HTTPStatus.NOT_FOUND)
         config = avatar_config_of(profile)
@@ -17044,11 +17375,19 @@ class SocialHandler(BaseHTTPRequestHandler):
     def page_ai_characters(self) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
+            vid = viewer["id"] if viewer is not None else 0
             chars = conn.execute(
                 "SELECT u.*, o.username AS owner_username FROM users u"
                 " LEFT JOIN users o ON o.id = u.ai_owner_id"
                 " WHERE u.is_ai = 1 AND u.ai_active = 1"
-                " ORDER BY u.follower_count DESC, u.id DESC LIMIT 50").fetchall()
+                " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
+                "  (b.blocker_id = ? AND b.blocked_id IN (u.id, o.id))"
+                "  OR (b.blocker_id IN (u.id, o.id)"
+                "   AND b.blocked_id = ?))"
+                " ORDER BY u.follower_count DESC, u.id DESC LIMIT 50",
+                (vid, vid)).fetchall()
+            show_owner = (viewer is not None
+                          and viewer["age_band"] == "18+")
             mine = []
             if viewer is not None and not viewer["is_ai"]:
                 mine = conn.execute(
@@ -17059,7 +17398,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<div class="person-meta"><a class="author-name" '
             f'href="/profile/{quote(c["username"])}">{esc(c["display_name"])}</a>'
             f'{self._ai_badge(c)} <span class="muted">@{esc(c["username"])}'
-            f'{" · власник @" + esc(c["owner_username"]) if c["owner_username"] else ""}</span>'
+            f'{" · власник @" + esc(c["owner_username"]) if c["owner_username"] and show_owner else ""}</span>'
             f'<p>{esc(c["ai_disclosure"])}</p></div></div>' for c in chars) or \
             '<p class="muted">ШІ-персонажів поки немає.</p>'
         create = ""
@@ -17379,6 +17718,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<div class="live-chat-item"><strong>{esc(m["display_name"])}</strong> '
             f'{linkify_hashtags(m["body"])}</div>' for m in chat) or (
             '<p class="muted">Чат поки тихий — привітайтеся!</p>')
+        report_live = ""
+        if viewer is not None and viewer["id"] != host["id"]:
+            report_live = self._report_form(
+                viewer, "live", live["id"], "Поскаржитися на ефір")
         chat_form = ""
         if viewer is not None:
             chat_form = f"""
@@ -17404,6 +17747,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <h2>{self._p('Чат ефіру')}</h2>
           <div class="live-chat" aria-live="polite">{chat_items}</div>
           {chat_form}
+            {report_live}
         </section>"""
         self._send_html(self._page(live["title"] or "Ефір", content, viewer))
 
@@ -18990,17 +19334,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         Веб-доступ до orphan закритий, але це не стирання: похідні
         (270/480/720p, AV1, постер, сегменти) не мають лишатися на
         диску й у бекапах після видалення контенту."""
-        if not image_name or not MEDIA_NAME_RE.fullmatch(image_name):
-            return
-        upload = Path(self.upload_dir)
-        stem = image_name[:32]
-        (upload / image_name).unlink(missing_ok=True)
-        for suffix in ("-270p.mp4", "-480p.mp4", "-720p.mp4",
-                       "-av1.webm", ".poster.jpg"):
-            (upload / f"{stem}{suffix}").unlink(missing_ok=True)
-        hls_dir = upload / f"{stem}-hls"
-        if hls_dir.is_dir():
-            shutil.rmtree(hls_dir, ignore_errors=True)
+        erase_media_family(self.upload_dir, image_name)
 
     def _post_visible(self, conn, viewer_id: int, post_id: int):
         """Допис, видимий глядачу, або None (QA P0: дії за id не

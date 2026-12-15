@@ -527,6 +527,8 @@ LABELS_EN: dict[str, str] = {
     "масштаб хвилями: CAC і D7 у межах": "scale in waves: CAC and D7 are within limits",
     "Аватар співрозмовника": "Conversation partner avatar",
     "Категорія скарги": "Report category",
+    "Причина скарги": "Report reason",
+    "Видалити вміст": "Delete content",
     "Сторінки": "Pages",
     "Сторінки стрічки": "Feed pages",
     "Типи результатів": "Result types",

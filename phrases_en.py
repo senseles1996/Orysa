@@ -202,6 +202,17 @@ PHRASES_EN: dict[str, str] = {
     "Не можна скаржитися на себе.": "You cannot report yourself.",
     "Не можна скаржитися на власний допис.":
         "You cannot report your own post.",
+    "Не можна скаржитися на власний вміст.":
+        "You cannot report your own content.",
+    "Об'єкт скарги не знайдено.": "Report target not found.",
+    "Апеляцію має розглянути інший модератор.":
+        "An appeal must be reviewed by another moderator.",
+    "Шаблон не знайдено.": "Template not found.",
+    "Образ не знайдено.": "Look not found.",
+    "Дайте образу назву.": "Give the look a name.",
+    "Вести ефіри можуть лише дорослі.": "Only adults can host live streams.",
+    "Чат ефіру недоступний за віком.":
+        "Live chat is unavailable for your age band.",
     "Підписка на цього користувача недоступна.":
         "Following this user is unavailable.",
     "Отримувача не знайдено.": "Recipient not found.",
