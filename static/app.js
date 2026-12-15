@@ -1295,9 +1295,57 @@ if (watchFeed) {
   });
 }
 
+// Назви беремо з перекладених легенд. Без JS усі поля лишаються на сторінці.
+function setupWardrobe(wardrobe) {
+  const controls = wardrobe.querySelector(".wardrobe-controls");
+  const stage = wardrobe.querySelector(".wardrobe-stage");
+  if (!controls || !stage || wardrobe.querySelector(".wardrobe-picker")) return;
+  const sections = new Map();
+  const pairs = { hair_color: "hair_style", top_color: "top", bottom_color: "bottoms",
+    shoe_color: "shoes", accessory_color: "accessory" };
+  for (const group of controls.querySelectorAll(".wardrobe-group")) {
+    const field = group.querySelector("[data-avatar-field]")?.dataset.avatarField;
+    const key = pairs[field] || field || group;
+    if (!sections.has(key)) sections.set(key, []);
+    sections.get(key).push(group);
+  }
+  if (!sections.size) return;
+  const picker = document.createElement("div");
+  picker.className = "wardrobe-picker";
+  const buttons = new Map();
+  const activate = (key) => {
+    for (const [name, fields] of sections) {
+      fields.forEach(field => { field.hidden = name !== key; });
+      buttons.get(name).setAttribute("aria-pressed", String(name === key));
+    }
+  };
+  for (const [key, fields] of sections) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = fields[0].querySelector("legend").textContent;
+    buttons.set(key, button);
+    button.addEventListener("click", () => {
+      activate(key);
+      button.scrollIntoView({ block: "nearest", inline: "center" });
+    });
+    if (key === "top") picker.prepend(button);
+    else picker.append(button);
+  }
+  controls.prepend(picker);
+  activate(sections.has("top") ? "top" : sections.keys().next().value);
+  const tools = document.createElement("div");
+  tools.className = "wardrobe-exports";
+  for (const element of stage.querySelectorAll(".wardrobe-tools, #look-video-box, #avatar-gltf")) {
+    tools.append(element);
+  }
+  if (tools.childElementCount) wardrobe.append(tools);
+}
+
 function bindWardrobeEditor() {
   if (!editorViewer || !editorConfig || bindWardrobeEditor.bound) return;
   bindWardrobeEditor.bound = true;
+  const wardrobe = document.querySelector(".wardrobe");
+  if (wardrobe) setupWardrobe(wardrobe);
   document.querySelectorAll("[data-avatar-field]").forEach((button) => {
     button.addEventListener("click", () => {
       const status = document.getElementById("avatar-status");
@@ -1519,8 +1567,10 @@ function bindWardrobeEditor() {
       const status = document.getElementById("avatar-status");
       saveButton.disabled = true;
       try {
-        await postJson("/avatar/save", { avatar: editorConfig });
-        if (status) status.textContent = T.avatarSaved;
+        const submitted = { ...editorConfig };
+        await postJson("/avatar/save", { avatar: submitted });
+        const changed = Object.keys(editorConfig).some(key => editorConfig[key] !== submitted[key]);
+        if (status) status.textContent = changed ? T.unsaved : T.avatarSaved;
       } catch (e) {
         if (status) status.textContent = T.saveFailed + e.message;
       } finally {

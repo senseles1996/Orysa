@@ -3178,6 +3178,97 @@ body.watch-page .watch-tabs a.chip.selected {
   .bottom-nav a[aria-current="page"] .bn-icon { transform: none; }
 }
 
+/* Профіль та примірка. Підпис і кнопки залишаються поза 3D-сценою. */
+@media screen {
+  #world-room.profile-head {
+    display: grid; grid-template-columns: minmax(0,1fr); gap: 14px;
+    align-items: center; padding: 12px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 24px; box-shadow: none;
+    scroll-margin-top: calc(var(--topbar-h) + 64px);
+  }
+  #world-room .world-room { margin: 0 auto; padding: 10px;
+    border: 0; border-radius: 18px; box-shadow: none; }
+  #world-room .world-room .avatar-3d { width: min(100%, 32svh, 300px);
+    border: 0; box-shadow: none; animation: none; }
+  #world-room .world-customize { min-height: 44px; padding: .5rem 1rem;
+    max-width: 100%; overflow-wrap: anywhere; box-shadow: none; }
+  #world-room .profile-meta { margin: 0; width: 100%; min-width: 0; padding: 0;
+    background: none; border: 0; box-shadow: none; backdrop-filter: none;
+    -webkit-backdrop-filter: none; overflow-wrap: anywhere; }
+  #world-room .profile-meta h1 { font-size: clamp(1.35rem, 5.5vw, 1.8rem);
+    line-height: 1.2; text-wrap: balance; }
+  #world-room .profile-meta p { margin: .4rem 0; }
+  #world-room .profile-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 0; padding: 12px 0 0; border-top: 1px solid var(--border); }
+  #world-room .profile-stats > span { font-size: .78rem; line-height: 1.4;
+    padding: 0 2px; background: none; border: 0; border-radius: 0; backdrop-filter: none; }
+  #world-room .profile-stats > span + span { border-inline-start: 1px solid var(--border); }
+  #world-room .profile-stats strong { display: block; font-size: 1.1rem; }
+  #world-room .profile-actions { margin: 0; gap: 8px; }
+  #world-room .profile-actions:empty { display: none; }
+  #world-room .profile-actions .btn { padding-inline: 12px; overflow-wrap: anywhere; }
+  .world-head + .world-tabs { mask-image: none; -webkit-mask-image: none;
+    gap: 6px; top: calc(var(--topbar-h) + 8px); }
+  .world-head + .world-tabs a.chip { padding: 6px 12px; border: 0; }
+  .world-head + .world-tabs a.chip:not(.chip-active) { box-shadow: none; background: none; }
+  .wardrobe .avatar-stage, #world-room .avatar-stage { width: 100%; }
+  .wardrobe .wardrobe-stage .avatar-3d { width: min(100%, 31svh, 340px); }
+  .wardrobe .wardrobe-stage .avatar-hint { margin: 4px 0 8px; }
+  .wardrobe { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .wardrobe > .card, .wardrobe .wardrobe-group { min-width: 0; margin: 0; }
+  .wardrobe > .wardrobe-stage { position: static; padding: 12px; border: 0;
+    background: radial-gradient(ellipse at 75% 15%,#69434f,transparent 65%),
+      linear-gradient(155deg,#352950,#191627); border-radius: 22px; }
+  .wardrobe-stage .avatar-3d { background: transparent;
+    border: none; animation: none; box-shadow: none; }
+  .wardrobe-stage .avatar-hint, .wardrobe-stage #avatar-status {
+    color: #eee6ff; font-size: .82rem; margin: 6px 0; }
+  .wardrobe-stage #avatar-status:empty { display: none; }
+  .wardrobe-stage #avatar-save { min-height: 44px; background: #6240c8; box-shadow: none; }
+  .wardrobe > .wardrobe-controls { padding: 12px; border-radius: 20px; }
+  .wardrobe-picker { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px;
+    border-bottom: 1px solid var(--border); scrollbar-width: thin; }
+  .wardrobe-picker button { flex: none; min-height: 44px; border-radius: 14px;
+    font: inherit; font-size: .9rem; font-weight: 600; border: none;
+    background: var(--surface-2); color: var(--text); padding: 6px 12px; cursor: pointer; }
+  .wardrobe-picker button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+  .wardrobe .wardrobe-options { flex-wrap: wrap; gap: 8px; padding: 5px; overflow: visible; }
+  .wardrobe-options .chip[data-avatar-field] { max-width: 100%; white-space: normal;
+    overflow-wrap: anywhere; padding: 6px 12px; border-radius: 12px; box-shadow: none; }
+  .wardrobe .wardrobe-group legend { color: var(--text); margin-bottom: 2px; }
+  .wardrobe-exports { min-width: 0; grid-column: 1/-1; }
+  .wardrobe-exports .wardrobe-tools { margin: 0 0 10px; grid-template-columns: repeat(5,minmax(0,1fr)); }
+  .wardrobe-exports .tool-btn { min-width: 0; overflow-wrap: anywhere; }
+  .wardrobe-exports #avatar-gltf { white-space: normal; }
+}
+@media screen and (max-width: 679px) {
+  #world-room .world-room .avatar-3d { width: min(100%, 25svh, 252px); }
+  .wardrobe .wardrobe-stage .avatar-3d { width: min(100%, 23svh, 246px); }
+  .wardrobe .wardrobe-options { gap: 6px; padding: 4px; }
+  .wardrobe .wardrobe-options .swatch { width: 44px; height: 44px; }
+  .wardrobe .wardrobe-group { padding-block: 2px; }
+  .world-head + .world-tabs a.chip { padding-inline: 9px; font-size: .875rem; }
+  .wardrobe .wardrobe-picker { scrollbar-width: none; }
+}
+@media screen and (max-width: 525px) {
+  .wardrobe-exports .wardrobe-tools { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media screen and (min-width: 680px) {
+  #world-room.profile-head { grid-template-columns: minmax(0, .95fr) minmax(0,1.05fr);
+    gap: 14px 22px; padding: 16px; }
+  #world-room .world-room { grid-row: 1 / 3; }
+  #world-room .profile-meta { align-self: end; }
+  #world-room .profile-actions { align-self: start; }
+  .wardrobe { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+  .wardrobe .wardrobe-stage .avatar-3d { width: min(100%, 48svh); }
+}
+@media screen and (min-width:680px) and (min-height:660px) {
+  .wardrobe > .wardrobe-stage { position: sticky; top: calc(var(--topbar-h) + 16px); }
+}
+@media (forced-colors:active) {
+  .wardrobe-picker button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
+
 /* =====================================================================
    Дизайн v25 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
    трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
