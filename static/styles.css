@@ -3788,7 +3788,7 @@ main.container :is(#world-room, #world-wardrobe, #world-posts):target:not(:focus
   body:has(> .bottom-nav > a[href="/avatar"]):not(.watch-page) .topbar { min-height: calc(66px + env(safe-area-inset-top)); animation: none; }
   body:has(> .bottom-nav > a[href="/avatar"]):not(.watch-page) .bottom-nav {
     display: flex; position: fixed; z-index: 21; top: calc(8px + env(safe-area-inset-top)); bottom: auto;
-    inset-inline: 0; margin-inline: auto; width: min(620px, 100vw - 420px);
+    inset-inline: 0; margin-inline: auto; width: min(620px, 100vw - 420px); transition: none;
     background: none; box-shadow: none; border: 0;
     backdrop-filter: none; -webkit-backdrop-filter: none; }
   body:has(> .bottom-nav > a[href="/avatar"]):not(.watch-page) .bottom-nav a {
@@ -4943,4 +4943,73 @@ html:has(.post-viewer[open]) { overflow: hidden; }
 .conversation .bubble-row[tabindex="-1"]:focus .bubble {
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: 2px solid transparent; outline-offset: -2px;
+}
+
+/* Guest home: keep discovery and account actions within the first screen. */
+.guest-market {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 44px;
+  margin-inline-start: auto; font-size: .875rem; font-weight: 600; color: var(--text);
+}
+main > .hero:has(.btn-hero) {
+  display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 14px 10px;
+  padding: clamp(16px, 4vw, 28px); isolation: isolate; text-align: start;
+  background: radial-gradient(ellipse at 72% 55%, #6535a6, transparent 62%), #17102c;
+  border-radius: 26px; color: #fff; border: none; box-shadow: none;
+}
+main > .hero:has(.btn-hero)::before { display: none; }
+main > .hero:has(.btn-hero) .hero-ring {
+  position: absolute; inset: 0 0 0 auto; width: 48%; margin: 0;
+  border-radius: 0; box-shadow: none; z-index: -1;
+  mask-image: linear-gradient(to right, transparent, black 34%);
+}
+main > .hero:has(.btn-hero) .hero-poster {
+  width: 100%; height: 100%; object-fit: cover; object-position: center top;
+  transform-origin: center top; transform: scale(1.65);
+}
+main > .hero:has(.btn-hero)::after {
+  position: absolute; content: ""; inset: 0; z-index: -1;
+  background: linear-gradient(0deg, #110c24 0%, transparent 52%),
+    linear-gradient(90deg, #18102c 0%, transparent 80%);
+}
+main > .hero:has(.btn-hero) h1 {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+main > .hero:has(.btn-hero) .tagline, main > .hero:has(.btn-hero) .tagline + p {
+  grid-column: 1 / -1; width: 60%; margin: 0; text-wrap: balance;
+}
+main > .hero:has(.btn-hero) .tagline { font-size: clamp(1.45rem, 6.5vw, 2.4rem); line-height: 1.1; letter-spacing: -.035em; }
+main > .hero:has(.btn-hero) .tagline + p { color: #ede6ff; font-size: .9rem; line-height: 1.4; }
+main > .hero:has(.btn-hero) p:has(a) { margin: 0; overflow-wrap: anywhere; align-self: end; }
+main > .hero:has(.btn-hero) .btn-hero { padding: 10px 16px; white-space: normal; max-width: 100%; min-height: 46px; font-size: .96rem; }
+main > .hero:has(.btn-hero) a[href="/login"] {
+  display: inline-flex; align-items: center; min-height: 46px; color: #fff;
+  padding-inline: 8px; font-weight: 600;
+}
+@media (max-width: 760px) {
+  body:has(.guest-market) .topbar {
+    margin: 0; border-radius: 0; border: none; box-shadow: none; gap: 6px;
+    padding: calc(6px + env(safe-area-inset-top)) 16px 6px;
+  }
+  body:has(.guest-market) .topbar .nav { display: none; }
+  main:has(> .hero .btn-hero) { padding-top: 6px; }
+  main > .hero:has(.btn-hero) ~ .hero-people .hero-person { flex-basis: calc((100% - 12px) / 2); }
+  main > .hero:has(.btn-hero) ~ .hero-people .hero-person-photo canvas { transform: scale(1.95); }
+}
+@media (forced-colors: active) {
+  main > .hero:has(.btn-hero) .hero-ring { display: none; }
+}
+
+/* Distinguish the official assistant from a member with the default avatar. */
+:is(.hero-person-photo,.person-photo)[href="/profile/orysa_assistant"]:has(.badge-ai) {
+  background: url("/static/orysa-infinity.svg") center 26% / 55% auto no-repeat,
+    radial-gradient(ellipse at 50% 30%, #553296, #161025 74%);
+}
+:is(.hero-person-photo,.person-photo)[href="/profile/orysa_assistant"]:has(.badge-ai) canvas {
+  display: none;
+}
+@media (max-width: 360px) {
+  main > .hero .btn-hero { padding-inline: 10px; }
+}
+:is(.hero-person-photo,.person-photo)[href="/profile/orysa_assistant"]:has(.badge-ai)::before {
+  display: none;
 }

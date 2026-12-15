@@ -30,6 +30,19 @@ def check_tabs(port):
         page.on("pageerror", lambda e: errors.append(str(e)))
         tabs = page.locator(".bottom-nav a")
         current = page.locator(".bottom-nav a[aria-current]")
+        page.goto(base + "/")
+        expect(page.locator(".hero + h2")).to_be_hidden()
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            expect(page.locator(".hero .btn-hero")).to_be_in_viewport()
+            expect(page.locator(".hero-people-head")).to_be_in_viewport()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width":390, "height":844})
+        page.locator(".guest-market").click()
+        page.wait_for_url(base + "/marketplace")
+        assert friend.post_json("/posts", {"body":"Весняний образ"})[0] == 201
+        page.goto(base + "/")
+        expect(page.locator("main > h2 + article.post")).to_have_count(1)
         page.goto(base + "/login")
         assert len(set(tabs.evaluate_all("as => as.map(a=>a.pathname)"))) == 5
         expect(current).to_have_attribute("href", "/login")

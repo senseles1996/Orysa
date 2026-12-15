@@ -4271,3 +4271,23 @@ function bindPostPhotos(root) {
   });
 }
 bindPostPhotos(document);
+
+// Guest landing page. Keep the feed title beside the posts, after discovery rails.
+(function () {
+  const hero = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
+  if (!hero) return;
+  const heading = hero.nextElementSibling;
+  const firstPost = hero.parentElement.querySelector(":scope > article.post");
+  if (heading?.matches("h2")) {
+    if (firstPost) firstPost.before(heading);
+    else if (hero.parentElement.querySelector(":scope > .empty-state")) heading.hidden = true;
+  }
+  const header = document.querySelector(".topbar");
+  if (!header || header.querySelector('a[href="/marketplace"]')) return;
+  const shop = document.createElement("a");
+  shop.className = "guest-market";
+  shop.href = "/marketplace";
+  shop.textContent = document.documentElement.lang === "uk" ? "Маркетплейс" : "Marketplace";
+  shop.insertAdjacentHTML("afterbegin", '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h16l1 14H3z"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg>');
+  header.querySelector(".logo")?.after(shop);
+})();
