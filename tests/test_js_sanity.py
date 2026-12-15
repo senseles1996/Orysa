@@ -138,7 +138,9 @@ class JsSanityTest(unittest.TestCase):
         # і відновлює найвидиміше; ручна пауза далі поважається.
         self.assertIn('video.dataset.autoPaused = "1";\n          video.pause();',
                       source)
-        self.assertIn("if (best) best.play().catch", source)
+        self.assertIn('document.addEventListener("visibilitychange", syncPlayback)', source)
+        self.assertIn("if (best?.paused && !manual)", source)
+        self.assertIn("best.play().catch", source)
         # Превʼю фото звільняє object URL при заміні й помилці.
         self.assertIn("let previewUrl = null;", source)
         self.assertIn("preview.onerror", source)
