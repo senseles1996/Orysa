@@ -11,7 +11,7 @@ const T = (document.documentElement &&
   largeVideo: "Виберіть відео до 25 МБ.", largeImage: "Виберіть зображення до 5 МБ.",
   videoPreview: "Перегляд відео", photoPreview: "Перегляд фото",
   previewUnavailable: "Браузер не може показати цей файл. Перевірте формат перед публікацією.",
-  lookDetails: "Речі та дії", lookSearch: "Назва, автор або річ",
+  lookDetails: "Речі та дії", lookSearch: "Назва, автор, річ або колір верху",
   lookEmpty: "Збігів серед завантажених образів немає", lookMatches: "Знайдено образів • ",
   framing: "План камери", cameraViews: ["На повний зріст", "Верхній одяг", "Обличчя"],
   requestError: "Помилка запиту",
@@ -63,7 +63,7 @@ const T = (document.documentElement &&
   largeVideo: "Choose a video up to 25 MB.", largeImage: "Choose an image up to 5 MB.",
   videoPreview: "Video preview", photoPreview: "Photo preview",
   previewUnavailable: "Your browser cannot preview this file. Check its format before posting.",
-  lookDetails: "Items and actions", lookSearch: "Name, creator or item",
+  lookDetails: "Items and actions", lookSearch: "Name, creator, item or top colour",
   lookEmpty: "No matches in loaded looks", lookMatches: "Matching looks • ",
   framing: "Camera framing", cameraViews: ["Full body", "Upper body", "Face"],
   requestError: "Request error",
@@ -1462,6 +1462,15 @@ function initPosters(root = document) {
 function initLookStudio() {
   if (!/^\/looks(?:\/\d+)?$/.test(window.location?.pathname)) return;
   const seen = new Set(), sections = new Map(), entries = [];
+  const uk = document.documentElement.lang === "uk";
+  // Only clothing colours from the wardrobe catalogue, never skin or hair.
+  const colours = new Map([
+    ["#ffffff", ["Білий", "White"]], ["#22252a", ["Чорний", "Black"]],
+    ["#d64545", ["Червоний", "Red"]], ["#f08c2e", ["Помаранчевий", "Orange"]],
+    ["#f2c94c", ["Жовтий", "Yellow"]], ["#3fae6a", ["Зелений", "Green"]],
+    ["#3b6fd4", ["Синій", "Blue"]], ["#7b5cd6", ["Фіолетовий", "Purple"]],
+    ["#d44a8a", ["Рожевий", "Pink"]], ["#8a8f98", ["Сірий", "Grey"]],
+  ]);
   for (const card of document.querySelectorAll(".look-card")) {
     const form = card.querySelector('form[action$="/apply"]');
     const canvas = card.querySelector("canvas[data-avatar-mini]");
@@ -1493,7 +1502,10 @@ function initLookStudio() {
     card.classList.add("look-preview");
     const text = [name, card.querySelector('a[href^="/profile/"]'),
       ...more.querySelectorAll(".chip")].map(el => el?.textContent).join(" ").toLowerCase();
-    entries.push({ card, text, heading });
+    let colour;
+    try { colour = JSON.parse(canvas.dataset.avatarPoster).top_color?.toLowerCase(); }
+    catch { /* Keep the text search available for incomplete looks. */ }
+    entries.push({ card, text, colour });
     sections.get(heading)?.push(card);
   }
   for (const [heading, cards] of sections) if (!cards.length) heading.hidden = true;
@@ -1510,31 +1522,78 @@ function initLookStudio() {
   search.type = "search";
   search.className = "look-search";
   search.placeholder = T.lookSearch;
-  search.setAttribute("aria-label", T.lookSearch);
+  search.setAttribute("aria-label", search.placeholder);
   const status = document.createElement("p");
   status.setAttribute("role", "status");
   status.className = "look-count";
-  save.after(search, status);
+  const palette = document.createElement("div");
+  palette.className = "look-palette";
+  palette.setAttribute("role", "group");
+  palette.setAttribute("aria-label", uk ? "Колір верху" : "Top colour");
+  const available = new Set(entries.map(entry => entry.colour));
+  let selected = "";
+  const addColour = (hex, name) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.value = hex;
+    if (hex) button.style.setProperty("--swatch", hex);
+    button.addEventListener("click", () => {
+      selected = selected === hex ? "" : hex;
+      filter();
+      const active = selected ? button : palette.firstElementChild;
+      active.scrollIntoView({block: "nearest", inline: "nearest",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+    });
+    palette.append(button);
+  };
+  addColour("", uk ? "Усі кольори" : "All colours");
+  for (const [hex, names] of colours) {
+    if (available.has(hex)) addColour(hex, names[uk ? 0 : 1]);
+  }
+  palette.hidden = palette.childElementCount < 3;
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "btn btn-secondary look-reset";
+  clear.textContent = uk ? "Скинути" : "Reset";
+  const results = document.createElement("div");
+  results.className = "look-results";
+  results.append(status, clear);
+  save.after(search, palette, results);
   const emptySections = [...save.parentElement.querySelectorAll(":scope > h2 + p.muted")]
     .filter(p => save.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING);
-  const filter = () => {
-    const words = search.value.trim().toLowerCase().split(/\s+/);
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    const words = query.split(/\s+/);
+    const active = !!(selected || query);
+    for (const button of palette.children)
+      button.setAttribute("aria-pressed", String(button.value === selected));
     let count = 0;
-    for (const {card, text} of entries) {
-      card.hidden = !words.every(word => text.includes(word));
+    for (const {card, text, colour} of entries) {
+      const names = colours.get(colour) || [];
+      card.hidden = (!!selected && selected !== colour) ||
+        !words.every(word => text.includes(word) || names.some(name => name.toLowerCase() === word));
       if (!card.hidden) count++;
     }
     for (const [heading, cards] of sections)
       heading.hidden = !cards.some(card => !card.hidden);
     for (const note of emptySections)
-      note.hidden = note.previousElementSibling.hidden = !!search.value.trim();
-    status.textContent = !count ? T.lookEmpty :
-      search.value.trim() ? T.lookMatches + count : "";
-  };
+      note.hidden = note.previousElementSibling.hidden = active;
+    status.textContent = !count ? T.lookEmpty : active ? T.lookMatches + count : "";
+    results.hidden = !active;
+  }
+  function reset() {
+    search.value = selected = "";
+    palette.scrollLeft = 0;
+    filter();
+    search.focus({preventScroll: true});
+  }
+  clear.addEventListener("click", reset);
   search.addEventListener("input", filter);
   search.addEventListener("keydown", e => {
-    if (e.key === "Escape") { search.value = ""; filter(); }
+    if (e.key === "Escape") reset();
   });
+  filter();
 }
 initLookStudio();
 initPosters();
@@ -4209,7 +4268,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   var blocked = function (target) {
     return !target || (target.closest && target.closest(
       "input, textarea, select, canvas, video, audio, [contenteditable]," +
-      " .item-rail, .rail, .story-rail, .collection-filter, .wardrobe-picker, .hero-people-rail, .stories-list, .live-rings," +
+      " .item-rail, .rail, .story-rail, .look-palette, .collection-filter, .wardrobe-picker, .hero-people-rail, .stories-list, .live-rings," +
       " .feed-tabs, .world-tabs, .watch-feed, dialog, [data-no-edge-back]"));
   };
   document.addEventListener("touchstart", function (e) {
