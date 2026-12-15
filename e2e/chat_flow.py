@@ -49,7 +49,7 @@ def test_chat(port):
         expect(jump).to_be_hidden()
         expect(page.get_by_text("Сукня чи худі?", exact=True)).to_be_in_viewport()
         text.fill("Моя чернетка")
-        page.wait_for_function("Object.values(sessionStorage).includes('Моя чернетка')")
+        assert page.evaluate("Object.values(sessionStorage).includes('Моя чернетка')")
         posts = []
         page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url == path else None)
         page.reload()

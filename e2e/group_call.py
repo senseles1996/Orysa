@@ -1,0 +1,85 @@
+"""Run after scripts/decode_assets.py. Uses Chromium's synthetic devices only."""
+import json
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+
+def check_call(port):
+    owner = Client(port)
+    assert owner.request("POST", "/register", data={
+        "username": "call_demo", "display_name": "Марта Коваль",
+        "password": "temporary123", "date_of_birth": "1990-01-01",
+        "rules_accepted": "1"})[0] == 303
+    owner.post_json("/groups", {"name": "Студія образів", "slug": "looks"})
+    status, _, body = owner.post_json("/groups/looks/channels", {"name": "Подіум", "kind": "chat"})
+    assert status == 201, body
+    url = f"http://127.0.0.1:{port}"
+    path = url + "/groups/looks/channels/" + str(json.loads(body)["id"]) + "/call"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=[
+            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+            "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
+                                service_workers="block")
+        page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in owner.cookies.items()])
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script("""window.streams = [];
+          const media = navigator.mediaDevices;
+          if (media) {
+            const get = media.getUserMedia.bind(media);
+            media.getUserMedia = async opts => {
+              const s = await get(opts);
+              streams.push(s);
+              return s;
+            };
+          }""")
+        page.goto(path)
+        assert page.evaluate("streams.length") == 0
+        expect(page.locator("#group-call-leave")).to_be_hidden()
+        page.locator('[data-group-call-mode="avatar"]').click()
+        canvas = page.locator(".group-call-avatar canvas.poster-ready")
+        canvas.wait_for(timeout=90000)
+        assert page.evaluate("streams[0].getVideoTracks().length") == 0
+        expect(page.locator("#group-call-status")).to_contain_text("mesh")
+        expect(page.locator('[data-group-call-mode="audio"]')).to_be_hidden()
+        for width in (390, 320):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#group-call-mute").click()
+        expect(page.locator("#group-call-mute")).to_contain_text("Увімкнути")
+        assert page.evaluate("!streams[0].getAudioTracks()[0].enabled")
+        with page.expect_response(lambda r: r.url.endswith("/leave")):
+            page.locator("#group-call-leave").click()
+        expect(page.locator(".group-call-tile")).to_have_count(0)
+        assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
+        page.goto(path)
+        page.locator('[data-group-call-mode="video"]').click()
+        preview = page.locator("video.self-preview")
+        expect(preview).to_be_visible(timeout=15000)
+        assert preview.evaluate("v => v.muted && v.srcObject === streams[0]")
+        page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
+        expect(page.locator(".group-call-tile")).to_have_count(0)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check_call(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()
