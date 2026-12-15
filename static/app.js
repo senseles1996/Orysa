@@ -28,7 +28,7 @@ const T = (document.documentElement &&
   saveFailed: "Не вдалося зберегти: ",
   crateOpened: "Ви відкрили: ", crateWear: "Вдягнути в гардеробі",
   timeReminder: (m) => `Ви вже ${m} хв в Orysa. Може, перерва? Світ зачекає 🙂`,
-  close: "Закрити",
+  close: "Закрити", cancel: "Скасувати", confirm: "Підтвердити",
   pushOff: "Вимкнути push", pushOn: "Увімкнути push",
   pushNotConfigured: "push не налаштовано на сервері",
   voiceRecorded: "🎙 Записано — натисніть «Надіслати голосове»",
@@ -63,7 +63,7 @@ const T = (document.documentElement &&
   saveFailed: "Could not save: ",
   crateOpened: "You opened: ", crateWear: "Wear it in the wardrobe",
   timeReminder: (m) => `You have been in Orysa for ${m} min. Maybe a break? The world will wait 🙂`,
-  close: "Close",
+  close: "Close", cancel: "Cancel", confirm: "Confirm",
   pushOff: "Turn off push", pushOn: "Turn on push",
   pushNotConfigured: "push is not configured on the server",
   voiceRecorded: "🎙 Recorded — tap “Send voice message”",
@@ -317,9 +317,54 @@ async function guarded(button, fn) {
   });
 });
 
+/* Підтвердження — власний нижній шит у стилі застосунку, не системний
+   confirm(). Без <dialog> — чесний fallback на confirm(). */
+function confirmSheet(message) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    if (typeof dlg.showModal !== "function") { resolve(confirm(message)); return; }
+    dlg.className = "confirm-sheet";
+    const text = document.createElement("p");
+    text.textContent = message;
+    const row = document.createElement("div");
+    row.className = "confirm-sheet-row";
+    const cancel = document.createElement("button");
+    cancel.type = "button"; cancel.className = "btn btn-secondary";
+    cancel.textContent = T.cancel || "Cancel";
+    const ok = document.createElement("button");
+    ok.type = "button"; ok.className = "btn btn-danger";
+    ok.textContent = T.confirm || "Confirm";
+    row.append(cancel, ok); dlg.append(text, row);
+    document.body.append(dlg);
+    const done = (value) => { dlg.close(); dlg.remove(); resolve(value); };
+    cancel.addEventListener("click", () => done(false));
+    ok.addEventListener("click", () => done(true));
+    dlg.addEventListener("cancel", () => done(false));
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) done(false); });
+    dlg.showModal(); cancel.focus();
+  });
+}
 document.querySelectorAll("form[data-confirm]").forEach((form) => {
   form.addEventListener("submit", (event) => {
-    if (!confirm(form.dataset.confirm)) event.preventDefault();
+    if (form.dataset.confirmed) return;
+    event.preventDefault();
+    confirmSheet(form.dataset.confirm).then((yes) => {
+      if (yes) { form.dataset.confirmed = "1"; form.requestSubmit(); }
+    });
+  });
+});
+/* Подвійний дотик не списує двічі: після першого submit форма зайнята,
+   кнопка вимкнена до відповіді сервера (навігація все одно перезавантажить). */
+document.querySelectorAll("form[method=post i], form[method=POST]").forEach((form) => {
+  form.addEventListener("submit", () => {
+    if (form.dataset.submitting) return;
+    form.dataset.submitting = "1";
+    form.querySelectorAll("button[type=submit], button:not([type])")
+      .forEach((b) => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
+    setTimeout(() => { delete form.dataset.submitting;
+      form.querySelectorAll("button[aria-busy]")
+        .forEach((b) => { b.disabled = false; b.removeAttribute("aria-busy"); });
+    }, 15000);
   });
 });
 

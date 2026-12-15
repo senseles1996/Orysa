@@ -3460,6 +3460,10 @@ class _RaceLost(Exception):
     """Паралельний запит встиг першим; операцію треба відхилити."""
 
 
+class _IdemReplay(Exception):
+    """Той самий грошовий POST уже виконано; повтор без списання."""
+
+
 class RateLimiter:
     """Ковзне вікно в пам'яті процесу: захист від перебору паролів і спаму.
 
@@ -6521,12 +6525,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <span class="field-hint">Лише щоб визначити вікову групу й захистити дітей. Сама дата не зберігається.</span>
               </label>
               {"""<label>Код запрошення закритої бети
-                <input type="text" name="invite_code" maxlength="64"
+                <input type="password" name="invite_code" maxlength="256"
                        autocomplete="off" autocapitalize="none"
                        spellcheck="false" placeholder="ORYSA-…">
                 <span class="muted">Перший акаунт власника: сюди код bootstrap із сервера.
                 Немає коду? <a href="/beta">Заявка на участь</a></span>
-              </label>""" if os.environ.get("REGISTRATION_MODE") == "invite" else ""}
+              </label>""" if os.environ.get("REGISTRATION_MODE", "").strip().lower() == "invite" else ""}
               <label class="checkbox-row">
                 <input type="checkbox" name="rules_accepted" value="1" required>
                 Я приймаю <a href="/rules" target="_blank" rel="noopener">{self._p('правила спільноти')}</a>
@@ -6546,7 +6550,6 @@ class SocialHandler(BaseHTTPRequestHandler):
           <h1>{heading}</h1>
           {error_html}
           <form method="post" action="{action}" class="form">
-            {extra_fields}
             <label>{t("username") if mode == "register" else t("username_or_email")}
               <input type="text" name="username" required
                      maxlength="{30 if mode == "register" else EMAIL_MAX}"
@@ -6560,6 +6563,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                      autocomplete="{"new-password" if mode == "register" else "current-password"}">
               {f'<span class="field-hint">Щонайменше {LIMITS["password_min"]} символів</span>' if mode == "register" else ""}
             </label>
+            {extra_fields}
             {"""<label>Код 2FA <span class="muted">(якщо увімкнено)</span>
               <input type="text" name="totp_code" maxlength="20"
                      inputmode="numeric" autocomplete="one-time-code">
@@ -7166,7 +7170,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                             post_ids = [row["id"] for row in conn.execute(
                                 "SELECT rowid AS id FROM posts_fts"
                                 " WHERE posts_fts MATCH ?"
-                                " ORDER BY rank LIMIT 50",
+                                " ORDER BY rowid DESC LIMIT 50",
                                 (fts_query,)).fetchall()]
                         except sqlite3.Error:
                             post_ids = []
@@ -8377,6 +8381,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             + (f'<form method="post" action="/marketplace/editions/{d["id"]}/buy">'
                f'<input type="hidden" name="csrf_token" '
                f'value="{esc(viewer["csrf_token"])}">'
+               f'<input type="hidden" name="idem" '
+               f'value="{secrets.token_urlsafe(12)}">'
                f'<button class="btn btn-primary" type="submit">{self._p('Купити')}</button></form>'
                if viewer is not None and group["my_role"] else "")
             + "</div>" for d in drops)
@@ -8878,6 +8884,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             send_gift = f"""
           <form method="post" action="/users/{quote(profile["username"])}/gift" class="form">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+            <input type="hidden" name="idem" value="{secrets.token_urlsafe(12)}">
             <label>Подарунок <span class="muted">(ваш баланс: {icon("coin", "icon coin-inline")} {gift_balance})</span>
               <select name="gift_key">{options}</select>
             </label>
@@ -9340,6 +9347,17 @@ class SocialHandler(BaseHTTPRequestHandler):
             " AND target_id = ? AND status = 'open'",
             (user["id"], target_type, target_id)).fetchone()
         if duplicate:
+            # Дублікат не глушить ескалацію: тяжча категорія піднімає
+            # пріоритет відкритої скарги й тригерить провізорний hold.
+            new_priority = REPORT_CATEGORIES[category][1]
+            with conn:
+                conn.execute(
+                    "UPDATE reports SET category = ?, priority = ?,"
+                    " reason = ? WHERE reporter_id = ? AND target_type = ?"
+                    " AND target_id = ? AND status = 'open' AND priority < ?",
+                    (category, new_priority, reason, user["id"], target_type,
+                     target_id, new_priority))
+                self._provisional_hold(conn, target_type, target_id, category)
             conn.close()
             if self._wants_json():
                 return self._send_json({"ok": True, "duplicate": True})
@@ -9351,6 +9369,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (user["id"], target_type, target_id, category,
                  REPORT_CATEGORIES[category][1], reason, now_iso()))
+            self._provisional_hold(conn, target_type, target_id, category)
             record_event(conn, user["id"], "report_filed",
                          {"category": category, "target": target_type})
         conn.close()
@@ -9358,6 +9377,29 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True}, HTTPStatus.CREATED)
         else:
             self._back("/")
+
+    @staticmethod
+    def _provisional_hold(conn, target_type: str, target_id: int,
+                          category: str) -> None:
+        """Негайна тимчасова дія для найтяжчих категорій (csam/groom/ncii/
+        viol): контент ховається до рішення модератора, а не лишається
+        публічним у черзі. Скасування — через звичайний розгляд скарги."""
+        if category not in ("csam", "groom", "ncii", "viol"):
+            return
+        if target_type == "post":
+            conn.execute(
+                "UPDATE posts SET held = 1,"
+                " held_reason = ? WHERE id = ? AND held = 0",
+                (f"report:{category}", target_id))
+        elif target_type == "live":
+            conn.execute(
+                "UPDATE live_sessions SET ended_at = ?"
+                " WHERE id = ? AND ended_at IS NULL",
+                (now_iso(), target_id))
+        elif target_type == "story":
+            conn.execute(
+                "UPDATE stories SET expires_at = ? WHERE id = ?",
+                (now_iso(), target_id))
 
     def page_moderation(self) -> None:
         with connect(self.db_path) as conn:
@@ -10425,6 +10467,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                й не продаються.</p>
             <form method="post" action="/crates/open" id="crate-open-form">
               <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <input type="hidden" name="idem" value="{secrets.token_urlsafe(12)}">
               <button type="submit" class="btn btn-primary" id="crate-open"
                       {"disabled" if crates == 0 else ""}>Відкрити ящик</button>
             </form>
@@ -10472,7 +10515,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         ctx = self._authed_write()
         if ctx is None:
             return
-        conn, user, _ = ctx
+        conn, user, data = ctx
+        if self._idem_seen(conn, user["id"], data):
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect("/missions")
         crate = conn.execute(
             "SELECT * FROM crates WHERE user_id = ? AND opened_at IS NULL"
             " ORDER BY id ASC LIMIT 1", (user["id"],)).fetchone()
@@ -10500,6 +10548,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         field, value = rng.choice(pool[rarity])
         try:
             with immediate(conn):
+                self._idem_claim(conn, user["id"], data)
                 cursor = conn.execute(
                     "UPDATE crates SET opened_at = ?, reward_field = ?,"
                     " reward_value = ?, reward_rarity = ?"
@@ -10508,6 +10557,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 if cursor.rowcount != 1:
                     raise _RaceLost
                 grant_items(conn, user["id"], [(field, value)], "crate")
+        except _IdemReplay:
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect("/missions")
         except _RaceLost:
             conn.close()
             return self._error("Цей ящик уже відкрито.",
@@ -10546,6 +10600,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         <form method="post" action="/gifts" class="form"
                               data-confirm="Подарувати «{esc(label)}»? Річ перейде іншому користувачу.">
                           <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                          <input type="hidden" name="idem" value="{secrets.token_urlsafe(12)}">
                           <input type="hidden" name="field" value="{esc(field)}">
                           <input type="hidden" name="value" value="{esc(value)}">
                           <input type="text" name="username" required
@@ -13863,6 +13918,34 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     # -- API v1 далі (№16): дописи, коментарі, підписки, сповіщення, пошук --
 
+    def _idem_claim(self, conn, user_id: int, data) -> None:
+        """Claim ключа форми/заголовка у тій самій транзакції, що й гроші.
+
+        Повтор того самого POST (даблклік, втрачена відповідь) піднімає
+        _IdemReplay до будь-якого списання. Без ключа — стара поведінка
+        для API-клієнтів, які ключ не надіслали."""
+        raw = str((data or {}).get("idem") or
+                  self.headers.get("Idempotency-Key") or "").strip()[:128]
+        if not raw:
+            return
+        key = urlparse(self.path).path + "\n" + raw
+        cursor = conn.execute(
+            "INSERT OR IGNORE INTO idempotency_keys"
+            " (user_id, key, response, created_at) VALUES (?, ?, '{}', ?)",
+            (user_id, key, now_iso()))
+        if cursor.rowcount != 1:
+            raise _IdemReplay
+
+    def _idem_seen(self, conn, user_id: int, data) -> bool:
+        raw = str((data or {}).get("idem") or
+                  self.headers.get("Idempotency-Key") or "").strip()[:128]
+        if not raw:
+            return False
+        key = urlparse(self.path).path + "\n" + raw
+        return conn.execute(
+            "SELECT 1 FROM idempotency_keys WHERE user_id = ? AND key = ?",
+            (user_id, key)).fetchone() is not None
+
     def _api_idempotent(self, conn, user_id: int):
         """(key, збережена відповідь|None) за Idempotency-Key."""
         key = ((urlparse(self.path).path + "\n") +
@@ -14355,7 +14438,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             # порожній базі, інакше нікому створити перший інвайт.
             invite = None
             bootstrap_owner = False
-            if os.environ.get("REGISTRATION_MODE") == "invite":
+            if os.environ.get("REGISTRATION_MODE", "").strip().lower() == "invite":
                 users_count = conn.execute(
                     "SELECT COUNT(*) FROM users").fetchone()[0]
                 if users_count == 0:
@@ -14383,7 +14466,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                         return fail(
                             "Перший акаунт власника: потрібен код"
                             " bootstrap із середовища сервера.")
-                    bootstrap_owner = age_band == "18+"
+                    if age_band != "18+":
+                        return fail(
+                            "Перший акаунт власника має бути 18+. "
+                            "Перевірте дату народження — акаунт не створено.")
+                    bootstrap_owner = True
                 if users_count > 0:
                     code = str(data.get("invite_code") or "").strip()
                     invite = conn.execute(
@@ -16199,6 +16286,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, user, data = ctx
         field = str(data.get("field") or "")
         value = str(data.get("value") or "")
+        if self._idem_seen(conn, user["id"], data):
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect("/shop")
         rarity = ITEM_RARITY.get(field, {}).get(value)
         if rarity not in SHOP_PRICES:
             conn.close()
@@ -16219,6 +16311,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         label = dict(AVATAR_OPTIONS[field])[value]
         try:
             with immediate(conn):
+                self._idem_claim(conn, user["id"], data)
                 cursor = conn.execute(
                     "UPDATE wallets SET balance = balance - ?"
                     " WHERE user_id = ? AND balance >= ?",
@@ -16233,6 +16326,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "INSERT INTO coin_transactions (user_id, amount, reason,"
                     " created_at) VALUES (?, ?, 'shop', ?)",
                     (user["id"], -price, now_iso()))
+        except _IdemReplay:
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect("/shop")
         except (_RaceLost, sqlite3.IntegrityError):
             conn.close()
             return self._error("Не вистачає монет або річ уже куплено.",
@@ -16251,6 +16349,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
         conn, user, data = ctx
         gift_key = str(data.get("gift_key") or "")
+        if self._idem_seen(conn, user["id"], data):
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect(f"/profile/{quote(username)}")
         gift = GIFT_CATALOG.get(gift_key)
         if gift is None:
             conn.close()
@@ -16287,6 +16390,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         message = str(data.get("message") or "").strip()[:200]
         try:
             with immediate(conn):
+                self._idem_claim(conn, user["id"], data)
                 cursor = conn.execute(
                     "UPDATE wallets SET balance = balance - ?"
                     " WHERE user_id = ? AND balance >= ?",
@@ -16319,6 +16423,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                         " reason, created_at) VALUES (?, ?, 'gift_income', ?)",
                         (recipient["id"], author_share, now_iso()))
                 self._notify(conn, recipient["id"], user["id"], "gift")
+        except _IdemReplay:
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect(f"/profile/{quote(recipient['username'])}")
         except (_RaceLost, sqlite3.IntegrityError):
             conn.close()
             return self._error("Не вистачає монет.",
@@ -19876,7 +19985,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         ctx = self._authed_write()
         if ctx is None:
             return
-        conn, user, _ = ctx
+        conn, user, data = ctx
+        if self._idem_seen(conn, user["id"], data):
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect("/marketplace")
         edition = conn.execute(
             "SELECT * FROM limited_editions WHERE id = ?",
             (edition_id,)).fetchone()
@@ -19913,6 +20027,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 HTTPStatus.BAD_REQUEST)
         try:
             with immediate(conn):
+                self._idem_claim(conn, user["id"], data)
                 owned_now = conn.execute(
                     "SELECT COUNT(*) FROM edition_items"
                     " WHERE edition_id = ? AND owner_id = ?",
@@ -19983,6 +20098,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "edition_id": edition_id, "item_id": item_id,
                     "serial": serial, "price_coins": edition["price_coins"],
                     "buyer": user["username"]})
+        except _IdemReplay:
+            conn.close()
+            if self._wants_json():
+                return self._send_json({"ok": True, "replay": True})
+            return self._redirect("/marketplace")
         except _RaceLost:
             conn.close()
             return self._error(
@@ -21462,6 +21582,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             + (f'<form class="market-buy" method="post" action="/marketplace/editions/'
                f'{e["id"]}/buy"><input type="hidden" name="csrf_token" '
                f'value="{esc(viewer["csrf_token"])}">'
+               f'<input type="hidden" name="idem" '
+               f'value="{secrets.token_urlsafe(12)}">'
                f'<button type="submit" class="btn btn-primary">'
                f'Купити</button></form>'
                if viewer is not None and e["minted"] < e["edition_size"]
