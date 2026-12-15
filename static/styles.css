@@ -3353,3 +3353,69 @@ h1, h2 { text-wrap: balance; }
   .hero-person-photo:focus-visible, .person-photo:focus-visible {
     outline-color: Highlight; }
 }
+
+/* =====================================================================
+   Дизайн v27 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   великі люди отримують кінематографічний паралакс — полотно аватара
+   всередині картки повільно дрейфує вздовж горизонтальної рейки
+   (animation-timeline: view(inline), лише transform на композиторі,
+   масштаб 1.09 ховає краї під час дрейфу); підпис історій обрізається
+   еліпсисом на 76px замість розтягування рейки довгими іменами;
+   медіа дописів — радіус 20px (єдина шкала з картками людей);
+   профіль: плашка-sheet — радіус 28px, цифри статистики — табличні
+   (font-variant-numeric) як у системних застосунках iOS; док:
+   неактивні іконки тихіші (.82), підпис активного — вага 650 й
+   трекінг -0.01em (SF-подібне полотно). Лише CSS поверх v26 —
+   розмітка, класи й дані без змін; reduced-motion вимикає дрейф,
+   reduced-data теж, forced-colors повертає підписи історій повністю.
+   ===================================================================== */
+
+/* --- Великі люди: паралакс-дрейф полотна вздовж рейки --- */
+@keyframes v27-hero-drift {
+  from { transform: translateX(-12px) scale(1.09); }
+  to { transform: translateX(12px) scale(1.09); }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-person-photo canvas {
+      animation: v27-hero-drift linear both;
+      animation-timeline: view(inline);
+      animation-range: entry 0% exit 100%;
+    }
+  }
+}
+
+/* --- Історії: підпис не розтягує рейку — еліпсис на ширині кільця --- */
+.story-ring > span:last-child {
+  max-width: 76px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Медіа дописів: єдина шкала радіусів із картками людей --- */
+.post-media img, .post-media video { border-radius: 20px; }
+
+/* --- Профіль: sheet мʼякіший, статистика — табличні цифри iOS --- */
+.profile-head .profile-meta { border-radius: 28px; }
+.profile-head .profile-stats > span { font-variant-numeric: tabular-nums; }
+
+/* --- Док: тихі неактивні іконки, впевнений підпис активного --- */
+@media (max-width: 760px) {
+  .bottom-nav a:not([aria-current="page"]) .bn-icon { opacity: .82; }
+  .bottom-nav a[aria-current="page"] > span:last-child {
+    font-weight: 650; letter-spacing: -0.01em;
+  }
+}
+
+/* Доступність і економія: нове v27 вимикається чисто. */
+@media (prefers-reduced-motion: reduce) {
+  .hero-person-photo canvas { animation: none; }
+}
+@media (prefers-reduced-data: reduce) {
+  .hero-person-photo canvas { animation: none; }
+}
+@media (forced-colors: active) {
+  .story-ring > span:last-child {
+    max-width: none; overflow: visible; white-space: normal; }
+  .bottom-nav a:not([aria-current="page"]) .bn-icon { opacity: 1; }
+}
