@@ -11,6 +11,7 @@ const T = (document.documentElement &&
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
+  inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне",
   posterNote: "Ваш образ уже тут — 3D завантажується",
   lockedItem: "Цієї речі ще немає у вашій колекції — вона відкривається " +
     "з нагородних ящиків за активність.",
@@ -46,6 +47,7 @@ const T = (document.documentElement &&
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
+  inspectItem: "View in 3D", itemFailed: "3D unavailable",
   posterNote: "Your look is already here — 3D is loading",
   lockedItem: "This item is not in your collection yet — it unlocks " +
     "from reward crates for activity.",
@@ -1247,7 +1249,16 @@ if ("IntersectionObserver" in window) {
 const itemCanvases = document.querySelectorAll("canvas[data-item-3d]");
 if (itemCanvases.length) {
   let itemChunk = null;
+  const startedItems = new WeakSet();
+  const failedItems = new WeakMap();
+  function moveItem(target, canvas) {
+    target.prepend(canvas);
+    const error = failedItems.get(canvas);
+    if (error) target.append(error);
+  }
   const initItem = (canvas) => {
+    if (startedItems.has(canvas)) return;
+    startedItems.add(canvas);
     if (!itemChunk) {
       itemChunk = new Promise((resolve, reject) => {
         const s = document.createElement("script");
@@ -1262,8 +1273,59 @@ if (itemCanvases.length) {
         item.src = versioned(item.src);
         return window.OrysaAvatar3D.mountItem3D(canvas, item);
       })
-      .catch(() => { canvas.classList.add("basic3d-failed"); });
+      .catch(() => {
+        canvas.classList.add("basic3d-failed");
+        const status = document.createElement("span");
+        status.setAttribute("role", "status");
+        status.textContent = T.itemFailed;
+        canvas.hidden = true;
+        failedItems.set(canvas, status);
+        canvas.parentElement.append(status);
+      });
   };
+  // Reuse the same canvas so opening an item keeps its angle and GPU context.
+  if (typeof HTMLDialogElement !== "undefined") {
+    itemCanvases.forEach((canvas) => {
+      const card = canvas.closest(".basic3d-card");
+      if (!card) return;
+      const stage = canvas.parentElement;
+      const name = card.querySelector("strong").textContent;
+      const expand = document.createElement("button");
+      expand.type = "button";
+      expand.className = "item-expand";
+      expand.textContent = T.inspectItem;
+      expand.setAttribute("aria-label", T.inspectItem + " · " + name);
+      expand.setAttribute("aria-haspopup", "dialog");
+      card.append(expand);
+      expand.addEventListener("click", () => {
+        const dialog = document.createElement("dialog");
+        dialog.className = "item-viewer";
+        dialog.setAttribute("aria-label", name);
+        const heading = document.createElement("strong");
+        heading.textContent = name;
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "btn btn-secondary";
+        close.textContent = T.close;
+        close.addEventListener("click", () => dialog.close());
+        const frame = document.createElement("div");
+        frame.className = "item-viewer-frame";
+        const hint = document.createElement("p");
+        hint.className = "muted";
+        hint.textContent = card.querySelector(".market-meta").textContent;
+        dialog.append(heading, close, frame, hint);
+        document.body.append(dialog);
+        dialog.addEventListener("close", () => {
+          moveItem(stage, canvas);
+          dialog.remove();
+          expand.focus({preventScroll: true});
+        }, {once: true});
+        dialog.showModal();
+        moveItem(frame, canvas);
+        initItem(canvas);
+      });
+    });
+  }
   if (navigator.connection?.saveData) {
     // Save-Data: 3D лише за тапом, трафік людини поважаємо.
     itemCanvases.forEach((canvas) => {

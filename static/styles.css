@@ -6,7 +6,7 @@
   --border: rgba(247,243,238,.09);
   --accent: #8B6FF0; --accent-strong: #7555E8; --dawn: #FF9E7A;
   --primary: var(--accent); --primary-2: var(--dawn);
-    --danger: #FF6B81; --focus: #B79CFF; --link: #FF9E7A;
+    --danger: #FF6B81; --focus: #B79CFF; --link: #D4B5FF;
   --gradient: linear-gradient(120deg,#8B6FF0,#E86AA8 55%,#FF9E7A);
   --gradient-strong: var(--accent-strong);
   --gradient-dawn: var(--gradient);
@@ -399,7 +399,6 @@ textarea { resize: vertical; }
 .mission { display: flex; align-items: center; gap: 1rem; }
 .mission-meta { flex: 1; display: flex; flex-direction: column; gap: 0.35rem; }
 .crate-card { display: flex; gap: 1.2rem; align-items: center; }
-}
 .crate-reveal { animation: rise 0.45s ease both; font-size: 1.05rem; }
 @media (prefers-reduced-motion: reduce) {
   .crate-shaking, .crate-reveal { animation: none; }
@@ -3763,6 +3762,184 @@ body { font-optical-sizing: auto; }
 @media (forced-colors: active) {
   .hero-person-photo::after { box-shadow: none; }
 }
+
+.caption-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-l);
+  background: var(--surface-2);
+}
+.caption-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.caption-bar button {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-s);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 .875rem system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.caption-bar button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.caption-bar button:disabled { opacity: .55; cursor: default; }
+.caption-bar button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.caption-panel small { color: var(--muted); line-height: 1.5; }
+
+/* Orysa — фіолетова стрічка. Зберігаємо вибір теми й системний контраст. */
+@media (forced-colors: none) {
+  :root[data-theme="dark"] {
+    --bg: #090810;
+    --surface: #14121f;
+    --surface-solid: #100e1a;
+    --surface-2: #211b31;
+    --text: #faf8ff;
+    --muted: #b8b2ca;
+    --accent: #ac81ff;
+    --accent-strong: #6931db;
+    --focus: #e7bdff;
+    --ambient-dawn: rgba(107, 44, 216, .12);
+    --ambient-violet: rgba(110, 57, 213, .23);
+    --gradient: linear-gradient(115deg, #7950ff, #d28aff 54%, #9952ff);
+  }
+  .topbar .logo {
+    text-transform: capitalize;
+    letter-spacing: -.045em;
+    gap: 6px;
+  }
+  .topbar .logo > svg { display: none; }
+  .topbar .logo::before {
+    content: "";
+    flex: none;
+    width: 1.85em;
+    height: 1em;
+    background: url("/static/orysa-infinity.svg") center / contain no-repeat;
+  }
+  .topbar, nav.bottom-nav {
+    background: color-mix(in srgb, var(--surface-solid) 94%, transparent);
+    border-color: var(--border);
+  }
+  nav.bottom-nav a[aria-current="page"] { color: var(--link); }
+  nav.bottom-nav .bn-center .ring {
+    background: var(--gradient);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--neon) 45%, transparent);
+  }
+  nav:is(.feed-tabs,.world-tabs) a.chip:is(.selected,.chip-active),
+  body.watch-page .watch-tabs a.chip.selected {
+    position: relative;
+    border-radius: 12px;
+    background: linear-gradient(0deg, color-mix(in srgb, var(--neon) 24%, transparent), transparent 88%);
+    box-shadow: none;
+    color: var(--text);
+  }
+  nav:is(.feed-tabs,.world-tabs) a.chip:is(.selected,.chip-active)::after,
+  body.watch-page .watch-tabs a.chip.selected::after {
+    content: "";
+    display: block;
+    position: absolute;
+    inset: auto 14% 2px;
+    width: auto;
+    height: 3px;
+    transform: none;
+    border-radius: 99px;
+    background: var(--neon);
+    box-shadow: 0 0 8px var(--neon), 0 -3px 16px var(--accent);
+  }
+  :root[data-theme="dark"] .btn-primary {
+    color: #fff;
+    background: linear-gradient(172deg, #7741dc, #5820cd 66%, #8025bc);
+    box-shadow: inset 0 1px 2px #e3c5ff99, 0 4px 16px #6c2cc73d;
+  }
+  :root[data-theme="dark"] :is(.hero-people-head h2,.world-head .world-title) {
+    color: var(--text);
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    letter-spacing: -.035em;
+  }
+  :root[data-theme="dark"] :is(.person-photo,.hero-person-photo,.market-stage,.wardrobe-stage) {
+    background-color: #1a132d;
+    background-image: radial-gradient(ellipse at 50% 36%, #573084 0%, #24173e 53%, #110f1c 95%);
+  }
+  :root[data-theme="dark"] .market-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+  }
+  :root[data-theme="dark"] .live-card .person-photo {
+    box-shadow: 0 0 0 2px #cd65ff, 0 0 14px #9d41ef55;
+  }
+}
+
+.basic3d-grid .basic3d-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+}
+.basic3d-grid .basic3d-stage {
+  margin: 0;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 75%, #624196, #291d42 60%, #191426);
+}
+.basic3d-stage .rarity-tag, .basic3d-card:has(.item-expand) .market-meta {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  padding: 0;
+}
+.basic3d-card strong { padding-inline: 4px; overflow-wrap: anywhere; }
+.item-expand {
+  width: 100%;
+  margin-top: auto;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--link);
+  font: 650 .875rem system-ui, sans-serif;
+  cursor: pointer;
+}
+.item-expand:focus-visible { outline: 2px solid var(--focus); }
+.item-viewer {
+  width: min(92vw, 540px);
+  max-height: 92dvh;
+  padding: 14px;
+  border-radius: 24px;
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  color: var(--text);
+}
+.item-viewer[open] {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.item-viewer::backdrop { background: rgb(6 4 14 / .84); }
+.item-viewer-frame {
+  grid-column: 1 / -1;
+  width: min(100%, 60dvh);
+  justify-self: center;
+  aspect-ratio: 1;
+  border-radius: 18px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 75%, #624196, #291d42 60%, #191426);
+}
+.basic3d-canvas[hidden] { display: none; }
+.item-viewer-frame, .basic3d-stage { display: grid; place-items: center; color: #faf8ff; }
+.item-viewer-frame canvas { cursor: grab; }
+.item-viewer-frame canvas:active { cursor: grabbing; }
+.item-viewer p { grid-column: 1 / -1; margin: 0; font-size: .9rem; }
+body:has(.item-viewer[open]) { overflow: hidden; }
 
 /* =====================================================================
    Дизайн v30 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
