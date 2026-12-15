@@ -1,6 +1,7 @@
 // Orysa геройський 3D-аватар: реальна людина (MakeHuman CC0) на three.js.
 // Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
 // наживо через setConfig; моделі кешуються, кадр не блокується.
+import { fitHeadwear, makeHeadwear } from './headwear.js';
 import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
 import * as THREE from 'three';
@@ -500,9 +501,13 @@ export async function mountAvatar3D(canvas, opts = {}) {
     }
   }
 
+  function syncHeadwear() {
+    if (accessoryGroup?.name === 'headwear') fitHeadwear(current.body, accessoryGroup, cfg);
+  }
+
   function buildAccessory() {
     if (accessoryGroup) {
-      group.remove(accessoryGroup);
+      accessoryGroup.removeFromParent();
       // Кожна зміна образу перебудовує аксесуар: без dispose геометрії
       // й матеріали течуть у GPU-памʼять на довгій сесії гардероба.
       const geos = new Set(), mats = new Set();
@@ -519,38 +524,24 @@ export async function mountAvatar3D(canvas, opts = {}) {
     const kind = cfg.accessory;
     if (!kind || kind === 'none') return;
     const color = new THREE.Color(cfg.accessory_color || '#22252a');
+    if (['glasses','sunglasses','cap','headphones'].includes(kind)) {
+      accessoryGroup = makeHeadwear(kind, color);
+      current.body.getObjectByName('head').add(accessoryGroup);
+      syncHeadwear();
+      return;
+    }
     const mat = new THREE.MeshPhysicalMaterial({ color, roughness: 0.35,
       clearcoat: 0.6, sheen: 0.4 });
     const dark = new THREE.MeshPhysicalMaterial({ color: 0x11131a,
       roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.88 });
     accessoryGroup = new THREE.Group();
-    const head = new THREE.Vector3(0, 1.58, 0);
-    bones.head?.[0]?.getWorldPosition(head);
     const add = (geo, material, x, y, z, rx = 0, ry = 0, rz = 0, s = [1, 1, 1]) => {
       const mesh = new THREE.Mesh(geo, material);
       mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz);
       mesh.scale.set(...s); mesh.castShadow = true;
       accessoryGroup.add(mesh); return mesh;
     };
-    if (kind === 'glasses' || kind === 'sunglasses') {
-      const lens = kind === 'sunglasses' ? dark : mat;
-      for (const dx of [-0.037, 0.037])
-        add(new THREE.TorusGeometry(0.031, 0.004, 10, 32), lens,
-            head.x + dx, head.y + 0.035, head.z + 0.105);
-      add(new THREE.BoxGeometry(0.025, 0.005, 0.005), mat,
-          head.x, head.y + 0.04, head.z + 0.105);
-    } else if (kind === 'cap') {
-      add(new THREE.SphereGeometry(0.105, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-          mat, head.x, head.y + 0.075, head.z - 0.01, 0, 0, 0, [1, 0.72, 1.08]);
-      add(new THREE.CylinderGeometry(0.085, 0.095, 0.012, 32), mat,
-          head.x, head.y + 0.075, head.z + 0.13, 0.12, 0, 0, [1, 1, 1.25]);
-    } else if (kind === 'headphones') {
-      add(new THREE.TorusGeometry(0.105, 0.012, 10, 40, Math.PI), mat,
-          head.x, head.y + 0.035, head.z, 0, 0, 0);
-      for (const dx of [-0.105, 0.105])
-        add(new THREE.CylinderGeometry(0.042, 0.042, 0.035, 24), mat,
-            head.x + dx, head.y + 0.03, head.z, 0, 0, Math.PI / 2);
-    } else if (kind === 'backpack') {
+    if (kind === 'backpack') {
       add(new THREE.BoxGeometry(0.34, 0.46, 0.17), mat, 0, 1.12, -0.24);
       add(new THREE.BoxGeometry(0.24, 0.2, 0.05), dark, 0, 1.02, -0.345);
     } else if (kind === 'watch') {
@@ -1033,7 +1024,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   canvas.dataset.bbox = [bbox.min, bbox.max].map(v =>
     [v.x, v.y, v.z].map(n => n.toFixed(2)).join(',')).join(' / ');
   canvas.dataset.avatar3dReady = '1';
-  return { scene, camera, renderer, group, setConfig, spin,
+  return { scene, camera, renderer, group, setConfig, spin, syncHeadwear,
            stop: () => { if (stopped) return; stopped = true;
                          lifecycle.abort(); io.disconnect(); if (ro) ro.disconnect();
                          scene.traverse((obj) => {

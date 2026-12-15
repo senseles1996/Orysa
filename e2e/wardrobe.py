@@ -31,11 +31,34 @@ def check_wardrobe():
         page.route("**/*", serve)
         page.goto("https://wardrobe.test/")
         page.add_script_tag(path=ROOT / "static/avatar3d.js")
+        page.add_script_tag(path=ROOT / "static/face-morphs.js")
         page.evaluate("""async () => {
           const v = await OrysaAvatar3D.mountAvatar3D(document.querySelector('canvas'),
             { poster: true, top: 'jacket', bottoms: 'cargo', shoes: 'boots' });
           const check = (ok, why) => { if (!ok) throw Error(why); };
           for (const body of ['female', 'male']) {
+            for (const accessory of ['glasses','sunglasses','cap','headphones','none']) {
+              const cfg = {body, accessory, face_width: body === 'male' ? 1.1 : 0.93,
+                           face_length: body === 'male' ? 0.94 : 1.04};
+              v.group.rotation.y += 0.45;
+              await v.setConfig(cfg);
+              OrysaApplyFaceShape(v, cfg);
+              const items = v.group.getObjectsByProperty('name', 'headwear');
+              check(items.length === Number(accessory !== 'none'), 'stale accessory');
+              if (!items.length) continue;
+              const [item] = items;
+              check(item.parent.name === 'head', 'head attachment');
+              const iris = v.group.getObjectsByProperty('isSkinnedMesh', true)
+                .find(o => o.material.name === 'Iris');
+              for (const yaw of [-0.28, 0.31]) {
+                item.parent.rotation.y = yaw;
+                v.group.updateMatrixWorld(true);
+                iris.computeBoundingBox();
+                const center = iris.boundingBox.getCenter(item.position.clone());
+                const origin = item.getWorldPosition(item.position.clone());
+                check(origin.distanceTo(iris.localToWorld(center)) < 0.004, 'eye alignment');
+              }
+            }
             for (const bottoms of ['cargo','trousers','shorts','skirt','jeans','cargo']) {
               await v.setConfig({ body, bottoms });
               v.renderer.render(v.scene, v.camera);

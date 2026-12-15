@@ -103,5 +103,6 @@ if (typeof window !== "undefined") {
       geo.computeVertexNormals();
       geo.computeBoundingSphere();
     });
+    viewer.syncHeadwear?.();
   };
 }
