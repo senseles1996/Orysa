@@ -44,8 +44,21 @@ def check(port):
         page.goto(url + "/login#item=unknown&color=%23abcdef&from=market")
         expect(page.locator(".fit-return")).to_have_count(0)
         expect(page.locator(".auth-card form")).to_have_attribute("action", "/login")
+        resources = []
+        page.on("request", lambda req: resources.append(req.url))
+        page.goto(url + "/marketplace")
+        posters = page.locator(".basic3d-stage .item-poster")
+        expect(posters).to_have_count(6)
+        for poster in posters.all():
+            poster.scroll_into_view_if_needed()
+            poster.evaluate("img => img.decode()")
+            assert poster.evaluate("img => img.naturalWidth === 192 && img.naturalHeight === 192")
+        assert not any(".glb" in resource or "avatar3d.js" in resource for resource in resources)
         page.goto(url + "/marketplace?cat=items")
         page.locator('.basic3d-card:has(canvas[data-item-3d*="dress.glb"]) .item-expand').click()
+        expect(page.locator("dialog .item-poster")).to_be_visible()
+        expect(page.locator("dialog [role=status]")).to_be_visible(timeout=15000)
+        expect(page.locator("dialog .item-poster")).to_be_visible()
         page.locator("dialog .item-tryon").click()
         expect(page.locator(".fit-return strong")).to_have_text("Сукня")
         for width in (320, 390):

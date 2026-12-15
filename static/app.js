@@ -2011,8 +2011,25 @@ if (itemCanvases.length) {
   let itemChunk = null;
   const startedItems = new WeakSet();
   const failedItems = new WeakMap();
+  const posters = new WeakMap();
+  const fittingCards = new Map();
+  function showPoster(canvas) {
+    if (posters.has(canvas)) return;
+    const src = JSON.parse(canvas.getAttribute("data-item-3d")).src;
+    const match = /^\/static\/models\/(item-(?:room|sneakers|jacket|dress|puppy|car))\.glb$/.exec(src);
+    if (!match) return;
+    const poster = new Image();
+    poster.className = "item-poster";
+    poster.alt = "";
+    poster.loading = "lazy";
+    poster.src = versioned("/static/" + match[1] + ".png");
+    posters.set(canvas, poster);
+    canvas.after(poster);
+  }
   function moveItem(target, canvas) {
     target.prepend(canvas);
+    const poster = posters.get(canvas);
+    if (poster) canvas.after(poster);
     const error = failedItems.get(canvas);
     if (error) target.append(error);
   }
@@ -2034,6 +2051,7 @@ if (itemCanvases.length) {
         return window.OrysaAvatar3D.mountItem3D(canvas, item);
       })
       .catch(() => {
+        showPoster(canvas);
         canvas.classList.add("basic3d-failed");
         const status = document.createElement("span");
         status.setAttribute("role", "status");
@@ -2049,6 +2067,8 @@ if (itemCanvases.length) {
       const card = canvas.closest(".basic3d-card");
       if (!card) return;
       const stage = canvas.closest(".item-stage") || canvas.parentElement;
+      const config = JSON.parse(canvas.getAttribute("data-item-3d"));
+      fittingCards.set(config.src, card);
       const name = card.querySelector("strong").textContent;
       const expand = document.createElement("button");
       expand.type = "button";
@@ -2097,13 +2117,18 @@ if (itemCanvases.length) {
         hint.className = "muted";
         hint.textContent = card.querySelector(".market-meta").textContent;
         dialog.append(heading, close, frame, hint);
-        const config = JSON.parse(canvas.getAttribute("data-item-3d"));
         const match = config.src.match(/item-(sneakers|jacket|dress)\.glb$/);
         if (match) {
           const link = document.createElement("a");
           link.className = "btn btn-primary item-tryon";
           link.href = "/tryon#" + new URLSearchParams({item:match[1], color:config.color, from:"market"});
           link.textContent = T.fitCloth;
+          link.addEventListener("click", event => {
+            if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
+                event.altKey || event.shiftKey) return;
+            try { history.replaceState({...history.state, fittingItem: config.src}, ""); }
+            catch { /* Browser history may be read-only. */ }
+          });
           dialog.append(link);
         }
         dialog.addEventListener("click", e => {
@@ -2135,9 +2160,22 @@ if (itemCanvases.length) {
       });
     });
   }
+  window.addEventListener("pageshow", () => {
+    if (!history.state?.fittingItem) return;
+    const {fittingItem, ...rest} = history.state;
+    try { history.replaceState(rest, ""); } catch { /* Read-only history. */ }
+    document.querySelector("dialog.item-viewer[open]")?.close();
+    requestAnimationFrame(() => {
+      const card = fittingCards.get(fittingItem);
+      if (!card) return;
+      card.querySelector(".item-expand")?.focus({preventScroll: true});
+      card.scrollIntoView({block: "center", behavior: "instant"});
+    });
+  });
   if (navigator.connection?.saveData) {
     // Save-Data: 3D лише за тапом, трафік людини поважаємо.
     itemCanvases.forEach((canvas) => {
+      showPoster(canvas);
       canvas.classList.add("basic3d-tap");
       canvas.addEventListener("click", () => initItem(canvas),
         { once: true });

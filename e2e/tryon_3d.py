@@ -134,6 +134,7 @@ def check_models(port):
         assert capture() != fitted_shoes
         page.click(".tryon-back")
         page.wait_for_url(url + "/marketplace?cat=items")
+        expect(page.locator(".item-expand").first).to_be_focused()
         page.set_viewport_size({"width": 390, "height": 844})
         for kind, tint in (("dress", "#c96f8a"), ("jacket", "#5a6b8c")):
             card = page.locator(".basic3d-card").filter(has=page.locator(f'canvas[data-item-3d*="{kind}.glb"]'))
@@ -156,6 +157,9 @@ def check_models(port):
             assert capture() != fitted
             page.click(".tryon-back")
             page.wait_for_url(url + "/marketplace?cat=items")
+            expect(card.locator(".item-expand")).to_be_focused()
+            expect(card).to_be_in_viewport(ratio=.95)
+            expect(details).to_have_count(0)
         page.route("**/models/item-dress.glb*", lambda route: route.abort(), times=1)
         page.goto(url + "/tryon#item=dress&color=%23c96f8a&from=market")
         before = capture()
