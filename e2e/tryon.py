@@ -29,8 +29,20 @@ def check_tryon(port):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
         page.add_init_script("""window.FaceDetector = class {
+          constructor() { window.detectors = (window.detectors || 0) + 1; }
           async detect(v) {
             window.detectCount = (window.detectCount || 0) + 1;
+            const sample = window.samples?.shift();
+            if (window.missing && !sample) return [];
+            if (sample === "first") return [];
+            if (sample === "second") {
+              window.afterMiss = document.querySelector("#tryon-status").textContent;
+              return [];
+            }
+            if (sample === "error") {
+              window.failedOnce = true;
+              throw new Error("temporary camera error");
+            }
             const w=v.videoWidth, h=v.videoHeight;
             return [{boundingBox:{x:w*.3,y:h*.25,width:w*.2,height:h*.5}}];
           }
@@ -157,10 +169,19 @@ def check_tryon(port):
         start.click()
         expect(stop).to_be_hidden()
         expect(page.locator("#tryon-status")).not_to_be_empty()
+        assert page.evaluate("!window.detectors")
         page.evaluate("() => { navigator.mediaDevices.getUserMedia=window.getMedia; }")
         start.click()
         expect(page.locator("#tryon-photo")).to_be_visible(timeout=12000)
         expect(page.locator("#tryon-status")).to_contain_text("відстежується")
+        assert page.evaluate("window.detectors === 1")
+        status = page.locator("#tryon-status")
+        page.evaluate("window.missing = true; window.samples = ['first', 'second']")
+        expect(status).to_contain_text("вручну")
+        assert page.evaluate("window.afterMiss.includes('відстежується')")
+        page.evaluate("window.missing = false; window.samples = ['error']")
+        expect(status).to_contain_text("відстежується")
+        assert page.evaluate("window.failedOnce")
         expect(split).to_be_hidden()
         page.evaluate(await_frame)
         page.click('.tryon-choices button[value="sneakers"]')

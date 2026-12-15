@@ -3203,7 +3203,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   let starting = false, objectUrl = null;
   let smooth = null;
   const fileInput = document.getElementById("tryon-file");
-  try { if ("FaceDetector" in window) detector = new FaceDetector({ fastMode: true }); } catch (e) {}
+  let lastDraw = 0;
   const stage = overlay.parentElement;
   const card = stage.closest(".tryon-card");
   card.classList.remove("card");
@@ -3572,8 +3572,14 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       target.cy = h * .10;
       target.s = 1.18;
     }
+    // Keep the same response time on 30, 60 and 120 Hz displays.
+    const now = performance.now();
     if (!smooth || !live) smooth = target;
-    else for (const key of ["cx", "cy", "s"]) smooth[key] += (target[key] - smooth[key]) * 0.35;
+    else {
+      const weight = 1 - Math.exp(-(now - lastDraw) / 40);
+      for (const key of ["cx", "cy", "s"]) smooth[key] += (target[key] - smooth[key]) * weight;
+    }
+    lastDraw = now;
     const cx = smooth.cx + Number(xShift.value);
     const s = smooth.s * Number(scale.value) / 100;
     // The necklace rests at the neck, below the eye-centred fitting origin.
@@ -3749,7 +3755,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     cancelAnimationFrame(paint); paint = 0;
     stream?.getTracks().forEach(t => t.stop());
     video.srcObject = null;
-    stream = face = smooth = photoImg = fit = null;
+    stream = face = smooth = photoImg = fit = detector = null;
     roll.value = 0;
     split.value = 100;
     alignment(false);
@@ -3766,24 +3772,34 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     face = smooth = null;
     if (!stream || starting) return;
     status.textContent = T.cameraManual;
-    if (item.value !== "sneakers" && detector) detect(generation, tracking);
+    if (item.value === "sneakers" || !window.FaceDetector) return;
+    try {
+      detector ??= new FaceDetector({ fastMode: true });
+    } catch { return; }
+    detect(generation, tracking);
   }
   item.addEventListener("input", resetTracking);
-  async function detect(id, run) {
+  async function detect(id, run, misses = 0, failures = 0) {
     if (id !== generation || run !== tracking || !stream) return;
+    let box;
     try {
       const faces = await detector.detect(video);
-      if (id !== generation || run !== tracking) return;
-      face = faces[0]?.boundingBox || null;
-      const message = face ? T.cameraTracked : T.cameraManual;
-      if (status.textContent !== message) status.textContent = message;
-      detectTimer = setTimeout(() => detect(id, run), 180);
+      box = faces[0]?.boundingBox;
+      failures = 0;
     } catch {
-      if (id === generation && run === tracking) {
-        face = null;
-        status.textContent = T.cameraManual;
-      }
+      failures++;
     }
+    if (id !== generation || run !== tracking) return;
+    // A blink or a single dropped sample should not recenter the accessory.
+    if (box) {
+      face = box;
+      misses = 0;
+    } else if (++misses >= 2) {
+      face = null;
+    }
+    const message = face ? T.cameraTracked : T.cameraManual;
+    if (status.textContent !== message) status.textContent = message;
+    if (failures < 3) detectTimer = setTimeout(() => detect(id, run, misses, failures), 180);
   }
   function stopCamera() {
     release();
