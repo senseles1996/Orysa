@@ -5271,3 +5271,34 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
 }
 #tryon-overlay.aligning { cursor: crosshair; }
 #tryon-align[aria-pressed="true"] { color: white; background: #6331bf; }
+
+.tryon-comparison:not([hidden]) {
+  display: flex; align-items: center; gap: 8px; padding: 4px 8px;
+  border-radius: 0 0 22px 22px; background: var(--surface-solid);
+}
+.tryon-comparison button {
+  touch-action: manipulation;
+  flex: none; min-width: 48px; min-height: 44px; padding: 4px 10px;
+  border-radius: 16px; border: 0; cursor: pointer; color: var(--text);
+  font: inherit; font-size: .9rem; font-weight: 600; background: transparent;
+}
+.tryon-comparison button[aria-pressed="true"] { color: white; background: #6331bf; }
+.tryon-comparison input { flex: 1; min-width: 0; cursor: ew-resize; }
+.tryon-divider {
+  position: absolute; inset-block: 0; width: 2px; transform: translateX(-50%);
+  background: white; box-shadow: 0 0 5px #161026; pointer-events: none;
+}
+@media (forced-colors: active) {
+  .tryon-comparison button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
+.tryon-grip {
+  position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%);
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  color: white; background: #201632ed; border: 1px solid #ffffff9c;
+  cursor: ew-resize; touch-action: none; pointer-events: auto; user-select: none;
+  font-size: 1.45rem;
+}
+.tryon-comparison input:focus-visible { outline: 2px solid var(--accent); border-radius: 12px; }
+.tryon-frame:has(.tryon-comparison:not([hidden])) .tryon-notice:not(:empty) {
+  display: block; position: static; border-radius: 0; padding: 6px;
+}

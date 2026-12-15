@@ -70,13 +70,17 @@ def check_tryon(port):
         }""")
         upload = page.locator("#tryon-file")
         file = {"name":"local.png","mimeType":"image/png","buffer":bytes(source)}
+        split = page.locator("#tryon-compare")
+        expect(split).to_be_hidden()
         upload.set_input_files(file)
+        expect(split).to_have_value("100")
         expect(page.locator("#tryon-clear")).to_be_visible()
         assert not upload.input_value()
         align = page.locator("#tryon-align")
         roll = page.locator("#tryon-roll")
         align.tap()
         expect(page.locator("#tryon-photo")).to_be_disabled()
+        expect(split).to_be_hidden()
         stage.tap(position={"x": 140, "y": 120})
         stage.tap(position={"x": 140, "y": 120})
         expect(page.locator(".tryon-guide")).to_contain_text("Уточніть")
@@ -86,6 +90,34 @@ def check_tryon(port):
         expect(page.locator("#tryon-photo")).to_be_enabled()
         page.evaluate(await_frame)
         aligned = stage.evaluate("c => c.toDataURL()")
+        page.locator(".tryon-comparison button").first.tap()
+        expect(split).to_have_value("0")
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.getContext('2d').getImageData(0,0,720,960).data.every(v=>v===255)")
+        split.press("ArrowRight")
+        expect(split).to_have_value("1")
+        split.fill("50")
+        expect(page.locator(".tryon-divider")).to_be_visible()
+        page.evaluate(await_frame)
+        assert stage.evaluate("""c => {
+          const ctx = c.getContext('2d');
+          return ctx.getImageData(0,0,360,960).data.some(v=>v!==255) &&
+                 ctx.getImageData(360,0,360,960).data.every(v=>v===255);
+        }""")
+        handle = page.locator(".tryon-grip").bounding_box()
+        x, y = handle["x"] + handle["width"]/2, handle["y"] + handle["height"]/2
+        # Move across several rendered frames, settling before lifting the finger.
+        for delta in (0, 10, 20, 30, 35, None):
+            kind = "touchEnd" if delta is None else "touchMove" if delta else "touchStart"
+            page.evaluate(await_frame)
+            points = [] if delta is None else [{"x": x + delta, "y": y}]
+            cdp.send("Input.dispatchTouchEvent", {"type":kind, "touchPoints":points})
+        assert 60 <= int(split.input_value()) <= 68
+        page.evaluate(await_frame)
+        page.locator(".tryon-comparison button").last.tap()
+        expect(split).to_have_value("100")
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") == aligned
         align.tap()
         stage.tap(position={"x": 95, "y": 100})
         align.tap()
@@ -109,8 +141,10 @@ def check_tryon(port):
             page.click("#tryon-photo")
         assert result.value.path().read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
         roll.fill("-15")
+        split.fill("25")
         upload.set_input_files(file)
         expect(align).to_be_visible()
+        expect(split).to_have_value("100")
         expect(roll).to_have_value("0")
         page.click("#tryon-clear")
         expect(page.locator("#tryon-photo")).to_be_hidden()
@@ -127,6 +161,7 @@ def check_tryon(port):
         start.click()
         expect(page.locator("#tryon-photo")).to_be_visible(timeout=12000)
         expect(page.locator("#tryon-status")).to_contain_text("відстежується")
+        expect(split).to_be_hidden()
         page.evaluate(await_frame)
         page.click('.tryon-choices button[value="sneakers"]')
         expect(page.locator("#tryon-status")).to_contain_text("вручну")

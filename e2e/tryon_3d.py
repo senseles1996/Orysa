@@ -94,11 +94,15 @@ def check_models(port):
         expect(page.locator("#tryon-photo")).to_be_visible()
         current = capture()
         assert current != shot
+        page.locator("#tryon-compare").fill("50")
+        partial = capture()
+        assert partial != current
         with page.expect_download() as saved:
             page.click("#tryon-photo")
         from base64 import b64encode
         encoded = b"data:image/png;base64," + b64encode(saved.value.path().read_bytes())
         assert sha256(encoded).digest() == current
+        assert capture() == partial
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

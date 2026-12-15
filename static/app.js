@@ -2946,6 +2946,62 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   guide.setAttribute("role", "status");
   frame.append(guide);
   let aligning = false, firstEye = null, fit = null;
+  // Only clip the accessory in the preview. Export always draws the full fit.
+  const comparison = document.createElement("div");
+  comparison.className = "tryon-comparison";
+  comparison.dir = "ltr";
+  const divider = document.createElement("span");
+  divider.className = "tryon-divider";
+  divider.setAttribute("aria-hidden", "true");
+  stage.append(divider);
+  const split = document.createElement("input");
+  split.type = "range";
+  split.id = "tryon-compare";
+  split.min = 0;
+  split.max = 100;
+  split.value = 100;
+  split.setAttribute("aria-label", uk ? "Порівняти фото з приміркою" : "Compare original and fitted photo");
+  function endpoint(text, value) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.addEventListener("click", () => {
+      split.value = value;
+      compare();
+    });
+    return button;
+  }
+  const before = endpoint(uk ? "До" : "Before", 0);
+  const after = endpoint(uk ? "Після" : "After", 100);
+  comparison.append(before, split, after);
+  frame.append(comparison);
+  function compare() {
+    const amount = split.valueAsNumber;
+    comparison.hidden = !photoImg || aligning;
+    divider.hidden = comparison.hidden || amount === 0 || amount === 100;
+    divider.style.left = amount + "%";
+    before.setAttribute("aria-pressed", String(amount === 0));
+    after.setAttribute("aria-pressed", String(amount === 100));
+    split.setAttribute("aria-valuetext", amount === 0 ? before.textContent :
+      amount === 100 ? after.textContent : (uk ? "Примірка " : "Fitted ") + amount + "%");
+    if (photoImg) renderSoon();
+  }
+  split.addEventListener("input", compare);
+  // A separate handle keeps divider drags out of the canvas pan/pinch handlers.
+  const grip = document.createElement("span");
+  grip.className = "tryon-grip";
+  grip.textContent = "↔";
+  divider.append(grip);
+  grip.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    grip.setPointerCapture(event.pointerId);
+  });
+  grip.addEventListener("pointermove", event => {
+    if (!grip.hasPointerCapture(event.pointerId)) return;
+    const rect = overlay.getBoundingClientRect();
+    split.value = Math.round(100 * (event.clientX - rect.left) / rect.width);
+    compare();
+  });
   const canAlign = () => !!photoImg && !modelFile(item.value);
   function alignment(active) {
     aligning = active && canAlign();
@@ -2959,7 +3015,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     overlay.classList.toggle("aligning", aligning);
     photo.disabled = aligning;
     pointers.clear();
-    if (photoImg) renderSoon();
+    compare();
   }
   align.addEventListener("click", () => {
     alignment(!aligning);
@@ -2987,6 +3043,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       return;
     }
     // The lens centres are 124 canvas units apart at the default model scale.
+    split.value = 100;
     fit = {cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, s: Math.hypot(dx, dy) / 124};
     roll.value = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
     xShift.value = yShift.value = yaw.value = 0;
@@ -3064,7 +3121,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     renderSoon();
   });
   item.addEventListener("input", enableRenderer);
-  function draw() {
+  function draw(full = false) {
     const w = overlay.width, h = overlay.height;
     ctx.clearRect(0, 0, w, h);
     const live = stream && video.readyState >= 2 && video.videoWidth && video.videoHeight;
@@ -3112,6 +3169,11 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     const cy = smooth.cy + Number(yShift.value) + (item.value === "necklace" ? 85 * s : 0);
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
     ctx.save();
+    if (photoImg && !full && split.valueAsNumber < 100) {
+      ctx.beginPath();
+      ctx.rect(0, 0, w * split.valueAsNumber / 100, h);
+      ctx.clip();
+    }
     if (canAlign() && Number(roll.value)) {
       const eyeY = smooth.cy + Number(yShift.value);
       ctx.translate(cx, eyeY);
@@ -3258,6 +3320,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   reset.addEventListener("click", () => {
     fit = null;
     roll.value = 0;
+    split.value = 100;
     alignment(false);
     xShift.value = yShift.value = yaw.value = 0;
     scale.value = 100;
@@ -3277,6 +3340,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     video.srcObject = null;
     stream = face = smooth = photoImg = fit = null;
     roll.value = 0;
+    split.value = 100;
     alignment(false);
     releaseUrl();
     starting = start.hidden = start.disabled = false;
@@ -3385,9 +3449,10 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   });
   photo.addEventListener("click", () => {
     if (aligning || (!stream && !photoImg)) return;
-    draw();
+    draw(true);
     const link = document.createElement("a");
     link.href = overlay.toDataURL("image/png");
+    if (photoImg && split.valueAsNumber < 100) draw();
     link.download = "orysa-tryon.png"; link.click();
   });
   for (const el of [item, color, scale, xShift, yShift, yaw])
