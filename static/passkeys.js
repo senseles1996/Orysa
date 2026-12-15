@@ -30,7 +30,7 @@
       method: "POST",
       headers: { "Content-Type": "application/json",
                  "Accept": "application/json", "X-CSRF-Token": csrf() },
-      body: JSON.stringify(body || {}),
+      body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || T.error);
@@ -55,7 +55,8 @@
           auth_data: bufToB64url(cred.response.authenticatorData),
           signature: bufToB64url(cred.response.signature),
         });
-        window.location.href = "/";
+        const loginForm = document.querySelector('.auth-card form[action^="/login#"]');
+        window.location.href = loginForm ? "/" + new URL(loginForm.action).hash : "/";
       } catch (e) {
         if (status) status.textContent =
           e.name === "NotAllowedError" ? T.loginCancelled : e.message;
