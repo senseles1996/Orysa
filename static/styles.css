@@ -5815,3 +5815,34 @@ body.watch-page .watch-fit:focus-visible { outline: 2px solid white; outline-off
 @media (max-height: 480px) and (orientation: landscape) {
   body.watch-page .slide:has(.watch-fit) .slide-info { inset-inline-end: 300px; }
 }
+
+/* Empty Watch keeps the same edge-to-edge canvas and clear navigation. */
+body.watch-page .slide:has(> .watch-empty) {
+  background: radial-gradient(ellipse 70% 58% at 50% 35%, #422078 0%, transparent 75%),
+    radial-gradient(ellipse at 100% 80%, #211445, transparent 60%), #0b0815;
+}
+.watch-empty {
+  position: absolute; z-index: 2; inset: calc(64px + env(safe-area-inset-top)) 12px var(--nav-clear);
+  display: flex; flex-direction: column; align-items: center; justify-content: safe center;
+  overflow-y: auto; text-align: center; color: #fff;
+}
+.watch-empty > * { flex: none; max-width: 100%; overflow-wrap: anywhere; }
+.watch-empty h2 { margin: 0 0 24px; font-size: clamp(1.25rem, 5vw, 1.75rem); color: inherit; }
+.watch-empty h2::before {
+  content: ""; display: block; width: 108px; height: 54px; margin: 0 auto 20px;
+  background: url("/static/orysa-infinity.svg") center / contain no-repeat;
+  filter: drop-shadow(0 6px 18px #995aff88);
+}
+.watch-empty a { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; }
+.watch-empty a.btn-primary {
+  padding-inline: 26px; border: 0; border-radius: 24px; color: #fff;
+  background: linear-gradient(160deg, #7943e5, #5221b0);
+  box-shadow: 0 6px 24px #5414bc70, inset 0 1px #ffffff48;
+}
+.watch-empty .watch-more { color: #eee8ff; font-size: .94rem; margin-top: 6px; }
+.watch-empty a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (max-height: 460px) {
+  .watch-empty h2 { margin-bottom: 10px; font-size: 1.2rem; }
+  .watch-empty h2::before { display: none; }
+  .watch-empty .watch-more { margin-top: 0; }
+}
