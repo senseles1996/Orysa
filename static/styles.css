@@ -4993,7 +4993,6 @@ main > .hero:has(.btn-hero) a[href="/login"] {
   body:has(.guest-market) .topbar .nav { display: none; }
   main:has(> .hero .btn-hero) { padding-top: 6px; }
   main > .hero:has(.btn-hero) ~ .hero-people .hero-person { flex-basis: calc((100% - 12px) / 2); }
-  main > .hero:has(.btn-hero) ~ .hero-people .hero-person-photo canvas { transform: scale(1.95); }
 }
 @media (forced-colors: active) {
   main > .hero:has(.btn-hero) .hero-ring { display: none; }
@@ -5116,3 +5115,31 @@ details.composer { scroll-margin-block-start: 84px; }
 @media (prefers-reduced-motion: no-preference) {
   .welcome-step[role]:not([hidden]) { animation: rise .22s ease-out; }
 }
+
+main > .hero:has(.btn-hero) .hero-poster.poster-ready { transform: none; }
+/* Keep long handles and follower counts readable even at the narrowest widths. */
+.hero-people .hero-person-photo {
+  display: flex; flex-direction: column; aspect-ratio: auto;
+  --portrait-height: clamp(108px, 31vw, 180px);
+  padding-top: var(--portrait-height); flex: 1;
+}
+.hero-people .hero-person-photo canvas {
+  position: absolute; inset: 0; height: var(--portrait-height); animation: none;
+  object-position: center top; transform: none;
+}
+.hero-people .hero-person .hero-person-photo canvas.poster-ready {
+  transform: translateY(-3%) scale(1.15); transform-origin: top;
+}
+.hero-people .hero-person-photo::after { display: none; }
+.hero-people .hero-person-photo .person-overlay {
+  position: relative; inset: auto; flex: 1; background: var(--surface);
+  padding: 10px; color: var(--text); border-radius: 0;
+}
+.hero-people .hero-person-photo .person-overlay .author-name {
+  color: var(--text); text-shadow: none;
+}
+.hero-people .hero-person-photo .person-overlay .person-sub {
+  white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
+  font-size: .8rem; line-height: 1.4; color: var(--muted); text-shadow: none;
+}
+.hero-people .hero-person .btn { flex: none; }
