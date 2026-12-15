@@ -5071,3 +5071,48 @@ main > .hero:has(.btn-hero) a[href="/login"] {
 .auth-card :is(input, button, a) {
   scroll-margin-block: calc(84px + env(safe-area-inset-top)) calc(100px + env(safe-area-inset-bottom));
 }
+
+/* Optional first-run steps. The unenhanced form stays usable without JS. */
+main:has(.welcome-progress[role]) > h1 {
+  font-size: clamp(1.3rem, 5vw, 1.75rem); line-height: 1.18; overflow-wrap: anywhere;
+}
+.welcome-progress[role] {
+  padding: 4px; gap: 3px; border-radius: 18px; background: var(--surface-2);
+  scroll-margin-block-start: 88px; margin-block: 12px;
+}
+.welcome-progress[role] button {
+  flex: 1; min-width: 0; padding: 4px; border: 0; border-radius: 14px;
+  min-height: 44px; background: transparent; color: var(--text);
+  font: inherit; font-weight: 600; font-size: .925rem; cursor: pointer;
+}
+.welcome-progress[role] button[aria-selected="true"] { color: white; background: #6531c4; }
+.welcome-progress[role] + .muted, .welcome-step[hidden], .welcome-finish button[hidden] { display: none; }
+.welcome-step[role] { padding: 16px; margin-bottom: 10px; animation: none; }
+.welcome-step[role] h2 { font-size: 1.18rem; margin: 0 0 12px; }
+.welcome-step[role] p { margin: 10px 0 0; }
+.welcome-step[role] p.muted { font-size: .875rem; }
+.welcome-step[role] p:has(.btn) { display: grid; gap: 10px; }
+.welcome-step[role] .avatar-stage, .welcome-step[role] .avatar-3d {
+  display: block; width: min(100%, 32svh, 300px); margin-inline: auto;
+}
+.welcome-step[role] .people-list { padding: 0; }
+.welcome-step[role] .person { gap: 8px; padding: 8px 0; }
+.welcome-step[role] .person-meta > * { overflow-wrap: anywhere; }
+.welcome-step[role] .person .btn { font-size: .85rem; padding-inline: 10px; }
+.welcome-progress[role] ~ .welcome-finish {
+  display: flex; position: static; gap: 10px; padding: 0; border: 0; background: none;
+}
+.welcome-progress[role] ~ .welcome-finish button { flex: 1; min-width: 0; margin: 0; padding-inline: 8px; }
+.welcome-progress[role] ~ .welcome-finish button[type="submit"] {
+  color: var(--text); background: var(--surface-2); box-shadow: none;
+}
+details.composer { scroll-margin-block-start: 84px; }
+@media (max-width: 480px) {
+  .welcome-step[role] .person:has([data-follow]) {
+    display: grid; grid-template-columns: auto 1fr;
+  }
+  .welcome-step[role] .person [data-follow] { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-step[role]:not([hidden]) { animation: rise .22s ease-out; }
+}
