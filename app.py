@@ -1034,7 +1034,7 @@ CREATE TABLE IF NOT EXISTS users (
     bio TEXT NOT NULL DEFAULT '',
     password_hash TEXT NOT NULL,
     avatar_config TEXT NOT NULL DEFAULT '{}',
-    age_band TEXT NOT NULL DEFAULT '18+'
+    age_band TEXT NOT NULL DEFAULT '13-15'
         CHECK (age_band IN ('13-15', '16-17', '18+')),
     is_private INTEGER NOT NULL DEFAULT 0,
     rules_accepted_at TEXT,
@@ -2402,7 +2402,7 @@ def init_db(db_path: str) -> None:
         user_columns = {row["name"] for row in conn.execute(
             "PRAGMA table_info(users)")}
         for column, ddl in (
-                ("age_band", "TEXT NOT NULL DEFAULT '18+'"),
+                ("age_band", "TEXT NOT NULL DEFAULT '13-15'"),
                 ("is_private", "INTEGER NOT NULL DEFAULT 0"),
                 ("rules_accepted_at", "TEXT"),
                 ("banned_until", "TEXT"),
@@ -2634,6 +2634,21 @@ def init_db(db_path: str) -> None:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_comments_post_created"
                 " ON comments(post_id, created_at, id)")
+            for ddl in (
+                "CREATE INDEX IF NOT EXISTS idx_channel_messages"
+                " ON channel_messages(channel_id, id)",
+                "CREATE INDEX IF NOT EXISTS idx_live_chat"
+                " ON live_chat(live_id, id)",
+                "CREATE INDEX IF NOT EXISTS idx_group_channels_group"
+                " ON group_channels(group_id)",
+                "CREATE INDEX IF NOT EXISTS idx_group_events_group"
+                " ON group_events(group_id)",
+                "CREATE INDEX IF NOT EXISTS idx_offers_sweep"
+                " ON marketplace_offers(status, expires_at)",
+                "CREATE INDEX IF NOT EXISTS idx_editions_creator"
+                " ON limited_editions(creator_id)",
+            ):
+                conn.execute(ddl)
             conn.commit()
     except sqlite3.Error:
         pass
@@ -5577,7 +5592,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         # власних; якщо свіжих кандидатів замало — чесно показуємо решту.
         seen_ids = {row[0] for row in conn.execute(
             "SELECT DISTINCT post_id FROM post_impressions"
-            " WHERE user_id = ? AND substr(created_at, 1, 10)"
+            " WHERE user_id = ? AND created_at"
             " >= date('now', '-7 days')", (viewer_id,))}
         unseen = [post for post in posts
                   if post["id"] not in seen_ids
@@ -5630,16 +5645,22 @@ class SocialHandler(BaseHTTPRequestHandler):
                            seen_ids=seen_ids)
         page = ranked[offset:offset + limit]
         self._why = {post.id: reasons for post, _score, reasons in page}
+        # Покази — не критичні: GET стрічки ніколи не чекає write-lock
+        # і не падає на піку. Зайнята база — показ просто пропускаємо.
         try:
             stamp = now_iso()
-            with conn:
-                conn.executemany(
+            conn.execute("PRAGMA busy_timeout = 50")
+            try:
+                with conn:
+                    conn.executemany(
                     "INSERT INTO post_impressions"
                     " (user_id, post_id, mode, position, created_at)"
                     " VALUES (?, ?, 'foryou', ?, ?)",
                     [(viewer_id, post.id, position, stamp)
                      for position, (post, _s, _r) in enumerate(page)
                      if post.author_id != viewer_id])
+            finally:
+                conn.execute("PRAGMA busy_timeout = 5000")
         except sqlite3.Error:
             pass
         return [by_id[post.id] for post, _s, _r in page]
@@ -5679,11 +5700,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not rows:
             return
         try:
-            with conn:
-                conn.executemany(
+            conn.execute("PRAGMA busy_timeout = 50")
+            try:
+                with conn:
+                    conn.executemany(
                     "INSERT OR IGNORE INTO post_views"
                     " (post_id, viewer_id, viewed_on) VALUES (?, ?, ?)",
                     rows)
+            finally:
+                conn.execute("PRAGMA busy_timeout = 5000")
         except sqlite3.Error:
             pass
 
@@ -6021,7 +6046,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             post = conn.execute(
                 "SELECT p.author_id, p.audience, p.held, p.status,"
-                " u.is_private, u.age_band FROM posts p"
+                " p.group_id, u.is_private, u.age_band FROM posts p"
                 " JOIN users u ON u.id = p.author_id"
                 " WHERE substr(p.image_name, 1, 32) = ? LIMIT 1",
                 (stem,)).fetchone()
@@ -6046,7 +6071,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     if story is not None and story["expires_at"] <= now_iso():
                         denied = True
                     if owner["audience"] == "close":
-                        denied = vid is None or conn.execute(
+                        denied = denied or vid is None or conn.execute(
                             "SELECT 1 FROM close_friends"
                             " WHERE owner_id = ? AND friend_id = ?",
                             (owner["author_id"], vid)).fetchone() is None
@@ -6055,6 +6080,23 @@ class SocialHandler(BaseHTTPRequestHandler):
                             "SELECT 1 FROM follows WHERE follower_id = ?"
                             " AND following_id = ?",
                             (vid, owner["author_id"])).fetchone() is None
+                    # Медіа приватної/платної групи — лише учасникам.
+                    if post is not None and post["group_id"] is not None:
+                        denied = denied or vid is None or conn.execute(
+                            "SELECT 1 FROM groups g WHERE g.id = ?"
+                            " AND (g.privacy = 'public' OR EXISTS("
+                            " SELECT 1 FROM group_members gm"
+                            " WHERE gm.group_id = g.id"
+                            " AND gm.user_id = ?))",
+                            (post["group_id"], vid)).fetchone() is None
+                    # Блок — межа доступу і для медіа.
+                    if vid is not None and conn.execute(
+                            "SELECT 1 FROM blocks WHERE"
+                            " (blocker_id = ? AND blocked_id = ?)"
+                            " OR (blocker_id = ? AND blocked_id = ?)",
+                            (vid, owner["author_id"],
+                             owner["author_id"], vid)).fetchone():
+                        denied = True
                     # Медіа неповнолітніх — не гостям і не дорослим чужим.
                     if owner["age_band"] != "18+" and (
                             viewer is None or viewer["age_band"] == "18+"):
@@ -6457,7 +6499,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               </label>
               {"""<label>Код запрошення закритої бети
                 <input type="text" name="invite_code" maxlength="64"
-                       autocomplete="off" placeholder="ORYSA-…">
+                       autocomplete="off" autocapitalize="none"
+                       spellcheck="false" placeholder="ORYSA-…">
                 <span class="muted">Перший акаунт власника — без коду.
                 Немає коду? <a href="/beta">Заявка на участь</a></span>
               </label>""" if os.environ.get("REGISTRATION_MODE") == "invite" else ""}
@@ -13681,7 +13724,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         if ctx is None:
             return
         conn, user, _data = ctx
-        key = (self.headers.get("Idempotency-Key") or "").strip()[:128]
+        key = ((urlparse(self.path).path + "\n") +
+               (self.headers.get("Idempotency-Key") or "").strip())[:256]
+        if key.endswith("\n"):
+            key = ""
         if key:
             saved = conn.execute(
                 "SELECT response FROM idempotency_keys"
@@ -13720,7 +13766,10 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _api_idempotent(self, conn, user_id: int):
         """(key, збережена відповідь|None) за Idempotency-Key."""
-        key = (self.headers.get("Idempotency-Key") or "").strip()[:128]
+        key = ((urlparse(self.path).path + "\n") +
+               (self.headers.get("Idempotency-Key") or "").strip())[:256]
+        if key.endswith("\n"):
+            key = ""
         if not key:
             return "", None
         saved = conn.execute(
@@ -13884,6 +13933,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         existing = conn.execute(
             "SELECT 1 FROM follows WHERE follower_id = ?"
             " AND following_id = ?", (user["id"], target["id"])).fetchone()
+        if not existing and (user["age_band"] == "18+") != \
+                (target["age_band"] == "18+"):
+            conn.close()
+            return self._problem(HTTPStatus.FORBIDDEN, "age",
+                                 "Підписка недоступна за віком")
         with conn:
             if existing:
                 conn.execute(
@@ -16272,8 +16326,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             for name in selected:
                 target = conn.execute(
                     "SELECT * FROM users WHERE username = ? COLLATE NOCASE"
-                    " AND id != ? AND age_band = '18+'", (name, user["id"])).fetchone()
-                if target is None or self._block_between(
+                    " AND id != ?", (name, user["id"])).fetchone()
+                if target is None or (target["age_band"] == "18+") != \
+                        (user["age_band"] == "18+") or self._block_between(
                         conn, user["id"], target["id"]):
                     continue
                 if target["is_private"]:
@@ -16931,12 +16986,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return
             stale = (datetime.now(timezone.utc)
                      - timedelta(seconds=60)).isoformat(timespec="seconds")
-            with conn:
-                conn.execute(
-                    "UPDATE calls SET status = 'missed', ended_at = ?"
-                    " WHERE callee_id = ? AND status = 'ringing'"
-                    " AND created_at < ?",
-                    (now_iso(), user["id"], stale))
+            if conn.execute(
+                    "SELECT 1 FROM calls WHERE callee_id = ?"
+                    " AND status = 'ringing' AND created_at < ?"
+                    " LIMIT 1", (user["id"], stale)).fetchone():
+                with conn:
+                    conn.execute(
+                        "UPDATE calls SET status = 'missed', ended_at = ?"
+                        " WHERE callee_id = ? AND status = 'ringing'"
+                        " AND created_at < ?",
+                        (now_iso(), user["id"], stale))
             row = conn.execute(
                 "SELECT (SELECT COUNT(*) FROM messages"
                 " WHERE recipient_id = ? AND read_at IS NULL) AS m,"
@@ -16973,12 +17032,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                      - timedelta(seconds=60)).isoformat(timespec="seconds")
             # Sweep лише своїх прострочених (індекс callee), полінг не
             # пише глобально кожні 5 с.
-            with conn:
-                conn.execute(
-                    "UPDATE calls SET status = 'missed', ended_at = ?"
-                    " WHERE callee_id = ? AND status = 'ringing'"
-                    " AND created_at < ?",
-                    (now_iso(), user["id"], stale))
+            if conn.execute(
+                    "SELECT 1 FROM calls WHERE callee_id = ?"
+                    " AND status = 'ringing' AND created_at < ?"
+                    " LIMIT 1", (user["id"], stale)).fetchone():
+                with conn:
+                    conn.execute(
+                        "UPDATE calls SET status = 'missed', ended_at = ?"
+                        " WHERE callee_id = ? AND status = 'ringing'"
+                        " AND created_at < ?",
+                        (now_iso(), user["id"], stale))
             rows = conn.execute(
                 "SELECT c.id, c.mode, c.created_at,"
                 " u.username AS caller_username,"
@@ -17907,7 +17970,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (root_id,)).fetchone()
             visible = self._post_visible(conn, user["id"], root_id)
             if root is None or visible is None \
-                    or visible["audience"] != "public":
+                    or visible["audience"] != "public" \
+                    or visible["group_id"] is not None:
                 conn.close()
                 return self._error("Цей допис недоступний для репосту.",
                                    HTTPStatus.FORBIDDEN)
@@ -17959,7 +18023,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "Автор заборонив дуети з цим відео.",
                     HTTPStatus.FORBIDDEN)
             visible = self._post_visible(conn, user["id"], root_id)
-            if visible is None or visible["audience"] != "public":
+            if visible is None or visible["audience"] != "public" \
+                    or visible["group_id"] is not None:
                 conn.close()
                 return self._error("Це відео недоступне для дуєту.",
                                    HTTPStatus.FORBIDDEN)
@@ -18314,7 +18379,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         """Допис, видимий глядачу, або None (QA P0: дії за id не
         розкривають чернетки/close-friends/приватних/неповнолітніх)."""
         return conn.execute(
-            """SELECT p.id, p.author_id, p.status, p.audience, p.held
+            """SELECT p.id, p.author_id, p.status, p.audience, p.held, p.group_id
                FROM posts p JOIN users u ON u.id = p.author_id
                JOIN users v ON v.id = ?
                WHERE p.id = ?
@@ -19742,7 +19807,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                                    creator_share - community_coins,
                                    "edition_sale")
                 self._ledger_platform(
-                    conn, "edition_drop_platform",
+                    conn, ("edition_platform"
+                           if edition["creator_type"] == "brand"
+                           else "ugc_platform"),
                     edition["price_coins"] - creator_share, user["id"],
                     edition["creator_id"], edition_id)
                 grant_items(conn, user["id"],
@@ -19889,7 +19956,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 self._credit_coins(conn, listing["creator_id"], royalty,
                                    "edition_royalty")
                 self._ledger_platform(
-                    conn, "marketplace_platform", commission, user["id"],
+                    conn, "resale_platform", commission, user["id"],
                     listing["seller_id"], listing_id)
                 # Пряма купівля закриває всі відкриті пропозиції:
                 # ескроу повертається одразу, не через 72 год.
@@ -20254,7 +20321,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 self._credit_coins(conn, offer["seller_id"], seller_share,
                                    "marketplace_sale")
                 self._ledger_platform(
-                    conn, "marketplace_platform", commission,
+                    conn, "resale_platform", commission,
                     offer["buyer_id"], offer["seller_id"],
                     offer["listing_id"])
                 self._credit_coins(conn, offer["creator_id"], royalty,
@@ -21526,6 +21593,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " WHERE user_id = ? ORDER BY id DESC LIMIT 10",
                     (viewer["id"],)).fetchall()
         csrf = esc(viewer["csrf_token"]) if viewer else ""
+        applied_html = ('<section class="card" role="status"><h2>'
+                        'Заявку отримано</h2><p>Запрошення передасть '
+                        'оператор особисто. Подавати ще раз не треба.</p>'
+                        '</section>'
+                        if self.query.get("applied", [""])[0] == "1"
+                        else "")
         admin_form = ""
         if viewer is not None and viewer["is_admin"]:
             admin_form = f"""
@@ -21596,6 +21669,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           Підлітки — окрема пізніша хвиля без фінансових механік.</p>
         </section>
         {admin_form}{redeem_form}{feedback_form}
+        {applied_html}
         <section class="card"><h2>Заявка на участь</h2>
           <form method="post" action="/beta/apply" class="form">
             <label>Ім'я або нік <input type="text" name="name"
@@ -21968,6 +22042,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             "SELECT age_band FROM users WHERE id = ?",
             (row["requester_id"],)).fetchone()
         allowed = (requester is not None
+                   and (requester["age_band"] == "18+")
+                   == (user["age_band"] == "18+")
                    and not self._block_between(
                        conn, row["requester_id"], user["id"]))
         with conn:

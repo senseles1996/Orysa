@@ -111,6 +111,13 @@ class SecurityFreshTest(unittest.TestCase):
             headers["cache-control"],
             ["private, max-age=31536000, immutable"])
 
+    def test_age_gate_all_follow_paths(self):
+        src = Path(social_app.__file__).read_text(encoding="utf-8")
+        self.assertIn("age_band TEXT NOT NULL DEFAULT '13-15'", src)
+        self.assertNotIn("age_band TEXT NOT NULL DEFAULT '18+'", src)
+        # API follow, approve й імпорт мають вікову перевірку.
+        self.assertGreaterEqual(src.count('age_band"] == "18+"'), 6)
+
 
 if __name__ == "__main__":
     unittest.main()
