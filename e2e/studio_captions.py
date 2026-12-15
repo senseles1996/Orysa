@@ -137,6 +137,25 @@ def check_studio(tmp, port):
             page.locator(".caption-bar button").last.click()
         assert original.value.path().read_text() == social_app.captions_to_vtt(uk.input_value())
         page.locator("select[name=filter]").select_option("mono")
+        avatar = page.locator("[name=avatar_overlay]")
+        position = page.locator("[name=overlay_pos]")
+        expect(position).to_be_hidden()
+        avatar.locator("..").click()
+        expect(position).to_be_visible()
+        position.select_option(index=1)
+        chosen = position.input_value()
+        avatar.press("Space")
+        expect(position).to_be_hidden()
+        avatar.press("Space")
+        expect(position).to_have_value(chosen)
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width": width, "height": 844})
+            for name in ("text_overlay", "template_name", "speed", "filter", "overlay_pos"):
+                assert page.locator(f"[name={name}]").evaluate("""el => {
+                    const r = el.getBoundingClientRect();
+                    return r.height >= 44 && r.left >= 0 && r.right <= innerWidth;
+                }""")
+        avatar.uncheck()
         page.locator("[name=text_overlay]").fill("Orysa")
         with page.expect_download(timeout=20000) as export:
             page.locator("[data-testid=studio-export]").click()
