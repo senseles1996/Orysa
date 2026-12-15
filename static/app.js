@@ -1767,8 +1767,8 @@ function initLookStudio() {
 }
 initLookStudio();
 function initFeedHome() {
-  // Watch shares feed tabs but needs the entire viewport for video.
-  if (document.body.classList.contains("watch-page")) return;
+  // Watch and search reuse feed tabs without the home layout.
+  if (location.pathname !== "/") return;
   const tabs = document.querySelector("main > .feed-tabs");
   const guest = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
   if (!tabs && !guest) return;

@@ -51,16 +51,16 @@ def check(port):
         for signed, paths in [
             (False, ["/", "/login", "/register"]),
             (True, ["/", "/people", "/looks", "/tryon", "/studio", "/marketplace", "/live",
-                    "/avatar", "/profile/bounds_demo", "/messages", "/trending", "/search", "/watch"]),
+                    "/avatar", "/profile/bounds_demo", "/messages", "/trending", "/search", "/search?q=bounds", "/watch"]),
         ]:
             if signed:
                 page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in user.cookies.items()])
             for path in paths:
                 response = page.goto(base + path)
-                assert response.ok and page.url.split("?")[0] == base + path, (path, page.url)
-                if path == "/watch":
+                assert response.ok and page.url.split("?")[0] == base + path.split("?")[0], (path, page.url)
+                if path in ("/watch", "/search?q=bounds"):
                     assert page.locator(".home-world, .home-links").count() == 0
-                    assert page.locator(".watch-tabs a").first.is_visible()
+                    assert page.locator(".feed-tabs a").first.is_visible()
                 for width, height in ((320, 640), (390, 844), (768, 960), (844, 390)):
                     page.set_viewport_size({"width": width, "height": height})
                     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))")
