@@ -1,0 +1,15 @@
+# Дані користувачів і секрети ніколи не комітяться
+social.db
+social.db-wal
+social.db-shm
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+uploads/
+
+__pycache__/
+*.pyc
+backups/

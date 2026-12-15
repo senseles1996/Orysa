@@ -1,0 +1,3 @@
+#!/bin/sh
+# Встановлення: git config core.hooksPath .githooks
+exec sh scripts/ci.sh

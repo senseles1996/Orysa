@@ -1,0 +1,15 @@
+social.db
+social.db-wal
+social.db-shm
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+tests/
+.git/
+uploads/
+backups/
+.env
+.env.*
+store/
+*.zip

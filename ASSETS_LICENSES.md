@@ -1,0 +1,70 @@
+# Orysa — реєстр ліцензій асетів
+
+Правило: без рядка в цьому реєстрі асет не потрапляє в репозиторій.
+CC0 — пріоритет для всього, що користувач може експортувати,
+продати на маркетплейсі або токенізувати.
+
+| Асет | Файл | Автор/джерело | URL | Дата | Ліцензія | Експорт/перепродаж |
+|---|---|---|---|---|---|---|
+| Волосся short02 | `static/models/hair-short.glb` | MakeHuman system assets | http://www.makehumancommunity.org | 2026-12-14 | CC0 1.0 | так |
+| Футболка | `static/models/top-tshirt.glb` | MakeHuman system assets | http://www.makehumancommunity.org | 2026-12-14 | CC0 1.0 | так |
+| Джинси | `static/models/bottoms-jeans.glb` | MakeHuman system assets | http://www.makehumancommunity.org | 2026-12-14 | CC0 1.0 | так |
+| Взуття | `static/models/shoes.glb` | MakeHuman system assets | http://www.makehumancommunity.org | 2026-12-14 | CC0 1.0 | так |
+| Тіло жіноче/чоловіче, волосся long/ponytail/bob/buzz, одяг hoodie/shirt/jacket/shorts/skirt, черевики | `static/models/body-female.glb`, `body-male.glb`, `hair-*.glb`, `top-*.glb`, `bottoms-*.glb`, `shoes-boots.glb` | MakeHuman system assets (makehuman_system), збірка CharacterCreator | https://github.com/kblood/CharacterCreator | 2026-12-14 | CC0 1.0 (асети; код CharacterCreator не використовується) | так |
+| three.js (рендер) | `static/avatar3d.js` (бандл) | three.js authors | https://github.com/mrdoob/three.js | 2026-12-14 | MIT | так, notice нижче |
+| Liquid Glass CSS / bloom / зерно | `static/styles.css` | власна реалізація, ідеї pmndrs/postprocessing, Lucide, Radix, Motion | https://github.com/pmndrs/postprocessing | 2026-12-14 | MIT (ідей); чужий код не копіювався | так |
+| Starter packs / кастомні фіди | `app.py` | власна реалізація, ідея Bluesky | https://github.com/bluesky-social/atproto | 2026-12-14 | MIT (ідей); AGPL-проєкти — лише ідеї, код не брати | так |
+| Talking-avatar lip-sync | `static/calls.js`, аватар | власна реалізація за амплітудою аудіо | — | 2026-12-14 | власний код | так |
+| Mercur/Medusa, OpenZeppelin ERC-1155, Seaport | — | кандидати маркетплейсу/блокчейну | — | 2026-12-14 | MIT/Apache — перевірити перед інтеграцією, зараз не використовуються | ні |
+| glTF-Transform, Poly Haven CC0, Spark | — | кандидати 3D-пайплайна | — | 2026-12-14 | MIT/CC0 — перед використанням окремий рядок | ні |
+| hls.js, coturn, LiveKit, MediaMTX, RNNoise | — | кандидати відео/дзвінків у проді | — | 2026-12-14 | Apache/MIT/BSD — перед використанням окремий рядок і notice | ні |
+| Базові 3D-речі: кімната, кросівки, куртка, сукня, цуценя, авто | `static/models/item-*.glb` | Hyper3D Rodin, платний Creator-план Андрія, генерація 2026-12-14, оптимізація `scripts/optimize_glb.py` | https://hyper3d.ai | 2026-12-14 | умови платного плану Hyper3D — перевірити перед продажем/токенізацією; зараз лише вітрина базових речей | ні, до перевірки |
+| meshoptimizer (декодер) | `static/avatar3d.js` (бандл) | Arseny Kapoulkine | https://github.com/zeux/meshoptimizer | 2026-12-14 | MIT | так, notice нижче |
+
+Обробка моделей: `~/workspace/tools/avatar-pipeline/optimize.mjs`
+(запікання морфів форми, спрощення, WebP-текстури, meshopt).
+Оригінальні CC0-асети MakeHuman не містять обмежень на комерційне
+використання, модифікацію чи перерозподіл.
+
+## Кандидати й червоний список (дослідження №54, №59–61, 2026-12-14)
+
+| Технологія | Ліцензія | Статус |
+|---|---|---|
+| MediaPipe Face Landmarker (Google) | Apache-2.0 | ✅ трек зараз: локальний чанк без CDN, обробка на пристрої |
+| TRELLIS / TRELLIS.2 (Microsoft) | MIT | ✅ кандидат для речей брендів (не ідентичність людини) |
+| SAM 3D Body (Meta) | SAM License, ваги gated | ⚠️ пропорції тіла, лише після перевірки умов і окремої згоди |
+| LAM / Spark (Gaussian-портрет) | LICENSE_WEIGHT | ⚠️ преміум-портрет лише після юридичної перевірки LICENSE_WEIGHT |
+| SMPL / SMPL-X / FLAME (ваги) / BFM | некомерційна/академічна | ⛔ червоний список: у продукт не брати |
+| DECA / EMOCA / MICA / SMIRK | похідні FLAME, некомерційні | ⛔ червоний список |
+| Ready Player Me | сервіс закрито 31.01.2026 | ⛔ залежність заборонена |
+
+## MIT notices
+
+### three.js
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions: the above copyright notice and this
+permission notice shall be included in all copies or substantial
+portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
+WARRANTY OF ANY KIND.
+
+### meshoptimizer
+
+Copyright © 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction. THE
+SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+
+### Microsoft Rocketbox (етап доказу, якщо використовуватиметься)
+
+Copyright (c) 2020 Microsoft — MIT License.
+https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md
