@@ -1,8 +1,7 @@
 /* Групові дзвінки каналів Orysa: WebRTC mesh до 8 учасників.
    Голос, відео й аватар-режим (голос + образ замість камери) для кожного.
-   Камера/мікрофон лише після дотику; запису немає. Якщо сервер видав
-   LiveKit-токен, він зберігається для SFU-транспорту, а mesh лишається
-   чесним фолбеком без зовнішнього CDN. */
+   Камера/мікрофон лише після дотику; запису немає. Транспорт — mesh, незалежно
+   від наявності токена для майбутнього SFU. */
 (function () {
   "use strict";
   var root = document.querySelector("[data-group-call]");
@@ -16,7 +15,7 @@
   var leaveBtn = document.getElementById("group-call-leave");
   var endBtn = document.getElementById("group-call-end");
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
-  var stream = null, mode = "audio", me = null, sfu = null;
+  var stream = null, mode = "audio", me = null;
   var peers = {}, tiles = {}, stateTimer = null, signalTimer = null;
   var joined = false, joining = false, applyingRemote = {};
   var pendingIce = {}, generation = 0, stateSeq = 0;
@@ -31,7 +30,7 @@
     unmute: "Увімкнути звук", mute: "Вимкнути звук", kick: "Видалити",
     unmuteShort: "Зняти мьют", micOn: "Увімкнути мікрофон",
     micOff: "Вимкнути мікрофон", ended: "Дзвінок завершено.",
-    inCall: "У дзвінку: ", sfu: " · SFU готовий",
+    inCall: "У дзвінку: ", removed: "Ви більше не у дзвінку.",
     starting: "Вмикаємо мікрофон", camera: " і камеру",
     noAccess: "Немає доступу до мікрофона/камери.",
     left: "Ви вийшли з дзвінка.", endedAll: "Дзвінок завершено для всіх.",
@@ -46,7 +45,7 @@
     unmute: "Unmute", mute: "Mute", kick: "Remove",
     unmuteShort: "Unmute", micOn: "Unmute microphone",
     micOff: "Mute microphone", ended: "Call ended.",
-    inCall: "In call: ", sfu: " · SFU ready",
+    inCall: "In call: ", removed: "You are no longer in this call.",
     starting: "Turning on the microphone", camera: " and camera",
     noAccess: "No access to the microphone/camera.",
     left: "You left the call.", endedAll: "Call ended for everyone.",
@@ -191,7 +190,10 @@
     return tile;
   }
   function removeTile(username) {
-    if (tiles[username]) tiles[username].remove();
+    if (tiles[username]) {
+      tiles[username].querySelector("video").srcObject = null;
+      tiles[username].remove();
+    }
     delete tiles[username];
   }
   function closePeer(username) {
@@ -223,6 +225,7 @@
       });
     }
     pc.ontrack = function (event) {
+      if (peers[person.username] !== pc) return;
       var tile = tileFor(person);
       var video = tile.querySelector("video");
       if (event.streams[0]) video.srcObject = event.streams[0];
@@ -231,11 +234,12 @@
         person.mode === "video";
     };
     pc.onicecandidate = function (event) {
-      if (event.candidate) {
+      if (peers[person.username] === pc && event.candidate) {
         signal(person.id, "ice", event.candidate.toJSON());
       }
     };
     pc.onconnectionstatechange = function () {
+      if (peers[person.username] !== pc) return;
       if (pc.connectionState === "connected") {
         clearTimeout(disconnectTimers[person.username]);
         delete disconnectTimers[person.username];
@@ -261,7 +265,40 @@
         return signal(person.id, "offer", pc.localDescription.toJSON());
       }).catch(function () {});
   }
+  function showParticipant(tile, person) {
+    var video = tile.querySelector("video");
+    var portrait = tile.querySelector(".group-call-avatar");
+    var self = person.username === me;
+    if (self && stream && person.mode === "video" && video.srcObject !== stream) {
+      video.muted = true;
+      video.srcObject = stream;
+      video.classList.add("self-preview");
+    }
+    video.hidden = person.mode !== "video" || !video.srcObject;
+    portrait.hidden = !video.hidden;
+    tile.querySelector(".group-call-pip").hidden = self || video.hidden;
+    var config = person.mode === "avatar" && person.avatar
+      ? JSON.stringify(person.avatar) : "";
+    if (portrait.dataset.config === config) return;
+    portrait.dataset.config = config;
+    portrait.textContent = initials(person.name);
+    if (config && typeof initPosters === "function") {
+      var canvas = document.createElement("canvas");
+      canvas.width = 360;
+      canvas.height = 420;
+      canvas.dataset.initials = portrait.textContent;
+      canvas.dataset.avatarPoster = config;
+      portrait.replaceChildren(canvas);
+      initPosters(portrait);
+    }
+  }
   function render(state) {
+    if (state.status !== "active" || (joined && !state.joined)) {
+      say(state.status !== "active" ? T.ended : T.removed);
+      if (state.status !== "active") roomId = null;
+      cleanup(false);
+      return;
+    }
     me = state.me;
     var seen = {};
     state.participants.forEach(function (person) {
@@ -272,14 +309,7 @@
         "@" + person.username + " · " + (labels[person.mode] || person.mode) +
         (person.host ? " · " + T.host : "") +
         (person.muted ? " · " + T.muted : "");
-      tile.querySelector("video").hidden = person.mode !== "video";
-      tile.querySelector(".group-call-avatar").hidden =
-        person.mode === "video";
-      // PiP-кнопка лише на плитці з живим відео іншого учасника
-      // (у власної плитки потоку в <video> немає — мінімізувати нічого).
-      tile.querySelector(".group-call-pip").hidden =
-        !(person.mode === "video" && person.username !== me &&
-          tile.querySelector("video").srcObject);
+      showParticipant(tile, person);
       var mod = tile.querySelector(".group-call-mod");
       var iAmStaff = state.participants.some(function (p) {
         return p.username === me &&
@@ -342,13 +372,10 @@
         (p.host || p.group_role === "owner" ||
          p.group_role === "moderator");
     }));
-    if (state.status !== "active") {
-      say(T.ended);
-      cleanup(false);
-    } else if (joined) {
+    if (joined) {
       say(T.inCall + state.participants.length + "/" +
           state.max_participants +
-          (sfu ? T.sfu : " · mesh"));
+          " · mesh");
     }
   }
   function refreshState() {
@@ -360,6 +387,7 @@
         if (seq === stateSeq) render(state); // застаріла відповідь — геть
       })
       .catch(function (err) {
+        if (seq !== stateSeq) return;
         stateDelay = Math.min(15000, stateDelay * 2);
         say(err.message);
       });
@@ -367,13 +395,15 @@
   function scheduleState() {
     if (!joined) return; // вийшли під час запиту — ланцюг не воскресає
     stateTimer = setTimeout(function () {
-      refreshState().then(scheduleState);
+      var current = generation;
+      refreshState().then(function () { if (current === generation) scheduleState(); });
     }, stateDelay);
   }
   function scheduleSignals() {
     if (!joined) return;
     signalTimer = setTimeout(function () {
-      pollSignals().then(scheduleSignals);
+      var current = generation;
+      pollSignals().then(function () { if (current === generation) scheduleSignals(); });
     }, signalDelay);
   }
   function pollSignals() {
@@ -440,7 +470,11 @@
   }
   function cleanup(notify) {
     generation += 1;
+    stateSeq += 1;
     joining = false;
+    root.removeAttribute("data-connected");
+    muteBtn.disabled = false;
+    Object.keys(tiles).forEach(removeTile);
     if (stateTimer) clearTimeout(stateTimer);
     if (signalTimer) clearTimeout(signalTimer);
     stateTimer = signalTimer = null;
@@ -465,12 +499,13 @@
     if (joined || joining) return; // подвійний дотик — один потік
     joining = true;
     generation += 1;
+    stateSeq += 1;
     var mine = generation;
     document.querySelectorAll("[data-group-call-mode]")
       .forEach(function (btn) { btn.disabled = true; });
     mode = selectedMode;
     say(T.starting + (mode === "video" ? T.camera : "") + "…");
-    media().then(function (s) {
+    Promise.resolve().then(media).then(function (s) {
       if (mine !== generation) {
         s.getTracks().forEach(function (t) { t.stop(); });
         throw new Error(T.ended);
@@ -482,24 +517,23 @@
           channel + "/call/start";
       return api(path, { mode: mode });
     }).then(function (data) {
+      if (mine !== generation) return;
       joining = false;
+      root.dataset.connected = "true";
       roomId = data.room.id;
-      sfu = data.sfu || null;
       joined = true;
       muteBtn.hidden = false;
       leaveBtn.hidden = false;
       render(data.room);
+      if (!joined) return;
       startQuality();
       scheduleState();
       scheduleSignals();
       pollSignals();
     }).catch(function (err) {
-      joining = false;
-      document.querySelectorAll("[data-group-call-mode]")
-        .forEach(function (btn) { btn.disabled = false; });
-      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-      stream = null;
-      if (mine === generation) say(err.message || T.noAccess);
+      if (mine !== generation) return;
+      cleanup(joined);
+      say(err.name === "Error" ? err.message : T.noAccess);
     });
   }
   document.querySelectorAll("[data-group-call-mode]").forEach(function (btn) {
@@ -529,6 +563,7 @@
                           { type: "application/json" });
       navigator.sendBeacon("/group-calls/" + roomId + "/leave", body);
     }
+    cleanup(false);
   });
   if (roomId) refreshState();
 })();
