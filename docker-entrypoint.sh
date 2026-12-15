@@ -4,6 +4,16 @@
 # їх користувачу orysa і скидаємо привілеї перед стартом.
 set -e
 
+# Railway may run a prebuilt image without Git metadata. Use the revision
+# stamped into that image by docker.yml, preserving an explicit override.
+if [ -z "${APP_COMMIT_SHA:-}" ] && [ -r static/revision.txt ]; then
+    revision=$(cat static/revision.txt)
+    case "$revision" in
+        *[!0-9a-f]*) ;;
+        *) if [ "${#revision}" -eq 40 ]; then export APP_COMMIT_SHA="$revision"; fi ;;
+    esac
+fi
+
 DB_DIR=$(dirname "${DATABASE_PATH:-/data/social.db}")
 UPLOAD_DIR="${UPLOAD_DIR:-/data/uploads}"
 mkdir -p "$DB_DIR" "$UPLOAD_DIR"
