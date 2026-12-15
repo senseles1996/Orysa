@@ -1770,6 +1770,21 @@ function initFeedHome() {
   const tabs = document.querySelector("main > .feed-tabs");
   const guest = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
   if (!tabs && !guest) return;
+  // These are page links. Arrow keys move focus, Enter follows the link.
+  tabs?.addEventListener("keydown", event => {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const links = Array.from(tabs.querySelectorAll("a[href]"));
+    const index = links.indexOf(event.target);
+    if (index < 0) return;
+    const step = getComputedStyle(tabs).direction === "rtl" ? -1 : 1;
+    const next = {ArrowLeft: index - step, ArrowRight: index + step,
+      Home: 0, End: links.length - 1}[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    const link = links[(next + links.length) % links.length];
+    link.focus({preventScroll: true});
+    revealControl(tabs, link);
+  });
   const uk = document.documentElement.lang === "uk";
   const rail = document.createElement("nav");
   rail.className = "home-links";

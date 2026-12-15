@@ -56,6 +56,16 @@ def check_tabs(port):
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
         page.goto(base + "/")
         expect(page.locator(".home-world")).to_be_visible()
+        filters = page.locator(".feed-tabs a")
+        filters.first.press("End")
+        expect(filters.last).to_be_focused()
+        filters.last.press("ArrowRight")
+        expect(filters.first).to_be_focused()
+        filters.first.press("ArrowLeft")
+        expect(filters.last).to_be_focused()
+        filters.last.press("Home")
+        expect(filters.first).to_be_focused()
+        assert page.url == base + "/"
         assert page.evaluate("""document.querySelector('article.post').getBoundingClientRect().top <
             document.querySelector('.hero-people').getBoundingClientRect().top""")
         for width in (320, 390, 768, 1280):

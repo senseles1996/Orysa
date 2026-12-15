@@ -5617,3 +5617,51 @@ main:has(> .home-world) { padding-top: 10px; }
 @media (prefers-reduced-motion: no-preference) {
   #world-room .world-skyline { transition: transform .35s ease-in-out; }
 }
+
+/* Keep navigation geometry independent of the previous viewport. */
+@media screen and (max-width: 760px) {
+  body:has(> .bottom-nav > a[href="/avatar"]):not(.watch-page) nav.bottom-nav {
+    display: grid; grid-template-columns: repeat(5,minmax(0,1fr));
+    width: 100%; transition: opacity .2s ease;
+    border: 0; box-shadow: 0 -6px 24px rgb(8 4 22 / .13);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(> .bottom-nav > a[href="/avatar"]):not(.watch-page) nav.bottom-nav { transition: none; }
+}
+@media (forced-colors: none) {
+  .home-world { border: 0; box-shadow: 0 10px 26px -12px #652ecc70, inset 0 1px 0 #ffffff24; }
+  .home-world a:last-child { border: none; background: #ffffff22; box-shadow: 0 4px 10px #0d052533, inset 0 1px #ffffff38; }
+  .home-links svg {
+    border: none; border-radius: 14px;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 13%, var(--surface)), var(--surface));
+    box-shadow: inset 0 1px #ffffff15, 0 5px 10px -5px #13052955;
+  }
+  .home-links + .feed-tabs {
+    border: 0; background: var(--surface); box-shadow: none; border-radius: 16px; padding: 3px;
+  }
+  .home-links + .feed-tabs a.chip {
+    background: none; color: var(--muted); border: none; box-shadow: none;
+    font-weight: 550; border-radius: 13px; min-height: 44px;
+  }
+  .home-links + .feed-tabs a.chip.selected {
+    color: var(--text); font-weight: 700;
+    background: color-mix(in srgb, var(--surface-solid) 80%, var(--accent));
+    box-shadow: 0 3px 10px #10022230, inset 0 1px #ffffff29;
+  }
+  .home-links + .feed-tabs a.chip.selected::after { display: none; }
+  .home-links ~ .composer-collapsed, .home-links ~ .card.post,
+  .home-links ~ .hero-people .hero-person {
+    border-color: transparent; box-shadow: 0 6px 20px -9px #0b021b40;
+  }
+  .home-links ~ .card.post .post-head .author-name { font-size: 1.05rem; font-weight: 700; }
+  .home-links ~ .card.post .post-head .muted { font-size: .8125rem; }
+}
+.home-links { margin-bottom: 8px; }
+.home-links a:focus-visible, .home-links + .feed-tabs a.chip:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-links + .feed-tabs a.chip { transition: color .16s, background-color .16s, box-shadow .16s, transform .16s; }
+  .home-links + .feed-tabs a.chip:active { transform: scale(.96); }
+}
