@@ -7,6 +7,8 @@
    (як у calls.js; повні переклади 40 мов — вичитка носіями). */
 const T = (document.documentElement &&
   document.documentElement.lang === "uk") ? {
+  lookDetails: "Речі та дії", lookSearch: "Назва, автор або річ",
+  lookEmpty: "Збігів серед завантажених образів немає", lookMatches: "Знайдено образів • ",
   framing: "План камери", cameraViews: ["На повний зріст", "Верхній одяг", "Обличчя"],
   requestError: "Помилка запиту",
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
@@ -53,6 +55,8 @@ const T = (document.documentElement &&
   incomingCall: "Вхідний дзвінок",
   calling: (name, mode) => "📞 " + name + " дзвонить (" + mode + ") — відповісти",
 } : {
+  lookDetails: "Items and actions", lookSearch: "Name, creator or item",
+  lookEmpty: "No matches in loaded looks", lookMatches: "Matching looks • ",
   framing: "Camera framing", cameraViews: ["Full body", "Upper body", "Face"],
   requestError: "Request error",
   unsavePost: "Remove from saved", savePost: "Save post",
@@ -1114,7 +1118,8 @@ function initPosters(root = document) {
   const pendingMiniJobs = [];
   groups.forEach((job) => {
     const cached = posterCacheGet(job.sig);
-    if (!cached && job.framing === "body") {
+    const look = job.canvases.every(canvas => canvas.closest(".look-preview"));
+    if (!cached && !look && job.framing === "body") {
       // Кешоване обличчя того самого образу — миттєвий кадр людини,
       // поки рендериться повний постер (не величезна літера-ініціал).
       const face = posterCacheGet(posterSig(job.cfg, "face"));
@@ -1128,10 +1133,10 @@ function initPosters(root = document) {
       const img = new Image();
       img.onload = () => job.canvases.forEach((c) => paintPosterImage(c, img));
       img.src = cached;
-    } else if (!saveData && job.framing === "body"
+    } else if (!saveData && !look && job.framing === "body"
                && posterQueue.length < 24) {
       posterQueue.push(job);
-    } else if (!saveData && job.framing === "face") {
+    } else if (!saveData && (look || job.framing === "face")) {
       // Міні-постер рендеримо лише біля екрана: інакше перший візит
       // тягне 3D-чанк заради аватара внизу стрічки.
       pendingMiniJobs.push(job);
@@ -1181,6 +1186,84 @@ function initPosters(root = document) {
     }
   }
 }
+function initLookStudio() {
+  if (!/^\/looks(?:\/\d+)?$/.test(window.location?.pathname)) return;
+  const seen = new Set(), sections = new Map(), entries = [];
+  for (const card of document.querySelectorAll(".look-card")) {
+    const form = card.querySelector('form[action$="/apply"]');
+    const canvas = card.querySelector("canvas[data-avatar-mini]");
+    const name = card.querySelector("h3");
+    if (!form || !canvas || !name) continue;
+    // The daily pick also occurs in the community list. Keep its first slot.
+    const heading = card.previousElementSibling?.matches("h2")
+      ? card.previousElementSibling : entries.at(-1)?.heading;
+    if (heading && !sections.has(heading)) sections.set(heading, []);
+    if (seen.has(form.action)) { card.remove(); continue; }
+    seen.add(form.action);
+    const link = document.createElement("a");
+    link.href = form.action.slice(0, -"/apply".length);
+    link.textContent = name.textContent;
+    if (link.pathname !== location.pathname) name.replaceChildren(link);
+    canvas.width = 288;
+    canvas.height = 336;
+    canvas.dataset.avatarPoster = canvas.dataset.avatarMini;
+    canvas.dataset.initials = Array.from(name.textContent.trim())[0] || "";
+    delete canvas.dataset.avatarMini;
+    const more = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = T.lookDetails;
+    more.append(summary, card.querySelector(".wardrobe-options"));
+    for (const secondary of card.querySelectorAll("form")) {
+      if (secondary !== form) more.append(secondary);
+    }
+    card.append(more);
+    card.classList.add("look-preview");
+    const text = [name, card.querySelector('a[href^="/profile/"]'),
+      ...more.querySelectorAll(".chip")].map(el => el?.textContent).join(" ").toLowerCase();
+    entries.push({ card, text, heading });
+    sections.get(heading)?.push(card);
+  }
+  for (const [heading, cards] of sections) if (!cards.length) heading.hidden = true;
+  const save = document.querySelector('form[action="/looks/save"]')?.closest("section");
+  if (!save || !entries.length) return;
+  const panel = document.createElement("details");
+  const title = document.createElement("summary");
+  title.textContent = save.querySelector("h2").textContent;
+  save.querySelector("h2").remove();
+  panel.append(title, ...save.childNodes);
+  save.append(panel);
+  save.classList.add("look-save-panel");
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "look-search";
+  search.placeholder = T.lookSearch;
+  search.setAttribute("aria-label", T.lookSearch);
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.className = "look-count";
+  save.after(search, status);
+  const emptySections = [...save.parentElement.querySelectorAll(":scope > h2 + p.muted")]
+    .filter(p => save.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const filter = () => {
+    const words = search.value.trim().toLowerCase().split(/\s+/);
+    let count = 0;
+    for (const {card, text} of entries) {
+      card.hidden = !words.every(word => text.includes(word));
+      if (!card.hidden) count++;
+    }
+    for (const [heading, cards] of sections)
+      heading.hidden = !cards.some(card => !card.hidden);
+    for (const note of emptySections)
+      note.hidden = note.previousElementSibling.hidden = !!search.value.trim();
+    status.textContent = !count ? T.lookEmpty :
+      search.value.trim() ? T.lookMatches + count : "";
+  };
+  search.addEventListener("input", filter);
+  search.addEventListener("keydown", e => {
+    if (e.key === "Escape") { search.value = ""; filter(); }
+  });
+}
+initLookStudio();
 initPosters();
 
 /* Форма обличчя з фото: вершинні морфи голови — static/face-morphs.js

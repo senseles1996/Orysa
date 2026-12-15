@@ -1,0 +1,91 @@
+"""Exercise the look studio against a disposable server and test accounts."""
+import json
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+
+def check(port):
+    owner, friend = Client(port), Client(port)
+    for client, username in ((owner, "demo_stylist"), (friend, "demo_reader")):
+        assert client.request("POST", "/register", data={
+            "username": username, "display_name": username,
+            "password": "temporary123", "date_of_birth": "1990-01-01",
+            "rules_accepted": "1"})[0] == 303
+
+    def save(client, name):
+        status, _, data = client.post_json("/looks/save", {"name": name})
+        assert status == 201
+        return json.loads(data)["id"]
+
+    save(owner, "Приватний")
+    public = save(owner, "Вечір у Києві")
+    owner.post_json(f"/looks/{public}/publish")
+    save(friend, "Мій ранок")
+    url = f"http://127.0.0.1:{port}"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"))
+        page = browser.new_page(locale="uk-UA", viewport={"width":390,"height":844},
+                                service_workers="block", reduced_motion="reduce")
+        page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in friend.cookies.items()])
+        errors, requests = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("request", lambda r: requests.append(r.url))
+        page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
+        page.goto(url + "/looks")
+        cards = page.locator(".look-preview:visible")
+        expect(cards).to_have_count(2)
+        assert "Приватний" not in page.content()
+        assert not any("avatar3d.js" in r for r in requests)
+        search = page.locator(".look-search")
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width":width, "height":844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width":390,"height":844})
+        search.fill("києві @demo_Stylist джинси")
+        expect(cards).to_have_count(1)
+        expect(cards.locator("h3")).to_have_text("Вечір у Києві")
+        search.fill("невідомий")
+        expect(cards).to_have_count(0)
+        expect(page.locator(".look-count")).to_contain_text("немає")
+        search.press("Escape")
+        expect(cards).to_have_count(2)
+        page.locator(".look-save-panel summary").click()
+        expect(page.locator('[data-testid="look-save"]')).to_be_visible()
+        page.locator(".look-save-panel summary").click()
+        cards.last.locator("summary").click()
+        expect(page.locator('[data-testid="look-publish"]')).to_be_visible()
+        expect(page.locator('[data-testid="look-delete"]')).to_be_visible()
+        cards.first.locator("h3 a").click()
+        page.wait_for_url(url + f"/looks/{public}")
+        cards.first.locator("summary").click()
+        expect(cards.first.locator(".chip")).to_have_count(6)
+        cards.first.locator('[data-testid="look-apply"]').click()
+        expect(page.locator("h1")).to_contain_text("Образ приміряно")
+        page.goto(url + "/looks")
+        page.locator(".look-save-panel summary").click()
+        page.locator('.look-save-panel input[name="name"]').fill("Прогулянка")
+        page.locator('[data-testid="look-save"]').click()
+        expect(cards).to_have_count(3)
+        expect(page.locator(".look-preview h3").filter(has_text="Прогулянка")).to_be_visible()
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

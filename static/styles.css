@@ -4750,6 +4750,47 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 @media (forced-colors: active) {
   .wardrobe-camera button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
+
+.look-preview:not([hidden]) {
+  display: grid; grid-template-columns: minmax(96px, 35%) minmax(0, 1fr);
+  gap: 8px 14px; align-items: center;
+}
+.look-preview .avatar-mini {
+  grid-row: 1 / 4; width: 100%; height: auto; aspect-ratio: 6 / 7;
+  border-radius: 16px; box-shadow: none;
+}
+.look-preview h3, .look-preview p { margin: 0; overflow-wrap: anywhere; }
+.look-preview h3 a { color: inherit; display: flex; align-items: center; min-height: 44px; }
+.look-preview > form .btn { width: 100%; min-height: 44px; white-space: normal; }
+.look-preview details { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--border); }
+.look-preview summary, .look-save-panel summary {
+  cursor: pointer; padding-block: 12px; min-height: 44px; font-weight: 600;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+:is(.look-preview, .look-save-panel) summary::after {
+  content: ""; width: 8px; height: 8px; flex: none; margin-inline-end: 6px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(45deg); opacity: .8;
+}
+:is(.look-preview, .look-save-panel) details[open] summary::after { transform: rotate(225deg); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.look-preview, .look-save-panel) summary::after { transition: transform .22s ease; }
+}
+.look-preview .wardrobe-options { flex-wrap: wrap; margin-bottom: 8px; }
+.look-preview .chip {
+  max-width: 100%; white-space: normal; overflow-wrap: anywhere; min-height: 0;
+  padding: 4px 0; border: none; cursor: default; background: none; box-shadow: none;
+}
+.look-preview .wardrobe-options { display: grid; gap: 0; }
+.look-preview details .btn { min-height: 44px; margin: 3px; white-space: normal; }
+.look-save-panel { padding-block: 6px; }
+.look-search { width: 100%; min-height: 48px; border: 1px solid var(--border); border-radius: 16px;
+  padding: 10px 16px; font: inherit; font-size: 16px; color: var(--text); background: var(--surface); }
+.look-count:empty { margin: 0; }
+@media (max-width: 420px) {
+  .look-preview:not([hidden]) { padding: 12px; gap: 6px 10px; }
+  .look-preview > form .btn { font-size: .9rem; padding-inline: 8px; }
+}
 /* Позначка «ШІ» на фото-картці: компактна таблетка, а не смуга на всю ширину
    (у колонковому flex-оверлеї дитина інакше розтягується). */
 .person-overlay > .badge {
