@@ -343,6 +343,15 @@ async function guarded(button, fn) {
       button.dataset.following = data.following ? "1" : "0";
       button.textContent = data.following ? T.following : T.follow;
       button.className = data.following ? "btn btn-secondary" : "btn btn-primary";
+      const stats = button.closest(".person-card")?.querySelector(".person-sub br");
+      if (stats?.nextSibling && Number.isInteger(data.follower_count)) {
+        const n = data.follower_count;
+        const uk = document.documentElement.lang === "uk";
+        const words = uk ? {one: "підписник", few: "підписники", many: "підписників"}
+                         : {one: "follower", other: "followers"};
+        const unit = words[new Intl.PluralRules(uk ? "uk" : "en").select(n)];
+        stats.nextSibling.textContent = n + " " + unit;
+      }
       const counter = document.querySelector("[data-follower-count]");
       if (counter && typeof data.follower_count === "number") {
         counter.textContent = data.follower_count;
@@ -1388,11 +1397,12 @@ function initPosters(root = document) {
     });
   };
   // Великі картки (Discover/Live) — першими в черзі, міні — після.
-  root.querySelectorAll(".hero-person-photo .person-sub").forEach(label => {
-    const parts = label.textContent.split(" · ");
+  root.querySelectorAll(".hero-person-photo .person-sub, .discover-grid:not(.live-grid) .person-sub").forEach(label => {
+    const parts = label.textContent.split(/\s+·\s+/);
     if (parts.length === 2) label.replaceChildren(parts[0], document.createElement("br"), parts[1]);
   });
   collect("canvas.hero-poster[data-avatar-poster], .hero-person-photo canvas[data-avatar-poster]", "cover");
+  collect(".discover-grid:not(.live-grid) .person-photo canvas[data-avatar-poster]", "cover");
   collect("canvas[data-avatar-poster]", "body");
   collect("canvas[data-avatar-mini]", "face");
   const saveData = navigator.connection && navigator.connection.saveData;
@@ -3950,6 +3960,24 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   }
 })();
 
+// Keep individual profiles visible before optional bulk subscriptions.
+(function () {
+  const search = document.querySelector('form.search-form[action="/people"]');
+  if (!search) return;
+  const input = search.querySelector('input[name="q"]');
+  search.addEventListener("submit", () => {
+    if (input) input.value = input.value.trim().replace(/^@(?=\w)/, "");
+  });
+  const packs = document.querySelector("main > .starter-packs");
+  if (!packs) return;
+  const details = document.createElement("details");
+  details.className = "people-packs";
+  const summary = document.createElement("summary");
+  summary.textContent = document.documentElement.lang === "uk" ? "Добірки людей" : "People collections";
+  packs.before(details);
+  details.append(summary, packs);
+})();
+
 /* Discover: свайп картки людини зі spring-поверненням; сильний свайп
    відкриває профіль. WebGPU лише детектиться для майбутнього bloom. */
 (function () {
@@ -3987,9 +4015,9 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.active) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+        suppressClick = true;
         if (Math.abs(dx) < Math.abs(dy) * 1.35) return reset();
         drag.active = true;
-        suppressClick = true;
         card.classList.remove("swipe-back");
         card.classList.add("swiping");
         card.setPointerCapture(e.pointerId);

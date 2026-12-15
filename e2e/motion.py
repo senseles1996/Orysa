@@ -68,6 +68,7 @@ def run():
 
         drag(135, cancel=True)
         drag(25)
+        drag(1, 21)
         assert page.evaluate("photos === 1")
         drag(135)
         assert page.evaluate("photos === 2")
