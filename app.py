@@ -778,9 +778,14 @@ DEFAULT_AVATAR = {
     "face_length": 1.0,
     "jaw_width": 1.0,
     "cheek_full": 1.0,
+    # Статура (people-body P0): лише число 0.9–1.1, без ваги/зросту
+    # цифрами в профілі — жодної стигми, нейтральна назва.
+    "build": 1.0,
 }
 
 FACE_PARAMS = ("face_width", "face_length", "jaw_width", "cheek_full")
+BODY_PARAMS = ("build",)
+SHAPE_PARAMS = FACE_PARAMS + BODY_PARAMS
 
 
 def clamp_face_param(value: object) -> float:
@@ -789,6 +794,16 @@ def clamp_face_param(value: object) -> float:
     except (TypeError, ValueError):
         return 1.0
     return round(min(1.15, max(0.85, number)), 3)
+
+
+def clamp_build_param(value: object) -> float:
+    """Статура: кламп 0.9–1.1 (крок UI 0.01) — межі реалізму, у яких
+    одяг (окремі GLB) ще сідає на тіло."""
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 1.0
+    return round(min(1.1, max(0.9, number)), 3)
 
 
 # Речі гардероба мають рідкість (як скіни в іграх). Кольори й тон шкіри —
@@ -1016,6 +1031,9 @@ def validate_avatar_config(data: object) -> dict | None:
     for field in FACE_PARAMS:
         if field in data:
             config[field] = clamp_face_param(data[field])
+    for field in BODY_PARAMS:
+        if field in data:
+            config[field] = clamp_build_param(data[field])
     return config
 
 
@@ -11292,7 +11310,13 @@ class SocialHandler(BaseHTTPRequestHandler):
               {self._p('Завантажити 3D-модель (glTF)')}</button>
             <p class="muted" id="avatar-status" role="status"></p>
           </section>
-          <section class="card wardrobe-controls">{''.join(groups)}</section>
+          <section class="card wardrobe-controls">{''.join(groups)}
+            <fieldset class="wardrobe-group"><legend>{self._p('Статура')}</legend>
+              <input type="range" id="avatar-build" data-testid="avatar-build"
+                     min="0.9" max="1.1" step="0.01" value="{config["build"]}"
+                     aria-label="{self._p('Статура')}">
+            </fieldset>
+          </section>
         </div>"""
         self._send_html(self._page("Мій аватар", content, viewer))
 
@@ -11330,12 +11354,14 @@ class SocialHandler(BaseHTTPRequestHandler):
 
         sliders = "".join(
             f'<label>{label} <input type="range" id="photo3d-{field.replace("_", "-")}" '
-            f'name="{field}" min="0.85" max="1.15" step="0.005" '
+            f'name="{field}" min="{lo}" max="{hi}" step="{step}" '
             f'value="{config[field]}"></label>'
-            for field, label in (("face_width", "Ширина обличчя"),
-                                 ("face_length", "Довжина обличчя"),
-                                 ("jaw_width", "Ширина щелепи"),
-                                 ("cheek_full", "Повнота щік")))
+            for field, label, lo, hi, step in (
+                ("face_width", "Ширина обличчя", "0.85", "1.15", "0.005"),
+                ("face_length", "Довжина обличчя", "0.85", "1.15", "0.005"),
+                ("jaw_width", "Ширина щелепи", "0.85", "1.15", "0.005"),
+                ("cheek_full", "Повнота щік", "0.85", "1.15", "0.005"),
+                ("build", "Статура", "0.9", "1.1", "0.01")))
         content = f"""
         <section class="card" id="photo3d-root"
                  data-palettes="{esc(json.dumps(palettes))}"
@@ -11437,7 +11463,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 HTTPStatus.FORBIDDEN)
         config = avatar_config_of(user)
         if str(data.get("reset") or "") == "1":
-            for field in FACE_PARAMS:
+            for field in SHAPE_PARAMS:
                 config[field] = 1.0
             with conn:
                 conn.execute(
@@ -11471,6 +11497,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             config["hair_style"] = hair_style
         for field in FACE_PARAMS:
             config[field] = clamp_face_param(data.get(field))
+        for field in BODY_PARAMS:
+            if field in data:
+                config[field] = clamp_build_param(data.get(field))
         source = str(data.get("source") or "manual")
         if source not in ("mediapipe-on-device", "local-estimator-v2",
                           "manual"):
@@ -12130,7 +12159,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         owned = owned_items(conn, user["id"])
         missing = []
         for field, value in look_config.items():
-            if field in self.LOOK_IDENTITY_FIELDS or field in FACE_PARAMS:
+            if field in self.LOOK_IDENTITY_FIELDS or field in SHAPE_PARAMS:
                 continue
             if field in ITEM_FIELDS and (field, value) not in owned:
                 missing.append(dict(AVATAR_OPTIONS[field]).get(value, value))
@@ -12171,7 +12200,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         owned = owned_items(conn, user["id"])
         missing = []
         for field, value in look_config.items():
-            if field in self.LOOK_IDENTITY_FIELDS or field in FACE_PARAMS:
+            if field in self.LOOK_IDENTITY_FIELDS or field in SHAPE_PARAMS:
                 continue
             if field in ITEM_FIELDS and (field, value) not in owned:
                 rarity = ITEM_RARITY.get(field, {}).get(value)
@@ -12195,7 +12224,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 HTTPStatus.BAD_REQUEST)
         config = avatar_config_of(user)
         for field, value in look_config.items():
-            if field in self.LOOK_IDENTITY_FIELDS or field in FACE_PARAMS:
+            if field in self.LOOK_IDENTITY_FIELDS or field in SHAPE_PARAMS:
                 continue
             if field in ITEM_FIELDS and (field, value) not in owned \
                     and (field, value) not in [(f, v) for f, v, _ in missing]:
@@ -13775,9 +13804,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 raw_config = None
         config = validate_avatar_config(raw_config)
         if config is not None and isinstance(raw_config, dict):
-            # Гардероб не чіпає форму обличчя з фото, якщо її не надіслали.
+            # Гардероб не чіпає форму обличчя/статуру з фото, якщо їх
+            # не надіслали.
             current = avatar_config_of(user)
-            for field in FACE_PARAMS:
+            for field in SHAPE_PARAMS:
                 if field not in raw_config:
                     config[field] = current[field]
         if config is None:

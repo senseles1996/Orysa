@@ -191,6 +191,8 @@ if (typeof document !== "undefined") {
       face_length: parseFloat($("photo3d-face-length").value),
       jaw_width: parseFloat($("photo3d-jaw-width").value),
       cheek_full: parseFloat($("photo3d-cheek-full").value),
+      /* Статура — лише ручний слайдер: із селфі обличчя її не оцінюємо. */
+      build: parseFloat($("photo3d-build").value),
     });
 
     const applyToPreview = () => {
@@ -285,7 +287,7 @@ if (typeof document !== "undefined") {
       });
     });
     ["photo3d-skin", "photo3d-hair-color", "photo3d-hair-style",
-     "photo3d-face-width", "photo3d-face-length", "photo3d-jaw-width", "photo3d-cheek-full"]
+     "photo3d-face-width", "photo3d-face-length", "photo3d-jaw-width", "photo3d-cheek-full", "photo3d-build"]
       .forEach((id) => $(id).addEventListener("input", applyToPreview));
     mountPreview();
   }

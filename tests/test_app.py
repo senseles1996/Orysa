@@ -370,7 +370,7 @@ class SocialNetworkTest(unittest.TestCase):
             "accessory": "glasses", "accessory_color": "#f2c94c",
             "pose": "wave", "scene": "studio",
             "face_width": 1.0, "face_length": 1.0, "jaw_width": 1.0,
-            "cheek_full": 1.0,
+            "cheek_full": 1.0, "build": 1.0,
         }
         status, _, body = client.post_json("/avatar/save", {"avatar": new_look})
         self.assertEqual(status, 200, body)
