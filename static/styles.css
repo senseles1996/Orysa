@@ -3419,3 +3419,66 @@ h1, h2 { text-wrap: balance; }
     max-width: none; overflow: visible; white-space: normal; }
   .bottom-nav a:not([aria-current="page"]) .bn-icon { opacity: 1; }
 }
+
+/* =====================================================================
+   Дизайн v28 (вимога власника 2026-12-15: швидше, якісніше, новітньо,
+   трендово; пріоритет — люди/аватари, iOS-відчуття, компактність):
+   фото людей отримують кінематографічний грейд (saturate 1.08 /
+   contrast 1.04 — шкіра й одяг живіші без зміни геометрії аватара);
+   герой профілю — вертикальний паралакс полотна сцени вздовж
+   view-таймлайну (translateY 0→26px, scale 1.06 ховає краї, лише
+   композитор); активна іконка дока — неонове сяйво drop-shadow;
+   типографіка — font-optical-sizing: auto (SF-оптика останньої iOS:
+   дрібний текст щільніший, великий — легший); рейка історій
+   компактніша (gap .55rem). Лише CSS поверх v27 — розмітка, класи
+   й дані без змін; reduced-motion/data вимикають паралакс і грейд,
+   forced-colors знімає сяйво й фільтри.
+   ===================================================================== */
+
+/* --- Люди: кінематографічний грейд фото/полотна --- */
+.hero-person-photo canvas, .person-photo canvas, .person-photo img {
+  filter: saturate(1.08) contrast(1.04);
+}
+
+/* --- Профіль: вертикальний паралакс героя вздовж view-таймлайну --- */
+@keyframes v28-profile-drift {
+  from { transform: translateY(0) scale(1.06); }
+  to { transform: translateY(26px) scale(1.06); }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .profile-head .avatar-3d canvas {
+      animation: v28-profile-drift linear both;
+      animation-timeline: view(block);
+      animation-range: entry 0% exit 100%;
+    }
+  }
+}
+
+/* --- Док: неонове сяйво активної іконки --- */
+@media (max-width: 760px) {
+  .bottom-nav a[aria-current="page"] .bn-icon {
+    filter: drop-shadow(0 0 10px rgba(157,107,255,.55));
+  }
+}
+
+/* --- Типографіка iOS: оптичний розмір шрифту --- */
+body { font-optical-sizing: auto; }
+
+/* --- Компактність: рейка історій щільніша --- */
+.stories-list { gap: .55rem; }
+
+/* Доступність і економія: нове v28 вимикається чисто. */
+@media (prefers-reduced-motion: reduce) {
+  .profile-head .avatar-3d canvas { animation: none; }
+}
+@media (prefers-reduced-data: reduce) {
+  .profile-head .avatar-3d canvas { animation: none; }
+  .hero-person-photo canvas, .person-photo canvas, .person-photo img {
+    filter: none; }
+}
+@media (forced-colors: active) {
+  .bottom-nav a[aria-current="page"] .bn-icon { filter: none; }
+  .hero-person-photo canvas, .person-photo canvas, .person-photo img {
+    filter: none; }
+}
