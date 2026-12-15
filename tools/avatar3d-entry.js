@@ -28,6 +28,42 @@ const SCENES = {
   space: [0x9fc3ff, 0xff9e7a, 0xffffff],
 };
 
+// Only commit to a horizontal turn once the gesture leaves the tap area.
+// Keep vertical scroll and browser pinch zoom available on the canvas.
+function bindTurn(canvas, signal, begin, move, end) {
+  let touch;
+  const options = { signal };
+  canvas.style.touchAction = 'pan-y pinch-zoom';
+  function finish() {
+    const active = touch?.active;
+    touch = null;
+    if (active) end();
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0 || touch) return;
+    if (canvas.hasPointerCapture && e.isTrusted) canvas.setPointerCapture(e.pointerId);
+    touch = { id: e.pointerId, x: e.clientX, y: e.clientY, active: false };
+  }, options);
+  canvas.addEventListener('pointermove', e => {
+    if (touch?.id !== e.pointerId) return;
+    const dx = e.clientX - touch.x;
+    if (!touch.active) {
+      const dy = e.clientY - touch.y;
+      if (Math.hypot(dx, dy) <= 7) return;
+      if (Math.abs(dx) <= Math.abs(dy)) return finish();
+      touch.active = true;
+      begin();
+    }
+    move(dx * 0.012);
+    touch.x = e.clientX;
+  }, options);
+  const release = e => { if (touch?.id === e.pointerId) finish(); };
+  canvas.addEventListener('pointerup', release, options);
+  canvas.addEventListener('pointercancel', release, options);
+  canvas.addEventListener('lostpointercapture', release, options);
+  window.addEventListener('blur', finish, options);
+}
+
 export async function mountAvatar3D(canvas, opts = {}) {
   let cfg = { body: 'male', hair_style: 'short', top: 'tshirt',
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
@@ -660,7 +696,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   const lifecycle = new AbortController();
   const sig = { signal: lifecycle.signal };
 
-  let targetY = group.rotation.y, lastX = 0;
+  let targetY = group.rotation.y;
   // Відео образу: плавний оберт 360° за заданий час (easing in-out).
   let spinStart = 0, spinMs = 0, spinFrom = 0;
   function spin(durationMs = 4000) {
@@ -683,25 +719,16 @@ export async function mountAvatar3D(canvas, opts = {}) {
     gazePointerAt = performance.now();
   }, sig);
   canvas.addEventListener('pointerleave', () => { gazePointerAt = -1e9; }, sig);
-  canvas.style.touchAction = 'pan-y';
-  canvas.addEventListener('pointerdown', e => {
-    dragging = true; lastX = e.clientX;
-    // Дотик глядача забирає керування: інтро-оберт і spin не борються
-    // з рукою й не стрибають після відпускання.
+  bindTurn(canvas, lifecycle.signal, () => {
+    dragging = true;
     spinMs = 0; targetY = group.rotation.y;
     introStart = performance.now() - 1000;
-  }, sig);
-  addEventListener('pointermove', e => {
-    if (!dragging) return;
-    targetY += (e.clientX - lastX) * 0.012; lastX = e.clientX;
-  }, sig);
-  addEventListener('pointerup', () => dragging = false, sig);
-  // Скасування дотику/втрата фокуса не лишають аватар «залиплим» у drag.
-  addEventListener('pointercancel', () => dragging = false, sig);
-  addEventListener('blur', () => dragging = false, sig);
+  }, delta => { targetY += delta; }, () => { dragging = false; });
   let keyTurnAt = -1e9;
   canvas.addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    if (spinMs || performance.now() - introStart < 900) targetY = group.rotation.y;
     targetY += e.key === 'ArrowLeft' ? -0.35 : 0.35;
     spinMs = 0;
     introStart = performance.now() - 1000;
@@ -788,22 +815,22 @@ export async function mountAvatar3D(canvas, opts = {}) {
       lastFrameAt = now;
       return;
     }
-    if (saveData || lowBattery) { frameSkip = !frameSkip; if (frameSkip) return; }
+    const turning = dragging || Math.abs(targetY - group.rotation.y) > 0.0001;
+    if (!turning && (saveData || lowBattery)) { frameSkip = !frameSkip; if (frameSkip) return; }
     // Спокійна сцена (без drag/spin/інтро) не потребує 60 FPS:
     // дихання й кліпання плавні й на 30, GPU/батарея відпочивають.
     const introDone = reduced
       || performance.now() - introStart > 950;
-    if (!dragging && !spinMs && introDone
-        && now - lastRenderAt < 33) { lastFrameAt = now; return; }
+    if (!turning && !spinMs && introDone
+        && now - lastRenderAt < 33) return;
     // Reduced-motion: сцена статична, рендер 5 кадрів/с вистачає для
     // повороту клавішами й економить батарею; drag/spin — без тротлінгу.
-    if (reduced && !dragging && !spinMs
+    if (reduced && !turning && !spinMs
         && now - keyTurnAt > 350 && now - lastRenderAt < 200) {
-      lastFrameAt = now;
       return;
     }
     lastRenderAt = now;
-    const dt = Math.min((now - lastFrameAt) / 1000, 0.05);
+    const dt = THREE.MathUtils.clamp((now - lastFrameAt) / 1000, 0, 0.05);
     lastFrameAt = now;
     animT += dt;
     const t = animT;
@@ -818,7 +845,8 @@ export async function mountAvatar3D(canvas, opts = {}) {
     } else if (introK < 1 && !dragging)
       group.rotation.y = introFrom + (targetY - introFrom) * introEase;
     else
-      group.rotation.y += (targetY - group.rotation.y) * Math.min(1, dt * 10);
+      group.rotation.y = reduced || !turning ? targetY
+        : THREE.MathUtils.damp(group.rotation.y, targetY, dragging ? 35 : 19, dt);
     if (!reduced) {
       // Дихання не чиста синусоїда: вдих коротший, видих довший,
       // між ними пауза — як у живої людини, а не метронома.
@@ -1005,7 +1033,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
     }
     // Під час оберту/стрибка/танцю тінь щокадру, у спокої — через кадр.
     shadowTick++;
-    renderer.shadowMap.needsUpdate = dragging || !!spinMs
+    renderer.shadowMap.needsUpdate = turning || !!spinMs
       || cfg.pose === 'jump' || cfg.pose === 'dance'
       || shadowTick % 4 === 0;
     renderer.render(scene, camera);
@@ -1173,19 +1201,16 @@ export async function mountItem3D(canvas, opts = {}) {
   glow.rotation.x = -Math.PI / 2;
   glow.position.y = -size.y / 2 - fit * 0.04;
   scene.add(glow);
-  let yaw = opts.yaw || 0.5, targetYaw = yaw, dragging = false, lastX = 0;
-  canvas.style.touchAction = 'pan-y';
-  canvas.addEventListener('pointerdown', (e) => {
-    dragging = true; lastX = e.clientX;
-    canvas.setPointerCapture?.(e.pointerId);
+  let yaw = opts.yaw ?? 0.5, targetYaw = yaw, dragging = false;
+  const lifecycle = new AbortController();
+  let resumeAt = 0;
+  bindTurn(canvas, lifecycle.signal, () => {
+    dragging = true;
+    targetYaw = yaw;
+  }, delta => { targetYaw += delta; }, () => {
+    dragging = false;
+    resumeAt = performance.now() + 1800;
   });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    targetYaw += (e.clientX - lastX) * 0.012; lastX = e.clientX;
-  });
-  const endDrag = () => { dragging = false; };
-  canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', endDrag);
   const resize = () => {
     const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
     const dpr = Math.min(devicePixelRatio || 1, 1.5);
@@ -1200,6 +1225,7 @@ export async function mountItem3D(canvas, opts = {}) {
     (es) => { visible = es[0].isIntersecting; }, { threshold: 0.05 });
   io.observe(canvas);
   const t0 = performance.now();
+  let lastFrame = t0;
   const frame = (now) => {
     if (stopped) return;
     if (!visible || document.hidden) {
@@ -1210,8 +1236,10 @@ export async function mountItem3D(canvas, opts = {}) {
     }
     requestAnimationFrame(frame);
     const t = (now - t0) / 1000;
-    if (!reduced && !dragging) targetYaw += 0.0035;
-    yaw += (targetYaw - yaw) * 0.08;
+    const dt = THREE.MathUtils.clamp((now - lastFrame) / 1000, 0, 0.05);
+    lastFrame = now;
+    if (!reduced && !dragging && now >= resumeAt) targetYaw += 0.21 * dt;
+    yaw = reduced ? targetYaw : THREE.MathUtils.damp(yaw, targetYaw, dragging ? 35 : 19, dt);
     holder.rotation.y = yaw;
     holder.position.y = reduced ? 0 : Math.sin(t * 1.6) * fit * 0.02;
     holder.rotation.z = reduced ? 0 : Math.sin(t * 0.9) * 0.015;
@@ -1223,7 +1251,7 @@ export async function mountItem3D(canvas, opts = {}) {
   };
   requestAnimationFrame(frame);
   canvas.dataset.item3dReady = '1';
-  return { stop: () => { stopped = true; io.disconnect(); ro.disconnect();
+  return { stop: () => { stopped = true; lifecycle.abort(); io.disconnect(); ro.disconnect();
              scene.traverse((o) => { o.geometry?.dispose?.();
                o.material?.dispose?.(); });
              renderer.dispose(); renderer.forceContextLoss?.(); } };
