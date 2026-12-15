@@ -816,7 +816,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
       return;
     }
     const turning = dragging || Math.abs(targetY - group.rotation.y) > 0.0001;
-    if (!turning && (saveData || lowBattery)) { frameSkip = !frameSkip; if (frameSkip) return; }
+    if (saveData || lowBattery) { frameSkip = !frameSkip; if (frameSkip) return; }
     // Спокійна сцена (без drag/spin/інтро) не потребує 60 FPS:
     // дихання й кліпання плавні й на 30, GPU/батарея відпочивають.
     const introDone = reduced
