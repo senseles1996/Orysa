@@ -5320,3 +5320,84 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
   .caption-review[open] { animation: rise .2s ease-out; }
 }
+
+/* Studio edit controls, scoped to each post. */
+.form[action^="/studio/edit/"] {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  gap: 16px 10px;
+}
+.form[action^="/studio/edit/"] > * { grid-column: 1 / -1; min-width: 0; }
+.form[action^="/studio/edit/"] > label:has(> :is([name="speed"], [name="filter"])) {
+  grid-column: span 1;
+  justify-content: space-between;
+}
+.form[action^="/studio/edit/"] :is(select, input[name="text_overlay"], input[name="template_name"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: max(1rem, 16px);
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-s);
+}
+.form[action^="/studio/edit/"] input[name="template_name"]::placeholder {
+  font-size: .875rem;
+  font-weight: 400;
+}
+.form[action^="/studio/edit/"] > label:has(> input[type="checkbox"]) {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  cursor: pointer;
+  min-height: 48px;
+}
+.form[action^="/studio/edit/"] input[type="checkbox"] { margin: 0; accent-color: var(--accent-strong); }
+.form[action^="/studio/edit/"]:has([name="avatar_overlay"]:not(:checked)) > label:has([name="overlay_pos"]) {
+  display: none;
+}
+.form[action^="/studio/edit/"] :is(input, select):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.form[action^="/studio/edit/"] [data-testid="studio-save"] {
+  background: var(--gradient-strong);
+  color: white;
+}
+.card > .studio-export { margin-block-start: 12px; }
+.card > .studio-export .btn { width: 100%; }
+@media (forced-colors: none) {
+  .form[action^="/studio/edit/"] input[type="checkbox"] {
+    appearance: none;
+    width: 48px;
+    height: 28px;
+    padding: 3px;
+    border: 1px solid var(--muted);
+    border-radius: 99px;
+    background: var(--surface-2);
+    cursor: pointer;
+  }
+  .form[action^="/studio/edit/"] input[type="checkbox"]::before {
+    content: "";
+    display: block;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--text);
+  }
+  .form[action^="/studio/edit/"] input[type="checkbox"]:checked {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+  }
+  .form[action^="/studio/edit/"] input[type="checkbox"]:checked::before {
+    transform: translateX(20px);
+    background: white;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .form[action^="/studio/edit/"] input[type="checkbox"]::before {
+    transition: transform var(--motion-micro) var(--ease-pulse);
+  }
+}
