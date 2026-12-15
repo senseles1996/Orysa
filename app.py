@@ -6498,6 +6498,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         # лише ім'я файлу або models/<ім'я>.glb, без переходів каталогами
         if name.startswith("models/") and name.endswith(".glb"):
             target = STATIC_DIR / "models" / Path(name).name
+        elif name.startswith("fonts/") and name.endswith(".woff2"):
+            target = STATIC_DIR / "fonts" / Path(name).name
         else:
             target = STATIC_DIR / Path(name).name
         if not target.is_file():
@@ -6510,6 +6512,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             ".png": "image/png",
             ".svg": "image/svg+xml",
             ".glb": "model/gltf-binary",
+            ".woff2": "font/woff2",
         }.get(target.suffix, "application/octet-stream")
         stat = target.stat()
         cache_key = str(target)

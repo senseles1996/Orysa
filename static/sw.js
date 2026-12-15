@@ -2,7 +2,7 @@
    Статика — stale-while-revalidate (оновлення доїжджають),
    сторінки — network-first з офлайн-заглушкою.
    Приватні дані (повідомлення, налаштування) свідомо не кешуємо. */
-const CACHE = "orysa-shell-v3";
+const CACHE = "orysa-shell-v4";
 const SHELL = [
   "/static/styles.css",
   "/static/app.js",
