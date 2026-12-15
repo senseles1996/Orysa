@@ -112,6 +112,7 @@ def check(port):
         expect(different.locator(".look-similar")).to_have_count(0)
         source = cards.filter(has_text="Вечір у Києві")
         source.locator("summary").click()
+        expect(source.locator(".look-similar")).to_be_visible()
         before = list(requests)
         source.locator(".look-similar").press("Enter")
         expect(cards).to_have_count(2)
