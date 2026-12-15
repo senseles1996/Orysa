@@ -30,7 +30,7 @@ def check_camera(port):
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         page.goto(url + "/avatar", wait_until="domcontentloaded", timeout=90000)
         buttons = page.locator(".wardrobe-camera button")
-        expect(buttons).to_have_count(3, timeout=120000)
+        expect(buttons).to_have_count(4, timeout=120000)
         original = page.evaluate("JSON.stringify(editorConfig)")
         for level in (1, 3, 2, 1):
             button = buttons.nth(level - 1)
@@ -42,6 +42,13 @@ def check_camera(port):
             page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
             if level == 3:
                 assert page.evaluate("editorViewer.camera.position.y > 1.4")
+        shoes = page.get_by_role("button", name="Взуття", exact=True).and_(buttons)
+        shoes.press("Enter")
+        expect(shoes).to_have_attribute("aria-pressed", "true")
+        assert page.evaluate("editorViewer.camera.position.y < 0.8 && editorViewer.camera.position.z < 2")
+        assert page.evaluate("JSON.stringify(editorConfig)") == original
+        buttons.first.click()
+        assert page.evaluate("editorViewer.camera.position.z > 3")
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width":width,"height":760})
             assert buttons.evaluate_all("""bs => bs.every(b => {

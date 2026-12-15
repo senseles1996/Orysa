@@ -542,14 +542,16 @@ export async function mountAvatar3D(canvas, opts = {}) {
   // Framing belongs to the viewer, never to the saved appearance.
   let zoom = 1, transition;
   function setZoom(level) {
-    if (face || posterMode || ![1, 2, 3].includes(level)) return;
+    if (face || posterMode || ![1, 2, 3, 'shoes'].includes(level)) return;
     zoom = level;
     dust.visible = level === 1;
-    const eyes = level === 1 ? null : eyeLandmarks(current.body);
+    const shoes = level === 'shoes';
+    const eyes = level === 1 || shoes ? null : eyeLandmarks(current.body);
     const height = eyes?.center.y ?? 1.52;
-    const y = level === 1 ? 0.88 : height - (level === 2 ? 0.25 : 0.035);
+    const y = shoes ? 0.24 : level === 1 ? 0.88 : height - (level === 2 ? 0.25 : 0.035);
     transition = { start: performance.now(), from: camBase.clone(),
-      to: new THREE.Vector3(0, y + (level === 1 ? 0.10 : 0.06), 3.45 / level),
+      to: shoes ? new THREE.Vector3(0, 0.61, 1.55)
+        : new THREE.Vector3(0, y + (level === 1 ? 0.10 : 0.06), 3.45 / level),
       fromY: camTarget.y, y };
     if (reduced) updateZoom(1);
   }

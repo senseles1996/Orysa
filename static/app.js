@@ -13,7 +13,7 @@ const T = (document.documentElement &&
   previewUnavailable: "Браузер не може показати цей файл. Перевірте формат перед публікацією.",
   lookDetails: "Речі та дії", lookSearch: "Назва, автор, річ або колір верху",
   lookEmpty: "Збігів серед завантажених образів немає", lookMatches: "Знайдено образів • ",
-  framing: "План камери", cameraViews: ["На повний зріст", "Верхній одяг", "Обличчя"],
+  framing: "План камери", cameraViews: ["На повний зріст", "Верхній одяг", "Обличчя", "Взуття"],
   requestError: "Помилка запиту",
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
@@ -65,7 +65,7 @@ const T = (document.documentElement &&
   previewUnavailable: "Your browser cannot preview this file. Check its format before posting.",
   lookDetails: "Items and actions", lookSearch: "Name, creator, item or top colour",
   lookEmpty: "No matches in loaded looks", lookMatches: "Matching looks • ",
-  framing: "Camera framing", cameraViews: ["Full body", "Upper body", "Face"],
+  framing: "Camera framing", cameraViews: ["Full body", "Upper body", "Face", "Shoes"],
   requestError: "Request error",
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
@@ -1261,15 +1261,23 @@ const assetV = (() => {
 const versioned = (path) => assetV ? `${path}?v=${assetV}` : path;
 // Спільний запит для постерів і профілю, щоб обидва показували те саме обличчя.
 let heroChunk = null;
+// If one chunk fails, a fast retry must reuse its still-loading sibling.
+const pendingAvatarScripts = new Map();
 const loadAvatarChunks = () => {
   if (!heroChunk) {
     // Морфи обличчя потрібні лише разом із 3D-людиною: обидва чанки
     // ліниво й паралельно, звичайні сторінки їх не тягнуть.
-    const loadScript = (src) => new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = src; s.onload = resolve; s.onerror = reject;
-      document.head.appendChild(s);
-    });
+    const loadScript = (src) => {
+      if (!pendingAvatarScripts.has(src)) {
+        const pending = new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = src; s.onload = resolve; s.onerror = reject;
+          document.head.appendChild(s);
+        }).finally(() => pendingAvatarScripts.delete(src));
+        pendingAvatarScripts.set(src, pending);
+      }
+      return pendingAvatarScripts.get(src);
+    };
     heroChunk = Promise.all([
       window.OrysaAvatar3D
         ? Promise.resolve() : loadScript(versioned("/static/avatar3d.js")),
@@ -1775,13 +1783,16 @@ function mountWardrobeCamera(canvas, viewer) {
   T.cameraViews.forEach((description, index) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = (index + 1) + "×";
+    const preset = index === 3 ? "shoes" : index + 1;
+    if (preset === "shoes") {
+      button.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 8q3 3 6-2l7 6 4 1q2 .5 2 3v2H2v-5zM2 15h20M12 9l-2 2m5 0-2 2"/></svg>';
+    } else button.textContent = preset + "×";
     button.title = description;
-    button.setAttribute("aria-label", button.textContent + " · " + description);
+    button.setAttribute("aria-label", preset === "shoes" ? description : button.textContent + " · " + description);
     button.setAttribute("aria-pressed", String(index === 0));
     button.addEventListener("click", () => {
       if (button.getAttribute("aria-pressed") === "true") return;
-      viewer.setZoom(index + 1);
+      viewer.setZoom(preset);
       for (const option of rail.children)
         option.setAttribute("aria-pressed", String(option === button));
     });
