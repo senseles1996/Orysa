@@ -2051,7 +2051,7 @@ body.watch-page .watch-paging[aria-busy="true"]:not(:focus-within) > * { opacity
 .post-look { margin: var(--sp-3) 0; border-radius: var(--r-scene);
   overflow: hidden; border: 1px solid var(--neon-edge, var(--border));
   box-shadow: var(--neon-glow, none); }
-.post-look-canvas { display: block; width: 100%; aspect-ratio: 4 / 5;
+.post-look-canvas { display: block; width: 100%; max-width: none; aspect-ratio: 4 / 5;
   height: auto; object-fit: cover; }
 .install-bar { position: fixed; inset-inline: var(--sp-3);
   bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 60;
@@ -6593,4 +6593,40 @@ body.broadcast main.container {
   .direct-chat .conversation-head.conversation-head { top:0; padding-top:calc(8px + env(safe-area-inset-top)); }
   .direct-chat .conversation { min-height:calc(100svh - 240px); }
   .direct-chat .conversation .bubble-row { scroll-margin-top:calc(70px + env(safe-area-inset-top)); }
+}
+
+/* Keep personal shortcuts on one line above the mobile feed. */
+@media screen and (max-width: 760px) {
+  .home-world {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    padding: 4px 6px; margin-bottom: 4px; border-radius: 18px;
+  }
+  .home-world a:first-child {
+    gap: 8px; padding-inline: 4px 8px; font-size: 1rem; letter-spacing: -.015em;
+  }
+  .home-world a:first-child::after { margin: 0; }
+  .home-world a:last-child { margin: 0; padding-inline: 14px; font-size: .875rem; }
+  .home-world canvas.hero-poster {
+    position: static; order: -1; width: 36px; height: 36px; border-radius: 50%;
+    mask-image: none; background: #ffffff17; z-index: auto;
+  }
+  .home-world:has(.poster-ready) a:first-child::before,
+  .home-world:not(:has(.poster-ready))::after { display: none; }
+  .home-world:not(:has(.poster-ready)) canvas { position: absolute; inset: 8px auto auto 10px; }
+  .home-world:not(:has(.poster-ready)) a:first-child::before {
+    content: ""; width: 36px; height: 36px;
+    background: url(/static/orysa-infinity.svg) center / contain no-repeat;
+  }
+  .home-world + .home-links { margin-bottom: 4px; }
+  .home-world + .home-links a { min-height: 48px; gap: 3px; }
+  .home-world + .home-links svg {
+    width: 22px; height: 22px; padding: 0; background: none; border: none; box-shadow: none;
+  }
+  .home-world ~ .composer-collapsed:not([open]) {
+    padding-block: 0; margin-block: 4px; border: 0; box-shadow: none;
+  }
+}
+/* With data saving enabled an uncached look stays an initial indefinitely. */
+.save-data .home-links ~ article.post > .post-body ~ .post-look:not(:has(.poster-ready)) {
+  display: none;
 }

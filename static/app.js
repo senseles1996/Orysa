@@ -1408,6 +1408,7 @@ function initPosters(root = document) {
   collect("canvas[data-avatar-poster]", "body");
   collect("canvas[data-avatar-mini]", "face");
   const saveData = navigator.connection && navigator.connection.saveData;
+  if (saveData) document.documentElement.classList.add("save-data");
   const pendingMiniJobs = [];
   groups.forEach((job) => {
     const cached = posterCacheGet(job.sig);
