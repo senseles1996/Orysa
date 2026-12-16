@@ -55,6 +55,7 @@ def check_live(port, db):
             Object.defineProperty(visualViewport, 'height', {value:400, configurable:true});
             visualViewport.dispatchEvent(new Event('resize'));
         }""")
+        page.wait_for_function("document.querySelector('.broadcast-actions').getBoundingClientRect().bottom <= 400", timeout=1500)
         box = field.bounding_box()
         assert box["y"] + box["height"] <= 400
         page.evaluate("delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))")
