@@ -6771,3 +6771,25 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 @media (forced-colors: active) {
   .activity-list .notif-unread .activity-heading strong::before { background: Highlight; }
 }
+
+/* Personal call history and active group rooms */
+.calls-log .personal-history { margin-block: 12px; }
+.calls-log .call-history-row { flex-wrap: wrap; overflow-wrap: anywhere; }
+.calls-log .call-history-row:hover { transform: none; }
+.calls-log .personal-call {
+  flex-wrap: nowrap; gap: 6px; padding: 6px 0; background: transparent;
+}
+.calls-log .personal-call[hidden], .calls-log p[hidden] { display: none; }
+.personal-call > span { flex: 1; min-width: 0; }
+.personal-call > span a {
+  display: flex; align-items: center; min-height: 44px; font-weight: 650;
+  color: var(--text); width: 100%; text-decoration: none;
+}
+.personal-call > span a:is(:hover,:focus-visible) { text-decoration: underline; }
+.personal-call .muted { display: block; font-size: .84rem; line-height: 1.45; }
+.calls-log .personal-call > a:last-child { color: var(--link); background: var(--surface-2); }
+.calls-log .call-missed > span a { color: var(--danger); }
+.calls-log .chat-icon svg { width: 21px; height: 21px; }
+.calls-log .personal-call .chat-icon { display: grid; place-items: center; }
+.calls-log .personal-call a:focus-visible { outline-offset: -2px; }
+.calls-log .personal-call .chat-icon:is(:hover,:focus-visible) { background: var(--surface); }
