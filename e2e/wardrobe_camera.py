@@ -79,9 +79,11 @@ def check_camera(port):
         assert page.evaluate("editorViewer.camera.position.y < 0.8 && editorViewer.camera.position.z < 2")
         assert page.evaluate("JSON.stringify(editorConfig)") == original
         page.locator("[data-avatar-editor]").press("ArrowRight")
-        page.wait_for_function("Math.abs(editorViewer.group.rotation.y) > 0.1")
+        page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+        assert page.evaluate("Math.abs(editorViewer.group.rotation.y) > 0.1")
         reset.click()
-        page.wait_for_function("Math.abs(editorViewer.group.rotation.y) < 0.001")
+        page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+        assert page.evaluate("Math.abs(editorViewer.group.rotation.y) < 0.001")
         expect(toggle).to_have_text("1×")
         assert page.evaluate("editorViewer.camera.position.z > 3")
         assert page.evaluate("JSON.stringify(editorConfig)") == original
