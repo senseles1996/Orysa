@@ -321,13 +321,10 @@
     var video = tile.querySelector("video");
     var portrait = tile.querySelector(".group-call-avatar");
     var self = person.username === me;
-    if (self && stream && person.mode === "video" && video.srcObject !== stream) {
-      video.muted = true;
-      video.srcObject = stream;
-      video.classList.add("self-preview");
+    if (!self || mode !== "video" || !joined) {
+      video.hidden = person.mode !== "video" || !video.srcObject;
+      portrait.hidden = !video.hidden;
     }
-    video.hidden = person.mode !== "video" || !video.srcObject || (self && cameraPaused);
-    portrait.hidden = !video.hidden;
     tile.querySelector(".group-call-pip").hidden = self || video.hidden;
     var config = person.mode === "avatar" && person.avatar
       ? JSON.stringify(person.avatar) : "";
@@ -354,6 +351,11 @@
   }
   function watchDevice(track) {
     var owner = stream;
+    if (track.kind === "video") {
+      track.addEventListener("unmute", function () {
+        if (stream === owner && owner.getVideoTracks()[0] === track) syncPreview();
+      });
+    }
     track.addEventListener("ended", function () {
       if (stream !== owner || !joined || !owner.getTracks().includes(track)) return;
       syncMic();
@@ -427,6 +429,26 @@
       lost("audio") ? (uk ? "Підключити мікрофон" : "Reconnect microphone") :
       (off ? T.micOn : T.micOff);
   }
+  // Resuming playback must never change capture permissions or device state.
+  function syncPreview() {
+    if (!joined || !stream || !tiles[me] || mode !== "video") return;
+    var video = tiles[me].querySelector("video");
+    var track = stream.getVideoTracks()[0];
+    var active = track && track.readyState === "live" && track.enabled &&
+      !cameraPaused && !restoring.video;
+    video.hidden = !active;
+    tiles[me].querySelector(".group-call-avatar").hidden = !!active;
+    if (!active) {
+      if (video.srcObject) video.srcObject = null;
+      return;
+    }
+    video.muted = true;
+    video.classList.add("self-preview");
+    if (!video.srcObject || video.srcObject.getVideoTracks()[0] !== track) {
+      video.srcObject = new MediaStream([track]);
+    }
+    if (!document.hidden && video.paused) video.play().catch(function () {});
+  }
   function syncCamera() {
     showMediaState();
     cameraBtn.hidden = mode !== "video" || !stream.getVideoTracks().length;
@@ -437,10 +459,7 @@
       cameraPaused ? T.resumeCamera : T.pauseCamera;
     cameraBtn.dataset.paused = String(cameraPaused || unavailable);
     stream.getVideoTracks().forEach(function (track) { track.enabled = !cameraPaused && !unavailable; });
-    if (!cameraBtn.hidden && tiles[me]) {
-      tiles[me].querySelector("video").hidden = cameraPaused || unavailable;
-      tiles[me].querySelector(".group-call-avatar").hidden = !cameraPaused && !unavailable;
-    }
+    syncPreview();
   }
   cameraBtn.addEventListener("click", function () {
     if (!joined || cameraBtn.hidden) return;
@@ -591,9 +610,11 @@
     if (!document.hidden) wakePolls(true);
   });
   // Returning from a phone lock or app switch need not fire "online".
-  // Only wake sleeping timers. Active media stays connected in the background.
   document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible") wakePolls(false);
+    if (document.visibilityState === "visible") {
+      syncPreview();
+      wakePolls(false);
+    }
   });
   function queueSignal(s) {
     var pc = peers[s.from];

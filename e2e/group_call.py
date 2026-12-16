@@ -1,5 +1,6 @@
 """Run after scripts/decode_assets.py. Uses Chromium's synthetic devices only."""
 import json
+import os
 from pathlib import Path
 from shutil import which
 import sys
@@ -25,7 +26,7 @@ def check_call(port):
     url = f"http://127.0.0.1:{port}"
     path = url + "/groups/looks/channels/" + str(json.loads(body)["id"]) + "/call"
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=[
+        browser = pw.chromium.launch(executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"), args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
             "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
@@ -129,6 +130,7 @@ def check_call(port):
         with page.expect_request(lambda r: r.url.endswith("/call/start")):
             audio.click()
         expect(end).to_be_visible()
+        expect(page.locator(".group-call-tile video")).to_be_hidden()
         with page.expect_response(lambda r: r.url.endswith("/leave")):
             page.locator("#group-call-leave").click()
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
@@ -136,7 +138,26 @@ def check_call(port):
         page.locator('[data-group-call-mode="video"]').click()
         preview = page.locator("video.self-preview")
         expect(preview).to_be_visible(timeout=15000)
-        assert preview.evaluate("v => v.muted && v.srcObject === streams[0]")
+
+        def expect_frames():
+            assert preview.evaluate("""v => new Promise(resolve => {
+              const timer = setTimeout(() => resolve(false), 4000);
+              v.requestVideoFrameCallback(() => {
+                clearTimeout(timer);
+                resolve(!v.paused && v.videoWidth > 0 && v.muted &&
+                  v.srcObject.getTracks().length === 1 &&
+                  v.srcObject.getTracks()[0] === streams[0].getVideoTracks()[0]);
+              });
+            })""")
+
+        expect_frames()
+        wake = "document.dispatchEvent(new Event('visibilitychange'))"
+        unmute = "streams[0].getVideoTracks()[0].dispatchEvent(new Event('unmute'))"
+        for event in (wake, unmute):
+            preview.evaluate("v => v.pause()")
+            page.evaluate(event)
+            assert preview.evaluate("v => !v.paused")
+            expect_frames()
         expect(camera).to_be_visible()
         camera.click()
         expect(preview).to_be_hidden()
@@ -151,6 +172,9 @@ def check_call(port):
         expect(page.locator(".group-call-meta .muted").first).to_contain_text("Відео на паузі")
         blocked.pop().abort()
         expect(mute).to_be_enabled()
+        page.evaluate(wake)
+        page.evaluate(unmute)
+        assert preview.evaluate("v => v.hidden && !v.srcObject")
         # A stale unmuted poll must not reopen either local device.
         with page.expect_response(lambda r: r.request.method == "GET" and
                                   r.url.split("/")[-1].isdigit() and "/group-calls/" in r.url):
@@ -164,6 +188,21 @@ def check_call(port):
         camera.click()
         expect(preview).to_be_visible()
         assert page.evaluate("streams.length === 1 && streams[0].getVideoTracks()[0].enabled")
+        expect_frames()
+        page.evaluate("""() => {
+          const track = streams[0].getVideoTracks()[0];
+          track.stop();
+          track.dispatchEvent(new Event('ended'));
+        }""")
+        page.evaluate(wake)
+        expect(preview).to_be_hidden()
+        expect(camera).to_contain_text("Підключити камеру")
+        assert page.evaluate("streams.length === 1")
+        camera.click()
+        expect(preview).to_be_visible()
+        expect_frames()
+        assert page.evaluate("""streams.length === 2 && !streams[1].getAudioTracks().length &&
+          streams[1].getVideoTracks()[0] === streams[0].getVideoTracks()[0]""")
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 720})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
