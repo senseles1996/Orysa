@@ -5,6 +5,7 @@
 <title>Orysa · Студія речей</title>
 <link rel="stylesheet" href="/studio.css">
 <script defer src="/avatar3d.js"></script>
+<script defer src="/face-morphs.js"></script>
 <script type="module" src="/studio.js"></script>
 <main>
   <header><strong><span aria-hidden="true">∞</span> Orysa</strong> <span id="mode">TripoSR · локально</span></header>
@@ -13,6 +14,7 @@
     <p id="help">Один предмет без людей і тіней<br>PNG, JPG або WebP до 10 МБ і 16 Мп</p>
     <img hidden alt="Ваше зображення" id="photo">
     <div id="preview" hidden></div>
+    <div id="fitting" hidden></div>
   </div>
   <div class="actions">
     <button id="choose">Вибрати зображення</button>
@@ -22,6 +24,13 @@
     <button hidden id="clear">Очистити</button>
   </div>
   <p id="status" role="status">Фото обробляється на цьому комп’ютері.</p>
+  <div class="actions">
+    <button id="avatar-select" aria-describedby="avatar-info">Приміряти як куртку</button>
+    <input id="avatar-file" type="file" accept=".gltf" hidden>
+    <button id="switch-view" hidden>Лише куртка</button>
+    <button id="avatar-remove" hidden aria-label="Прибрати аватара">Прибрати</button>
+  </div>
+  <p id="avatar-info" role="status">Виберіть orysa-avatar.gltf з гардероба Orysa. Аватар залишається у браузері.</p>
   <div id="settings">
     <div id="background" hidden>
       <label><input type="checkbox" id="remove-bg">Прибрати однотонний фон</label>

@@ -43,3 +43,16 @@ input{width:21px;height:21px;flex:none;accent-color:#7937d7}
 #tolerance { flex:1; min-width:0; height:44px; }
 
 #transfer-label { overflow-wrap:anywhere; }
+
+#fitting{position:absolute;inset:0}
+main:has(#switch-view:not([hidden])) #stage,#stage:has(#fitting:not([hidden])){height:clamp(260px,50svh,520px)}
+#avatar-info{font-size:.84rem}
+#avatar-remove{background:transparent;color:var(--accent)}
+/* Keep the comparison controls in place when switching views. */
+main:has(#switch-view:not([hidden])) {
+  h1 { margin:4px 0 8px; font-size:1.25rem; }
+  .actions { margin-top:8px; gap:4px; }
+  button { font-size:.84rem; padding:8px; }
+  #avatar-info { margin:6px 0; }
+  #status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+}

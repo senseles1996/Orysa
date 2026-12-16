@@ -1,5 +1,6 @@
 """Usage: python e2e/triposr_studio.py http://127.0.0.1:PORT"""
 import base64
+import json
 from pathlib import Path
 from shutil import which
 import sys
@@ -39,6 +40,26 @@ with sync_playwright() as pw:
     expect(page.locator("#toggle")).to_be_hidden()
     expect(page.locator("#save")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    picker = page.locator("#avatar-file")
+    avatar = page.locator("#fitting canvas[data-jacket-fit=skinned][data-avatar3d-ready='1']")
+    export = {"name":"orysa-avatar.gltf", "mimeType":"model/gltf+json", "buffer":b"{}"}
+    picker.set_input_files(export)
+    expect(page.locator("#avatar-info")).to_contain_text("експортований")
+    expect(page.locator("#preview canvas")).to_be_visible()
+    export["buffer"] = json.dumps({
+        "asset":{"generator":"Orysa avatar exporter","version":"2.0"},
+        "extras":{"orysaAvatarConfig":{"body":"female","hair_style":"long","build":1.04,
+                                      "base":"https://example.invalid/", "face_width":1.06}},
+        "buffers":[{"uri":"https://example.invalid/never"}]
+    }).encode()
+    picker.set_input_files(export)
+    expect(avatar).to_be_visible(timeout=30000)
+    config = json.loads(avatar.get_attribute("data-avatar-config"))
+    assert config["body"] == "female" and config["top"] == "jacket" and "base" not in config
+    page.locator("#switch-view").click()
+    expect(page.locator("#preview canvas")).to_be_visible()
+    page.locator("#switch-view").click()
+    expect(avatar).to_be_visible()
     page.locator("#clear").click()
     expect(page.locator("#rights")).not_to_be_checked()
     expect(transfer).not_to_be_checked()
@@ -149,11 +170,18 @@ with sync_playwright() as pw:
         return send(url, opts);
       };
     }""")
+    picker.set_input_files(export)
+    expect(page.locator("#avatar-remove")).to_be_visible()
     with page.expect_request("**/convert"):
         start.click()
     assert page.evaluate("window.sentCutout === true")
     expect(page.locator("#choose")).to_be_disabled()
-    expect(page.locator("#toggle")).to_be_visible(timeout=260000)
+    expect(avatar).to_be_visible(timeout=260000)
+    expect(page.locator("#preview")).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#avatar-remove").click()
+    expect(avatar).to_have_count(0)
+    expect(page.locator("#toggle")).to_be_visible()
     expect(page.locator("#cutout")).to_have_count(0)
     expect(page.locator("canvas")).to_be_visible()
     left = page.get_by_role("button", name="Повернути ліворуч")
