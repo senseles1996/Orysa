@@ -96,31 +96,7 @@ const SCREENS = {
       await page.screenshot({ path: file });
       console.log('shot', file);
     }
-    // Іконка 1024: кільце образу на сливовій ночі (SVG, без апскейлу).
-    const icon = await browser.newPage();
-    await icon.setViewport({ width: 1024, height: 1024, deviceScaleFactor: 1 });
-    await icon.setContent(`<body style="margin:0;background:#12101A;display:grid;place-items:center;height:1024px">
-      <svg viewBox="0 0 32 32" width="760" height="760"><defs>
-      <linearGradient id="d" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/>
-      <stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs>
-      <circle cx="16" cy="16" r="12.5" fill="none" stroke="url(#d)" stroke-width="3.4"/>
-      <circle cx="25.5" cy="7.5" r="3.2" fill="#FF9E7A"/></svg></body>`);
-    await icon.screenshot({ path: path.join(__dirname, 'icon-1024.png') });
-    console.log('icon', path.join(__dirname, 'icon-1024.png'));
-    // Feature graphic Google Play 1024x500: кільце + назва + слоган.
-    await icon.setViewport({ width: 1024, height: 500, deviceScaleFactor: 1 });
-    await icon.setContent(`<body style="margin:0;height:500px;display:flex;align-items:center;gap:48px;padding:0 72px;box-sizing:border-box;background:radial-gradient(600px 400px at 85% 20%,#3a2440,#12101A);color:#FAF6F0;font-family:system-ui,sans-serif">
-      <svg viewBox="0 0 32 32" width="240" height="240"><defs>
-      <linearGradient id="d" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/>
-      <stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs>
-      <circle cx="16" cy="16" r="12.5" fill="none" stroke="url(#d)" stroke-width="3.4"/>
-      <circle cx="25.5" cy="7.5" r="3.2" fill="#FF9E7A"/></svg>
-      <div><div style="font-size:96px;font-weight:800;letter-spacing:-2px">orysa</div>
-      <div style="font-size:34px;color:#FF9E7A">Твоє життя. Твій образ. Твої люди.</div></div></body>`);
-    await icon.screenshot({ path: path.join(__dirname, 'feature-graphic-1024x500.png') });
-    console.log('feature', path.join(__dirname, 'feature-graphic-1024x500.png'));
+    await require('./brand').renderBrand(browser, __dirname);
     await browser.close();
   } finally {
     server.kill();
