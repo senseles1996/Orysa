@@ -133,8 +133,27 @@ def check_camera(port):
             shoes.click()
             expect(shoes).to_have_attribute("aria-pressed", "true")
             buttons.first.click()
+        page.set_viewport_size({"width": 320, "height": 640})
         page.locator(".world-customize").click()
-        page.wait_for_url(url + "/avatar")
+        page.wait_for_url(url + "/avatar#room")
+        expect(tags).to_have_text(["Верх", "Низ", "Кімната", "Ще"], timeout=60000)
+        expect(tags.nth(2)).to_have_attribute("aria-pressed", "true")
+        room = page.locator('button[data-avatar-field="scene"][aria-pressed="true"]')
+        expect(room).to_be_visible()
+        catalog = page.locator(".room-catalog summary")
+        locked = page.locator('.room-catalog [data-locked="1"]').first
+        expect(locked).to_be_hidden()
+        catalog.press("Enter")
+        expect(locked).to_be_visible()
+        before = page.evaluate("JSON.stringify(editorConfig)")
+        locked.click()
+        assert page.evaluate("JSON.stringify(editorConfig)") == before
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        catalog.click()
+        expect(locked).to_be_hidden()
+        page.goto(url + "/profile/camera_3d")
+        page.locator('.bottom-nav a[href="/avatar"]').click()
+        expect(tags.first).to_have_attribute("aria-pressed", "true", timeout=60000)
         assert not errors, errors
         browser.close()
 
