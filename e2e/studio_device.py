@@ -140,19 +140,46 @@ def fitting(port, model):
         page.get_by_role("button", name="Прибрати", exact=True).click()
         expect(item).to_have_value("jacket")
         expect(page.locator(".tryon-mode")).to_have_text("2D")
+        def placement():
+            return [page.input_value("#tryon-" + k) for k in ("x", "y", "yaw", "scale")]
+        default = ["0", "0", "0", "100"]
+        assert placement() == default
         load(model)
         expect(item).to_have_value("studio")
+        assert placement() == default
+        page.fill("#tryon-yaw", "30")
+        page.fill("#tryon-scale", "80")
+        page.fill("#tryon-x", "40")
+        page.fill("#tryon-y", "-20")
+        fitted = pixels()
         page.locator('.tryon-choices button[value="cap"]').click()
         expect(item).to_have_value("cap")
         expect(item.locator('[value="studio"]')).to_have_count(0)
+        assert placement() == default
+        page.fill("#tryon-scale", "120")
+        page.fill("#tryon-x", "-30")
+        cap = pixels()
         restore = page.get_by_role("button", name="Повернути мою річ")
         remove = page.locator(".tryon-studio").get_by_role("button", name="Прибрати")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         restore.click()
         expect(item).to_have_value("studio")
+        assert placement() == ["40", "-20", "30", "80"]
         assert pixels() == fitted
         remove.click()
         expect(item).to_have_value("cap")
+        assert pixels() == cap
+        page.locator('.tryon-choices button[value="jacket"]').click()
+        assert placement() == default
+        page.fill("#tryon-scale", "90")
+        page.locator('.tryon-choices button[value="cap"]').click()
+        assert pixels() == cap
+        page.locator("#tryon-file").set_input_files(
+            {"name":"next.png","mimeType":"image/png","buffer":bytes(original)})
+        expect(page.locator("#tryon-scale")).to_have_value("100")
+        assert placement() == default
+        page.locator('.tryon-choices button[value="jacket"]').click()
+        assert placement() == default
         expect(restore).to_have_count(0)
         expect(remove).to_be_hidden()
         load(model)

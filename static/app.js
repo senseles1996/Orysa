@@ -4372,7 +4372,24 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     alignment(!aligning);
     if (aligning) frame.scrollIntoView({block: "nearest", behavior: "instant"});
   });
-  item.addEventListener("input", () => alignment(false));
+  // Eye alignment belongs to the photo. Manual offsets belong to each item.
+  const placements = new Map();
+  const sliders = [xShift, yShift, yaw, scale];
+  let placedItem = item.value;
+  function applyPlacement(values = [0, 0, 0, 100]) {
+    sliders.forEach((control, i) => { control.value = values[i]; });
+  }
+  function switchPlacement() {
+    if (placedItem !== item.value) {
+      if (placedItem !== "studio" || studioBytes) {
+        placements.set(placedItem, sliders.map(control => control.value));
+      }
+      placedItem = item.value;
+      applyPlacement(placements.get(placedItem));
+    }
+    alignment(false);
+  }
+  item.addEventListener("input", switchPlacement);
   roll.addEventListener("input", renderSoon);
   overlay.addEventListener("click", event => {
     if (!aligning) return;
@@ -4444,6 +4461,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     item.querySelector('option[value="studio"]')?.remove();
   }
   removeModel.onclick = () => {
+    placements.delete("studio");
     studioBytes = null;
     if (custom()) selectModel(lastPreset);
     else {
@@ -4482,6 +4500,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         studioStatus.textContent = T.studioInvalid;
         return;
       }
+      if (custom() && studioBytes !== bytes) applyPlacement();
       studioBytes = bytes;
       if (!custom()) item.add(new Option(T.studioOpen, "studio"));
       split.value = 100;
@@ -4523,7 +4542,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     if (custom()) {
       item.value = lastPreset;
       releaseModel();
-      alignment(false);
+      switchPlacement();
     }
     renderer?.dispose();
     renderer = null;
@@ -4790,6 +4809,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   // Keep the current fitting until its replacement is ready.
   function setPhoto(image) {
     photoImg = image;
+    placements.clear();
+    applyPlacement();
     fit = null;
     roll.value = 0;
     split.value = 100;
