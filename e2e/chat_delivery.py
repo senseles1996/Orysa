@@ -1,0 +1,111 @@
+"""Verify explicit refusals, uncertain retries and in-flight edits on mobile."""
+from pathlib import Path
+from shutil import which
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+from chat_flow import register, social_app
+
+
+def check(port):
+    base = f"http://127.0.0.1:{port}"
+    owner = register(port, "lilia_demo")
+    register(port, "maks_demo")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
+                                reduced_motion="reduce", service_workers="block")
+        page.set_default_timeout(5000)
+        page.context.add_cookies([{"name": k, "value": v, "url": base}
+                                  for k, v in owner.cookies.items()])
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        path = base + "/messages/maks_demo"
+        page.set_viewport_size({"width": 320, "height": 568})
+        page.goto(path)
+        field = page.locator("#reply-box")
+        send = page.locator(".message-form button[type=submit]")
+        status = page.locator(".chat-status")
+        confirm = page.locator(".confirm-sheet[open]")
+        sent = []
+        page.on("request", lambda r: sent.append(r.url) if r.method == "POST" and r.url == path else None)
+        reason = "Спілкування з цим користувачем недоступне."
+        def refuse(route):
+            route.fulfill(status=403, json={"ok": False, "error": reason})
+
+        page.route(path, refuse, times=1)
+        field.fill("Привіт")
+        send.click()
+        expect(status).to_have_text(reason)
+        expect(field).to_have_value("Привіт")
+        expect(send).to_be_in_viewport(ratio=.99)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.reload()
+        expect(status).to_be_empty()
+        expect(field).to_have_value("Привіт")
+        # A 503 is inconclusive even when the response is JSON.
+        page.route(path, lambda r: r.fulfill(status=503, json={"ok": False, "error": "Busy"}), times=1)
+        send.click()
+        expect(status).to_contain_text("не підтверджено")
+        page.route(path, refuse, times=1)
+        send.click()
+        confirm.locator(".btn-primary").click()
+        expect(send).to_be_enabled()
+        expect(status).to_contain_text("не підтверджено")
+        page.reload()
+        send.click()
+        expect(confirm).to_be_visible()
+        confirm.locator(".btn-secondary").click()
+        assert len(sent) == 3
+
+        # Let the server commit, but withhold the response until the next edit.
+        page.evaluate("""path => {
+          const fetchNow = window.fetch;
+          window.fetch = async (url, options) => {
+            const response = await fetchNow(url, options);
+            if (url === path && options?.method === "POST") {
+              await new Promise(done => { window.deliver = done; });
+            }
+            return response;
+          };
+        }""", "/messages/maks_demo")
+        field.fill("Так")
+        initial = send.bounding_box()
+        send.click()
+        page.wait_for_function("() => !!window.deliver")
+        expect(send).to_be_disabled()
+        expect(send.locator("svg")).to_be_hidden()
+        assert send.bounding_box() == initial
+        assert send.evaluate("b => getComputedStyle(b, '::after').animationName") == "none"
+        page.emulate_media(reduced_motion="no-preference")
+        assert send.evaluate("""b => {
+            const ring = getComputedStyle(b, '::after');
+            return ring.width === ring.height && ring.marginInlineStart === '0px';
+        }""")
+        field.press("Enter")
+        assert len(sent) == 4
+        field.fill("")
+        field.fill("Так")
+        page.evaluate("window.deliver()")
+        expect(send).to_be_enabled()
+        expect(field).to_have_value("Так")
+        expect(send.locator("svg")).to_be_visible()
+        page.reload()
+        expect(field).to_have_value("Так")
+        expect(status).to_be_empty()
+        expect(page.locator(".mine p", has_text="Так")).to_have_count(1)
+        assert len(sent) == 4
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "delivery.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

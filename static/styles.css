@@ -6838,6 +6838,18 @@ body.broadcast main.container {
 .direct-chat .chat-audio .icon { width:22px; height:22px; }
 .direct-chat .message-form #reply-box { min-width:0; flex:1 1 0; padding-inline:0; }
 .direct-chat .message-form button[type=submit] { width:44px; height:44px; padding:0; border-radius:50%; flex:none; }
+.direct-chat .message-form button[type=submit][aria-busy=true] {
+  display: grid; place-items: center;
+}
+.direct-chat .message-form button[type=submit][aria-busy=true] svg { display: none; }
+.direct-chat .message-form button[type=submit][aria-busy=true]::after {
+  margin: 0; width: 18px; height: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .direct-chat .message-form button[type=submit][aria-busy=true]::after {
+    content: "…"; animation: none; border: 0; line-height: 1; font-size: 18px;
+  }
+}
 .direct-chat .conversation .bubble-row { scroll-margin-top:calc(74px + var(--topbar-h)); }
 .chat-sheet { --live-keyboard:0px; }
 .chat-sheet .sheet-head { margin-bottom:16px; }

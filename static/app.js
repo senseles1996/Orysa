@@ -187,7 +187,14 @@ async function postJson(url, body, signal) {
   });
   let data = {};
   try { data = await response.json(); } catch (e) { /* порожня відповідь */ }
-  if (!response.ok) throw new Error(data.error || T.requestError);
+  if (!response.ok) {
+    const error = new Error(data?.error || T.requestError);
+    // Only a structured refusal is evidence that a write was rejected.
+    // A proxy timeout, network failure or 5xx may follow a committed write.
+    error.rejected = [400, 401, 403, 404, 413, 422, 429].includes(response.status) &&
+      data?.ok === false && typeof data.error === "string" && !!data.error.trim();
+    throw error;
+  }
   return data;
 }
 
@@ -7359,7 +7366,7 @@ window.orysaCallPeer = function (turn) {
   // Keep one flag with the existing per-account draft. A reload while the
   // POST is in flight must not turn it into a fresh, safe-to-send draft.
   const uncertainKey = draftKey + "unconfirmed";
-  let uncertain = "", confirming = false;
+  let uncertain = "", confirming = false, draftRevision = 0;
   function markUncertain(body) {
     uncertain = body.trim();
     if (!account) return;
@@ -7394,6 +7401,11 @@ window.orysaCallPeer = function (turn) {
   let reachable = navigator.onLine;
   let lastTyping = 0;
   input.addEventListener("input", () => {
+    draftRevision++;
+    if (status.dataset.refused) {
+      delete status.dataset.refused;
+      status.textContent = reachable ? "" : offline;
+    }
     if (uncertain && input.value.trim() !== uncertain) markUncertain("");
     if (!uncertain && status.textContent === T.chatUnconfirmed) {
       status.textContent = reachable ? "" : offline;
@@ -7718,7 +7730,8 @@ window.orysaCallPeer = function (turn) {
       if (status.textContent !== T.chatUnconfirmed) status.textContent = offline;
       return;
     }
-    if (uncertain === body.trim()) {
+    const retrying = uncertain === body.trim();
+    if (retrying) {
       const quoted = reply.value;
       confirming = true;
       try {
@@ -7726,8 +7739,10 @@ window.orysaCallPeer = function (turn) {
       } finally { confirming = false; }
       if (!form.isConnected || input.value !== body || reply.value !== quoted || !reachable) return;
     }
+    const revision = draftRevision;
     saveDraft();
     markUncertain(body);
+    delete status.dataset.refused;
     const outgoing = new AbortController();
     const timeout = setTimeout(() => outgoing.abort(), 15000);
     send.disabled = true;
@@ -7739,7 +7754,7 @@ window.orysaCallPeer = function (turn) {
       const result = await postJson(path, {body, reply_to: target}, outgoing.signal);
       if (!result.ok || !result.id) throw new Error(T.requestError);
       markUncertain("");
-      if (input.value === body) {
+      if (revision === draftRevision && input.value === body) {
         input.value = "";
         saveDraft();
       }
@@ -7758,8 +7773,16 @@ window.orysaCallPeer = function (turn) {
       pendingId = result.id;
       if (last >= pendingId) { pendingId = 0; showLatest(); }
       else tick();
-    } catch {
+    } catch (error) {
       const follow = live && nearLatest();
+      // Refusing a retry says nothing about delivery of the original attempt.
+      if (error?.rejected && !retrying) {
+        markUncertain("");
+        status.dataset.refused = "true";
+        status.textContent = error.message;
+        if (follow) showLatest(true);
+        return;
+      }
       if (input.value.trim() === body.trim()) markUncertain(body);
       status.textContent = T.chatUnconfirmed;
       if (follow) showLatest(true);
