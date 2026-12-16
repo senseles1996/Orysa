@@ -240,7 +240,11 @@ def check(port, expect_turn=False, *, relay=False):
             return original(url, options);
           };
         }""")
-        caller.wait_for_function("!!window.stalledStatus", timeout=6000)
+        for _ in range(60):
+            if caller.evaluate("!!window.stalledStatus"):
+                break
+            caller.wait_for_timeout(100)
+        assert caller.evaluate("!!window.stalledStatus"), "No active call status read"
         with receiver.expect_response(lambda r: r.url.endswith("/end") and r.ok):
             receiver.locator("#call-hangup").click()
         caller.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
