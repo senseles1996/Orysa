@@ -2493,11 +2493,11 @@ main > .card > h1:first-child { margin-top: 0; }
 .conversation[data-poll-user] .bubble-mine button { color: inherit; }
 .conversation .bubble-time { font-size: .75rem; font-variant-numeric: tabular-nums; }
 /* Give messages a single surface. Long handles, audio and forms must fit. */
-main .screen-head:has(.new-chat) {
+main .screen-head:has(.new-chat,.chat-start) {
   display: grid; grid-template-columns: minmax(0,1fr) 44px 44px;
   gap: 6px; align-items: center; margin-bottom: 12px;
 }
-.screen-head:has(.new-chat) h1 { font-size: clamp(1.2rem, 6vw, 1.65rem); overflow-wrap: anywhere; margin: 0; }
+.screen-head:has(.new-chat,.chat-start) h1 { font-size: clamp(1.2rem, 6vw, 1.65rem); overflow-wrap: anywhere; margin: 0; }
 main .chat-icon {
   display: grid; place-items: center; color: var(--text); width: 44px; height: 44px;
   border-radius: 50%; flex: none; background: color-mix(in srgb, var(--surface-2) 60%, transparent);
@@ -2506,11 +2506,11 @@ main .chat-call { margin-inline-start: auto; color: var(--link); }
 main .new-chat[open]::details-content { overflow: visible; }
 main .new-chat-form { width: min(320px, 100vw - 40px); overflow-wrap: anywhere; }
 main .new-chat-form input { min-width: 0; max-width: 100%; }
-main:has(.new-chat) .card:has(.dialog), main:has(.new-chat) .card.people-list,
+main:has(.new-chat,.chat-start) .card:has(.dialog), main:has(.new-chat,.chat-start) .card.people-list,
 main .card.conversation, main .card.conversation-head {
   padding-inline: 0; border: none; box-shadow: none; background: transparent;
 }
-main:has(.new-chat) .people-list { padding-block: 0; margin-block: 6px; }
+main:has(.new-chat,.chat-start) .people-list { padding-block: 0; margin-block: 6px; }
 main .people-list > .dialog { border: none; background: transparent; padding-inline: 2px; }
 main .people-list > .dialog + .dialog { border: none; }
 main .dialog .person-meta, main .dialog .dialog-side { overflow-wrap: anywhere; min-width: 0; }
@@ -2619,7 +2619,7 @@ main .message-form:has(#reply-box) { border: 0; padding: 6px; box-shadow: 0 6px 
   .conversation .bubble-actions button { padding-inline: 3px; }
   .chat-search { flex-wrap: wrap; }
   .chat-search input[type="search"] { min-width: 0; flex: 1 1 130px; }
-  .screen-head:has(.new-chat) { flex-wrap: wrap; }
+  .screen-head:has(.new-chat,.chat-start) { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .dialog { transition: transform .23s var(--spring-snappy), background-color .16s ease; }
@@ -7020,16 +7020,16 @@ main.container .card.search-no-results {
 
 /* Inbox controls share the available width even with larger type. */
 .chat-inbox :is(.dialog,.empty-state,section,.chat-search button)[hidden] { display: none; }
-.inbox-filters {
+:is(.inbox-filters, .chat-modes) {
   display: flex; gap: 4px; flex-wrap: wrap; margin: 10px 0;
   background: var(--surface); border-radius: 16px; padding: 3px;
 }
-.inbox-filters button {
+:is(.inbox-filters, .chat-modes) button {
   flex: 1 0 auto; min-height: 44px; max-width: 100%; background: none;
   border: none; border-radius: 13px; padding: 6px 8px; font: inherit;
   font-size: .875rem; color: var(--muted); font-weight: 600; cursor: pointer;
 }
-.inbox-filters button[aria-pressed=true] {
+:is(.inbox-filters, .chat-modes) button[aria-pressed=true] {
   color: var(--text); background: var(--surface-2);
   box-shadow: 0 2px 8px #0c05252b, inset 0 1px #ffffff17;
 }
@@ -7045,10 +7045,10 @@ main.container .card.search-no-results {
 .chat-inbox .inbox-helper .author-name { font-size: .95rem; }
 .chat-inbox .people-list .dialog:has(.badge:not(.badge-ai)) .author-name { color: var(--link); }
 @media (forced-colors: active) {
-  .inbox-filters button[aria-pressed=true] { outline: 2px solid Highlight; }
+  :is(.inbox-filters, .chat-modes) button[aria-pressed=true] { outline: 2px solid Highlight; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .inbox-filters button { transition: background-color .16s, color .16s; }
+  :is(.inbox-filters, .chat-modes) button { transition: background-color .16s, color .16s; }
 }
 .chat-inbox .inbox-groups.card { margin: 0; padding-block: 0; }
 .chat-inbox .inbox-groups h2 { margin: 12px 0 0; font-size: .9rem; color: var(--muted); }
@@ -7333,3 +7333,17 @@ main.container .feed-actions > .composer:not([open]), main.container .feed-actio
   width: auto; margin: 0; min-height: 44px; padding-inline: 14px; font-size: .9rem;
 }
 #block, #gifts { scroll-margin-block: 84px; }
+
+.chat-picker { min-height: min(360px, 72dvh, 100dvh - var(--live-keyboard)); }
+.chat-picker [hidden] { display: none; }
+.chat-picker .new-chat-form {
+  position: static; width: 100%; box-shadow: none; margin: 0;
+}
+.chat-picker input { width: 100%; min-width: 0; font-size: 1rem; }
+.chat-picker [role=status] { margin: 12px 0 6px; font-size: .875rem; }
+.chat-people a {
+  display: grid; gap: 2px; padding: 9px 12px; min-height: 48px;
+  border-radius: 14px; overflow-wrap: anywhere; color: var(--text);
+}
+.chat-people small { color: var(--muted); }
+.chat-people a:is(:focus-visible,:hover,:active) { background: var(--surface-2); }
