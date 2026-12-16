@@ -2959,6 +2959,8 @@ function revealControl(row, control, instant = false) {
 function setupWorldNavigation() {
   const nav = document.querySelector(".world-head + .world-tabs");
   if (!nav) return;
+  const customize = document.querySelector('#world-room .world-customize[href="/avatar"]');
+  if (customize) customize.hash = "room";
   const items = Array.from(nav.querySelectorAll('a[href^="#world-"]'), link => ({
     link, section: document.getElementById(link.hash.slice(1))
   })).filter(item => item.section);
@@ -3120,6 +3122,9 @@ function setupWardrobe(wardrobe) {
       if (choice) revealControl(choice.parentElement, choice, true);
     }
     if (!initial && typeof key === "string") {
+      if (location.hash === "#room" && key !== "scene") {
+        history.replaceState(history.state, "", location.pathname + location.search);
+      }
       try { sessionStorage.setItem(lastCategory, key); } catch {}
     }
   };
@@ -3174,6 +3179,8 @@ function setupWardrobe(wardrobe) {
     const saved = sessionStorage.getItem(lastCategory);
     if (sections.has(saved)) initial = saved;
   } catch {}
+  // A profile shortcut opens the room without replacing the last clothing tab.
+  if (location.hash === "#room" && sections.has("scene")) initial = "scene";
   activate(initial, true);
   const tools = document.createElement("div");
   tools.className = "wardrobe-exports";
@@ -3185,6 +3192,8 @@ function setupWardrobe(wardrobe) {
   const save = stage.querySelector("#avatar-save");
   if (!more || !heading?.matches("h1") || !save) return;
   wardrobe.classList.add("avatar-studio");
+  const rooms = sections.get("scene")?.[0].querySelector(".wardrobe-options");
+  if (rooms) setupRoomChoices(rooms, uk);
   const bar = document.createElement("div");
   bar.className = "studio-heading";
   heading.classList.remove("visually-hidden");
@@ -3258,6 +3267,21 @@ function setupWardrobe(wardrobe) {
     }
     tools.prepend(links);
   }
+}
+
+function setupRoomChoices(rooms, uk) {
+  const locked = rooms.querySelectorAll('[data-locked="1"]:not(.selected)');
+  if (!locked.length || !rooms.querySelector('[data-locked="0"]')) return;
+  const details = document.createElement("details");
+  details.className = "room-catalog";
+  const summary = document.createElement("summary");
+  summary.textContent = (uk ? "Замкнені кімнати" : "Locked rooms") + " (" + locked.length + ")";
+  const list = document.createElement("div");
+  list.className = "wardrobe-options room-choices";
+  list.append(...locked);
+  details.append(summary, list);
+  rooms.classList.add("room-choices");
+  rooms.after(details);
 }
 
 // Keep the draft and its saved inventory independent of the local preview.
