@@ -43,6 +43,15 @@ def check(base, model):
         panel = page.locator(".item-cutout")
         upload = panel.locator("input[type=file]")
         save = panel.locator("a")
+        share = panel.get_by_role("button", name="Поділитися", include_hidden=True)
+        page.evaluate("""() => {
+          Object.defineProperty(navigator, 'canShare', {value: data =>
+            !!window.allowFiles && data.files?.length === 1 && data.files[0].type === 'image/png'});
+          Object.defineProperty(navigator, 'share', {value: async data => {
+            window.shared = data;
+            if (window.fail) throw new DOMException("test", window.fail);
+          }});
+        }""")
         photo = page.evaluate("""() => {
           const c = document.createElement("canvas");
           c.width = 1600; c.height = 1200;
@@ -54,12 +63,34 @@ def check(base, model):
         }""")
         upload.set_input_files({"name":"shirt.png","mimeType":"image/png","buffer":base64.b64decode(photo)})
         expect(save).to_be_visible()
+        expect(share).to_be_hidden()
+        page.evaluate("window.allowFiles = true")
         panel.locator("input[type=range]").press("ArrowRight")
+        expect(share).to_be_in_viewport(ratio=.99)
+        assert not page.evaluate("!!window.shared")
+        page.evaluate("window.fail = 'AbortError'")
+        share.click()
+        expect(panel.locator("[role=status]")).to_contain_text("TripoSR")
+        page.evaluate("window.fail = 'NotAllowedError'")
+        share.click()
+        expect(panel.locator("[role=status]")).to_contain_text("Збережіть PNG")
+        page.evaluate("window.fail = null; window.shared = null")
+        share.click()
+        expect(share).to_be_enabled()
         expect(save).to_be_in_viewport(ratio=.99)
         assert panel.evaluate("d => d.scrollWidth <= d.clientWidth")
         with page.expect_download() as event:
             save.click()
         png = event.value.path().read_bytes()
+        assert page.evaluate("""async expected => {
+          const data = window.shared;
+          const [file] = data.files;
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const original = atob(expected);
+          return Object.keys(data).length === 1 && data.files.length === 1 &&
+            file.name === 'orysa-item.png' && file.type === 'image/png' &&
+            original.length === bytes.length && bytes.every((x,i) => x === original.charCodeAt(i));
+        }""", base64.b64encode(png).decode())
         assert png.startswith(b"\x89PNG") and int.from_bytes(png[16:20],"big") == 1024
         assert page.evaluate("""async b => {
           const im = new Image();
@@ -72,6 +103,7 @@ def check(base, model):
         }""", base64.b64encode(png).decode())
         upload.set_input_files({"name":"bad.png","mimeType":"image/png","buffer":b"bad"})
         expect(save).to_be_hidden()
+        expect(share).to_be_hidden()
         expect(panel.locator("canvas")).to_have_count(0)
         page.keyboard.press("Escape")
         expect(prepare).to_be_focused()
