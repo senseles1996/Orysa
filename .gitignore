@@ -17,3 +17,5 @@ backups/
 # Генеровано scripts/decode_assets.py з assets-b64/
 static/icon-*.png
 static/models/
+static/movenet-v4-shard*.bin
+tools/pose/node_modules/

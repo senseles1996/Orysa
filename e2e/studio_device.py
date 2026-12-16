@@ -120,6 +120,31 @@ def fitting(port, model):
         assert front != preset
         estimate = page.locator("#tryon-estimate")
         feedback = page.locator(".tryon-estimate-status")
+        pose = page.locator("#tryon-pose")
+        workers = []
+        page.on("worker", lambda worker: workers.append(worker.url))
+        pose.click()
+        page.keyboard.press("Escape")
+        assert not workers
+        def run_pose():
+            pose.click()
+            page.locator(".confirm-sheet .btn-primary").click()
+        run_pose()
+        expect(feedback).to_contain_text("Плечі не видно", timeout=35000)
+        assert workers and pixels() == front
+        # Hold the worker response so cancellation is deterministic on fast CPUs.
+        page.evaluate("""() => {
+            window.NativeWorker = Worker;
+            window.Worker = class extends NativeWorker {
+                postMessage() {}
+            };
+        }""")
+        run_pose()
+        expect(pose).to_have_text("Скасувати")
+        pose.click()
+        page.evaluate("() => { window.Worker = NativeWorker; }")
+        expect(feedback).to_be_empty()
+        assert pixels() == front
         estimate.click()
         expect(feedback).to_contain_text("однотонний")
         assert pixels() == front
@@ -140,6 +165,7 @@ def fitting(port, model):
         page.locator('.tryon-choices button[value="glasses"]').click()
         expect(align).to_have_text("За очима")
         expect(estimate).to_be_hidden()
+        expect(pose).to_be_hidden()
         expect(tilt).to_have_value("0")
         page.get_by_role("button", name="Повернути мою річ").click()
         expect(item).to_have_value("studio")
@@ -281,6 +307,15 @@ def fitting(port, model):
                 expect(feedback).to_contain_text("Приблизна посадка")
                 assert abs(int(tilt.input_value())) <= 3
                 assert pixels() != unadjusted
+        if len(sys.argv) > 2:
+            page.fill("#tryon-scale", "130")
+            page.locator("#tryon-file").set_input_files(sys.argv[2])
+            expect(page.locator("#tryon-scale")).to_have_value("100")
+            initial = pixels()
+            run_pose()
+            expect(feedback).to_contain_text("Перевірте посадку", timeout=35000)
+            assert pixels() != initial
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))")
         expect(restore).to_have_count(0)
         expect(remove).to_be_hidden()
