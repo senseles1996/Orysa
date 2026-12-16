@@ -1,5 +1,5 @@
-# Orysa — образ для майбутнього розгортання (зараз публічно не розгорнуто).
-FROM python:3.12-slim
+# Docker Official Image mirrored on Amazon ECR Public.
+FROM public.ecr.aws/docker/library/python:3.12-slim
 LABEL org.opencontainers.image.source=https://github.com/senseles1996/Orysa
 
 WORKDIR /app
