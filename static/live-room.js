@@ -261,11 +261,19 @@
   const confirm = el("div", "gift-review");
   const send = button("btn btn-primary", tr("Підтвердити", "Confirm"), deliver);
   const note = el("input", "");
+  note.type = "text";
   note.maxLength = 200;
   note.placeholder = tr("Повідомлення за бажанням", "Optional message");
   note.setAttribute("aria-label", note.placeholder);
   const summary = el("p", "");
-  confirm.append(summary, note, send);
+  const review = el("div", "gift-overview");
+  const preview = el("div", "gift-sample");
+  const replay = button("gift-replay", tr("Переглянути ще раз", "Replay preview"), previewChoice);
+  const details = el("div", "");
+  summary.setAttribute("aria-live", "polite");
+  details.append(summary, replay);
+  review.append(preview, details);
+  confirm.append(review, note, send);
   confirm.hidden = true;
   gifts.append(tabs, info, grid, confirm);
   const animateTab = button("", tr("Анімації", "Animations"), () => load(false));
@@ -278,13 +286,23 @@
   actions.insertBefore(icon(open, "gift", tr("Подарунки", "Gifts")), share);
   let loading, selected, sending = false;
   gifts.addEventListener("close", () => { loading?.abort(); if (!sending) note.value = ""; });
+  function artwork(item) {
+    const art = el("span", "gift-art");
+    art.setAttribute("aria-hidden", "true");
+    if (item.value) addGarmentPicture(art, item.value);
+    if (!art.children.length) art.textContent = item.emoji || "🎁";
+    return art;
+  }
+  function previewChoice() {
+    if (selected) preview.replaceChildren(artwork(selected));
+  }
   function showEffect(item) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const effect = el("div", "live-effect", item.emoji);
+    const effect = el("div", "live-effect");
     effect.setAttribute("aria-hidden", "true");
-    if (item.value) addGarmentPicture(effect, item.value);
+    effect.append(artwork(item));
     stage.append(effect);
-    effect.addEventListener("animationend", () => effect.remove(), {once:true});
+    effect.addEventListener("animationend", e => { if (e.target === effect) effect.remove(); });
     setTimeout(() => effect.remove(), 3000);
   }
   function addChoice(item) {
@@ -297,7 +315,9 @@
         : item.description + " → @" + username;
       send.textContent = item.price ? tr("Списати " + item.price + " ◈ і подарувати", "Spend " + item.price + " ◈ and send")
         : tr("Передати річ", "Transfer item");
+      previewChoice();
       confirm.hidden = false;
+      tile.scrollIntoView({block:"nearest"});
       confirm.scrollIntoView({block:"nearest"});
     });
     tile.setAttribute("aria-pressed", "false");
@@ -325,7 +345,7 @@
           const {field, value, idem} = source.elements;
           if (!["top","bottoms","shoes","accessory"].includes(field.value)) continue;
           const label = source.closest(".item-card").querySelector("strong").textContent;
-          addChoice({label, value:value.value, emoji:stylePieces.slice(0,16).some(piece => piece[0] === value.value) ? "" : "🎁",
+          addChoice({label, value:value.value, emoji:"🎁",
             url:"/gifts", data:{username, field:field.value, value:value.value, idem:idem.value}});
         }
         info.textContent = grid.children.length ? tr("Передача власної речі", "Transfer an item you own")
