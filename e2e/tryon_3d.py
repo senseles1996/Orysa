@@ -47,6 +47,20 @@ def check_models(port):
             return sha256(image.encode()).digest()
 
         page.click(".tryon-adjust summary")
+        # Hold colour, camera, scale and shoulders constant. Only the sleeve
+        # joints change. A missing arm must retain its rest pose.
+        assert page.evaluate("""async () => {
+          const renderer = OrysaAvatar3D.createTryOnRenderer();
+          try {
+            await renderer.prepareGarment("hoodie", "/static/models/top-hoodie.glb");
+            const render = arms => renderer.render("hoodie", "#8568ee", 0, arms).toDataURL();
+            const rest = render();
+            const left = [{upper:-.25,lower:1.2},{}];
+            const right = [{},{upper:.25,lower:-1.2}];
+            const a = render(left), b = render(right);
+            return rest !== a && rest !== b && a !== b && render(left) === a && render() === rest;
+          } finally { renderer.dispose(); }
+        }""")
         snapshots = set()
         for kind in ("glasses", "cap", "headphones", "hoodie", "sneakers", "earrings", "necklace", "sunglasses"):
             choice = page.locator(f'.tryon-choices button[value="{kind}"]')
