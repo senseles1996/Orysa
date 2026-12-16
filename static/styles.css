@@ -6115,6 +6115,12 @@ img, video, canvas, svg, iframe { max-width: 100%; }
 .avatar-studio .showroom-open {
   position:absolute; bottom:32px; left:0; z-index:2; min-height:44px; padding:8px 13px; font-size:.85rem;
 }
+.avatar-studio .wardrobe-stage:has(.avatar-poster:not(.poster-hidden):not([hidden])) .showroom-open {
+  display: none;
+}
+@media screen and (max-width: 359px) {
+  body:has(.avatar-studio) .topbar .logo { font-size: min(1.5rem, 7.5vw); }
+}
 html:has(.showroom[open]) { overflow:hidden; }
 .showroom[open] {
   width:min(100%,520px); height:min(100dvh,860px); max-width:100%; max-height:100dvh;
