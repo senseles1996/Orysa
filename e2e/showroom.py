@@ -87,6 +87,8 @@ def check_showroom(port):
         action.click()
         expect(preview).to_have_attribute("data-avatar3d-ready", "1", timeout=30000)
         expect(preview).to_have_attribute("data-avatar-config", re.compile('"top":"shirt"'))
+        assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight")
+        expect(action).to_be_in_viewport(ratio=.99)
         dialog.locator(".btn-secondary").click()
         expect(rack).to_be_focused()
         dialog.locator(".sr-close").click()

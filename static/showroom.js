@@ -41,7 +41,7 @@ export function openShowroom({trigger, garments, draft, field, choose, load3D, u
     item.tabIndex = -1;
     item.setAttribute("aria-label", source.textContent.trim());
     if (source.dataset.avatarField === "top") {
-      item.innerHTML = '<svg viewBox="0 0 240 88" fill="none" aria-hidden="true"><path d="M109 13a11 11 0 1 1 16 10l-5 4v13L61 79h118l-76-39" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      item.innerHTML = '<svg viewBox="0 0 240 88" fill="none" aria-hidden="true"><path d="M109 13a11 11 0 1 1 16 10l-5 4v13L61 79h118l-59-39" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     }
     item.append(source.querySelector(".garment-photo").cloneNode());
     item.onclick = () => n === index ? fit() : go(n);
