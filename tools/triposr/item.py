@@ -66,6 +66,13 @@ def reconstruct(source, weights, resolution, device, solid):
     if solid:
         mesh = solid_preview(mesh, resolution)
     filter_taubin(mesh, iterations=10)
+    # TripoSR predicts display RGB. glTF COLOR_0 stores linear components.
+    import numpy as np
+    rgba = mesh.visual.vertex_colors.copy()
+    rgb = rgba[:, :3].astype(np.float32) / 255
+    linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    rgba[:, :3] = np.rint(linear * 255).astype(np.uint8)
+    mesh.visual.vertex_colors = rgba
     data = mesh.export(file_type="glb", include_normals=True)
     return data, len(mesh.vertices), len(mesh.faces)
 

@@ -2353,7 +2353,7 @@ if (itemCanvases.length) {
                 reconstruction.setAttribute("role", "img");
                 reconstruction.setAttribute("aria-label", T.itemRebuilt);
                 reconstruction.setAttribute("data-item-3d", JSON.stringify({
-                  ...config, src: "/static/models/triposr-jacket.glb", yaw: Math.PI
+                  ...config, src: "/static/models/triposr-jacket.glb", useModelColors: true, yaw: Math.PI
                 }));
               }
               moveItem(sample, reconstruction);

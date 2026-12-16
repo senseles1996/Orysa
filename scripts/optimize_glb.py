@@ -2,16 +2,16 @@
 """Оптимізація Hyper3D GLB для веба: децимація кластеризацією вершин,
 квантизація позицій (KHR_mesh_quantization), нормалі int8, індекси uint16.
 Вхідні моделі ~29 МБ / 500k вершин без текстур; вихід — сотні КБ.
-Використання: optimize_glb.py in.glb out.glb [ціль_вершин]
+Використання: optimize_glb.py in.glb out.glb [ціль_вершин] [--colors]
 """
 import json
 import struct
-import sys
+import argparse
 
 import numpy as np
 
 
-def read_glb(path):
+def read_glb(path, *, with_colors=False):
     d = open(path, "rb").read()
     ln = struct.unpack("<I", d[12:16])[0]
     j = json.loads(d[20:20 + ln])
@@ -31,10 +31,19 @@ def read_glb(path):
     pos = acc("POSITION", np.float32, 3)
     nrm = acc("NORMAL", np.float32, 3)
     idx = acc("idx", np.uint32, 1).ravel()
+    if with_colors:
+        # TripoSR's trimesh export uses tightly packed normalized RGBA8.
+        colors = j["accessors"][prim["attributes"]["COLOR_0"]]
+        view = j["bufferViews"][colors["bufferView"]]
+        if (colors["componentType"] != 5121 or colors["type"] != "VEC4"
+                or not colors.get("normalized") or colors["count"] != len(pos)
+                or view.get("byteStride", 4) != 4):
+            raise ValueError("Expected one normalized RGBA8 color per vertex")
+        return pos, nrm, idx, acc("COLOR_0", np.uint8, 4)
     return pos, nrm, idx
 
 
-def cluster(pos, nrm, idx, target):
+def cluster(pos, nrm, idx, target, colors=None):
     lo, hi = pos.min(0), pos.max(0)
     extent = float((hi - lo).max())
     cell_lo, cell_hi = extent / 4000, extent / 10
@@ -69,11 +78,16 @@ def cluster(pos, nrm, idx, target):
     # Keep the original order so front faces remain visible in WebGL.
     _, first = np.unique(np.sort(tris, axis=1), axis=0, return_index=True)
     tris = tris[first]
-    return new_pos.astype(np.float32), new_nrm.astype(np.float32), \
-        tris.ravel().astype(np.uint32)
+    result = (new_pos.astype(np.float32), new_nrm.astype(np.float32),
+              tris.ravel().astype(np.uint32))
+    if colors is None:
+        return result
+    rgba = np.zeros((n, 4), np.float64)
+    np.add.at(rgba, inv, colors)
+    return (*result, np.rint(rgba / counts[:, None]).astype(np.uint8))
 
 
-def write_glb(path, pos, nrm, idx, name):
+def write_glb(path, pos, nrm, idx, name, colors=None):
     center = (pos.min(0) + pos.max(0)) / 2
     half = float(((pos.max(0) - pos.min(0)) / 2).max()) or 1.0
     q = np.round((pos - center) / half * 32767).astype(np.int16)
@@ -81,6 +95,8 @@ def write_glb(path, pos, nrm, idx, name):
     assert len(pos) < 65536
     i16 = idx.astype(np.uint16)
     chunks = [q.tobytes(), n8.tobytes(), i16.tobytes()]
+    if colors is not None:
+        chunks.append(colors.tobytes())
     blob = b""
     views = []
     for c in chunks:
@@ -117,6 +133,11 @@ def write_glb(path, pos, nrm, idx, name):
         "bufferViews": views,
         "buffers": [{"byteLength": len(blob)}],
     }
+    if colors is not None:
+        j["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"] = 3
+        j["accessors"].append({"bufferView": 3, "componentType": 5121,
+                               "count": len(pos), "type": "VEC4", "normalized": True})
+        j["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = [1] * 4
     js = json.dumps(j, separators=(",", ":")).encode()
     while len(js) % 4:
         js += b" "
@@ -128,10 +149,15 @@ def write_glb(path, pos, nrm, idx, name):
 
 
 if __name__ == "__main__":
-    src, dst = sys.argv[1], sys.argv[2]
-    target = int(sys.argv[3]) if len(sys.argv) > 3 else 22000
-    pos, nrm, idx = read_glb(src)
-    p2, n2, i2 = cluster(pos, nrm, idx, target)
-    size = write_glb(dst, p2, n2, i2, dst.rsplit("/", 1)[-1][:-4])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("src")
+    parser.add_argument("dst")
+    parser.add_argument("target", nargs="?", type=int, default=22000)
+    parser.add_argument("--colors", action="store_true", help="Keep TripoSR RGBA8 vertex colors")
+    args = parser.parse_args()
+    dst = args.dst
+    pos, nrm, idx, *colors = read_glb(args.src, with_colors=args.colors)
+    p2, n2, i2, *rgba = cluster(pos, nrm, idx, args.target, *colors)
+    size = write_glb(dst, p2, n2, i2, dst.rsplit("/", 1)[-1][:-4], *rgba)
     print(f"{dst}: {len(pos)}->{len(p2)} вершин, "
           f"{len(idx)//3}->{len(i2)//3} трикутників, {size//1024} КБ")
