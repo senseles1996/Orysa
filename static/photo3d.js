@@ -342,7 +342,45 @@ if (typeof document !== "undefined") {
       input.addEventListener("input", sync);
       return {input, restore, sync, reset() { baseline = input.value; sync(); }};
     });
+    // Keep the original selects as the only submitted fields.
+    const palettesUI = ["photo3d-skin", "photo3d-hair-color"].map(id => {
+      const select = $(id);
+      const label = select.closest("label");
+      const group = document.createElement("div");
+      group.className = "photo-colors";
+      group.setAttribute("role", "group");
+      const heading = document.createElement("span");
+      heading.id = id + "-heading";
+      heading.textContent = label.firstChild.textContent.trim();
+      group.setAttribute("aria-labelledby", heading.id);
+      const selected = document.createElement("span");
+      selected.className = "photo-value";
+      const row = document.createElement("div");
+      row.className = "photo-swatches";
+      group.append(heading, selected, row);
+      for (const option of select.options) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.title = option.text;
+        button.setAttribute("aria-label", option.text);
+        button.style.setProperty("--tone", option.value);
+        button.addEventListener("click", () => {
+          select.value = option.value;
+          select.dispatchEvent(new Event("input", {bubbles: true}));
+          select.dispatchEvent(new Event("change", {bubbles: true}));
+        });
+        row.append(button);
+      }
+      label.hidden = true;
+      label.after(group);
+      return () => {
+        selected.textContent = select.selectedOptions[0]?.text || "";
+        Array.from(row.children).forEach((button, i) =>
+          button.setAttribute("aria-pressed", String(i === select.selectedIndex)));
+      };
+    });
     const syncVariants = () => {
+      palettesUI.forEach(sync => sync());
       const adjusted = adjustments.some(({input, restore}) =>
         input.name !== "build" && !restore.disabled);
       form.querySelectorAll("[data-photo3d-variant]").forEach(button =>
