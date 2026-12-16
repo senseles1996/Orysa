@@ -17,7 +17,7 @@ def check(port, expect_turn=False):
         assert user.post_json(f"/users/{name}/follow", {})[0] == 200
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=None if os.getenv("GITHUB_ACTIONS") else which("chromium"), args=[
+        browser = pw.chromium.launch(executable_path=which("google-chrome") if os.getenv("GITHUB_ACTIONS") else which("chromium"), args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
             "--autoplay-policy=no-user-gesture-required"])
         errors = []
