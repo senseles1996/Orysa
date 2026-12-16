@@ -4663,7 +4663,8 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 .group-call-mod:empty { display: none; }
 .group-call .call-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); }
 .group-call .call-actions .btn { min-height: 48px; white-space: normal; }
-#group-call-end { grid-column: 1/-1; }
+#group-call-cancel, #group-call-end { grid-column: 1/-1; }
+.group-call[data-joining] [data-group-call-mode] { display: none; }
 .group-call .call-actions button[data-paused] { transition-property: transform; }
 .group-call .call-actions button[data-paused="true"] {
   background: #57379b; border-color: #b79dff; color: #fff; opacity: 1;
