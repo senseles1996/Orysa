@@ -25,10 +25,36 @@ def external_buffer(data):
     return struct.pack("<4sIII4s", b"glTF", 2, size, len(header), b"JSON") + header + data[end:]
 
 
+def check_market_focus(browser, base):
+    page = browser.new_page(locale="uk-UA", viewport={"width":320, "height":568},
+                            is_mobile=True, has_touch=True, service_workers="block",
+                            reduced_motion="no-preference")
+    page.goto(base + "/marketplace?cat=items", wait_until="domcontentloaded")
+    launch = page.locator(".studio-open")
+    launch.tap(timeout=5000)
+    expect(page.locator(".studio-viewer")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(launch).to_be_focused()
+    # Simulate a return from lower in the catalogue. No extra tap or waiting
+    # for a scroll animation should be needed to reach the control.
+    assert launch.evaluate("""button => {
+      window.scrollTo({top:document.body.scrollHeight, behavior:'instant'});
+      button.scrollIntoView({block:'start'});
+      const r = button.getBoundingClientRect();
+      const bar = document.querySelector('.market-tabs').getBoundingClientRect();
+      return r.top >= bar.bottom && r.bottom <= innerHeight &&
+        document.elementFromPoint(r.left+r.width/2, r.top+r.height/2) === button;
+    }""")
+    launch.press("Enter")
+    expect(page.locator(".studio-viewer")).to_be_visible()
+    page.close()
+
+
 def check(base, model):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"),
                                      args=["--enable-unsafe-swiftshader"])
+        check_market_focus(browser, base)
         page = browser.new_page(locale="uk-UA", viewport={"width":320, "height":568},
                                 service_workers="block", reduced_motion="reduce")
         errors, requests = [], []

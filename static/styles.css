@@ -6972,3 +6972,10 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 @media(max-width:360px) {
   .item-cutout .cutout-actions .btn { font-size:.875rem; padding-inline:5px; }
 }
+
+/* Keep focus targets still and below the sticky category bar. Explicit smooth
+   transitions and native touch scrolling are independent of this default. */
+html:has(.market-tabs) {
+  scroll-behavior: auto;
+  scroll-padding-block-start: calc(var(--topbar-h) + 5rem);
+}
