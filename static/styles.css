@@ -6455,3 +6455,17 @@ body.broadcast main.container {
   .broadcast-sheet[open] { animation:live-sheet .22s cubic-bezier(.22,.8,.32,1); }
   @keyframes live-sheet { from { transform:translateY(35%);opacity:0; } }
 }
+
+.broadcast .live-chat[hidden] { display:none; }
+.broadcast-head [aria-expanded=false] { background:#6732bc; }
+.broadcast-jump {
+  display:block; margin:0 auto; border:0; padding:10px 16px; min-height:44px;
+  background:#462080ed; color:#fff; border-radius:24px; font:inherit; cursor:pointer;
+}
+.broadcast-jump[hidden] { display:none; }
+.broadcast-leave .btn { width:100%; margin-top:12px; white-space:normal; text-align:center; }
+.broadcast-leave .btn-primary { background:#b81947; color:white; }
+@media (max-width:360px) {
+  .broadcast-head { gap:4px; }
+  .broadcast-badge { padding:4px; }
+}

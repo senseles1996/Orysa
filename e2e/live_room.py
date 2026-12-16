@@ -64,7 +64,13 @@ def check_live(port, db):
         expect(page.locator(".live-chat-item")).to_contain_text("Марта")
         expect(page.locator(".live-chat .muted")).to_have_count(0)
         expect(page.locator(".comments")).to_have_count(0)
-        page.locator(".broadcast-head button").click()
+        toggle = page.locator(".broadcast-head [aria-controls=broadcast-chat]")
+        toggle.click()
+        expect(page.locator(".live-chat")).to_be_hidden()
+        toggle.click()
+        expect(page.locator(".live-chat")).to_be_visible()
+        expect(page.locator(".broadcast-leave")).to_have_count(0)
+        page.locator(".broadcast-head button").first.click()
         expect(page.locator('dialog[open] form[action^="/report/"]')).to_be_visible()
         page.keyboard.press("Escape")
         gift.click()
@@ -90,11 +96,37 @@ def check_live(port, db):
             assert conn.execute("SELECT balance FROM wallets WHERE user_id=?", (uid,)).fetchone()[0] == 995
             assert conn.execute("SELECT username FROM users JOIN inventory ON user_id=users.id WHERE field='top' AND value='hoodie'").fetchall() == [("live_artist",)]
         assert len(writes)==3
-        enter(host)
-        expect(gift).to_have_count(0)
+        chat_url = page.locator(".broadcast-actions form").get_attribute("action")
+        for i in range(6):
+            assert host.post_json(chat_url, {"body":f"{i} " + "Добрий вечір! " * 6})[0] == 201
         enter()
+        chat = page.locator(".live-chat")
+        chat.evaluate("el => el.scrollTop = 0")
+        assert host.post_json(chat_url, {"body":"Нове повідомлення"})[0] == 201
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        jump = page.locator(".broadcast-jump")
+        expect(jump).to_be_visible()
+        assert chat.evaluate("el => el.scrollTop") == 0
+        jump.click()
+        expect(jump).to_be_hidden()
+        expect(chat.locator(".live-chat-item").last).to_be_in_viewport()
         expect(gift).to_have_count(0)
         expect(page.locator(".broadcast-login")).to_be_visible()
+        enter(host)
+        expect(gift).to_have_count(0)
+        leave = page.locator(".broadcast-leave")
+        exit_link = page.locator(".broadcast-head > a")
+        exit_link.click()
+        expect(leave.locator("a")).to_have_attribute("href","/live")
+        page.keyboard.press("Escape")
+        expect(leave).to_be_hidden()
+        assert len(writes)==3
+        exit_link.click()
+        leave.locator(".btn-primary").click()
+        page.wait_for_url(url+"/live")
+        assert writes[3:] == [url+"/live/stop"]
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM live_sessions WHERE ended_at IS NULL").fetchone()[0] == 0
         assert not errors, errors
         browser.close()
 
