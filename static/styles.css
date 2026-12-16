@@ -818,6 +818,32 @@ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){display:flex;
 #call-remote { width: 100%; min-height: 180px; }
 #call-local { width: 120px; }
 .call-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.call-card:not([data-local-video]) #call-local,
+.call-card:not([data-remote-video]) #call-remote,
+.call-card[data-remote-video] .call-stage canvas,
+.call-card:is([data-busy], [data-incoming]) [data-call-mode],
+.call-card .call-actions [hidden] { display: none; }
+.call-card .call-stage { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.call-card .call-stage canvas { max-height: 38svh; max-width: 100%; object-fit: contain; }
+.call-card .call-actions .btn { flex: 1 1 auto; min-height: 46px; white-space: normal; }
+@media (forced-colors: none) {
+  main .card.call-card[data-call-target] { border: 0; background: none; box-shadow: none; padding: 0; }
+}
+.call-card .call-actions { gap: 6px; }
+.call-card .call-actions .btn[data-call-mode] {
+  flex: 1 1 0; min-width: 0; flex-direction: column; gap: 4px;
+  padding: 9px 2px; font-size: .875rem; overflow-wrap: anywhere;
+}
+.call-card .call-actions [data-call-mode] svg { width: 20px; height: 20px; }
+.call-card #call-status, .call-card .call-actions + .muted {
+  font-size: .875rem; text-align: center; margin-block: 10px;
+}
+.call-card #call-hangup { background: #ad234b; color: white; }
+.call-card #call-local {
+  position: absolute; bottom: 8px; right: 8px; width: min(30%, 110px);
+  max-height: 40%; object-fit: cover; transform: scaleX(-1);
+}
+.call-card #call-remote { max-height: 48svh; object-fit: contain; }
 .incoming-call { position: fixed; left: 16px; right: 16px; bottom: 88px;
   z-index: 60; display: flex; justify-content: center; }
 .incoming-call .btn { box-shadow: 0 12px 32px rgba(0,0,0,.35); }
