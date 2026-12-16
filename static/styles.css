@@ -2525,7 +2525,6 @@ main .message-form:has(#reply-box) { border: 0; padding: 6px; box-shadow: 0 6px 
   min-width: 0;
 }
 .chat-options form :is(select, input) { min-width: 0; width: 100%; }
-.message-form .chat-status:not(:empty) + .chat-jump { display: none; }
 .conversation .bubble-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2547,7 +2546,17 @@ main .message-form:has(#reply-box) { border: 0; padding: 6px; box-shadow: 0 6px 
   background: var(--surface-solid);
 }
 .message-form #reply-box { min-width: 0; font-size: 1rem; min-height: 44px; }
-.message-form .chat-jump, .message-form .chat-status:not(:empty) {
+/* Keep the last message readable while checking a missing acknowledgement. */
+.message-form .chat-status:not(:empty) {
+  flex: 0 0 100%;
+  padding: 3px 8px 0;
+  box-sizing: border-box;
+  text-align: center;
+  color: var(--text);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
+}
+.message-form .chat-jump {
   position: absolute;
   bottom: calc(100% + 8px);
   inset-inline: 0;

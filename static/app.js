@@ -19,7 +19,8 @@ const T = (document.documentElement &&
   following: "Ви підписані", follow: "Підписатися",
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
   chatActions: "Дії з повідомленням", chatReply: "Відповісти", chatOriginal: "Перейти до повідомлення", chatTyping: "Друкує…", newMessages: "Нові повідомлення",
-  voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте розмову перед повтором.",
+  voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте чат.",
+  chatResend: "Повідомлення могло дійти. Надіслати ще раз?",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
   studioOpen: "Моя 3D-річ", studioChoose: "Вибрати GLB", studioReplace: "Інший GLB",
@@ -79,7 +80,8 @@ const T = (document.documentElement &&
   following: "Following", follow: "Follow",
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
   chatActions: "Message actions", chatReply: "Reply", chatOriginal: "Go to original message", chatTyping: "Typing…", newMessages: "New messages",
-  voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the conversation before retrying.",
+  voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the chat.",
+  chatResend: "This message may have arrived already. Send it again?",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
   studioOpen: "My 3D item", studioChoose: "Choose GLB", studioReplace: "Another GLB",
@@ -378,7 +380,7 @@ async function guarded(button, fn) {
 
 /* Підтвердження — власний нижній шит у стилі застосунку, не системний
    confirm(). Без <dialog> — чесний fallback на confirm(). */
-function confirmSheet(message) {
+function confirmSheet(message, actionLabel) {
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
     if (typeof dlg.showModal !== "function") { resolve(confirm(message)); return; }
@@ -392,8 +394,8 @@ function confirmSheet(message) {
     cancel.type = "button"; cancel.className = "btn btn-secondary";
     cancel.textContent = T.cancel || "Cancel";
     const ok = document.createElement("button");
-    ok.type = "button"; ok.className = "btn btn-danger";
-    ok.textContent = T.confirm || "Confirm";
+    ok.type = "button"; ok.className = actionLabel ? "btn btn-primary" : "btn btn-danger";
+    ok.textContent = actionLabel || T.confirm || "Confirm";
     row.append(cancel, ok); dlg.append(text, row);
     document.body.append(dlg);
     const done = (value) => { dlg.close(); dlg.remove(); resolve(value); };
@@ -5992,6 +5994,18 @@ window.orysaCallPeer = function (turn) {
   const reply = form.elements.reply_to;
   // One draft follows the conversation when a quote is changed or cancelled.
   const draftKey = "orysa-draft:" + account + ":" + path + ":";
+  // Keep one flag with the existing per-account draft. A reload while the
+  // POST is in flight must not turn it into a fresh, safe-to-send draft.
+  const uncertainKey = draftKey + "unconfirmed";
+  let uncertain = "", confirming = false;
+  function markUncertain(body) {
+    uncertain = body.trim();
+    if (!account) return;
+    try {
+      if (uncertain) sessionStorage.setItem(uncertainKey, "1");
+      else sessionStorage.removeItem(uncertainKey);
+    } catch {}
+  }
   function saveDraft() {
     if (!account) return;
     try {
@@ -6009,8 +6023,18 @@ window.orysaCallPeer = function (turn) {
       }
     }
   } catch {}
+  try {
+    if (account && sessionStorage.getItem(uncertainKey)) {
+      uncertain = input.value.trim();
+      if (!uncertain) markUncertain("");
+    }
+  } catch {}
   let lastTyping = 0;
   input.addEventListener("input", () => {
+    if (uncertain && input.value.trim() !== uncertain) markUncertain("");
+    if (!uncertain && status.textContent === T.chatUnconfirmed) {
+      status.textContent = navigator.onLine ? "" : offline;
+    }
     saveDraft();
     const now = Date.now();
     if (!input.value.trim() || now - lastTyping < 4000) return;
@@ -6020,6 +6044,7 @@ window.orysaCallPeer = function (turn) {
 
   const status = document.createElement("span");
   status.className = "chat-status";
+  if (uncertain) status.textContent = T.chatUnconfirmed;
   status.setAttribute("role", "status");
   const jump = document.createElement("button");
   jump.className = "chat-jump";
@@ -6159,7 +6184,11 @@ window.orysaCallPeer = function (turn) {
   function showLatest(instant = false) {
     const row = box.querySelector(".bubble-row:last-of-type");
     if (!row) return;
+    // The sticky composer can grow with a quote or delivery notice.
+    const inset = parseFloat(getComputedStyle(form).bottom) || 0;
+    row.style.scrollMarginBottom = Math.ceil(inset + form.getBoundingClientRect().height + 8) + "px";
     row.scrollIntoView({block: "end", behavior: instant || reduced?.matches ? "instant" : "smooth"});
+    row.style.removeProperty("scroll-margin-bottom");
     clearJump();
   }
   jump.addEventListener("click", () => showLatest());
@@ -6170,6 +6199,9 @@ window.orysaCallPeer = function (turn) {
       performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
     const divider = box.querySelector("#unread-divider");
     if (divider) divider.scrollIntoView({block: "center", behavior: "instant"});
+    else if (uncertain) window.addEventListener("pageshow", () => {
+      requestAnimationFrame(() => showLatest(true));
+    }, {once:true});
     else if (box.getBoundingClientRect().bottom > innerHeight) showLatest(true);
   }
 
@@ -6300,11 +6332,21 @@ window.orysaCallPeer = function (turn) {
     if (event.defaultPrevented) return;
     event.preventDefault();
     const body = input.value;
-    if (send.disabled || !body.trim()) return;
+    if (send.disabled || confirming || !body.trim()) return;
     if (!navigator.onLine) {
       if (status.textContent !== T.chatUnconfirmed) status.textContent = offline;
       return;
     }
+    if (uncertain === body.trim()) {
+      const quoted = reply.value;
+      confirming = true;
+      try {
+        if (!await confirmSheet(T.chatResend, T.itemRetry)) return;
+      } finally { confirming = false; }
+      if (!form.isConnected || input.value !== body || reply.value !== quoted || !navigator.onLine) return;
+    }
+    saveDraft();
+    markUncertain(body);
     const outgoing = new AbortController();
     const timeout = setTimeout(() => outgoing.abort(), 15000);
     send.disabled = true;
@@ -6315,6 +6357,7 @@ window.orysaCallPeer = function (turn) {
       const original = messageRow(Number(target));
       const result = await postJson(path, {body, reply_to: target}, outgoing.signal);
       if (!result.ok || !result.id) throw new Error(T.requestError);
+      markUncertain("");
       if (input.value === body) {
         input.value = "";
         saveDraft();
@@ -6335,7 +6378,13 @@ window.orysaCallPeer = function (turn) {
       if (last >= pendingId) { pendingId = 0; showLatest(); }
       else tick();
     } catch {
+      const follow = live && nearLatest();
+      if (input.value.trim() === body.trim()) markUncertain(body);
       status.textContent = T.chatUnconfirmed;
+      if (follow) showLatest(true);
+      // Refresh the history without replaying the write or inferring
+      // delivery from a matching text (identical messages are valid).
+      reconnect();
     } finally {
       clearTimeout(timeout);
       send.disabled = false;

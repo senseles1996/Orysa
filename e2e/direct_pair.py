@@ -69,8 +69,15 @@ def check(port, expect_turn=False, *, relay=False):
         drafts.fill("Загублене підтвердження")
         drafts.press("Enter")
         expect(receiver.locator(".chat-status")).to_contain_text("не підтверджено")
-        receiver.evaluate("window.dispatchEvent(new Event('online'))")
+        # Refresh after the dropped response, without an online event.
         expect(receiver.locator(".bubble-row")).to_have_count(3)
+        drafts.press("Enter")
+        modal = receiver.locator(".confirm-sheet[open]")
+        expect(modal).to_be_visible()
+        expect(modal.locator(".btn-secondary")).to_be_focused()
+        receiver.keyboard.press("Escape")
+        expect(modal).to_have_count(0)
+        receiver.evaluate("window.dispatchEvent(new Event('online'))")
         expect(drafts).to_have_value("Загублене підтвердження")
         assert len(writes) == 1
         receiver.unroute(base + "/messages/alice_test")
