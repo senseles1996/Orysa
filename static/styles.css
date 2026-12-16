@@ -5778,10 +5778,10 @@ html:has(.look-inspector[open]) { overflow: hidden; }
   .home-world a, .home-links a { color: LinkText; }
 }
 main:has(> .home-world) { padding-top: 10px; }
-.home-links + .feed-tabs { width: 100%; justify-content: space-between; }
-.home-links + .feed-tabs a.chip { padding-inline: clamp(5px, 2vw, 14px); font-size: clamp(.76rem, 3.35vw, .91rem); }
+.feed-tabs.home-filters { width: 100%; justify-content: space-between; }
+.feed-tabs.home-filters a.chip { padding-inline: clamp(5px, 2vw, 14px); font-size: clamp(.76rem, 3.35vw, .91rem); }
 @media (max-width: 360px) {
-  .home-links + .feed-tabs a.chip { padding-inline: 4px; }
+  .feed-tabs.home-filters a.chip { padding-inline: 4px; }
 }
 
 /* Author controls expand in the flow so a narrow feed cannot clip the form. */
@@ -5878,19 +5878,19 @@ main:has(> .home-world) { padding-top: 10px; }
     background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 13%, var(--surface)), var(--surface));
     box-shadow: inset 0 1px #ffffff15, 0 5px 10px -5px #13052955;
   }
-  .home-links + .feed-tabs {
+  .feed-tabs.home-filters {
     border: 0; background: var(--surface); box-shadow: none; border-radius: 16px; padding: 3px;
   }
-  .home-links + .feed-tabs a.chip {
+  .feed-tabs.home-filters a.chip {
     background: none; color: var(--muted); border: none; box-shadow: none;
     font-weight: 550; border-radius: 13px; min-height: 44px;
   }
-  .home-links + .feed-tabs a.chip.selected {
+  .feed-tabs.home-filters a.chip.selected {
     color: var(--text); font-weight: 700;
     background: color-mix(in srgb, var(--surface-solid) 80%, var(--accent));
     box-shadow: 0 3px 10px #10022230, inset 0 1px #ffffff29;
   }
-  .home-links + .feed-tabs a.chip.selected::after { display: none; }
+  .feed-tabs.home-filters a.chip.selected::after { display: none; }
   .home-links ~ .composer-collapsed, .home-links ~ .card.post,
   .home-links ~ .hero-people .hero-person {
     border-color: transparent; box-shadow: 0 6px 20px -9px #0b021b40;
@@ -5899,12 +5899,12 @@ main:has(> .home-world) { padding-top: 10px; }
   .home-links ~ .card.post .post-head .muted { font-size: .8125rem; }
 }
 .home-links { margin-bottom: 8px; }
-.home-links a:focus-visible, .home-links + .feed-tabs a.chip:focus-visible {
+.home-links a:focus-visible, .feed-tabs.home-filters a.chip:focus-visible {
   outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 12px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .home-links + .feed-tabs a.chip { transition: color .16s, background-color .16s, box-shadow .16s, transform .16s; }
-  .home-links + .feed-tabs a.chip:active { transform: scale(.96); }
+  .feed-tabs.home-filters a.chip { transition: color .16s, background-color .16s, box-shadow .16s, transform .16s; }
+  .feed-tabs.home-filters a.chip:active { transform: scale(.96); }
 }
 
 /* People discovery: keep the face clear, even with a long name or bio. */
@@ -7107,3 +7107,42 @@ html:has(.market-tabs) {
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 540px) {
   .jacket-actions { grid-column: 2 / -1; flex-wrap: wrap; }
 }
+
+/* Signed-in feed. Keep the native composer and file input, including #compose. */
+.home-world[hidden], .home-links[hidden] { display: none; }
+main.container:has(> .feed-actions) { padding-top: 4px; }
+main > .feed-tabs.home-filters { margin-block: 0; }
+main .feed-actions ~ article.card.post:first-of-type { padding-top: 0; }
+main .feed-actions ~ article.card.post:first-of-type > :is(img.post-image,video.post-image,.video-wrap,.post-look) {
+  margin-top: 6px;
+}
+.feed-actions {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: 4px; margin-bottom: 2px;
+}
+main .feed-actions > * { flex: 1 1 5rem; min-width: 0; }
+.feed-actions .story-add { width: 100%; }
+main .feed-actions > .composer[open] { flex-basis: 100%; max-width: 100%; }
+main.container .feed-actions > .composer:not([open]), main.container .feed-actions .card.stories-row,
+.feed-actions .stories-list, .feed-actions .story-add {
+  padding: 0; margin: 0; border: none; background: none; box-shadow: none;
+}
+.feed-actions .composer:not([open]) summary.composer-open,
+.feed-actions .stories-list .story-ring.story-add-label, .feed-actions button.feed-sections {
+  display: flex; align-items: center; justify-content: center; flex-direction: row;
+  width: 100%; max-width: none; min-height: 44px; gap: 6px; padding: 4px;
+  background: none; border: 0; border-radius: 14px; box-shadow: none;
+  color: var(--text); line-height: 1.3; font-family: inherit;
+  font-size: .875rem; font-weight: 600; cursor: pointer;
+}
+.feed-actions .composer-open .composer-prompt { flex: none; color: inherit; }
+.feed-actions .composer-open .avatar-mini, .feed-actions .story-face { display: none; }
+.feed-actions .composer-open .composer-cam { order: -1; margin: 0; }
+.feed-actions .story-add-label::after { content: "+"; order: -1; border: 1.5px dashed;
+  border-radius: 50%; width: 17px; line-height: 17px; text-align: center; color: var(--link); }
+.feed-sections::after { content: ""; width: 7px; height: 7px; margin: 0 2px 4px;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.feed-sections[aria-expanded="true"]::after { transform: rotate(225deg); margin-block: 4px 0; }
+.feed-actions button.feed-sections[aria-expanded="true"],
+.feed-actions :is(summary, label, button):hover { background-color: var(--surface-2); }
+.feed-actions .story-add:focus-within { outline-offset: -3px; }

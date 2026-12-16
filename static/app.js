@@ -1998,6 +1998,7 @@ function initFeedHome() {
   } else {
     const profile = document.querySelector('.bottom-nav a[href^="/profile/"]');
     const mini = document.querySelector(".bottom-nav canvas[data-avatar-mini]");
+    const panels = [];
     if (profile && mini) {
       const world = document.createElement("section");
       world.className = "home-world";
@@ -2016,12 +2017,53 @@ function initFeedHome() {
       wardrobe.href = "/avatar";
       wardrobe.textContent = uk ? "Гардероб" : "Wardrobe";
       world.append(room, wardrobe);
-      tabs.before(world);
+      panels.push(world);
     }
     add("/looks", "Образи", "Looks", "M9 4l-6 3 2 5 2-1v9h10v-9l2 1 2-5-6-3a3 3 0 0 1-6 0Z");
     add("/tryon", "Примірка", "Try on", "M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M12 6q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6Z");
     add("/studio", "Студія", "Studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
-    tabs.before(rail);
+    panels.push(rail);
+    tabs.classList.add("home-filters");
+    const composer = document.querySelector("main > details.composer");
+    const stories = document.querySelector("main > .stories-row");
+    if (composer && stories) {
+      const actions = document.createElement("div");
+      actions.className = "feed-actions";
+      composer.before(actions);
+      actions.append(composer);
+      const prompt = composer.querySelector(".composer-prompt");
+      prompt.textContent = uk ? "Допис" : "Post";
+      if (!stories.querySelector("a.story-ring")) {
+        actions.append(stories);
+        stories.querySelector(".story-add-label > span:last-of-type").textContent =
+          uk ? "Історія" : "Story";
+      }
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "feed-sections";
+      toggle.textContent = uk ? "Розділи" : "Explore";
+      actions.append(toggle);
+      panels.forEach((panel, index) => { panel.id = "feed-section-" + index; });
+      toggle.setAttribute("aria-controls", panels.map(panel => panel.id).join(" "));
+
+      function expand(open) {
+        toggle.setAttribute("aria-expanded", String(open));
+        for (const panel of panels) panel.hidden = !open;
+      }
+      expand(false);
+      actions.after(...panels);
+      toggle.addEventListener("click", () => expand(toggle.getAttribute("aria-expanded") !== "true"));
+      for (const element of [toggle, ...panels]) {
+        element.addEventListener("keydown", event => {
+          if (event.key === "Escape") {
+            expand(false);
+            toggle.focus();
+          }
+        });
+      }
+    } else {
+      tabs.before(...panels);
+    }
     const first = document.querySelector("main > article.post, main > .empty-state");
     const people = document.querySelector("main > .hero-people");
     if (first) {
