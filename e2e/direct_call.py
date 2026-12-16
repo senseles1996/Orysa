@@ -203,6 +203,33 @@ def check(port):
         ]))""")
         expect(stats).to_be_hidden()
         page.goto(path)
+        # A persistent interruption has one deadline, even with repeated events.
+        page.evaluate("""() => {
+          const schedule = window.setTimeout;
+          window.deadlines = 0;
+          window.setTimeout = (fn, ms, ...rest) => {
+            if (ms === 18000) { window.deadlines++; ms = 800; }
+            return schedule(fn, ms, ...rest);
+          };
+          window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor() { super({iceServers:[]}); window.testPeer = this; }
+            get connectionState() { return this.state || 'new'; }
+          };
+        }""")
+        page.locator('[data-call-mode="audio"]').click()
+        expect(mic).to_be_visible()
+        page.evaluate("""() => {
+          for (const state of ['connected', 'disconnected', 'failed']) {
+            testPeer.state = state;
+            testPeer.onconnectionstatechange();
+          }
+        }""")
+        expect(page.locator("#call-status")).to_contain_text("відновлюємо")
+        expect(hangup).to_be_hidden()
+        expect(page.locator("#call-status")).to_contain_text("Не вдалося")
+        assert page.evaluate("deadlines === 1 && testPeer.signalingState === 'closed'")
+        assert page.evaluate("streams.every(s => !s.active)")
+        page.goto(path)
         # Exercise the accepted-but-no-media deadline without waiting 35s.
         page.route(base + "/calls/12", lambda r: r.fulfill(json={"status":"accepted"}))
         page.evaluate("""() => {
