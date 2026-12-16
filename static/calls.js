@@ -69,25 +69,56 @@
     "Avatar uses your voice and 3D look without the camera.";
   say(uk ? "Камера й мікрофон вмикаються лише після вибору режиму." :
     "Camera and microphone are only requested after you choose a mode.");
-  function api(path, body) {
+  function api(path, body, requestSignal) {
     return fetch(path, {
-      method: "POST",
+      method: "POST", signal: requestSignal,
       headers: { "Content-Type": "application/json",
                  "Accept": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify(body || {})
     }).then(function (r) {
       return r.json().catch(function () { return {}; })
         .then(function (data) {
-          if (!r.ok) throw new Error(data.error || T.error);
+          if (!r.ok) {
+            var error = new Error(data.error || T.error);
+            error.status = r.status;
+            throw error;
+          }
           return data;
         });
     });
   }
+  // Only the latest local description can still be useful. A failed upload
+  // must not block polling for a remote hangup or an answer already in flight.
+  var outgoingDescription = null;
+  function stopDescription() {
+    var old = outgoingDescription;
+    outgoingDescription = null;
+    if (!old) return;
+    clearTimeout(old.retry);
+    old.request.abort();
+  }
   function signal(kind, payload) {
-    // ICE-кандидат не має ставати необробленим rejection, якщо мережа
-    // моргнула: наступні кандидати все одно дійдуть.
-    return api("/calls/" + callId + "/signal",
-               { kind: kind, payload: payload }).catch(function () {});
+    var path = "/calls/" + callId + "/signal";
+    var body = {kind: kind, payload: payload};
+    if (kind === "ice") return api(path, body).catch(function () {});
+    stopDescription();
+    var job = outgoingDescription = {attempt: 0};
+    function send() {
+      if (outgoingDescription !== job) return;
+      var request = job.request = new AbortController();
+      var deadline = setTimeout(function () { request.abort(); }, 4000);
+      api(path, body, request.signal).then(function () {
+        if (outgoingDescription === job) outgoingDescription = null;
+      }).catch(function (error) {
+        if (outgoingDescription !== job) return;
+        if (job.attempt < 2 && (!error.status || [408, 500, 502, 503, 504].includes(error.status))) {
+          job.retry = setTimeout(send, job.attempt++ ? 1500 : 500);
+        } else {
+          outgoingDescription = null;
+        }
+      }).finally(function () { clearTimeout(deadline); });
+    }
+    send();
   }
   function setBusy(value) {
     busy = value;
@@ -371,6 +402,7 @@
       if (pc === connection) makingRestart = false;
     }
   }
+  var lastRemoteOffer = null;
   function pollSignals() {
     // Повільна мережа не має складати паралельні полінги один на одного.
     if (pollInFlight || !pc) return;
@@ -394,6 +426,8 @@
             // On simultaneous offers the original caller wins. On the
             // receiving side setRemoteDescription rolls back a local offer.
             if (caller && (!wasConnected || makingRestart || connection.signalingState !== "stable")) continue;
+            // A lost HTTP acknowledgement can redeliver the same offer.
+            if (lastRemoteOffer && s.payload.sdp === lastRemoteOffer) continue;
             makingRestart = false;
             restartAt = 0;
             await connection.setRemoteDescription(s.payload);
@@ -402,10 +436,16 @@
             var answer = await connection.createAnswer();
             if (connection !== pc) return;
             await connection.setLocalDescription(answer);
-            if (connection === pc) signal("answer", connection.localDescription.toJSON());
+            if (connection === pc) {
+              lastRemoteOffer = s.payload.sdp;
+              signal("answer", connection.localDescription.toJSON());
+            }
           } else if (s.kind === "answer" && connection.signalingState === "have-local-offer") {
             await connection.setRemoteDescription(s.payload);
-            if (connection === pc) flushIce();
+            if (connection === pc) {
+              stopDescription();
+              flushIce();
+            }
           } else if (s.kind === "ice") {
             var desc = connection.remoteDescription;
             var fragment = s.payload?.usernameFragment;
@@ -427,6 +467,8 @@
     pollSignals();
   }
   function endCall(notify) {
+    stopDescription();
+    lastRemoteOffer = null;
     clearTimeout(connectTimer); connectTimer = null;
     pollInFlight = false;
     restartAt = nextSignalCheck = 0;

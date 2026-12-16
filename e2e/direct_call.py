@@ -241,8 +241,44 @@ def check(port):
         assert page.evaluate("deadlines === 1 && testPeer.signalingState === 'closed'")
         assert page.evaluate("streams.every(s => !s.active)")
         page.goto(path)
-        # Exercise the accepted-but-no-media deadline without waiting 35s.
         page.route(base + "/calls/12", lambda r: r.fulfill(json={"status":"accepted"}))
+        # Hold a retry callback as if the phone suspended the tab. A stale
+        # callback must not send a description after hangup, even on a new call.
+        page.evaluate("""() => {
+          const schedule = window.setTimeout;
+          window.setTimeout = (fn, ms, ...rest) => {
+            if (ms === 500 && fn.name === 'send') { window.held = fn; return 0; }
+            return schedule(fn, ms, ...rest);
+          };
+          window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor() { super({iceServers:[]}); }
+          };
+        }""")
+        offers = []
+        def reject_signal(route):
+            if route.request.post_data_json["kind"] == "offer":
+                offers.append(route.request.url)
+                return route.fulfill(status=503 if len(offers) == 1 else 403, json={})
+            route.fulfill(json={"ok":True})
+        page.route(base + "/calls/12/signal", reject_signal)
+        audio = page.locator('[data-call-mode="audio"]')
+        audio.click()
+        for _ in range(100):
+            if page.evaluate("!!window.held"):
+                break
+            page.wait_for_timeout(100)
+        assert page.evaluate("!!window.held")
+        hangup.click()
+        expect(audio).to_be_enabled()
+        audio.click()
+        expect(mic).to_be_visible()
+        page.evaluate("() => { const late = held; window.held = null; late(); }")
+        page.wait_for_timeout(2600)
+        assert len(offers) == 2 and not page.evaluate("!!window.held")
+        hangup.click()
+        page.unroute(base + "/calls/12/signal", reject_signal)
+        page.goto(path)
+        # Exercise the accepted-but-no-media deadline without waiting 35s.
         page.evaluate("""() => {
           const schedule = window.setTimeout;
           window.setTimeout = (fn, ms, ...rest) => schedule(fn, ms === 35000 ? 300 : ms, ...rest);
