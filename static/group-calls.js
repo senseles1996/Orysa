@@ -31,7 +31,8 @@
   var pendingIce = Object.create(null), generation = 0, stateSeq = 0;
   var disconnectTimers = Object.create(null);
   var qualityTimer = null;
-  var stateDelay = 2500, signalDelay = 1200;
+  var stateInterval = 2500, signalInterval = 1200;
+  var stateDelay = stateInterval, signalDelay = signalInterval;
   // uk — українська; інші мови — чесний англійський fallback.
   var uk = document.documentElement.lang === "uk";
   var T = uk ? {
@@ -545,7 +546,7 @@
     var seq = ++stateSeq;
     return getJson("/group-calls/" + roomId)
       .then(function (state) {
-        stateDelay = 2500;
+        stateDelay = stateInterval;
         if (seq === stateSeq) render(state); // застаріла відповідь — геть
       })
       .catch(function (err) {
@@ -572,16 +573,27 @@
   }
   // Wake sleeping polls on a network change. A null timer means a read is
   // already in progress. Never race or abort a signal read that drains the queue.
-  window.addEventListener("online", function () {
+  function wakePolls(retryingOnly) {
     if (!joined) return;
-    if (stateTimer !== null) {
+    if (stateTimer !== null && (!retryingOnly || stateDelay > stateInterval)) {
       clearTimeout(stateTimer);
       readState();
     }
-    if (signalTimer !== null) {
+    if (signalTimer !== null && (!retryingOnly || signalDelay > signalInterval)) {
       clearTimeout(signalTimer);
       readSignals();
     }
+  }
+  window.addEventListener("online", function () { wakePolls(false); });
+  // A successful app poll may be the only indication the phone is back online.
+  // Do not increase request rates for healthy room or signalling polls.
+  window.addEventListener("orysa:reachable", function () {
+    if (!document.hidden) wakePolls(true);
+  });
+  // Returning from a phone lock or app switch need not fire "online".
+  // Only wake sleeping timers. Active media stays connected in the background.
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") wakePolls(false);
   });
   function queueSignal(s) {
     var pc = peers[s.from];
@@ -630,7 +642,7 @@
     return getJson("/group-calls/" + roomId + "/signal")
       .then(function (data) {
         if (mine !== generation || !joined) return;
-        signalDelay = 1200;
+        signalDelay = signalInterval;
         (data.signals || []).forEach(function (s) {
           if (s.group_call_id !== roomId || s.from === me) return;
           if (members.has(s.from) && peers[s.from]) queueSignal(s);
@@ -694,7 +706,7 @@
     root.removeAttribute("data-connected");
     members.clear();
     deferredSignals = [];
-    stateDelay = 2500; signalDelay = 1200;
+    stateDelay = stateInterval; signalDelay = signalInterval;
     restoring = {};
     muteBtn.disabled = false;
     cameraBtn.hidden = true;
