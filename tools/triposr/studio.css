@@ -41,3 +41,5 @@ input{width:21px;height:21px;flex:none;accent-color:#7937d7}
 
 #cutout { cursor:default; touch-action:auto; }
 #tolerance { flex:1; min-width:0; height:44px; }
+
+#transfer-label { overflow-wrap:anywhere; }

@@ -7,7 +7,7 @@
 <script defer src="/avatar3d.js"></script>
 <script type="module" src="/studio.js"></script>
 <main>
-  <header><strong><span aria-hidden="true">∞</span> Orysa</strong> TripoSR · локально</header>
+  <header><strong><span aria-hidden="true">∞</span> Orysa</strong> <span id="mode">TripoSR · локально</span></header>
   <h1>Річ із фото</h1>
   <div id="stage">
     <p id="help">Один предмет без людей і тіней<br>PNG, JPG або WebP до 10 МБ і 16 Мп</p>
@@ -28,6 +28,7 @@
     </div>
     <label><input type="checkbox" id="solid">Закрити дрібні отвори в суцільній речі</label>
     <label><input type="checkbox" id="rights">Маю право використати це зображення предмета без людей</label>
+    <label hidden id="transfer-label"><input type="checkbox" id="transfer">Дозволяю передати PNG на підключений приватний сервер для створення 3D</label>
     <button id="start" disabled>Створити 3D</button>
   </div>
   <a id="save" download="orysa-item.glb" hidden>Завантажити GLB</a>

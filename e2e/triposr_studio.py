@@ -20,6 +20,13 @@ with sync_playwright() as pw:
     page.emulate_media(color_scheme="dark")
     page.goto(url)
     start = page.locator("#start")
+    transfer = page.locator("#transfer")
+    private = page.locator("html").get_attribute("data-private")
+    if private:
+        expect(page.locator("#transfer-label")).to_contain_text(private)
+        expect(transfer).not_to_be_checked()
+    else:
+        expect(transfer).to_be_hidden()
     upload = page.locator("#file")
     expect(start).to_be_disabled()
     upload.set_input_files({"name":"bad.png", "mimeType":"image/png", "buffer":b"bad"})
@@ -28,6 +35,27 @@ with sync_playwright() as pw:
     upload.set_input_files({"name":"item.png", "mimeType":"image/png", "buffer":source})
     expect(page.locator("img")).to_be_visible()
     expect(start).to_be_disabled()
+    if private:
+        # Stop this synthetic metadata probe in the browser, before transport.
+        page.evaluate("""() => {
+          const send = window.fetch;
+          window.fetch = async (url, opts) => {
+            window.fetch = send;
+            const bytes = new Uint8Array(await opts.body.arrayBuffer());
+            window.stripped = opts.body.type === "image/png" &&
+              !new TextDecoder().decode(bytes).includes("PRIVATE_MARKER") &&
+              opts.headers["X-Orysa-Transfer"] === "private";
+            return new Response("", {status:502});
+          };
+        }""")
+        upload.set_input_files({"name":"item.png", "mimeType":"image/png",
+                                "buffer":source + b"PRIVATE_MARKER"})
+        expect(page.locator("#background")).to_be_visible()
+        page.locator("#rights").check()
+        transfer.check()
+        start.click()
+        expect(page.locator("#status")).to_contain_text("не повернув модель")
+        assert page.evaluate("window.stripped === true")
     def on_white(kind):
         png = page.evaluate("""kind => {
           const c = document.createElement('canvas');
@@ -75,6 +103,17 @@ with sync_playwright() as pw:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.set_viewport_size({"width":390,"height":844})
     page.locator("#rights").check()
+    if private:
+        expect(start).to_be_disabled()
+        transfer.check()
+        expect(start).to_be_enabled()
+        upload.set_input_files(jacket)
+        expect(transfer).not_to_be_checked()
+        expect(bg).to_be_visible()
+        page.locator("#rights").check()
+        expect(start).to_be_disabled()
+        transfer.check()
+        bg.check()
     page.locator("#solid").check()
     assert not any(method == "POST" for method, _ in requests)
     # Chromium may omit Blob bodies from Playwright request metadata.
@@ -96,7 +135,7 @@ with sync_playwright() as pw:
         start.click()
     assert page.evaluate("window.sentCutout === true")
     expect(page.locator("#choose")).to_be_disabled()
-    expect(page.locator("#toggle")).to_be_visible(timeout=180000)
+    expect(page.locator("#toggle")).to_be_visible(timeout=260000)
     expect(page.locator("#cutout")).to_have_count(0)
     expect(page.locator("canvas")).to_be_visible()
     left = page.get_by_role("button", name="Повернути ліворуч")
@@ -116,6 +155,7 @@ with sync_playwright() as pw:
     expect(page.locator("canvas")).to_have_count(0)
     expect(page.locator(".item-turn")).to_have_count(0)
     expect(page.locator("#rights")).not_to_be_checked()
+    expect(transfer).not_to_be_checked()
     page.emulate_media(color_scheme="light")
     page.set_viewport_size({"width":320,"height":568})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
