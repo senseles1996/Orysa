@@ -6898,6 +6898,12 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 .item-compare button[aria-pressed=true] { background:#652bc4; color:white; }
 .item-compare button:focus-visible { outline:2px solid var(--focus); }
 .item-viewer .item-tryon[hidden] { display:none; }
+@media (max-height: 720px) {
+  .item-viewer[open]:has(.item-compare) { padding:10px; gap:7px; }
+  .item-viewer:has(.item-compare) .item-viewer-frame {
+    width:min(100%, max(155px, 92dvh - 325px));
+  }
+}
 
 /* Keep the centre unobstructed for inspecting the mesh. */
 .item-turn {

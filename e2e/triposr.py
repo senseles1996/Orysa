@@ -28,6 +28,8 @@ def check(port):
         dialog = page.locator("dialog.item-viewer[open]")
         dialog.get_by_role("button", name="Зображення").click()
         expect(dialog.locator(".item-source")).to_be_visible()
+        fit = dialog.locator(".item-tryon")
+        expect(fit).to_be_hidden()
         assert not any("triposr-jacket" in url for url in requests)
         sample = dialog.get_by_role("button", name="TripoSR")
         sample.click()
@@ -50,7 +52,9 @@ def check(port):
         assert angle() != front
         controls.get_by_role("button", name="Початковий ракурс").click()
         expect(sample).to_have_attribute("aria-pressed", "true")
-        expect(dialog.locator(".item-tryon")).to_be_hidden()
+        expect(fit).to_be_in_viewport(ratio=.99)
+        assert "item=triposr" in fit.get_attribute("href")
+        assert dialog.evaluate("el => el.scrollHeight <= el.clientHeight")
         guide = dialog.locator('a[href$="/tools/triposr"]')
         expect(guide).to_be_visible()
         assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -58,7 +62,8 @@ def check(port):
         expect(view).to_be_hidden()
         expect(controls).to_have_count(1)
         expect(guide).to_have_count(0)
-        expect(dialog.locator(".item-tryon")).to_be_visible()
+        expect(fit).to_be_visible()
+        assert "item=jacket" in fit.get_attribute("href")
         page.keyboard.press("Escape")
         expect(jacket).to_be_focused()
         expect(page.locator(".basic3d-stage .item-turn")).to_have_count(0)
@@ -67,6 +72,49 @@ def check(port):
         expect(view).to_be_visible()
         expect(controls).to_have_count(1)
         assert sum("triposr-jacket" in url for url in requests) == 1
+        fit.click()
+        expect(page.locator(".fit-return strong")).to_have_text("Куртка TripoSR")
+        page.fill("input[name=username]", "sample_fit")
+        page.fill("input[name=password]", "temporary123")
+        page.click("[data-testid=auth-submit]")
+        item = page.locator("#tryon-item")
+        expect(item).to_have_value("triposr")
+        mode = page.locator(".tryon-mode")
+        expect(mode).to_have_text("3D", timeout=30000)
+        expect(page.locator(".tryon-name")).to_have_text("Куртка TripoSR")
+        assert page.evaluate("!document.querySelector('video').srcObject")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.locator("#tryon-color").evaluate("el => el.parentElement.hidden")
+        def pixels():
+            return page.locator("#tryon-overlay").evaluate("""async c => {
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                return c.toDataURL();
+            }""")
+        reconstruction = pixels()
+        page.locator('.tryon-choices button[value="jacket"]').click()
+        expect(mode).to_have_text("3D", timeout=30000)
+        assert not page.locator("#tryon-color").evaluate("el => el.parentElement.hidden")
+        assert pixels() != reconstruction
+        page.locator('.tryon-choices button[value="triposr"]').click()
+        assert pixels() == reconstruction
+        mode.click()
+        expect(mode).to_have_text("2D")
+        expect(page.locator(".tryon-name")).to_contain_text("2D-силует")
+        assert pixels() != reconstruction
+        mode.click()
+        expect(mode).to_have_text("3D", timeout=30000)
+        assert pixels() == reconstruction
+        # Failed sample fetch must not silently show a catalogue model.
+        page.route("**/triposr-jacket.glb*", lambda route: route.fulfill(status=503))
+        page.reload()
+        expect(page.locator(".tryon-notice")).to_contain_text("3D недоступне", timeout=30000)
+        expect(page.locator(".tryon-name")).to_contain_text("2D-силует")
+        expect(mode).to_have_text("2D")
+        page.unroute("**/triposr-jacket.glb*")
+        mode.click()
+        expect(mode).to_have_text("3D", timeout=30000)
+        expect(page.locator(".tryon-name")).to_have_text("Куртка TripoSR")
+        assert pixels() == reconstruction
         assert not errors, errors
         browser.close()
 
@@ -76,6 +124,8 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            from chat_flow import register
+            register(server.server_port, "sample_fit")
             check(server.server_port)
         finally:
             server.shutdown()

@@ -1458,7 +1458,7 @@ export function createTryOnRenderer() {
     else disposeMesh(model);
   }
   function fitGarment(kind, root) {
-    const shell = new THREE.MeshStandardMaterial({vertexColors:kind === 'studio', roughness: 0.92, side: THREE.DoubleSide});
+    const shell = new THREE.MeshStandardMaterial({vertexColors:kind === 'studio' || kind === 'triposr', roughness: 0.92, side: THREE.DoubleSide});
     shadeFabric(shell);
     root.traverse(obj => {
       if (!obj.isMesh) return;

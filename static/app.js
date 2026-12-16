@@ -30,7 +30,7 @@ const T = (document.documentElement &&
   studioLocal: "Лише на цьому пристрої",
   studioLoading: "Відкриваємо модель…",
   itemStudio: "Як створити 3D на комп’ютері",
-  itemOriginal: "Каталог", itemInput: "Зображення", itemRebuilt: "3D з одного зображення · експериментальна форма",
+  itemOriginal: "Каталог", itemInput: "Зображення", itemRebuilt: "3D з одного зображення", fitSample: "Куртка TripoSR",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне", itemRetry: "Повторити",
   posterNote: "Ваш образ уже тут — 3D завантажується",
   lockedItem: "Ця річ доступна в нагородних ящиках.",
@@ -94,7 +94,7 @@ const T = (document.documentElement &&
   studioLocal: "Only on this device",
   studioLoading: "Opening model…",
   itemStudio: "Create 3D on your computer",
-  itemOriginal: "Catalog", itemInput: "Image", itemRebuilt: "3D from one image · experimental shape",
+  itemOriginal: "Catalog", itemInput: "Image", itemRebuilt: "3D from one image", fitSample: "TripoSR jacket",
   inspectItem: "View in 3D", itemFailed: "3D unavailable", itemRetry: "Retry",
   posterNote: "Your look is already here — 3D is loading",
   lockedItem: "Unlock this item in reward crates.",
@@ -2507,7 +2507,9 @@ if (itemCanvases.length) {
                 picker.children[i].setAttribute("aria-pressed", String(i === index));
               });
               hint.textContent = descriptions[index];
-              dialog.querySelector(".item-tryon").hidden = index !== 0;
+              const fit = dialog.querySelector(".item-tryon");
+              fit.hidden = index === 1;
+              fit.href = fittingUrl(index === 2 ? "triposr" : "jacket");
               if (index === 1 && !input.src) input.src = versioned("/static/source-jacket.png");
               if (index !== 2) return;
               const guide = document.createElement("a");
@@ -2532,11 +2534,14 @@ if (itemCanvases.length) {
           });
           frame.after(input, sample, picker);
         }
+        const fittingUrl = kind => "/tryon#" + new URLSearchParams({
+          item:kind, color:config.color, from:"market"
+        });
         const match = config.src.match(/item-(sneakers|jacket|dress)\.glb$/);
         if (match) {
           const link = document.createElement("a");
           link.className = "btn btn-primary item-tryon";
-          link.href = "/tryon#" + new URLSearchParams({item:match[1], color:config.color, from:"market"});
+          link.href = fittingUrl(match[1]);
           link.textContent = T.fitCloth;
           link.addEventListener("click", event => {
             if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
@@ -4228,6 +4233,11 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   title.prepend(back);
   const privacy = title.nextElementSibling;
   privacy.textContent = T.fitPrivate;
+  const fromSample = market && params.get("item") === "triposr";
+  if (fromSample) {
+    const jacket = item.querySelector('option[value="jacket"]');
+    jacket.after(new Option(T.fitSample, "triposr"));
+  }
   if (Array.from(item.options).some(o => o.value === params.get("item"))) {
     item.value = params.get("item");
     if (/^#[0-9a-f]{6}$/i.test(params.get("color"))) color.value = params.get("color");
@@ -4290,9 +4300,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   overlay.dataset.noEdgeBack = "";
   const pointers = new Map();
   let generation = 0, detectTimer, paint = 0;
-  const dimensions = {studio: 485, glasses: 640, sunglasses: 610, cap: 440, headphones: 440, earrings: 525, necklace: 490, jacket: 485, dress: 555, hoodie: 545, sneakers: 380};
-  const garment = kind => kind === "studio" || kind === "jacket" || kind === "dress" || kind === "hoodie";
-  const modelFile = kind => kind === "hoodie" ? "top-hoodie" :
+  const dimensions = {studio: 485, triposr: 485, glasses: 640, sunglasses: 610, cap: 440, headphones: 440, earrings: 525, necklace: 490, jacket: 485, dress: 555, hoodie: 545, sneakers: 380};
+  const garment = kind => kind === "studio" || kind === "triposr" || kind === "jacket" || kind === "dress" || kind === "hoodie";
+  const modelFile = kind => kind === "triposr" ? "triposr-jacket" : kind === "hoodie" ? "top-hoodie" :
     (garment(kind) || kind === "sneakers") ? "item-" + kind : null;
   const angleLabel = yaw.parentElement.firstChild;
   const originalLabel = angleLabel.textContent;
@@ -4300,6 +4310,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   const icons = {
     hoodie: '<path d="M8 6q4-8 8 0l6 4-2 10-3-1V10v12H7V10v9l-3 1-2-10zM8 6l4 4 4-4M9 18l1-3h4l1 3"/>',
     dress: '<path d="M8 3h2q2 4 4 0h2l2 4-3 2v2l5 10H4l5-10V9L6 7zM9 11h6"/>',
+    triposr: '<path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M8 5l9 5"/>',
     jacket: '<path d="M8 4h8l6 5-2 11-3-1V9v12H7V9v10l-3 1-2-11zM8 4l4 6 4-6m-4 6v11"/>',
     earrings: '<circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><ellipse cx="6" cy="15" rx="4" ry="6"/><ellipse cx="18" cy="15" rx="4" ry="6"/>',
     necklace: '<path d="M3 3q1 12 9 12t9-12M12 15l3 3-3 4-3-4z"/>',
@@ -4828,7 +4839,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   }
   alignment(false);
 
-  let renderer = null, loading = false, wanted = !navigator.connection?.saveData;
+  let renderer = null, loading = false, wanted = fromSample || !navigator.connection?.saveData;
   let visible = true;
   // Only direct Orysa Studio exports. No file URLs or model paths go to the server.
   const studio = document.createElement("div");
@@ -4932,9 +4943,12 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       ? (uk ? "Повернути мою річ" : "Restore my item")
       : (uk ? "+ Моя річ GLB" : "+ My GLB item");
     removeModel.hidden = !studioBytes;
-    color.parentElement.hidden = custom();
-    if (selectedName.textContent !== item.selectedOptions[0].text) {
-      selectedName.textContent = item.selectedOptions[0].text;
+    color.parentElement.hidden = custom() || (item.value === "triposr" && ready3D());
+    const label = item.value === "triposr" && !wanted && !ready3D()
+      ? (uk ? "Куртка · 2D-силует" : "Jacket · 2D outline")
+      : item.selectedOptions[0].text;
+    if (selectedName.textContent !== label) {
+      selectedName.textContent = label;
       angleLabel.textContent = modelFile(item.value) ? T.fitAngle + " " : originalLabel;
       const active = choices.querySelector('[value="' + item.value + '"]');
       if (active) {
@@ -5084,8 +5098,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     }
     if (ready3D() && dimensions[item.value]) {
       try {
-        const image = custom()
-          ? renderer.render("studio", "#ffffff", yawRad + Math.PI)
+        const image = custom() || item.value === "triposr"
+          ? renderer.render(item.value, "#ffffff", yawRad + Math.PI)
           : renderer.render(item.value, color.value, yawRad, arms);
         const size = dimensions[item.value] * s;
         const top = item.value === "hoodie" ? cy + 12 * s :
@@ -7636,7 +7650,7 @@ bindPostPhotos(document);
   const params = new URLSearchParams(location.hash.slice(1));
   const kind = params.get("item");
   const color = params.get("color");
-  if (params.get("from") !== "market" || !["dress", "jacket", "sneakers"].includes(kind) ||
+  if (params.get("from") !== "market" || !["dress", "jacket", "sneakers", "triposr"].includes(kind) ||
       !/^#[0-9a-f]{6}$/i.test(color)) return;
   const fragment = "#" + new URLSearchParams({ item: kind, color, from: "market" });
   if (location.pathname === "/") {
@@ -7654,7 +7668,7 @@ bindPostPhotos(document);
   const hint = document.createElement("p");
   hint.className = "fit-return";
   const label = document.createElement("strong");
-  label.textContent = names[kind];
+  label.textContent = kind === "triposr" ? T.fitSample : names[kind];
   const note = document.createElement("span");
   note.textContent = uk ? "Увійдіть для примірки (18+)" : "Sign in to try on (18+)";
   hint.append(label, note);
