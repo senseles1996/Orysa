@@ -49,6 +49,20 @@
   };
 
   function say(text) { if (statusEl) statusEl.textContent = text; }
+  var labels = uk ? {audio:"Голос", video:"Відео", avatar:"Аватар"}
+                  : {audio:"Voice", video:"Video", avatar:"Avatar"};
+  card.querySelectorAll("[data-call-mode]").forEach(function (button) {
+    var choice = button.dataset.callMode;
+    var icon = button.querySelector("svg");
+    if (!icon || !labels[choice]) return;
+    button.replaceChildren(icon, labels[choice]);
+  });
+  if (hangup) hangup.textContent = uk ? "Завершити" : "Hang up";
+  var hint = card.querySelector(".call-actions + p.muted");
+  if (hint) hint.textContent = uk ? "Аватар — голос і 3D-образ без камери." :
+    "Avatar uses your voice and 3D look without the camera.";
+  say(uk ? "Камера й мікрофон вмикаються лише після вибору режиму." :
+    "Camera and microphone are only requested after you choose a mode.");
   function api(path, body) {
     return fetch(path, {
       method: "POST",
@@ -71,6 +85,7 @@
   }
   function setBusy(value) {
     busy = value;
+    card.toggleAttribute("data-busy", value);
     document.querySelectorAll("[data-call-mode]").forEach(function (btn) {
       btn.disabled = value;
     });
@@ -88,7 +103,7 @@
   // побажання, не exact: браузер без підтримки просто їх ігнорує.
   var AUDIO = { echoCancellation: true, noiseSuppression: true,
                 autoGainControl: true };
-  function media() {
+  function media(mine) {
     var constraints = mode === "video"
       ? { audio: AUDIO, video: { facingMode: "user" } }
       : { audio: AUDIO, video: false }; // голос і аватар-режим без камери
@@ -97,7 +112,7 @@
         // Рідкісний браузер може відхилити самі constraints: чесний
         // повтор зі звичайним аудіо замість мертвого дзвінка. Відмову
         // в доступі (NotAllowedError) не повторюємо — це вибір людини.
-        if (err && err.name === "OverconstrainedError") {
+        if (mine === generation && err && err.name === "OverconstrainedError") {
           constraints.audio = true;
           return navigator.mediaDevices.getUserMedia(constraints);
         }
@@ -212,6 +227,7 @@
       if (event.track && event.track.kind === "video") {
         // Кнопка мінімізації — лише коли є справжнє відео співрозмовника;
         // у голосі/аватарі мінімізувати нічого.
+        card.setAttribute("data-remote-video", "");
         if (pipBtn) pipBtn.hidden = false;
         if (remote) {
           try { remote.autoPictureInPicture = true; } catch (e) {}
@@ -257,15 +273,20 @@
           if (s.call_id !== callId || !pc) return;
           if (s.kind === "offer") {
             pc.setRemoteDescription(s.payload)
-              .then(function () { flushIce(); return pc.createAnswer(); })
+              .then(function () {
+                if (mine !== generation) return;
+                flushIce();
+                return pc.createAnswer();
+              })
               .then(function (answer) {
+                if (mine !== generation) return;
                 return pc.setLocalDescription(answer).then(function () {
-                  return signal("answer", pc.localDescription.toJSON());
+                  if (mine === generation) return signal("answer", pc.localDescription.toJSON());
                 });
-              }).catch(function () { say(T.failed); });
+              }).catch(function () { if (mine === generation) say(T.failed); });
           } else if (s.kind === "answer") {
             pc.setRemoteDescription(s.payload)
-              .then(flushIce).catch(function () {});
+              .then(function () { if (mine === generation) flushIce(); }).catch(function () {});
           } else if (s.kind === "ice") {
             // ICE може прийти раніше offer/answer: без черги кандидат
             // губиться і дзвінок інколи не з'єднується взагалі.
@@ -299,7 +320,18 @@
     }
     pendingIce = [];
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-    if (pc) pc.close();
+    if (pc) {
+      pc.ontrack = pc.onicecandidate = pc.onconnectionstatechange = null;
+      pc.close();
+    }
+    if (lipTimer) clearInterval(lipTimer);
+    lipTimer = null;
+    if (lipCtx) lipCtx.close().catch(function () {});
+    lipCtx = null;
+    window.dispatchEvent(new CustomEvent("orysa:speaking", {detail: 0}));
+    card.removeAttribute("data-local-video");
+    card.removeAttribute("data-remote-video");
+    card.querySelectorAll("video").forEach(function (video) { video.srcObject = null; });
     pc = null; stream = null;
     if (hangup) hangup.hidden = true;
     say(T.ended);
@@ -331,14 +363,25 @@
 
   function begin(isCaller) {
     var mine = generation;
-    return media().then(function (s) {
+    if (hangup) {
+      hangup.hidden = false;
+      hangup.focus();
+    }
+    say(T.connecting);
+    return Promise.resolve().then(function () {
+      if (mine !== generation) throw new Error(T.ended);
+      return media(mine);
+    }).then(function (s) {
       if (mine !== generation) { // поклали слухавку, поки вмикалась камера
         s.getTracks().forEach(function (t) { t.stop(); });
         return;
       }
       stream = s;
       var local = document.getElementById("call-local");
-      if (local && mode === "video") local.srcObject = s;
+      if (local && mode === "video") {
+        local.srcObject = s;
+        card.setAttribute("data-local-video", "");
+      }
       peer();
       if (hangup) hangup.hidden = false;
       startPolling();
@@ -354,9 +397,9 @@
               if (data.status === "accepted") {
                 clearInterval(waitTimer); waitTimer = null;
                 pc.createOffer()
-                  .then(function (offer) { return pc.setLocalDescription(offer); })
-                  .then(function () { return signal("offer", pc.localDescription.toJSON()); })
-                  .catch(function () { say(T.failed); });
+                  .then(function (offer) { if (mine === generation) return pc.setLocalDescription(offer); })
+                  .then(function () { if (mine === generation) return signal("offer", pc.localDescription.toJSON()); })
+                  .catch(function () { if (mine === generation) say(T.failed); });
               } else if (data.status !== "ringing") {
                 var declined = data.status === "declined";
                 endCall(false);
@@ -371,10 +414,9 @@
     }).catch(function () {
       if (mine !== generation) return;
       // Камера/мікрофон недоступні: не лишаємо співрозмовника чекати.
-      if (callId) api("/calls/" + callId + "/end", {}).catch(function () {});
-      callId = null;
-      say(T.noAccess);
-      setBusy(false);
+      var message = stream ? T.failed : T.noAccess;
+      endCall(true);
+      say(message);
     });
   }
 
@@ -394,7 +436,11 @@
           }
           callId = data.id; return begin(true);
         })
-        .catch(function (err) { say(err.message); setBusy(false); });
+        .catch(function (err) {
+          if (mine !== generation) return;
+          endCall(false);
+          say(err.message);
+        });
     });
   });
 
@@ -402,10 +448,11 @@
   var params = new URLSearchParams(location.search);
   var incoming = params.get("incoming");
   if (incoming) {
+    card.setAttribute("data-incoming", "");
     callId = parseInt(incoming, 10);
     mode = params.get("mode") || "audio";
     if (["audio", "video", "avatar"].indexOf(mode) < 0) mode = "audio";
-    say(T.incoming + mode + T.acceptQ);
+    say(T.incoming + labels[mode] + T.acceptQ);
     var accept = document.createElement("button");
     accept.className = "btn btn-primary";
     accept.textContent = T.accept;
@@ -418,9 +465,11 @@
       api("/calls/" + callId + "/accept", {})
         .then(function () {
           if (mine !== generation) return;
+          card.removeAttribute("data-incoming");
           accept.remove(); decline.remove(); return begin(false);
         })
         .catch(function (err) {
+          if (mine !== generation) return;
           say(err.message); setBusy(false);
           accept.disabled = decline.disabled = false;
         });
@@ -432,7 +481,11 @@
       if (busy) return;
       accept.disabled = decline.disabled = true;
       api("/calls/" + callId + "/decline", {})
-        .then(function () { say(T.declinedDone); accept.remove(); decline.remove(); })
+        .then(function () {
+          callId = null;
+          card.removeAttribute("data-incoming");
+          say(T.declinedDone); accept.remove(); decline.remove();
+        })
         .catch(function (err) {
           say(err.message);
           accept.disabled = decline.disabled = false;
@@ -448,6 +501,12 @@
       var body = new Blob([JSON.stringify({ csrf_token: csrf })],
                           { type: "application/json" });
       navigator.sendBeacon("/calls/" + callId + "/end", body);
+    }
+    if (busy) {
+      if (accept) accept.remove();
+      if (decline) decline.remove();
+      card.removeAttribute("data-incoming");
+      endCall(false);
     }
   });
 })();
