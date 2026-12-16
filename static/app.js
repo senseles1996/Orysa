@@ -24,8 +24,7 @@ const T = (document.documentElement &&
   secondsUnit: "с",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне", itemRetry: "Повторити",
   posterNote: "Ваш образ уже тут — 3D завантажується",
-  lockedItem: "Цієї речі ще немає у вашій колекції — вона відкривається " +
-    "з нагородних ящиків за активність.",
+  lockedItem: "Ця річ доступна в нагородних ящиках.",
   unsaved: "Є незбережені зміни.",
   posterSaved: "Постер образу збережено 📸",
   noVideoRecord: "Цей браузер не вміє записувати відео — спробуйте постер образу.",
@@ -36,7 +35,7 @@ const T = (document.documentElement &&
   lookAlt: "Відео образу: 3D-аватар обертається",
   lookPublished: "Відео образу опубліковано ✓",
   lookPublishFailed: "Не вдалося опублікувати — відео можна завантажити файлом.",
-  avatarSaved: "Аватар збережено ✓ Тепер він у вашому профілі та стрічці.",
+  avatarSaved: "Аватар збережено ✓",
   saveFailed: "Не вдалося зберегти: ",
   crateOpened: "Ви відкрили: ", crateWear: "Вдягнути в гардеробі",
   timeReminder: (m) => `Ви вже ${m} хв в Orysa. Може, перерва? Світ зачекає 🙂`,
@@ -78,8 +77,7 @@ const T = (document.documentElement &&
   secondsUnit: "s",
   inspectItem: "View in 3D", itemFailed: "3D unavailable", itemRetry: "Retry",
   posterNote: "Your look is already here — 3D is loading",
-  lockedItem: "This item is not in your collection yet — it unlocks " +
-    "from reward crates for activity.",
+  lockedItem: "Unlock this item in reward crates.",
   unsaved: "You have unsaved changes.",
   posterSaved: "Look poster saved 📸",
   noVideoRecord: "This browser cannot record video — try the look poster.",
@@ -90,7 +88,7 @@ const T = (document.documentElement &&
   lookAlt: "Look video: the 3D avatar rotates",
   lookPublished: "Look video published ✓",
   lookPublishFailed: "Could not publish — you can download the video file.",
-  avatarSaved: "Avatar saved ✓ It is now in your profile and feed.",
+  avatarSaved: "Avatar saved ✓",
   saveFailed: "Could not save: ",
   crateOpened: "You opened: ", crateWear: "Wear it in the wardrobe",
   timeReminder: (m) => `You have been in Orysa for ${m} min. Maybe a break? The world will wait 🙂`,
@@ -1956,10 +1954,10 @@ function mountWardrobeCamera(canvas, viewer) {
   });
   canvas.parentElement.append(zoom, reset);
 }
-const initHeroAvatar = (canvas, cfg) => {
+const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
   // Реальна людина (MakeHuman CC0) через three.js лінивим чанком;
   // постер — миттєвий перший кадр, примітив — фолбек при помилці.
-  const poster = makeAvatarPoster(canvas, cfg);
+  const poster = existingPoster || makeAvatarPoster(canvas, cfg);
   const room = canvas.closest("#world-room .world-room");
   if (room && canvas.parentElement.classList.contains("avatar-stage")) {
     const skyline = document.createElement("img");
@@ -2002,6 +2000,23 @@ const initHeroAvatar = (canvas, cfg) => {
       // Невдалий чанк не кешуємо назавжди: наступний геройський
       // аватар спробує ще раз, а тут лишається постер.
       heroChunk = null;
+      if (!canvas.dataset.avatarEditor || !poster) return;
+      poster.removeAttribute("aria-hidden");
+      const note = document.createElement("span");
+      note.className = "poster-note";
+      note.setAttribute("role", "status");
+      note.textContent = T.itemFailed;
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "btn btn-secondary";
+      retry.textContent = T.itemRetry;
+      retry.addEventListener("click", () => {
+        retry.disabled = true;
+        note.textContent = T.posterNote;
+        canvas.focus({preventScroll:true});
+        initHeroAvatar(canvas, {...editorConfig}, poster);
+      }, {once:true});
+      poster.replaceChildren(note, retry);
     });
 };
 const initAvatarCanvas = (canvas) => {
@@ -2716,6 +2731,17 @@ function setupWardrobe(wardrobe) {
     links.className = "studio-links";
     links.setAttribute("aria-label", uk ? "Інструменти образу" : "Look tools");
     links.append(...actions.querySelectorAll("a.tool-btn"));
+    for (const link of links.children) {
+      const short = {
+        "/looks": uk ? "Студія" : "Studio",
+        "/tryon": uk ? "Примірка" : "Try on",
+        "/photo3d": uk ? "З фото" : "From photo"
+      }[link.pathname];
+      const label = link.querySelector("span");
+      if (!short || !label) continue;
+      link.setAttribute("aria-label", label.textContent);
+      link.dataset.short = short;
+    }
     tools.prepend(links);
   }
 }
