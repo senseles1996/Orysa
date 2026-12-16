@@ -4088,6 +4088,68 @@ function setupFeedEditions() {
 }
 setupFeedEditions();
 
+function setupMarketCategories() {
+  const tabs = document.querySelector(".market-tabs");
+  if (!tabs || location.pathname !== "/marketplace") return;
+  const links = [...tabs.querySelectorAll("a.chip")];
+  const current = tabs.querySelector('a[aria-current="page"]');
+  if (!current || links.length <= 3) return;
+
+  // Keep All and Items stable. The third slot follows a deeper category.
+  const primary = links.slice(0, 3);
+  if (!primary.includes(current)) primary[2] = current;
+  const extra = document.createElement("div");
+  extra.id = "market-categories";
+  extra.hidden = true;
+  extra.append(...links.filter(link => !primary.includes(link)));
+  const more = document.createElement("button");
+  more.type = "button";
+  more.textContent = document.documentElement.lang === "uk" ? "Ще" : "More";
+  more.setAttribute("aria-expanded", "false");
+  more.setAttribute("aria-controls", extra.id);
+  function expand(open) {
+    more.setAttribute("aria-expanded", String(open));
+    extra.hidden = !open;
+  }
+  more.addEventListener("click", () => expand(extra.hidden));
+  tabs.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !extra.hidden) {
+      expand(false);
+      more.focus({preventScroll: true});
+    }
+  });
+  tabs.classList.add("market-categories");
+  tabs.append(more, extra);
+
+  const intro = tabs.previousElementSibling;
+  const header = intro?.previousElementSibling;
+  const pricing = intro?.querySelector('a[href="/pricing"]');
+  const rules = document.querySelector("main > details.rules-card > summary");
+  if (pricing && rules && header?.matches(".screen-head") && intro.matches(".screen-sub")) {
+    header.classList.add("market-heading");
+    header.append(pricing);
+    rules.after(intro);
+  }
+  // Reuse the viewer button and its full accessible name for the whole caption.
+  for (const card of document.querySelectorAll(".basic3d-card")) {
+    const button = card.querySelector(".item-expand");
+    const caption = card.querySelector("strong");
+    if (button && caption) {
+      button.title = button.textContent;
+      button.replaceChildren(caption);
+    }
+  }
+  const launch = document.querySelector(".studio-open");
+  const title = launch?.previousElementSibling;
+  if (title?.matches("h2")) {
+    const row = document.createElement("div");
+    row.className = "market-tools";
+    title.before(row);
+    row.append(title, launch);
+  }
+}
+setupMarketCategories();
+
 function setupEditionSearch() {
   const tabs = document.querySelector(".market-tabs");
   if (!tabs || location.pathname !== "/marketplace") return;
