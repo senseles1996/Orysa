@@ -70,6 +70,19 @@ def check_tabs(port):
             document.querySelector('.hero-people').getBoundingClientRect().top""")
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width":width, "height":844})
+            if width <= 390:
+                assert page.locator("article.post").first.bounding_box()["y"] < 410
+                poster = page.locator(".home-world canvas")
+                poster.evaluate("c => c.classList.add('poster-ready')")
+                expect(poster).to_be_visible()
+                assert page.locator(".home-world").bounding_box()["height"] <= 60
+                poster.evaluate("c => c.classList.remove('poster-ready')")
+            look = page.locator("article.post .post-look-canvas").first
+            expect(look).to_be_hidden()
+            look.evaluate("c => c.classList.add('poster-ready')")
+            expect(look).to_be_visible()
+            assert look.bounding_box()["width"] == look.locator("..").bounding_box()["width"]
+            look.evaluate("c => c.classList.remove('poster-ready')")
             assert page.evaluate("""[...document.querySelectorAll('.home-links a,.home-world a')].every(a => {
                 const r = a.getBoundingClientRect();
                 return r.width >= 44 && r.height >= 44 && r.bottom < innerHeight &&
