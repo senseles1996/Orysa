@@ -3248,6 +3248,7 @@ function setupWardrobe(wardrobe) {
     }
   }
   activate(initial, true);
+  setupWardrobeStrips(controls);
   const actions = tools.querySelector(".wardrobe-tools");
   if (actions) {
     const links = document.createElement("nav");
@@ -3266,6 +3267,41 @@ function setupWardrobe(wardrobe) {
       link.dataset.short = short;
     }
     tools.prepend(links);
+  }
+}
+
+// Browsing a strip should not apply new clothes or move the page vertically.
+function setupWardrobeStrips(controls) {
+  const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => {
+    for (const {target: row, contentRect} of entries) {
+      if (!contentRect.width) continue;
+      const choice = row.querySelector("button:focus-visible") || row.querySelector('[aria-pressed="true"]');
+      if (choice) revealControl(row, choice, true);
+    }
+  });
+  for (const row of controls.querySelectorAll(".garment-strip, .fabric-strip")) {
+    resize?.observe(row);
+    row.addEventListener("focusin", event => {
+      if (event.target.matches("button:focus-visible")) revealControl(row, event.target, true);
+    });
+    row.addEventListener("click", event => {
+      const choice = event.target.closest("button");
+      if (choice) revealControl(row, choice);
+    });
+    row.addEventListener("keydown", event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const choices = Array.from(row.querySelectorAll("button:not(:disabled):not([hidden])"));
+      const index = choices.indexOf(event.target);
+      if (index < 0) return;
+      const step = getComputedStyle(row).direction === "rtl" ? -1 : 1;
+      const next = {Home: 0, End: choices.length - 1,
+        ArrowLeft: index - step, ArrowRight: index + step}[event.key];
+      if (!Number.isInteger(next)) return;
+      event.preventDefault();
+      const choice = choices[(next + choices.length) % choices.length];
+      choice.focus({preventScroll: true});
+      revealControl(row, choice, true);
+    });
   }
 }
 

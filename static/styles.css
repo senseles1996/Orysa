@@ -6340,12 +6340,18 @@ html:has(.showroom[open]) { overflow:hidden; }
   .avatar-studio .wardrobe-options:is(.garment-strip,.fabric-strip) { padding-block: 4px; }
   .avatar-studio .garment-photo { width: min(100%, 12svh, 92px); }
   .avatar-studio .garment-strip .chip[data-avatar-field] { flex-basis: max(25%, 5.8em); }
+  /* Keep six complete touch targets on narrow phones, seven on larger ones. */
+  .avatar-studio .wardrobe-options.fabric-strip { gap: 4px; padding-inline: 0; }
+  .avatar-studio .fabric-strip .swatch { flex-basis: clamp(44px, (100% - 20px) / 6, 52px); }
   #studio-views { grid-template-columns: repeat(2, 44px); top: 60%; }
   .avatar-studio .studio-links .tool-btn {
     min-height: 50px; padding-block: 4px; gap: 4px;
     scroll-margin-bottom: calc(80px + env(safe-area-inset-bottom));
   }
   .avatar-studio .wardrobe-exports .wardrobe-tools { margin-top: 28px; }
+}
+@media (min-width: 370px) and (max-width: 679px) {
+  .avatar-studio .fabric-strip .swatch { flex-basis: clamp(44px, (100% - 24px) / 7, 52px); }
 }
 @media (max-width: 359px) {
   .studio-links .tool-btn[data-short] span { display: none; }

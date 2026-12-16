@@ -34,6 +34,32 @@ def check_camera(port):
         picker = page.locator(".compact-picker")
         tags = picker.locator("button:visible")
         expect(tags).to_have_text(["Верх", "Низ", "Взуття", "Ще"])
+        # Move through the strips without changing the draft until activation.
+        page.set_viewport_size({"width": 540, "height": 844})
+        palette = page.locator(".fabric-strip:visible button")
+        garments = page.locator(".garment-strip:visible button")
+        original = page.evaluate("JSON.stringify(editorConfig)")
+        for strip in (garments, palette):
+            strip.first.press("End")
+            expect(strip.last).to_be_focused()
+            strip.last.press("ArrowRight")
+            expect(strip.first).to_be_focused()
+            strip.first.press("ArrowLeft")
+            expect(strip.last).to_be_focused()
+            assert page.evaluate("JSON.stringify(editorConfig)") == original
+        palette.last.press("Enter")
+        expect(palette.last).to_have_attribute("aria-pressed", "true")
+        tags.first.focus()
+        for width in (320, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            page.wait_for_function("""() => {
+              const selected = document.querySelector('.fabric-strip [data-avatar-field=top_color].selected');
+              const r = selected.getBoundingClientRect(), row = selected.parentElement.getBoundingClientRect();
+              return r.width >= 44 && r.left >= row.left - 1 && r.right <= row.right + 1;
+            }""", timeout=4000)
+        palette.last.press("Home")
+        expect(palette.first).to_be_focused()
+        expect(palette.last).to_have_attribute("aria-pressed", "true")
         tags.last.click()
         expect(picker.get_by_role("button", name="Зачіска")).to_be_visible()
         picker.get_by_role("button", name="Зачіска").click()
