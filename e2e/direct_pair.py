@@ -9,7 +9,7 @@ import threading
 from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
-from relay_peer import install_peer, assert_relay
+from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
 
 
 def check(port, expect_turn=False, *, relay=False):
@@ -40,6 +40,7 @@ def check(port, expect_turn=False, *, relay=False):
             return page
 
         caller, receiver = session(alice), session(bob)
+        block_remote_playback(receiver)
         # Lose an offer before delivery and an answer before the POST reaches
         # the server. Simulate an ambiguous acknowledgement by delivering the
         # second offer twice. Only a single answer should be negotiated.
@@ -164,6 +165,8 @@ def check(port, expect_turn=False, *, relay=False):
             }"""), "No inbound audio"
             if relay:
                 assert_relay(page, 1, relay)
+        check_playback(receiver, 1, relay or os.getenv("ORYSA_REQUIRE_RTP") == "1")
+        expect(caller.locator(".call-playback")).to_be_hidden()
         for sent in attempts.values():
             assert len(sent) == 2 and sent[0] == sent[1], "Unexpected negotiation retries"
         for page in (caller, receiver):
@@ -230,6 +233,7 @@ def check(port, expect_turn=False, *, relay=False):
             expect(page.locator("#call-hangup")).to_be_hidden(timeout=6000)
             assert page.evaluate("localMedia.getTracks().every(t => t.readyState === 'ended')")
             assert page.evaluate("peerUnderTest.connectionState === 'closed'")
+            expect(page.locator(".call-playback")).to_be_hidden()
         # The other participant can also hang up before permission is granted.
         caller.evaluate("""() => {
           const devices = navigator.mediaDevices;

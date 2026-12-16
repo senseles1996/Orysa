@@ -6231,6 +6231,69 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   window.orysaCallStats = {update, reset};
 })();
 
+// A connected peer can still be silent when the browser blocks playback.
+// Keep all blocked remote streams behind a single user gesture per call.
+window.orysaCallPlayback = (() => {
+  const controls = new WeakMap();
+  const bindings = new WeakMap();
+
+  function detach(video) {
+    const binding = bindings.get(video);
+    if (!binding) return;
+    bindings.delete(video);
+    video.removeEventListener("playing", binding.playing);
+    video.removeEventListener("pause", binding.paused);
+    binding.playing();
+    video.srcObject = null;
+  }
+  function attach(video, stream, card) {
+    if (bindings.has(video) && video.srcObject === stream) return;
+    detach(video);
+    let control = controls.get(card);
+    if (!control) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-primary call-playback";
+      button.textContent = document.documentElement.lang === "uk" ? "Увімкнути звук" : "Enable sound";
+      button.hidden = true;
+      card.querySelector(".call-actions").prepend(button);
+      control = {button, blocked: new Set()};
+      controls.set(card, control);
+      button.onclick = () => {
+        // Invoke every play() synchronously while user activation is valid.
+        for (const binding of [...control.blocked]) binding.play();
+      };
+    }
+    const {button, blocked} = control;
+    const binding = {
+      playing() {
+        blocked.delete(binding);
+        button.hidden = !blocked.size;
+      },
+      paused() {
+        if (bindings.get(video) !== binding || video.srcObject !== stream || !stream.active || !video.paused) return;
+        blocked.add(binding);
+        button.hidden = false;
+      },
+      async play() {
+        try {
+          await video.play();
+          if (!video.paused) binding.playing();
+        } catch {
+          binding.paused();
+        }
+      }
+    };
+    bindings.set(video, binding);
+    video.addEventListener("playing", binding.playing);
+    video.addEventListener("pause", binding.paused);
+    video.autoplay = false;
+    video.srcObject = stream;
+    binding.play();
+  }
+  return {attach, detach};
+})();
+
 // One outstanding SDP upload per peer, independent of signalling polls and
 // of any other participants. New negotiations supersede old retries.
 window.orysaCallDescriptions = (() => {

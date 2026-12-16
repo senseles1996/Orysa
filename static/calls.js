@@ -306,7 +306,10 @@
     stream.getTracks().forEach(function (track) { devices[track.kind](pc.addTrack(track, stream)); });
     pc.ontrack = function (event) {
       var remote = document.getElementById("call-remote");
-      if (remote && event.streams[0]) remote.srcObject = event.streams[0];
+      if (remote && event.streams[0]) {
+        if (window.orysaCallPlayback) window.orysaCallPlayback.attach(remote, event.streams[0], card);
+        else remote.srcObject = event.streams[0];
+      }
       if (event.streams[0]) lipSync(event.streams[0]);
       if (event.track && event.track.kind === "video") {
         // Кнопка мінімізації — лише коли є справжнє відео співрозмовника;
@@ -476,6 +479,7 @@
     window.dispatchEvent(new CustomEvent("orysa:speaking", {detail: 0}));
     card.removeAttribute("data-local-video");
     card.removeAttribute("data-remote-video");
+    window.orysaCallPlayback?.detach(document.getElementById("call-remote"));
     card.querySelectorAll("video").forEach(function (video) { video.srcObject = null; });
     pc = null; stream = null;
     if (hangup) hangup.hidden = true;
