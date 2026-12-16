@@ -66,7 +66,9 @@ const T = (document.documentElement &&
   cameraOff: "Камеру вимкнено.",
   photoLocal: "Фото відкрито лише на цьому пристрої. Налаштуйте річ і збережіть результат.",
   incomingCall: "Вхідний дзвінок",
-  calling: (name, mode) => "📞 " + name + " дзвонить (" + mode + ") — відповісти",
+  callTypes: {audio:"Голосовий дзвінок", video:"Відеодзвінок", avatar:"Дзвінок з аватаром"},
+  openIncoming: "Відкрити виклик", declineCall: "Відхилити",
+  declineError: "Не вдалося відхилити. Спробуйте ще раз.",
 } : {
   removeFile: "Remove", emptyFile: "The file is empty. Choose another one.",
   largeVideo: "Choose a video up to 25 MB.", largeImage: "Choose an image up to 5 MB.",
@@ -127,7 +129,9 @@ const T = (document.documentElement &&
   cameraOff: "Camera is off.",
   photoLocal: "The photo is open only on this device. Adjust the item and save the result.",
   incomingCall: "Incoming call",
-  calling: (name, mode) => "📞 " + name + " is calling (" + mode + ") — answer",
+  callTypes: {audio:"Voice call", video:"Video call", avatar:"Avatar call"},
+  openIncoming: "Open call", declineCall: "Decline",
+  declineError: "Couldn't decline the call. Try again.",
 };
 
 /* Тост замість нативного alert: скло/тема/мова застосунку, не блокує потік. */
@@ -4872,7 +4876,72 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
 // Вхідні дзвінки: банер лише для взаємних підписників (сервер перевіряє).
 (() => {
   if (!document.querySelector('meta[name="csrf-token"]')) return;
-  let shownId = null;
+  let banner = null, expiry = null;
+  function clearBanner() {
+    clearTimeout(expiry);
+    banner?.remove();
+    banner = null;
+  }
+  function showCall(call) {
+    if (!Number.isSafeInteger(call?.id) || call.id <= 0 ||
+        (location.pathname.startsWith("/calls/") &&
+         new URLSearchParams(location.search).get("incoming") === String(call.id))) {
+      clearBanner();
+      return;
+    }
+    if (banner?.dataset.callId === String(call.id)) return;
+    clearBanner();
+    const current = banner = document.createElement("aside");
+    current.className = "incoming-call";
+    current.dataset.callId = String(call.id);
+    current.setAttribute("aria-label", T.incomingCall);
+    const link = document.createElement("a");
+    link.href = "/calls/" + encodeURIComponent(call.from) +
+      "?incoming=" + call.id + "&mode=" + encodeURIComponent(call.mode);
+    const name = document.createElement("strong");
+    name.dir = "auto";
+    name.textContent = call.name || call.from;
+    const mode = document.createElement("span");
+    mode.textContent = T.callTypes[call.mode] || T.incomingCall;
+    const title = name.textContent + " · " + mode.textContent;
+    link.setAttribute("aria-label", T.openIncoming + " · " + title);
+    const icon = document.createElement("span");
+    icon.className = "incoming-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h3l2 5-2 2a14 14 0 0 0 6 6l2-2 5 2v3a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z"/><path d="M15 3a7 7 0 0 1 6 6m-6-2a3 3 0 0 1 2 2"/></svg>';
+    link.append(icon, name, mode);
+    const decline = document.createElement("button");
+    decline.type = "button";
+    decline.textContent = T.declineCall;
+    const error = document.createElement("span");
+    error.setAttribute("role", "status");
+    decline.onclick = async () => {
+      if (decline.disabled || banner !== current) return;
+      decline.disabled = true;
+      error.textContent = "";
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 8000);
+      try {
+        const result = await postJson("/calls/" + call.id + "/decline", {}, request.signal);
+        if (!result.ok || result.status !== "declined") throw new Error(T.requestError);
+        if (banner !== current) return;
+        clearBanner();
+        // Ignore an earlier poll that still listed the declined call.
+        resume();
+      } catch {
+        if (banner !== current) return;
+        decline.disabled = false;
+        error.textContent = T.declineError;
+        resume();
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+    current.append(link, decline, error);
+    document.body.append(current);
+    window.orysaAnnounce?.(title);
+    expiry = setTimeout(clearBanner, 60000);
+  }
   // Backoff: офлайн або помилки сервера не мають бити запитами кожні
   // 5 с — інтервал росте до хвилини й скидається після успіху.
   let pollDelay = 5000, pollTimer = null, pollInFlight = null;
@@ -4902,28 +4971,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
           else if (navigator.clearAppBadge)
             navigator.clearAppBadge().catch(() => {});
         }
-        const call = (data.incoming || [])[0];
-        if (!call || (location.pathname.startsWith("/calls/") &&
-            new URLSearchParams(location.search).get("incoming") === String(call.id))) {
-          document.querySelector(".incoming-call")?.remove();
-          shownId = null;
-          return;
-        }
-        if (call.id === shownId) return;
-        document.querySelector(".incoming-call")?.remove();
-        shownId = call.id;
-        const banner = document.createElement("div");
-        banner.className = "incoming-call";
-        banner.setAttribute("role", "alertdialog");
-        banner.setAttribute("aria-label", T.incomingCall);
-        const link = document.createElement("a");
-        link.className = "btn btn-primary";
-        link.href = "/calls/" + encodeURIComponent(call.from) +
-          "?incoming=" + call.id + "&mode=" + encodeURIComponent(call.mode);
-        link.textContent = T.calling(call.name, call.mode);
-        banner.appendChild(link);
-        document.body.appendChild(banner);
-        setTimeout(() => banner.remove(), 60000);
+        showCall(data.incoming?.[0]);
       })
       .catch(() => { if (request === pollInFlight) pollDelay = Math.min(pollDelay * 2, 60000); })
       .finally(() => {
@@ -4939,6 +4987,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     pollInFlight = null;
     pollDelay = 5000;
     if (!document.hidden && navigator.onLine) poll();
+    else clearBanner();
   }
   document.addEventListener("visibilitychange", resume);
   addEventListener("online", resume);

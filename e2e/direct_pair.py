@@ -248,12 +248,50 @@ def check(port, expect_turn=False, *, relay=False):
         pending = ring()
         assert alice.post_json(pending + "/accept", {})[0] == 200
         caller.evaluate("window.dispatchEvent(new Event('pagehide'))")
-        caller.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+        # Check the resume read separately from the UI. A loaded runner can
+        # take longer than the UI assertion to deliver the first response.
+        with caller.expect_response(lambda r: r.url == base + pending and r.ok
+                                    and r.request.method == "GET", timeout=15000) as restored:
+            caller.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+        assert restored.value.json()["status"] == "accepted"
         expect(caller.locator("#call-status")).to_contain_text("уже відповіли", timeout=6500)
         expect(caller.get_by_role("button", name="Відхилити")).to_have_count(0)
         caller.goto(base + "/messages")
         assert json.loads(bob.request("GET", pending)[2])["status"] == "accepted"
         assert bob.post_json(pending + "/end", {})[0] == 200
+        # Decline from a small chat without navigation, media or draft loss.
+        chat = base + "/messages/bob_test"
+        caller.set_viewport_size({"width":320, "height":568})
+        caller.goto(chat)
+        draft = caller.locator("#reply-box")
+        draft.fill("Залишити в чаті")
+        status, _, body = bob.post_json("/calls", {"to":"alice_test", "mode":"video"})
+        assert status == 201
+        pending = "/calls/" + str(json.loads(body)["id"])
+        caller.evaluate("window.dispatchEvent(new Event('online'))")
+        banner = caller.locator(".incoming-call")
+        decline = banner.get_by_role("button", name="Відхилити")
+        expect(banner).to_contain_text("Відеодзвінок")
+        expect(draft).to_be_focused()
+        expect(decline).to_be_in_viewport(ratio=.99)
+        assert banner.bounding_box()["y"] + banner.bounding_box()["height"] < draft.bounding_box()["y"]
+        caller.route(base + pending + "/decline", lambda r: r.fulfill(status=503, json={}), times=1)
+        decline.click()
+        expect(banner.locator("[role=status]")).to_contain_text("Спробуйте ще раз")
+        expect(decline).to_be_enabled()
+        caller.evaluate("""() => {
+            document.documentElement.dataset.theme = "light";
+            document.querySelector(".incoming-call strong").textContent = "А".repeat(100);
+        }""")
+        assert banner.evaluate("""el => el.scrollWidth <= el.clientWidth &&
+            getComputedStyle(el.querySelector('strong')).color === getComputedStyle(el).color""")
+        expect(decline).to_be_in_viewport(ratio=.99)
+        with caller.expect_response(lambda r: r.url == base + pending + "/decline" and r.ok):
+            decline.click()
+        expect(banner).to_have_count(0)
+        expect(draft).to_have_value("Залишити в чаті")
+        assert caller.url == chat and caller.evaluate("!window.localMedia")
+        assert json.loads(bob.request("GET", pending)[2])["status"] == "declined"
         assert not errors, errors
         browser.close()
 
