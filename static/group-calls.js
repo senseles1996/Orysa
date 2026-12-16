@@ -307,35 +307,107 @@
       initPosters(portrait);
     }
   }
+  // A permanently ended track needs a new permission request. Temporary
+  // "mute" events (for instance while backgrounded) must not trigger one.
+  var restoring = {};
+  function lost(kind) {
+    return stream && stream.getTracks().some(function (track) {
+      return track.kind === kind && track.readyState === "ended";
+    });
+  }
+  function watchDevice(track) {
+    var owner = stream;
+    track.addEventListener("ended", function () {
+      if (stream !== owner || !joined || !owner.getTracks().includes(track)) return;
+      syncMic();
+      syncCamera();
+    }, {once: true});
+  }
+  async function reconnect(kind) {
+    if (restoring[kind] || !joined || !lost(kind)) return;
+    var current = generation;
+    var video = kind === "video";
+    var old = video ? stream.getVideoTracks()[0] : stream.getAudioTracks()[0];
+    restoring[kind] = true;
+    syncMic();
+    syncCamera();
+    var fresh;
+    try {
+      var capture = await navigator.mediaDevices.getUserMedia({
+        audio: !video, video: video ? {facingMode: "user"} : false
+      });
+      fresh = capture.getTracks()[0];
+      if (current !== generation || !joined) {
+        capture.getTracks().forEach(function (track) { track.stop(); });
+        return;
+      }
+      // Keep the replacement silent until all existing senders have switched.
+      // New peers take the same disabled track directly from the local stream.
+      fresh.enabled = false;
+      stream.removeTrack(old);
+      stream.addTrack(fresh);
+      watchDevice(fresh);
+      await Promise.all(Object.keys(peers).map(function (name) {
+        var pc = peers[name];
+        var sender = pc.getSenders().find(function (s) { return s.track && s.track.kind === kind; });
+        if (!sender) throw new Error(T.error);
+        return sender.replaceTrack(fresh).catch(function (err) {
+          if (peers[name] === pc) throw err;
+        });
+      }));
+      if (fresh.readyState === "ended") throw new Error(T.noAccess);
+    } catch (err) {
+      if (fresh) fresh.stop();
+      if (current === generation) say(uk ? "Не вдалося підключити пристрій. Спробуйте ще раз." :
+        "Could not reconnect the device. Try again.");
+    } finally {
+      if (current === generation) {
+        delete restoring[kind];
+        syncMic();
+        syncCamera();
+      }
+    }
+  }
   function showMediaState() {
     if (!tiles[me]) return;
     var label = tiles[me].querySelector(".muted");
     var extra = [];
     if (localMute || moderatorMute) extra.push(T.muted);
-    if (cameraPaused) extra.push(T.paused);
+    if (lost("audio")) extra.push(uk ? "Мікрофон недоступний" : "Microphone unavailable");
+    if (lost("video")) extra.push(uk ? "Камера недоступна" : "Camera unavailable");
+    else if (cameraPaused) extra.push(T.paused);
     var text = [label.dataset.base].concat(extra).join(" · ");
     if (label.textContent !== text) label.textContent = text;
   }
   function syncMic() {
-    var off = localMute || moderatorMute;
+    var off = localMute || moderatorMute || lost("audio") || !!restoring.audio;
     stream.getAudioTracks().forEach(function (track) { track.enabled = !off; });
     showMediaState();
     muteBtn.dataset.paused = String(off);
-    muteBtn.textContent = moderatorMute ? T.moderated : (off ? T.micOn : T.micOff);
+    muteBtn.disabled = moderatorMute || mutePending || !!restoring.audio;
+    muteBtn.textContent = moderatorMute ? T.moderated :
+      restoring.audio ? (uk ? "Підключення…" : "Connecting…") :
+      lost("audio") ? (uk ? "Підключити мікрофон" : "Reconnect microphone") :
+      (off ? T.micOn : T.micOff);
   }
   function syncCamera() {
     showMediaState();
     cameraBtn.hidden = mode !== "video" || !stream.getVideoTracks().length;
-    cameraBtn.textContent = cameraPaused ? T.resumeCamera : T.pauseCamera;
-    cameraBtn.dataset.paused = String(cameraPaused);
-    stream.getVideoTracks().forEach(function (track) { track.enabled = !cameraPaused; });
+    var unavailable = lost("video") || !!restoring.video;
+    cameraBtn.disabled = !!restoring.video;
+    cameraBtn.textContent = restoring.video ? (uk ? "Підключення…" : "Connecting…") :
+      unavailable ? (uk ? "Підключити камеру" : "Reconnect camera") :
+      cameraPaused ? T.resumeCamera : T.pauseCamera;
+    cameraBtn.dataset.paused = String(cameraPaused || unavailable);
+    stream.getVideoTracks().forEach(function (track) { track.enabled = !cameraPaused && !unavailable; });
     if (!cameraBtn.hidden && tiles[me]) {
-      tiles[me].querySelector("video").hidden = cameraPaused;
-      tiles[me].querySelector(".group-call-avatar").hidden = !cameraPaused;
+      tiles[me].querySelector("video").hidden = cameraPaused || unavailable;
+      tiles[me].querySelector(".group-call-avatar").hidden = !cameraPaused && !unavailable;
     }
   }
   cameraBtn.addEventListener("click", function () {
     if (!joined || cameraBtn.hidden) return;
+    if (lost("video")) return reconnect("video");
     cameraPaused = !cameraPaused;
     syncCamera();
   });
@@ -416,7 +488,6 @@
       if (mine.muted) localMute = true;
       syncMic();
       syncCamera();
-      muteBtn.disabled = moderatorMute || mutePending;
     }
     endBtn.hidden = !(joined && state.participants.some(function (p) {
       return p.username === me &&
@@ -551,6 +622,7 @@
     generation += 1;
     stateSeq += 1;
     root.removeAttribute("data-connected");
+    restoring = {};
     muteBtn.disabled = false;
     cameraBtn.hidden = true;
     mutePending = localMute = moderatorMute = cameraPaused = false;
@@ -613,6 +685,7 @@
       cancelBtn.hidden = true;
       say(uk ? "Підключення…" : "Connecting…");
       stream = s;
+      stream.getTracks().forEach(watchDevice);
       var path = roomId
         ? "/group-calls/" + roomId + "/join"
         : "/groups/" + encodeURIComponent(group) + "/channels/" +
@@ -647,6 +720,7 @@
   muteBtn.addEventListener("click", function () {
     if (!joined || muteBtn.disabled || moderatorMute) return;
     var current = generation;
+    if (lost("audio")) return reconnect("audio");
     var target = !localMute;
     var path = "/group-calls/" + roomId;
     mutePending = muteBtn.disabled = true;
