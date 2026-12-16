@@ -41,6 +41,13 @@ def check(port):
         expect(dialog.locator("button.btn-secondary")).to_be_focused()
         page.keyboard.press("Escape")
         expect(dress).to_be_focused()
+        status = page.locator('.basic3d-stage > [role="status"]').first
+        expect(status).to_be_visible()
+        assert status.evaluate("""node => {
+            const stage = node.parentElement.getBoundingClientRect();
+            const badge = node.getBoundingClientRect();
+            return badge.top > stage.top + stage.height / 2 && badge.bottom <= stage.bottom + 1;
+        }""")
         dress.click()
         retry.click()
         expect(dialog.locator('canvas[data-item3d-ready="1"]')).to_be_visible(timeout=20000)
