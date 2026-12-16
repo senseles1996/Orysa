@@ -98,6 +98,17 @@ def test_chat(port):
         assert page.evaluate("Object.values(sessionStorage).includes('Моя чернетка')")
         posts = []
         page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url == path else None)
+        # A successful connectivity probe should bypass a long retry delay once.
+        # Hold back automatic reachability events until the new message exists.
+        page.route(base + "/api/poll", lambda r: r.fulfill(status=503, json={}), times=1)
+        page.route(path + "/poll?*", lambda r: r.fulfill(status=503, json={}), times=1)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(page.locator(".chat-status")).to_contain_text("Відновлюємо")
+        assert b.post_json("/messages/lilia_demo", {"body": "Знову на зв’язку"})[0] == 201
+        page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
+        expect(page.get_by_text("Знову на зв’язку", exact=True)).to_be_visible(timeout=3000)
+        expect(text).to_have_value("Моя чернетка")
+        assert not posts
         page.reload()
         expect(text).to_have_value("Моя чернетка")
         page.route(path, lambda r: r.fulfill(status=503, json={"ok": False}), times=1)

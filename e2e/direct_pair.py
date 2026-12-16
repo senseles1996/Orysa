@@ -227,8 +227,25 @@ def check(port, expect_turn=False, *, relay=False):
                 page.evaluate("window.oldSDP = peerUnderTest.localDescription.sdp")
             receiver.evaluate('testState("failed")')
             check_restart()
+        # A stale status read on the old network must not hold the microphone
+        # open for the full read timeout after returning to the foreground.
+        caller.evaluate("""() => {
+          const original = window.fetch;
+          window.fetch = (url, options) => {
+            if (/^[/]calls[/][0-9]+$/.test(url) && !window.stalledStatus) {
+              window.stalledStatus = options.signal;
+              return new Promise((_, reject) => options.signal.addEventListener("abort",
+                () => reject(new DOMException("handoff", "AbortError"))));
+            }
+            return original(url, options);
+          };
+        }""")
+        caller.wait_for_function("!!window.stalledStatus", timeout=6000)
         with receiver.expect_response(lambda r: r.url.endswith("/end") and r.ok):
             receiver.locator("#call-hangup").click()
+        caller.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        assert caller.evaluate("stalledStatus.aborted")
+        expect(caller.locator("#call-hangup")).to_be_hidden(timeout=4000)
         for page in (receiver, caller):
             expect(page.locator("#call-hangup")).to_be_hidden(timeout=6000)
             assert page.evaluate("localMedia.getTracks().every(t => t.readyState === 'ended')")
