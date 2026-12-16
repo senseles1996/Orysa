@@ -6979,3 +6979,8 @@ html:has(.market-tabs) {
   scroll-behavior: auto;
   scroll-padding-block-start: calc(var(--topbar-h) + 5rem);
 }
+
+.item-cutout.cropping .item-viewer-frame { width:min(100%,39dvh); }
+.crop-preview { touch-action:none; cursor:grab; }
+.crop-preview:active { cursor:grabbing; }
+.crop-preview:focus-visible { outline:3px solid var(--iris); outline-offset:-4px; }
