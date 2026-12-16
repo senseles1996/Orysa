@@ -678,13 +678,15 @@
   function checkIncoming() {
     if (!ringing || busy) return;
     pauseIncoming();
+    // The other device may already have answered while this page was away.
+    accept.disabled = decline.disabled = true;
     if (document.hidden || !navigator.onLine) {
-      accept.disabled = decline.disabled = true;
       say(uk ? "Очікуємо на зв’язок…" : "Waiting for a connection…");
       // A phone may reconnect without firing online. Only probe while visible.
       if (!document.hidden) ringTimer = setTimeout(readIncoming, 2500);
       return;
     }
+    say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
     readIncoming();
   }
   function readIncoming() {

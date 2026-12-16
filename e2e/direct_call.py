@@ -164,6 +164,18 @@ def check(port):
         expect(accept).to_be_disabled()
         page.evaluate("releaseRead()")
         expect(accept).to_be_enabled()
+        # While a foreground refresh is pending, discard the stale invitation.
+        page.evaluate("""() => {
+          delete navigator.onLine;
+          document.dispatchEvent(new Event("visibilitychange"));
+        }""")
+        expect(accept).to_be_disabled()
+        expect(decline).to_be_disabled()
+        expect(page.locator("#call-status")).to_contain_text("Перевіряємо")
+        page.evaluate("releaseRead()")
+        expect(accept).to_be_enabled()
+        expect(decline).to_be_enabled()
+        assert page.evaluate("streams.length === 0")
         # A lost decline is still ringing. A lost acceptance has already been
         # committed. Neither action may be replayed or acquire local devices.
         page.evaluate("""() => {
@@ -186,11 +198,11 @@ def check(port):
         }""")
         decline.click()
         expect(accept).to_be_enabled()
-        assert page.evaluate("reads === 2 && actions.length === 1")
+        assert page.evaluate("reads === 3 && actions.length === 1")
         accept.click()
         expect(page.locator("#call-status")).to_contain_text("Не вдалося підтвердити")
         expect(accept).to_have_count(0)
-        assert page.evaluate("reads === 3 && actions.join() === '/calls/12/decline,/calls/12/accept'")
+        assert page.evaluate("reads === 4 && actions.join() === '/calls/12/decline,/calls/12/accept'")
         assert page.evaluate("streams.length === 0")
         page.goto(path + "?incoming=12&mode=audio")
         expect(page.locator("#call-status")).to_contain_text("Відео")
