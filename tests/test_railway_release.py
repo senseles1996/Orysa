@@ -26,7 +26,7 @@ class RailwayReleaseTest(TestCase):
         low = b'{"ok":true,"checks":{"disk":"ok"},"disk_free_mb":310}'
         request.side_effect = [Response(data) for data in [
             b'{"data":{"serviceInstanceRedeploy":true}}', healthy, low, version, b"old",
-            healthy, low, version, b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc", b"abc"]]
+            healthy, low, version, *([b"abc"] * len(release.CLIENT_FILES))]]
         with mock.patch("builtins.print") as log:
             release.main()
         warnings = [call.args[0] for call in log.call_args_list if call.args[0].startswith("::warning::")]
@@ -34,6 +34,21 @@ class RailwayReleaseTest(TestCase):
         self.assertIn("310 МБ", warnings[0])
         self.assertEqual(sleep.call_count, 2)
         self.assertEqual(request.call_args_list[0].args[0].full_url, release.API)
+
+    @mock.patch.dict(os.environ, {"GITHUB_SHA": "abc"})
+    @mock.patch.object(release, "urlopen")
+    @mock.patch.object(release.Path, "read_bytes", return_value=b"new")
+    def test_stale_showroom_blocks_release(self, read, request):
+        def public_file(url, timeout):
+            if url == release.BASE + "/static/showroom.js?release=abc":
+                return Response(b"old")
+            if "/static/" in url:
+                return Response(b"new")
+            return Response(b'{"ok":true,"commit":"abc","disk_free_mb":2048}')
+
+        request.side_effect = public_file
+        self.assertFalse(release.current())
+        request.assert_any_call(release.BASE + "/static/showroom.js?release=abc", timeout=10)
 
     @mock.patch.dict(os.environ, {"GITHUB_SHA": "abcdef0" + "1" * 33})
     @mock.patch.object(release, "urlopen")
