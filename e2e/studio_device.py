@@ -300,11 +300,40 @@ def fitting(port, model):
         expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
         draft = json.loads(avatar.get_attribute("data-avatar-config"))
         assert draft["top"] == "jacket" and draft["build"] == 1.07
+        photo = preview.get_by_role("button", name="Завантажити фото образу PNG")
+        def capture():
+            size = avatar.evaluate("el => [el.width, el.height]")
+            with page.expect_download(timeout=30000) as saved:
+                photo.click()
+            assert saved.value.suggested_filename == "orysa-look.png"
+            png = saved.value.path().read_bytes()
+            assert png[:8] == b"\x89PNG\r\n\x1a\n"
+            width, height = struct.unpack(">II", png[16:24])
+            assert width == 1080 and height <= 1920
+            assert abs(width / height - size[0] / size[1]) < .01
+            assert avatar.evaluate("el => [el.width, el.height]") == size
+            return png
+
+        expect(photo).to_be_in_viewport(ratio=.99)
+        # Recover after the browser fails to encode the first frame.
+        page.evaluate("""() => {
+          const encode = HTMLCanvasElement.prototype.toBlob;
+          HTMLCanvasElement.prototype.toBlob = function(callback, ...args) {
+            HTMLCanvasElement.prototype.toBlob = encode;
+            callback(null);
+          };
+        }""")
+        photo.click()
+        expect(preview.locator("[role=status]")).to_contain_text("Не вдалося зберегти")
+        expect(photo).to_be_enabled()
+        jacket_photo = capture()
+        expect(preview.locator("[role=status]")).to_contain_text("Образ не змінено")
         compare = preview.locator(".jacket-compare button")
         compare.first.click()
         expect(avatar).to_have_attribute("data-jacket-fit", "original")
         original_draft = json.loads(avatar.get_attribute("data-avatar-config"))
         assert original_draft["top"] == "tshirt" and original_draft["build"] == 1.07
+        assert capture() != jacket_photo
         compare.last.click()
         expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
         assert json.loads(avatar.get_attribute("data-avatar-config")) == draft

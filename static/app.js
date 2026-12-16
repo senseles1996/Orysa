@@ -434,6 +434,24 @@ document.querySelectorAll("form[data-confirm]").forEach((form) => {
     }
   });
 });
+function renderLookFrame({renderer, scene, camera}, ctx) {
+  const source = renderer.domElement;
+  const out = ctx.canvas;
+  if (renderer.getContext().isContextLost()) throw new Error("3D unavailable");
+  // Render the current camera and pose at photo resolution, then restore
+  // the drawing buffer before yielding control back to the editor.
+  const ratio = renderer.getPixelRatio();
+  const size = renderer.getSize({set: (width, height) => ({width, height})});
+  try {
+    renderer.setSize(out.width / ratio, out.height / ratio, false);
+    renderer.render(scene, camera);
+    ctx.drawImage(source, 0, 0, out.width, out.height);
+  } finally {
+    renderer.setSize(size.width, size.height, false);
+    renderer.render(scene, camera);
+  }
+}
+
 // Add the wardrobe draft before the standard submit guard and story picker bind.
 function prepareLookStory() {
   const poster = document.getElementById("avatar-poster");
@@ -472,12 +490,10 @@ function prepareLookStory() {
   poster.before(button);
   form.addEventListener("close", () => button.focus({preventScroll: true}), true);
   button.addEventListener("click", async () => {
-    const {renderer, scene, camera} = editorViewer;
+    const {camera} = editorViewer;
     button.disabled = true;
     label.textContent = uk ? "Готуємо…" : "Preparing…";
     try {
-      if (renderer.getContext().isContextLost()) throw new Error("3D unavailable");
-      const source = renderer.domElement;
       const out = document.createElement("canvas");
       out.width = 900;
       out.height = Math.round(out.width / camera.aspect);
@@ -488,18 +504,7 @@ function prepareLookStory() {
       glow.addColorStop(1, "#161026");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, out.width, out.height);
-      // Render the current camera and pose at photo resolution, then restore
-      // the drawing buffer before yielding control back to the editor.
-      const ratio = renderer.getPixelRatio();
-      const size = renderer.getSize({set: (width, height) => ({width, height})});
-      try {
-        renderer.setSize(out.width / ratio, out.height / ratio, false);
-        renderer.render(scene, camera);
-        ctx.drawImage(source, 0, 0, out.width, out.height);
-      } finally {
-        renderer.setSize(size.width, size.height, false);
-        renderer.render(scene, camera);
-      }
+      renderLookFrame(editorViewer, ctx);
       const blob = await new Promise(resolve => out.toBlob(resolve, "image/jpeg", .94));
       if (!blob) throw new Error("Empty image");
       const transfer = new DataTransfer();
@@ -1513,6 +1518,53 @@ function attachLookViewer(poster, name, uk) {
   trigger.addEventListener("click", () => openLook(trigger, name, uk, poster));
 }
 
+function addFittingPhoto(dialog, viewer, hint, uk) {
+  const note = hint.textContent;
+  const footer = document.createElement("footer");
+  footer.className = "jacket-actions";
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "btn btn-secondary";
+  save.textContent = uk ? "Фото ↓" : "Photo ↓";
+  save.setAttribute("aria-label", uk ? "Завантажити фото образу PNG" : "Download look photo as PNG");
+  footer.append(hint, save);
+  dialog.append(footer);
+  save.onclick = async () => {
+    if (save.disabled) return;
+    save.disabled = true;
+    const out = document.createElement("canvas");
+    try {
+      const aspect = viewer.camera.aspect;
+      out.width = Math.min(1080, Math.round(1920 * aspect));
+      out.height = Math.min(1920, Math.round(out.width / aspect));
+      const ctx = out.getContext("2d");
+      const x = out.width * .45, y = out.height * .45;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, Math.hypot(x, y) * 1.22);
+      glow.addColorStop(0, "#805db2");
+      glow.addColorStop(.65, "#312348");
+      glow.addColorStop(1, "#1a1327");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, out.width, out.height);
+      renderLookFrame(viewer, ctx);
+      const image = await new Promise(resolve => out.toBlob(resolve, "image/png"));
+      if (!dialog.open) return;
+      if (!image) throw new Error("Empty image");
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(image);
+      link.href = url;
+      link.download = "orysa-look.png";
+      try { link.click(); hint.textContent = note; }
+      finally { setTimeout(() => URL.revokeObjectURL(url), 30000); }
+    } catch {
+      if (dialog.open) hint.textContent = uk ? "Не вдалося зберегти фото" : "Could not save photo";
+    } finally {
+      out.width = out.height = 0;
+      save.disabled = false;
+    }
+  };
+  return save;
+}
+
 async function openLook(trigger, name, uk, poster, jacketSource, draft) {
   const dialog = document.createElement("dialog");
   dialog.className = "look-inspector";
@@ -1583,8 +1635,9 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
     hint.textContent = uk ? "Поверніть образ свайпом або стрілками ← →" : "Swipe or use ← → to rotate";
     canvas.setAttribute("aria-label", hint.textContent);
     if (jacketSource) {
-      const note = uk ? "Примірка · Ваш образ не змінено" : "Preview · Your saved look is unchanged";
+      const note = uk ? "Образ не змінено" : "Saved look unchanged";
       hint.textContent = note;
+      const savePhoto = addFittingPhoto(dialog, model, hint, uk);
       const choices = document.createElement("section");
       choices.className = "jacket-compare";
       choices.setAttribute("role", "group");
@@ -1595,8 +1648,9 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
         button.textContent = fit ? "TripoSR" : (uk ? "Мій образ" : "My look");
         button.setAttribute("aria-pressed", String(fit));
         button.onclick = async () => {
-          if (choices.hasAttribute("aria-busy") || button.getAttribute("aria-pressed") === "true") return;
+          if (savePhoto.disabled || choices.hasAttribute("aria-busy") || button.getAttribute("aria-pressed") === "true") return;
           choices.setAttribute("aria-busy", "true");
+          savePhoto.disabled = true;
           hint.textContent = uk ? "Змінюємо одяг…" : "Changing outfit…";
           try {
             await model.compareJacket(originalTop, fit);
@@ -1610,6 +1664,7 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
               "Could not switch outfits. Try again.";
           } finally {
             choices.removeAttribute("aria-busy");
+            savePhoto.disabled = false;
           }
         };
         choices.append(button);
