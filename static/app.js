@@ -4416,7 +4416,12 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   const chooseModel = document.createElement("button");
   chooseModel.type = "button";
   chooseModel.className = "btn btn-secondary";
-  chooseModel.onclick = () => glb.click();
+  // Keep one validated export in this page only. Release GPU resources on each switch.
+  let studioBytes = null;
+  chooseModel.onclick = () => {
+    if (studioBytes && !custom()) importModel(studioBytes);
+    else glb.click();
+  };
   const removeModel = document.createElement("button");
   removeModel.type = "button";
   removeModel.className = "btn btn-secondary";
@@ -4435,11 +4440,16 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     importId++;
     chooseModel.disabled = false;
     studioStatus.textContent = "";
-    renderer?.clearStudio();
+    renderer?.clearStudio?.();
     item.querySelector('option[value="studio"]')?.remove();
   }
   removeModel.onclick = () => {
-    selectModel(lastPreset);
+    studioBytes = null;
+    if (custom()) selectModel(lastPreset);
+    else {
+      releaseModel();
+      updateMode();
+    }
     chooseModel.focus({preventScroll:true});
   };
   item.addEventListener("input", () => {
@@ -4456,11 +4466,14 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       studioStatus.textContent = T.studioInvalid;
       return;
     }
+    await importModel(file.arrayBuffer());
+  };
+  async function importModel(source) {
     const id = ++importId;
     chooseModel.disabled = true;
     studioStatus.textContent = T.studioLoading;
     try {
-      const [bytes] = await Promise.all([file.arrayBuffer(), loadAvatarChunks()]);
+      const [bytes] = await Promise.all([source, loadAvatarChunks()]);
       if (id !== importId || !visible) return;
       renderer ||= window.OrysaAvatar3D.createTryOnRenderer();
       try { renderer.setStudio(bytes); }
@@ -4469,6 +4482,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         studioStatus.textContent = T.studioInvalid;
         return;
       }
+      studioBytes = bytes;
       if (!custom()) item.add(new Option(T.studioOpen, "studio"));
       split.value = 100;
       selectModel("studio");
@@ -4478,10 +4492,12 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     } finally {
       if (id === importId) chooseModel.disabled = false;
     }
-  };
+  }
   function updateMode() {
-    chooseModel.textContent = custom() ? T.studioReplace : (uk ? "+ Моя річ GLB" : "+ My GLB item");
-    removeModel.hidden = !custom();
+    chooseModel.textContent = custom() ? T.studioReplace : studioBytes
+      ? (uk ? "Повернути мою річ" : "Restore my item")
+      : (uk ? "+ Моя річ GLB" : "+ My GLB item");
+    removeModel.hidden = !studioBytes;
     color.parentElement.hidden = custom();
     if (selectedName.textContent !== item.selectedOptions[0].text) {
       selectedName.textContent = item.selectedOptions[0].text;
@@ -4884,6 +4900,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   clear.addEventListener("click", () => release());
   window.addEventListener("pagehide", () => {
     visible = false;
+    studioBytes = null;
     if (!custom()) releaseModel();
     stopRenderer();
     release();
