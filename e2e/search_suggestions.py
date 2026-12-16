@@ -35,6 +35,40 @@ def check_search(port):
         page.goto(url + "/search")
         field = page.locator("[data-search-suggest]")
         matches = page.locator(".search-matches")
+        explore = page.locator(".search-explore")
+        pieces = explore.locator(".search-pieces a")
+        expect(pieces).to_have_count(4)
+        for w, h in ((320, 568), (390, 844), (768, 960)):
+            page.set_viewport_size({"width": w, "height": h})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert explore.locator("a").evaluate_all("""links=>links.every(a=>{
+                const r=a.getBoundingClientRect();
+                return r.height>=44 && r.width>=44 && a.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+            })""")
+        for path in ("/trending", "/people", "/groups"):
+            with page.expect_navigation() as response:
+                explore.locator(f'a[href="{path}"]').tap()
+            assert response.value.ok and page.url == url + path
+            page.go_back()
+        for i, key in enumerate(("hoodie", "shirt", "jeans", "sneakers")):
+            pieces.nth(i).tap()
+            page.wait_for_url(url + f"/search?q={key}&tab=style&piece={key}")
+            expect(page.locator('.feed-tabs [aria-current]')).to_have_text("Стиль")
+            page.go_back()
+        page.set_viewport_size({"width": 320, "height": 640})
+        page.goto(url + "/search?q=unknown-query-654")
+        retry = page.locator(".search-no-results button")
+        retry.tap()
+        expect(field).to_be_focused()
+        assert field.evaluate("f=>f.selectionStart===0 && f.selectionEnd===f.value.length")
+        page.keyboard.type("lin")
+        expect(matches).to_be_visible()
+        expect(explore).to_be_hidden()
+        expect(retry).to_be_hidden()
+        field.fill("")
+        expect(explore).to_be_visible()
+        expect(matches).to_be_hidden()
+        page.goto(url + "/search")
         field.fill("line")
         links = matches.locator("a")
         expect(links).to_have_count(4)
