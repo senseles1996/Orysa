@@ -28,7 +28,8 @@ def test_chat(port):
     for i in range(12):
         assert b.post_json("/messages/lilia_demo", {"body": f"Кадр {i+1}"})[0] == 201
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl",
+            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         page = browser.new_page(viewport={"width": 390, "height": 780}, locale="uk-UA",
                                 has_touch=True, reduced_motion="reduce", service_workers="block")
         page.set_default_timeout(15000)
@@ -178,6 +179,43 @@ def test_chat(port):
                       const r = el.getBoundingClientRect();
                       return r.left >= 0 && r.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1;
                     })"""), width
+            expect(phone).to_be_in_viewport(ratio=.99)
+        page.locator(".chat-more").click()
+        expect(page.locator(".chat-search")).to_be_visible()
+        expect(page.locator('.chat-sheet a[href$="#block"]')).to_be_visible()
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width":320, "height":640})
+        page.evaluate("""() => {
+            const d = navigator.mediaDevices, get = d.getUserMedia.bind(d);
+            window.captures = [];
+            d.getUserMedia = async opts => {
+                const stream = await get(opts);
+                captures.push(stream);
+                return stream;
+            };
+        }""")
+        audio = page.locator(".chat-audio")
+        sheet = page.locator(".chat-sheet:has(.voice-form)")
+        record = sheet.locator("#voice-record")
+        submit = sheet.locator('[type="submit"]')
+        audio.click()
+        expect(submit).to_be_hidden()
+        record.click()
+        expect(record).to_contain_text("Зупинити")
+        sheet.locator(".sheet-head button").click()
+        page.wait_for_function("captures[0].getTracks().every(t => t.readyState === 'ended')")
+        audio.click()
+        expect(submit).to_be_hidden()
+        record.click()
+        expect(record).to_contain_text("Зупинити")
+        page.wait_for_timeout(1300)
+        record.click()
+        expect(sheet.locator("audio")).to_be_visible()
+        expect(submit).to_be_visible()
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/voice"), timeout=6000) as sent:
+            submit.click()
+        assert sent.value.status == 303, sent.value.status
+        expect(page.locator(".mine audio")).to_be_visible()
         assert not errors, errors
         browser.close()
 

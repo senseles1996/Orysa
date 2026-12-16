@@ -222,7 +222,7 @@ async function guarded(button, fn) {
 /* Коментарі без перезавантаження: жива поява, текст лише textContent. */
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("submit", (event) => {
   const form = event.target.closest(".comment-form");
-  if (!form || event.defaultPrevented || form.action?.includes("/live/") || form.classList?.contains("message-form") || !window.fetch) return;
+  if (!form || event.defaultPrevented || form.action?.includes("/live/") || form.classList?.contains("message-form") || form.classList?.contains("voice-form") || !window.fetch) return;
   event.preventDefault();
   const input = form.querySelector('input[name="body"]');
   const button = form.querySelector('button[type="submit"]');
@@ -3321,7 +3321,25 @@ if ("serviceWorker" in navigator) {
   var form = button.closest("form");
   var fileInput = form.querySelector('input[type="file"][name="voice"]');
   var secondsInput = document.getElementById("voice-seconds");
-  var recorder = null;
+  var recorder = null, attempt = 0;
+  var initial = button.textContent.trim();
+  function resetRecording() {
+    attempt++;
+    clearTimeout(maxTimer);
+    if (recorder) {
+      if (recorder.state === "recording") recorder.stop();
+      recorder.stream.getTracks().forEach(function (track) { track.stop(); });
+    }
+    recorder = null;
+    starting = stopping = false;
+    chunks = [];
+    button.textContent = initial;
+  }
+  form.addEventListener("cancelrecording", resetRecording);
+  fileInput.addEventListener("change", function () {
+    resetRecording();
+    secondsInput.value = "0";
+  });
   var starting = false;
   var stopping = false;
   var maxTimer = null;
@@ -3334,15 +3352,26 @@ if ("serviceWorker" in navigator) {
       return;
     }
     if (starting || stopping) return; // другий дотик — не другий мікрофон
+    var mine = ++attempt;
     starting = true;
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (mine !== attempt) {
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        return;
+      }
       starting = false;
+      fileInput.value = "";
+      fileInput.dispatchEvent(new Event("recordstart"));
       chunks = [];
-      var rec = new MediaRecorder(stream);
+      var rec;
+      try { rec = new MediaRecorder(stream); }
+      catch (error) { stream.getTracks().forEach(function (track) { track.stop(); }); throw error; }
       recorder = rec;
       startedAt = Date.now();
-      rec.ondataavailable = function (event) { chunks.push(event.data); };
+      rec.ondataavailable = function (event) { if (mine === attempt) chunks.push(event.data); };
       rec.onerror = function () {
+        if (mine !== attempt) return;
+        attempt++;
         clearTimeout(maxTimer); maxTimer = null;
         stream.getTracks().forEach(function (track) { track.stop(); });
         if (recorder === rec) recorder = null;
@@ -3350,6 +3379,7 @@ if ("serviceWorker" in navigator) {
         button.textContent = T.voiceNoMic;
       };
       rec.onstop = function () {
+        if (mine !== attempt) return;
         clearTimeout(maxTimer); maxTimer = null;
         stream.getTracks().forEach(function (track) { track.stop(); });
         var blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
@@ -3362,6 +3392,7 @@ if ("serviceWorker" in navigator) {
         if (secondsInput) {
           secondsInput.value = String(Math.round((Date.now() - startedAt) / 1000));
         }
+        fileInput.dispatchEvent(new Event("recordready"));
         button.textContent = T.voiceRecorded;
         if (recorder === rec) recorder = null;
         stopping = false;
@@ -3374,17 +3405,13 @@ if ("serviceWorker" in navigator) {
       }, 120000);
       button.textContent = T.voiceStop;
     }).catch(function () {
-      starting = false;
+      if (mine !== attempt) return;
+      resetRecording();
       button.textContent = T.voiceNoMic;
     });
   });
   // Закриття/перехід зі сторінки не лишає мікрофон увімкненим.
-  window.addEventListener("pagehide", function () {
-    if (recorder && recorder.state === "recording") {
-      stopping = true;
-      recorder.stop();
-    }
-  });
+  window.addEventListener("pagehide", resetRecording);
 })();
 
 // Edition IDs aren't exposed by search. Only navigate within visible primary
@@ -5268,6 +5295,87 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   call.setAttribute("aria-label", call.title);
   call.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h4l2 5-3 2c1 3 4 6 7 7l2-3 5 2v4q0 2-3 1C10 20 4 14 3 6q-1-3 1-3Z"/></svg>';
   head.append(call);
+  const back = document.querySelector('.back-link a[href="/messages"]');
+  const search = document.querySelector(".chat-search");
+  const voice = document.querySelector(".voice-form");
+  const block = head.querySelector('a[href$="#block"]');
+  if (!window.HTMLDialogElement || !reply || !back || !voice || !search) return;
+  document.body.classList.add("direct-chat");
+  back.setAttribute("aria-label", back.textContent.trim());
+  back.className = "chat-icon chat-back";
+  back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>';
+  const wrapper = back.parentElement;
+  head.prepend(back);
+  wrapper.remove();
+  function panel(title, kind) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "broadcast-sheet chat-sheet";
+    dialog.setAttribute("aria-label", title);
+    const row = document.createElement("div");
+    row.className = "sheet-head";
+    const label = document.createElement("h2");
+    label.textContent = title;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "broadcast-icon";
+    close.setAttribute("aria-label", uk ? "Закрити" : "Close");
+    close.textContent = "×";
+    close.addEventListener("click", () => dialog.close());
+    row.append(label, close);
+    dialog.append(row);
+    document.body.append(dialog);
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "chat-icon " + kind;
+    trigger.setAttribute("aria-label", title);
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.addEventListener("click", () => dialog.showModal());
+    return {dialog, trigger};
+  }
+  const more = panel(uk ? "Дії в чаті" : "Chat options", "chat-more");
+  more.trigger.textContent = "•••";
+  head.append(more.trigger);
+  if (!new URLSearchParams(location.search).get("q")) more.dialog.append(search);
+  if (block) more.dialog.append(block);
+  const audio = panel(T.voiceNote, "chat-audio");
+  const record = voice.querySelector("#voice-record");
+  const file = voice.querySelector('input[type="file"]');
+  const submit = voice.querySelector('[type="submit"]');
+  const pick = file.closest("label");
+  audio.trigger.append(record.querySelector("svg").cloneNode(true));
+  reply.before(audio.trigger);
+  audio.dialog.append(voice);
+  record.hidden = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
+  pick.tabIndex = 0;
+  pick.setAttribute("role", "button");
+  pick.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); file.click(); }
+  });
+  const player = document.createElement("audio");
+  player.controls = true;
+  player.setAttribute("aria-label", T.voiceNote);
+  submit.before(player);
+  function showAudio() {
+    if (player.src) URL.revokeObjectURL(player.src);
+    player.removeAttribute("src");
+    const selected = file.files[0];
+    player.hidden = submit.hidden = !selected;
+    if (selected) player.src = URL.createObjectURL(selected);
+    else player.load();
+  }
+  showAudio();
+  file.addEventListener("change", showAudio);
+  file.addEventListener("recordstart", showAudio);
+  file.addEventListener("recordready", showAudio);
+  audio.dialog.addEventListener("close", () => {
+    voice.dispatchEvent(new Event("cancelrecording"));
+    voice.reset();
+    showAudio();
+  });
+  const send = reply.form.querySelector("button[type=submit]");
+  send.setAttribute("aria-label", send.textContent.trim());
+  send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>';
+
 })();
 
 /* Direct messages. A filtered or historical page must keep its original rows. */
