@@ -76,6 +76,44 @@ def check(port, *, relay=False):
             if relay:
                 assert_relay(page, 2)
         first, second, third = pages
+        # Only the last participant reports one failed link. Keep the other
+        # link and both remote browsers' connection state untouched.
+        for page in pages:
+            page.evaluate("""() => {
+              window.ufrag = pc => pc.currentLocalDescription.sdp.match(/a=ice-ufrag:([^\\r\\n]+)/)[1];
+              window.initial = current().map(ufrag);
+              window.microphones = current().map(pc => pc.getSenders()[0].track);
+              window.simulate = (pc, state) => {
+                Object.defineProperty(pc, 'connectionState', {configurable:true, value:state});
+                pc.onconnectionstatechange();
+              };
+            }""")
+        third.context.set_offline(True)
+        try:
+            third.evaluate("simulate(current()[0], 'failed')")
+            expect(third.locator(".group-call-recovery:visible")).to_have_count(1)
+            third.wait_for_timeout(3400)
+            assert third.evaluate("current().every((pc,i) => ufrag(pc) === initial[i])")
+        finally:
+            third.context.set_offline(False)
+        third.wait_for_function("""() => current()[0].signalingState === 'stable' &&
+            ufrag(current()[0]) !== initial[0]""", timeout=22000)
+        third.evaluate("simulate(current()[0], 'connected')")
+        expect(third.locator(".group-call-recovery:visible")).to_have_count(0)
+        changed = []
+        for page in pages:
+            assert page.evaluate("""allPeers.length === 2 && current().length === 2 &&
+                current().every((pc,i) => pc.getSenders()[0].track === microphones[i] &&
+                  microphones[i].readyState === 'live')""")
+            changed.append(page.evaluate("current().filter((pc,i) => ufrag(pc) !== initial[i]).length"))
+            expect(page.locator(".group-call-tile")).to_have_count(3)
+            if strict:
+                before = page.evaluate("Promise.all(current().map(received))")
+                page.wait_for_function("""async old => (await Promise.all(current().map(received)))
+                    .every((n,i) => n > old[i])""", arg=before, timeout=15000)
+            if relay:
+                assert_relay(page, 2)
+        assert changed[2] == 1 and sorted(changed[:2]) == [0, 1], changed
         first.wait_for_function("() => !!window.stale")
         third.locator("#group-call-leave").click()
         third.wait_for_function("() => current().length === 0")

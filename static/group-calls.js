@@ -27,7 +27,7 @@
   var peers = Object.create(null), tiles = Object.create(null), stateTimer = null, signalTimer = null;
   var joined = false, joining = false;
   var members = new Map(), deferredSignals = [];
-  var negotiation = new WeakMap();
+  var negotiation = new WeakMap(), recovery = new WeakMap();
   var pendingIce = Object.create(null), generation = 0, stateSeq = 0;
   var disconnectTimers = Object.create(null);
   var qualityTimer = null;
@@ -167,6 +167,7 @@
       '<video autoplay playsinline></video>' +
       '<div class="group-call-meta"><strong></strong>' +
       '<span class="muted"></span>' +
+      '<span class="group-call-recovery" role="status" hidden></span>' +
       '<details class="muted group-call-quality" hidden></details></div>' +
       '<button type="button" class="btn btn-secondary group-call-pip" ' +
       'hidden></button>' +
@@ -191,7 +192,7 @@
     }
     delete tiles[username];
   }
-  function closePeer(username) {
+  function closePeer(username, keepTile) {
     clearTimeout(disconnectTimers[username]);
     delete disconnectTimers[username];
     window.orysaCallStats?.reset(tiles[username]?.querySelector(".group-call-quality"));
@@ -199,7 +200,7 @@
     delete peers[username];
     if (previous) previous.close();
     delete pendingIce[username];
-    removeTile(username);
+    if (keepTile !== true) removeTile(username);
   }
   function flushIce(username) {
     var pc = peers[username];
@@ -235,34 +236,71 @@
       }
     };
     pc.onconnectionstatechange = function () {
-      if (peers[person.username] !== pc) return;
-      if (pc.connectionState === "connected") {
-        clearTimeout(disconnectTimers[person.username]);
-        delete disconnectTimers[person.username];
-      } else if (pc.connectionState === "disconnected") {
-        window.orysaCallStats?.reset(tiles[person.username]?.querySelector(".group-call-quality"));
-        // Короткий провал мережі учасника — 6 с на відновлення,
-        // плитка не зникає від кожного моргання Wi-Fi.
-        clearTimeout(disconnectTimers[person.username]);
-        disconnectTimers[person.username] = setTimeout(function () {
-          if (peers[person.username] === pc &&
-              pc.connectionState !== "connected") closePeer(person.username);
-        }, 6000);
-      } else if (pc.connectionState === "failed" ||
-                 pc.connectionState === "closed") closePeer(person.username);
+      var name = person.username;
+      if (peers[name] !== pc) return;
+      var badge = tiles[name]?.querySelector(".group-call-recovery");
+      var state = pc.connectionState;
+      if (state === "closed") return closePeer(name);
+      if (state === "connected") {
+        clearTimeout(disconnectTimers[name]);
+        delete disconnectTimers[name];
+        recovery.delete(pc);
+        if (badge) badge.hidden = true;
+        return;
+      }
+      if (state !== "disconnected" && state !== "failed") return;
+      window.orysaCallStats?.reset(tiles[name]?.querySelector(".group-call-quality"));
+      if (recovery.has(pc)) return;
+      // Leave short interruptions alone. Either side may be the only one
+      // reporting failure, so the answerer can also initiate recovery.
+      clearTimeout(disconnectTimers[name]);
+      disconnectTimers[person.username] = setTimeout(function () {
+        delete disconnectTimers[name];
+        if (peers[name] === pc && pc.connectionState !== "connected") {
+          if (badge) {
+            badge.textContent = uk ? "Відновлюємо зв’язок…" : "Reconnecting…";
+            badge.hidden = false;
+          }
+          recovery.set(pc, {person:person, due:Date.now() + (members.get(me) < person.id ? 0 : 2500)});
+        }
+      }, state === "failed" ? 0 : 6000);
     };
     return pc;
   }
-  function offerTo(person) {
+  function serialize(pc, work) {
+    var previous = negotiation.get(pc) || Promise.resolve();
+    negotiation.set(pc, previous.then(work).catch(function () {}));
+  }
+  function offerTo(person, attempt) {
+    var name = person.username;
     var pc = peerFor(person);
-    if (pc.signalingState !== "stable") return;
-    pc.createOffer()
-      .then(function (offer) {
-        if (peers[person.username] === pc) return pc.setLocalDescription(offer);
-      })
-      .then(function () {
-        if (peers[person.username] === pc) signal(person.id, "offer", pc.localDescription.toJSON());
-      }).catch(function () {});
+    serialize(pc, async function () {
+      function current() {
+        return peers[name] === pc && (!attempt || recovery.get(pc) === attempt);
+      }
+      if (!current() || pc.signalingState !== "stable" || attempt?.sent) return;
+      var offer = await pc.createOffer(attempt ? {iceRestart:true} : {});
+      if (!current()) return;
+      await pc.setLocalDescription(offer);
+      if (peers[name] !== pc) return;
+      if (attempt) attempt.sent = true;
+      signal(person.id, "offer", pc.localDescription.toJSON());
+    });
+  }
+  // A successful signalling poll confirms reachability. Don't spend the retry
+  // or tear down the media while the device is offline.
+  function recoverPeers() {
+    Object.keys(peers).forEach(function (name) {
+      var pc = peers[name], attempt = recovery.get(pc);
+      if (!attempt || members.get(name) !== attempt.person.id || Date.now() < attempt.due) return;
+      if (!attempt.deadline) attempt.deadline = Date.now() + 20000;
+      if (Date.now() >= attempt.deadline) {
+        // An unanswered offer may leave signalling stuck in have-local-offer.
+        // Rebuild just this link, even if we originally answered the call.
+        closePeer(name, true);
+        offerTo(attempt.person);
+      } else if (!attempt.sent) offerTo(attempt.person, attempt);
+    });
   }
   function showParticipant(tile, person) {
     var video = tile.querySelector("video");
@@ -520,11 +558,15 @@
     var pc = peers[s.from];
     if (!pc || members.get(s.from) !== s.from_id || s.group_call_id !== roomId) return;
     // Serialize descriptions and candidates for this connection only.
-    var previous = negotiation.get(pc) || Promise.resolve();
-    negotiation.set(pc, previous.then(async function () {
+    serialize(pc, async function () {
       if (peers[s.from] !== pc) return;
       if (s.kind === "offer") {
+        // On glare the lower ID keeps its offer. The other side rolls back
+        // implicitly in setRemoteDescription.
+        if (pc.signalingState === "have-local-offer" && members.get(me) < s.from_id) return;
         await pc.setRemoteDescription(s.payload);
+        var attempt = recovery.get(pc);
+        if (attempt) attempt.sent = true;
         if (peers[s.from] !== pc) return;
         flushIce(s.from);
         var answer = await pc.createAnswer();
@@ -535,13 +577,15 @@
         await pc.setRemoteDescription(s.payload);
         if (peers[s.from] === pc) flushIce(s.from);
       } else if (s.kind === "ice") {
-        if (pc.remoteDescription) await pc.addIceCandidate(s.payload);
-        else {
+        var desc = pc.remoteDescription, fragment = s.payload?.usernameFragment;
+        if (desc && (!fragment || desc.sdp.includes("a=ice-ufrag:" + fragment + "\r\n"))) {
+          await pc.addIceCandidate(s.payload);
+        } else {
           var early = pendingIce[s.from] || (pendingIce[s.from] = []);
           if (early.length < 64) early.push(s.payload);
         }
       }
-    }).catch(function () {}));
+    });
   }
   function pollSignals() {
     if (!roomId || !joined) return Promise.resolve();
@@ -555,6 +599,7 @@
           if (members.has(s.from) && peers[s.from]) queueSignal(s);
           else if (deferredSignals.length < 100) deferredSignals.push(s);
         });
+        recoverPeers();
       }).catch(function () {
         if (mine === generation) signalDelay = Math.min(8000, signalDelay * 2);
       });
