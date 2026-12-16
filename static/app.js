@@ -2350,7 +2350,8 @@ function setupWardrobe(wardrobe) {
     shoe_color: "shoes", accessory_color: "accessory" };
   for (const group of controls.querySelectorAll(".wardrobe-group")) {
     const field = group.querySelector("[data-avatar-field]")?.dataset.avatarField;
-    const key = pairs[field] || field || group.querySelector("input[id]")?.id || group;
+    const base = pairs[field] || field;
+    const key = ["top", "bottoms", "shoes"].includes(base) ? base : "more";
     if (!sections.has(key)) sections.set(key, []);
     sections.get(key).push(group);
   }
@@ -2369,10 +2370,13 @@ function setupWardrobe(wardrobe) {
       try { sessionStorage.setItem(lastCategory, key); } catch {}
     }
   };
-  for (const [key, fields] of sections) {
+  const tabOrder = ["top", "bottoms", "shoes", "more"];
+  for (const [key, fields] of [...sections].sort((x, y) => tabOrder.indexOf(x[0]) - tabOrder.indexOf(y[0]))) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = fields[0].querySelector("legend").textContent;
+    const uk = document.documentElement.lang === "uk";
+    button.textContent = ({ top: uk ? "Верх" : "Top", bottoms: uk ? "Низ" : "Bottoms",
+      shoes: uk ? "Взуття" : "Shoes", more: uk ? "Ще" : "More" })[key];
     buttons.set(key, button);
     button.addEventListener("click", () => activate(key));
     if (key === "top") picker.prepend(button);

@@ -48,7 +48,7 @@ def check_controls():
             window.finish = () => resolve(new Response('{}'));
           });
         }""")
-        assert page.locator(".wardrobe-picker button").count() == 3
+        assert page.locator(".wardrobe-picker button").count() == 2
         picker = page.locator(".wardrobe-picker")
         picker.locator("button").first.focus()
         page.keyboard.press("End")
@@ -62,10 +62,10 @@ def check_controls():
         assert page.locator("[data-avatar-field=top_color]").is_visible()
         page.evaluate("document.documentElement.dir='ltr'")
         assert page.locator(".wardrobe-exports #avatar-poster").is_visible()
-        page.get_by_role("button", name="Статура").click()
+        page.get_by_role("button", name="Ще").click()
         assert page.locator("#avatar-build").is_visible()
         assert page.locator("[data-avatar-field=top_color]").is_hidden()
-        page.get_by_role("button", name="Верхній одяг").click()
+        page.get_by_role("button", name="Верх").click()
         assert page.locator("[data-avatar-field=top_color]").is_visible()
         page.get_by_text("Худі").click()
         page.locator("#avatar-save").click()
