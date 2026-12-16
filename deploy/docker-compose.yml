@@ -8,6 +8,8 @@ services:
       HOST: 0.0.0.0
       PORT: "8000"
       WORKERS: "2"
+      TURN_URL: ${TURN_URL:-}
+      TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:-}
       DATABASE_PATH: /data/social.db
       UPLOAD_DIR: /data/uploads
       COOKIE_SECURE: "1"

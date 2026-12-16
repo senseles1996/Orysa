@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
 
 
-def check(port):
+def check(port, expect_turn=False):
     base = f"http://127.0.0.1:{port}"
     alice, bob = register(port, "alice_test"), register(port, "bob_test")
     for user, name in [(alice, "bob_test"), (bob, "alice_test")]:
@@ -32,9 +32,10 @@ def check(port):
               Object.defineProperty(navigator, "connection", {value:{saveData:true}});
               const Peer = window.RTCPeerConnection;
               window.RTCPeerConnection = class extends Peer {
-                constructor() {
+                constructor(config) {
                   // Host candidates only. No external STUN/TURN connections.
                   super({iceServers: []});
+                  window.suppliedIce = config.iceServers;
                   window.peerUnderTest = this;
                 }
               };
@@ -118,6 +119,10 @@ def check(port):
                     break
                 page.wait_for_timeout(150)
             assert page.evaluate("peerUnderTest.remoteDescription !== null")
+            assert page.evaluate("suppliedIce.length") == (2 if expect_turn else 1)
+            if expect_turn:
+                assert page.evaluate("""suppliedIce[1].urls[0] === 'turn:relay.invalid:3478' &&
+                    !!suppliedIce[1].credential && !!suppliedIce[1].username""")
             assert page.evaluate("localMedia.getVideoTracks().length === 0")
             assert page.evaluate("""() => peerUnderTest.connectionState === 'connected' ||
                 !document.querySelector('#call-status').textContent.includes("На зв'язку")""")

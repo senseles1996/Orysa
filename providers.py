@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 
 def _env(name: str) -> str:
@@ -25,13 +26,34 @@ def video_provider() -> dict:
             "ready": bunny and r2}
 
 
+def turn_config() -> tuple[list[str], bytes] | None:
+    """Accept a bounded list of coturn host URLs, never embedded credentials."""
+    urls = [url.strip() for url in _env("TURN_URL").split(",")]
+    secret = _env("TURN_SHARED_SECRET").encode("utf-8")
+    if len(secret) < 32 or len(urls) > 4:
+        return None
+    for url in urls:
+        match = re.fullmatch(
+            r"(turns?):([A-Za-z0-9.-]{1,253})(?::([0-9]{1,5}))?"
+            r"(?:[?]transport=(tcp|udp))?", url)
+        if not match:
+            return None
+        scheme, host, port, transport = match.groups()
+        if (any(not part or len(part) > 63 or part.startswith("-") or part.endswith("-")
+                for part in host.split("."))
+                or (port and not 1 <= int(port) <= 65535)
+                or (scheme == "turns" and transport == "udp")):
+            return None
+    return urls, secret
+
+
 def live_provider() -> dict:
     """LiveKit SFU для групових дзвінків/ефірів; mesh — фолбек."""
     ready = bool(_env("LIVEKIT_URL") and _env("LIVEKIT_API_KEY")
                  and _env("LIVEKIT_API_SECRET"))
     return {"transport": "livekit" if ready else "mesh",
             "ready": ready,
-            "turn": bool(_env("TURN_URL"))}
+            "turn": turn_config() is not None}
 
 
 def database_provider() -> dict:

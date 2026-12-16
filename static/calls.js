@@ -321,10 +321,9 @@
       reconnect:"Reconnect camera", lost:"Camera unavailable.", restored:"Camera reconnected."
     })
   };
-  function peer() {
-    pc = new RTCPeerConnection({
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
-    });
+  function peer(turn) {
+    pc = window.orysaCallPeer ? window.orysaCallPeer(turn) :
+      new RTCPeerConnection({iceServers: [{ urls: "stun:stun.l.google.com:19302" }]});
     stream.getTracks().forEach(function (track) { devices[track.kind](pc.addTrack(track, stream)); });
     pc.ontrack = function (event) {
       var remote = document.getElementById("call-remote");
@@ -526,7 +525,7 @@
     }, 1500);
   }
 
-  function begin(isCaller) {
+  function begin(isCaller, turn) {
     var mine = generation;
     if (hangup) {
       hangup.hidden = false;
@@ -548,7 +547,7 @@
         local.srcObject = s;
         card.setAttribute("data-local-video", "");
       }
-      peer();
+      peer(turn);
       if (hangup) hangup.hidden = false;
       startPolling();
       if (isCaller) say(T.calling);
@@ -575,7 +574,7 @@
           if (mine !== generation) { // скасували, поки сервер створював
             return api("/calls/" + data.id + "/end", {}).catch(function () {});
           }
-          callId = data.id; return begin(true);
+          callId = data.id; return begin(true, data.turn);
         })
         .catch(function (err) {
           if (mine !== generation) return;
@@ -604,10 +603,10 @@
       generation += 1;
       var mine = generation;
       api("/calls/" + callId + "/accept", {})
-        .then(function () {
+        .then(function (data) {
           if (mine !== generation) return;
           card.removeAttribute("data-incoming");
-          accept.remove(); decline.remove(); return begin(false);
+          accept.remove(); decline.remove(); return begin(false, data.turn);
         })
         .catch(function (err) {
           if (mine !== generation) return;

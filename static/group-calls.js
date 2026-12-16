@@ -23,6 +23,7 @@
   var endBtn = document.getElementById("group-call-end");
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
   var stream = null, mode = "audio", me = null;
+  var turn = null;
   var peers = {}, tiles = {}, stateTimer = null, signalTimer = null;
   var joined = false, joining = false, applyingRemote = {};
   var pendingIce = {}, generation = 0, stateSeq = 0;
@@ -230,9 +231,8 @@
   }
   function peerFor(person) {
     if (peers[person.username]) return peers[person.username];
-    var pc = new RTCPeerConnection({
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
-    });
+    var pc = window.orysaCallPeer ? window.orysaCallPeer(turn) :
+      new RTCPeerConnection({iceServers: [{ urls: "stun:stun.l.google.com:19302" }]});
     peers[person.username] = pc;
     if (stream) {
       stream.getTracks().forEach(function (track) {
@@ -616,6 +616,7 @@
   }
   var leavePending = false;
   function cleanup(notify) {
+    turn = null;
     if (endSheet.open) endSheet.close();
     endBtn.disabled = false;
     resetJoin();
@@ -697,6 +698,7 @@
       root.removeAttribute("data-joining");
       root.dataset.connected = "true";
       roomId = data.room.id;
+      turn = data.turn || null;
       joined = true;
       muteBtn.hidden = false;
       leaveBtn.hidden = false;
