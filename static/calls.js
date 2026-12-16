@@ -11,7 +11,7 @@
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
   var pc = null, stream = null, callId = null, mode = "audio";
   var pollTimer = null, waitTimer = null, busy = false, generation = 0;
-  var disconnectTimer = null;
+  var disconnectTimer = null, connectTimer = null;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
   var minimized = false;
   var pollInFlight = false, pendingIce = [];
@@ -346,6 +346,7 @@
     pc.onconnectionstatechange = function () {
       if (pc.connectionState === "connected") {
         clearTimeout(disconnectTimer); disconnectTimer = null;
+        clearTimeout(connectTimer); connectTimer = null;
         say(T.connected);
         startQuality();
       } else if (pc.connectionState === "disconnected") {
@@ -356,22 +357,32 @@
         var mine = generation;
         disconnectTimer = setTimeout(function () {
           if (mine === generation && pc &&
-              pc.connectionState !== "connected") endCall(false);
+              pc.connectionState !== "connected") endCall(true);
         }, 6000);
       } else if (pc.connectionState === "failed" ||
                  pc.connectionState === "closed") {
-        endCall(false);
+        endCall(true);
+        say(T.failed);
       }
     };
     return pc;
+  }
+  // A stalled read must not block subsequent signalling or remote hangups.
+  function readCall(url, handle) {
+    var request = new AbortController();
+    var timer = setTimeout(function () { request.abort(); }, 8000);
+    return fetch(url, {headers: {"Accept": "application/json"}, cache:"no-store", signal:request.signal})
+      .then(handle).finally(function () { clearTimeout(timer); });
   }
   function pollSignals() {
     // Повільна мережа не має складати паралельні полінги один на одного.
     if (pollInFlight || !pc || pc.connectionState === "connected") return;
     pollInFlight = true;
     var mine = generation;
-    fetch("/calls/signal", { headers: { "Accept": "application/json" } })
-      .then(function (r) { return r.json(); })
+    readCall("/calls/signal", function (r) {
+      if (!r.ok) throw new Error(T.error);
+      return r.json();
+    })
       .then(function (data) {
         if (mine !== generation || !pc) return;
         (data.signals || []).forEach(function (s) {
@@ -401,13 +412,15 @@
           }
         });
       }).catch(function () {})
-      .then(function () { pollInFlight = false; });
+      .then(function () { if (mine === generation) pollInFlight = false; });
   }
   function startPolling() {
     pollTimer = setInterval(pollSignals, 1500);
     pollSignals();
   }
   function endCall(notify) {
+    clearTimeout(connectTimer); connectTimer = null;
+    pollInFlight = false;
     generation += 1; // застарілі async-відповіді більше не діють
     if (pollTimer) clearInterval(pollTimer);
     if (waitTimer) clearInterval(waitTimer);
@@ -475,8 +488,7 @@
     waitTimer = setInterval(function () {
       if (inFlight || mine !== generation) return;
       inFlight = true;
-      fetch("/calls/" + callId, { headers: { "Accept": "application/json" }, cache: "no-store" })
-        .then(function (r) {
+      readCall("/calls/" + callId, function (r) {
           if ([401, 403, 404].includes(r.status)) return {status: "ended"};
           if (!r.ok) throw new Error(T.error);
           return r.json();
@@ -488,7 +500,16 @@
             if (data.status === "declined") say(T.declined);
             return;
           }
-          if (data.status !== "accepted" || !isCaller || !pc || offered) return;
+          if (data.status !== "accepted" || !pc) return;
+          if (!connectTimer && pc.connectionState !== "connected") {
+            connectTimer = setTimeout(function () {
+              if (mine !== generation || !pc || pc.connectionState === "connected") return;
+              endCall(true);
+              say(uk ? "Медіаз’єднання не встановлено. Перевірте мережу та спробуйте ще раз." :
+                "Media connection failed. Check your network and try again.");
+            }, 35000);
+          }
+          if (!isCaller || offered) return;
           offered = true;
           say(T.connecting);
           return pc.createOffer()

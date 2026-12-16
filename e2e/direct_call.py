@@ -141,6 +141,21 @@ def check(port):
         expect(hangup).to_be_hidden()
         expect(video).to_be_visible()
         page.goto(path)
+        # Exercise the accepted-but-no-media deadline without waiting 35s.
+        page.route(base + "/calls/12", lambda r: r.fulfill(json={"status":"accepted"}))
+        page.evaluate("""() => {
+          const schedule = window.setTimeout;
+          window.setTimeout = (fn, ms, ...rest) => schedule(fn, ms === 35000 ? 300 : ms, ...rest);
+          window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor() { super({iceServers:[]}); }
+          };
+        }""")
+        with page.expect_request("**/calls/12/end", timeout=10000):
+            page.locator('[data-call-mode="audio"]').click()
+        expect(page.locator("#call-status")).to_contain_text("Медіаз’єднання не встановлено")
+        expect(hangup).to_be_hidden()
+        assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
+        page.goto(path)
         page.evaluate("() => { window.RTCPeerConnection = class { constructor() { throw Error('offline'); } }; }")
         with page.expect_request("**/calls/12/end"):
             page.locator('[data-call-mode="avatar"]').click()
