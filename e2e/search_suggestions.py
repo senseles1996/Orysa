@@ -23,7 +23,7 @@ def check_search(port):
     owner.post_json("/posts", {"body":"#line_style"})
     owner.post_json("/settings/business", {"is_business": "1", "business_name": "Line Art",
                                             "business_category": "Взуття"})
-    title = "Line Art · Кросівки кольору нічного неба"
+    title = "Line Art & Co · Кросівки кольору нічного неба"
     owner.post_json("/marketplace/editions", {"field": "shoes", "value": "sneakers",
                     "title": title, "edition_size": 10, "price_coins": 50})
     with sync_playwright() as pw:
@@ -66,8 +66,13 @@ def check_search(port):
         page.wait_for_url(url + "/tags/line_style")
         page.go_back()
         expect(links.nth(2)).to_be_focused()
+        page.set_viewport_size({"width":320,"height":640})
         links.last.tap()
-        expect(page.locator("main .item-grid")).to_contain_text(title)
+        match = page.locator(".market-card.edition-match")
+        expect(match).to_be_focused()
+        expect(match.locator("strong")).to_have_text(title)
+        expect(match.locator("strong")).to_be_in_viewport(ratio=.99)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.go_back()
         expect(links.last).to_be_focused()
         field.fill("x")
@@ -78,6 +83,39 @@ def check_search(port):
         field.press("Enter")
         page.wait_for_url(url + "/search?q=line_art")
         expect(page.locator('main a[href="/profile/line_art"]').first).to_be_visible()
+        # Both the search result and the suggestion use the same public edition.
+        page.goto(url + "/search?tab=things&q=line")
+        page.locator("main .item-card a").first.click()
+        expect(match).to_be_focused()
+        original = page.url
+        writes = []
+        page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
+        page.goto(original.replace("author=%40line_art", "author=%40line_artist"))
+        expect(page.locator(".edition-missing")).to_be_focused()
+        expect(match).to_have_count(0)
+        page.locator(".edition-missing a").click()
+        expect(page.locator("main .item-grid")).to_contain_text(title)
+        owner.post_json("/marketplace/editions", {"field": "shoes", "value": "sneakers",
+                        "title": title, "edition_size": 10, "price_coins": 75})
+        page.goto(original)
+        expect(match).to_have_count(2)
+        match.first.locator(".edition-next").click()
+        expect(match.last).to_be_focused()
+        match.last.locator(".edition-next").press("Enter")
+        expect(match.first).to_be_focused()
+        page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in owner.cookies.items()])
+        page.reload()
+        expect(match).to_have_count(2)
+        expect(match.first.locator(".market-buy button")).to_be_visible()
+        page.evaluate("document.documentElement.dataset.theme='light'")
+        for w in (320, 390, 768):
+            page.set_viewport_size({"width":w,"height":740})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert match.first.locator("button").evaluate_all("""buttons=>buttons.every(b=>{
+                const box=b.getBoundingClientRect(), card=b.closest(".edition-match").getBoundingClientRect();
+                return box.left>=card.left && box.right<=card.right && box.height>=44;
+            })""")
+        assert not writes, writes
         assert not errors, errors
         browser.close()
 
