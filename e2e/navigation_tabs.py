@@ -55,7 +55,16 @@ def check_tabs(port):
         expect(current).to_have_attribute("href", "/login")
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
         page.goto(base + "/")
+        sections = page.locator(".feed-sections")
+        expect(sections).to_have_attribute("aria-expanded", "false")
+        expect(page.locator(".home-world")).to_be_hidden()
+        assert page.locator("article.post").first.bounding_box()["y"] < 180
+        sections.click()
         expect(page.locator(".home-world")).to_be_visible()
+        shortcuts.first.press("Escape")
+        expect(sections).to_be_focused()
+        expect(shortcuts.first).to_be_hidden()
+        sections.click()
         filters = page.locator(".feed-tabs a")
         filters.first.press("End")
         expect(filters.last).to_be_focused()
@@ -90,6 +99,8 @@ def check_tabs(port):
             })"""), width
         page.set_viewport_size({"width":390, "height":844})
         for path in ("/profile/lilia_demo#world-room", "/avatar", "/looks", "/tryon", "/studio", "/live", "/marketplace"):
+            if not shortcuts.first.is_visible():
+                sections.click()
             with page.expect_navigation() as response:
                 page.locator(f':is(.home-world,.home-links) a[href="{path}"]').click()
             assert response.value.ok and page.url.startswith(base + path.split("#")[0]), (path, page.url)
