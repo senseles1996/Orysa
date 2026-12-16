@@ -38,6 +38,43 @@ def check(base, model):
         launch = page.locator(".studio-open")
         launch.click()
         dialog = page.locator(".studio-viewer")
+        prepare = dialog.locator(".item-prepare")
+        prepare.click()
+        panel = page.locator(".item-cutout")
+        upload = panel.locator("input[type=file]")
+        save = panel.locator("a")
+        photo = page.evaluate("""() => {
+          const c = document.createElement("canvas");
+          c.width = 1600; c.height = 1200;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "white"; ctx.fillRect(0,0,1600,1200);
+          ctx.fillStyle = "#7946ca"; ctx.fillRect(450,200,700,800);
+          ctx.fillRect(250,200,1100,300);
+          return c.toDataURL().split(",")[1];
+        }""")
+        upload.set_input_files({"name":"shirt.png","mimeType":"image/png","buffer":base64.b64decode(photo)})
+        expect(save).to_be_visible()
+        panel.locator("input[type=range]").press("ArrowRight")
+        expect(save).to_be_in_viewport(ratio=.99)
+        assert panel.evaluate("d => d.scrollWidth <= d.clientWidth")
+        with page.expect_download() as event:
+            save.click()
+        png = event.value.path().read_bytes()
+        assert png.startswith(b"\x89PNG") and int.from_bytes(png[16:20],"big") == 1024
+        assert page.evaluate("""async b => {
+          const im = new Image();
+          im.src = "data:image/png;base64," + b;
+          await im.decode();
+          const c = document.createElement("canvas");
+          const ctx = c.getContext("2d");
+          ctx.drawImage(im,0,0,100,100);
+          return ctx.getImageData(0,0,1,1).data[3] === 0 && ctx.getImageData(50,50,1,1).data[3] === 255;
+        }""", base64.b64encode(png).decode())
+        upload.set_input_files({"name":"bad.png","mimeType":"image/png","buffer":b"bad"})
+        expect(save).to_be_hidden()
+        expect(panel.locator("canvas")).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(prepare).to_be_focused()
         file = dialog.locator("input")
         canvas = dialog.locator('canvas[data-item3d-ready="1"]')
         status = dialog.locator("[role=status]")

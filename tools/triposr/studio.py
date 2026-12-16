@@ -13,6 +13,7 @@ FILES = {
     "/": (HERE / "studio.html", "text/html; charset=utf-8"),
     "/studio.css": (HERE / "studio.css", "text/css"),
     "/studio.js": (HERE / "studio.js", "text/javascript"),
+    "/item-cutout.js": (HERE.parents[1] / "static/item-cutout.js", "text/javascript"),
     "/avatar3d.js": (HERE.parents[1] / "static/avatar3d.js", "text/javascript"),
 }
 MAX_SIZE = 10 * 1024 * 1024

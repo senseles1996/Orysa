@@ -6955,3 +6955,15 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
   border: 2px solid white; box-shadow: 0 3px 16px #190d3a80, 0 0 0 3px #7c3aed99;
 }
 .tryon-loupe.left { left: 8px; right: auto; }
+
+.item-prepare, .item-cutout > :is(.btn:not(:first-of-type), label, a) { grid-column:1/-1; }
+.item-cutout > label:not([hidden]) { display:flex; align-items:center; gap:12px; }
+.item-cutout input[type=range] { min-width:0; flex:1; height:44px; }
+.item-cutout .item-viewer-frame { width:min(100%,32dvh); }
+.item-cutout :is(canvas,img) { width:100%; height:100%; object-fit:contain; min-height:0; }
+.item-cutout [hidden], .item-prepare[hidden] { display:none; }
+.item-cutout [role=status]:empty { display:none; }
+@media(max-height:650px) {
+  .item-cutout[open] { gap:6px; }
+  .item-cutout .item-viewer-frame { width:26dvh; }
+}

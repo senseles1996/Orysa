@@ -23,6 +23,7 @@ const T = (document.documentElement &&
   chatResend: "Повідомлення могло дійти. Надіслати ще раз?",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
+  prepareItem: "Підготувати фото",
   studioOpen: "Моя 3D-річ", studioChoose: "Вибрати GLB", studioReplace: "Інший GLB",
   studioNote: "Відкрийте GLB зі студії Orysa до 8 МіБ. Файл залишається на пристрої.",
   studioInvalid: "Потрібен GLB зі студії Orysa до 8 МіБ. Перевірте файл.",
@@ -86,6 +87,7 @@ const T = (document.documentElement &&
   chatResend: "This message may have arrived already. Send it again?",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
+  prepareItem: "Prepare photo",
   studioOpen: "My 3D item", studioChoose: "Choose GLB", studioReplace: "Another GLB",
   studioNote: "Open a GLB from Orysa Studio up to 8 MiB. The file stays on this device.",
   studioInvalid: "Choose a valid Orysa Studio GLB up to 8 MiB.",
@@ -2303,7 +2305,7 @@ if (itemCanvases.length) {
           viewer = model;
           frame.querySelectorAll("canvas").forEach(old => { if (old !== canvas) old.remove(); });
           status.textContent = "";
-          guide.hidden = true;
+          guide.hidden = prepare.hidden = true;
           note.textContent = T.studioLocal;
           choose.textContent = T.studioReplace;
         } catch (error) {
@@ -2314,7 +2316,24 @@ if (itemCanvases.length) {
           choose.disabled = false;
         }
       };
-      dialog.append(title, close, frame, note, status, file, choose, guide);
+      const prepare = document.createElement("button");
+      prepare.className = "btn btn-secondary item-prepare";
+      prepare.textContent = T.prepareItem;
+      prepare.onclick = async () => {
+        prepare.disabled = true;
+        try {
+          const {openCutout} = await import(versioned("/static/item-cutout.js"));
+          prepare.disabled = false;
+          if (dialog.open) {
+            prepare.focus({preventScroll:true});
+            openCutout(T.prepareItem, T.close);
+          }
+        } catch {
+          prepare.disabled = false;
+          status.textContent = T.itemFailed;
+        }
+      };
+      dialog.append(title, close, frame, note, status, file, choose, prepare, guide);
       dialog.onclose = () => {
         viewer?.stop();
         dialog.remove();
