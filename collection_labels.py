@@ -46,6 +46,19 @@ def plural_headings(markup):
 
 
 def localize_controls(markup):
+    if 'data-avatar-field="' in markup:
+        def garment(match):
+            label = ITEMS.get(html.unescape(match[2]))
+            if not label:
+                return match[0]
+            return match[1] + html.escape(label) + (" (locked)" if match[3] else "") + "</button>"
+
+        markup = re.sub(r'(data-avatar-field="(?:top|bottoms|shoes|accessory|hair_style|scene)"[^>]*>)'
+                        r'([^<]+?)( \(замкнено\))?</button>', garment, markup)
+        for ua, en in RARITY.items():
+            markup = markup.replace(f'title="{ua} річ"', f'title="{en} item"')
+            markup = markup.replace(f'title="{ua} річ — ще не у вашій колекції"',
+                                    f'title="{en} item — not in your collection yet"')
     if 'class="slide-meta"' in markup:
         units = {"хв": "min", "год": "h", "дн": "d"}
         markup = re.sub(r'(<span class="slide-meta">@[^<]+ · \d+ )(хв|год|дн)</span>',

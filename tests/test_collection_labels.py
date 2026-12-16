@@ -49,3 +49,12 @@ class CollectionLabelsTest(unittest.TestCase):
         localized = localize_text_nodes(listing, 'en')
         self.assertIn('<strong>Захід сонця</strong>', localized)
         self.assertIn('Edition 3/20 · royalties 5%', localized)
+
+    def test_wardrobe_keeps_lock_and_item_key(self):
+        button = ('<button data-avatar-field="top" data-avatar-value="hoodie" data-locked="1" '
+                  'title="Рідкісна річ — ще не у вашій колекції">Худі (замкнено)</button>')
+        result = localize_text_nodes(button, "en")
+        self.assertIn('data-avatar-value="hoodie" data-locked="1"', result)
+        self.assertIn('Rare item — not in your collection yet', result)
+        self.assertIn('>Hoodie (locked)</button>', result)
+        self.assertEqual(localize_text_nodes(button, "uk"), button)
