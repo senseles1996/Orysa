@@ -3379,6 +3379,45 @@ function editionLink(title, author) {
   return "/marketplace#" + new URLSearchParams({edition:title, author});
 }
 
+// The home rail exposes a coin price but no author. Ignore the icon and
+// approximate fiat conversion, which are separate elements on the market.
+function editionPrice(element) {
+  if (!element) return "";
+  return Array.from(element.childNodes).filter(node => node.nodeType === Node.TEXT_NODE)
+    .map(node => node.textContent).join("").trim();
+}
+function setupFeedEditions() {
+  const items = Array.from(document.querySelectorAll('.rail-item[href="/marketplace"]'));
+  if (!items.length) return;
+  for (const link of items) {
+    const edition = link.querySelector("strong")?.textContent;
+    const coins = editionPrice(link.lastElementChild);
+    if (!edition || !/^\d+$/.test(coins)) continue;
+    link.hash = new URLSearchParams({edition, coins}).toString();
+    link.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+          event.shiftKey || event.altKey) return;
+      const feedEdition = {hash:link.hash, index:items.indexOf(link), top:offsetInView(link)};
+      try { history.replaceState({...history.state, feedEdition}, ""); } catch { /* Native back still works. */ }
+    });
+  }
+  window.addEventListener("pageshow", event => {
+    const {feedEdition, ...rest} = history.state || {};
+    if (!feedEdition) return;
+    try { history.replaceState(rest, ""); } catch { /* Read-only history. */ }
+    if (!event.persisted && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") return;
+    const original = items[feedEdition.index];
+    const target = original?.hash === feedEdition.hash ? original : items.find(a => a.hash === feedEdition.hash);
+    if (!target) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      target.focus({preventScroll:true});
+      window.scrollBy({top:offsetInView(target) - feedEdition.top, behavior:"instant"});
+      target.scrollIntoView({block:"nearest", inline:"nearest", behavior:"instant"});
+    }));
+  });
+}
+setupFeedEditions();
+
 function setupEditionSearch() {
   const tabs = document.querySelector(".market-tabs");
   if (!tabs || location.pathname !== "/marketplace") return;
@@ -3393,12 +3432,17 @@ function setupEditionSearch() {
     const params = new URLSearchParams(location.hash.slice(1));
     const title = params.get("edition");
     const author = params.get("author");
-    if (!title || Array.from(title).length > 100 || !/^@[a-z0-9_]{3,30}$/i.test(author)) return;
+    const coins = params.get("coins");
+    if (!title || Array.from(title).length > 100) return;
+    if (author === null ? !/^\d+$/.test(coins) : !/^@[a-z0-9_]{3,30}$/i.test(author)) return;
     const cards = Array.from(document.querySelectorAll(".market-card:not(.basic3d-card)"))
       .filter(card => {
         const meta = card.querySelector(".market-meta")?.textContent.trim();
-        return meta && !meta.startsWith("#") && meta.match(/@[a-z0-9_]+/i)?.[0] === author &&
-          card.querySelector("strong")?.textContent === title;
+        if (!meta || meta.startsWith("#") || card.querySelector("strong")?.textContent !== title) return false;
+        if (author !== null) return meta.match(/@[a-z0-9_]+/i)?.[0] === author;
+        const stock = card.querySelectorAll(".market-meta")[1]?.textContent.match(/(\d+)\s*\/\s*(\d+)/);
+        return stock && Number(stock[1]) < Number(stock[2]) &&
+          editionPrice(card.querySelector(".market-price")) === coins;
       });
     function reveal(target) {
       target.focus({preventScroll:true});
