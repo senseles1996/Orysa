@@ -21,7 +21,8 @@ def install_peer(page, relay):
 
 
 def assert_relay(page, count):
-    assert page.evaluate("""async expected => {
+    # After an ICE restart RTP can resume before getStats reports the new pair.
+    page.wait_for_function("""async expected => {
       const peers = allPeers.filter(pc => pc.signalingState !== 'closed');
       if (peers.length !== expected) return false;
       for (const pc of peers) {
@@ -34,4 +35,4 @@ def assert_relay(page, count):
             stats.get(pair.remoteCandidateId)?.candidateType !== 'relay') return false;
       }
       return true;
-    }""", count), "Expected an active relay pair on each connection"
+    }""", arg=count, polling=150, timeout=9000)
