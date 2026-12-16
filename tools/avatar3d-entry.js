@@ -1423,29 +1423,49 @@ export function createTryOnRenderer() {
     if (garments.has(previousKind)) model.removeFromParent();
     else disposeMesh(model);
   }
+  function fitGarment(kind, root) {
+    const shell = new THREE.MeshStandardMaterial({vertexColors:kind === 'studio', roughness: 0.92, side: THREE.DoubleSide});
+    shadeFabric(shell);
+    root.traverse(obj => {
+      if (!obj.isMesh) return;
+      obj.material.dispose();
+      obj.material = shell;
+    });
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const fit = new THREE.Group();
+    root.position.sub(box.getCenter(new THREE.Vector3()));
+    fit.add(root);
+    fit.scale.setScalar(0.335 / Math.max(size.x, size.y, size.z));
+    fit.userData.shell = shell;
+    garments.set(kind, fit);
+  }
+  function clearStudio() {
+    const old = garments.get('studio');
+    if (!old) return;
+    if (model === old) {
+      model = null;
+      previousKind = null;
+    }
+    disposeMesh(old);
+    garments.delete('studio');
+  }
   return {
     hasGarment(kind) { return garments.has(kind); },
+    clearStudio,
+    setStudio(bytes) {
+      // Validate the replacement before releasing the current fitting.
+      const root = studioMesh(bytes);
+      clearStudio();
+      fitGarment('studio', root);
+    },
     async prepareGarment(kind, url) {
       if (garments.has(kind)) return;
       const loader = new GLTFLoader();
       loader.setMeshoptDecoder(MeshoptDecoder);
       const {scene: root} = await loader.loadAsync(url);
       if (disposed) return disposeMesh(root);
-      const shell = new THREE.MeshStandardMaterial({roughness: 0.92, side: THREE.DoubleSide});
-      shadeFabric(shell);
-      root.traverse(obj => {
-        if (!obj.isMesh) return;
-        obj.material.dispose();
-        obj.material = shell;
-      });
-      const box = new THREE.Box3().setFromObject(root);
-      const size = box.getSize(new THREE.Vector3());
-      const fit = new THREE.Group();
-      root.position.sub(box.getCenter(new THREE.Vector3()));
-      fit.add(root);
-      fit.scale.setScalar(0.335 / Math.max(size.x, size.y, size.z));
-      fit.userData.shell = shell;
-      garments.set(kind, fit);
+      fitGarment(kind, root);
     },
     render(kind, color, yaw) {
       if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');

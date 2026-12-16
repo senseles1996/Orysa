@@ -4228,8 +4228,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   overlay.dataset.noEdgeBack = "";
   const pointers = new Map();
   let generation = 0, detectTimer, paint = 0;
-  const dimensions = {glasses: 640, sunglasses: 610, cap: 440, headphones: 440, earrings: 525, necklace: 490, jacket: 485, dress: 555, hoodie: 545, sneakers: 380};
-  const garment = kind => kind === "jacket" || kind === "dress" || kind === "hoodie";
+  const dimensions = {studio: 485, glasses: 640, sunglasses: 610, cap: 440, headphones: 440, earrings: 525, necklace: 490, jacket: 485, dress: 555, hoodie: 545, sneakers: 380};
+  const garment = kind => kind === "studio" || kind === "jacket" || kind === "dress" || kind === "hoodie";
   const modelFile = kind => kind === "hoodie" ? "top-hoodie" :
     (garment(kind) || kind === "sneakers") ? "item-" + kind : null;
   const angleLabel = yaw.parentElement.firstChild;
@@ -4405,7 +4405,84 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
 
   let renderer = null, loading = false, wanted = !navigator.connection?.saveData;
   let visible = true;
+  // Only direct Orysa Studio exports. No file URLs or model paths go to the server.
+  const studio = document.createElement("div");
+  studio.className = "tryon-studio";
+  const glb = document.createElement("input");
+  glb.type = "file";
+  glb.id = "tryon-glb";
+  glb.accept = ".glb";
+  glb.hidden = true;
+  const chooseModel = document.createElement("button");
+  chooseModel.type = "button";
+  chooseModel.className = "btn btn-secondary";
+  chooseModel.onclick = () => glb.click();
+  const removeModel = document.createElement("button");
+  removeModel.type = "button";
+  removeModel.className = "btn btn-secondary";
+  removeModel.textContent = uk ? "Прибрати" : "Remove";
+  const studioStatus = document.createElement("span");
+  studioStatus.setAttribute("role", "status");
+  studio.append(glb, chooseModel, removeModel, studioStatus);
+  choices.after(studio);
+  let lastPreset = item.value, importId = 0;
+  const custom = () => item.value === "studio";
+  function selectModel(kind) {
+    item.value = kind;
+    item.dispatchEvent(new Event("input", {bubbles:true}));
+  }
+  function releaseModel() {
+    importId++;
+    chooseModel.disabled = false;
+    studioStatus.textContent = "";
+    renderer?.clearStudio();
+    item.querySelector('option[value="studio"]')?.remove();
+  }
+  removeModel.onclick = () => {
+    selectModel(lastPreset);
+    chooseModel.focus({preventScroll:true});
+  };
+  item.addEventListener("input", () => {
+    if (custom()) return;
+    releaseModel();
+    lastPreset = item.value;
+    if (!wanted && renderer) stopRenderer();
+  });
+  glb.onchange = async () => {
+    const file = glb.files[0];
+    glb.value = "";
+    if (!file) return;
+    if (!/\.glb$/i.test(file.name) || !file.size || file.size > 8 * 1024 * 1024) {
+      studioStatus.textContent = T.studioInvalid;
+      return;
+    }
+    const id = ++importId;
+    chooseModel.disabled = true;
+    studioStatus.textContent = T.studioLoading;
+    try {
+      const [bytes] = await Promise.all([file.arrayBuffer(), loadAvatarChunks()]);
+      if (id !== importId || !visible) return;
+      renderer ||= window.OrysaAvatar3D.createTryOnRenderer();
+      try { renderer.setStudio(bytes); }
+      catch {
+        if (!wanted && !custom()) stopRenderer();
+        studioStatus.textContent = T.studioInvalid;
+        return;
+      }
+      if (!custom()) item.add(new Option(T.studioOpen, "studio"));
+      split.value = 100;
+      selectModel("studio");
+      studioStatus.textContent = T.studioLocal;
+    } catch {
+      if (id === importId) studioStatus.textContent = T.itemFailed;
+    } finally {
+      if (id === importId) chooseModel.disabled = false;
+    }
+  };
   function updateMode() {
+    chooseModel.textContent = custom() ? T.studioReplace : (uk ? "+ Моя річ GLB" : "+ My GLB item");
+    removeModel.hidden = !custom();
+    color.parentElement.hidden = custom();
     if (selectedName.textContent !== item.selectedOptions[0].text) {
       selectedName.textContent = item.selectedOptions[0].text;
       angleLabel.textContent = modelFile(item.value) ? T.fitAngle + " " : originalLabel;
@@ -4420,13 +4497,18 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     for (const button of choices.children) {
       button.setAttribute("aria-pressed", String(button.value === item.value));
     }
-    mode.hidden = !dimensions[item.value];
+    mode.hidden = custom() || !dimensions[item.value];
     mode.disabled = loading;
     mode.setAttribute("aria-pressed", String(ready3D()));
     mode.textContent = ready3D() ? "3D" : "2D";
     if (mode.hidden) notice.textContent = "";
   }
   function stopRenderer() {
+    if (custom()) {
+      item.value = lastPreset;
+      releaseModel();
+      alignment(false);
+    }
     renderer?.dispose();
     renderer = null;
     updateMode();
@@ -4539,7 +4621,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     }
     if (ready3D() && dimensions[item.value]) {
       try {
-        const image = renderer.render(item.value, color.value, yawRad);
+        const image = custom()
+          ? renderer.render("studio", "#ffffff", yawRad + Math.PI)
+          : renderer.render(item.value, color.value, yawRad);
         const size = dimensions[item.value] * s;
         const top = item.value === "hoodie" ? cy + 12 * s :
           garment(item.value) ? cy + 88 * s : cy - size / 2;
@@ -4800,6 +4884,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   clear.addEventListener("click", () => release());
   window.addEventListener("pagehide", () => {
     visible = false;
+    if (!custom()) releaseModel();
     stopRenderer();
     release();
   });
