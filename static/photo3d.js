@@ -160,6 +160,7 @@ if (typeof document !== "undefined") {
     const $ = (id) => document.getElementById(id);
     const status = $("photo3d-status");
     const T = document.documentElement.lang === "uk" ? {
+      undo: "Скасувати зміну", redo: "Повторити зміну",
       restore: "Повернути початкове значення",
       full: "На повний зріст", face: "Обличчя",
       compare: "Показати поточний образ", edit: "Повернутися до змін",
@@ -172,6 +173,7 @@ if (typeof document !== "undefined") {
       notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
       readFailed: "Не вдалося прочитати фото. Спробуйте інше.",
     } : {
+      undo: "Undo change", redo: "Redo change",
       restore: "Restore initial value",
       full: "Full body", face: "Face",
       compare: "Show current look", edit: "Return to edits",
@@ -320,9 +322,10 @@ if (typeof document !== "undefined") {
         input.value = baseline;
         input.focus({preventScroll: true});
         input.dispatchEvent(new Event("input", {bubbles: true}));
+        input.dispatchEvent(new Event("change", {bubbles: true}));
       });
       input.addEventListener("input", sync);
-      return {input, restore, reset() { baseline = input.value; sync(); }};
+      return {input, restore, sync, reset() { baseline = input.value; sync(); }};
     });
     const syncVariants = () => {
       const adjusted = adjustments.some(({input, restore}) =>
@@ -332,7 +335,7 @@ if (typeof document !== "undefined") {
           Number(button.dataset.photo3dVariant) === strength)));
     };
 
-    const fillShape = () => {
+    const setVariant = () => {
       const v = variantParams(estimate, strength);
       $("photo3d-face-width").value = v.face_width.toFixed(3);
       $("photo3d-face-length").value = v.face_length.toFixed(3);
@@ -341,8 +344,64 @@ if (typeof document !== "undefined") {
       for (const adjustment of adjustments) {
         if (adjustment.input.name !== "build") adjustment.reset();
       }
+    };
+
+    // Only keep editable parameters in memory, never the source photo or landmarks.
+    // Native change commits a range gesture once, regardless of input event count.
+    const versions = [];
+    const historyLimit = 30;
+    let cursor = -1;
+    const historyButton = (action, label, path) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "photo-history";
+      button.dataset.action = action;
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
+      stage.append(button);
+      return button;
+    };
+    const undo = historyButton("undo", T.undo, "M9 4 3 10l6 6M3 10h11a7 7 0 0 1 7 7v2");
+    const redo = historyButton("redo", T.redo, "m15 4 6 6-6 6m6-6H10a7 7 0 0 0-7 7v2");
+    const updateHistory = () => {
+      undo.disabled = cursor <= 0 || original;
+      redo.disabled = cursor + 1 >= versions.length || original;
+    };
+    const remember = () => {
+      if (!estimate || !allowed()) return;
+      const snapshot = JSON.stringify({strength, params:currentParams()});
+      if (versions[cursor] === snapshot) return;
+      versions.splice(cursor + 1);
+      versions.push(snapshot);
+      if (versions.length > historyLimit + 1) versions.shift();
+      cursor = versions.length - 1;
+      updateHistory();
+    };
+    const step = delta => {
+      if (!estimate || !allowed() || original || !versions[cursor + delta]) return;
+      const previous = currentParams();
+      cursor += delta;
+      const saved = JSON.parse(versions[cursor]);
+      strength = saved.strength;
+      setVariant();
+      for (const [name, value] of Object.entries(saved.params)) form.elements[name].value = value;
+      adjustments.forEach(adjustment => adjustment.sync());
+      closeUp = saved.params.build === previous.build;
+      frame();
+      syncVariants();
+      updateHistory();
+      applyToPreview();
+    };
+    undo.addEventListener("click", () => step(-1));
+    redo.addEventListener("click", () => step(1));
+    form.addEventListener("change", remember);
+    const fillShape = () => {
+      setVariant();
       syncVariants();
       original = false;
+      remember();
+      updateHistory();
       applyToPreview();
     };
 
@@ -360,6 +419,9 @@ if (typeof document !== "undefined") {
       cancelAnimationFrame(scheduled);
       scheduled = 0;
       estimate = null;
+      versions.length = 0;
+      cursor = -1;
+      updateHistory();
       original = false;
       strength = 1;
       closeUp = true;
@@ -378,6 +440,7 @@ if (typeof document !== "undefined") {
     };
     compare.addEventListener("click", () => {
       original = !original;
+      updateHistory();
       applyToPreview();
     });
     discard.addEventListener("click", () => {
@@ -509,6 +572,7 @@ if (typeof document !== "undefined") {
      "photo3d-face-width", "photo3d-face-length", "photo3d-jaw-width", "photo3d-cheek-full", "photo3d-build"]
       .forEach((id) => $(id).addEventListener("input", () => {
         original = false;
+        updateHistory();
         if (id === "photo3d-build" && closeUp) {
           closeUp = false;
           frame();
