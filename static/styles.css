@@ -6947,3 +6947,11 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 }
 .tryon-palette button:first-of-type { font-size: 1.4rem; color: var(--text); background: transparent; }
 .tryon-palette button:disabled { opacity: .45; }
+
+.tryon-loupe {
+  position: absolute; z-index: 3; top: 62px; right: 8px;
+  width: min(34%, 18svh, 116px); height: auto; aspect-ratio: 1;
+  pointer-events: none; border-radius: 50%; background: #221536;
+  border: 2px solid white; box-shadow: 0 3px 16px #190d3a80, 0 0 0 3px #7c3aed99;
+}
+.tryon-loupe.left { left: 8px; right: auto; }
