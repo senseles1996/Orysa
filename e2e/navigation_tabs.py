@@ -39,28 +39,27 @@ def check_tabs(port):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width":390, "height":844})
         shortcuts = page.locator(".home-links a")
-        expect(shortcuts).to_have_count(5)
-        for path in ("/people", "/watch", "/trending", "/live", "/marketplace"):
+        expect(shortcuts).to_have_count(4)
+        for path in ("/people", "/watch", "/trending", "/live"):
             with page.expect_navigation() as response:
                 shortcuts.and_(page.locator(f'a[href="{path}"]')).click()
             assert response.value.ok and page.url.startswith(base + path), (path, page.url)
             page.go_back()
-        page.locator(".guest-market").click()
-        page.wait_for_url(base + "/marketplace")
+        expect(page.locator('.topbar a[href="/marketplace"]')).to_have_count(0)
         assert friend.post_json("/posts", {"body":"Весняний образ"})[0] == 201
         page.goto(base + "/")
         expect(page.locator("main > h2 + article.post")).to_have_count(1)
         page.goto(base + "/login")
-        assert len(set(tabs.evaluate_all("as => as.map(a=>a.pathname)"))) == 5
+        assert len(set(tabs.evaluate_all("as => as.map(a=>a.pathname)"))) == 4
         expect(current).to_have_attribute("href", "/login")
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
         page.goto(base + "/")
         sections = page.locator(".feed-sections")
         expect(sections).to_have_attribute("aria-expanded", "false")
-        expect(page.locator(".home-world")).to_be_hidden()
+        expect(shortcuts.first).to_be_hidden()
         assert page.locator("article.post").first.bounding_box()["y"] < 180
         sections.click()
-        expect(page.locator(".home-world")).to_be_visible()
+        expect(shortcuts.first).to_be_visible()
         shortcuts.first.press("Escape")
         expect(sections).to_be_focused()
         expect(shortcuts.first).to_be_hidden()
@@ -81,31 +80,29 @@ def check_tabs(port):
             page.set_viewport_size({"width":width, "height":844})
             if width <= 390:
                 assert page.locator("article.post").first.bounding_box()["y"] < 410
-                poster = page.locator(".home-world canvas")
-                poster.evaluate("c => c.classList.add('poster-ready')")
-                expect(poster).to_be_visible()
-                assert page.locator(".home-world").bounding_box()["height"] <= 60
-                poster.evaluate("c => c.classList.remove('poster-ready')")
             look = page.locator("article.post .post-look-canvas").first
             expect(look).to_be_hidden()
             look.evaluate("c => c.classList.add('poster-ready')")
             expect(look).to_be_visible()
-            assert look.bounding_box()["width"] == look.locator("..").bounding_box()["width"]
+            assert look.evaluate("c => c.getBoundingClientRect().width === c.parentElement.getBoundingClientRect().width")
             look.evaluate("c => c.classList.remove('poster-ready')")
-            assert page.evaluate("""[...document.querySelectorAll('.home-links a,.home-world a')].every(a => {
+            assert page.evaluate("""[...document.querySelectorAll('.home-links a')].every(a => {
                 const r = a.getBoundingClientRect();
                 return r.width >= 44 && r.height >= 44 && r.bottom < innerHeight &&
                   a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
             })"""), width
         page.set_viewport_size({"width":390, "height":844})
-        for path in ("/profile/lilia_demo#world-room", "/avatar", "/looks", "/tryon", "/studio", "/live", "/marketplace"):
+        for path in ("/studio", "/live"):
             if not shortcuts.first.is_visible():
                 sections.click()
             with page.expect_navigation() as response:
-                page.locator(f':is(.home-world,.home-links) a[href="{path}"]').click()
+                page.locator(f'.home-links a[href="{path}"]').click()
             assert response.value.ok and page.url.startswith(base + path.split("#")[0]), (path, page.url)
             page.go_back()
-        for target in ("/people", "/messages", "/profile/lilia_demo", "/avatar", "/"):
+        expect(tabs).to_have_count(4)
+        expect(shortcuts).to_have_count(2)
+        expect(page.locator('.topbar a[href="/shop"], .topbar a[href="/search"]')).to_have_count(0)
+        for target in ("/search", "/messages", "/profile/lilia_demo", "/"):
             page.locator(f'.bottom-nav a[href="{target}"]').click()
             page.wait_for_url(base + target)
             expect(current).to_have_attribute("aria-current", "page")
@@ -114,7 +111,7 @@ def check_tabs(port):
                 page.set_viewport_size({"width":width, "height":844})
                 assert page.evaluate("""() => {
                   const anchors = [...document.querySelectorAll('.topbar a, .bottom-nav a')];
-                  return anchors.length === 9 && anchors.every(a => {
+                  return anchors.length === 6 && anchors.every(a => {
                     const r = a.getBoundingClientRect();
                     return r.width >= 44 && r.height >= 44 && r.left >= 0 &&
                       r.right <= innerWidth && r.bottom <= innerHeight &&
@@ -125,13 +122,33 @@ def check_tabs(port):
         page.goto(base + "/messages/maks_demo")
         expect(current).to_have_attribute("href", "/messages")
         expect(current).to_have_attribute("aria-current", "location")
-        current.click()
+        page.locator(".chat-back").click()
         page.wait_for_url(base + "/messages")
+        page.goto(base + "/profile/lilia_demo")
+        clutter = page.locator(".world-tabs, #world-wardrobe, #world-posts, .badges, article.post, .look-card")
+        expect(clutter).to_have_count(0)
+        expect(page.locator(".profile-stats span")).to_have_count(2)
+        expect(page.locator(".profile-editors a")).to_have_count(2)
+        page.locator(".profile-edit summary").click()
+        expect(page.locator('form[action="/profile/edit"]')).to_be_visible()
+        page.locator(".profile-edit summary").click()
+        page.locator(".profile-options:has(.more-grid) summary").click()
+        expect(page.locator('.more-grid a[href="/settings"]')).to_be_visible()
+        page.locator('.profile-editors a[href="/avatar"]').click()
+        page.wait_for_url(base + "/avatar")
+        expect(current).to_have_attribute("href", "/profile/lilia_demo")
         page.goto(base + "/profile/maks_demo")
-        expect(current).to_have_attribute("href", "/people")
+        expect(clutter).to_have_count(0)
+        expect(page.locator('.profile-actions a[href="/messages/maks_demo"]')).to_be_visible()
+        expect(current).to_have_attribute("href", "/search")
+        expect(page.locator("#gifts form")).to_be_hidden()
+        page.goto(base + "/profile/maks_demo#gifts")
+        expect(page.locator("#gifts form")).to_be_visible()
+        page.goto(base + "/profile/maks_demo#block")
+        expect(page.locator("#block button")).to_be_in_viewport()
         page.goto(base + "/tryon")
-        expect(current).to_have_attribute("href", "/avatar")
-        page.goto(base + "/people")
+        expect(current).to_have_attribute("href", "/profile/lilia_demo")
+        page.goto(base + "/search")
         page.evaluate("document.documentElement.dataset.theme='light'")
         page.evaluate("""() => {
           window.marker=true;
@@ -151,7 +168,7 @@ def check_tabs(port):
         page.locator('.bottom-nav a[href="/messages"]').click()
         page.wait_for_url(base + "/messages")
         page.go_back()
-        expect(current).to_have_attribute("href", "/people")
+        expect(current).to_have_attribute("href", "/search")
         assert not errors, errors
         browser.close()
 

@@ -38,10 +38,12 @@ def check_search(port):
         explore = page.locator(".search-explore")
         pieces = explore.locator(".search-pieces a")
         expect(pieces).to_have_count(4)
+        expect(pieces.first).to_be_hidden()
+        expect(explore.locator("a").first).to_have_attribute("href", "/people")
         for w, h in ((320, 568), (390, 844), (768, 960)):
             page.set_viewport_size({"width": w, "height": h})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            assert explore.locator("a").evaluate_all("""links=>links.every(a=>{
+            assert explore.locator(":scope > a").evaluate_all("""links=>links.every(a=>{
                 const r=a.getBoundingClientRect();
                 return r.height>=44 && r.width>=44 && a.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
             })""")
@@ -51,6 +53,8 @@ def check_search(port):
             assert response.value.ok and page.url == url + path
             page.go_back()
         for i, key in enumerate(("hoodie", "shirt", "jeans", "sneakers")):
+            if not pieces.first.is_visible():
+                explore.locator("summary").tap()
             pieces.nth(i).tap()
             page.wait_for_url(url + f"/search?q={key}&tab=style&piece={key}")
             expect(page.locator('.feed-tabs [aria-current]')).to_have_text("Стиль")
