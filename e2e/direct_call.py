@@ -347,6 +347,59 @@ def check(port):
         hangup.click()
         page.unroute(base + "/calls/12/signal", reject_signal)
         page.goto(path)
+        # Negotiate with a real peer but withhold every ICE candidate. Only
+        # one fresh offer is allowed, even after a second stalled answer.
+        page.evaluate("""() => {
+          const Peer = RTCPeerConnection;
+          const partner = new Peer({iceServers: []});
+          const fetch = window.fetch.bind(window);
+          const pending = [];
+          window.offers = [];
+          window.answers = 0;
+          window.RTCPeerConnection = class extends Peer {
+            constructor() { super({iceServers: []}); window.stalledPeer = this; }
+            async setRemoteDescription(answer) {
+              await super.setRemoteDescription(answer);
+              window.answers++;
+            }
+          };
+          window.fetch = async (url, options) => {
+            if (url === "/calls/signal") return Response.json({signals:pending.splice(0)});
+            if (url !== "/calls/12/signal") return fetch(url, options);
+            const {kind, payload} = JSON.parse(options.body);
+            if (kind === "offer") {
+              offers.push(payload.sdp.match(/^a=ice-ufrag:(.+)$/m)[1]);
+              await partner.setRemoteDescription(payload);
+              const answer = await partner.createAnswer();
+              await partner.setLocalDescription(answer);
+              pending.push({kind:"answer", call_id:12, payload:answer});
+            }
+            return Response.json({ok:true});
+          };
+          const now = Date.now;
+          window.jump = 0;
+          Date.now = () => now() + window.jump;
+        }""")
+        audio.click()
+        def wait_answer(expected):
+            for _ in range(100):
+                if page.evaluate("window.answers") == expected:
+                    return
+                page.wait_for_timeout(100)
+            raise AssertionError(f"Missing answer {expected}")
+
+        wait_answer(1)
+        page.wait_for_timeout(3200)
+        assert page.evaluate("offers.length === 1")
+        page.evaluate("window.jump += 15000")
+        wait_answer(2)
+        page.wait_for_timeout(3200)
+        page.evaluate("window.jump += 15000")
+        page.wait_for_timeout(3200)
+        assert page.evaluate("offers.length === 2 && offers[0] !== offers[1]")
+        hangup.click()
+        assert page.evaluate("stalledPeer.signalingState === 'closed'")
+        page.goto(path)
         # Exercise the accepted-but-no-media deadline without waiting 35s.
         page.evaluate("""() => {
           const schedule = window.setTimeout;
