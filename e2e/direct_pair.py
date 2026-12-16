@@ -40,6 +40,26 @@ def check(port, expect_turn=False, *, relay=False):
             return page
 
         caller, receiver = session(alice), session(bob)
+        # Lose an offer before delivery and an answer before the POST reaches
+        # the server. Simulate an ambiguous acknowledgement by delivering the
+        # second offer twice. Only a single answer should be negotiated.
+        attempts = {"offer": [], "answer": []}
+        def interrupt_signalling(route):
+            data = route.request.post_data_json
+            kind = data["kind"]
+            if kind not in attempts:
+                return route.continue_()
+            attempts[kind].append(data["payload"]["sdp"])
+            if len(attempts[kind]) == 1:
+                if kind == "offer":
+                    return route.fulfill(status=503, json={})
+                return route.abort()
+            if kind == "offer" and len(attempts[kind]) == 2:
+                assert route.fetch().ok
+            route.continue_()
+        pattern = base + "/calls/*/signal"
+        for page in (caller, receiver):
+            page.route(pattern, interrupt_signalling)
         # Two phone-sized sessions using the real inbox and chat routes.
         caller.goto(base + "/messages/bob_test")
         receiver.goto(base + "/messages/alice_test")
@@ -144,6 +164,10 @@ def check(port, expect_turn=False, *, relay=False):
             }"""), "No inbound audio"
             if relay:
                 assert_relay(page, 1)
+        for sent in attempts.values():
+            assert len(sent) == 2 and sent[0] == sent[1], "Unexpected negotiation retries"
+        for page in (caller, receiver):
+            page.unroute(pattern, interrupt_signalling)
         if not expect_turn:
             # Keep the actual peer connections, descriptions and signalling server.
             # Simulate only the browser's connection-state events (no physical handoff).
@@ -235,14 +259,21 @@ def check(port, expect_turn=False, *, relay=False):
             assert caller.evaluate("!window.localMedia")
             return f"/calls/{number}"
 
+        # Chromium can discard the body of a superseded poll on resume.
+        # Verify the browser got a GET, the UI responded and the server agrees.
+        def current_status(path):
+            code, _, body = alice.request("GET", path)
+            assert code == 200
+            return json.loads(body)["status"]
+
         pending = ring()
         caller.context.set_offline(True)
         expect(caller.get_by_role("button", name="Прийняти")).to_be_disabled()
         assert bob.post_json(pending + "/end", {})[0] == 200
         with caller.expect_response(lambda r: r.url == base + pending and r.ok
-                                    and r.request.method == "GET", timeout=15000) as resumed:
+                                    and r.request.method == "GET", timeout=15000):
             caller.context.set_offline(False)
-        assert resumed.value.json()["status"] == "ended"
+        assert current_status(pending) == "ended"
         expect(caller.locator("#call-status")).to_contain_text("завершено", timeout=6500)
         expect(caller.get_by_role("button", name="Прийняти")).to_have_count(0)
 
@@ -256,9 +287,9 @@ def check(port, expect_turn=False, *, relay=False):
         expect(caller.get_by_role("button", name="Прийняти")).to_be_disabled()
         assert bob.post_json(pending + "/end", {})[0] == 200
         with caller.expect_response(lambda r: r.url == base + pending and r.ok
-                                    and r.request.method == "GET", timeout=15000) as recovered:
+                                    and r.request.method == "GET", timeout=15000):
             caller.context.set_offline(False)
-        assert recovered.value.json()["status"] == "ended"
+        assert current_status(pending) == "ended"
         assert not caller.evaluate("navigator.onLine")
         expect(caller.locator("#call-status")).to_contain_text("завершено", timeout=6500)
         expect(caller.get_by_role("button", name="Прийняти")).to_have_count(0)
@@ -271,9 +302,9 @@ def check(port, expect_turn=False, *, relay=False):
         # Check the resume read separately from the UI. A loaded runner can
         # take longer than the UI assertion to deliver the first response.
         with caller.expect_response(lambda r: r.url == base + pending and r.ok
-                                    and r.request.method == "GET", timeout=15000) as restored:
+                                    and r.request.method == "GET", timeout=15000):
             caller.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
-        assert restored.value.json()["status"] == "accepted"
+        assert current_status(pending) == "accepted"
         expect(caller.locator("#call-status")).to_contain_text("уже відповіли", timeout=6500)
         expect(caller.get_by_role("button", name="Відхилити")).to_have_count(0)
         caller.goto(base + "/messages")
