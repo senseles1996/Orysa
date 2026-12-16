@@ -4328,7 +4328,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   frame.append(comparison);
   function compare() {
     const amount = split.valueAsNumber;
-    comparison.hidden = !photoImg || aligning;
+    comparison.hidden = !photoImg || aligning || !palette.hidden;
     divider.hidden = comparison.hidden || amount === 0 || amount === 100;
     divider.style.left = amount + "%";
     before.setAttribute("aria-pressed", String(amount === 0));
@@ -4523,6 +4523,116 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   };
   for (const control of [xShift, yShift, scale, yaw, roll]) control.addEventListener("input", cancelPose);
   overlay.addEventListener("pointerdown", cancelPose);
+  // Foreground strokes use the original photo's coordinates. Keep the
+  // source separate from the garment so moving the latter can't move a hand.
+  const strokes = new Map();
+  let stroke = null, originalPattern = null;
+  const brush = document.createElement("button");
+  brush.type = "button";
+  brush.id = "tryon-brush";
+  brush.className = "btn btn-secondary";
+  brush.textContent = uk ? "Повернути деталі" : "Restore details";
+  bar.insertBefore(brush, estimateStatus);
+  const palette = document.createElement("div");
+  palette.className = "tryon-palette";
+  palette.hidden = true;
+  const instruction = document.createElement("span");
+  instruction.textContent = uk ? "Проведіть по кистях або волоссю на фото" : "Brush over hands or hair in the photo";
+  const undo = document.createElement("button");
+  undo.type = "button";
+  undo.setAttribute("aria-label", uk ? "Скасувати мазок" : "Undo stroke");
+  undo.textContent = "↶";
+  const diameter = document.createElement("input");
+  diameter.type = "range";
+  diameter.min = 8; diameter.max = 120; diameter.value = 42;
+  diameter.setAttribute("aria-label", uk ? "Розмір пензля" : "Brush size");
+  const done = document.createElement("button");
+  done.type = "button";
+  done.textContent = uk ? "Готово" : "Done";
+  palette.append(instruction, undo, diameter, done);
+  frame.append(palette);
+  function brushMode(active) {
+    stroke = null;
+    pointers.clear();
+    palette.hidden = !active;
+    brush.hidden = active || !photoImg || !garment(item.value) || aligning;
+    undo.disabled = !strokes.get(item.value)?.length;
+    overlay.classList.toggle("brushing", active);
+    if (active) split.value = 100;
+    compare();
+  }
+  brush.onclick = () => {
+    cancelPose();
+    brushMode(true);
+    diameter.focus({preventScroll:true});
+    frame.scrollIntoView({block:"nearest", behavior:"instant"});
+  };
+  done.onclick = () => {
+    brushMode(false);
+    brush.focus({preventScroll:true});
+  };
+  undo.onclick = () => {
+    const history = strokes.get(item.value);
+    if (!history?.length) return;
+    history.pop();
+    undo.disabled = !history.length;
+    renderSoon();
+  };
+  function brushPoint(event) {
+    const rect = overlay.getBoundingClientRect();
+    return [(event.clientX-rect.left)*overlay.width/rect.width,
+            (event.clientY-rect.top)*overlay.height/rect.height];
+  }
+  overlay.addEventListener("pointerdown", event => {
+    if (palette.hidden || stroke || !event.isPrimary || event.button !== 0) return;
+    overlay.setPointerCapture(event.pointerId);
+    const path = new Path2D();
+    const [x,y] = brushPoint(event);
+    path.moveTo(x,y);
+    path.lineTo(x+.01,y);
+    stroke = {id:event.pointerId, path, width:diameter.valueAsNumber};
+    renderSoon();
+  });
+  overlay.addEventListener("pointermove", event => {
+    if (stroke?.id !== event.pointerId) return;
+    stroke.path.lineTo(...brushPoint(event));
+    renderSoon();
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    overlay.addEventListener(name, event => {
+      if (stroke?.id !== event.pointerId) return;
+      if (name === "pointerup") {
+        stroke.path.lineTo(...brushPoint(event));
+        const history = strokes.get(item.value) || [];
+        history.push(stroke);
+        strokes.set(item.value, history);
+        undo.disabled = false;
+      }
+      stroke = null;
+      renderSoon();
+    });
+  }
+  function foreground() {
+    const history = strokes.get(item.value);
+    if (!photoImg || (!history?.length && !stroke)) return;
+    if (!originalPattern) {
+      const source = document.createElement("canvas");
+      source.width = overlay.width;
+      source.height = overlay.height;
+      drawSource(source.getContext("2d"), photoImg, photoImg.naturalWidth, photoImg.naturalHeight);
+      originalPattern = ctx.createPattern(source, "no-repeat");
+    }
+    ctx.save();
+    ctx.strokeStyle = originalPattern;
+    ctx.lineCap = ctx.lineJoin = "round";
+    function apply(mark) {
+      ctx.lineWidth = mark.width;
+      ctx.stroke(mark.path);
+    }
+    history?.forEach(apply);
+    if (stroke) apply(stroke);
+    ctx.restore();
+  }
   function alignment(active) {
     cancelPose();
     pose.hidden = active || !photoImg || !garment(item.value) || !window.Worker;
@@ -4541,8 +4651,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       : (uk ? "Торкніться центру одного ока" : "Tap the centre of either eye");
     overlay.classList.toggle("aligning", aligning);
     photo.disabled = aligning;
-    pointers.clear();
-    compare();
+    brushMode(false);
   }
   align.addEventListener("click", () => {
     alignment(!aligning);
@@ -4655,6 +4764,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     item.querySelector('option[value="studio"]')?.remove();
   }
   removeModel.onclick = () => {
+    strokes.delete("studio");
     placements.delete("studio");
     shoulderFits.delete("studio");
     studioBytes = null;
@@ -4696,6 +4806,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         return;
       }
       if (custom() && studioBytes !== bytes) {
+        strokes.delete("studio");
         shoulderFits.delete("studio");
         roll.value = 0;
         applyPlacement();
@@ -4788,6 +4899,13 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     renderSoon();
   });
   item.addEventListener("input", enableRenderer);
+  function drawSource(context, source, sw, sh) {
+    const w = overlay.width, h = overlay.height;
+    const zoom = Math.max(w / sw, h / sh);
+    const dx = (w - sw * zoom) / 2, dy = (h - sh * zoom) / 2;
+    context.drawImage(source, dx, dy, sw * zoom, sh * zoom);
+    return {dx, dy, zoom};
+  }
   function draw(full = false) {
     const w = overlay.width, h = overlay.height;
     ctx.clearRect(0, 0, w, h);
@@ -4797,11 +4915,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     if (source) {
       const sw = photoImg ? source.naturalWidth : video.videoWidth;
       const sh = photoImg ? source.naturalHeight : video.videoHeight;
-      const zoom = Math.max(w / sw, h / sh);
-      const dx = (w - sw * zoom) / 2, dy = (h - sh * zoom) / 2;
       ctx.save();
       if (!photoImg) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-      ctx.drawImage(source, dx, dy, sw * zoom, sh * zoom);
+      const {dx,dy,zoom} = drawSource(ctx, source, sw, sh);
       ctx.restore();
       // Use the same crop and mirror for the detection box and the camera frame.
       if (face && live && !photoImg) target = {
@@ -4871,6 +4987,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
           garment(item.value) ? cy + 88 * s : cy - size / 2;
         ctx.drawImage(image, cx - size / 2, top, size, size);
         ctx.restore();
+        foreground();
         return;
       } catch {
         fallback();
@@ -4957,6 +5074,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       }
     }
     ctx.restore();
+    foreground();
   }
   function loop() {
     draw();
@@ -4973,7 +5091,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   }
   let pinch;
   overlay.addEventListener("pointerdown", e => {
-    if (aligning || e.button !== 0 || pointers.size >= 2) return;
+    if (!palette.hidden || aligning || e.button !== 0 || pointers.size >= 2) return;
     overlay.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY,
       left: Number(xShift.value), top: Number(yShift.value) });
@@ -5001,6 +5119,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     });
   }
   reset.addEventListener("click", () => {
+    strokes.delete(item.value);
     if (garment(item.value)) shoulderFits.delete(item.value);
     else fit = null;
     roll.value = 0;
@@ -5017,6 +5136,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   // Keep the current fitting until its replacement is ready.
   function setPhoto(image) {
     photoImg = image;
+    originalPattern = null;
+    strokes.clear();
     placements.clear();
     shoulderFits.clear();
     eyeTilt = 0;
