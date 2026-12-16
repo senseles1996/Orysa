@@ -82,11 +82,11 @@ $("start").onclick = async () => {
     canvas.setAttribute("aria-label", "Реконструкція речі");
     preview.replaceChildren(canvas);
     preview.hidden = false;
-    viewer = await OrysaAvatar3D.mountItem3D(canvas, {src:save.href, yaw:Math.PI});
+    viewer = await OrysaAvatar3D.mountItem3D(canvas, {src:save.href, useModelColors:true, yaw:Math.PI});
     photo.hidden = true;
     toggle.hidden = false;
     toggle.textContent = "Показати фото";
-    statusText.textContent = "Готово. Перегляд показує форму в нейтральному кольорі.";
+    statusText.textContent = "Готово. Порівняйте форму й кольори з оригіналом.";
   } catch {
     preview.hidden = true;
     statusText.textContent = save.hidden ? "Перевірте, чи працює локальна студія." :

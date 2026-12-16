@@ -1238,11 +1238,11 @@ export async function mountItem3D(canvas, opts = {}) {
   renderer.toneMappingExposure = 1.15;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
-  const key = new THREE.DirectionalLight(0xffe3cf, 2.6);
+  const key = new THREE.DirectionalLight(opts.useModelColors ? 0xffffff : 0xffe3cf, 2.6);
   key.position.set(2.5, 3.5, 3); scene.add(key);
   const rim = new THREE.DirectionalLight(opts.rim || 0x8b6ff0, 2.2);
   rim.position.set(-3, 1.5, -2.5); scene.add(rim);
-  scene.add(new THREE.HemisphereLight(0xffd9c4, 0x241d3a, 0.9));
+  scene.add(new THREE.HemisphereLight(opts.useModelColors ? 0xffffff : 0xffd9c4, 0x241d3a, 0.9));
   const model = gltf.scene;
   const tint = new THREE.Color(opts.color || 0xd9d2e8);
   const accent = new THREE.Color(opts.accent || opts.color || 0xd9d2e8);
@@ -1268,7 +1268,10 @@ export async function mountItem3D(canvas, opts = {}) {
       const color = tint.clone();
       if (frac > 0.7) color.lerp(accent, 0.5);
       color.offsetHSL(0, 0, (frac - 0.5) * 0.1);
+      const vertexColors = !!opts.useModelColors && obj.geometry.hasAttribute('color');
+      if (vertexColors) color.set(0xffffff);
       obj.material = new THREE.MeshPhysicalMaterial({
+        vertexColors,
         side: opts.finish === 'fabric' ? obj.material.side : THREE.FrontSide,
         color, roughness: finish.rough, metalness: finish.metal,
         roughnessMap: detailRough,
