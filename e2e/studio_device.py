@@ -251,6 +251,36 @@ def fitting(port, model):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator("#tryon-reset").click()
         assert pixels() == before_fit
+        # Pale fabric on a near-white backdrop. The shoulders slope down
+        # gradually, so their upper edge must not count as part of the head.
+        for cropped in (False, True):
+            pale = page.evaluate("""cropped => {
+                const c = document.createElement("canvas");
+                c.width=180; c.height=240;
+                const ctx=c.getContext("2d");
+                ctx.fillStyle="#fafafa"; ctx.fillRect(0,0,180,240);
+                ctx.fillStyle="#61453b";
+                ctx.beginPath(); ctx.ellipse(94,34,22,30,0,0,7); ctx.fill();
+                ctx.fillRect(78,50,26,24);
+                ctx.fillStyle="#e0dedc";
+                ctx.beginPath(); ctx.moveTo(78,60); ctx.lineTo(cropped ? -8 : 30,86);
+                ctx.lineTo(cropped ? -8 : 22,210); ctx.lineTo(cropped ? 188 : 156,210);
+                ctx.lineTo(cropped ? 188 : 148,86); ctx.lineTo(104,60); ctx.closePath(); ctx.fill();
+                return c.toDataURL().split(",")[1];
+            }""", cropped)
+            page.fill("#tryon-scale", "130")
+            page.locator("#tryon-file").set_input_files(
+                {"name":"pale.png","mimeType":"image/png","buffer":base64.b64decode(pale)})
+            expect(page.locator("#tryon-scale")).to_have_value("100")
+            unadjusted = pixels()
+            estimate.click()
+            if cropped:
+                expect(feedback).to_contain_text("однотонний")
+                assert pixels() == unadjusted
+            else:
+                expect(feedback).to_contain_text("Приблизна посадка")
+                assert abs(int(tilt.input_value())) <= 3
+                assert pixels() != unadjusted
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))")
         expect(restore).to_have_count(0)
         expect(remove).to_be_hidden()
