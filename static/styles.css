@@ -6498,3 +6498,8 @@ body.broadcast main.container {
 }
 .live-grid .live-card .person-photo canvas.poster-ready { scale:1.24; transform-origin:50% 0; }
 .live-grid .live-card .person-photo .live-badge { box-shadow:none; }
+
+.group-end-sheet { --live-keyboard:0px; }
+.group-end-sheet h2 { margin:6px 0 16px; font-size:1.12rem; text-align:center; }
+.group-end-sheet .btn { width:100%; min-height:48px; white-space:normal; border-radius:20px; }
+.group-end-sheet .btn.btn-danger { margin-top:10px; background:#ae1644; color:#fff; }
