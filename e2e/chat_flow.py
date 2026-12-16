@@ -25,7 +25,7 @@ def test_chat(port):
     base = f"http://127.0.0.1:{port}"
     a = register(port, "lilia_demo")
     b = register(port, "maks_demo")
-    for i in range(12):
+    for i in range(24):
         assert b.post_json("/messages/lilia_demo", {"body": f"Кадр {i+1}"})[0] == 201
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl",
@@ -66,7 +66,26 @@ def test_chat(port):
         text = page.locator("#reply-box")
         send = page.locator(".message-form button[type=submit]")
         jump = page.locator(".chat-jump")
-        page.evaluate("window.scrollTo(0,0)")
+        expect(page.locator(".bottom-nav")).to_be_hidden()
+        expect(page.locator(".chat-back")).to_be_visible()
+        expect(page.locator(".chat-call")).to_be_visible()
+        assert page.locator(".bubble").first.bounding_box()["height"] <= 56
+        assert 0 <= page.evaluate("innerHeight - document.querySelector('.message-form').getBoundingClientRect().bottom") <= 16
+        # Simulate a keyboard overlay without resizing the layout viewport.
+        text.focus()
+        page.evaluate("""() => {
+          Object.defineProperty(visualViewport, 'height', {value:480, configurable:true});
+          visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        page.wait_for_function("document.querySelector('.message-form').getBoundingClientRect().bottom <= 480", timeout=1500)
+        send.focus()
+        assert page.evaluate("document.querySelector('.message-form').getBoundingClientRect().bottom <= 480")
+        page.evaluate("""() => {
+          delete visualViewport.height;
+          visualViewport.dispatchEvent(new Event('resize'));
+          document.activeElement.blur();
+          window.scrollTo(0,0);
+        }""")
         assert b.post_json("/messages/lilia_demo", {"body": "Сукня чи худі?"})[0] == 201
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(jump).to_be_visible()

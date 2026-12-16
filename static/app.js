@@ -6871,6 +6871,23 @@ window.orysaCallPeer = function (turn) {
   const block = head.querySelector('a[href$="#block"]');
   if (!window.HTMLDialogElement || !reply || !back || !voice || !search) return;
   document.body.classList.add("direct-chat");
+  // Mobile keyboards can shrink only the visual viewport. Ignore pinch zoom
+  // and keyboards belonging to a search sheet or another control.
+  const viewport = window.visualViewport;
+  if (viewport) {
+    const main = reply.closest("main");
+    function positionComposer() {
+      const editing = reply.form.contains(document.activeElement) && viewport.scale === 1;
+      const inset = editing ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
+      main.style.setProperty("--chat-inset", Math.ceil(inset) + "px");
+    }
+    viewport.addEventListener("resize", positionComposer);
+    viewport.addEventListener("scroll", positionComposer);
+    reply.form.addEventListener("focusin", positionComposer);
+    reply.form.addEventListener("focusout", event => {
+      if (!reply.form.contains(event.relatedTarget)) positionComposer();
+    });
+  }
   back.setAttribute("aria-label", back.textContent.trim());
   back.className = "chat-icon chat-back";
   back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>';
