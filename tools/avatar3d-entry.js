@@ -712,10 +712,11 @@ export async function mountAvatar3D(canvas, opts = {}) {
     return cfg;
   }
 
-  group.rotation.y = face ? -0.05 : -0.12;
+  const editor = canvas.hasAttribute('data-avatar-editor');
+  group.rotation.y = editor ? 0 : face ? -0.05 : -0.12;
   await setConfig(cfg);
   let introStart = performance.now();
-  const introFrom = group.rotation.y - (reduced ? 0 : 0.55);
+  const introFrom = group.rotation.y - (reduced || editor ? 0 : 0.55);
   let dragging = false;
   // Один AbortController на всі слухачі mount: stop() знімає все,
   // інакше кожен постер лишав мертві window-обробники.
@@ -1100,7 +1101,14 @@ export async function mountAvatar3D(canvas, opts = {}) {
   canvas.dataset.bbox = [bbox.min, bbox.max].map(v =>
     [v.x, v.y, v.z].map(n => n.toFixed(2)).join(',')).join(' / ');
   canvas.dataset.avatar3dReady = '1';
-  return { scene, camera, renderer, group, setConfig, spin, syncHeadwear, setZoom,
+  function resetView() {
+    spinMs = 0;
+    introStart = performance.now() - 1000;
+    targetY = Math.round(group.rotation.y / (2 * Math.PI)) * 2 * Math.PI;
+    keyTurnAt = performance.now();
+    setZoom(1);
+  }
+  return { scene, camera, renderer, group, setConfig, spin, syncHeadwear, setZoom, resetView,
            stop: () => { if (stopped) return; stopped = true;
                          lifecycle.abort(); io.disconnect(); if (ro) ro.disconnect();
                          scene.traverse((obj) => {

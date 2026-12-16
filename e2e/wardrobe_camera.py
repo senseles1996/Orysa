@@ -42,8 +42,27 @@ def check_camera(port):
         tags.first.click()
         expect(tags).to_have_text(["Верх", "Низ", "Взуття", "Ще"])
         expect(page.locator(".wardrobe-controls [data-avatar-field=top].locked svg").first).to_be_visible()
+        toggle = page.locator(".studio-zoom")
+        reset = page.locator(".studio-reset")
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(page.locator(".garment-photo")).to_have_count(16)
+        expect(page.locator(".studio-heading h1")).to_be_visible()
+        expect(page.locator(".studio-links a")).to_have_count(3)
+        for index, count in enumerate((6, 5, 5)):
+            tags.nth(index).click()
+            expect(page.locator(".garment-strip:visible button")).to_have_count(count)
+        tags.first.click()
+        page.locator('.garment-strip [data-avatar-value="shirt"]').click()
+        page.locator('.fabric-strip [data-avatar-field="top_color"][data-swatch="#ffffff"]').click()
+        with page.expect_response("**/avatar/save") as saved:
+            page.locator("#avatar-save").click()
+        assert saved.value.ok
+        page.reload()
+        expect(toggle).to_be_visible(timeout=60000)
+        assert page.evaluate('editorConfig.top === "shirt" && editorConfig.top_color === "#ffffff"')
         original = page.evaluate("JSON.stringify(editorConfig)")
         for level in (1, 3, 2, 1):
+            toggle.click()
             button = buttons.nth(level - 1)
             button.focus()
             page.keyboard.press("Enter")
@@ -53,19 +72,31 @@ def check_camera(port):
             page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
             if level == 3:
                 assert page.evaluate("editorViewer.camera.position.y > 1.4")
-        shoes = page.get_by_role("button", name="Взуття", exact=True).and_(buttons)
+        shoes = page.get_by_role("button", name="Взуття", exact=True, include_hidden=True).and_(buttons)
+        toggle.click()
         shoes.press("Enter")
         expect(shoes).to_have_attribute("aria-pressed", "true")
         assert page.evaluate("editorViewer.camera.position.y < 0.8 && editorViewer.camera.position.z < 2")
         assert page.evaluate("JSON.stringify(editorConfig)") == original
-        buttons.first.click()
+        page.locator("[data-avatar-editor]").press("ArrowRight")
+        page.wait_for_function("Math.abs(editorViewer.group.rotation.y) > 0.1")
+        reset.click()
+        page.wait_for_function("Math.abs(editorViewer.group.rotation.y) < 0.001")
+        expect(toggle).to_have_text("1×")
         assert page.evaluate("editorViewer.camera.position.z > 3")
+        assert page.evaluate("JSON.stringify(editorConfig)") == original
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width":width,"height":760})
             assert tags.evaluate_all("""tags=>tags.every(el=>{
                 const r=el.getBoundingClientRect();
                 return r.left>=0 && r.right<=innerWidth && r.height>=44 && r.width>=44;
             })""")
+            assert page.evaluate("""() => {
+                const a = document.querySelector(".wardrobe-stage").getBoundingClientRect();
+                const b = document.querySelector(".wardrobe-picker").getBoundingClientRect();
+                return a.bottom <= b.top || a.right <= b.left;
+            }"""), width
+            toggle.click()
             assert buttons.evaluate_all("""bs => bs.every(b => {
               const r = b.getBoundingClientRect();
               return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
@@ -73,6 +104,7 @@ def check_camera(port):
             })""")
             buttons.nth(2).click()
             expect(buttons.nth(2)).to_have_attribute("aria-pressed", "true")
+            toggle.click()
             buttons.first.click()
             expect(buttons.first).to_have_attribute("aria-pressed", "true")
         page.set_viewport_size({"width": 390, "height": 844})

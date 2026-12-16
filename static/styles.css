@@ -6093,3 +6093,103 @@ input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 2px var(--fo
   pre, code { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 @media (prefers-reduced-motion: reduce) { .card, .btn, .event-card, .item-card { transition: none !important; } }
+
+/* Avatar studio. Keep the model and wardrobe on a single open surface. */
+.wardrobe.avatar-studio { gap: 6px 22px; }
+.avatar-studio > .card.wardrobe-stage, .avatar-studio > .card.wardrobe-controls {
+  min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
+}
+.avatar-studio .wardrobe-stage { position: relative; top: auto; }
+.avatar-studio .studio-heading {
+  position: absolute; z-index: 2; top: 0; inset-inline: 0; display: flex;
+  align-items: center; justify-content: space-between; pointer-events: none;
+}
+.avatar-studio .studio-heading h1 { margin: 0; font-size: clamp(1.05rem,4.75vw,1.4rem); letter-spacing: -.035em; }
+.avatar-studio .studio-heading #avatar-save {
+  pointer-events: auto; min-height: 44px; width: auto; margin: 0; border: 0; border-radius: 24px;
+  padding: 8px 16px; color: white; font-size: .9rem; background: #7242db; box-shadow: 0 5px 20px #6935e036;
+}
+.wardrobe.avatar-studio .wardrobe-stage .avatar-3d {
+  width: 100%; max-width: none; height: clamp(245px,44svh,510px); margin: 0;
+  border-radius: 0; border: none; box-shadow: none; animation: none; background: transparent;
+}
+.avatar-studio .wardrobe-stage .avatar-stage { width: 100%; overflow: visible; }
+.avatar-studio .wardrobe-stage #avatar-status {
+  margin: 0; padding: 4px; color: var(--text); font-size: .8rem; overflow-wrap: anywhere;
+}
+.avatar-studio .studio-zoom, .avatar-studio .studio-reset {
+  position: absolute; right: 0; bottom: 32%; z-index: 2; height: 44px; min-width: 44px;
+  border: none; border-radius: 50%; cursor: pointer; color: var(--text); background: var(--surface-2);
+  font: 600 .9rem system-ui; display: grid; place-items: center;
+}
+.avatar-studio .studio-reset { bottom: calc(32% - 52px); }
+.studio-reset::before, .studio-links a[href="/photo3d"]::before {
+  content: ""; width: 23px; height: 23px; background-color: currentColor;
+  mask: url("/static/wardrobe-arrow-clockwise.svg") center/contain no-repeat;
+}
+.studio-links a[href="/photo3d"]::before { mask-image: url("/static/wardrobe-image.svg"); }
+.studio-links a[href="/photo3d"] svg, #studio-views[hidden] { display: none; }
+#studio-views { right: 50px; top: 55%; box-shadow: 0 8px 30px #0c061e44; }
+.avatar-studio .wardrobe-controls { gap: 0; }
+.avatar-studio .wardrobe-picker.compact-picker { padding: 0; gap: 0; }
+.avatar-studio .wardrobe-picker.compact-picker button {
+  flex: 1 0 25%; border: 0; border-radius: 0; background: none; box-shadow: none;
+  padding: 5px; min-height: 46px; color: var(--muted); font-weight: 500;
+}
+.avatar-studio .wardrobe-picker.compact-picker button[aria-pressed="true"] {
+  color: var(--text); font-weight: 700; box-shadow: inset 0 -2px var(--focus);
+}
+.avatar-studio .wardrobe-group { width: 100%; min-inline-size: 0; padding: 0; }
+.avatar-studio .wardrobe-options:is(.garment-strip,.fabric-strip) {
+  display: flex; flex-flow: row nowrap; gap: 0; overflow-x: auto; padding: 8px 0;
+  scroll-snap-type: x proximity; overscroll-behavior-inline: contain; scrollbar-width: none;
+}
+.avatar-studio .garment-strip .chip[data-avatar-field] {
+  position: relative; flex: 0 0 25%; min-width: 0; flex-direction: column; align-items: center;
+  display: flex; gap: 4px; background: transparent; color: var(--text); border: 0;
+  font-size: clamp(.76rem,3.4vw,.92rem); padding: 4px 1px; scroll-snap-align: start;
+  text-align: center; font-weight: 500; opacity: 1; transform: none; box-shadow: none;
+}
+.avatar-studio .garment-strip .chip[aria-pressed="true"] { font-weight: 700; }
+.garment-photo {
+  width: min(100%, 12svh, 122px); aspect-ratio: 1; display: block; flex: none;
+  background: url("/static/wardrobe-garments.png") no-repeat; background-size: 400% 400%;
+}
+.avatar-studio .garment-strip .chip.locked svg, .avatar-studio .garment-strip .chip.selected::after {
+  position: absolute; inset: auto 6% 1.8rem auto; width: 19px; height: 19px;
+  background: #211833; color: #f7efff; border-radius: 50%; padding: 3px;
+}
+.avatar-studio .garment-strip .chip.selected::after {
+  content: ""; background: #7139d9 url("/static/wardrobe-check-lg.svg") center/65% no-repeat;
+  filter: none; box-shadow: 0 2px 8px #1708354d;
+}
+.avatar-studio .wardrobe-options.fabric-strip { gap: 6px; padding-inline: 3px; }
+.avatar-studio .fabric-strip .swatch {
+  position: relative; flex: 0 0 clamp(44px, 11vw, 52px); height: auto; aspect-ratio: 1;
+  border-radius: 50%; border: 1px solid #8875b547; scroll-snap-align: start;
+  box-shadow: inset 0 2px 4px #ffffff38, inset 0 -4px 7px #10082a30;
+}
+.avatar-studio .fabric-strip .swatch.selected::after {
+  content: ""; position: absolute; inset: 24%; background: currentColor;
+  mask: url("/static/wardrobe-check-lg.svg") center/contain no-repeat;
+}
+.avatar-studio :is(.garment-strip,.fabric-strip) button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.avatar-studio .studio-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.avatar-studio .studio-links .tool-btn {
+  color: var(--text); background: none; border: 0; box-shadow: none; font-size: clamp(.7rem,3vw,.88rem);
+  font-weight: 500; padding: 10px 0; gap: 7px;
+}
+.avatar-studio .studio-links .tool-btn svg { color: currentColor; }
+.avatar-studio .wardrobe-exports .wardrobe-tools { grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 16px; }
+@media (min-width:680px) {
+  .avatar-studio .wardrobe-stage { grid-row: 1 / span 2; }
+  .avatar-studio .wardrobe-exports { grid-column: 2; }
+  .avatar-studio .studio-heading { position: static; }
+}
+@media (max-width:679px) and (max-height:720px) {
+  .wardrobe.avatar-studio .wardrobe-stage .avatar-3d { height: max(204px, 34svh); }
+  .avatar-studio .wardrobe-options:is(.garment-strip,.fabric-strip) { padding-block: 4px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .avatar-studio .wardrobe-options:is(.garment-strip,.fabric-strip) { scrollbar-width: thin; }
+}
