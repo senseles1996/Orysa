@@ -270,6 +270,36 @@ def fitting(port, model):
         page.keyboard.press("Escape")
         expect(fit).to_be_focused()
         expect(dialog.locator("canvas")).to_be_visible()
+        # Try on immediately with an unsaved body change in the wardrobe.
+        page.goto(base + "/avatar")
+        page.set_viewport_size({"width":320, "height":568})
+        choose = page.locator("#wardrobe-jacket")
+        file = page.locator("#wardrobe-jacket-file")
+        expect(choose).to_be_visible(timeout=20000)
+        page.locator("#avatar-build").evaluate("""el => {
+          el.value = "1.07";
+          el.dispatchEvent(new Event("input", {bubbles:true}));
+        }""")
+        status = page.locator("#avatar-status").inner_text()
+        page.on("request", lambda r: unexpected.append(r.url) if "/api/avatar/" in r.url else None)
+        file.set_input_files({"name":"bad.txt","mimeType":"text/plain","buffer":b"bad"})
+        expect(page.locator(".wardrobe-exports [role=status]")).to_contain_text("GLB")
+        file.set_input_files({"name":"bad.glb","mimeType":"model/gltf-binary","buffer":b"bad"})
+        with page.expect_file_chooser() as picker:
+            preview.locator(".btn").click(timeout=30000)
+        picker.value.set_files({"name":"sample.glb","mimeType":"model/gltf-binary","buffer":model})
+        expect(avatar).to_be_visible(timeout=30000)
+        expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
+        draft = json.loads(avatar.get_attribute("data-avatar-config"))
+        assert draft["top"] == "jacket" and draft["build"] == 1.07
+        assert preview.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
+        page.keyboard.press("Escape")
+        expect(choose).to_be_focused()
+        expect(page.locator("#avatar-build")).to_have_value("1.07")
+        assert page.locator("#avatar-status").inner_text() == status
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert not unexpected, unexpected
+        page.set_viewport_size({"width":390,"height":844})
         page.goto(base + "/tryon#item=jacket")
         original = page.evaluate("""async () => {
             const c = document.createElement('canvas');

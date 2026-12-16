@@ -3557,7 +3557,8 @@ body.watch-page .watch-tabs a.chip.selected {
   .wardrobe-exports { min-width: 0; grid-column: 1/-1; }
   .wardrobe-exports .wardrobe-tools { margin: 0 0 10px; grid-template-columns: repeat(5,minmax(0,1fr)); }
   .wardrobe-exports .tool-btn { min-width: 0; overflow-wrap: anywhere; }
-  .wardrobe-exports #avatar-gltf { white-space: normal; }
+  .wardrobe-exports :is(#avatar-gltf, #wardrobe-jacket) { white-space: normal; min-height: 44px; }
+  .wardrobe-exports #wardrobe-jacket { margin-bottom: 8px; }
 }
 @media screen and (max-width: 679px) {
   #world-room .world-room .avatar-3d { width: min(100%, 25svh, 252px); }

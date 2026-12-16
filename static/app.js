@@ -1513,7 +1513,7 @@ function attachLookViewer(poster, name, uk) {
   trigger.addEventListener("click", () => openLook(trigger, name, uk, poster));
 }
 
-async function openLook(trigger, name, uk, poster, jacketSource) {
+async function openLook(trigger, name, uk, poster, jacketSource, draft) {
   const dialog = document.createElement("dialog");
   dialog.className = "look-inspector";
   if (jacketSource) dialog.classList.add("jacket-preview");
@@ -1547,7 +1547,9 @@ async function openLook(trigger, name, uk, poster, jacketSource) {
   dialog.showModal();
   try {
     let config;
-    if (jacketSource) {
+    if (draft) {
+      config = {...draft, top:"jacket"};
+    } else if (jacketSource) {
       const profile = document.querySelector('.bottom-nav a[href^="/profile/"]');
       if (!profile) throw new Error("Sign in required");
       const response = await fetch("/api/avatar/" + profile.pathname.split("/").pop(), {cache:"no-store"});
@@ -1576,13 +1578,15 @@ async function openLook(trigger, name, uk, poster, jacketSource) {
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "btn btn-secondary";
-      retry.textContent = T.itemRetry;
+      retry.textContent = draft ? T.studioReplace : T.itemRetry;
       retry.onclick = () => {
         dialog.close();
-        openLook(trigger, name, uk, null, jacketSource);
+        if (draft) trigger.click();
+        else openLook(trigger, name, uk, null, jacketSource);
       };
       stage.replaceChildren(retry);
-      hint.textContent = T.itemFailed;
+      hint.textContent = draft ? (uk ? "Примірка не вдалася. Перевірте GLB зі студії Orysa й підтримку 3D." :
+        "Could not try on the jacket. Check your Orysa Studio GLB and 3D support.") : T.itemFailed;
       return;
     }
     const copy = poster.cloneNode(false);
@@ -2322,7 +2326,7 @@ if (itemCanvases.length) {
         const next = file.files[0];
         file.value = "";
         if (!next || choose.disabled || !dialog.open) return;
-        if (!/\.glb$/i.test(next.name) || !next.size || next.size > 8 * 1024 * 1024) {
+        if (!validStudioFile(next)) {
           status.textContent = T.studioInvalid;
           return;
         }
@@ -3083,6 +3087,54 @@ function setupWardrobe(wardrobe) {
   }
 }
 
+// Keep the draft and its saved inventory independent of the local preview.
+function addJacketImport(anchor) {
+  const uk = document.documentElement.lang === "uk";
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = ".glb";
+  file.hidden = true;
+  file.id = "wardrobe-jacket-file";
+  const choose = document.createElement("button");
+  choose.type = "button";
+  choose.className = "btn btn-secondary btn-block";
+  choose.id = "wardrobe-jacket";
+  choose.textContent = uk ? "Приміряти куртку · GLB" : "Try on a jacket · GLB";
+  const feedback = document.createElement("p");
+  feedback.setAttribute("role", "status");
+  feedback.className = "muted";
+  feedback.hidden = true;
+  anchor.before(choose, file, feedback);
+  choose.onclick = () => file.click();
+  file.onchange = async () => {
+    const next = file.files[0];
+    file.value = "";
+    if (!next || choose.disabled) return;
+    feedback.hidden = false;
+    if (!validStudioFile(next)) {
+      feedback.textContent = T.studioInvalid;
+      return;
+    }
+    choose.disabled = true;
+    feedback.textContent = T.studioLoading;
+    let bytes;
+    try {
+      bytes = await next.arrayBuffer();
+    } catch {
+      feedback.textContent = T.itemFailed;
+      return;
+    } finally {
+      choose.disabled = false;
+    }
+    feedback.hidden = true;
+    openLook(choose, uk ? "Куртка TripoSR" : "TripoSR jacket", uk, null, bytes, {...editorConfig});
+  };
+}
+
+function validStudioFile(file) {
+  return /\.glb$/i.test(file.name) && file.size > 0 && file.size <= 8 * 1024 * 1024;
+}
+
 function bindWardrobeEditor() {
   if (!editorViewer || !editorConfig || bindWardrobeEditor.bound) return;
   bindWardrobeEditor.bound = true;
@@ -3182,6 +3234,7 @@ function bindWardrobeEditor() {
   }
   const gltfButton = document.getElementById("avatar-gltf");
   if (gltfButton) {
+    addJacketImport(gltfButton);
     gltfButton.addEventListener("click", () => {
       const blob = new Blob([JSON.stringify(avatarToGltf(editorConfig))],
                             { type: "model/gltf+json" });
