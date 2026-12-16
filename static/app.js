@@ -5055,7 +5055,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     // Прихована вкладка не поллить: економія батареї й навантаження;
     // при поверненні — миттєва перевірка нижче.
     if (pollInFlight) return;
-    if (document.hidden || !navigator.onLine) { schedule(); return; }
+    if (document.hidden) return;
     const request = pollInFlight = new AbortController();
     const deadline = setTimeout(() => request.abort(), 8000);
     fetch("/api/poll", { signal: request.signal, cache:"no-store", headers: { "Accept": "application/json" } })
@@ -5066,6 +5066,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       .then((data) => {
         if (request !== pollInFlight) return;
         pollDelay = 5000;
+        // One successful read can resume chat even if the phone missed "online".
+        window.dispatchEvent(new Event("orysa:reachable"));
         if (navigator.setAppBadge) {
           const total = (data.unread_messages || 0) +
             (data.unread_notifications || 0);
@@ -5083,13 +5085,16 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         schedule();
       });
   };
-  function resume() {
+  function resume(event) {
     clearTimeout(pollTimer);
     pollInFlight?.abort();
     pollInFlight = null;
     pollDelay = 5000;
-    if (!document.hidden && navigator.onLine) poll();
-    else clearBanner();
+    if (!document.hidden && event?.type !== "offline") poll();
+    else {
+      clearBanner();
+      if (!document.hidden) schedule();
+    }
   }
   document.addEventListener("visibilitychange", resume);
   addEventListener("online", resume);
@@ -6180,11 +6185,12 @@ window.orysaCallPeer = function (turn) {
       if (!uncertain) markUncertain("");
     }
   } catch {}
+  let reachable = navigator.onLine;
   let lastTyping = 0;
   input.addEventListener("input", () => {
     if (uncertain && input.value.trim() !== uncertain) markUncertain("");
     if (!uncertain && status.textContent === T.chatUnconfirmed) {
-      status.textContent = navigator.onLine ? "" : offline;
+      status.textContent = reachable ? "" : offline;
     }
     saveDraft();
     const now = Date.now();
@@ -6364,7 +6370,7 @@ window.orysaCallPeer = function (turn) {
     ? "Відновлюємо зв’язок…" : "Reconnecting…";
   function schedule(ms) {
     clearTimeout(timer);
-    if (live && !document.hidden && navigator.onLine) timer = setTimeout(tick, ms);
+    if (live && !document.hidden && reachable) timer = setTimeout(tick, ms);
   }
   function makeRow(m, batch) {
     const row = document.createElement("div");
@@ -6435,7 +6441,7 @@ window.orysaCallPeer = function (turn) {
     }
   }
   async function tick() {
-    if (document.hidden || !live || !navigator.onLine) return;
+    if (document.hidden || !live || !reachable) return;
     if (polling) { again = true; return; }
     const request = polling = new AbortController();
     const deadline = setTimeout(() => request.abort(), 8000);
@@ -6452,7 +6458,8 @@ window.orysaCallPeer = function (turn) {
       delay = data.messages?.length === 50 ? 250 : 4000;
     } catch {
       if (request !== polling) return;
-      if (!status.textContent) status.textContent = recovering;
+      if (!navigator.onLine) reachable = false;
+      if (!status.textContent) status.textContent = reachable ? recovering : offline;
       delay = Math.min(delay * 2, 30000);
     } finally {
       clearTimeout(deadline);
@@ -6468,10 +6475,18 @@ window.orysaCallPeer = function (turn) {
     polling = null;
     again = false;
     delay = 4000;
-    if (!navigator.onLine && status.textContent !== T.chatUnconfirmed) status.textContent = offline;
-    if (navigator.onLine && status.textContent === offline) status.textContent = live ? recovering : "";
+    reachable = navigator.onLine;
+    if (!reachable && status.textContent !== T.chatUnconfirmed) status.textContent = offline;
+    if (reachable && status.textContent === offline) status.textContent = live ? recovering : "";
     schedule(0);
   }
+  window.addEventListener("orysa:reachable", () => {
+    if (reachable || document.hidden) return;
+    reachable = true;
+    if (status.textContent === offline) status.textContent = live ? recovering : "";
+    // Only refresh history. Sending still requires an explicit user action.
+    schedule(0);
+  });
   document.addEventListener("visibilitychange", reconnect);
   window.addEventListener("pageshow", e => { if (e.persisted) reconnect(); });
   window.addEventListener("online", reconnect);
@@ -6484,7 +6499,7 @@ window.orysaCallPeer = function (turn) {
     event.preventDefault();
     const body = input.value;
     if (send.disabled || confirming || !body.trim()) return;
-    if (!navigator.onLine) {
+    if (!reachable) {
       if (status.textContent !== T.chatUnconfirmed) status.textContent = offline;
       return;
     }
@@ -6494,7 +6509,7 @@ window.orysaCallPeer = function (turn) {
       try {
         if (!await confirmSheet(T.chatResend, T.itemRetry)) return;
       } finally { confirming = false; }
-      if (!form.isConnected || input.value !== body || reply.value !== quoted || !navigator.onLine) return;
+      if (!form.isConnected || input.value !== body || reply.value !== quoted || !reachable) return;
     }
     saveDraft();
     markUncertain(body);

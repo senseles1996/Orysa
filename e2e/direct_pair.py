@@ -285,13 +285,28 @@ def check(port, expect_turn=False, *, relay=False):
         caller.goto(chat)
         draft = caller.locator("#reply-box")
         draft.fill("Залишити в чаті")
+        # Simulate a phone that regains connectivity without an online event.
+        submitted = []
+        caller.on("request", lambda r: submitted.append(r.url)
+                  if r.url == chat and r.method == "POST" else None)
+        caller.evaluate("""() => {
+            Object.defineProperty(navigator, "onLine", {value:false, configurable:true});
+            window.addEventListener("online", e => e.stopImmediatePropagation(), true);
+        }""")
+        caller.context.set_offline(True)
+        expect(caller.locator(".chat-status")).to_contain_text("Немає мережі")
+        draft.press("Enter")
+        assert bob.post_json("/messages/alice_test", {"body":"Знову тут"})[0] == 201
         status, _, body = bob.post_json("/calls", {"to":"alice_test", "mode":"video"})
         assert status == 201
         pending = "/calls/" + str(json.loads(body)["id"])
-        caller.evaluate("window.dispatchEvent(new Event('online'))")
+        caller.context.set_offline(False)
+        expect(caller.locator(".bubble-row").last).to_contain_text("Знову тут", timeout=15000)
+        expect(caller.locator(".chat-status")).to_be_empty()
+        assert not caller.evaluate("navigator.onLine")
         banner = caller.locator(".incoming-call")
         decline = banner.get_by_role("button", name="Відхилити")
-        expect(banner).to_contain_text("Відеодзвінок")
+        expect(banner).to_contain_text("Відеодзвінок", timeout=15000)
         expect(draft).to_be_focused()
         expect(decline).to_be_in_viewport(ratio=.99)
         assert banner.bounding_box()["y"] + banner.bounding_box()["height"] < draft.bounding_box()["y"]
@@ -312,6 +327,10 @@ def check(port, expect_turn=False, *, relay=False):
         expect(draft).to_have_value("Залишити в чаті")
         assert caller.url == chat and caller.evaluate("!window.localMedia")
         assert json.loads(bob.request("GET", pending)[2])["status"] == "declined"
+        assert not submitted
+        draft.press("Enter")
+        expect(caller.locator(".bubble-row.mine").last).to_contain_text("Залишити в чаті", timeout=9000)
+        assert submitted == [chat]
         assert not errors, errors
         browser.close()
 
