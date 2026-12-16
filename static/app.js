@@ -1404,7 +1404,7 @@ function initPosters(root = document) {
     if (parts.length === 2) label.replaceChildren(parts[0], document.createElement("br"), parts[1]);
   });
   collect("canvas.hero-poster[data-avatar-poster], .hero-person-photo canvas[data-avatar-poster]", "cover");
-  collect(".discover-grid:not(.live-grid) .person-photo canvas[data-avatar-poster]", "cover");
+  collect(".discover-grid .person-photo canvas[data-avatar-poster]", "cover");
   collect("canvas[data-avatar-poster]", "body");
   collect("canvas[data-avatar-mini]", "face");
   const saveData = navigator.connection && navigator.connection.saveData;
@@ -6342,3 +6342,60 @@ if (document.querySelector(".live-room")) {
   script.src = versioned("/static/live-room.js");
   document.head.append(script);
 }
+
+// Keep the original forms and URLs, including the non-JS fallback.
+(() => {
+  const grid = document.querySelector(".live-grid");
+  if (!grid) return;
+  const header = grid.parentElement.querySelector(".screen-head");
+  const rings = grid.parentElement.querySelector(".live-rings");
+  const uk = document.documentElement.lang === "uk";
+  const tr = (a, b) => uk ? a : b;
+  const cards = grid.querySelectorAll(".live-card .person-photo");
+  for (const link of cards) {
+    const sub = link.querySelector(".person-sub");
+    if (!sub) continue;
+    const parts = sub.textContent.trim().match(/^(@\S+)\s+·\s+(\d+)/);
+    if (!parts) continue;
+    const name = rings?.querySelector('a[href="' + link.getAttribute("href") + '"] > span:last-child')?.textContent;
+    const title = link.querySelector(".author-name").textContent;
+    const count = document.createElement("span");
+    count.className = "live-chat-count";
+    count.textContent = parts[2];
+    count.setAttribute("aria-hidden", "true");
+    link.append(count);
+    link.setAttribute("aria-label", [title, name, sub.textContent, link.querySelector(".badge-ai")?.textContent]
+      .filter(Boolean).join(", "));
+    sub.textContent = parts[1];
+  }
+  if (cards.length) rings?.remove();
+  const controls = grid.nextElementSibling;
+  const form = controls?.querySelector('form[action="/live/start"],form[action="/live/stop"]');
+  if (!header || !form || !window.HTMLDialogElement) return;
+  const active = form.getAttribute("action") === "/live/stop";
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "btn btn-primary live-open";
+  open.textContent = active ? tr("Мій ефір", "My live") : tr("+ Ефір", "+ Go live");
+  open.setAttribute("aria-haspopup", "dialog");
+  const sheet = document.createElement("dialog");
+  sheet.className = "broadcast-sheet live-setup";
+  const head = document.createElement("div");
+  head.className = "sheet-head";
+  const title = controls.querySelector("h2") || document.createElement("h2");
+  if (active) title.textContent = open.textContent;
+  sheet.setAttribute("aria-label", title.textContent);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "broadcast-icon";
+  close.setAttribute("aria-label", tr("Закрити", "Close"));
+  close.textContent = "×";
+  close.addEventListener("click", () => sheet.close());
+  open.addEventListener("click", () => sheet.showModal());
+  head.append(title, close);
+  sheet.append(head, ...controls.childNodes);
+  controls.remove();
+  document.body.append(sheet);
+  header.classList.add("live-directory-head");
+  header.append(open);
+})();
