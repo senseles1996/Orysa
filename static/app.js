@@ -222,7 +222,7 @@ async function guarded(button, fn) {
 /* Коментарі без перезавантаження: жива поява, текст лише textContent. */
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("submit", (event) => {
   const form = event.target.closest(".comment-form");
-  if (!form || event.defaultPrevented || form.classList?.contains("message-form") || !window.fetch) return;
+  if (!form || event.defaultPrevented || form.action?.includes("/live/") || form.classList?.contains("message-form") || !window.fetch) return;
   event.preventDefault();
   const input = form.querySelector('input[name="body"]');
   const button = form.querySelector('button[type="submit"]');
@@ -2004,6 +2004,7 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
           .then(() => window.OrysaApplyFaceShape(viewer, next))
           .catch(() => { /* старий образ лишається, сторінка робоча */ });
       }
+      if (canvas.closest(".live-room")) viewer.setZoom?.(2);
       if (room) {
         viewer.camera.zoom = 0.9;
         viewer.camera.updateProjectionMatrix();
@@ -3496,6 +3497,55 @@ function setupEditionSearch() {
 }
 setupEditionSearch();
 
+// Only inspect the saved avatar already returned for each visible profile.
+function wearingPiece(row, key) {
+  const canvas = row.querySelector("canvas[data-avatar-mini]");
+  if (!canvas) return false;
+  try {
+    const outfit = JSON.parse(canvas.dataset.avatarMini);
+    return ["top", "bottoms", "shoes", "accessory"].some(slot => outfit[slot] === key);
+  } catch { return false; }
+}
+
+function setupWearingFilter(results, uk) {
+  const rows = Array.from(results.querySelectorAll(".style-person"));
+  if (!rows.length) return;
+  const wearing = rows.filter(row => row.classList.contains("wearing-piece"));
+  const bar = document.createElement("div");
+  bar.className = "style-filter";
+  bar.setAttribute("role", "group");
+  bar.setAttribute("aria-label", uk ? "Відбір серед результатів" : "Filter these results");
+  const empty = document.createElement("p");
+  empty.className = "muted";
+  empty.setAttribute("role", "status");
+  const all = document.createElement("button");
+  const worn = document.createElement("button");
+  all.type = worn.type = "button";
+  all.textContent = (uk ? "У гардеробі" : "In wardrobe") + " · " + rows.length;
+  worn.textContent = (uk ? "На аватарі" : "Wearing") + " · " + wearing.length;
+  bar.append(all, worn);
+  results.before(bar, empty);
+  function apply(active) {
+    all.setAttribute("aria-pressed", String(!active));
+    worn.setAttribute("aria-pressed", String(active));
+    for (const row of rows) row.hidden = active && !row.classList.contains("wearing-piece");
+    empty.hidden = !active || wearing.length > 0;
+    empty.textContent = empty.hidden ? "" : uk
+      ? "Серед цих результатів ніхто не вдягнув цю річ."
+      : "No one in these results is wearing this item.";
+  }
+  function select(active) {
+    apply(active);
+    const url = new URL(location.href);
+    if (active) url.searchParams.set("wearing", "1");
+    else url.searchParams.delete("wearing");
+    try { history.replaceState(history.state, "", url); } catch { /* Filtering works without history. */ }
+  }
+  all.addEventListener("click", () => select(false));
+  worn.addEventListener("click", () => select(true));
+  apply(new URLSearchParams(location.search).get("wearing") === "1");
+}
+
 /* Автодоповнення пошуку */
 document.querySelectorAll("[data-search-suggest]").forEach((input) => {
   const form = input.form;
@@ -3512,6 +3562,25 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
   const exactPiece = q => stylePieces.find(piece => piece.some(name => normalize(name) === normalize(q)));
   const styleURL = piece => "/search?" + new URLSearchParams({q:piece[0], tab:"style", piece:piece[0]});
   const styleTab = document.querySelector('.feed-tabs a[href*="tab=style"]');
+  // A reused connection can carry labels from the previous viewer. Only
+  // update search controls, leaving names and other user content untouched.
+  if (["uk", "en"].includes(document.documentElement.lang)) {
+    const title = uk ? "Пошук" : "Search";
+    if (form.previousElementSibling?.matches("h1")) form.previousElementSibling.textContent = title;
+    form.querySelector("button[type=submit]").textContent = uk ? "Знайти" : "Find";
+    input.setAttribute("aria-label", title);
+    const tabs = styleTab?.parentElement;
+    if (tabs) {
+      tabs.setAttribute("aria-label", uk ? "Типи результатів" : "Result types");
+      const labels = uk
+        ? {all:"Усе", people:"Люди", groups:"Спільноти", tags:"Теги", posts:"Дописи", things:"Речі й бренди", style:"Стиль"}
+        : {all:"All", people:"People", groups:"Groups", tags:"Tags", posts:"Posts", things:"Items & brands", style:"Style"};
+      for (const tab of tabs.querySelectorAll("a")) {
+        const key = new URL(tab.href).searchParams.get("tab");
+        if (Object.hasOwn(labels, key)) tab.textContent = labels[key];
+      }
+    }
+  }
   const currentPiece = exactPiece(input.value);
   if (styleTab && currentPiece) styleTab.href = styleURL(currentPiece);
   if (styleTab?.hasAttribute("aria-current")) {
@@ -3529,6 +3598,10 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     requestAnimationFrame(() => revealControl(styleTab.parentElement, styleTab, true));
     const results = document.querySelector("main .people-list");
     results?.closest(".card")?.classList.replace("card", "style-results");
+    const heading = document.querySelector(".style-results h2");
+    if (heading && ["uk","en"].includes(document.documentElement.lang)) {
+      heading.textContent = uk ? "Образи за стилем" : "Looks by style";
+    }
     const rows = results?.querySelectorAll(".person") || [];
     for (const row of rows) {
       const meta = row.querySelector(".person-meta .muted");
@@ -3539,11 +3612,15 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       const handle = meta.textContent.split(" · ")[0];
       meta.textContent = handle;
       const label = document.createElement("small");
-      label.textContent = (uk ? "У гардеробі: " : "Wardrobe: ") + piece[lang];
+      const worn = wearingPiece(row, key);
+      row.classList.toggle("wearing-piece", worn);
+      const state = worn ? (uk ? "На аватарі" : "Wearing") : (uk ? "У гардеробі" : "Wardrobe");
+      label.textContent = state + " · " + piece[lang];
       meta.after(label);
       addGarmentPicture(row, key);
       row.classList.add("style-person");
     }
+    if (selected && results) setupWearingFilter(results, uk);
     if (rows.length && !results.querySelector(".person")) {
       results.textContent = uk ? "Збігів не знайдено." : "No matches found.";
     }
@@ -6258,3 +6335,10 @@ bindPostPhotos(document);
   window.addEventListener("resize", update);
   update();
 })();
+
+// Leave server-rendered controls usable if the live room module fails to load.
+if (document.querySelector(".live-room")) {
+  const script = document.createElement("script");
+  script.src = versioned("/static/live-room.js");
+  document.head.append(script);
+}

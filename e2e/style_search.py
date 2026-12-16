@@ -35,7 +35,7 @@ def check_style(port):
         choice.tap()
         expect(field).to_have_value("Кросівки")
         result = page.locator(".style-person")
-        expect(result).to_contain_text("У гардеробі: Кросівки")
+        expect(result).to_contain_text("На аватарі · Кросівки")
         expect(result.locator(".garment-photo")).to_be_visible()
         for width in (320,390,768):
             page.set_viewport_size({"width":width, "height":700})
@@ -54,6 +54,14 @@ def check_style(port):
         style.click()
         expect(result).to_have_count(1)
         expect(result).to_contain_text("Сорочка")
+        worn = page.locator(".style-filter button").last
+        all_items = page.locator(".style-filter button").first
+        expect(worn).to_have_text("На аватарі · 0")
+        worn.press("Enter")
+        expect(result).to_be_hidden()
+        expect(page.locator(".style-filter + p")).to_contain_text("ніхто")
+        all_items.click()
+        expect(result).to_be_visible()
         field.fill("T-shirt")
         field.press("Enter")
         expect(result).to_have_count(1)
@@ -67,7 +75,39 @@ def check_style(port):
         field.press("ArrowDown")
         choice.press("Enter")
         expect(field).to_have_value("Jeans")
-        expect(result).to_contain_text("Wardrobe: Jeans")
+        expect(result).to_contain_text("Wearing · Jeans")
+        expect(worn).to_have_text("Wearing · 1")
+        expect(style).to_have_text("Style")
+        expect(page.locator(".style-results h2")).to_have_text("Looks by style")
+        second = Client(port)
+        assert second.request("POST", "/register", data={
+            "username":"blue_art", "display_name":"Марта", "password":"temporary456",
+            "date_of_birth":"1990-01-01", "rules_accepted":"1"})[0] == 303
+        assert second.post_json("/avatar/save", {"avatar":{"top":"shirt"}})[0] == 200
+        page.context.clear_cookies()
+        page.set_viewport_size({"width":320,"height":640})
+        page.goto(url + "/search?q=shirt&tab=style&piece=shirt")
+        visible = page.locator(".style-person:visible")
+        expect(visible).to_have_count(2)
+        expect(page.locator("main h1")).to_have_text("Пошук")
+        expect(page.locator(".style-results h2")).to_have_text("Образи за стилем")
+        expect(page.locator(".search-form button")).to_have_text("Знайти")
+        expect(style).to_have_text("Стиль")
+        expect(all_items).to_have_text("У гардеробі · 2")
+        expect(worn).to_have_text("На аватарі · 1")
+        expect(result.last).to_contain_text("У гардеробі · Сорочка")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        worn.tap()
+        expect(visible).to_have_count(1)
+        expect(visible.first).to_contain_text("@blue_art")
+        visible.first.tap()
+        page.wait_for_url(url + "/profile/blue_art")
+        page.go_back()
+        expect(worn).to_have_attribute("aria-pressed","true")
+        expect(visible).to_have_count(1)
+        all_items.press("Enter")
+        expect(visible).to_have_count(2)
+        assert "wearing=" not in page.url
         assert not errors, errors
         browser.close()
 
