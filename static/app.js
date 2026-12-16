@@ -2277,7 +2277,41 @@ if (itemCanvases.length) {
       guide.target = "_blank";
       guide.rel = "noopener noreferrer";
       guide.textContent = T.itemStudio;
-      let viewer;
+      const fit = document.createElement("button");
+      fit.className = "btn btn-primary item-tryon";
+      fit.textContent = T.fitCloth;
+      fit.hidden = true;
+      let viewer, previewBytes, destination, timer;
+      function cancelTransfer() {
+        clearTimeout(timer);
+        window.removeEventListener("message", sendPreview);
+        destination = null;
+        fit.disabled = false;
+      }
+      function sendPreview(event) {
+        if (!destination || event.source !== destination || event.origin !== location.origin ||
+            event.data !== "orysa-fit-ready" || !dialog.open) return;
+        try {
+          if (destination.location.pathname === "/tryon") {
+            destination.postMessage({studio:previewBytes}, location.origin);
+          }
+        } catch {
+          // The tab navigated away after requesting the preview.
+        } finally {
+          cancelTransfer();
+        }
+      }
+      fit.onclick = () => {
+        destination = window.open("/tryon#from=market&studio=1", "_blank");
+        if (!destination) {
+          status.textContent = document.documentElement.lang === "uk" ? "Дозвольте відкриття вкладки для примірки." : "Allow a new tab for try-on.";
+          return;
+        }
+        fit.disabled = true;
+        status.textContent = "";
+        window.addEventListener("message", sendPreview);
+        timer = setTimeout(cancelTransfer, 20000);
+      };
       file.onchange = async () => {
         const next = file.files[0];
         file.value = "";
@@ -2286,6 +2320,8 @@ if (itemCanvases.length) {
           status.textContent = T.studioInvalid;
           return;
         }
+        cancelTransfer();
+        fit.hidden = true;
         choose.disabled = true;
         status.textContent = T.studioLoading;
         const canvas = document.createElement("canvas");
@@ -2303,6 +2339,8 @@ if (itemCanvases.length) {
           if (!dialog.open) return model.stop();
           viewer?.stop();
           viewer = model;
+          previewBytes = studioBytes;
+          choose.className = "btn btn-secondary studio-replace";
           frame.querySelectorAll("canvas").forEach(old => { if (old !== canvas) old.remove(); });
           status.textContent = "";
           guide.hidden = prepare.hidden = true;
@@ -2314,6 +2352,7 @@ if (itemCanvases.length) {
           status.textContent = error.name === "StudioFormatError" ? T.studioInvalid : T.itemFailed;
         } finally {
           choose.disabled = false;
+          fit.hidden = !viewer || !document.querySelector('meta[name="csrf-token"]');
         }
       };
       const prepare = document.createElement("button");
@@ -2333,8 +2372,12 @@ if (itemCanvases.length) {
           status.textContent = T.itemFailed;
         }
       };
-      dialog.append(title, close, frame, note, status, file, choose, prepare, guide);
+      dialog.append(title, close, frame, note, status, file, fit, choose, prepare, guide);
+      window.addEventListener("pagehide", cancelTransfer);
       dialog.onclose = () => {
+        window.removeEventListener("pagehide", cancelTransfer);
+        cancelTransfer();
+        previewBytes = null;
         viewer?.stop();
         dialog.remove();
         launch.focus({preventScroll:true});
@@ -5362,6 +5405,36 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     el.addEventListener("input", renderSoon);
   draw();
   enableRenderer();
+  // Only an adult try-on page has these controls. Request one validated model,
+  // without opening the camera or putting file data into browser storage.
+  if (market && params.get("studio") === "1" && window.opener) {
+    const source = window.opener;
+    window.opener = null;
+    history.replaceState(history.state, "", "#from=market");
+    const timer = setTimeout(() => {
+      cancel();
+      studioStatus.textContent = uk ? "Виберіть GLB вручну." : "Select the GLB manually.";
+    }, 15000);
+    function cancel() {
+      clearTimeout(timer);
+      window.removeEventListener("message", receive);
+      window.removeEventListener("pagehide", cancel);
+      item.removeEventListener("input", cancel);
+      glb.removeEventListener("change", cancel);
+    }
+    function receive(event) {
+      if (event.source !== source || event.origin !== location.origin) return;
+      const bytes = event.data?.studio;
+      if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 8 * 1024 * 1024) return;
+      cancel();
+      importModel(bytes);
+    }
+    window.addEventListener("message", receive);
+    window.addEventListener("pagehide", cancel);
+    item.addEventListener("input", cancel);
+    glb.addEventListener("change", cancel);
+    source.postMessage("orysa-fit-ready", location.origin);
+  }
 })();
 
 // Доступність: помилка форми отримує фокус і звʼязується з полями.

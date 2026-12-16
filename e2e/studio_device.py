@@ -205,6 +205,7 @@ def check(base, model):
         select(model)
         expect(canvas).to_be_visible(timeout=30000)
         expect(status).to_be_empty()
+        expect(dialog.locator(".item-tryon")).to_be_hidden()
         right = dialog.get_by_role("button", name="Повернути праворуч")
         expect(right).to_be_in_viewport(ratio=.99)
         assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
@@ -244,10 +245,42 @@ def fitting(port, model):
         page.context.add_cookies([{"name":k, "value":v, "url":base} for k,v in user.cookies.items()])
         errors, unexpected = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.on("request", lambda r: unexpected.append(r.url)
+        page.context.on("request", lambda r: unexpected.append(r.url)
                 if r.method != "GET" or not r.url.startswith((base + "/", "blob:" + base + "/")) else None)
         page.add_init_script("""Object.defineProperty(navigator,'connection',{value:{saveData:true}});
             navigator.mediaDevices.getUserMedia = () => {window.asked = true; throw Error('camera');};""")
+        page.goto(base + "/marketplace?cat=items")
+        page.locator(".studio-open").click()
+        dialog = page.locator(".studio-viewer")
+        fit = dialog.locator(".item-tryon")
+        expect(fit).to_be_hidden()
+        dialog.locator("input[type=file]").set_input_files(
+            {"name":"sample.glb","mimeType":"model/gltf-binary","buffer":model})
+        expect(fit).to_be_visible(timeout=30000)
+        assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
+        page.evaluate("window.originalOpen = window.open; window.open = () => null")
+        fit.click()
+        expect(dialog.locator("[role=status]")).to_contain_text("Дозвольте")
+        page.evaluate("() => { window.open = window.originalOpen; }")
+        with page.expect_popup() as popup:
+            fit.click()
+        child = popup.value
+        child.on("pageerror", lambda e: errors.append(str(e)))
+        expect(child.locator("#tryon-item")).to_have_value("studio", timeout=20000)
+        assert child.url == base + "/tryon#from=market"
+        assert child.evaluate("!window.opener && !document.querySelector('video').srcObject")
+        expect(child.locator("#tryon-clear")).to_be_hidden()
+        child.locator(".tryon-studio").get_by_role("button", name="Прибрати").click()
+        expect(child.locator('#tryon-item option[value="studio"]')).to_have_count(0)
+        child.close()
+        expect(fit).to_be_enabled()
+        # Reopening the same URL cannot retrieve the previous model.
+        with page.expect_popup() as replay:
+            page.evaluate("void window.open('/tryon#from=market&studio=1')")
+        stale = replay.value
+        expect(stale.locator(".tryon-studio [role=status]")).to_contain_text("вручну", timeout=22000)
+        expect(stale.locator('#tryon-item option[value="studio"]')).to_have_count(0)
+        stale.close()
         page.goto(base + "/tryon#item=jacket")
         original = page.evaluate("""async () => {
             const c = document.createElement('canvas');
