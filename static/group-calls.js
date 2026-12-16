@@ -192,7 +192,9 @@
   }
   function removeTile(username) {
     if (tiles[username]) {
-      tiles[username].querySelector("video").srcObject = null;
+      var video = tiles[username].querySelector("video");
+      window.orysaCallPlayback?.detach(video);
+      video.srcObject = null;
       tiles[username].remove();
     }
     delete tiles[username];
@@ -208,7 +210,8 @@
       previous.close();
     }
     delete pendingIce[username];
-    if (keepTile !== true) removeTile(username);
+    if (keepTile === true) window.orysaCallPlayback?.detach(tiles[username]?.querySelector("video"));
+    else removeTile(username);
   }
   function flushIce(username) {
     var pc = peers[username];
@@ -233,7 +236,10 @@
       if (peers[person.username] !== pc) return;
       var tile = tileFor(person);
       var video = tile.querySelector("video");
-      if (event.streams[0]) video.srcObject = event.streams[0];
+      if (event.streams[0]) {
+        if (window.orysaCallPlayback) window.orysaCallPlayback.attach(video, event.streams[0], root);
+        else video.srcObject = event.streams[0];
+      }
       video.hidden = person.mode !== "video";
       tile.querySelector(".group-call-avatar").hidden =
         person.mode === "video";

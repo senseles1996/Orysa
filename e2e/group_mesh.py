@@ -9,7 +9,7 @@ import threading
 from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
-from relay_peer import install_peer, assert_relay
+from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
 
 
 def check(port, *, relay=False):
@@ -36,6 +36,8 @@ def check(port, *, relay=False):
                                       for k, v in user.cookies.items()])
             page.on("pageerror", lambda e: errors.append(str(e)))
             install_peer(page, relay)
+            if user is owner:
+                block_remote_playback(page)
             page.add_init_script("""
               window.current = () => allPeers.filter(pc => pc.signalingState !== 'closed');
               window.received = async pc => Array.from((await pc.getStats()).values())
@@ -100,6 +102,7 @@ def check(port, *, relay=False):
                 sent.length === 2 && sent[0] === sent[1]);
             }"""), "Expected one retry per peer and no duplicated answers"
         first, second, third = pages
+        check_playback(first, 2, strict)
         # Only the last participant reports one failed link. Keep the other
         # link and both remote browsers' connection state untouched.
         for page in pages:

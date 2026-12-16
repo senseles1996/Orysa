@@ -42,3 +42,56 @@ def assert_relay(page, count, protocol):
       }
       return true;
     }""", arg=[count, protocol], polling=150, timeout=9000)
+
+
+def block_remote_playback(page):
+    """Simulate autoplay denial only. The manual retry uses native playback."""
+    page.add_init_script("""
+      window.deniedMedia = new Set();
+      const nativePlay = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function() {
+        if (this.matches('#call-remote, .group-call-tile video') && !this.muted &&
+            this.srcObject && !deniedMedia.has(this)) {
+          deniedMedia.add(this);
+          return Promise.reject(new DOMException('gesture required', 'NotAllowedError'));
+        }
+        return nativePlay.call(this);
+      };
+    """)
+
+
+def check_playback(page, count, strict):
+    from playwright.sync_api import expect
+    button = page.locator(".call-playback")
+    page.wait_for_function("n => deniedMedia.size === n", arg=count, timeout=10000)
+    expect(button).to_have_count(1)
+    expect(button).to_have_accessible_name("Увімкнути звук")
+    assert page.evaluate("Array.from(deniedMedia).every(v => v.paused)")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if count == 1:
+        page.set_viewport_size({"width":320,"height":568})
+        assert button.evaluate("""b => {
+          const hangup = document.querySelector('#call-hangup').getBoundingClientRect();
+          const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
+          return b.getBoundingClientRect().bottom <= hangup.top && hangup.bottom <= nav.top;
+        }""")
+        page.set_viewport_size({"width":390,"height":844})
+    mic = page.locator("#call-audio, #group-call-mute")
+    mic.click()
+    expect(mic).to_be_enabled()
+    muted = """allPeers.filter(pc => pc.signalingState !== 'closed').every(pc =>
+      pc.getSenders().some(s => s.track?.kind === 'audio' && !s.track.enabled))"""
+    assert page.evaluate(muted)
+    button.click()
+    if strict:
+        expect(button).to_be_hidden(timeout=12000)
+        assert page.evaluate("Array.from(deniedMedia).every(v => !v.paused && !v.muted)")
+        page.evaluate("Array.from(deniedMedia)[0].pause()")
+        expect(button).to_be_visible()
+        button.click()
+        expect(button).to_be_hidden(timeout=12000)
+        assert page.evaluate("Array.from(deniedMedia).every(v => !v.paused && !v.muted)")
+    assert page.evaluate(muted), "Resuming remote playback unmuted the microphone"
+    mic.click()
+    expect(mic).to_be_enabled()
+    assert not page.evaluate(muted)

@@ -6984,3 +6984,8 @@ html:has(.market-tabs) {
 .crop-preview { touch-action:none; cursor:grab; }
 .crop-preview:active { cursor:grabbing; }
 .crop-preview:focus-visible { outline:3px solid var(--iris); outline-offset:-4px; }
+
+.call-card .call-actions .btn.call-playback, .group-call .call-actions .call-playback { flex:1 0 100%; grid-column:1/-1; min-height:44px; }
+@media(max-height:740px) {
+  .call-card:has(.call-playback:not([hidden])) :is(.call-stage canvas, #call-remote) { max-height:23svh; min-height:0; }
+}
