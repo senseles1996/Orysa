@@ -1,8 +1,21 @@
 import * as THREE from 'three';
 
+export class StudioFormatError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'StudioFormatError';
+  }
+}
+
+// Report truncated arrays and malformed JSON the same way as unsupported GLB.
+export function studioMesh(bytes) {
+  try { return decodeMesh(bytes); }
+  catch { throw new StudioFormatError('Unsupported studio mesh'); }
+}
+
 // Read only the four packed arrays written by tools/triposr/item.py.
 // Never pass local scene metadata, resource paths or extensions to GLTFLoader.
-export function studioMesh(bytes) {
+function decodeMesh(bytes) {
   function check(ok) {
     if (!ok) throw new Error('Unsupported studio mesh');
   }

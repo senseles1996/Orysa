@@ -258,29 +258,93 @@ def fitting(port, model):
             {"name":"sample.glb","mimeType":"model/gltf-binary","buffer":model})
         expect(fit).to_be_visible(timeout=30000)
         assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
-        page.evaluate("window.originalOpen = window.open; window.open = () => null")
         fit.click()
-        expect(dialog.locator("[role=status]")).to_contain_text("Дозвольте")
-        page.evaluate("() => { window.open = window.originalOpen; }")
-        with page.expect_popup() as popup:
-            fit.click()
-        child = popup.value
-        child.on("pageerror", lambda e: errors.append(str(e)))
-        expect(child.locator("#tryon-item")).to_have_value("studio", timeout=20000)
-        assert child.url == base + "/tryon#from=market"
-        assert child.evaluate("!window.opener && !document.querySelector('video').srcObject")
-        expect(child.locator("#tryon-clear")).to_be_hidden()
-        child.locator(".tryon-studio").get_by_role("button", name="Прибрати").click()
-        expect(child.locator('#tryon-item option[value="studio"]')).to_have_count(0)
-        child.close()
-        expect(fit).to_be_enabled()
-        # Reopening the same URL cannot retrieve the previous model.
-        with page.expect_popup() as replay:
-            page.evaluate("void window.open('/tryon#from=market&studio=1')")
-        stale = replay.value
-        expect(stale.locator(".tryon-studio [role=status]")).to_contain_text("вручну", timeout=22000)
-        expect(stale.locator('#tryon-item option[value="studio"]')).to_have_count(0)
-        stale.close()
+        preview = page.locator(".jacket-preview")
+        avatar = preview.locator("canvas[data-avatar3d-ready='1']")
+        expect(avatar).to_be_visible(timeout=30000)
+        expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
+        assert json.loads(avatar.get_attribute("data-avatar-config"))["top"] == "jacket"
+        assert not page.evaluate("!!window.asked")
+        assert len(page.context.pages) == 1
+        assert page.url == base + "/marketplace?cat=items"
+        page.keyboard.press("Escape")
+        expect(fit).to_be_focused()
+        expect(dialog.locator("canvas")).to_be_visible()
+        # Try on immediately with an unsaved body change in the wardrobe.
+        page.goto(base + "/avatar")
+        page.set_viewport_size({"width":320, "height":568})
+        choose = page.locator("#wardrobe-jacket")
+        file = page.locator("#wardrobe-jacket-file")
+        expect(choose).to_be_visible(timeout=20000)
+        page.locator("#avatar-build").evaluate("""el => {
+          el.value = "1.07";
+          el.dispatchEvent(new Event("input", {bubbles:true}));
+        }""")
+        status = page.locator("#avatar-status").inner_text()
+        page.on("request", lambda r: unexpected.append(r.url) if "/api/avatar/" in r.url else None)
+        file.set_input_files({"name":"bad.txt","mimeType":"text/plain","buffer":b"bad"})
+        expect(page.locator(".wardrobe-exports [role=status]")).to_contain_text("GLB")
+        file.set_input_files({"name":"bad.glb","mimeType":"model/gltf-binary","buffer":b"bad"})
+        expect(preview.locator("[role=status]")).to_contain_text("GLB", timeout=30000)
+        with page.expect_file_chooser() as picker:
+            preview.get_by_role("button", name="Інший GLB").click()
+        # A missing avatar asset should not discard the corrected local file.
+        page.route("**/static/models/top-jacket.glb", lambda route: route.abort("internetdisconnected"), times=1)
+        picker.value.set_files({"name":"sample.glb","mimeType":"model/gltf-binary","buffer":model})
+        retry = preview.get_by_role("button", name="Повторити")
+        expect(retry).to_be_visible(timeout=30000)
+        expect(preview.locator("[role=status]")).to_contain_text("з’єднання")
+        assert preview.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
+        retry.click()
+        expect(avatar).to_be_visible(timeout=30000)
+        expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
+        draft = json.loads(avatar.get_attribute("data-avatar-config"))
+        assert draft["top"] == "jacket" and draft["build"] == 1.07
+        photo = preview.get_by_role("button", name="Завантажити фото образу PNG")
+        def capture():
+            size = avatar.evaluate("el => [el.width, el.height]")
+            with page.expect_download(timeout=30000) as saved:
+                photo.click()
+            assert saved.value.suggested_filename == "orysa-look.png"
+            png = saved.value.path().read_bytes()
+            assert png[:8] == b"\x89PNG\r\n\x1a\n"
+            width, height = struct.unpack(">II", png[16:24])
+            assert width == 1080 and height <= 1920
+            assert abs(width / height - size[0] / size[1]) < .01
+            assert avatar.evaluate("el => [el.width, el.height]") == size
+            return png
+
+        expect(photo).to_be_in_viewport(ratio=.99)
+        # Recover after the browser fails to encode the first frame.
+        page.evaluate("""() => {
+          const encode = HTMLCanvasElement.prototype.toBlob;
+          HTMLCanvasElement.prototype.toBlob = function(callback, ...args) {
+            HTMLCanvasElement.prototype.toBlob = encode;
+            callback(null);
+          };
+        }""")
+        photo.click()
+        expect(preview.locator("[role=status]")).to_contain_text("Не вдалося зберегти")
+        expect(photo).to_be_enabled()
+        jacket_photo = capture()
+        expect(preview.locator("[role=status]")).to_contain_text("Образ не змінено")
+        compare = preview.locator(".jacket-compare button")
+        compare.first.click()
+        expect(avatar).to_have_attribute("data-jacket-fit", "original")
+        original_draft = json.loads(avatar.get_attribute("data-avatar-config"))
+        assert original_draft["top"] == "tshirt" and original_draft["build"] == 1.07
+        assert capture() != jacket_photo
+        compare.last.click()
+        expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
+        assert json.loads(avatar.get_attribute("data-avatar-config")) == draft
+        assert preview.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
+        page.keyboard.press("Escape")
+        expect(choose).to_be_focused()
+        expect(page.locator("#avatar-build")).to_have_value("1.07")
+        assert page.locator("#avatar-status").inner_text() == status
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert not unexpected, unexpected
+        page.set_viewport_size({"width":390,"height":844})
         page.goto(base + "/tryon#item=jacket")
         original = page.evaluate("""async () => {
             const c = document.createElement('canvas');

@@ -30,7 +30,7 @@ const T = (document.documentElement &&
   studioLocal: "Лише на цьому пристрої",
   studioLoading: "Відкриваємо модель…",
   itemStudio: "Як створити 3D на комп’ютері",
-  itemOriginal: "Каталог", itemInput: "Зображення", itemRebuilt: "3D з одного зображення · експериментальна форма",
+  itemOriginal: "Каталог", itemInput: "Зображення", itemRebuilt: "3D з одного зображення", fitSample: "Куртка TripoSR",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне", itemRetry: "Повторити",
   posterNote: "Ваш образ уже тут — 3D завантажується",
   lockedItem: "Ця річ доступна в нагородних ящиках.",
@@ -94,7 +94,7 @@ const T = (document.documentElement &&
   studioLocal: "Only on this device",
   studioLoading: "Opening model…",
   itemStudio: "Create 3D on your computer",
-  itemOriginal: "Catalog", itemInput: "Image", itemRebuilt: "3D from one image · experimental shape",
+  itemOriginal: "Catalog", itemInput: "Image", itemRebuilt: "3D from one image", fitSample: "TripoSR jacket",
   inspectItem: "View in 3D", itemFailed: "3D unavailable", itemRetry: "Retry",
   posterNote: "Your look is already here — 3D is loading",
   lockedItem: "Unlock this item in reward crates.",
@@ -434,6 +434,24 @@ document.querySelectorAll("form[data-confirm]").forEach((form) => {
     }
   });
 });
+function renderLookFrame({renderer, scene, camera}, ctx) {
+  const source = renderer.domElement;
+  const out = ctx.canvas;
+  if (renderer.getContext().isContextLost()) throw new Error("3D unavailable");
+  // Render the current camera and pose at photo resolution, then restore
+  // the drawing buffer before yielding control back to the editor.
+  const ratio = renderer.getPixelRatio();
+  const size = renderer.getSize({set: (width, height) => ({width, height})});
+  try {
+    renderer.setSize(out.width / ratio, out.height / ratio, false);
+    renderer.render(scene, camera);
+    ctx.drawImage(source, 0, 0, out.width, out.height);
+  } finally {
+    renderer.setSize(size.width, size.height, false);
+    renderer.render(scene, camera);
+  }
+}
+
 // Add the wardrobe draft before the standard submit guard and story picker bind.
 function prepareLookStory() {
   const poster = document.getElementById("avatar-poster");
@@ -472,12 +490,10 @@ function prepareLookStory() {
   poster.before(button);
   form.addEventListener("close", () => button.focus({preventScroll: true}), true);
   button.addEventListener("click", async () => {
-    const {renderer, scene, camera} = editorViewer;
+    const {camera} = editorViewer;
     button.disabled = true;
     label.textContent = uk ? "Готуємо…" : "Preparing…";
     try {
-      if (renderer.getContext().isContextLost()) throw new Error("3D unavailable");
-      const source = renderer.domElement;
       const out = document.createElement("canvas");
       out.width = 900;
       out.height = Math.round(out.width / camera.aspect);
@@ -488,18 +504,7 @@ function prepareLookStory() {
       glow.addColorStop(1, "#161026");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, out.width, out.height);
-      // Render the current camera and pose at photo resolution, then restore
-      // the drawing buffer before yielding control back to the editor.
-      const ratio = renderer.getPixelRatio();
-      const size = renderer.getSize({set: (width, height) => ({width, height})});
-      try {
-        renderer.setSize(out.width / ratio, out.height / ratio, false);
-        renderer.render(scene, camera);
-        ctx.drawImage(source, 0, 0, out.width, out.height);
-      } finally {
-        renderer.setSize(size.width, size.height, false);
-        renderer.render(scene, camera);
-      }
+      renderLookFrame(editorViewer, ctx);
       const blob = await new Promise(resolve => out.toBlob(resolve, "image/jpeg", .94));
       if (!blob) throw new Error("Empty image");
       const transfer = new DataTransfer();
@@ -1510,63 +1515,192 @@ function attachLookViewer(poster, name, uk) {
   trigger.setAttribute("aria-label", (uk ? "Переглянути в 3D · " : "View in 3D · ") + name);
   poster.before(trigger);
   trigger.append(poster);
-  trigger.addEventListener("click", async () => {
-    const dialog = document.createElement("dialog");
-    dialog.className = "look-inspector";
-    dialog.setAttribute("aria-label", name);
-    const title = document.createElement("strong");
-    title.textContent = name;
-    title.dir = "auto";
-    const close = document.createElement("button");
-    close.type = "button";
-    close.textContent = "×";
-    close.setAttribute("aria-label", T.close);
-    const stage = document.createElement("div");
-    const canvas = document.createElement("canvas");
-    canvas.tabIndex = 0;
-    const hint = document.createElement("p");
-    hint.setAttribute("role", "status");
-    hint.textContent = uk ? "Завантажуємо образ…" : "Loading look…";
-    stage.append(canvas);
-    dialog.append(title, close, stage, hint);
-    document.body.append(dialog);
-    let viewer;
-    const dismiss = () => dialog.close();
-    close.addEventListener("click", dismiss);
-    window.addEventListener("pagehide", dismiss);
-    dialog.addEventListener("close", () => {
-      window.removeEventListener("pagehide", dismiss);
-      viewer?.stop();
-      dialog.remove();
-      trigger.focus({preventScroll: true});
-    }, {once: true});
-    dialog.showModal();
+  trigger.addEventListener("click", () => openLook(trigger, name, uk, poster));
+}
+
+function addFittingPhoto(dialog, viewer, hint, uk) {
+  const note = hint.textContent;
+  const footer = document.createElement("footer");
+  footer.className = "jacket-actions";
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "btn btn-secondary";
+  save.textContent = uk ? "Фото ↓" : "Photo ↓";
+  save.setAttribute("aria-label", uk ? "Завантажити фото образу PNG" : "Download look photo as PNG");
+  footer.append(hint, save);
+  dialog.append(footer);
+  save.onclick = async () => {
+    if (save.disabled) return;
+    save.disabled = true;
+    const out = document.createElement("canvas");
     try {
-      const config = JSON.parse(poster.dataset.avatarPoster);
-      await loadAvatarChunks();
+      const aspect = viewer.camera.aspect;
+      out.width = Math.min(1080, Math.round(1920 * aspect));
+      out.height = Math.min(1920, Math.round(out.width / aspect));
+      const ctx = out.getContext("2d");
+      const x = out.width * .45, y = out.height * .45;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, Math.hypot(x, y) * 1.22);
+      glow.addColorStop(0, "#805db2");
+      glow.addColorStop(.65, "#312348");
+      glow.addColorStop(1, "#1a1327");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, out.width, out.height);
+      renderLookFrame(viewer, ctx);
+      const image = await new Promise(resolve => out.toBlob(resolve, "image/png"));
       if (!dialog.open) return;
-      const model = await window.OrysaAvatar3D.mountAvatar3D(canvas, {...config, pose: "idle", scene: "studio"});
-      if (!dialog.open) { model.stop(); return; }
-      viewer = model;
-      viewer.camera.zoom = 0.9;
-      viewer.camera.updateProjectionMatrix();
-      window.OrysaApplyFaceShape(viewer, config);
-      mountWardrobeCamera(canvas, viewer);
-      hint.textContent = uk ? "Поверніть образ свайпом або стрілками ← →" : "Swipe or use ← → to rotate";
-      canvas.setAttribute("aria-label", hint.textContent);
+      if (!image) throw new Error("Empty image");
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(image);
+      link.href = url;
+      link.download = "orysa-look.png";
+      try { link.click(); hint.textContent = note; }
+      finally { setTimeout(() => URL.revokeObjectURL(url), 30000); }
     } catch {
-      if (!dialog.open) return;
-      viewer?.stop();
-      viewer = null;
-      const copy = poster.cloneNode(false);
-      copy.removeAttribute("class");
-      copy.removeAttribute("data-avatar-poster");
-      copy.getContext("2d").drawImage(poster, 0, 0);
-      stage.replaceChildren(copy);
-      hint.textContent = uk ? "3D недоступне. Речі можна переглянути в картці." :
-        "3D unavailable. See the items on the look card.";
+      if (dialog.open) hint.textContent = uk ? "Не вдалося зберегти фото" : "Could not save photo";
+    } finally {
+      out.width = out.height = 0;
+      save.disabled = false;
     }
-  });
+  };
+  return save;
+}
+
+async function openLook(trigger, name, uk, poster, jacketSource, draft) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "look-inspector";
+  if (jacketSource) dialog.classList.add("jacket-preview");
+  dialog.setAttribute("aria-label", name);
+  const title = document.createElement("strong");
+  title.textContent = name;
+  title.dir = "auto";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", T.close);
+  const stage = document.createElement("div");
+  const canvas = document.createElement("canvas");
+  canvas.tabIndex = 0;
+  const hint = document.createElement("p");
+  hint.setAttribute("role", "status");
+  hint.textContent = uk ? "Завантажуємо образ…" : "Loading look…";
+  stage.append(canvas);
+  dialog.append(title, close, stage, hint);
+  document.body.append(dialog);
+  let viewer, profileRequest;
+  const dismiss = () => dialog.close();
+  close.addEventListener("click", dismiss);
+  window.addEventListener("pagehide", dismiss);
+  dialog.addEventListener("close", () => {
+    window.removeEventListener("pagehide", dismiss);
+    profileRequest?.abort();
+    viewer?.stop();
+    dialog.remove();
+    trigger?.focus({preventScroll: true});
+  }, {once: true});
+  dialog.showModal();
+  try {
+    let config;
+    if (draft) {
+      config = draft;
+    } else if (jacketSource) {
+      const profile = document.querySelector('.bottom-nav a[href^="/profile/"]');
+      if (!profile) throw new Error("Sign in required");
+      profileRequest = new AbortController();
+      const deadline = setTimeout(() => profileRequest.abort(), 15000);
+      try {
+        const response = await fetch("/api/avatar/" + profile.pathname.split("/").pop(), {
+          cache:"no-store", signal:profileRequest.signal
+        });
+        if (!response.ok) throw new Error("Avatar unavailable");
+        const {avatar} = await response.json();
+        if (!avatar) throw new Error("Missing avatar");
+        config = avatar;
+      } finally {
+        clearTimeout(deadline);
+        profileRequest = null;
+      }
+      if (!dialog.open) return;
+    } else config = JSON.parse(poster.dataset.avatarPoster);
+    const originalTop = config.top || "tshirt";
+    if (jacketSource) config = {...config, top:"jacket"};
+    await loadAvatarChunks();
+    if (!dialog.open) return;
+    const model = await window.OrysaAvatar3D.mountAvatar3D(canvas, {...config, pose: "idle", scene: "studio"}, jacketSource);
+    if (!dialog.open) { model.stop(); return; }
+    viewer = model;
+    viewer.camera.zoom = 0.9;
+    viewer.camera.updateProjectionMatrix();
+    window.OrysaApplyFaceShape(viewer, config);
+    mountWardrobeCamera(canvas, viewer);
+    hint.textContent = uk ? "Поверніть образ свайпом або стрілками ← →" : "Swipe or use ← → to rotate";
+    canvas.setAttribute("aria-label", hint.textContent);
+    if (jacketSource) {
+      const note = uk ? "Образ не змінено" : "Saved look unchanged";
+      hint.textContent = note;
+      const savePhoto = addFittingPhoto(dialog, model, hint, uk);
+      const choices = document.createElement("section");
+      choices.className = "jacket-compare";
+      choices.setAttribute("role", "group");
+      choices.setAttribute("aria-label", uk ? "Порівняти образи" : "Compare looks");
+      for (const fit of [false, true]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = fit ? "TripoSR" : (uk ? "Мій образ" : "My look");
+        button.setAttribute("aria-pressed", String(fit));
+        button.onclick = async () => {
+          if (savePhoto.disabled || choices.hasAttribute("aria-busy") || button.getAttribute("aria-pressed") === "true") return;
+          choices.setAttribute("aria-busy", "true");
+          savePhoto.disabled = true;
+          hint.textContent = uk ? "Змінюємо одяг…" : "Changing outfit…";
+          try {
+            await model.compareJacket(originalTop, fit);
+            if (!dialog.open) return;
+            window.OrysaApplyFaceShape(model, config);
+            for (const option of choices.children)
+              option.setAttribute("aria-pressed", String(option === button));
+            hint.textContent = note;
+          } catch {
+            hint.textContent = uk ? "Не вдалося змінити одяг. Спробуйте ще раз." :
+              "Could not switch outfits. Try again.";
+          } finally {
+            choices.removeAttribute("aria-busy");
+            savePhoto.disabled = false;
+          }
+        };
+        choices.append(button);
+      }
+      title.replaceWith(choices);
+    }
+  } catch (error) {
+    if (!dialog.open) return;
+    viewer?.stop();
+    viewer = null;
+    if (jacketSource) {
+      const invalidFile = draft && error?.name === "StudioFormatError";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "btn btn-primary btn-block";
+      retry.textContent = invalidFile ? T.studioReplace : T.itemRetry;
+      retry.onclick = () => {
+        dialog.close();
+        if (invalidFile) trigger.click();
+        else openLook(trigger, name, uk, null, jacketSource, draft);
+      };
+      dialog.classList.add("jacket-error");
+      stage.replaceChildren(hint, retry);
+      hint.textContent = invalidFile ? T.studioInvalid : (uk ?
+        "Аватар не завантажився. Перевірте з’єднання." :
+        "Avatar did not load. Check your connection.");
+      return;
+    }
+    const copy = poster.cloneNode(false);
+    copy.removeAttribute("class");
+    copy.removeAttribute("data-avatar-poster");
+    copy.getContext("2d").drawImage(poster, 0, 0);
+    stage.replaceChildren(copy);
+    hint.textContent = uk ? "3D недоступне. Речі можна переглянути в картці." :
+      "3D unavailable. See the items on the look card.";
+  }
 }
 
 // Ignore press, hover and entrance transforms when measuring history positions.
@@ -2240,6 +2374,14 @@ if (itemCanvases.length) {
     }
     return itemChunk;
   }
+  function dressAvatar(trigger, source) {
+    const uk = document.documentElement.lang === "uk";
+    if (!document.querySelector('meta[name="csrf-token"]')) {
+      if (source === "triposr") location.assign("/login#item=triposr&from=market");
+      return;
+    }
+    openLook(trigger, uk ? "Мій аватар · Куртка" : "My avatar · Jacket", uk, null, source);
+  }
   function offerStudioPreview(grid) {
     const launch = document.createElement("button");
     launch.type = "button";
@@ -2279,48 +2421,19 @@ if (itemCanvases.length) {
       guide.textContent = T.itemStudio;
       const fit = document.createElement("button");
       fit.className = "btn btn-primary item-tryon";
-      fit.textContent = T.fitCloth;
+      fit.textContent = document.documentElement.lang === "uk" ? "Одягнути як куртку" : "Wear as a jacket";
+      fit.setAttribute("aria-haspopup", "dialog");
       fit.hidden = true;
-      let viewer, previewBytes, destination, timer;
-      function cancelTransfer() {
-        clearTimeout(timer);
-        window.removeEventListener("message", sendPreview);
-        destination = null;
-        fit.disabled = false;
-      }
-      function sendPreview(event) {
-        if (!destination || event.source !== destination || event.origin !== location.origin ||
-            event.data !== "orysa-fit-ready" || !dialog.open) return;
-        try {
-          if (destination.location.pathname === "/tryon") {
-            destination.postMessage({studio:previewBytes}, location.origin);
-          }
-        } catch {
-          // The tab navigated away after requesting the preview.
-        } finally {
-          cancelTransfer();
-        }
-      }
-      fit.onclick = () => {
-        destination = window.open("/tryon#from=market&studio=1", "_blank");
-        if (!destination) {
-          status.textContent = document.documentElement.lang === "uk" ? "Дозвольте відкриття вкладки для примірки." : "Allow a new tab for try-on.";
-          return;
-        }
-        fit.disabled = true;
-        status.textContent = "";
-        window.addEventListener("message", sendPreview);
-        timer = setTimeout(cancelTransfer, 20000);
-      };
+      let viewer, previewBytes;
+      fit.onclick = () => dressAvatar(fit, previewBytes);
       file.onchange = async () => {
         const next = file.files[0];
         file.value = "";
         if (!next || choose.disabled || !dialog.open) return;
-        if (!/\.glb$/i.test(next.name) || !next.size || next.size > 8 * 1024 * 1024) {
+        if (!validStudioFile(next)) {
           status.textContent = T.studioInvalid;
           return;
         }
-        cancelTransfer();
         fit.hidden = true;
         choose.disabled = true;
         status.textContent = T.studioLoading;
@@ -2373,10 +2486,7 @@ if (itemCanvases.length) {
         }
       };
       dialog.append(title, close, frame, note, status, file, fit, choose, prepare, guide);
-      window.addEventListener("pagehide", cancelTransfer);
       dialog.onclose = () => {
-        window.removeEventListener("pagehide", cancelTransfer);
-        cancelTransfer();
         previewBytes = null;
         viewer?.stop();
         dialog.remove();
@@ -2494,6 +2604,14 @@ if (itemCanvases.length) {
           const sample = document.createElement("div");
           sample.className = "item-viewer-frame";
           sample.hidden = true;
+          const wear = document.createElement("button");
+          wear.type = "button";
+          wear.className = "btn btn-primary wear-jacket";
+          wear.textContent = document.documentElement.lang === "uk" ? "Одягнути на аватара" : "Dress my avatar";
+          wear.setAttribute("aria-haspopup", "dialog");
+          wear.hidden = true;
+          wear.onclick = () => dressAvatar(wear, "triposr");
+          dialog.append(wear);
           const modes = [frame, input, sample];
           const descriptions = [hint.textContent, T.itemInput + " · " + name, T.itemRebuilt];
           [T.itemOriginal, T.itemInput, "TripoSR"].forEach((label, index) => {
@@ -2508,6 +2626,7 @@ if (itemCanvases.length) {
               });
               hint.textContent = descriptions[index];
               dialog.querySelector(".item-tryon").hidden = index !== 0;
+              wear.hidden = index !== 2;
               if (index === 1 && !input.src) input.src = versioned("/static/source-jacket.png");
               if (index !== 2) return;
               const guide = document.createElement("a");
@@ -2575,6 +2694,10 @@ if (itemCanvases.length) {
         initItem(canvas);
       });
     });
+  }
+  if (location.hash === "#wear=triposr" && document.querySelector('meta[name="csrf-token"]')) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+    dressAvatar(fittingCards.get("/static/models/item-jacket.glb")?.querySelector(".item-expand"), "triposr");
   }
   window.addEventListener("pageshow", () => {
     if (!history.state?.fittingItem) return;
@@ -3068,6 +3191,54 @@ function setupWardrobe(wardrobe) {
   }
 }
 
+// Keep the draft and its saved inventory independent of the local preview.
+function addJacketImport(anchor) {
+  const uk = document.documentElement.lang === "uk";
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = ".glb";
+  file.hidden = true;
+  file.id = "wardrobe-jacket-file";
+  const choose = document.createElement("button");
+  choose.type = "button";
+  choose.className = "btn btn-secondary btn-block";
+  choose.id = "wardrobe-jacket";
+  choose.textContent = uk ? "Приміряти куртку · GLB" : "Try on a jacket · GLB";
+  const feedback = document.createElement("p");
+  feedback.setAttribute("role", "status");
+  feedback.className = "muted";
+  feedback.hidden = true;
+  anchor.before(choose, file, feedback);
+  choose.onclick = () => file.click();
+  file.onchange = async () => {
+    const next = file.files[0];
+    file.value = "";
+    if (!next || choose.disabled) return;
+    feedback.hidden = false;
+    if (!validStudioFile(next)) {
+      feedback.textContent = T.studioInvalid;
+      return;
+    }
+    choose.disabled = true;
+    feedback.textContent = T.studioLoading;
+    let bytes;
+    try {
+      bytes = await next.arrayBuffer();
+    } catch {
+      feedback.textContent = T.itemFailed;
+      return;
+    } finally {
+      choose.disabled = false;
+    }
+    feedback.hidden = true;
+    openLook(choose, uk ? "Куртка TripoSR" : "TripoSR jacket", uk, null, bytes, {...editorConfig});
+  };
+}
+
+function validStudioFile(file) {
+  return /\.glb$/i.test(file.name) && file.size > 0 && file.size <= 8 * 1024 * 1024;
+}
+
 function bindWardrobeEditor() {
   if (!editorViewer || !editorConfig || bindWardrobeEditor.bound) return;
   bindWardrobeEditor.bound = true;
@@ -3167,6 +3338,7 @@ function bindWardrobeEditor() {
   }
   const gltfButton = document.getElementById("avatar-gltf");
   if (gltfButton) {
+    addJacketImport(gltfButton);
     gltfButton.addEventListener("click", () => {
       const blob = new Blob([JSON.stringify(avatarToGltf(editorConfig))],
                             { type: "model/gltf+json" });
@@ -5405,36 +5577,6 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     el.addEventListener("input", renderSoon);
   draw();
   enableRenderer();
-  // Only an adult try-on page has these controls. Request one validated model,
-  // without opening the camera or putting file data into browser storage.
-  if (market && params.get("studio") === "1" && window.opener) {
-    const source = window.opener;
-    window.opener = null;
-    history.replaceState(history.state, "", "#from=market");
-    const timer = setTimeout(() => {
-      cancel();
-      studioStatus.textContent = uk ? "Виберіть GLB вручну." : "Select the GLB manually.";
-    }, 15000);
-    function cancel() {
-      clearTimeout(timer);
-      window.removeEventListener("message", receive);
-      window.removeEventListener("pagehide", cancel);
-      item.removeEventListener("input", cancel);
-      glb.removeEventListener("change", cancel);
-    }
-    function receive(event) {
-      if (event.source !== source || event.origin !== location.origin) return;
-      const bytes = event.data?.studio;
-      if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 8 * 1024 * 1024) return;
-      cancel();
-      importModel(bytes);
-    }
-    window.addEventListener("message", receive);
-    window.addEventListener("pagehide", cancel);
-    item.addEventListener("input", cancel);
-    glb.addEventListener("change", cancel);
-    source.postMessage("orysa-fit-ready", location.origin);
-  }
 })();
 
 // Доступність: помилка форми отримує фокус і звʼязується з полями.
@@ -7636,12 +7778,13 @@ bindPostPhotos(document);
   const params = new URLSearchParams(location.hash.slice(1));
   const kind = params.get("item");
   const color = params.get("color");
-  if (params.get("from") !== "market" || !["dress", "jacket", "sneakers"].includes(kind) ||
-      !/^#[0-9a-f]{6}$/i.test(color)) return;
-  const fragment = "#" + new URLSearchParams({ item: kind, color, from: "market" });
+  if (params.get("from") !== "market" || !["dress", "jacket", "sneakers", "triposr"].includes(kind) ||
+      (kind !== "triposr" && !/^#[0-9a-f]{6}$/i.test(color))) return;
+  const fragment = kind === "triposr" ? "#item=triposr&from=market"
+    : "#" + new URLSearchParams({ item: kind, color, from: "market" });
   if (location.pathname === "/") {
     if (document.querySelector('.bottom-nav a[href="/avatar"]')) {
-      location.replace("/tryon" + fragment);
+      location.replace(kind === "triposr" ? "/marketplace?cat=items#wear=triposr" : "/tryon" + fragment);
     }
     return;
   }
@@ -7654,9 +7797,10 @@ bindPostPhotos(document);
   const hint = document.createElement("p");
   hint.className = "fit-return";
   const label = document.createElement("strong");
-  label.textContent = names[kind];
+  label.textContent = kind === "triposr" ? T.fitSample : names[kind];
   const note = document.createElement("span");
-  note.textContent = uk ? "Увійдіть для примірки (18+)" : "Sign in to try on (18+)";
+  note.textContent = kind === "triposr" ? (uk ? "Увійдіть, щоб одягнути аватара" : "Sign in to dress your avatar") :
+    uk ? "Увійдіть для примірки (18+)" : "Sign in to try on (18+)";
   hint.append(label, note);
   form.before(hint);
 })();

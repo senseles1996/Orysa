@@ -15,10 +15,17 @@ HERE = Path(__file__).resolve().parent
 FILES = {
     "/": (HERE / "studio.html", "text/html; charset=utf-8"),
     "/studio.css": (HERE / "studio.css", "text/css"),
+    "/face-morphs.js": (HERE.parents[1] / "static/face-morphs.js", "text/javascript"),
     "/studio.js": (HERE / "studio.js", "text/javascript"),
     "/item-cutout.js": (HERE.parents[1] / "static/item-cutout.js", "text/javascript"),
     "/avatar3d.js": (HERE.parents[1] / "static/avatar3d.js", "text/javascript"),
 }
+# Serve only the packaged wardrobe meshes. Never resolve paths supplied by glTF.
+for name in ("body-male", "body-female", "top-tshirt", "top-jacket", "bottoms-jeans",
+             "bottoms-skirt", "bottoms-shorts", "shoes", "shoes-boots", "hair-bob",
+             "hair-buzz", "hair-long", "hair-short", "hair-ponytail"):
+    FILES[f"/static/models/{name}.glb"] = (
+        HERE.parents[1] / f"assets-b64/static/models/{name}.glb.b64", "model/gltf-binary")
 MAX_SIZE = 10 * 1024 * 1024
 
 
@@ -52,7 +59,11 @@ class Studio(BaseHTTPRequestHandler):
         if self.path not in FILES:
             return self.reply(404)
         path, mime = FILES[self.path]
+        if not path.is_file():
+            return self.reply(404)
         data = path.read_bytes()
+        if path.suffix == ".b64":
+            data = base64.b64decode(data)
         if self.path == "/" and self.server.worker:
             data = data.replace(b'<html lang="uk">', f'<html lang="uk" data-private="{self.server.worker}">'.encode())
         self.reply(200, data, mime)

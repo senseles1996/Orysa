@@ -4,6 +4,7 @@
 import { eyeLandmarks, fitHeadwear, makeHeadwear } from './headwear.js';
 import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
+import { fitStudioJacket } from './studio-jacket.js';
 import { studioMesh } from './studio-mesh.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -65,7 +66,9 @@ function bindTurn(canvas, signal, begin, move, end) {
   window.addEventListener('blur', finish, options);
 }
 
-export async function mountAvatar3D(canvas, opts = {}) {
+export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
+  // Reject corrupt local files before requesting the avatar or allocating WebGL.
+  const localJacket = jacketSource && jacketSource !== 'triposr' ? studioMesh(jacketSource) : null;
   let cfg = { body: 'male', hair_style: 'short', top: 'tshirt',
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
               pose: 'idle', scene: 'studio', ...opts };
@@ -231,6 +234,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
     return cache.get(name);
   };
 
+  let fittedTop;
   const current = {};       // slot -> scene
   const slotMats = {};      // slot -> [materials]
   let bones = {}, blinkMeshes = [], baseRot = {}, accessoryGroup = null;
@@ -638,9 +642,14 @@ export async function mountAvatar3D(canvas, opts = {}) {
         if (/hair/i.test(mat.name)) mat.sheenColor.set(hairColor);
       }
     }
-    tint(slotMats.top, cfg.top_color);
-    for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
-    for (const mat of slotMats.inner || []) setGarmentPrint(mat, 'inner');
+    if (current.top !== fittedTop) {
+      tint(slotMats.top, cfg.top_color);
+      for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
+    }
+    for (const mat of slotMats.inner || []) {
+      if (fittedTop) mat.color.copy(mat.userData.baseColor);
+      setGarmentPrint(mat, 'inner');
+    }
     tint(slotMats.bottoms, cfg.bottom_color);
     tint(slotMats.shoes, cfg.shoe_color);
     for (const mat of slotMats.bottoms || []) setGarmentPrint(mat, cfg.bottoms || 'jeans');
@@ -676,7 +685,7 @@ export async function mountAvatar3D(canvas, opts = {}) {
   };
 
   let swapToken = 0;
-  async function setConfig(next = {}) {
+  async function setConfig(next = {}, useFit = false) {
     const prevCfg = cfg;
     cfg = { ...cfg, ...next };
     const token = ++swapToken;
@@ -687,20 +696,29 @@ export async function mountAvatar3D(canvas, opts = {}) {
       const changes = [];
       for (const slot of ['body', 'hair', 'top', 'inner', 'bottoms', 'shoes']) {
         const file = wantedFile(slot);
-        if (file === (current[slot]?.userData.file ?? null)) continue;
+        // A fitted jacket and the original jacket can have the same file name.
+        const switchFit = slot === 'top' && fittedTop && (current.top === fittedTop) !== useFit;
+        if (!switchFit && file === (current[slot]?.userData.file ?? null)) continue;
         changes.push({ slot, file });
       }
-      const parts = await Promise.all(changes.map(({ file }) => file ? load(file) : null));
+      const parts = await Promise.all(changes.map(({ slot, file }) => {
+        if (slot === 'top' && useFit) return fittedTop;
+        return file ? load(file) : null;
+      }));
       if (token !== swapToken) return cfg;
       // The cached tee can move between outer and inner layers in one swap.
       // Detach both first, then assign materials only for the winning request.
       for (const { slot } of changes) {
-        if (current[slot]) group.remove(current[slot]);
+        if (!current[slot]) continue;
+        // Keep both alternatives in the scene for disposal when the preview closes.
+        if (fittedTop) current[slot].visible = false;
+        else group.remove(current[slot]);
       }
       changes.forEach(({ slot, file }, i) => {
         const part = parts[i] ? prepare(parts[i], slot) : null;
         current[slot] = part;
         if (!part) { slotMats[slot] = []; return; }
+        part.visible = true;
         part.userData.file = file;
         if (!part.parent) group.add(part);
       });
@@ -715,7 +733,25 @@ export async function mountAvatar3D(canvas, opts = {}) {
 
   const editor = canvas.hasAttribute('data-avatar-editor');
   group.rotation.y = editor ? 0 : face ? -0.05 : -0.12;
-  await setConfig(cfg);
+  try {
+    await setConfig(cfg);
+    if (jacketSource) {
+      const source = localJacket || await load('triposr-jacket');
+      try {
+        fitStudioJacket(current.top, source);
+        fittedTop = current.top;
+        cache.delete(fittedTop.userData.file);
+        canvas.dataset.jacketFit = 'skinned';
+      } finally {
+        source.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+      }
+    }
+  } catch (error) {
+    scene.environment?.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss?.();
+    throw error;
+  }
   let introStart = performance.now();
   const introFrom = group.rotation.y - (reduced || editor ? 0 : 0.55);
   let dragging = false;
@@ -1109,8 +1145,14 @@ export async function mountAvatar3D(canvas, opts = {}) {
     keyTurnAt = performance.now();
     setZoom(1);
   }
+  async function compareJacket(originalTop, useFit) {
+    if (!fittedTop || stopped) return;
+    await setConfig({top:useFit ? 'jacket' : originalTop}, useFit);
+    canvas.dataset.jacketFit = current.top === fittedTop ? 'skinned' : 'original';
+  }
   return { scene, camera, renderer, group, setConfig, spin, syncHeadwear, setZoom, resetView,
-           stop: () => { if (stopped) return; stopped = true;
+           compareJacket,
+           stop: () => { if (stopped) return; stopped = true; ++swapToken;
                          lifecycle.abort(); io.disconnect(); if (ro) ro.disconnect();
                          scene.traverse((obj) => {
                            obj.geometry?.dispose?.();
@@ -1231,12 +1273,7 @@ export async function mountItem3D(canvas, opts = {}) {
   // A failed model download must not allocate a WebGL context on each retry.
   let model;
   if (opts.studioBytes instanceof ArrayBuffer) {
-    try { model = studioMesh(opts.studioBytes); }
-    catch {
-      const error = new Error('Unsupported studio mesh');
-      error.name = 'StudioFormatError';
-      throw error;
-    }
+    model = studioMesh(opts.studioBytes);
   } else {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);

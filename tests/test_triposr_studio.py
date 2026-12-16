@@ -28,6 +28,17 @@ class LocalStudioTest(unittest.TestCase):
         conn.request("POST", path, body, default | headers)
         return conn.getresponse()
 
+    def test_only_packaged_avatar_parts(self):
+        for name, status in [("body-female.glb", 200), ("top-jacket.glb", 200),
+                             ("item-car.glb", 404), ("../studio.py", 404)]:
+            conn = HTTPConnection(self.server.host, timeout=4)
+            self.addCleanup(conn.close)
+            conn.request("GET", "/static/models/" + name)
+            response = conn.getresponse()
+            self.assertEqual(response.status, status)
+            if status == 200:
+                self.assertEqual(response.read()[:4], b"glTF")
+
     @patch.object(studio, "reconstruct")
     def test_reject_before_conversion(self, convert):
         for headers, code in [
