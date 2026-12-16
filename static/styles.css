@@ -6301,3 +6301,28 @@ input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 2px var(--fo
 }
 .rail-item .coin-inline { width: 18px; height: 18px; }
 .rail-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+.search-matches .style-suggestion strong { flex: 1; }
+.search-matches .garment-photo, .style-person .garment-photo {
+  width: 44px; height: 44px; flex: none;
+}
+.style-person .garment-photo { order: 1; margin-inline-start: auto; }
+.style-person .person-meta { min-width: 0; overflow-wrap: anywhere; }
+.style-results {
+  padding: 0; border: 0; background: none; box-shadow: none;
+}
+.style-results h2 { margin: 1rem 0 .45rem; }
+.style-person {
+  position: relative; min-height: 64px; gap: 12px; padding: 10px 8px;
+}
+.style-person .author-name::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; border-radius: var(--r-m);
+}
+.style-person .author-name:focus-visible::after { outline: 2px solid var(--focus); }
+.style-person:is(:active,:focus-within) { background: var(--surface-2); }
+@media (hover: hover) {
+  .style-person:hover { background: var(--surface-2); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .style-person { transition: background-color .16s ease; }
+}

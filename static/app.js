@@ -1883,6 +1883,30 @@ initPosters();
    (window.OrysaApplyFaceShape), підвантажується разом із 3D-чанком. */
 
 /* 3D-переглядачі (профіль) та редактор гардероба */
+// The first sixteen entries follow the wardrobe sprite's row order.
+const stylePieces = [
+  ["tshirt","Футболка","T-shirt"], ["hoodie","Худі","Hoodie"],
+  ["shirt","Сорочка","Shirt"], ["jacket","Куртка","Jacket"],
+  ["sweater","Светр","Sweater"], ["blazer","Піджак","Blazer"],
+  ["jeans","Джинси","Jeans"], ["trousers","Штани","Trousers"],
+  ["shorts","Шорти","Shorts"], ["skirt","Спідниця","Skirt"],
+  ["cargo","Карго","Cargo"], ["sneakers","Кросівки","Sneakers"],
+  ["boots","Черевики","Boots"], ["shoes","Туфлі","Shoes"],
+  ["sandals","Сандалі","Sandals"], ["platform","Платформа","Platforms"],
+  ["glasses","Окуляри","Glasses"], ["sunglasses","Сонцезахисні окуляри","Sunglasses"],
+  ["cap","Кепка","Cap"], ["headphones","Навушники","Headphones"],
+  ["backpack","Рюкзак","Backpack"], ["watch","Годинник","Watch"]
+];
+function addGarmentPicture(parent, key) {
+  const index = stylePieces.findIndex(piece => piece[0] === key);
+  if (index < 0 || index >= 16) return;
+  const picture = document.createElement("span");
+  picture.className = "garment-photo";
+  picture.setAttribute("aria-hidden", "true");
+  picture.style.backgroundPosition = (index % 4 * 100 / 3) + "% " + (Math.floor(index / 4) * 100 / 3) + "%";
+  parent.prepend(picture);
+}
+
 let editorViewer = null;
 let editorConfig = null;
 function mountWardrobeCamera(canvas, viewer) {
@@ -2694,20 +2718,10 @@ function setupWardrobe(wardrobe) {
   save.textContent = uk ? "Зберегти" : "Save";
   bar.append(heading, save);
   stage.prepend(bar);
-  const garments = ["tshirt","hoodie","shirt","jacket","sweater","blazer",
-    "jeans","trousers","shorts","skirt","cargo","sneakers","boots","shoes","sandals","platform"];
   for (const field of quick) {
     const row = sections.get(field)[0].querySelector(".wardrobe-options");
     row.classList.add("garment-strip");
-    for (const btn of row.querySelectorAll("button")) {
-      const index = garments.indexOf(btn.dataset.avatarValue);
-      if (index < 0) continue;
-      const picture = document.createElement("span");
-      picture.className = "garment-photo";
-      picture.setAttribute("aria-hidden", "true");
-      picture.style.backgroundPosition = (index % 4 * 100 / 3) + "% " + (Math.floor(index / 4) * 100 / 3) + "%";
-      btn.prepend(picture);
-    }
+    for (const btn of row.querySelectorAll("button")) addGarmentPicture(btn, btn.dataset.avatarValue);
   }
   for (const button of controls.querySelectorAll(".swatch")) {
     button.parentElement.classList.add("fabric-strip");
@@ -3493,6 +3507,70 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     const author = card.querySelector(".muted")?.textContent.match(/^@[a-z0-9_]+/i)?.[0];
     link.href = editionLink(title, author);
   }
+  const lang = uk ? 1 : 2;
+  const normalize = s => s.trim().toLowerCase().replace(/[-\s]/g, "");
+  const exactPiece = q => stylePieces.find(piece => piece.some(name => normalize(name) === normalize(q)));
+  const styleURL = piece => "/search?" + new URLSearchParams({q:piece[0], tab:"style", piece:piece[0]});
+  const styleTab = document.querySelector('.feed-tabs a[href*="tab=style"]');
+  const currentPiece = exactPiece(input.value);
+  if (styleTab && currentPiece) styleTab.href = styleURL(currentPiece);
+  if (styleTab?.hasAttribute("aria-current")) {
+    const params = new URLSearchParams(location.search);
+    const selected = currentPiece && params.get("piece") === currentPiece[0] ? currentPiece : null;
+    if (selected) {
+      input.value = selected[lang];
+      for (const link of styleTab.parentElement.querySelectorAll('a[href^="/search?"]')) {
+        if (link === styleTab) continue;
+        const url = new URL(link.href);
+        url.searchParams.set("q", input.value);
+        link.href = url.href;
+      }
+    }
+    requestAnimationFrame(() => revealControl(styleTab.parentElement, styleTab, true));
+    const results = document.querySelector("main .people-list");
+    results?.closest(".card")?.classList.replace("card", "style-results");
+    const rows = results?.querySelectorAll(".person") || [];
+    for (const row of rows) {
+      const meta = row.querySelector(".person-meta .muted");
+      const key = meta?.textContent.split("/").pop().trim();
+      const piece = stylePieces.find(item => item[0] === key);
+      if (selected && key !== selected[0]) { row.remove(); continue; }
+      if (!piece) continue;
+      const handle = meta.textContent.split(" · ")[0];
+      meta.textContent = handle;
+      const label = document.createElement("small");
+      label.textContent = (uk ? "У гардеробі: " : "Wardrobe: ") + piece[lang];
+      meta.after(label);
+      addGarmentPicture(row, key);
+      row.classList.add("style-person");
+    }
+    if (rows.length && !results.querySelector(".person")) {
+      results.textContent = uk ? "Збігів не знайдено." : "No matches found.";
+    }
+    form.addEventListener("submit", event => {
+      const piece = exactPiece(input.value);
+      if (!piece) return;
+      event.preventDefault();
+      location.assign(styleURL(piece));
+    });
+  }
+  function styleLinks(q) {
+    const prefix = normalize(q);
+    if (prefix.length < 2) return [];
+    return stylePieces.filter(piece => piece.some(name => normalize(name).startsWith(prefix)))
+      .slice(0, 3).map(piece => {
+        const link = document.createElement("a");
+        link.href = styleURL(piece);
+        link.className = "style-suggestion";
+        const label = document.createElement("strong");
+        label.textContent = piece[lang];
+        const type = document.createElement("span");
+        type.textContent = uk ? "Стиль" : "Style";
+        link.append(label, type);
+        addGarmentPicture(link, piece[0]);
+        return link;
+      });
+  }
   const types = uk ? {user:"Профіль", group:"Спільнота", tag:"Тег", thing:"Річ"}
     : {user:"Profile", group:"Group", tag:"Tag", thing:"Item"};
   const list = document.createElement("nav");
@@ -3534,18 +3612,26 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     return link;
   }
   async function suggest(q, restore) {
-    const request = pending = new AbortController();
+    const request = new AbortController();
+    pending = request;
+    const local = styleLinks(q);
+    list.replaceChildren(...local);
+    list.hidden = !local.length;
+    if (local.length) count.textContent = (uk ? "Підказок: " : "Suggestions: ") + local.length;
+    const previous = local.find(a => a.href === restore?.href);
+    if (previous) previous.focus();
     try {
       const response = await fetch("/api/search/suggest?q=" + encodeURIComponent(q),
         {headers:{Accept:"application/json"}, signal: pending.signal});
       if (!response.ok) return;
       const data = await response.json();
       if (pending !== request || q !== input.value.trim()) return;
-      const links = data.suggestions.map(matchLink).filter(Boolean);
-      list.replaceChildren(...links);
+      const remote = data.suggestions.map(matchLink).filter(Boolean);
+      list.append(...remote);
+      const links = local.concat(remote);
       list.hidden = !links.length;
       count.textContent = (uk ? "Підказок: " : "Suggestions: ") + links.length;
-      if (restore) {
+      if (restore && !previous) {
         const target = links.find(link => link.href === restore.href);
         if (target) {
           list.scrollTop = restore.scroll;
