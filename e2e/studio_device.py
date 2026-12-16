@@ -118,6 +118,30 @@ def fitting(port, model):
         expect(page.locator(".tryon-mode")).to_be_hidden()
         front = pixels()
         assert front != preset
+        align = page.locator("#tryon-align")
+        overlay = page.locator("#tryon-overlay")
+        tilt = page.locator("#tryon-roll")
+        expect(align).to_have_text("За плечима")
+        align.click()
+        expect(page.locator("#tryon-photo")).to_be_disabled()
+        overlay.click(position={"x":160, "y":120})
+        overlay.click(position={"x":161, "y":121})
+        expect(page.locator(".tryon-guide")).to_contain_text("Уточніть")
+        overlay.click(position={"x":60, "y":100})
+        expect(tilt).to_have_value("11")
+        expect(page.locator("#tryon-photo")).to_be_enabled()
+        adjusted = pixels()
+        assert adjusted != front
+        page.locator('.tryon-choices button[value="glasses"]').click()
+        expect(align).to_have_text("За очима")
+        expect(tilt).to_have_value("0")
+        page.get_by_role("button", name="Повернути мою річ").click()
+        expect(item).to_have_value("studio")
+        expect(tilt).to_have_value("11")
+        assert pixels() == adjusted
+        page.locator("#tryon-reset").click()
+        expect(tilt).to_have_value("0")
+        assert pixels() == front
         load(external_buffer(model))
         expect(page.locator(".tryon-studio [role=status]")).to_contain_text("Потрібен GLB")
         assert pixels() == front
@@ -138,7 +162,7 @@ def fitting(port, model):
         page.evaluate("document.documentElement.dataset.theme = 'light'")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.get_by_role("button", name="Прибрати", exact=True).click()
-        expect(item).to_have_value("jacket")
+        expect(item).to_have_value("glasses")
         expect(page.locator(".tryon-mode")).to_have_text("2D")
         def placement():
             return [page.input_value("#tryon-" + k) for k in ("x", "y", "yaw", "scale")]

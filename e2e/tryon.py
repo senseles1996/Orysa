@@ -163,6 +163,15 @@ def check_tryon(port):
         align.tap()
         page.evaluate(await_frame)
         assert stage.evaluate("c => c.toDataURL()") == aligned
+        for kind in ("jacket", "hoodie", "dress"):
+            page.click(f'.tryon-choices button[value="{kind}"]')
+            expect(align).to_have_text("За плечима")
+            expect(roll).to_have_value("0")
+            align.tap()
+            stage.tap(position={"x":60, "y":110})
+            stage.tap(position={"x":160, "y":100})
+            expect(roll).to_have_value("-6")
+            expect(page.locator("#tryon-photo")).to_be_enabled()
         page.click('.tryon-choices button[value="sneakers"]')
         expect(align).to_be_hidden()
         page.click('.tryon-choices button[value="glasses"]')

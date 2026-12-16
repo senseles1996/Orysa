@@ -4296,7 +4296,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   guide.className = "tryon-guide";
   guide.setAttribute("role", "status");
   frame.append(guide);
-  let aligning = false, firstEye = null, fit = null;
+  let aligning = false, firstPoint = null, fit = null;
   // Only clip the accessory in the preview. Export always draws the full fit.
   const comparison = document.createElement("div");
   comparison.className = "tryon-comparison";
@@ -4353,16 +4353,23 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     split.value = Math.round(100 * (event.clientX - rect.left) / rect.width);
     compare();
   });
-  const canAlign = () => !!photoImg && !modelFile(item.value);
+  // Approximate shoulder span and vertical offset in the front-facing render.
+  // Studio exports have no garment metadata, so use a jacket as the baseline.
+  const shoulders = {jacket:[320,155], studio:[320,155], dress:[190,150], hoodie:[290,140]};
+  const shoulderFits = new Map();
+  const canAlign = () => !!photoImg && item.value !== "sneakers";
   function alignment(active) {
     aligning = active && canAlign();
-    firstEye = null;
+    firstPoint = null;
     align.hidden = rotation.hidden = !canAlign();
     notice.hidden = aligning || status.parentElement === frame;
     align.setAttribute("aria-pressed", String(aligning));
     align.textContent = aligning ? (uk ? "Скасувати" : "Cancel")
+      : garment(item.value) ? (uk ? "За плечима" : "Align shoulders")
       : (uk ? "За очима" : "Align eyes");
-    guide.textContent = aligning ? (uk ? "Торкніться центру одного ока" : "Tap the centre of either eye") : "";
+    guide.textContent = !aligning ? "" : garment(item.value)
+      ? (uk ? "Торкніться краю одного плеча" : "Tap the tip of one shoulder")
+      : (uk ? "Торкніться центру одного ока" : "Tap the centre of either eye");
     overlay.classList.toggle("aligning", aligning);
     photo.disabled = aligning;
     pointers.clear();
@@ -4375,7 +4382,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   // Eye alignment belongs to the photo. Manual offsets belong to each item.
   const placements = new Map();
   const sliders = [xShift, yShift, yaw, scale];
-  let placedItem = item.value;
+  let placedItem = item.value, eyeTilt = 0;
   function applyPlacement(values = [0, 0, 0, 100]) {
     sliders.forEach((control, i) => { control.value = values[i]; });
   }
@@ -4384,13 +4391,21 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       if (placedItem !== "studio" || studioBytes) {
         placements.set(placedItem, sliders.map(control => control.value));
       }
+      if (!garment(placedItem)) eyeTilt = roll.value;
       placedItem = item.value;
+      roll.value = garment(placedItem) ? (shoulderFits.get(placedItem)?.tilt ?? 0) : eyeTilt;
       applyPlacement(placements.get(placedItem));
     }
     alignment(false);
   }
   item.addEventListener("input", switchPlacement);
-  roll.addEventListener("input", renderSoon);
+  roll.addEventListener("input", () => {
+    if (garment(item.value)) {
+      const current = shoulderFits.get(item.value);
+      shoulderFits.set(item.value, {...current, tilt:roll.value});
+    }
+    renderSoon();
+  });
   overlay.addEventListener("click", event => {
     if (!aligning) return;
     const rect = overlay.getBoundingClientRect();
@@ -4398,22 +4413,29 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       x: (event.clientX - rect.left) * overlay.width / rect.width,
       y: (event.clientY - rect.top) * overlay.height / rect.height
     };
-    if (!firstEye) {
-      firstEye = point;
-      guide.textContent = uk ? "Тепер торкніться центру другого ока" : "Now tap the centre of the other eye";
+    if (!firstPoint) {
+      firstPoint = point;
+      guide.textContent = garment(item.value)
+        ? (uk ? "Тепер торкніться краю другого плеча" : "Now tap the other shoulder tip")
+        : (uk ? "Тепер торкніться центру другого ока" : "Now tap the centre of the other eye");
       renderSoon();
       return;
     }
-    const [a, b] = point.x < firstEye.x ? [point, firstEye] : [firstEye, point];
+    const [a, b] = point.x < firstPoint.x ? [point, firstPoint] : [firstPoint, point];
     const dx = b.x - a.x, dy = b.y - a.y;
-    if (dx < 24 || Math.abs(dy) > dx) {
-      guide.textContent = uk ? "Уточніть положення другого ока" : "Check the second eye position";
+    const span = shoulders[item.value]?.[0] ?? 124;
+    if (dx < (garment(item.value) ? 60 : 24) || Math.abs(dy) > dx) {
+      guide.textContent = garment(item.value)
+        ? (uk ? "Уточніть положення другого плеча" : "Check the second shoulder position")
+        : (uk ? "Уточніть положення другого ока" : "Check the second eye position");
       return;
     }
     // The lens centres are 124 canvas units apart at the default model scale.
     split.value = 100;
-    fit = {cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, s: Math.hypot(dx, dy) / 124};
+    const anchor = {cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, s: Math.hypot(dx, dy) / span};
     roll.value = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
+    if (garment(item.value)) shoulderFits.set(item.value, {anchor, tilt:roll.value});
+    else fit = anchor;
     xShift.value = yShift.value = yaw.value = 0;
     scale.value = 100;
     alignment(false);
@@ -4462,6 +4484,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   }
   removeModel.onclick = () => {
     placements.delete("studio");
+    shoulderFits.delete("studio");
     studioBytes = null;
     if (custom()) selectModel(lastPreset);
     else {
@@ -4500,7 +4523,11 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         studioStatus.textContent = T.studioInvalid;
         return;
       }
-      if (custom() && studioBytes !== bytes) applyPlacement();
+      if (custom() && studioBytes !== bytes) {
+        shoulderFits.delete("studio");
+        roll.value = 0;
+        applyPlacement();
+      }
       studioBytes = bytes;
       if (!custom()) item.add(new Option(T.studioOpen, "studio"));
       split.value = 100;
@@ -4612,19 +4639,22 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       };
     }
     if (aligning) {
-      if (firstEye) {
+      if (firstPoint) {
         ctx.save();
         ctx.beginPath();
-        ctx.arc(firstEye.x, firstEye.y, 14, 0, Math.PI * 2);
+        ctx.arc(firstPoint.x, firstPoint.y, 14, 0, Math.PI * 2);
         ctx.lineWidth = 8; ctx.strokeStyle = "#4216ae"; ctx.stroke();
         ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.stroke();
         ctx.restore();
       }
       return;
     }
-    if (fit && canAlign()) target = fit;
+    const shoulder = photoImg && shoulderFits.get(item.value)?.anchor;
+    if (fit && canAlign() && !garment(item.value)) target = fit;
     if (item.value === "sneakers") {
       target = {cx: w / 2, cy: h * .80, s: 1.2};
+    } else if (shoulder) {
+      target = shoulder;
     } else if (garment(item.value) && !(live && face)) {
       target.cy = h * .10;
       target.s = 1.18;
@@ -4640,7 +4670,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     const cx = smooth.cx + Number(xShift.value);
     const s = smooth.s * Number(scale.value) / 100;
     // The necklace rests at the neck, below the eye-centred fitting origin.
-    const cy = smooth.cy + Number(yShift.value) + (item.value === "necklace" ? 85 * s : 0);
+    const pivotY = smooth.cy + Number(yShift.value);
+    const offset = shoulder ? -shoulders[item.value][1] : item.value === "necklace" ? 85 : 0;
+    const cy = pivotY + offset * s;
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
     ctx.save();
     if (photoImg && !full && split.valueAsNumber < 100) {
@@ -4649,10 +4681,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       ctx.clip();
     }
     if (canAlign() && Number(roll.value)) {
-      const eyeY = smooth.cy + Number(yShift.value);
-      ctx.translate(cx, eyeY);
+      ctx.translate(cx, pivotY);
       ctx.rotate(Number(roll.value) * Math.PI / 180);
-      ctx.translate(-cx, -eyeY);
+      ctx.translate(-cx, -pivotY);
     }
     if (ready3D() && dimensions[item.value]) {
       try {
@@ -4794,7 +4825,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     });
   }
   reset.addEventListener("click", () => {
-    fit = null;
+    if (garment(item.value)) shoulderFits.delete(item.value);
+    else fit = null;
     roll.value = 0;
     split.value = 100;
     alignment(false);
@@ -4810,6 +4842,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   function setPhoto(image) {
     photoImg = image;
     placements.clear();
+    shoulderFits.clear();
+    eyeTilt = 0;
     applyPlacement();
     fit = null;
     roll.value = 0;
