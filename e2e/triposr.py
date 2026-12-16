@@ -1,4 +1,5 @@
 """Compare the shipped TripoSR example on a small phone."""
+import base64
 from pathlib import Path
 from shutil import which
 import sys
@@ -115,6 +116,48 @@ def check(port):
         expect(mode).to_have_text("3D", timeout=30000)
         expect(page.locator(".tryon-name")).to_have_text("Куртка TripoSR")
         assert pixels() == reconstruction
+        # Use a blank photo so the test needs no personal images.
+        photo = page.evaluate("""() => {
+            const c = document.createElement('canvas');
+            c.width = 180; c.height = 240;
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#f0ebf5'; ctx.fillRect(0,0,180,240);
+            return c.toDataURL().split(',')[1];
+        }""")
+        page.locator("#tryon-file").set_input_files(
+            {"name":"background.png","mimeType":"image/png","buffer":base64.b64decode(photo)})
+        align = page.locator("#tryon-align")
+        overlay = page.locator("#tryon-overlay")
+        tilt = page.locator("#tryon-roll")
+        expect(align).to_be_visible()
+        initial = pixels()
+        # Preview both before setting the first pair of shoulder points.
+        page.locator('.tryon-choices button[value="jacket"]').click()
+        expect(mode).to_have_text("3D", timeout=30000)
+        page.locator('.tryon-choices button[value="triposr"]').click()
+        align.click()
+        overlay.click(position={"x":40, "y":74})
+        overlay.click(position={"x":130, "y":90})
+        expect(tilt).to_have_value("10")
+        adjusted = pixels()
+        assert not errors, errors
+        assert adjusted != initial
+        page.locator('.tryon-choices button[value="jacket"]').click()
+        expect(tilt).to_have_value("10")
+        expect(mode).to_have_text("3D", timeout=30000)
+        assert pixels() != adjusted
+        page.locator("#tryon-reset").click()
+        expect(tilt).to_have_value("0")
+        page.locator('.tryon-choices button[value="triposr"]').click()
+        expect(tilt).to_have_value("10")
+        assert pixels() == adjusted
+        with page.expect_download() as output:
+            page.locator("#tryon-photo").click()
+        assert output.value.path().read_bytes() == base64.b64decode(adjusted.split(",")[1])
+        page.locator("#tryon-reset").click()
+        assert pixels() == initial
+        page.locator('.tryon-choices button[value="jacket"]').click()
+        expect(tilt).to_have_value("0")
         assert not errors, errors
         browser.close()
 

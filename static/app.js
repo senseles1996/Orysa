@@ -4301,7 +4301,12 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   const pointers = new Map();
   let generation = 0, detectTimer, paint = 0;
   const dimensions = {studio: 485, triposr: 485, glasses: 640, sunglasses: 610, cap: 440, headphones: 440, earrings: 525, necklace: 490, jacket: 485, dress: 555, hoodie: 545, sneakers: 380};
-  const garment = kind => kind === "studio" || kind === "triposr" || kind === "jacket" || kind === "dress" || kind === "hoodie";
+  // Shoulder span and offset in the front view. Unlabelled studio meshes
+  // and the reconstruction use the same baseline as the catalogue jacket.
+  const jacketFit = [320, 155];
+  const shoulders = {jacket:jacketFit, triposr:jacketFit, studio:jacketFit,
+    dress:[190,150], hoodie:[290,140]};
+  const garment = kind => Object.hasOwn(shoulders, kind);
   const modelFile = kind => kind === "triposr" ? "triposr-jacket" : kind === "hoodie" ? "top-hoodie" :
     (garment(kind) || kind === "sneakers") ? "item-" + kind : null;
   const angleLabel = yaw.parentElement.firstChild;
@@ -4426,10 +4431,11 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     split.value = Math.round(100 * (event.clientX - rect.left) / rect.width);
     compare();
   });
-  // Approximate shoulder span and vertical offset in the front-facing render.
-  // Studio exports have no garment metadata, so use a jacket as the baseline.
-  const shoulders = {jacket:[320,155], studio:[320,155], dress:[190,150], hoodie:[290,140]};
+  // Front-view widths at the shoulder seams on the 485-unit render.
+  // Offsets include the 88-unit margin above the garment image.
+  const jacketSeams = {jacket:[254,198], triposr:[266,183]};
   const shoulderFits = new Map();
+  let jacketPairAligned = false;
   const canAlign = () => !!photoImg && item.value !== "sneakers";
   // Only sample the visible crop, never the overlay or camera. This estimates
   // the neck-to-shoulder transition on a plain backdrop, not a skeleton.
@@ -4831,8 +4837,17 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     split.value = 100;
     const anchor = {cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, s: Math.hypot(dx, dy) / span};
     roll.value = Math.round(Math.atan2(dy, dx) * 180 / Math.PI);
-    if (garment(item.value)) shoulderFits.set(item.value, {anchor, tilt:roll.value});
-    else fit = anchor;
+    if (garment(item.value)) {
+      shoulderFits.set(item.value, {anchor, tilt:roll.value});
+      // Seed the other version once. Subsequent edits and resets stay independent.
+      const other = item.value === "triposr" ? "jacket" : item.value === "jacket" ? "triposr" : null;
+      if (fromSample && other && !jacketPairAligned) {
+        jacketPairAligned = true;
+        if (!shoulderFits.has(other)) {
+          shoulderFits.set(other, {anchor:{...anchor}, tilt:roll.value});
+        }
+      }
+    } else fit = anchor;
     xShift.value = yShift.value = yaw.value = 0;
     scale.value = 100;
     alignment(false);
@@ -5059,12 +5074,14 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     const placement = photoImg && shoulderFits.get(item.value);
     const shoulder = placement?.anchor;
     const arms = ready3D() && placement?.arms;
+    const seam = shoulder && ready3D() && jacketSeams[item.value];
     if (fit && canAlign() && !garment(item.value)) target = fit;
     if (item.value === "sneakers") {
       target = {cx: w / 2, cy: h * .80, s: 1.2};
     } else if (shoulder) {
       // The hoodie's rig spans 174 canvas units between shoulder joints.
-      target = arms ? {...shoulder, s:shoulder.s * shoulders.hoodie[0] / (174 * 1.16)} : shoulder;
+      const factor = arms ? shoulders.hoodie[0] / (174 * 1.16) : seam ? jacketFit[0] / seam[0] : 1;
+      target = {...shoulder, s:shoulder.s * factor};
     } else if (garment(item.value) && !(live && face)) {
       target.cy = h * .10;
       target.s = 1.18;
@@ -5082,7 +5099,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     // The necklace rests at the neck, below the eye-centred fitting origin.
     const pivotY = smooth.cy + Number(yShift.value);
     // Lower the raised hood rim below the chin on a front-view photo.
-    const offset = arms ? -165 : shoulder ? -shoulders[item.value][1] : item.value === "necklace" ? 85 : 0;
+    const offset = arms ? -165 : seam ? -seam[1] : shoulder ? -shoulders[item.value][1] :
+      item.value === "necklace" ? 85 : 0;
     const cy = pivotY + offset * s;
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
     ctx.save();
@@ -5259,6 +5277,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     strokes.clear();
     placements.clear();
     shoulderFits.clear();
+    jacketPairAligned = false;
     eyeTilt = 0;
     applyPlacement();
     fit = null;
