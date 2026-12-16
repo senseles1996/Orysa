@@ -4812,7 +4812,7 @@ input[type="number"], textarea { font-size: 1.0625rem; }
   background: linear-gradient(135deg, #7a3cd4, #482283);
   box-shadow: 0 3px 16px #240d5880;
 }
-.tryon-notice:not(:empty) {
+.tryon-notice:not([hidden]):not(:empty) {
   position: absolute;
   inset-inline: 10px;
   bottom: 10px;
@@ -5467,7 +5467,7 @@ main:has(.story-card) > p > a[href="/"] { width: 100%; }
   font-size: 1.45rem;
 }
 .tryon-comparison input:focus-visible { outline: 2px solid var(--accent); border-radius: 12px; }
-.tryon-frame:has(.tryon-comparison:not([hidden])) .tryon-notice:not(:empty) {
+.tryon-frame:has(.tryon-comparison:not([hidden])) .tryon-notice:not([hidden]):not(:empty) {
   display: block; position: static; border-radius: 0; padding: 6px;
 }
 
@@ -6192,4 +6192,9 @@ input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 2px var(--fo
 }
 @media (hover: hover) and (pointer: fine) {
   .avatar-studio .wardrobe-options:is(.garment-strip,.fabric-strip) { scrollbar-width: thin; }
+}
+
+.tryon-frame #tryon-status {
+  margin: 0; padding: 7px 10px; text-align: center; font-size: .84rem;
+  color: var(--text); background: var(--surface-2); overflow-wrap: anywhere;
 }

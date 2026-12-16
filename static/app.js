@@ -48,7 +48,9 @@ const T = (document.documentElement &&
   voiceNoMic: "🎙 Немає доступу до мікрофона",
   cameraTracked: "Камера працює локально, обличчя відстежується на пристрої.",
   cameraManual: "Камера працює локально. Налаштуйте розмір і висоту вручну.",
-  cameraFailed: "Не вдалося увімкнути камеру. Перевірте дозвіл браузера.",
+  cameraFailed: "Камера недоступна. Спробуйте ще раз або виберіть фото.",
+  cameraDenied: "Дозвольте камеру або виберіть фото.",
+  cameraPending: "Очікуємо на камеру…",
   fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Гардероб",
   fitPrivate: "Фото й відео залишаються на пристрої.", fitItems: "Речі", fitMode: "Об’ємна примірка", fitFallback: "3D недоступне. Примірка працює у 2D.",
   fitLoading: "Завантажуємо 3D…", fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
@@ -100,7 +102,9 @@ const T = (document.documentElement &&
   voiceNoMic: "🎙 No microphone access",
   cameraTracked: "The camera works locally; your face is tracked on the device.",
   cameraManual: "The camera works locally. Adjust size and height manually.",
-  cameraFailed: "Could not turn on the camera. Check browser permission.",
+  cameraFailed: "Camera unavailable. Try again or choose a photo.",
+  cameraDenied: "Allow camera access in your browser or choose a photo.",
+  cameraPending: "Waiting for camera…",
   fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Wardrobe",
   fitPrivate: "Photos and video stay on this device.", fitItems: "Items", fitMode: "3D fitting", fitFallback: "3D unavailable. Using 2D fitting.",
   fitLoading: "Loading 3D…", fitHint: "Drag the item. Resize with two fingers or the slider.",
@@ -3595,7 +3599,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     aligning = active && canAlign();
     firstEye = null;
     align.hidden = rotation.hidden = !canAlign();
-    notice.hidden = aligning;
+    notice.hidden = aligning || status.parentElement === frame;
     align.setAttribute("aria-pressed", String(aligning));
     align.textContent = aligning ? (uk ? "Скасувати" : "Cancel")
       : (uk ? "За очима" : "Align eyes");
@@ -3924,7 +3928,21 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     objectUrl = null;
   }
-  function release() {
+  // Keep the current fitting until its replacement is ready.
+  function setPhoto(image) {
+    photoImg = image;
+    fit = null;
+    roll.value = 0;
+    split.value = 100;
+    alignment(false);
+  }
+  function sourceError(message) {
+    notice.before(status);
+    notice.hidden = true;
+    status.textContent = message;
+  }
+  const stopLabel = stop.textContent;
+  function release({keepPhoto = false} = {}) {
     generation++;
     pointers.clear();
     clearTimeout(detectTimer);
@@ -3932,13 +3950,15 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     cancelAnimationFrame(paint); paint = 0;
     stream?.getTracks().forEach(t => t.stop());
     video.srcObject = null;
-    stream = face = smooth = photoImg = fit = detector = null;
-    roll.value = 0;
-    split.value = 100;
-    alignment(false);
+    stream = face = smooth = detector = null;
+    photo.after(status);
+    if (!keepPhoto) setPhoto(null);
+    else alignment(false);
     releaseUrl();
     starting = start.hidden = start.disabled = false;
-    stop.hidden = clear.hidden = photo.hidden = true;
+    stop.hidden = true;
+    stop.textContent = stopLabel;
+    clear.hidden = photo.hidden = !photoImg;
     status.textContent = "";
     draw();
   }
@@ -3979,15 +3999,17 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     if (failures < 3) detectTimer = setTimeout(() => detect(id, run, misses, failures), 180);
   }
   function stopCamera() {
-    release();
+    release({keepPhoto:true});
     status.textContent = T.cameraOff;
   }
   start.addEventListener("click", async () => {
     if (starting || stream) return;
-    release();
+    release({keepPhoto:true});
     const id = generation;
     starting = start.hidden = true;
+    stop.textContent = uk ? "Скасувати" : "Cancel";
     stop.hidden = false;
+    status.textContent = T.cameraPending;
     try {
       const media = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user" }, audio: false });
@@ -4002,18 +4024,21 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       video.srcObject = media;
       await video.play();
       if (id !== generation) return;
+      setPhoto(null);
+      clear.hidden = true;
+      stop.textContent = stopLabel;
       starting = false;
       photo.hidden = false;
       resetTracking();
       loop();
-    } catch {
+    } catch (error) {
       if (id !== generation) return;
-      release();
-      status.textContent = T.cameraFailed;
+      release({keepPhoto:true});
+      sourceError(error?.name === "NotAllowedError" ? T.cameraDenied : T.cameraFailed);
     }
   });
   stop.addEventListener("click", stopCamera);
-  clear.addEventListener("click", release);
+  clear.addEventListener("click", () => release());
   window.addEventListener("pagehide", () => {
     visible = false;
     stopRenderer();
@@ -4031,14 +4056,13 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     const file = fileInput.files?.[0];
     if (!file) return;
     fileInput.value = "";
-    release();
+    release({keepPhoto:true});
     const id = generation;
     const img = new Image();
     img.onload = () => {
       if (id !== generation) return;
       releaseUrl();
-      photoImg = img;
-      alignment(false);
+      setPhoto(img);
       clear.hidden = photo.hidden = false;
       status.textContent = T.photoLocal;
       draw();
@@ -4046,7 +4070,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     img.onerror = () => {
       if (id !== generation) return;
       releaseUrl();
-      status.textContent = T.fitFailed;
+      sourceError(T.fitFailed);
     };
     objectUrl = URL.createObjectURL(file);
     img.src = objectUrl;
