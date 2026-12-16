@@ -20,6 +20,7 @@
     return node;
   };
   const icons = {
+    chat:"M21 11a9 9 0 0 1-13 8l-5 2 1.5-5A9 9 0 1 1 21 11Z",
     exit:"M6 6l12 12M6 18L18 6",
     report:"M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM12 7v5m0 4v.1",
     send:"M12 20V4m-7 7 7-7 7 7",
@@ -66,7 +67,60 @@
     report.remove();
     head.append(icon(button("broadcast-icon", "", () => dialog.showModal()), "report", name));
   }
-  head.append(exit);
+  const toggle = icon(button("broadcast-icon", "", () => {
+    chat.hidden = !chat.hidden;
+    toggle.setAttribute("aria-expanded", String(!chat.hidden));
+    const label = chat.hidden ? tr("Показати чат", "Show chat") : tr("Сховати чат", "Hide chat");
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+    if (!chat.hidden) latest();
+    jump.hidden = true;
+  }), "chat", tr("Сховати чат", "Hide chat"));
+  chat.id = "broadcast-chat";
+  toggle.setAttribute("aria-controls", chat.id);
+  toggle.setAttribute("aria-expanded", "true");
+  head.append(toggle, exit);
+
+  // Only the host receives a chat form without a report menu.
+  if (form && !report) {
+    const name = tr("Вийти з ефіру?", "Leave live?");
+    const leave = sheet(name);
+    const back = el("a", "btn btn-secondary", tr("Вийти й залишити ефір активним", "Leave and keep streaming"));
+    back.href = exit.pathname;
+    const error = el("p", "gift-info");
+    error.setAttribute("role", "alert");
+    const end = button("btn btn-primary", tr("Завершити для всіх", "End for everyone"), async () => {
+      if (end.disabled) return;
+      end.disabled = true;
+      error.textContent = "";
+      try {
+        // /live/stop targets the current session. Reject an obsolete open tab.
+        const page = await readPage(location.pathname);
+        if (page.querySelector(".comment-form")?.getAttribute("action") !== form.getAttribute("action")
+            || page.querySelector(".live-room + section .post-menu")) {
+          location.reload();
+          return;
+        }
+        if (!leave.open) return;
+        const result = await postJson("/live/stop", {});
+        if (!result.ok || result.live !== false) throw new Error(T.requestError);
+        stopped = true;
+        pause();
+        location.replace("/live");
+      } catch (e) {
+        error.textContent = e.message;
+        end.disabled = false;
+      }
+    });
+    leave.classList.add("broadcast-leave");
+    leave.append(back, end, error);
+    exit.setAttribute("aria-label", name);
+    exit.title = name;
+    exit.addEventListener("click", e => {
+      e.preventDefault();
+      leave.showModal();
+    });
+  }
   main.prepend(head);
   stage.querySelector("p.muted").remove();
   const actions = el("div", "broadcast-actions");
@@ -102,7 +156,21 @@
   if (viewport) fitKeyboard();
   chat.tabIndex = 0;
   chat.setAttribute("aria-label", tr("Чат ефіру", "Live chat"));
-  chat.scrollTop = chat.scrollHeight;
+  const jump = button("broadcast-jump", tr("Нові повідомлення ↓", "New messages ↓"), () => {
+    latest();
+    chat.focus({preventScroll:true});
+  });
+  jump.hidden = true;
+  chat.after(jump);
+  function latest() {
+    chat.scrollTop = chat.scrollHeight;
+    jump.hidden = true;
+  }
+  function nearBottom() {
+    return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+  }
+  chat.addEventListener("scroll", () => { if (nearBottom()) jump.hidden = true; });
+  latest();
   function notify(text) {
     status.textContent = text;
     clearTimeout(notify.timer);
@@ -146,9 +214,10 @@
         return;
       }
       if (fresh.innerHTML !== chat.innerHTML) {
-        const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+        const follow = sent || nearBottom();
         chat.replaceChildren(...fresh.childNodes);
-        if (sent || nearBottom) chat.scrollTop = chat.scrollHeight;
+        if (follow) latest();
+        else if (!chat.hidden) jump.hidden = false;
       }
     } catch (error) {
       if (request.signal.aborted) return;
@@ -172,6 +241,7 @@
       const response = await postJson(form.getAttribute("action"), {body});
       if (!response.ok) throw new Error(T.requestError);
       if (input.value.trim() === body) input.value = "";
+      if (chat.hidden) toggle.click();
       refresh(true);
     } catch (error) { notify(error.message); }
     finally { delete form.dataset.busy; }
