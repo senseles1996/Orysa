@@ -93,6 +93,42 @@ def check_call(port):
             page.locator("#group-call-leave").click()
         expect(page.locator(".group-call-tile")).to_have_count(0)
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
+        # Returning as the last participant must resolve a fresh room.
+        audio = page.locator('[data-group-call-mode="audio"]')
+        with page.expect_request(lambda r: r.url.endswith("/call/start")):
+            audio.click()
+        end = page.locator("#group-call-end")
+        sheet = page.locator(".group-end-sheet")
+        requests = []
+        page.on("request", lambda req: requests.append(req.url) if req.url.endswith("/end") else None)
+        end.click()
+        expect(sheet.locator(".btn-secondary")).to_be_focused()
+        page.wait_for_function("Math.abs(document.querySelector('.group-end-sheet').getBoundingClientRect().bottom - innerHeight) < 1")
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+        expect(end).to_be_focused()
+        end.click()
+        sheet.locator(".btn-secondary").click()
+        assert not requests
+        assert page.evaluate("streams[1].getAudioTracks()[0].readyState === 'live'")
+        page.route("**/group-calls/*/end", lambda route: route.abort(), times=1)
+        end.click()
+        with page.expect_event("requestfailed", predicate=lambda r: r.url.endswith("/end")):
+            sheet.locator(".btn-danger").click()
+        expect(end).to_be_enabled()
+        assert len(requests) == 1
+        assert page.evaluate("streams[1].getAudioTracks()[0].readyState === 'live'")
+        requests.clear()
+        end.click()
+        sheet.locator(".btn-danger").click()
+        expect(page.locator("#group-call-status")).to_contain_text("завершено для всіх")
+        assert len(requests) == 1
+        assert page.evaluate("streams[1].getTracks().every(t => t.readyState === 'ended')")
+        with page.expect_request(lambda r: r.url.endswith("/call/start")):
+            audio.click()
+        expect(end).to_be_visible()
+        with page.expect_response(lambda r: r.url.endswith("/leave")):
+            page.locator("#group-call-leave").click()
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         page.goto(path)
         page.locator('[data-group-call-mode="video"]').click()

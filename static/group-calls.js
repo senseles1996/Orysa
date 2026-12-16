@@ -72,9 +72,9 @@
   };
 
   function say(text) { if (statusEl) statusEl.textContent = text; }
-  function api(path, body) {
+  function api(path, body, signal) {
     return fetch(path, {
-      method: "POST",
+      method: "POST", signal: signal,
       headers: { "Content-Type": "application/json",
                  "Accept": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify(body || {})
@@ -423,6 +423,7 @@
         (p.host || p.group_role === "owner" ||
          p.group_role === "moderator");
     }));
+    if (endBtn.hidden && endSheet.open) endSheet.close();
     if (joined) {
       say(T.inCall + state.participants.length + "/" +
           state.max_participants +
@@ -542,7 +543,10 @@
     root.querySelectorAll("[data-group-call-mode]")
       .forEach(function (btn) { btn.disabled = false; });
   }
+  var leavePending = false;
   function cleanup(notify) {
+    if (endSheet.open) endSheet.close();
+    endBtn.disabled = false;
     resetJoin();
     generation += 1;
     stateSeq += 1;
@@ -566,11 +570,27 @@
     leaveBtn.hidden = true;
     endBtn.hidden = true;
     if (notify && roomId) {
-      api("/group-calls/" + roomId + "/leave", {}).catch(function () {});
+      // The last departure ends the room. Resolve the channel again on
+      // the next tap and never race the previous leave with a new join.
+      var leaving = roomId;
+      roomId = null;
+      leavePending = true;
+      root.querySelectorAll("[data-group-call-mode]").forEach(function (btn) { btn.disabled = true; });
+      var request = new AbortController();
+      var timeout = setTimeout(function () { request.abort(); }, 10000);
+      api("/group-calls/" + leaving + "/leave", {}, request.signal).catch(function () {
+        say(uk ? "Пристрої вимкнено. Сервер не підтвердив вихід." :
+          "Devices stopped. The server did not confirm you left.");
+      }).finally(function () {
+        clearTimeout(timeout);
+        leavePending = false;
+        resetJoin();
+      });
     }
   }
   function join(selectedMode) {
     if (joined || joining) return; // подвійний дотик — один потік
+    if (leavePending) return;
     joining = true;
     root.dataset.joining = "true";
     generation += 1;
@@ -660,10 +680,46 @@
     cleanup(true);
     say(T.left);
   });
+  var endSheet = document.createElement("dialog");
+  endSheet.className = "broadcast-sheet group-end-sheet";
+  endSheet.setAttribute("aria-labelledby", "group-end-title");
+  var heading = document.createElement("h2");
+  heading.id = "group-end-title";
+  heading.textContent = uk ? "Завершити дзвінок для всіх?" : "End the call for everyone?";
+  var cancelEnd = document.createElement("button");
+  cancelEnd.type = "button";
+  cancelEnd.className = "btn btn-secondary";
+  cancelEnd.textContent = uk ? "Скасувати" : "Cancel";
+  var confirmEnd = document.createElement("button");
+  confirmEnd.type = "button";
+  confirmEnd.className = "btn btn-danger";
+  confirmEnd.textContent = uk ? "Завершити для всіх" : "End for everyone";
+  endSheet.append(heading, cancelEnd, confirmEnd);
+  document.body.append(endSheet);
+  endBtn.setAttribute("aria-haspopup", "dialog");
+  cancelEnd.addEventListener("click", function () { endSheet.close(); });
   endBtn.addEventListener("click", function () {
-    api("/group-calls/" + roomId + "/end", {})
-      .then(function () { cleanup(false); say(T.endedAll); })
-      .catch(function (err) { say(err.message); });
+    if (!joined || endBtn.hidden || endBtn.disabled) return;
+    endSheet.showModal();
+    cancelEnd.focus();
+  });
+  confirmEnd.addEventListener("click", function () {
+    if (!endSheet.open) return;
+    endSheet.close();
+    if (!joined || !roomId || endBtn.hidden || endBtn.disabled) return;
+    var current = generation;
+    endBtn.disabled = true;
+    api("/group-calls/" + roomId + "/end", {}).then(function (result) {
+      if (current !== generation) return;
+      if (!result.ok || result.status !== "ended") throw new Error(T.error);
+      roomId = null;
+      cleanup(false);
+      say(T.endedAll);
+    }).catch(function (err) {
+      if (current !== generation) return;
+      endBtn.disabled = false;
+      say(err.message);
+    });
   });
   window.addEventListener("pagehide", function () {
     if (joined && roomId && navigator.sendBeacon) {
