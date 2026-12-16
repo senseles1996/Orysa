@@ -11,7 +11,15 @@ cleanup() {
 }
 trap cleanup EXIT
 python3.12 -m pip download --only-binary=:all: -d "$work" playwright==1.55.0
-docker build --build-context wheels="$work" -f e2e/turn.Dockerfile -t "$tag" .
+# Only retry a failed base pull. A failing build or media check must still fail CI.
+base=python:3.12-slim-bookworm
+if ! docker pull "$base"; then
+    echo "Docker Hub unavailable. Trying the Docker Official Image on Amazon ECR Public."
+    base="public.ecr.aws/docker/library/$base"
+    docker pull "$base"
+fi
+docker build --build-arg PYTHON_IMAGE="$base" --build-context wheels="$work" \
+    -f e2e/turn.Dockerfile -t "$tag" .
 network=$(docker network create --internal "orysa-turn-$(basename "$work")")
 for protocol in tcp udp; do
     echo "Checking TURN over $protocol"

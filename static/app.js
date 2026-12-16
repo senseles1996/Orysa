@@ -7092,6 +7092,159 @@ window.orysaCallPeer = function (turn) {
     history.setAttribute("aria-label", history.title);
     history.innerHTML = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 5v5h5"/><path d="M3 10a9 9 0 1 1 1 7M12 7v5l3 2"/></svg>';
   }
+  function panel(title, kind) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "broadcast-sheet chat-sheet";
+    dialog.setAttribute("aria-label", title);
+    const row = document.createElement("div");
+    row.className = "sheet-head";
+    const label = document.createElement("h2");
+    label.textContent = title;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "broadcast-icon";
+    close.setAttribute("aria-label", uk ? "Закрити" : "Close");
+    close.textContent = "×";
+    close.addEventListener("click", () => dialog.close());
+    row.append(label, close);
+    dialog.append(row);
+    document.body.append(dialog);
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "chat-icon " + kind;
+    trigger.setAttribute("aria-label", title);
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.addEventListener("click", () => dialog.showModal());
+    return {dialog, trigger};
+  }
+  const start = document.querySelector(".screen-head .new-chat");
+  const group = start?.querySelector(".new-chat-form");
+  const owner = document.querySelector('.bottom-nav a[href^="/profile/"]');
+  if (group && owner && window.HTMLDialogElement?.prototype.showModal) {
+    const {dialog, trigger} = panel(uk ? "Новий чат" : "New chat", "chat-start");
+    dialog.classList.add("chat-picker");
+    dialog.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      dialog.close();
+    });
+    trigger.className = "btn btn-primary btn-icon chat-start";
+    trigger.append(...start.querySelector("summary").childNodes);
+    start.replaceWith(trigger);
+    const modes = document.createElement("div");
+    modes.className = "chat-modes";
+    modes.setAttribute("role", "group");
+    modes.setAttribute("aria-label", uk ? "Тип чату" : "Chat type");
+    const direct = document.createElement("div");
+    const field = document.createElement("input");
+    field.type = "search";
+    field.maxLength = 50;
+    field.autocomplete = "off";
+    field.placeholder = uk ? "Ім’я або @нік" : "Name or @username";
+    field.setAttribute("aria-label", field.placeholder);
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.setAttribute("role", "status");
+    const results = document.createElement("div");
+    results.className = "chat-people";
+    direct.append(field, note, results);
+    group.classList.remove("card");
+    dialog.append(modes, direct, group);
+
+    let timer, pending;
+    function cancelSearch() {
+      clearTimeout(timer);
+      pending?.abort();
+      pending = null;
+      results.replaceChildren();
+      note.textContent = "";
+    }
+    async function lookup(q) {
+      const request = new AbortController();
+      pending = request;
+      note.textContent = uk ? "Шукаємо…" : "Searching…";
+      try {
+        const response = await fetch("/api/search/suggest?q=" + encodeURIComponent(q),
+          {signal: request.signal, headers: {Accept: "application/json"}});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (pending !== request) return;
+        for (const item of data.suggestions) {
+          if (item.type !== "user" || item.url === owner.pathname ||
+              !/^\/profile\/[a-zA-Z0-9_]{3,30}$/.test(item.url)) continue;
+          const link = document.createElement("a");
+          link.href = item.url.replace("/profile/", "/messages/");
+          const name = document.createElement("strong");
+          name.textContent = item.hint || item.label;
+          const handle = document.createElement("small");
+          handle.textContent = item.label;
+          link.append(name, handle);
+          results.append(link);
+        }
+        note.textContent = results.childElementCount
+          ? (uk ? "Знайдено людей · " : "People found · ") + results.childElementCount
+          : (uk ? "Нікого не знайдено" : "No people found");
+      } catch {
+        if (pending === request) note.textContent = uk
+          ? "Пошук недоступний. Спробуйте ще раз." : "Search unavailable. Try again.";
+      } finally {
+        if (pending === request) pending = null;
+      }
+    }
+    function searchPeople(event) {
+      cancelSearch();
+      const q = field.value.trim();
+      if (event?.isComposing) return;
+      if (q.replace(/^[@#]+/, "").length < 2) {
+        note.textContent = uk ? "Введіть хоча б два символи" : "Enter at least two characters";
+        return;
+      }
+      timer = setTimeout(() => lookup(q), 220);
+    }
+    field.addEventListener("input", searchPeople);
+    field.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        if (results.firstElementChild) results.firstElementChild.focus();
+        else if (!pending) searchPeople();
+      }
+    });
+    function selectMode(isGroup) {
+      direct.hidden = isGroup;
+      group.hidden = !isGroup;
+      modes.firstElementChild.setAttribute("aria-pressed", String(!isGroup));
+      modes.lastElementChild.setAttribute("aria-pressed", String(isGroup));
+      cancelSearch();
+      if (!isGroup) searchPeople();
+      (isGroup ? group.elements.namedItem("title") : field).focus();
+    }
+    for (const [label, isGroup] of [[uk ? "Особистий" : "Direct", false], [uk ? "Група" : "Group", true]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", () => selectMode(isGroup));
+      modes.append(button);
+    }
+    const viewport = window.visualViewport;
+    function positionPicker() {
+      const inset = viewport?.scale === 1 ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
+      dialog.style.setProperty("--live-keyboard", Math.ceil(inset) + "px");
+    }
+    trigger.addEventListener("click", () => {
+      viewport?.addEventListener("resize", positionPicker);
+      viewport?.addEventListener("scroll", positionPicker);
+      positionPicker();
+      selectMode(false);
+    });
+    dialog.addEventListener("close", () => {
+      if (dialog.open) return;
+      trigger.focus({preventScroll:true});
+      viewport?.removeEventListener("resize", positionPicker);
+      viewport?.removeEventListener("scroll", positionPicker);
+      cancelSearch();
+      field.value = "";
+    });
+  }
   const profile = document.querySelector("#world-room .profile-actions");
   if (profile?.querySelector('a[href^="/messages/"]')) profile.querySelector('a[href^="/calls/"]')?.remove();
   const head = document.querySelector(".conversation-head");
@@ -7133,31 +7286,6 @@ window.orysaCallPeer = function (turn) {
   const wrapper = back.parentElement;
   head.prepend(back);
   wrapper.remove();
-  function panel(title, kind) {
-    const dialog = document.createElement("dialog");
-    dialog.className = "broadcast-sheet chat-sheet";
-    dialog.setAttribute("aria-label", title);
-    const row = document.createElement("div");
-    row.className = "sheet-head";
-    const label = document.createElement("h2");
-    label.textContent = title;
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "broadcast-icon";
-    close.setAttribute("aria-label", uk ? "Закрити" : "Close");
-    close.textContent = "×";
-    close.addEventListener("click", () => dialog.close());
-    row.append(label, close);
-    dialog.append(row);
-    document.body.append(dialog);
-    const trigger = document.createElement("button");
-    trigger.type = "button";
-    trigger.className = "chat-icon " + kind;
-    trigger.setAttribute("aria-label", title);
-    trigger.setAttribute("aria-haspopup", "dialog");
-    trigger.addEventListener("click", () => dialog.showModal());
-    return {dialog, trigger};
-  }
   const more = panel(uk ? "Дії в чаті" : "Chat options", "chat-more");
   more.trigger.textContent = "•••";
   head.append(more.trigger);
