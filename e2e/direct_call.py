@@ -59,10 +59,69 @@ def check(port):
         expect(local).to_be_visible()
         expect(hangup).to_be_in_viewport()
         expect(video).to_be_hidden()
+        mic = page.locator("#call-audio")
+        camera = page.locator("#call-video")
+        for btn in (mic, camera, hangup):
+            expect(btn).to_be_in_viewport(ratio=.99)
+        mic.click()
+        camera.click()
+        expect(local).to_be_hidden()
+        assert page.evaluate("streams[0].getTracks().every(t => !t.enabled)")
+        page.evaluate("""() => {
+          window.disconnect = kind => {
+            const t = streams[0].getTracks().find(t => t.kind === kind);
+            t.stop();
+            t.dispatchEvent(new Event("ended"));
+          };
+          disconnect("video");
+        }""")
+        expect(camera).to_have_accessible_name("Підключити камеру")
+        assert page.evaluate("streams.length === 1")
+        camera.click()
+        expect(camera).to_have_accessible_name("Відновити відео")
+        assert page.evaluate("streams[1].getAudioTracks().length === 0 && streams[0].getTracks().every(t => !t.enabled)")
+        camera.click()
+        expect(local).to_be_visible()
+        assert page.evaluate("streams[0].getVideoTracks()[0].enabled && !streams[0].getAudioTracks()[0].enabled")
+        assert local.evaluate("""async el => {
+          await new Promise(resolve => {
+            const timer = setTimeout(() => resolve(), 4000);
+            el.requestVideoFrameCallback(() => { clearTimeout(timer); resolve(); });
+          });
+          const r = el.getBoundingClientRect();
+          return !el.paused && el.videoWidth > 0 && document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === el;
+        }""")
+        page.evaluate("disconnect('audio')")
+        mic.click()
+        expect(mic).to_have_accessible_name("Увімкнути мікрофон")
+        assert page.evaluate("!streams[0].getAudioTracks()[0].enabled && !streams[2].getVideoTracks().length")
+        mic.click()
+        assert page.evaluate("streams[0].getAudioTracks()[0].enabled")
         page.evaluate("window.dispatchEvent(new Event('pagehide'))")
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
         assert local.evaluate("el => !el.srcObject")
         expect(video).to_be_enabled()
+        expect(mic).to_be_hidden()
+        expect(camera).to_be_hidden()
+        page.goto(path)
+        page.locator('[data-call-mode="avatar"]').click()
+        expect(mic).to_be_visible()
+        expect(camera).to_be_hidden()
+        page.evaluate("""() => {
+          const d = navigator.mediaDevices;
+          const get = d.getUserMedia.bind(d);
+          d.getUserMedia = opts => new Promise(resolve => {
+            window.grant = async () => resolve(await get(opts));
+          });
+          const t = streams[0].getAudioTracks()[0];
+          t.stop();
+          t.dispatchEvent(new Event('ended'));
+        }""")
+        mic.click()
+        expect(mic).to_be_disabled()
+        hangup.click()
+        page.evaluate("window.grant()")
+        assert page.evaluate("streams.length === 2 && streams[1].getTracks().every(t => t.readyState === 'ended')")
         page.goto(path + "?incoming=12&mode=video")
         expect(video).to_be_hidden()
         page.evaluate("""() => {

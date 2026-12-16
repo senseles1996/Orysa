@@ -57,7 +57,11 @@
     if (!icon || !labels[choice]) return;
     button.replaceChildren(icon, labels[choice]);
   });
-  if (hangup) hangup.textContent = uk ? "Завершити" : "Hang up";
+  if (hangup) {
+    hangup.textContent = uk ? "Завершити" : "Hang up";
+    var phone = document.querySelector("main h1 svg");
+    if (phone) hangup.prepend(phone.cloneNode(true));
+  }
   var hint = card.querySelector(".call-actions + p.muted");
   if (hint) hint.textContent = uk ? "Аватар — голос і 3D-образ без камери." :
     "Avatar uses your voice and 3D look without the camera.";
@@ -215,11 +219,113 @@
       }, 80);
     } catch (e) { /* без lip-sync дзвінок працює як раніше */ }
   }
+  // Keep pause state per device, including across a physical disconnection.
+  function deviceControl(kind, names) {
+    var video = kind === "video";
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn btn-secondary call-device";
+    button.id = "call-" + kind;
+    button.hidden = true;
+    var icon = card.querySelector('[data-call-mode="' + kind + '"] svg').cloneNode(true);
+    var label = document.createElement("span");
+    button.append(icon, label);
+    hangup.before(button);
+    var sender, paused, pending, replacement;
+
+    function update() {
+      if (!sender) return;
+      var lost = sender.track.readyState === "ended";
+      button.disabled = pending;
+      button.dataset.state = lost ? "lost" : paused ? "paused" : "on";
+      label.textContent = pending ? "…" : lost ? (uk ? "Повторити" : "Retry") : names.name;
+      button.setAttribute("aria-label", pending ? (uk ? "Підключення" : "Connecting") :
+        lost ? names.reconnect : paused ? names.resume : names.pause);
+      if (video) card.toggleAttribute("data-local-video", !lost && !paused && !pending);
+    }
+    function watch(track) {
+      track.addEventListener("ended", function () {
+        if (sender && sender.track === track) {
+          update();
+          say(names.lost);
+        }
+      }, {once:true});
+    }
+    button.addEventListener("click", async function () {
+      if (!sender || pending) return;
+      var old = sender.track;
+      if (old.readyState !== "ended") {
+        paused = !paused;
+        old.enabled = !paused;
+        update();
+        return;
+      }
+      var current = generation;
+      pending = true;
+      update();
+      var fresh;
+      try {
+        var capture = await navigator.mediaDevices.getUserMedia({
+          audio: video ? false : AUDIO, video: video ? {facingMode:"user"} : false
+        });
+        if (current !== generation) {
+          capture.getTracks().forEach(function (t) { t.stop(); });
+          return;
+        }
+        replacement = fresh = capture.getTracks()[0];
+        fresh.enabled = false;
+        await sender.replaceTrack(fresh);
+        if (current !== generation) return;
+        stream.removeTrack(old);
+        stream.addTrack(fresh);
+        watch(fresh);
+        if (fresh.readyState === "ended") throw new Error();
+        fresh.enabled = !paused;
+        if (statusEl && statusEl.textContent === names.lost) say(names.restored);
+      } catch (err) {
+        if (fresh) fresh.stop();
+        if (current === generation) say(names.lost);
+      } finally {
+        if (current === generation) {
+          replacement = null;
+          pending = false;
+          update();
+        }
+      }
+    });
+    return function bind(next) {
+      if (replacement) replacement.stop();
+      replacement = null;
+      sender = next;
+      paused = pending = false;
+      button.hidden = !sender;
+      if (sender) {
+        watch(sender.track);
+        update();
+      }
+    };
+  }
+  var devices = {
+    audio: deviceControl("audio", uk ? {
+      name:"Мікрофон", pause:"Вимкнути мікрофон", resume:"Увімкнути мікрофон",
+      reconnect:"Підключити мікрофон", lost:"Мікрофон недоступний.", restored:"Мікрофон підключено."
+    } : {
+      name:"Mic", pause:"Mute microphone", resume:"Unmute microphone",
+      reconnect:"Reconnect microphone", lost:"Microphone unavailable.", restored:"Microphone reconnected."
+    }),
+    video: deviceControl("video", uk ? {
+      name:"Камера", pause:"Призупинити відео", resume:"Відновити відео",
+      reconnect:"Підключити камеру", lost:"Камера недоступна.", restored:"Камеру підключено."
+    } : {
+      name:"Camera", pause:"Pause video", resume:"Resume video",
+      reconnect:"Reconnect camera", lost:"Camera unavailable.", restored:"Camera reconnected."
+    })
+  };
   function peer() {
     pc = new RTCPeerConnection({
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
     });
-    stream.getTracks().forEach(function (track) { pc.addTrack(track, stream); });
+    stream.getTracks().forEach(function (track) { devices[track.kind](pc.addTrack(track, stream)); });
     pc.ontrack = function (event) {
       var remote = document.getElementById("call-remote");
       if (remote && event.streams[0]) remote.srcObject = event.streams[0];
@@ -318,6 +424,8 @@
       if (remote) { remote.style.width = ""; remote.style.maxWidth = ""; }
     }
     pendingIce = [];
+    devices.audio(null);
+    devices.video(null);
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
     if (pc) {
       pc.ontrack = pc.onicecandidate = pc.onconnectionstatechange = null;
