@@ -848,9 +848,16 @@ def localize_text_nodes(html: str, code: str) -> str:
     global _TEXT_NODE_MAP
     lang = normalize(code)
     if lang == DEFAULT_LANGUAGE or not html:
+        if html and 'class="item-rail"' in html:
+            from collection_labels import plural_headings
+            return plural_headings(html)
         return html
     import html as _html
     import re as _re
+
+    if lang == "en":
+        from collection_labels import localize_controls
+        html = localize_controls(html)
 
     if _TEXT_NODE_MAP is None:
         from phrases_desc_en import DESCRIPTIONS_EN
