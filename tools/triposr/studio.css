@@ -25,3 +25,16 @@ button:disabled{cursor:default;opacity:.56}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 label{min-height:44px;font-size:.9rem}
 input{width:21px;height:21px;flex:none;accent-color:#7937d7}
+
+/* Keep the centre unobstructed for inspecting the mesh. */
+.item-turn {
+  position:absolute; bottom:6px; left:50%; transform:translateX(-50%);
+  display:flex; gap:2px; background:#100c20cf; border-radius:24px;
+}
+.item-turn button {
+  display:grid; place-items:center; width:44px; height:44px; min-height:44px;
+  color:#fff; background:transparent; border:0; border-radius:50%; padding:0; cursor:pointer;
+}
+.item-turn button:is(:hover,:active) { background:#7643ce; }
+.item-turn button:focus-visible { outline:2px solid white; outline-offset:-3px; }
+#preview canvas { height:calc(100% - 50px); }
