@@ -34,7 +34,16 @@ def solid_preview(mesh, resolution):
     return result
 
 
-def reconstruct(source, weights, resolution, device, solid):
+def load_model(weights, device):
+    verify(weights)
+    from tsr.system import TSR
+
+    model = TSR.from_pretrained(str(weights), "config.yaml", "model.ckpt").eval().to(device)
+    model.renderer.set_chunk_size(8192)
+    return model
+
+
+def reconstruct(source, weights, resolution, device, solid, *, loader=load_model):
     from PIL import Image, ImageOps
     with Image.open(source, formats=["JPEG", "PNG", "WEBP"]) as raw:
         if raw.width * raw.height > 16_000_000 or raw.is_animated:
@@ -49,13 +58,10 @@ def reconstruct(source, weights, resolution, device, solid):
     frame = Image.new("RGB", (size, size), (127, 127, 127))
     frame.paste(image, ((size-image.width)//2, (size-image.height)//2), image)
 
-    verify(weights)
+    model = loader(weights, device)
     import torch
-    from tsr.system import TSR
     from tsr.utils import to_gradio_3d_orientation
 
-    model = TSR.from_pretrained(str(weights), "config.yaml", "model.ckpt").eval().to(device)
-    model.renderer.set_chunk_size(8192)
     with torch.inference_mode():
         codes = model([frame], device=device)
         mesh = model.extract_mesh(codes, True, resolution=resolution)[0]

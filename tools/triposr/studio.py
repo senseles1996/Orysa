@@ -1,12 +1,13 @@
 """Loopback Orysa item studio. Never expose this service through a proxy."""
 import argparse
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import os
 from pathlib import Path
 from threading import Lock
 
-from item import reconstruct, verify
+from item import load_model, reconstruct, verify
 from worker import check_host, remote_job
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +19,13 @@ FILES = {
     "/avatar3d.js": (HERE.parents[1] / "static/avatar3d.js", "text/javascript"),
 }
 MAX_SIZE = 10 * 1024 * 1024
+
+
+class StudioServer(ThreadingHTTPServer):
+    def server_close(self):
+        super().server_close()
+        if hasattr(self, "loader"):
+            self.loader.cache_clear()
 
 
 class Studio(BaseHTTPRequestHandler):
@@ -75,7 +83,8 @@ class Studio(BaseHTTPRequestHandler):
                 data = remote_job(self.server.worker, raw, solid)
             else:
                 with BytesIO(raw) as source:
-                    data, _, _ = reconstruct(source, self.server.weights, 96, "cpu", solid)
+                    data, _, _ = reconstruct(source, self.server.weights, 96,
+                                             self.server.device, solid, loader=self.server.loader)
         except RuntimeError:
             return self.reply(502 if self.server.worker else 500)
         except (ValueError, OSError):
@@ -88,12 +97,21 @@ class Studio(BaseHTTPRequestHandler):
         self.reply(200, data, "model/gltf-binary")
 
 
-def make_server(weights, worker=None):
+def make_server(weights, worker=None, device="cpu"):
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     if worker is not None:
         check_host(worker)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Studio)
+    if device not in ("cpu", "cuda") or (worker and device != "cpu"):
+        raise ValueError("Select the remote device on the SSH worker")
+    if device == "cuda":
+        import torch
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA unavailable. Check the NVIDIA driver and PyTorch or select --device cpu.")
+    server = StudioServer(("127.0.0.1", 0), Studio)
+    # Only weights and the device key are shared across serialized jobs.
+    server.loader = lru_cache(maxsize=1)(load_model)
+    server.device = device
     server.host = f"127.0.0.1:{server.server_port}"
     server.worker = worker
     server.weights = weights
@@ -106,10 +124,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--weights", type=Path)
     mode.add_argument("--ssh-worker", type=check_host, help="Trusted host alias configured in SSH")
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu",
+                        help="Local inference device. Configure SSH devices on the worker.")
     args = parser.parse_args()
     if args.weights:
         verify(args.weights)
-    with make_server(args.weights, args.ssh_worker) as server:
+    try:
+        studio = make_server(args.weights, args.ssh_worker, args.device)
+    except (ValueError, RuntimeError) as error:
+        parser.error(str(error))
+    with studio as server:
         print(f"http://{server.host}", flush=True)
         try:
             server.serve_forever()
