@@ -3374,39 +3374,119 @@ if ("serviceWorker" in navigator) {
 
 /* Автодоповнення пошуку */
 document.querySelectorAll("[data-search-suggest]").forEach((input) => {
+  const form = input.form;
+  if (!form) return;
+  const uk = document.documentElement.lang === "uk";
+  const types = uk ? {user:"Профіль", group:"Спільнота", tag:"Тег", thing:"Річ"}
+    : {user:"Profile", group:"Group", tag:"Tag", thing:"Item"};
+  const list = document.createElement("nav");
+  list.className = "search-matches";
+  list.id = "search-matches";
+  list.setAttribute("aria-label", uk ? "Підказки пошуку" : "Search suggestions");
+  list.hidden = true;
+  const count = document.createElement("span");
+  count.setAttribute("role", "status");
+  count.className = "visually-hidden";
+  form.after(count, list);
+  input.removeAttribute("list");
+  input.setAttribute("aria-controls", list.id);
+  const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname || "";
   let timer = null, pending = null;
-  input.addEventListener("input", () => {
+  function dismiss() {
     clearTimeout(timer);
     if (pending) pending.abort();
+    timer = pending = null;
+    count.textContent = "";
+    list.hidden = true;
+    list.replaceChildren();
+  }
+  function matchLink(item) {
+    if (!item?.label || !Object.hasOwn(types, item.type)) return;
+    const prefix = {user:"/profile/", group:"/groups/", tag:"/tags/"}[item.type];
+    if (prefix && !item.url?.startsWith(prefix)) return;
+    const link = document.createElement("a");
+    link.href = prefix ? item.url : "/search?tab=things&q=" + encodeURIComponent(item.label);
+    const text = document.createElement("span");
+    const name = document.createElement("strong");
+    const hint = document.createElement("small");
+    const type = document.createElement("span");
+    name.textContent = item.label;
+    hint.textContent = item.type === "tag" ? (uk ? "Дописів: " : "Posts: ") + item.hint : item.hint || "";
+    type.textContent = types[item.type];
+    text.append(name, hint);
+    link.append(text, type);
+    return link;
+  }
+  async function suggest(q, restore) {
+    const request = pending = new AbortController();
+    try {
+      const response = await fetch("/api/search/suggest?q=" + encodeURIComponent(q),
+        {headers:{Accept:"application/json"}, signal: pending.signal});
+      if (!response.ok) return;
+      const data = await response.json();
+      if (pending !== request || q !== input.value.trim()) return;
+      const links = data.suggestions.map(matchLink).filter(Boolean);
+      list.replaceChildren(...links);
+      list.hidden = !links.length;
+      count.textContent = (uk ? "Підказок: " : "Suggestions: ") + links.length;
+      if (restore) {
+        const target = links.find(link => link.href === restore.href);
+        if (target) {
+          list.scrollTop = restore.scroll;
+          target.focus({preventScroll:true});
+          target.scrollIntoView({block:"nearest", behavior:"instant"});
+        }
+      }
+    } catch { /* Звичайне надсилання форми завжди доступне. */ }
+    finally { if (pending === request) pending = null; }
+  }
+  function update(event) {
+    dismiss();
     const q = input.value.trim();
-    if (q.length < 2) {
-      if (pending) pending.abort();
-      const list = document.getElementById("search-suggestions");
-      if (list) list.innerHTML = "";
+    if (!event.isComposing && q.length >= 2) timer = setTimeout(() => { timer = null; suggest(q); }, 200);
+  }
+  input.addEventListener("input", update);
+  input.addEventListener("compositionend", update);
+  input.addEventListener("click", event => {
+    if (list.hidden && !pending) update(event);
+  });
+  function navigate(event) {
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const current = event.target.closest("a");
+    if (event.key === "Escape" && (!list.hidden || pending || timer)) {
+      event.preventDefault();
+      dismiss();
+      input.focus({preventScroll:true});
       return;
     }
-    timer = setTimeout(async () => {
-      // Скасовуємо попередній запит: застаріла відповідь не має
-      // перезаписувати підказки для нового тексту.
-      if (pending) pending.abort();
-      pending = new AbortController();
-      try {
-        const response = await fetch(
-          `/api/search/suggest?q=${encodeURIComponent(q)}`,
-          { headers: { "Accept": "application/json" },
-            signal: pending.signal });
-        const data = await response.json();
-        const list = document.getElementById("search-suggestions");
-        if (!list) return;
-        list.innerHTML = "";
-        (data.suggestions || []).forEach((item) => {
-          const option = document.createElement("option");
-          option.value = item.label;
-          option.label = item.hint || "";
-          list.appendChild(option);
-        });
-      } catch (e) { /* пошук працює і без підказок */ }
-    }, 200);
+    if (list.hidden || !["ArrowDown","ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const down = event.key === "ArrowDown";
+    const next = current ? (down ? current.nextElementSibling : current.previousElementSibling)
+      : (down ? list.firstElementChild : list.lastElementChild);
+    (next || input).focus();
+  }
+  input.addEventListener("keydown", navigate);
+  list.addEventListener("keydown", navigate);
+  document.addEventListener("click", e => {
+    if (!form.contains(e.target) && !list.contains(e.target)) dismiss();
+  });
+  form.addEventListener("submit", dismiss);
+  list.addEventListener("click", e => {
+    const link = e.target.closest("a");
+    if (!link || e.defaultPrevented || e.button || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    const searchReturn = {profile, q:input.value, href:link.href, scroll:list.scrollTop};
+    try { history.replaceState({...history.state, searchReturn}, ""); } catch { /* Restricted history. */ }
+  });
+  window.addEventListener("pagehide", dismiss);
+  window.addEventListener("pageshow", event => {
+    const {searchReturn, ...rest} = history.state || {};
+    if (!searchReturn) return;
+    try { history.replaceState(rest, ""); } catch { /* Restricted history. */ }
+    if (profile !== searchReturn.profile || (!event.persisted &&
+        performance.getEntriesByType("navigation")[0]?.type !== "back_forward")) return;
+    input.value = searchReturn.q;
+    suggest(input.value.trim(), searchReturn);
   });
 });
 

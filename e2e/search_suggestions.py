@@ -1,0 +1,93 @@
+"""Test direct search suggestions and back navigation on an isolated server."""
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+
+def check_search(port):
+    owner = Client(port)
+    assert owner.request("POST", "/register", data={
+        "username": "line_art", "display_name": "Орися",
+        "password": "temporary123", "date_of_birth": "1990-01-01",
+        "rules_accepted": "1"})[0] == 303
+    url = f"http://127.0.0.1:{port}"
+    assert owner.post_json("/groups", {"name":"Лінія горизонту", "slug":"line-club"})[0] == 201
+    owner.post_json("/posts", {"body":"#line_style"})
+    owner.post_json("/settings/business", {"is_business": "1", "business_name": "Line Art",
+                                            "business_category": "Взуття"})
+    title = "Line Art · Кросівки кольору нічного неба"
+    owner.post_json("/marketplace/editions", {"field": "shoes", "value": "sneakers",
+                    "title": title, "edition_size": 10, "price_coins": 50})
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        page = browser.new_page(locale="uk-UA", viewport={"width":320, "height":568},
+                                has_touch=True, service_workers="block", reduced_motion="reduce")
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url + "/search")
+        field = page.locator("[data-search-suggest]")
+        matches = page.locator(".search-matches")
+        field.fill("line")
+        links = matches.locator("a")
+        expect(links).to_have_count(4)
+        for w in (320, 390, 768):
+            page.set_viewport_size({"width":w, "height":700})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert links.evaluate_all("""links=>links.every(link=>link.getBoundingClientRect().height>=44)""")
+        field.press("ArrowDown")
+        expect(links.first).to_be_focused()
+        page.keyboard.press("ArrowDown")
+        expect(links.nth(1)).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(field).to_be_focused()
+        expect(matches).to_be_hidden()
+        expect(field).to_have_value("line")
+        field.fill("lin")
+        expect(links).to_have_count(4)
+        links.first.tap()
+        page.wait_for_url(url + "/profile/line_art")
+        page.go_back()
+        expect(field).to_have_value("lin")
+        expect(links.first).to_be_focused()
+        assert not page.evaluate("history.state?.searchReturn")
+        links.nth(1).press("Enter")
+        page.wait_for_url(url + "/groups/line-club")
+        page.go_back()
+        expect(links.nth(1)).to_be_focused()
+        links.nth(2).tap()
+        page.wait_for_url(url + "/tags/line_style")
+        page.go_back()
+        expect(links.nth(2)).to_be_focused()
+        links.last.tap()
+        expect(page.locator("main .item-grid")).to_contain_text(title)
+        page.go_back()
+        expect(links.last).to_be_focused()
+        field.fill("x")
+        expect(matches).to_be_hidden()
+        page.route("**/api/search/suggest?*", lambda route: route.abort())
+        with page.expect_event("requestfailed", predicate=lambda r: "/api/search/suggest?" in r.url):
+            field.fill("line_art")
+        field.press("Enter")
+        page.wait_for_url(url + "/search?q=line_art")
+        expect(page.locator('main a[href="/profile/line_art"]').first).to_be_visible()
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check_search(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()
