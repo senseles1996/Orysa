@@ -14,7 +14,7 @@
   var disconnectTimer = null;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
   var minimized = false;
-  var pollInFlight = false, waitInFlight = false, pendingIce = [];
+  var pollInFlight = false, pendingIce = [];
   var uk = document.documentElement.lang === "uk";
   var T = uk ? {
     error: "Помилка дзвінка", connected: "На зв'язку 🎙",
@@ -233,7 +233,6 @@
           try { remote.autoPictureInPicture = true; } catch (e) {}
         }
       }
-      say(T.connected);
     };
     pc.onicecandidate = function (event) {
       if (event.candidate) signal("ice", event.candidate.toJSON());
@@ -262,7 +261,7 @@
   }
   function pollSignals() {
     // Повільна мережа не має складати паралельні полінги один на одного.
-    if (pollInFlight || !pc) return;
+    if (pollInFlight || !pc || pc.connectionState === "connected") return;
     pollInFlight = true;
     var mine = generation;
     fetch("/calls/signal", { headers: { "Accept": "application/json" } })
@@ -361,6 +360,43 @@
     }
   })();
 
+  // Track the server call even while a permission prompt or ICE is pending.
+  // A remote hangup can arrive before any peer connection exists.
+  function watchCall(mine, isCaller) {
+    var inFlight = false, offered = false;
+    waitTimer = setInterval(function () {
+      if (inFlight || mine !== generation) return;
+      inFlight = true;
+      fetch("/calls/" + callId, { headers: { "Accept": "application/json" }, cache: "no-store" })
+        .then(function (r) {
+          if ([401, 403, 404].includes(r.status)) return {status: "ended"};
+          if (!r.ok) throw new Error(T.error);
+          return r.json();
+        })
+        .then(function (data) {
+          if (mine !== generation) return;
+          if (["ended", "missed", "declined"].includes(data.status)) {
+            endCall(false);
+            if (data.status === "declined") say(T.declined);
+            return;
+          }
+          if (data.status !== "accepted" || !isCaller || !pc || offered) return;
+          offered = true;
+          say(T.connecting);
+          return pc.createOffer()
+            .then(function (offer) { if (mine === generation) return pc.setLocalDescription(offer); })
+            .then(function () { if (mine === generation) return signal("offer", pc.localDescription.toJSON()); })
+            .catch(function () {
+              if (mine !== generation) return;
+              endCall(true);
+              say(T.failed);
+            });
+        })
+        .catch(function () { /* Retry transient status failures on the next tick. */ })
+        .finally(function () { inFlight = false; });
+    }, 1500);
+  }
+
   function begin(isCaller) {
     var mine = generation;
     if (hangup) {
@@ -368,6 +404,7 @@
       hangup.focus();
     }
     say(T.connecting);
+    watchCall(mine, isCaller);
     return Promise.resolve().then(function () {
       if (mine !== generation) throw new Error(T.ended);
       return media(mine);
@@ -385,32 +422,7 @@
       peer();
       if (hangup) hangup.hidden = false;
       startPolling();
-      if (isCaller) {
-        say(T.calling);
-        waitTimer = setInterval(function () {
-          if (waitInFlight || !pc || mine !== generation) return;
-          waitInFlight = true;
-          fetch("/calls/" + callId, { headers: { "Accept": "application/json" } })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-              if (mine !== generation || !pc) return;
-              if (data.status === "accepted") {
-                clearInterval(waitTimer); waitTimer = null;
-                pc.createOffer()
-                  .then(function (offer) { if (mine === generation) return pc.setLocalDescription(offer); })
-                  .then(function () { if (mine === generation) return signal("offer", pc.localDescription.toJSON()); })
-                  .catch(function () { if (mine === generation) say(T.failed); });
-              } else if (data.status !== "ringing") {
-                var declined = data.status === "declined";
-                endCall(false);
-                say(declined ? T.declined : T.ended);
-              }
-            }).catch(function () {})
-            .then(function () { waitInFlight = false; });
-        }, 1500);
-      } else {
-        say(T.connecting);
-      }
+      if (isCaller) say(T.calling);
     }).catch(function () {
       if (mine !== generation) return;
       // Камера/мікрофон недоступні: не лишаємо співрозмовника чекати.
