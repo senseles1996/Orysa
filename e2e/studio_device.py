@@ -91,7 +91,7 @@ def check(base, model):
         expect(save).to_be_visible()
         expect(share).to_be_hidden()
         page.evaluate("window.allowFiles = true")
-        panel.locator("input[type=range]").press("ArrowRight")
+        panel.get_by_role("slider", name="Чутливість").press("ArrowRight")
         expect(share).to_be_in_viewport(ratio=.99)
         assert not page.evaluate("!!window.shared")
         page.evaluate("window.fail = 'AbortError'")
@@ -127,6 +127,67 @@ def check(base, model):
           ctx.drawImage(im,0,0,100,100);
           return ctx.getImageData(0,0,1,1).data[3] === 0 && ctx.getImageData(50,50,1,1).data[3] === 255;
         }""", base64.b64encode(png).decode())
+        # Two dark borders prevent the corner sampler finding a plain background.
+        bordered = page.evaluate("""() => {
+          const c = document.createElement('canvas');
+          c.width = 800; c.height = 600;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = 'white'; ctx.fillRect(0,0,800,600);
+          ctx.fillStyle = 'red'; ctx.fillRect(0,0,80,600);
+          ctx.fillStyle = 'blue'; ctx.fillRect(720,0,80,600);
+          ctx.fillStyle = 'black'; ctx.fillRect(310,225,180,150);
+          return c.toDataURL().split(',')[1];
+        }""")
+        upload.set_input_files({"name":"edges.png","mimeType":"image/png","buffer":base64.b64decode(bordered)})
+        expect(save).to_be_hidden()
+        edit = panel.get_by_role("button", name="Кадрувати")
+        edit.click()
+        zoom = panel.get_by_role("slider", name="Масштаб")
+        expect(zoom).to_have_value("100")
+        zoom.press("PageUp")
+        page.keyboard.press("Escape")
+        expect(edit).to_be_focused()
+        expect(save).to_be_hidden()
+        edit.click()
+        expect(zoom).to_have_value("100")
+        zoom.evaluate("z => { z.value = 200; z.dispatchEvent(new Event('input')) }")
+        preview = panel.locator(".crop-preview")
+        before = preview.evaluate("c => c.toDataURL()")
+        preview.press("ArrowLeft")
+        assert preview.evaluate("c => c.toDataURL()") != before
+        preview.press("ArrowRight")
+        assert preview.evaluate("c => c.toDataURL()") == before
+        box = preview.bounding_box()
+        x,y = box["x"]+box["width"]/2, box["y"]+box["height"]/2
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(x+15,y)
+        page.mouse.up()
+        assert preview.evaluate("c => c.toDataURL()") != before
+        done = panel.get_by_role("button", name="Готово")
+        expect(done).to_be_in_viewport(ratio=.99)
+        done.click()
+        expect(save).to_be_visible()
+        assert panel.locator("#cutout").evaluate("""c => {
+          const p = c.getContext('2d');
+          return c.width === 400 && c.height === 300 &&
+            p.getImageData(0,0,1,1).data[3] === 0 &&
+            p.getImageData(200,150,1,1).data[3] === 255;
+        }""")
+        with page.expect_download() as event:
+            save.click()
+        assert struct.unpack(">II",event.value.path().read_bytes()[16:24]) == (400,300)
+        edit.click()
+        expect(zoom).to_have_value("200")
+        zoom.press("Home")
+        panel.get_by_role("button", name="Скасувати").click()
+        expect(save).to_be_visible()
+        edit.click()
+        expect(zoom).to_have_value("200")
+        panel.get_by_role("button", name="Скинути").click()
+        expect(zoom).to_have_value("100")
+        done.click()
+        expect(save).to_be_hidden()
         upload.set_input_files({"name":"bad.png","mimeType":"image/png","buffer":b"bad"})
         expect(save).to_be_hidden()
         expect(share).to_be_hidden()

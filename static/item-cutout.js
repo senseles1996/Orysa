@@ -1,11 +1,12 @@
 // Limit both the temporary flood-fill queue and the PNG sent to TripoSR.
-export function maskBackground(photo, limit, label) {
+export function maskBackground(photo, limit, label, crop) {
+  const {x, y, w:width, h:height} = crop || {x:0, y:0, w:photo.naturalWidth, h:photo.naturalHeight};
   const canvas = document.createElement("canvas");
-  const scale = Math.min(1, 1024 / Math.max(photo.naturalWidth, photo.naturalHeight));
-  const w = canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
-  const h = canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+  const scale = Math.min(1, 1024 / Math.max(width, height));
+  const w = canvas.width = Math.max(1, Math.round(width * scale));
+  const h = canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext("2d");
-  ctx.drawImage(photo, 0, 0, w, h);
+  ctx.drawImage(photo, x, y, width, height, 0, 0, w, h);
   const image = ctx.getImageData(0, 0, w, h);
   const pixels = image.data;
   const corners = [0, w - 1, w * (h - 1), w * h - 1];
@@ -53,10 +54,10 @@ export function openCutout(title, closeLabel) {
     dialog.append(node);
     return node;
   }
-  add("strong", title);
+  const heading = add("strong", title);
   const close = add("button", closeLabel);
   close.className = "btn btn-secondary";
-  close.onclick = () => dialog.close();
+  close.onclick = () => draft ? finishCrop(false) : dialog.close();
   add("p", uk ? "Власна річ на однотонному фоні, без людей. Обробка на пристрої." :
     "Your item on a plain background without people. Processed on this device.");
   const frame = add("div");
@@ -67,7 +68,6 @@ export function openCutout(title, closeLabel) {
   file.type = "file";
   file.accept = "image/jpeg,image/png,image/webp";
   file.hidden = true;
-  choose.onclick = () => file.click();
   const label = add("label", uk ? "Чутливість" : "Sensitivity");
   const range = document.createElement("input");
   range.type = "range";
@@ -90,6 +90,112 @@ export function openCutout(title, closeLabel) {
   const invalid = uk ? "Виберіть JPG, PNG або WebP до 10 МіБ і 16 Мп." :
     "Choose a JPG, PNG or WebP up to 10 MiB and 16 MP.";
   let photo, prepared, revision = 0;
+  let crop, draft, drag;
+  const edit = add("button", uk ? "Кадрувати" : "Crop");
+  edit.className = "btn btn-secondary";
+  const tools = add("div");
+  tools.className = "cutout-actions";
+  frame.after(tools);
+  tools.append(choose, edit);
+  const zoomLabel = add("label", uk ? "Масштаб" : "Zoom");
+  const zoom = document.createElement("input");
+  zoom.type = "range";
+  zoom.min = 100;
+  zoom.max = 400;
+  zoom.step = 5;
+  const percent = document.createElement("span");
+  percent.setAttribute("aria-hidden", "true");
+  zoomLabel.append(zoom, percent);
+  label.after(zoomLabel);
+  const preview = document.createElement("canvas");
+  preview.tabIndex = 0;
+  preview.className = "crop-preview";
+  preview.setAttribute("aria-label", uk ? "Пересувайте фото стрілками" : "Move photo with arrow keys");
+  function paint() {
+    percent.textContent = draft.zoom + "%";
+    zoom.setAttribute("aria-valuetext", percent.textContent);
+    const {naturalWidth:w, naturalHeight:h} = photo;
+    const scale = Math.min(1, 768 / Math.max(w, h));
+    const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale));
+    if (preview.width !== width) preview.width = width;
+    if (preview.height !== height) preview.height = height;
+    const ctx = preview.getContext("2d");
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(photo, draft.x, draft.y, draft.w, draft.h,
+      0, 0, preview.width, preview.height);
+  }
+  function move(x, y) {
+    draft.x = Math.max(0, Math.min(photo.naturalWidth - draft.w, Math.round(x)));
+    draft.y = Math.max(0, Math.min(photo.naturalHeight - draft.h, Math.round(y)));
+    paint();
+  }
+  zoom.oninput = () => {
+    const cx = draft.x + draft.w / 2, cy = draft.y + draft.h / 2;
+    draft.zoom = zoom.valueAsNumber;
+    draft.w = Math.max(1, Math.round(photo.naturalWidth * 100 / draft.zoom));
+    draft.h = Math.max(1, Math.round(photo.naturalHeight * 100 / draft.zoom));
+    move(cx - draft.w / 2, cy - draft.h / 2);
+  };
+  preview.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    const box = preview.getBoundingClientRect();
+    const ratio = Math.max(draft.w / box.width, draft.h / box.height);
+    drag = {id:e.pointerId, startX:e.clientX, startY:e.clientY, x:draft.x, y:draft.y, ratio};
+    preview.setPointerCapture(e.pointerId);
+  };
+  preview.onpointermove = e => {
+    if (drag?.id !== e.pointerId) return;
+    move(drag.x - (e.clientX - drag.startX) * drag.ratio,
+         drag.y - (e.clientY - drag.startY) * drag.ratio);
+  };
+  preview.onlostpointercapture = e => { if (drag?.id === e.pointerId) drag = null; };
+  preview.onkeydown = e => {
+    const step = {ArrowLeft:[1,0], ArrowRight:[-1,0], ArrowUp:[0,1], ArrowDown:[0,-1]}[e.key];
+    if (!step) return;
+    e.preventDefault();
+    move(draft.x + step[0] * Math.ceil(draft.w / 30), draft.y + step[1] * Math.ceil(draft.h / 30));
+  };
+  function finishCrop(apply) {
+    if (apply) crop = draft;
+    drag = draft = null;
+    heading.textContent = title;
+    close.textContent = closeLabel;
+    edit.className = "btn btn-secondary";
+    zoomLabel.hidden = true;
+    label.hidden = false;
+    choose.textContent = uk ? "Вибрати фото" : "Choose photo";
+    edit.textContent = uk ? "Кадрувати" : "Crop";
+    dialog.classList.remove("cropping");
+    render();
+    edit.focus({preventScroll:true});
+  }
+  edit.onclick = () => {
+    if (draft) return finishCrop(true);
+    clearSave();
+    draft = {...crop};
+    heading.textContent = uk ? "Кадр" : "Crop";
+    close.textContent = uk ? "Скасувати" : "Cancel";
+    edit.className = "btn btn-primary";
+    zoom.value = draft.zoom;
+    label.hidden = true;
+    zoomLabel.hidden = false;
+    choose.textContent = uk ? "Скинути" : "Reset";
+    edit.textContent = uk ? "Готово" : "Done";
+    status.textContent = uk ? "Збільште й пересуньте фото. Залиште трохи фону навколо речі." :
+      "Zoom and drag the photo. Leave a little background around the item.";
+    dialog.classList.add("cropping");
+    frame.replaceChildren(preview);
+    paint();
+    zoom.focus({preventScroll:true});
+  };
+  choose.onclick = () => {
+    if (!draft) return file.click();
+    zoom.value = 100;
+    zoom.oninput();
+  };
+  dialog.oncancel = e => {
+    if (draft) { e.preventDefault(); finishCrop(false); }
+  };
   share.onclick = async () => {
     if (!prepared || share.disabled) return;
     const current = revision;
@@ -117,6 +223,8 @@ export function openCutout(title, closeLabel) {
   function reset() {
     clearSave();
     frame.replaceChildren();
+    crop = draft = drag = null;
+    edit.hidden = zoomLabel.hidden = true;
     frame.hidden = label.hidden = true;
     if (photo) URL.revokeObjectURL(photo.src);
     photo = null;
@@ -127,7 +235,7 @@ export function openCutout(title, closeLabel) {
     const current = revision;
     let canvas;
     try {
-      canvas = maskBackground(photo, range.valueAsNumber, uk ? "Річ без фону" : "Item without background");
+      canvas = maskBackground(photo, range.valueAsNumber, uk ? "Річ без фону" : "Item without background", crop);
       frame.replaceChildren(canvas || photo);
       if (!canvas) {
         status.textContent = uk ? "Змініть чутливість або виберіть фото з рівним фоном." :
@@ -178,7 +286,8 @@ export function openCutout(title, closeLabel) {
       status.textContent = invalid;
       return;
     }
-    frame.hidden = label.hidden = false;
+    crop = {x:0, y:0, w:photo.naturalWidth, h:photo.naturalHeight, zoom:100};
+    frame.hidden = label.hidden = edit.hidden = false;
     range.value = 32;
     render();
   };
