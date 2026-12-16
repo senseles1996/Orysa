@@ -1,0 +1,110 @@
+"""Live room on a disposable server. All gifts use test accounts and test coins."""
+from pathlib import Path
+from shutil import which
+import sqlite3
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+
+def check_live(port, db):
+    host, viewer = Client(port), Client(port)
+    for client, username, name in [(host,"live_artist","Андрій"), (viewer,"viewer_test","Марта")]:
+        assert client.request("POST", "/register", data={
+            "username":username, "display_name":name, "password":"temporary123",
+            "date_of_birth":"1990-01-01", "rules_accepted":"1"})[0] == 303
+    with sqlite3.connect(db) as conn:
+        uid = conn.execute("SELECT id FROM users WHERE username='viewer_test'").fetchone()[0]
+        conn.execute("INSERT OR REPLACE INTO wallets(user_id,balance) VALUES(?,1000)",(uid,))
+        social_app.grant_items(conn,uid,[("top","hoodie")],"test")
+    assert host.post_json("/live/start", {"title":"Вечір у моєму світі"})[0] == 201
+    url = f"http://127.0.0.1:{port}"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"),
+                                     args=["--enable-unsafe-swiftshader","--use-angle=swiftshader"])
+        page = browser.new_page(locale="uk-UA", viewport={"width":390,"height":844},
+                                service_workers="block", reduced_motion="reduce")
+        page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
+        errors, writes = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("request", lambda r: writes.append(r.url) if r.method=="POST" else None)
+        def enter(client=None):
+            page.context.clear_cookies()
+            if client:
+                page.context.add_cookies([{"name":k,"value":v,"url":url} for k,v in client.cookies.items()])
+            page.goto(url+"/live/live_artist")
+            expect(page.locator(".broadcast-head")).to_be_visible()
+        enter(viewer)
+        gift = page.locator(".broadcast-gift")
+        expect(gift).to_be_visible()
+        expect(page.locator(".live-room canvas[data-avatar3d-ready]")).to_be_visible(timeout=60000)
+        for width,height in ((320,568),(768,850),(390,844)):
+            page.set_viewport_size({"width":width,"height":height})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            expect(page.locator(".bottom-nav")).to_be_hidden()
+            expect(page.locator(".broadcast-actions")).to_be_in_viewport(ratio=.99)
+        field = page.locator('.broadcast-actions input[name=body]')
+        field.focus()
+        page.evaluate("""() => {
+            Object.defineProperty(visualViewport, 'height', {value:400, configurable:true});
+            visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        box = field.bounding_box()
+        assert box["y"] + box["height"] <= 400
+        page.evaluate("delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))")
+        field.fill("Привіт! Який гарний образ 💜")
+        field.press("Enter")
+        expect(page.locator(".live-chat-item")).to_contain_text("Марта")
+        expect(page.locator(".live-chat .muted")).to_have_count(0)
+        expect(page.locator(".comments")).to_have_count(0)
+        page.locator(".broadcast-head button").click()
+        expect(page.locator('dialog[open] form[action^="/report/"]')).to_be_visible()
+        page.keyboard.press("Escape")
+        gift.click()
+        tiles = page.locator(".gift-tile")
+        expect(tiles).to_have_count(60, timeout=12000)
+        expect(page.locator(".gift-tabs button").first).to_have_attribute("aria-pressed","true")
+        tiles.first.click()
+        assert len(writes)==1
+        page.locator(".gift-review button").click()
+        expect(page.locator(".broadcast-status")).to_contain_text("надіслано")
+        expect(page.locator(".live-effect")).to_have_count(0)
+        page.emulate_media(reduced_motion="no-preference")
+        gift.click()
+        page.locator(".gift-tabs button").last.click()
+        shirt = tiles.filter(has_text="Худі")
+        expect(shirt).to_be_visible()
+        shirt.click()
+        expect(page.locator(".gift-review")).to_contain_text("@live_artist")
+        assert len(writes)==2
+        page.locator(".gift-review button").click()
+        expect(page.locator(".live-effect")).to_be_visible()
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT balance FROM wallets WHERE user_id=?", (uid,)).fetchone()[0] == 995
+            assert conn.execute("SELECT username FROM users JOIN inventory ON user_id=users.id WHERE field='top' AND value='hoodie'").fetchall() == [("live_artist",)]
+        assert len(writes)==3
+        enter(host)
+        expect(gift).to_have_count(0)
+        enter()
+        expect(gift).to_have_count(0)
+        expect(page.locator(".broadcast-login")).to_be_visible()
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        db = str(Path(tmp)/"test.db")
+        server = social_app.make_server("127.0.0.1",0,db)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            check_live(server.server_port,db)
+        finally:
+            server.shutdown()
+            server.server_close()
