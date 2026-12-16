@@ -623,8 +623,10 @@
   // or device may answer while this screen is open.
   var incoming = new URLSearchParams(location.search).get("incoming");
   var ringing = false, accepting = false, ringRequest = null, ringTimer = null;
+  var uncertainAction = null;
   function pauseIncoming() {
     clearTimeout(ringTimer);
+    ringTimer = null;
     if (ringRequest) ringRequest.abort();
     ringRequest = null;
   }
@@ -655,6 +657,7 @@
   }
   function readIncoming() {
     if (!ringing || busy || document.hidden || ringRequest) return;
+    ringTimer = null;
     var request = ringRequest = new AbortController();
     readCall("/calls/" + callId, function (response) {
       if ([401, 403, 404].includes(response.status)) return {status:"ended"};
@@ -668,11 +671,17 @@
         finishIncoming(T.ended);
         return;
       }
+      if (data.status === "accepted" && uncertainAction === "accept") {
+        finishIncoming(uk ? "Не вдалося підтвердити відповідь. Мікрофон не ввімкнено." :
+          "Answer could not be confirmed. Your microphone is off.");
+        return;
+      }
       if (data.status !== "ringing") {
         finishIncoming(data.status === "accepted" ?
           (uk ? "На дзвінок уже відповіли." : "Call already answered.") : T.ended);
         return;
       }
+      uncertainAction = null;
       accept.disabled = decline.disabled = false;
       say(T.incoming + labels[mode] + T.acceptQ);
     }).catch(function () {
@@ -688,6 +697,13 @@
       }
     });
   }
+  function resumeIncoming() {
+    // A successful app poll is stronger evidence than a stale navigator.onLine.
+    // Keep any read already in progress and don't wake a suspended call.
+    if (!ringing || busy || document.hidden || ringRequest || !accept.disabled || ringTimer === null) return;
+    clearTimeout(ringTimer);
+    readIncoming();
+  }
   function answerIncoming(action) {
     if (!ringing || busy || accept.disabled) return;
     pauseIncoming();
@@ -695,7 +711,13 @@
     setBusy(true);
     accept.disabled = decline.disabled = true;
     var mine = ++generation;
-    api("/calls/" + callId + "/" + action, {})
+    // The server may have applied the action before the response was lost.
+    // Never replay it or start media without an acceptance confirmation.
+    var actionRequest = new AbortController();
+    var deadline = setTimeout(function () { actionRequest.abort(); }, 8000);
+    say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
+    api("/calls/" + callId + "/" + action, {}, actionRequest.signal)
+      .finally(function () { clearTimeout(deadline); })
       .then(function (data) {
         if (mine !== generation) return;
         if (action === "decline") return finishIncoming(T.declinedDone);
@@ -703,12 +725,13 @@
         clearIncoming();
         return begin(false, data.turn);
       })
-      .catch(function (err) {
+      .catch(function () {
         if (mine !== generation || !ringing) return;
+        uncertainAction = action;
         accepting = false;
-        say(err.message);
+        say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
         setBusy(false);
-        checkIncoming();
+        readIncoming();
       });
   }
   if (incoming && /^[1-9]\d*$/.test(incoming) && Number.isSafeInteger(Number(incoming))) {
@@ -726,6 +749,7 @@
     accept.onclick = function () { answerIncoming("accept"); };
     decline.onclick = function () { answerIncoming("decline"); };
     card.querySelector(".call-actions").append(accept, decline);
+    window.addEventListener("orysa:reachable", resumeIncoming);
     window.addEventListener("online", checkIncoming);
     window.addEventListener("offline", checkIncoming);
     document.addEventListener("visibilitychange", checkIncoming);
