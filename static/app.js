@@ -4358,8 +4358,91 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   const shoulders = {jacket:[320,155], studio:[320,155], dress:[190,150], hoodie:[290,140]};
   const shoulderFits = new Map();
   const canAlign = () => !!photoImg && item.value !== "sneakers";
+  // Only sample the visible crop, never the overlay or camera. This estimates
+  // the neck-to-shoulder transition on a plain backdrop, not a skeleton.
+  function silhouettePoints(image) {
+    const sample = document.createElement("canvas");
+    const w = sample.width = 180, h = sample.height = 240;
+    const context = sample.getContext("2d");
+    const sw = image.naturalWidth, sh = image.naturalHeight;
+    const zoom = Math.max(w / sw, h / sh);
+    context.drawImage(image, (w - sw * zoom) / 2, (h - sh * zoom) / 2, sw * zoom, sh * zoom);
+    const pixels = context.getImageData(0, 0, w, h).data;
+    const rows = [];
+    for (let y = 0; y < h; y++) {
+      const start = y * w * 4;
+      const contrast = x => {
+        const i = start + x * 4;
+        let difference = 0;
+        for (let c = 0; c < 4; c++) difference = Math.max(difference, Math.abs(pixels[i+c] - pixels[start+c]));
+        return difference;
+      };
+      if (contrast(w-1) > 36) { rows.push(null); continue; }
+      let left = w, right = -1, count = 0;
+      for (let x = 0; x < w; x++) {
+        if (contrast(x) < 48) continue;
+        left = Math.min(left, x);
+        right = x;
+        count++;
+      }
+      const width = right - left + 1;
+      rows.push(left > 2 && right < w-3 && count >= 6 && count >= width * .75
+        ? {left, right, width} : null);
+    }
+    const top = rows.findIndex(row => row);
+    if (top < 0) return null;
+    // Require a narrower head above a sustained, roughly symmetric widening.
+    for (let y = top + 21; y < h * .68; y++) {
+      const torso = rows[y], below = rows[y+10];
+      if (!torso || torso.width < 34 || !below || below.width < torso.width * .95) continue;
+      const head = rows.slice(top, y-10).filter(Boolean);
+      if (head.length < (y-top-10) * .8) continue;
+      const headWidth = Math.max(...head.map(row => row.width));
+      if (headWidth < torso.width * .24 || headWidth > torso.width * .68 ||
+          y-top < headWidth || y-top > headWidth * 2.8) continue;
+      const center = (below.left + below.right) / 2;
+      if (head.some(row => Math.abs((row.left+row.right)/2 - center) > torso.width * .15)) continue;
+      const half = below.width * .44;
+      const edge = side => {
+        const x = center + side * half;
+        const inside = row => row && row.left <= x && row.right >= x;
+        for (let j = y-14; j <= y; j++) {
+          if (inside(rows[j]) && inside(rows[j+1]) && inside(rows[j+2])) {
+            return {x:x * overlay.width/w, y:j * overlay.height/h};
+          }
+        }
+      };
+      const a = edge(-1), b = edge(1);
+      if (a && b && Math.abs(a.y-b.y) < (b.x-a.x)*.35) return [a,b];
+    }
+    return null;
+  }
+  const estimate = document.createElement("button");
+  estimate.type = "button";
+  estimate.id = "tryon-estimate";
+  estimate.className = "btn btn-secondary";
+  estimate.textContent = uk ? "За силуетом" : "Fit silhouette";
+  const estimateStatus = document.createElement("span");
+  estimateStatus.setAttribute("role", "status");
+  estimateStatus.className = "tryon-estimate-status";
+  bar.append(estimate, estimateStatus);
+  estimate.onclick = () => {
+    if (!photoImg || !garment(item.value) || aligning) return;
+    let points;
+    try { points = silhouettePoints(photoImg); } catch { /* keep manual placement */ }
+    if (!points) {
+      estimateStatus.textContent = uk ? "Потрібен однотонний фон. Позначте плечі вручну."
+        : "Use a plain background or mark the shoulders manually.";
+      return;
+    }
+    fitPoints(...points);
+    estimateStatus.textContent = uk ? "Приблизна посадка. Перевірте плечі." : "Approximate fit. Check the shoulders.";
+    frame.scrollIntoView({block:"nearest", behavior:"instant"});
+  };
   function alignment(active) {
     aligning = active && canAlign();
+    estimate.hidden = aligning || !photoImg || !garment(item.value);
+    estimateStatus.textContent = "";
     firstPoint = null;
     align.hidden = rotation.hidden = !canAlign();
     notice.hidden = aligning || status.parentElement === frame;
@@ -4422,6 +4505,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       return;
     }
     const [a, b] = point.x < firstPoint.x ? [point, firstPoint] : [firstPoint, point];
+    fitPoints(a, b);
+  });
+  function fitPoints(a, b) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const span = shoulders[item.value]?.[0] ?? 124;
     if (dx < (garment(item.value) ? 60 : 24) || Math.abs(dy) > dx) {
@@ -4439,7 +4525,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     xShift.value = yShift.value = yaw.value = 0;
     scale.value = 100;
     alignment(false);
-  });
+  }
   alignment(false);
 
   let renderer = null, loading = false, wanted = !navigator.connection?.saveData;

@@ -4844,6 +4844,8 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 #tryon-overlay { touch-action: none; cursor: grab; }
 #tryon-overlay:active { cursor: grabbing; }
 .tryon-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.tryon-estimate-status { flex-basis:100%; font-size:.9rem; color:var(--muted); text-align:center; }
+.tryon-estimate-status:empty { display:none; }
 .tryon-bar .btn { min-height: 46px; flex: 1 1 125px; padding-inline: 8px; white-space: normal; }
 #tryon-stop { background: #ac2046; color: #fff; }
 .tryon-hint, .tryon-card #tryon-status { font-size: .9rem; margin-block: 10px; }
