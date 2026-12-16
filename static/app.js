@@ -5403,6 +5403,100 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   window.addEventListener?.("pagereveal", transition);
 })();
 
+// Keep only packet counters between samples. Never render addresses, candidate
+// URLs, credentials, or raw reports. Removing a panel releases its counters.
+(function () {
+  const samples = new WeakMap();
+  function reset(panel) {
+    if (!panel) return;
+    samples.delete(panel);
+    panel.hidden = true;
+    panel.open = false;
+    panel.replaceChildren();
+  }
+  function selectedPair(report) {
+    const active = new Set(), nominated = [];
+    report.forEach(s => {
+      if (s.type === "transport" && s.selectedCandidatePairId) active.add(s.selectedCandidatePairId);
+      if (s.type === "candidate-pair" && s.state === "succeeded" && (s.selected || s.nominated)) {
+        nominated.push(s);
+      }
+    });
+    if (active.size > 1) return null;
+    if (!active.size) return nominated.length === 1 ? nominated[0] : null;
+    const pair = report.get([...active][0]);
+    return pair?.type === "candidate-pair" && pair.state === "succeeded" ? pair : null;
+  }
+  function measure(report, previous) {
+    const pair = selectedPair(report);
+    const types = pair ? [pair.localCandidateId, pair.remoteCandidateId]
+      .map(id => report.get(id)?.candidateType) : [];
+    const relay = types.includes("relay");
+    const direct = types.length && types.every(t => ["host","srflx","prflx"].includes(t));
+    const rtt = Number.isFinite(pair?.currentRoundTripTime) ? Math.round(pair.currentRoundTripTime * 1000) : null;
+    const counters = new Map();
+    let received = 0, lost = 0, sentAudio = null, receivedAudio = null;
+    report.forEach(s => {
+      const inbound = s.type === "inbound-rtp";
+      if (s.isRemote || (!inbound && s.type !== "outbound-rtp")) return;
+      const packets = inbound ? s.packetsReceived : s.packetsSent;
+      if (!Number.isFinite(packets)) return;
+      counters.set(s.id, {packets, lost: s.packetsLost});
+      const old = previous?.get(s.id);
+      if (!old || packets < old.packets) return;
+      const delta = packets - old.packets;
+      if ((s.kind || s.mediaType) === "audio") {
+        if (inbound) receivedAudio = (receivedAudio || 0) + delta;
+        else sentAudio = (sentAudio || 0) + delta;
+      }
+      if (inbound && Number.isFinite(s.packetsLost) && Number.isFinite(old.lost)) {
+        received += delta;
+        lost += Math.max(0, s.packetsLost - old.lost);
+      }
+    });
+    const loss = received + lost ? 100 * lost / (received + lost) : null;
+    return {relay, direct, rtt, loss, sentAudio, receivedAudio, counters};
+  }
+  async function update(panel, pc, labels) {
+    if (!panel || !pc) return;
+    if (pc.connectionState !== "connected" || !pc.getStats) return reset(panel);
+    const previous = samples.get(panel)?.counters;
+    const sample = {};
+    samples.set(panel, sample);
+    try {
+      const report = await pc.getStats();
+      if (samples.get(panel) !== sample) return;
+      if (pc.connectionState !== "connected") return reset(panel);
+      const stats = measure(report, previous);
+      sample.counters = stats.counters;
+      const uk = document.documentElement.lang === "uk";
+      const {relay, direct, rtt, loss, sentAudio, receivedAudio} = stats;
+      const route = relay ? "TURN" : direct ? (uk ? "Напряму" : "Direct") : (uk ? "З’єднання" : "Connection");
+      const parts = [route];
+      if (rtt !== null) parts.push(rtt + labels.qMs);
+      if (loss !== null) {
+        parts.push((rtt >= 300 || loss >= 5) ? labels.qPoor :
+          (rtt >= 150 || loss >= 2) ? labels.qOk : labels.qGood);
+      }
+      if (!panel.firstChild) {
+        panel.append(document.createElement("summary"), document.createElement("p"));
+      }
+      panel.firstChild.textContent = parts.join(" · ");
+      const audio = uk ? "Аудіопакети за інтервал" : "Audio packets since last check";
+      const incoming = uk ? "Отримано" : "Received";
+      const outgoing = uk ? "Надіслано" : "Sent";
+      const missing = "—";
+      panel.lastChild.textContent = [audio, incoming + " " + (receivedAudio ?? missing) +
+        " · " + outgoing.toLowerCase() + " " + (sentAudio ?? missing),
+        labels.qLoss + (loss === null ? missing : loss.toFixed(1) + "%")].join("\n");
+      panel.hidden = false;
+    } catch {
+      if (samples.get(panel) === sample) reset(panel);
+    }
+  }
+  window.orysaCallStats = {update, reset};
+})();
+
 // Relay credentials come only from the successful call admission response.
 // Never persist them or reuse them on a subsequent call.
 window.orysaCallPeer = function (turn) {

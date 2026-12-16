@@ -29,7 +29,7 @@
     pip: "🗔 Мінімізувати відео",
     pipFallback: "Картинка-в-картинці недоступна в цьому браузері — відео зменшено на сторінці.",
     pipRestored: "Відео повернуто на сторінку.",
-    quality: "Якість зв'язку: ", qGood: "добра", qOk: "середня",
+    qGood: "добра", qOk: "середня",
     qPoor: "слабка", qMs: " мс", qLoss: "втрати пакетів "
   } : {
     error: "Call error", connected: "Connected 🎙",
@@ -44,7 +44,7 @@
     pip: "🗔 Minimize video",
     pipFallback: "Picture-in-picture is unavailable in this browser — the video was shrunk on the page instead.",
     pipRestored: "Video restored on the page.",
-    quality: "Connection quality: ", qGood: "good", qOk: "fair",
+    qGood: "good", qOk: "fair",
     qPoor: "poor", qMs: " ms", qLoss: "packet loss "
   };
 
@@ -154,35 +154,8 @@
     remote.style.maxWidth = minimized ? "60vw" : "";
     say(minimized ? T.pipFallback : T.pipRestored);
   }
-  // --- Індикатор якості за getStats: RTT активного candidate-pair ---
-  // --- і втрати пакетів inbound-rtp; без вигаданих цифр.          ---
   function pollQuality() {
-    if (!pc || !qualityEl) return;
-    var mine = generation;
-    pc.getStats().then(function (report) {
-      if (mine !== generation || !pc) return;
-      var rtt = null, lost = 0, received = 0;
-      report.forEach(function (s) {
-        if (s.type === "candidate-pair" &&
-            (s.nominated || s.state === "succeeded") &&
-            typeof s.currentRoundTripTime === "number") {
-          rtt = s.currentRoundTripTime * 1000;
-        } else if (s.type === "inbound-rtp" && !s.isRemote) {
-          lost += Math.max(0, s.packetsLost || 0);
-          received += s.packetsReceived || 0;
-        }
-      });
-      if (rtt === null && !received) { qualityEl.hidden = true; return; }
-      var loss = received + lost ? (100 * lost / (received + lost)) : 0;
-      var grade = (rtt === null || rtt < 150) && loss < 2 ? 3
-        : (rtt === null || rtt < 300) && loss < 5 ? 2 : 1;
-      var dots = grade === 3 ? "●●●" : grade === 2 ? "●●○" : "●○○";
-      var label = grade === 3 ? T.qGood : grade === 2 ? T.qOk : T.qPoor;
-      qualityEl.textContent = dots + " " + T.quality + label +
-        (rtt === null ? "" : " · " + Math.round(rtt) + T.qMs) +
-        " · " + T.qLoss + loss.toFixed(1) + "%";
-      qualityEl.hidden = false;
-    }).catch(function () { /* статистика недоступна — індикатор мовчить */ });
+    window.orysaCallStats?.update(qualityEl, pc, T);
   }
   function startQuality() {
     if (qualityTimer) return;
@@ -192,7 +165,7 @@
   function stopQuality() {
     if (qualityTimer) clearTimeout(qualityTimer);
     qualityTimer = null;
-    if (qualityEl) { qualityEl.hidden = true; qualityEl.textContent = ""; }
+    window.orysaCallStats?.reset(qualityEl);
   }
   var lipCtx = null, lipTimer = null;
   function lipSync(mediaStream) {
@@ -351,6 +324,7 @@
       } else if (pc.connectionState === "disconnected") {
         // Короткий провал мережі (ліфт, перемикання Wi-Fi) не вбиває
         // дзвінок одразу: 6 с на відновлення, далі чесне завершення.
+        stopQuality();
         say(T.reconnecting);
         clearTimeout(disconnectTimer);
         var mine = generation;
@@ -473,10 +447,13 @@
       actions.appendChild(pipBtn);
     }
     if (statusEl && statusEl.parentNode) {
-      qualityEl = document.createElement("p");
+      qualityEl = document.createElement("details");
       qualityEl.className = "muted call-quality";
       qualityEl.hidden = true;
-      statusEl.parentNode.insertBefore(qualityEl, statusEl.nextSibling);
+      qualityEl.addEventListener("toggle", function () {
+        if (qualityEl.open) qualityEl.scrollIntoView({block: "nearest", behavior: "instant"});
+      });
+      (actions || statusEl).after(qualityEl);
     }
   })();
 
