@@ -103,7 +103,9 @@ def check_call(port):
         page.on("request", lambda req: requests.append(req.url) if req.url.endswith("/end") else None)
         end.click()
         expect(sheet.locator(".btn-secondary")).to_be_focused()
-        page.wait_for_function("Math.abs(document.querySelector('.group-end-sheet').getBoundingClientRect().bottom - innerHeight) < 1")
+        sheet.evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+        bounds = sheet.bounding_box()
+        assert abs(bounds["y"] + bounds["height"] - page.viewport_size["height"]) < 1
         page.keyboard.press("Escape")
         expect(sheet).to_be_hidden()
         expect(end).to_be_focused()
