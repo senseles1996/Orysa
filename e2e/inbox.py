@@ -37,6 +37,15 @@ def check(port):
         expect(visible.first).to_have_attribute("href", "/messages/maks_demo")
         expect(visible.last).to_have_attribute("href", "/messages/orysa_assistant")
         expect(unread).to_have_text("Непрочитані · 2")
+        # Merely moving over a row or starting a scroll must not mark it read.
+        for link in (visible.first, visible.nth(1), page.locator('.topbar a[href="/notifications"]')):
+            link.hover()
+            link.dispatch_event("touchstart")
+        assert not page.evaluate("""[...document.querySelectorAll('link[rel=prefetch]')]
+            .some(l => ['/messages/', '/chats/', '/notifications'].some(prefix =>
+                new URL(l.href).pathname.startsWith(prefix)))""")
+        page.reload()
+        expect(unread).to_have_text("Непрочитані · 2")
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 740})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -58,8 +67,36 @@ def check(port):
         expect(visible).to_have_attribute("href", "/messages/maks_demo")
         page.locator('[data-filter="groups"]').click()
         expect(visible).to_have_count(0)
-        expect(page.locator(".inbox-status")).to_contain_text("збігів немає")
-        field.fill("")
+        status = page.locator(".inbox-status")
+        retry = page.locator(".inbox-recovery button")
+        people = page.locator(".inbox-recovery a")
+        expect(status).to_have_text("Збіги в інших чатах · 1")
+        expect(people).to_be_hidden()
+        retry.click()
+        expect(field).to_have_value("моря")
+        expect(page.locator('[data-filter="all"]')).to_be_focused()
+        expect(visible).to_have_attribute("href", "/messages/maks_demo")
+        expect(retry).to_be_hidden()
+        page.locator('[data-filter="groups"]').click()
+        field.fill("приватний текст")
+        expect(status).to_contain_text("збігів немає")
+        expect(people).to_have_attribute("href", "/people")
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width": width, "height": 640})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            for control in (people, retry):
+                expect(control).to_be_in_viewport()
+                assert control.bounding_box()["height"] >= 44
+        retry.click()
+        expect(field).to_be_focused()
+        expect(field).to_have_value("")
+        expect(visible).to_have_attribute("href", chat)
+        field.fill("моря")
+        field.press("Escape")
+        expect(visible).to_have_attribute("href", chat)
+        field.press("Escape")
+        expect(visible).to_have_count(3)
+        page.locator('[data-filter="groups"]').click()
         expect(visible).to_have_attribute("href", chat)
         assert not sent
         visible.click()
@@ -72,6 +109,12 @@ def check(port):
         page.goto(base + "/messages")
         unread.click()
         expect(page.locator(".inbox-status")).to_contain_text("Непрочитаних чатів немає")
+        retry.click()
+        expect(visible).to_have_count(3)
+        field.fill("приватний текст")
+        people.click()
+        page.wait_for_url(base + "/people")
+        assert not sent
         page.goto(base + "/messages?q=maks")
         page.locator(".inbox-reset").click()
         expect(visible).to_have_count(3)

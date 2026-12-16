@@ -6051,6 +6051,9 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     if (u.origin !== location.origin || u.pathname === location.pathname
         || u.pathname.startsWith("/media/") || u.pathname.startsWith("/api/")
         || u.searchParams.has("logout")) return;
+    // These GET handlers acknowledge unread items. Hover and scrolling
+    // gestures must never act as a visit.
+    if (/^\/(messages|chats|notifications)(\/|$)/.test(u.pathname)) return;
     seen.add(url);
     const link = document.createElement("link");
     link.rel = "prefetch"; link.href = url; link.as = "document";
@@ -6992,6 +6995,27 @@ window.orysaCallPeer = function (turn) {
   const status = document.createElement("p");
   status.className = "inbox-status muted";
   status.setAttribute("role", "status");
+  const recovery = document.createElement("div");
+  recovery.className = "inbox-recovery";
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "btn btn-secondary";
+  const people = document.createElement("a");
+  // A search can contain a private message. Never pass it to discovery.
+  people.href = "/people";
+  people.textContent = uk ? "Знайти людей" : "Find people";
+  recovery.append(retry, people);
+  retry.addEventListener("click", () => {
+    if (people.hidden) {
+      mode = "all";
+      render();
+      filters.querySelector('[data-filter="all"]').focus();
+    } else {
+      input.value = "";
+      render();
+      input.focus();
+    }
+  });
   let mode = "all";
   function filter(key, text) {
     const button = document.createElement("button");
@@ -7006,10 +7030,12 @@ window.orysaCallPeer = function (turn) {
   if (groups) filter("groups", uk ? "Групи" : "Groups");
   function render() {
     const query = normalize(input.value);
-    let found = 0;
+    let found = 0, matches = 0;
     for (const row of rows) {
-      const match = mode === "all" || (mode === "groups" ? row.group : row.unread);
-      row.link.hidden = !match || !row.text.includes(query);
+      const inScope = mode === "all" || (mode === "groups" ? row.group : row.unread);
+      const match = row.text.includes(query);
+      if (match) matches++;
+      row.link.hidden = !inScope || !match;
       if (!row.link.hidden) found++;
     }
     const welcome = direct.querySelector(".empty-state");
@@ -7020,17 +7046,35 @@ window.orysaCallPeer = function (turn) {
     for (const button of filters.children) {
       button.setAttribute("aria-pressed", String(button.dataset.filter === mode));
     }
-    status.textContent = found ? "" : query
-      ? (uk ? "У цьому списку збігів немає" : "No matches in this list")
-      : (uk ? "Непрочитаних чатів немає" : "No unread chats");
+    recovery.hidden = found > 0;
+    people.hidden = matches > 0;
+    if (found) {
+      status.textContent = "";
+    } else if (matches) {
+      status.textContent = query
+        ? (uk ? "Збіги в інших чатах" : "Matches in other chats") + " · " + matches
+        : (uk ? "Непрочитаних чатів немає" : "No unread chats");
+      retry.textContent = uk ? "Показати в усіх чатах" : "Show in all chats";
+    } else {
+      status.textContent = uk ? "У цьому списку збігів немає" : "No matches in this list";
+      retry.textContent = uk ? "Очистити пошук" : "Clear search";
+    }
   }
   main.classList.add("chat-inbox");
   input.placeholder = uk ? "Ім’я, група, текст…" : "Name, group, text…";
   input.setAttribute("aria-label", uk ? "Пошук за іменем, групою або останнім повідомленням" : "Search names, groups or last messages");
   form.querySelector("button[type=submit]").hidden = true;
-  form.after(filters, status);
+  form.after(filters, status, recovery);
   form.addEventListener("submit", event => { event.preventDefault(); render(); input.blur(); });
   input.addEventListener("input", render);
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    if (input.value) input.value = "";
+    else if (mode !== "all") mode = "all";
+    else return;
+    event.preventDefault();
+    render();
+  });
   window.addEventListener("pageshow", render);
   render();
 })();
