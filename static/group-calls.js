@@ -540,20 +540,35 @@
         say(err.message);
       });
   }
+  function readState() {
+    stateTimer = null;
+    var current = generation;
+    refreshState().then(function () { if (current === generation) scheduleState(); });
+  }
   function scheduleState() {
-    if (!joined) return; // вийшли під час запиту — ланцюг не воскресає
-    stateTimer = setTimeout(function () {
-      var current = generation;
-      refreshState().then(function () { if (current === generation) scheduleState(); });
-    }, stateDelay);
+    if (joined) stateTimer = setTimeout(readState, stateDelay);
+  }
+  function readSignals() {
+    signalTimer = null;
+    var current = generation;
+    pollSignals().then(function () { if (current === generation) scheduleSignals(); });
   }
   function scheduleSignals() {
-    if (!joined) return;
-    signalTimer = setTimeout(function () {
-      var current = generation;
-      pollSignals().then(function () { if (current === generation) scheduleSignals(); });
-    }, signalDelay);
+    if (joined) signalTimer = setTimeout(readSignals, signalDelay);
   }
+  // Wake sleeping polls on a network change. A null timer means a read is
+  // already in progress. Never race or abort a signal read that drains the queue.
+  window.addEventListener("online", function () {
+    if (!joined) return;
+    if (stateTimer !== null) {
+      clearTimeout(stateTimer);
+      readState();
+    }
+    if (signalTimer !== null) {
+      clearTimeout(signalTimer);
+      readSignals();
+    }
+  });
   function queueSignal(s) {
     var pc = peers[s.from];
     if (!pc || members.get(s.from) !== s.from_id || s.group_call_id !== roomId) return;
@@ -741,7 +756,7 @@
       if (!joined) return;
       startQuality();
       scheduleState();
-      pollSignals().then(function () { if (mine === generation) scheduleSignals(); });
+      readSignals();
     }).catch(function (err) {
       if (mine !== generation) return;
       cleanup(joined);

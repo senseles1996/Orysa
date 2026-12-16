@@ -88,6 +88,32 @@ def check(port, *, relay=False):
                 pc.onconnectionstatechange();
               };
             }""")
+        # A burst of reconnect notifications must wake both timers exactly
+        # once. Hold the resulting reads so a duplicate cannot go unnoticed.
+        third.evaluate(r"""() => {
+          const fetch = window.fetch;
+          const gate = new Promise(resolve => window.resumeReads = resolve);
+          window.reads = {room:0, signals:0};
+          window.pendingReads = 0;
+          window.lastRead = performance.now();
+          window.fetch = async (url, opts) => {
+            if (opts?.method === 'POST' || !/^\/group-calls\/\d+(\/signal)?$/.test(url))
+              return fetch(url, opts);
+            pendingReads++;
+            try {
+              if (window.trackReads) {
+                reads[url.endsWith('/signal') ? 'signals' : 'room']++;
+                await gate;
+              }
+              return await fetch(url, opts);
+            } finally { pendingReads--; window.lastRead = performance.now(); }
+          };
+          window.resumeBurst = () => {
+            window.trackReads = true;
+            for (let i=0; i<3; i++) window.dispatchEvent(new Event('online'));
+            return {...reads};
+          };
+        }""")
         third.context.set_offline(True)
         try:
             third.evaluate("simulate(current()[0], 'failed')")
@@ -96,6 +122,10 @@ def check(port, *, relay=False):
             assert third.evaluate("current().every((pc,i) => ufrag(pc) === initial[i])")
         finally:
             third.context.set_offline(False)
+        third.wait_for_function("() => !pendingReads && navigator.onLine && performance.now() - lastRead > 150")
+        counts = third.evaluate("resumeBurst()")
+        third.evaluate("window.trackReads = false; resumeReads()")
+        assert counts == {"room":1, "signals":1}, counts
         third.wait_for_function("""() => current()[0].signalingState === 'stable' &&
             ufrag(current()[0]) !== initial[0]""", timeout=22000)
         third.evaluate("simulate(current()[0], 'connected')")
@@ -117,6 +147,7 @@ def check(port, *, relay=False):
         first.wait_for_function("() => !!window.stale")
         third.locator("#group-call-leave").click()
         third.wait_for_function("() => current().length === 0")
+        assert third.evaluate("resumeBurst()") == counts
         for page in (first, second):
             expect(page.locator(".group-call-tile")).to_have_count(2, timeout=10000)
             assert page.evaluate("current().length === 1")
