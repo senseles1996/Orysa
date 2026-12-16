@@ -178,7 +178,7 @@ def check_camera(port):
         catalog.click()
         expect(locked).to_be_hidden()
         page.goto(url + "/profile/camera_3d")
-        page.locator('.bottom-nav a[href="/avatar"]').click()
+        page.locator('.profile-editors a[href="/avatar"]').click()
         expect(tags.first).to_have_attribute("aria-pressed", "true", timeout=60000)
         assert not errors, errors
         browser.close()

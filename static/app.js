@@ -1996,31 +1996,7 @@ function initFeedHome() {
     add("/trending", "Тренди", "Trends", "M3 17l6-6 4 4 8-9m-6 0h6v6");
     guest.after(rail);
   } else {
-    const profile = document.querySelector('.bottom-nav a[href^="/profile/"]');
-    const mini = document.querySelector(".bottom-nav canvas[data-avatar-mini]");
     const panels = [];
-    if (profile && mini) {
-      const world = document.createElement("section");
-      world.className = "home-world";
-      const room = document.createElement("a");
-      room.href = profile.pathname + "#world-room";
-      room.textContent = uk ? "Мій світ" : "My world";
-      const poster = document.createElement("canvas");
-      poster.width = 432;
-      poster.height = 540;
-      poster.className = "hero-poster";
-      poster.setAttribute("aria-hidden", "true");
-      poster.dataset.avatarPoster = mini.dataset.avatarMini;
-      poster.dataset.initials = mini.dataset.initials || "";
-      room.append(poster);
-      const wardrobe = document.createElement("a");
-      wardrobe.href = "/avatar";
-      wardrobe.textContent = uk ? "Гардероб" : "Wardrobe";
-      world.append(room, wardrobe);
-      panels.push(world);
-    }
-    add("/looks", "Образи", "Looks", "M9 4l-6 3 2 5 2-1v9h10v-9l2 1 2-5-6-3a3 3 0 0 1-6 0Z");
-    add("/tryon", "Примірка", "Try on", "M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M12 6q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6Z");
     add("/studio", "Студія", "Studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
     panels.push(rail);
     tabs.classList.add("home-filters");
@@ -2073,7 +2049,6 @@ function initFeedHome() {
     }
   }
   add("/live", "Live", "Live", "M9 9a4 4 0 0 0 0 6m6-6a4 4 0 0 1 0 6M6 5a9 9 0 0 0 0 14M18 5a9 9 0 0 1 0 14M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0");
-  add("/marketplace", "Маркет", "Market", "M4 8h16l1 13H3zM8 10V7a4 4 0 0 1 8 0v3");
 }
 initFeedHome();
 // Notifications arrive newest first. Only direct messages share a single
@@ -2956,11 +2931,73 @@ function revealControl(row, control, instant = false) {
   });
 }
 
+function simplifyProfile(room, nav, customize) {
+  const main = room.closest("main");
+  const uk = document.documentElement.lang === "uk";
+  nav.previousElementSibling.remove();
+  nav.remove();
+  room.querySelector(".profile-stats > span:first-child")?.remove();
+
+  function fold(section, title) {
+    const details = document.createElement("details");
+    details.className = "profile-options";
+    const summary = document.createElement("summary");
+    summary.textContent = title;
+    section.querySelector("h2")?.remove();
+    section.replaceWith(details);
+    details.append(summary, section);
+    return details;
+  }
+
+  const grid = main.querySelector(".more-grid");
+  const avatar = grid?.querySelector('a[href="/avatar"]');
+  if (avatar && customize) {
+    const actions = customize.parentElement;
+    actions.classList.add("profile-editors");
+    avatar.className = "btn btn-primary";
+    avatar.textContent = uk ? "Редагувати аватар" : "Edit avatar";
+    customize.textContent = uk ? "Кімната" : "Room";
+    customize.classList.replace("btn-primary", "btn-secondary");
+    actions.prepend(avatar);
+    grid.querySelector('a[href="/shop"]')?.remove();
+    const edit = main.querySelector('form[action="/profile/edit"]')?.closest("details");
+    if (edit) {
+      edit.className = "profile-options profile-edit";
+      room.after(edit);
+    }
+    const account = grid.closest("section");
+    account.querySelector(".more-note")?.remove();
+    fold(account, uk ? "Обліковий запис" : "Account");
+  }
+
+  const block = room.querySelector('form[action$="/block"]');
+  if (block) block.id = "block";
+  const gifts = main.querySelector("section:has(.badges) + section.card");
+  if (gifts?.querySelector('.gift-wall, form[action$="/gift"]')) {
+    const panel = fold(gifts, uk ? "Подарунки" : "Gifts");
+    panel.id = "gifts";
+    panel.open = location.hash === "#gifts";
+    window.addEventListener("hashchange", () => {
+      if (location.hash === "#gifts") panel.open = true;
+    });
+  } else if (gifts?.querySelector("h2 + p.muted")) {
+    gifts.remove();
+  }
+  main.querySelectorAll(":scope > section:has(.badges), #world-looks, :scope > .look-card, " +
+    "#world-wardrobe, #world-posts, #world-posts ~ article.post, #world-posts + .empty")
+    .forEach(element => element.remove());
+}
+
 function setupWorldNavigation() {
   const nav = document.querySelector(".world-head + .world-tabs");
   if (!nav) return;
   const customize = document.querySelector('#world-room .world-customize[href="/avatar"]');
   if (customize) customize.hash = "room";
+  const room = document.querySelector("#world-room.profile-head");
+  if (room && nav.previousElementSibling.querySelector(".world-title")) {
+    simplifyProfile(room, nav, customize);
+    return;
+  }
   const items = Array.from(nav.querySelectorAll('a[href^="#world-"]'), link => ({
     link, section: document.getElementById(link.hash.slice(1))
   })).filter(item => item.section);
@@ -4385,8 +4422,10 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     const explore = document.createElement("nav");
     explore.className = "search-explore";
     explore.setAttribute("aria-label", uk ? "Розділи пошуку" : "Explore");
-    const heading = document.createElement("h2");
-    heading.textContent = uk ? "Пошук за стилем" : "Search by style";
+    const style = document.createElement("details");
+    style.className = "search-style";
+    const heading = document.createElement("summary");
+    heading.textContent = uk ? "Стиль і покупки" : "Style and shopping";
     const choices = document.createElement("div");
     choices.className = "search-pieces";
     for (const key of ["hoodie", "shirt", "jeans", "sneakers"]) {
@@ -4397,10 +4436,10 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       addGarmentPicture(link, key);
       choices.append(link);
     }
-    explore.append(heading, choices);
+    style.append(heading, choices);
     for (const [path, label, icon] of [
-      ["/trending", uk ? "Тренди" : "Trending", "M3 17l6-6 4 4 8-9m-6 0h6v6"],
       ["/people", uk ? "Люди" : "People", "M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5"],
+      ["/trending", uk ? "Тренди" : "Trending", "M3 17l6-6 4 4 8-9m-6 0h6v6"],
       ["/groups", uk ? "Спільноти" : "Groups", "M4 4h16v12H9l-5 4zM8 9h8M8 12h5"]
     ]) {
       const link = document.createElement("a");
@@ -4409,6 +4448,14 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       link.append(label);
       explore.append(link);
     }
+    for (const [path, label] of [["/marketplace", uk ? "Маркет" : "Marketplace"],
+                                 ["/shop", uk ? "Магазин" : "Shop"]]) {
+      const link = document.createElement("a");
+      link.href = path;
+      link.textContent = label;
+      style.append(link);
+    }
+    explore.append(style);
     if (empty) {
       empty.classList.add("search-no-results");
       const retry = document.createElement("button");
@@ -6454,21 +6501,44 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       ? "Реєстрація" : register.textContent;
     join.querySelector("svg").innerHTML = '<path d="M12 5v14M5 12h14"/>';
     const find = logins[0];
-    find.href = search.href;
+    find.href = search.pathname;
     find.removeAttribute("aria-current");
     find.firstElementChild.replaceChildren(search.querySelector("svg").cloneNode(true));
-    find.lastElementChild.textContent = search.getAttribute("aria-label");
+    find.lastElementChild.textContent = document.documentElement.lang === "uk" ? "Пошук" : search.getAttribute("aria-label");
     if (find.pathname === location.pathname) find.setAttribute("aria-current", "page");
+    tab("/people")?.remove();
+    nav.insertBefore(find, join);
+    if (/^\/(people|profile|groups|trending|shop|marketplace)(\/|$)/.test(location.pathname)) {
+      find.setAttribute("aria-current", "location");
+    }
     nav.dataset.guest = "true";
     return;
   }
   const path = location.pathname;
-  // On a profile opened from People, return through any room/wardrobe anchors
-  // to the exact list entry. Keep the normal link for direct visits and new tabs.
+  const find = tab("/people");
+  const search = document.querySelector('.topbar .nav a[href="/search"]');
+  const profile = nav.querySelector('a[href^="/profile/"]');
+  if (!find || !search || !profile) return;
+  const peopleLabel = find.textContent.trim();
+  find.href = search.pathname;
+  find.firstElementChild.replaceChildren(search.querySelector("svg"));
+  find.lastElementChild.textContent = document.documentElement.lang === "uk" ? "Пошук" : search.getAttribute("aria-label");
+  find.removeAttribute("aria-current");
+  if (path === find.pathname) find.setAttribute("aria-current", "page");
+  search.remove();
+  document.querySelector('.topbar .nav a[href="/shop"]')?.remove();
+  tab("/avatar").remove();
+
+  // A contextual return link preserves filters without hijacking Search.
   if (path.startsWith("/profile/") && document.referrer) {
     const source = new URL(document.referrer);
     if (source.origin === location.origin && source.pathname === "/people") {
-      tab("/people")?.addEventListener("click", event => {
+      const back = document.createElement("a");
+      back.className = "people-back";
+      back.href = source.pathname + source.search;
+      back.textContent = "← " + peopleLabel;
+      document.querySelector("main")?.prepend(back);
+      back.addEventListener("click", event => {
         if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
             event.altKey || event.shiftKey) return;
         const navigation = window.navigation;
@@ -6492,8 +6562,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   if (!active) {
     let target;
     if (/^\/(messages|chats|calls)(\/|$)/.test(path)) target = tab("/messages");
-    else if (/^\/(photo3d|tryon|looks)(\/|$)/.test(path)) target = tab("/avatar");
-    else if (/^\/(people|profile)\//.test(path)) target = tab("/people");
+    else if (/^\/(avatar|photo3d|tryon|looks|settings|wallet|saved|missions)(\/|$)/.test(path)) target = profile;
+    else if (/^\/(people|profile|groups|trending|shop|marketplace)(\/|$)/.test(path)) target = find;
     else if (/^\/(watch|posts|tags)(\/|$)/.test(path)) target = tab("/");
     target?.setAttribute("aria-current", "location");
   } else if (active.href === location.href) {
@@ -7653,7 +7723,7 @@ window.orysaCallPeer = function (turn) {
    без JS сторінка лишається звичайною. */
 (function () {
   var main = document.querySelector("main.container");
-  if (!main || main.querySelector(".world-head + .world-tabs")) return;
+  if (!main || main.querySelector("#world-room, .world-head + .world-tabs")) return;
   var heads = Array.prototype.slice.call(main.querySelectorAll("h2"))
     .filter(function (h) { return h.textContent.trim(); });
   if (heads.length < 4) return;
@@ -7990,14 +8060,6 @@ bindPostPhotos(document);
     if (firstPost) firstPost.before(heading);
     else if (hero.parentElement.querySelector(":scope > .empty-state")) heading.hidden = true;
   }
-  const header = document.querySelector(".topbar");
-  if (!header || header.querySelector('a[href="/marketplace"]')) return;
-  const shop = document.createElement("a");
-  shop.className = "guest-market";
-  shop.href = "/marketplace";
-  shop.textContent = document.documentElement.lang === "uk" ? "Маркетплейс" : "Marketplace";
-  shop.insertAdjacentHTML("afterbegin", '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h16l1 14H3z"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg>');
-  header.querySelector(".logo")?.after(shop);
 })();
 
 // A guest arriving from the marketplace goes through /tryon → /login.
@@ -8014,7 +8076,7 @@ bindPostPhotos(document);
   const fragment = kind === "triposr" ? "#item=triposr&from=market"
     : "#" + new URLSearchParams({ item: kind, color, from: "market" });
   if (location.pathname === "/") {
-    if (document.querySelector('.bottom-nav a[href="/avatar"]')) {
+    if (document.querySelector('.bottom-nav a[href^="/profile/"]')) {
       location.replace(kind === "triposr" ? "/marketplace?cat=items#wear=triposr" : "/tryon" + fragment);
     }
     return;
@@ -8185,7 +8247,7 @@ bindPostPhotos(document);
   }
   const story = /^#story=([A-Za-z0-9_]{3,30})$/.exec(location.hash);
   if (!story) return;
-  if (location.pathname === "/" && document.querySelector('.bottom-nav a[href="/avatar"]')) {
+  if (location.pathname === "/" && document.querySelector('.bottom-nav a[href^="/profile/"]')) {
     location.replace("/stories/" + story[1]);
   } else if (location.pathname === "/login") {
     const form = document.querySelector('.auth-card form[action="/login"]');
