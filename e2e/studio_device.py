@@ -285,9 +285,17 @@ def fitting(port, model):
         file.set_input_files({"name":"bad.txt","mimeType":"text/plain","buffer":b"bad"})
         expect(page.locator(".wardrobe-exports [role=status]")).to_contain_text("GLB")
         file.set_input_files({"name":"bad.glb","mimeType":"model/gltf-binary","buffer":b"bad"})
+        expect(preview.locator("[role=status]")).to_contain_text("GLB", timeout=30000)
         with page.expect_file_chooser() as picker:
-            preview.locator(".btn").click(timeout=30000)
+            preview.get_by_role("button", name="Інший GLB").click()
+        # A missing avatar asset should not discard the corrected local file.
+        page.route("**/static/models/top-jacket.glb", lambda route: route.abort("internetdisconnected"), times=1)
         picker.value.set_files({"name":"sample.glb","mimeType":"model/gltf-binary","buffer":model})
+        retry = preview.get_by_role("button", name="Повторити")
+        expect(retry).to_be_visible(timeout=30000)
+        expect(preview.locator("[role=status]")).to_contain_text("з’єднання")
+        assert preview.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
+        retry.click()
         expect(avatar).to_be_visible(timeout=30000)
         expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
         draft = json.loads(avatar.get_attribute("data-avatar-config"))

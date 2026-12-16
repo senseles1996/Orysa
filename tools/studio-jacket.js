@@ -1,18 +1,19 @@
 // Transfer the front and back of an upright TripoSR export onto the fitted
 // jacket. Keep the template's seams, morph targets and joint weights intact.
 import * as THREE from 'three';
+import { StudioFormatError } from './studio-mesh.js';
 
 export function fitStudioJacket(template, source) {
   const size = 64;
   const planes = [new Array(size * size), new Array(size * size)];
   const box = new THREE.Box3().setFromObject(source, true);
   const extent = box.getSize(new THREE.Vector3());
-  if (Math.min(...extent.toArray()) < 0.001) throw new Error('Empty garment');
+  if (Math.min(...extent.toArray()) < 0.001) throw new StudioFormatError('Empty garment');
   const point = new THREE.Vector3();
   source.traverse(mesh => {
     if (!mesh.isMesh) return;
     const {position, color} = mesh.geometry.attributes;
-    if (!color) throw new Error('Missing garment colours');
+    if (!color) throw new StudioFormatError('Missing garment colours');
     for (let i = 0; i < position.count; i++) {
       point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).sub(box.min).divide(extent);
       // Studio exports face -Z. Match the half turn used in the marketplace.
@@ -30,7 +31,7 @@ export function fitStudioJacket(template, source) {
   for (const plane of planes) {
     const queue = [];
     plane.forEach((v, i) => queue.push(i));
-    if (!queue.length) throw new Error('Incomplete garment');
+    if (!queue.length) throw new StudioFormatError('Incomplete garment');
     for (let i = 0; i < queue.length; i++) {
       const k = queue[i];
       for (const next of [k-size, k+size, k-1, k+1]) {

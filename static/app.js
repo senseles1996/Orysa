@@ -1534,12 +1534,13 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
   stage.append(canvas);
   dialog.append(title, close, stage, hint);
   document.body.append(dialog);
-  let viewer;
+  let viewer, profileRequest;
   const dismiss = () => dialog.close();
   close.addEventListener("click", dismiss);
   window.addEventListener("pagehide", dismiss);
   dialog.addEventListener("close", () => {
     window.removeEventListener("pagehide", dismiss);
+    profileRequest?.abort();
     viewer?.stop();
     dialog.remove();
     trigger?.focus({preventScroll: true});
@@ -1552,11 +1553,21 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
     } else if (jacketSource) {
       const profile = document.querySelector('.bottom-nav a[href^="/profile/"]');
       if (!profile) throw new Error("Sign in required");
-      const response = await fetch("/api/avatar/" + profile.pathname.split("/").pop(), {cache:"no-store"});
-      if (!response.ok) throw new Error("Avatar unavailable");
-      const {avatar} = await response.json();
-      if (!avatar) throw new Error("Missing avatar");
-      config = avatar;
+      profileRequest = new AbortController();
+      const deadline = setTimeout(() => profileRequest.abort(), 15000);
+      try {
+        const response = await fetch("/api/avatar/" + profile.pathname.split("/").pop(), {
+          cache:"no-store", signal:profileRequest.signal
+        });
+        if (!response.ok) throw new Error("Avatar unavailable");
+        const {avatar} = await response.json();
+        if (!avatar) throw new Error("Missing avatar");
+        config = avatar;
+      } finally {
+        clearTimeout(deadline);
+        profileRequest = null;
+      }
+      if (!dialog.open) return;
     } else config = JSON.parse(poster.dataset.avatarPoster);
     const originalTop = config.top || "tshirt";
     if (jacketSource) config = {...config, top:"jacket"};
@@ -1605,23 +1616,26 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
       }
       title.replaceWith(choices);
     }
-  } catch {
+  } catch (error) {
     if (!dialog.open) return;
     viewer?.stop();
     viewer = null;
     if (jacketSource) {
+      const invalidFile = draft && error?.name === "StudioFormatError";
       const retry = document.createElement("button");
       retry.type = "button";
-      retry.className = "btn btn-secondary";
-      retry.textContent = draft ? T.studioReplace : T.itemRetry;
+      retry.className = "btn btn-primary btn-block";
+      retry.textContent = invalidFile ? T.studioReplace : T.itemRetry;
       retry.onclick = () => {
         dialog.close();
-        if (draft) trigger.click();
-        else openLook(trigger, name, uk, null, jacketSource);
+        if (invalidFile) trigger.click();
+        else openLook(trigger, name, uk, null, jacketSource, draft);
       };
-      stage.replaceChildren(retry);
-      hint.textContent = draft ? (uk ? "Примірка не вдалася. Перевірте GLB зі студії Orysa й підтримку 3D." :
-        "Could not try on the jacket. Check your Orysa Studio GLB and 3D support.") : T.itemFailed;
+      dialog.classList.add("jacket-error");
+      stage.replaceChildren(hint, retry);
+      hint.textContent = invalidFile ? T.studioInvalid : (uk ?
+        "Аватар не завантажився. Перевірте з’єднання." :
+        "Avatar did not load. Check your connection.");
       return;
     }
     const copy = poster.cloneNode(false);

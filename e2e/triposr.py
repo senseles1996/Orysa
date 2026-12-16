@@ -106,6 +106,22 @@ def check(port):
         expect(jacket).to_be_focused()
         jacket.click()
         sample.click()
+        # Closing the dialog cancels a stalled profile request.
+        page.evaluate("""() => {
+          const fetch = window.fetch;
+          window.fetch = (url, opts) => {
+            if (!String(url).startsWith("/api/avatar/")) return fetch(url, opts);
+            window.fetch = fetch;
+            window.profileSignal = opts.signal;
+            return new Promise((resolve, reject) => opts.signal.addEventListener("abort",
+              () => reject(opts.signal.reason), {once:true}));
+          };
+        }""")
+        wear.click()
+        page.wait_for_function("!!window.profileSignal")
+        page.keyboard.press("Escape")
+        page.wait_for_function("window.profileSignal.aborted")
+        expect(wear).to_be_focused()
         page.route("**/api/avatar/sample_fit", lambda route: route.fulfill(status=503), times=1)
         wear.click()
         # Retrying fetches the current profile, including changed body and hair.
@@ -146,6 +162,11 @@ def check(port):
             }""")
         before = visible_jacket()
         assert before and all(row[1:] == [True,0,0xffffff] for row in before)
+        page.route("**/static/models/top-jacket.glb", lambda route: route.abort("internetdisconnected"), times=1)
+        original.click()
+        expect(preview.locator("[role=status]")).to_contain_text("Спробуйте ще раз")
+        expect(fitted).to_have_attribute("aria-pressed","true")
+        assert visible_jacket() == before
         original.click()
         expect(original).to_have_attribute("aria-pressed","true")
         assert visible_jacket() and visible_jacket()[0][0] != before[0][0]

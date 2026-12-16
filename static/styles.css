@@ -6999,7 +6999,14 @@ html:has(.market-tabs) {
 
 .item-viewer .wear-jacket { grid-column:1/-1; }
 .item-viewer .wear-jacket[hidden] { display:none; }
-.jacket-preview > div:has(> .btn) { display:grid; place-items:center; min-height:35dvh; }
+.jacket-error[open] {
+  width: min(92vw, 360px); grid-template-columns: minmax(0,1fr) 44px; grid-template-rows: auto auto;
+}
+.jacket-error[open] > div:not(:has(.wardrobe-camera)) {
+  grid-area: 2 / 1 / 3 / -1; padding: 0; background: none;
+}
+.jacket-error p { text-align: start; margin: 0 6px 16px; }
+.jacket-error .btn { min-height: 44px; white-space: normal; }
 .jacket-preview > div { background:radial-gradient(ellipse at 45% 45%,#805db2,#312348 65%,#1a1327); }
 
 .jacket-compare {

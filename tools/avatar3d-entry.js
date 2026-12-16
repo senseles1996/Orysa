@@ -67,6 +67,8 @@ function bindTurn(canvas, signal, begin, move, end) {
 }
 
 export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
+  // Reject corrupt local files before requesting the avatar or allocating WebGL.
+  const localJacket = jacketSource && jacketSource !== 'triposr' ? studioMesh(jacketSource) : null;
   let cfg = { body: 'male', hair_style: 'short', top: 'tshirt',
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
               pose: 'idle', scene: 'studio', ...opts };
@@ -734,7 +736,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   try {
     await setConfig(cfg);
     if (jacketSource) {
-      const source = jacketSource === 'triposr' ? await load('triposr-jacket') : studioMesh(jacketSource);
+      const source = localJacket || await load('triposr-jacket');
       try {
         fitStudioJacket(current.top, source);
         fittedTop = current.top;
@@ -1271,12 +1273,7 @@ export async function mountItem3D(canvas, opts = {}) {
   // A failed model download must not allocate a WebGL context on each retry.
   let model;
   if (opts.studioBytes instanceof ArrayBuffer) {
-    try { model = studioMesh(opts.studioBytes); }
-    catch {
-      const error = new Error('Unsupported studio mesh');
-      error.name = 'StudioFormatError';
-      throw error;
-    }
+    model = studioMesh(opts.studioBytes);
   } else {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
