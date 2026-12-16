@@ -61,6 +61,41 @@
   // The server uses "image" for both plain text and photos. Keep the
   // original inputs in the form so a save preserves earlier edit graphs.
   const uk = document.documentElement.lang === "uk";
+  function addStudioActions() {
+    const heading = document.querySelector("main > h1");
+    if (!heading || location.pathname !== "/studio") return;
+    const main = heading.parentElement;
+    const actions = document.createElement("nav");
+    actions.className = "studio-actions";
+    actions.setAttribute("aria-label", uk ? "Дії автора" : "Creator actions");
+    const create = document.createElement("a");
+    create.className = "btn btn-primary";
+    create.href = "/#compose";
+    create.textContent = uk ? "Створити допис" : "Create post";
+    const drafts = document.createElement("a");
+    drafts.href = "/drafts";
+    drafts.textContent = uk ? "Чернетки" : "Drafts";
+    actions.append(create, drafts);
+
+    // The server can also render community templates before the empty hint.
+    const empty = main.querySelector(':scope > p:not(.muted):has(+ script[src*="studio-export.js"])');
+    if (empty && !main.querySelector('form[action^="/studio/edit/"]')) {
+      const start = document.createElement("div");
+      start.className = "studio-start";
+      const title = document.createElement("h2");
+      title.textContent = uk ? "Перший допис" : "Your first post";
+      const hint = document.createElement("p");
+      hint.textContent = uk
+        ? "Додайте фото, відео або текст. У меню «Ще можливості» можна зберегти чернетку."
+        : "Add a photo, video or text. You can save a draft under More features.";
+      start.append(title, hint, actions);
+      empty.remove();
+      heading.after(start);
+    } else {
+      heading.after(actions);
+    }
+  }
+  addStudioActions();
   const states = uk
     ? {published: "Опубліковано", draft: "Чернетка", scheduled: "Заплановано"}
     : {published: "Published", draft: "Draft", scheduled: "Scheduled"};

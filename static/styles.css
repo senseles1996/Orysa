@@ -2367,6 +2367,8 @@ details::details-content { block-size: 0; overflow: clip;
   transition: block-size .34s cubic-bezier(.22,1,.36,1),
     content-visibility .34s allow-discrete; }
 details[open]::details-content { block-size: auto; }
+/* Direct entry needs a focusable editor on the first frame. */
+details.compose-entry::details-content { transition: none; }
 .world-tabs { position: sticky; top: calc(var(--topbar-h, 56px) + 2px);
   z-index: 6; padding-block: var(--sp-2);
   background: color-mix(in srgb, var(--bg) 82%, transparent);
@@ -4211,6 +4213,8 @@ body { font-optical-sizing: auto; }
   }
 }
 .studio-cues { min-width: 0; }
+/* Reveal cue buttons immediately for keyboard navigation during expansion. */
+details.studio-cues[open]::details-content { transition-property: block-size; }
 .studio-cues summary {
   min-height: 44px; align-content: center; cursor: pointer;
   font-weight: 650; font-size: .9rem; overflow-wrap: anywhere;
@@ -6857,6 +6861,31 @@ body.broadcast main.container {
 }
 
 /* Creator studio */
+.studio-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-block: 12px;
+}
+.studio-actions a {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 600;
+}
+.studio-actions .btn-primary { gap: 10px; padding-inline: 16px; border-radius: 24px; }
+.studio-actions .btn-primary::before {
+  content: ""; width: 14px; height: 14px; flex: none;
+  background: linear-gradient(currentColor 0 0) center/100% 2px no-repeat,
+              linear-gradient(currentColor 0 0) center/2px 100% no-repeat;
+}
+.studio-start {
+  text-align: center; padding-block: clamp(16px, 6svh, 60px) 12px;
+  background: radial-gradient(ellipse at 50% 30%, #9356ff20, transparent 70%);
+}
+.studio-start::before {
+  content: ""; display: block; margin-inline: auto; width: 88px; height: 44px;
+  background: url(/static/orysa-infinity.svg) center/contain no-repeat;
+}
+.studio-start h2 { margin-block: 16px 8px; font-size: 1.4rem; }
+.studio-start p { max-width: 34ch; margin: 0 auto; color: var(--muted); }
+.studio-start .studio-actions { justify-content: center; margin-top: 20px; }
+.studio-start + p.muted { text-align: center; font-size: .875rem; max-width: 46ch; margin-inline: auto; }
 .studio-entry.card { padding: 16px; overflow-wrap: anywhere; }
 .studio-entry > p:first-child { margin-top: 0; font-size: .875rem; color: var(--muted); }
 .studio-entry > p:first-child strong { color: var(--link); }
