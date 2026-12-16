@@ -1,4 +1,5 @@
 """Local WebRTC signalling and hangup. Set ORYSA_REQUIRE_RTP=1 to require audio packets."""
+import json
 from pathlib import Path
 from shutil import which
 import os
@@ -223,6 +224,36 @@ def check(port, expect_turn=False, *, relay=False):
         caller.evaluate("window.grantLater()")
         assert caller.evaluate("localMedia.getTracks().every(t => t.readyState === 'ended')")
         expect(caller.locator("#call-hangup")).to_be_hidden()
+        # A second tab must not end a call accepted on another device.
+        def ring():
+            status, _, body = bob.post_json("/calls", {"to":"alice_test", "mode":"audio"})
+            assert status == 201
+            number = json.loads(body)["id"]
+            caller.goto(base + f"/calls/bob_test?incoming={number}&mode=video")
+            expect(caller.locator("#call-status")).to_contain_text("Голос")
+            expect(caller.get_by_role("button", name="Прийняти")).to_be_enabled()
+            assert caller.evaluate("!window.localMedia")
+            return f"/calls/{number}"
+
+        pending = ring()
+        caller.context.set_offline(True)
+        expect(caller.get_by_role("button", name="Прийняти")).to_be_disabled()
+        assert bob.post_json(pending + "/end", {})[0] == 200
+        caller.context.set_offline(False)
+        expect(caller.locator("#call-status")).to_contain_text("завершено", timeout=6500)
+        expect(caller.get_by_role("button", name="Прийняти")).to_have_count(0)
+        expect(caller.locator('[data-call-mode="audio"]')).to_be_visible()
+        assert caller.evaluate("!window.localMedia")
+
+        pending = ring()
+        assert alice.post_json(pending + "/accept", {})[0] == 200
+        caller.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        caller.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+        expect(caller.locator("#call-status")).to_contain_text("уже відповіли", timeout=6500)
+        expect(caller.get_by_role("button", name="Відхилити")).to_have_count(0)
+        caller.goto(base + "/messages")
+        assert json.loads(bob.request("GET", pending)[2])["status"] == "accepted"
+        assert bob.post_json(pending + "/end", {})[0] == 200
         assert not errors, errors
         browser.close()
 

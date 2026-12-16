@@ -24,7 +24,10 @@ def check(port):
         errors = []
         page.on("pageerror", lambda err: errors.append(str(err)))
         page.route(base + "/calls", lambda route: route.fulfill(json={"id": 12}))
-        page.route(base + "/calls/12**", lambda route: route.fulfill(json={"status": "ringing", "signals": []}))
+        page.route(base + "/calls/12**", lambda route: route.fulfill(json={
+            "status": "ringing", "signals": [], "caller": "friend_demo", "id": 12, "mode": "video"}))
+        page.route(base + "/calls/12/accept", lambda r: r.fulfill(
+            json={"status":"accepted", "id":12, "ok":True}))
         page.add_init_script("""
           Object.defineProperty(navigator, 'connection', {value:{saveData:true}});
           window.streams = [];
@@ -122,7 +125,15 @@ def check(port):
         hangup.click()
         page.evaluate("window.grant()")
         assert page.evaluate("streams.length === 2 && streams[1].getTracks().every(t => t.readyState === 'ended')")
-        page.goto(path + "?incoming=12&mode=video")
+        # A stale link must not associate someone else's active call with this profile.
+        page.route(base + "/calls/13", lambda r: r.fulfill(json={
+            "id":13, "caller":"different_demo", "mode":"audio", "status":"ringing"}))
+        page.goto(path + "?incoming=13&mode=video")
+        expect(page.locator("#call-status")).to_contain_text("завершено")
+        expect(page.get_by_role("button", name="Прийняти")).to_have_count(0)
+        assert page.evaluate("streams.length === 0")
+        page.goto(path + "?incoming=12&mode=audio")
+        expect(page.locator("#call-status")).to_contain_text("Відео")
         expect(video).to_be_hidden()
         page.evaluate("""() => {
           const d = navigator.mediaDevices;

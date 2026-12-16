@@ -50,7 +50,7 @@
     qPoor: "poor", qMs: " ms", qLoss: "packet loss "
   };
 
-  function say(text) { if (statusEl) statusEl.textContent = text; }
+  function say(text) { if (statusEl && statusEl.textContent !== text) statusEl.textContent = text; }
   var labels = uk ? {audio:"Голос", video:"Відео", avatar:"Аватар"}
                   : {audio:"Voice", video:"Video", avatar:"Avatar"};
   card.querySelectorAll("[data-call-mode]").forEach(function (button) {
@@ -347,8 +347,8 @@
     return pc;
   }
   // A stalled read must not block subsequent signalling or remote hangups.
-  function readCall(url, handle) {
-    var request = new AbortController();
+  function readCall(url, handle, request) {
+    request = request || new AbortController();
     var timer = setTimeout(function () { request.abort(); }, 8000);
     return fetch(url, {headers: {"Accept": "application/json"}, cache:"no-store", signal:request.signal})
       .then(handle).finally(function () { clearTimeout(timer); });
@@ -600,68 +600,125 @@
     });
   });
 
-  // Вхідний дзвінок: /calls/<from>?incoming=<id>&mode=<mode>
-  var params = new URLSearchParams(location.search);
-  var incoming = params.get("incoming");
-  if (incoming) {
+  // An incoming link is a reference, not ownership of a call. Another tab
+  // or device may answer while this screen is open.
+  var incoming = new URLSearchParams(location.search).get("incoming");
+  var ringing = false, accepting = false, ringRequest = null, ringTimer = null;
+  function pauseIncoming() {
+    clearTimeout(ringTimer);
+    if (ringRequest) ringRequest.abort();
+    ringRequest = null;
+  }
+  function clearIncoming() {
+    ringing = accepting = false;
+    pauseIncoming();
+    card.removeAttribute("data-incoming");
+    accept.remove();
+    decline.remove();
+  }
+  function finishIncoming(message) {
+    clearIncoming();
+    callId = null;
+    setBusy(false);
+    say(message);
+  }
+  function checkIncoming() {
+    if (!ringing || busy) return;
+    pauseIncoming();
+    if (document.hidden || !navigator.onLine) {
+      accept.disabled = decline.disabled = true;
+      say(uk ? "Очікуємо на зв’язок…" : "Waiting for a connection…");
+      return;
+    }
+    var request = ringRequest = new AbortController();
+    readCall("/calls/" + callId, function (response) {
+      if ([401, 403, 404].includes(response.status)) return {status:"ended"};
+      if (!response.ok) throw new Error(T.error);
+      return response.json();
+    }, request).then(function (data) {
+      if (request !== ringRequest) return;
+      mode = data.mode;
+      if (data.id !== callId || data.caller !== target ||
+          ["audio", "video", "avatar"].indexOf(mode) < 0) {
+        finishIncoming(T.ended);
+        return;
+      }
+      if (data.status !== "ringing") {
+        finishIncoming(data.status === "accepted" ?
+          (uk ? "На дзвінок уже відповіли." : "Call already answered.") : T.ended);
+        return;
+      }
+      accept.disabled = decline.disabled = false;
+      say(T.incoming + labels[mode] + T.acceptQ);
+    }).catch(function () {
+      if (request !== ringRequest) return;
+      accept.disabled = decline.disabled = true;
+      say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
+    }).finally(function () {
+      if (request !== ringRequest) return;
+      ringRequest = null;
+      if (ringing && !busy) ringTimer = setTimeout(checkIncoming, 1500);
+    });
+  }
+  function answerIncoming(action) {
+    if (!ringing || busy || accept.disabled) return;
+    pauseIncoming();
+    accepting = action === "accept";
+    setBusy(true);
+    accept.disabled = decline.disabled = true;
+    var mine = ++generation;
+    api("/calls/" + callId + "/" + action, {})
+      .then(function (data) {
+        if (mine !== generation) return;
+        if (action === "decline") return finishIncoming(T.declinedDone);
+        if (!data.ok || data.id !== callId || data.status !== "accepted") throw new Error(T.error);
+        clearIncoming();
+        return begin(false, data.turn);
+      })
+      .catch(function (err) {
+        if (mine !== generation || !ringing) return;
+        accepting = false;
+        say(err.message);
+        setBusy(false);
+        checkIncoming();
+      });
+  }
+  if (incoming && /^[1-9]\d*$/.test(incoming) && Number.isSafeInteger(Number(incoming))) {
+    ringing = true;
+    callId = Number(incoming);
     card.setAttribute("data-incoming", "");
-    callId = parseInt(incoming, 10);
-    mode = params.get("mode") || "audio";
-    if (["audio", "video", "avatar"].indexOf(mode) < 0) mode = "audio";
-    say(T.incoming + labels[mode] + T.acceptQ);
+    say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
     var accept = document.createElement("button");
     accept.className = "btn btn-primary";
     accept.textContent = T.accept;
-    accept.addEventListener("click", function () {
-      if (busy) return;
-      setBusy(true);
-      accept.disabled = decline.disabled = true;
-      generation += 1;
-      var mine = generation;
-      api("/calls/" + callId + "/accept", {})
-        .then(function (data) {
-          if (mine !== generation) return;
-          card.removeAttribute("data-incoming");
-          accept.remove(); decline.remove(); return begin(false, data.turn);
-        })
-        .catch(function (err) {
-          if (mine !== generation) return;
-          say(err.message); setBusy(false);
-          accept.disabled = decline.disabled = false;
-        });
-    });
     var decline = document.createElement("button");
     decline.className = "btn btn-secondary";
     decline.textContent = T.decline;
-    decline.addEventListener("click", function () {
-      if (busy) return;
-      accept.disabled = decline.disabled = true;
-      api("/calls/" + callId + "/decline", {})
-        .then(function () {
-          callId = null;
-          card.removeAttribute("data-incoming");
-          say(T.declinedDone); accept.remove(); decline.remove();
-        })
-        .catch(function (err) {
-          say(err.message);
-          accept.disabled = decline.disabled = false;
-        });
-    });
-    card.querySelector(".call-actions").appendChild(accept);
-    card.querySelector(".call-actions").appendChild(decline);
+    accept.disabled = decline.disabled = true;
+    accept.onclick = function () { answerIncoming("accept"); };
+    decline.onclick = function () { answerIncoming("decline"); };
+    card.querySelector(".call-actions").append(accept, decline);
+    window.addEventListener("online", checkIncoming);
+    window.addEventListener("offline", checkIncoming);
+    document.addEventListener("visibilitychange", checkIncoming);
+    window.addEventListener("pageshow", function (e) { if (e.persisted) checkIncoming(); });
+    checkIncoming();
   }
   // Закриття вкладки під час дзвінка: сервер дізнається одразу,
   // а не після таймауту пропущеного.
   window.addEventListener("pagehide", function () {
+    if (ringing && !accepting) {
+      pauseIncoming();
+      accept.disabled = decline.disabled = true;
+      return;
+    }
     if (callId && navigator.sendBeacon) {
       var body = new Blob([JSON.stringify({ csrf_token: csrf })],
                           { type: "application/json" });
       navigator.sendBeacon("/calls/" + callId + "/end", body);
     }
     if (busy) {
-      if (accept) accept.remove();
-      if (decline) decline.remove();
-      card.removeAttribute("data-incoming");
+      if (ringing) clearIncoming();
       endCall(false);
     }
   });
