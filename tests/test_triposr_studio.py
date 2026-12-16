@@ -120,3 +120,18 @@ class LocalStudioTest(unittest.TestCase):
         self.assertEqual(self.post("/sample", b"", **{"X-Orysa-Transfer": "sample"}).read(), b"glTF")
         self.assertEqual(convert.call_args.args[1:], (None, 96, "cpu", True))
         self.assertTrue(convert.call_args.args[0].closed)
+
+    @patch.object(studio, "reconstruct")
+    def test_worker_is_free_before_sending_error_or_success(self, convert):
+        convert.side_effect = [ValueError(), RuntimeError(), (b"glTF", 1, 1)]
+        reply = studio.Studio.reply
+        observed = []
+
+        def record(handler, status, *args):
+            observed.append((status, handler.server.busy.locked()))
+            return reply(handler, status, *args)
+
+        with patch.object(studio.Studio, "reply", record):
+            for expected in (422, 500, 200):
+                self.assertEqual(self.post().status, expected)
+        self.assertEqual(observed, [(422, False), (500, False), (200, False)])
