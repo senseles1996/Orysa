@@ -6442,7 +6442,7 @@ body.broadcast main.container {
 .gift-symbol { font-size:2rem; }
 .gift-tile .garment-photo { width:60px; }
 .gift-review p { margin:8px 0; font-size:.87rem; overflow-wrap:anywhere; }
-.gift-review input,.gift-review button { width:100%; min-height:44px; margin-top:6px; }
+.gift-review input,.gift-review .btn { width:100%; min-height:44px; margin-top:6px; }
 .live-effect { position:absolute; z-index:4; bottom:18%; left:calc(50% - 54px); font-size:80px; width:108px;
   filter:drop-shadow(0 0 24px #cf87ff); pointer-events:none; animation:live-rise 1.9s ease-out both; }
 @keyframes live-rise {
@@ -6468,4 +6468,50 @@ body.broadcast main.container {
 @media (max-width:360px) {
   .broadcast-head { gap:4px; }
   .broadcast-badge { padding:4px; }
+}
+
+.gift-overview { display:flex; gap:12px; align-items:center; margin-top:10px; }
+.gift-overview p { margin:0; line-height:1.4; }
+.gift-sample {
+  display:grid; place-items:center; flex:none; width:76px; height:76px; border-radius:22px;
+  font-size:40px; background:radial-gradient(ellipse at 45% 65%,#ac60fc52,#8351de12);
+}
+.gift-replay {
+  padding:0; min-height:44px; background:none; border:none; color:var(--text);
+  font:inherit; font-size:.84rem; cursor:pointer; text-decoration:underline; text-underline-offset:4px;
+}
+.gift-art { position:relative; display:grid; place-items:center; line-height:1; }
+.gift-art .garment-photo { width:1.35em; }
+@media (prefers-reduced-motion:reduce) {
+  .gift-replay { display:none; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .gift-art { animation:gift-bloom 1.4s ease-out both; }
+  .gift-art::before,.gift-art::after {
+    content:"✦"; position:absolute; font-size:.36em; color:#fff;
+    text-shadow:0 0 6px #9735e9,0 0 3px #6725b8;
+    animation:gift-spark 1.15s ease-out both;
+  }
+  .gift-art::before { top:0; right:-.4em; }
+  .gift-art::after { left:-.4em; bottom:0; animation-delay:.18s; }
+  @keyframes gift-bloom {
+    0% { transform:translateY(.25em) scale(.4); opacity:0; }
+    32% { transform:translateY(-.08em) scale(1.12); opacity:1; }
+    62% { transform:scale(.95); }
+    100% { transform:scale(1); }
+  }
+  @keyframes gift-spark {
+    0%,100% { opacity:0; transform:scale(.25); }
+    45% { opacity:1; transform:scale(1.2); }
+  }
+}
+.gift-review input[type=text] {
+  font-size:16px; border:0; border-radius:16px; padding:10px 12px;
+  color:var(--text); background:var(--surface-2);
+}
+@media (max-height:700px) {
+  .broadcast-sheet:has(.gift-review:not([hidden])) .gift-grid { max-height:17dvh; }
+  .gift-overview { margin-top:4px; }
+  .gift-sample { width:64px; height:64px; font-size:34px; }
+  .gift-review input[type=text] { padding:6px 10px; }
 }

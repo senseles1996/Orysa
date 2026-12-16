@@ -77,20 +77,36 @@ def check_live(port, db):
         tiles = page.locator(".gift-tile")
         expect(tiles).to_have_count(60, timeout=12000)
         expect(page.locator(".gift-tabs button").first).to_have_attribute("aria-pressed","true")
+        page.set_viewport_size({"width":320,"height":568})
         tiles.first.click()
+        sample = page.locator(".gift-sample .gift-art")
+        replay = page.locator(".gift-replay")
+        expect(sample).to_have_text("✨")
+        expect(replay).to_be_hidden()
+        assert sample.evaluate("el => getComputedStyle(el).animationName") == "none"
+        expect(page.locator(".gift-review .btn-primary")).to_be_in_viewport()
+        assert page.locator("dialog[open]").evaluate("el => el.scrollWidth <= el.clientWidth")
         assert len(writes)==1
-        page.locator(".gift-review button").click()
+        page.locator(".gift-review .btn-primary").click()
         expect(page.locator(".broadcast-status")).to_contain_text("надіслано")
         expect(page.locator(".live-effect")).to_have_count(0)
         page.emulate_media(reduced_motion="no-preference")
         gift.click()
+        tiles.nth(1).click()
+        expect(sample).to_have_text("🌹")
+        expect(page.locator(".gift-review .btn-primary")).to_contain_text("10 ◈")
+        replay.click()
+        assert sample.evaluate("el => getComputedStyle(el).animationName") == "gift-bloom"
+        page.set_viewport_size({"width":390,"height":844})
         page.locator(".gift-tabs button").last.click()
+        expect(sample).to_be_hidden()
         shirt = tiles.filter(has_text="Худі")
         expect(shirt).to_be_visible()
         shirt.click()
+        expect(sample.locator(".garment-photo")).to_be_visible()
         expect(page.locator(".gift-review")).to_contain_text("@live_artist")
         assert len(writes)==2
-        page.locator(".gift-review button").click()
+        page.locator(".gift-review .btn-primary").click()
         expect(page.locator(".live-effect")).to_be_visible()
         with sqlite3.connect(db) as conn:
             assert conn.execute("SELECT balance FROM wallets WHERE user_id=?", (uid,)).fetchone()[0] == 995
