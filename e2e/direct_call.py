@@ -136,6 +136,64 @@ def check(port):
         page.goto(path + "?incoming=12&mode=audio")
         expect(page.locator("#call-status")).to_contain_text("Відео")
         expect(video).to_be_hidden()
+        # An app poll may recover while the phone still reports offline. Hold
+        # the fallback timer so only the reachability event can trigger a GET.
+        page.evaluate("""() => {
+          const schedule = window.setTimeout, real = window.fetch;
+          window.reads = 0;
+          window.setTimeout = (fn, ms, ...rest) =>
+            fn.name === 'readIncoming' ? 0 : schedule(fn, ms, ...rest);
+          window.fetch = (url, opts) => {
+            if (url === '/calls/12') {
+              window.reads++;
+              return new Promise(resolve => window.releaseRead = () => resolve(new Response(
+                JSON.stringify({id:12, caller:'friend_demo', mode:'video', status:'ringing'}))));
+            }
+            return real(url, opts);
+          };
+          Object.defineProperty(navigator, 'onLine', {value:false, configurable:true});
+          window.dispatchEvent(new Event('offline'));
+        }""")
+        accept = page.get_by_role("button", name="Прийняти")
+        decline = page.get_by_role("button", name="Відхилити")
+        expect(accept).to_be_disabled()
+        page.evaluate("""() => {
+          for (let i=0; i<3; i++) window.dispatchEvent(new Event("orysa:reachable"));
+        }""")
+        assert page.evaluate("reads === 1 && !navigator.onLine")
+        expect(accept).to_be_disabled()
+        page.evaluate("releaseRead()")
+        expect(accept).to_be_enabled()
+        # A lost decline is still ringing. A lost acceptance has already been
+        # committed. Neither action may be replayed or acquire local devices.
+        page.evaluate("""() => {
+          const schedule = window.setTimeout, real = window.fetch;
+          window.actions = [];
+          window.setTimeout = (fn, ms, ...rest) => schedule(fn, ms === 8000 ? 300 : ms, ...rest);
+          window.fetch = (url, opts) => {
+            if (url === '/calls/12/accept' || url === '/calls/12/decline') {
+              actions.push(url);
+              return new Promise((resolve, reject) => opts.signal.addEventListener('abort',
+                () => reject(new DOMException('timeout', 'AbortError'))));
+            }
+            if (url === '/calls/12' && actions.length) {
+              reads++;
+              return Promise.resolve(new Response(JSON.stringify({id:12, caller:'friend_demo',
+                mode:'video', status:actions.length === 1 ? 'ringing' : 'accepted'})));
+            }
+            return real(url, opts);
+          };
+        }""")
+        decline.click()
+        expect(accept).to_be_enabled()
+        assert page.evaluate("reads === 2 && actions.length === 1")
+        accept.click()
+        expect(page.locator("#call-status")).to_contain_text("Не вдалося підтвердити")
+        expect(accept).to_have_count(0)
+        assert page.evaluate("reads === 3 && actions.join() === '/calls/12/decline,/calls/12/accept'")
+        assert page.evaluate("streams.length === 0")
+        page.goto(path + "?incoming=12&mode=audio")
+        expect(page.locator("#call-status")).to_contain_text("Відео")
         page.evaluate("""() => {
           const d = navigator.mediaDevices;
           window.asks = 0;
