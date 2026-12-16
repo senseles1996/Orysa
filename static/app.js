@@ -3270,6 +3270,24 @@ function bindWardrobeEditor() {
   if (!editorViewer || !editorConfig || bindWardrobeEditor.bound) return;
   bindWardrobeEditor.bound = true;
   const wardrobe = document.querySelector(".wardrobe");
+  const editorCanvas = wardrobe?.querySelector("canvas[data-avatar-editor]");
+  function describeOutfit() {
+    if (!editorCanvas) return;
+    const parts = [];
+    for (const field of ["hair_style", "top", "bottoms", "shoes", "accessory", "pose", "scene"]) {
+      const choice = wardrobe.querySelector(`[data-avatar-field="${field}"][aria-pressed="true"]`);
+      if (!choice || choice.dataset.avatarValue === "none") continue;
+      const category = choice.closest("fieldset")?.querySelector("legend")?.textContent.trim();
+      const value = choice.textContent.trim();
+      if (category && value) parts.push(category + ": " + value);
+    }
+    if (!parts.length) return;
+    const title = document.documentElement.lang === "uk" ? "3D-аватар" : "3D avatar";
+    editorCanvas.setAttribute("aria-label", title + ". " + parts.join(". "));
+    // The server fallback repeats the saved outfit, even after a draft changes.
+    const fallback = wardrobe.querySelector(".wardrobe-stage > p.visually-hidden");
+    if (fallback) fallback.hidden = true;
+  }
   const fitLink = wardrobe?.querySelector('[data-testid="tryon-link"]');
   const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const buildSlider = document.getElementById("avatar-build");
@@ -3330,6 +3348,7 @@ function bindWardrobeEditor() {
     });
   }
   if (wardrobe) setupWardrobe(wardrobe);
+  describeOutfit();
   updateFitLink();
   document.querySelectorAll("[data-avatar-field]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -3348,6 +3367,7 @@ function bindWardrobeEditor() {
           b.classList.toggle("selected", b === button);
           b.setAttribute("aria-pressed", b === button ? "true" : "false");
         });
+      describeOutfit();
       editorViewer.setConfig({ ...editorConfig });
       if (status) status.textContent = T.unsaved;
     });

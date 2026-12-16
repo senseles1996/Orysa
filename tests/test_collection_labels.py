@@ -58,3 +58,12 @@ class CollectionLabelsTest(unittest.TestCase):
         self.assertIn('Rare item — not in your collection yet', result)
         self.assertIn('>Hoodie (locked)</button>', result)
         self.assertEqual(localize_text_nodes(button, "uk"), button)
+
+    def test_poses_translate_only_in_wardrobe_controls(self):
+        for key, label in app.AVATAR_OPTIONS["pose"]:
+            escaped = html.escape(label)
+            button = f'<button data-avatar-field="pose" data-avatar-value="{key}">{escaped}</button>'
+            with self.subTest(pose=key):
+                self.assertNotRegex(localize_text_nodes(button, "en"), "[а-яА-Яіїєґ]")
+                self.assertEqual(localize_text_nodes(button, "uk"), button)
+        self.assertEqual(localize_text_nodes("<p>Танцює</p>", "en"), "<p>Танцює</p>")

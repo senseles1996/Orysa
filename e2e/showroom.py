@@ -32,6 +32,8 @@ def check_showroom(port):
         page.goto(url + "/avatar", wait_until="domcontentloaded", timeout=90000)
         trigger = page.locator(".showroom-open")
         expect(trigger).to_be_visible(timeout=30000)
+        editor = page.locator("canvas[data-avatar-editor]")
+        expect(editor).to_have_accessible_name(re.compile("Футболка"))
         original = page.evaluate("JSON.stringify(editorConfig)")
         changes = []
         page.on("request", lambda r: changes.append(r.url) if "/avatar/save" in r.url else None)
@@ -50,6 +52,7 @@ def check_showroom(port):
         expect(preview).to_have_attribute("data-avatar3d-ready", "1", timeout=30000)
         expect(preview).to_have_attribute("data-avatar-config", re.compile('"top":"shirt"'))
         assert page.evaluate("JSON.stringify(editorConfig)") == original
+        expect(editor).to_have_attribute("aria-label", re.compile("Футболка"))
         page.keyboard.press("Escape")
         expect(trigger).to_be_focused()
         assert page.evaluate("JSON.stringify(editorConfig)") == original
@@ -79,6 +82,7 @@ def check_showroom(port):
         action.click()
         expect(trigger).to_be_focused()
         assert page.evaluate("editorConfig.top") == "shirt"
+        expect(editor).to_have_accessible_name(re.compile("Сорочка"))
         page.locator(".compact-picker").get_by_role("button", name="Взуття").click()
         trigger.click()
         expect(dialog.locator("h2")).to_have_text("Кросівки")
