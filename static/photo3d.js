@@ -165,6 +165,8 @@ if (typeof document !== "undefined") {
       compare: "Показати поточний образ", edit: "Повернутися до змін",
       discard: "Відкинути зміни", previewError: "Не вдалося показати 3D. Параметри можна змінити вручну.",
       consent: "Спершу дайте згоду й підтвердьте, що фото ваше.",
+      choose: "Вибрати фото", replace: "Змінити фото", cancel: "Скасувати аналіз",
+      cancelled: "Аналіз скасовано. Можна вибрати інше фото.",
       analyzing: "Аналізуємо на вашому пристрої…",
       done: "Готово. Фото стерто з памʼяті — перевірте й підтвердьте образ.",
       notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
@@ -175,6 +177,8 @@ if (typeof document !== "undefined") {
       compare: "Show current look", edit: "Return to edits",
       discard: "Discard changes", previewError: "3D unavailable. You can adjust the settings manually.",
       consent: "First give consent and confirm the photo is yours.",
+      choose: "Choose photo", replace: "Change photo", cancel: "Cancel analysis",
+      cancelled: "Analysis cancelled. Choose another photo.",
       analyzing: "Analyzing on your device…",
       done: "Done. The photo is erased from memory — check and confirm your look.",
       notFound: "No face found with confidence: adjust the parameters manually below.",
@@ -185,6 +189,19 @@ if (typeof document !== "undefined") {
     let releasePhoto;
     const form = $("photo3d-confirm");
     const fileInput = $("photo3d-file");
+    const choose = document.createElement("button");
+    choose.className = "btn btn-primary photo-choose";
+    choose.type = "button";
+    choose.addEventListener("click", () => fileInput.click());
+    const cancel = document.createElement("button");
+    cancel.className = "btn btn-secondary photo-cancel";
+    cancel.type = "button";
+    cancel.textContent = T.cancel;
+    const tip = fileInput.closest("label");
+    tip.id = "photo3d-tip";
+    choose.setAttribute("aria-describedby", tip.id);
+    fileInput.hidden = true;
+    tip.after(choose, cancel);
     const consent = [$("photo3d-consent"), $("photo3d-own")];
     const allowed = () => consent.every(input => input.checked);
     const stage = document.createElement("div");
@@ -223,7 +240,7 @@ if (typeof document !== "undefined") {
     controls.hidden = true;
     controls.append(framing, compare);
     stage.append(preview, warning, controls);
-    stage.after(status);
+    cancel.before(status);
     form.append(discard);
     const unavailable = () => { warning.textContent = T.previewError; };
 
@@ -329,7 +346,15 @@ if (typeof document !== "undefined") {
       applyToPreview();
     };
 
+    let abortDetection;
     const resetReview = () => {
+      abortDetection?.();
+      abortDetection = null;
+      cancel.hidden = true;
+      cancel.before(status);
+      choose.disabled = !allowed();
+      choose.textContent = T.choose;
+      stage.removeAttribute("aria-busy");
       request++;
       releasePhoto?.();
       cancelAnimationFrame(scheduled);
@@ -357,7 +382,12 @@ if (typeof document !== "undefined") {
     });
     discard.addEventListener("click", () => {
       resetReview();
-      fileInput.focus();
+      choose.focus();
+    });
+    cancel.addEventListener("click", () => {
+      resetReview();
+      status.textContent = T.cancelled;
+      choose.focus();
     });
     for (const input of consent) input.addEventListener("change", resetReview);
     form.addEventListener("submit", event => {
@@ -392,7 +422,19 @@ if (typeof document !== "undefined") {
           await detectorLoad;
         }
         if (valid() && window.OrysaFaceLandmarker) {
-          return await window.OrysaFaceLandmarker.detect(bitmap);
+          // A stalled optional detector must not retain the review or
+          // prevent the built-in local estimator from taking over.
+          let timer;
+          const fallback = new Promise(resolve => {
+            abortDetection = () => resolve(null);
+            timer = setTimeout(abortDetection, 5000);
+          });
+          try {
+            return await Promise.race([window.OrysaFaceLandmarker.detect(bitmap), fallback]);
+          } finally {
+            clearTimeout(timer);
+            if (valid()) abortDetection = null;
+          }
         }
       } catch (e) { /* чанка немає — власна оцінка */ }
       return null;
@@ -406,6 +448,9 @@ if (typeof document !== "undefined") {
       }
       const id = request;
       const valid = () => id === request && allowed();
+      cancel.hidden = false;
+      choose.textContent = T.replace;
+      stage.setAttribute("aria-busy", "true");
       status.textContent = T.analyzing;
       let bitmap, canvas;
       try {
@@ -435,14 +480,19 @@ if (typeof document !== "undefined") {
         form.hidden = false;
         root.dataset.review = "true";
         fillShape();
+        stage.after(status);
         status.textContent = estimate.face_found ? T.done : T.notFound;
         stage.scrollIntoView({block: "start", behavior:
           matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
       } catch {
         if (valid()) status.textContent = T.readFailed;
       } finally {
-        if (id === request) releasePhoto?.();
-        else bitmap?.close();
+        if (id === request) {
+          releasePhoto?.();
+          stage.removeAttribute("aria-busy");
+          cancel.hidden = true;
+          choose.textContent = estimate ? T.replace : T.choose;
+        } else bitmap?.close();
       }
     };
 

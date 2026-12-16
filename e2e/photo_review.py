@@ -38,7 +38,11 @@ def check_photo(port):
         submit = form.locator("[type=submit]")
         expect(form).to_be_hidden()
         expect(upload).to_be_disabled()
+        choose = page.locator(".photo-choose")
+        cancel = page.locator(".photo-cancel")
+        expect(choose).to_be_disabled()
         consent.check()
+        expect(choose).to_be_disabled()
         expect(upload).to_be_disabled()
         page.locator("#photo3d-own").check()
         pixels = page.evaluate("""async () => {
@@ -51,8 +55,11 @@ def check_photo(port):
           return Array.from(new Uint8Array(await blob.arrayBuffer()));
         }""")
         photo = {"name": "private.png", "mimeType": "image/png", "buffer": bytes(pixels)}
-        upload.set_input_files(photo)
+        with page.expect_file_chooser() as picker:
+            choose.click()
+        picker.value.set_files(photo)
         expect(form).to_be_visible(timeout=12000)
+        expect(choose).to_have_text("Змінити фото")
         assert not upload.input_value()
         hair = page.locator("#photo3d-hair-style")
         hair.select_option("short")
@@ -96,12 +103,38 @@ def check_photo(port):
             if page.evaluate("Boolean(window.finishDetection)"):
                 break
             page.wait_for_timeout(50)
+        expect(cancel).to_be_visible()
+        expect(page.locator(".photo-stage")).to_have_attribute("aria-busy","true")
+        cancel.click()
+        expect(choose).to_be_focused()
+        expect(cancel).to_be_hidden()
+        assert page.evaluate("window.pendingPhoto.width === 0")
+        page.evaluate("window.finishDetection(null); window.finishDetection = null")
+        expect(form).to_be_hidden()
+        upload.set_input_files(photo)
+        for _ in range(100):
+            if page.evaluate("Boolean(window.finishDetection)"):
+                break
+            page.wait_for_timeout(50)
         consent.uncheck()
         assert page.evaluate("window.pendingPhoto.width === 0")
         page.evaluate("window.finishDetection(null)")
         expect(form).to_be_hidden()
         assert not posts, posts
         consent.check()
+        # No response from the optional detector. Only local estimation proceeds.
+        upload.set_input_files(photo)
+        expect(form).to_be_visible(timeout=10000)
+        expect(cancel).to_be_hidden()
+        expect(page.locator("#photo3d-source")).to_have_value("local-estimator-v2")
+        assert page.evaluate("window.pendingPhoto.width === 0")
+        with page.expect_file_chooser() as replacement:
+            choose.click()
+        replacement.value.set_files({"name":"bad.png", "mimeType":"image/png", "buffer":b"bad"})
+        expect(page.locator("#photo3d-status")).to_contain_text("Не вдалося прочитати")
+        expect(form).to_be_hidden()
+        expect(choose).to_have_text("Вибрати фото")
+        assert not posts
         page.evaluate("window.OrysaFaceLandmarker.detect=()=>null")
         upload.set_input_files(photo)
         expect(form).to_be_visible()
