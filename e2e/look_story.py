@@ -30,7 +30,7 @@ def check_story(port):
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         page.goto(url + "/avatar", wait_until="domcontentloaded", timeout=90000)
         buttons = page.locator(".wardrobe-camera button")
-        expect(buttons).to_have_count(3, timeout=120000)
+        expect(buttons).to_have_count(4, timeout=120000)
         posts = []
         page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
         capture = page.locator("#look-story")
@@ -41,6 +41,7 @@ def check_story(port):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width": 390, "height": 844})
         for level in (1, 2):
+            page.locator(".studio-zoom").click()
             buttons.nth(level - 1).click()
             page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
             before = page.evaluate("[editorViewer.renderer.domElement.width, editorViewer.renderer.domElement.height, editorViewer.camera.position.z, JSON.stringify(editorConfig)]")

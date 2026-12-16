@@ -1909,6 +1909,48 @@ function mountWardrobeCamera(canvas, viewer) {
     rail.append(button);
   });
   canvas.parentElement.append(rail);
+  if (!canvas.dataset.avatarEditor || !viewer.resetView) return;
+  const uk = document.documentElement.lang === "uk";
+  const zoom = document.createElement("button");
+  const reset = document.createElement("button");
+  zoom.type = reset.type = "button";
+  zoom.className = "studio-zoom";
+  reset.className = "studio-reset";
+  reset.setAttribute("aria-label", uk ? "Повернути вигляд спереду" : "Reset to front view");
+  reset.title = reset.getAttribute("aria-label");
+  rail.id = "studio-views";
+  zoom.setAttribute("aria-controls", rail.id);
+  function setOpen(open) {
+    rail.hidden = !open;
+    zoom.setAttribute("aria-expanded", String(open));
+    const active = rail.querySelector('[aria-pressed="true"]');
+    zoom.textContent = active.textContent || (uk ? "Низ" : "Feet");
+    zoom.setAttribute("aria-label", T.framing + " · " + active.getAttribute("aria-label"));
+    if (open) active.focus({preventScroll:true});
+  }
+  setOpen(false);
+  zoom.addEventListener("click", () => setOpen(rail.hidden));
+  rail.addEventListener("click", event => {
+    if (!event.target.closest("button")) return;
+    setOpen(false);
+    zoom.focus({preventScroll:true});
+  });
+  reset.addEventListener("click", () => {
+    viewer.resetView();
+    canvas.parentElement.dataset.framing = "1";
+    for (const option of rail.children)
+      option.setAttribute("aria-pressed", String(option === rail.firstElementChild));
+    setOpen(false);
+  });
+  canvas.parentElement.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || rail.hidden) return;
+    setOpen(false);
+    zoom.focus({preventScroll:true});
+  });
+  document.addEventListener("pointerdown", event => {
+    if (!rail.hidden && !rail.contains(event.target) && event.target !== zoom) setOpen(false);
+  });
+  canvas.parentElement.append(zoom, reset);
 }
 const initHeroAvatar = (canvas, cfg) => {
   // Реальна людина (MakeHuman CC0) через three.js лінивим чанком;
@@ -2557,6 +2599,10 @@ function setupWardrobe(wardrobe) {
     expanded = false;
     layout();
     if (!more) revealControl(picker, buttons.get(key), initial);
+    else for (const field of sections.get(key)) {
+      const choice = field.querySelector(".garment-strip .selected, .fabric-strip .selected");
+      if (choice) revealControl(choice.parentElement, choice, true);
+    }
     if (!initial && typeof key === "string") {
       try { sessionStorage.setItem(lastCategory, key); } catch {}
     }
@@ -2619,6 +2665,55 @@ function setupWardrobe(wardrobe) {
     tools.append(element);
   }
   if (tools.childElementCount) wardrobe.append(tools);
+  const heading = wardrobe.previousElementSibling;
+  const save = stage.querySelector("#avatar-save");
+  if (!more || !heading?.matches("h1") || !save) return;
+  wardrobe.classList.add("avatar-studio");
+  const bar = document.createElement("div");
+  bar.className = "studio-heading";
+  heading.classList.remove("visually-hidden");
+  save.textContent = uk ? "Зберегти" : "Save";
+  bar.append(heading, save);
+  stage.prepend(bar);
+  const garments = ["tshirt","hoodie","shirt","jacket","sweater","blazer",
+    "jeans","trousers","shorts","skirt","cargo","sneakers","boots","shoes","sandals","platform"];
+  for (const field of quick) {
+    const row = sections.get(field)[0].querySelector(".wardrobe-options");
+    row.classList.add("garment-strip");
+    for (const btn of row.querySelectorAll("button")) {
+      const index = garments.indexOf(btn.dataset.avatarValue);
+      if (index < 0) continue;
+      const picture = document.createElement("span");
+      picture.className = "garment-photo";
+      picture.setAttribute("aria-hidden", "true");
+      picture.style.backgroundPosition = (index % 4 * 100 / 3) + "% " + (Math.floor(index / 4) * 100 / 3) + "%";
+      btn.prepend(picture);
+    }
+  }
+  for (const button of controls.querySelectorAll(".swatch")) {
+    button.parentElement.classList.add("fabric-strip");
+    const hex = button.dataset.swatch;
+    if (hex && /^#[0-9a-f]{6}$/i.test(hex)) {
+      const [r,g,b] = hex.slice(1).match(/../g).map(value => parseInt(value,16));
+      button.style.color = r*.299 + g*.587 + b*.114 > 152 ? "#19132c" : "#fff";
+    }
+  }
+  const palette = controls.querySelector('[data-avatar-field="top_color"]')?.parentElement;
+  if (palette) {
+    for (const hex of ["#7b5cd6","#8a8f98","#22252a","#ffffff"]) {
+      const swatch = palette.querySelector('[data-swatch="' + hex + '"]');
+      if (swatch) palette.prepend(swatch);
+    }
+  }
+  activate(initial, true);
+  const actions = tools.querySelector(".wardrobe-tools");
+  if (actions) {
+    const links = document.createElement("nav");
+    links.className = "studio-links";
+    links.setAttribute("aria-label", uk ? "Інструменти образу" : "Look tools");
+    links.append(...actions.querySelectorAll("a.tool-btn"));
+    tools.prepend(links);
+  }
 }
 
 function bindWardrobeEditor() {
