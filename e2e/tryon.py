@@ -130,6 +130,34 @@ def check_tryon(port):
         expect(split).to_have_value("100")
         page.evaluate(await_frame)
         assert stage.evaluate("c => c.toDataURL()") == aligned
+        # Failed replacements preserve the existing local pixels and comparison.
+        split.fill("50")
+        page.evaluate(await_frame)
+        before = stage.evaluate("c => c.toDataURL()")
+        page.evaluate("""() => {
+          const devices = navigator.mediaDevices;
+          window.getMedia = devices.getUserMedia.bind(devices);
+          devices.getUserMedia = () => Promise.reject(new DOMException('Denied','NotAllowedError'));
+        }""")
+        start.click()
+        error = page.locator(".tryon-frame #tryon-status")
+        expect(error).to_contain_text("Дозвольте")
+        page.set_viewport_size({"width":320, "height":730})
+        expect(error).to_be_in_viewport(ratio=.99)
+        expect(page.locator(".tryon-notice")).to_be_hidden()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width":390, "height":844})
+        expect(stop).to_be_hidden()
+        expect(page.locator("#tryon-photo")).to_be_enabled()
+        page.evaluate("() => { navigator.mediaDevices.getUserMedia = window.getMedia; }")
+        upload.set_input_files({**file, "buffer": b"invalid"})
+        expect(page.locator("#tryon-status")).to_contain_text("Не вдалося відкрити")
+        expect(split).to_have_value("50")
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") == before
+        split.fill("100")
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") == aligned
         align.tap()
         stage.tap(position={"x": 95, "y": 100})
         align.tap()
@@ -199,6 +227,7 @@ def check_tryon(port):
         page.evaluate("""() => { navigator.mediaDevices.getUserMedia = () =>
           new Promise(resolve => window.finish = resolve); }""")
         start.click()
+        expect(stop).to_have_text("Скасувати")
         stop.click()
         page.evaluate("""async () => {
           const media = await getMedia({video:true,audio:false});
@@ -206,9 +235,12 @@ def check_tryon(port):
           finish(media);
         }""")
         assert page.evaluate("late.readyState==='ended'")
-        expect(page.locator("#tryon-photo")).to_be_hidden()
+        expect(page.locator("#tryon-photo")).to_be_visible()
+        expect(split).to_be_visible()
         page.evaluate("() => { navigator.mediaDevices.getUserMedia = window.getMedia; }")
         start.click()
+        expect(split).to_be_hidden()
+        expect(stop).to_have_text("Вимкнути камеру")
         expect(page.locator("#tryon-photo")).to_be_visible()
         page.evaluate("""() => {
           window.active = document.querySelector('#tryon-video').srcObject.getVideoTracks()[0];
