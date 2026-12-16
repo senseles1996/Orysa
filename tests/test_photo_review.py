@@ -10,7 +10,12 @@ class PhotoReviewTest(unittest.TestCase):
     def test_landmark_aspect_and_invalid_input(self):
         script = """
 const assert = require("node:assert/strict");
-const {proportionsFromLandmarks, estimateFromPixels} = require(process.argv[1]);
+const {portraitFrame, proportionsFromLandmarks, estimateFromPixels} = require(process.argv[1]);
+const box = {x:320,y:50,width:60,height:100};
+assert.deepEqual(portraitFrame(box,400,200), [300,15,100,170]);
+assert.deepEqual(portraitFrame({...box,x:0,y:0},400,200), [0,0,60,100]);
+for (const bad of [null, {...box,x:NaN}, {...box,width:90}, {...box,height:0}])
+  assert.equal(portraitFrame(bad,400,200), null);
 const points = [];
 for (const [i,x,y] of [[234,11,100],[454,89,100],[10,50,50],[152,50,150],
                        [172,22,125],[397,78,125]]) {
