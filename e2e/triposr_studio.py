@@ -28,12 +28,76 @@ with sync_playwright() as pw:
     upload.set_input_files({"name":"item.png", "mimeType":"image/png", "buffer":source})
     expect(page.locator("img")).to_be_visible()
     expect(start).to_be_disabled()
+    def on_white(kind):
+        png = page.evaluate("""kind => {
+          const c = document.createElement('canvas');
+          c.width = c.height = 512;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, 512, 512);
+          if (kind === 'ring') {
+            ctx.fillStyle = '#222';
+            ctx.fillRect(100, 100, 312, 312);
+            ctx.fillStyle = 'white';
+            ctx.fillRect(200, 200, 112, 112);
+          }
+          if (kind === 'jacket') ctx.drawImage(document.querySelector('#photo'), 0, 0, 512, 512);
+          return c.toDataURL().split(',')[1];
+        }""", kind)
+        return {"name":kind + ".png", "mimeType":"image/png", "buffer":base64.b64decode(png)}
+
+    jacket = on_white("jacket")
+    bg = page.locator("#remove-bg")
+    for kind in ("blank", "ring"):
+        upload.set_input_files(on_white(kind))
+        expect(bg).to_be_visible()
+        page.locator("#rights").check()
+        bg.check()
+        if kind == "blank":
+            expect(start).to_be_disabled()
+            expect(page.locator("#cutout")).to_have_count(0)
+        else:
+            assert page.locator("#cutout").evaluate("""c => {
+              const alpha = x => c.getContext('2d').getImageData(x, x, 1, 1).data[3];
+              return alpha(0) === 0 && alpha(150) === 255 && alpha(256) === 255;
+            }""")
+            bg.uncheck()
+            expect(page.locator("#photo")).to_be_visible()
+            expect(page.locator("#cutout")).to_have_count(0)
+    upload.set_input_files(jacket)
+    expect(bg).to_be_visible()
+    expect(bg).not_to_be_checked()
+    expect(start).to_be_disabled()
+    bg.check()
+    page.locator("#tolerance").press("ArrowRight")
+    expect(page.locator("#cutout")).to_be_visible()
+    page.set_viewport_size({"width":320,"height":568})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width":390,"height":844})
     page.locator("#rights").check()
     page.locator("#solid").check()
     assert not any(method == "POST" for method, _ in requests)
-    start.click()
+    # Chromium may omit Blob bodies from Playwright request metadata.
+    page.evaluate("""() => {
+      const send = window.fetch;
+      window.fetch = async (url, opts) => {
+        window.fetch = send;
+        const bitmap = await createImageBitmap(opts.body);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        window.sentCutout = opts.body.type === 'image/png' &&
+          ctx.getImageData(0, 0, 1, 1).data[3] === 0;
+        bitmap.close();
+        return send(url, opts);
+      };
+    }""")
+    with page.expect_request("**/convert"):
+        start.click()
+    assert page.evaluate("window.sentCutout === true")
     expect(page.locator("#choose")).to_be_disabled()
     expect(page.locator("#toggle")).to_be_visible(timeout=180000)
+    expect(page.locator("#cutout")).to_have_count(0)
     expect(page.locator("canvas")).to_be_visible()
     left = page.get_by_role("button", name="Повернути ліворуч")
     left.click()

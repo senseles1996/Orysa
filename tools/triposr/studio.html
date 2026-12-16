@@ -22,6 +22,10 @@
   </div>
   <p id="status" role="status">Фото обробляється на цьому комп’ютері.</p>
   <div id="settings">
+    <div id="background" hidden>
+      <label><input type="checkbox" id="remove-bg">Прибрати однотонний фон</label>
+      <label id="sensitivity" hidden>Чутливість<input type="range" id="tolerance" min="3" max="90" value="32"></label>
+    </div>
     <label><input type="checkbox" id="solid">Закрити дрібні отвори в суцільній речі</label>
     <label><input type="checkbox" id="rights">Маю право використати це зображення предмета без людей</label>
     <button id="start" disabled>Створити 3D</button>
