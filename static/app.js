@@ -3372,11 +3372,83 @@ if ("serviceWorker" in navigator) {
   });
 })();
 
+// Edition IDs aren't exposed by search. Only navigate within visible primary
+// editions, never infer an ID or transfer an action between cards.
+function editionLink(title, author) {
+  if (!title || !/^@[a-z0-9_]{3,30}$/i.test(author)) return "/marketplace";
+  return "/marketplace#" + new URLSearchParams({edition:title, author});
+}
+
+function setupEditionSearch() {
+  const tabs = document.querySelector(".market-tabs");
+  if (!tabs || location.pathname !== "/marketplace") return;
+  const uk = document.documentElement.lang === "uk";
+  function showMatches() {
+    document.querySelector(".edition-missing")?.remove();
+    for (const card of document.querySelectorAll(".edition-match")) {
+      card.classList.remove("edition-match");
+      card.removeAttribute("tabindex");
+      card.querySelector(".edition-next")?.remove();
+    }
+    const params = new URLSearchParams(location.hash.slice(1));
+    const title = params.get("edition");
+    const author = params.get("author");
+    if (!title || Array.from(title).length > 100 || !/^@[a-z0-9_]{3,30}$/i.test(author)) return;
+    const cards = Array.from(document.querySelectorAll(".market-card:not(.basic3d-card)"))
+      .filter(card => {
+        const meta = card.querySelector(".market-meta")?.textContent.trim();
+        return meta && !meta.startsWith("#") && meta.match(/@[a-z0-9_]+/i)?.[0] === author &&
+          card.querySelector("strong")?.textContent === title;
+      });
+    function reveal(target) {
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"start", behavior:"instant"});
+    }
+    if (!cards.length) {
+      const missing = document.createElement("p");
+      missing.className = "edition-missing";
+      missing.tabIndex = -1;
+      missing.textContent = uk ? "Цього видання немає на вітрині. " : "This edition isn't on display. ";
+      const search = document.createElement("a");
+      search.href = "/search?tab=things&q=" + encodeURIComponent(title);
+      search.textContent = uk ? "Знайти за назвою" : "Search by title";
+      missing.append(search);
+      tabs.after(missing);
+      reveal(missing);
+      return;
+    }
+    cards.forEach((card, index) => {
+      card.classList.add("edition-match");
+      card.tabIndex = -1;
+      if (cards.length === 1) return;
+      const next = document.createElement("button");
+      next.type = "button";
+      next.className = "edition-next";
+      next.textContent = (uk ? "Збіг " : "Match ") + (index + 1) + "/" + cards.length + " →";
+      next.setAttribute("aria-label", next.textContent + (uk ? " Наступний збіг" : " Next match"));
+      next.addEventListener("click", () => reveal(cards[(index + 1) % cards.length]));
+      card.prepend(next);
+    });
+    reveal(cards[0]);
+  }
+  window.addEventListener("hashchange", showMatches);
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) showMatches();
+  });
+}
+setupEditionSearch();
+
 /* Автодоповнення пошуку */
 document.querySelectorAll("[data-search-suggest]").forEach((input) => {
   const form = input.form;
   if (!form) return;
   const uk = document.documentElement.lang === "uk";
+  for (const link of document.querySelectorAll('main .item-grid .item-card > a[href="/marketplace"]')) {
+    const card = link.parentElement;
+    const title = card.querySelector("strong")?.textContent;
+    const author = card.querySelector(".muted")?.textContent.match(/^@[a-z0-9_]+/i)?.[0];
+    link.href = editionLink(title, author);
+  }
   const types = uk ? {user:"Профіль", group:"Спільнота", tag:"Тег", thing:"Річ"}
     : {user:"Profile", group:"Group", tag:"Tag", thing:"Item"};
   const list = document.createElement("nav");
@@ -3405,7 +3477,7 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     const prefix = {user:"/profile/", group:"/groups/", tag:"/tags/"}[item.type];
     if (prefix && !item.url?.startsWith(prefix)) return;
     const link = document.createElement("a");
-    link.href = prefix ? item.url : "/search?tab=things&q=" + encodeURIComponent(item.label);
+    link.href = prefix ? item.url : editionLink(item.label, item.hint);
     const text = document.createElement("span");
     const name = document.createElement("strong");
     const hint = document.createElement("small");

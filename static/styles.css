@@ -6249,3 +6249,38 @@ input:focus, textarea:focus, select:focus { box-shadow: inset 0 0 0 2px var(--fo
 }
 .search-matches small, .search-matches a > span:last-child { color: var(--muted); font-size: .82rem; }
 .search-matches a > span:last-child { flex: none; }
+
+.market-card.edition-match {
+  min-width: 0; scroll-margin-top: calc(170px + env(safe-area-inset-top)); animation: none;
+  border-color: transparent; box-shadow: 0 8px 30px #7441dd36;
+  background: linear-gradient(145deg, #834bea20, transparent), var(--surface);
+}
+.market-card.edition-match:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+.market-card.edition-match .market-price { flex-wrap: wrap; }
+.market-card.edition-match form, .market-card.edition-match form .btn {
+  width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere;
+}
+@media (max-width: 679px) {
+  .item-grid .market-card.edition-match {
+    grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+    gap: 5px 12px; align-items: start;
+  }
+  .edition-match > .market-stage {
+    grid-row: span 4; width: 100%; min-height: 126px; align-self: stretch;
+    margin-bottom: 0; aspect-ratio: auto; padding-top: 22px;
+  }
+  .edition-match > :is(form, .edition-next, .muted:not(.market-meta)) { grid-column: 1 / -1; }
+  .edition-match .market-stage .rarity-tag {
+    inset-inline: 2px; width: fit-content; max-width: calc(100% - 4px); margin: auto;
+    white-space: normal; overflow-wrap: anywhere; padding: 3px 5px; font-size: .67rem;
+  }
+  .market-card.edition-match strong { min-height: 0; }
+}
+.market-card.edition-match strong, .market-card.edition-match .market-meta {
+  display: block; white-space: normal; overflow-wrap: anywhere; overflow: visible;
+}
+.edition-next {
+  min-height: 44px; border: 0; border-radius: 16px; cursor: pointer;
+  background: var(--surface-2); color: var(--text); font: inherit;
+}
+.edition-missing { scroll-margin-top: calc(130px + env(safe-area-inset-top)); margin: 12px 0; color: var(--muted); }
