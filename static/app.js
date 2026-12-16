@@ -222,7 +222,7 @@ async function guarded(button, fn) {
 /* Коментарі без перезавантаження: жива поява, текст лише textContent. */
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("submit", (event) => {
   const form = event.target.closest(".comment-form");
-  if (!form || event.defaultPrevented || form.classList?.contains("message-form") || !window.fetch) return;
+  if (!form || event.defaultPrevented || form.action?.includes("/live/") || form.classList?.contains("message-form") || !window.fetch) return;
   event.preventDefault();
   const input = form.querySelector('input[name="body"]');
   const button = form.querySelector('button[type="submit"]');
@@ -2004,6 +2004,7 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
           .then(() => window.OrysaApplyFaceShape(viewer, next))
           .catch(() => { /* старий образ лишається, сторінка робоча */ });
       }
+      if (canvas.closest(".live-room")) viewer.setZoom?.(2);
       if (room) {
         viewer.camera.zoom = 0.9;
         viewer.camera.updateProjectionMatrix();
@@ -6334,3 +6335,10 @@ bindPostPhotos(document);
   window.addEventListener("resize", update);
   update();
 })();
+
+// Leave server-rendered controls usable if the live room module fails to load.
+if (document.querySelector(".live-room")) {
+  const script = document.createElement("script");
+  script.src = versioned("/static/live-room.js");
+  document.head.append(script);
+}
