@@ -7570,6 +7570,7 @@ window.orysaCallPeer = function (turn) {
 
   let last = Number(box.dataset.lastId) || 0;
   let pendingId = 0, delay = 4000, timer, polling = null, again = false;
+  let fastRetryUsed = false;
   const offline = document.documentElement.lang === "uk"
     ? "Немає мережі. Текст залишився в чаті." : "Offline. Your text is still here.";
   const recovering = document.documentElement.lang === "uk"
@@ -7661,6 +7662,7 @@ window.orysaCallPeer = function (turn) {
       if (request !== polling) return;
       if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
       if (!document.hidden) receive(data);
+      fastRetryUsed = false;
       delay = data.messages?.length === 50 ? 250 : 4000;
     } catch {
       if (request !== polling) return;
@@ -7681,13 +7683,20 @@ window.orysaCallPeer = function (turn) {
     polling = null;
     again = false;
     delay = 4000;
+    fastRetryUsed = false;
     reachable = navigator.onLine;
     if (!reachable && status.textContent !== T.chatUnconfirmed) status.textContent = offline;
     if (reachable && status.textContent === offline) status.textContent = live ? recovering : "";
     schedule(0);
   }
   window.addEventListener("orysa:reachable", () => {
-    if (reachable || document.hidden) return;
+    if (document.hidden) return;
+    if (reachable) {
+      // A phone can stay "online" throughout a network handoff. Allow
+      // one early history read, keeping backoff if only chat is down.
+      if (polling || delay <= 4000 || fastRetryUsed) return;
+      fastRetryUsed = true;
+    }
     reachable = true;
     if (status.textContent === offline) status.textContent = live ? recovering : "";
     // Only refresh history. Sending still requires an explicit user action.

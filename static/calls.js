@@ -11,7 +11,7 @@
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
   var pc = null, stream = null, callId = null, mode = "audio";
   var pollTimer = null, waitTimer = null, busy = false, generation = 0;
-  var disconnectTimer = null, connectTimer = null;
+  var disconnectTimer = null, connectTimer = null, stopWatching = null;
   var caller = false, wasConnected = false, restartAt = 0, nextSignalCheck = 0;
   var makingRestart = false;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
@@ -453,6 +453,7 @@
     generation += 1; // застарілі async-відповіді більше не діють
     if (pollTimer) clearInterval(pollTimer);
     if (waitTimer) clearInterval(waitTimer);
+    if (stopWatching) { stopWatching(); stopWatching = null; }
     clearTimeout(disconnectTimer); disconnectTimer = null;
     pollTimer = waitTimer = null;
     stopQuality();
@@ -517,17 +518,19 @@
   // Track the server call even while a permission prompt or ICE is pending.
   // A remote hangup can arrive before any peer connection exists.
   function watchCall(mine, isCaller) {
-    var inFlight = false, offered = false, initialRetryAt = null;
-    waitTimer = setInterval(function () {
+    var inFlight = null, offered = false, initialRetryAt = null;
+    var negotiating = false;
+    function checkStatus() {
       if (inFlight || mine !== generation) return;
-      inFlight = true;
+      var request = inFlight = new AbortController();
       readCall("/calls/" + callId, function (r) {
           if ([401, 403, 404].includes(r.status)) return {status: "ended"};
           if (!r.ok) throw new Error(T.error);
           return r.json();
-        })
+        }, request)
         .then(function (data) {
-          if (mine !== generation) return;
+          if (mine !== generation || request !== inFlight) return;
+          negotiating = true;
           if (["ended", "missed", "declined"].includes(data.status)) {
             endCall(false);
             if (data.status === "declined") say(T.declined);
@@ -566,8 +569,26 @@
             });
         })
         .catch(function () { /* Retry transient status failures on the next tick. */ })
-        .finally(function () { inFlight = false; });
-    }, 1500);
+        .finally(function () {
+          if (inFlight === request) { inFlight = null; negotiating = false; }
+        });
+    }
+    // Replace only a stale, read-only status request. Never interrupt an
+    // offer or a signal read, which can consume queued peer messages.
+    function resume() {
+      if (document.hidden || negotiating || mine !== generation) return;
+      if (inFlight) inFlight.abort();
+      inFlight = null;
+      checkStatus();
+    }
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+    stopWatching = function () {
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
+      if (inFlight) inFlight.abort();
+    };
+    waitTimer = setInterval(checkStatus, 1500);
   }
 
   function begin(isCaller, turn) {
@@ -657,13 +678,15 @@
   function checkIncoming() {
     if (!ringing || busy) return;
     pauseIncoming();
+    // The other device may already have answered while this page was away.
+    accept.disabled = decline.disabled = true;
     if (document.hidden || !navigator.onLine) {
-      accept.disabled = decline.disabled = true;
       say(uk ? "Очікуємо на зв’язок…" : "Waiting for a connection…");
       // A phone may reconnect without firing online. Only probe while visible.
       if (!document.hidden) ringTimer = setTimeout(readIncoming, 2500);
       return;
     }
+    say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
     readIncoming();
   }
   function readIncoming() {
