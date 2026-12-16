@@ -104,8 +104,8 @@ def check_recovery(port):
         expect(camera).to_be_enabled()
         expect(camera).to_have_text("Підключити камеру")
         # Failed sender negotiation must close the replacement track.
-        page.evaluate("""window.deny = false;
-            sender('video').replaceTrack = () => Promise.reject(new Error('test'))""")
+        page.evaluate("""() => { window.deny = false;
+            sender('video').replaceTrack = () => Promise.reject(new Error('test')); }""")
         camera.click()
         expect(camera).to_have_text("Підключити камеру")
         assert page.evaluate("latest.getVideoTracks()[0].readyState === 'ended'")
