@@ -172,8 +172,27 @@ def check_tryon(port):
             stage.tap(position={"x":160, "y":100})
             expect(roll).to_have_value("-6")
             expect(page.locator("#tryon-photo")).to_be_enabled()
+        brush = page.locator("#tryon-brush")
+        palette = page.locator(".tryon-palette")
+        brush.tap()
+        page.evaluate(await_frame)
+        unpainted = stage.evaluate("c => c.toDataURL()")
+        stage.tap(position={"x":110, "y":150})
+        page.evaluate(await_frame)
+        painted = stage.evaluate("c => c.toDataURL()")
+        assert painted != unpainted
+        palette.get_by_role("button", name="Готово").tap()
         page.click('.tryon-choices button[value="sneakers"]')
+        expect(brush).to_be_hidden()
         expect(align).to_be_hidden()
+        page.click('.tryon-choices button[value="dress"]')
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") == painted
+        brush.tap()
+        palette.get_by_role("button", name="Скасувати мазок").tap()
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") == unpainted
+        palette.get_by_role("button", name="Готово").tap()
         page.click('.tryon-choices button[value="glasses"]')
         page.evaluate(await_frame)
         assert stage.evaluate("c => c.toDataURL()") == aligned

@@ -1,4 +1,5 @@
 """Pass a GLB downloaded from tools/triposr/studio.py as the first argument."""
+import base64
 import json
 from pathlib import Path
 from shutil import which
@@ -118,6 +119,36 @@ def fitting(port, model):
         expect(page.locator(".tryon-mode")).to_be_hidden()
         front = pixels()
         assert front != preset
+        brush = page.locator("#tryon-brush")
+        palette = page.locator(".tryon-palette")
+        undo = palette.get_by_role("button", name="Скасувати мазок")
+        done = palette.get_by_role("button", name="Готово")
+        overlay = page.locator("#tryon-overlay")
+        brush.click()
+        expect(undo).to_be_disabled()
+        expect(page.locator("#tryon-compare")).to_be_hidden()
+        palette.locator("input").fill("68")
+        rect = overlay.bounding_box()
+        x = rect["x"] + rect["width"]/2
+        y = rect["y"] + rect["height"]/2
+        page.mouse.move(x-12, y)
+        page.mouse.down()
+        page.mouse.move(x+12, y, steps=6)
+        page.mouse.up()
+        corrected = pixels()
+        assert corrected != front
+        assert overlay.evaluate("c => [...c.getContext('2d').getImageData(360,480,1,1).data]") == [233,223,239,255]
+        expect(page.locator("#tryon-x")).to_have_value("0")
+        done.click()
+        assert pixels() == corrected
+        with page.expect_download() as edited:
+            page.locator("#tryon-photo").click()
+        assert edited.value.path().read_bytes() == base64.b64decode(corrected.split(",")[1])
+        brush.click()
+        undo.click()
+        expect(undo).to_be_disabled()
+        done.click()
+        assert pixels() == front
         estimate = page.locator("#tryon-estimate")
         feedback = page.locator(".tryon-estimate-status")
         pose = page.locator("#tryon-pose")
@@ -149,7 +180,6 @@ def fitting(port, model):
         expect(feedback).to_contain_text("однотонний")
         assert pixels() == front
         align = page.locator("#tryon-align")
-        overlay = page.locator("#tryon-overlay")
         tilt = page.locator("#tryon-roll")
         expect(align).to_have_text("За плечима")
         align.click()
@@ -188,7 +218,6 @@ def fitting(port, model):
         assert pixels() != fitted
         with page.expect_download() as download:
             page.locator("#tryon-photo").click()
-        import base64
         assert download.value.path().read_bytes() == base64.b64decode(fitted.split(",")[1])
         page.set_viewport_size({"width":320, "height":568})
         page.evaluate("document.documentElement.dataset.theme = 'light'")
@@ -327,6 +356,13 @@ def fitting(port, model):
             expect(feedback).to_contain_text("Перевірте посадку", timeout=35000)
             posed = pixels()
             assert posed != neutral
+            brush.click()
+            expect(done).to_be_in_viewport(ratio=.99)
+            palette.locator("input").fill("38")
+            r = overlay.bounding_box()
+            overlay.click(position={"x":r["width"]*.46, "y":r["height"]*.74})
+            assert pixels() != posed
+            done.click()
             page.locator("#tryon-reset").click()
             assert pixels() == neutral
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

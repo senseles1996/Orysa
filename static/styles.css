@@ -6932,3 +6932,18 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 .tryon-studio .btn { min-height:44px; font-size:.9rem; padding:8px 14px; }
 .tryon-studio [role=status] { flex-basis:100%; color:var(--muted); font-size:.86rem; text-align:center; }
 .tryon-studio [role=status]:empty { display:none; }
+
+#tryon-overlay.brushing { cursor: crosshair; }
+.tryon-palette:not([hidden]) {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center; gap: 4px 8px; padding: 8px;
+  background: var(--surface-solid); border-radius: 0 0 22px 22px;
+}
+.tryon-palette span { grid-column: 1 / -1; text-align: center; font-size: .86rem; }
+.tryon-palette input { min-width: 0; width: 100%; min-height: 44px; accent-color: var(--accent); }
+.tryon-palette button {
+  border: none; border-radius: 16px; background: #6331bf; color: white;
+  font: inherit; font-weight: 600; min-height: 44px; padding: 6px 10px;
+}
+.tryon-palette button:first-of-type { font-size: 1.4rem; color: var(--text); background: transparent; }
+.tryon-palette button:disabled { opacity: .45; }
