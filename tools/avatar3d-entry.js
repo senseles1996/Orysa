@@ -4,6 +4,7 @@
 import { eyeLandmarks, fitHeadwear, makeHeadwear } from './headwear.js';
 import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
+import { studioMesh } from './studio-mesh.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -1228,9 +1229,19 @@ export async function mountItem3D(canvas, opts = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     || navigator.connection?.saveData;
   // A failed model download must not allocate a WebGL context on each retry.
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(opts.src);
+  let model;
+  if (opts.studioBytes instanceof ArrayBuffer) {
+    try { model = studioMesh(opts.studioBytes); }
+    catch {
+      const error = new Error('Unsupported studio mesh');
+      error.name = 'StudioFormatError';
+      throw error;
+    }
+  } else {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    model = (await loader.loadAsync(opts.src)).scene;
+  }
   const renderer = new THREE.WebGLRenderer({
     canvas, antialias: true, alpha: true, stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1243,7 +1254,6 @@ export async function mountItem3D(canvas, opts = {}) {
   const rim = new THREE.DirectionalLight(opts.rim || 0x8b6ff0, 2.2);
   rim.position.set(-3, 1.5, -2.5); scene.add(rim);
   scene.add(new THREE.HemisphereLight(opts.useModelColors ? 0xffffff : 0xffd9c4, 0x241d3a, 0.9));
-  const model = gltf.scene;
   const tint = new THREE.Color(opts.color || 0xd9d2e8);
   const accent = new THREE.Color(opts.accent || opts.color || 0xd9d2e8);
   // Фініш речі з каталогу: тканина/хутро матові, глянець — clearcoat.
