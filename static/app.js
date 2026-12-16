@@ -4377,10 +4377,11 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         for (let c = 0; c < 4; c++) difference = Math.max(difference, Math.abs(pixels[i+c] - pixels[start+c]));
         return difference;
       };
-      if (contrast(w-1) > 36) { rows.push(null); continue; }
+      const edgeDifference = contrast(w-1);
+      if (edgeDifference > 36) { rows.push(null); continue; }
       let left = w, right = -1, count = 0;
       for (let x = 0; x < w; x++) {
-        if (contrast(x) < 48) continue;
+        if (contrast(x) < (edgeDifference < 10 ? 20 : 48)) continue;
         left = Math.min(left, x);
         right = x;
         count++;
@@ -4395,8 +4396,10 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     for (let y = top + 21; y < h * .68; y++) {
       const torso = rows[y], below = rows[y+10];
       if (!torso || torso.width < 34 || !below || below.width < torso.width * .95) continue;
-      const head = rows.slice(top, y-10).filter(Boolean);
-      if (head.length < (y-top-10) * .8) continue;
+      // Exclude the sloping shoulder line from the head width on close portraits.
+      const neck = y - Math.min(20, Math.max(10, Math.round((y-top) * .24)));
+      const head = rows.slice(top, neck).filter(Boolean);
+      if (head.length < (neck-top) * .8) continue;
       const headWidth = Math.max(...head.map(row => row.width));
       if (headWidth < torso.width * .24 || headWidth > torso.width * .68 ||
           y-top < headWidth || y-top > headWidth * 2.8) continue;
