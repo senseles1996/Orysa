@@ -4431,6 +4431,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   bar.append(estimate, estimateStatus);
   estimate.onclick = () => {
     if (!photoImg || !garment(item.value) || aligning) return;
+    cancelPose();
     let points;
     try { points = silhouettePoints(photoImg); } catch { /* keep manual placement */ }
     if (!points) {
@@ -4442,7 +4443,77 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     estimateStatus.textContent = uk ? "Приблизна посадка. Перевірте плечі." : "Approximate fit. Check the shoulders.";
     frame.scrollIntoView({block:"nearest", behavior:"instant"});
   };
+  const pose = document.createElement("button");
+  pose.id = "tryon-pose";
+  pose.className = "btn btn-secondary";
+  pose.type = "button";
+  bar.insertBefore(pose, estimateStatus);
+  const poseLabel = uk ? "За позою" : "Fit pose";
+  let poseJob = null;
+  function cancelPose() {
+    if (poseJob) {
+      clearTimeout(poseJob.timer);
+      poseJob.worker.terminate();
+      poseJob = null;
+      estimateStatus.textContent = "";
+    }
+    pose.textContent = poseLabel;
+    estimateStatus.removeAttribute("aria-busy");
+  }
+  pose.onclick = async () => {
+    if (poseJob) return cancelPose();
+    if (!photoImg || !garment(item.value) || aligning) return;
+    const source = photoImg, kind = item.value;
+    const approved = await confirmSheet(uk
+      ? "Визначити плечі на пристрої? Виберіть фото однієї людини спереду. Перше завантаження MoveNet — близько 6 МБ. Фото залишається на пристрої."
+      : "Locate shoulders on this device? Use a front view of one person. MoveNet downloads about 6 MB once. Your photo stays on this device.",
+      uk ? "Визначити" : "Locate shoulders");
+    if (!approved || photoImg !== source || kind !== item.value || aligning) return;
+    const failed = () => {
+      cancelPose();
+      estimateStatus.textContent = uk ? "Модель недоступна. Позначте плечі вручну."
+        : "Model unavailable. Mark the shoulders manually.";
+    };
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 192;
+      const context = canvas.getContext("2d");
+      const zoom = Math.max(144/source.naturalWidth, 192/source.naturalHeight);
+      const w = source.naturalWidth * zoom, h = source.naturalHeight * zoom;
+      context.rect(24,0,144,192);
+      context.clip();
+      context.drawImage(source,(192-w)/2,(192-h)/2,w,h);
+      const pixels = context.getImageData(0,0,192,192).data;
+      const worker = new Worker(versioned("/static/pose-worker.js"));
+      const job = poseJob = {worker, timer:setTimeout(failed, 30000)};
+      pose.textContent = T.cancel;
+      estimateStatus.setAttribute("aria-busy", "true");
+      estimateStatus.textContent = uk ? "Визначаємо плечі…" : "Locating shoulders…";
+      worker.onerror = event => {
+        event.preventDefault();
+        if (poseJob === job) failed();
+      };
+      worker.onmessage = ({data}) => {
+        if (poseJob !== job) return;
+        if (data.error) return failed();
+        cancelPose();
+        if (!data.points) {
+          estimateStatus.textContent = uk ? "Плечі не видно чітко. Позначте їх вручну."
+            : "Shoulders unclear. Mark them manually.";
+          return;
+        }
+        fitPoints(...data.points.map(p => ({x:p.x*overlay.width, y:p.y*overlay.height})));
+        estimateStatus.textContent = uk ? "Перевірте посадку на плечах." : "Check the shoulder fit.";
+        frame.scrollIntoView({block:"nearest", behavior:"instant"});
+      };
+      worker.postMessage(pixels, [pixels.buffer]);
+    } catch { failed(); }
+  };
+  for (const control of [xShift, yShift, scale, yaw, roll]) control.addEventListener("input", cancelPose);
+  overlay.addEventListener("pointerdown", cancelPose);
   function alignment(active) {
+    cancelPose();
+    pose.hidden = active || !photoImg || !garment(item.value) || !window.Worker;
     aligning = active && canAlign();
     estimate.hidden = aligning || !photoImg || !garment(item.value);
     estimateStatus.textContent = "";
