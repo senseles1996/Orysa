@@ -1,4 +1,5 @@
 """Local studio protocol tests without a model download or GPU."""
+import base64
 from http.client import HTTPConnection
 from pathlib import Path
 import sys
@@ -19,12 +20,12 @@ class LocalStudioTest(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def post(self, **headers):
+    def post(self, path="/convert", body=b"example", **headers):
         conn = HTTPConnection(self.server.host, timeout=4)
         self.addCleanup(conn.close)
         default = {"Origin": "http://" + self.server.host, "X-Orysa-Item": "approved",
                    "Content-Type": "image/png"}
-        conn.request("POST", "/convert", b"example", default | headers)
+        conn.request("POST", path, body, default | headers)
         return conn.getresponse()
 
     @patch.object(studio, "reconstruct")
@@ -93,3 +94,29 @@ class LocalStudioTest(unittest.TestCase):
             torch.cuda.is_available.return_value = True
             with studio.make_server(None, device="cuda") as server:
                 self.assertEqual(server.device, "cuda")
+
+    @patch.object(studio, "remote_job")
+    def test_sample_cannot_forward_user_bytes_or_authorize_other_jobs(self, send):
+        self.server.worker = "private-studio"
+        sample = {"X-Orysa-Transfer": "sample"}
+        self.assertEqual(self.post("/sample", b"").status, 403)
+        self.assertEqual(self.post("/sample", b"", **{"X-Orysa-Transfer": "private"}).status, 403)
+        self.assertEqual(self.post("/sample", b"not a fixture", **sample).status, 400)
+        self.assertEqual(self.post("/sample", b"", Origin="https://example.org", **sample).status, 403)
+        self.assertEqual(self.post(**sample).status, 403)
+        with self.server.busy:
+            self.assertEqual(self.post("/sample", b"", **sample).status, 409)
+        send.assert_not_called()
+        send.return_value = b"glTF"
+        self.assertEqual(self.post("/sample", b"", **sample).read(), b"glTF")
+        fixture = Path(__file__).resolve().parents[1] / "assets-b64/static/source-jacket.png.b64"
+        send.assert_called_once_with("private-studio", base64.b64decode(fixture.read_bytes()), True)
+        self.assertEqual(self.post().status, 403)
+        send.assert_called_once()
+
+    @patch.object(studio, "reconstruct")
+    def test_local_sample_uses_ordinary_inference(self, convert):
+        convert.return_value = b"glTF", 1, 1
+        self.assertEqual(self.post("/sample", b"", **{"X-Orysa-Transfer": "sample"}).read(), b"glTF")
+        self.assertEqual(convert.call_args.args[1:], (None, 96, "cpu", True))
+        self.assertTrue(convert.call_args.args[0].closed)

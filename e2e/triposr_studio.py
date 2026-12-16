@@ -27,6 +27,23 @@ with sync_playwright() as pw:
         expect(transfer).not_to_be_checked()
     else:
         expect(transfer).to_be_hidden()
+    sample = page.locator("#sample")
+    expect(sample).to_be_visible()
+    with page.expect_request("**/sample") as sent:
+        sample.click()
+    assert not sent.value.post_data_buffer
+    assert sent.value.headers["x-orysa-transfer"] == "sample"
+    expect(page.locator("#choose")).to_be_disabled()
+    expect(page.locator("#status")).to_contain_text("Куртка Orysa готова", timeout=260000)
+    expect(page.locator("#preview canvas")).to_be_visible()
+    expect(page.locator("#toggle")).to_be_hidden()
+    expect(page.locator("#save")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#clear").click()
+    expect(page.locator("#rights")).not_to_be_checked()
+    expect(transfer).not_to_be_checked()
+    expect(start).to_be_disabled()
+    expect(sample).to_be_visible()
     upload = page.locator("#file")
     expect(start).to_be_disabled()
     upload.set_input_files({"name":"bad.png", "mimeType":"image/png", "buffer":b"bad"})
@@ -34,6 +51,7 @@ with sync_playwright() as pw:
     expect(start).to_be_disabled()
     upload.set_input_files({"name":"item.png", "mimeType":"image/png", "buffer":source})
     expect(page.locator("img")).to_be_visible()
+    expect(sample).to_be_hidden()
     expect(start).to_be_disabled()
     if private:
         # Stop this synthetic metadata probe in the browser, before transport.
@@ -115,7 +133,7 @@ with sync_playwright() as pw:
         transfer.check()
         bg.check()
     page.locator("#solid").check()
-    assert not any(method == "POST" for method, _ in requests)
+    assert [u for m, u in requests if m == "POST"] == [url + "/sample"]
     # Chromium may omit Blob bodies from Playwright request metadata.
     page.evaluate("""() => {
       const send = window.fetch;
@@ -162,7 +180,7 @@ with sync_playwright() as pw:
     expect(start).to_be_disabled()
     assert not page.locator("img").get_attribute("src")
     assert not page.locator("#save").get_attribute("href")
-    assert [u for m, u in requests if m == "POST"] == [url + "/convert"]
+    assert [u for m, u in requests if m == "POST"] == [url + "/sample", url + "/convert"]
     assert all(u.startswith((url + "/", "blob:" + url + "/")) for _, u in requests)
     assert not errors, errors
     print("studio-ok", len(data))

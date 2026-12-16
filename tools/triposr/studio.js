@@ -5,9 +5,11 @@ const photo = $("photo"), preview = $("preview"), file = $("file"), save = $("sa
 const statusText = $("status"), toggle = $("toggle"), rights = $("rights");
 let viewer, selected;
 const remote = document.documentElement.hasAttribute("data-private");
-const transfer = $("transfer");
+const transfer = $("transfer"), sample = $("sample");
 const idle = remote ? "PNG надійде на приватний сервер лише після вашої згоди." : statusText.textContent;
+sample.hidden = false;
 if (remote) {
+  sample.textContent = "Перевірити сервер на куртці Orysa";
   $("mode").textContent = "Приватний сервер";
   $("transfer-label").hidden = false;
   $("transfer-label").append(" (" + document.documentElement.dataset.private + ")");
@@ -54,6 +56,7 @@ function reset() {
   $("background").hidden = $("sensitivity").hidden = true;
   viewer?.stop();
   viewer = selected = null;
+  sample.hidden = false;
   preview.replaceChildren();
   for (const [el, attribute] of [[photo, "src"], [save, "href"]]) {
     if (el.hasAttribute(attribute)) URL.revokeObjectURL(el.getAttribute(attribute));
@@ -79,6 +82,7 @@ file.onchange = () => {
     statusText.textContent = "Виберіть PNG, JPG або WebP до 10 МБ.";
     return;
   }
+  sample.hidden = true;
   photo.src = URL.createObjectURL(next);
   photo.onload = () => {
     if (photo.naturalWidth * photo.naturalHeight > 16000000) {
@@ -104,20 +108,27 @@ toggle.onclick = () => {
   preview.hidden = !photo.hidden;
   toggle.textContent = photo.hidden ? "Показати фото" : "Показати 3D";
 };
-$("start").onclick = async () => {
-  if ($("start").disabled) return;
+$("start").onclick = () => generate(false);
+sample.onclick = () => generate(true);
+async function generate(test) {
+  if (test ? sample.hidden || sample.disabled : $("start").disabled) return;
+  const started = performance.now();
   const controls = document.querySelectorAll("button,input");
   controls.forEach(el => el.disabled = true);
   $("stage").setAttribute("aria-busy", "true");
-  statusText.textContent = remote ? "Створюємо модель на приватному сервері…" : "Створюємо модель на цьому комп’ютері. Це може тривати кілька хвилин.";
+  statusText.textContent = test ? (remote ? "Надсилаємо лише тестову куртку Orysa. Створюємо 3D…" :
+    "Створюємо 3D із тестової куртки Orysa…") :
+    remote ? "Створюємо модель на приватному сервері…" : "Створюємо модель на цьому комп’ютері. Це може тривати кілька хвилин.";
   try {
-    const pixels = cutout || (remote && transferCanvas());
+    const pixels = !test && (cutout || (remote && transferCanvas()));
     const body = pixels ? await new Promise(resolve => pixels.toBlob(resolve, "image/png")) : selected;
-    if (!body) {
+    if (!test && !body) {
       statusText.textContent = "Не вдалося зберегти контур. Вимкніть видалення фону й повторіть.";
       return;
     }
-    const result = await fetch("/convert", {
+    const result = await fetch(test ? "/sample" : "/convert", test ? {
+      method: "POST", headers: {"X-Orysa-Item":"approved", "X-Orysa-Transfer":"sample"}
+    } : {
       method: "POST", body,
       headers: {"X-Orysa-Item":"approved", ...(remote ? {"X-Orysa-Transfer":"private"} : {}), "X-Solid":$("solid").checked ? "1" : "0"}
     });
@@ -129,28 +140,46 @@ $("start").onclick = async () => {
       })[result.status] || "Перевірте локальну інсталяцію TripoSR.";
       return;
     }
-    save.href = URL.createObjectURL(await result.blob());
-    cutout?.remove();
-    cutout = null;
-    photo.hidden = false;
-    $("settings").hidden = true;
-    save.hidden = false;
+    const model = await result.blob();
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
     const canvas = document.createElement("canvas");
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", "Реконструкція речі");
     preview.replaceChildren(canvas);
     preview.hidden = false;
-    viewer = await OrysaAvatar3D.mountItem3D(canvas, {src:save.href, useModelColors:true, yaw:Math.PI});
+    try {
+      viewer = await OrysaAvatar3D.mountItem3D(canvas, {
+        studioBytes:await model.arrayBuffer(), useModelColors:true, yaw:Math.PI
+      });
+    } catch (error) {
+      preview.hidden = true;
+      if (error.name === "StudioFormatError") {
+        statusText.textContent = "Формат моделі не підтримується. Перевірте версію студії.";
+        return;
+      }
+    }
+    save.href = URL.createObjectURL(model);
+    cutout?.remove();
+    cutout = null;
+    photo.hidden = test;
+    sample.hidden = $("help").hidden = $("settings").hidden = true;
+    $("clear").hidden = false;
+    save.hidden = false;
+    if (!viewer) {
+      statusText.textContent = "3D-перегляд недоступний. Модель можна завантажити.";
+      return;
+    }
     photo.hidden = true;
-    toggle.hidden = false;
+    toggle.hidden = test;
     toggle.textContent = "Показати фото";
-    statusText.textContent = "Готово. Порівняйте форму й кольори з оригіналом.";
+    statusText.textContent = test ? "Куртка Orysa готова за " + seconds + " с." :
+      "Готово. Порівняйте форму й кольори з оригіналом.";
   } catch {
     preview.hidden = true;
-    statusText.textContent = save.hidden ? "Перевірте, чи працює локальна студія." :
-      "3D-перегляд недоступний. Модель можна завантажити.";
+    statusText.textContent = "Перевірте, чи працює локальна студія.";
   } finally {
     controls.forEach(el => el.disabled = false);
+    updateStart();
     $("stage").removeAttribute("aria-busy");
   }
 };
