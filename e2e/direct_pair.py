@@ -8,9 +8,10 @@ import threading
 from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
+from relay_peer import install_peer, assert_relay
 
 
-def check(port, expect_turn=False):
+def check(port, expect_turn=False, *, relay=False):
     base = f"http://127.0.0.1:{port}"
     alice, bob = register(port, "alice_test"), register(port, "bob_test")
     for user, name in [(alice, "bob_test"), (bob, "alice_test")]:
@@ -28,17 +29,9 @@ def check(port, expect_turn=False):
             page.context.add_cookies([{"name": k, "value": v, "url": base}
                                       for k, v in user.cookies.items()])
             page.on("pageerror", lambda err: errors.append(str(err)))
+            install_peer(page, relay)
             page.add_init_script("""
               Object.defineProperty(navigator, "connection", {value:{saveData:true}});
-              const Peer = window.RTCPeerConnection;
-              window.RTCPeerConnection = class extends Peer {
-                constructor(config) {
-                  // Host candidates only. No external STUN/TURN connections.
-                  super({iceServers: []});
-                  window.suppliedIce = config.iceServers;
-                  window.peerUnderTest = this;
-                }
-              };
               const devices = navigator.mediaDevices;
               const get = devices.getUserMedia.bind(devices);
               devices.getUserMedia = async opts => window.localMedia = await get(opts);
@@ -119,7 +112,7 @@ def check(port, expect_turn=False):
                     break
                 page.wait_for_timeout(150)
             assert page.evaluate("peerUnderTest.remoteDescription !== null")
-            assert page.evaluate("suppliedIce.length") == (2 if expect_turn else 1)
+            assert page.evaluate("suppliedIce.length") == (2 if expect_turn or relay else 1)
             if expect_turn:
                 assert page.evaluate("""suppliedIce[1].urls[0] === 'turn:relay.invalid:3478' &&
                     !!suppliedIce[1].credential && !!suppliedIce[1].username""")
@@ -128,7 +121,7 @@ def check(port, expect_turn=False):
                 !document.querySelector('#call-status').textContent.includes("На зв'язку")""")
             # Managed Chromium may disable direct UDP. Require packet delivery
             # explicitly on a media-capable runner, without changing policy.
-            if os.getenv("ORYSA_REQUIRE_RTP") != "1":
+            if not relay and os.getenv("ORYSA_REQUIRE_RTP") != "1":
                 continue
             expect(page.locator("#call-status")).to_contain_text("На зв'язку", timeout=20000)
             assert page.evaluate("""async () => {
@@ -141,6 +134,8 @@ def check(port, expect_turn=False):
               }
               return false;
             }"""), "No inbound audio"
+            if relay:
+                assert_relay(page, 1)
         if not expect_turn:
             # Keep the actual peer connections, descriptions and signalling server.
             # Simulate only the browser's connection-state events (no physical handoff).
@@ -174,7 +169,7 @@ def check(port, expect_turn=False):
                     assert page.evaluate("firstMedia === localMedia && localMedia.active")
                     page.evaluate('testState("connected")')
                     expect(page.locator("#call-status")).to_contain_text("На зв'язку")
-                if os.getenv("ORYSA_REQUIRE_RTP") == "1":
+                if relay or os.getenv("ORYSA_REQUIRE_RTP") == "1":
                     for page in (caller, receiver):
                         assert page.evaluate("""async () => {
                           const pc = peerUnderTest;
@@ -189,6 +184,8 @@ def check(port, expect_turn=False):
                           }
                           return false;
                         }"""), "No inbound audio after ICE restart"
+                        if relay:
+                            assert_relay(page, 1)
             check_restart()
             # Only the recipient switches networks. The caller still reports connected.
             for page in (caller, receiver):
