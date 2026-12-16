@@ -17,7 +17,7 @@ def check(port, expect_turn=False):
         assert user.post_json(f"/users/{name}/follow", {})[0] == 200
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=[
+        browser = pw.chromium.launch(executable_path=which("google-chrome") if os.getenv("GITHUB_ACTIONS") else which("chromium"), args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
             "--autoplay-policy=no-user-gesture-required"])
         errors = []
@@ -141,6 +141,60 @@ def check(port, expect_turn=False):
               }
               return false;
             }"""), "No inbound audio"
+        if not expect_turn:
+            # Keep the actual peer connections, descriptions and signalling server.
+            # Simulate only the browser's connection-state events (no physical handoff).
+            for page in (caller, receiver):
+                page.evaluate("""() => {
+                  const pc = peerUnderTest;
+                  window.firstMedia = localMedia;
+                  window.oldSDP = pc.localDescription.sdp;
+                  window.testState = value => {
+                    Object.defineProperty(pc, "connectionState", {configurable:true,
+                      get: () => pc.signalingState === "closed" ? "closed" : value});
+                    pc.onconnectionstatechange();
+                  };
+                  testState("connected");
+                }""")
+            caller.evaluate('testState("disconnected"); testState("connected")')
+            caller.wait_for_timeout(3200)
+            assert caller.evaluate("peerUnderTest.localDescription.sdp === oldSDP")
+            caller.context.set_offline(True)
+            caller.evaluate('testState("disconnected")')
+            caller.wait_for_timeout(3200)
+            assert caller.evaluate("peerUnderTest.localDescription.sdp === oldSDP")
+            caller.context.set_offline(False)
+            def check_restart():
+                for page in (caller, receiver):
+                    page.wait_for_function("""() => {
+                      const ice = sdp => sdp.match(/a=ice-ufrag:([^\\r\\n]+)/)?.[1];
+                      return peerUnderTest.signalingState === 'stable' &&
+                        ice(peerUnderTest.localDescription.sdp) !== ice(oldSDP);
+                    }""", timeout=13000)
+                    assert page.evaluate("firstMedia === localMedia && localMedia.active")
+                    page.evaluate('testState("connected")')
+                    expect(page.locator("#call-status")).to_contain_text("На зв'язку")
+                if os.getenv("ORYSA_REQUIRE_RTP") == "1":
+                    for page in (caller, receiver):
+                        assert page.evaluate("""async () => {
+                          const pc = peerUnderTest;
+                          const inbound = async () => Array.from((await pc.getStats()).values())
+                            .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
+                            .reduce((sum, s) => sum + s.bytesReceived, 0);
+                          const before = await inbound();
+                          for (let i = 0; i < 60; i++) {
+                            await new Promise(done => setTimeout(done, 150));
+                            if (['connected', 'completed'].includes(pc.iceConnectionState) &&
+                                await inbound() > before) return true;
+                          }
+                          return false;
+                        }"""), "No inbound audio after ICE restart"
+            check_restart()
+            # Only the recipient switches networks. The caller still reports connected.
+            for page in (caller, receiver):
+                page.evaluate("window.oldSDP = peerUnderTest.localDescription.sdp")
+            receiver.evaluate('testState("failed")')
+            check_restart()
         with receiver.expect_response(lambda r: r.url.endswith("/end") and r.ok):
             receiver.locator("#call-hangup").click()
         for page in (receiver, caller):

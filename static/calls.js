@@ -12,6 +12,8 @@
   var pc = null, stream = null, callId = null, mode = "audio";
   var pollTimer = null, waitTimer = null, busy = false, generation = 0;
   var disconnectTimer = null, connectTimer = null;
+  var caller = false, wasConnected = false, restartAt = 0, nextSignalCheck = 0;
+  var makingRestart = false;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
   var minimized = false;
   var pollInFlight = false, pendingIce = [];
@@ -317,21 +319,25 @@
     };
     pc.onconnectionstatechange = function () {
       if (pc.connectionState === "connected") {
+        wasConnected = true;
+        restartAt = 0;
         clearTimeout(disconnectTimer); disconnectTimer = null;
         clearTimeout(connectTimer); connectTimer = null;
         say(T.connected);
         startQuality();
-      } else if (pc.connectionState === "disconnected") {
-        // Короткий провал мережі (ліфт, перемикання Wi-Fi) не вбиває
-        // дзвінок одразу: 6 с на відновлення, далі чесне завершення.
+      } else if (pc.connectionState === "disconnected" ||
+                 (wasConnected && pc.connectionState === "failed")) {
+        if (disconnectTimer) return;
         stopQuality();
         say(T.reconnecting);
-        clearTimeout(disconnectTimer);
         var mine = generation;
+        // Allow a short handoff to heal on its own before renegotiation.
+        if (wasConnected) restartAt = Date.now() + (caller ? 1500 : 5000);
         disconnectTimer = setTimeout(function () {
-          if (mine === generation && pc &&
-              pc.connectionState !== "connected") endCall(true);
-        }, 6000);
+          if (mine !== generation || !pc || pc.connectionState === "connected") return;
+          endCall(true);
+          say(T.failed);
+        }, wasConnected ? 18000 : 6000);
       } else if (pc.connectionState === "failed" ||
                  pc.connectionState === "closed") {
         endCall(true);
@@ -347,45 +353,74 @@
     return fetch(url, {headers: {"Accept": "application/json"}, cache:"no-store", signal:request.signal})
       .then(handle).finally(function () { clearTimeout(timer); });
   }
+  // Stagger restart offers. A successful status read confirms
+  // signalling is reachable again, even if the browser missed "online".
+  async function restartIce(connection) {
+    if (!restartAt || Date.now() < restartAt || connection.signalingState !== "stable") return;
+    restartAt = 0;
+    makingRestart = true;
+    try {
+      var offer = await connection.createOffer({iceRestart: true});
+      if (pc !== connection || !makingRestart || !disconnectTimer ||
+          connection.connectionState === "connected" || connection.signalingState !== "stable") return;
+      await connection.setLocalDescription(offer);
+      if (pc === connection && makingRestart) signal("offer", connection.localDescription.toJSON());
+    } catch {
+      // The recovery deadline still applies if the browser rejects ICE restart.
+    } finally {
+      if (pc === connection) makingRestart = false;
+    }
+  }
   function pollSignals() {
     // Повільна мережа не має складати паралельні полінги один на одного.
-    if (pollInFlight || !pc || pc.connectionState === "connected") return;
+    if (pollInFlight || !pc) return;
+    // The other end may still see "connected" during a one-sided outage.
+    if (pc.connectionState === "connected" && pc.signalingState === "stable") {
+      if (Date.now() < nextSignalCheck) return;
+      nextSignalCheck = Date.now() + 4000;
+    }
     pollInFlight = true;
-    var mine = generation;
+    var mine = generation, connection = pc;
     readCall("/calls/signal", function (r) {
       if (!r.ok) throw new Error(T.error);
       return r.json();
-    })
-      .then(function (data) {
-        if (mine !== generation || !pc) return;
-        (data.signals || []).forEach(function (s) {
-          if (s.call_id !== callId || !pc) return;
+    }).then(async function (data) {
+      // Apply SDP in order, including candidates received before a new ufrag.
+      for (var s of data.signals || []) {
+        if (connection !== pc) return;
+        if (s.call_id !== callId) continue;
+        try {
           if (s.kind === "offer") {
-            pc.setRemoteDescription(s.payload)
-              .then(function () {
-                if (mine !== generation) return;
-                flushIce();
-                return pc.createAnswer();
-              })
-              .then(function (answer) {
-                if (mine !== generation) return;
-                return pc.setLocalDescription(answer).then(function () {
-                  if (mine === generation) return signal("answer", pc.localDescription.toJSON());
-                });
-              }).catch(function () { if (mine === generation) say(T.failed); });
-          } else if (s.kind === "answer") {
-            pc.setRemoteDescription(s.payload)
-              .then(function () { if (mine === generation) flushIce(); }).catch(function () {});
+            // On simultaneous offers the original caller wins. On the
+            // receiving side setRemoteDescription rolls back a local offer.
+            if (caller && (!wasConnected || makingRestart || connection.signalingState !== "stable")) continue;
+            makingRestart = false;
+            restartAt = 0;
+            await connection.setRemoteDescription(s.payload);
+            if (connection !== pc) return;
+            flushIce();
+            var answer = await connection.createAnswer();
+            if (connection !== pc) return;
+            await connection.setLocalDescription(answer);
+            if (connection === pc) signal("answer", connection.localDescription.toJSON());
+          } else if (s.kind === "answer" && connection.signalingState === "have-local-offer") {
+            await connection.setRemoteDescription(s.payload);
+            if (connection === pc) flushIce();
           } else if (s.kind === "ice") {
-            // ICE може прийти раніше offer/answer: без черги кандидат
-            // губиться і дзвінок інколи не з'єднується взагалі.
-            if (pc.remoteDescription) {
-              pc.addIceCandidate(s.payload).catch(function () {});
-            } else pendingIce.push(s.payload);
+            var desc = connection.remoteDescription;
+            var fragment = s.payload?.usernameFragment;
+            if (!desc || (fragment && !desc.sdp.includes("a=ice-ufrag:" + fragment + "\r\n"))) {
+              if (pendingIce.length < 64) pendingIce.push(s.payload);
+            } else {
+              await connection.addIceCandidate(s.payload);
+            }
           }
-        });
-      }).catch(function () {})
-      .then(function () { if (mine === generation) pollInFlight = false; });
+        } catch {
+          if (connection === pc && s.kind === "offer") say(T.failed);
+        }
+      }
+    }).catch(function () {})
+      .finally(function () { if (mine === generation) pollInFlight = false; });
   }
   function startPolling() {
     pollTimer = setInterval(pollSignals, 1500);
@@ -394,6 +429,8 @@
   function endCall(notify) {
     clearTimeout(connectTimer); connectTimer = null;
     pollInFlight = false;
+    restartAt = nextSignalCheck = 0;
+    wasConnected = makingRestart = false;
     generation += 1; // застарілі async-відповіді більше не діють
     if (pollTimer) clearInterval(pollTimer);
     if (waitTimer) clearInterval(waitTimer);
@@ -485,6 +522,7 @@
                 "Media connection failed. Check your network and try again.");
             }, 35000);
           }
+          if (restartAt) return restartIce(pc);
           if (!isCaller || offered) return;
           offered = true;
           say(T.connecting);
@@ -503,6 +541,7 @@
   }
 
   function begin(isCaller, turn) {
+    caller = isCaller;
     var mine = generation;
     if (hangup) {
       hangup.hidden = false;
