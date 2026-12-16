@@ -500,7 +500,7 @@
         signalDelay = Math.min(8000, signalDelay * 2);
       });
   }
-  function media() {
+  function media(mine) {
     // Шумоподавлення, прибирання луни й автопідсилення мікрофона —
     // ideal-побажання: браузер без підтримки просто їх ігнорує.
     var constraints = {
@@ -512,17 +512,40 @@
       .catch(function (err) {
         // Браузер відхилив самі constraints — повтор зі звичайним
         // аудіо; відмову в доступі людини не повторюємо.
-        if (err && err.name === "OverconstrainedError") {
+        if (mine === generation && err && err.name === "OverconstrainedError") {
           constraints.audio = true;
           return navigator.mediaDevices.getUserMedia(constraints);
         }
         throw err;
       });
   }
+  // Cancel only the device request. Once the server join starts, its response
+  // determines room membership and normal leave controls take over.
+  var cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.id = "group-call-cancel";
+  cancelBtn.className = "btn btn-secondary";
+  cancelBtn.textContent = uk ? "Скасувати" : "Cancel";
+  cancelBtn.hidden = true;
+  leaveBtn.before(cancelBtn);
+  cancelBtn.addEventListener("click", function () {
+    if (!joining || stream) return;
+    generation += 1;
+    resetJoin();
+    say(uk ? "Вхід скасовано." : "Joining cancelled.");
+    root.querySelector('[data-group-call-mode="' + mode + '"]').focus();
+  });
+  function resetJoin() {
+    joining = false;
+    cancelBtn.hidden = true;
+    root.removeAttribute("data-joining");
+    root.querySelectorAll("[data-group-call-mode]")
+      .forEach(function (btn) { btn.disabled = false; });
+  }
   function cleanup(notify) {
+    resetJoin();
     generation += 1;
     stateSeq += 1;
-    joining = false;
     root.removeAttribute("data-connected");
     muteBtn.disabled = false;
     cameraBtn.hidden = true;
@@ -539,8 +562,6 @@
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
     stream = null;
     joined = false;
-    document.querySelectorAll("[data-group-call-mode]")
-      .forEach(function (btn) { btn.disabled = false; });
     muteBtn.hidden = true;
     leaveBtn.hidden = true;
     endBtn.hidden = true;
@@ -551,6 +572,7 @@
   function join(selectedMode) {
     if (joined || joining) return; // подвійний дотик — один потік
     joining = true;
+    root.dataset.joining = "true";
     generation += 1;
     stateSeq += 1;
     var mine = generation;
@@ -558,11 +580,18 @@
       .forEach(function (btn) { btn.disabled = true; });
     mode = selectedMode;
     say(T.starting + (mode === "video" ? T.camera : "") + "…");
-    Promise.resolve().then(media).then(function (s) {
+    cancelBtn.hidden = false;
+    cancelBtn.focus();
+    Promise.resolve().then(function () {
+      if (mine !== generation) throw new Error(T.ended);
+      return media(mine);
+    }).then(function (s) {
       if (mine !== generation) {
         s.getTracks().forEach(function (t) { t.stop(); });
         throw new Error(T.ended);
       }
+      cancelBtn.hidden = true;
+      say(uk ? "Підключення…" : "Connecting…");
       stream = s;
       var path = roomId
         ? "/group-calls/" + roomId + "/join"
@@ -572,6 +601,7 @@
     }).then(function (data) {
       if (mine !== generation) return;
       joining = false;
+      root.removeAttribute("data-joining");
       root.dataset.connected = "true";
       roomId = data.room.id;
       joined = true;

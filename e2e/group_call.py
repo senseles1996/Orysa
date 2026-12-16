@@ -46,7 +46,36 @@ def check_call(port):
         page.goto(path)
         assert page.evaluate("streams.length") == 0
         expect(page.locator("#group-call-leave")).to_be_hidden()
+        # Resolve the permission prompt only after cancelling. No server
+        # membership or second permission request may result.
+        attempts = []
+        page.on("request", lambda req: attempts.append(req.url)
+                if req.url.endswith(("/join", "/call/start", "/leave")) else None)
+        page.evaluate("""() => {
+          const devices = navigator.mediaDevices;
+          window.realMedia = devices.getUserMedia;
+          window.prompts = 0;
+          devices.getUserMedia = opts => new Promise((resolve, reject) => {
+            prompts++;
+            window.grant = async () => resolve(await realMedia(opts));
+            window.refuse = () => reject(new DOMException("constraints", "OverconstrainedError"));
+          });
+        }""")
+        page.set_viewport_size({"width": 320, "height": 568})
+        cancel = page.locator("#group-call-cancel")
+        video = page.locator('[data-group-call-mode="video"]')
+        for action in ("refuse", "grant"):
+            video.click()
+            expect(cancel).to_be_focused()
+            expect(cancel).to_be_in_viewport()
+            cancel.press("Enter")
+            expect(video).to_be_focused()
+            page.evaluate("() => window." + action + "()")
+        assert page.evaluate("prompts === 2 && streams.length === 1 && streams[0].getTracks().every(t => t.readyState === 'ended')")
+        assert not attempts
+        page.evaluate("() => { navigator.mediaDevices.getUserMedia = realMedia; streams.length = 0; }")
         page.locator('[data-group-call-mode="avatar"]').click()
+        expect(cancel).to_be_hidden()
         canvas = page.locator(".group-call-avatar canvas.poster-ready")
         canvas.wait_for(timeout=90000)
         assert page.evaluate("streams[0].getVideoTracks().length") == 0
