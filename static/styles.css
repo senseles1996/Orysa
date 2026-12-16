@@ -6467,3 +6467,34 @@ body.broadcast main.container {
   color:var(--text); background:var(--surface-2); border:0; border-radius:14px;
 }
 .gift-tile[hidden], .gift-budget[hidden], .broadcast-sheet > .gift-info:empty { display:none; }
+
+.live-directory-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.live-directory-head .live-open { margin-inline-start:auto; min-height:44px; width:auto; border-radius:24px; }
+.live-setup { overflow-wrap:anywhere; }
+.live-setup .sheet-head { margin-bottom:14px; }
+.live-setup .broadcast-icon { font-size:24px; }
+.live-setup .btn { width:100%; min-height:46px; text-align:center; }
+.live-setup input[type=text] { font-size:16px; }
+.live-grid.discover-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr)); gap:12px; }
+.live-grid .empty-state { grid-column:1/-1; }
+.live-grid .live-card:only-child { grid-column:1/-1; width:min(100%,420px); justify-self:center; }
+.discover-grid.live-grid .live-card { min-width:0; border-radius:20px; box-shadow:0 8px 26px #10082120; }
+:root .discover-grid.live-grid .live-card .person-photo { border-radius:20px; box-shadow:none; }
+.live-grid .live-card .person-overlay { padding:36px 12px 14px; background:linear-gradient(transparent,#0e071ec4 50%,#0b0718ed); }
+.live-grid .person-overlay .author-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; }
+.live-grid .person-overlay .person-sub { color:#efe8ff; }
+.live-chat-count {
+  position:absolute; top:9px; right:9px; display:flex; gap:5px; align-items:center;
+  font-size:12px; color:white; padding:4px 8px; border-radius:16px; background:#0e071ebd; font-weight:650;
+}
+.live-chat-count::before {
+  content:""; width:10px; height:8px; border:1.5px solid currentColor; border-radius:6px 6px 6px 1px;
+}
+@media (max-width:620px) {
+  .live-grid.discover-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+  .live-grid .live-card:not(:only-child) .person-photo { aspect-ratio:3/4; }
+  .live-grid .live-card:not(:only-child) .author-name { font-size:.92rem; }
+  .live-grid .live-card:only-child .author-name { font-size:1.3rem; }
+}
+.live-grid .live-card .person-photo canvas.poster-ready { scale:1.24; transform-origin:50% 0; }
+.live-grid .live-card .person-photo .live-badge { box-shadow:none; }
