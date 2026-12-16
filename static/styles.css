@@ -840,7 +840,7 @@ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){display:flex;
 }
 .call-card #call-hangup { background: #ad234b; color: white; }
 .call-card #call-local {
-  position: absolute; bottom: 8px; right: 8px; width: min(30%, 110px);
+  position: absolute; z-index: 2; bottom: 8px; right: 8px; width: min(30%, 110px);
   max-height: 40%; object-fit: cover; transform: scaleX(-1);
 }
 .call-card #call-remote { max-height: 48svh; object-fit: contain; }
@@ -6503,3 +6503,19 @@ body.broadcast main.container {
 .group-end-sheet h2 { margin:6px 0 16px; font-size:1.12rem; text-align:center; }
 .group-end-sheet .btn { width:100%; min-height:48px; white-space:normal; border-radius:20px; }
 .group-end-sheet .btn.btn-danger { margin-top:10px; background:#ae1644; color:#fff; }
+
+.call-card .call-actions .call-device, .call-card .call-actions #call-hangup {
+  flex:1 1 0; min-width:0; min-height:54px; flex-direction:column; gap:3px;
+  font-size:.81rem; padding:6px 2px; overflow-wrap:anywhere; border-radius:18px;
+}
+.call-card #call-hangup svg, .call-card .call-device svg { width:20px; height:20px; }
+.call-card .call-actions .call-device:is([data-state=paused],[data-state=lost]) {
+  background:#4d294b; color:#fff; box-shadow:none;
+}
+.call-device:is([data-state=paused],[data-state=lost]) svg { opacity:.65; }
+.call-device:is([data-state=paused],[data-state=lost])::after {
+  content:""; position:absolute; top:15px; left:calc(50% - 13px); width:26px;
+  height:2px; transform:rotate(45deg); background:currentColor; box-shadow:0 1px #4d294b;
+}
+.call-card .call-actions .call-device { position:relative; }
+.call-card[data-busy] .call-actions + .muted { display:none; }
