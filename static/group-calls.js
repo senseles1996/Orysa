@@ -24,10 +24,12 @@
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
   var stream = null, mode = "audio", me = null;
   var turn = null;
-  var peers = {}, tiles = {}, stateTimer = null, signalTimer = null;
-  var joined = false, joining = false, applyingRemote = {};
-  var pendingIce = {}, generation = 0, stateSeq = 0;
-  var disconnectTimers = {};
+  var peers = Object.create(null), tiles = Object.create(null), stateTimer = null, signalTimer = null;
+  var joined = false, joining = false;
+  var members = new Map(), deferredSignals = [];
+  var negotiation = new WeakMap();
+  var pendingIce = Object.create(null), generation = 0, stateSeq = 0;
+  var disconnectTimers = Object.create(null);
   var qualityTimer = null;
   var stateDelay = 2500, signalDelay = 1200;
   // uk — українська; інші мови — чесний англійський fallback.
@@ -88,14 +90,15 @@
     });
   }
   function getJson(path) {
-    return fetch(path, { headers: { "Accept": "application/json" } })
+    var request = new AbortController();
+    var timer = setTimeout(function () { request.abort(); }, 8000);
+    return fetch(path, { headers: { "Accept": "application/json" },
+                         signal: request.signal, cache: "no-store" })
       .then(function (r) {
-        return r.json().catch(function () { return {}; })
-          .then(function (data) {
-            if (!r.ok) throw new Error(data.error || T.error);
-            return data;
-          });
-      });
+        if (!r.ok) return r.json().catch(function () { return {}; })
+          .then(function (data) { throw new Error(data.error || T.error); });
+        return r.json();
+      }).finally(function () { clearTimeout(timer); });
   }
   function signal(toId, kind, payload) {
     return api("/group-calls/" + roomId + "/signal",
@@ -192,8 +195,9 @@
     clearTimeout(disconnectTimers[username]);
     delete disconnectTimers[username];
     window.orysaCallStats?.reset(tiles[username]?.querySelector(".group-call-quality"));
-    if (peers[username]) peers[username].close();
+    var previous = peers[username];
     delete peers[username];
+    if (previous) previous.close();
     delete pendingIce[username];
     removeTile(username);
   }
@@ -253,9 +257,11 @@
     var pc = peerFor(person);
     if (pc.signalingState !== "stable") return;
     pc.createOffer()
-      .then(function (offer) { return pc.setLocalDescription(offer); })
+      .then(function (offer) {
+        if (peers[person.username] === pc) return pc.setLocalDescription(offer);
+      })
       .then(function () {
-        return signal(person.id, "offer", pc.localDescription.toJSON());
+        if (peers[person.username] === pc) signal(person.id, "offer", pc.localDescription.toJSON());
       }).catch(function () {});
   }
   function showParticipant(tile, person) {
@@ -397,9 +403,9 @@
       return;
     }
     me = state.me;
-    var seen = {};
+    members = new Map();
     state.participants.forEach(function (person) {
-      seen[person.username] = true;
+      members.set(person.username, person.id);
       var tile = tileFor(person);
       var labels = { audio: T.audio, video: T.video, avatar: T.avatar };
       var label = tile.querySelector(".muted");
@@ -455,8 +461,11 @@
       }
     });
     Object.keys(tiles).forEach(function (username) {
-      if (!seen[username]) closePeer(username);
+      if (!members.has(username)) closePeer(username);
     });
+    // A new participant's signals can arrive before the next roster poll.
+    // Resolve them once against that roster, never create a peer from a signal.
+    deferredSignals.splice(0).forEach(queueSignal);
     var mine = state.participants.filter(function (p) {
       return p.username === me;
     })[0];
@@ -507,47 +516,47 @@
       pollSignals().then(function () { if (current === generation) scheduleSignals(); });
     }, signalDelay);
   }
+  function queueSignal(s) {
+    var pc = peers[s.from];
+    if (!pc || members.get(s.from) !== s.from_id || s.group_call_id !== roomId) return;
+    // Serialize descriptions and candidates for this connection only.
+    var previous = negotiation.get(pc) || Promise.resolve();
+    negotiation.set(pc, previous.then(async function () {
+      if (peers[s.from] !== pc) return;
+      if (s.kind === "offer") {
+        await pc.setRemoteDescription(s.payload);
+        if (peers[s.from] !== pc) return;
+        flushIce(s.from);
+        var answer = await pc.createAnswer();
+        if (peers[s.from] !== pc) return;
+        await pc.setLocalDescription(answer);
+        if (peers[s.from] === pc) signal(s.from_id, "answer", pc.localDescription.toJSON());
+      } else if (s.kind === "answer" && pc.signalingState === "have-local-offer") {
+        await pc.setRemoteDescription(s.payload);
+        if (peers[s.from] === pc) flushIce(s.from);
+      } else if (s.kind === "ice") {
+        if (pc.remoteDescription) await pc.addIceCandidate(s.payload);
+        else {
+          var early = pendingIce[s.from] || (pendingIce[s.from] = []);
+          if (early.length < 64) early.push(s.payload);
+        }
+      }
+    }).catch(function () {}));
+  }
   function pollSignals() {
     if (!roomId || !joined) return Promise.resolve();
     var mine = generation;
     return getJson("/group-calls/" + roomId + "/signal")
       .then(function (data) {
-        signalDelay = 1200;
         if (mine !== generation || !joined) return;
+        signalDelay = 1200;
         (data.signals || []).forEach(function (s) {
-          var person = { id: s.from_id, username: s.from,
-                         name: s.from, mode: "audio" };
-          var pc = peerFor(person);
-          if (s.kind === "offer") {
-            pc.setRemoteDescription(s.payload)
-              .then(function () { flushIce(s.from); return pc.createAnswer(); })
-              .then(function (answer) {
-                return pc.setLocalDescription(answer);
-              })
-              .then(function () {
-                return signal(s.from_id, "answer",
-                              pc.localDescription.toJSON());
-              }).catch(function () {});
-          } else if (s.kind === "answer") {
-            if (!applyingRemote[s.from]) {
-              applyingRemote[s.from] = true;
-              pc.setRemoteDescription(s.payload)
-                .then(function () { flushIce(s.from); })
-                .catch(function () {})
-                .then(function () { delete applyingRemote[s.from]; });
-            }
-          } else if (s.kind === "ice") {
-            // ICE раніше offer/answer не губиться, а чекає в черзі.
-            if (pc.remoteDescription) {
-              pc.addIceCandidate(s.payload).catch(function () {});
-            } else {
-              (pendingIce[s.from] = pendingIce[s.from] || [])
-                .push(s.payload);
-            }
-          }
+          if (s.group_call_id !== roomId || s.from === me) return;
+          if (members.has(s.from) && peers[s.from]) queueSignal(s);
+          else if (deferredSignals.length < 100) deferredSignals.push(s);
         });
       }).catch(function () {
-        signalDelay = Math.min(8000, signalDelay * 2);
+        if (mine === generation) signalDelay = Math.min(8000, signalDelay * 2);
       });
   }
   function media(mine) {
@@ -601,6 +610,9 @@
     generation += 1;
     stateSeq += 1;
     root.removeAttribute("data-connected");
+    members.clear();
+    deferredSignals = [];
+    stateDelay = 2500; signalDelay = 1200;
     restoring = {};
     muteBtn.disabled = false;
     cameraBtn.hidden = true;
@@ -684,8 +696,7 @@
       if (!joined) return;
       startQuality();
       scheduleState();
-      scheduleSignals();
-      pollSignals();
+      pollSignals().then(function () { if (mine === generation) scheduleSignals(); });
     }).catch(function (err) {
       if (mine !== generation) return;
       cleanup(joined);

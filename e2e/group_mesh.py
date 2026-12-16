@@ -1,0 +1,106 @@
+"""Three audio participants, a departure and a deliberately delayed signal."""
+import json
+import os
+from pathlib import Path
+from shutil import which
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+from chat_flow import register, social_app
+
+
+def check(port):
+    base = f"http://127.0.0.1:{port}"
+    users = [register(port, "mesh_" + name) for name in ("one", "two", "three")]
+    owner = users[0]
+    owner.post_json("/groups", {"name": "Музика", "slug": "music"})
+    for user in users[1:]:
+        user.post_json("/groups/music/join", {})
+    status, _, body = owner.post_json("/groups/music/channels", {"name": "Зустріч", "kind": "chat"})
+    assert status == 201
+    path = base + "/groups/music/channels/" + str(json.loads(body)["id"]) + "/call"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=which("google-chrome") if os.getenv("GITHUB_ACTIONS") else which("chromium"),
+            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+                  "--autoplay-policy=no-user-gesture-required"])
+        errors, pages = [], []
+        for user in users:
+            page = browser.new_page(locale="uk-UA", viewport={"width": 360, "height": 760},
+                                    service_workers="block", reduced_motion="reduce")
+            pages.append(page)
+            page.context.add_cookies([{"name": k, "value": v, "url": base}
+                                      for k, v in user.cookies.items()])
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.add_init_script("""
+              window.allPeers = [];
+              window.current = () => allPeers.filter(pc => pc.signalingState !== 'closed');
+              window.RTCPeerConnection = class extends RTCPeerConnection {
+                constructor() { super({iceServers:[]}); allPeers.push(this); }
+              };
+              window.received = async pc => Array.from((await pc.getStats()).values())
+                .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
+                .reduce((sum,s) => sum + s.bytesReceived, 0);
+              const realFetch = window.fetch;
+              window.fetch = async (url, opts) => {
+                const response = await realFetch(url, opts);
+                if (typeof url !== 'string' || opts?.method === 'POST') return response;
+                if (url.endsWith('/signal') && window.late) {
+                  const data = await response.json();
+                  data.signals.push(late);
+                  window.late = null;
+                  return new Response(JSON.stringify(data));
+                }
+                if (/^\\/group-calls\\/\\d+$/.test(url)) {
+                  const room = await response.clone().json();
+                  window.polls = (window.polls || 0) + 1;
+                  const departing = room.participants?.find(p => p.username === 'mesh_three');
+                  if (departing) window.stale = {group_call_id:room.id, from:departing.username,
+                    from_id:departing.id, kind:'ice', payload:{candidate:''}};
+                }
+                return response;
+              };
+            """)
+            page.goto(path)
+            page.locator('[data-group-call-mode="audio"]').click()
+            expect(page.locator("#group-call-leave")).to_be_visible(timeout=15000)
+
+        strict = os.getenv("ORYSA_REQUIRE_RTP") == "1"
+        for page in pages:
+            page.wait_for_function("""() => current().length === 2 && current().every(pc =>
+                pc.currentRemoteDescription && pc.currentLocalDescription)""", timeout=25000)
+            expect(page.locator(".group-call-tile")).to_have_count(3)
+            if strict:
+                page.wait_for_function("""async () => (await Promise.all(current().map(received)))
+                    .every(n => n > 0)""", timeout=20000)
+        first, second, third = pages
+        first.wait_for_function("() => !!window.stale")
+        third.locator("#group-call-leave").click()
+        third.wait_for_function("() => current().length === 0")
+        for page in (first, second):
+            expect(page.locator(".group-call-tile")).to_have_count(2, timeout=10000)
+            assert page.evaluate("current().length === 1")
+            page.evaluate("window.survivor = current()[0]")
+        first.evaluate("window.late = stale")
+        first.wait_for_function("() => late === null")
+        first.wait_for_function("n => polls > n", arg=first.evaluate("polls"))
+        for page in (first, second):
+            assert page.evaluate("allPeers.length === 2 && current()[0] === survivor")
+            if strict:
+                before = page.evaluate("received(survivor)")
+                page.wait_for_function("async n => await received(survivor) > n", arg=before)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()
