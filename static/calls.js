@@ -87,38 +87,11 @@
         });
     });
   }
-  // Only the latest local description can still be useful. A failed upload
-  // must not block polling for a remote hangup or an answer already in flight.
-  var outgoingDescription = null;
-  function stopDescription() {
-    var old = outgoingDescription;
-    outgoingDescription = null;
-    if (!old) return;
-    clearTimeout(old.retry);
-    old.request.abort();
-  }
   function signal(kind, payload) {
     var path = "/calls/" + callId + "/signal";
     var body = {kind: kind, payload: payload};
-    if (kind === "ice") return api(path, body).catch(function () {});
-    stopDescription();
-    var job = outgoingDescription = {attempt: 0};
-    function send() {
-      if (outgoingDescription !== job) return;
-      var request = job.request = new AbortController();
-      var deadline = setTimeout(function () { request.abort(); }, 4000);
-      api(path, body, request.signal).then(function () {
-        if (outgoingDescription === job) outgoingDescription = null;
-      }).catch(function (error) {
-        if (outgoingDescription !== job) return;
-        if (job.attempt < 2 && (!error.status || [408, 500, 502, 503, 504].includes(error.status))) {
-          job.retry = setTimeout(send, job.attempt++ ? 1500 : 500);
-        } else {
-          outgoingDescription = null;
-        }
-      }).finally(function () { clearTimeout(deadline); });
-    }
-    send();
+    if (kind === "ice" || !window.orysaCallDescriptions) return api(path, body).catch(function () {});
+    window.orysaCallDescriptions.start(pc, api, path, body);
   }
   function setBusy(value) {
     busy = value;
@@ -443,7 +416,7 @@
           } else if (s.kind === "answer" && connection.signalingState === "have-local-offer") {
             await connection.setRemoteDescription(s.payload);
             if (connection === pc) {
-              stopDescription();
+              window.orysaCallDescriptions?.stop(pc);
               flushIce();
             }
           } else if (s.kind === "ice") {
@@ -467,7 +440,7 @@
     pollSignals();
   }
   function endCall(notify) {
-    stopDescription();
+    window.orysaCallDescriptions?.stop(pc);
     lastRemoteOffer = null;
     clearTimeout(connectTimer); connectTimer = null;
     pollInFlight = false;

@@ -41,8 +41,26 @@ def check(port, *, relay=False):
               window.received = async pc => Array.from((await pc.getStats()).values())
                 .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
                 .reduce((sum,s) => sum + s.bytesReceived, 0);
+              window.attempts = new Map();
+              window.negotiating = true;
               const realFetch = window.fetch;
               window.fetch = async (url, opts) => {
+                if (window.negotiating && opts?.method === 'POST' && url.endsWith('/signal')) {
+                  const {to_id, kind, payload} = JSON.parse(opts.body);
+                  if (kind === 'offer' || kind === 'answer') {
+                    const key = to_id + ':' + kind;
+                    const sent = attempts.get(key) || [];
+                    attempts.set(key, sent);
+                    sent.push(payload.sdp);
+                    // Each of the three links loses both directions independently.
+                    if (sent.length === 1) {
+                      if (kind === 'answer') throw new TypeError('offline');
+                      return new Response('{}', {status:503});
+                    }
+                    // A repeated offer should not trigger another answer.
+                    if (kind === 'offer' && sent.length === 2) await realFetch(url, opts);
+                  }
+                }
                 const response = await realFetch(url, opts);
                 if (typeof url !== 'string' || opts?.method === 'POST') return response;
                 if (url.endsWith('/signal') && window.late) {
@@ -75,6 +93,12 @@ def check(port, *, relay=False):
                     .every(n => n > 0)""", timeout=20000)
             if relay:
                 assert_relay(page, 2)
+        for page in pages:
+            assert page.evaluate("""() => {
+              window.negotiating = false;
+              return attempts.size === 2 && Array.from(attempts.values()).every(sent =>
+                sent.length === 2 && sent[0] === sent[1]);
+            }"""), "Expected one retry per peer and no duplicated answers"
         first, second, third = pages
         # Only the last participant reports one failed link. Keep the other
         # link and both remote browsers' connection state untouched.

@@ -6227,6 +6227,43 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   window.orysaCallStats = {update, reset};
 })();
 
+// One outstanding SDP upload per peer, independent of signalling polls and
+// of any other participants. New negotiations supersede old retries.
+window.orysaCallDescriptions = (() => {
+  const pending = new WeakMap();
+  function stop(pc) {
+    const job = pending.get(pc);
+    if (!job) return;
+    pending.delete(pc);
+    clearTimeout(job.retry);
+    job.request.abort();
+  }
+  function start(pc, api, path, body) {
+    stop(pc);
+    const job = {attempt: 0};
+    pending.set(pc, job);
+    async function send() {
+      if (pending.get(pc) !== job) return;
+      const request = job.request = new AbortController();
+      const deadline = setTimeout(() => request.abort(), 4000);
+      try {
+        await api(path, body, request.signal);
+      } catch (error) {
+        if (pending.get(pc) !== job) return;
+        if (job.attempt < 2 && (!error.status || [408, 500, 502, 503, 504].includes(error.status))) {
+          job.retry = setTimeout(send, job.attempt++ ? 1500 : 500);
+          return;
+        }
+      } finally {
+        clearTimeout(deadline);
+      }
+      if (pending.get(pc) === job) pending.delete(pc);
+    }
+    send();
+  }
+  return {start, stop};
+})();
+
 // Relay credentials come only from the successful call admission response.
 // Never persist them or reuse them on a subsequent call.
 window.orysaCallPeer = function (turn) {
