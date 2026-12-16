@@ -9,9 +9,10 @@ import threading
 from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
+from relay_peer import install_peer, assert_relay
 
 
-def check(port):
+def check(port, *, relay=False):
     base = f"http://127.0.0.1:{port}"
     users = [register(port, "mesh_" + name) for name in ("one", "two", "three")]
     owner = users[0]
@@ -34,12 +35,9 @@ def check(port):
             page.context.add_cookies([{"name": k, "value": v, "url": base}
                                       for k, v in user.cookies.items()])
             page.on("pageerror", lambda e: errors.append(str(e)))
+            install_peer(page, relay)
             page.add_init_script("""
-              window.allPeers = [];
               window.current = () => allPeers.filter(pc => pc.signalingState !== 'closed');
-              window.RTCPeerConnection = class extends RTCPeerConnection {
-                constructor() { super({iceServers:[]}); allPeers.push(this); }
-              };
               window.received = async pc => Array.from((await pc.getStats()).values())
                 .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
                 .reduce((sum,s) => sum + s.bytesReceived, 0);
@@ -67,7 +65,7 @@ def check(port):
             page.locator('[data-group-call-mode="audio"]').click()
             expect(page.locator("#group-call-leave")).to_be_visible(timeout=15000)
 
-        strict = os.getenv("ORYSA_REQUIRE_RTP") == "1"
+        strict = relay or os.getenv("ORYSA_REQUIRE_RTP") == "1"
         for page in pages:
             page.wait_for_function("""() => current().length === 2 && current().every(pc =>
                 pc.currentRemoteDescription && pc.currentLocalDescription)""", timeout=25000)
@@ -75,6 +73,8 @@ def check(port):
             if strict:
                 page.wait_for_function("""async () => (await Promise.all(current().map(received)))
                     .every(n => n > 0)""", timeout=20000)
+            if relay:
+                assert_relay(page, 2)
         first, second, third = pages
         first.wait_for_function("() => !!window.stale")
         third.locator("#group-call-leave").click()
@@ -91,6 +91,8 @@ def check(port):
             if strict:
                 before = page.evaluate("received(survivor)")
                 page.wait_for_function("async n => await received(survivor) > n", arg=before)
+            if relay:
+                assert_relay(page, 1)
         assert not errors, errors
         browser.close()
 

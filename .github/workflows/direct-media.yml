@@ -2,10 +2,17 @@ name: Call media
 on:
   pull_request:
     paths:
+      - static/app.js
       - static/calls.js
       - static/group-calls.js
       - e2e/group_mesh.py
       - e2e/direct_pair.py
+      - e2e/relay_peer.py
+      - e2e/turn_media.py
+      - e2e/run_turn_media.sh
+      - e2e/turn.Dockerfile*
+      - turn_server.py
+      - providers.py
       - .github/workflows/direct-media.yml
 permissions:
   contents: read
@@ -31,3 +38,16 @@ jobs:
         env:
           ORYSA_REQUIRE_RTP: '1'
         run: python e2e/group_mesh.py
+
+  coturn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify relay-only audio over a private coturn network
+        run: sh e2e/run_turn_media.sh

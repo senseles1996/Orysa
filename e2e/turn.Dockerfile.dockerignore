@@ -1,0 +1,8 @@
+**
+!/*.py
+!README.md
+!static/**
+!assets-b64/**
+!scripts/decode_assets.py
+!tests/test_app.py
+!e2e/*.py
