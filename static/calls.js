@@ -211,6 +211,30 @@
     button.append(icon, label);
     hangup.before(button);
     var sender, paused, pending, replacement;
+    var preview = video && document.getElementById("call-local");
+
+    // The phone may suspend the video element independently of the sender.
+    // Resume playback only. Never request hardware or change track.enabled here.
+    function syncPreview() {
+      if (!preview) return;
+      var track = sender && sender.track;
+      var active = !!track && track.readyState === "live" && track.enabled && !paused && !pending;
+      card.toggleAttribute("data-local-video", active);
+      if (!active) {
+        preview.srcObject = null;
+        return;
+      }
+      if (document.hidden) return;
+      // Rebind the replaced camera even when the outgoing stream kept its ID.
+      if (preview.srcObject?.getVideoTracks()[0] !== track) {
+        preview.muted = true;
+        preview.srcObject = new MediaStream([track]);
+      }
+      if (preview.paused) preview.play().catch(function () {
+        // A pause or hangup can cancel play before the first frame arrives.
+      });
+    }
+    if (preview) document.addEventListener("visibilitychange", syncPreview);
 
     function update() {
       if (!sender) return;
@@ -220,9 +244,12 @@
       label.textContent = pending ? "…" : lost ? (uk ? "Повторити" : "Retry") : names.name;
       button.setAttribute("aria-label", pending ? (uk ? "Підключення" : "Connecting") :
         lost ? names.reconnect : paused ? names.resume : names.pause);
-      if (video) card.toggleAttribute("data-local-video", !lost && !paused && !pending);
+      syncPreview();
     }
     function watch(track) {
+      if (preview) track.addEventListener("unmute", function () {
+        if (sender && sender.track === track) syncPreview();
+      });
       track.addEventListener("ended", function () {
         if (sender && sender.track === track) {
           update();
@@ -609,11 +636,6 @@
         return;
       }
       stream = s;
-      var local = document.getElementById("call-local");
-      if (local && mode === "video") {
-        local.srcObject = s;
-        card.setAttribute("data-local-video", "");
-      }
       peer(turn);
       if (hangup) hangup.hidden = false;
       startPolling();

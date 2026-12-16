@@ -84,17 +84,40 @@ def check(port):
         camera.click()
         expect(camera).to_have_accessible_name("Відновити відео")
         assert page.evaluate("streams[1].getAudioTracks().length === 0 && streams[0].getTracks().every(t => !t.enabled)")
+        # Returning from the background must respect both manual pauses.
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(local).to_be_hidden()
+        assert local.evaluate("el => !el.srcObject")
         camera.click()
         expect(local).to_be_visible()
         assert page.evaluate("streams[0].getVideoTracks()[0].enabled && !streams[0].getAudioTracks()[0].enabled")
-        assert local.evaluate("""async el => {
-          await new Promise(resolve => {
-            const timer = setTimeout(() => resolve(), 4000);
-            el.requestVideoFrameCallback(() => { clearTimeout(timer); resolve(); });
+        assert local.evaluate("""el => el.muted && el.srcObject.getTracks().length === 1 &&
+            el.srcObject.getVideoTracks()[0] === streams[1].getVideoTracks()[0]""")
+        visible_frame = """el => {
+          return new Promise(resolve => {
+            const timer = setTimeout(() => resolve(false), 4000);
+            el.requestVideoFrameCallback(() => {
+              clearTimeout(timer);
+              const r = el.getBoundingClientRect();
+              resolve(!el.paused && el.videoWidth > 0 &&
+                document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === el);
+            });
           });
-          const r = el.getBoundingClientRect();
-          return !el.paused && el.videoWidth > 0 && document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === el;
+        }"""
+        assert local.evaluate(visible_frame), "No visible camera frame after camera replacement"
+        # Simulate browser suspension, independently of the camera toggle.
+        local.evaluate("""el => {
+          el.pause();
+          document.dispatchEvent(new Event('visibilitychange'));
         }""")
+        assert page.evaluate("streams.length === 2 && !streams[0].getAudioTracks()[0].enabled")
+        assert local.evaluate(visible_frame), "No visible camera frame after foreground recovery"
+        local.evaluate("""el => {
+          el.pause();
+          el.srcObject.getVideoTracks()[0].dispatchEvent(new Event("unmute"));
+        }""")
+        assert local.evaluate(visible_frame), "No visible camera frame after track resumed"
+        assert page.evaluate("streams.length === 2 && !streams[0].getAudioTracks()[0].enabled")
         page.evaluate("disconnect('audio')")
         mic.click()
         expect(mic).to_have_accessible_name("Увімкнути мікрофон")
@@ -103,6 +126,7 @@ def check(port):
         assert page.evaluate("streams[0].getAudioTracks()[0].enabled")
         page.evaluate("window.dispatchEvent(new Event('pagehide'))")
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         assert local.evaluate("el => !el.srcObject")
         expect(video).to_be_enabled()
         expect(mic).to_be_hidden()
