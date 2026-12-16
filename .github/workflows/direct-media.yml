@@ -6,6 +6,7 @@ on:
       - static/calls.js
       - static/group-calls.js
       - e2e/group_mesh.py
+      - e2e/direct_call.py
       - e2e/direct_pair.py
       - e2e/relay_peer.py
       - e2e/turn_media.py
@@ -21,15 +22,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install playwright==1.55.0
       - run: google-chrome --version
       - run: python scripts/decode_assets.py
+      - name: Check call controls and TURN transport labels
+        run: python e2e/direct_call.py
       - name: Check inbound audio in both directions across ICE restarts
         env:
           ORYSA_REQUIRE_RTP: '1'
@@ -49,5 +52,5 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Verify relay-only audio over a private coturn network
+      - name: Verify relay-only audio over TCP and UDP on an isolated coturn network
         run: sh e2e/run_turn_media.sh

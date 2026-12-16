@@ -6162,6 +6162,10 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     const types = pair ? [pair.localCandidateId, pair.remoteCandidateId]
       .map(id => report.get(id)?.candidateType) : [];
     const relay = types.includes("relay");
+    // Candidate protocol describes the peer-facing leg. Only relayProtocol
+    // identifies this browser's transport to its own TURN server.
+    const transport = types[0] === "relay" ? report.get(pair.localCandidateId)?.relayProtocol : null;
+    const relayProtocol = ["udp","tcp","tls"].includes(transport) ? transport.toUpperCase() : null;
     const direct = types.length && types.every(t => ["host","srflx","prflx"].includes(t));
     const rtt = Number.isFinite(pair?.currentRoundTripTime) ? Math.round(pair.currentRoundTripTime * 1000) : null;
     const counters = new Map();
@@ -6185,7 +6189,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       }
     });
     const loss = received + lost ? 100 * lost / (received + lost) : null;
-    return {relay, direct, rtt, loss, sentAudio, receivedAudio, counters};
+    return {relay, relayProtocol, direct, rtt, loss, sentAudio, receivedAudio, counters};
   }
   async function update(panel, pc, labels) {
     if (!panel || !pc) return;
@@ -6202,7 +6206,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       const uk = document.documentElement.lang === "uk";
       const {relay, direct, rtt, loss, sentAudio, receivedAudio} = stats;
       const route = relay ? "TURN" : direct ? (uk ? "Напряму" : "Direct") : (uk ? "З’єднання" : "Connection");
-      const parts = [route];
+      const parts = [stats.relayProtocol ? route + " · " + stats.relayProtocol : route];
       if (rtt !== null) parts.push(rtt + labels.qMs);
       if (loss !== null) {
         parts.push((rtt >= 300 || loss >= 5) ? labels.qPoor :
