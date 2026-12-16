@@ -252,8 +252,10 @@ async function guarded(button, fn) {
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("submit", (event) => {
   const form = event.target.closest(".comment-form");
   if (!form || event.defaultPrevented || form.action?.includes("/live/") || form.classList?.contains("message-form") || form.classList?.contains("voice-form") || !window.fetch) return;
-  event.preventDefault();
   const input = form.querySelector('input[name="body"]');
+  // Group membership forms use comment-form styling but submit a username.
+  if (!input) return;
+  event.preventDefault();
   const button = form.querySelector('button[type="submit"]');
   const body = (input.value || "").trim();
   if (!body || form.dataset.busy) return;
@@ -7255,6 +7257,53 @@ window.orysaCallPeer = function (turn) {
   const profile = document.querySelector("#world-room .profile-actions");
   if (profile?.querySelector('a[href^="/messages/"]')) profile.querySelector('a[href^="/calls/"]')?.remove();
   const head = document.querySelector(".conversation-head");
+  function setupChatLayout(field, back) {
+    // Mobile keyboards can shrink only the visual viewport. Ignore pinch zoom
+    // and keyboards belonging to a search sheet or another control.
+    const viewport = window.visualViewport;
+    if (viewport) {
+      const main = field.closest("main");
+      function positionComposer() {
+        const editing = field.form.contains(document.activeElement) && viewport.scale === 1;
+        const inset = editing ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
+        main.style.setProperty("--chat-inset", Math.ceil(inset) + "px");
+      }
+      viewport.addEventListener("resize", positionComposer);
+      viewport.addEventListener("scroll", positionComposer);
+      field.form.addEventListener("focusin", positionComposer);
+      field.form.addEventListener("focusout", event => {
+        if (!field.form.contains(event.relatedTarget)) positionComposer();
+      });
+    }
+    back.setAttribute("aria-label", back.textContent.trim());
+    back.className = "chat-icon chat-back";
+    back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>';
+    const wrapper = back.parentElement;
+    head.prepend(back);
+    wrapper.remove();
+  }
+  const groupInput = document.querySelector('.message-form[action^="/chats/"] input[name=body]');
+  if (head && groupInput && window.HTMLDialogElement?.prototype.showModal) {
+    const back = head.previousElementSibling?.querySelector('a[href="/messages"]');
+    const members = head.querySelector(".muted");
+    if (!back || !members) return;
+    document.body.classList.add("group-chat");
+    setupChatLayout(groupInput, back);
+    const options = panel(uk ? "Учасники групи" : "Group members", "chat-more");
+    options.trigger.textContent = "•••";
+    head.append(options.trigger);
+    options.dialog.classList.add("group-options");
+    options.dialog.append(members);
+    for (const action of document.querySelectorAll('main > form[action$="/members"], main > form[action$="/leave"]')) {
+      options.dialog.append(action);
+    }
+    if (!location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
+      window.addEventListener("pageshow", () => {
+        groupInput.form.scrollIntoView({block:"end", behavior:"instant"});
+      }, {once:true});
+    }
+    return;
+  }
   const box = document.querySelector(".conversation[data-poll-user]");
   if (!head || !box || !document.querySelector(".voice-form")) return;
   const call = document.createElement("a");
@@ -7270,29 +7319,7 @@ window.orysaCallPeer = function (turn) {
   const block = head.querySelector('a[href$="#block"]');
   if (!window.HTMLDialogElement || !reply || !back || !voice || !search) return;
   document.body.classList.add("direct-chat");
-  // Mobile keyboards can shrink only the visual viewport. Ignore pinch zoom
-  // and keyboards belonging to a search sheet or another control.
-  const viewport = window.visualViewport;
-  if (viewport) {
-    const main = reply.closest("main");
-    function positionComposer() {
-      const editing = reply.form.contains(document.activeElement) && viewport.scale === 1;
-      const inset = editing ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
-      main.style.setProperty("--chat-inset", Math.ceil(inset) + "px");
-    }
-    viewport.addEventListener("resize", positionComposer);
-    viewport.addEventListener("scroll", positionComposer);
-    reply.form.addEventListener("focusin", positionComposer);
-    reply.form.addEventListener("focusout", event => {
-      if (!reply.form.contains(event.relatedTarget)) positionComposer();
-    });
-  }
-  back.setAttribute("aria-label", back.textContent.trim());
-  back.className = "chat-icon chat-back";
-  back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>';
-  const wrapper = back.parentElement;
-  head.prepend(back);
-  wrapper.remove();
+  setupChatLayout(reply, back);
   const more = panel(uk ? "Дії в чаті" : "Chat options", "chat-more");
   more.trigger.textContent = "•••";
   head.append(more.trigger);
@@ -7333,16 +7360,19 @@ window.orysaCallPeer = function (turn) {
     voice.reset();
     showAudio();
   });
-  const send = reply.form.querySelector("button[type=submit]");
-  send.setAttribute("aria-label", send.textContent.trim());
-  send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>';
-
+  setupChatSendButton(reply.form.querySelector("button[type=submit]"));
 })();
 
-/* Direct messages. A filtered or historical page must keep its original rows. */
+function setupChatSendButton(send) {
+  send.setAttribute("aria-label", send.textContent.trim());
+  send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>';
+}
+
+/* Shared delivery and draft protection. Only direct chats have a polling API. */
 (function () {
-  const form = document.querySelector('.message-form[action^="/messages/"]');
-  const box = document.querySelector(".conversation[data-poll-user]");
+  const group = document.querySelector('.message-form[action^="/chats/"][action$="/messages"]');
+  const form = group || document.querySelector('.message-form[action^="/messages/"]');
+  const box = document.querySelector(group ? ".conversation" : ".conversation[data-poll-user]");
   if (!form || !box || !window.fetch) return;
   const input = form.querySelector('input[name="body"]');
   const send = form.querySelector('button[type="submit"]');
@@ -7357,7 +7387,7 @@ window.orysaCallPeer = function (turn) {
     details.append(toggle, actions);
   }
   const params = new URLSearchParams(location.search);
-  const live = !params.get("q") && !params.get("before");
+  const live = !group && !params.get("q") && !params.get("before");
   const path = form.getAttribute("action");
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const reply = form.elements.reply_to;
@@ -7384,9 +7414,9 @@ window.orysaCallPeer = function (turn) {
   }
   try {
     if (account && !input.value) {
-      input.value = (reply.value && sessionStorage.getItem(draftKey + reply.value)) ||
+      input.value = (reply?.value && sessionStorage.getItem(draftKey + reply.value)) ||
         sessionStorage.getItem(draftKey) || "";
-      if (reply.value && input.value) {
+      if (reply?.value && input.value) {
         sessionStorage.setItem(draftKey, input.value);
         sessionStorage.removeItem(draftKey + reply.value);
       }
@@ -7411,6 +7441,7 @@ window.orysaCallPeer = function (turn) {
       status.textContent = reachable ? "" : offline;
     }
     saveDraft();
+    if (group) return;
     const now = Date.now();
     if (!input.value.trim() || now - lastTyping < 4000) return;
     lastTyping = now;
@@ -7421,6 +7452,26 @@ window.orysaCallPeer = function (turn) {
   status.className = "chat-status";
   if (uncertain) status.textContent = T.chatUnconfirmed;
   status.setAttribute("role", "status");
+  const offline = document.documentElement.lang === "uk"
+    ? "Немає мережі. Текст залишився в чаті." : "Offline. Your text is still here.";
+  const recovering = document.documentElement.lang === "uk"
+    ? "Відновлюємо зв’язок…" : "Reconnecting…";
+  form.addEventListener("submit", submitMessage);
+  if (group) {
+    group.classList.add("group-composer");
+    setupChatSendButton(send);
+    group.prepend(status);
+    function syncConnection(event) {
+      reachable = event.type === "orysa:reachable" || navigator.onLine;
+      if (!reachable && !status.textContent) status.textContent = offline;
+      if (reachable && status.textContent === offline) status.textContent = "";
+    }
+    for (const type of ["online", "offline", "pageshow", "orysa:reachable"]) {
+      window.addEventListener(type, syncConnection);
+    }
+    syncConnection({type:"initial"});
+    return;
+  }
   const jump = document.createElement("button");
   jump.className = "chat-jump";
   jump.type = "button";
@@ -7583,10 +7634,6 @@ window.orysaCallPeer = function (turn) {
   let last = Number(box.dataset.lastId) || 0;
   let pendingId = 0, delay = 4000, timer, polling = null, again = false;
   let fastRetryUsed = false;
-  const offline = document.documentElement.lang === "uk"
-    ? "Немає мережі. Текст залишився в чаті." : "Offline. Your text is still here.";
-  const recovering = document.documentElement.lang === "uk"
-    ? "Відновлюємо зв’язок…" : "Reconnecting…";
   function schedule(ms) {
     clearTimeout(timer);
     if (live && !document.hidden && reachable) timer = setTimeout(tick, ms);
@@ -7721,7 +7768,7 @@ window.orysaCallPeer = function (turn) {
   if (navigator.onLine) schedule(delay);
   else reconnect();
 
-  form.addEventListener("submit", async event => {
+  async function submitMessage(event) {
     if (event.defaultPrevented) return;
     event.preventDefault();
     const body = input.value;
@@ -7732,12 +7779,12 @@ window.orysaCallPeer = function (turn) {
     }
     const retrying = uncertain === body.trim();
     if (retrying) {
-      const quoted = reply.value;
+      const quoted = reply?.value;
       confirming = true;
       try {
         if (!await confirmSheet(T.chatResend, T.itemRetry)) return;
       } finally { confirming = false; }
-      if (!form.isConnected || input.value !== body || reply.value !== quoted || !reachable) return;
+      if (!form.isConnected || input.value !== body || reply?.value !== quoted || !reachable) return;
     }
     const revision = draftRevision;
     saveDraft();
@@ -7749,14 +7796,20 @@ window.orysaCallPeer = function (turn) {
     send.setAttribute("aria-busy", "true");
     status.textContent = "";
     try {
-      const target = reply.value;
-      const original = messageRow(Number(target));
+      const target = reply?.value;
+      const original = target && messageRow(Number(target));
       const result = await postJson(path, {body, reply_to: target}, outgoing.signal);
       if (!result.ok || !result.id) throw new Error(T.requestError);
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
         input.value = "";
         saveDraft();
+      }
+      if (group) {
+        // The group API returns only an ID. Refresh the authoritative history
+        // with a GET, preserving any newer draft in this tab.
+        location.replace(path.slice(0, -"/messages".length));
+        return;
       }
       if (target) {
         if (original) {
@@ -7788,13 +7841,13 @@ window.orysaCallPeer = function (turn) {
       if (follow) showLatest(true);
       // Refresh the history without replaying the write or inferring
       // delivery from a matching text (identical messages are valid).
-      reconnect();
+      if (!group) reconnect();
     } finally {
       clearTimeout(timeout);
       send.disabled = false;
       send.removeAttribute("aria-busy");
     }
-  });
+  }
 })();
 
 /* Кнопка «вгору»: з'являється після глибокого скролу, spring-поява,
