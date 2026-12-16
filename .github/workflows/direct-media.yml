@@ -1,8 +1,10 @@
-name: Direct call media
+name: Call media
 on:
   pull_request:
     paths:
       - static/calls.js
+      - static/group-calls.js
+      - e2e/group_mesh.py
       - e2e/direct_pair.py
       - .github/workflows/direct-media.yml
 permissions:
@@ -25,3 +27,7 @@ jobs:
         env:
           ORYSA_REQUIRE_RTP: '1'
         run: python e2e/direct_pair.py
+      - name: Check all six inbound audio paths and the remaining pair after departure
+        env:
+          ORYSA_REQUIRE_RTP: '1'
+        run: python e2e/group_mesh.py
