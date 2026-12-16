@@ -1,5 +1,6 @@
 """Loopback Orysa item studio. Never expose this service through a proxy."""
 import argparse
+import base64
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -57,44 +58,58 @@ class Studio(BaseHTTPRequestHandler):
         self.reply(200, data, mime)
 
     def do_POST(self):
-        if (self.path != "/convert" or self.headers.get("Host") != self.server.host
+        if (self.path not in ("/convert", "/sample") or self.headers.get("Host") != self.server.host
                 or self.headers.get("Origin") != "http://" + self.server.host
                 or self.headers.get("X-Orysa-Item") != "approved"):
             return self.reply(403)
-        if self.server.worker and self.headers.get("X-Orysa-Transfer") != "private":
+        sample = self.path == "/sample"
+        if (sample or self.server.worker) and self.headers.get("X-Orysa-Transfer") != ("sample" if sample else "private"):
             return self.reply(403)
-        if self.headers.get_content_type() not in {"image/jpeg", "image/png", "image/webp"}:
+        if not sample and self.headers.get_content_type() not in {"image/jpeg", "image/png", "image/webp"}:
             return self.reply(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return self.reply(400)
-        if not 0 < size <= MAX_SIZE:
+        if sample:
+            if size or self.headers.get("Transfer-Encoding"):
+                return self.reply(400)
+        elif not 0 < size <= MAX_SIZE:
             return self.reply(413)
         if not self.server.busy.acquire(blocking=False):
             return self.reply(409)
         try:
-            self.connection.settimeout(30)
-            raw = self.rfile.read(size)
-            if len(raw) != size:
-                return self.reply(400)
-            solid = self.headers.get("X-Solid") == "1"
-            if self.server.worker:
-                data = remote_job(self.server.worker, raw, solid)
-            else:
-                with BytesIO(raw) as source:
-                    data, _, _ = reconstruct(source, self.server.weights, 96,
-                                             self.server.device, solid, loader=self.server.loader)
+            status, data = self.convert(sample, size)
         except RuntimeError:
-            return self.reply(502 if self.server.worker else 500)
+            status, data = (502 if self.server.worker else 500), b""
         except (ValueError, OSError):
-            return self.reply(422)
+            status, data = 422, b""
         except Exception as error:
             print("Conversion failed:", type(error).__name__, flush=True)
-            return self.reply(500)
+            status, data = 500, b""
         finally:
+            # Once a response is visible the client can immediately retry.
             self.server.busy.release()
-        self.reply(200, data, "model/gltf-binary")
+        self.reply(status, data, "model/gltf-binary" if status == 200 else "text/plain")
+
+    def convert(self, sample, size):
+        self.connection.settimeout(30)
+        if sample:
+            # Fixed application fixture. No browser-supplied paths or image data.
+            fixture = HERE.parents[1] / "assets-b64/static/source-jacket.png.b64"
+            raw = base64.b64decode(fixture.read_bytes())
+        else:
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                return 400, b""
+        solid = sample or self.headers.get("X-Solid") == "1"
+        if self.server.worker:
+            data = remote_job(self.server.worker, raw, solid)
+        else:
+            with BytesIO(raw) as source:
+                data, _, _ = reconstruct(source, self.server.weights, 96,
+                                         self.server.device, solid, loader=self.server.loader)
+        return 200, data
 
 
 def make_server(weights, worker=None, device="cpu"):
