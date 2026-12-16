@@ -34,9 +34,7 @@ def solid_preview(mesh, resolution):
     return result
 
 
-def convert(source, output, weights, resolution, device, solid):
-    if output.suffix.lower() != ".glb" or output.exists():
-        raise ValueError("Choose a new .glb path")
+def reconstruct(source, weights, resolution, device, solid):
     from PIL import Image, ImageOps
     with Image.open(source, formats=["JPEG", "PNG", "WEBP"]) as raw:
         if raw.width * raw.height > 16_000_000 or raw.is_animated:
@@ -69,9 +67,16 @@ def convert(source, output, weights, resolution, device, solid):
         mesh = solid_preview(mesh, resolution)
     filter_taubin(mesh, iterations=10)
     data = mesh.export(file_type="glb", include_normals=True)
+    return data, len(mesh.vertices), len(mesh.faces)
+
+
+def convert(source, output, weights, resolution, device, solid):
+    if output.suffix.lower() != ".glb" or output.exists():
+        raise ValueError("Choose a new .glb path")
+    data, vertices, faces = reconstruct(source, weights, resolution, device, solid)
     with output.open("xb") as stream:
         stream.write(data)
-    print(f"{output}: {len(mesh.vertices)} vertices, {len(mesh.faces)} triangles, {len(data)} bytes")
+    print(f"{output}: {vertices} vertices, {faces} triangles, {len(data)} bytes")
 
 
 if __name__ == "__main__":

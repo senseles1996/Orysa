@@ -1,0 +1,53 @@
+"""Local studio protocol tests without a model download or GPU."""
+from http.client import HTTPConnection
+from pathlib import Path
+import sys
+from threading import Thread
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/triposr"))
+import studio
+sys.path.pop(0)
+
+
+class LocalStudioTest(unittest.TestCase):
+    def setUp(self):
+        with patch.dict("os.environ"):
+            self.server = studio.make_server(None)
+        Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def post(self, **headers):
+        conn = HTTPConnection(self.server.host, timeout=4)
+        self.addCleanup(conn.close)
+        default = {"Origin": "http://" + self.server.host, "X-Orysa-Item": "approved",
+                   "Content-Type": "image/png"}
+        conn.request("POST", "/convert", b"example", default | headers)
+        return conn.getresponse()
+
+    @patch.object(studio, "reconstruct")
+    def test_reject_before_conversion(self, convert):
+        for headers, code in [
+            ({"Origin": "https://example.org"}, 403),
+            ({"Host": "example.org"}, 403),
+            ({"X-Orysa-Item": ""}, 403),
+            ({"Content-Type": "text/plain"}, 415),
+            ({"Content-Length": str(studio.MAX_SIZE + 1)}, 413),
+        ]:
+            self.assertEqual(self.post(**headers).status, code)
+        with self.server.busy:
+            self.assertEqual(self.post().status, 409)
+        convert.assert_not_called()
+
+    @patch.object(studio, "reconstruct")
+    def test_release_after_failure_and_no_cache(self, convert):
+        convert.side_effect = [ValueError("bad image"), (b"glTF", 1, 1)]
+        self.assertEqual(self.post().status, 422)
+        response = self.post()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.getheader("Cache-Control"), "no-store")
+        self.assertEqual(response.getheader("Content-Type"), "model/gltf-binary")
+        self.assertEqual(response.read(), b"glTF")
+        self.assertTrue(convert.call_args.args[0].closed)
