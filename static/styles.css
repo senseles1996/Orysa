@@ -6956,7 +6956,7 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 }
 .tryon-loupe.left { left: 8px; right: auto; }
 
-.item-prepare, .item-cutout > :is(.btn:not(:first-of-type), label, a) { grid-column:1/-1; }
+.item-prepare, .item-cutout > :is(.btn:not(:first-of-type), label, .cutout-actions) { grid-column:1/-1; }
 .item-cutout > label:not([hidden]) { display:flex; align-items:center; gap:12px; }
 .item-cutout input[type=range] { min-width:0; flex:1; height:44px; }
 .item-cutout .item-viewer-frame { width:min(100%,32dvh); }
@@ -6966,4 +6966,9 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 @media(max-height:650px) {
   .item-cutout[open] { gap:6px; }
   .item-cutout .item-viewer-frame { width:26dvh; }
+}
+.cutout-actions:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; }
+.cutout-actions .btn { flex:1 1 auto; min-height:44px; padding-inline:8px; }
+@media(max-width:360px) {
+  .item-cutout .cutout-actions .btn { font-size:.875rem; padding-inline:5px; }
 }

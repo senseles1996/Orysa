@@ -57,8 +57,8 @@ export function openCutout(title, closeLabel) {
   const close = add("button", closeLabel);
   close.className = "btn btn-secondary";
   close.onclick = () => dialog.close();
-  add("p", uk ? "Власна річ без людей на однотонному фоні. Фото залишається на пристрої." :
-    "Your item on a plain background without people. The photo stays on this device.");
+  add("p", uk ? "Власна річ на однотонному фоні, без людей. Обробка на пристрої." :
+    "Your item on a plain background without people. Processed on this device.");
   const frame = add("div");
   frame.className = "item-viewer-frame";
   const choose = add("button", uk ? "Вибрати фото" : "Choose photo");
@@ -80,16 +80,39 @@ export function openCutout(title, closeLabel) {
   const save = add("a", uk ? "Зберегти PNG" : "Save PNG");
   save.className = "btn btn-primary";
   save.download = "orysa-item.png";
+  const share = add("button", uk ? "Поділитися" : "Share");
+  share.className = "btn btn-secondary";
+  const actions = add("div");
+  actions.className = "cutout-actions";
+  actions.append(save, share);
   const hint = uk ? "Відкрийте PNG у студії TripoSR на комп’ютері для створення 3D." :
     "Open the PNG in TripoSR Studio on your computer to create a 3D model.";
   const invalid = uk ? "Виберіть JPG, PNG або WebP до 10 МіБ і 16 Мп." :
     "Choose a JPG, PNG or WebP up to 10 MiB and 16 MP.";
-  let photo, revision = 0;
+  let photo, prepared, revision = 0;
+  share.onclick = async () => {
+    if (!prepared || share.disabled) return;
+    const current = revision;
+    share.disabled = true;
+    status.textContent = hint;
+    try {
+      await navigator.share({files: [prepared]});
+    } catch (error) {
+      if (current === revision && error?.name !== "AbortError") {
+        status.textContent = uk ? "Не вдалося поділитися. Збережіть PNG." :
+          "Could not share. Save the PNG instead.";
+      }
+    } finally {
+      if (current === revision) share.disabled = false;
+    }
+  };
   function clearSave() {
     revision++;
     if (save.hasAttribute("href")) URL.revokeObjectURL(save.href);
     save.removeAttribute("href");
-    save.hidden = true;
+    prepared = null;
+    actions.hidden = share.hidden = true;
+    share.disabled = false;
   }
   function reset() {
     clearSave();
@@ -116,7 +139,15 @@ export function openCutout(title, closeLabel) {
         if (current !== revision || !dialog.open) return;
         if (!blob) { status.textContent = invalid; return; }
         save.href = URL.createObjectURL(blob);
-        save.hidden = false;
+        actions.hidden = false;
+        if (!navigator.share || !navigator.canShare) return;
+        try {
+          const png = new File([blob], save.download, {type: "image/png"});
+          if (navigator.canShare({files: [png]})) {
+            prepared = png;
+            share.hidden = false;
+          }
+        } catch { /* The download is available even when file sharing is blocked. */ }
       }, "image/png");
     } catch {
       reset();
