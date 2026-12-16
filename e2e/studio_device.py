@@ -74,12 +74,90 @@ def check(base, model):
         browser.close()
 
 
+
+def fitting(port, model):
+    from chat_flow import register
+    base = f"http://127.0.0.1:{port}"
+    user = register(port, "studio_fit")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"),
+                                     args=["--enable-unsafe-swiftshader"])
+        page = browser.new_page(locale="uk-UA", viewport={"width":390,"height":844},
+                                service_workers="block", reduced_motion="reduce")
+        page.context.add_cookies([{"name":k, "value":v, "url":base} for k,v in user.cookies.items()])
+        errors, unexpected = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("request", lambda r: unexpected.append(r.url)
+                if r.method != "GET" or not r.url.startswith((base + "/", "blob:" + base + "/")) else None)
+        page.add_init_script("""Object.defineProperty(navigator,'connection',{value:{saveData:true}});
+            navigator.mediaDevices.getUserMedia = () => {window.asked = true; throw Error('camera');};""")
+        page.goto(base + "/tryon#item=jacket")
+        original = page.evaluate("""async () => {
+            const c = document.createElement('canvas');
+            c.width=180; c.height=240;
+            const ctx=c.getContext('2d');
+            ctx.fillStyle='#e9dfef'; ctx.fillRect(0,0,180,240);
+            const blob=await new Promise(done=>c.toBlob(done));
+            return Array.from(new Uint8Array(await blob.arrayBuffer()));
+        }""")
+        page.locator("#tryon-file").set_input_files(
+            {"name":"backdrop.png","mimeType":"image/png","buffer":bytes(original)})
+        expect(page.locator("#tryon-clear")).to_be_visible()
+        glb = page.locator("#tryon-glb")
+        item = page.locator("#tryon-item")
+        def load(data):
+            glb.set_input_files({"name":"sample.glb","mimeType":"model/gltf-binary","buffer":data})
+        def pixels():
+            return page.locator("#tryon-overlay").evaluate("""async c => {
+              await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+              return c.toDataURL();
+            }""")
+        preset = pixels()
+        load(model)
+        expect(item).to_have_value("studio", timeout=20000)
+        expect(page.locator(".tryon-mode")).to_be_hidden()
+        front = pixels()
+        assert front != preset
+        load(external_buffer(model))
+        expect(page.locator(".tryon-studio [role=status]")).to_contain_text("Потрібен GLB")
+        assert pixels() == front
+        page.locator(".tryon-adjust summary").click()
+        page.fill("#tryon-yaw", "30")
+        rotated = pixels()
+        assert rotated != front
+        page.fill("#tryon-scale", "80")
+        fitted = pixels()
+        assert fitted != rotated
+        page.locator("#tryon-compare").fill("0")
+        assert pixels() != fitted
+        with page.expect_download() as download:
+            page.locator("#tryon-photo").click()
+        import base64
+        assert download.value.path().read_bytes() == base64.b64decode(fitted.split(",")[1])
+        page.set_viewport_size({"width":320, "height":568})
+        page.evaluate("document.documentElement.dataset.theme = 'light'")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.get_by_role("button", name="Прибрати", exact=True).click()
+        expect(item).to_have_value("jacket")
+        expect(page.locator(".tryon-mode")).to_have_text("2D")
+        load(model)
+        expect(item).to_have_value("studio")
+        page.locator('.tryon-choices button[value="cap"]').click()
+        expect(item).to_have_value("cap")
+        expect(item.locator('[value="studio"]')).to_have_count(0)
+        assert not page.evaluate("!!window.asked")
+        assert not errors and not unexpected, (errors, unexpected)
+        browser.close()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            check(f"http://127.0.0.1:{server.server_port}", Path(sys.argv[1]).read_bytes())
+            model = Path(sys.argv[1]).read_bytes()
+            fitting(server.server_port, model)
+            check(f"http://127.0.0.1:{server.server_port}", model)
         finally:
             server.shutdown()
             server.server_close()

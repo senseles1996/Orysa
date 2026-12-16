@@ -6923,3 +6923,10 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
   .studio-viewer[open] { gap:8px; }
   .studio-viewer .item-viewer-frame { width:min(100%,36dvh); }
 }
+
+.tryon-studio {
+  display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap;
+}
+.tryon-studio .btn { min-height:44px; font-size:.9rem; padding:8px 14px; }
+.tryon-studio [role=status] { flex-basis:100%; color:var(--muted); font-size:.86rem; text-align:center; }
+.tryon-studio [role=status]:empty { display:none; }
