@@ -5832,7 +5832,34 @@ main:has(> .home-world) { padding-top: 10px; }
   display: flex; gap: 4px; top: auto; bottom: 4px; right: 50%; transform: translateX(50%);
 }
 #world-room .world-room .avatar-hint { color: #e1d9f4; font-size: .85rem; margin: 6px 0 10px; }
-#world-room .world-room .world-customize { width: calc(100% - 24px); }
+#world-room .world-room .world-customize { width: calc(100% - 24px); margin-inline: 12px; }
+/* The single-column profile starts with the person, then the room. */
+@media screen and (max-width: 679px) {
+  .world-head.screen-head { margin-block: 0 4px; flex-wrap: wrap; gap: 6px; }
+  .world-head .world-title { font-size: 1.125rem; }
+  .world-head .balance-pill {
+    background: none; border: 0; box-shadow: none; padding: 0;
+    font-size: .875rem; color: var(--muted); overflow-wrap: anywhere;
+  }
+  main.container .world-head + .world-tabs {
+    padding-block: 0 6px; margin-bottom: 12px; border-bottom: 0;
+    justify-content: space-between;
+  }
+  #world-room.profile-head {
+    padding: 0; border: 0; background: none; gap: 12px;
+  }
+  #world-room .profile-meta { grid-row: 1; }
+  #world-room .profile-meta h1 { font-size: clamp(1.5rem, 6vw, 1.75rem); }
+  #world-room .profile-meta .muted { font-size: .875rem; }
+  #world-room .profile-meta .profile-stats {
+    border: 0; padding: 0; margin: 10px 0 0; gap: 4px;
+  }
+  #world-room .profile-stats > span + span { border: 0; }
+  #world-room .profile-stats > span { font-size: .8125rem; }
+  #world-room .world-room {
+    box-shadow: 0 12px 28px -18px rgb(34 13 75 / .55);
+  }
+}
 @media (forced-colors: active) {
   #world-room .world-skyline { display: none; }
   #world-room .world-room .avatar-stage { background: Canvas; }
