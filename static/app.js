@@ -5323,6 +5323,111 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   window.addEventListener?.("pagereveal", transition);
 })();
 
+// Filter the inbox already delivered to this viewer. Keep the original GET
+// form for server-filtered links, where part of the list is missing.
+(function () {
+  const form = document.querySelector("main > .screen-head + form.chat-search");
+  if (!form) return;
+  const input = form.querySelector('input[name="q"]');
+  const main = form.parentElement;
+  const helper = main.querySelector('a.dialog[href="/messages/orysa_assistant"] .badge-ai')?.closest("a");
+  const assistant = helper?.closest("section");
+  const direct = assistant?.nextElementSibling;
+  if (!input || !direct?.matches("section.people-list")) return;
+  const uk = document.documentElement.lang === "uk";
+  if (new URLSearchParams(location.search).get("q")?.trim()) {
+    const reset = document.createElement("a");
+    reset.href = "/messages";
+    reset.textContent = uk ? "Усі чати" : "All chats";
+    reset.className = "inbox-reset";
+    form.after(reset);
+    return;
+  }
+  const groups = main.querySelector('a.dialog[href^="/chats/"]')?.closest("section");
+  if (groups) {
+    groups.classList.add("inbox-groups");
+    for (const link of groups.querySelectorAll("a.dialog")) {
+      const badge = link.querySelector(".badge");
+      if (badge) link.append(badge);
+      const icon = document.createElement("span");
+      icon.className = "group-symbol";
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5"/></svg>';
+      link.prepend(icon);
+    }
+  }
+  const thread = direct.querySelector('a[href="/messages/orysa_assistant"]');
+  if (thread) {
+    thread.querySelector(".author-name").append(" ", helper.querySelector(".badge-ai"));
+    assistant.remove();
+  } else {
+    (groups || direct).after(assistant);
+    assistant.classList.add("inbox-helper");
+    const logo = document.createElement("span");
+    logo.className = "assistant-symbol";
+    logo.setAttribute("aria-hidden", "true");
+    helper.prepend(logo);
+    helper.querySelector(".dialog-preview").textContent = uk ? "Допомога з Orysa" : "Help with Orysa";
+  }
+  const normalize = s => s.trim().toLowerCase();
+  const rows = Array.from(main.querySelectorAll("a.dialog"), link => {
+    const group = link.pathname.startsWith("/chats/");
+    const name = link.querySelector(".author-name").textContent;
+    const preview = link.querySelector(".dialog-preview")?.textContent || "";
+    return {link, group, unread: !!link.querySelector(".badge:not(.badge-ai)"),
+      text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
+  });
+  const unread = rows.filter(row => row.unread).length;
+  const filters = document.createElement("div");
+  filters.className = "inbox-filters";
+  filters.setAttribute("role", "group");
+  filters.setAttribute("aria-label", uk ? "Фільтр чатів" : "Filter chats");
+  const status = document.createElement("p");
+  status.className = "inbox-status muted";
+  status.setAttribute("role", "status");
+  let mode = "all";
+  function filter(key, text) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.dataset.filter = key;
+    button.addEventListener("click", () => { mode = key; render(); });
+    filters.append(button);
+  }
+  filter("all", uk ? "Усі" : "All");
+  filter("unread", (uk ? "Непрочитані" : "Unread") + (unread ? " · " + unread : ""));
+  if (groups) filter("groups", uk ? "Групи" : "Groups");
+  function render() {
+    const query = normalize(input.value);
+    let found = 0;
+    for (const row of rows) {
+      const match = mode === "all" || (mode === "groups" ? row.group : row.unread);
+      row.link.hidden = !match || !row.text.includes(query);
+      if (!row.link.hidden) found++;
+    }
+    const welcome = direct.querySelector(".empty-state");
+    if (welcome) welcome.hidden = !!query || mode !== "all" || !!groups;
+    for (const section of [direct, groups, assistant]) {
+      if (section) section.hidden = !section.querySelector(".dialog:not([hidden]),.empty-state:not([hidden])");
+    }
+    for (const button of filters.children) {
+      button.setAttribute("aria-pressed", String(button.dataset.filter === mode));
+    }
+    status.textContent = found ? "" : query
+      ? (uk ? "У цьому списку збігів немає" : "No matches in this list")
+      : (uk ? "Непрочитаних чатів немає" : "No unread chats");
+  }
+  main.classList.add("chat-inbox");
+  input.placeholder = uk ? "Ім’я, група, текст…" : "Name, group, text…";
+  input.setAttribute("aria-label", uk ? "Пошук за іменем, групою або останнім повідомленням" : "Search names, groups or last messages");
+  form.querySelector("button[type=submit]").hidden = true;
+  form.after(filters, status);
+  form.addEventListener("submit", event => { event.preventDefault(); render(); input.blur(); });
+  input.addEventListener("input", render);
+  window.addEventListener("pageshow", render);
+  render();
+})();
+
 // Place the call entry in a human conversation. The server checks mutual
 // follows and offers call modes before any device can be switched on.
 (function () {
