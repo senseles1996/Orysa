@@ -51,3 +51,14 @@ class LocalStudioTest(unittest.TestCase):
         self.assertEqual(response.getheader("Content-Type"), "model/gltf-binary")
         self.assertEqual(response.read(), b"glTF")
         self.assertTrue(convert.call_args.args[0].closed)
+
+    @patch.object(studio, "remote_job")
+    def test_private_consent_and_failure(self, send):
+        self.server.worker = "private-studio"
+        self.assertEqual(self.post().status, 403)
+        send.assert_not_called()
+        consent = {"X-Orysa-Transfer": "private"}
+        send.side_effect = [RuntimeError(), b"glTF"]
+        self.assertEqual(self.post(**consent).status, 502)
+        self.assertEqual(self.post(**consent).read(), b"glTF")
+        send.assert_called_with("private-studio", b"example", False)

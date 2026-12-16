@@ -1,4 +1,4 @@
-"""Single-machine Orysa item studio. Never expose this service through a proxy."""
+"""Loopback Orysa item studio. Never expose this service through a proxy."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Lock
 
 from item import reconstruct, verify
+from worker import check_host, remote_job
 
 HERE = Path(__file__).resolve().parent
 FILES = {
@@ -42,12 +43,17 @@ class Studio(BaseHTTPRequestHandler):
         if self.path not in FILES:
             return self.reply(404)
         path, mime = FILES[self.path]
-        self.reply(200, path.read_bytes(), mime)
+        data = path.read_bytes()
+        if self.path == "/" and self.server.worker:
+            data = data.replace(b'<html lang="uk">', f'<html lang="uk" data-private="{self.server.worker}">'.encode())
+        self.reply(200, data, mime)
 
     def do_POST(self):
         if (self.path != "/convert" or self.headers.get("Host") != self.server.host
                 or self.headers.get("Origin") != "http://" + self.server.host
                 or self.headers.get("X-Orysa-Item") != "approved"):
+            return self.reply(403)
+        if self.server.worker and self.headers.get("X-Orysa-Transfer") != "private":
             return self.reply(403)
         if self.headers.get_content_type() not in {"image/jpeg", "image/png", "image/webp"}:
             return self.reply(415)
@@ -64,9 +70,14 @@ class Studio(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 return self.reply(400)
-            with BytesIO(raw) as source:
-                data, _, _ = reconstruct(source, self.server.weights, 96, "cpu",
-                                         self.headers.get("X-Solid") == "1")
+            solid = self.headers.get("X-Solid") == "1"
+            if self.server.worker:
+                data = remote_job(self.server.worker, raw, solid)
+            else:
+                with BytesIO(raw) as source:
+                    data, _, _ = reconstruct(source, self.server.weights, 96, "cpu", solid)
+        except RuntimeError:
+            return self.reply(502 if self.server.worker else 500)
         except (ValueError, OSError):
             return self.reply(422)
         except Exception as error:
@@ -77,11 +88,14 @@ class Studio(BaseHTTPRequestHandler):
         self.reply(200, data, "model/gltf-binary")
 
 
-def make_server(weights):
+def make_server(weights, worker=None):
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    if worker is not None:
+        check_host(worker)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Studio)
     server.host = f"127.0.0.1:{server.server_port}"
+    server.worker = worker
     server.weights = weights
     server.busy = Lock()
     return server
@@ -89,10 +103,13 @@ def make_server(weights):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--weights", required=True, type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--weights", type=Path)
+    mode.add_argument("--ssh-worker", type=check_host, help="Trusted host alias configured in SSH")
     args = parser.parse_args()
-    verify(args.weights)
-    with make_server(args.weights) as server:
+    if args.weights:
+        verify(args.weights)
+    with make_server(args.weights, args.ssh_worker) as server:
         print(f"http://{server.host}", flush=True)
         try:
             server.serve_forever()

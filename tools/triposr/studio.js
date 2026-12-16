@@ -4,12 +4,31 @@ const $ = id => document.getElementById(id);
 const photo = $("photo"), preview = $("preview"), file = $("file"), save = $("save");
 const statusText = $("status"), toggle = $("toggle"), rights = $("rights");
 let viewer, selected;
+const remote = document.documentElement.hasAttribute("data-private");
+const transfer = $("transfer");
+const idle = remote ? "PNG надійде на приватний сервер лише після вашої згоди." : statusText.textContent;
+if (remote) {
+  $("mode").textContent = "Приватний сервер";
+  $("transfer-label").hidden = false;
+  $("transfer-label").append(" (" + document.documentElement.dataset.private + ")");
+  statusText.textContent = idle;
+}
+
+// Re-encode pixels only. Do not pass the original file or its metadata to SSH.
+function transferCanvas() {
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 1024 / Math.max(photo.naturalWidth, photo.naturalHeight));
+  canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+  canvas.getContext("2d").drawImage(photo, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
 
 const removeBg = $("remove-bg"), tolerance = $("tolerance");
 let cutout;
 
 function updateStart() {
-  $("start").disabled = !selected || !rights.checked || (removeBg.checked && !cutout);
+  $("start").disabled = !selected || !rights.checked || (remote && !transfer.checked) || (removeBg.checked && !cutout);
 }
 function showCutout() {
   cutout?.remove();
@@ -22,7 +41,7 @@ function showCutout() {
   photo.hidden = !!cutout;
   statusText.textContent = cutout ? "Перевірте контур речі." : removeBg.checked ?
     "Не вдалося відділити предмет. Змініть чутливість або вимкніть видалення фону." :
-    "Фото обробляється на цьому комп’ютері.";
+    idle;
   updateStart();
 }
 removeBg.onchange = tolerance.oninput = showCutout;
@@ -43,9 +62,9 @@ function reset() {
   photo.hidden = preview.hidden = save.hidden = toggle.hidden = $("clear").hidden = true;
   $("help").hidden = $("settings").hidden = false;
   $("choose").textContent = "Вибрати зображення";
-  rights.checked = $("solid").checked = false;
+  transfer.checked = rights.checked = $("solid").checked = false;
   $("start").disabled = true;
-  statusText.textContent = "Фото обробляється на цьому комп’ютері.";
+  statusText.textContent = idle;
 }
 
 $("clear").onclick = () => { reset(); $("choose").focus(); };
@@ -72,14 +91,14 @@ file.onchange = () => {
     $("help").hidden = true;
     photo.hidden = $("clear").hidden = false;
     $("choose").textContent = "Замінити";
-    $("start").disabled = !rights.checked;
+    updateStart();
   };
   photo.onerror = () => {
     reset();
     statusText.textContent = "Не вдалося прочитати зображення.";
   };
 };
-rights.onchange = updateStart;
+rights.onchange = transfer.onchange = updateStart;
 toggle.onclick = () => {
   photo.hidden = !photo.hidden;
   preview.hidden = !photo.hidden;
@@ -90,19 +109,21 @@ $("start").onclick = async () => {
   const controls = document.querySelectorAll("button,input");
   controls.forEach(el => el.disabled = true);
   $("stage").setAttribute("aria-busy", "true");
-  statusText.textContent = "Створюємо модель на цьому комп’ютері. Це може тривати кілька хвилин.";
+  statusText.textContent = remote ? "Створюємо модель на приватному сервері…" : "Створюємо модель на цьому комп’ютері. Це може тривати кілька хвилин.";
   try {
-    const body = cutout ? await new Promise(resolve => cutout.toBlob(resolve, "image/png")) : selected;
+    const pixels = cutout || (remote && transferCanvas());
+    const body = pixels ? await new Promise(resolve => pixels.toBlob(resolve, "image/png")) : selected;
     if (!body) {
       statusText.textContent = "Не вдалося зберегти контур. Вимкніть видалення фону й повторіть.";
       return;
     }
     const result = await fetch("/convert", {
       method: "POST", body,
-      headers: {"X-Orysa-Item":"approved", "X-Solid":$("solid").checked ? "1" : "0"}
+      headers: {"X-Orysa-Item":"approved", ...(remote ? {"X-Orysa-Transfer":"private"} : {}), "X-Solid":$("solid").checked ? "1" : "0"}
     });
     if (!result.ok) {
       statusText.textContent = ({
+        502: "Приватний сервер не повернув модель. Перевірте підключення.",
         409: "Уже створюється інша модель. Спробуйте пізніше.",
         422: "Не вдалося відтворити форму. Спробуйте чіткіше зображення."
       })[result.status] || "Перевірте локальну інсталяцію TripoSR.";
