@@ -1548,7 +1548,7 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
   try {
     let config;
     if (draft) {
-      config = {...draft, top:"jacket"};
+      config = draft;
     } else if (jacketSource) {
       const profile = document.querySelector('.bottom-nav a[href^="/profile/"]');
       if (!profile) throw new Error("Sign in required");
@@ -1556,8 +1556,10 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
       if (!response.ok) throw new Error("Avatar unavailable");
       const {avatar} = await response.json();
       if (!avatar) throw new Error("Missing avatar");
-      config = {...avatar, top:"jacket"};
+      config = avatar;
     } else config = JSON.parse(poster.dataset.avatarPoster);
+    const originalTop = config.top || "tshirt";
+    if (jacketSource) config = {...config, top:"jacket"};
     await loadAvatarChunks();
     if (!dialog.open) return;
     const model = await window.OrysaAvatar3D.mountAvatar3D(canvas, {...config, pose: "idle", scene: "studio"}, jacketSource);
@@ -1569,7 +1571,40 @@ async function openLook(trigger, name, uk, poster, jacketSource, draft) {
     mountWardrobeCamera(canvas, viewer);
     hint.textContent = uk ? "Поверніть образ свайпом або стрілками ← →" : "Swipe or use ← → to rotate";
     canvas.setAttribute("aria-label", hint.textContent);
-    if (jacketSource) hint.textContent = uk ? "Примірка · Ваш образ не змінено" : "Preview · Your saved look is unchanged";
+    if (jacketSource) {
+      const note = uk ? "Примірка · Ваш образ не змінено" : "Preview · Your saved look is unchanged";
+      hint.textContent = note;
+      const choices = document.createElement("section");
+      choices.className = "jacket-compare";
+      choices.setAttribute("role", "group");
+      choices.setAttribute("aria-label", uk ? "Порівняти образи" : "Compare looks");
+      for (const fit of [false, true]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = fit ? "TripoSR" : (uk ? "Мій образ" : "My look");
+        button.setAttribute("aria-pressed", String(fit));
+        button.onclick = async () => {
+          if (choices.hasAttribute("aria-busy") || button.getAttribute("aria-pressed") === "true") return;
+          choices.setAttribute("aria-busy", "true");
+          hint.textContent = uk ? "Змінюємо одяг…" : "Changing outfit…";
+          try {
+            await model.compareJacket(originalTop, fit);
+            if (!dialog.open) return;
+            window.OrysaApplyFaceShape(model, config);
+            for (const option of choices.children)
+              option.setAttribute("aria-pressed", String(option === button));
+            hint.textContent = note;
+          } catch {
+            hint.textContent = uk ? "Не вдалося змінити одяг. Спробуйте ще раз." :
+              "Could not switch outfits. Try again.";
+          } finally {
+            choices.removeAttribute("aria-busy");
+          }
+        };
+        choices.append(button);
+      }
+      title.replaceWith(choices);
+    }
   } catch {
     if (!dialog.open) return;
     viewer?.stop();

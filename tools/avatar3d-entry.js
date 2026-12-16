@@ -232,6 +232,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     return cache.get(name);
   };
 
+  let fittedTop;
   const current = {};       // slot -> scene
   const slotMats = {};      // slot -> [materials]
   let bones = {}, blinkMeshes = [], baseRot = {}, accessoryGroup = null;
@@ -639,9 +640,14 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
         if (/hair/i.test(mat.name)) mat.sheenColor.set(hairColor);
       }
     }
-    tint(slotMats.top, cfg.top_color);
-    for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
-    for (const mat of slotMats.inner || []) setGarmentPrint(mat, 'inner');
+    if (current.top !== fittedTop) {
+      tint(slotMats.top, cfg.top_color);
+      for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
+    }
+    for (const mat of slotMats.inner || []) {
+      if (fittedTop) mat.color.copy(mat.userData.baseColor);
+      setGarmentPrint(mat, 'inner');
+    }
     tint(slotMats.bottoms, cfg.bottom_color);
     tint(slotMats.shoes, cfg.shoe_color);
     for (const mat of slotMats.bottoms || []) setGarmentPrint(mat, cfg.bottoms || 'jeans');
@@ -677,7 +683,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   };
 
   let swapToken = 0;
-  async function setConfig(next = {}) {
+  async function setConfig(next = {}, useFit = false) {
     const prevCfg = cfg;
     cfg = { ...cfg, ...next };
     const token = ++swapToken;
@@ -688,20 +694,29 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       const changes = [];
       for (const slot of ['body', 'hair', 'top', 'inner', 'bottoms', 'shoes']) {
         const file = wantedFile(slot);
-        if (file === (current[slot]?.userData.file ?? null)) continue;
+        // A fitted jacket and the original jacket can have the same file name.
+        const switchFit = slot === 'top' && fittedTop && (current.top === fittedTop) !== useFit;
+        if (!switchFit && file === (current[slot]?.userData.file ?? null)) continue;
         changes.push({ slot, file });
       }
-      const parts = await Promise.all(changes.map(({ file }) => file ? load(file) : null));
+      const parts = await Promise.all(changes.map(({ slot, file }) => {
+        if (slot === 'top' && useFit) return fittedTop;
+        return file ? load(file) : null;
+      }));
       if (token !== swapToken) return cfg;
       // The cached tee can move between outer and inner layers in one swap.
       // Detach both first, then assign materials only for the winning request.
       for (const { slot } of changes) {
-        if (current[slot]) group.remove(current[slot]);
+        if (!current[slot]) continue;
+        // Keep both alternatives in the scene for disposal when the preview closes.
+        if (fittedTop) current[slot].visible = false;
+        else group.remove(current[slot]);
       }
       changes.forEach(({ slot, file }, i) => {
         const part = parts[i] ? prepare(parts[i], slot) : null;
         current[slot] = part;
         if (!part) { slotMats[slot] = []; return; }
+        part.visible = true;
         part.userData.file = file;
         if (!part.parent) group.add(part);
       });
@@ -722,6 +737,8 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       const source = jacketSource === 'triposr' ? await load('triposr-jacket') : studioMesh(jacketSource);
       try {
         fitStudioJacket(current.top, source);
+        fittedTop = current.top;
+        cache.delete(fittedTop.userData.file);
         canvas.dataset.jacketFit = 'skinned';
       } finally {
         source.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
@@ -1126,8 +1143,14 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     keyTurnAt = performance.now();
     setZoom(1);
   }
+  async function compareJacket(originalTop, useFit) {
+    if (!fittedTop || stopped) return;
+    await setConfig({top:useFit ? 'jacket' : originalTop}, useFit);
+    canvas.dataset.jacketFit = current.top === fittedTop ? 'skinned' : 'original';
+  }
   return { scene, camera, renderer, group, setConfig, spin, syncHeadwear, setZoom, resetView,
-           stop: () => { if (stopped) return; stopped = true;
+           compareJacket,
+           stop: () => { if (stopped) return; stopped = true; ++swapToken;
                          lifecycle.abort(); io.disconnect(); if (ro) ro.disconnect();
                          scene.traverse((obj) => {
                            obj.geometry?.dispose?.();

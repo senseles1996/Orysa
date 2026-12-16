@@ -292,6 +292,14 @@ def fitting(port, model):
         expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
         draft = json.loads(avatar.get_attribute("data-avatar-config"))
         assert draft["top"] == "jacket" and draft["build"] == 1.07
+        compare = preview.locator(".jacket-compare button")
+        compare.first.click()
+        expect(avatar).to_have_attribute("data-jacket-fit", "original")
+        original_draft = json.loads(avatar.get_attribute("data-avatar-config"))
+        assert original_draft["top"] == "tshirt" and original_draft["build"] == 1.07
+        compare.last.click()
+        expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
+        assert json.loads(avatar.get_attribute("data-avatar-config")) == draft
         assert preview.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
         page.keyboard.press("Escape")
         expect(choose).to_be_focused()

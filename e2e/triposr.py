@@ -91,6 +91,16 @@ def check(port):
         expect(camera_views).to_have_count(4)
         camera_views.nth(1).click()
         expect(camera_views.nth(1)).to_have_attribute("aria-pressed","true")
+        original, fitted = preview.locator(".jacket-compare button").all()
+        node = avatar.element_handle()
+        original.click()
+        expect(avatar).to_have_attribute("data-jacket-fit","original")
+        assert json.loads(avatar.get_attribute("data-avatar-config"))["top"] == "tshirt"
+        fitted.press("Enter")
+        expect(avatar).to_have_attribute("data-jacket-fit","skinned")
+        expect(camera_views.nth(1)).to_have_attribute("aria-pressed","true")
+        assert node.evaluate("el => el.isConnected")
+        assert sum("/api/avatar/sample_fit" in u for u in requests) == 1
         page.keyboard.press("Escape")
         expect(preview).to_have_count(0)
         expect(jacket).to_be_focused()
@@ -100,12 +110,13 @@ def check(port):
         wear.click()
         # Retrying fetches the current profile, including changed body and hair.
         page.route("**/api/avatar/sample_fit", lambda route: route.fulfill(json={
-            "avatar":{"body":"female","hair_style":"bob","top":"tshirt","top_color":"#884482"}
+            "avatar":{"body":"female","hair_style":"bob","top":"jacket","top_color":"#884482"}
         }), times=1)
         page.evaluate("""() => {
           const original = window.OrysaApplyFaceShape;
           window.OrysaApplyFaceShape = (viewer, config) => {
             original(viewer, config);
+            window.inspectViewer = viewer;
             const top = viewer.group.children.find(part => part.userData.file === "top-jacket");
             top.traverse(mesh => {
               if (!mesh.isSkinnedMesh) return;
@@ -121,6 +132,26 @@ def check(port):
         config = json.loads(avatar.get_attribute("data-avatar-config"))
         assert (config["body"], config["hair_style"], config["top"]) == ("female","bob","jacket")
         assert page.evaluate("window.boundJacket")
+        # The original jacket shares the template URL, but not its geometry.
+        def visible_jacket():
+            return page.evaluate("""() => {
+                const tops = window.inspectViewer.group.children.filter(part =>
+                    part.visible && part.userData.file === "top-jacket");
+                const state = [];
+                for (const top of tops) top.traverse(m => {
+                    if (m.isSkinnedMesh) state.push([m.uuid, m.material.vertexColors,
+                        m.material.userData.printStyle.value, m.material.color.getHex()]);
+                });
+                return state;
+            }""")
+        before = visible_jacket()
+        assert before and all(row[1:] == [True,0,0xffffff] for row in before)
+        original.click()
+        expect(original).to_have_attribute("aria-pressed","true")
+        assert visible_jacket() and visible_jacket()[0][0] != before[0][0]
+        fitted.click()
+        expect(fitted).to_have_attribute("aria-pressed","true")
+        assert visible_jacket() == before
         page.keyboard.press("Escape")
         expect(wear).to_be_focused()
         assert not errors, errors

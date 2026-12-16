@@ -7001,3 +7001,15 @@ html:has(.market-tabs) {
 .item-viewer .wear-jacket[hidden] { display:none; }
 .jacket-preview > div:has(> .btn) { display:grid; place-items:center; min-height:35dvh; }
 .jacket-preview > div { background:radial-gradient(ellipse at 45% 45%,#805db2,#312348 65%,#1a1327); }
+
+.jacket-compare {
+  display: flex; min-width: 0; background: var(--surface-2); border-radius: 24px;
+}
+.jacket-compare button {
+  flex: 1; min-width: 0; min-height: 44px; padding: 4px; border: 0; border-radius: inherit;
+  background: transparent; font: inherit; font-size: .85rem; font-weight: 600;
+  color: var(--text); overflow-wrap: anywhere; cursor: pointer;
+}
+.jacket-compare button[aria-pressed="true"] { color: white; background: var(--gradient-strong); }
+.jacket-compare button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.jacket-compare[aria-busy] { cursor: progress; }
