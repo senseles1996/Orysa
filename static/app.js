@@ -22,6 +22,11 @@ const T = (document.documentElement &&
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте розмову перед повтором.",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
+  studioOpen: "Моя 3D-річ", studioChoose: "Вибрати GLB", studioReplace: "Інший GLB",
+  studioNote: "Відкрийте GLB зі студії Orysa до 8 МіБ. Файл залишається на пристрої.",
+  studioInvalid: "Потрібен GLB зі студії Orysa до 8 МіБ. Перевірте файл.",
+  studioLocal: "Лише на цьому пристрої",
+  studioLoading: "Відкриваємо модель…",
   itemStudio: "Як створити 3D на комп’ютері",
   itemOriginal: "Каталог", itemInput: "Зображення", itemRebuilt: "3D з одного зображення · експериментальна форма",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне", itemRetry: "Повторити",
@@ -77,6 +82,11 @@ const T = (document.documentElement &&
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the conversation before retrying.",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
+  studioOpen: "My 3D item", studioChoose: "Choose GLB", studioReplace: "Another GLB",
+  studioNote: "Open a GLB from Orysa Studio up to 8 MiB. The file stays on this device.",
+  studioInvalid: "Choose a valid Orysa Studio GLB up to 8 MiB.",
+  studioLocal: "Only on this device",
+  studioLoading: "Opening model…",
   itemStudio: "Create 3D on your computer",
   itemOriginal: "Catalog", itemInput: "Image", itemRebuilt: "3D from one image · experimental shape",
   inspectItem: "View in 3D", itemFailed: "3D unavailable", itemRetry: "Retry",
@@ -2205,10 +2215,7 @@ if (itemCanvases.length) {
     const error = failedItems.get(canvas);
     if (error) target.append(error);
   }
-  const initItem = (canvas) => {
-    if (startedItems.has(canvas)) return;
-    startedItems.add(canvas);
-    canvas.setAttribute("aria-busy", "true");
+  function loadItemChunk() {
     if (!itemChunk && window.OrysaAvatar3D?.mountItem3D) itemChunk = Promise.resolve();
     if (!itemChunk) {
       itemChunk = new Promise((resolve, reject) => {
@@ -2223,7 +2230,99 @@ if (itemCanvases.length) {
         document.head.appendChild(s);
       });
     }
-    itemChunk
+    return itemChunk;
+  }
+  function offerStudioPreview(grid) {
+    const launch = document.createElement("button");
+    launch.type = "button";
+    launch.className = "btn btn-secondary studio-open";
+    launch.textContent = T.studioOpen;
+    launch.setAttribute("aria-haspopup", "dialog");
+    grid.before(launch);
+    launch.onclick = () => {
+      const dialog = document.createElement("dialog");
+      dialog.className = "item-viewer studio-viewer";
+      dialog.setAttribute("aria-label", T.studioOpen);
+      const title = document.createElement("strong");
+      title.textContent = "TripoSR";
+      const close = document.createElement("button");
+      close.className = "btn btn-secondary";
+      close.textContent = T.close;
+      close.onclick = () => dialog.close();
+      const frame = document.createElement("div");
+      frame.className = "item-viewer-frame";
+      frame.hidden = true;
+      const note = document.createElement("p");
+      note.textContent = T.studioNote;
+      const status = document.createElement("p");
+      status.setAttribute("role", "status");
+      const file = document.createElement("input");
+      file.type = "file";
+      file.accept = ".glb";
+      file.hidden = true;
+      const choose = document.createElement("button");
+      choose.className = "btn btn-primary";
+      choose.textContent = T.studioChoose;
+      choose.onclick = () => file.click();
+      const guide = document.createElement("a");
+      guide.href = "https://github.com/senseles1996/Orysa/tree/main/tools/triposr";
+      guide.target = "_blank";
+      guide.rel = "noopener noreferrer";
+      guide.textContent = T.itemStudio;
+      let viewer;
+      file.onchange = async () => {
+        const next = file.files[0];
+        file.value = "";
+        if (!next || choose.disabled || !dialog.open) return;
+        if (!/\.glb$/i.test(next.name) || !next.size || next.size > 8 * 1024 * 1024) {
+          status.textContent = T.studioInvalid;
+          return;
+        }
+        choose.disabled = true;
+        status.textContent = T.studioLoading;
+        const canvas = document.createElement("canvas");
+        canvas.className = "basic3d-canvas";
+        canvas.setAttribute("aria-label", T.studioOpen);
+        canvas.setAttribute("role", "img");
+        try {
+          const [studioBytes] = await Promise.all([next.arrayBuffer(), loadItemChunk()]);
+          if (!dialog.open) return;
+          frame.hidden = false;
+          frame.append(canvas);
+          const model = await window.OrysaAvatar3D.mountItem3D(canvas, {
+            studioBytes, useModelColors:true, yaw:Math.PI
+          });
+          if (!dialog.open) return model.stop();
+          viewer?.stop();
+          viewer = model;
+          frame.querySelectorAll("canvas").forEach(old => { if (old !== canvas) old.remove(); });
+          status.textContent = "";
+          guide.hidden = true;
+          note.textContent = T.studioLocal;
+          choose.textContent = T.studioReplace;
+        } catch (error) {
+          canvas.remove();
+          frame.hidden = !viewer;
+          status.textContent = error.name === "StudioFormatError" ? T.studioInvalid : T.itemFailed;
+        } finally {
+          choose.disabled = false;
+        }
+      };
+      dialog.append(title, close, frame, note, status, file, choose, guide);
+      dialog.onclose = () => {
+        viewer?.stop();
+        dialog.remove();
+        launch.focus({preventScroll:true});
+      };
+      document.body.append(dialog);
+      dialog.showModal();
+    };
+  }
+  const initItem = (canvas) => {
+    if (startedItems.has(canvas)) return;
+    startedItems.add(canvas);
+    canvas.setAttribute("aria-busy", "true");
+    loadItemChunk()
       .then(() => {
         const item = JSON.parse(canvas.getAttribute("data-item-3d"));
         item.src = versioned(item.src);
@@ -2258,6 +2357,8 @@ if (itemCanvases.length) {
   };
   // Reuse the same canvas so opening an item keeps its angle and GPU context.
   if (typeof HTMLDialogElement !== "undefined") {
+    const grid = document.querySelector(".basic3d-grid");
+    if (grid) offerStudioPreview(grid);
     itemCanvases.forEach((canvas) => {
       const card = canvas.closest(".basic3d-card");
       if (!card) return;

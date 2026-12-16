@@ -6871,3 +6871,15 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 .item-viewer-frame:has(.item-turn) {
   box-sizing:content-box; padding-bottom:50px;
 }
+
+.studio-open { margin-bottom:12px; }
+.studio-viewer > :is(a, .btn-primary) { grid-column:1/-1; text-align:center; }
+.studio-viewer > a { font-size:.88rem; padding:8px 0; }
+.studio-viewer [role=status]:empty { display:none; }
+.studio-viewer .item-viewer-frame { width:min(100%,43dvh); }
+.studio-viewer canvas { grid-area:1/1; }
+.studio-viewer > a[hidden] { display:none; }
+@media (max-height:620px) {
+  .studio-viewer[open] { gap:8px; }
+  .studio-viewer .item-viewer-frame { width:min(100%,36dvh); }
+}
