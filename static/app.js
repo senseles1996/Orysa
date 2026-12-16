@@ -152,9 +152,9 @@ const csrfToken = () => {
   return meta ? meta.getAttribute("content") : "";
 };
 
-async function postJson(url, body) {
+async function postJson(url, body, signal) {
   const response = await fetch(url, {
-    method: "POST",
+    signal, method: "POST",
     headers: {
       "Content-Type": "application/json",
       "Accept": "application/json",
@@ -4555,7 +4555,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   let shownId = null;
   // Backoff: офлайн або помилки сервера не мають бити запитами кожні
   // 5 с — інтервал росте до хвилини й скидається після успіху.
-  let pollDelay = 5000, pollTimer = null, pollInFlight = false;
+  let pollDelay = 5000, pollTimer = null, pollInFlight = null;
   const schedule = () => {
     clearTimeout(pollTimer);
     pollTimer = setTimeout(poll, pollDelay);
@@ -4565,13 +4565,15 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     // при поверненні — миттєва перевірка нижче.
     if (pollInFlight) return;
     if (document.hidden || !navigator.onLine) { schedule(); return; }
-    pollInFlight = true;
-    fetch("/api/poll", { headers: { "Accept": "application/json" } })
+    const request = pollInFlight = new AbortController();
+    const deadline = setTimeout(() => request.abort(), 8000);
+    fetch("/api/poll", { signal: request.signal, cache:"no-store", headers: { "Accept": "application/json" } })
       .then((r) => {
         if (!r.ok) throw new Error("poll");
         return r.json();
       })
       .then((data) => {
+        if (request !== pollInFlight) return;
         pollDelay = 5000;
         if (navigator.setAppBadge) {
           const total = (data.unread_messages || 0) +
@@ -4603,13 +4605,25 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         document.body.appendChild(banner);
         setTimeout(() => banner.remove(), 60000);
       })
-      .catch(() => { pollDelay = Math.min(pollDelay * 2, 60000); })
-      .finally(() => { pollInFlight = false; schedule(); });
+      .catch(() => { if (request === pollInFlight) pollDelay = Math.min(pollDelay * 2, 60000); })
+      .finally(() => {
+        clearTimeout(deadline);
+        if (request !== pollInFlight) return;
+        pollInFlight = null;
+        schedule();
+      });
   };
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) { pollDelay = 5000; poll(); }
-  });
-  addEventListener("online", () => { pollDelay = 5000; poll(); });
+  function resume() {
+    clearTimeout(pollTimer);
+    pollInFlight?.abort();
+    pollInFlight = null;
+    pollDelay = 5000;
+    if (!document.hidden && navigator.onLine) poll();
+  }
+  document.addEventListener("visibilitychange", resume);
+  addEventListener("online", resume);
+  addEventListener("offline", resume);
+  addEventListener("pageshow", e => { if (e.persisted) resume(); });
   poll();
 })();
 
@@ -5462,10 +5476,14 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   }
 
   let last = Number(box.dataset.lastId) || 0;
-  let pendingId = 0, delay = 4000, timer, polling = false, again = false;
+  let pendingId = 0, delay = 4000, timer, polling = null, again = false;
+  const offline = document.documentElement.lang === "uk"
+    ? "Немає мережі. Текст залишився в чаті." : "Offline. Your text is still here.";
+  const recovering = document.documentElement.lang === "uk"
+    ? "Відновлюємо зв’язок…" : "Reconnecting…";
   function schedule(ms) {
     clearTimeout(timer);
-    if (live && !document.hidden) timer = setTimeout(tick, ms);
+    if (live && !document.hidden && navigator.onLine) timer = setTimeout(tick, ms);
   }
   function makeRow(m, batch) {
     const row = document.createElement("div");
@@ -5536,42 +5554,68 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     }
   }
   async function tick() {
-    if (document.hidden || !live) return;
+    if (document.hidden || !live || !navigator.onLine) return;
     if (polling) { again = true; return; }
-    polling = true;
+    const request = polling = new AbortController();
+    const deadline = setTimeout(() => request.abort(), 8000);
     clearTimeout(timer);
     try {
       const response = await fetch(path + "/poll?after=" + last, {
-        credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
+        signal: request.signal, cache:"no-store", credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
       });
       if (!response.ok) throw new Error(response.status);
       const data = await response.json();
+      if (request !== polling) return;
+      if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
       if (!document.hidden) receive(data);
       delay = data.messages?.length === 50 ? 250 : 4000;
     } catch {
-      delay = Math.min(delay * 2, 60000);
+      if (request !== polling) return;
+      if (!status.textContent) status.textContent = recovering;
+      delay = Math.min(delay * 2, 30000);
     } finally {
-      polling = false;
-      schedule(again ? 0 : delay);
-      again = false;
+      clearTimeout(deadline);
+      if (request === polling) {
+        polling = null;
+        schedule(again ? 0 : delay);
+        again = false;
+      }
     }
   }
-  document.addEventListener("visibilitychange", () => schedule(0));
-  window.addEventListener("pageshow", e => { if (e.persisted) schedule(0); });
-  schedule(delay);
+  function reconnect() {
+    polling?.abort();
+    polling = null;
+    again = false;
+    delay = 4000;
+    if (!navigator.onLine && status.textContent !== T.chatUnconfirmed) status.textContent = offline;
+    if (navigator.onLine && status.textContent === offline) status.textContent = live ? recovering : "";
+    schedule(0);
+  }
+  document.addEventListener("visibilitychange", reconnect);
+  window.addEventListener("pageshow", e => { if (e.persisted) reconnect(); });
+  window.addEventListener("online", reconnect);
+  window.addEventListener("offline", reconnect);
+  if (navigator.onLine) schedule(delay);
+  else reconnect();
 
   form.addEventListener("submit", async event => {
     if (event.defaultPrevented) return;
     event.preventDefault();
     const body = input.value;
     if (send.disabled || !body.trim()) return;
+    if (!navigator.onLine) {
+      if (status.textContent !== T.chatUnconfirmed) status.textContent = offline;
+      return;
+    }
+    const outgoing = new AbortController();
+    const timeout = setTimeout(() => outgoing.abort(), 15000);
     send.disabled = true;
     send.setAttribute("aria-busy", "true");
     status.textContent = "";
     try {
       const target = reply.value;
       const original = messageRow(Number(target));
-      const result = await postJson(path, {body, reply_to: target});
+      const result = await postJson(path, {body, reply_to: target}, outgoing.signal);
       if (!result.ok || !result.id) throw new Error(T.requestError);
       if (input.value === body) {
         input.value = "";
@@ -5595,6 +5639,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     } catch {
       status.textContent = T.chatUnconfirmed;
     } finally {
+      clearTimeout(timeout);
       send.disabled = false;
       send.removeAttribute("aria-busy");
     }

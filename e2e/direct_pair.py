@@ -45,11 +45,69 @@ def check(port):
             return page
 
         caller, receiver = session(alice), session(bob)
-        caller.goto(base + "/calls/bob_test")
+        # Two phone-sized sessions using the real inbox and chat routes.
+        caller.goto(base + "/messages/bob_test")
+        receiver.goto(base + "/messages/alice_test")
+        drafts = receiver.locator("#reply-box")
+        drafts.fill("Після відновлення")
+        receiver.context.set_offline(True)
+        expect(receiver.locator(".chat-status")).to_contain_text("Немає мережі")
+        drafts.press("Enter")
+        expect(drafts).to_have_value("Після відновлення")
+        outgoing = caller.locator("#reply-box")
+        outgoing.fill("Поки ти офлайн")
+        outgoing.press("Enter")
+        expect(caller.locator(".bubble-row.mine")).to_have_count(1)
+        receiver.context.set_offline(False)
+        expect(receiver.locator(".bubble-row")).to_have_count(1, timeout=3500)
+        expect(receiver.locator(".bubble-row")).to_contain_text("Поки ти офлайн")
+        expect(drafts).to_have_value("Після відновлення")
+        drafts.press("Enter")
+        expect(caller.locator(".bubble-row")).to_have_count(2, timeout=9000)
+        expect(caller.locator(".bubble-row").last).to_contain_text("Після відновлення")
+        # A response can disappear after commit. Never silently replay a send.
+        writes = []
+        def drop_confirmation(route):
+            writes.append(route.request.url)
+            assert route.fetch().ok
+            route.abort()
+        receiver.route(base + "/messages/alice_test", drop_confirmation)
+        drafts.fill("Загублене підтвердження")
+        drafts.press("Enter")
+        expect(receiver.locator(".chat-status")).to_contain_text("не підтверджено")
+        receiver.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(receiver.locator(".bubble-row")).to_have_count(3)
+        expect(drafts).to_have_value("Загублене підтвердження")
+        assert len(writes) == 1
+        receiver.unroute(base + "/messages/alice_test")
+        # Simulate a network switch while both background requests are stuck.
+        receiver.evaluate("""() => {
+          const real = window.fetch;
+          window.stalled = [];
+          window.fetch = (url, options) => {
+            if (typeof url === "string" && (url === "/api/poll" || url.includes("/poll?after="))
+                && !stalled.includes(url) && stalled.length < 2) {
+              stalled.push(url);
+              return new Promise((_, reject) => options.signal.addEventListener("abort",
+                () => reject(new DOMException("network", "AbortError"))));
+            }
+            return real(url, options);
+          };
+          window.dispatchEvent(new Event("online"));
+        }""")
+        for _ in range(50):
+            if receiver.evaluate("stalled.length === 2"):
+                break
+            receiver.wait_for_timeout(100)
+        assert receiver.evaluate("stalled.length === 2")
+        caller.locator(".chat-call").click()
+        caller.wait_for_url(base + "/calls/bob_test")
         caller.locator('[data-call-mode="avatar"]').click()
         expect(caller.locator("#call-status")).to_contain_text("Дзвонимо")
-        receiver.goto(base + "/messages")
-        receiver.locator(".incoming-call a").click(timeout=12000)
+        receiver.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(receiver.locator(".incoming-call a")).to_be_visible(timeout=3500)
+        expect(receiver.locator(".bubble-row")).to_have_count(3)
+        receiver.locator(".incoming-call a").click()
         receiver.get_by_role("button", name="Прийняти").click()
         expect(receiver.locator(".incoming-call")).to_have_count(0)
         for page in (caller, receiver):
