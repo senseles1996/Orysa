@@ -142,31 +142,7 @@
     Object.keys(peers).forEach(function (username) {
       var pc = peers[username];
       var tile = tiles[username];
-      if (!pc || !tile) return;
-      pc.getStats().then(function (report) {
-        if (peers[username] !== pc || tiles[username] !== tile) return;
-        var rtt = null, lost = 0, received = 0;
-        report.forEach(function (s) {
-          if (s.type === "candidate-pair" &&
-              (s.nominated || s.state === "succeeded") &&
-              typeof s.currentRoundTripTime === "number") {
-            rtt = s.currentRoundTripTime * 1000;
-          } else if (s.type === "inbound-rtp" && !s.isRemote) {
-            lost += Math.max(0, s.packetsLost || 0);
-            received += s.packetsReceived || 0;
-          }
-        });
-        var el = tile.querySelector(".group-call-quality");
-        if (!el) return;
-        if (rtt === null && !received) { el.hidden = true; return; }
-        var loss = received + lost ? (100 * lost / (received + lost)) : 0;
-        el.textContent = " · " + (
-          (rtt === null || rtt < 150) && loss < 2 ? T.qGood
-          : (rtt === null || rtt < 300) && loss < 5 ? T.qOk : T.qPoor) +
-          (rtt === null ? "" : " · " + Math.round(rtt) + T.qMs) +
-          " · " + T.qLoss + loss.toFixed(1) + "%";
-        el.hidden = false;
-      }).catch(function () { /* статистика недоступна — мовчимо */ });
+      if (pc && tile) window.orysaCallStats?.update(tile.querySelector(".group-call-quality"), pc, T);
     });
   }
   function startQuality() {
@@ -188,7 +164,7 @@
       '<video autoplay playsinline></video>' +
       '<div class="group-call-meta"><strong></strong>' +
       '<span class="muted"></span>' +
-      '<span class="muted group-call-quality" hidden></span></div>' +
+      '<details class="muted group-call-quality" hidden></details></div>' +
       '<button type="button" class="btn btn-secondary group-call-pip" ' +
       'hidden></button>' +
       '<div class="group-call-mod"></div>';
@@ -215,6 +191,7 @@
   function closePeer(username) {
     clearTimeout(disconnectTimers[username]);
     delete disconnectTimers[username];
+    window.orysaCallStats?.reset(tiles[username]?.querySelector(".group-call-quality"));
     if (peers[username]) peers[username].close();
     delete peers[username];
     delete pendingIce[username];
@@ -259,6 +236,7 @@
         clearTimeout(disconnectTimers[person.username]);
         delete disconnectTimers[person.username];
       } else if (pc.connectionState === "disconnected") {
+        window.orysaCallStats?.reset(tiles[person.username]?.querySelector(".group-call-quality"));
         // Короткий провал мережі учасника — 6 с на відновлення,
         // плитка не зникає від кожного моргання Wi-Fi.
         clearTimeout(disconnectTimers[person.username]);

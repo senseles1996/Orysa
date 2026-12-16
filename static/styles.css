@@ -835,7 +835,7 @@ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){display:flex;
   padding: 9px 2px; font-size: .875rem; overflow-wrap: anywhere;
 }
 .call-card .call-actions [data-call-mode] svg { width: 20px; height: 20px; }
-.call-card #call-status, .call-card .call-actions + .muted {
+.call-card #call-status, .call-card .call-quality + .muted {
   font-size: .875rem; text-align: center; margin-block: 10px;
 }
 .call-card #call-hangup { background: #ad234b; color: white; }
@@ -6518,7 +6518,7 @@ body.broadcast main.container {
   height:2px; transform:rotate(45deg); background:currentColor; box-shadow:0 1px #4d294b;
 }
 .call-card .call-actions .call-device { position:relative; }
-.call-card[data-busy] .call-actions + .muted { display:none; }
+.call-card[data-busy] .call-quality + .muted { display:none; }
 
 #photo3d-root .photo-choose, #photo3d-root .photo-cancel {
   width:100%; min-height:46px; border-radius:24px; text-align:center;
@@ -6793,3 +6793,18 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
 .calls-log .personal-call .chat-icon { display: grid; place-items: center; }
 .calls-log .personal-call a:focus-visible { outline-offset: -2px; }
 .calls-log .personal-call .chat-icon:is(:hover,:focus-visible) { background: var(--surface); }
+
+/* Keep diagnostics below controls, including when details are expanded. */
+:is(.call-quality,.group-call-quality) { font-size: .85rem; overflow-wrap: anywhere; }
+:is(.call-quality,.group-call-quality) summary {
+  display: list-item; align-content: center; min-height: 44px; cursor: pointer;
+}
+.call-quality { text-align: center; }
+:is(.call-quality,.group-call-quality) p {
+  margin: 0 0 8px; white-space: pre-line; font-variant-numeric: tabular-nums;
+}
+.call-card .call-quality { scroll-margin-bottom: calc(88px + env(safe-area-inset-bottom)); }
+@media (max-height: 740px) {
+  .call-card:has(.call-quality[open]) .call-stage canvas,
+  .call-card:has(.call-quality[open]) #call-remote { max-height: 21svh; }
+}

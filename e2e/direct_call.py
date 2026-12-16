@@ -141,6 +141,68 @@ def check(port):
         expect(hangup).to_be_hidden()
         expect(video).to_be_visible()
         page.goto(path)
+        # The selected pair is authoritative even when another succeeded last.
+        page.evaluate("""() => {
+          window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor() { super({iceServers:[]}); window.testPeer = this; }
+            get connectionState() { return this.state || 'new'; }
+            getStats() {
+              if (this.fail) return Promise.reject(Error('Unavailable'));
+              const report = new Map();
+              const add = row => report.set(row.id, row);
+              add({type:'transport',id:'t',selectedCandidatePairId:'selected'});
+              add({type:'candidate-pair',id:'selected',state:'succeeded',currentRoundTripTime:.065,
+                localCandidateId:'local',remoteCandidateId:'remote'});
+              add({type:'local-candidate',id:'local',candidateType:'host',address:'private.invalid'});
+              add({type:'remote-candidate',id:'remote',candidateType:this.route || 'relay'});
+              add({type:'candidate-pair',id:'other',state:'succeeded',currentRoundTripTime:.91});
+              add({type:'inbound-rtp',kind:'audio',id:'in',packetsReceived:this.rx,packetsLost:this.lost});
+              add({type:'outbound-rtp',kind:'audio',id:'out',packetsSent:this.tx});
+              return Promise.resolve(report);
+            }
+          };
+          const schedule = window.setTimeout;
+          window.setTimeout = (fn, ms, ...rest) => {
+            if (fn.name === 'tick' && ms === 3000) { window.nextStats = fn; return 0; }
+            return schedule(fn, ms, ...rest);
+          };
+        }""")
+        page.locator('[data-call-mode="audio"]').click()
+        expect(mic).to_be_visible()
+        page.evaluate("""() => {
+          Object.assign(testPeer,{state:'connected',rx:120,tx:150,lost:30});
+          testPeer.onconnectionstatechange();
+        }""")
+        stats = page.locator(".call-quality")
+        expect(stats).to_be_visible()
+        expect(stats.locator("summary")).to_have_text("TURN · 65 мс")
+        stats.locator("summary").click()
+        expect(stats).not_to_contain_text("0.0%")
+        page.evaluate("() => { Object.assign(testPeer,{rx:218,tx:234,lost:32}); nextStats(); }")
+        expect(stats).to_contain_text("Отримано 98 · надіслано 84")
+        expect(stats).to_contain_text("2.0%")
+        expect(stats).not_to_contain_text("private.invalid")
+        expect(hangup).to_be_in_viewport(ratio=.99)
+        assert stats.evaluate("""el=>el.getBoundingClientRect().bottom <=
+            document.querySelector(".bottom-nav").getBoundingClientRect().top + 1""")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.evaluate("() => { testPeer.route='srflx'; nextStats(); }")
+        expect(stats).to_contain_text("Напряму")
+        expect(stats).to_contain_text("Отримано 0 · надіслано 0")
+        expect(stats).not_to_contain_text("%")
+        page.evaluate("() => { testPeer.fail=true; nextStats(); }")
+        expect(stats).to_be_hidden()
+        page.evaluate("""() => {
+          testPeer.fail = false;
+          testPeer.getStats = () => new Promise(resolve => window.lateStats = resolve);
+          nextStats();
+        }""")
+        hangup.click()
+        page.evaluate("""() => lateStats(new Map([
+          ['late', {type:'candidate-pair',state:'succeeded',nominated:true,currentRoundTripTime:1}]
+        ]))""")
+        expect(stats).to_be_hidden()
+        page.goto(path)
         # Exercise the accepted-but-no-media deadline without waiting 35s.
         page.route(base + "/calls/12", lambda r: r.fulfill(json={"status":"accepted"}))
         page.evaluate("""() => {
