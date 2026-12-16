@@ -6630,3 +6630,28 @@ body.broadcast main.container {
 .save-data .home-links ~ article.post > .post-body ~ .post-look:not(:has(.poster-ready)) {
   display: none;
 }
+
+/* Creator studio */
+.studio-entry.card { padding: 16px; overflow-wrap: anywhere; }
+.studio-entry > p:first-child { margin-top: 0; font-size: .875rem; color: var(--muted); }
+.studio-entry > p:first-child strong { color: var(--link); }
+.studio-entry > p:nth-child(2) { margin-bottom: 4px; }
+.studio-destination, .studio-settings > summary {
+  min-height: 44px; padding-block: 10px; font-weight: 600; font-size: .95rem;
+}
+.studio-destination { display: inline-flex; align-items: center; color: var(--link); }
+
+.studio-settings .form label[hidden] { display: none; }
+.studio-settings .form label:has(input[type=checkbox]) { flex-direction: row; align-items: center; gap: 10px; }
+.studio-settings input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+.studio-settings :is(input,select,button,label) { max-width: 100%; min-width: 0; }
+.studio-settings .muted { font-size: .875rem; margin: 0; }
+.studio-settings > summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.studio-settings > summary::after {
+  content: ""; width: 8px; height: 8px; flex: none; margin-inline-end: 5px;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.studio-settings[open] > summary::after { transform: rotate(225deg); }
+@media (forced-colors: none) {
+  main.container .card.studio-entry { border: none; box-shadow: 0 6px 18px #10081e18; }
+}

@@ -5231,8 +5231,9 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   function transition(e) {
     const vt = e.viewTransition;
     if (!vt) return;
+    // A second navigation can cancel the transition before it becomes ready.
+    vt.ready?.catch(() => {});
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      vt.ready?.catch(() => {});
       vt.skipTransition();
       return;
     }

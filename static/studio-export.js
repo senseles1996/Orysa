@@ -58,6 +58,57 @@
     interrupted: "Export interrupted. No file saved. Try again and keep this tab visible.",
     playFailed: "Could not play the video for export.",
   };
+  // The server uses "image" for both plain text and photos. Keep the
+  // original inputs in the form so a save preserves earlier edit graphs.
+  const uk = document.documentElement.lang === "uk";
+  const states = uk
+    ? {published: "Опубліковано", draft: "Чернетка", scheduled: "Заплановано"}
+    : {published: "Published", draft: "Draft", scheduled: "Scheduled"};
+  for (const form of document.querySelectorAll('form[action^="/studio/edit/"]')) {
+    const card = form.closest("section.card");
+    const meta = card?.querySelector("p:first-child");
+    const id = form.getAttribute("action").match(/^\/studio\/edit\/(\d+)$/)?.[1];
+    // Only enhance known metadata. Never infer a type from user content.
+    const type = meta?.textContent.match(/^\s*#\d+\s*·\s*(published|scheduled|draft)\s*·\s*(image|video)\s*·/);
+    if (!type || !id) continue;
+    const [, status, kind] = type;
+    const video = kind === "video";
+    const title = video ? (uk ? "Відео" : "Video") : (uk ? "Допис" : "Post");
+    card.classList.add("studio-entry");
+    for (const node of meta.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE && node.textContent.includes(status)) {
+        node.textContent = " · " + title + " · " + states[status] + " · ";
+      }
+    }
+    const link = document.createElement("a");
+    link.className = "studio-destination";
+    link.href = status === "published" ? "/posts/" + id + "/comments" : "/drafts";
+    link.textContent = status === "published"
+      ? (uk ? "Коментарі" : "Comments") : (uk ? "До чернеток" : "Open drafts");
+    link.setAttribute("aria-label", link.textContent + " · " + title + " #" + id);
+    form.before(link);
+    if (video) continue;
+    const settings = document.createElement("details");
+    settings.className = "studio-settings";
+    const summary = document.createElement("summary");
+    summary.textContent = uk ? "Налаштування й шаблони" : "Settings and templates";
+    settings.append(summary);
+    form.before(settings);
+    settings.append(form);
+    const apply = card.querySelector('form[action^="/studio/template/apply/"]');
+    if (apply) settings.append(apply);
+    for (const field of ["trim_start", "trim_end", "cover_at", "speed", "captions",
+                         "captions_en", "overlay_pos", "avatar_overlay", "text_overlay"]) {
+      const row = form.elements.namedItem(field)?.closest("label");
+      if (row) row.hidden = true;
+    }
+    const hint = document.createElement("p");
+    hint.className = "muted";
+    hint.textContent = uk ? "Фільтр зберігається для відеошаблону. Вигляд допису не зміниться."
+      : "The filter is saved for video templates. This post will look the same.";
+    form.elements.namedItem("filter")?.closest("label")?.before(hint);
+  }
+
   // Match captions_to_vtt, including continuations and implicit cue ends.
   function captionCues(value) {
     const cues = [], plain = [];
