@@ -1,3 +1,4 @@
+import {maskBackground} from "./item-cutout.js";
 "use strict";
 const $ = id => document.getElementById(id);
 const photo = $("photo"), preview = $("preview"), file = $("file"), save = $("save");
@@ -7,51 +8,6 @@ let viewer, selected;
 const removeBg = $("remove-bg"), tolerance = $("tolerance");
 let cutout;
 
-// Limit both the temporary flood-fill queue and the PNG sent to TripoSR.
-function maskBackground() {
-  const canvas = document.createElement("canvas");
-  const scale = Math.min(1, 1024 / Math.max(photo.naturalWidth, photo.naturalHeight));
-  const w = canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
-  const h = canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(photo, 0, 0, w, h);
-  const image = ctx.getImageData(0, 0, w, h);
-  const pixels = image.data;
-  const limit = Number(tolerance.value);
-  const corners = [0, w - 1, w * (h - 1), w * h - 1];
-  const matches = (a, b) => pixels[4*a+3] === 255 && pixels[4*b+3] === 255 &&
-    Math.abs(pixels[4*a] - pixels[4*b]) <= limit &&
-    Math.abs(pixels[4*a+1] - pixels[4*b+1]) <= limit &&
-    Math.abs(pixels[4*a+2] - pixels[4*b+2]) <= limit;
-  const bg = corners.find(i => corners.filter(j => matches(i, j)).length >= 3);
-  if (bg === undefined) return null;
-  const queue = new Uint32Array(w * h);
-  const seen = new Uint8Array(w * h);
-  let tail = 0;
-  function visit(i) {
-    if (seen[i]) return;
-    seen[i] = 1;
-    if (matches(i, bg)) queue[tail++] = i;
-  }
-  for (let x = 0; x < w; x++) { visit(x); visit(w * (h - 1) + x); }
-  for (let y = 0; y < h; y++) { visit(y * w); visit(y * w + w - 1); }
-  // Walk only edge-connected pixels, preserving light details inside the object.
-  for (let head = 0; head < tail; head++) {
-    const i = queue[head];
-    if (i % w) visit(i - 1);
-    if (i % w < w - 1) visit(i + 1);
-    if (i >= w) visit(i - w);
-    if (i < w * (h - 1)) visit(i + w);
-  }
-  if (tail === w * h) return null;
-  for (let i = 0; i < tail; i++) pixels[4*queue[i]+3] = 0;
-  ctx.putImageData(image, 0, 0);
-  canvas.id = "cutout";
-  canvas.setAttribute("role", "img");
-  canvas.setAttribute("aria-label", "Предмет без фону");
-  return canvas;
-}
-
 function updateStart() {
   $("start").disabled = !selected || !rights.checked || (removeBg.checked && !cutout);
 }
@@ -60,7 +16,7 @@ function showCutout() {
   cutout = null;
   $("sensitivity").hidden = !removeBg.checked;
   if (removeBg.checked) {
-    try { cutout = maskBackground(); } catch { /* Keep the original available. */ }
+    try { cutout = maskBackground(photo, tolerance.valueAsNumber, "Предмет без фону"); } catch { /* Keep the original available. */ }
   }
   if (cutout) $("stage").append(cutout);
   photo.hidden = !!cutout;
