@@ -177,6 +177,23 @@ def check_tryon(port):
         brush.tap()
         page.evaluate(await_frame)
         unpainted = stage.evaluate("c => c.toDataURL()")
+        # Exercise a real touch stream, including an interrupted stroke.
+        touch = page.context.new_cdp_session(page)
+        rect = stage.bounding_box()
+        def finger(event, fraction=None):
+            points = [] if fraction is None else [
+                {"x":rect["x"] + rect["width"]*fraction, "y":rect["y"] + rect["height"]*.55}]
+            touch.send("Input.dispatchTouchEvent", {"type":event, "touchPoints":points})
+        loupe = page.locator(".tryon-loupe")
+        finger("touchStart", .2)
+        expect(loupe).to_be_visible()
+        assert loupe.bounding_box()["x"] > rect["x"] + rect["width"]*.2
+        finger("touchMove", .8)
+        expect(page.locator(".tryon-loupe.left")).to_be_visible()
+        finger("touchCancel")
+        expect(loupe).to_be_hidden()
+        page.evaluate(await_frame)
+        assert stage.evaluate("c => c.toDataURL()") == unpainted
         stage.tap(position={"x":110, "y":150})
         page.evaluate(await_frame)
         painted = stage.evaluate("c => c.toDataURL()")

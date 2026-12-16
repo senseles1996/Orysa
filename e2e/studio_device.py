@@ -131,10 +131,16 @@ def fitting(port, model):
         rect = overlay.bounding_box()
         x = rect["x"] + rect["width"]/2
         y = rect["y"] + rect["height"]/2
+        loupe = page.locator(".tryon-loupe")
+        expect(loupe).to_be_hidden()
         page.mouse.move(x-12, y)
         page.mouse.down()
+        expect(loupe).to_be_visible()
+        assert loupe.evaluate("c => [...c.getContext('2d').getImageData(120,120,1,1).data]") == [233,223,239,255]
         page.mouse.move(x+12, y, steps=6)
         page.mouse.up()
+        expect(loupe).to_be_hidden()
+        assert loupe.evaluate("c => c.getContext('2d').getImageData(120,120,1,1).data[3]") == 0
         corrected = pixels()
         assert corrected != front
         assert overlay.evaluate("c => [...c.getContext('2d').getImageData(360,480,1,1).data]") == [233,223,239,255]
@@ -360,7 +366,11 @@ def fitting(port, model):
             expect(done).to_be_in_viewport(ratio=.99)
             palette.locator("input").fill("38")
             r = overlay.bounding_box()
-            overlay.click(position={"x":r["width"]*.46, "y":r["height"]*.74})
+            page.mouse.move(r["x"]+r["width"]*.46, r["y"]+r["height"]*.74)
+            page.mouse.down()
+            expect(loupe).to_be_in_viewport(ratio=.99)
+            page.mouse.up()
+            expect(loupe).to_be_hidden()
             assert pixels() != posed
             done.click()
             page.locator("#tryon-reset").click()

@@ -4551,7 +4551,47 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   done.textContent = uk ? "Готово" : "Done";
   palette.append(instruction, undo, diameter, done);
   frame.append(palette);
+  // The loupe shows the original under the garment, never the export canvas.
+  const loupe = document.createElement("canvas");
+  loupe.width = loupe.height = 240;
+  loupe.className = "tryon-loupe";
+  loupe.setAttribute("aria-hidden", "true");
+  loupe.hidden = true;
+  frame.append(loupe);
+  const lens = loupe.getContext("2d");
+  function hideLoupe() {
+    if (loupe.hidden) return;
+    loupe.hidden = true;
+    lens.clearRect(0, 0, loupe.width, loupe.height);
+  }
+  function magnify(mark) {
+    const [x,y] = mark.point;
+    const center = loupe.width / 2;
+    const zoom = loupe.width / Math.max(112, mark.width * 1.45);
+    // Switch sides only after the pointer passes the middle band.
+    if (loupe.hidden || x < overlay.width*.35 || x > overlay.width*.65) {
+      loupe.classList.toggle("left", x > overlay.width/2);
+    }
+    lens.clearRect(0, 0, loupe.width, loupe.height);
+    lens.save();
+    lens.translate(center, center);
+    lens.scale(zoom, zoom);
+    lens.translate(-x, -y);
+    lens.fillStyle = originalPattern;
+    lens.fillRect(0, 0, overlay.width, overlay.height);
+    lens.restore();
+    lens.beginPath();
+    lens.arc(center, center, mark.width * zoom / 2, 0, Math.PI * 2);
+    lens.strokeStyle = "#241439";
+    lens.lineWidth = 7;
+    lens.stroke();
+    lens.strokeStyle = "white";
+    lens.lineWidth = 3;
+    lens.stroke();
+    loupe.hidden = false;
+  }
   function brushMode(active) {
+    hideLoupe();
     stroke = null;
     pointers.clear();
     palette.hidden = !active;
@@ -4590,12 +4630,13 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     const [x,y] = brushPoint(event);
     path.moveTo(x,y);
     path.lineTo(x+.01,y);
-    stroke = {id:event.pointerId, path, width:diameter.valueAsNumber};
+    stroke = {id:event.pointerId, path, width:diameter.valueAsNumber, point:[x,y]};
     renderSoon();
   });
   overlay.addEventListener("pointermove", event => {
     if (stroke?.id !== event.pointerId) return;
-    stroke.path.lineTo(...brushPoint(event));
+    stroke.point = brushPoint(event);
+    stroke.path.lineTo(...stroke.point);
     renderSoon();
   });
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
@@ -4609,6 +4650,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         undo.disabled = false;
       }
       stroke = null;
+      hideLoupe();
       renderSoon();
     });
   }
@@ -4632,6 +4674,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     history?.forEach(apply);
     if (stroke) apply(stroke);
     ctx.restore();
+    if (stroke) magnify(stroke);
   }
   function alignment(active) {
     cancelPose();
