@@ -7033,8 +7033,13 @@ main.container .card.search-no-results {
   color: var(--text); background: var(--surface-2);
   box-shadow: 0 2px 8px #0c05252b, inset 0 1px #ffffff17;
 }
-.inbox-status { text-align: center; padding-block: 16px; }
-.inbox-status:empty { display: none; }
+.inbox-status { text-align: center; margin-bottom: 0; padding-block: 16px 8px; }
+.inbox-status:empty, .inbox-recovery[hidden], .inbox-recovery a[hidden] { display: none; }
+.inbox-recovery { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 16px; }
+.inbox-recovery :is(a,button) {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+}
 .inbox-reset { display: inline-flex; align-items: center; min-height: 44px; }
 .chat-inbox .inbox-helper .dialog { padding-block: 8px; }
 .chat-inbox .inbox-helper .author-name { font-size: .95rem; }
