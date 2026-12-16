@@ -167,7 +167,30 @@ def check_photo(port):
         expect(form).to_be_hidden()
         expect(choose).to_have_text("Вибрати фото")
         assert not posts
-        page.evaluate("window.OrysaFaceLandmarker.detect=()=>null")
+        page.evaluate("""() => {
+          window.OrysaFaceLandmarker.detect=()=>null;
+          window.FaceDetector=class { detect() {return [{},{}]} };
+        }""")
+        upload.set_input_files(photo)
+        expect(page.locator("#photo3d-status")).to_contain_text("кілька облич")
+        expect(form).to_be_hidden()
+        offset = page.evaluate("""async () => {
+          const canvas=document.createElement('canvas');
+          canvas.width=400; canvas.height=200;
+          const c=canvas.getContext('2d');
+          c.fillStyle='#fff'; c.fillRect(0,0,400,200);
+          c.fillStyle='#c68642'; c.fillRect(320,50,60,100);
+          window.FaceDetector=class {
+            detect() {return [{boundingBox:{x:320,y:50,width:60,height:100}}]}
+          };
+          const blob=await new Promise(done=>canvas.toBlob(done));
+          return Array.from(new Uint8Array(await blob.arrayBuffer()));
+        }""")
+        upload.set_input_files({**photo, "buffer": bytes(offset)})
+        expect(form).to_be_visible()
+        expect(page.locator("#photo3d-skin")).to_have_value("#c68642")
+        assert not posts
+        page.evaluate("() => {window.FaceDetector=class {detect(){throw Error('unavailable')}}}")
         upload.set_input_files(photo)
         expect(form).to_be_visible()
         form.locator("button.btn-secondary").last.click()
