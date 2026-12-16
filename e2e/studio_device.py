@@ -118,6 +118,11 @@ def fitting(port, model):
         expect(page.locator(".tryon-mode")).to_be_hidden()
         front = pixels()
         assert front != preset
+        estimate = page.locator("#tryon-estimate")
+        feedback = page.locator(".tryon-estimate-status")
+        estimate.click()
+        expect(feedback).to_contain_text("однотонний")
+        assert pixels() == front
         align = page.locator("#tryon-align")
         overlay = page.locator("#tryon-overlay")
         tilt = page.locator("#tryon-roll")
@@ -134,6 +139,7 @@ def fitting(port, model):
         assert adjusted != front
         page.locator('.tryon-choices button[value="glasses"]').click()
         expect(align).to_have_text("За очима")
+        expect(estimate).to_be_hidden()
         expect(tilt).to_have_value("0")
         page.get_by_role("button", name="Повернути мою річ").click()
         expect(item).to_have_value("studio")
@@ -214,6 +220,37 @@ def fitting(port, model):
         expect(restore).to_have_count(0)
         load(model)
         expect(item).to_have_value("studio")
+        # Landscape source with a centred 180x240 crop. A single off-centre
+        # silhouette with a sloping shoulder line and high-contrast backdrop.
+        sample = page.evaluate("""async () => {
+            const c = document.createElement("canvas");
+            c.width=320; c.height=240;
+            const ctx=c.getContext("2d");
+            ctx.fillStyle="#eee"; ctx.fillRect(0,0,320,240);
+            ctx.translate(70,0);
+            ctx.fillStyle="#443955";
+            ctx.beginPath(); ctx.ellipse(78,43,17,23,0,0,7); ctx.fill();
+            ctx.fillRect(70,58,16,25);
+            ctx.beginPath(); ctx.moveTo(70,70); ctx.lineTo(37,77);
+            ctx.lineTo(31,230); ctx.lineTo(123,230); ctx.lineTo(119,85);
+            ctx.lineTo(86,71); ctx.closePath(); ctx.fill();
+            const blob=await new Promise(done=>c.toBlob(done));
+            return Array.from(new Uint8Array(await blob.arrayBuffer()));
+        }""")
+        page.fill("#tryon-scale", "130")
+        page.locator("#tryon-file").set_input_files(
+            {"name":"shape.png","mimeType":"image/png","buffer":bytes(sample)})
+        expect(page.locator("#tryon-scale")).to_have_value("100")
+        before_fit = pixels()
+        expect(feedback).to_be_empty()
+        expect(tilt).to_have_value("0")
+        estimate.click()
+        expect(feedback).to_contain_text("Приблизна посадка")
+        assert 2 <= int(tilt.input_value()) <= 12, tilt.input_value()
+        assert pixels() != before_fit
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("#tryon-reset").click()
+        assert pixels() == before_fit
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))")
         expect(restore).to_have_count(0)
         expect(remove).to_be_hidden()
