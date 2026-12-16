@@ -3154,6 +3154,33 @@ function setupWardrobe(wardrobe) {
     row.classList.add("garment-strip");
     for (const btn of row.querySelectorAll("button")) addGarmentPicture(btn, btn.dataset.avatarValue);
   }
+  const garments = [...controls.querySelectorAll('.garment-strip button[data-locked="0"]')]
+    .filter(el => el.querySelector(".garment-photo"));
+  if (garments.length && typeof HTMLDialogElement !== "undefined") {
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "btn btn-secondary showroom-open";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.textContent = uk ? "Шоурум" : "Showroom";
+    trigger.onclick = async () => {
+      trigger.disabled = true;
+      try {
+        const {openShowroom} = await import(versioned("/static/showroom.js"));
+        openShowroom({trigger, garments, draft:{...editorConfig}, uk, load3D:loadAvatarChunks,
+          field:quick.includes(selected) ? selected : "top",
+          choose:button => {
+            activate(button.dataset.avatarField);
+            button.click();
+            revealControl(button.parentElement, button, true);
+          }});
+      } catch {
+        showToast(uk ? "Шоурум недоступний. Спробуйте ще раз." : "Showroom unavailable. Try again.");
+      } finally {
+        trigger.disabled = false;
+      }
+    };
+    stage.append(trigger);
+  }
   for (const button of controls.querySelectorAll(".swatch")) {
     button.parentElement.classList.add("fabric-strip");
     const hex = button.dataset.swatch;
