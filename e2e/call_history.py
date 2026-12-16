@@ -1,0 +1,92 @@
+"""Exercise call history with two temporary accounts and expired test calls."""
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+from shutil import which
+import tempfile
+import threading
+from unittest.mock import patch
+
+from playwright.sync_api import expect, sync_playwright
+from chat_flow import register, social_app
+
+
+def check(port):
+    a = register(port, "marta_demo")
+    b = register(port, "lilia_demo")
+    for user, name in ((a, "lilia_demo"), (b, "marta_demo")):
+        assert user.post_json(f"/users/{name}/follow", {})[0] == 200
+    base = f"http://127.0.0.1:{port}"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 568},
+                                reduced_motion="reduce", service_workers="block")
+        page.set_default_timeout(5000)
+        page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in a.cookies.items()])
+        errors, requests = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("request", lambda r: requests.append(r.url) if r.method == "POST" else None)
+        page.add_init_script("""window.devicesRequested = false;
+          navigator.mediaDevices.getUserMedia = async () => {
+            window.devicesRequested = true;
+            throw Error('Unexpected capture');
+          };""")
+        page.goto(base + "/calls")
+        page.locator('.calls-log a[href="/messages"]').click()
+        page.wait_for_url(base + "/messages")
+        expired = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat(timespec="seconds")
+        with patch.object(social_app, "now_iso", return_value=expired):
+            assert a.post_json("/calls", {"to": "lilia_demo", "mode": "audio"})[0] == 201
+        assert b.request("GET", "/calls/incoming")[0] == 200
+        page.goto(base + "/calls")
+        filters = page.locator(".calls-log .inbox-filters button")
+        filters.last.click()
+        expect(page.locator(".calls-log [role=status]")).to_be_visible()
+        with patch.object(social_app, "now_iso", return_value=expired):
+            assert b.post_json("/calls", {"to": "marta_demo", "mode": "video"})[0] == 201
+        assert a.request("GET", "/calls/incoming")[0] == 200
+        status, _, data = b.post_json("/calls", {"to": "marta_demo", "mode": "avatar"})
+        assert status == 201
+        assert a.post_json(f'/calls/{json.loads(data)["id"]}/decline', {})[0] == 200
+        page.reload()
+        rows = page.locator(".personal-call:visible")
+        expect(rows).to_have_count(3)
+        expect(rows.last).to_contain_text("Без відповіді")
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width": width, "height": 740})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert rows.locator("a").evaluate_all("""links=>links.every(a=>{
+              const r=a.getBoundingClientRect();
+              return r.width>=44 && r.height>=44 && a.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+            })""")
+        filters.last.click()
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("вхідний · Відео · пропущено")
+        expect(filters.last).to_have_attribute("aria-pressed", "true")
+        filters.first.click()
+        expect(rows).to_have_count(3)
+        filters.last.click()
+        expect(rows.locator('a[href^="/messages/"]')).to_have_attribute("aria-label", "Написати lilia_demo (@lilia_demo)")
+        rows.locator('a[href^="/calls/"]').click()
+        expect(page.locator("[data-call-mode]")).to_have_count(3)
+        assert not page.evaluate("devicesRequested")
+        assert base + "/calls" not in requests
+        page.goto(base + "/calls")
+        rows.first.locator('a[href^="/messages/"]').click()
+        page.wait_for_url(base + "/messages/lilia_demo")
+        page.goto(base + "/calls")
+        rows.first.locator('a[href^="/profile/"]').click()
+        page.wait_for_url(base + "/profile/lilia_demo")
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "calls.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

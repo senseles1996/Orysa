@@ -5403,6 +5403,91 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   window.addEventListener?.("pagereveal", transition);
 })();
 
+// History contains separate lists for active rooms and personal calls.
+// Keep the original links and let the call page enforce mutual follows.
+(function () {
+  if (window.location?.pathname !== "/calls") return;
+  const main = document.querySelector("main");
+  const section = main?.querySelector("h1 ~ section.card:last-of-type");
+  if (!section) return;
+  const uk = document.documentElement.lang === "uk";
+  main.classList.add("calls-log");
+  section.classList.replace("card", "personal-history");
+  const list = section.querySelector("ul.call-history");
+  if (!list) {
+    const hint = section.querySelector("p.muted");
+    if (!hint) return;
+    hint.textContent = uk
+      ? "Дзвінків ще немає. Відкрийте чат із взаємним підписником і натисніть слухавку."
+      : "No calls yet. Open a chat with someone you follow who follows you back and tap the phone.";
+    const chats = document.createElement("a");
+    chats.href = "/messages";
+    chats.className = "btn btn-primary";
+    chats.textContent = uk ? "Перейти до чатів" : "Open chats";
+    section.append(chats);
+    return;
+  }
+  const rows = [];
+  const english = new Map([["вхідний", "Incoming"], ["вихідний", "Outgoing"],
+    ["Голосовий", "Audio"], ["Відео", "Video"], ["Аватар-режим", "Avatar"],
+    ["дзвонить", "Ringing"], ["триває", "Active"], ["відхилено", "Declined"],
+    ["завершено", "Ended"], ["пропущено", "Missed"]]);
+  for (const row of list.querySelectorAll(".call-history-row")) {
+    const phone = row.querySelector('a[href^="/calls/"]');
+    const profile = row.querySelector('a[href^="/profile/"]');
+    const detail = row.querySelector(".muted");
+    const icon = row.querySelector("svg");
+    if (!phone || !profile || !detail || !icon) continue;
+    const [direction, mode, status] = detail.textContent.split("·").map(s => s.trim());
+    if (!mode || !status) continue;
+    const missed = status === "пропущено" && direction === "вхідний";
+    const unanswered = status === "пропущено" && direction === "вихідний";
+    const translate = value => uk ? value : english.get(value) || value;
+    const outcome = unanswered ? (uk ? "Без відповіді" : "No answer") : translate(status);
+    detail.textContent = [translate(direction), translate(mode), outcome].join(" · ");
+    const handle = phone.pathname.slice("/calls/".length);
+    const identity = profile.textContent + " (@" + handle + ")";
+    const message = document.createElement("a");
+    message.className = "chat-icon";
+    message.href = "/messages/" + handle;
+    message.title = (uk ? "Написати " : "Message ") + identity;
+    message.setAttribute("aria-label", message.title);
+    message.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/></svg>';
+    phone.before(message);
+    phone.title = (uk ? "Зателефонувати " : "Call ") + identity;
+    phone.setAttribute("aria-label", phone.title);
+    phone.className = "chat-icon";
+    phone.replaceChildren(icon);
+    row.classList.add("personal-call");
+    row.classList.toggle("call-missed", missed);
+    rows.push(row);
+  }
+  if (!rows.length) return;
+  const missed = rows.filter(row => row.classList.contains("call-missed")).length;
+  const controls = document.createElement("div");
+  controls.className = "inbox-filters";
+  controls.setAttribute("role", "group");
+  controls.setAttribute("aria-label", uk ? "Особисті дзвінки" : "Personal calls");
+  const empty = document.createElement("p");
+  empty.className = "muted";
+  empty.setAttribute("role", "status");
+  empty.textContent = uk ? "Серед останніх дзвінків немає пропущених." : "No missed calls in recent history.";
+  empty.hidden = true;
+  for (const [index, title] of [uk ? "Усі" : "All", uk ? "Пропущені" : "Missed"].entries()) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = title + (index && missed ? " · " + missed : "");
+    button.setAttribute("aria-pressed", String(!index));
+    button.addEventListener("click", () => {
+      for (const item of controls.children) item.setAttribute("aria-pressed", String(item === button));
+      for (const row of rows) row.hidden = !!index && !row.classList.contains("call-missed");
+      empty.hidden = !index || missed > 0;
+    });
+    controls.append(button);
+  }
+  list.before(controls, empty);
+})();
+
 // Filter the inbox already delivered to this viewer. Keep the original GET
 // form for server-filtered links, where part of the list is missing.
 (function () {
