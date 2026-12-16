@@ -92,7 +92,7 @@ def check(port, *, relay=False):
                 page.wait_for_function("""async () => (await Promise.all(current().map(received)))
                     .every(n => n > 0)""", timeout=20000)
             if relay:
-                assert_relay(page, 2)
+                assert_relay(page, 2, relay)
         for page in pages:
             assert page.evaluate("""() => {
               window.negotiating = false;
@@ -166,7 +166,7 @@ def check(port, *, relay=False):
                 page.wait_for_function("""async old => (await Promise.all(current().map(received)))
                     .every((n,i) => n > old[i])""", arg=before, timeout=15000)
             if relay:
-                assert_relay(page, 2)
+                assert_relay(page, 2, relay)
         assert changed[2] == 1 and sorted(changed[:2]) == [0, 1], changed
         first.wait_for_function("() => !!window.stale")
         third.locator("#group-call-leave").click()
@@ -185,7 +185,7 @@ def check(port, *, relay=False):
                 before = page.evaluate("received(survivor)")
                 page.wait_for_function("async n => await received(survivor) > n", arg=before)
             if relay:
-                assert_relay(page, 1)
+                assert_relay(page, 1, relay)
         assert not errors, errors
         browser.close()
 

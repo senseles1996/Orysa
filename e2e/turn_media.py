@@ -1,4 +1,5 @@
 """Run inside the private test container. No test relay ports are published."""
+import argparse
 import ipaddress
 import os
 from pathlib import Path
@@ -13,17 +14,17 @@ from unittest.mock import patch
 import direct_pair
 import group_mesh
 from chat_flow import social_app
-from relay_peer import LOCAL_RELAY
+from relay_peer import local_relay
 from turn_server import TurnHandler
 
 
-def run():
+def run(protocol):
     address = ipaddress.IPv4Address(socket.gethostbyname(socket.gethostname()))
     if not address.is_private or address.is_loopback:
         raise RuntimeError("Expected a private container network")
     secret = secrets.token_hex(32)
     with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
-        "TURN_URL": LOCAL_RELAY, "TURN_SHARED_SECRET": secret,
+        "TURN_URL": local_relay(protocol), "TURN_SHARED_SECRET": secret,
     }):
         root = Path(tmp)
         config = root / "turn.conf"
@@ -43,7 +44,7 @@ no-tls
 no-dtls
 no-cli
 no-multicast-peers
-no-udp
+{"no-udp" if protocol == "tcp" else "no-tcp"}
 no-tcp-relay
 no-software-attribute
 relay-threads=1
@@ -61,15 +62,25 @@ log-file=stdout
                 if relay.poll() is not None:
                     raise RuntimeError("Local coturn process exited")
                 try:
-                    with socket.create_connection(("127.0.0.1", 3478), timeout=.25):
-                        break
+                    if protocol == "tcp":
+                        with socket.create_connection(("127.0.0.1", 3478), timeout=.25):
+                            break
+                    else:
+                        # STUN Binding request to the isolated test listener.
+                        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                            probe.settimeout(.25)
+                            tx = secrets.token_bytes(12)
+                            probe.sendto(bytes.fromhex("000100002112a442") + tx, ("127.0.0.1", 3478))
+                            reply = probe.recv(512)
+                            if reply[:2] == b"\x01\x01" and reply[8:20] == tx:
+                                break
                 except OSError:
                     time.sleep(.1)
             else:
                 raise TimeoutError("coturn did not start")
-            direct_pair.check(server.server_port, relay=True)
+            direct_pair.check(server.server_port, relay=protocol)
             print("Direct call and ICE restarts passed using relay pairs", flush=True)
-            group_mesh.check(server.server_port, relay=True)
+            group_mesh.check(server.server_port, relay=protocol)
             print("Three-party audio and departure passed using relay pairs", flush=True)
         finally:
             relay.terminate()
@@ -79,4 +90,6 @@ log-file=stdout
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--transport", choices=("udp", "tcp"), default="tcp")
+    run(parser.parse_args().transport)

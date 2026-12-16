@@ -1,4 +1,5 @@
 """Direct call lifecycle in a disposable app with simulated signalling and devices."""
+import os
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -16,7 +17,7 @@ def check(port):
     base = f"http://127.0.0.1:{port}"
     path = base + "/calls/friend_demo"
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=[
+        browser = pw.chromium.launch(executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"), args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 568},
                                 reduced_motion="reduce", service_workers="block")
@@ -164,8 +165,9 @@ def check(port):
               add({type:'transport',id:'t',selectedCandidatePairId:'selected'});
               add({type:'candidate-pair',id:'selected',state:'succeeded',currentRoundTripTime:.065,
                 localCandidateId:'local',remoteCandidateId:'remote'});
-              add({type:'local-candidate',id:'local',candidateType:'host',address:'private.invalid'});
-              add({type:'remote-candidate',id:'remote',candidateType:this.route || 'relay'});
+              add({type:'local-candidate',id:'local',candidateType:this.localType || 'host',
+                   protocol:'udp',relayProtocol:this.transport,address:'private.invalid'});
+              add({type:'remote-candidate',id:'remote',candidateType:this.route || 'relay',relayProtocol:'tcp'});
               add({type:'candidate-pair',id:'other',state:'succeeded',currentRoundTripTime:.91});
               add({type:'inbound-rtp',kind:'audio',id:'in',packetsReceived:this.rx,packetsLost:this.lost});
               add({type:'outbound-rtp',kind:'audio',id:'out',packetsSent:this.tx});
@@ -197,7 +199,16 @@ def check(port):
         assert stats.evaluate("""el=>el.getBoundingClientRect().bottom <=
             document.querySelector(".bottom-nav").getBoundingClientRect().top + 1""")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.evaluate("() => { testPeer.route='srflx'; nextStats(); }")
+        for protocol in ("udp", "tcp", "tls", "private.invalid", None):
+            page.evaluate("""protocol => {
+              Object.assign(testPeer, {localType:'relay', transport:protocol, route:'host'});
+              nextStats();
+            }""", protocol)
+            label = "TURN · " + protocol.upper() if protocol in ("udp", "tcp", "tls") else "TURN"
+            expect(stats.locator("summary")).to_have_text(label + " · 65 мс")
+            expect(stats).not_to_contain_text("private.invalid")
+            assert stats.evaluate("el=>el.scrollWidth <= el.clientWidth")
+        page.evaluate("() => { testPeer.localType='host'; testPeer.route='srflx'; nextStats(); }")
         expect(stats).to_contain_text("Напряму")
         expect(stats).to_contain_text("Отримано 0 · надіслано 0")
         expect(stats).not_to_contain_text("%")

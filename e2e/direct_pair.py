@@ -163,7 +163,7 @@ def check(port, expect_turn=False, *, relay=False):
               return false;
             }"""), "No inbound audio"
             if relay:
-                assert_relay(page, 1)
+                assert_relay(page, 1, relay)
         for sent in attempts.values():
             assert len(sent) == 2 and sent[0] == sent[1], "Unexpected negotiation retries"
         for page in (caller, receiver):
@@ -217,7 +217,7 @@ def check(port, expect_turn=False, *, relay=False):
                           return false;
                         }"""), "No inbound audio after ICE restart"
                         if relay:
-                            assert_relay(page, 1)
+                            assert_relay(page, 1, relay)
             check_restart()
             # Only the recipient switches networks. The caller still reports connected.
             for page in (caller, receiver):
