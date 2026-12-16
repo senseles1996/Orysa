@@ -4027,7 +4027,14 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
             navigator.clearAppBadge().catch(() => {});
         }
         const call = (data.incoming || [])[0];
-        if (!call || call.id === shownId) return;
+        if (!call || (location.pathname.startsWith("/calls/") &&
+            new URLSearchParams(location.search).get("incoming") === String(call.id))) {
+          document.querySelector(".incoming-call")?.remove();
+          shownId = null;
+          return;
+        }
+        if (call.id === shownId) return;
+        document.querySelector(".incoming-call")?.remove();
         shownId = call.id;
         const banner = document.createElement("div");
         banner.className = "incoming-call";
