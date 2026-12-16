@@ -3597,6 +3597,7 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
     if (form.previousElementSibling?.matches("h1")) form.previousElementSibling.textContent = title;
     form.querySelector("button[type=submit]").textContent = uk ? "Знайти" : "Find";
     input.setAttribute("aria-label", title);
+    input.placeholder = uk ? "Ім’я, тег, річ…" : "Name, tag, item…";
     const tabs = styleTab?.parentElement;
     if (tabs) {
       tabs.setAttribute("aria-label", uk ? "Типи результатів" : "Result types");
@@ -3687,6 +3688,57 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
   count.setAttribute("role", "status");
   count.className = "visually-hidden";
   form.after(count, list);
+  // Offer routes, not invented popular queries. Keep suggestions separate.
+  const empty = form.parentElement.querySelector(":scope > section.card.empty");
+  const initialQuery = input.value.trim();
+  const noStyles = document.querySelector(".style-results .people-list:not(:has(.person))");
+  if (!initialQuery || empty || noStyles) {
+    const explore = document.createElement("nav");
+    explore.className = "search-explore";
+    explore.setAttribute("aria-label", uk ? "Розділи пошуку" : "Explore");
+    const heading = document.createElement("h2");
+    heading.textContent = uk ? "Пошук за стилем" : "Search by style";
+    const choices = document.createElement("div");
+    choices.className = "search-pieces";
+    for (const key of ["hoodie", "shirt", "jeans", "sneakers"]) {
+      const piece = exactPiece(key);
+      const link = document.createElement("a");
+      link.href = styleURL(piece);
+      link.textContent = piece[lang];
+      addGarmentPicture(link, key);
+      choices.append(link);
+    }
+    explore.append(heading, choices);
+    for (const [path, label, icon] of [
+      ["/trending", uk ? "Тренди" : "Trending", "M3 17l6-6 4 4 8-9m-6 0h6v6"],
+      ["/people", uk ? "Люди" : "People", "M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5"],
+      ["/groups", uk ? "Спільноти" : "Groups", "M4 4h16v12H9l-5 4zM8 9h8M8 12h5"]
+    ]) {
+      const link = document.createElement("a");
+      link.href = path;
+      link.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + icon + '"/></svg>';
+      link.append(label);
+      explore.append(link);
+    }
+    if (empty) {
+      empty.classList.add("search-no-results");
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = uk ? "Змінити запит" : "Edit search";
+      retry.addEventListener("click", () => { input.focus(); input.select(); });
+      empty.append(retry);
+    }
+    (empty || noStyles?.closest(".style-results") || list).after(explore);
+    function syncExplore() {
+      const query = input.value.trim();
+      explore.hidden = !!query && (query !== initialQuery || !list.hidden);
+      if (empty) empty.hidden = query !== initialQuery || !list.hidden;
+    }
+    input.addEventListener("input", syncExplore);
+    window.addEventListener("pageshow", syncExplore);
+    new MutationObserver(syncExplore).observe(list, {attributes:true, attributeFilter:["hidden"]});
+  }
+
   input.removeAttribute("list");
   input.setAttribute("aria-controls", list.id);
   const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname || "";
