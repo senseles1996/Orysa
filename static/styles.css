@@ -6838,3 +6838,21 @@ main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: va
   .call-card:has(.call-quality[open]) .call-stage canvas,
   .call-card:has(.call-quality[open]) #call-remote { max-height: 21svh; }
 }
+
+/* Compare the source, catalogue mesh and an offline TripoSR reconstruction. */
+.item-viewer .item-viewer-frame[hidden], .item-viewer .item-source[hidden] { display:none; }
+.item-viewer .item-source {
+  grid-column:1 / -1; width:min(100%,60dvh); aspect-ratio:1; object-fit:contain;
+  justify-self:center; border-radius:18px; background:#302344;
+}
+.item-compare {
+  grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:3px;
+  padding:3px; border-radius:18px; background:var(--surface);
+}
+.item-compare button {
+  flex:1; padding:4px 6px; min-height:44px; border:none; border-radius:15px;
+  font:inherit; font-size:.85rem; color:inherit; background:transparent; cursor:pointer;
+}
+.item-compare button[aria-pressed=true] { background:#652bc4; color:white; }
+.item-compare button:focus-visible { outline:2px solid var(--focus); }
+.item-viewer .item-tryon[hidden] { display:none; }

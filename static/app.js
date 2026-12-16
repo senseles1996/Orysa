@@ -22,6 +22,7 @@ const T = (document.documentElement &&
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте розмову перед повтором.",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
+  itemOriginal: "Каталог", itemInput: "Зображення", itemRebuilt: "3D з одного зображення · експериментальна форма",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне", itemRetry: "Повторити",
   posterNote: "Ваш образ уже тут — 3D завантажується",
   lockedItem: "Ця річ доступна в нагородних ящиках.",
@@ -75,6 +76,7 @@ const T = (document.documentElement &&
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the conversation before retrying.",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
+  itemOriginal: "Catalog", itemInput: "Image", itemRebuilt: "3D from one image · experimental shape",
   inspectItem: "View in 3D", itemFailed: "3D unavailable", itemRetry: "Retry",
   posterNote: "Your look is already here — 3D is loading",
   lockedItem: "Unlock this item in reward crates.",
@@ -2267,6 +2269,7 @@ if (itemCanvases.length) {
       expand.setAttribute("aria-label", T.inspectItem + " · " + name);
       expand.setAttribute("aria-haspopup", "dialog");
       card.append(expand);
+      let reconstruction;
       // A tap opens details. A drag rotates the model without opening it.
       let tap;
       stage.addEventListener("pointerdown", e => {
@@ -2307,6 +2310,50 @@ if (itemCanvases.length) {
         hint.className = "muted";
         hint.textContent = card.querySelector(".market-meta").textContent;
         dialog.append(heading, close, frame, hint);
+        if (config.src === "/static/models/item-jacket.glb") {
+          const picker = document.createElement("div");
+          picker.className = "item-compare";
+          picker.setAttribute("role", "group");
+          picker.setAttribute("aria-label", name);
+          const input = new Image();
+          input.className = "item-source";
+          input.alt = name;
+          input.hidden = true;
+          const sample = document.createElement("div");
+          sample.className = "item-viewer-frame";
+          sample.hidden = true;
+          const modes = [frame, input, sample];
+          const descriptions = [hint.textContent, T.itemInput + " · " + name, T.itemRebuilt];
+          [T.itemOriginal, T.itemInput, "TripoSR"].forEach((label, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = label;
+            button.setAttribute("aria-pressed", String(index === 0));
+            button.addEventListener("click", () => {
+              modes.forEach((node, i) => {
+                node.hidden = i !== index;
+                picker.children[i].setAttribute("aria-pressed", String(i === index));
+              });
+              hint.textContent = descriptions[index];
+              dialog.querySelector(".item-tryon").hidden = index !== 0;
+              if (index === 1 && !input.src) input.src = versioned("/static/source-jacket.png");
+              if (index !== 2) return;
+              if (!reconstruction) {
+                reconstruction = document.createElement("canvas");
+                reconstruction.className = "basic3d-canvas";
+                reconstruction.setAttribute("role", "img");
+                reconstruction.setAttribute("aria-label", T.itemRebuilt);
+                reconstruction.setAttribute("data-item-3d", JSON.stringify({
+                  ...config, src: "/static/models/triposr-jacket.glb", yaw: Math.PI
+                }));
+              }
+              moveItem(sample, reconstruction);
+              initItem(reconstruction);
+            });
+            picker.append(button);
+          });
+          frame.after(input, sample, picker);
+        }
         const match = config.src.match(/item-(sneakers|jacket|dress)\.glb$/);
         if (match) {
           const link = document.createElement("a");
@@ -2330,6 +2377,7 @@ if (itemCanvases.length) {
         document.body.append(dialog);
         dialog.addEventListener("close", () => {
           moveItem(stage, canvas);
+          reconstruction?.parentElement?.remove();
           dialog.remove();
           expand.focus({preventScroll: true});
         }, {once: true});
