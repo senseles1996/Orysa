@@ -28,6 +28,17 @@ ITEMS = {
     "Підводний купол": "Underwater dome", "Сцена турніру": "Tournament stage",
     "Кільце світанку": "Dawn ring",
 }
+POSES = {
+    "Спокійна": "Relaxed", "Махає рукою": "Waving", "Танцює": "Dancing",
+    "Геройська": "Hero pose", "Стрибає від радості": "Jumping for joy",
+    "Вклоняється": "Bowing", "Пульс Orysa (фірмовий)": "Orysa Pulse (signature)",
+    "Світанок": "Sunrise", "Гопак": "Hopak", "Хіп-хоп грув": "Hip-hop groove",
+    "Шафл": "Shuffle", "Сальса": "Salsa", "K-pop хвиля": "K-pop wave",
+    "Брейк": "Breaking", "Балетний оберт": "Ballet turn", "Диско": "Disco",
+    "Робот": "Robot", "Танго (парний)": "Tango (duet)", "Вальс (парний)": "Waltz (duet)",
+    "Танці світу (серія за культурами)": "Dances around the world",
+    "Перемога турніру": "Tournament victory", "Легенда сезону": "Season legend",
+}
 BADGES = {
     "Перший допис": "First post", "Автор": "Author", "Улюбленець публіки": "Fan favourite",
     "Колекціонер": "Collector", "Легенда гардероба": "Wardrobe legend",
@@ -47,14 +58,15 @@ def plural_headings(markup):
 
 def localize_controls(markup):
     if 'data-avatar-field="' in markup:
-        def garment(match):
-            label = ITEMS.get(html.unescape(match[2]))
+        def option(match):
+            labels = POSES if match[1].startswith('data-avatar-field="pose"') else ITEMS
+            label = labels.get(html.unescape(match[2]))
             if not label:
                 return match[0]
             return match[1] + html.escape(label) + (" (locked)" if match[3] else "") + "</button>"
 
-        markup = re.sub(r'(data-avatar-field="(?:top|bottoms|shoes|accessory|hair_style|scene)"[^>]*>)'
-                        r'([^<]+?)( \(замкнено\))?</button>', garment, markup)
+        markup = re.sub(r'(data-avatar-field="(?:top|bottoms|shoes|accessory|hair_style|scene|pose)"[^>]*>)'
+                        r'([^<]+?)( \(замкнено\))?</button>', option, markup)
         for ua, en in RARITY.items():
             markup = markup.replace(f'title="{ua} річ"', f'title="{en} item"')
             markup = markup.replace(f'title="{ua} річ — ще не у вашій колекції"',
