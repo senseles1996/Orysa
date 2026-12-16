@@ -27,7 +27,7 @@
   var peers = Object.create(null), tiles = Object.create(null), stateTimer = null, signalTimer = null;
   var joined = false, joining = false;
   var members = new Map(), deferredSignals = [];
-  var negotiation = new WeakMap(), recovery = new WeakMap();
+  var negotiation = new WeakMap(), recovery = new WeakMap(), lastOffer = new WeakMap();
   var pendingIce = Object.create(null), generation = 0, stateSeq = 0;
   var disconnectTimers = Object.create(null);
   var qualityTimer = null;
@@ -84,7 +84,11 @@
     }).then(function (r) {
       return r.json().catch(function () { return {}; })
         .then(function (data) {
-          if (!r.ok) throw new Error(data.error || T.error);
+          if (!r.ok) {
+            var error = new Error(data.error || T.error);
+            error.status = r.status;
+            throw error;
+          }
           return data;
         });
     });
@@ -100,10 +104,11 @@
         return r.json();
       }).finally(function () { clearTimeout(timer); });
   }
-  function signal(toId, kind, payload) {
-    return api("/group-calls/" + roomId + "/signal",
-               { to_id: toId, kind: kind, payload: payload })
-      .catch(function () {});
+  function signal(pc, toId, kind, payload) {
+    var path = "/group-calls/" + roomId + "/signal";
+    var body = {to_id:toId, kind:kind, payload:payload};
+    if (kind === "ice" || !window.orysaCallDescriptions) return api(path, body).catch(function () {});
+    window.orysaCallDescriptions.start(pc, api, path, body);
   }
   function initials(name) {
     return (name || "?").trim().split(/\s+/).slice(0, 2)
@@ -198,7 +203,10 @@
     window.orysaCallStats?.reset(tiles[username]?.querySelector(".group-call-quality"));
     var previous = peers[username];
     delete peers[username];
-    if (previous) previous.close();
+    if (previous) {
+      window.orysaCallDescriptions?.stop(previous);
+      previous.close();
+    }
     delete pendingIce[username];
     if (keepTile !== true) removeTile(username);
   }
@@ -232,7 +240,7 @@
     };
     pc.onicecandidate = function (event) {
       if (peers[person.username] === pc && event.candidate) {
-        signal(person.id, "ice", event.candidate.toJSON());
+        signal(pc, person.id, "ice", event.candidate.toJSON());
       }
     };
     pc.onconnectionstatechange = function () {
@@ -284,7 +292,7 @@
       await pc.setLocalDescription(offer);
       if (peers[name] !== pc) return;
       if (attempt) attempt.sent = true;
-      signal(person.id, "offer", pc.localDescription.toJSON());
+      signal(pc, person.id, "offer", pc.localDescription.toJSON());
     });
   }
   // A successful signalling poll confirms reachability. Don't spend the retry
@@ -579,7 +587,9 @@
         // On glare the lower ID keeps its offer. The other side rolls back
         // implicitly in setRemoteDescription.
         if (pc.signalingState === "have-local-offer" && members.get(me) < s.from_id) return;
+        if (lastOffer.has(pc) && lastOffer.get(pc) === s.payload.sdp) return;
         await pc.setRemoteDescription(s.payload);
+        window.orysaCallDescriptions?.stop(pc);
         var attempt = recovery.get(pc);
         if (attempt) attempt.sent = true;
         if (peers[s.from] !== pc) return;
@@ -587,10 +597,16 @@
         var answer = await pc.createAnswer();
         if (peers[s.from] !== pc) return;
         await pc.setLocalDescription(answer);
-        if (peers[s.from] === pc) signal(s.from_id, "answer", pc.localDescription.toJSON());
+        if (peers[s.from] === pc) {
+          lastOffer.set(pc, s.payload.sdp);
+          signal(pc, s.from_id, "answer", pc.localDescription.toJSON());
+        }
       } else if (s.kind === "answer" && pc.signalingState === "have-local-offer") {
         await pc.setRemoteDescription(s.payload);
-        if (peers[s.from] === pc) flushIce(s.from);
+        if (peers[s.from] === pc) {
+          window.orysaCallDescriptions?.stop(pc);
+          flushIce(s.from);
+        }
       } else if (s.kind === "ice") {
         var desc = pc.remoteDescription, fragment = s.payload?.usernameFragment;
         if (desc && (!fragment || desc.sdp.includes("a=ice-ufrag:" + fragment + "\r\n"))) {
