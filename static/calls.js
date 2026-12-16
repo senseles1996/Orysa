@@ -628,8 +628,14 @@
     if (document.hidden || !navigator.onLine) {
       accept.disabled = decline.disabled = true;
       say(uk ? "Очікуємо на зв’язок…" : "Waiting for a connection…");
+      // A phone may reconnect without firing online. Only probe while visible.
+      if (!document.hidden) ringTimer = setTimeout(readIncoming, 2500);
       return;
     }
+    readIncoming();
+  }
+  function readIncoming() {
+    if (!ringing || busy || document.hidden || ringRequest) return;
     var request = ringRequest = new AbortController();
     readCall("/calls/" + callId, function (response) {
       if ([401, 403, 404].includes(response.status)) return {status:"ended"};
@@ -657,7 +663,10 @@
     }).finally(function () {
       if (request !== ringRequest) return;
       ringRequest = null;
-      if (ringing && !busy) ringTimer = setTimeout(checkIncoming, 1500);
+      // A successful read is authoritative even if navigator.onLine is stale.
+      if (ringing && !busy && !document.hidden) {
+        ringTimer = setTimeout(readIncoming, navigator.onLine ? 1500 : 2500);
+      }
     });
   }
   function answerIncoming(action) {

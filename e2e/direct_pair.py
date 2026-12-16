@@ -239,7 +239,27 @@ def check(port, expect_turn=False, *, relay=False):
         caller.context.set_offline(True)
         expect(caller.get_by_role("button", name="Прийняти")).to_be_disabled()
         assert bob.post_json(pending + "/end", {})[0] == 200
-        caller.context.set_offline(False)
+        with caller.expect_response(lambda r: r.url == base + pending and r.ok
+                                    and r.request.method == "GET", timeout=15000) as resumed:
+            caller.context.set_offline(False)
+        assert resumed.value.json()["status"] == "ended"
+        expect(caller.locator("#call-status")).to_contain_text("завершено", timeout=6500)
+        expect(caller.get_by_role("button", name="Прийняти")).to_have_count(0)
+
+        # The network can recover even if the browser never signals online.
+        pending = ring()
+        caller.evaluate("""() => {
+            Object.defineProperty(navigator, "onLine", {value:false, configurable:true});
+            window.addEventListener("online", e => e.stopImmediatePropagation(), true);
+        }""")
+        caller.context.set_offline(True)
+        expect(caller.get_by_role("button", name="Прийняти")).to_be_disabled()
+        assert bob.post_json(pending + "/end", {})[0] == 200
+        with caller.expect_response(lambda r: r.url == base + pending and r.ok
+                                    and r.request.method == "GET", timeout=15000) as recovered:
+            caller.context.set_offline(False)
+        assert recovered.value.json()["status"] == "ended"
+        assert not caller.evaluate("navigator.onLine")
         expect(caller.locator("#call-status")).to_contain_text("завершено", timeout=6500)
         expect(caller.get_by_role("button", name="Прийняти")).to_have_count(0)
         expect(caller.locator('[data-call-mode="audio"]')).to_be_visible()
