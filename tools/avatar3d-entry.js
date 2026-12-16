@@ -1380,6 +1380,40 @@ export async function mountItem3D(canvas, opts = {}) {
              renderer.dispose(); renderer.forceContextLoss?.(); } };
 }
 
+// Keep the seam fixed and rotate the original skinned bones, never the photo.
+// The front-facing model's anatomical right arm is on the left of the image.
+function hoodiePose(root) {
+  const sides = ['r','l'].map(side =>
+    ['upperarm_', 'lowerarm_'].map(prefix => {
+      const bone = root.getObjectByName(prefix + side);
+      const end = root.getObjectByName((prefix === 'upperarm_' ? 'lowerarm_' : 'hand_') + side);
+      return {bone, rest:bone.quaternion.clone(), axis:end.position.clone().normalize()};
+    }));
+  function aim({bone,axis}, angle, depth) {
+    const parent = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+    const target = new THREE.Vector3(Math.sin(angle), -Math.cos(angle), depth)
+      .normalize().applyQuaternion(parent.invert());
+    const initial = axis.clone().applyQuaternion(bone.quaternion);
+    bone.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(initial, target));
+  }
+  return arms => {
+    sides.forEach(([upper, lower], i) => {
+      upper.bone.quaternion.copy(upper.rest);
+      lower.bone.quaternion.copy(lower.rest);
+      const arm = arms?.[i];
+      if (!Number.isFinite(arm?.upper)) return;
+      const sign = i ? 1 : -1;
+      // Keep the sleeve outside the torso and within the fitting viewport.
+      const angle = sign * THREE.MathUtils.clamp(sign * arm.upper, .06, 1.05);
+      aim(upper, angle, .12);
+      if (Number.isFinite(arm.lower)) {
+        const bend = THREE.MathUtils.clamp(arm.lower - angle, -1.85, 1.85);
+        aim(lower, angle + bend, .25 + .38 * Math.abs(bend));
+      }
+    });
+  };
+}
+
 // Render only the selected item. Camera frames and local photos stay on the 2D canvas.
 export function createTryOnRenderer() {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
@@ -1406,7 +1440,7 @@ export function createTryOnRenderer() {
   const snapshot = document.createElement('canvas');
   snapshot.width = snapshot.height = 512;
   const ctx = snapshot.getContext('2d');
-  let model, previousKind, previousColor, previousYaw;
+  let model, previousKind, previousColor, previousYaw, previousArms;
   function disposeMesh(root) {
     const materials = new Set();
     root.traverse(obj => {
@@ -1437,6 +1471,7 @@ export function createTryOnRenderer() {
     root.position.sub(box.getCenter(new THREE.Vector3()));
     fit.add(root);
     fit.scale.setScalar(0.335 / Math.max(size.x, size.y, size.z));
+    if (kind === 'hoodie') fit.userData.pose = hoodiePose(root);
     fit.userData.shell = shell;
     garments.set(kind, fit);
   }
@@ -1467,9 +1502,9 @@ export function createTryOnRenderer() {
       if (disposed) return disposeMesh(root);
       fitGarment(kind, root);
     },
-    render(kind, color, yaw) {
+    render(kind, color, yaw, arms) {
       if (renderer.getContext().isContextLost()) throw new Error('WebGL context lost');
-      if (previousKind === kind && previousColor === color && yaw === previousYaw) return snapshot;
+      if (previousKind === kind && previousColor === color && yaw === previousYaw && arms === previousArms) return snapshot;
       if (previousKind !== kind) {
         if (model) detach();
         mask.visible = !garments.has(kind);
@@ -1481,6 +1516,11 @@ export function createTryOnRenderer() {
       if (previousColor !== color) model.userData.shell.color.set(color);
       previousColor = color;
       previousYaw = yaw;
+      previousArms = arms;
+      if (model.userData.pose) {
+        pivot.rotation.y = 0;
+        model.userData.pose(arms);
+      }
       pivot.rotation.y = yaw;
       renderer.render(scene, camera);
       ctx.clearRect(0, 0, 512, 512);

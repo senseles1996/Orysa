@@ -4464,9 +4464,10 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     if (poseJob) return cancelPose();
     if (!photoImg || !garment(item.value) || aligning) return;
     const source = photoImg, kind = item.value;
+    const sleeves = kind === "hoodie" && ready3D();
     const approved = await confirmSheet(uk
-      ? "Визначити плечі на пристрої? Виберіть фото однієї людини спереду. Перше завантаження MoveNet — близько 6 МБ. Фото залишається на пристрої."
-      : "Locate shoulders on this device? Use a front view of one person. MoveNet downloads about 6 MB once. Your photo stays on this device.",
+      ? (sleeves ? "Визначити плечі й руки для рукавів" : "Визначити плечі") + " на пристрої? Виберіть фото однієї людини спереду. Перше завантаження MoveNet — близько 6 МБ. Фото залишається на пристрої."
+      : (sleeves ? "Locate shoulders and arms for the sleeves" : "Locate shoulders") + " on this device? Use a front view of one person. MoveNet downloads about 6 MB once. Your photo stays on this device.",
       uk ? "Визначити" : "Locate shoulders");
     if (!approved || photoImg !== source || kind !== item.value || aligning) return;
     const failed = () => {
@@ -4503,10 +4504,21 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
           return;
         }
         fitPoints(...data.points.map(p => ({x:p.x*overlay.width, y:p.y*overlay.height})));
+        if (sleeves) {
+          const placement = shoulderFits.get(kind);
+          const line = placement.tilt * Math.PI / 180;
+          // Remove the shoulder tilt that is already applied to the whole canvas.
+          const direction = d => {
+            if (!d || Math.hypot(d.x,d.y) < 6) return null;
+            return Math.atan2(d.x,d.y) + line;
+          };
+          const arms = data.points.map(p => ({upper:direction(p.upper), lower:direction(p.lower)}));
+          if (arms.some(arm => arm.upper !== null)) placement.arms = arms;
+        }
         estimateStatus.textContent = uk ? "Перевірте посадку на плечах." : "Check the shoulder fit.";
         frame.scrollIntoView({block:"nearest", behavior:"instant"});
       };
-      worker.postMessage(pixels, [pixels.buffer]);
+      worker.postMessage({rgba:pixels, sleeves}, [pixels.buffer]);
     } catch { failed(); }
   };
   for (const control of [xShift, yShift, scale, yaw, roll]) control.addEventListener("input", cancelPose);
@@ -4809,12 +4821,15 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       }
       return;
     }
-    const shoulder = photoImg && shoulderFits.get(item.value)?.anchor;
+    const placement = photoImg && shoulderFits.get(item.value);
+    const shoulder = placement?.anchor;
+    const arms = ready3D() && placement?.arms;
     if (fit && canAlign() && !garment(item.value)) target = fit;
     if (item.value === "sneakers") {
       target = {cx: w / 2, cy: h * .80, s: 1.2};
     } else if (shoulder) {
-      target = shoulder;
+      // The hoodie's rig spans 174 canvas units between shoulder joints.
+      target = arms ? {...shoulder, s:shoulder.s * shoulders.hoodie[0] / (174 * 1.16)} : shoulder;
     } else if (garment(item.value) && !(live && face)) {
       target.cy = h * .10;
       target.s = 1.18;
@@ -4831,7 +4846,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     const s = smooth.s * Number(scale.value) / 100;
     // The necklace rests at the neck, below the eye-centred fitting origin.
     const pivotY = smooth.cy + Number(yShift.value);
-    const offset = shoulder ? -shoulders[item.value][1] : item.value === "necklace" ? 85 : 0;
+    // Lower the raised hood rim below the chin on a front-view photo.
+    const offset = arms ? -165 : shoulder ? -shoulders[item.value][1] : item.value === "necklace" ? 85 : 0;
     const cy = pivotY + offset * s;
     const yawRad = Number(yaw?.value || 0) * Math.PI / 180;
     ctx.save();
@@ -4849,7 +4865,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
       try {
         const image = custom()
           ? renderer.render("studio", "#ffffff", yawRad + Math.PI)
-          : renderer.render(item.value, color.value, yawRad);
+          : renderer.render(item.value, color.value, yawRad, arms);
         const size = dimensions[item.value] * s;
         const top = item.value === "hoodie" ? cy + 12 * s :
           garment(item.value) ? cy + 88 * s : cy - size / 2;

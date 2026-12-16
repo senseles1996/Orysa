@@ -315,6 +315,20 @@ def fitting(port, model):
             run_pose()
             expect(feedback).to_contain_text("Перевірте посадку", timeout=35000)
             assert pixels() != initial
+            page.locator('.tryon-choices button[value="hoodie"]').click()
+            mode = page.locator(".tryon-mode")
+            mode.click()
+            expect(mode).to_have_text("3D", timeout=30000)
+            neutral = pixels()
+            pose.click()
+            sheet = page.locator(".confirm-sheet")
+            expect(sheet).to_contain_text("руки для рукавів")
+            sheet.locator(".btn-primary").click()
+            expect(feedback).to_contain_text("Перевірте посадку", timeout=35000)
+            posed = pixels()
+            assert posed != neutral
+            page.locator("#tryon-reset").click()
+            assert pixels() == neutral
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))")
         expect(restore).to_have_count(0)
