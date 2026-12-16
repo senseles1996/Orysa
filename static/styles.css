@@ -6533,8 +6533,8 @@ body.broadcast main.container {
 .live-grid.discover-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr)); gap:12px; }
 .live-grid .empty-state { grid-column:1/-1; }
 .live-grid .live-card:only-child { grid-column:1/-1; width:min(100%,420px); justify-self:center; }
-.live-grid .live-card { min-width:0; }
-:root .discover-grid.live-grid .live-card .person-photo { border-radius:20px; box-shadow:0 8px 26px #10082126; }
+.discover-grid.live-grid .live-card { min-width:0; border-radius:20px; box-shadow:0 8px 26px #10082120; }
+:root .discover-grid.live-grid .live-card .person-photo { border-radius:20px; box-shadow:none; }
 .live-grid .live-card .person-overlay { padding:36px 12px 14px; background:linear-gradient(transparent,#0e071ec4 50%,#0b0718ed); }
 .live-grid .person-overlay .author-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; }
 .live-grid .person-overlay .person-sub { color:#efe8ff; }
