@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_app import Client, social_app
 
 
-def check_recovery(port):
+def check_recovery(port, expect_turn=False):
     url = f"http://127.0.0.1:{port}"
     owner, guest = Client(port), Client(port)
     for client, name in [(owner, "owner"), (guest, "guest")]:
@@ -45,7 +45,7 @@ def check_recovery(port):
             p.add_init_script("""
               window.pcs = [];
               window.RTCPeerConnection = class extends RTCPeerConnection {
-                constructor() { super({iceServers:[]}); pcs.push(this); }
+                constructor(config) { super({iceServers:[]}); window.suppliedIce = config.iceServers; pcs.push(this); }
               };
               window.requests = [];
               const devices = navigator.mediaDevices;
@@ -82,6 +82,10 @@ def check_recovery(port):
         other = join(guest)
         for participant in (page, other):
             wait_until(participant, "!!pcs[0]?.currentRemoteDescription && !!pcs[0]?.currentLocalDescription")
+            assert participant.evaluate("suppliedIce.length") == (2 if expect_turn else 1)
+            if expect_turn:
+                assert participant.evaluate("""suppliedIce[1].urls[0] === 'turn:relay.invalid:3478' &&
+                    !!suppliedIce[1].credential && !!suppliedIce[1].username""")
         playback = os.environ.get("ORYSA_TEST_MEDIA_FLOW") == "1"
         if playback:
             wait_until(page, "pcs[0]?.connectionState === 'connected'")

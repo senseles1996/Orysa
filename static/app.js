@@ -5403,6 +5403,21 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   window.addEventListener?.("pagereveal", transition);
 })();
 
+// Relay credentials come only from the successful call admission response.
+// Never persist them or reuse them on a subsequent call.
+window.orysaCallPeer = function (turn) {
+  const stun = {urls: "stun:stun.l.google.com:19302"};
+  if (turn && Array.isArray(turn.urls) && turn.urls.length && turn.username && turn.credential &&
+      turn.urls.every(url => typeof url === "string" && /^turns?:/.test(url))) {
+    try {
+      return new RTCPeerConnection({iceServers: [stun, {
+        urls: turn.urls, username: turn.username, credential: turn.credential
+      }]});
+    } catch { /* Unsupported relay URL. Keep direct calling available. */ }
+  }
+  return new RTCPeerConnection({iceServers: [stun]});
+};
+
 // History contains separate lists for active rooms and personal calls.
 // Keep the original links and let the call page enforce mutual follows.
 (function () {

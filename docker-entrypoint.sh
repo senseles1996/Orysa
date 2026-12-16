@@ -14,6 +14,11 @@ if [ -z "${APP_COMMIT_SHA:-}" ] && [ -r static/revision.txt ]; then
     esac
 fi
 
+server=app.py
+if [ -n "${TURN_URL:-}" ] && [ -n "${TURN_SHARED_SECRET:-}" ]; then
+    server=turn_server.py
+fi
+
 DB_DIR=$(dirname "${DATABASE_PATH:-/data/social.db}")
 UPLOAD_DIR="${UPLOAD_DIR:-/data/uploads}"
 mkdir -p "$DB_DIR" "$UPLOAD_DIR"
@@ -40,8 +45,8 @@ if [ "$(id -u)" = "0" ] && id orysa >/dev/null 2>&1; then
     if [ "${MEDIA_WORKER:-1}" = "1" ]; then
         runuser -u orysa -- sh -c 'sleep 30; while true; do python3 scripts/media_worker.py || true; sleep 60; done' &
     fi
-    exec runuser -u orysa -- python3 app.py
+    exec runuser -u orysa -- python3 "$server"
 fi
 
 start_media_worker
-exec python3 app.py
+exec python3 "$server"

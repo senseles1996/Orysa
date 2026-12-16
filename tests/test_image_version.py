@@ -34,3 +34,9 @@ class ImageRevisionTest(unittest.TestCase):
             check("a" * 40)
             env["APP_COMMIT_SHA"] = "b" * 40
             check("b" * 40)
+            (root / "python3").write_text('#!/bin/sh\necho "$1"\n')
+            check("app.py")
+            env["TURN_URL"] = "turn:relay.invalid:3478"
+            check("app.py")
+            env["TURN_SHARED_SECRET"] = "test-only-" * 4
+            check("turn_server.py")
