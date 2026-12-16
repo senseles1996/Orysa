@@ -4,6 +4,7 @@
 import { eyeLandmarks, fitHeadwear, makeHeadwear } from './headwear.js';
 import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
+import { fitStudioJacket } from './studio-jacket.js';
 import { studioMesh } from './studio-mesh.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -65,7 +66,7 @@ function bindTurn(canvas, signal, begin, move, end) {
   window.addEventListener('blur', finish, options);
 }
 
-export async function mountAvatar3D(canvas, opts = {}) {
+export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   let cfg = { body: 'male', hair_style: 'short', top: 'tshirt',
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
               pose: 'idle', scene: 'studio', ...opts };
@@ -715,7 +716,23 @@ export async function mountAvatar3D(canvas, opts = {}) {
 
   const editor = canvas.hasAttribute('data-avatar-editor');
   group.rotation.y = editor ? 0 : face ? -0.05 : -0.12;
-  await setConfig(cfg);
+  try {
+    await setConfig(cfg);
+    if (jacketSource) {
+      const source = jacketSource === 'triposr' ? await load('triposr-jacket') : studioMesh(jacketSource);
+      try {
+        fitStudioJacket(current.top, source);
+        canvas.dataset.jacketFit = 'skinned';
+      } finally {
+        source.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+      }
+    }
+  } catch (error) {
+    scene.environment?.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss?.();
+    throw error;
+  }
   let introStart = performance.now();
   const introFrom = group.rotation.y - (reduced || editor ? 0 : 0.55);
   let dragging = false;
@@ -1458,7 +1475,7 @@ export function createTryOnRenderer() {
     else disposeMesh(model);
   }
   function fitGarment(kind, root) {
-    const shell = new THREE.MeshStandardMaterial({vertexColors:kind === 'studio' || kind === 'triposr', roughness: 0.92, side: THREE.DoubleSide});
+    const shell = new THREE.MeshStandardMaterial({vertexColors:kind === 'studio', roughness: 0.92, side: THREE.DoubleSide});
     shadeFabric(shell);
     root.traverse(obj => {
       if (!obj.isMesh) return;

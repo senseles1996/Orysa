@@ -6995,3 +6995,8 @@ html:has(.market-tabs) {
 @media(max-height:740px) {
   .call-card:has(.call-playback:not([hidden])) :is(.call-stage canvas, #call-remote) { max-height:23svh; min-height:0; }
 }
+
+.item-viewer .wear-jacket { grid-column:1/-1; }
+.item-viewer .wear-jacket[hidden] { display:none; }
+.jacket-preview > div:has(> .btn) { display:grid; place-items:center; min-height:35dvh; }
+.jacket-preview > div { background:radial-gradient(ellipse at 45% 45%,#805db2,#312348 65%,#1a1327); }

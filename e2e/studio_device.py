@@ -258,29 +258,18 @@ def fitting(port, model):
             {"name":"sample.glb","mimeType":"model/gltf-binary","buffer":model})
         expect(fit).to_be_visible(timeout=30000)
         assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth && d.scrollHeight <= d.clientHeight")
-        page.evaluate("window.originalOpen = window.open; window.open = () => null")
         fit.click()
-        expect(dialog.locator("[role=status]")).to_contain_text("Дозвольте")
-        page.evaluate("() => { window.open = window.originalOpen; }")
-        with page.expect_popup() as popup:
-            fit.click()
-        child = popup.value
-        child.on("pageerror", lambda e: errors.append(str(e)))
-        expect(child.locator("#tryon-item")).to_have_value("studio", timeout=20000)
-        assert child.url == base + "/tryon#from=market"
-        assert child.evaluate("!window.opener && !document.querySelector('video').srcObject")
-        expect(child.locator("#tryon-clear")).to_be_hidden()
-        child.locator(".tryon-studio").get_by_role("button", name="Прибрати").click()
-        expect(child.locator('#tryon-item option[value="studio"]')).to_have_count(0)
-        child.close()
-        expect(fit).to_be_enabled()
-        # Reopening the same URL cannot retrieve the previous model.
-        with page.expect_popup() as replay:
-            page.evaluate("void window.open('/tryon#from=market&studio=1')")
-        stale = replay.value
-        expect(stale.locator(".tryon-studio [role=status]")).to_contain_text("вручну", timeout=22000)
-        expect(stale.locator('#tryon-item option[value="studio"]')).to_have_count(0)
-        stale.close()
+        preview = page.locator(".jacket-preview")
+        avatar = preview.locator("canvas[data-avatar3d-ready='1']")
+        expect(avatar).to_be_visible(timeout=30000)
+        expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
+        assert json.loads(avatar.get_attribute("data-avatar-config"))["top"] == "jacket"
+        assert not page.evaluate("!!window.asked")
+        assert len(page.context.pages) == 1
+        assert page.url == base + "/marketplace?cat=items"
+        page.keyboard.press("Escape")
+        expect(fit).to_be_focused()
+        expect(dialog.locator("canvas")).to_be_visible()
         page.goto(base + "/tryon#item=jacket")
         original = page.evaluate("""async () => {
             const c = document.createElement('canvas');

@@ -1,5 +1,5 @@
 """Compare the shipped TripoSR example on a small phone."""
-import base64
+import json
 from pathlib import Path
 from shutil import which
 import sys
@@ -53,8 +53,9 @@ def check(port):
         assert angle() != front
         controls.get_by_role("button", name="Початковий ракурс").click()
         expect(sample).to_have_attribute("aria-pressed", "true")
-        expect(fit).to_be_in_viewport(ratio=.99)
-        assert "item=triposr" in fit.get_attribute("href")
+        expect(fit).to_be_hidden()
+        wear = dialog.locator(".wear-jacket")
+        expect(wear).to_be_in_viewport(ratio=.99)
         assert dialog.evaluate("el => el.scrollHeight <= el.clientHeight")
         guide = dialog.locator('a[href$="/tools/triposr"]')
         expect(guide).to_be_visible()
@@ -73,91 +74,55 @@ def check(port):
         expect(view).to_be_visible()
         expect(controls).to_have_count(1)
         assert sum("triposr-jacket" in url for url in requests) == 1
-        fit.click()
+        wear.click()
         expect(page.locator(".fit-return strong")).to_have_text("Куртка TripoSR")
         page.fill("input[name=username]", "sample_fit")
         page.fill("input[name=password]", "temporary123")
         page.click("[data-testid=auth-submit]")
-        item = page.locator("#tryon-item")
-        expect(item).to_have_value("triposr")
-        mode = page.locator(".tryon-mode")
-        expect(mode).to_have_text("3D", timeout=30000)
-        expect(page.locator(".tryon-name")).to_have_text("Куртка TripoSR")
-        assert page.evaluate("!document.querySelector('video').srcObject")
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert page.locator("#tryon-color").evaluate("el => el.parentElement.hidden")
-        def pixels():
-            return page.locator("#tryon-overlay").evaluate("""async c => {
-                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                return c.toDataURL();
-            }""")
-        reconstruction = pixels()
-        page.locator('.tryon-choices button[value="jacket"]').click()
-        expect(mode).to_have_text("3D", timeout=30000)
-        assert not page.locator("#tryon-color").evaluate("el => el.parentElement.hidden")
-        assert pixels() != reconstruction
-        page.locator('.tryon-choices button[value="triposr"]').click()
-        assert pixels() == reconstruction
-        mode.click()
-        expect(mode).to_have_text("2D")
-        expect(page.locator(".tryon-name")).to_contain_text("2D-силует")
-        assert pixels() != reconstruction
-        mode.click()
-        expect(mode).to_have_text("3D", timeout=30000)
-        assert pixels() == reconstruction
-        # Failed sample fetch must not silently show a catalogue model.
-        page.route("**/triposr-jacket.glb*", lambda route: route.fulfill(status=503))
-        page.reload()
-        expect(page.locator(".tryon-notice")).to_contain_text("3D недоступне", timeout=30000)
-        expect(page.locator(".tryon-name")).to_contain_text("2D-силует")
-        expect(mode).to_have_text("2D")
-        page.unroute("**/triposr-jacket.glb*")
-        mode.click()
-        expect(mode).to_have_text("3D", timeout=30000)
-        expect(page.locator(".tryon-name")).to_have_text("Куртка TripoSR")
-        assert pixels() == reconstruction
-        # Use a blank photo so the test needs no personal images.
-        photo = page.evaluate("""() => {
-            const c = document.createElement('canvas');
-            c.width = 180; c.height = 240;
-            const ctx = c.getContext('2d');
-            ctx.fillStyle = '#f0ebf5'; ctx.fillRect(0,0,180,240);
-            return c.toDataURL().split(',')[1];
+        preview = page.locator(".jacket-preview")
+        avatar = preview.locator("canvas[data-avatar3d-ready='1']")
+        expect(avatar).to_be_visible(timeout=30000)
+        expect(avatar).to_have_attribute("data-jacket-fit", "skinned")
+        assert json.loads(avatar.get_attribute("data-avatar-config"))["top"] == "jacket"
+        assert not any("/tryon" in u for u in requests)
+        assert any("/api/avatar/sample_fit" in u for u in requests)
+        assert preview.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight")
+        camera_views = preview.locator(".wardrobe-camera button")
+        expect(camera_views).to_have_count(4)
+        camera_views.nth(1).click()
+        expect(camera_views.nth(1)).to_have_attribute("aria-pressed","true")
+        page.keyboard.press("Escape")
+        expect(preview).to_have_count(0)
+        expect(jacket).to_be_focused()
+        jacket.click()
+        sample.click()
+        page.route("**/api/avatar/sample_fit", lambda route: route.fulfill(status=503), times=1)
+        wear.click()
+        # Retrying fetches the current profile, including changed body and hair.
+        page.route("**/api/avatar/sample_fit", lambda route: route.fulfill(json={
+            "avatar":{"body":"female","hair_style":"bob","top":"tshirt","top_color":"#884482"}
+        }), times=1)
+        page.evaluate("""() => {
+          const original = window.OrysaApplyFaceShape;
+          window.OrysaApplyFaceShape = (viewer, config) => {
+            original(viewer, config);
+            const top = viewer.group.children.find(part => part.userData.file === "top-jacket");
+            top.traverse(mesh => {
+              if (!mesh.isSkinnedMesh) return;
+              const a = mesh.geometry.attributes;
+              window.boundJacket = !!mesh.skeleton.getBoneByName("upperarm_l") &&
+                a.skinWeight.count === a.position.count && a.color.count === a.position.count &&
+                mesh.material.vertexColors && new Set(a.color.array).size > 3;
+            });
+          };
         }""")
-        page.locator("#tryon-file").set_input_files(
-            {"name":"background.png","mimeType":"image/png","buffer":base64.b64decode(photo)})
-        align = page.locator("#tryon-align")
-        overlay = page.locator("#tryon-overlay")
-        tilt = page.locator("#tryon-roll")
-        expect(align).to_be_visible()
-        initial = pixels()
-        # Preview both before setting the first pair of shoulder points.
-        page.locator('.tryon-choices button[value="jacket"]').click()
-        expect(mode).to_have_text("3D", timeout=30000)
-        page.locator('.tryon-choices button[value="triposr"]').click()
-        align.click()
-        overlay.click(position={"x":40, "y":74})
-        overlay.click(position={"x":130, "y":90})
-        expect(tilt).to_have_value("10")
-        adjusted = pixels()
-        assert not errors, errors
-        assert adjusted != initial
-        page.locator('.tryon-choices button[value="jacket"]').click()
-        expect(tilt).to_have_value("10")
-        expect(mode).to_have_text("3D", timeout=30000)
-        assert pixels() != adjusted
-        page.locator("#tryon-reset").click()
-        expect(tilt).to_have_value("0")
-        page.locator('.tryon-choices button[value="triposr"]').click()
-        expect(tilt).to_have_value("10")
-        assert pixels() == adjusted
-        with page.expect_download() as output:
-            page.locator("#tryon-photo").click()
-        assert output.value.path().read_bytes() == base64.b64decode(adjusted.split(",")[1])
-        page.locator("#tryon-reset").click()
-        assert pixels() == initial
-        page.locator('.tryon-choices button[value="jacket"]').click()
-        expect(tilt).to_have_value("0")
+        preview.locator(".btn").click()
+        expect(avatar).to_be_visible(timeout=30000)
+        config = json.loads(avatar.get_attribute("data-avatar-config"))
+        assert (config["body"], config["hair_style"], config["top"]) == ("female","bob","jacket")
+        assert page.evaluate("window.boundJacket")
+        page.keyboard.press("Escape")
+        expect(wear).to_be_focused()
         assert not errors, errors
         browser.close()
 
