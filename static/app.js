@@ -6457,7 +6457,10 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   function transition(e) {
     const vt = e.viewTransition;
     if (!vt) return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    // A snapshot of the collapsed form can obscure the focused editor.
+    const destination = e.type === "pageswap" ? e.activation?.entry?.url : location.href;
+    if (destination === location.origin + "/#compose" ||
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       vt.ready?.catch(() => {});
       vt.skipTransition();
       return;
@@ -8024,10 +8027,18 @@ bindPostPhotos(document);
 (function () {
   const composer = document.querySelector("details.composer");
   if (composer && location.hash === "#compose") {
+    composer.classList.add("compose-entry");
+    composer.addEventListener("toggle", () => composer.classList.remove("compose-entry"), {once: true});
     composer.open = true;
     composer.scrollIntoView({block: "start", behavior: "instant"});
-    composer.querySelector("textarea[name=body]")?.focus({preventScroll: true});
-    history.replaceState(history.state, "", location.pathname + location.search);
+    // Fragment navigation can reset focus after deferred scripts run.
+    window.addEventListener("pageshow", () => requestAnimationFrame(() => {
+      if (location.hash !== "#compose") return;
+      if (composer.open && document.activeElement === document.body) {
+        composer.querySelector("textarea[name=body]")?.focus({preventScroll: true});
+      }
+      history.replaceState(history.state, "", location.pathname + location.search);
+    }), {once: true});
   }
   const rail = document.querySelector(".welcome-progress");
   const finish = document.querySelector(".welcome-finish");
