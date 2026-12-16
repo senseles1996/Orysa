@@ -22,7 +22,7 @@ const T = (document.documentElement &&
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте розмову перед повтором.",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
-  itemStudio: "Як створити 3D на комп’ютері ↗",
+  itemStudio: "Як створити 3D на комп’ютері",
   itemOriginal: "Каталог", itemInput: "Зображення", itemRebuilt: "3D з одного зображення · експериментальна форма",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне", itemRetry: "Повторити",
   posterNote: "Ваш образ уже тут — 3D завантажується",
@@ -77,7 +77,7 @@ const T = (document.documentElement &&
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the conversation before retrying.",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
-  itemStudio: "Create 3D on your computer ↗",
+  itemStudio: "Create 3D on your computer",
   itemOriginal: "Catalog", itemInput: "Image", itemRebuilt: "3D from one image · experimental shape",
   inspectItem: "View in 3D", itemFailed: "3D unavailable", itemRetry: "Retry",
   posterNote: "Your look is already here — 3D is loading",
@@ -2199,6 +2199,7 @@ if (itemCanvases.length) {
   }
   function moveItem(target, canvas) {
     target.prepend(canvas);
+    window.OrysaAvatar3D?.placeItemControls?.(canvas);
     const poster = posters.get(canvas);
     if (poster) canvas.after(poster);
     const error = failedItems.get(canvas);

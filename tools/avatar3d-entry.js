@@ -1182,6 +1182,46 @@ function shadeFabric(material) {
   }
 }
 
+// One control group follows a loaded item between its card and the viewer.
+const itemControls = new WeakMap();
+export function placeItemControls(canvas) {
+  const controls = itemControls.get(canvas);
+  if (!controls) return;
+  const frame = canvas.parentElement;
+  if (frame?.matches('.item-viewer-frame, #preview')) frame.append(controls);
+  else controls.remove();
+}
+
+function createItemControls(turn) {
+  const uk = document.documentElement.lang.startsWith('uk');
+  const controls = document.createElement('div');
+  controls.className = 'item-turn';
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-label', uk ? 'Ракурс' : 'View angle');
+  const labels = uk ? ['Повернути ліворуч', 'Початковий ракурс', 'Повернути праворуч']
+                    : ['Turn left', 'Initial view', 'Turn right'];
+  const keys = ['ArrowLeft', 'Home', 'ArrowRight'];
+  const icons = ['M15 6l-6 6 6 6', 'M4 5v6h6 M4 11a8 8 0 1 1 2 6', 'M9 6l6 6-6 6'];
+  labels.forEach((label, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-keyshortcuts', keys[i]);
+    button.innerHTML = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + icons[i] + '"/></svg>';
+    button.onclick = () => turn(i - 1);
+    controls.append(button);
+  });
+  controls.onkeydown = e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const index = keys.indexOf(e.key);
+    if (index < 0) return;
+    e.preventDefault();
+    turn(index - 1);
+  };
+  return controls;
+}
+
 // Вітрина 3D-речі (Hyper3D): обертання, плавання, світанкове світіння.
 // Моделі без текстур — колір дає матеріал і світло сцени, чесно й гарно.
 export async function mountItem3D(canvas, opts = {}) {
@@ -1261,13 +1301,22 @@ export async function mountItem3D(canvas, opts = {}) {
   scene.add(glow);
   let yaw = opts.yaw ?? 0.5, targetYaw = yaw, dragging = false;
   const lifecycle = new AbortController();
-  let resumeAt = 0;
+  const initialYaw = yaw;
+  let manual = false;
+  const controls = createItemControls(direction => {
+    if (dragging) return;
+    manual = true;
+    if (direction) targetYaw += direction * Math.PI / 6;
+    else targetYaw = yaw + Math.atan2(Math.sin(initialYaw - yaw), Math.cos(initialYaw - yaw));
+  });
+  itemControls.set(canvas, controls);
+  placeItemControls(canvas);
   bindTurn(canvas, lifecycle.signal, () => {
     dragging = true;
     targetYaw = yaw;
   }, delta => { targetYaw += delta; }, () => {
     dragging = false;
-    resumeAt = performance.now() + 1800;
+    manual = true;
   });
   const resize = () => {
     const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
@@ -1296,20 +1345,23 @@ export async function mountItem3D(canvas, opts = {}) {
     const t = (now - t0) / 1000;
     const dt = THREE.MathUtils.clamp((now - lastFrame) / 1000, 0, 0.05);
     lastFrame = now;
-    if (!reduced && !dragging && now >= resumeAt) targetYaw += 0.21 * dt;
-    yaw = reduced ? targetYaw : THREE.MathUtils.damp(yaw, targetYaw, dragging ? 35 : 19, dt);
+    const idle = !reduced && !manual && !dragging;
+    if (idle) targetYaw += 0.21 * dt;
+    yaw = reduced || Math.abs(targetYaw - yaw) < 0.001
+      ? targetYaw : THREE.MathUtils.damp(yaw, targetYaw, dragging ? 35 : 19, dt);
     holder.rotation.y = yaw;
-    holder.position.y = reduced ? 0 : Math.sin(t * 1.6) * fit * 0.02;
-    holder.rotation.z = reduced ? 0 : Math.sin(t * 0.9) * 0.015;
-    const pulse = reduced ? 0.2 : 0.18 + Math.sin(t * 2.2) * 0.07;
+    holder.position.y = !idle ? 0 : Math.sin(t * 1.6) * fit * 0.02;
+    holder.rotation.z = !idle ? 0 : Math.sin(t * 0.9) * 0.015;
+    const pulse = !idle ? 0.2 : 0.18 + Math.sin(t * 2.2) * 0.07;
     glow.material.opacity = pulse;
-    const s = 1 + (reduced ? 0 : Math.sin(t * 2.2) * 0.05);
+    const s = 1 + (!idle ? 0 : Math.sin(t * 2.2) * 0.05);
     glow.scale.set(s, s, 1);
     renderer.render(scene, camera);
   };
   requestAnimationFrame(frame);
   canvas.dataset.item3dReady = '1';
   return { stop: () => { stopped = true; lifecycle.abort(); io.disconnect(); ro.disconnect();
+             controls.remove(); itemControls.delete(canvas);
              scene.traverse((o) => { o.geometry?.dispose?.();
                o.material?.dispose?.(); });
              renderer.dispose(); renderer.forceContextLoss?.(); } };
