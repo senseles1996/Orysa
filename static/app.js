@@ -2724,16 +2724,66 @@ function bindWardrobeEditor() {
   if (!editorViewer || !editorConfig || bindWardrobeEditor.bound) return;
   bindWardrobeEditor.bound = true;
   const wardrobe = document.querySelector(".wardrobe");
-  if (wardrobe) setupWardrobe(wardrobe);
   const fitLink = wardrobe?.querySelector('[data-testid="tryon-link"]');
-  function updateFitLink() {
+  const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const buildSlider = document.getElementById("avatar-build");
+  let baseline = {...editorConfig};
+  let preferred;
+  function updateFitLink(field) {
     if (!fitLink) return;
-    const {accessory, accessory_color, top, top_color} = editorConfig;
-    fitLink.hash = ["glasses","sunglasses","cap","headphones"].includes(accessory)
-      ? new URLSearchParams({item:accessory, color:accessory_color}).toString()
-      : ["hoodie","jacket"].includes(top)
-        ? new URLSearchParams({item:top, color:top_color}).toString() : "";
+    const {accessory, accessory_color, top, top_color, shoes, shoe_color} = editorConfig;
+    const items = {
+      accessory: ["glasses","sunglasses","cap","headphones"].includes(accessory) && [accessory, accessory_color],
+      top: ["hoodie","jacket"].includes(top) && [top, top_color],
+      shoes: shoes === "sneakers" && [shoes, shoe_color]
+    };
+    const key = {shoe_color:"shoes", top_color:"top", accessory_color:"accessory"}[field] || field;
+    if (Object.hasOwn(items, key)) preferred = key;
+    const choice = items[preferred] || items.accessory || items.top;
+    fitLink.hash = choice ? new URLSearchParams({item:choice[0], color:choice[1]}).toString() : "";
   }
+  // Keep only edits on this history entry. A fresh visit always uses the saved avatar.
+  function takeDraft() {
+    if (!history.state?.wardrobeReturn) return;
+    const {wardrobeReturn, ...rest} = history.state;
+    try { history.replaceState(rest, ""); } catch { /* Restricted history. */ }
+    return wardrobeReturn;
+  }
+  if (profile && fitLink) {
+    const draft = takeDraft();
+    if (draft?.profile === profile && performance.getEntriesByType("navigation")[0]?.type === "back_forward") {
+      for (const btn of wardrobe.querySelectorAll("[data-avatar-field]")) {
+        const {avatarField:key, avatarValue:value, locked} = btn.dataset;
+        const change = draft.edits[key];
+        if (!change || change[0] !== baseline[key] || change[1] !== value || locked === "1") continue;
+        editorConfig[key] = value;
+        for (const option of btn.parentElement.querySelectorAll("[data-avatar-field]")) {
+          option.classList.toggle("selected", option === btn);
+          option.setAttribute("aria-pressed", String(option === btn));
+        }
+      }
+      const build = draft.edits.build;
+      if (buildSlider && build && build[0] === baseline.build && Number.isFinite(build[1])) {
+        buildSlider.value = build[1];
+        editorConfig.build = buildSlider.valueAsNumber;
+      }
+      preferred = draft.preferred;
+      if (Object.keys(baseline).some(key => baseline[key] !== editorConfig[key])) {
+        document.getElementById("avatar-status").textContent = T.unsaved;
+      }
+    }
+    window.addEventListener("pageshow", event => { if (event.persisted) takeDraft(); });
+    fitLink.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const edits = {};
+      for (const key of Object.keys(baseline)) {
+        if (baseline[key] !== editorConfig[key]) edits[key] = [baseline[key], editorConfig[key]];
+      }
+      const wardrobeReturn = {profile, edits, preferred};
+      try { history.replaceState({...history.state, wardrobeReturn}, ""); } catch { /* Native back still works. */ }
+    });
+  }
+  if (wardrobe) setupWardrobe(wardrobe);
   updateFitLink();
   document.querySelectorAll("[data-avatar-field]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -2746,7 +2796,7 @@ function bindWardrobeEditor() {
       }
       const field = button.dataset.avatarField;
       editorConfig[field] = button.dataset.avatarValue;
-      updateFitLink();
+      updateFitLink(field);
       document.querySelectorAll(`[data-avatar-field="${field}"]`)
         .forEach((b) => {
           b.classList.toggle("selected", b === button);
@@ -2758,7 +2808,6 @@ function bindWardrobeEditor() {
   });
   /* Статура (people-body P0): нейтральний слайдер 0.9–1.1, без
      числових підписів і без ваги/зросту — лише пропорція торса. */
-  const buildSlider = document.getElementById("avatar-build");
   if (buildSlider) {
     buildSlider.addEventListener("input", () => {
       editorConfig.build = Math.min(1.1, Math.max(0.9,
@@ -2959,6 +3008,7 @@ function bindWardrobeEditor() {
       try {
         const submitted = { ...editorConfig };
         await postJson("/avatar/save", { avatar: submitted });
+        baseline = submitted;
         const changed = Object.keys(editorConfig).some(key => editorConfig[key] !== submitted[key]);
         if (status) status.textContent = changed ? T.unsaved : T.avatarSaved;
       } catch (e) {
