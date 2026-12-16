@@ -51,6 +51,8 @@ class LocalStudioTest(unittest.TestCase):
         self.assertEqual(response.getheader("Content-Type"), "model/gltf-binary")
         self.assertEqual(response.read(), b"glTF")
         self.assertTrue(convert.call_args.args[0].closed)
+        self.assertEqual(convert.call_args.args[3], "cpu")
+        self.assertIs(convert.call_args.kwargs["loader"], self.server.loader)
 
     @patch.object(studio, "remote_job")
     def test_private_consent_and_failure(self, send):
@@ -62,3 +64,32 @@ class LocalStudioTest(unittest.TestCase):
         self.assertEqual(self.post(**consent).status, 502)
         self.assertEqual(self.post(**consent).read(), b"glTF")
         send.assert_called_with("private-studio", b"example", False)
+
+    @patch.object(studio, "load_model")
+    def test_per_server_model_reuse_and_release(self, load):
+        weights = Path("local")
+        model = object()
+        load.side_effect = [RuntimeError("initial load failed"), model, object()]
+        with patch.dict("os.environ"), studio.make_server(weights) as server:
+            with self.assertRaises(RuntimeError):
+                server.loader(weights, "cpu")
+            self.assertIs(server.loader(weights, "cpu"), model)
+            self.assertIs(server.loader(weights, "cpu"), model)
+            self.assertEqual(load.call_count, 2)
+            with studio.make_server(weights) as other:
+                self.assertIsNot(other.loader(weights, "cpu"), model)
+        self.assertEqual(server.loader.cache_info().currsize, 0)
+
+    @patch.dict("os.environ")
+    def test_cuda_requires_local_device(self):
+        from unittest.mock import Mock
+        torch = Mock()
+        with patch.dict(sys.modules, torch=torch):
+            torch.cuda.is_available.return_value = False
+            with self.assertRaisesRegex(RuntimeError, "CUDA unavailable"):
+                studio.make_server(None, device="cuda")
+            with self.assertRaises(ValueError):
+                studio.make_server(None, worker="private", device="cuda")
+            torch.cuda.is_available.return_value = True
+            with studio.make_server(None, device="cuda") as server:
+                self.assertEqual(server.device, "cuda")
