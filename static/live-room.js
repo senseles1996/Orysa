@@ -275,7 +275,33 @@
   review.append(preview, details);
   confirm.append(review, note, send);
   confirm.hidden = true;
-  gifts.append(tabs, info, grid, confirm);
+  const budget = el("select", "gift-budget");
+  budget.setAttribute("aria-label", tr("Ціна подарунка", "Gift price"));
+  budget.add(new Option(tr("Усі ціни", "All prices"), "all"));
+  const affordable = new Option(tr("За балансом", "Within balance"), "balance");
+  budget.add(affordable);
+  for (const cap of [50, 250, 1000]) budget.add(new Option(tr("До ", "Up to ") + cap + " ◈", String(cap)));
+  let balance = null;
+  const toolbar = el("div", "gift-tools");
+  toolbar.append(info, budget);
+  const empty = el("p", "gift-info");
+  empty.setAttribute("role", "status");
+  gifts.append(tabs, toolbar, empty, grid, confirm);
+  budget.addEventListener("change", () => {
+    const cap = budget.value === "balance" ? balance : Number(budget.value);
+    let count = 0;
+    for (const tile of grid.children) {
+      tile.hidden = budget.value !== "all" && Number(tile.dataset.price) > cap;
+      if (!tile.hidden) count++;
+      else if (tile.getAttribute("aria-pressed") === "true") {
+        tile.setAttribute("aria-pressed", "false");
+        selected = null;
+        confirm.hidden = true;
+      }
+    }
+    empty.textContent = count ? "" : tr("За цю суму подарунків немає", "No gifts in this price range");
+    grid.scrollTop = 0;
+  });
   const animateTab = button("", tr("Анімації", "Animations"), () => load(false));
   const wardrobeTab = button("", tr("Гардероб", "Wardrobe"), () => load(true));
   tabs.append(animateTab, wardrobeTab);
@@ -315,6 +341,8 @@
         : item.description + " → @" + username;
       send.textContent = item.price ? tr("Списати " + item.price + " ◈ і подарувати", "Spend " + item.price + " ◈ and send")
         : tr("Передати річ", "Transfer item");
+      send.disabled = balance !== null && Number(item.price) > balance;
+      if (send.disabled) send.textContent = tr("Бракує ", "Short by ") + (Number(item.price) - balance) + " ◈";
       previewChoice();
       confirm.hidden = false;
       tile.scrollIntoView({block:"nearest"});
@@ -324,6 +352,7 @@
     if (item.value) addGarmentPicture(tile, item.value);
     if (!tile.children.length) tile.append(el("span", "gift-symbol", item.emoji));
     tile.append(el("span", "", item.label));
+    if (item.price) tile.dataset.price = item.price;
     if (item.price) tile.append(el("small", "", item.price + " ◈"));
     grid.append(tile);
   }
@@ -332,6 +361,11 @@
     loading?.abort();
     const request = loading = new AbortController();
     selected = null;
+    balance = null;
+    send.disabled = false;
+    budget.hidden = true;
+    budget.value = "all";
+    empty.textContent = "";
     grid.replaceChildren();
     confirm.hidden = true;
     info.textContent = tr("Завантаження…", "Loading…");
@@ -362,7 +396,11 @@
             url:path, data:{gift_key:option.value, idem:source.elements.idem.value}});
         }
         if (!grid.children.length) throw new Error(T.requestError);
-        info.textContent = source.querySelector("label").firstElementChild.textContent.trim().replace(/^[ (]+|[ )]+$/g, "") + " ◈";
+        const label = source.querySelector(".coin-inline")?.nextSibling?.textContent.trim().replace(/[)]$/, "");
+        if (/^\d+$/.test(label)) balance = Number(label);
+        affordable.disabled = balance === null;
+        info.textContent = balance === null ? "" : tr("Баланс ", "Balance ") + balance + " ◈";
+        budget.hidden = false;
       }
     } catch {
       if (request.signal.aborted) return;
@@ -373,7 +411,7 @@
   async function deliver() {
     if (!selected || sending) return;
     const item = selected;
-    sending = send.disabled = animateTab.disabled = wardrobeTab.disabled = true;
+    sending = budget.disabled = send.disabled = animateTab.disabled = wardrobeTab.disabled = true;
     try {
       const data = await postJson(item.url, {...item.data, message:note.value.trim()});
       if (!data.ok) throw new Error(T.requestError);
@@ -385,7 +423,7 @@
       if (gifts.open) info.textContent = error.message;
       else notify(error.message);
     } finally {
-      sending = send.disabled = animateTab.disabled = wardrobeTab.disabled = false;
+      sending = budget.disabled = send.disabled = animateTab.disabled = wardrobeTab.disabled = false;
     }
   }
 })();

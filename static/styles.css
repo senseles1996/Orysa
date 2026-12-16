@@ -6515,3 +6515,10 @@ body.broadcast main.container {
   .gift-sample { width:64px; height:64px; font-size:34px; }
   .gift-review input[type=text] { padding:6px 10px; }
 }
+
+.gift-tools { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+.gift-tools .gift-budget {
+  width:auto; max-width:100%; min-height:44px; font-size:16px; padding:5px 9px;
+  color:var(--text); background:var(--surface-2); border:0; border-radius:14px;
+}
+.gift-tile[hidden], .gift-budget[hidden], .broadcast-sheet > .gift-info:empty { display:none; }
