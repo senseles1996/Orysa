@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orysa · Студія речей</title>
+<link rel="stylesheet" href="/studio.css">
+<script defer src="/avatar3d.js"></script>
+<script defer src="/studio.js"></script>
+<main>
+  <header><strong><span aria-hidden="true">∞</span> Orysa</strong> TripoSR · локально</header>
+  <h1>Річ із фото</h1>
+  <div id="stage">
+    <p id="help">Один предмет без людей і тіней<br>PNG, JPG або WebP до 10 МБ і 16 Мп</p>
+    <img hidden alt="Ваше зображення" id="photo">
+    <div id="preview" hidden></div>
+  </div>
+  <div class="actions">
+    <button id="choose">Вибрати зображення</button>
+    <input type="file" id="file" hidden accept="image/png,image/jpeg,image/webp">
+    <button hidden id="toggle">Показати фото</button>
+    <button hidden id="clear">Очистити</button>
+  </div>
+  <p id="status" role="status">Фото обробляється на цьому комп’ютері.</p>
+  <div id="settings">
+    <label><input type="checkbox" id="solid">Закрити дрібні отвори в суцільній речі</label>
+    <label><input type="checkbox" id="rights">Маю право використати це зображення предмета без людей</label>
+    <button id="start" disabled>Створити 3D</button>
+  </div>
+  <a id="save" download="orysa-item.glb" hidden>Завантажити GLB</a>
+</main>
+</html>
