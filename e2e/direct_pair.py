@@ -248,7 +248,12 @@ def check(port, expect_turn=False, *, relay=False):
         pending = ring()
         assert alice.post_json(pending + "/accept", {})[0] == 200
         caller.evaluate("window.dispatchEvent(new Event('pagehide'))")
-        caller.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+        # Check the resume read separately from the UI. A loaded runner can
+        # take longer than the UI assertion to deliver the first response.
+        with caller.expect_response(lambda r: r.url == base + pending and r.ok
+                                    and r.request.method == "GET", timeout=15000) as restored:
+            caller.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+        assert restored.value.json()["status"] == "accepted"
         expect(caller.locator("#call-status")).to_contain_text("уже відповіли", timeout=6500)
         expect(caller.get_by_role("button", name="Відхилити")).to_have_count(0)
         caller.goto(base + "/messages")
