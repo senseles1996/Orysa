@@ -119,7 +119,7 @@ def check(port, *, relay=False):
         # once. Hold the resulting reads so a duplicate cannot go unnoticed.
         third.evaluate(r"""() => {
           const fetch = window.fetch;
-          const gate = new Promise(resolve => window.resumeReads = resolve);
+          let gate = new Promise(resolve => window.resumeReads = resolve);
           window.reads = {room:0, signals:0};
           window.pendingReads = 0;
           window.lastRead = performance.now();
@@ -128,12 +128,32 @@ def check(port, *, relay=False):
               return fetch(url, opts);
             pendingReads++;
             try {
+              if (window.failRoster && !url.endsWith('/signal')) {
+                window.failRoster = false;
+                throw new TypeError('roster unavailable');
+              }
               if (window.trackReads) {
                 reads[url.endsWith('/signal') ? 'signals' : 'room']++;
                 await gate;
               }
               return await fetch(url, opts);
             } finally { pendingReads--; window.lastRead = performance.now(); }
+          };
+          window.foregroundBurst = () => {
+            gate = new Promise(resolve => window.resumeReads = resolve);
+            window.trackReads = true;
+            const wake = () => document.dispatchEvent(new Event("visibilitychange"));
+            try {
+              Object.defineProperty(document, "visibilityState", {value:"hidden", configurable:true});
+              wake();
+              const hidden = {...reads};
+              Object.defineProperty(document, "visibilityState", {value:"visible", configurable:true});
+              wake();
+              const visible = {...reads};
+              wake();
+              window.dispatchEvent(new Event("online"));
+              return [hidden, visible, {...reads}];
+            } finally { delete document.visibilityState; }
           };
           window.resumeBurst = () => {
             window.trackReads = true;
@@ -157,6 +177,34 @@ def check(port, *, relay=False):
             ufrag(current()[0]) !== initial[0]""", timeout=22000)
         third.evaluate("simulate(current()[0], 'connected')")
         expect(third.locator(".group-call-recovery:visible")).to_have_count(0)
+        # Returning to the foreground without an online event must refresh
+        # both sleeping polls. Neither hiding nor another wake duplicates them.
+        third.wait_for_function("() => !pendingReads && performance.now() - lastRead > 150")
+        hidden, visible, repeated = third.evaluate("foregroundBurst()")
+        third.evaluate("window.trackReads = false; resumeReads()")
+        assert hidden == counts and visible == repeated == {"room":2, "signals":2}
+        third.wait_for_function("() => !pendingReads && performance.now() - lastRead > 150")
+        # A normal app poll must not wake healthy reads. Then fail the roster
+        # alone and require exactly one roster retry without an online event.
+        assert third.evaluate("""() => {
+          window.trackReads = true;
+          window.dispatchEvent(new Event('orysa:reachable'));
+          const healthy = {...reads};
+          window.failRoster = true;
+          // The app may deliver its own reachability event before the test.
+          // Count from the outage itself, including the normal signal read.
+          window.dispatchEvent(new Event('online'));
+          return healthy;
+        }""") == repeated
+        third.wait_for_function("() => !failRoster && !pendingReads && performance.now() - lastRead > 150")
+        counts = third.evaluate("""() => {
+          for (let i=0; i<3; i++) window.dispatchEvent(new Event('orysa:reachable'));
+          window.trackReads = false;
+          return {...reads};
+        }""")
+        # The failed roster read isn't counted. One successful retry plus
+        # one signal read from "online", no extra signal read on reachability.
+        assert counts == {"room":3, "signals":3}, counts
         changed = []
         for page in pages:
             assert page.evaluate("""allPeers.length === 2 && current().length === 2 &&
@@ -175,6 +223,7 @@ def check(port, *, relay=False):
         third.locator("#group-call-leave").click()
         third.wait_for_function("() => current().length === 0")
         assert third.evaluate("resumeBurst()") == counts
+        assert third.evaluate("foregroundBurst()") == [counts] * 3
         for page in (first, second):
             expect(page.locator(".group-call-tile")).to_have_count(2, timeout=10000)
             assert page.evaluate("current().length === 1")
