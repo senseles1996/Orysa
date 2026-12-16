@@ -38,3 +38,6 @@ input{width:21px;height:21px;flex:none;accent-color:#7937d7}
 .item-turn button:is(:hover,:active) { background:#7643ce; }
 .item-turn button:focus-visible { outline:2px solid white; outline-offset:-3px; }
 #preview canvas { height:calc(100% - 50px); }
+
+#cutout { cursor:default; touch-action:auto; }
+#tolerance { flex:1; min-width:0; height:44px; }
