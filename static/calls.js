@@ -362,13 +362,14 @@
   }
   // Stagger restart offers. A successful status read confirms
   // signalling is reachable again, even if the browser missed "online".
-  async function restartIce(connection) {
-    if (!restartAt || Date.now() < restartAt || connection.signalingState !== "stable") return;
+  async function restartIce(connection, initial) {
+    if (!initial && (!restartAt || Date.now() < restartAt)) return;
+    if (connection.signalingState !== "stable") return;
     restartAt = 0;
     makingRestart = true;
     try {
       var offer = await connection.createOffer({iceRestart: true});
-      if (pc !== connection || !makingRestart || !disconnectTimer ||
+      if (pc !== connection || !makingRestart || !(initial ? connectTimer : disconnectTimer) ||
           connection.connectionState === "connected" || connection.signalingState !== "stable") return;
       await connection.setLocalDescription(offer);
       if (pc === connection && makingRestart) signal("offer", connection.localDescription.toJSON());
@@ -516,7 +517,7 @@
   // Track the server call even while a permission prompt or ICE is pending.
   // A remote hangup can arrive before any peer connection exists.
   function watchCall(mine, isCaller) {
-    var inFlight = false, offered = false;
+    var inFlight = false, offered = false, initialRetryAt = null;
     waitTimer = setInterval(function () {
       if (inFlight || mine !== generation) return;
       inFlight = true;
@@ -542,6 +543,16 @@
             }, 35000);
           }
           if (restartAt) return restartIce(pc);
+          // Only the caller retries a stalled first connection, and only
+          // after the first answer. Keep the original 35 s admission deadline.
+          if (isCaller && offered && !wasConnected && pc.remoteDescription &&
+              pc.signalingState === "stable" && !disconnectTimer) {
+            if (initialRetryAt === null) initialRetryAt = Date.now() + 10000;
+            if (Date.now() >= initialRetryAt) {
+              initialRetryAt = Infinity;
+              return restartIce(pc, true);
+            }
+          }
           if (!isCaller || offered) return;
           offered = true;
           say(T.connecting);
