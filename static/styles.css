@@ -6745,3 +6745,29 @@ main.container .card.search-no-results {
   flex: none; margin-inline-start: auto; font-size: .75rem; min-width: 20px;
   min-height: 20px; height: auto; padding: 2px 6px; background: #692ad2; color: white;
 }
+
+/* Activity list */
+main.container .activity-list.card {
+  background: transparent; border: none; box-shadow: none; padding: 0;
+}
+.activity-list .activity-portrait { position: relative; flex: none; }
+.activity-portrait .avatar-mini { display: block; }
+.activity-portrait .notif-icon {
+  position: absolute; bottom: -2px; right: -3px; margin: 0;
+  background: var(--surface-2); color: var(--link); box-shadow: 0 0 0 2px var(--bg);
+}
+.activity-list .activity-heading {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px;
+  font-size: 1rem; color: var(--text);
+}
+.activity-heading .muted { margin-inline-start: auto; font-size: .8rem; }
+.activity-list .person-meta { gap: 4px; font-size: .9rem; color: var(--muted); }
+.activity-list .notif-unread .person-meta { color: var(--text); }
+.activity-list .notif-unread .activity-heading strong::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--link); margin-inline-end: 6px; vertical-align: .1em;
+}
+main .activity-list > .dialog:is(:hover,:focus-visible,:active) { background: var(--surface); }
+@media (forced-colors: active) {
+  .activity-list .notif-unread .activity-heading strong::before { background: Highlight; }
+}

@@ -1878,6 +1878,86 @@ function initFeedHome() {
   add("/marketplace", "Маркет", "Market", "M4 8h16l1 13H3zM8 10V7a4 4 0 0 1 8 0v3");
 }
 initFeedHome();
+// Notifications arrive newest first. Only direct messages share a single
+// destination by design. A post, profile or market URL can mean many things.
+function initNotificationList() {
+  if (window.location?.pathname !== "/notifications") return;
+  const list = document.querySelector("main > section.people-list");
+  if (!list) return;
+  const uk = document.documentElement.lang === "uk";
+  const chats = new Map();
+  const identities = new Map();
+  const actions = new Map([
+    ["підписався(лася) на вас", "Нова підписка"],
+    ["вподобав(ла) ваш допис", "Вподобання допису"],
+    ["прокоментував(ла) ваш допис", "Коментар до допису"],
+    ["поділився(лася) вашим дописом", "Поширення допису"],
+    ["згадав(ла) вас", "Згадка про вас"]
+  ]);
+  list.classList.add("activity-list");
+  for (const link of list.querySelectorAll("a.dialog")) {
+    const meta = link.querySelector(".person-meta");
+    const actor = meta?.querySelector("strong");
+    const icon = meta?.querySelector(".notif-icon");
+    const avatar = link.querySelector("canvas.avatar-mini");
+    if (!actor || !icon || !avatar) continue;
+    const message = /^\/messages\/[^/]+$/.test(link.pathname);
+    if (message && chats.has(link.pathname)) {
+      const thread = chats.get(link.pathname);
+      thread.count++;
+      if (link.classList.contains("notif-unread")) thread.link.classList.add("notif-unread");
+      link.remove();
+      continue;
+    }
+    const description = actor.parentElement;
+    if (message) chats.set(link.pathname, {link, description, count: 1});
+    if (!avatar.dataset.initials) {
+      avatar.dataset.initials = actor.textContent.trim().split(/\s+/).slice(0, 2)
+        .map(word => Array.from(word)[0]).join("").toUpperCase();
+    }
+    const portrait = document.createElement("span");
+    portrait.className = "activity-portrait";
+    portrait.setAttribute("aria-hidden", "true");
+    link.prepend(portrait);
+    portrait.append(avatar, icon);
+    const heading = document.createElement("span");
+    heading.className = "activity-heading";
+    const time = meta.querySelector(".muted");
+    heading.append(actor);
+    if (time) heading.append(time);
+    meta.prepend(heading);
+    const action = description.textContent.trim();
+    if (message) description.textContent = uk ? "Повідомлення в чаті" : "Chat message";
+    else if (uk && actions.has(action)) description.textContent = actions.get(action);
+    // Post links only identify the post. Never infer an account from a name.
+    const handle = link.pathname.match(/^\/(?:messages|profile)\/([a-z0-9_]+)$/i)?.[1];
+    if (handle) {
+      const name = actor.textContent.trim().toLowerCase();
+      if (!identities.has(name)) identities.set(name, []);
+      identities.get(name).push({heading, handle});
+    }
+  }
+  for (const entries of identities.values()) {
+    if (new Set(entries.map(entry => entry.handle)).size < 2) continue;
+    for (const {heading, handle} of entries) {
+      const username = document.createElement("small");
+      username.className = "muted";
+      username.textContent = "@" + handle;
+      heading.after(username);
+    }
+  }
+  for (const {description, count} of chats.values()) {
+    if (count < 2) continue;
+    description.textContent = (uk ? "Сповіщення з чату · " : "Chat notifications · ") + count;
+  }
+  for (const link of list.querySelectorAll(".notif-unread")) {
+    const marker = document.createElement("span");
+    marker.className = "visually-hidden";
+    marker.textContent = uk ? "Нове сповіщення" : "New notification";
+    link.prepend(marker);
+  }
+}
+initNotificationList();
 initPosters();
 
 /* Форма обличчя з фото: вершинні морфи голови — static/face-morphs.js
