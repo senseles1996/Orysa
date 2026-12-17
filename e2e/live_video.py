@@ -46,6 +46,7 @@ def check(port):
         def frames(page):
             video = page.locator(".live-video")
             expect(video).to_be_visible(timeout=18000)
+            expect(page.locator(".live-room .avatar-3d")).to_be_hidden()
             assert video.evaluate("""v => new Promise(resolve => {
               setTimeout(() => resolve(false), 4000);
               v.requestVideoFrameCallback(() => resolve(!v.paused && v.videoWidth > 0));
@@ -70,6 +71,7 @@ def check(port):
         a.locator(".live-options summary").click()
         start(b)
         frames(b)
+        expect(b.locator(".live-waiting")).to_be_hidden()
         assert b.locator(".live-video").evaluate("v => v.videoWidth < v.videoHeight")
         assert b.locator(".live-video").evaluate("""v => {
           const ctx = document.createElement('canvas').getContext('2d');
@@ -98,6 +100,10 @@ def check(port):
         assert a.evaluate("tracks.every(t => t.readyState === 'ended')")
         expect(a.locator(".live-video")).to_be_hidden()
         expect(b.locator(".live-video")).to_be_hidden(timeout=20000)
+        for page in (a, b):
+            # A muted track hides video before the recovery window expires.
+            expect(page.locator(".live-room .avatar-3d")).to_be_visible(timeout=26000)
+            expect(page.locator(".live-waiting")).to_be_hidden()
         assert not errors, errors
         browser.close()
 
