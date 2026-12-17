@@ -1,0 +1,29 @@
+0 0 single 1759
+0 1 single 758
+0 2 single 462
+0 3 single 701
+0 4 single 750
+offline 0.9 single
+offline 1 single
+offline 1.1 single
+1 0 single 733
+1 1 single 423
+1 2 single 419
+1 3 single 512
+1 4 single 445
+2 0 single 623
+2 1 single 430
+2 2 single 492
+2 3 single 479
+2 4 single 520
+3 0 single 706
+3 1 single 435
+3 2 single 416
+3 3 single 423
+3 4 single 411
+4 0 single 606
+4 1 single 429
+4 2 single 421
+4 3 single 462
+4 4 single 406
+{"chromium": "156.0.8078.79", "cold_ms": {"50": 706, "95": 1759}, "warm_ms": {"50": 435, "95": 750}, "rss_delta_mib": {"50": 252.8, "95": 288.5}, "max_timer_gap_ms": {"50": 19, "95": 25}}

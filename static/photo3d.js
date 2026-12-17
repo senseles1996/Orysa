@@ -98,11 +98,14 @@ const proportionsFromLandmarks = (lm, w = 1, h = 1) => {
   const cheekW = dist(234, 454), faceH = dist(10, 152), jawW = dist(172, 397);
   if (!cheekW || !faceH) return null;
   const ratio = cheekW / faceH;              // ~0.78 за лендмарками
+  // Compress extremes continuously instead of flattening different faces
+  // onto the same slider stop. Keep neutral geometry and the editor limits.
+  const morph = delta => 1 + delta / (1 + Math.abs(delta) / 0.15);
   return {
-    face_width: clampFace(1 + (ratio - 0.78) * 0.9),
-    face_length: clampFace(1 + (0.78 - ratio) * 0.7),
-    jaw_width: clampFace(1 + (jawW / cheekW - 0.72) * 0.8),
-    cheek_full: clampFace(1 + (ratio - 0.78) * 0.35),
+    face_width: morph((ratio - 0.78) * 0.9),
+    face_length: morph((0.78 - ratio) * 0.7),
+    jaw_width: morph((jawW / cheekW - 0.72) * 0.8),
+    cheek_full: morph((ratio - 0.78) * 0.35),
     found: true,
   };
 };
@@ -164,6 +167,9 @@ if (typeof module !== "undefined" && module.exports) {
                      variantParams, clampFace };
 }
 
+if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope)
+  self.faceMath = {proportionsFromLandmarks, estimateFromPixels};
+
 /* ---------- Браузерна частина: екран /photo3d ---------- */
 if (typeof document !== "undefined") {
   const root = document.getElementById("photo3d-root");
@@ -183,6 +189,7 @@ if (typeof document !== "undefined") {
       cancelled: "Аналіз скасовано. Можна вибрати інше фото.",
       analyzing: "Аналізуємо на вашому пристрої…",
       done: "Готово. Фото стерто з памʼяті — перевірте й підтвердьте образ.",
+      quality: "Виберіть чітке фото анфас при рівномірному освітленні.",
       multiple: "На фото кілька облич. Виберіть фото, де лише ви.",
       notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
       readFailed: "Не вдалося прочитати фото. Спробуйте інше.",
@@ -197,6 +204,7 @@ if (typeof document !== "undefined") {
       cancelled: "Analysis cancelled. Choose another photo.",
       analyzing: "Analyzing on your device…",
       done: "Done. The photo is erased from memory — check and confirm your look.",
+      quality: "Choose a clear, evenly lit front-facing portrait.",
       multiple: "Several faces detected. Choose a photo of just yourself.",
       notFound: "No face found with confidence: adjust the parameters manually below.",
       readFailed: "Could not read the photo. Try another one.",
@@ -523,13 +531,14 @@ if (typeof document !== "undefined") {
        тихо працює власна оцінка пропорцій. */
     const detectWithin = async (detect, timeout) => {
       let timer, cancel;
+      const controller = new AbortController();
       const fallback = new Promise(resolve => {
-        cancel = () => resolve(null);
+        cancel = () => { controller.abort(); resolve(null); };
         abortDetection = cancel;
         timer = setTimeout(cancel, timeout);
       });
       try {
-        return await Promise.race([detect(), fallback]);
+        return await Promise.race([detect(controller.signal), fallback]);
       } catch {
         return null;
       } finally {
@@ -538,7 +547,7 @@ if (typeof document !== "undefined") {
       }
     };
     let detectorLoad;
-    const tryLandmarks = async (bitmap, valid) => {
+    const tryLandmarks = async (canvas, valid) => {
       try {
         if (!window.OrysaFaceLandmarker) {
           detectorLoad ??= Promise.race([
@@ -551,10 +560,10 @@ if (typeof document !== "undefined") {
             new Promise((_, reject) =>
               setTimeout(() => reject(new Error("chunk timeout")), 3000)),
           ]);
-          await detectorLoad;
+          await detectorLoad.catch(() => { detectorLoad = null; });
         }
         if (valid() && window.OrysaFaceLandmarker) {
-          return await detectWithin(() => window.OrysaFaceLandmarker.detect(bitmap), 5000);
+          return await detectWithin(signal => window.OrysaFaceLandmarker.detect(canvas, signal, palettes), 5000);
         }
       } catch (e) { /* чанка немає — власна оцінка */ }
       return null;
@@ -574,7 +583,9 @@ if (typeof document !== "undefined") {
       status.textContent = T.analyzing;
       let bitmap, canvas;
       try {
+        if (!file.size || file.size > 20 * 1024 * 1024) throw Error();
         bitmap = await createImageBitmap(file);
+        file = null;
         if (!valid()) return;
         releasePhoto = () => {
           if (canvas) canvas.width = canvas.height = 0;
@@ -582,6 +593,7 @@ if (typeof document !== "undefined") {
           bitmap = null;
           releasePhoto = null;
         };
+        if (bitmap.width * bitmap.height > 48000000) throw Error();
         const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
         let w = Math.max(1, Math.round(bitmap.width * scale));
         let h = Math.max(1, Math.round(bitmap.height * scale));
@@ -589,11 +601,17 @@ if (typeof document !== "undefined") {
         canvas.width = w; canvas.height = h;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         ctx.drawImage(bitmap, 0, 0, w, h);
-        const landmarks = await tryLandmarks(bitmap, valid);
+        bitmap.close();
+        bitmap = null;
+        const result = await tryLandmarks(canvas, valid);
         if (!valid()) return;
+        if (result?.state === "multiple" || result?.state === "quality") {
+          status.textContent = T[result.state];
+          return;
+        }
         // Native Shape Detection is optional. Use only the downscaled
         // canvas and never apply full-image landmarks to a cropped photo.
-        if (!proportionsFromLandmarks(landmarks, w, h) && typeof window.FaceDetector === "function") {
+        if (!result && typeof window.FaceDetector === "function") {
           const faces = await detectWithin(() =>
             new window.FaceDetector({maxDetectedFaces: 2}).detect(canvas), 1500);
           if (!valid()) return;
@@ -604,14 +622,22 @@ if (typeof document !== "undefined") {
           const frame = portraitFrame(faces?.[0]?.boundingBox, w, h);
           if (frame) {
             const [x, y, width, height] = frame;
-            const sx = bitmap.width / w, sy = bitmap.height / h;
-            canvas.width = w = Math.round(width);
-            canvas.height = h = Math.round(height);
-            ctx.drawImage(bitmap, x * sx, y * sy, width * sx, height * sy, 0, 0, w, h);
+            // The original bitmap is already closed. Crop in place.
+            w = Math.round(width);
+            h = Math.round(height);
+            ctx.drawImage(canvas, x, y, width, height, 0, 0, w, h);
           }
         }
-        const pixels = ctx.getImageData(0, 0, w, h).data;
-        estimate = estimateFromPixels(pixels, w, h, palettes, landmarks);
+        if (result?.state === "single") estimate = result.estimate;
+        else {
+          const pixels = ctx.getImageData(0, 0, w, h).data;
+          try { estimate = estimateFromPixels(pixels, w, h, palettes); }
+          finally { pixels.fill(0); }
+          if (result?.state === "none") {
+            Object.assign(estimate, {face_found:false, face_width:1, face_length:1,
+              jaw_width:1, cheek_full:1});
+          }
+        }
         $("photo3d-skin").value = estimate.skin_tone;
         $("photo3d-hair-color").value = estimate.hair_color;
         $("photo3d-hair-style").value = estimate.hair_style;

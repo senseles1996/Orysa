@@ -1,6 +1,7 @@
 """Local image review on a temporary Orysa instance with synthetic pixels."""
 from pathlib import Path
 from shutil import which
+import os
 import sys
 import tempfile
 import threading
@@ -26,7 +27,18 @@ def check_photo(port):
         page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
                                 service_workers="block", reduced_motion="reduce")
         page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in owner.cookies.items()])
-        errors, posts = [], []
+        errors, posts, outside, assets = [], [], [], []
+        analyzing = False
+        def audit(req):
+            if not req.url.startswith((url + "/", "data:", "blob:")):
+                outside.append(req.method)
+            if analyzing and req.url.startswith(url + "/") and not (
+                req.method == "GET" and (req.url.startswith(url + "/static/") or req.url == url + "/api/poll")
+            ):
+                outside.append(req.method)
+            if "/static/vendor/mediapipe" in req.url or "/static/face_landmarker" in req.url:
+                assets.append(req.method)
+        page.context.on("request", audit)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: posts.append(r) if r.method == "POST" else None)
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
@@ -57,10 +69,61 @@ def check_photo(port):
         photo = {"name": "private.png", "mimeType": "image/png", "buffer": bytes(pixels)}
         with page.expect_file_chooser() as picker:
             choose.click()
+        analyzing = True
+        assert not assets
         picker.value.set_files(photo)
         expect(form).to_be_visible(timeout=12000)
         expect(choose).to_have_text("Змінити фото")
         assert not upload.input_value()
+        # Run the pinned SDK with the real editor before exercising cancellation doubles.
+        page.evaluate("window.synthetic = " + (ROOT / "e2e/synthetic_portrait.js").read_text())
+        def portrait(count):
+            data = page.evaluate("""async n => {
+              const canvas = synthetic(n);
+              const blob = await new Promise(done => canvas.toBlob(done));
+              return Array.from(new Uint8Array(await blob.arrayBuffer()));
+            }""", count)
+            return {"name":"synthetic.png", "mimeType":"image/png", "buffer":bytes(data)}
+
+        single = portrait(1)
+        source = page.locator("#photo3d-source")
+        status = page.locator("#photo3d-status")
+        expect(status).to_contain_text("не знайдено")
+        # Revoke while the real worker is loading. No stale worker may survive.
+        with page.expect_worker() as pending:
+            upload.set_input_files(single)
+        with pending.value.expect_event("close"):
+            consent.uncheck()
+        expect(form).to_be_hidden()
+        consent.check()
+        upload.set_input_files(portrait(2))
+        expect(status).to_contain_text("кілька облич", timeout=12000)
+        expect(form).to_be_hidden()
+        model = "**/face_landmarker.task*"
+        for failure in ("corrupt", "offline"):
+            page.context.route(model, lambda route: route.fulfill(body=b"corrupt")
+                               if failure == "corrupt" else route.abort())
+            upload.set_input_files(single)
+            expect(form).to_be_visible(timeout=12000)
+            expect(source).to_have_value("local-estimator-v2")
+            page.context.unroute(model)
+        if os.getenv("ORYSA_PHOTO_SHOTS"):
+            page.wait_for_timeout(1000)
+            page.locator(".photo-stage").screenshot(path=str(Path(os.environ["ORYSA_PHOTO_SHOTS"])/"before.png"))
+        upload.set_input_files(single)
+        expect(source).to_have_value("mediapipe-on-device", timeout=12000)
+        if os.getenv("ORYSA_PHOTO_SHOTS"):
+            page.wait_for_timeout(1000)
+            page.locator(".photo-stage").screenshot(path=str(Path(os.environ["ORYSA_PHOTO_SHOTS"])/"after.png"))
+        analyzing = False
+        assert not posts and not outside, "Unexpected network traffic"
+        assert page.evaluate("""async () => {
+          const keys = await caches.keys();
+          return !keys.length && !(await indexedDB.databases()).length &&
+            !Object.keys(localStorage).some(k=>/landmark|biometric|photo3d/i.test(k));
+        }""")
+        upload.set_input_files(photo)
+        expect(status).to_contain_text("не знайдено", timeout=12000)
         undo = page.locator(".photo-history[data-action=undo]")
         redo = page.locator(".photo-history[data-action=redo]")
         expect(undo).to_be_disabled()
@@ -153,6 +216,15 @@ def check_photo(port):
                 break
             page.wait_for_timeout(50)
         expect(cancel).to_be_visible()
+        expect(page.locator(".photo-stage")).to_have_attribute("aria-busy","true")
+        # Replace the pending image before the first detector resolves.
+        page.evaluate("window.oldDetection=window.finishDetection; window.finishDetection=null")
+        upload.set_input_files(photo)
+        for _ in range(100):
+            if page.evaluate("Boolean(window.finishDetection)"):
+                break
+            page.wait_for_timeout(50)
+        page.evaluate("window.oldDetection({state:'multiple'})")
         expect(page.locator(".photo-stage")).to_have_attribute("aria-busy","true")
         cancel.click()
         expect(choose).to_be_focused()

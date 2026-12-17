@@ -1,0 +1,934 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "name": "@mediapipe/tasks-vision",
+      "version": "1.4.0",
+      "purl": "pkg:npm/%40mediapipe/tasks-vision@1.4.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "90c7f13f997d961821da79409f9bfa4c943641e5786d2142da26970a74adfae1"
+        },
+        {
+          "alg": "SHA-512",
+          "content": "5d6ca75b22bd66ff5bec48c5b7d80844b7bd19852e6e98b4afbcbc4ecaffe2ea216ab68fc46d52a67b54f25d174f8ed07a7ca5ceebd79e3401ce09ee01a99cfe"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-1.4.0.tgz"
+        }
+      ],
+      "components": [
+        {
+          "type": "file",
+          "name": "static/face-vision-1.4.0.js",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "17897aaa970254b67480e15e574a07eefff881b837e64e686e0b09ccd1db80e6"
+            }
+          ],
+          "description": "package/vision_bundle.mjs"
+        },
+        {
+          "type": "file",
+          "name": "static/face-wasm-1.4.0.js",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "046d9379701c7dfe637daa64abfa9a7202b5600ce1ea59a8fed86a57bb7a35e7"
+            }
+          ],
+          "description": "package/wasm/vision_wasm_module_internal.js"
+        },
+        {
+          "type": "file",
+          "name": "static/face-wasm-1.4.0.wasm",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "14066d89e6339d0a5957754adb33f95e2e8b68a1276183d77dc7125e360cf48f"
+            }
+          ],
+          "description": "package/wasm/vision_wasm_module_internal.wasm"
+        },
+        {
+          "type": "file",
+          "name": "docs/face-landmarker/LICENSE",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8"
+            }
+          ],
+          "description": "package/LICENSE"
+        },
+        {
+          "type": "file",
+          "name": "docs/face-landmarker/NOTICE",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "cf26ceb88981e82bc120ab362d25dffae7b68662b506ca8629c4635c607bade3"
+            }
+          ],
+          "description": "package/NOTICE"
+        },
+        {
+          "type": "library",
+          "name": "Abseil",
+          "description": "NOTICE lines 18-222. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-18"
+        },
+        {
+          "type": "library",
+          "name": "ahash",
+          "description": "NOTICE lines 224-454. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-224"
+        },
+        {
+          "type": "library",
+          "name": "aho-corasick",
+          "description": "NOTICE lines 456-505. Text references only: MIT, Public domain. Exact linkage not established.",
+          "bom-ref": "notice-456"
+        },
+        {
+          "type": "library",
+          "name": "allocator-api2",
+          "description": "NOTICE lines 507-710. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-507"
+        },
+        {
+          "type": "library",
+          "name": "arbitrary",
+          "description": "NOTICE lines 712-944. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-712"
+        },
+        {
+          "type": "library",
+          "name": "audio_to_tactile",
+          "description": "NOTICE lines 946-1149. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-946"
+        },
+        {
+          "type": "library",
+          "name": "base64",
+          "description": "NOTICE lines 1151-1377. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-1151"
+        },
+        {
+          "type": "library",
+          "name": "bit-set",
+          "description": "NOTICE lines 1379-1609. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-1379"
+        },
+        {
+          "type": "library",
+          "name": "bit-vec",
+          "description": "NOTICE lines 1611-1841. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-1611"
+        },
+        {
+          "type": "library",
+          "name": "castaway",
+          "description": "NOTICE lines 1843-1865. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-1843"
+        },
+        {
+          "type": "library",
+          "name": "cfg-if",
+          "description": "NOTICE lines 1867-2097. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-1867"
+        },
+        {
+          "type": "library",
+          "name": "Closure Library",
+          "description": "NOTICE lines 2099-2302. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-2099"
+        },
+        {
+          "type": "library",
+          "name": "compact_str",
+          "description": "NOTICE lines 2304-2326. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-2304"
+        },
+        {
+          "type": "library",
+          "name": "cpuinfo",
+          "description": "NOTICE lines 2328-2356. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-2328"
+        },
+        {
+          "type": "library",
+          "name": "crossbeam-deque",
+          "description": "NOTICE lines 2358-2590. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-2358"
+        },
+        {
+          "type": "library",
+          "name": "crossbeam-epoch",
+          "description": "NOTICE lines 2592-2824. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-2592"
+        },
+        {
+          "type": "library",
+          "name": "crossbeam-utils",
+          "description": "NOTICE lines 2826-3058. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-2826"
+        },
+        {
+          "type": "library",
+          "name": "crubit",
+          "description": "NOTICE lines 3060-3319. Text references only: Apache-2.0, MIT, Unicode, LLVM. Exact linkage not established.",
+          "bom-ref": "notice-3060"
+        },
+        {
+          "type": "library",
+          "name": "daachorse",
+          "description": "NOTICE lines 3321-3524. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-3321"
+        },
+        {
+          "type": "library",
+          "name": "Darts-clone",
+          "description": "NOTICE lines 3526-3538. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-3526"
+        },
+        {
+          "type": "library",
+          "name": "dary_heap",
+          "description": "NOTICE lines 3540-3743. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-3540"
+        },
+        {
+          "type": "library",
+          "name": "dawn",
+          "description": "NOTICE lines 3745-3963. Text references only: Apache-2.0, BSD. Exact linkage not established.",
+          "bom-ref": "notice-3745"
+        },
+        {
+          "type": "library",
+          "name": "derive_arbitrary",
+          "description": "NOTICE lines 3965-4197. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-3965"
+        },
+        {
+          "type": "library",
+          "name": "derive_builder",
+          "description": "NOTICE lines 4199-4426. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-4199"
+        },
+        {
+          "type": "library",
+          "name": "derive_builder_macro",
+          "description": "NOTICE lines 4428-4655. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-4428"
+        },
+        {
+          "type": "library",
+          "name": "Eigen 3",
+          "description": "NOTICE lines 4657-6214. Text references only: Apache-2.0, MIT, BSD, MPL-2.0. Exact linkage not established.",
+          "bom-ref": "notice-4657",
+          "version": "3.3.90"
+        },
+        {
+          "type": "library",
+          "name": "either",
+          "description": "NOTICE lines 6216-6446. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-6216"
+        },
+        {
+          "type": "library",
+          "name": "emdawnwebgpu",
+          "description": "NOTICE lines 6448-6517. Text references only: MIT, NCSA. Exact linkage not established.",
+          "bom-ref": "notice-6448"
+        },
+        {
+          "type": "library",
+          "name": "emscripten/stable",
+          "description": "NOTICE lines 6519-8250. Text references only: Apache-2.0, MIT, BSD, NCSA, Zlib, Public domain, LLVM. Exact linkage not established.",
+          "bom-ref": "notice-6519"
+        },
+        {
+          "type": "library",
+          "name": "equivalent",
+          "description": "NOTICE lines 8252-8482. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-8252"
+        },
+        {
+          "type": "library",
+          "name": "esaxx-rs",
+          "description": "NOTICE lines 8484-8741. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-8484"
+        },
+        {
+          "type": "library",
+          "name": "fancy-regex",
+          "description": "NOTICE lines 8743-8765. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-8743"
+        },
+        {
+          "type": "library",
+          "name": "FlatBuffers",
+          "description": "NOTICE lines 8767-8970. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-8767"
+        },
+        {
+          "type": "library",
+          "name": "foldhash",
+          "description": "NOTICE lines 8972-8991. Text references only: Zlib. Exact linkage not established.",
+          "bom-ref": "notice-8972"
+        },
+        {
+          "type": "library",
+          "name": "FP16",
+          "description": "NOTICE lines 8993-9005. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-8993"
+        },
+        {
+          "type": "library",
+          "name": "FXdiv",
+          "description": "NOTICE lines 9007-9018. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-9007"
+        },
+        {
+          "type": "library",
+          "name": "gemmlowp",
+          "description": "NOTICE lines 9020-9223. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-9020"
+        },
+        {
+          "type": "library",
+          "name": "getrandom",
+          "description": "NOTICE lines 9225-9456. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-9225"
+        },
+        {
+          "type": "library",
+          "name": "gloop",
+          "description": "NOTICE lines 9458-9660. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-9458"
+        },
+        {
+          "type": "library",
+          "name": "hashbrown",
+          "description": "NOTICE lines 9662-9892. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-9662"
+        },
+        {
+          "type": "library",
+          "name": "HEAD",
+          "description": "NOTICE lines 9894-9924. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-9894"
+        },
+        {
+          "type": "library",
+          "name": "highway",
+          "description": "NOTICE lines 9926-10236. Text references only: Apache-2.0, BSD, Public domain. Exact linkage not established.",
+          "bom-ref": "notice-9926"
+        },
+        {
+          "type": "library",
+          "name": "ICU4C",
+          "description": "NOTICE lines 10238-10793. Text references only: MIT, BSD, Unicode, Public domain. Exact linkage not established.",
+          "bom-ref": "notice-10238"
+        },
+        {
+          "type": "library",
+          "name": "indexmap",
+          "description": "NOTICE lines 10795-11025. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-10795"
+        },
+        {
+          "type": "library",
+          "name": "itertools",
+          "description": "NOTICE lines 11027-11257. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-11027"
+        },
+        {
+          "type": "library",
+          "name": "itoa",
+          "description": "NOTICE lines 11259-11462. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-11259"
+        },
+        {
+          "type": "library",
+          "name": "JSBI",
+          "description": "NOTICE lines 11464-11641. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-11464"
+        },
+        {
+          "type": "library",
+          "name": "json",
+          "description": "NOTICE lines 11643-11665. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-11643"
+        },
+        {
+          "type": "library",
+          "name": "Khronos OpenGL headers",
+          "description": "NOTICE lines 11667-11906. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-11667"
+        },
+        {
+          "type": "library",
+          "name": "Kiss FFT",
+          "description": "NOTICE lines 11908-11987. Text references only: BSD, Public domain. Exact linkage not established.",
+          "bom-ref": "notice-11908"
+        },
+        {
+          "type": "library",
+          "name": "libc",
+          "description": "NOTICE lines 11989-12194. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-11989"
+        },
+        {
+          "type": "library",
+          "name": "libcppjieba",
+          "description": "NOTICE lines 12196-12217. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-12196"
+        },
+        {
+          "type": "library",
+          "name": "libresample",
+          "description": "NOTICE lines 12219-12243. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-12219"
+        },
+        {
+          "type": "library",
+          "name": "log",
+          "description": "NOTICE lines 12245-12475. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-12245"
+        },
+        {
+          "type": "library",
+          "name": "macro_rules_attribute",
+          "description": "NOTICE lines 12477-12725. Text references only: Apache-2.0, MIT, Zlib. Exact linkage not established.",
+          "bom-ref": "notice-12477"
+        },
+        {
+          "type": "library",
+          "name": "macro_rules_attribute-proc_macro",
+          "description": "NOTICE lines 12727-12975. Text references only: Apache-2.0, MIT, Zlib. Exact linkage not established.",
+          "bom-ref": "notice-12727"
+        },
+        {
+          "type": "library",
+          "name": "MediaPipe",
+          "description": "NOTICE lines 12977-13196. Text references only: Apache-2.0, Lucent. Exact linkage not established.",
+          "bom-ref": "notice-12977"
+        },
+        {
+          "type": "library",
+          "name": "minimal-lexical",
+          "description": "NOTICE lines 13198-13478. Text references only: Apache-2.0, MIT, BSD. Exact linkage not established.",
+          "bom-ref": "notice-13198"
+        },
+        {
+          "type": "library",
+          "name": "minizip",
+          "description": "NOTICE lines 13480-13574. Text references only: Zlib. Exact linkage not established.",
+          "bom-ref": "notice-13480"
+        },
+        {
+          "type": "library",
+          "name": "ml_drift",
+          "description": "NOTICE lines 13576-13778. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-13576"
+        },
+        {
+          "type": "library",
+          "name": "monostate",
+          "description": "NOTICE lines 13780-13983. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-13780"
+        },
+        {
+          "type": "library",
+          "name": "monostate-impl",
+          "description": "NOTICE lines 13985-14188. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-13985"
+        },
+        {
+          "type": "library",
+          "name": "nom",
+          "description": "NOTICE lines 14190-14211. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-14190"
+        },
+        {
+          "type": "library",
+          "name": "odml",
+          "description": "NOTICE lines 14213-14513. Text references only: Apache-2.0, MIT, BSD. Exact linkage not established.",
+          "bom-ref": "notice-14213"
+        },
+        {
+          "type": "library",
+          "name": "once_cell",
+          "description": "NOTICE lines 14515-14743. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-14515"
+        },
+        {
+          "type": "library",
+          "name": "Ooura FFT",
+          "description": "NOTICE lines 14745-14749. Text references only: custom terms. Exact linkage not established.",
+          "bom-ref": "notice-14745"
+        },
+        {
+          "type": "library",
+          "name": "opencl_headers",
+          "description": "NOTICE lines 14751-14954. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-14751"
+        },
+        {
+          "type": "library",
+          "name": "OpenCV",
+          "description": "NOTICE lines 14956-15558. Text references only: Apache-2.0, MIT, BSD, Zlib. Exact linkage not established.",
+          "bom-ref": "notice-14956"
+        },
+        {
+          "type": "library",
+          "name": "or-tools",
+          "description": "NOTICE lines 15560-15785. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-15560"
+        },
+        {
+          "type": "library",
+          "name": "paste",
+          "description": "NOTICE lines 15787-15990. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-15787"
+        },
+        {
+          "type": "library",
+          "name": "pastey",
+          "description": "NOTICE lines 15992-16195. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-15992"
+        },
+        {
+          "type": "library",
+          "name": "perfetto",
+          "description": "NOTICE lines 16197-16483. Text references only: Apache-2.0, BSD. Exact linkage not established.",
+          "bom-ref": "notice-16197"
+        },
+        {
+          "type": "library",
+          "name": "pffft",
+          "description": "NOTICE lines 16485-16531. Text references only: custom terms. Exact linkage not established.",
+          "bom-ref": "notice-16485"
+        },
+        {
+          "type": "library",
+          "name": "ppv-lite86",
+          "description": "NOTICE lines 16533-16763. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-16533"
+        },
+        {
+          "type": "library",
+          "name": "Protocol Buffers",
+          "description": "NOTICE lines 16765-16799. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-16765"
+        },
+        {
+          "type": "library",
+          "name": "Protocol Buffers for Java",
+          "description": "NOTICE lines 16801-16834. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-16801"
+        },
+        {
+          "type": "library",
+          "name": "pthreadpool",
+          "description": "NOTICE lines 16836-16863. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-16836"
+        },
+        {
+          "type": "library",
+          "name": "rand",
+          "description": "NOTICE lines 16865-17071. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-16865"
+        },
+        {
+          "type": "library",
+          "name": "rand_chacha",
+          "description": "NOTICE lines 17073-17279. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-17073"
+        },
+        {
+          "type": "library",
+          "name": "rand_core",
+          "description": "NOTICE lines 17281-17497. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-17281"
+        },
+        {
+          "type": "library",
+          "name": "rand_core",
+          "description": "NOTICE lines 17499-17716. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-17499"
+        },
+        {
+          "type": "library",
+          "name": "rayon",
+          "description": "NOTICE lines 17718-17948. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-17718"
+        },
+        {
+          "type": "library",
+          "name": "rayon-cond",
+          "description": "NOTICE lines 17950-18180. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-17950"
+        },
+        {
+          "type": "library",
+          "name": "rayon-core",
+          "description": "NOTICE lines 18182-18412. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-18182"
+        },
+        {
+          "type": "library",
+          "name": "RE2",
+          "description": "NOTICE lines 18414-18442. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-18414"
+        },
+        {
+          "type": "library",
+          "name": "regex",
+          "description": "NOTICE lines 18444-18699. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-18444"
+        },
+        {
+          "type": "library",
+          "name": "regex-automata",
+          "description": "NOTICE lines 18701-18931. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-18701"
+        },
+        {
+          "type": "library",
+          "name": "regex-syntax",
+          "description": "NOTICE lines 18933-19223. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-18933"
+        },
+        {
+          "type": "library",
+          "name": "Riegeli",
+          "description": "NOTICE lines 19225-19427. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-19225"
+        },
+        {
+          "type": "library",
+          "name": "rnnoise",
+          "description": "NOTICE lines 19429-19693. Text references only: Apache-2.0, BSD. Exact linkage not established.",
+          "bom-ref": "notice-19429"
+        },
+        {
+          "type": "library",
+          "name": "rules_rust",
+          "description": "NOTICE lines 19695-19898. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-19695"
+        },
+        {
+          "type": "library",
+          "name": "Rust libz bindings (Google patch)",
+          "description": "NOTICE lines 19900-19954. Text references only: Zlib. Exact linkage not established.",
+          "bom-ref": "notice-19900"
+        },
+        {
+          "type": "library",
+          "name": "rustversion",
+          "description": "NOTICE lines 19956-20159. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-19956"
+        },
+        {
+          "type": "library",
+          "name": "ruy",
+          "description": "NOTICE lines 20161-20364. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-20161"
+        },
+        {
+          "type": "library",
+          "name": "ryu",
+          "description": "NOTICE lines 20366-20569. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-20366"
+        },
+        {
+          "type": "library",
+          "name": "Safe HTML types for TypeScript",
+          "description": "NOTICE lines 20571-20774. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-20571"
+        },
+        {
+          "type": "library",
+          "name": "SafeInt",
+          "description": "NOTICE lines 20776-20799. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-20776"
+        },
+        {
+          "type": "library",
+          "name": "SentencePiece",
+          "description": "NOTICE lines 20801-21093. Text references only: Apache-2.0, MIT, BSD. Exact linkage not established.",
+          "bom-ref": "notice-20801"
+        },
+        {
+          "type": "library",
+          "name": "serde",
+          "description": "NOTICE lines 21095-21298. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-21095"
+        },
+        {
+          "type": "library",
+          "name": "serde_core",
+          "description": "NOTICE lines 21300-21503. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-21300"
+        },
+        {
+          "type": "library",
+          "name": "serde_derive",
+          "description": "NOTICE lines 21505-21708. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-21505"
+        },
+        {
+          "type": "library",
+          "name": "serde_json",
+          "description": "NOTICE lines 21710-21913. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-21710"
+        },
+        {
+          "type": "library",
+          "name": "smallvec",
+          "description": "NOTICE lines 21915-22145. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-21915"
+        },
+        {
+          "type": "library",
+          "name": "spm_precompiled",
+          "description": "NOTICE lines 22147-22349. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-22147"
+        },
+        {
+          "type": "library",
+          "name": "src",
+          "description": "NOTICE lines 22351-22643. Text references only: Apache-2.0, MIT, BSD. Exact linkage not established.",
+          "bom-ref": "notice-22351"
+        },
+        {
+          "type": "library",
+          "name": "static_assertions",
+          "description": "NOTICE lines 22645-22848. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-22645"
+        },
+        {
+          "type": "library",
+          "name": "stb",
+          "description": "NOTICE lines 22850-22888. Text references only: MIT, Public domain. Exact linkage not established.",
+          "bom-ref": "notice-22850"
+        },
+        {
+          "type": "library",
+          "name": "TCMalloc",
+          "description": "NOTICE lines 22890-23093. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-22890"
+        },
+        {
+          "type": "library",
+          "name": "TensorFlow",
+          "description": "NOTICE lines 23095-23346. Text references only: Apache-2.0, BSD. Exact linkage not established.",
+          "bom-ref": "notice-23095"
+        },
+        {
+          "type": "library",
+          "name": "TensorFlow Lite Support",
+          "description": "NOTICE lines 23348-23552. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-23348"
+        },
+        {
+          "type": "library",
+          "name": "TF.Text",
+          "description": "NOTICE lines 23554-23758. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-23554"
+        },
+        {
+          "type": "library",
+          "name": "thiserror",
+          "description": "NOTICE lines 23760-23963. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-23760"
+        },
+        {
+          "type": "library",
+          "name": "thiserror-impl",
+          "description": "NOTICE lines 23965-24168. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-23965"
+        },
+        {
+          "type": "library",
+          "name": "tinyvec",
+          "description": "NOTICE lines 24170-24395. Text references only: Apache-2.0, MIT, Zlib. Exact linkage not established.",
+          "bom-ref": "notice-24170"
+        },
+        {
+          "type": "library",
+          "name": "tokenizers",
+          "description": "NOTICE lines 24397-24620. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-24397"
+        },
+        {
+          "type": "library",
+          "name": "tokenizers_cpp",
+          "description": "NOTICE lines 24622-24824. Text references only: Apache-2.0. Exact linkage not established.",
+          "bom-ref": "notice-24622"
+        },
+        {
+          "type": "library",
+          "name": "tz database",
+          "description": "NOTICE lines 24826-24860. Text references only: BSD, Public domain. Exact linkage not established.",
+          "bom-ref": "notice-24826"
+        },
+        {
+          "type": "library",
+          "name": "unicode-normalization",
+          "description": "NOTICE lines 24862-25134. Text references only: Apache-2.0, MIT, Unicode. Exact linkage not established.",
+          "bom-ref": "notice-24862"
+        },
+        {
+          "type": "library",
+          "name": "unicode-segmentation",
+          "description": "NOTICE lines 25136-25366. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-25136"
+        },
+        {
+          "type": "library",
+          "name": "unicode_categories",
+          "description": "NOTICE lines 25368-25593. Text references only: Apache-2.0, MIT. Exact linkage not established.",
+          "bom-ref": "notice-25368"
+        },
+        {
+          "type": "library",
+          "name": "UTF",
+          "description": "NOTICE lines 25595-25609. Text references only: Lucent. Exact linkage not established.",
+          "bom-ref": "notice-25595"
+        },
+        {
+          "type": "library",
+          "name": "utf8_range",
+          "description": "NOTICE lines 25611-25634. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-25611"
+        },
+        {
+          "type": "library",
+          "name": "WebRTC",
+          "description": "NOTICE lines 25636-25666. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-25636"
+        },
+        {
+          "type": "library",
+          "name": "XNNPACK",
+          "description": "NOTICE lines 25668-25700. Text references only: BSD. Exact linkage not established.",
+          "bom-ref": "notice-25668"
+        },
+        {
+          "type": "library",
+          "name": "zerocopy",
+          "description": "NOTICE lines 25702-25961. Text references only: Apache-2.0, MIT, BSD. Exact linkage not established.",
+          "bom-ref": "notice-25702"
+        },
+        {
+          "type": "library",
+          "name": "zerocopy-derive",
+          "description": "NOTICE lines 25963-26222. Text references only: Apache-2.0, MIT, BSD. Exact linkage not established.",
+          "bom-ref": "notice-25963"
+        },
+        {
+          "type": "library",
+          "name": "zlib",
+          "description": "NOTICE lines 26224-26278. Text references only: Zlib. Exact linkage not established.",
+          "bom-ref": "notice-26224"
+        },
+        {
+          "type": "library",
+          "name": "zmij",
+          "description": "NOTICE lines 26280-26304. Text references only: MIT. Exact linkage not established.",
+          "bom-ref": "notice-26280"
+        },
+        {
+          "type": "library",
+          "name": "Zstandard",
+          "description": "NOTICE lines 26306-26417. Text references only: MIT, BSD. Exact linkage not established.",
+          "bom-ref": "notice-26306"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "name": "static/face_landmarker.task",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "version": "cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://huggingface.co/litert-community/MediaPipe-FaceLandmarker/resolve/cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1/face_landmarker.task"
+        }
+      ],
+      "components": [
+        {
+          "type": "file",
+          "name": "face_detector.tflite",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "name": "face_landmarks_detector.tflite",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "name": "geometry_pipeline_metadata_landmarks.binarypb",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "bdbcda96dfcb7da883da124aaa2c55dee49770d934f0fcc71747f8c21bdc75b4"
+            }
+          ]
+        },
+        {
+          "type": "file",
+          "name": "face_blendshapes.tflite",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "4f36dded049db18d76048567439b2a7f58f1daabc00d78bfe8f3ad396a2d2082"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
