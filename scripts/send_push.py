@@ -11,6 +11,8 @@
 браузер показує загальне сповіщення, деталі — у застосунку.
 """
 import base64
+import time
+from datetime import datetime, timezone
 import os
 import sqlite3
 import sys
@@ -21,6 +23,21 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import app as social_app  # noqa: E402
+
+
+CALL_TTL_SECONDS = 30  # дзвінок ringing ~60 с; старий push марний
+
+
+def push_headers(kind: str, token: str, public_b64: str) -> dict:
+    """Дзвінок — високий пріоритет і короткий TTL; решта — як було."""
+    headers = {
+        "TTL": str(CALL_TTL_SECONDS) if kind == "call" else "86400",
+        "Authorization": f"vapid t={token}, k={public_b64}",
+        "Content-Length": "0",
+    }
+    if kind == "call":
+        headers["Urgency"] = "high"
+    return headers
 
 
 def main() -> int:
@@ -38,21 +55,26 @@ def main() -> int:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
-        "SELECT o.id, o.user_id, s.endpoint FROM push_outbox o"
+        "SELECT o.id, o.user_id, o.kind, o.created_at, s.endpoint FROM push_outbox o"
         " JOIN push_subscriptions s ON s.user_id = o.user_id"
         " WHERE o.status = 'queued' ORDER BY o.id LIMIT 200").fetchall()
     done: dict[int, bool] = {}
+    now = datetime.now(timezone.utc)
     for row in rows:
+        if row["kind"] == "call":
+            try:
+                age = (now - datetime.fromisoformat(row["created_at"])).total_seconds()
+            except ValueError:
+                age = 0
+            if age > 60:  # дзвінок уже пропущено: не будимо запізно
+                done.setdefault(row["id"], False)
+                continue
         endpoint = row["endpoint"]
         audience = f"{urlparse(endpoint).scheme}://{urlparse(endpoint).netloc}"
         token = social_app.vapid_jwt(audience, subject, private_key)
         request = urllib.request.Request(
             endpoint, data=b"", method="POST",
-            headers={
-                "TTL": "86400",
-                "Authorization": f"vapid t={token}, k={public_b64}",
-                "Content-Length": "0",
-            })
+            headers=push_headers(row["kind"], token, public_b64))
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
                 ok = response.status in (200, 201, 202)
@@ -75,5 +97,16 @@ def main() -> int:
     return 0
 
 
+def loop(seconds: float) -> int:
+    """Режим демона: дзвінки мають доходити за секунди, а не за хвилину cron."""
+    while True:
+        code = main()
+        if code == 2:  # ключів немає: не крутимось даремно
+            return code
+        time.sleep(seconds)
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--loop":
+        raise SystemExit(loop(max(1.0, float(sys.argv[2]))))
     raise SystemExit(main())
