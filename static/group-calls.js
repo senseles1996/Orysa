@@ -713,15 +713,44 @@
     joining = false;
     cancelBtn.hidden = true;
     root.removeAttribute("data-joining");
-    root.querySelectorAll("[data-group-call-mode]")
-      .forEach(function (btn) { btn.disabled = false; });
+    updateChoices();
   }
   var leavePending = false;
+  var reachable = navigator.onLine;
+  var offlineNote = document.createElement("div");
+  offlineNote.className = "muted group-call-offline";
+  offlineNote.setAttribute("role", "status");
+  offlineNote.textContent = uk ? "Без мережі приєднатися неможливо." : "Cannot join while offline.";
+  offlineNote.hidden = true;
+  statusEl.after(offlineNote);
+  function updateChoices() {
+    offlineNote.hidden = reachable || joined || joining;
+    root.querySelectorAll("[data-group-call-mode]").forEach(function (btn) {
+      btn.disabled = !reachable || joining || joined || leavePending;
+    });
+  }
+  function syncNetwork(event) {
+    var next = event.type === "orysa:reachable" || navigator.onLine;
+    if (next === reachable) return;
+    reachable = next;
+    // Invalidate only pending permission prompts. A late stream will be
+    // stopped by the generation check, even if connectivity has returned.
+    if (!reachable && joining && !stream) {
+      generation += 1;
+      resetJoin();
+      say(uk ? "Вхід скасовано." : "Joining cancelled.");
+      return;
+    }
+    updateChoices();
+  }
+  ["online", "offline", "pageshow", "orysa:reachable"].forEach(function (type) {
+    window.addEventListener(type, syncNetwork);
+  });
+  updateChoices();
   function cleanup(notify) {
     turn = null;
     if (endSheet.open) endSheet.close();
     endBtn.disabled = false;
-    resetJoin();
     generation += 1;
     stateSeq += 1;
     root.removeAttribute("data-connected");
@@ -744,6 +773,7 @@
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
     stream = null;
     joined = false;
+    resetJoin();
     muteBtn.hidden = true;
     leaveBtn.hidden = true;
     endBtn.hidden = true;
@@ -768,7 +798,7 @@
   }
   function join(selectedMode) {
     if (joined || joining) return; // подвійний дотик — один потік
-    if (leavePending) return;
+    if (leavePending || !reachable) return;
     joining = true;
     root.dataset.joining = "true";
     generation += 1;

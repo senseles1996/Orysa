@@ -74,6 +74,22 @@ def check_call(port):
             page.evaluate("() => window." + action + "()")
         assert page.evaluate("prompts === 2 && streams.length === 1 && streams[0].getTracks().every(t => t.readyState === 'ended')")
         assert not attempts
+        # A prompt granted after a network handoff must not join the room.
+        video.click()
+        page.wait_for_function("prompts === 3")
+        page.context.set_offline(True)
+        expect(cancel).to_be_hidden()
+        expect(page.locator(".group-call-offline")).to_be_visible()
+        for choice in page.locator("[data-group-call-mode]").all():
+            expect(choice).to_be_disabled()
+            choice.dispatch_event("click")
+        page.context.set_offline(False)
+        expect(video).to_be_enabled()
+        expect(page.locator(".group-call-offline")).to_be_hidden()
+        page.evaluate("grant()")
+        page.wait_for_function("""streams.length === 2 &&
+            streams[1].getTracks().every(t => t.readyState === 'ended')""")
+        assert page.evaluate("prompts === 3") and not attempts
         page.evaluate("() => { navigator.mediaDevices.getUserMedia = realMedia; streams.length = 0; }")
         page.locator('[data-group-call-mode="avatar"]').click()
         expect(cancel).to_be_hidden()
