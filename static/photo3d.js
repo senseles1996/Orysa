@@ -234,9 +234,9 @@ if (typeof document !== "undefined") {
     const intro = fileInput.closest(".form");
     const privacy = document.createElement("details");
     privacy.className = "photo-privacy";
-    const summary = document.createElement("summary");
-    summary.textContent = T.privacy;
-    privacy.append(summary);
+    const privacySummary = document.createElement("summary");
+    privacySummary.textContent = T.privacy;
+    privacy.append(privacySummary);
     intro.before(stage, privacy);
     if (notice) privacy.append(notice);
     if (rules) privacy.append(rules);
