@@ -14,6 +14,36 @@ if [ -z "${APP_COMMIT_SHA:-}" ] && [ -r static/revision.txt ]; then
     esac
 fi
 
+# Auto applies only to the established Orysa deployment. Explicit Railway
+# settings win. New volumes need the original invite-only owner bootstrap.
+case "${REGISTRATION_MODE:-}" in
+    open|invite) ;;
+    auto)
+        REGISTRATION_MODE=invite
+        if [ "${RAILWAY_PUBLIC_DOMAIN:-}" = orysa-production.up.railway.app ] &&
+           [ -s "${DATABASE_PATH:-/data/social.db}" ] &&
+           python3 - <<'PYTHON'
+from pathlib import Path
+import os
+import sqlite3
+import sys
+
+path = Path(os.getenv("DATABASE_PATH") or "/data/social.db").resolve()
+try:
+    with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+        existing = db.execute("SELECT 1 FROM users WHERE is_assistant = 0 LIMIT 1").fetchone()
+except sqlite3.Error:
+    sys.exit(1)
+sys.exit(0 if existing else 1)
+PYTHON
+        then
+            REGISTRATION_MODE=open
+        fi
+        ;;
+    *) REGISTRATION_MODE=invite ;;
+esac
+export REGISTRATION_MODE
+
 server=app.py
 if [ -n "${TURN_URL:-}" ] && [ -n "${TURN_SHARED_SECRET:-}" ]; then
     server=turn_server.py

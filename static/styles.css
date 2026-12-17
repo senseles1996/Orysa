@@ -7433,3 +7433,13 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
   .live-options[open] .lens-tools, .lens-dialog[open] { animation:live-sheet .18s ease-out; }
   .lens-dialog button, .live-tools button { transition:background-color .16s, opacity .16s; }
 }
+
+.friend-sheet [hidden] { display:none; }
+.friend-sheet :is(input,.btn), .friend-open, .invite-friend {
+  min-height:44px; max-width:100%; white-space:normal; overflow-wrap:anywhere;
+}
+.friend-sheet :is(input,.btn) { width:100%; margin-top:10px; }
+.friend-sheet input { font-size:1rem; }
+.invite-friend, .friend-actions { margin-block:8px; }
+.friend-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.friend-actions .btn { min-height:44px; min-width:0; }

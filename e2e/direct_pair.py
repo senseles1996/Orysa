@@ -18,6 +18,8 @@ from relay_peer import install_peer, assert_relay, block_remote_playback, check_
 def check_voice(page):
     assert page.evaluate("""async () => {
       const pc = peerUnderTest;
+      const player = document.querySelector("#call-remote");
+      const start = player.currentTime;
       const inbound = async () => Array.from((await pc.getStats()).values())
         .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
         .reduce((sum, s) => ({
@@ -29,10 +31,14 @@ def check_voice(page):
         await new Promise(done => setTimeout(done, 150));
         const now = await inbound();
         if (['connected', 'completed'].includes(pc.iceConnectionState) &&
-            now.bytes > before.bytes && now.energy > before.energy) return true;
+            now.bytes > before.bytes && now.energy > before.energy &&
+            !player.paused && !player.muted && player.volume > 0 && player.currentTime > start &&
+            player.srcObject?.getAudioTracks().some(track =>
+              track.enabled && !track.muted && track.readyState === 'live' &&
+              pc.getReceivers().some(receiver => receiver.track === track))) return true;
       }
       return false;
-    }"""), "No increase in received audio bytes and energy"
+    }"""), "No active playback with growing inbound audio bytes and energy"
 
 
 def check(port, expect_turn=False, *, relay=False, mode="avatar"):
