@@ -172,6 +172,8 @@ ASSISTANT_DISCLOSURE = (
     "застосунок, образи й безпеку. Не веду приватних стосунків і не маю "
     "доступу до грошей чи покупок.")
 USERNAME_CHANGE_COOLDOWN_DAYS = 30
+# Аудит msg-calls №9: повідомлень незнайомцю до першої відповіді отримувача.
+STRANGER_DM_UNANSWERED_LIMIT = 3
 EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+"
                       r"(\.[A-Za-z0-9-]+)+$")
 EMAIL_MAX = 254
@@ -12982,6 +12984,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (recipient_id, actor_id, kind, post_id, cutoff)).fetchone()
             if duplicate:
                 return
+        if kind == "message":
+            # Анти-спам (аудит msg-calls №9): доки попереднє сповіщення про
+            # повідомлення від цього автора лишається непрочитаним, нові
+            # рядки й пуші не створюємо — одне непрочитане сповіщення
+            # на діалог, а не по одному на кожне повідомлення.
+            unread = conn.execute(
+                "SELECT 1 FROM notifications WHERE user_id = ?"
+                " AND actor_id = ? AND kind = 'message'"
+                " AND read_at IS NULL LIMIT 1",
+                (recipient_id, actor_id)).fetchone()
+            if unread:
+                return
         conn.execute(
             "INSERT INTO notifications"
             " (user_id, actor_id, kind, post_id, message_id, created_at)"
@@ -13554,6 +13568,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error(
                 "Дорослий і неповнолітній спілкуються лише за взаємної підписки.",
                 HTTPStatus.FORBIDDEN)
+        if self._stranger_dm_blocked(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error(
+                "Зачекайте на відповідь: незнайомій людині можна надіслати"
+                f" щонайбільше {STRANGER_DM_UNANSWERED_LIMIT} повідомлення"
+                " до першої відповіді.",
+                HTTPStatus.TOO_MANY_REQUESTS)
         upload = files.get("voice")
         if upload is None:
             conn.close()
@@ -13603,6 +13624,28 @@ class SocialHandler(BaseHTTPRequestHandler):
                             HTTPStatus.CREATED)
         else:
             self._redirect(f"/messages/{quote(partner['username'])}")
+
+    def _stranger_dm_blocked(self, conn, sender_id: int,
+                             recipient_id: int) -> bool:
+        """Ліміт DM незнайомцям (аудит msg-calls №9).
+
+        Доки отримувач жодного разу не відповів відправнику й немає
+        взаємної підписки, відправник може надіслати щонайбільше
+        STRANGER_DM_UNANSWERED_LIMIT повідомлень. Перша відповідь
+        отримувача робить діалог встановленим — ліміт далі не діє.
+        """
+        if self._mutual_follow(conn, sender_id, recipient_id):
+            return False
+        replied = conn.execute(
+            "SELECT 1 FROM messages WHERE sender_id = ? AND recipient_id = ?"
+            " LIMIT 1", (recipient_id, sender_id)).fetchone()
+        if replied:
+            return False
+        sent = conn.execute(
+            "SELECT COUNT(*) FROM messages WHERE sender_id = ?"
+            " AND recipient_id = ?",
+            (sender_id, recipient_id)).fetchone()[0]
+        return sent >= STRANGER_DM_UNANSWERED_LIMIT
 
     def _dm_partner(self, conn, user, username: str):
         partner = conn.execute(
@@ -13821,6 +13864,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error(
                 "Дорослий і неповнолітній спілкуються лише за взаємної підписки.",
                 HTTPStatus.FORBIDDEN)
+        if self._stranger_dm_blocked(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error(
+                "Зачекайте на відповідь: незнайомій людині можна надіслати"
+                f" щонайбільше {STRANGER_DM_UNANSWERED_LIMIT} повідомлення"
+                " до першої відповіді.",
+                HTTPStatus.TOO_MANY_REQUESTS)
         reply_to = None
         try:
             candidate = int(data.get("reply_to") or 0)
