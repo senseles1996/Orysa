@@ -119,15 +119,16 @@ def check_call(port):
             const data = await response.json();
             return new Promise(resolve => {
               window.releaseMute = () => resolve(Response.json(data));
+              document.body.dataset.muteHeld = "true";
             });
           };
         }""")
         mute.click()
-        page.wait_for_function("!!window.releaseMute")
+        expect(page.locator("body")).to_have_attribute("data-mute-held", "true")
         page.context.set_offline(True)
         expect(mute).to_be_enabled()
         page.context.set_offline(False)
-        page.wait_for_function("navigator.onLine")
+        assert page.evaluate("navigator.onLine")
         page.evaluate("window.releaseMute()")
         expect(mute).to_contain_text("Увімкнути")
         assert page.evaluate("!streams[0].getAudioTracks()[0].enabled")
@@ -137,13 +138,16 @@ def check_call(port):
           window.fetch = (url, opts) => {
             if (/^[/]group-calls[/][0-9]+$/.test(url) && streams[0].getAudioTracks()[0].enabled) {
               window.fetch = real;
-              return new Promise(resolve => { window.releaseRoster = () => resolve(real(url, opts)); });
+              return new Promise(resolve => {
+                window.releaseRoster = () => resolve(real(url, opts));
+                document.body.dataset.rosterHeld = "true";
+              });
             }
             return real(url, opts);
           };
         }""")
         mute.click()
-        page.wait_for_function("!!window.releaseRoster")
+        expect(page.locator("body")).to_have_attribute("data-roster-held", "true")
         expect(mute).to_be_enabled()
         mute.click()
         assert page.evaluate("!streams[0].getAudioTracks()[0].enabled")
