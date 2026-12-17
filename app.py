@@ -4420,6 +4420,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/live/(\d+)/chat", path)
             if m:
                 return self.action_live_chat(int(m.group(1)))
+            m = re.fullmatch(r"/live/(\d+)/token", path)
+            if m:
+                return self.action_live_token(int(m.group(1)))
             if path == "/live/signal":
                 return self.action_live_signal_send()
             if path == "/shop/buy":
@@ -4826,11 +4829,20 @@ class SocialHandler(BaseHTTPRequestHandler):
             "default-src 'self'; img-src 'self' data: blob:; "
             "media-src 'self' blob:; style-src 'self'; "
             "script-src 'self' 'wasm-unsafe-eval' 'inline-speculation-rules'; "
-            "connect-src 'self' blob:; "
+            f"connect-src 'self' blob:{self._livekit_csp()}; "
             "worker-src 'self'; manifest-src 'self'; base-uri 'self'; "
             "object-src 'none'; frame-src 'none'; "
             "frame-ancestors 'none'; form-action 'self'",
         )
+
+    @staticmethod
+    def _livekit_csp() -> str:
+        """Дозволяє браузеру з'єднатися лише з нашим проєктом LiveKit."""
+        url = os.environ.get("LIVEKIT_URL", "").strip()
+        host = urlparse(url).hostname if url else None
+        if not host or not re.fullmatch(r"[A-Za-z0-9.-]+", host):
+            return ""
+        return f" wss://{host} https://{host}"
 
     def _accepts_gzip(self) -> bool:
         # Чесні переговори кодування: "gzip;q=0" — відмова, а не згода;
@@ -19076,7 +19088,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <h1><span class="live-dot" aria-hidden="true"></span> {esc(live["title"] or host["display_name"])}{self._ai_badge(host)}</h1>
         {'<p class="ai-label">' + icon("sparkles") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host["ai_disclosure"]) + '</p>' if host["is_ai"] else ""}
-        <section class="card live-room">
+        <section class="card live-room"{' data-sfu="1"' if os.environ.get("LIVEKIT_URL") and not host["is_ai"] else ""}>
           <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
                   data-avatar-3d="{config_json}" data-avatar-hero="1"
                   role="img" aria-label="3D-аватар ведучого {esc(host["display_name"])}"></canvas>
@@ -19179,6 +19191,51 @@ class SocialHandler(BaseHTTPRequestHandler):
                             HTTPStatus.CREATED)
         else:
             self._back("/live")
+
+    def action_live_token(self, live_id: int) -> None:
+        """Токен LiveKit для ефіру: ведучий публікує, глядач лише дивиться.
+
+        Доступ той самий, що й до чату: приватний ефір лише для
+        підписників, розділення за віком, блокування. Без LIVEKIT_* —
+        404, і клієнт лишається на прямому WebRTC."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, _ = ctx
+        live = conn.execute(
+            "SELECT l.*, h.age_band AS host_age, h.is_private AS host_private,"
+            " h.is_ai AS host_ai FROM live_sessions l"
+            " JOIN users h ON h.id = l.host_id"
+            " WHERE l.id = ? AND l.ended_at IS NULL", (live_id,)).fetchone()
+        is_host = live is not None and live["host_id"] == user["id"]
+        denied = None
+        if live is None:
+            denied = ("Ефір уже завершено.", HTTPStatus.NOT_FOUND)
+        elif live["host_ai"]:
+            denied = ("Відео для цього ефіру недоступне.", HTTPStatus.NOT_FOUND)
+        elif not is_host:
+            if live["host_private"] and not conn.execute(
+                    "SELECT 1 FROM follows WHERE follower_id = ?"
+                    " AND following_id = ?",
+                    (user["id"], live["host_id"])).fetchone():
+                denied = ("Ефір недоступний.", HTTPStatus.NOT_FOUND)
+            elif (live["host_age"] == "18+") != (user["age_band"] == "18+"):
+                denied = ("Ефір недоступний за віком.", HTTPStatus.FORBIDDEN)
+            elif self._block_between(conn, user["id"], live["host_id"]):
+                denied = ("Ефір недоступний.", HTTPStatus.FORBIDDEN)
+        elif user["age_band"] != "18+":
+            denied = ("Вести ефіри можуть лише дорослі.", HTTPStatus.FORBIDDEN)
+        conn.close()
+        if denied:
+            return self._error(*denied)
+        sfu = self._livekit_token(
+            None, user, is_host, room_name=f"orysa-live-{live_id}",
+            publish_data=False)
+        if sfu is None:
+            return self._error("Відеосервер не налаштований.",
+                               HTTPStatus.NOT_FOUND)
+        sfu["publish"] = is_host
+        self._send_json(sfu)
 
     def _mutual_followers(self, conn, a: int, b: int) -> bool:
         return conn.execute(
@@ -19656,7 +19713,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "взаємними підписниками.")
         return None
 
-    def _livekit_token(self, room, user, can_publish: bool) -> dict | None:
+    def _livekit_token(self, room, user, can_publish: bool,
+                       room_name: str | None = None,
+                       publish_data: bool = True) -> dict | None:
         url = os.environ.get("LIVEKIT_URL", "").strip()
         api_key = os.environ.get("LIVEKIT_API_KEY", "").strip()
         api_secret = os.environ.get("LIVEKIT_API_SECRET", "")
@@ -19674,10 +19733,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             "name": user["display_name"], "nbf": now, "exp": now + 3600,
             "video": {
                 "roomJoin": True,
-                "room": f"orysa-group-{room['id']}",
+                "room": room_name or f"orysa-group-{room['id']}",
                 "canPublish": can_publish,
                 "canSubscribe": True,
-                "canPublishData": True,
+                "canPublishData": publish_data,
             },
         })
         signature = hmac.new(
@@ -19686,7 +19745,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         token = (f"{header}.{payload}."
                  + base64.urlsafe_b64encode(signature).rstrip(b"=").decode())
         return {"provider": "livekit", "url": url, "token": token,
-                "room": f"orysa-group-{room['id']}"}
+                "room": room_name or f"orysa-group-{room['id']}"}
 
     def _group_call_state(self, conn, room, user) -> dict:
         participants = self._group_call_participants(conn, room["id"])
