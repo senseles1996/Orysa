@@ -39,11 +39,20 @@ def check_invited_call(base, owner, guest):
     guest.context.set_offline(True)
     try:
         expect(guest.locator(".chat-status")).to_contain_text("Немає мережі")
+        phone = guest.locator(".chat-call")
+        expect(phone).to_have_attribute("aria-disabled", "true")
+        expect(phone).to_have_accessible_name("Дзвінок недоступний без мережі")
+        assert phone.get_attribute("href") is None
+        phone.evaluate("link => link.click()")
+        expect(guest).to_have_url(base + "/messages/demo_owner")
         draft.press("Enter")
         expect(draft).to_have_value("Привіт після реєстрації")
     finally:
         guest.context.set_offline(False)
     expect(guest.locator(".chat-status")).to_be_empty(timeout=10000)
+    expect(phone).to_have_attribute("href", "/calls/demo_owner")
+    expect(phone).to_have_accessible_name("Дзвінок")
+    expect(draft).to_have_value("Привіт після реєстрації")
     draft.press("Enter")
     expect(owner.locator(".bubble-row")).to_have_count(1, timeout=12000)
     expect(owner.locator(".bubble-row")).to_contain_text("Привіт після реєстрації")

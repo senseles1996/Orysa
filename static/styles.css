@@ -2510,6 +2510,7 @@ main .chat-icon {
   border-radius: 50%; flex: none; background: color-mix(in srgb, var(--surface-2) 60%, transparent);
 }
 main .chat-call { margin-inline-start: auto; color: var(--link); }
+main .chat-call[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 main .new-chat[open]::details-content { overflow: visible; }
 main .new-chat-form { width: min(320px, 100vw - 40px); overflow-wrap: anywhere; }
 main .new-chat-form input { min-width: 0; max-width: 100%; }

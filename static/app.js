@@ -7437,6 +7437,28 @@ window.orysaCallPeer = function (turn) {
   call.setAttribute("aria-label", call.title);
   call.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h4l2 5-3 2c1 3 4 6 7 7l2-3 5 2v4q0 2-3 1C10 20 4 14 3 6q-1-3 1-3Z"/></svg>';
   head.append(call);
+  const callPath = call.getAttribute("href");
+  const callLabel = call.title;
+  function syncCallLink(event) {
+    // A successful read can arrive before the phone reports being online.
+    if (navigator.onLine || event?.type === "orysa:reachable") {
+      if (call.hasAttribute("href")) return;
+      call.setAttribute("href", callPath);
+      call.removeAttribute("aria-disabled");
+      call.removeAttribute("role");
+      call.title = callLabel;
+    } else {
+      call.removeAttribute("href");
+      call.setAttribute("role", "link");
+      call.setAttribute("aria-disabled", "true");
+      call.title = uk ? "Дзвінок недоступний без мережі" : "Calls unavailable offline";
+    }
+    call.setAttribute("aria-label", call.title);
+  }
+  for (const type of ["offline", "online", "pageshow", "orysa:reachable"]) {
+    window.addEventListener(type, syncCallLink);
+  }
+  syncCallLink();
   const back = document.querySelector('.back-link a[href="/messages"]');
   const search = document.querySelector(".chat-search");
   const voice = document.querySelector(".voice-form");
