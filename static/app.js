@@ -7146,6 +7146,93 @@ window.orysaCallPeer = function (turn) {
   const owner = document.querySelector('.bottom-nav a[href^="/profile/"]');
   if (group && owner && window.HTMLDialogElement?.prototype.showModal) {
     const {dialog, trigger} = panel(uk ? "Новий чат" : "New chat", "chat-start");
+    const invite = panel(uk ? "Запросити друга" : "Invite a friend", "invite-friend");
+    const sheet = invite.dialog;
+    invite.trigger.className = "btn btn-secondary invite-friend";
+    invite.trigger.textContent = sheet.getAttribute("aria-label");
+    document.querySelector("main .chat-search")?.after(invite.trigger);
+    const username = owner.pathname.slice("/profile/".length);
+    const link = document.createElement("input");
+    link.readOnly = true;
+    link.setAttribute("aria-label", uk ? "Посилання для друга" : "Friend link");
+    link.addEventListener("click", () => link.select());
+    const info = document.createElement("p");
+    info.className = "muted";
+    info.setAttribute("role", "status");
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "btn btn-primary";
+    copy.textContent = uk ? "Скопіювати посилання" : "Copy link";
+    const create = document.createElement("button");
+    create.type = "button";
+    create.className = "btn btn-secondary";
+    create.textContent = uk ? "Створити одноразове запрошення для реєстрації" : "Create one-use signup link";
+    create.hidden = true;
+    sheet.classList.add("friend-sheet");
+    const apply = document.createElement("button");
+    apply.type = "button";
+    apply.className = "btn btn-secondary";
+    apply.textContent = uk ? "Друг без акаунта? Заявка на бету" : "No account? Beta application";
+    apply.hidden = true;
+    apply.addEventListener("click", () => {
+      const signup = link.value === existing;
+      link.value = signup ? location.origin + "/beta" : existing;
+      info.textContent = signup
+        ? (uk ? "Після заявки код видає адміністратор." : "An admin issues the code after application.")
+        : (uk ? "Для друга з акаунтом Orysa." : "For an existing Orysa member.");
+      apply.textContent = signup ? (uk ? "Назад до чату" : "Back to chat")
+        : (uk ? "Заявка на бету" : "Beta application");
+    });
+    sheet.append(info, link, copy, create, apply);
+    const existing = location.origin + "/login#chat=" + username;
+    let pendingInvite = false;
+    invite.trigger.addEventListener("click", async () => {
+      if (link.value) return;
+      link.value = existing;
+      info.textContent = uk ? "Для друга, який уже має акаунт Orysa." : "For a friend who already uses Orysa.";
+      // Only offer issuance if the server exposes the operator form.
+      // Do not insert the private beta page into the DOM.
+      try {
+        const response = await fetch("/beta", {cache:"no-store", redirect:"error"});
+        if (!response.ok) return;
+        const html = await response.text();
+        create.hidden = !html.includes('action="/beta/invites"');
+      } catch { /* Existing members can still share a chat link offline. */ }
+      apply.hidden = !create.hidden;
+    });
+    create.addEventListener("click", async () => {
+      if (pendingInvite || link.value !== existing) return;
+      pendingInvite = true;
+      create.disabled = copy.disabled = true;
+      try {
+        const result = await postJson("/beta/invites", {wave:1, days:1, max_uses:1});
+        if (!/^ORYSA-[\w-]{16}$/.test(result.code)) throw new Error();
+        link.value = location.origin + "/register#chat=" + username + "&invite=" + result.code;
+        create.hidden = true;
+        info.textContent = uk ? "Для однієї реєстрації на 24 години. Надішліть приватно."
+          : "One signup within 24 hours. Send privately.";
+      } catch {
+        info.textContent = uk ? "Запрошення не підтверджено. Перевірте сторінку бети."
+          : "Invite not confirmed. Check the beta page.";
+      } finally {
+        pendingInvite = false;
+        copy.disabled = false;
+      }
+    });
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(link.value);
+        info.textContent = uk ? "Скопійовано. Надішліть другу приватно." : "Copied. Send privately.";
+      } catch {
+        link.select();
+        info.textContent = uk ? "Скопіюйте виділене посилання." : "Copy the selected link.";
+      }
+    });
+    window.addEventListener("pagehide", () => {
+      link.value = "";
+      create.hidden = apply.hidden = true;
+      sheet.close();
+    });
     dialog.classList.add("chat-picker");
     dialog.addEventListener("keydown", event => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
@@ -8092,17 +8179,55 @@ function setupChatSendButton(send) {
   });
 })();
 
-// Invite-посилання оператора: /register#invite=КОД — підставляємо код
-// і одразу чистимо URL, щоб код не лишився в історії/скриншотах.
-(function () {
-  if (typeof location === "undefined") return;
-  var m = location.hash.match(/invite=([^&]+)/);
-  if (!m) return;
-  var input = document.querySelector('input[name="invite_code"]');
-  if (input) input.value = decodeURIComponent(m[1]);
-  history.replaceState(null, "", location.pathname + location.search);
-})();
-
+// Keep only a validated public handle through the auth redirect. The invite
+// code is submitted in the registration form, never in the redirect or storage.
+function showChatInvite() {
+  if (typeof location === "undefined" || !location.hash) return;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const chat = params.get("chat");
+  if (!params.has("invite") && !params.has("chat")) return;
+  document.querySelector(".friend-actions")?.remove();
+  history.replaceState(history.state, "", location.pathname + location.search);
+  const input = document.querySelector('input[name="invite_code"]');
+  if (input) input.value = params.get("invite") || "";
+  const auth = document.querySelector('.auth-card form[action^="/login"], .auth-card form[action^="/register"]');
+  if (auth) {
+    auth.action = new URL(auth.action).pathname;
+    document.querySelector(".friend-hint")?.remove();
+    const login = document.querySelector('.auth-card a[href^="/login"]');
+    if (login) login.href = "/login";
+  }
+  if (!chat || !/^[a-zA-Z0-9_]{3,30}$/.test(chat)) return;
+  const uk = document.documentElement.lang === "uk";
+  if (auth) {
+    auth.action += "#chat=" + chat;
+    const hint = document.createElement("p");
+    hint.className = "friend-hint";
+    hint.textContent = (uk ? "Запрошення в чат від @" : "Chat invitation from @") + chat;
+    auth.before(hint);
+    const login = document.querySelector('.auth-card a[href="/login"]');
+    if (login) login.href += "#chat=" + chat;
+    return;
+  }
+  const account = document.querySelector('.bottom-nav a[href^="/profile/"]');
+  const main = document.querySelector("main");
+  if (!account || !main || account.pathname.toLowerCase() === "/profile/" + chat.toLowerCase()) return;
+  // Opening a conversation can mark messages as read. Leave this to the recipient.
+  const open = document.createElement("a");
+  open.className = "btn btn-primary friend-open";
+  open.href = "/messages/" + chat;
+  open.textContent = (uk ? "Відкрити чат з @" : "Open chat with @") + chat;
+  const actions = document.createElement("div");
+  actions.className = "friend-actions";
+  const profile = document.createElement("a");
+  profile.className = "btn btn-secondary";
+  profile.href = "/profile/" + chat;
+  profile.textContent = uk ? "Профіль" : "Profile";
+  actions.append(open, profile);
+  main.prepend(actions);
+}
+showChatInvite();
+window.addEventListener("hashchange", showChatInvite);
 /* Жива перевірка username при реєстрації: вільне/зайняте + варіанти. */
 (() => {
   const input = document.querySelector('form[action="/register"] input[name="username"], form[action="/settings/username"] input[name="username"]');
