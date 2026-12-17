@@ -13066,11 +13066,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ORDER BY n.id DESC LIMIT 100
                 """,
                 (viewer["id"],)).fetchall()
-            with conn:
-                conn.execute(
-                    "UPDATE notifications SET read_at = ?"
-                    " WHERE user_id = ? AND read_at IS NULL",
-                    (now_iso(), viewer["id"]))
+            # Аудит feed-auth №10: позначаємо прочитаними лише ті
+            # сповіщення, що реально потрапили у видачу вище. Безумовний
+            # UPDATE за user_id гасив і сповіщення, які надійшли під час
+            # цього запиту (користувач їх не бачив, а бейдж зникав), і ті,
+            # що не ввійшли у видачу (ліміт 100, фільтр блокувань).
+            seen_ids = [row["id"] for row in rows]
+            if seen_ids:
+                placeholders = ",".join("?" for _ in seen_ids)
+                with conn:
+                    conn.execute(
+                        "UPDATE notifications SET read_at = ?"
+                        f" WHERE id IN ({placeholders})"
+                        " AND read_at IS NULL",
+                        (now_iso(), *seen_ids))
         texts = {
             "like": "вподобав(ла) ваш допис",
             "comment": "прокоментував(ла) ваш допис",
