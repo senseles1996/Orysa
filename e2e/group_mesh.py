@@ -238,6 +238,7 @@ def check(port, *, relay=False):
         assert third.evaluate("document.documentElement.scrollWidth <= innerWidth")
         with third.expect_response(lambda r: r.url.endswith("/leave") and r.ok):
             retry.evaluate("button => { button.click(); button.click(); }")
+        expect(third.locator("#group-call-status")).to_contain_text("Ви вийшли")
         expect(retry).to_be_hidden()
         assert len(leaves) == 1
         third.wait_for_function("() => current().length === 0")
