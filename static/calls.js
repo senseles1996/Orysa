@@ -775,6 +775,7 @@
           (uk ? "На дзвінок уже відповіли." : "Call already answered.") : T.ended);
         return;
       }
+      syncNetwork({type: "orysa:reachable"});
       uncertainAction = null;
       accept.disabled = decline.disabled = false;
       say(T.incoming + labels[mode] + T.acceptQ);

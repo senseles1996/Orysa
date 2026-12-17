@@ -275,7 +275,7 @@ def check(port, expect_turn=False, *, relay=False):
         expect(caller.locator("#call-hangup")).to_be_hidden()
         # A network handoff while the permission dialog is still open must
         # close only this call, even if the microphone is granted after resume.
-        caller.evaluate("window.grantLater = null")
+        caller.evaluate("() => { window.grantLater = null; window.localMedia = null; }")
         with caller.expect_response(lambda r: r.url == base + "/calls" and r.ok) as created:
             caller.locator('[data-call-mode="audio"]').click()
         pending_url = base + "/calls/" + str(created.value.json()["id"])
@@ -291,7 +291,7 @@ def check(port, expect_turn=False, *, relay=False):
             caller.context.set_offline(False)
         caller.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
         caller.evaluate("window.grantLater()")
-        caller.wait_for_function("localMedia.getTracks().every(t => t.readyState === 'ended')")
+        caller.wait_for_function("localMedia && localMedia.getTracks().every(t => t.readyState === 'ended')")
         expect(caller.locator('[data-call-mode="audio"]')).to_be_enabled()
         assert ends == [pending_url + "/end"]
         assert json.loads(bob.request("GET", pending_url[len(base):])[2])["status"] == "ended"
