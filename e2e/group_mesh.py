@@ -220,7 +220,26 @@ def check(port, *, relay=False):
                 assert_relay(page, 2, relay)
         assert changed[2] == 1 and sorted(changed[:2]) == [0, 1], changed
         first.wait_for_function("() => !!window.stale")
-        third.locator("#group-call-leave").click()
+        leaves = []
+        third.on("request", lambda req: leaves.append(req.url)
+                 if req.method == "POST" and req.url.endswith("/leave") else None)
+        retry = third.locator("#group-call-retry-leave")
+        third.context.set_offline(True)
+        try:
+            third.wait_for_function("!navigator.onLine")
+            third.locator("#group-call-leave").click()
+            expect(retry).to_be_visible()
+            expect(retry).to_be_disabled()
+            assert third.evaluate("microphones.every(t => t.readyState === 'ended')")
+        finally:
+            third.context.set_offline(False)
+        expect(retry).to_be_enabled()
+        assert not leaves
+        assert third.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        with third.expect_response(lambda r: r.url.endswith("/leave") and r.ok):
+            retry.evaluate("button => { button.click(); button.click(); }")
+        expect(retry).to_be_hidden()
+        assert len(leaves) == 1
         third.wait_for_function("() => current().length === 0")
         assert third.evaluate("resumeBurst()") == counts
         assert third.evaluate("foregroundBurst()") == [counts] * 3
