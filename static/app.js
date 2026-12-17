@@ -7680,7 +7680,8 @@ function setupChatSendButton(send) {
   }
   function selectReply(id, focus = true) {
     reply.value = id;
-    saveReply();
+    // Viewing a search or older page alone must not discard the live draft.
+    if (focus || live || id) saveReply();
     preview.hidden = !id;
     const original = messageRow(Number(id));
     linkQuote(quote, original, id ? T.chatReply + " · " + (excerpt(original) || "#" + id) : "");

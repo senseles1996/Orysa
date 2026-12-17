@@ -122,6 +122,11 @@ def check_invited_call(base, owner, guest):
     preview = guest.locator(".chat-reply")
     expect(preview).to_contain_text("Можна дзвонити")
     expect(guest.locator("[name=reply_to]")).to_have_value(original.get_attribute("id")[4:])
+    # A search result can omit the original. Viewing it does not edit the draft.
+    guest.goto(base + "/messages/demo_owner?q=Привіт")
+    expect(preview).to_be_hidden()
+    guest.goto(base + "/messages/demo_owner")
+    expect(preview).to_contain_text("Можна дзвонити")
     preview.locator("button").click()
     guest.goto(base + "/messages/demo_owner")
     expect(preview).to_be_hidden()
