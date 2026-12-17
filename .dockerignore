@@ -13,3 +13,6 @@ backups/
 .env.*
 store/
 *.zip
+
+railway.env
+turnserver.conf

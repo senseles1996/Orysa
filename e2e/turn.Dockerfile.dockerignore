@@ -6,3 +6,4 @@
 !scripts/decode_assets.py
 !tests/test_app.py
 !e2e/*.py
+!deploy/turn_host.py
