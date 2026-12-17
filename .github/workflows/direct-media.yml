@@ -12,6 +12,7 @@ on:
       - e2e/live_start.py
       - e2e/group_mesh.py
       - e2e/group_call.py
+      - e2e/group_delivery.py
       - e2e/direct_call.py
       - e2e/direct_pair.py
       - e2e/friend_invite.py
@@ -47,6 +48,8 @@ jobs:
         run: python e2e/direct_call.py
       - name: Check group camera recovery and device privacy
         run: python e2e/group_call.py
+      - name: Check group history, offline recovery and in-flight drafts
+        run: python e2e/group_delivery.py
       - name: Check camera effects in posts
         run: python e2e/camera_posts.py
       - name: Check lost live offers, missing ICE routes and cancellation

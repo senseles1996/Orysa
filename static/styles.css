@@ -7651,6 +7651,12 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .group-chat .conversation-head > div { min-width: 0; overflow-wrap: anywhere; }
 .group-chat .conversation-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-chat .conversation { background: none; }
+.group-chat .bubble { min-width: 0; overflow-wrap: anywhere; }
+.group-chat .chat-refresh:disabled { opacity: .5; cursor: not-allowed; }
+.group-chat .chat-refresh[aria-busy]::after { content: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .group-chat .chat-refresh[aria-busy] svg { animation: busy-spin 1s linear infinite; }
+}
 .group-chat .bubble-mine .muted { color: inherit; }
 .group-options > .muted { display: block; overflow-wrap: anywhere; }
 .group-options form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }

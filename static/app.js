@@ -20,6 +20,7 @@ const T = (document.documentElement &&
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
   chatActions: "Дії з повідомленням", chatReply: "Відповісти", chatOriginal: "Перейти до повідомлення", chatTyping: "Друкує…", newMessages: "Нові повідомлення",
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте чат.",
+  chatRefresh: "Оновити повідомлення", chatRefreshFailed: "Не вдалося оновити чат. Спробуйте ще раз.",
   chatResend: "Повідомлення могло дійти. Надіслати ще раз?",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
   secondsUnit: "с",
@@ -85,6 +86,7 @@ const T = (document.documentElement &&
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
   chatActions: "Message actions", chatReply: "Reply", chatOriginal: "Go to original message", chatTyping: "Typing…", newMessages: "New messages",
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the chat.",
+  chatRefresh: "Refresh messages", chatRefreshFailed: "Could not refresh chat. Try again.",
   chatResend: "This message may have arrived already. Send it again?",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
   secondsUnit: "s",
@@ -7518,11 +7520,6 @@ window.orysaCallPeer = function (turn) {
     for (const action of document.querySelectorAll('main > form[action$="/members"], main > form[action$="/leave"]')) {
       options.dialog.append(action);
     }
-    if (!location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
-      window.addEventListener("pageshow", () => {
-        groupInput.form.scrollIntoView({block:"end", behavior:"instant"});
-      }, {once:true});
-    }
     return;
   }
   const box = document.querySelector(".conversation[data-poll-user]");
@@ -7710,27 +7707,37 @@ function setupChatSendButton(send) {
   const recovering = document.documentElement.lang === "uk"
     ? "Відновлюємо зв’язок…" : "Reconnecting…";
   form.addEventListener("submit", submitMessage);
-  if (group) {
-    group.classList.add("group-composer");
-    setupChatSendButton(send);
-    group.prepend(status);
-    function syncConnection(event) {
-      reachable = event.type === "orysa:reachable" || navigator.onLine;
-      if (!reachable && !status.textContent) status.textContent = offline;
-      if (reachable && status.textContent === offline) status.textContent = "";
-    }
-    for (const type of ["online", "offline", "pageshow", "orysa:reachable"]) {
-      window.addEventListener(type, syncConnection);
-    }
-    syncConnection({type:"initial"});
-    return;
-  }
   const jump = document.createElement("button");
   jump.className = "chat-jump";
   jump.type = "button";
   jump.hidden = true;
   form.prepend(status, jump);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let unseen = 0;
+  function nearLatest() {
+    const bottom = Math.min(form.getBoundingClientRect().top, window.innerHeight);
+    return box.getBoundingClientRect().bottom <= bottom + 72;
+  }
+  function clearJump() {
+    unseen = 0;
+    jump.hidden = true;
+  }
+  function showLatest(instant = false) {
+    const row = box.querySelector(".bubble-row:last-of-type");
+    if (!row) return;
+    // The sticky composer can grow with a quote or delivery notice.
+    const inset = parseFloat(getComputedStyle(form).bottom) || 0;
+    row.style.scrollMarginBottom = Math.ceil(inset + form.getBoundingClientRect().height + 8) + "px";
+    row.scrollIntoView({block: "end", behavior: instant || reduced?.matches ? "instant" : "smooth"});
+    row.style.removeProperty("scroll-margin-bottom");
+    clearJump();
+  }
+  jump.addEventListener("click", () => showLatest());
+  window.addEventListener("scroll", () => {
+    if (unseen && nearLatest()) clearJump();
+  }, {passive: true});
+  const refreshGroup = group && setupGroupHistory();
+  if (group) return;
   const preview = document.createElement("div");
   preview.className = "chat-reply";
   const quote = document.createElement("span");
@@ -7862,29 +7869,6 @@ function setupChatSendButton(send) {
     linkQuote(block, original, label);
     row.querySelector(".bubble").prepend(block);
   }
-  let unseen = 0;
-  function nearLatest() {
-    const bottom = Math.min(form.getBoundingClientRect().top, window.innerHeight);
-    return box.getBoundingClientRect().bottom <= bottom + 72;
-  }
-  function clearJump() {
-    unseen = 0;
-    jump.hidden = true;
-  }
-  function showLatest(instant = false) {
-    const row = box.querySelector(".bubble-row:last-of-type");
-    if (!row) return;
-    // The sticky composer can grow with a quote or delivery notice.
-    const inset = parseFloat(getComputedStyle(form).bottom) || 0;
-    row.style.scrollMarginBottom = Math.ceil(inset + form.getBoundingClientRect().height + 8) + "px";
-    row.scrollIntoView({block: "end", behavior: instant || reduced?.matches ? "instant" : "smooth"});
-    row.style.removeProperty("scroll-margin-bottom");
-    clearJump();
-  }
-  jump.addEventListener("click", () => showLatest());
-  window.addEventListener("scroll", () => {
-    if (unseen && nearLatest()) clearJump();
-  }, {passive: true});
   if (live && !location.hash && !params.get("reply") &&
       performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
     const divider = box.querySelector("#unread-divider");
@@ -8032,6 +8016,143 @@ function setupChatSendButton(send) {
   if (navigator.onLine) schedule(delay);
   else reconnect();
 
+  // Groups expose a server-rendered window of 100 messages, without row IDs.
+  // Read it on recovery or user action only. Each GET marks the group as read.
+  function setupGroupHistory() {
+    group.classList.add("group-composer");
+    setupChatSendButton(send);
+    const url = path.slice(0, -"/messages".length);
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.className = "chat-icon chat-refresh";
+    refresh.title = T.chatRefresh;
+    refresh.setAttribute("aria-label", T.chatRefresh);
+    refresh.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>';
+    const head = document.querySelector(".conversation-head");
+    head?.insertBefore(refresh, head.querySelector(".chat-more"));
+    let pending, retryOnRecovery = false;
+    function render(html, sent) {
+      const page = new DOMParser().parseFromString(html, "text/html");
+      const next = page.querySelector(".conversation");
+      // Another tab may have changed accounts. Never mix groups or sessions.
+      if (!account || !next || !csrfToken() ||
+          page.querySelector('.bottom-nav a[href^="/profile/"]')?.getAttribute("href") !== account ||
+          page.querySelector(".message-form")?.getAttribute("action") !== path ||
+          page.querySelector('meta[name="csrf-token"]')?.content !== csrfToken()) throw new Error();
+      const messages = next.querySelectorAll(":scope > .bubble-row");
+      const current = box.querySelectorAll(":scope > .bubble-row");
+      if (messages.length < current.length || (!messages.length && (sent || !next.querySelector(":scope > p.muted")))) {
+        throw new Error();
+      }
+      // Compare positions, not a set of texts. The same words may occur twice.
+      // Build text-only nodes and leave the composer and unchanged prefix intact.
+      const fresh = document.createDocumentFragment();
+      const fields = [["span", "muted"], ["p", ""], ["span", "bubble-time"]];
+      const parts = row => fields.map(([tag, cls]) =>
+        row.querySelector(".bubble > " + tag + (cls ? "." + cls : "")).textContent);
+      let keep = 0;
+      for (const row of messages) {
+        const mine = row.classList.contains("mine");
+        const values = parts(row);
+        const old = current[keep];
+        if (!fresh.childElementCount && old && old.classList.contains("mine") === mine &&
+            parts(old).every((value, i) => value === values[i])) {
+          keep++;
+          continue;
+        }
+        const item = document.createElement("div");
+        item.className = mine ? "bubble-row mine" : "bubble-row";
+        const bubble = document.createElement("div");
+        bubble.className = mine ? "bubble bubble-mine" : "bubble";
+        item.append(bubble);
+        fields.forEach(([tag, cls], i) => {
+          const field = document.createElement(tag);
+          if (cls) field.className = cls;
+          field.textContent = values[i];
+          bubble.append(field);
+        });
+        fresh.append(item);
+      }
+      if (!fresh.childElementCount) {
+        if (sent) showLatest();
+        return;
+      }
+      const follow = sent || nearLatest();
+      box.querySelector(":scope > p.muted")?.remove();
+      for (let i = keep; i < current.length; i++) current[i].remove();
+      box.append(fresh);
+      if (follow) showLatest();
+      else {
+        unseen = 1;
+        jump.textContent = "↓ " + T.newMessages;
+        jump.hidden = false;
+      }
+    }
+    function pause() {
+      pending?.abort();
+      pending = null;
+      refresh.removeAttribute("aria-busy");
+    }
+    async function read(sent = false, allowRetry = true) {
+      if (!reachable || document.hidden) return;
+      pause();
+      retryOnRecovery = false;
+      const request = pending = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 8000);
+      refresh.setAttribute("aria-busy", "true");
+      try {
+        const response = await fetch(url, {
+          cache:"no-store", redirect:"error", credentials:"same-origin", signal:request.signal
+        });
+        if (!response.ok) {
+          allowRetry = allowRetry && response.status >= 500;
+          throw new Error();
+        }
+        const html = await response.text();
+        if (request !== pending || document.hidden) return;
+        allowRetry = false;
+        render(html, sent);
+        if (status.textContent === T.chatRefreshFailed) status.textContent = "";
+      } catch {
+        if (request !== pending) return;
+        retryOnRecovery = allowRetry;
+        if (!status.textContent) status.textContent = T.chatRefreshFailed;
+      } finally {
+        clearTimeout(timeout);
+        if (request === pending) {
+          pending = null;
+          refresh.removeAttribute("aria-busy");
+        }
+      }
+    }
+    function sync(event) {
+      const wasOffline = !reachable;
+      reachable = event.type === "orysa:reachable" || navigator.onLine;
+      refresh.disabled = !reachable;
+      if (!reachable && (!status.textContent || status.textContent === T.chatRefreshFailed)) status.textContent = offline;
+      if (reachable && status.textContent === offline) status.textContent = "";
+      if (!reachable || document.hidden) pause();
+      else if (!pending && (wasOffline || event.persisted || event.type === "visibilitychange")) read();
+      // The first group GET can fail while a phone switches networks.
+      else if (!pending && retryOnRecovery && event.type === "orysa:reachable") read(false, false);
+    }
+    refresh.addEventListener("click", () => { if (!pending) read(); });
+    // A sticky composer is already in view even at the top of a long thread.
+    // Scroll to the actual last row, respecting history and explicit anchors.
+    if (!location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
+      window.addEventListener("pageshow", event => {
+        if (!event.persisted) showLatest(true);
+      }, {once:true});
+    }
+    for (const type of ["online", "offline", "pageshow", "orysa:reachable"]) {
+      window.addEventListener(type, sync);
+    }
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("pagehide", pause);
+    sync({type:"initial"});
+    return read;
+  }
+
   async function submitMessage(event) {
     if (event.defaultPrevented) return;
     event.preventDefault();
@@ -8070,9 +8191,7 @@ function setupChatSendButton(send) {
         saveDraft();
       }
       if (group) {
-        // The group API returns only an ID. Refresh the authoritative history
-        // with a GET, preserving any newer draft in this tab.
-        location.replace(path.slice(0, -"/messages".length));
+        refreshGroup(true);
         return;
       }
       if (target) {
@@ -8105,7 +8224,8 @@ function setupChatSendButton(send) {
       if (follow) showLatest(true);
       // Refresh the history without replaying the write or inferring
       // delivery from a matching text (identical messages are valid).
-      if (!group) reconnect();
+      if (group) refreshGroup();
+      else reconnect();
     } finally {
       clearTimeout(timeout);
       send.disabled = false;
