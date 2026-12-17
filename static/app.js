@@ -6882,7 +6882,7 @@ window.orysaCallPeer = function (turn) {
   link.className = "call-return-chat";
   link.href = "/messages/" + target;
   link.textContent = document.documentElement.lang === "uk" ? "До чату" : "Open chat";
-  card.querySelector("#call-status")?.after(link);
+  card.querySelector(".call-actions")?.after(link);
 })();
 
 // History contains separate lists for active rooms and personal calls.
