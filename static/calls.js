@@ -324,6 +324,10 @@
     pc.onicecandidate = function (event) {
       if (event.candidate) signal("ice", event.candidate.toJSON());
     };
+    // Вибір пристроїв, показ екрана й адаптивний бітрейт (call-extras.js).
+    if (window.orysaCallExtras) {
+      window.orysaCallExtras.bind({ pc: pc, stream: stream, card: card, mode: mode, say: say });
+    }
     pc.onconnectionstatechange = function () {
       if (pc.connectionState === "connected") {
         wasConnected = true;
@@ -466,6 +470,7 @@
       if (remote) { remote.style.width = ""; remote.style.maxWidth = ""; }
     }
     pendingIce = [];
+    if (window.orysaCallExtras) window.orysaCallExtras.unbind();
     devices.audio(null);
     devices.video(null);
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });

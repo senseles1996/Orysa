@@ -7171,3 +7171,12 @@ main.container .feed-actions > .composer:not([open]), main.container .feed-actio
 .feed-actions button.feed-sections[aria-expanded="true"],
 .feed-actions :is(summary, label, button):hover { background-color: var(--surface-2); }
 .feed-actions .story-add:focus-within { outline-offset: -3px; }
+/* Панель пристроїв дзвінка: компактна, під кнопками дзвінка. */
+.call-settings { margin-block: var(--sp-2); }
+.call-settings summary { cursor: pointer; font-weight: 600; min-height: 44px;
+  display: flex; align-items: center; }
+.call-settings label { display: flex; flex-direction: column; gap: 4px;
+  margin-block: var(--sp-2); font-size: var(--fs-secondary); color: var(--muted); }
+.call-settings select { min-height: 44px; border-radius: 12px; max-width: 100%; }
+.call-settings .call-share { width: 100%; margin-top: var(--sp-2); }
+.call-settings .call-share[aria-pressed="true"] { background: var(--accent-strong); color: #fff; }

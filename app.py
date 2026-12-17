@@ -19336,6 +19336,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p class="muted">Аватар-режим: голос + ваш 3D-образ замість
           камери. Групові дзвінки спільнот — наступний етап.</p>
         </section>
+        <script src="/static/call-extras.js" defer></script>
         <script src="/static/calls.js" defer></script>"""
         self._send_html(self._page("Дзвінок", content, viewer))
 
