@@ -154,6 +154,27 @@ const proportionsFromLandmarks = (lm, w = 1, h = 1) => {
   const cheekW = dist(234, 454), faceH = dist(10, 152), jawW = dist(172, 397);
   if (!cheekW || !faceH) return null;
   const ratio = cheekW / faceH;              // ~0.78 за лендмарками
+  // Estimate cheek curvature in the image plane, independently of overall
+  // face width. Project each side onto the cheekbone axis so roll cancels.
+  const axisX = (lm[454].x - lm[234].x) * w / cheekW;
+  const axisY = (lm[454].y - lm[234].y) * h / cheekW;
+  const curve = (top, mid, bottom, side) => {
+    if (!Number.isFinite(lm[mid]?.x) || !Number.isFinite(lm[mid]?.y)) return null;
+    const x = i => (lm[i].x - lm[top].x) * w;
+    const y = i => (lm[i].y - lm[top].y) * h;
+    const depth = i => axisX * y(i) - axisY * x(i);
+    if (depth(bottom) < faceH * .05) return null;
+    const t = depth(mid) / depth(bottom);
+    if (t <= 0 || t >= 1) return null;
+    const outward = i => side * (axisX * x(i) + axisY * y(i));
+    return (outward(mid) - t * outward(bottom)) / cheekW;
+  };
+  const left = curve(234, 132, 172, -1);
+  const right = curve(454, 361, 397, 1);
+  // Keep the earlier estimate for sparse or inconsistent contours.
+  const fullness = left !== null && right !== null && Math.abs(left - right) < .06
+    ? ((left + right) / 2 - .025) * 1.2
+    : (ratio - .78) * .35;
   // Compress extremes continuously instead of flattening different faces
   // onto the same slider stop. Keep neutral geometry and the editor limits.
   const morph = delta => 1 + delta / (1 + Math.abs(delta) / 0.15);
@@ -161,7 +182,7 @@ const proportionsFromLandmarks = (lm, w = 1, h = 1) => {
     face_width: morph((ratio - 0.78) * 0.9),
     face_length: morph((0.78 - ratio) * 0.7),
     jaw_width: morph((jawW / cheekW - 0.72) * 0.8),
-    cheek_full: morph((ratio - 0.78) * 0.35),
+    cheek_full: morph(fullness),
     found: true,
   };
 };
