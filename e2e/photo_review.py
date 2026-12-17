@@ -116,6 +116,26 @@ def check_photo(port):
         upload.set_input_files({"name":"large.jpg","mimeType":"image/jpeg","buffer":bytes(large)})
         expect(source).to_have_value("mediapipe-on-device", timeout=12000)
         assert page.evaluate("decodeWidths") == [512]
+        # Simulate a mobile lifecycle transition with a real running worker.
+        def background():
+            page.evaluate("""() => {
+              Object.defineProperty(document, "hidden", {configurable:true, value:true});
+              document.dispatchEvent(new Event("visibilitychange"));
+              document.dispatchEvent(new Event("freeze"));
+              delete document.hidden;
+              document.dispatchEvent(new Event("visibilitychange"));
+            }""")
+
+        with page.expect_worker() as pending:
+            upload.set_input_files(single)
+        with pending.value.expect_event("close"):
+            background()
+        expect(status).to_contain_text("зупинено у фоні")
+        expect(form).to_be_hidden()
+        expect(upload).to_have_value("")
+        expect(choose).to_be_enabled()
+        expect(consent).to_be_checked()
+        expect(cancel).to_be_hidden()
         # Revoke while the real worker is loading. No stale worker may survive.
         with page.expect_worker() as pending:
             upload.set_input_files(single)
@@ -202,6 +222,10 @@ def check_photo(port):
         expect(width).to_have_value(initial)
         width.fill("1.135")
         expect(width).to_have_attribute("aria-valuetext", "113,5%")
+        background()
+        expect(form).to_be_visible()
+        expect(width).to_have_value("1.135")
+        expect(undo).to_be_enabled()
         expect(form.locator('[data-photo3d-variant][aria-pressed=true]')).to_have_count(0)
         form.locator('[data-photo3d-variant="1.3"]').click()
         undo.click()
@@ -253,6 +277,17 @@ def check_photo(port):
             page.wait_for_timeout(50)
         expect(cancel).to_be_visible()
         expect(page.locator(".photo-stage")).to_have_attribute("aria-busy","true")
+        # Freeze without visibilitychange. A late reply cannot restore the form.
+        page.evaluate("document.dispatchEvent(new Event('freeze'))")
+        assert page.evaluate("window.pendingPhoto.width === 0")
+        page.evaluate("window.finishDetection({state:'multiple'}); window.finishDetection=null")
+        expect(status).to_contain_text("зупинено у фоні")
+        expect(form).to_be_hidden()
+        upload.set_input_files(photo)
+        for _ in range(100):
+            if page.evaluate("Boolean(window.finishDetection)"):
+                break
+            page.wait_for_timeout(50)
         # Replace the pending image before the first detector resolves.
         page.evaluate("window.oldDetection=window.finishDetection; window.finishDetection=null")
         upload.set_input_files(photo)

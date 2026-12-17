@@ -263,6 +263,7 @@ if (typeof document !== "undefined") {
       discard: "Відкинути зміни", previewError: "Не вдалося показати 3D. Параметри можна змінити вручну.",
       consent: "Спершу дайте згоду й підтвердьте, що фото ваше.",
       choose: "Вибрати фото", replace: "Змінити фото", cancel: "Скасувати аналіз",
+      interrupted: "Аналіз зупинено у фоні. Виберіть фото ще раз.",
       cancelled: "Аналіз скасовано. Можна вибрати інше фото.",
       analyzing: "Аналізуємо на вашому пристрої…",
       done: "Готово. Фото стерто з памʼяті — перевірте й підтвердьте образ.",
@@ -278,6 +279,7 @@ if (typeof document !== "undefined") {
       discard: "Discard changes", previewError: "3D unavailable. You can adjust the settings manually.",
       consent: "First give consent and confirm the photo is yours.",
       choose: "Choose photo", replace: "Change photo", cancel: "Cancel analysis",
+      interrupted: "Analysis stopped in the background. Choose the photo again.",
       cancelled: "Analysis cancelled. Choose another photo.",
       analyzing: "Analyzing on your device…",
       done: "Done. The photo is erased from memory — check and confirm your look.",
@@ -599,6 +601,17 @@ if (typeof document !== "undefined") {
       form.elements.consent.value = "1";
       form.elements.own_photo.value = "1";
     });
+    // A phone can freeze the tab without pagehide. Release only in-flight
+    // image data. Completed edits have no source pixels and remain editable.
+    function interruptAnalysis() {
+      if (!stage.hasAttribute("aria-busy")) return;
+      resetReview();
+      status.textContent = T.interrupted;
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) interruptAnalysis();
+    });
+    document.addEventListener("freeze", interruptAnalysis);
     window.addEventListener("pagehide", () => {
       consent.forEach(input => { input.checked = false; });
       resetReview();
@@ -650,6 +663,10 @@ if (typeof document !== "undefined") {
       resetReview();
       if (!allowed()) {
         status.textContent = T.consent;
+        return;
+      }
+      if (document.hidden) {
+        status.textContent = T.interrupted;
         return;
       }
       const id = request;
