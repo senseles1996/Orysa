@@ -10,6 +10,8 @@ ITEMS = {
     "Коротке": "Short", "Пучок": "Bun", "Довге": "Long", "Без волосся": "Bald",
     "Ірокез": "Mohawk", "Їжачок": "Buzz cut", "Хвіст": "Ponytail",
     "Футболка": "T-shirt", "Сорочка": "Shirt", "Худі": "Hoodie", "Светр": "Sweater",
+    "Футболка Orysa Loop": "Orysa Loop T-shirt", "Худі Orysa Pulse": "Orysa Pulse hoodie",
+    "Сорочка Orysa Grid": "Orysa Grid shirt",
     "Куртка": "Jacket", "Піджак": "Blazer", "Джинси": "Jeans", "Штани": "Trousers",
     "Шорти": "Shorts", "Спідниця": "Skirt", "Карго": "Cargo pants",
     "Кросівки": "Sneakers", "Сандалі": "Sandals", "Туфлі": "Dress shoes",
