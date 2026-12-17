@@ -5317,7 +5317,8 @@ main > form.hero .tagline {
   min-inline-size: 0; padding: 0; margin: 0; border: none;
 }
 .starter-looks legend { font-size: .9rem; font-weight: 600; padding: 0; margin-bottom: 6px; }
-main > form.hero .starter-looks { position: static; z-index: auto; }
+/* A transform on the fieldset would size the portrait to the 44px radio row. */
+main > form.hero .starter-looks { position: static; z-index: auto; animation: none; }
 .hero .starter-looks legend { color: #ede7ff; max-width: 65%; }
 .starter-looks label {
   display: grid; place-items: center; width: 44px; height: 44px; flex: none;

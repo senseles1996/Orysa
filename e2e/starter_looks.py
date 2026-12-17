@@ -23,6 +23,7 @@ def check(port):
             page.on("pageerror", lambda err: errors.append(str(err)))
             page.goto(url)
             for width in (320, 390, 768, 1280):
+                page.emulate_media(reduced_motion="no-preference" if width == 390 else "reduce")
                 page.set_viewport_size({"width":width, "height":760})
                 page.evaluate("w => document.documentElement.dataset.theme = w === 320 ? 'light' : 'dark'", width)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -41,6 +42,7 @@ def check(port):
             page.emulate_media(reduced_motion="no-preference")
             page.locator('.hero label:has(input[value="iris"])').click()
             expect(portrait).to_have_css("animation-name", "starter-arrive")
+            assert portrait.evaluate("img => img.height >= 180 && img.offsetParent.matches('form.hero')")
             page.emulate_media(reduced_motion="reduce")
             page.locator('.hero label:has(input[value="onyx"])').click()
             page.set_viewport_size({"width":320, "height":720})
@@ -62,10 +64,12 @@ def check(port):
                 config = page.locator("canvas[data-avatar-hero]").get_attribute("data-avatar-3d")
                 assert json.loads(config) == social_app.STARTER_LOOKS["coral"]
             page.close()
-        page = browser.new_page(java_script_enabled=False, locale="uk-UA", reduced_motion="reduce")
+        page = browser.new_page(java_script_enabled=False, locale="uk-UA", reduced_motion="no-preference",
+                                viewport={"width": 375, "height": 810}, is_mobile=True, has_touch=True)
         page.goto(url)
-        page.locator('.hero label:has(input[value="ocean"])').click()
-        page.locator(".btn-hero").click()
+        for target in ('.hero label:has(input[value="ocean"])', '.btn-hero'):
+            box = page.locator(target).bounding_box()
+            page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         expect(page.locator('input[name="starter_look"]:checked')).to_have_value("ocean")
         assert not errors, errors
         browser.close()
