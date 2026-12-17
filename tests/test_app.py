@@ -336,6 +336,16 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertTrue(stored.startswith("pbkdf2_sha256$"))
         self.assertNotIn("plaintext-check", stored)
 
+    def test_orysa_collection_is_wearable_at_signup(self):
+        client, _ = self.register("orysa_drop", "Орися")
+        for top in ("orysa_loop", "orysa_pulse", "orysa_grid"):
+            with self.subTest(top=top):
+                look = dict(social_app.DEFAULT_AVATAR, top=top, top_color="#22252a")
+                status, _, body = client.post_json("/avatar/save", {"avatar": look})
+                self.assertEqual(status, 200, body)
+                _, _, body = client.request("GET", "/api/avatar/orysa_drop")
+                self.assertEqual(json.loads(body)["avatar"], look)
+
     def test_avatar_save_load_and_validation(self):
         client, _ = self.register("avatar_user", "Аватар")
 

@@ -782,6 +782,8 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
     "top": [
         ("tshirt", "Футболка"), ("hoodie", "Худі"), ("shirt", "Сорочка"),
         ("jacket", "Куртка"), ("sweater", "Светр"), ("blazer", "Піджак"),
+        ("orysa_loop", "Футболка Orysa Loop"), ("orysa_pulse", "Худі Orysa Pulse"),
+        ("orysa_grid", "Сорочка Orysa Grid"),
     ],
     "top_color": [
         ("#ffffff", "Білий"), ("#22252a", "Чорний"), ("#d64545", "Червоний"),
@@ -907,7 +909,8 @@ ITEM_RARITY: dict[str, dict[str, str]] = {
                    "bald": "common", "mohawk": "epic", "buzz": "common",
                    "ponytail": "rare"},
     "top": {"tshirt": "common", "shirt": "common", "hoodie": "rare",
-            "sweater": "rare", "jacket": "epic", "blazer": "epic"},
+            "sweater": "rare", "jacket": "epic", "blazer": "epic",
+            "orysa_loop": "common", "orysa_pulse": "common", "orysa_grid": "common"},
     "bottoms": {"jeans": "common", "trousers": "common", "shorts": "rare",
                 "skirt": "rare", "cargo": "rare"},
     "shoes": {"sneakers": "common", "sandals": "common", "shoes": "rare",

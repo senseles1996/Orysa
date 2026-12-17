@@ -2,7 +2,8 @@
 // change its fabric without reloading the GLB or recompiling the material.
 const styles = { tshirt: 1, hoodie: 2, sweater: 3, shirt: 4, blazer: 5, jacket: 6, inner: 7,
   jeans: 8, shorts: 9, skirt: 10, trousers: 11, cargo: 12,
-  sneakers: 13, boots: 14, platform: 15, sandals: 16, shoes: 17 };
+  sneakers: 13, boots: 14, platform: 15, sandals: 16, shoes: 17,
+  orysa_loop: 18, orysa_pulse: 19, orysa_grid: 20 };
 
 export function setGarmentPrint(material, item) {
   const style = styles[item] || 0;
@@ -40,6 +41,32 @@ vec3 garment(vec3 base) {
   vec3 cream = vec3(0.94, 0.80, 0.57);
   vec3 red = vec3(0.76, 0.068, 0.033);
   vec3 navy = vec3(0.009, 0.019, 0.045);
+  if (orysaPrint >= 18 && orysaPrint <= 20) {
+    vec3 violet = vec3(0.32,0.095,0.94);
+    vec3 pearl = vec3(0.92,0.92,1.0);
+    bool pulse = orysaPrint == 19;
+    bool grid = orysaPrint == 20;
+    bool front = clothPoint.z > 0.0;
+    if (grid) {
+      // Tonal windowpane weave. Offset the front badge past the placket.
+      vec2 cell = abs(mod(p+0.026,0.052)-0.026);
+      base = mix(base,navy,0.32*ink(min(cell.x,cell.y)-0.0013,aa));
+    } else if (pulse) {
+      float rail = abs(y-0.24*x+0.079);
+      base = mix(base,violet,ink(rail-0.012,aa));
+      base = mix(base,pearl,ink(abs(rail-0.021)-0.002,aa));
+    }
+    float size = front ? (grid ? 0.036 : pulse ? 0.060 : 0.095) : 0.112;
+    vec2 q = vec2(p.x,y);
+    if (front && grid) q -= vec2(0.083,0.032);
+    if (front && pulse) q.y -= 0.024;
+    q /= size;
+    // Gerono lemniscate, outlined so the ribbon reads on either light or dark fabric.
+    float d = abs(length(vec2(q.x*q.x,q.y))-abs(q.x))*size;
+    base = mix(base,navy,ink(d-size*0.142,aa));
+    vec3 ribbon = mix(violet,pearl,smoothstep(-0.65,0.55,q.x+q.y));
+    return mix(base,ribbon,ink(d-size*0.089,aa));
+  }
   if (orysaPrint == 1 && clothPoint.z > 0.0) {
     // A setting sun and two ridges inside a circular chest print.
     vec2 q = vec2(p.x, y);
