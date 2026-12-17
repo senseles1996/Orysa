@@ -576,6 +576,21 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
   const form = input.form;
   const picker = input.closest("label");
   if (!form || !picker) return;
+  if (navigator.mediaDevices?.getUserMedia && window.DataTransfer) {
+    const camera = document.createElement("button");
+    camera.type = "button";
+    camera.className = "btn btn-secondary composer-camera";
+    camera.textContent = document.documentElement.lang === "uk" ? "Камера" : "Camera";
+    camera.addEventListener("click", async () => {
+      camera.disabled = true;
+      try {
+        const {composeCamera} = await import(versioned("/static/camera-tools.js"));
+        await composeCamera(input);
+      } catch { camera.textContent = T.requestError; }
+      finally { camera.disabled = false; }
+    });
+    picker.after(camera);
+  }
   const box = document.createElement("div");
   box.className = "attachment-preview";
   box.hidden = true;

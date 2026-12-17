@@ -267,8 +267,8 @@
     const prompt = sheet(start);
     const consent = button("btn btn-primary", start, begin);
     prompt.append(el("p", "", publishing ?
-      tr("Відео без звуку для чотирьох глядачів публічного ефіру. За прямого з’єднання вони можуть бачити вашу IP-адресу.",
-        "Silent video for up to four viewers in a public room. Direct connections may reveal your IP address to viewers.") :
+      tr("До чотирьох глядачів. Мікрофон вмикається окремо. За прямого з’єднання вони можуть бачити вашу IP-адресу.",
+        "Up to four viewers. Turn on the microphone separately. Direct connections may reveal your IP address to viewers.") :
       tr("Ваша камера й мікрофон залишаться вимкненими. За прямого з’єднання ведучий може бачити вашу IP-адресу.",
         "Your camera and mic stay off. A direct connection may reveal your IP address to the host.")), consent);
     const control = button("live-camera", start, () => active ? finish() : prompt.showModal());
@@ -276,7 +276,65 @@
     const video = el("video", "live-video");
     video.muted = video.autoplay = video.playsInline = true;
     video.hidden = true;
-    stage.append(video, control);
+    const tools = el("div", "live-tools");
+    const options = el("details", "live-options");
+    options.append(el("summary", "", tr("Камера", "Camera")));
+    options.hidden = true;
+    const audio = el("audio", "");
+    let mic, failures = 0, resuming = false;
+    const sound = button("live-sound", "", async () => {
+      if (!active) return;
+      const {signal} = active;
+      if (!publishing) {
+        if (!audio.paused) audio.pause();
+        else {
+          try { await audio.play(); }
+          catch { if (!signal.aborted) notify(failure); }
+        }
+        updateSound();
+        return;
+      }
+      if (mic) return mute();
+      sound.disabled = true;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({audio:true, video:false});
+        const track = stream.getAudioTracks()[0];
+        if (signal.aborted) return track.stop();
+        mic = track;
+        track.onended = () => { if (mic === track) mute(); };
+        await Promise.all([...peers.values()].map(peer => setMic(peer)));
+      } catch {
+        if (!signal.aborted) {
+          mute();
+          notify(tr("Перевірте доступ до мікрофона", "Check microphone access"));
+        }
+      } finally {
+        if (!signal.aborted) updateSound();
+      }
+    });
+    function updateSound() {
+      const on = publishing ? !!mic : !audio.paused;
+      sound.textContent = publishing ?
+        (on ? tr("Вимкнути мікрофон", "Mute mic") : tr("Увімкнути мікрофон", "Start mic")) :
+        (on ? tr("Вимкнути звук", "Mute") : tr("Увімкнути звук", "Listen"));
+      sound.setAttribute("aria-pressed", String(on));
+      sound.disabled = false;
+      sound.hidden = publishing ? !source : !audio.srcObject;
+    }
+    async function setMic(peer) {
+      if (!peer.voice) return;
+      try { await peer.voice.replaceTrack(mic || null); }
+      catch (error) { if (peer.pc.signalingState !== "closed") throw error; }
+    }
+    function mute() {
+      mic?.stop();
+      mic = null;
+      for (const peer of peers.values()) setMic(peer).catch(() => {});
+      updateSound();
+    }
+    sound.hidden = true;
+    tools.append(control, sound, options);
+    stage.append(video, audio, tools);
     const peers = new Map();
     let active, source, pollTimer, deadline;
     const failure = tr("Відео недоступне. Спробуйте ще раз.", "Video unavailable. Try again.");
@@ -296,6 +354,13 @@
       for (const name of peers.keys()) drop(name);
       source?.getTracks().forEach(track => track.stop());
       source = video.srcObject = null;
+      audio.pause();
+      audio.srcObject = null;
+      mute();
+      options.hidden = true;
+      options.open = false;
+      failures = 0;
+      resuming = false;
       video.hidden = true;
       control.textContent = start;
       control.setAttribute("aria-pressed", "false");
@@ -312,6 +377,7 @@
       video.srcObject = stream;
       video.hidden = false;
       control.textContent = stop;
+      updateSound();
       play();
     }
     // The generic signal route is not proof of a private follow relationship.
@@ -341,11 +407,20 @@
       function failed() {
         if (peers.get(name) !== peer) return;
         if (publishing) drop(name);
-        else finish(failure);
+        else if (peer.wasConnected && !resuming && !stopped && !document.hidden) {
+          // Replace a failed viewer connection once after a network handoff.
+          finish();
+          resuming = true;
+          notify(tr("Відновлюємо ефір…", "Reconnecting…"));
+          begin();
+        } else finish(failure);
       }
       peer.timeout = setTimeout(failed, 20000);
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "connected") clearTimeout(peer.timeout);
+        if (pc.connectionState === "connected") {
+          peer.wasConnected = true;
+          clearTimeout(peer.timeout);
+        }
         if (pc.connectionState === "disconnected") {
           clearTimeout(peer.timeout);
           peer.timeout = setTimeout(failed, 4000);
@@ -392,6 +467,13 @@
         await peer.pc.setRemoteDescription(desc);
         if (signal.aborted || peers.get(from) !== peer) return;
         peer.pc.addTrack(source.getVideoTracks()[0], source);
+        // Negotiate a send slot even when the host starts with the mic off.
+        const voice = peer.pc.getTransceivers().find(t => t.receiver.track.kind === "audio");
+        if (voice) {
+          voice.direction = "sendonly";
+          peer.voice = voice.sender;
+          await setMic(peer);
+        }
         await send(from, peer, await peer.pc.createAnswer(), signal);
       } catch {
         if (peers.get(from) === peer) drop(from);
@@ -401,14 +483,22 @@
       if (signal.aborted) return;
       try {
         const response = await fetch("/live/signal", {cache:"no-store", signal});
+        if ([401, 403, 404].includes(response.status)) {
+          if (!signal.aborted) finish(failure);
+          return;
+        }
         if (!response.ok) throw new Error();
         const {signals} = await response.json();
         if (signal.aborted) return;
+        failures = 0;
         for (const item of signals) handle(item, signal).catch(() => {
           if (!signal.aborted && !publishing) finish(failure);
         });
       } catch {
-        if (!signal.aborted) finish(failure);
+        if (signal.aborted) return;
+        if (++failures >= 5) return finish(failure);
+        if (failures === 1) notify(tr("Відновлюємо зв’язок…", "Reconnecting…"));
+        pollTimer = setTimeout(() => poll(signal), Math.min(4000, failures * 1000));
         return;
       }
       pollTimer = setTimeout(() => poll(signal), 1500);
@@ -428,20 +518,34 @@
             return;
           }
           if (signal.aborted) return;
-          const stream = await navigator.mediaDevices.getUserMedia({
-            video:{facingMode:"user", width:{ideal:640}, frameRate:{ideal:24}}, audio:false
-          });
-          if (signal.aborted) return stream.getTracks().forEach(t => t.stop());
-          source = stream;
-          const track = stream.getVideoTracks()[0];
+          if (HTMLCanvasElement.prototype.captureStream) {
+            const {openCamera} = await import(versioned("/static/camera-tools.js"));
+            const camera = await openCamera(signal, notify, () => { if (!signal.aborted) finish(failure); });
+            if (signal.aborted) return;
+            source = camera.stream();
+            options.append(camera.controls);
+            options.hidden = false;
+          } else {
+            const stream = await navigator.mediaDevices.getUserMedia({video:true, audio:false});
+            if (signal.aborted) return stream.getTracks().forEach(t => t.stop());
+            source = stream;
+          }
+          const track = source.getVideoTracks()[0];
           track.onended = () => { if (!signal.aborted) finish(failure); };
           track.onunmute = () => { if (!signal.aborted) play(); };
-          show(stream);
+          show(source);
         } else {
           deadline = setTimeout(() => finish(tr("Немає відео від ведучого.", "No video from host.")), 18000);
           const peer = connect(username, crypto.randomUUID());
           peer.pc.addTransceiver("video", {direction:"recvonly"});
+          peer.pc.addTransceiver("audio", {direction:"recvonly"});
           peer.pc.ontrack = ({track}) => {
+            if (signal.aborted) return;
+            if (track.kind === "audio") {
+              audio.srcObject = new MediaStream([track]);
+              updateSound();
+              return;
+            }
             const display = () => {
               if (!signal.aborted) show(new MediaStream([track]));
             };
@@ -463,7 +567,11 @@
           tr("Дозвольте доступ до камери в браузері.", "Allow camera access in your browser.") : failure);
       }
     }
-    video.addEventListener("playing", () => clearTimeout(deadline));
+    audio.addEventListener("pause", updateSound);
+    video.addEventListener("playing", () => {
+      clearTimeout(deadline);
+      resuming = false;
+    });
     document.addEventListener("visibilitychange", () => {
       if (publishing && document.hidden) finish();
       else play();

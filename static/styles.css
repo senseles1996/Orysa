@@ -7384,10 +7384,30 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
   object-fit:cover; background:#090715; pointer-events:none;
 }
 .broadcast .live-video[hidden] { display:none; }
-.broadcast .live-camera {
+.broadcast .live-tools {
   position:absolute; z-index:3; top:calc(68px + env(safe-area-inset-top));
-  right:max(12px, env(safe-area-inset-right)); min-height:44px; padding:8px 15px;
-  border:0; border-radius:24px; font:inherit; font-size:.88rem; color:white;
-  background:#5623bae6; box-shadow:0 4px 18px #17093652;
+  right:max(12px, env(safe-area-inset-right)); display:grid; justify-items:end;
+  gap:6px; max-width:calc(100% - 24px); pointer-events:none;
 }
-.broadcast .live-camera[aria-pressed="true"] { background:#191129da; }
+.broadcast .live-tools > * { pointer-events:auto; }
+.live-tools [hidden] { display:none; }
+.live-tools button, .live-options summary, .lens-tools select, .lens-dialog button {
+  min-height:44px; padding:8px 13px; border:0; border-radius:24px;
+  font:inherit; font-size:.88rem; color:white; background:#191129df;
+  box-shadow:0 4px 18px #17093652; cursor:pointer; margin:0;
+}
+.live-tools .live-camera[aria-pressed=false], .live-tools .live-sound[aria-pressed=true],
+.lens-tools button[aria-pressed=true], .lens-dialog > button:first-of-type { background:#5623ba; }
+.live-options summary { width:fit-content; margin-left:auto; display:flex; align-items:center; gap:8px; }
+.live-options summary::after { content:"＋"; }
+.live-options[open] summary::after { content:"−"; }
+.lens-tools { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:6px; background:#292139f2; border-radius:22px; margin-top:6px; }
+.lens-tools select { min-width:0; width:100%; padding-inline:8px; color-scheme:dark; }
+.lens-dialog {
+  width:min(94vw,480px); max-height:94dvh; overflow:auto; padding:12px;
+  border:0; border-radius:24px; background:#100d1a; color:white; text-align:center;
+}
+.lens-dialog::backdrop { background:#070414dc; }
+.lens-dialog canvas { display:block; width:100%; max-height:54dvh; object-fit:contain; border-radius:16px; }
+.lens-dialog > button { margin:6px 2px 0; }
+.lens-dialog [role=status]:not(:empty) { padding:8px; }

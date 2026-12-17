@@ -61,7 +61,30 @@ def check(port):
         start(a)
         frames(a)
         assert a.evaluate("tracks.length === 1 && tracks[0].kind === 'video'")
+        a.locator(".live-options summary").click()
+        a.get_by_text("Дзеркало", exact=True).click()
+        a.locator(".lens-tools select").select_option(label="Бузок")
+        a.get_by_label("Повернути на 90°").click()
+        a.locator(".live-options summary").click()
         start(b)
+        frames(b)
+        assert b.locator(".live-video").evaluate("v => v.videoWidth < v.videoHeight")
+        expect(b.locator(".live-options")).to_be_hidden()
+        a.locator(".live-sound").click()
+        expect(a.locator(".live-sound")).to_have_attribute("aria-pressed", "true")
+        b.locator(".live-sound").click()
+        expect(b.locator(".live-sound")).to_have_attribute("aria-pressed", "true", timeout=12000)
+        assert b.evaluate("""async () => {
+          for (let i=0; i<60; i++) {
+            const stats = await peerUnderTest.getStats();
+            if ([...stats.values()].some(s => s.type === 'inbound-rtp' &&
+                s.kind === 'audio' && s.bytesReceived > 0 && s.totalAudioEnergy > 0)) return true;
+            await new Promise(resolve => setTimeout(resolve, 150));
+          }
+          return false;
+        }""")
+        a.locator(".live-sound").click()
+        assert a.evaluate("tracks.find(t=>t.kind==='audio').readyState==='ended'")
         frames(b)
         assert b.evaluate("tracks.length === 0")
         a.locator(".live-camera").click()
