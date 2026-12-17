@@ -153,6 +153,9 @@ def check(port):
         member.locator('input[name=username]').fill("olena_demo")
         with page.expect_navigation():
             member.locator("button").click()
+        expect(rows.last).to_be_in_viewport(ratio=.99)
+        assert rows.last.evaluate("""row => row.getBoundingClientRect().bottom <=
+            document.querySelector('.group-composer').getBoundingClientRect().top""")
         page.locator(".chat-more").click()
         expect(options).to_contain_text("@olena_demo")
         page.keyboard.press("Escape")

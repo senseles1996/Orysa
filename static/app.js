@@ -7520,11 +7520,6 @@ window.orysaCallPeer = function (turn) {
     for (const action of document.querySelectorAll('main > form[action$="/members"], main > form[action$="/leave"]')) {
       options.dialog.append(action);
     }
-    if (!location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
-      window.addEventListener("pageshow", () => {
-        groupInput.form.scrollIntoView({block:"end", behavior:"instant"});
-      }, {once:true});
-    }
     return;
   }
   const box = document.querySelector(".conversation[data-poll-user]");
@@ -8142,6 +8137,13 @@ function setupChatSendButton(send) {
       else if (!pending && retryOnRecovery && event.type === "orysa:reachable") read(false, false);
     }
     refresh.addEventListener("click", () => { if (!pending) read(); });
+    // A sticky composer is already in view even at the top of a long thread.
+    // Scroll to the actual last row, respecting history and explicit anchors.
+    if (!location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
+      window.addEventListener("pageshow", event => {
+        if (!event.persisted) showLatest(true);
+      }, {once:true});
+    }
     for (const type of ["online", "offline", "pageshow", "orysa:reachable"]) {
       window.addEventListener(type, sync);
     }
