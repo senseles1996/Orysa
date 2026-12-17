@@ -52,6 +52,8 @@ def check_photo(port):
         expect(upload).to_be_disabled()
         choose = page.locator(".photo-choose")
         cancel = page.locator(".photo-cancel")
+        manual = page.locator(".photo-manual")
+        expect(manual).to_be_hidden()
         expect(choose).to_be_disabled()
         licenses = page.locator(".photo-licenses")
         summary = licenses.locator("summary")
@@ -84,7 +86,12 @@ def check_photo(port):
         analyzing = True
         assert not assets
         picker.value.set_files(photo)
-        expect(form).to_be_visible(timeout=12000)
+        expect(manual).to_be_visible(timeout=16000)
+        expect(form).to_be_hidden()
+        expect(page.locator("#photo3d-status")).to_contain_text("не знайдено")
+        manual.press("Enter")
+        expect(form).to_be_visible()
+        expect(page.locator("#photo3d-source")).to_have_value("manual")
         expect(choose).to_have_text("Змінити фото")
         assert not upload.input_value()
         # Run the pinned SDK with the real editor before exercising cancellation doubles.
@@ -116,7 +123,7 @@ def check_photo(port):
         }""")
         source = page.locator("#photo3d-source")
         status = page.locator("#photo3d-status")
-        expect(status).to_contain_text("не знайдено")
+        expect(status).to_contain_text("зі збереженого образу")
         # A 12,000 x 8,000 header must be refused before allocating a bitmap.
         giant = bytearray(single["buffer"])
         giant[16:24] = (12000).to_bytes(4, "big") + (8000).to_bytes(4, "big")
@@ -187,8 +194,11 @@ def check_photo(port):
                     route.abort()
             page.context.route(model, break_asset)
             upload.set_input_files(single)
-            expect(form).to_be_visible(timeout=12000)
-            expect(source).to_have_value("local-estimator-v2")
+            expect(manual).to_be_visible(timeout=16000)
+            expect(status).to_contain_text("перевірити")
+            expect(form).to_be_hidden()
+            expect(submit).to_be_disabled()
+            expect(source).to_have_value("")
             page.context.unroute(model)
             assert len(intercepted) == 1
         if os.getenv("ORYSA_PHOTO_SHOTS"):
@@ -208,6 +218,9 @@ def check_photo(port):
         }""")
         upload.set_input_files(photo)
         expect(status).to_contain_text("не знайдено", timeout=12000)
+        expect(form).to_be_hidden()
+        manual.click()
+        expect(source).to_have_value("manual")
         undo = page.locator(".photo-history[data-action=undo]")
         redo = page.locator(".photo-history[data-action=redo]")
         expect(undo).to_be_disabled()
@@ -394,13 +407,23 @@ def check_photo(port):
         expect(form).to_be_hidden()
         assert not posts, posts
         consent.check()
-        # No response from the optional detector. Only local estimation proceeds.
+        # A stalled inference must not trigger estimation from an unchecked frame.
+        page.evaluate("""() => { window.OrysaFaceLandmarker.detect = (bitmap, signal, palettes, ready) => {
+          ready();
+          window.pendingPhoto = bitmap;
+          return new Promise(resolve => window.finishDetection = resolve);
+        }; }""")
         upload.set_input_files(photo)
-        expect(form).to_be_visible(timeout=10000)
+        expect(manual).to_be_visible(timeout=10000)
+        expect(form).to_be_hidden()
+        expect(source).to_have_value("")
+        manual.click()
+        page.evaluate("window.finishDetection({state:'multiple'})")
+        expect(status).to_contain_text("зі збереженого образу")
         expect(cancel).to_be_hidden()
         expect(undo).to_be_disabled()
         expect(redo).to_be_disabled()
-        expect(page.locator("#photo3d-source")).to_have_value("local-estimator-v2")
+        expect(source).to_have_value("manual")
         assert page.evaluate("window.pendingPhoto.width === 0")
         with page.expect_file_chooser() as replacement:
             choose.click()
@@ -431,13 +454,18 @@ def check_photo(port):
         upload.set_input_files({**photo, "buffer": bytes(offset)})
         expect(form).to_be_visible()
         expect(page.locator("#photo3d-skin")).to_have_value("#c68642")
+        expect(source).to_have_value("local-estimator-v2")
         assert not posts
         page.evaluate("() => {window.FaceDetector=class {detect(){throw Error('unavailable')}}}")
         upload.set_input_files(photo)
+        expect(manual).to_be_visible()
+        expect(form).to_be_hidden()
+        manual.click()
         expect(form).to_be_visible()
         form.locator("button.btn-secondary").last.click()
         expect(form).to_be_hidden()
         upload.set_input_files(photo)
+        manual.click()
         expect(form).to_be_visible()
         # Future changes to the editor must not silently expand the POST.
         form.evaluate("""f => {
@@ -486,6 +514,7 @@ def check_photo(port):
         assert len(posts) == 1
         data = parse_qs(posts[0].post_data)
         assert data["face_width"] == ["1.115"]
+        assert data["source"] == ["manual"]
         assert "unexpected" not in posts[0].post_data
         assert data["consent"] == data["own_photo"] == ["1"]
         assert set(data) == {"csrf_token", "consent", "own_photo", "source", "skin_tone",

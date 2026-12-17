@@ -2,7 +2,7 @@
 // a dedicated worker and transfers only a small decoded image, never the file.
 (() => {
   window.OrysaFaceLandmarker = {
-    detect(canvas, signal, palettes) {
+    detect(canvas, signal, palettes, onReady) {
       if (!window.Worker || !window.OffscreenCanvas || !window.crypto?.subtle ||
           signal.aborted) return null;
       return new Promise(resolve => {
@@ -20,8 +20,10 @@
         worker.onerror = worker.onmessageerror = cancel;
         worker.onmessage = async ({data}) => {
           if (data.state !== "ready") return finish(data.state === "unavailable" ? null : data);
+          if (finished) return;
           let bitmap;
           try {
+            onReady?.();
             bitmap = await createImageBitmap(canvas);
             if (finished) return bitmap.close();
             worker.postMessage({bitmap, palettes}, [bitmap]);

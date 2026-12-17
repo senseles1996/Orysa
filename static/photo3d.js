@@ -296,7 +296,10 @@ if (typeof document !== "undefined") {
       done: "Готово. Фото стерто з памʼяті — перевірте й підтвердьте образ.",
       quality: "Виберіть чітке фото анфас при рівномірному освітленні.",
       multiple: "На фото кілька облич. Виберіть фото, де лише ви.",
-      notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
+      notFound: "Обличчя не знайдено. Виберіть інше фото або налаштуйте образ вручну.",
+      unchecked: "Не вдалося перевірити, скільки облич на фото. Виберіть фото ще раз або налаштуйте образ вручну.",
+      manual: "Налаштувати вручну", manualHint: "Почніть зі збереженого образу. Фото не використовується.",
+      loading: "Завантажуємо модель на пристрій…",
       readFailed: "Не вдалося прочитати фото. Спробуйте інше.",
     } : {
       ownHair: "Restore profile hairstyle and color",
@@ -316,7 +319,10 @@ if (typeof document !== "undefined") {
       done: "Done. The photo is erased from memory — check and confirm your look.",
       quality: "Choose a clear, evenly lit front-facing portrait.",
       multiple: "Several faces detected. Choose a photo of just yourself.",
-      notFound: "No face found with confidence: adjust the parameters manually below.",
+      notFound: "No face detected. Choose another photo or adjust your look manually.",
+      unchecked: "Could not check the number of faces. Choose the photo again or adjust your look manually.",
+      manual: "Adjust manually", manualHint: "Start with your saved look. The photo is not used.",
+      loading: "Loading the model on this device…",
       readFailed: "Could not read the photo. Try another one.",
     };
     let viewer = null, estimate = null, strength = 1;
@@ -339,7 +345,12 @@ if (typeof document !== "undefined") {
     tip.id = "photo3d-tip";
     choose.setAttribute("aria-describedby", tip.id);
     fileInput.hidden = true;
-    tip.after(choose, cancel);
+    const manual = document.createElement("button");
+    manual.type = "button";
+    manual.className = "btn btn-secondary photo-manual";
+    manual.textContent = T.manual;
+    manual.setAttribute("aria-describedby", status.id);
+    tip.after(choose, cancel, manual);
     const licenses = document.createElement("details");
     licenses.className = "photo-licenses";
     const summary = document.createElement("summary");
@@ -660,6 +671,7 @@ if (typeof document !== "undefined") {
       abortDetection?.();
       abortDetection = null;
       cancel.hidden = true;
+      manual.hidden = true;
       cancel.before(status);
       choose.disabled = !allowed();
       choose.textContent = T.choose;
@@ -762,8 +774,7 @@ if (typeof document !== "undefined") {
       resetReview();
     });
 
-    /* Опційний локальний чанк MediaPipe — без CDN. Немає файла —
-       тихо працює власна оцінка пропорцій. */
+    // A single confirmed detection is required before using any photo-derived values.
     const detectWithin = async (detect, timeout) => {
       let timer, cancel;
       const controller = new AbortController();
@@ -773,7 +784,13 @@ if (typeof document !== "undefined") {
         timer = setTimeout(cancel, timeout);
       });
       try {
-        return await Promise.race([detect(controller.signal), fallback]);
+        const startInference = () => {
+          if (controller.signal.aborted) return;
+          clearTimeout(timer);
+          status.textContent = T.analyzing;
+          timer = setTimeout(cancel, 5000);
+        };
+        return await Promise.race([detect(controller.signal, startInference), fallback]);
       } catch {
         return null;
       } finally {
@@ -798,11 +815,36 @@ if (typeof document !== "undefined") {
           await detectorLoad.catch(() => { detectorLoad = null; });
         }
         if (valid() && window.OrysaFaceLandmarker) {
-          return await detectWithin(signal => window.OrysaFaceLandmarker.detect(canvas, signal, palettes), 5000);
+          status.textContent = T.loading;
+          return await detectWithin((signal, ready) =>
+            window.OrysaFaceLandmarker.detect(canvas, signal, palettes, ready), 12000);
         }
-      } catch (e) { /* чанка немає — власна оцінка */ }
+      } catch { /* The native detector or manual controls remain available. */ }
       return null;
     };
+
+    const showReview = (values, message) => {
+      estimate = values;
+      $("photo3d-skin").value = estimate.skin_tone;
+      $("photo3d-hair-color").value = estimate.hair_color;
+      $("photo3d-hair-style").value = estimate.hair_style;
+      $("photo3d-source").value = estimate.source;
+      form.hidden = false;
+      root.dataset.review = "true";
+      fillShape();
+      stage.after(status);
+      status.textContent = message;
+      stage.scrollIntoView({block: "start", behavior:
+        matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+    };
+    manual.addEventListener("click", () => {
+      if (manual.hidden || !allowed() || document.hidden) return;
+      // Clear stale values and timers before reading the saved form defaults.
+      resetReview();
+      showReview({...currentParams(), source:"manual"}, T.manualHint);
+      choose.textContent = T.replace;
+      compare.focus({preventScroll:true});
+    });
 
     const analyze = async (file) => {
       resetReview();
@@ -850,8 +892,12 @@ if (typeof document !== "undefined") {
           status.textContent = T[result.state];
           return;
         }
-        // Native Shape Detection is optional. Use only the downscaled
-        // canvas and never apply full-image landmarks to a cropped photo.
+        if (result?.state === "single" && result.estimate) {
+          showReview(result.estimate, T.done);
+          return;
+        }
+        // A failed detector never authorizes estimating from the entire scene.
+        // An independent native detector may authorize a valid single-face crop.
         if (!result && typeof window.FaceDetector === "function") {
           const faces = await detectWithin(() =>
             new window.FaceDetector({maxDetectedFaces: 2}).detect(canvas), 1500);
@@ -860,36 +906,20 @@ if (typeof document !== "undefined") {
             status.textContent = T.multiple;
             return;
           }
-          const frame = portraitFrame(faces?.[0]?.boundingBox, w, h);
+          const frame = faces?.length === 1 && portraitFrame(faces[0]?.boundingBox, w, h);
           if (frame) {
             const [x, y, width, height] = frame;
-            // The original bitmap is already closed. Crop in place.
             w = Math.round(width);
             h = Math.round(height);
             ctx.drawImage(canvas, x, y, width, height, 0, 0, w, h);
+            const pixels = ctx.getImageData(0, 0, w, h).data;
+            try { showReview(estimateFromPixels(pixels, w, h, palettes), T.done); }
+            finally { pixels.fill(0); }
+            return;
           }
         }
-        if (result?.state === "single") estimate = result.estimate;
-        else {
-          const pixels = ctx.getImageData(0, 0, w, h).data;
-          try { estimate = estimateFromPixels(pixels, w, h, palettes); }
-          finally { pixels.fill(0); }
-          if (result?.state === "none") {
-            Object.assign(estimate, {face_found:false, face_width:1, face_length:1,
-              jaw_width:1, cheek_full:1});
-          }
-        }
-        $("photo3d-skin").value = estimate.skin_tone;
-        $("photo3d-hair-color").value = estimate.hair_color;
-        $("photo3d-hair-style").value = estimate.hair_style;
-        $("photo3d-source").value = estimate.source;
-        form.hidden = false;
-        root.dataset.review = "true";
-        fillShape();
-        stage.after(status);
-        status.textContent = estimate.face_found ? T.done : T.notFound;
-        stage.scrollIntoView({block: "start", behavior:
-          matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+        status.textContent = result?.state === "none" ? T.notFound : T.unchecked;
+        manual.hidden = false;
       } catch {
         if (valid()) status.textContent = T.readFailed;
       } finally {
