@@ -7444,3 +7444,10 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.photo-stage .photo-compare {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}

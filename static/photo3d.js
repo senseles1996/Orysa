@@ -368,6 +368,9 @@ if (typeof document !== "undefined") {
       button.className = "btn btn-secondary";
     }
     compare.textContent = T.compare;
+    compare.classList.add("photo-compare");
+    compare.title = document.documentElement.lang === "uk"
+      ? "Утримуйте для швидкого порівняння" : "Hold to compare briefly";
     discard.textContent = T.discard;
     const framing = document.createElement("button");
     framing.type = "button";
@@ -428,7 +431,7 @@ if (typeof document !== "undefined") {
     });
 
     function updateConfirmation() {
-      confirmButton.disabled = !!confirmationTimer || original || !estimate || !allowed();
+      confirmButton.disabled = !!confirmationTimer || held || original || !estimate || !allowed();
     }
     const applyToPreview = async () => {
       compare.textContent = original ? T.edit : T.compare;
@@ -613,8 +616,45 @@ if (typeof document !== "undefined") {
       applyToPreview();
     };
 
+    // A short activation toggles comparison. Holding previews the other
+    // look only until release, including when the pointer leaves the button.
+    let holdTimer, pointer = null, held = false, skipClick = false;
+    const toggleLook = () => {
+      if (!estimate || !allowed()) return;
+      original = !original;
+      updateHistory();
+      applyToPreview();
+    };
+    const finishHold = event => {
+      if (pointer === null || (event?.pointerId != null && event.pointerId !== pointer)) return;
+      clearTimeout(holdTimer);
+      pointer = null;
+      if (held) {
+        held = false;
+        toggleLook();
+      }
+    };
+    compare.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0 || pointer !== null) return;
+      skipClick = false;
+      compare.setPointerCapture(event.pointerId);
+      pointer = event.pointerId;
+      holdTimer = setTimeout(() => {
+        held = skipClick = true;
+        toggleLook();
+      }, 300);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+      compare.addEventListener(type, finishHold);
+    window.addEventListener("blur", finishHold);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) finishHold();
+    });
     let abortDetection;
     const resetReview = () => {
+      clearTimeout(holdTimer);
+      pointer = null;
+      held = false;
       clearTimeout(confirmationTimer);
       confirmationTimer = null;
       abortDetection?.();
@@ -648,10 +688,12 @@ if (typeof document !== "undefined") {
       status.textContent = "";
       applyToPreview();
     };
-    compare.addEventListener("click", () => {
-      original = !original;
-      updateHistory();
-      applyToPreview();
+    compare.addEventListener("click", event => {
+      if (event.detail && skipClick) {
+        skipClick = false;
+        return;
+      }
+      toggleLook();
     });
     discard.addEventListener("click", () => {
       resetReview();
@@ -671,7 +713,7 @@ if (typeof document !== "undefined") {
     });
     confirmButton.addEventListener("click", event => {
       event.preventDefault();
-      if (!event.isTrusted || confirmationTimer || !allowed() || !estimate || original ||
+      if (!event.isTrusted || held || confirmationTimer || !allowed() || !estimate || original ||
           document.hidden || form.hidden || !form.reportValidity()) return;
       if (navigator.onLine === false) {
         status.textContent = T.offline;
