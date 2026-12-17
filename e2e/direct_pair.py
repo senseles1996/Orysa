@@ -189,10 +189,21 @@ def check(port, expect_turn=False, *, relay=False):
             caller.evaluate('testState("disconnected"); testState("connected")')
             caller.wait_for_timeout(3200)
             assert caller.evaluate("peerUnderTest.localDescription.sdp === oldSDP")
+            # After a handoff the browser can reject the first local ICE
+            # restart even though the signalling server is reachable again.
+            caller.evaluate("""() => {
+              const pc = peerUnderTest, create = pc.createOffer.bind(pc);
+              window.restartAttempts = 0;
+              pc.createOffer = options => {
+                if (options?.iceRestart && ++window.restartAttempts === 1)
+                  return Promise.reject(new DOMException('Network changing', 'OperationError'));
+                return create(options);
+              };
+            }""")
             caller.context.set_offline(True)
             caller.evaluate('testState("disconnected")')
             caller.wait_for_timeout(3200)
-            assert caller.evaluate("peerUnderTest.localDescription.sdp === oldSDP")
+            assert caller.evaluate("restartAttempts === 0 && peerUnderTest.localDescription.sdp === oldSDP")
             caller.context.set_offline(False)
             def check_restart():
                 for page in (caller, receiver):
@@ -222,11 +233,26 @@ def check(port, expect_turn=False, *, relay=False):
                         if relay:
                             assert_relay(page, 1, relay)
             check_restart()
+            assert caller.evaluate("restartAttempts === 2")
             # Only the recipient switches networks. The caller still reports connected.
             for page in (caller, receiver):
                 page.evaluate("window.oldSDP = peerUnderTest.localDescription.sdp")
             receiver.evaluate('testState("failed")')
             check_restart()
+            # A separate outage gets its own retry, but persistent failure
+            # must not keep creating offers on every healthy status poll.
+            caller.evaluate("""() => {
+              window.restartAttempts = 0;
+              peerUnderTest.createOffer = async () => {
+                window.restartAttempts++;
+                throw new DOMException('Network still changing', 'OperationError');
+              };
+              testState('disconnected');
+            }""")
+            caller.wait_for_function("() => restartAttempts >= 2", timeout=9000)
+            caller.wait_for_timeout(3200)
+            assert caller.evaluate("restartAttempts === 2 && firstMedia === localMedia && firstMedia.active")
+            caller.evaluate("testState('connected')")
         # A stale status read on the old network must not hold the microphone
         # open for the full read timeout after returning to the foreground.
         caller.evaluate("""() => {
