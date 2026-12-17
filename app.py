@@ -62,7 +62,10 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js"):
+    for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
+                 "world-profile.css", "world-profile.js", "world-closet.css",
+                 "world-closet.js", "world-feed.css", "world-feed.js",
+                 "world-loft.webp"):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -5274,6 +5277,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ' content="#12101A">\n'
                 '<meta name="theme-color" media="(prefers-color-scheme: light)"'
                 ' content="#FAF6F0">')
+        assets = {"world-profile": ("world-profile", "world-closet"),
+                  "watch-page": ("world-feed",)}.get(body_class, ())
+        css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
+        js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
         return f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
 <head>
@@ -5294,7 +5301,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <link rel="icon" type="image/png" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <script type="speculationrules">{{"prefetch":[{{"where":{{"and":[{{"href_matches":["/profile/*","/groups/*","/tags/*","/people","/marketplace","/shop","/live","/trending"]}},{{"not":{{"selector_matches":".pager a"}}}}]}},"eagerness":"moderate"}}]}}</script>
-<link rel="stylesheet" href="/static/styles.css?v={static_version()}">
+<link rel="stylesheet" href="/static/styles.css?v={static_version()}">{css}
 <link rel="preload" as="script" href="/static/app.js?v={static_version()}">
 </head>
 <body{(' class=\"' + body_class + '\"') if body_class else ''}>
@@ -5311,7 +5318,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
 <a href="/pricing">{self._p('Ціни')}</a> · <a href="/beta">{self._p('Бета')}</a> · <a href="/referrals">{self._p('Запрошення')}</a></footer>
 {bottom_nav}
-<script src="/static/app.js?v={static_version()}" defer></script>
+<script src="/static/app.js?v={static_version()}" defer></script>{js}
 </body>
 </html>"""
 
@@ -6037,8 +6044,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             fetch_limit = min(200, (limit + offset) * 4)
         base_params = list(params)
         params.extend([fetch_limit, 0 if fetch_limit != limit else offset])
+        # Count the same visible posts as the profile gallery, before LIMIT.
+        # Avoid both a separate, less restrictive query and a count on feed requests.
+        count_sql = "COUNT(*) OVER () AS profile_total," if author_id is not None else ""
         select_sql = f"""
-            SELECT p.*, u.username, u.display_name, u.avatar_config, u.is_ai AS author_is_ai,
+            SELECT {count_sql} p.*, u.username, u.display_name, u.avatar_config, u.is_ai AS author_is_ai,
                    g.slug AS group_slug, g.name AS group_name,
                    EXISTS(SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = ?)
                        AS liked_by_me,
@@ -7103,7 +7113,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             tabs = ('<nav class="feed-tabs" aria-label="Feed mode">'
                     + tab("foryou", t("for_you")) + tab("all", t("latest"))
                     + tab("following", t("following_tab"))
-                    + f'<a class="chip chip-watch" href="/watch">{icon("play")} Watch</a></nav>')
+                    + f'<a class="chip chip-watch" href="/watch">{icon("play")} {"Відео" if lang == "uk" else "Watch"}</a></nav>')
         pager = '<nav class="pager" aria-label="Сторінки стрічки">'
         if page > 1:
             pager += f'<a class="btn btn-secondary" href="/?feed={feed_mode}&page={page - 1}">{t("newer")}</a>'
@@ -7381,6 +7391,17 @@ class SocialHandler(BaseHTTPRequestHandler):
             posts, comments = self._fetch_posts(
                 conn, viewer["id"] if viewer else None,
                 limit=per_page + 1, offset=(page - 1) * per_page, mode=mode)
+            # A visible post (e.g. in a shared group) does not by itself
+            # grant access to the author's room. Use the profile's own gate.
+            authors = sorted({row["author_id"] for row in posts[:per_page]})
+            rooms = set()
+            if authors:
+                marks = ",".join("?" for _ in authors)
+                profiles = conn.execute(
+                    f"SELECT id, is_private, age_band FROM users WHERE id IN ({marks})",
+                    authors).fetchall()
+                rooms = {row["id"] for row in profiles
+                         if self._profile_full_visible(conn, viewer, row)}
         has_next = len(posts) > per_page
         posts = posts[:per_page]
 
@@ -7391,10 +7412,15 @@ class SocialHandler(BaseHTTPRequestHandler):
 
         lang = self._language(viewer)
         t = lambda key: self._t(key, lang)  # noqa: E731
-        tabs = ('<nav class="feed-tabs watch-tabs" aria-label="Feed mode">'
-                + tab("foryou", t("for_you")) + tab("latest", t("latest"))
-                + (tab("following", t("following_tab")) if viewer else "")
-                + "</nav>")
+        uk = lang == "uk"
+        tabs = ('<nav class="feed-tabs watch-tabs" aria-label="'
+                + ("Стрічка" if uk else "Feed mode") + '">'
+                + tab("foryou", t("for_you"))
+                + (tab("following", "Підписки" if uk else t("following_tab")) if viewer else "")
+                + tab("latest", "Нові" if uk else t("latest")) + "</nav>")
+        compose = (f'<a class="watch-compose" href="/#compose" aria-label="'
+                   f'{"Створити допис" if uk else "Create post"}">{icon("plus")}</a>'
+                   if viewer else "")
         slides = []
         for post in posts:
             hue = avatar_hue(post["username"])
@@ -7408,28 +7434,78 @@ class SocialHandler(BaseHTTPRequestHandler):
             else:
                 like_button = (f'<a class="rail-btn" href="/login" aria-label="{t("like")}">'
                                f'<span>{icon("heart")}</span><span>{post["like_count"]}</span></a>')
+            profile = "/profile/" + quote(post["username"])
+            permalink = f'/posts/{post["id"]}/comments'
+            name = esc(post["display_name"] or post["username"])
+            world, gift, portrait, backdrop = "", "", "", ""
+            media = self._post_image(post, autoplay=True)
+            caption = post["body"]
+            source = ""
+            # _fetch_posts already redacts inaccessible originals. Never look
+            # up or link an original by ID unless its visible row survived.
+            if post["repost_of_id"] and post["orig_username"]:
+                source = (f'<a class="watch-source" href="/posts/{post["repost_of_id"]}/comments">'
+                          f'{icon("repost")} @{esc(post["orig_username"])}</a>')
+                if not media and post["orig_image_name"]:
+                    original = {field: post["orig_" + field] for field in (
+                        "username", "image_name", "image_alt", "media_kind", "edit_graph",
+                        "captions", "captions_en", "media_width", "media_height")}
+                    original["id"] = post["repost_of_id"]
+                    media = self._post_image(original, autoplay=True)
+                caption = caption or post["orig_body"]
+            elif post["repost_of_id"] and not caption:
+                caption = t("original_deleted")
+            if post["author_id"] in rooms:
+                label = "Світ автора" if uk else "Author’s world"
+                world = (f'<a class="watch-world" href="{profile}#world-room">'
+                         f'<img src="/static/world-loft.webp" width="68" height="46" '
+                         f'alt="" loading="lazy" decoding="async">'
+                         f'<span>{label}</span></a>')
+                gift = (f'<a class="watch-gift" href="{profile}#gifts" '
+                        f'aria-label="{"Подарувати" if uk else "Send a gift"}">{icon("gift")}</a>')
+                portrait = self._mini_avatar(post)
+                if not media:
+                    backdrop = (f'<div class="slide-avatar"><canvas class="avatar-3d slide-3d" '
+                                f'width="432" height="504" '
+                                f'data-avatar-poster="{esc(json.dumps(avatar_config_of(post)))}" '
+                                f'data-initials="{esc(initials(post["display_name"], post["username"]))}" '
+                                f'role="img" aria-label="{name}"></canvas></div>')
+            playback = ""
+            if "<video " in media:
+                playback = (f'<button hidden type="button" class="watch-play" '
+                            f'aria-label="{"Відтворити" if uk else "Play"}">{icon("play")}</button>'
+                            f'<button hidden type="button" class="watch-sound" '
+                            f'aria-label="{"Звук" if uk else "Sound"}" '
+                            f'aria-pressed="false">{icon("mute")}</button>')
+            if viewer:
+                saved = bool(post["saved_by_me"])
+                bookmark = (f'<button type="button" class="rail-btn watch-save" '
+                            f'data-bookmark="{post["id"]}" aria-pressed="{str(saved).lower()}" '
+                            f'aria-label="{t("unsave_post" if saved else "save_post")}">'
+                            f'{icon("bookmark")}</button>')
+            else:
+                bookmark = (f'<a class="rail-btn watch-save" href="/login" '
+                            f'aria-label="{t("save_post")}">{icon("bookmark")}</a>')
             slides.append(f"""
             <section class="slide" data-hue="{hue}" id="slide-{post["id"]}">
-              <div class="slide-avatar">
-                <canvas class="avatar-3d slide-3d" width="432" height="504"
-                        data-avatar-poster="{esc(json.dumps(avatar_config_of(post)))}"
-                        data-initials="{esc(initials(post["display_name"], post["username"]))}"
-                        role="img" aria-label="3D-аватар: {esc(post["display_name"])}"></canvas>
-              </div>
-              {self._post_image(post, autoplay=True)}
+              {backdrop}{media}{playback}
               <div class="slide-info">
-                <a class="author-name" href="/profile/{quote(post["username"])}">
-                  {esc(post["display_name"])} <span class="slide-meta">@{esc(post["username"])} · {esc(relative_time(post["created_at"]))}</span></a>
-                <p class="slide-body">{linkify_hashtags(post["body"])}</p>
+                <div class="watch-byline">
+                  <a class="author-name" href="{profile}">{portrait}
+                    <span class="watch-identity"><bdi>{name}</bdi>
+                    <span class="slide-meta"><bdi>@{esc(post["username"])}</bdi> · {esc(relative_time(post["created_at"], lang))}</span></span></a>
+                  {gift}
+                </div>
+                {source}
+                <p class="slide-body">{linkify_hashtags(caption or "")}</p>
+                {world}
               </div>
               <div class="slide-rail">
-                <a class="rail-btn rail-author" href="/profile/{quote(post["username"])}"
-                   aria-label="{t("author_profile")}"><span class="ring ring-story">{self._mini_avatar(post)}</span></a>
                 {like_button}
-                <a class="rail-btn" href="/posts/{post["id"]}/comments" aria-label="{t("comments")}">
+                <a class="rail-btn" href="{permalink}" aria-label="{t("comments")}">
                   <span>{icon("comment")}</span><span data-comment-count>{post["comment_count"]}</span></a>
-                <a class="rail-btn rail-gift" href="/profile/{quote(post["username"])}#gifts"
-                   aria-label="Подарувати"><span>{icon("gift")}</span></a>
+                <a class="rail-btn watch-share" href="{permalink}" aria-label="{"Поділитися" if uk else "Share"}">{icon("send")}</a>
+                {bookmark}
               </div>
             </section>""")
         if not slides:
@@ -7443,7 +7519,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             pager += f'<a class="btn btn-primary" data-infinite-next href="/watch?mode={mode}&page={page + 1}">{t("next")}</a>'
         pager += "</nav>"
         content = (f'<h1 class="visually-hidden">{t("vertical_feed")}</h1>'
-                   + tabs + '<div class="watch-feed">' + "".join(slides)
+                   + compose + tabs + '<div class="watch-feed">' + "".join(slides)
                    + "</div>" + pager)
         self._send_html(self._page(i18n.translate("watch", lang), content, viewer,
                                    body_class="watch-page"))
@@ -9462,10 +9538,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                        u.follower_count AS follower_count,
                        (SELECT COUNT(*) FROM follows f WHERE f.follower_id = u.id)
                            AS following_count,
-                       (SELECT COUNT(*) FROM posts p WHERE p.author_id = u.id
-                        OR EXISTS(SELECT 1 FROM post_collaborators pc
-                                  WHERE pc.post_id = p.id AND pc.user_id = u.id
-                                  AND pc.status = 'accepted')) AS post_count,
                        EXISTS(SELECT 1 FROM follows f
                               WHERE f.follower_id = ? AND f.following_id = u.id) AS is_following,
                        EXISTS(SELECT 1 FROM blocks b
@@ -9532,8 +9604,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               </form>
             </details>"""
 
-        followers, following, post_count = (profile["follower_count"],
-                                            profile["following_count"], profile["post_count"])
+        followers, following = profile["follower_count"], profile["following_count"]
+        post_count = posts[0]["profile_total"] if posts else 0
         avatar_cfg = avatar_config_of(profile)
         avatar_config_json = esc(json.dumps(avatar_cfg))
         scene_label = dict(AVATAR_OPTIONS["scene"]).get(
@@ -9541,6 +9613,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         customize_link = ('<p><a class="btn btn-primary world-customize" href="/avatar">'
                           + self._p('Налаштувати кімнату') + '</a></p>') if is_own else ""
         world_title = self._p('Мій світ') if is_own else self._p('Світ людини')
+        # Only choose from the same filtered result set as the visitor's feed.
+        # Never promote a collaborator's photo, held media or a scheduled post.
+        available = [post for post in posts if post["status"] == "published" and not post["held"]]
+        cover_ids = [str(post["id"]) for post in available
+                     if post["author_id"] == profile["id"] and not post["repost_of_id"]
+                     and post["image_name"] and post["media_kind"] != "video"
+                     and MEDIA_NAME_RE.fullmatch(post["image_name"])]
+        cover = next((post for post in available
+                      if post["pinned"] and str(post["id"]) in cover_ids), None)
+        cover_html = (f'<img class="loft-cover" src="/media/{esc(cover["image_name"])}" '
+                      f'alt="{esc(cover["image_alt"] or "")}" fetchpriority="high">') if cover else ""
+        uk = self._language(viewer) == "uk"
         header = f"""
         <div class="screen-head world-head"><p class="world-title">{world_title}</p>
           <span class="balance-pill">{icon("sparkles", "icon")}{esc(scene_label)}</span></div>
@@ -9549,7 +9633,10 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a class="chip" href="#world-wardrobe">{self._p('Гардероб')}</a>
           <a class="chip" href="#world-posts">{self._p('Дописи')}</a>
         </nav>
-        <section class="card profile-head" id="world-room">
+        <section class="card profile-head" id="world-room"
+                 data-cover-options="{' '.join(cover_ids) if is_own else ''}"
+                 data-cover-id="{cover['id'] if cover else ''}" data-world-title="{world_title}">
+          {cover_html}
           <div class="profile-avatar world-room">
             <canvas class="avatar-3d" width="432" height="540"
                     data-avatar-3d="{avatar_config_json}" data-avatar-hero="1"
@@ -9557,6 +9644,25 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p class="muted avatar-hint">Перетягніть, щоб обернути аватар</p>
             {customize_link}
           </div>
+          {'<section class="loft-closet" hidden></section>' if is_own else ''}
+          <template id="loft-tools">
+            <div class="loft-actions">
+              <a href="#world-room">{icon("globe")}{world_title}</a>
+              {f'<a href="/avatar">{icon("hanger")}{self._p("Гардероб")}</a>' if is_own else ''}
+            </div>
+            <div class="loft-top">
+              <button type="button" data-share-profile aria-label="{"Поділитися" if uk else "Share"}">{icon("share")}</button>
+              {f'<button type="button" data-account aria-label="{self._p("Налаштування")}">{icon("gear")}</button>' if is_own else ''}
+            </div>
+            <div class="loft-filters">
+              <button type="button" data-kind="all" aria-pressed="true" aria-label="{self._p('Дописи')}">{icon("doc")}</button>
+              <button type="button" data-kind="video" aria-pressed="false" aria-label="{"Відео" if uk else "Videos"}">{icon("video")}</button>
+              {f'<a href="/saved" aria-label="{self._p("Збережене")}">{icon("bookmark")}</a>' if is_own else ''}
+            </div>
+            <button type="button" data-edit-profile aria-label="{self._p("Редагувати профіль")}">{icon("pen")}</button>
+            <button type="button" data-loft-back>{self._p("Профіль")}</button>
+            <button type="button" data-cover-select>{icon("camera")}{"Обкладинка" if uk else "Cover"}</button>
+          </template>
           <div class="profile-meta">
             <h1>{esc(profile["display_name"])}{self._ai_badge(profile)}
               {self._profile_badges(profile)}</h1>
@@ -9695,7 +9801,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             header + more_section + looks_section + ratings_section
             + badges_section
             + gifts_section + edit_form + '<h2 id="world-posts">Дописи</h2>' + cards,
-            viewer))
+            viewer, body_class="world-profile"))
 
     def _profile_ratings(self, profile: sqlite3.Row) -> str:
         uid = profile["id"]

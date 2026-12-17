@@ -2302,7 +2302,7 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
     const skyline = document.createElement("img");
     skyline.alt = "";
     skyline.className = "world-skyline";
-    skyline.src = versioned("/static/world-studio.svg");
+    skyline.src = versioned(document.body.classList.contains("world-profile") ? "/static/world-loft.webp" : "/static/world-studio.svg");
     skyline.draggable = false;
     room.dataset.scene = cfg.scene || "studio";
     canvas.parentElement.prepend(skyline);
@@ -2324,6 +2324,8 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
         viewer.camera.updateProjectionMatrix();
         canvas.tabIndex = 0;
         mountWardrobeCamera(canvas, viewer);
+        canvas.orysaViewer = viewer;
+        canvas.dispatchEvent(new Event("orysa-ready"));
       }
       if (canvas.dataset.avatarEditor && viewer && viewer.setConfig) {
         editorViewer = viewer;
@@ -3007,7 +3009,8 @@ function simplifyProfile(room, nav, customize) {
   const uk = document.documentElement.lang === "uk";
   nav.previousElementSibling.remove();
   nav.remove();
-  room.querySelector(".profile-stats > span:first-child")?.remove();
+  const album = document.getElementById("loft-tools");
+  if (!album) room.querySelector(".profile-stats > span:first-child")?.remove();
 
   function fold(section, title) {
     const details = document.createElement("details");
@@ -3054,8 +3057,9 @@ function simplifyProfile(room, nav, customize) {
   } else if (gifts?.querySelector("h2 + p.muted")) {
     gifts.remove();
   }
-  main.querySelectorAll(":scope > section:has(.badges), #world-looks, :scope > .look-card, " +
-    "#world-wardrobe, #world-posts, #world-posts ~ article.post, #world-posts + .empty")
+  main.querySelectorAll(":scope > section:has(.badges), #world-looks, :scope > .look-card, #world-wardrobe")
+    .forEach(element => element.remove());
+  if (!album) main.querySelectorAll("#world-posts ~ article.post, #world-posts + .empty, #world-posts")
     .forEach(element => element.remove());
 }
 
@@ -6063,8 +6067,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
 
 // Decode only visible, custom covers. Never seek the actual player: the
 // chosen frame belongs to the original, not the trimmed playback timeline.
-function bindVideoCover(video) {
-  const at = Number(video.dataset.coverAt);
+function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
   const connection = navigator.connection;
   if (!(at > 0) || !window.IntersectionObserver || connection?.saveData ||
       /2g/.test(connection?.effectiveType || "")) return;

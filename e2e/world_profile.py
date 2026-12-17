@@ -1,0 +1,100 @@
+"""Profile cover privacy, filters, editing, and navigation on a disposable server."""
+import base64
+import json
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import sync_playwright, expect
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+PHOTO = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+
+
+def check(port, db):
+    base = f"http://127.0.0.1:{port}"
+    alice, bob = Client(port), Client(port)
+    for client, name in zip((alice,bob), ("alice","bobb")):
+        assert client.request("POST","/register",data={
+            "username":name,"display_name":name,"date_of_birth":"1992-03-01",
+            "password":"private-password","rules_accepted":"1","starter_look":"ocean"})[0] == 303
+    images = []
+    for audience in ("public", "close"):
+        code, _, raw = alice.post_multipart("/posts", fields={
+            "body":"my photo", "image_alt":audience, "audience":audience},
+            file_field="image",filename="photo.png", file_bytes=PHOTO)
+        assert code == 201, raw
+        images.append(json.loads(raw))
+    public, close = images
+    assert alice.post_json(f"/posts/{close['id']}/pin")[0] == 200
+    for visitor in (Client(port), bob):
+        status,_,html = visitor.request("GET","/profile/alice")
+        assert status == 200 and close["image_url"] not in html and 'class="loft-cover"' not in html
+        assert 'class="loft-closet"' not in html
+    with sync_playwright() as pw:
+        engine = pw.chromium.launch(executable_path=which("chromium"),args=["--disable-webgl"])
+        page = engine.new_page(locale="uk-UA",viewport={"width":390,"height":844},service_workers="block")
+        errors = []
+        page.on("pageerror",lambda err:errors.append(str(err)))
+        page.context.add_cookies([{"name":key,"value":value,"url":base} for key,value in alice.cookies.items()])
+        page.goto(base+"/profile/alice")
+        photo = page.locator(".loft-cover")
+        expect(photo).to_have_attribute("src", close["image_url"])
+        for w,h in [(320,568),(390,844),(768,900),(1280,900)]:
+            page.set_viewport_size({"width":w,"height":h})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width":390,"height":844})
+        page.locator('[data-kind=video]').click()
+        expect(page.locator("#gallery .loft-tile:visible")).to_have_count(0)
+        expect(page.locator(".loft-empty")).to_be_visible()
+        page.locator('[data-kind=all]').click()
+        expect(page.locator("#gallery .loft-tile:visible")).to_have_count(2)
+        page.locator("[data-edit-profile]").click()
+        page.locator("[data-cover-select]").click()
+        with page.expect_navigation():
+            page.locator('dialog[open] .loft-tile:has(img[alt="public"])').click()
+        expect(photo).to_have_attribute("src", public["image_url"])
+        page.locator('.loft-actions a[href="#world-room"]').click()
+        expect(page.locator('.loft-title')).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(photo).to_be_visible()
+        page.locator("[data-edit-profile]").click()
+        page.locator("[data-cover-select]").click()
+        with page.expect_navigation():
+            page.locator(".loft-remove").click()
+        expect(photo).to_have_count(0)
+        expect(page.locator(".hero-preview .hero-still")).to_be_visible()
+        # Keep the close-friends photo outside the visitor's total, even over the page limit.
+        with social_app.connect(db) as conn:
+            conn.executemany("INSERT INTO posts(author_id,body,created_at) "
+                             "SELECT id,?,datetime('now') FROM users WHERE username='alice'",
+                             [(f"public {n}",) for n in range(50)])
+            conn.commit()
+        visitor = engine.new_page(locale="uk-UA", viewport={"width":390, "height":844},
+                                  reduced_motion="reduce", service_workers="block")
+        visitor.on("pageerror",lambda err:errors.append(str(err)))
+        visitor.context.add_cookies([{"name":k, "value":v, "url":base} for k,v in bob.cookies.items()])
+        visitor.goto(base + "/profile/alice")
+        expect(visitor.locator(".loft-count strong")).to_have_text("51")
+        expect(visitor.locator("#gallery .loft-tile")).to_have_count(50)
+        visitor.locator("#gallery .loft-tile").first.click()
+        visitor.locator('dialog[open] a[href$="#gifts"]:visible').click()
+        expect(visitor.locator("dialog[open]")).to_have_count(0)
+        expect(visitor.locator('#gifts[open] form[action$="/gift"]')).to_be_visible()
+        assert not errors, errors
+        engine.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1",0,str(Path(tmp)/"test.db"),str(Path(tmp)/"media"))
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            check(server.server_port, str(Path(tmp)/"test.db"))
+        finally:
+            server.shutdown()
+            server.server_close()
