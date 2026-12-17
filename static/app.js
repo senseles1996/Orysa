@@ -8232,7 +8232,10 @@ function showChatInvite() {
   profile.className = "btn btn-secondary";
   profile.href = "/profile/" + chat;
   profile.textContent = uk ? "Профіль" : "Profile";
-  actions.append(open, profile);
+  const hint = document.createElement("small");
+  hint.className = "muted";
+  hint.textContent = uk ? "Для дзвінків підпишіться одне на одного." : "Follow each other to enable calls.";
+  actions.append(open, profile, hint);
   main.prepend(actions);
 }
 showChatInvite();

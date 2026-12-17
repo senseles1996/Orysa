@@ -1,4 +1,4 @@
-"""Invite-only signup and chat links on an isolated Orysa instance."""
+"""Signup, mutual follows, chat recovery and audio calls on an isolated Orysa instance."""
 import os
 from pathlib import Path
 import secrets
@@ -9,6 +9,68 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 from chat_flow import Client, social_app
+from relay_peer import install_peer
+
+
+def check_invited_call(base, owner, guest):
+    # No call or media access until both participants have opted in.
+    guest.locator(".chat-call").click()
+    expect(guest.locator("[data-call-mode]")).to_have_count(0)
+    guest.locator('main a[href="/profile/demo_owner"]').first.click()
+
+    def follow(page, username):
+        button = page.locator(f'[data-follow="{username}"]').first
+        expect(button).to_have_attribute("data-following", "0")
+        button.click()
+        expect(button).to_have_attribute("data-following", "1")
+        page.locator(f'main a[href="/messages/{username}"]').first.click()
+        expect(page.locator("#reply-box")).to_be_visible()
+
+    follow(guest, "demo_owner")
+    guest.locator(".chat-call").click()
+    expect(guest.locator("[data-call-mode]")).to_have_count(0)
+    guest.goto(base + "/messages/demo_owner")
+    owner.goto(base + "/messages/new_member")
+    owner.locator(".conversation-head .author-name").click()
+    follow(owner, "new_member")
+
+    draft = guest.locator("#reply-box")
+    draft.fill("Привіт після реєстрації")
+    guest.context.set_offline(True)
+    try:
+        expect(guest.locator(".chat-status")).to_contain_text("Немає мережі")
+        draft.press("Enter")
+        expect(draft).to_have_value("Привіт після реєстрації")
+    finally:
+        guest.context.set_offline(False)
+    expect(guest.locator(".chat-status")).to_be_empty(timeout=10000)
+    draft.press("Enter")
+    expect(owner.locator(".bubble-row")).to_have_count(1, timeout=12000)
+    expect(owner.locator(".bubble-row")).to_contain_text("Привіт після реєстрації")
+    owner.locator("#reply-box").fill("Можна дзвонити")
+    owner.locator("#reply-box").press("Enter")
+    expect(guest.locator(".bubble-row")).to_have_count(2, timeout=12000)
+    expect(guest.locator(".bubble-row").last).to_contain_text("Можна дзвонити")
+
+    guest.locator(".chat-call").click()
+    guest.locator('[data-call-mode="audio"]').click()
+    owner.locator(".incoming-call a").click(timeout=15000)
+    owner.get_by_role("button", name="Прийняти").click()
+    for page in (guest, owner):
+        page.wait_for_function("() => !!window.peerUnderTest?.remoteDescription", timeout=15000)
+        assert page.evaluate("""() => {
+          const tracks = peerUnderTest.getSenders().map(s => s.track).filter(Boolean);
+          return tracks.length === 1 && tracks[0].kind === 'audio' && tracks[0].enabled;
+        }""")
+        if os.getenv("ORYSA_REQUIRE_RTP") == "1":
+            page.wait_for_function("""async () => {
+              const stats = await peerUnderTest.getStats();
+              return [...stats.values()].some(s => s.type === "inbound-rtp" &&
+                s.kind === "audio" && s.bytesReceived > 0 && s.totalAudioEnergy > 0);
+            }""", timeout=20000)
+    guest.locator("#call-hangup").click()
+    for page in (guest, owner):
+        expect(page.locator("#call-hangup")).to_be_hidden(timeout=10000)
 
 
 def check(port):
@@ -19,7 +81,9 @@ def check(port):
             "invite_code":os.environ["BOOTSTRAP_SECRET"]}
     assert admin.request("POST", "/register", data=data)[0] == 303
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
+        browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
+            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+                  "--autoplay-policy=no-user-gesture-required"])
         owner, friend = [browser.new_page(viewport={"width":320,"height":700},
                          service_workers="block", locale="uk-UA") for _ in range(2)]
         owner.context.add_cookies([{"name": k, "value": v, "url": base}
@@ -77,7 +141,10 @@ def check(port):
             owner.locator(".invite-friend").click()
             public_link = base + "/register#chat=demo_owner"
             expect(sheet.locator("input")).to_have_value(public_link)
-            guest = browser.new_page(service_workers="block")
+            guest = browser.new_page(service_workers="block", viewport={"width":390,"height":844},
+                                     locale="uk-UA")
+            for page in (guest, owner):
+                install_peer(page, False)
             guest.goto(public_link)
             expect(guest.locator("[name=invite_code]")).to_have_count(0)
             guest.locator('.auth-card a[href^="/login"]').click()
@@ -88,8 +155,10 @@ def check(port):
             guest.locator("[name=date_of_birth]").fill("1990-01-01")
             guest.locator("[name=rules_accepted]").check()
             guest.locator("[data-testid=auth-submit]").click()
+            expect(guest.locator(".friend-actions small")).to_contain_text("одне на одного")
             guest.locator(".friend-open").click(timeout=7000)
             expect(guest.locator("#reply-box")).to_be_visible()
+            check_invited_call(base, owner, guest)
         browser.close()
 
 
