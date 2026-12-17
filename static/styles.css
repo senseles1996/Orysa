@@ -4833,7 +4833,7 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 .group-call .call-actions .btn { padding-inline: 8px; }
 
 /* Фото → образ */
-#photo3d-root [hidden], #photo3d-root:not([data-review]) .photo-stage button,
+#photo3d-root [hidden], #photo3d-root:not([data-review]) .photo-stage .photo-history,
 .photo-stage p:empty { display: none; }
 #photo3d-root .form, #photo3d-root label, #photo3d-root input, #photo3d-root select {
   min-width: 0; max-width: 100%;
@@ -4843,24 +4843,12 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 #photo3d-root input[type="range"] { width: 100%; min-height: 44px; accent-color: #a973fa; }
 #photo3d-root input[type="file"] { width: 100%; margin-top: 8px; }
 #photo3d-root input[type="file"]:disabled { opacity: .55; }
-#photo3d-root .photo-stage {
-  border-radius: 24px; text-align: center; padding: 8px;
-  background: radial-gradient(ellipse at 50% 30%, #5d3d85, #181126 80%);
-  color: white; scroll-margin-top: 78px;
-}
-#photo3d-root #photo3d-preview { width: min(100%, 32svh); aspect-ratio: 6/7; }
-#photo3d-root[data-review] .photo-stage {
-  position: sticky; top: var(--topbar-h); z-index: 2; border-radius: 0;
-}
+#photo3d-root .photo-stage { text-align:center; color:white; scroll-margin-top:78px; }
 #photo3d-root #photo3d-preview:focus-visible { outline: 2px solid var(--focus); }
-#photo3d-root[data-review] #photo3d-preview { width: min(100%, 24svh); }
 #photo3d-confirm .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
 #photo3d-confirm .btn-row button { flex: 1; padding-inline: 8px; }
 #photo3d-confirm .btn-row button[aria-pressed="true"] { background: #652bc4; color: white; }
-#photo3d-root[data-review] :is(button, input, select) { scroll-margin-block: calc(30svh + 155px) 100px; }
-@media (max-height: 600px) {
-  #photo3d-root[data-review] .photo-stage { position: relative; top: auto; }
-}
+#photo3d-root[data-review] #photo3d-confirm :is(button, input, select) { scroll-margin-block: calc(30svh + 155px) 100px; }
 .photo-stage > div { display: flex; gap: 5px; }
 .photo-stage .btn { flex: 1; min-height: 44px; padding: 6px; font-size: .85rem; white-space: normal; }
 #photo3d-confirm { scroll-margin-top: calc(28svh + 160px); }
@@ -5456,6 +5444,52 @@ main > .hero:has(.btn-hero) .hero-poster.poster-ready { transform: none; }
   font-size: .8rem; line-height: 1.4; color: var(--muted); text-shadow: none;
 }
 .hero-people .hero-person .btn { flex: none; }
+
+/* Let the portrait extend to the edge of the welcome area. Keep the
+   same layout for the single preview and the selectable starter looks. */
+main.container > .hero:has(.btn-hero) {
+  margin-inline: calc(-1 * var(--sp-4)); margin-block: -6px 10px;
+  border: 0; border-radius: 0; box-shadow: none; overflow:hidden;
+  padding: clamp(16px, 4vw, 32px);
+  background: radial-gradient(ellipse 56% 100% at 81% 38%,#9071c0,#493477 50%,#141020);
+}
+main.container > .hero:has(.btn-hero)::after {
+  background: linear-gradient(0deg, #100c1f, transparent 45%),
+    linear-gradient(90deg,#141020 1%,#19112988 43%,transparent 73%);
+}
+main.container > section.hero:has(.btn-hero) .hero-ring {
+  width: 54%; inset-inline: auto 0; mask-image: linear-gradient(90deg, transparent, black 32%);
+}
+main.container > section.hero:has(.btn-hero) canvas.hero-poster.poster-ready {
+  transform: scale(1.44) translateY(-6%); border-radius:0; filter:saturate(.9);
+}
+main.container > .hero:has(.btn-hero) .tagline { max-width: 12ch; }
+main.container > .hero:has(.btn-hero) .btn-hero {
+  background:#fff; color:#291453; border:0; border-radius:15px; box-shadow:none;
+}
+main.container > .hero:has(.btn-hero) + .home-links { gap:4px; margin-block: 4px 14px; }
+main.container > .hero:has(.btn-hero) + .home-links a { min-height: 52px; justify-content:center; }
+main.container > .hero:has(.btn-hero) + .home-links svg {
+  width:25px; height:25px; padding:0; background:none; border:none; border-radius:0; box-shadow:none;
+}
+main > .hero:has(.btn-hero) ~ .hero-people .hero-person-photo .person-overlay {
+  padding: 8px 10px 3px; display:block; min-height:0;
+}
+main > .hero:has(.btn-hero) ~ .hero-people .hero-person-photo .badge-ai {
+  position:absolute; inset-block-end:calc(100% + 9px); inset-inline-start: 9px;
+}
+main > .hero:has(.btn-hero) ~ .hero-people .hero-person-photo canvas.poster-ready {
+  transform:translateY(-8%) scale(1.38);
+}
+@media (min-width:760px) {
+  main.container > .hero:has(.btn-hero) { border-radius:24px; margin-inline: 0; margin-block-start:8px; }
+  main.container > .hero:has(.btn-hero) + .home-links a { flex-direction:row; gap:10px; }
+}
+[dir=rtl] main.container > section.hero:has(.btn-hero) .hero-ring,
+[dir=rtl] main.container > section.hero:has(.btn-hero)::after { transform: scaleX(-1); }
+@media (forced-colors:active) {
+  main.container > .hero:has(.btn-hero) .btn-hero { border:1px solid ButtonText; }
+}
 
 /* A single public story needs one row, with room for the name beside it. */
 main > .hero:has(.btn-hero) ~ .stories-row:has(a.story-ring:only-child) {
@@ -6830,6 +6864,109 @@ body.broadcast main.container {
 #photo3d-confirm .btn-row [data-photo3d-variant] {
   flex:1 0 auto; font-size:.875rem; padding:8px; min-height:44px;
   white-space:nowrap; border-radius:22px;
+}
+
+/* Photo studio. Leave the native file input and original privacy text intact
+   until the editor is mounted. Only the model is in the rendering layer. */
+main #photo3d-root:has(.photo-privacy) {
+  background: none; border: 0; box-shadow: none; padding: 0; overflow: visible;
+}
+#photo3d-root:has(.photo-privacy) > h1 {
+  margin: 2px 0 14px; font-size: clamp(1.55rem, 6vw, 2rem); letter-spacing: -.04em;
+}
+#photo3d-root:has(.photo-privacy) > h1 svg { display:none; }
+#photo3d-root .photo-privacy { padding: 0; margin: 6px 0; border: none; background: none; }
+.photo-privacy summary {
+  display: flex; gap: 10px; align-items: center; font-size: .9rem; font-weight: 600;
+  cursor: pointer; min-height: 44px; list-style: none; color: var(--text);
+}
+.photo-privacy summary::-webkit-details-marker { display: none; }
+.photo-privacy summary::before {
+  content: ""; flex: none; width: 18px; height: 18px; background: var(--link);
+  mask: url('/static/photo-shield.svg') center / contain no-repeat;
+}
+.photo-privacy summary::after {
+  content: ""; flex:none; width:7px; height:7px; margin-block:0 4px; margin-inline:auto 5px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.photo-privacy[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+.photo-privacy p, .photo-privacy ul { font-size:.9rem; margin: 6px 0 12px; }
+#photo3d-root .photo-privacy + .form { margin-top: 0; gap: 12px; }
+#photo3d-root .photo-privacy + .form > label { font-size: .91rem; line-height: 1.4; }
+#photo3d-root .photo-privacy + .form > label:has(input[type=checkbox]) { min-height: 44px; }
+#photo3d-root .photo-choose { min-height: 48px; font-size: 1rem; border-radius: 16px; }
+#photo3d-root .photo-choose:disabled {
+  opacity: 1; color: var(--muted); background: var(--surface-2); box-shadow: none;
+}
+#photo3d-root .photo-stage {
+  position: relative; isolation: isolate; background: radial-gradient(ellipse 52% 84% at 50% 46%,
+    #63527d, #302548 62%, #151323 100%);
+  padding: 0; border-radius: 22px; overflow: hidden;
+}
+#photo3d-root .photo-stage #photo3d-preview {
+  background: none; border-radius: 0; border: 0; box-shadow: none;
+  width: 100%; max-width:none; height: clamp(208px,32svh,365px); aspect-ratio: auto; touch-action: pan-y;
+}
+#photo3d-root .photo-stage #photo3d-preview:focus-visible { outline-offset: -3px; }
+#photo3d-root[data-review] .photo-stage {
+  position: sticky; top: var(--topbar-h); z-index: 2; border-radius: 0 0 20px 20px;
+}
+#photo3d-root[data-review] .photo-stage #photo3d-preview { height: clamp(165px,26svh,310px); }
+.photo-stage .photo-angles {
+  position: relative; gap: 3px; padding: 4px;
+  background: #151323; border-top: 1px solid #ffffff14;
+}
+.photo-angles button {
+  flex:1 1 0; min-width:0; padding: 6px 3px; cursor:pointer;
+  font: inherit; font-size:.845rem; font-weight:600; line-height:1.25; overflow-wrap:anywhere;
+  min-height: 44px; color:#ded9ef; background: transparent; border:0; border-radius: 16px;
+}
+.photo-angles button[aria-pressed=true] { background:#f3ebff; color:#261744; }
+.photo-angles button:focus-visible, .photo-tools button:focus-visible {
+  outline: 2px solid #bf94ff; outline-offset:-2px;
+}
+.photo-stage .photo-caption {
+  position:absolute; top: 12px; inset-inline-start: 14px; pointer-events:none; max-width: 28%;
+  font-weight:600; font-size:.76rem; text-align:start; line-height:1.35;
+  text-shadow:0 1px 5px #0a042e; overflow-wrap:anywhere;
+}
+#photo3d-root[data-review] .photo-caption { top: 62px; max-width: 25%; }
+#photo3d-root:not([data-review]) .photo-tools { display:none; }
+.photo-stage .photo-tools { padding:0 5px 5px; background:#151323; }
+.photo-stage .photo-tools .btn {
+  border: none; background:#261f39; color:#eee6ff; border-radius:14px; font-size:.825rem;
+  box-shadow:none; line-height:1.25; min-width:0; overflow-wrap:anywhere;
+}
+.photo-stage p:not(:empty) { margin:0; padding:16px; }
+.photo-stage:has(p:not(:empty)) #photo3d-preview,
+.photo-stage:has(p:not(:empty)) .photo-caption { display: none; }
+#photo3d-root .photo-stage[aria-busy=true]::after { pointer-events: none; }
+@media (max-height:650px), (max-width:359px) {
+  #photo3d-root[data-review] .photo-stage { position:relative; top:auto; }
+  #photo3d-root[data-review] .photo-caption { display:none; }
+}
+@media (forced-colors:active) {
+  .photo-angles button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset:-4px; }
+}
+
+@media (min-width: 960px) {
+  main.container:has(> #photo3d-root .photo-privacy) { max-width: 1080px; width: 100%; }
+  main #photo3d-root:has(.photo-privacy) {
+    display:grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    column-gap: clamp(22px, 4vw, 54px); align-items:start;
+  }
+  #photo3d-root:has(.photo-privacy) > * { grid-column:2; }
+  #photo3d-root:has(.photo-privacy) > h1 { grid-column:1 / -1; margin-block:12px 22px; }
+  #photo3d-root:has(.photo-privacy) > .photo-stage {
+    grid-column:1; grid-row:2 / span 6; position:sticky;
+    top:calc(var(--topbar-h) + 24px); border-radius:24px;
+  }
+  #photo3d-root:has(.photo-privacy) .photo-stage #photo3d-preview { height: min(53svh, 485px); }
+  #photo3d-root[data-review] #photo3d-confirm :is(button, input, select),
+  #photo3d-confirm .photo-colors { scroll-margin-block: 100px; }
+}
+@media (min-width:960px) and (max-height:520px) {
+  #photo3d-root:has(.photo-privacy) > .photo-stage { position: relative; top:auto; }
 }
 
 /* Keep the conversation and its call action together on small screens. */

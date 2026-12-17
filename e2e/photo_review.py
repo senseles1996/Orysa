@@ -40,6 +40,32 @@ def check_photo(port):
         expect(upload).to_be_disabled()
         choose = page.locator(".photo-choose")
         cancel = page.locator(".photo-cancel")
+        # The saved avatar and all viewpoints work without choosing a file.
+        angles = page.locator(".photo-angles button")
+        canvas = page.locator("#photo3d-preview")
+        expect(angles).to_have_count(3)
+        expect(angles.first).to_have_attribute("aria-pressed", "true")
+        expect(choose).to_be_in_viewport()
+        notice = page.locator(".photo-privacy")
+        notice.locator("summary").click()
+        expect(notice.locator("ul")).to_be_visible()
+        notice.locator("summary").click()
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert angles.evaluate_all("""buttons => buttons.every(b =>
+                b.clientWidth >= 44 && b.clientHeight >= 44 && b.scrollWidth <= b.clientWidth)""")
+            if width == 1280:
+                assert canvas.bounding_box()["width"] > 380
+                assert consent.bounding_box()["x"] > canvas.bounding_box()["x"] + canvas.bounding_box()["width"]
+        page.set_viewport_size({"width": 390, "height": 844})
+        angles.nth(1).press("Space")
+        expect(angles.nth(1)).to_have_attribute("aria-pressed", "true")
+        canvas.press("ArrowLeft")
+        expect(page.locator(".photo-angles [aria-pressed=true]")).to_have_count(0)
+        angles.last.click()
+        expect(angles.last).to_have_attribute("aria-pressed", "true")
+        assert posts == []
         expect(choose).to_be_disabled()
         consent.check()
         expect(choose).to_be_disabled()
@@ -60,6 +86,9 @@ def check_photo(port):
         picker.value.set_files(photo)
         expect(form).to_be_visible(timeout=12000)
         expect(choose).to_have_text("Змінити фото")
+        expect(angles.last).to_have_attribute("aria-pressed", "true")
+        angles.first.click()
+        expect(page.locator(".photo-caption")).to_have_text("Новий образ")
         assert not upload.input_value()
         undo = page.locator(".photo-history[data-action=undo]")
         redo = page.locator(".photo-history[data-action=redo]")
@@ -131,8 +160,11 @@ def check_photo(port):
         expect(framing).to_have_text("На повний зріст")
         compare.click()
         expect(submit).to_be_disabled()
+        expect(page.locator(".photo-caption")).to_have_text("Мій образ")
+        angles.nth(1).click()
         expect(undo).to_be_disabled()
         compare.click()
+        expect(angles.nth(1)).to_have_attribute("aria-pressed", "true")
         expect(undo).to_be_enabled()
         expect(submit).to_be_enabled()
         for width in (390, 320):
