@@ -94,6 +94,22 @@ def check(tmp, port):
         page.keyboard.press("Escape")
         expect(photo).to_be_focused()
         assert page.evaluate("Math.abs(scrollY - window.photoTapY) < 2")
+        page.set_viewport_size({"width":320, "height":720})
+        send = post.locator(".comment-form .btn-send")
+        field = post.locator('.comment-form input[name="body"]')
+        assert send.evaluate("b => b.offsetWidth >= 44 && b.offsetHeight >= 44 && b.getBoundingClientRect().right <= innerWidth")
+        # Hold the real HTTP response until the next draft has been entered.
+        pending = []
+        page.route("**/posts/*/comments", lambda route: pending.append(route))
+        field.fill("Вітаю!")
+        with page.expect_request("**/posts/*/comments"):
+            send.click()
+        field.fill("Наступний коментар")
+        assert len(pending) == 1
+        pending[0].continue_()
+        expect(post.locator("[data-comment-count]")).to_have_text("1")
+        expect(post.locator(".comments")).to_contain_text("Вітаю!")
+        expect(field).to_have_value("Наступний коментар")
         page.goto(url + "/watch")
         like = page.locator(".slide-rail [data-like]").first
         for width, height in ((320, 640), (390, 844), (844, 390)):

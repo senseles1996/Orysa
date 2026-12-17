@@ -433,7 +433,7 @@ class EmojiIconsGoneTest(unittest.TestCase):
 class DesignPolishV13Test(unittest.TestCase):
     def test_touch_target_and_solid_primary(self):
         css = (ROOT / "static" / "styles.css").read_text(encoding="utf-8")
-        self.assertIn(".btn-send { padding: .5rem 1rem; min-height: 44px; }", css)
+        self.assertRegex(css, r"\.comment-form \.btn-send \{\s*width: 44px; height: 44px; min-width: 44px;")
         # Градієнт — подія (кільце), головна кнопка суцільна за ідентичністю.
         self.assertNotIn("linear-gradient(135deg, #8B5CF6", css)
         self.assertIn("line-height: 1.15", css)

@@ -6,6 +6,12 @@
 """
 
 LABELS_EN: dict[str, str] = {
+    "Обери 3D-аватар": "Pick your 3D avatar",
+    "Ірис · фіолетова сорочка": "Iris · purple shirt",
+    "Океан · синя футболка": "Ocean · blue T-shirt",
+    "Корал · рожева футболка": "Coral · pink T-shirt",
+    "Онікс · чорна сорочка": "Onyx · black shirt",
+    "Перегляньте розділ": "Explore",
     "Відео співрозмовника": "Call partner's video",
     "Ваше відео": "Your video",
     "Запрошення": "Invites",

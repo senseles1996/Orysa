@@ -1,0 +1,91 @@
+"""Стартовий 3D-образ прив'язаний лише до нової реєстрації."""
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from test_app import Client, social_app as app
+
+
+class StarterLookTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = cls.enterClassContext(tempfile.TemporaryDirectory())
+        cls.db_path = str(Path(folder) / "test.db")
+        server = app.make_server("127.0.0.1", 0, cls.db_path)
+        cls.addClassCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(server.shutdown)
+        cls.port = server.server_port
+
+    def register(self, name, **fields):
+        client = Client(self.port)
+        status, _, _ = client.request("POST", "/register", data={
+            "username": name, "display_name": name, "password": "temporary123",
+            "date_of_birth": "1990-01-01", "rules_accepted": "1", **fields,
+        })
+        self.assertEqual(status, 303)
+        status, _, data = client.request("GET", "/api/avatar/" + name)
+        self.assertEqual(status, 200)
+        return json.loads(data)["avatar"]
+
+    def test_only_starter_inventory_and_rendered_previews(self):
+        self.assertEqual(set(app.STARTER_LOOKS), set(app.STARTER_LOOK_NAMES))
+        for key, look in app.STARTER_LOOKS.items():
+            with self.subTest(key=key):
+                self.assertEqual(app.validate_avatar_config(look), look)
+                self.assertTrue(all((k, look[k]) in app.STARTER_ITEMS for k in app.ITEM_FIELDS))
+                self.assertEqual(self.register("pick_" + key, starter_look=key), look)
+                status, headers, _ = Client(self.port).request("GET", f"/static/starter-{key}.webp")
+                self.assertEqual(status, 200)
+                self.assertEqual(headers["content-type"], ["image/webp"])
+
+    def test_legacy_signup_and_unknown_keys(self):
+        self.assertEqual(self.register("without_pick"), app.DEFAULT_AVATAR)
+        self.assertEqual(self.register("bad_pick", starter_look='{"top":"jacket"}'),
+                         app.DEFAULT_AVATAR)
+        status, _, body = Client(self.port).request("GET", "/register?starter_look=untrusted")
+        self.assertEqual(status, 200)
+        self.assertNotIn("untrusted", body)
+
+    def test_keep_choice_after_validation_error(self):
+        status, _, body = Client(self.port).request("POST", "/register", data={
+            "starter_look": "coral", "username": "x", "password": "temporary123"})
+        self.assertEqual(status, 400)
+        self.assertRegex(body, r'value="coral" [^>]* checked>')
+        self.assertNotIn("temporary123", body)
+
+    def test_guest_content_and_localized_counters(self):
+        author = Client(self.port)
+        self.assertEqual(author.request("POST", "/register", data={
+            "username": "guest_post", "display_name": "Гість", "password": "temporary123",
+            "date_of_birth": "1990-01-01", "rules_accepted": "1"})[0], 303)
+        self.assertEqual(author.post_json("/posts", {"body": "Зима"})[0], 201)
+        _, _, html = Client(self.port).request("GET", "/", headers={"Accept-Language": "en"})
+        self.assertLess(html.index('class="card post"'), html.index('class="hero-people"'))
+        self.assertIn("0 followers", html)
+        self.assertIn("Pick your 3D avatar", html)
+        self.assertIn("Зима", html)
+        self.assertNotIn("0 підписників", html)
+
+    def test_welcome_and_feed_only_suggest_public_visible_groups(self):
+        author, viewer, teen = (Client(self.port) for _ in range(3))
+        for client, name, birth in [(author, "group_maker", "1990-01-01"),
+                                    (viewer, "adult_visitor", "1990-01-01"),
+                                    (teen, "teen_visitor", f"{app.datetime.now().year - 15}-01-01")]:
+            self.assertEqual(client.request("POST", "/register", data={
+                "username": name, "display_name": name, "password": "temporary123",
+                "date_of_birth": birth, "rules_accepted": "1"})[0], 303)
+        for slug in ("first-open", "first-closed"):
+            self.assertEqual(author.post_json("/groups", {"name": slug, "slug": slug})[0], 201)
+        self.assertEqual(author.post_json("/groups/first-closed/settings", {
+            "name": "first-closed", "privacy": "private", "description": "Клуб"})[0], 200)
+        for path in ("/welcome", "/"):
+            body = viewer.request("GET", path)[2]
+            self.assertIn("/groups/first-open", body)
+            self.assertNotIn("/groups/first-closed", body)
+            self.assertNotIn("/groups/first-open", teen.request("GET", path)[2])
+        self.assertEqual(author.post_json("/users/adult_visitor/block")[0], 200)
+        for path in ("/welcome", "/"):
+            self.assertNotIn("/groups/first-open", viewer.request("GET", path)[2])

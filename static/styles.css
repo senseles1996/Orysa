@@ -579,7 +579,7 @@ main.container { animation: page-in .35s ease both; }
   0% { opacity: 1; transform: translateY(0) scale(.6); }
   100% { opacity: 0; transform: translateY(-42px) scale(1.3); }
 }
-.heart-burst { position: absolute; pointer-events: none; font-size: 1.1rem;
+.heart-burst { position: absolute; pointer-events: none; width: 22px; height: 22px;
   animation: heart-burst .8s ease-out forwards; }
 .like-btn { position: relative; }
 .avatar-3d { transition: filter .3s ease; }
@@ -1195,7 +1195,27 @@ a.btn:hover { text-decoration: none; }
   margin-top: var(--sp-3); }
 .comment-form input[type="text"] { flex: 1; border-radius: 999px;
   padding: .6rem 1rem; }
-.btn-send { padding: .5rem 1rem; min-height: 44px; }
+article.post > .comment-form {
+  margin-block-start: 6px; gap: 6px; align-items: center;
+}
+article.post > .comment-form input[type="text"] {
+  font-size: 1rem; min-height: 44px; padding-inline: 12px;
+}
+article.post > .comment-form .btn-send {
+  width: 44px; height: 44px; min-width: 44px; padding: 0;
+  border: none; border-radius: 50%; color: var(--link);
+  background: var(--surface-2); box-shadow: none;
+}
+article.post > .comment-form input:valid + .btn-send { background: #6732d2; color: white; }
+article.post > .comment-form .btn-send svg { width: 21px; height: 21px; }
+[dir="rtl"] .comment-form .btn-send svg { transform: scaleX(-1); }
+@media (max-width: 360px) {
+  article.post > .comment-form .avatar-mini { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  article.post > .comment-form .btn-send { transition: color .16s, background-color .16s; }
+  article.post > .comment-form .btn-send:active svg { translate: 1px -2px; }
+}
 .post-head { display: flex; align-items: center; gap: var(--sp-3); }
 .post-head .avatar-mini { width: 44px; height: 44px; }
 .author-name { font-weight: 800; color: var(--text); }
@@ -1926,8 +1946,8 @@ body.watch-page .watch-paging[aria-busy="true"]:not(:focus-within) > * { opacity
   border-radius: 0; object-fit: cover; object-position: center 22%;
 }
 .repost-embed .post-image {
-  aspect-ratio: 4 / 5; height: auto; min-height: 0; max-height: none;
-  object-fit: cover; object-position: center 22%;
+  aspect-ratio: auto; height: auto; min-height: 0; max-height: 100dvh;
+  object-fit: contain;
 }
 @media (max-width: 760px) {
   .card.post > img.post-image,
@@ -5262,53 +5282,115 @@ html:has(.post-viewer[open]) { overflow: hidden; }
   outline: 2px solid transparent; outline-offset: -2px;
 }
 
-/* Guest home: keep discovery and account actions within the first screen. */
-main > .hero:has(.btn-hero) {
-  display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 14px 10px;
-  padding: clamp(16px, 4vw, 28px); isolation: isolate; text-align: start;
-  background: radial-gradient(ellipse at 72% 55%, #6535a6, transparent 62%), #17102c;
-  border-radius: 26px; color: #fff; border: none; box-shadow: none;
+/* Guest home. The four portraits are small renders of the free wardrobe.
+   Radios keep preview and registration in sync even without JavaScript. */
+main > form.hero {
+  isolation: isolate; text-align: start; display: grid; gap: 16px;
+  padding: clamp(16px, 4vw, 28px); color: white; border-radius: 24px;
+  background: radial-gradient(ellipse at 82% 52%, #ffffff54, transparent 48%),
+    linear-gradient(125deg, #1c1236 15%, #492886ab 55%, transparent), #7842ce;
+  border: 0; box-shadow: none; margin-bottom: 10px;
 }
-main > .hero:has(.btn-hero)::before { display: none; }
-main > .hero:has(.btn-hero) .hero-ring {
-  position: absolute; inset: 0 0 0 auto; width: 48%; margin: 0;
-  border-radius: 0; box-shadow: none; z-index: -1;
-  mask-image: linear-gradient(to right, transparent, black 34%);
+form.hero:has([value="ocean"]:checked) { background-color: #1867bb; }
+form.hero:has([value="coral"]:checked) { background-color: #bf385e; }
+form.hero:has([value="onyx"]:checked) { background-color: #845635; }
+main > form.hero::before {
+  content: ""; position: absolute; inset: 0; z-index: -2;
+  background: url("/static/orysa-infinity.svg") right -72px center / auto 73% no-repeat;
+  opacity: .4; transform: none; animation: none;
 }
-main > .hero:has(.btn-hero) .hero-poster {
-  width: 100%; height: 100%; object-fit: cover; object-position: center top;
-  transform-origin: center top; transform: scale(1.65);
-}
-main > .hero:has(.btn-hero)::after {
+main > form.hero::after {
   position: absolute; content: ""; inset: 0; z-index: -1;
-  background: linear-gradient(0deg, #110c24 0%, transparent 52%),
-    linear-gradient(90deg, #18102c 0%, transparent 80%);
+  background: linear-gradient(0deg, #150e2f 0%, transparent 34%),
+    linear-gradient(90deg, #171027 0%, transparent 72%);
 }
-main > .hero:has(.btn-hero) h1 {
+main > form.hero h1 {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
 }
-main > .hero:has(.btn-hero) .tagline, main > .hero:has(.btn-hero) .tagline + p {
-  grid-column: 1 / -1; width: 60%; margin: 0; text-wrap: balance;
+main > form.hero .tagline {
+  margin: 0; max-width: min(63%, 11.5ch); color: #fff; text-wrap: balance;
+  font-size: clamp(1.5rem, 7.3vw, 2.45rem); line-height: 1.06;
+  letter-spacing: -.04em; font-weight: 750; overflow-wrap: anywhere;
 }
-main > .hero:has(.btn-hero) .tagline { font-size: clamp(1.45rem, 6.5vw, 2.4rem); line-height: 1.1; letter-spacing: -.035em; }
-main > .hero:has(.btn-hero) .tagline + p { color: #ede6ff; font-size: .9rem; line-height: 1.4; }
-main > .hero:has(.btn-hero) p:has(a) { margin: 0; overflow-wrap: anywhere; align-self: end; }
-main > .hero:has(.btn-hero) .btn-hero { padding: 10px 16px; white-space: normal; max-width: 100%; min-height: 46px; font-size: .96rem; }
-main > .hero:has(.btn-hero) a[href="/login"] {
-  display: inline-flex; align-items: center; min-height: 46px; color: #fff;
-  padding-inline: 8px; font-weight: 600;
+.starter-looks {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  min-inline-size: 0; padding: 0; margin: 0; border: none;
 }
+.starter-looks legend { font-size: .9rem; font-weight: 600; padding: 0; margin-bottom: 6px; }
+main > form.hero .starter-looks { position: static; z-index: auto; }
+.hero .starter-looks legend { color: #ede7ff; max-width: 65%; }
+.starter-looks label {
+  display: grid; place-items: center; width: 44px; height: 44px; flex: none;
+  cursor: pointer; gap: 0; padding: 0;
+}
+.starter-looks input[type="radio"] {
+  position: absolute; width: 1px; height: 1px; clip-path: inset(50%); margin: 0;
+}
+.starter-thumb {
+  display: block; width: 40px; height: 40px; border-radius: 50%; object-fit: cover;
+  object-position: top; background: #b6a0e4; pointer-events: none;
+}
+.starter-looks label:nth-of-type(2) .starter-thumb { background: #82b4e8; }
+.starter-looks label:nth-of-type(3) .starter-thumb { background: #ec9cb1; }
+.starter-looks label:nth-of-type(4) .starter-thumb { background: #d7aa82; }
+.starter-looks input:checked + img { outline: 2px solid currentColor; outline-offset: 2px; }
+.starter-looks input:focus-visible + img { box-shadow: 0 0 0 7px var(--focus); }
+.hero .starter-looks .hero-poster {
+  display: none; position: absolute; inset-block-end: 0; inset-inline-end: 0;
+  width: 52%; height: 100%; object-fit: cover; object-position: center top;
+  max-width: 300px; background: none; z-index: -2; pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, black 24%);
+}
+.hero .starter-looks input:checked ~ .hero-poster { display: block; }
+.hero .starter-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hero .starter-actions .btn-hero {
+  padding: 10px 16px; white-space: normal; max-width: 100%; min-height: 46px;
+  background: white; color: #341277; border: 0; border-radius: 16px;
+  box-shadow: none; font-size: .95rem; font-weight: 700;
+}
+.hero .starter-actions a {
+  display: inline-flex; align-items: center; min-height: 46px; color: white;
+  padding-inline: 10px; font-weight: 600; text-decoration: none;
+}
+[dir="rtl"] main > form.hero::before, [dir="rtl"] main > form.hero::after,
+[dir="rtl"] .hero .starter-looks .hero-poster { transform: scaleX(-1); }
 @media (max-width: 760px) {
-  body:has(main > .hero .btn-hero) .topbar {
+  body:has(main > form.hero) .topbar {
     margin: 0; border-radius: 0; border: none; box-shadow: none; gap: 6px;
     padding: calc(6px + env(safe-area-inset-top)) 16px 6px;
   }
-  body:has(main > .hero .btn-hero) .topbar .nav { display: none; }
-  main:has(> .hero .btn-hero) { padding-top: 6px; }
-  main > .hero:has(.btn-hero) ~ .hero-people .hero-person { flex-basis: calc((100% - 12px) / 2); }
+  body:has(main > form.hero) .topbar .nav { display: none; }
+  main:has(> form.hero) { padding-top: 6px; }
+  main > form.hero ~ .hero-people .hero-person { flex-basis: calc((100% - 12px) / 2); }
+}
+@media (min-width: 600px) {
+  .hero .starter-looks .hero-poster { inset-inline-end: 4%; }
+  main > form.hero .tagline { max-width: min(60%, 15ch); }
+  main > form.hero + .home-links a { flex-direction: row; justify-content: center; gap: 8px; }
+}
+@media (max-width: 360px) {
+  .starter-looks { gap: 1px; }
+  main > form.hero { gap: 12px; }
+  .hero .starter-actions .btn-hero { padding-inline: 11px; }
 }
 @media (forced-colors: active) {
-  main > .hero:has(.btn-hero) .hero-ring { display: none; }
+  .starter-looks input:checked + img { outline-color: Highlight; }
+  .starter-looks input:focus-visible + img { outline: 3px dashed LinkText; }
+  .hero .starter-looks .hero-poster { display: none !important; }
+}
+
+/* Single transitions following a selection, with no continuous animation. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes starter-arrive {
+    from { opacity: .35; translate: 0 8px; scale: .975; }
+    to { opacity: 1; translate: 0 0; scale: 1; }
+  }
+  main > form.hero { transition: background-color .32s ease; }
+  .hero .starter-looks input:checked ~ .hero-poster {
+    transform-origin: center bottom; animation: starter-arrive .34s var(--spring-snappy);
+  }
+  .starter-thumb { transition: transform .22s var(--spring-snappy); }
+  .starter-looks label:active .starter-thumb { transform: scale(.9); }
 }
 
 /* Distinguish the official assistant from a member with the default avatar. */
@@ -5429,7 +5511,6 @@ details.composer { scroll-margin-block-start: 84px; }
   .welcome-step[role]:not([hidden]) { animation: rise .22s ease-out; }
 }
 
-main > .hero:has(.btn-hero) .hero-poster.poster-ready { transform: none; }
 /* Keep long handles and follower counts readable even at the narrowest widths. */
 .hero-people .hero-person-photo {
   display: flex; flex-direction: column; aspect-ratio: auto;
@@ -7333,7 +7414,27 @@ main.container .feed-actions > .composer:not([open]), main.container .feed-actio
 .feed-actions :is(summary, label, button):hover { background-color: var(--surface-2); }
 .feed-actions .story-add:focus-within { outline-offset: -3px; }
 
-.feed-actions + .home-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.feed-actions + .home-links { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.feed-actions + .home-links a {
+  min-height: 48px; flex-direction: row; justify-content: center;
+  background: var(--surface); border-radius: 14px; gap: 8px;
+}
+.feed-actions + .home-links svg {
+  width: 22px; height: 22px; padding: 0; background: none; box-shadow: none; border-radius: 0;
+}
+.feed-actions + .home-links a[href="/live"] svg { color: var(--danger); }
+@media (max-width: 360px) {
+  .feed-tabs.home-filters a.chip.chip-watch { min-width: 44px; font-size: 0; justify-content: center; }
+  .feed-tabs.home-filters .chip-watch svg { margin: 0; width: 22px; height: 22px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .feed-sections::after { transition: transform .2s ease; }
+  .feed-actions + .home-links:not([hidden]) { animation: feed-reveal .22s ease-out; }
+  @keyframes feed-reveal {
+    from { opacity: .25; transform: translateY(-5px); }
+    to { opacity: 1; transform: none; }
+  }
+}
 .search-style { grid-column: 1 / -1; }
 :is(.search-style, .profile-options) > summary {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none;
