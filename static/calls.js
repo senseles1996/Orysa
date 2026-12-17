@@ -670,7 +670,8 @@
 
   document.querySelectorAll("[data-call-mode]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      if (busy || !reachable) return; // подвійний дотик не створює два дзвінки/потоки
+      if (!reachable) return;
+      if (busy) return; // подвійний дотик не створює два дзвінки/потоки
       setBusy(true);
       generation += 1;
       var mine = generation;
