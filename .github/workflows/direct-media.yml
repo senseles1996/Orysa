@@ -13,6 +13,7 @@ on:
       - e2e/group_call.py
       - e2e/direct_call.py
       - e2e/direct_pair.py
+      - e2e/friend_invite.py
       - e2e/relay_peer.py
       - e2e/turn_media.py
       - e2e/run_turn_media.sh
@@ -36,6 +37,10 @@ jobs:
       - run: python -m pip install playwright==1.55.0
       - run: google-chrome --version
       - run: python scripts/decode_assets.py
+      - name: Check signup, mutual follows, chat recovery and two-way voice
+        env:
+          ORYSA_REQUIRE_RTP: '1'
+        run: python e2e/friend_invite.py
       - name: Check call controls and TURN transport labels
         run: python e2e/direct_call.py
       - name: Check group camera recovery and device privacy
