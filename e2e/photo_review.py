@@ -89,12 +89,17 @@ def check_photo(port):
         assert not upload.input_value()
         # Run the pinned SDK with the real editor before exercising cancellation doubles.
         page.evaluate("window.synthetic = " + (ROOT / "e2e/synthetic_portrait.js").read_text())
-        def portrait(count):
-            data = page.evaluate("""async n => {
+        def portrait(count, shade=None):
+            data = page.evaluate("""async ([n, shade]) => {
               const canvas = synthetic(n);
+              if (shade) {
+                const ctx = canvas.getContext("2d");
+                ctx.fillStyle = "rgba(0,0,0,.65)";
+                ctx.fillRect(shade === "right" ? 256 : 0, 0, shade === "both" ? 512 : 256, 512);
+              }
               const blob = await new Promise(done => canvas.toBlob(done));
               return Array.from(new Uint8Array(await blob.arrayBuffer()));
-            }""", count)
+            }""", [count, shade])
             return {"name":"synthetic.png", "mimeType":"image/png", "buffer":bytes(data)}
 
         single = portrait(1)
@@ -128,6 +133,17 @@ def check_photo(port):
         upload.set_input_files({"name":"large.jpg","mimeType":"image/jpeg","buffer":bytes(large)})
         expect(source).to_have_value("mediapipe-on-device", timeout=12000)
         assert page.evaluate("decodeWidths") == [512]
+        # Each rejection must replace an existing estimate. Uniform dimming
+        # is a control for the contrast gate, not a color accuracy test.
+        for side in ("left", "right"):
+            upload.set_input_files(portrait(1, side))
+            expect(status).to_contain_text("рівномірному освітленні", timeout=12000)
+            expect(form).to_be_hidden()
+            expect(upload).to_have_value("")
+            assert not posts and not outside
+            upload.set_input_files(portrait(1, "both"))
+            expect(form).to_be_visible(timeout=12000)
+            expect(source).to_have_value("mediapipe-on-device")
         # Simulate a mobile lifecycle transition with a real running worker.
         def background():
             page.evaluate("""() => {

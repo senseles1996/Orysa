@@ -87,12 +87,21 @@ function measure(points, bitmap, palettes) {
     ctx.rotate(-angle);
     ctx.drawImage(bitmap, 0, 0);
     pixels = ctx.getImageData(0,0,128,128).data;
-    let light = 0;
+    // Compare aligned halves before mapping colors. A global average can
+    // hide deep side shadows. Require both relative and absolute contrast.
+    let left = 0, right = 0;
     for (let row = 48; row < 80; row++) for (let col = 48; col < 80; col++) {
       const i = 4 * (row * 128 + col);
-      light += (pixels[i] + 2 * pixels[i+1] + pixels[i+2]) / 4;
+      const light = (pixels[i] + 2 * pixels[i+1] + pixels[i+2]) / 4;
+      if (col < 64) left += light;
+      else right += light;
     }
-    if (light / 1024 < 24 || light / 1024 > 245) return {state:"quality"};
+    left /= 512;
+    right /= 512;
+    const mean = (left + right) / 2;
+    if (mean < 24 || mean > 245 ||
+        (Math.abs(left - right) > 32 && Math.min(left, right) < .55 * Math.max(left, right)))
+      return {state:"quality"};
     const shape = self.faceMath.proportionsFromLandmarks(points, w, h);
     if (!shape) return {state:"quality"};
     const {skin_tone, hair_color, hair_style} = self.faceMath.appearance(pixels, 128, 128, palettes, true);

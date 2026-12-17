@@ -6,7 +6,7 @@
       if (!window.Worker || !window.OffscreenCanvas || !window.crypto?.subtle ||
           signal.aborted) return null;
       return new Promise(resolve => {
-        const worker = new Worker("/static/face-worker.js?v=face-1.4.0-cfb66f4-3", {type:"module"});
+        const worker = new Worker("/static/face-worker.js?v=face-1.4.0-cfb66f4-4", {type:"module"});
         let finished = false;
         const cancel = () => finish(null);
         function finish(result) {
