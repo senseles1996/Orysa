@@ -103,9 +103,51 @@ def check_call(port):
         for width in (390, 320):
             page.set_viewport_size({"width": width, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        page.locator("#group-call-mute").click()
+        mute = page.locator("#group-call-mute")
+        mute.click()
         expect(page.locator("#group-call-mute")).to_contain_text("Увімкнути")
         assert page.evaluate("!streams[0].getAudioTracks()[0].enabled")
+        expect(mute).to_be_enabled()
+        # The server unmutes, then connectivity drops before the reply reaches
+        # the page. A delayed success must not enable the microphone.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.fetch = async (url, opts) => {
+            const response = await real(url, opts);
+            if (!String(url).endsWith('/mute')) return response;
+            window.fetch = real;
+            const data = await response.json();
+            return new Promise(resolve => {
+              window.releaseMute = () => resolve(Response.json(data));
+            });
+          };
+        }""")
+        mute.click()
+        page.wait_for_function("!!window.releaseMute")
+        page.context.set_offline(True)
+        expect(mute).to_be_enabled()
+        page.context.set_offline(False)
+        page.wait_for_function("navigator.onLine")
+        page.evaluate("window.releaseMute()")
+        expect(mute).to_contain_text("Увімкнути")
+        assert page.evaluate("!streams[0].getAudioTracks()[0].enabled")
+        # Hold the follow-up roster after a fresh tap. Muting must work now.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.fetch = (url, opts) => {
+            if (/^[/]group-calls[/][0-9]+$/.test(url) && streams[0].getAudioTracks()[0].enabled) {
+              window.fetch = real;
+              return new Promise(resolve => { window.releaseRoster = () => resolve(real(url, opts)); });
+            }
+            return real(url, opts);
+          };
+        }""")
+        mute.click()
+        page.wait_for_function("!!window.releaseRoster")
+        expect(mute).to_be_enabled()
+        mute.click()
+        assert page.evaluate("!streams[0].getAudioTracks()[0].enabled")
+        page.evaluate("releaseRoster()")
         with page.expect_response(lambda r: r.url.endswith("/leave")):
             page.locator("#group-call-leave").click()
         expect(page.locator(".group-call-tile")).to_have_count(0)
