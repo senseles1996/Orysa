@@ -12,7 +12,7 @@ from chat_flow import register, social_app
 from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
 
 
-def check(port, expect_turn=False, *, relay=False):
+def check(port, expect_turn=False, *, relay=False, mode="avatar"):
     base = f"http://127.0.0.1:{port}"
     alice, bob = register(port, "alice_test"), register(port, "bob_test")
     for user, name in [(alice, "bob_test"), (bob, "alice_test")]:
@@ -125,7 +125,7 @@ def check(port, expect_turn=False, *, relay=False):
         assert receiver.evaluate("stalled.length === 2")
         caller.locator(".chat-call").click()
         caller.wait_for_url(base + "/calls/bob_test")
-        caller.locator('[data-call-mode="avatar"]').click()
+        caller.locator(f'[data-call-mode="{mode}"]').click()
         expect(caller.locator("#call-status")).to_contain_text("Дзвонимо")
         receiver.evaluate("window.dispatchEvent(new Event('online'))")
         expect(receiver.locator(".incoming-call a")).to_be_visible(timeout=3500)
@@ -157,7 +157,8 @@ def check(port, expect_turn=False, *, relay=False):
               for (let i = 0; i < 50; i++) {
                 const stats = await peerUnderTest.getStats();
                 for (const s of stats.values()) {
-                  if (s.type === 'inbound-rtp' && s.kind === 'audio' && s.bytesReceived > 0) return true;
+                  if (s.type === 'inbound-rtp' && s.kind === 'audio' && s.bytesReceived > 0 &&
+                      s.totalAudioEnergy > 0) return true;
                 }
                 await new Promise(done => setTimeout(done, 100));
               }
@@ -210,12 +211,16 @@ def check(port, expect_turn=False, *, relay=False):
                           const pc = peerUnderTest;
                           const inbound = async () => Array.from((await pc.getStats()).values())
                             .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
-                            .reduce((sum, s) => sum + s.bytesReceived, 0);
+                            .reduce((sum, s) => ({
+                              bytes: sum.bytes + s.bytesReceived,
+                              energy: sum.energy + s.totalAudioEnergy
+                            }), {bytes: 0, energy: 0});
                           const before = await inbound();
                           for (let i = 0; i < 60; i++) {
                             await new Promise(done => setTimeout(done, 150));
+                            const now = await inbound();
                             if (['connected', 'completed'].includes(pc.iceConnectionState) &&
-                                await inbound() > before) return true;
+                                now.bytes > before.bytes && now.energy > before.energy) return true;
                           }
                           return false;
                         }"""), "No inbound audio after ICE restart"

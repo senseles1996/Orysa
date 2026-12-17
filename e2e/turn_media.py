@@ -78,8 +78,8 @@ log-file=stdout
                     time.sleep(.1)
             else:
                 raise TimeoutError("coturn did not start")
-            direct_pair.check(server.server_port, relay=protocol)
-            print("Direct call and ICE restarts passed using relay pairs", flush=True)
+            direct_pair.check(server.server_port, relay=protocol, mode="audio")
+            print("Two-way voice energy and ICE restarts passed using relay pairs", flush=True)
             group_mesh.check(server.server_port, relay=protocol)
             print("Three-party audio and departure passed using relay pairs", flush=True)
         finally:
