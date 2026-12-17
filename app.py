@@ -1078,6 +1078,12 @@ PARTNER_SCOPES = ("brand:catalog:read", "brand:catalog:write",
                   "brand:analytics:read", "marketplace:read",
                   "webhooks:manage")
 MEDIA_UPLOAD_TTL_HOURS = 1
+# Дзвінки 1-на-1: без відповіді дзвінок живе 60 с (як у полінгах
+# вхідних), прийнятий — щонайбільше 4 год від відповіді. Інакше
+# «зомбі»-accepted (обидві вкладки закриті без «end») назавжди
+# тримає лінію обох учасників зайнятою.
+CALL_RING_TTL_SECONDS = 60
+CALL_ACCEPTED_TTL_HOURS = 4
 
 
 def mission_progress(conn: sqlite3.Connection, user_id: int) -> dict[str, int]:
@@ -3058,7 +3064,8 @@ def erase_media_family(upload_dir: str, image_name: str | None) -> None:
 def cleanup_expired(db_path: str, upload_dir: str) -> dict:
     """Прибирає прострочене: історії (+файли), сесії, токени, сигнали."""
     counts = {"stories": 0, "sessions": 0, "auth_tokens": 0,
-              "signals": 0, "impressions": 0, "quarantine": 0}
+              "signals": 0, "impressions": 0, "quarantine": 0,
+              "calls": 0}
     now = now_iso()
     with connect(db_path) as conn:
         expired = conn.execute(
@@ -3085,6 +3092,20 @@ def cleanup_expired(db_path: str, upload_dir: str) -> dict:
             counts["signals"] = conn.execute(
                 "DELETE FROM webrtc_signals WHERE delivered_at IS NOT NULL"
                 " AND delivered_at < ?", (signal_cutoff,)).rowcount
+            # Дзвінки-зомбі: прийнятий без «end» старший за TTL —
+            # ended. Глобально лише тут, у прибиранні: ringing свідомо
+            # не чіпаємо (його скоуплено закривають полінги отримувача
+            # і _sweep_stale_calls), а для accepted іншого бекстопу
+            # немає — лінія звільняється, навіть якщо жоден з учасників
+            # більше не відкриває застосунок.
+            accepted_cutoff = (datetime.now(timezone.utc)
+                               - timedelta(hours=CALL_ACCEPTED_TTL_HOURS)
+                               ).isoformat(timespec="seconds")
+            counts["calls"] = conn.execute(
+                "UPDATE calls SET status = 'ended', ended_at = ?"
+                " WHERE status = 'accepted'"
+                " AND COALESCE(answered_at, created_at) < ?",
+                (now, accepted_cutoff)).rowcount
             # Ретеншн показів: reco дивиться 7 днів, 30 — із запасом.
             impression_cutoff = (datetime.now(timezone.utc)
                                  - timedelta(days=30)).isoformat(
@@ -18959,6 +18980,30 @@ class SocialHandler(BaseHTTPRequestHandler):
             " OR (follower_id = ? AND following_id = ?)",
             (a, b, b, a)).fetchone()[0] == 2
 
+    def _sweep_stale_calls(self, conn, user_id: int) -> None:
+        """Прострочені дзвінки користувача (викликати в транзакції):
+        ringing без відповіді довше TTL — missed, accepted старший
+        за TTL від відповіді — ended. Без цього «зомбі»-accepted
+        (обидві вкладки закриті без «end», загублений pagehide-beacon)
+        назавжди блокує лінію обом учасникам, а accept через годину
+        воскрешає дзвінок, якого вже ніхто не чекає."""
+        now = datetime.now(timezone.utc)
+        ring_cutoff = (now - timedelta(seconds=CALL_RING_TTL_SECONDS)
+                       ).isoformat(timespec="seconds")
+        accepted_cutoff = (now - timedelta(hours=CALL_ACCEPTED_TTL_HOURS)
+                           ).isoformat(timespec="seconds")
+        stamp = now_iso()
+        conn.execute(
+            "UPDATE calls SET status = 'missed', ended_at = ?"
+            " WHERE callee_id = ? AND status = 'ringing'"
+            " AND created_at < ?", (stamp, user_id, ring_cutoff))
+        conn.execute(
+            "UPDATE calls SET status = 'ended', ended_at = ?"
+            " WHERE (caller_id = ? OR callee_id = ?)"
+            " AND status = 'accepted'"
+            " AND COALESCE(answered_at, created_at) < ?",
+            (stamp, user_id, user_id, accepted_cutoff))
+
     def action_start_call(self) -> None:
         """Дзвінок 1-на-1: лише взаємні підписники, без незнайомців.
 
@@ -19004,6 +19049,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Забагато дзвінків. Зачекайте трохи.",
                                HTTPStatus.TOO_MANY_REQUESTS,
                                [("Retry-After", "600")])
+        # Спершу звільнити лінії від прострочених дзвінків обох сторін,
+        # інакше зомбі-accepted назавжди відповідає «Лінія зайнята».
+        with conn:
+            self._sweep_stale_calls(conn, user["id"])
+            self._sweep_stale_calls(conn, callee["id"])
         busy = conn.execute(
             "SELECT 1 FROM calls WHERE status IN ('ringing', 'accepted')"
             " AND (caller_id IN (?, ?) OR callee_id IN (?, ?)) LIMIT 1",
@@ -19137,6 +19187,14 @@ class SocialHandler(BaseHTTPRequestHandler):
         if call is None:
             conn.close()
             return self._error("Дзвінок не знайдено.", HTTPStatus.NOT_FOUND)
+        # Прострочений дзвінок спершу переходить у missed/ended:
+        # accept старого ringing і сигнали зомбі-accepted відхиляться
+        # наявними перевірками статусу нижче.
+        with conn:
+            self._sweep_stale_calls(conn, user["id"])
+        refreshed = self._call_row(conn, call_id, user["id"])
+        if refreshed is not None:
+            call = refreshed
         other_id = (call["callee_id"] if call["caller_id"] == user["id"]
                     else call["caller_id"])
         if self._block_between(conn, user["id"], other_id):
