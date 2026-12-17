@@ -200,16 +200,17 @@ def test_chat(port):
         page.reload()
         expect(page.locator(".mine .bubble-quote")).to_have_text("Сукня чи худі?")
         original_id = row.get_attribute("id").split("-")[1]
-        def history_with_id(route):
-            response = route.fetch()
-            html = response.text().replace('class="bubble-quote"',
-                f'class="bubble-quote" data-reply-to="{original_id}"')
-            route.fulfill(response=response, body=html)
-        page.route(path, history_with_id, times=1)
-        page.reload()
+        expect(page.locator(".mine .bubble-quote")).to_have_attribute("data-reply-to", original_id)
         page.locator(".mine .bubble-quote a").click()
         expect(row).to_be_focused()
-        # Simulate an additive poll API field. The current server omits it.
+        # A reply from the other participant should resolve via the real poll.
+        assert b.post_json("/messages/lilia_demo", {
+            "body": "Бачу відповідь", "reply_to": int(original_id)})[0] == 201
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        incoming = page.locator(".bubble-row", has_text="Бачу відповідь")
+        incoming.locator(".bubble-quote a").click(timeout=12000)
+        expect(row).to_be_focused()
+        # Also exercise invalid and repeated IDs from a simulated batch.
         last = int(page.locator(".conversation").get_attribute("data-last-id"))
         batch = [
             {"id": last+1, "body": "Повтор"},
@@ -223,7 +224,7 @@ def test_chat(port):
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         page.locator(f"#msg-{last+3} .bubble-quote a").click()
         expect(page.locator(f"#msg-{last+2}")).to_be_focused()
-        expect(page.locator(f"#msg-{last+5} .bubble-quote")).to_have_text("Обираю худі")
+        expect(page.locator(f"#msg-{last+5} .bubble-quote")).to_have_text("Бачу відповідь")
         for offset in (4, 6):
             expect(page.locator(f"#msg-{last+offset} .bubble-quote")).to_have_count(0)
         page.goto(path + "?q=худі")

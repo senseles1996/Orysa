@@ -5,7 +5,7 @@
   "use strict";
   var T = document.documentElement.lang === "uk" ? {
     cover: "Обкладинка", sec: "с", coverMark: "Вибрати кадр", coverShow: "Показати", coverSave: "↓ PNG",
-    coverHint: "Виберіть кадр або введіть час і натисніть «Показати». PNG містить кадр оригіналу. Час зберігається в монтажі, обкладинка в стрічці не змінюється.",
+    coverHint: "Виберіть кадр або введіть час і натисніть «Показати». Збережіть монтаж, щоб змінити обкладинку в стрічці. За економії трафіку залишається стандартна обкладинка. PNG містить кадр оригіналу.",
     coverRange: "Введіть час від нуля до кінця відео з точністю до десятої секунди.",
     coverError: "Не вдалося зберегти кадр.",
     markStart: "Почати тут", markEnd: "Завершити тут", cancel: "Скасувати",
@@ -32,7 +32,7 @@
     playFailed: "Не вдалося відтворити відео для експорту.",
   } : {
     cover: "Cover", sec: "s", coverMark: "Pick frame", coverShow: "Show", coverSave: "↓ PNG",
-    coverHint: "Pick a frame or enter a time and press Show. PNG uses the original frame. Saving the edit stores the time without changing the feed cover.",
+    coverHint: "Pick a frame or enter a time and press Show. Save the edit to change the feed cover. Data Saver keeps the default cover. PNG uses the original frame.",
     coverRange: "Enter a time before the end of the video in tenths of a second.",
     coverError: "Could not save the frame.",
     markStart: "Start here", markEnd: "End here", cancel: "Cancel",

@@ -257,7 +257,8 @@ async function guarded(button, fn) {
   if (!input) return;
   event.preventDefault();
   const button = form.querySelector('button[type="submit"]');
-  const body = (input.value || "").trim();
+  const submitted = input.value;
+  const body = submitted.trim();
   if (!body || form.dataset.busy) return;
   form.dataset.busy = "1";
   if (button) button.setAttribute("aria-disabled", "true");
@@ -265,8 +266,11 @@ async function guarded(button, fn) {
   postJson(form.getAttribute("action"),
            { body, parent_id: parent ? parent.value : "" })
     .then((data) => {
-      input.value = "";
+      // A slow response must not erase a second comment already being typed.
+      if (input.value === submitted) input.value = "";
       const card = form.closest(".post, .card") || document;
+      const count = card.querySelector(":scope > .post-actions [data-comment-count]");
+      if (count && Number.isInteger(data.comment_count)) count.textContent = data.comment_count;
       let list = card.querySelector(".comments");
       if (!list) {
         list = document.createElement("div");
@@ -293,7 +297,8 @@ async function guarded(button, fn) {
       wrap.append(author, meta, text);
       node.appendChild(wrap);
       list.appendChild(node);
-      node.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      node.scrollIntoView({block: "nearest", behavior:
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
     })
     .catch((e) => showToast(e.message, "error"))
     .finally(() => {
@@ -313,7 +318,7 @@ async function guarded(button, fn) {
       const data = await postJson(`/posts/${button.dataset.like}/like`);
       button.classList.toggle("liked", data.liked);
       button.setAttribute("aria-pressed", data.liked ? "true" : "false");
-      if (data.liked) {
+      if (data.liked && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         button.classList.remove("pop");
         void button.offsetWidth; // перезапуск анімації
         button.classList.add("pop");
@@ -567,8 +572,8 @@ document.querySelectorAll("textarea[data-counter]").forEach((area) => {
 const isWebM = file => file.type === "video/webm" || /\.webm$/i.test(file.name);
 function webmNotice() {
   return document.documentElement.lang === "uk"
-    ? "Після завантаження WebM може не відтворитися. Радимо вибрати MP4."
-    : "WebM may not play after upload. We recommend choosing MP4.";
+    ? "Деякі браузери не підтримують WebM. Для ширшої сумісності виберіть MP4."
+    : "Some browsers cannot play WebM. Choose MP4 for wider compatibility.";
 }
 
 /* Local attachments never leave the browser until the post form is submitted. */
@@ -6014,12 +6019,100 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   poll();
 })();
 
+// Decode only visible, custom covers. Never seek the actual player: the
+// chosen frame belongs to the original, not the trimmed playback timeline.
+function bindVideoCover(video) {
+  const at = Number(video.dataset.coverAt);
+  const connection = navigator.connection;
+  if (!(at > 0) || !window.IntersectionObserver || connection?.saveData ||
+      /2g/.test(connection?.effectiveType || "")) return;
+  const source = video.src;
+  let probe, timer, fallback, frame, paint;
+  function release() {
+    clearTimeout(timer);
+    clearTimeout(fallback);
+    cancelAnimationFrame(paint);
+    if (!probe) return;
+    if (frame != null) probe.cancelVideoFrameCallback?.(frame);
+    frame = null;
+    probe.onloadedmetadata = probe.onseeked = probe.onerror = null;
+    probe.removeAttribute("src");
+    probe.load();
+    probe = null;
+  }
+  function finish() {
+    observer.disconnect();
+    video.removeEventListener("play", finish);
+    release();
+  }
+  const observer = new IntersectionObserver(entries => {
+    if (!entries[entries.length - 1].isIntersecting) return release();
+    if (!video.paused || video.played.length) return finish();
+    if (probe) return;
+    const decoder = probe = document.createElement("video");
+    probe.muted = probe.playsInline = true;
+    probe.preload = "metadata";
+    probe.onerror = finish;
+    // A seek can complete before the requested frame is available to canvas.
+    // Listen before seeking, including for a paused video with just one frame.
+    let sought = false, presented = false;
+    const onFrame = (_, metadata) => {
+      if (probe !== decoder) return;
+      frame = null;
+      // The initial frame can still arrive while the seek is in progress.
+      if (decoder.seeking || (metadata.mediaTime === 0 && at > 0.1)) {
+        frame = decoder.requestVideoFrameCallback(onFrame);
+        return;
+      }
+      presented = true;
+      if (sought) capture();
+    };
+    probe.onloadedmetadata = () => {
+      if (!(at < probe.duration)) return finish();
+      frame = decoder.requestVideoFrameCallback?.(onFrame);
+      probe.currentTime = at;
+    };
+    probe.onseeked = () => {
+      sought = true;
+      if (presented) return capture();
+      // Some browsers do not present frames for detached videos.
+      const afterPaint = () => {
+        if (probe !== decoder) return;
+        paint = requestAnimationFrame(() => {
+          if (probe === decoder) paint = requestAnimationFrame(capture);
+        });
+      };
+      if (frame == null) afterPaint();
+      else fallback = setTimeout(afterPaint, 350);
+    };
+    function capture() {
+      if (probe !== decoder) return;
+      try {
+        if (!video.paused || !probe.videoWidth || !probe.videoHeight) return;
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(1, 720 / Math.max(probe.videoWidth, probe.videoHeight));
+        canvas.width = Math.max(1, Math.round(probe.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(probe.videoHeight * scale));
+        canvas.getContext("2d").drawImage(probe, 0, 0, canvas.width, canvas.height);
+        video.poster = canvas.toDataURL("image/jpeg", 0.82);
+      } catch { /* Keep the server poster if canvas decoding is unavailable. */ }
+      finally { finish(); }
+    }
+    timer = setTimeout(finish, 8000);
+    probe.src = source;
+  });
+  video.addEventListener("play", finish);
+  observer.observe(video);
+}
+
 /* Монтаж автора: обрізка й швидкість застосовуються при відтворенні. */
 function bindVideoEdits(root) {
-  root.querySelectorAll("video[data-trim-start], video[data-trim-end], video[data-speed]").forEach((video) => {
+  root.querySelectorAll("video[data-trim-start], video[data-trim-end], video[data-speed], video[data-cover-at]").forEach((video) => {
     // The studio edits the original. Feed playback must not rewind its recorder.
     if (video.dataset.editBound || video.classList.contains("studio-export-source")) return;
     video.dataset.editBound = "1";
+    if (video.dataset.coverAt) bindVideoCover(video);
+    if (!video.dataset.trimStart && !video.dataset.trimEnd && !video.dataset.speed) return;
     const start = parseFloat(video.dataset.trimStart || "0") || 0;
     const end = parseFloat(video.dataset.trimEnd || "0") || 0;
     const speed = parseFloat(video.dataset.speed || "1") || 1;
@@ -8433,7 +8526,7 @@ prepareFeedCards(document);
 
 function bindPostPhotos(root) {
   if (typeof HTMLDialogElement === "undefined" || !HTMLDialogElement.prototype.showModal) return;
-  root.querySelectorAll("article.post > img.post-image").forEach(photo => {
+  root.querySelectorAll("article.post > img.post-image, article.post > .repost-embed > img.post-image").forEach(photo => {
     photo.tabIndex = 0;
     photo.setAttribute("role", "button");
     photo.setAttribute("aria-haspopup", "dialog");
@@ -8445,6 +8538,10 @@ function bindPostPhotos(root) {
     });
     photo.addEventListener("click", event => {
       if (event.defaultPrevented) return; // Long press opened the share menu.
+      // A menu closing above the post may still be scrolling the document.
+      // Stop that movement before opening the viewer and restore after focus.
+      const origin = { left: window.scrollX, top: window.scrollY, behavior: "instant" };
+      window.scrollTo(origin);
       const viewer = document.createElement("dialog");
       viewer.className = "post-viewer";
       viewer.setAttribute("aria-label", T.photoPreview);
@@ -8460,7 +8557,10 @@ function bindPostPhotos(root) {
       document.body.append(viewer);
       viewer.addEventListener("close", () => {
         viewer.remove();
-        if (photo.isConnected) photo.focus({preventScroll: true});
+        if (photo.isConnected) {
+          photo.focus({preventScroll: true});
+          window.scrollTo(origin);
+        }
       });
       viewer.showModal();
       const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -8515,16 +8615,46 @@ function bindPostPhotos(root) {
 }
 bindPostPhotos(document);
 
-// Guest landing page. Keep the feed title beside the posts, after discovery rails.
-(function () {
-  const hero = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
-  if (!hero) return;
-  const heading = hero.parentElement.querySelector(":scope > h2");
-  const firstPost = hero.parentElement.querySelector(":scope > article.post");
-  if (heading?.matches("h2")) {
-    if (firstPost) firstPost.before(heading);
-    else if (hero.parentElement.querySelector(":scope > .empty-state")) heading.hidden = true;
+// The hero submits a native GET. Keep other sign-up links in sync, including
+// after restoring a selected radio from the browser's back/forward cache.
+(() => {
+  const form = document.querySelector("form.hero[action='/register']");
+  if (!form) return;
+  const links = document.querySelectorAll('.topbar a[href="/register"], .bottom-nav a[href="/register"]');
+  function syncLook() {
+    const selected = form.querySelector('input[name="starter_look"]:checked');
+    if (!selected) return;
+    for (const link of links) link.search = new URLSearchParams({starter_look:selected.value});
   }
+  // Swiping the large portrait follows the same native choice as a tap.
+  // Leave vertical scrolling, pinch zoom and browser edge gestures alone.
+  const choices = [...form.querySelectorAll('input[name="starter_look"]')];
+  let swipe;
+  form.addEventListener("pointerdown", event => {
+    swipe = null;
+    if (event.pointerType === "mouse" || !event.isPrimary || choices.length < 2 ||
+        event.target.closest("a, button, input, label") ||
+        event.clientX < 24 || event.clientX > innerWidth - 24) return;
+    const portrait = form.querySelector("input:checked ~ .hero-poster")?.getBoundingClientRect();
+    if (!portrait || event.clientX < portrait.left || event.clientX > portrait.right ||
+        event.clientY < portrait.top || event.clientY > portrait.bottom) return;
+    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    form.setPointerCapture(event.pointerId);
+  });
+  form.addEventListener("pointercancel", () => { swipe = null; });
+  form.addEventListener("lostpointercapture", () => { swipe = null; });
+  form.addEventListener("pointerup", event => {
+    if (!swipe || swipe.id !== event.pointerId) return;
+    const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+    const step = (dx < 0) === (getComputedStyle(form).direction === "ltr") ? 1 : -1;
+    const index = choices.findIndex(option => option.checked);
+    choices[(index + step + choices.length) % choices.length].click();
+  });
+  form.addEventListener("change", syncLook);
+  window.addEventListener("pageshow", syncLook);
+  syncLook();
 })();
 
 // A guest arriving from the marketplace goes through /tryon → /login.
