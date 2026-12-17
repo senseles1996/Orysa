@@ -94,6 +94,7 @@ const medianBox = (data, w, h, x0, x1, y0, y1) => {
   for (let y = ya; y < yb; y += 2) {
     for (let x = xa; x < xb; x += 2) {
       const i = (y * w + x) * 4;
+      if (data[i + 3] === 0) continue;
       rs.push(data[i]); gs.push(data[i + 1]); bs.push(data[i + 2]);
     }
   }
@@ -180,9 +181,24 @@ const portraitFrame = (box, w, h) => {
 
 /* Повна оцінка з пікселів. palettes: {skin_tone:[hex], hair_color:[hex]}.
  * Повертає лише параметри образу — жодних біометричних даних. */
-const estimateFromPixels = (data, w, h, palettes, landmarks) => {
+const appearance = (data, w, h, palettes, aligned = false) => {
   const skin = medianBox(data, w, h, 0.42, 0.58, 0.38, 0.55);
-  const hair = medianBox(data, w, h, 0.38, 0.62, 0.04, 0.22);
+  let hair = medianBox(data, w, h, 0.38, 0.62, 0.04, 0.22);
+  if (aligned) {
+    // Walk upward from the forehead. Stop at the first contrasting band
+    // before a larger patch of background can dominate the sample.
+    let previous = medianBox(data, w, h, .42, .58, .26, .31);
+    for (let i = 22; i >= 4; i -= 3) {
+      const top = i / 100;
+      if (!data[(Math.floor(h * top) * w + Math.floor(w / 2)) * 4 + 3]) break;
+      const band = medianBox(data, w, h, .42, .58, top, top + .04);
+      if (Math.hypot(...band.map((v, k) => v - previous[k])) > 80) {
+        hair = band;
+        break;
+      }
+      previous = band;
+    }
+  }
   const sideL = medianBox(data, w, h, 0.24, 0.36, 0.55, 0.80);
   const sideR = medianBox(data, w, h, 0.64, 0.76, 0.55, 0.80);
   const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
@@ -193,13 +209,19 @@ const estimateFromPixels = (data, w, h, palettes, landmarks) => {
   if (hairLum > 215) hairStyle = "bald";
   else if (sideClose === 2) hairStyle = "long";
   else if (sideClose === 1) hairStyle = "ponytail";
-  const measured = proportionsFromLandmarks(landmarks, w, h);
-  const props = measured ||
-    proportionsFromSkin(data, w, h, skin);
   return {
+    skin,
     skin_tone: nearestPalette(skin, palettes.skin_tone),
     hair_color: nearestPalette(hair, palettes.hair_color),
     hair_style: hairStyle,
+  };
+};
+const estimateFromPixels = (data, w, h, palettes, landmarks) => {
+  const {skin, ...colors} = appearance(data, w, h, palettes);
+  const measured = proportionsFromLandmarks(landmarks, w, h);
+  const props = measured || proportionsFromSkin(data, w, h, skin);
+  return {
+    ...colors,
     face_width: props.face_width,
     face_length: props.face_length,
     jaw_width: props.jaw_width,
@@ -223,7 +245,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope)
-  self.faceMath = {proportionsFromLandmarks, estimateFromPixels};
+  self.faceMath = {proportionsFromLandmarks, appearance};
 
 /* ---------- Браузерна частина: екран /photo3d ---------- */
 if (typeof document !== "undefined") {

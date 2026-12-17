@@ -1,4 +1,4 @@
-(count=1, width=1) => {
+(count=1, width=1, hair='#342420') => {
   const c = document.createElement('canvas');
   c.width=512; c.height=512;
   const g = c.getContext('2d');
@@ -16,7 +16,7 @@
     g.scale(width,1);
     oval(0,265,200,85,'#363150');
     g.fillStyle='#be8465';g.fillRect(-50,86,100,116);
-    oval(0,-58,137,167,'#342420');
+    oval(0,-58,137,167,hair);
     for(const sign of [-1,1]) oval(sign*119,0,17,37,'#ce8b71');
     let t=g.createRadialGradient(-22,-42,28,0,0,162);
     t.addColorStop(0,'#ffe3bf'); t.addColorStop(.75,'#e8ac85');t.addColorStop(1,'#a76651');

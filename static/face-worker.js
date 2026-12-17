@@ -63,21 +63,29 @@ init().catch(() => self.postMessage({state:"unavailable"}));
 function measure(points, bitmap, palettes) {
   const {width:w, height:h} = bitmap;
   const x = i => points[i].x * w, y = i => points[i].y * h;
-  const cx = (x(234) + x(454)) / 2, cy = (y(10) + y(152)) / 2;
-  const width = Math.abs(x(454) - x(234)), height = y(152) - y(10);
-  if (width < 60 || height < 75 || Math.abs(x(1) - cx) > width * .19 ||
-      Math.abs(y(33) - y(263)) > width * .19 ||
-      Math.abs(y(1) - cy) > height * .23 ||
-      Math.abs(points[234].z - points[454].z) * w > width * .42)
+  // Evaluate pitch and yaw in the face's coordinate frame. Roll alone
+  // should not move the nose relative to the cheeks or shift the hair sample.
+  const angle = Math.atan2(y(263) - y(33), x(263) - x(33));
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const u = i => x(i) * cos + y(i) * sin;
+  const v = i => y(i) * cos - x(i) * sin;
+  const cx = (u(234) + u(454)) / 2, cy = (v(10) + v(152)) / 2;
+  const width = u(454) - u(234), height = v(152) - v(10);
+  if (Math.abs(angle) > Math.PI / 6 || width < 60 || height < 75 ||
+      Math.abs(u(1) - cx) > width * .19 || Math.abs(v(1) - cy) > height * .23 ||
+      Math.abs(points[234].z - points[454].z) * w > width * .42 ||
+      [10,152,234,454,172,397].some(i => x(i)<0 || x(i)>=w || y(i)<0 || y(i)>=h))
     return {state:"quality"};
-  const dx = Math.min(width, cx, w - cx);
-  const dy = Math.min(height * 1.08, cy, h - cy);
-  if (dx < width / 2 || dy < height / 2) return {state:"quality"};
   const canvas = new OffscreenCanvas(128, 128);
   let pixels;
   try {
     const ctx = canvas.getContext("2d", {willReadFrequently:true});
-    ctx.drawImage(bitmap, cx-dx, cy-dy, dx*2, dy*2, 0,0,128,128);
+    // Keep scale relative to the head, independent of the frame edges.
+    ctx.translate(64, 64);
+    ctx.scale(64 / width, 64 / (height * 1.08));
+    ctx.translate(-cx, -cy);
+    ctx.rotate(-angle);
+    ctx.drawImage(bitmap, 0, 0);
     pixels = ctx.getImageData(0,0,128,128).data;
     let light = 0;
     for (let row = 48; row < 80; row++) for (let col = 48; col < 80; col++) {
@@ -87,9 +95,9 @@ function measure(points, bitmap, palettes) {
     if (light / 1024 < 24 || light / 1024 > 245) return {state:"quality"};
     const shape = self.faceMath.proportionsFromLandmarks(points, w, h);
     if (!shape) return {state:"quality"};
-    const colors = self.faceMath.estimateFromPixels(pixels, 128, 128, palettes);
+    const {skin_tone, hair_color, hair_style} = self.faceMath.appearance(pixels, 128, 128, palettes, true);
     const {face_width, face_length, jaw_width, cheek_full} = shape;
-    return {state:"single", estimate:{...colors, face_width, face_length, jaw_width,
+    return {state:"single", estimate:{skin_tone, hair_color, hair_style, face_width, face_length, jaw_width,
       cheek_full, face_found:true, source:"mediapipe-on-device"}};
   } finally {
     pixels?.fill(0);
