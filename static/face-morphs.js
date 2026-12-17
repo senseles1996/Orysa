@@ -1,106 +1,137 @@
-/* Морфи голови CC0-аватара за параметрами образу (фото→3D, №54).
- *
- * Замість грубого масштабу кістки head деформуємо вершини за смугами
- * висоти bind-пози (тіло MakeHuman: зріст ~1.6, очі ~1.49, зуби
- * 1.40–1.45, підборіддя ~1.36):
- *  - face_width  — ширина на рівні вилиць/очей,
- *  - jaw_width   — ширина на рівні щелепи/підборіддя,
- *  - face_length — довжина обличчя від підборіддя вгору.
- * Ваги смуг гладкі (smoothstep), шия й плечі не рухаються, волосся й
- * аксесуари деформуються разом із головою. Оригінальні позиції
- * зберігаються в geometry.userData, тож повторні виклики ідемпотентні
- * й оборотні (параметри 1/1/1 повертають вихідну голову).
- * Жодних біометричних даних: лише три числа 0.85–1.15 з конфігу образу.
- */
+/* Deform the two CC0 MakeHuman meshes in bind space, before skinning.
+ * Coordinates in metres, measured on the shipped GLBs. No image or landmark
+ * frame is needed. The five editor settings keep their existing ranges. */
 "use strict";
 
 const clampMorph = (v) => Math.min(1.15, Math.max(0.85, Number(v) || 1));
-/* Статура (people-body P0): вужчий кламп 0.9–1.1 — межі, у яких
-   одяг ще сідає на тіло. */
 const clampBuild = (v) => Math.min(1.1, Math.max(0.9, Number(v) || 1));
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-/* Смуга [lo,hi] із мʼякими краями edge. */
 const band = (y, lo, hi, edge) =>
   smooth(lo - edge, lo + edge, y) * (1 - smooth(hi - edge, hi + edge, y));
 
-/* Чиста деформація масиву позицій (x,y,z)*. Повертає новий Float32Array. */
-const deformHeadPositions = (orig, params) => {
-  const fw = clampMorph(params.face_width);
-  const fl = clampMorph(params.face_length);
-  const jaw = clampMorph(params.jaw_width);
-  const cheek = clampMorph(params.cheek_full);
-  const build = clampBuild(params.build);
+const faceFrames = {
+  female: { chin: 1.39078, eyes: 1.49221, front: .12373 },
+  male:   { chin: 1.49508, eyes: 1.61144, front: .13908 },
+};
+
+/* The neutral body already includes its shape. Hair and garments instead
+ * share a neutral mesh with relative gender targets, added by Three at draw
+ * time. Evaluate the mask at the fitted vertex, add ONLY the extra delta. */
+const deformHeadPositions = (orig, params, part = "Skin", fit = null) => {
+  const fw = clampMorph(params.face_width) - 1;
+  const fl = clampMorph(params.face_length) - 1;
+  const jaw = clampMorph(params.jaw_width) - 1;
+  const cheek = clampMorph(params.cheek_full) - 1;
+  const build = clampBuild(params.build) - 1;
   const out = new Float32Array(orig);
-  if (fw === 1 && fl === 1 && jaw === 1 && cheek === 1 && build === 1) return out;
+  if (!(fw || fl || jaw || cheek || build)) return out;
+  const frame = params.body === "male" ? faceFrames.male : faceFrames.female;
+  const height = frame.eyes - frame.chin;
+  const head = !/^cloth|^shoe/i.test(part);
+  const skin = /^skin$/i.test(part);
+  const jawPart = skin || /^(teeth|tongue|hair)/i.test(part);
+  const headChanged = head && (fw || fl || (jawPart && jaw) || (skin && cheek));
+  const delta = fit?.array;
+  const weight = fit?.weight || 0;
   for (let i = 0; i < orig.length; i += 3) {
-    const x = orig[i], y = orig[i + 1], z = orig[i + 2];
-    /* Статура: масштаб x/z лише смуги торса (0.82–1.24, мʼякі краї),
-       зріст (y) незмінний, шия й голова (y ≥ 1.28) не масштабуються. */
-    if (build !== 1 && y > 0.76 && y < 1.30) {
-      const torsoW = band(y, 0.82, 1.24, 0.05);
-      if (torsoW > 0) {
-        out[i] = x * (1 + (build - 1) * torsoW);
-        out[i + 2] = z * (1 + (build - 1) * torsoW * 0.8);
-      }
+    const x = orig[i] + (delta ? delta[i] * weight : 0);
+    const y = orig[i + 1] + (delta ? delta[i + 1] * weight : 0);
+    const z = orig[i + 2] + (delta ? delta[i + 2] * weight : 0);
+    if (build && y > .76 && y < 1.30) {
+      const torso = build * band(y, .82, 1.24, .05);
+      out[i] += x * torso;
+      out[i + 2] += z * torso * .8;
     }
-    if (y < 1.28) continue;               // шия й нижче — без морфів голови
-    const cheekW = band(y, 1.44, 1.62, 0.05);
-    const jawW = band(y, 1.30, 1.46, 0.045);
-    const headW = smooth(1.30, 1.40, y);  // загальна вага голови
-    const xScale = 1 + (fw - 1) * cheekW + (jaw - 1) * jawW * 0.9;
-    out[i] = x * xScale;
-    /* Довжина: розтяг від підборіддя (1.36) вгору, маківка рухається
-       найсильніше, очі — помірно, підборіддя стоїть. */
-    out[i + 1] = y + (y - 1.36) * (fl - 1) * headW;
-    /* Глибина черепа трохи слідує за шириною вилиць. */
-    out[i + 2] = 0.06 + (z - 0.06) * (1 + (fw - 1) * cheekW * 0.5);
-    /* Повнота щік: власна смуга 1.40–1.56 — щоки рухаються вперед
-       (+z) і трохи вшир, не чіпаючи щелепу й очі. */
-    const cheekFullW = band(y, 1.40, 1.56, 0.05);
-    out[i] = out[i] * (1 + (cheek - 1) * cheekFullW * 0.4);
-    out[i + 2] += (cheek - 1) * cheekFullW * 0.035;
+    if (!headChanged || y <= frame.chin - .30 * height || Math.abs(x) >= .12) continue;
+
+    // 0 at the chin, 1 at the eyes. Taper before the neck and shoulders.
+    const h = (y - frame.chin) / height;
+    const side = Math.abs(x);
+    const mask = smooth(-.30, .12, h) * (1 - smooth(.088, .12, side)) *
+      smooth(-.15, .05, h + .15 * smooth(-.065, -.032, z - frame.front));
+    const anterior = z - frame.front;
+    const jawW = jawPart ? mask * (1 - smooth(.28, .84, h)) *
+      smooth(-.112, -.062, anterior) * smooth(.009, .035, side) : 0;
+    const widthW = mask * smooth(.24, .88, h) * (1 - smooth(1.73, 2.32, h));
+    // The cheek bulge is confined to the front of each cheek. Exclude the
+    // lips, nose bridge, orbit, eye meshes, hair and back of the skull.
+    const cheekFullW = skin ? mask * smooth(.22, .55, h) * (1 - smooth(.70, .959, h)) *
+      smooth(.013, .033, side) * (1 - smooth(.057, .081, side)) *
+      smooth(-.064, -.015, anterior) * (1 - smooth(.77, .91, h) * (1 - smooth(.038, .05, side))) : 0;
+    out[i] += x * (fw * widthW + .90 * jaw * jawW + .40 * cheek * cheekFullW);
+    out[i + 1] += (y - frame.chin + .016) * fl * mask;
+    out[i + 2] += (anterior + .064) * fw * widthW * .50 + cheek * cheekFullW * .035;
   }
   return out;
 };
 
-/* Лише статура: ті самі смуги торса, обличчя нейтральне. */
-const deformBodyPositions = (orig, params) =>
-  deformHeadPositions(orig, { face_width: 1, face_length: 1,
-    jaw_width: 1, cheek_full: 1, build: params && params.build });
+const deformBodyPositions = (orig, params) => deformHeadPositions(orig, { build: params?.build });
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { deformHeadPositions, deformBodyPositions,
-                     clampMorph, clampBuild };
+  module.exports = { deformHeadPositions, deformBodyPositions, clampMorph, clampBuild };
 }
 
 if (typeof window !== "undefined") {
+  const originalMesh = new WeakMap();
   window.OrysaApplyFaceShape = (viewer, cfg) => {
-    if (!viewer || !viewer.group || !cfg) return;
-    const key = [cfg.face_width, cfg.face_length, cfg.jaw_width, cfg.cheek_full]
-      .map((v) => clampMorph(v).toFixed(3)).join("/") +
-      "/" + clampBuild(cfg.build).toFixed(3);
+    if (!viewer?.group || !cfg) return;
+    const values = [cfg.face_width, cfg.face_length, cfg.jaw_width, cfg.cheek_full].map(clampMorph);
+    const build = clampBuild(cfg.build);
+    const neutral = values.every(value => value === 1) && build === 1;
+    const shapeKey = [cfg.body, ...values, build].join("/");
     viewer.group.traverse((o) => {
       const geo = o.geometry;
-      if (!geo || !geo.attributes || !geo.attributes.position) return;
-      const pos = geo.attributes.position;
-      if (!geo.userData.orysaOrig) {
-        /* Меші, що перетинають голову або торс: верх вище пояса
-           (тіло, волосся, аксесуари й одяг торса — щоб статура
-           масштабувала й тканину; ноги/взуття нижче смуги морфів
-           не рухаються, але їхні меші зі стегнами теж підходять). */
+      const pos = geo?.attributes?.position;
+      if (!pos) return;
+      let base = originalMesh.get(geo);
+      if (neutral && !base) return;  // Preserve artist normals on untouched meshes.
+      if (base?.skip) return;
+      if (!base) {
         geo.computeBoundingBox();
-        const bb = geo.boundingBox;
-        if (!bb || bb.max.y < 0.75) { geo.userData.orysaSkip = true; return; }
-        geo.userData.orysaOrig = new Float32Array(pos.array);
+        if (!geo.boundingBox || geo.boundingBox.max.y < .75) {
+          originalMesh.set(geo, {skip:true});
+          return;
+        }
+        base = {xyz:pos.array.slice(), normals:geo.attributes.normal?.array.slice()};
+        originalMesh.set(geo, base);
       }
-      if (geo.userData.orysaSkip || geo.userData.orysaKey === key) return;
-      geo.userData.orysaKey = key;
-      pos.array.set(deformHeadPositions(geo.userData.orysaOrig, cfg));
+      const target = cfg.body === "male" ? "gender_male" : "gender_female";
+      const index = o.morphTargetDictionary?.[target];
+      const weight = o.morphTargetInfluences?.[index] || 0;
+      const array = geo.morphTargetsRelative && geo.morphAttributes?.position?.[index]?.array;
+      const fit = weight && array?.length === base.xyz.length ? {array, weight} : null;
+      const part = o.material?.name || "Skin";
+      const key = [shapeKey, part, fit?.weight || 0].join("/");
+      if (base.key === key) return;
+      const next = neutral ? base.xyz : deformHeadPositions(base.xyz, cfg, part, fit);
+      let dirty = false, altered = false;
+      for (let i = 0; i < next.length; ++i) {
+        if (pos.array[i] !== next[i]) dirty = true;
+        if (base.xyz[i] !== next[i]) altered = true;
+        if (dirty && altered) break;
+      }
+      base.key = key;
+      if (!dirty) return;
+      pos.array.set(next);
       pos.needsUpdate = true;
-      geo.computeVertexNormals();
+      if (altered || !base.normals) geo.computeVertexNormals();
+      if (base.normals) {
+        // Do not replace the original shading outside the edited area.
+        const normal = geo.attributes.normal;
+        if (!altered) normal.array.set(base.normals);
+        else for (let i = 0; i < next.length; i += 3) {
+          if (next[i] === base.xyz[i] && next[i+1] === base.xyz[i+1] && next[i+2] === base.xyz[i+2]) {
+            normal.array[i] = base.normals[i];
+            normal.array[i+1] = base.normals[i+1];
+            normal.array[i+2] = base.normals[i+2];
+          }
+        }
+        normal.needsUpdate = true;
+      }
+      geo.computeBoundingBox();
       geo.computeBoundingSphere();
     });
     viewer.syncHeadwear?.();

@@ -12100,7 +12100,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               Скинути форму обличчя до звичайної</button>
           </form>
         </section>
-        <script src="/static/face-morphs.js" defer></script>
+        <script src="/static/face-morphs.js?v={static_version()}" defer></script>
         <script src="/static/photo3d.js" defer></script>"""
         self._send_html(self._page("Образ із фото", content, viewer))
 

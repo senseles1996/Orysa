@@ -1406,7 +1406,7 @@ async function renderPosterDataUrl(cfg, framing) {
 }
 // Версія кешу постерів: піднімати, коли якість рендера аватара
 // змінюється, інакше люди вічно бачать старий постер.
-const POSTER_CACHE = "orysa-poster-v3:";
+const POSTER_CACHE = "orysa-poster-v4:";
 const posterCacheGet = (sig) => {
   try { return localStorage.getItem(POSTER_CACHE + sig); }
   catch (e) { return null; }
