@@ -83,6 +83,16 @@ def check(port):
         expect(status).to_contain_text("не підтверджено")
         expect(page.locator(".mine p")).to_have_text("Текст для друзів")
         expect(field).to_have_value("Текст для друзів")
+        # Editing then restoring the same text must not silently permit a
+        # duplicate after the server committed but the response was lost.
+        field.fill("Текст для друзів!")
+        expect(status).to_be_empty()
+        field.fill("Текст для друзів")
+        expect(status).to_contain_text("не підтверджено")
+        field.press("Enter")
+        expect(confirm).to_be_visible()
+        confirm.locator(".btn-secondary").click()
+        assert len(sent) == 1
         page.reload()
         expect(status).to_contain_text("не підтверджено")
         expect(page.locator(".mine p")).to_have_text("Текст для друзів")
