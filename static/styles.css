@@ -818,6 +818,13 @@ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){display:flex;
 #call-remote { width: 100%; min-height: 180px; }
 #call-local { width: 120px; }
 .call-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.call-card .call-return-chat {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; color: var(--link); font-weight: 600;
+}
+.call-card .call-return-chat::before { content: "←"; }
+.call-card .call-return-chat:focus-visible { outline: 2px solid var(--focus); }
+.call-card:is([data-busy], [data-incoming]) .call-return-chat,
 .call-card:not([data-local-video]) #call-local,
 .call-card:not([data-remote-video]) #call-remote,
 .call-card[data-remote-video] .call-stage canvas,

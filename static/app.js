@@ -6872,6 +6872,19 @@ window.orysaCallPeer = function (turn) {
   return new RTCPeerConnection({iceServers: [stun]});
 };
 
+// Incoming calls may start on any page. Always return to this participant's
+// conversation, leaving its per-account session draft to the chat editor.
+(() => {
+  const card = document.querySelector(".call-card[data-call-target]");
+  const target = card?.dataset.callTarget;
+  if (!target || !/^[A-Za-z0-9_]{3,30}$/.test(target)) return;
+  const link = document.createElement("a");
+  link.className = "call-return-chat";
+  link.href = "/messages/" + target;
+  link.textContent = document.documentElement.lang === "uk" ? "До чату" : "Open chat";
+  card.querySelector("#call-status")?.after(link);
+})();
+
 // History contains separate lists for active rooms and personal calls.
 // Keep the original links and let the call page enforce mutual follows.
 (function () {
