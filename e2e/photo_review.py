@@ -359,12 +359,54 @@ def check_photo(port):
         expect(form).to_be_hidden()
         upload.set_input_files(photo)
         expect(form).to_be_visible()
-        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/photo3d")) as saved:
+        # Future changes to the editor must not silently expand the POST.
+        form.evaluate("""f => {
+          for (const name of ["landmarks", "exif", "face_width"]) {
+            const field = document.createElement("input");
+            field.type = "hidden";
+            field.name = name;
+            field.value = "unexpected";
+            f.append(field);
+          }
+          const file = document.createElement("input");
+          file.type = "file";
+          file.name = "photo";
+          f.append(file);
+          f.requestSubmit();
+          f.querySelector("[type=submit]").click();
+        }""")
+        expect(form).to_be_visible()
+        assert not posts
+        slider = page.locator("#photo3d-face-width")
+        slider.fill("1.115")
+        page.context.set_offline(True)
+        try:
             submit.click()
+            expect(status).to_contain_text("Немає зв’язку")
+            expect(slider).to_have_value("1.115")
+            assert not posts
+        finally:
+            page.context.set_offline(False)
+        expect(status).to_contain_text("Зв’язок відновлено")
+        expect(slider).to_have_value("1.115")
+        assert not posts
+        page.evaluate("""() => {
+          const send = HTMLFormElement.prototype.submit;
+          HTMLFormElement.prototype.submit = function() {
+            if (!document.querySelector('#photo3d-confirm [type=submit]').disabled) {
+              throw Error("Confirmation must lock before navigation");
+            }
+            return send.call(this);
+          };
+        }""")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/photo3d")) as saved:
+            submit.press("Enter")
         assert saved.value.status == 200
         expect(page.locator("h1")).to_contain_text("Образ оновлено")
         assert len(posts) == 1
         data = parse_qs(posts[0].post_data)
+        assert data["face_width"] == ["1.115"]
+        assert "unexpected" not in posts[0].post_data
         assert data["consent"] == data["own_photo"] == ["1"]
         assert set(data) == {"csrf_token", "consent", "own_photo", "source", "skin_tone",
                              "hair_color", "hair_style", "face_width", "face_length",

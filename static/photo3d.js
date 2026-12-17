@@ -263,6 +263,8 @@ if (typeof document !== "undefined") {
       discard: "Відкинути зміни", previewError: "Не вдалося показати 3D. Параметри можна змінити вручну.",
       consent: "Спершу дайте згоду й підтвердьте, що фото ваше.",
       choose: "Вибрати фото", replace: "Змінити фото", cancel: "Скасувати аналіз",
+      offline: "Немає зв’язку. Залиште вкладку відкритою й підтвердьте образ після підключення.",
+      online: "Зв’язок відновлено. Перевірте й підтвердьте образ.",
       interrupted: "Аналіз зупинено у фоні. Виберіть фото ще раз.",
       cancelled: "Аналіз скасовано. Можна вибрати інше фото.",
       analyzing: "Аналізуємо на вашому пристрої…",
@@ -279,6 +281,8 @@ if (typeof document !== "undefined") {
       discard: "Discard changes", previewError: "3D unavailable. You can adjust the settings manually.",
       consent: "First give consent and confirm the photo is yours.",
       choose: "Choose photo", replace: "Change photo", cancel: "Cancel analysis",
+      offline: "Offline. Keep this tab open and confirm your look after reconnecting.",
+      online: "Back online. Review and confirm your look.",
       interrupted: "Analysis stopped in the background. Choose the photo again.",
       cancelled: "Analysis cancelled. Choose another photo.",
       analyzing: "Analyzing on your device…",
@@ -292,6 +296,9 @@ if (typeof document !== "undefined") {
     let request = 0, revision = 0, original = false, scheduled = 0;
     let releasePhoto;
     const form = $("photo3d-confirm");
+    let confirmationTimer;
+    const confirmButton = form.querySelector('[type="submit"]');
+    const csrf = form.querySelector('input[name="csrf_token"]');
     const fileInput = $("photo3d-file");
     const choose = document.createElement("button");
     choose.className = "btn btn-primary photo-choose";
@@ -380,9 +387,12 @@ if (typeof document !== "undefined") {
       build: parseFloat($("photo3d-build").value),
     });
 
+    function updateConfirmation() {
+      confirmButton.disabled = !!confirmationTimer || original || !estimate || !allowed();
+    }
     const applyToPreview = async () => {
       compare.textContent = original ? T.edit : T.compare;
-      form.querySelector('[type="submit"]').disabled = original || !estimate || !allowed();
+      updateConfirmation();
       if (!viewer) return;
       const id = ++revision;
       const cfg = original || !estimate ? baseConfig : { ...baseConfig, ...currentParams() };
@@ -547,6 +557,8 @@ if (typeof document !== "undefined") {
 
     let abortDetection;
     const resetReview = () => {
+      clearTimeout(confirmationTimer);
+      confirmationTimer = null;
       abortDetection?.();
       abortDetection = null;
       cancel.hidden = true;
@@ -593,13 +605,46 @@ if (typeof document !== "undefined") {
       choose.focus();
     });
     for (const input of consent) input.addEventListener("change", resetReview);
-    form.addEventListener("submit", event => {
-      if (!allowed() || !estimate || original) {
-        event.preventDefault();
+    // Never serialize the editor itself. New controls, duplicate names and
+    // file inputs must not expand the payload sent by a confirmation.
+    form.addEventListener("submit", event => event.preventDefault());
+    window.addEventListener("online", () => {
+      if (estimate && status.textContent === T.offline) status.textContent = T.online;
+    });
+    confirmButton.addEventListener("click", event => {
+      event.preventDefault();
+      if (!event.isTrusted || confirmationTimer || !allowed() || !estimate || original ||
+          document.hidden || form.hidden || !form.reportValidity()) return;
+      if (navigator.onLine === false) {
+        status.textContent = T.offline;
+        status.scrollIntoView({block:"nearest"});
         return;
       }
-      form.elements.consent.value = "1";
-      form.elements.own_photo.value = "1";
+      const payload = {
+        csrf_token:csrf.value, consent:"1", own_photo:"1",
+        source:estimate.source, ...currentParams()
+      };
+      const submission = document.createElement("form");
+      submission.method = "post";
+      submission.action = "/photo3d";
+      submission.hidden = true;
+      for (const [name, value] of Object.entries(payload)) {
+        const field = document.createElement("input");
+        field.type = "hidden";
+        field.name = name;
+        field.value = String(value);
+        submission.append(field);
+      }
+      document.body.append(submission);
+      // Ignore a second tap while the native navigation starts. Restore the
+      // button if the browser cancels navigation and keeps this page alive.
+      confirmationTimer = setTimeout(() => {
+        confirmationTimer = null;
+        updateConfirmation();
+      }, 2000);
+      updateConfirmation();
+      try { submission.submit(); }
+      finally { submission.remove(); }
     });
     // A phone can freeze the tab without pagehide. Release only in-flight
     // image data. Completed edits have no source pixels and remain editable.
