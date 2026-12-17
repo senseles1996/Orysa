@@ -18,7 +18,7 @@
   cameraBtn.className = "btn btn-secondary";
   cameraBtn.hidden = true;
   muteBtn.after(cameraBtn);
-  var mutePending = false, localMute = false, moderatorMute = false, cameraPaused = false;
+  var muteRequest = null, localMute = false, moderatorMute = false, cameraPaused = false;
   var leaveBtn = document.getElementById("group-call-leave");
   var endBtn = document.getElementById("group-call-end");
   var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
@@ -423,7 +423,7 @@
     stream.getAudioTracks().forEach(function (track) { track.enabled = !off; });
     showMediaState();
     muteBtn.dataset.paused = String(off);
-    muteBtn.disabled = moderatorMute || mutePending || !!restoring.audio;
+    muteBtn.disabled = moderatorMute || !!muteRequest || !!restoring.audio;
     muteBtn.textContent = moderatorMute ? T.moderated :
       restoring.audio ? (uk ? "Підключення…" : "Connecting…") :
       lost("audio") ? (uk ? "Підключити мікрофон" : "Reconnect microphone") :
@@ -733,6 +733,7 @@
     var next = event.type === "orysa:reachable" || navigator.onLine;
     if (next === reachable) return;
     reachable = next;
+    if (!reachable && muteRequest) muteRequest.abort();
     // Invalidate only pending permission prompts. A late stream will be
     // stopped by the generation check, even if connectivity has returned.
     if (!reachable && joining && !stream) {
@@ -760,7 +761,8 @@
     restoring = {};
     muteBtn.disabled = false;
     cameraBtn.hidden = true;
-    mutePending = localMute = moderatorMute = cameraPaused = false;
+    if (muteRequest) muteRequest.abort();
+    localMute = moderatorMute = cameraPaused = false;
     Object.keys(tiles).forEach(removeTile);
     if (stateTimer) clearTimeout(stateTimer);
     if (signalTimer) clearTimeout(signalTimer);
@@ -855,36 +857,51 @@
   });
   muteBtn.addEventListener("click", function () {
     if (!joined || muteBtn.disabled || moderatorMute) return;
-    var current = generation;
     if (lost("audio")) return reconnect("audio");
     var target = !localMute;
     var path = "/group-calls/" + roomId;
-    mutePending = muteBtn.disabled = true;
     localMute = true;
+    if (!reachable) {
+      syncMic();
+      say(T.localOnly);
+      return;
+    }
+    var request = muteRequest = new AbortController();
+    var timer = setTimeout(function () { request.abort(); }, 8000);
+    function finish() {
+      clearTimeout(timer);
+      if (muteRequest !== request) return;
+      muteRequest = null;
+      if (joined && stream) syncMic();
+    }
+    request.signal.addEventListener("abort", function () {
+      finish();
+      if (joined) say(T.localOnly);
+    }, {once:true});
     syncMic();
-    // The server endpoint toggles. Read its state before unmuting in case
-    // a previous request never arrived or a moderator changed the room.
-    var change = target ? api(path + "/mute", {}) : getJson(path).then(function (state) {
-      if (current !== generation) return;
+    // Never replay a toggle after network loss. Read the room again on
+    // the next explicit unmute, even if a late response reports success.
+    function toggle() {
+      return api(path + "/mute", {}, request.signal);
+    }
+    var change = target ? toggle() : getJson(path).then(function (state) {
+      if (muteRequest !== request) return;
       render(state);
-      if (current !== generation || moderatorMute) return;
+      if (muteRequest !== request || moderatorMute) return;
       var self = state.participants.find(function (p) { return p.username === me; });
       if (!self) throw new Error(T.error);
-      return self.muted ? api(path + "/mute", {}) : {muted: false};
+      return self.muted ? toggle() : {muted: false};
     });
     change.then(function (result) {
-      if (current !== generation || !result) return;
+      if (muteRequest !== request || !result) return;
       stateSeq += 1;
       if (!target && !moderatorMute && result.muted === false) localMute = false;
-      syncMic();
-      return refreshState();
+      // The user must be able to mute again before the roster arrives.
+      finish();
+      refreshState();
     }).catch(function () {
-      if (current === generation) say(T.localOnly);
-    }).then(function () {
-      if (current !== generation) return;
-      mutePending = false;
-      muteBtn.disabled = moderatorMute;
-    });
+      if (muteRequest === request) say(T.localOnly);
+    }).finally(finish);
   });
   leaveBtn.addEventListener("click", function () {
     cleanup(true);
