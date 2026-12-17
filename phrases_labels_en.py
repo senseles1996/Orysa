@@ -563,4 +563,5 @@ LABELS_EN: dict[str, str] = {
     'Ключів ще немає.': 'No keys yet.',
     'До кабінету бренду': 'To the brand cabinet',
     "Видалити з ефіру": "Remove from live",
+    "Запросити в ефір": "Invite to live",
 }

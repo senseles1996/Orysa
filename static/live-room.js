@@ -171,6 +171,17 @@
     return chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
   }
   chat.addEventListener("scroll", () => { if (nearBottom()) jump.hidden = true; });
+  chat.addEventListener("click", async event => {
+    const invite = event.target.closest(".live-invite");
+    if (!invite || invite.disabled) return;
+    invite.disabled = true;
+    try {
+      const id = form?.getAttribute("action").match(/\/live\/(\d+)\//)[1];
+      await postJson("/live/" + id + "/moderate", {action:"invite", username:invite.dataset.user});
+      notify(tr("Запрошення надіслано", "Invitation sent"));
+    } catch (error) { notify(error.message); }
+    finally { invite.disabled = false; }
+  });
   // Host moderation: the × next to a viewer's message removes and bans them.
   chat.addEventListener("click", async event => {
     const ban = event.target.closest(".live-ban");
@@ -213,7 +224,7 @@
     return new DOMParser().parseFromString(await response.text(), "text/html");
   }
   let timer, pending, stopped = false;
-  let stopVideo, checkVideo;
+  let stopVideo, checkVideo, sfu;
   function pause() {
     clearTimeout(timer);
     pending?.abort();
@@ -233,6 +244,7 @@
         return;
       }
       checkVideo?.(page);
+      sfu?.guestState(page.querySelector(".live-guest-box")?.dataset.state || "");
       if (fresh.innerHTML !== chat.innerHTML) {
         const follow = sent || nearBottom();
         chat.replaceChildren(...fresh.childNodes);
@@ -289,8 +301,8 @@
     try {
       await loadScript("/static/livekit-client.umd.js");
       await loadScript("/static/live-sfu.js");
-      await window.orysaLiveSfu.setup({
-        stage, publishing: !report, tr, el, button, notify, postJson,
+      sfu = await window.orysaLiveSfu.setup({
+        stage, isHost: !report, host: username, tr, el, button, notify, postJson,
         liveId: form.getAttribute("action").match(/\/live\/(\d+)\//)[1],
         setStop: fn => { stopVideo = fn; },
       });
