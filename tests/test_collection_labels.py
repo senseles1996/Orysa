@@ -50,6 +50,16 @@ class CollectionLabelsTest(unittest.TestCase):
         self.assertIn('<strong>Захід сонця</strong>', localized)
         self.assertIn('Edition 3/20 · royalties 5%', localized)
 
+    def test_infinity_tops_keep_keys_and_user_text(self):
+        for key, english in (("orysa_loop", "Orysa Loop T-shirt"),
+                             ("orysa_pulse", "Orysa Pulse hoodie"),
+                             ("orysa_grid", "Orysa Grid shirt")):
+            label = dict(app.AVATAR_OPTIONS["top"])[key]
+            tag = f'<button data-avatar-field="top" data-avatar-value="{key}">'
+            markup = f"{tag}{label}</button><p>{label}</p>"
+            self.assertEqual(localize_text_nodes(markup, "en"), f"{tag}{english}</button><p>{label}</p>")
+            self.assertEqual(localize_text_nodes(markup, "uk"), markup)
+
     def test_wardrobe_keeps_lock_and_item_key(self):
         button = ('<button data-avatar-field="top" data-avatar-value="hoodie" data-locked="1" '
                   'title="Рідкісна річ — ще не у вашій колекції">Худі (замкнено)</button>')
