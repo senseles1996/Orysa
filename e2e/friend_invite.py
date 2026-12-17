@@ -64,6 +64,11 @@ def check_invited_call(base, owner, guest):
     drafts = [(guest, "demo_owner", "Після дзвінка"), (owner, "new_member", "Зустрінемось завтра")]
     for page, _, text in drafts:
         page.locator("#reply-box").fill(text)
+    guest.reload()
+    original = guest.locator(".bubble-row").last
+    original.locator("summary").click()
+    original.locator("a[href^='?reply=']").click()
+    expect(guest.locator(".chat-reply")).to_contain_text("Можна дзвонити")
     guest.locator(".chat-call").click()
     expect(guest.locator(".call-return-chat")).to_be_visible()
     guest.locator('[data-call-mode="audio"]').click()
@@ -113,6 +118,19 @@ def check_invited_call(base, owner, guest):
         back.click()
         expect(page.locator("#reply-box")).to_have_value(text)
         expect(page.locator(".bubble-row")).to_have_count(2)
+    expect(owner.locator(".chat-reply")).to_be_hidden()
+    preview = guest.locator(".chat-reply")
+    expect(preview).to_contain_text("Можна дзвонити")
+    expect(guest.locator("[name=reply_to]")).to_have_value(original.get_attribute("id")[4:])
+    # A search result can omit the original. Viewing it does not edit the draft.
+    guest.goto(base + "/messages/demo_owner?q=Привіт")
+    expect(preview).to_be_hidden()
+    guest.goto(base + "/messages/demo_owner")
+    expect(preview).to_contain_text("Можна дзвонити")
+    preview.locator("button").click()
+    guest.goto(base + "/messages/demo_owner")
+    expect(preview).to_be_hidden()
+    expect(guest.locator("#reply-box")).to_have_value("Після дзвінка")
 
 
 def check(port):
