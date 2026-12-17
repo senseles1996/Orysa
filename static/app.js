@@ -6868,6 +6868,7 @@ window.orysaCallPlayback = (() => {
     bindings.delete(video);
     video.removeEventListener("playing", binding.playing);
     video.removeEventListener("pause", binding.paused);
+    document.removeEventListener("visibilitychange", binding.visibility);
     binding.playing();
     video.srcObject = null;
   }
@@ -6890,7 +6891,21 @@ window.orysaCallPlayback = (() => {
       };
     }
     const {button, blocked} = control;
+    let resumeOnReturn = false;
     const binding = {
+      visibility() {
+        // Only resume playback interrupted in the background. A stream
+        // already waiting for a gesture must still wait for that gesture.
+        if (document.hidden) {
+          resumeOnReturn = !video.paused && !video.muted && !blocked.has(binding);
+          return;
+        }
+        if (!resumeOnReturn) return;
+        resumeOnReturn = false;
+        if (video.srcObject === stream && stream.active && video.paused && !video.muted) {
+          binding.play();
+        }
+      },
       playing() {
         blocked.delete(binding);
         button.hidden = !blocked.size;
@@ -6910,6 +6925,7 @@ window.orysaCallPlayback = (() => {
       }
     };
     bindings.set(video, binding);
+    document.addEventListener("visibilitychange", binding.visibility);
     video.addEventListener("playing", binding.playing);
     video.addEventListener("pause", binding.paused);
     video.autoplay = false;
