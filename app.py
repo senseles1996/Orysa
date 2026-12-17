@@ -4949,6 +4949,19 @@ class SocialHandler(BaseHTTPRequestHandler):
         ).fetchone()
         if row is None:
             row = self._api_token_user(conn) or self._partner_key_user(conn)
+        if (row is not None and row["banned_until"]
+                and row["banned_until"] > now_iso()):
+            # Бан діє і на живу cookie-сесію (аудит feed-auth P1-3):
+            # гасимо сесію, щоб порушник не читав приватне до її кінця.
+            if token:
+                try:
+                    with conn:
+                        conn.execute(
+                            "DELETE FROM sessions WHERE token_hash = ?",
+                            (_token_hash(token),))
+                except sqlite3.Error:
+                    pass
+            return None
         if row is not None and "session_last_seen" in row.keys():
             # Оновлюємо активність не частіше разу на годину.
             touch_limit = (datetime.now(timezone.utc)
@@ -14584,6 +14597,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                     password, user["password_hash"]):
                 return self._error("Невірні облікові дані.",
                                    HTTPStatus.UNAUTHORIZED)
+            if (user["banned_until"]
+                    and user["banned_until"] > now_iso()):
+                # Як і веб-логін (аудит feed-auth P1-4): забаненим
+                # API-токени не видаємо.
+                return self._error(
+                    "Акаунт заблоковано за порушення правил.",
+                    HTTPStatus.FORBIDDEN)
             if user["totp_enabled_at"]:
                 code = str(data.get("totp_code") or "").strip()
                 counter = totp_verify(user["totp_secret"], code,
@@ -19177,23 +19197,33 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Дія з дзвінком недоступна.",
                                HTTPStatus.BAD_REQUEST)
         with conn:
+            # CAS за статусом (аудит msg-calls P1-1): паралельні
+            # accept/decline/end не воскрешають завершений дзвінок —
+            # предикат статусу в самому UPDATE, а не лише в перевірці
+            # прочитаного раніше рядка.
             if action == "accept":
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE calls SET status = 'accepted', answered_at = ?"
-                    " WHERE id = ?", (now_iso(), call_id))
+                    " WHERE id = ? AND status = 'ringing'",
+                    (now_iso(), call_id))
                 status = "accepted"
             elif action == "decline":
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE calls SET status = 'declined', ended_at = ?"
-                    " WHERE id = ?", (now_iso(), call_id))
+                    " WHERE id = ? AND status = 'ringing'",
+                    (now_iso(), call_id))
                 status = "declined"
             else:  # end
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE calls SET status = 'ended', ended_at = ?"
                     " WHERE id = ? AND status IN ('ringing', 'accepted')",
                     (now_iso(), call_id))
                 status = "ended"
+            changed = cur.rowcount
         conn.close()
+        if changed == 0:
+            return self._error("Дія з дзвінком недоступна.",
+                               HTTPStatus.BAD_REQUEST)
         self._send_json({"ok": True, "id": call_id, "status": status})
 
     def api_call_signal_poll(self) -> None:
