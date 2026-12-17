@@ -8539,6 +8539,20 @@ bindPostPhotos(document);
   if (!otp) return;
   otp.placeholder = uk ? "Якщо 2FA увімкнено" : "If 2FA is enabled";
   const switchCode = fieldWithButton(otp, "auth-code");
+  // Keep the existing one-time-code field and native form submission.
+  const factor = document.createElement("details");
+  factor.className = "auth-factor";
+  const summary = document.createElement("summary");
+  summary.textContent = uk ? "У мене ввімкнено 2FA" : "I use two-factor authentication";
+  const codeGroup = switchCode.parentElement;
+  codeGroup.before(factor);
+  factor.append(summary, codeGroup);
+  const error = document.querySelector("#form-error")?.textContent || "";
+  factor.open = Boolean(otp.value) || /двофактор|резервний код|two.factor|recovery code|2fa/i.test(error);
+  otp.addEventListener("input", () => { if (otp.value) factor.open = true; });
+  factor.addEventListener("toggle", () => {
+    if (!factor.open) otp.value = "";
+  });
   const heading = otp.closest("label").firstChild;
   const initial = heading.textContent;
   const recovery = uk ? "Резервний код" : "Recovery code";
