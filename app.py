@@ -2043,6 +2043,14 @@ CREATE TABLE IF NOT EXISTS live_guests (
     created_at TEXT NOT NULL,
     PRIMARY KEY (live_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS live_gifts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    gift_key TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_live_gifts_live ON live_gifts(live_id, id);
 CREATE TABLE IF NOT EXISTS live_chat (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
@@ -18468,6 +18476,24 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect("/shop")
 
+    def _record_live_gift(self, conn, data, user, recipient, gift_key) -> None:
+        """Подарунок під час ефіру бачать усі: подія live_gifts у тій самій
+        транзакції. Лише для активного ефіру цього одержувача."""
+        try:
+            live_id = int(data.get("live_id") or 0)
+        except (TypeError, ValueError):
+            return
+        if live_id <= 0:
+            return
+        live = conn.execute(
+            "SELECT id FROM live_sessions WHERE id = ? AND host_id = ?"
+            " AND ended_at IS NULL", (live_id, recipient["id"])).fetchone()
+        if live is None or self._live_banned(conn, recipient["id"], user["id"]):
+            return
+        conn.execute(
+            "INSERT INTO live_gifts (live_id, sender_id, gift_key, created_at)"
+            " VALUES (?, ?, ?, ?)", (live_id, user["id"], gift_key, now_iso()))
+
     def action_send_animated_gift(self, username: str) -> None:
         ctx = self._authed_write()
         if ctx is None:
@@ -18548,6 +18574,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         " reason, created_at) VALUES (?, ?, 'gift_income', ?)",
                         (recipient["id"], author_share, now_iso()))
                 self._notify(conn, recipient["id"], user["id"], "gift")
+                self._record_live_gift(conn, data, user, recipient, gift_key)
         except _IdemReplay:
             conn.close()
             if self._wants_json():
@@ -19156,6 +19183,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     FROM live_chat c JOIN users u ON u.id = c.user_id
                     WHERE c.live_id = ? ORDER BY c.id DESC LIMIT 50
                     """, (live["id"],)).fetchall()[::-1]
+                gifts = conn.execute(
+                    "SELECT g.id, g.gift_key, g.created_at, u.display_name"
+                    " FROM live_gifts g JOIN users u ON u.id = g.sender_id"
+                    " WHERE g.live_id = ? ORDER BY g.id DESC LIMIT 20",
+                    (live["id"],)).fetchall()[::-1]
+        viewers = self._live_viewer_count(live) if live is not None else None
         config_json = esc(json.dumps(avatar_config_of(host)))
         if live is None:
             content = f"""
@@ -19178,10 +19211,24 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f'data-user="{esc(m["username"])}" '
                     f'aria-label="Видалити {esc(m["display_name"])} з ефіру" '
                     f'title="Видалити з ефіру">×</button>')
-        chat_items = "".join(
-            f'<div class="live-chat-item"><strong>{esc(m["display_name"])}</strong> '
-            f'{linkify_hashtags(m["body"])}{ban_button(m)}</div>'
-            for m in chat) or (
+        def gift_html(g) -> str:
+            item = GIFT_CATALOG.get(g["gift_key"])
+            if item is None:
+                return ""
+            return (f'<div class="live-chat-item live-gift" '
+                    f'data-gift-id="{g["id"]}" '
+                    f'data-emoji="{esc(item["emoji"])}" '
+                    f'data-label="{esc(item["label"])}">'
+                    f'<strong>{esc(g["display_name"])}</strong> '
+                    f'подарував(ла) {esc(item["emoji"])} '
+                    f'{esc(item["label"])}</div>')
+        timeline = sorted(
+            [(m["created_at"], 0, m["id"],
+              f'<div class="live-chat-item"><strong>{esc(m["display_name"])}</strong> '
+              f'{linkify_hashtags(m["body"])}{ban_button(m)}</div>')
+             for m in chat]
+            + [(g["created_at"], 1, g["id"], gift_html(g)) for g in gifts])
+        chat_items = "".join(row[3] for row in timeline) or (
             '<p class="muted">Чат поки тихий — привітайтеся!</p>')
         guest_box = ""
         if viewer is not None and viewer["id"] != host["id"]:
@@ -19211,6 +19258,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         <h1><span class="live-dot" aria-hidden="true"></span> {esc(live["title"] or host["display_name"])}{self._ai_badge(host)}</h1>
         {'<p class="ai-label">' + icon("sparkles") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host["ai_disclosure"]) + '</p>' if host["is_ai"] else ""}
         <section class="card live-room"{' data-sfu="1"' if os.environ.get("LIVEKIT_URL") and not host["is_ai"] else ""}>
+          {f'<p class="live-viewers" data-count="{viewers}">Глядачів: {viewers}</p>' if viewers is not None else ""}
           <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
                   data-avatar-3d="{config_json}" data-avatar-hero="1"
                   role="img" aria-label="3D-аватар ведучого {esc(host["display_name"])}"></canvas>
@@ -19324,12 +19372,55 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _livekit_admin(service: str, method: str, payload: dict) -> bool:
-        """Серверний виклик LiveKit (Twirp) з коротким admin-JWT."""
+        """Серверний виклик LiveKit без відповіді: True, якщо доставлено."""
+        return SocialHandler._livekit_call(service, method, payload) is not None
+
+    _viewer_cache: dict = {}
+    _viewer_lock = threading.Lock()
+
+    def _live_viewer_count(self, live) -> int | None:
+        """Глядачі ефіру з LiveKit (без ведучого й гостей), кеш 10 с.
+
+        None, якщо LiveKit не налаштований або не відповів."""
+        if not os.environ.get("LIVEKIT_URL"):
+            return None
+        now = time.monotonic()
+        key = live["id"]
+        with self._viewer_lock:
+            hit = self._viewer_cache.get(key)
+            if hit and now - hit[0] < 10:
+                return hit[1]
+        reply = self._livekit_call(
+            "RoomService", "ListParticipants",
+            {"room": f"orysa-live-{key}"})
+        if reply is None:  # збій теж кешуємо: не блокуємо кожен запит
+            with self._viewer_lock:
+                self._viewer_cache[key] = (now, None)
+            return None
+        with connect(self.db_path) as conn:
+            hosts = {r["username"] for r in conn.execute(
+                "SELECT u.username FROM users u WHERE u.id = ?"
+                " UNION SELECT u.username FROM live_guests g"
+                " JOIN users u ON u.id = g.user_id WHERE g.live_id = ?",
+                (live["host_id"], key))}
+        count = sum(1 for p in reply.get("participants", [])
+                    if p.get("identity") not in hosts)
+        with self._viewer_lock:
+            if len(self._viewer_cache) > 256:
+                self._viewer_cache.clear()
+            self._viewer_cache[key] = (now, count)
+        return count
+
+    @staticmethod
+    def _livekit_call(service: str, method: str, payload: dict):
+        """Серверний виклик LiveKit (Twirp) з коротким admin-JWT.
+
+        Повертає розібрану JSON-відповідь, {} для 404, None при збої."""
         url = os.environ.get("LIVEKIT_URL", "").strip()
         api_key = os.environ.get("LIVEKIT_API_KEY", "").strip()
         api_secret = os.environ.get("LIVEKIT_API_SECRET", "")
         if not (url and api_key and api_secret):
-            return False
+            return None
         base = re.sub(r"^ws", "http", url).rstrip("/")
         now = int(time.time())
 
@@ -19351,11 +19442,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                      "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
-                return 200 <= response.status < 300
+                raw = response.read(1_000_000)
+                return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
-            return exc.code == 404  # учасника вже немає: мета досягнута
-        except (urllib.error.URLError, OSError):
-            return False
+            return {} if exc.code == 404 else None  # кімнати/учасника вже немає
+        except (urllib.error.URLError, OSError, ValueError):
+            return None
 
     MAX_LIVE_GUESTS = 3
 

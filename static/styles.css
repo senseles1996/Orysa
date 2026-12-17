@@ -7752,3 +7752,5 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .live-guests { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
 .live-guest-video { width:96px; aspect-ratio:3/4; object-fit:cover; border-radius:12px; background:#000; }
 .live-tools .live-guest[hidden] { display:none; }
+.live-viewers { margin:0 0 6px; font-size:.85rem; opacity:.8; }
+.live-gift { font-weight:600; }
