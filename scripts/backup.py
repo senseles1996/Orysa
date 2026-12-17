@@ -10,9 +10,10 @@
   python3 scripts/backup.py verify  --archive backups/orysa-....zip
 
 Копія бази робиться через SQLite Backup API — безпечно навіть під час
-роботи сервера (WAL). Архів містить manifest.json із SHA-256 кожного
-файлу; відновлення перевіряє хеші та цілісність бази й не перезаписує
-наявні дані без --force.
+роботи сервера (WAL). Перед ротацією перевіряємо вміст архіву за
+SHA-256 у manifest.json. Команда verify розпаковує на диск тільки базу.
+Відновлення перевіряє хеші та цілісність бази й не перезаписує
+наявну базу без --force.
 """
 
 from __future__ import annotations
@@ -91,14 +92,19 @@ def cmd_backup(args: argparse.Namespace) -> int:
             "files": {name: {"sha256": sha256(path), "size": path.stat().st_size}
                       for name, path in files.items()},
         }
-        # Атомарно: частковий архів ніколи не має фінального імені.
-        partial = archive.with_suffix(".zip.partial")
-        with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr("manifest.json",
-                        json.dumps(manifest, ensure_ascii=False, indent=2))
-            for name, path in files.items():
-                zf.write(path, name)
-        partial.replace(archive)
+        # Окрема тека на тому самому диску для атомарного перейменування.
+        # При помилці запису (зокрема ENOSPC) звільняємо зайняте місце.
+        with tempfile.TemporaryDirectory(dir=out_dir, prefix=".orysa-") as stage:
+            partial = Path(stage) / archive.name
+            with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("manifest.json",
+                            json.dumps(manifest, ensure_ascii=False, indent=2))
+                for name, path in files.items():
+                    zf.write(path, name)
+            # Медіа могли змінитися між обчисленням хешу і записом.
+            with zipfile.ZipFile(partial) as zf:
+                _verify_files(zf, _read_manifest(zf))
+            partial.replace(archive)
     # Ротація: тримаємо останні N копій, інакше том бети заповниться.
     keep = max(1, args.keep)
     old = sorted(out_dir.glob("orysa-backup-*.zip"))[:-keep]
@@ -119,6 +125,14 @@ def _read_manifest(zf: zipfile.ZipFile) -> dict:
     return manifest
 
 
+def _verify_files(zf: zipfile.ZipFile, manifest: dict) -> None:
+    """Перевірити вміст без другої копії каталогу завантажень на диску."""
+    for name, meta in manifest["files"].items():
+        with zf.open(name) as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != meta["sha256"]:
+                raise SystemExit(f"Хеш не збігається: {name}")
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     archive = Path(args.archive).expanduser()
     with zipfile.ZipFile(archive) as zf:
@@ -126,13 +140,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
         bad = zf.testzip()
         if bad:
             raise SystemExit(f"Пошкоджений запис в архіві: {bad}")
+        _verify_files(zf, manifest)
         with tempfile.TemporaryDirectory() as tmp:
-            for name, meta in manifest["files"].items():
-                extracted = Path(zf.extract(name, tmp))
-                if sha256(extracted) != meta["sha256"]:
-                    raise SystemExit(f"Хеш не збігається: {name}")
-                if name == "social.db":
-                    check_integrity(extracted)
+            check_integrity(Path(zf.extract("social.db", tmp)))
     print(f"Архів справний: {archive} "
           f"(файлів: {len(manifest['files'])}, "
           f"створено: {manifest.get('created_at')})")
