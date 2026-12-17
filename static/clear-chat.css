@@ -1,0 +1,234 @@
+/* The conversation takes precedence over the surrounding page. */
+body:is(.direct-chat,.group-chat),
+body:has(main.chat-inbox, main.calls-log, main .call-card[data-call-target]) {
+  background: var(--bg);
+}
+main.chat-inbox .screen-head:has(.invite-friend) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 44px);
+  gap: 4px;
+  margin-block: 4px 14px;
+}
+main.chat-inbox.inbox-first .screen-head:has(.invite-friend) {
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
+}
+main.chat-inbox .screen-head:has(.invite-friend) h1,
+main.calls-log > h1, main:has(.call-card[data-call-target]) > h1 {
+  font-size: clamp(1.45rem, 6vw, 1.75rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start) {
+  width: 44px;
+  height: 44px;
+  min-width: 0;
+  border-radius: 50%;
+  border: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+}
+main.chat-inbox .screen-head .chat-start,
+body:is(.direct-chat,.group-chat) .message-form button[type=submit] {
+  background: #7040dc;
+  color: white;
+  border: 0;
+  box-shadow: none;
+  border-radius: 50%;
+}
+main.chat-inbox .screen-head .chat-start svg { width: 24px; height: 24px; }
+main.chat-inbox .screen-head :is(.invite-friend,.chat-icon):hover {
+  background: var(--surface-2);
+}
+main.chat-inbox .chat-search { position: relative; margin-block: 0 6px; }
+main.chat-inbox .chat-search::before,
+main.chat-inbox .chat-search::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 16px;
+  top: calc(50% - 9px);
+  width: 15px;
+  height: 15px;
+  border: 1.75px solid var(--muted);
+  border-radius: 50%;
+  pointer-events: none;
+}
+main.chat-inbox .chat-search::after {
+  border: 0;
+  width: 7px;
+  height: 2px;
+  background: var(--muted);
+  inset-inline-start: 28px;
+  top: calc(50% + 5px);
+  transform: rotate(45deg);
+}
+[dir=rtl] main.chat-inbox .chat-search::after { transform: rotate(-45deg); }
+main.chat-inbox .chat-search input[type=search] {
+  border-radius: 15px;
+  padding-inline-start: 44px;
+  border: 0;
+  background: var(--surface-2);
+  box-shadow: none;
+  font-size: 1rem;
+  min-height: 46px;
+}
+main.chat-inbox .chat-search input:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+main:is(.chat-inbox,.calls-log) .inbox-filters {
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+  padding: 0;
+  border-radius: 0;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+main:is(.chat-inbox,.calls-log) .inbox-filters button {
+  padding: 6px 7px;
+  line-height: 1.3;
+  border-radius: 0;
+  min-width: 44px;
+  font-weight: 600;
+}
+main:is(.chat-inbox,.calls-log) .inbox-filters button[aria-pressed=true] {
+  box-shadow: inset 0 -2px var(--link);
+  color: var(--text);
+  background: transparent;
+}
+main.chat-inbox .people-list > a.dialog {
+  text-decoration: none;
+  padding: 11px 0;
+  gap: 12px;
+  border-radius: 12px;
+}
+main.chat-inbox .people-list > a.dialog:hover { background: var(--surface); }
+main.chat-inbox a.dialog .person-meta { gap: 3px; }
+main.chat-inbox a.dialog .person-meta :is(.author-name,.dialog-preview) {
+  line-height: 1.35;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: block;
+}
+main.chat-inbox .people-list .dialog:has(.badge:not(.badge-ai)) .author-name,
+main.chat-inbox a.dialog .author-name {
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 650;
+}
+main.chat-inbox a.dialog .dialog-preview { font-size: .9rem; font-weight: 400; }
+main.chat-inbox .people-list a.dialog .dialog-side { align-self: flex-start; }
+main.chat-inbox .dialog-side .muted { font-size: .78rem; line-height: 1.7; }
+main.chat-inbox :is(.group-symbol,.assistant-symbol,.avatar-mini) {
+  width: 48px; height: 48px; flex: none;
+}
+main.chat-inbox .inbox-groups h2 { margin-block: 10px 0; font-weight: 500; }
+main.chat-inbox .inbox-helper { border-top: 1px solid var(--border); }
+main.chat-inbox .people-list .dialog .badge-ai {
+  background: var(--surface-2); color: var(--link);
+  font-size: .75rem; padding: 2px 6px; border-radius: 7px;
+}
+main.chat-inbox.inbox-first > :is(.chat-search,.inbox-filters) { display: none; }
+main.chat-inbox.inbox-first .empty-state {
+  min-height: min(43svh, 360px); padding: 16px 0;
+  gap: 10px; color: var(--text);
+}
+main.chat-inbox.inbox-first .empty-state .empty-ring { display: none; }
+main.chat-inbox.inbox-first .empty-state p { margin: 0; }
+main.chat-inbox.inbox-first .empty-state p:first-of-type { font-size: 1.3rem; font-weight: 700; }
+main.chat-inbox.inbox-first .empty-state .muted { max-width: 28ch; text-wrap: balance; }
+main.chat-inbox.inbox-first .empty-state button {
+  background: #7040dc; color: white; border: none; box-shadow: none;
+  margin-top: 12px; padding-inline: 24px;
+}
+main.chat-inbox .inbox-directory {
+  display: grid; place-items: center; min-height: 44px; font-size: .94rem;
+}
+.chat-picker .chat-people a { border-radius: 12px; }
+.chat-picker .sheet-head { margin-bottom: 10px; }
+.chat-picker .sheet-head h2 { font-size: 1.2rem; }
+
+/* Keep the message menu target 44px. A small chevron separates it from
+   the typed text and distinguishes it from the full conversation menu. */
+body.direct-chat .bubble .chat-options > summary {
+  font-size: 0;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+}
+body.direct-chat .bubble .chat-options > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  transform: translateY(-2px) rotate(45deg);
+  opacity: .8;
+}
+body.direct-chat .bubble .chat-options[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+body:is(.direct-chat,.group-chat) .conversation-head.conversation-head {
+  border-bottom: 1px solid var(--border); box-shadow: none;
+}
+body:is(.direct-chat,.group-chat) main .conversation .bubble {
+  background: var(--surface-2); line-height: 1.4;
+}
+body:is(.direct-chat,.group-chat) main .conversation .bubble.bubble-mine {
+  background: #6133c7; color: #fff;
+}
+body:is(.direct-chat,.group-chat) .conversation .bubble-time {
+  color: var(--muted); opacity: 1; margin-inline-start: 4px;
+}
+body:is(.direct-chat,.group-chat) .conversation .bubble-mine .bubble-time { color: #f1eaff; }
+body.direct-chat .conversation .chat-day { margin: 8px 0; }
+body.direct-chat .conversation .chat-unread { margin: 6px 0; color: var(--link); }
+body.direct-chat .conversation .chat-unread::before,
+body.direct-chat .conversation .chat-unread::after { background: var(--border); }
+body.direct-chat .conversation > p.muted:only-child {
+  text-align: center; margin: 32px auto; max-width: 26ch; text-wrap: balance;
+}
+body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]) {
+  background: var(--surface-solid);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+@media (max-width:760px) {
+  body:is(.direct-chat,.group-chat) .conversation-head.conversation-head {
+    margin-inline: -12px;
+    padding-inline: 6px;
+  }
+  body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]) {
+    margin-inline: -4px; max-width: none; width: auto;
+  }
+}
+
+main.calls-log > h1 { margin-bottom: 12px; }
+main.calls-log .personal-history:not(:has(.call-history)) {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: min(40svh, 300px);
+  gap: 16px;
+}
+main.calls-log .personal-history > p.muted { max-width: 34ch; text-wrap: balance; margin: 0; }
+main.calls-log .personal-history > .btn-primary {
+  background: #7040dc; color: white; box-shadow: none; border: 0;
+}
+main .call-card .call-actions .btn[data-call-mode] {
+  background: var(--surface-2); color: var(--text);
+  border: none; box-shadow: none; border-radius: 16px;
+}
+main .call-card .call-actions .btn[data-call-mode] svg { color: var(--link); }
+main .call-card .call-actions .btn[data-call-mode]:is(:focus-visible,:hover) {
+  background: color-mix(in srgb, var(--link) 15%, var(--surface-2));
+}
+@media (forced-colors: active) {
+  main:is(.chat-inbox,.calls-log) .inbox-filters button[aria-pressed=true] {
+    outline: 2px solid Highlight; outline-offset:-3px;
+  }
+}

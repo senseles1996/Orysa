@@ -103,6 +103,7 @@ def check(port):
             "hasUserVerification":True, "isUserVerified":True,
             "automaticPresenceSimulation":True}})
         page.goto(url + "/settings")
+        page.locator("#passkeys > summary").click()
         page.fill("#passkey-label", "Test device")
         page.click("#passkey-add")
         expect(page.locator('form[action^="/settings/passkeys/"][action$="/delete"]')).to_have_count(1)

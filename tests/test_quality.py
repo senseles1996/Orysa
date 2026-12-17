@@ -785,7 +785,8 @@ class NoCyanTest(unittest.TestCase):
 class UnreadA11yTest(unittest.TestCase):
     def test_unread_counts_announced_and_tabs_current(self):
         app = (ROOT / "app.py").read_text(encoding="utf-8")
-        self.assertIn('aria-label="{chats_label}"', app)
+        self.assertIn('tab("/messages", "comment", t("chats"), chats_label, badge)', app)
+        self.assertIn('aria-label="{aria}"', app)
         self.assertIn('aria-label="{notif_label}"', app)
         self.assertIn("current = ' aria-current=\"page\"' if feed_mode == value", app)
         self.assertIn("current = ' aria-current=\"page\"' if tab == value", app)

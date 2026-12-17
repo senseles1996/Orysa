@@ -1,0 +1,94 @@
+"""An isolated shop. A wardrobe shortcut or a cancelled purchase must not spend coins."""
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+from test_app import Client, social_app
+
+
+def check(port, db):
+    base = f"http://127.0.0.1:{port}"
+    user = Client(port)
+    assert user.request("POST", "/register", data={
+        "username": "shop_demo", "display_name": "Орися", "password": "temporary123",
+        "date_of_birth": "1990-01-01", "rules_accepted": "1"})[0] == 303
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
+                                reduced_motion="reduce", service_workers="block")
+        page.context.add_cookies([{"name": k, "value": v, "url": base}
+                                  for k, v in dict(user.cookies, lang="uk").items()])
+        errors, purchases = [], []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("request", lambda r: purchases.append(r.url)
+                if r.method == "POST" and r.url.endswith(("/avatar/save", "/shop/buy")) else None)
+        page.goto(base + "/shop")
+        hoodie = page.locator('[data-piece="hoodie"]')
+        expect(hoodie.locator(".garment-photo")).to_be_in_viewport()
+        expect(hoodie.locator(".price-tag")).to_contain_text("100")
+        expect(hoodie.locator(".btn-price")).to_have_count(0)
+        wallet = page.locator(".shop-wallet")
+        wallet.press("Enter")
+        expect(page.locator("#shop-balance .coin-history")).to_be_visible()
+        wallet.press("Enter")
+        expect(page.locator("#shop-balance")).to_be_hidden()
+        select = page.locator(".shop-filter")
+        select.select_option("shoes")
+        expect(hoodie).to_be_hidden()
+        expect(page.locator('[data-piece="boots"]')).to_be_visible()
+        select.select_option("top")
+        hoodie.locator(".shop-open").click()
+        expect(page).to_have_url(base + "/avatar#piece=hoodie")
+        target = page.locator('button[data-avatar-value="hoodie"]')
+        expect(target).to_be_in_viewport()
+        expect(target).to_have_attribute("data-locked", "1")
+        expect(target).to_have_attribute("aria-pressed", "false")
+        with social_app.connect(db) as conn:
+            conn.execute("INSERT OR REPLACE INTO wallets(user_id,balance) "
+                         "SELECT id, 500 FROM users WHERE username='shop_demo'")
+            conn.commit()
+        page.goto(base + "/shop")
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 740})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 320, "height": 568})
+        hoodie.locator(".btn-price").click()
+        dialog = page.locator("dialog.confirm-sheet")
+        expect(dialog).to_contain_text("100")
+        dialog.locator("button.btn-secondary").press("Enter")
+        expect(dialog).to_have_count(0)
+        expect(wallet).to_contain_text("500")
+        status, _, data = user.post_json("/marketplace/editions", {
+            "field": "shoes", "value": "sneakers", "title": "Пробна колекція",
+            "edition_size": 10, "price_coins": 125})
+        assert status == 201, data
+        page.locator(".shop-market").click()
+        expect(page.locator(".market-tabs")).to_be_visible()
+        edition = page.locator(".market-card")
+        expect(edition.locator(".market-price")).to_contain_text("125")
+        expect(edition.locator(".garment-photo")).to_be_visible()
+        expect(edition.locator(".market-buy button")).to_be_visible()
+        expect(edition.locator(".market-waitlist button").first).to_be_hidden()
+        edition.locator(".edition-alerts summary").press("Enter")
+        expect(edition.locator(".market-waitlist button").first).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert not errors and not purchases, (errors, purchases)
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        db = str(Path(tmp) / "test.db")
+        server = social_app.make_server("127.0.0.1", 0, db)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port, db)
+        finally:
+            server.shutdown()
+            server.server_close()

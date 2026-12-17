@@ -834,7 +834,9 @@ class Features2Test(unittest.TestCase):
         self.assertIn("3D-аватар:", page)
         # aria-current у навігації
         _, _, page = author.request("GET", "/people")
-        self.assertIn('aria-current="page"', page)
+        self.assertIn('href="/search" aria-current="location"', page)
+        _, _, search = author.request("GET", "/search")
+        self.assertIn('href="/search" aria-current="page"', search)
         # Чат: aria-live
         partner = self.register("a11y_partner")
         _, _, page = author.request("GET", "/messages/a11y_partner")

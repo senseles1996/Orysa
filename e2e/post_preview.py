@@ -61,6 +61,9 @@ def check(tmp, port):
             upload.set_input_files({"name": "x"*125+".png", "mimeType": "image/png",
                                     "buffer": (ROOT / "static/icon-192.png").read_bytes()})
             expect(box.locator("img")).to_have_js_property("naturalWidth", 192)
+            if path == "/":
+                expect(form.locator('[name=image_alt]')).to_be_visible()
+                expect(form.locator('[name=image_alt]')).to_be_enabled()
             assert page.evaluate("url=>released.includes(url)", source)
             for width in (320, 390, 768):
                 page.set_viewport_size({"width":width, "height":844})
@@ -81,7 +84,8 @@ def check(tmp, port):
             form.evaluate("f=>f.reset()")
             expect(box).to_be_hidden()
             if path == "/":
-                expect(form.locator('[name=image_alt]')).to_be_visible()
+                expect(form.locator('[name=image_alt]')).to_be_hidden()
+                expect(form.locator('[name=image_alt]')).to_be_disabled()
             assert not posts, posts
         assert not errors, errors
         browser.close()

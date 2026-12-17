@@ -1,0 +1,79 @@
+"""Check discovery visibility and single-layer mobile search on a disposable server."""
+from pathlib import Path
+from shutil import which
+import sys
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+from test_app import Client, social_app
+
+
+def check(port, db):
+    url = f"http://127.0.0.1:{port}"
+    members = {}
+    for handle in ("viewer", "lilia", "blocked", "locked", "followed", "suspended"):
+        client = members[handle] = Client(port)
+        assert client.request("POST", "/register", data={
+            "username": handle, "display_name": "Лілія" if handle == "lilia" else handle,
+            "date_of_birth": "1990-01-01", "password": "temporary123",
+            "rules_accepted": "1"})[0] == 303
+    viewer = members["viewer"]
+    with social_app.connect(db) as conn:
+        conn.execute("UPDATE users SET is_private=1 WHERE username='locked'")
+        conn.execute("INSERT INTO blocks (blocker_id,blocked_id,created_at) "
+                     "SELECT u.id,v.id,datetime('now') FROM users u, users v "
+                     "WHERE u.username='blocked' AND v.username='viewer'")
+        conn.execute("UPDATE users SET banned_until='2099-12-31T00:00:00+00:00' WHERE username='suspended'")
+        conn.commit()
+    assert viewer.post_json("/users/followed/follow", {})[0] == 200
+    assert viewer.post_json("/groups", {"name": "Лілія", "slug": "lilia-art"})[0] == 201
+    assert viewer.post_json("/posts", {"body": "Квітка #лілія"})[0] == 201
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
+                                reduced_motion="reduce", service_workers="block")
+        page.context.add_cookies([{"name": k, "value": v, "url": url}
+                                  for k, v in viewer.cookies.items()])
+        page.goto(url + "/search")
+        faces = page.locator(".search-faces a")
+        expect(faces).to_have_count(1)
+        expect(faces).to_have_attribute("href", "/profile/lilia")
+        for width in (320, 390, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 720})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        field = page.locator("[data-search-suggest]")
+        field.fill("Лілія")
+        expect(faces).to_be_hidden()
+        field.press("Enter")
+        expect(page.locator("main .feed-tabs")).to_be_visible()
+        expect(page.locator("main .toc-rail")).to_have_count(0)
+        match = page.locator('main .people-list a[href="/profile/lilia"]')
+        expect(match).to_be_visible()
+        field.fill("Інша назва")
+        expect(match).to_be_hidden()
+        expect(page.locator(".feed-tabs")).to_be_hidden()
+        page.locator(".find-reset").click()
+        expect(faces).to_be_visible()
+        page.locator('.search-explore a[href="/people"]').click()
+        page.locator('form[action="/people"] input[name=q]').fill("лілія")
+        page.locator(".search-form button").click()
+        expect(page.locator(".person-card")).to_have_count(1)
+        expect(page.locator(".person-photo")).to_have_attribute("href", "/profile/lilia")
+        page.locator(".find-back").click()
+        expect(faces).to_be_visible()
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / "test.db")
+        server = social_app.make_server("127.0.0.1", 0, path)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port, path)
+        finally:
+            server.shutdown()
+            server.server_close()

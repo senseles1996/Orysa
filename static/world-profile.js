@@ -73,12 +73,79 @@
     panel.querySelector("summary").focus({preventScroll:true});
     panel.scrollIntoView({block:"start"});
   };
+  // Keep one control per action. Move the original sections and forms so
+  // permission checks, confirmations and keyboard operation stay intact.
   if (editor) {
-    actions.append(edit);
-    edit.addEventListener("click", () => goToDetails(editor));
-    if (articleIDs.size) editor.querySelector("summary").after(coverButton);
+    const wrap = make("div", "loft-owner");
+    actions.before(wrap);
+    wrap.append(actions, editor);
+    const toggle = editor.querySelector("summary");
+    toggle.dataset.editProfile = "";
+    toggle.title = edit.getAttribute("aria-label");
+    toggle.setAttribute("aria-label", toggle.title);
+    toggle.replaceChildren(...edit.childNodes);
+    if (articleIDs.size) toggle.after(coverButton);
+    editor.addEventListener("toggle", () => {
+      if (editor.open) editor.scrollIntoView({block:"nearest"});
+    });
+    editor.addEventListener("keydown", event => {
+      if (event.key === "Escape" && editor.open && !document.querySelector("dialog[open]")) {
+        editor.open = false;
+        toggle.focus();
+      }
+    });
   }
-  bar.querySelector("[data-account]")?.addEventListener("click", () => goToDetails(account));
+  const block = originalActions.querySelector("#block");
+  const report = originalActions.querySelector(".post-menu");
+  const menuIcon = bar.querySelector("[data-menu-icon]");
+  const menu = account || make("details", "profile-options");
+  if (account || block || report) {
+    const toggle = account?.querySelector("summary") || make("summary");
+    const panel = account?.querySelector("section") || make("section");
+    menu.classList.add("loft-menu");
+    panel.className = "loft-panel";
+    toggle.title = owner ? label("Обліковий запис", "Account") : label("Дії профілю", "Profile actions");
+    toggle.setAttribute("aria-label", toggle.title);
+    toggle.replaceChildren(...menuIcon.childNodes);
+    if (account) {
+      toggle.dataset.account = "";
+      const list = panel.querySelector(".more-grid");
+      list.setAttribute("aria-label", toggle.title);
+      // The gallery already links to saved posts.
+      if (filters.querySelector('a[href="/saved"]')) list.querySelector('a[href="/saved"]')?.remove();
+    } else {
+      toggle.dataset.loftMore = "";
+      if (report) panel.append(report);
+      if (block) panel.append(block);
+      menu.append(toggle, panel);
+    }
+    menuIcon.replaceWith(menu);
+    document.addEventListener("click", event => {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
+    });
+    document.addEventListener("keydown", event => {
+      if (menu.open && event.key === "Escape" && !document.querySelector("dialog[open]")) {
+        menu.open = false;
+        toggle.focus();
+      }
+    });
+    document.addEventListener("focusin", event => {
+      if (menu.open && !menu.contains(event.target) && !document.querySelector("dialog[open]")) menu.open = false;
+    });
+  } else menuIcon.remove();
+  if (!owner) {
+    originalActions.classList.add("loft-visitor");
+    roomLink.setAttribute("aria-label", root.dataset.worldTitle);
+    roomLink.title = root.dataset.worldTitle;
+    roomLink.lastChild.textContent = label("Світ", "World");
+    originalActions.append(roomLink);
+    actions.remove();
+  }
+  for (const item of filters.children) {
+    const text = item.getAttribute("aria-label");
+    item.title = text;
+    item.append(make("span", "", text));
+  }
   bar.querySelector("[data-share-profile]").addEventListener("click", async () => {
     const url = location.origin + location.pathname + (inside() ? "#world-room" : "");
     try {
@@ -230,8 +297,14 @@
     const open = inside();
     document.body.classList.toggle("in-loft", open);
     if (open) {
+      menu.open = false;
       window.scrollTo(0,0);
       back.focus({preventScroll:true});
+    } else if (location.hash === "#block" && block) {
+      menu.open = true;
+      window.scrollTo(0,0);
+      menu.querySelector("summary").focus({preventScroll:true});
+      block.scrollIntoView({block:"nearest"});
     } else if (location.hash === "#world-posts") {
       shelf.scrollIntoView();
     }

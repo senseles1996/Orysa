@@ -2795,7 +2795,9 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn('aria-current="page"', watch)
         self.assertIn('aria-live="polite"', watch)
         _, _, shop = client.request("GET", "/shop")
-        self.assertIn('href="/shop" aria-current="page"', shop)
+        # Shop is a child of Search. Only exact destinations get aria-current=page.
+        self.assertIn('href="/search" aria-current="location"', shop)
+        self.assertNotIn('href="/search" aria-current="page"', shop)
         guest = Client(self.port)
         _, _, home = guest.request("GET", "/")
         self.assertLess(home.index("<h1"), home.index("<h2"))

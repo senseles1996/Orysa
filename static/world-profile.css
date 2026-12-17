@@ -34,7 +34,7 @@ body.loft-ready.world-profile:has(#world-room) .topbar {
   background:transparent; border:0; box-shadow:none; color:inherit; min-width:44px; min-height:44px;
   display:inline-flex; align-items:center; justify-content:center; cursor:pointer; padding:0;
 }
-.loft-top button { filter:drop-shadow(0 1px 3px #0007); }
+.loft-top > button { filter:drop-shadow(0 1px 3px #0007); }
 .loft-top button svg, .loft-filters svg.icon, .loft-actions svg.icon { width:23px; height:23px; }
 .loft-top [data-loft-back] { font-size:.94rem; font-weight:600; padding-inline:9px; }
 .loft-ready #world-room.profile-head {
@@ -161,6 +161,7 @@ body.loft-ready:has(#world-room) nav.bottom-nav {
 body.loft-ready nav.bottom-nav a { color:#aba9b5; min-height:56px; font-size:.75rem; gap:4px; }
 body.loft-ready nav.bottom-nav a[aria-current] { color:var(--loft-link); background:none; }
 body.loft-ready nav.bottom-nav a[aria-current]::before { display:none; }
+body.loft-ready.world-profile nav.bottom-nav a[aria-current] .bn-icon { color:inherit; }
 body.loft-ready :is(a,button):focus-visible { outline:3px solid #b397ff; outline-offset:-3px; }
 @media (min-width:801px) {
   body.loft-ready:has(#world-room) nav.bottom-nav { display:grid; position:fixed; grid-template-columns:repeat(4,minmax(0,1fr)); }
@@ -184,4 +185,68 @@ html[data-theme="light"] body.loft-ready nav.bottom-nav a[aria-current] { color:
 @media (prefers-color-scheme:light) {
   html[data-theme="system"] body.loft-ready { --loft-bg:#fffdf9; --loft-ink:#15151b; --loft-sub:#55545b; --loft-link:#6535bc; }
   html[data-theme="system"] .loft-ready:not(.in-loft) #world-room .profile-meta { background:linear-gradient(transparent,#09090dd1); }
+}
+
+/* One disclosure beside the profile controls, not another row under the gallery. */
+.loft-ready #world-room .loft-owner { position:relative; }
+.loft-ready #world-room .loft-owner .loft-actions { padding-inline-end:calc(var(--loft-pad) + 52px); }
+.loft-ready .profile-edit { margin:0; scroll-margin-bottom:calc(78px + env(safe-area-inset-bottom)); }
+.loft-ready .profile-edit[open] { padding:10px var(--loft-pad) 0; }
+.loft-ready :is(.loft-menu,.profile-edit) > summary {
+  display:flex; align-items:center; justify-content:center; width:44px; height:44px; padding:0;
+  color:inherit; cursor:pointer; border-radius:13px;
+}
+.loft-ready .profile-edit > summary { position:absolute; inset-inline-end:var(--loft-pad); top:0; }
+.loft-ready :is(.loft-menu,.profile-edit) > summary::after { display:none; }
+.loft-ready :is(.loft-menu,.profile-edit) > summary:focus-visible { outline:3px solid #b397ff; outline-offset:-3px; }
+.loft-ready .profile-edit > summary .icon { width:23px; height:23px; }
+.loft-ready .profile-edit[open] > summary { color:var(--loft-link); background:var(--surface-2); }
+.loft-ready .profile-edit .form { margin:8px 0; }
+body.loft-ready.in-loft #world-room .loft-owner,
+body.loft-ready.in-loft .topbar .loft-menu { display:none; }
+.loft-ready .loft-menu::details-content { transition:none; overflow:visible; }
+.loft-ready .loft-menu > summary .icon { width:26px; height:26px; filter:drop-shadow(0 1px 3px #0008); }
+.loft-ready .loft-menu[open] > summary { background:#0a091277; }
+.loft-ready .loft-menu .loft-panel {
+  position:absolute; top:100%; inset-inline-end:12px; max-width:calc(100% - 24px); width:272px;
+  max-height:calc(100dvh - 152px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  z-index:13; overflow:auto; overscroll-behavior:contain;
+  background:var(--surface-solid); color:var(--loft-ink); border-radius:18px;
+  padding:7px; border:1px solid var(--border); box-shadow:0 12px 42px #03020844;
+}
+.loft-ready .loft-panel .more-grid { display:block; margin:0; padding:0; }
+.loft-ready .loft-menu .loft-panel :is(.more-grid a,button,.post-menu summary) {
+  display:flex; justify-content:flex-start; align-items:center; gap:12px;
+  width:100%; max-width:none; height:auto; padding:10px 13px; min-height:48px; text-align:start;
+  border:0; border-radius:11px; background:none; box-shadow:none; color:inherit;
+  font-size:.96rem; font-weight:550; text-decoration:none; line-height:1.25; white-space:normal;
+}
+.loft-ready .loft-menu .loft-panel :is(.more-grid a,button,.post-menu summary):hover { background:var(--surface-2); }
+.loft-ready .loft-panel .more-grid a .icon { color:var(--loft-link); width:21px; height:21px; flex:none; }
+.loft-ready .loft-panel > form { display:block; margin:4px 0 0; padding-top:4px; border-top:1px solid var(--border); }
+.loft-ready .loft-menu .loft-panel > form > button.btn { color:var(--danger); }
+.loft-ready .loft-panel .post-menu-body {
+  position:static; width:100%; padding:0 8px; min-width:0; border:0; background:transparent; box-shadow:none;
+}
+.loft-ready .loft-panel .form :is(input,select) { width:100%; min-width:0; }
+.loft-ready .loft-menu .loft-panel .post-menu button { color:var(--loft-link); }
+.loft-ready #world-room .profile-actions.loft-visitor {
+  display:flex; gap:7px; justify-content:stretch; margin:0; flex-wrap:wrap;
+}
+.loft-ready #world-room .loft-visitor > :is(.btn,a) {
+  display:flex; align-items:center; justify-content:center; gap:5px; flex:1 1 auto; min-width:0;
+  min-height:44px; padding:6px 9px; border-radius:13px; border:0; font-weight:650;
+  color:var(--loft-ink); background:var(--surface-2); text-decoration:none; text-align:center;
+  font-size:clamp(.8rem,3.8vw,.94rem); box-shadow:none; line-height:1.2; overflow-wrap:anywhere;
+}
+.loft-ready #world-room .loft-visitor > :is([data-following="0"],[href="/login"]) { background:var(--loft-ink); color:var(--loft-bg); }
+.loft-ready #world-room .loft-visitor > [href="#world-room"] .icon { width:19px; height:19px; }
+.loft-ready .loft-filters > :is(button,a) {
+  width:auto; flex:1 1 auto; font-weight:560; font-size:.83rem; padding:0 3px; gap:6px;
+  min-width:0; overflow-wrap:anywhere; line-height:1.25;
+}
+.loft-ready .loft-filters svg.icon { width:18px; height:18px; flex:none; }
+@media (max-width:360px) {
+  .loft-ready .loft-filters > :is(button,a) { font-size:.78rem; gap:4px; }
+  .loft-ready #world-room .loft-visitor > :is(.btn,a) { padding-inline:6px; }
 }
