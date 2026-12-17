@@ -1,5 +1,8 @@
 """Local WebRTC signalling and hangup. Set ORYSA_REQUIRE_RTP=1 to require audio packets."""
 import json
+import math
+import struct
+import wave
 from pathlib import Path
 from shutil import which
 import os
@@ -12,15 +15,50 @@ from chat_flow import register, social_app
 from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
 
 
-def check(port, expect_turn=False, *, relay=False):
+def check_voice(page):
+    assert page.evaluate("""async () => {
+      const pc = peerUnderTest;
+      const player = document.querySelector("#call-remote");
+      const start = player.currentTime;
+      const inbound = async () => Array.from((await pc.getStats()).values())
+        .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
+        .reduce((sum, s) => ({
+          bytes: sum.bytes + s.bytesReceived,
+          energy: sum.energy + s.totalAudioEnergy
+        }), {bytes: 0, energy: 0});
+      const before = await inbound();
+      for (let i = 0; i < 60; i++) {
+        await new Promise(done => setTimeout(done, 150));
+        const now = await inbound();
+        if (['connected', 'completed'].includes(pc.iceConnectionState) &&
+            now.bytes > before.bytes && now.energy > before.energy &&
+            !player.paused && !player.muted && player.volume > 0 && player.currentTime > start &&
+            player.srcObject?.getAudioTracks().some(track =>
+              track.enabled && !track.muted && track.readyState === 'live' &&
+              pc.getReceivers().some(receiver => receiver.track === track))) return true;
+      }
+      return false;
+    }"""), "No active playback with growing inbound audio bytes and energy"
+
+
+def check(port, expect_turn=False, *, relay=False, mode="avatar"):
     base = f"http://127.0.0.1:{port}"
     alice, bob = register(port, "alice_test"), register(port, "bob_test")
     for user, name in [(alice, "bob_test"), (bob, "alice_test")]:
         assert user.post_json(f"/users/{name}/follow", {})[0] == 200
 
-    with sync_playwright() as pw:
+    # Repeat a short synthetic frequency sweep so a silent fake microphone
+    # cannot make the energy test depend on the browser's default device.
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        tone = Path(tmp) / "mic.wav"
+        with wave.open(str(tone), "wb") as wav:
+            wav.setparams((1, 2, 48000, 0, "NONE", ""))
+            samples = (int(8500 * math.sin(math.tau * (240*t + 360*t*t)))
+                       for t in (i / 48000 for i in range(48000)))
+            wav.writeframes(struct.pack("<48000h", *samples))
         browser = pw.chromium.launch(executable_path=which("google-chrome") if os.getenv("GITHUB_ACTIONS") else which("chromium"), args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+            f"--use-file-for-fake-audio-capture={tone}",
             "--autoplay-policy=no-user-gesture-required"])
         errors = []
 
@@ -125,7 +163,7 @@ def check(port, expect_turn=False, *, relay=False):
         assert receiver.evaluate("stalled.length === 2")
         caller.locator(".chat-call").click()
         caller.wait_for_url(base + "/calls/bob_test")
-        caller.locator('[data-call-mode="avatar"]').click()
+        caller.locator(f'[data-call-mode="{mode}"]').click()
         expect(caller.locator("#call-status")).to_contain_text("Дзвонимо")
         receiver.evaluate("window.dispatchEvent(new Event('online'))")
         expect(receiver.locator(".incoming-call a")).to_be_visible(timeout=3500)
@@ -167,6 +205,10 @@ def check(port, expect_turn=False, *, relay=False):
                 assert_relay(page, 1, relay)
         check_playback(receiver, 1, relay or os.getenv("ORYSA_REQUIRE_RTP") == "1")
         expect(caller.locator(".call-playback")).to_be_hidden()
+        # Require decoded audio after the intentional autoplay block is lifted.
+        if relay or os.getenv("ORYSA_REQUIRE_RTP") == "1":
+            for page in (caller, receiver):
+                check_voice(page)
         for sent in attempts.values():
             assert len(sent) == 2 and sent[0] == sent[1], "Unexpected negotiation retries"
         for page in (caller, receiver):
@@ -206,19 +248,7 @@ def check(port, expect_turn=False, *, relay=False):
                     expect(page.locator("#call-status")).to_contain_text("На зв'язку")
                 if relay or os.getenv("ORYSA_REQUIRE_RTP") == "1":
                     for page in (caller, receiver):
-                        assert page.evaluate("""async () => {
-                          const pc = peerUnderTest;
-                          const inbound = async () => Array.from((await pc.getStats()).values())
-                            .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
-                            .reduce((sum, s) => sum + s.bytesReceived, 0);
-                          const before = await inbound();
-                          for (let i = 0; i < 60; i++) {
-                            await new Promise(done => setTimeout(done, 150));
-                            if (['connected', 'completed'].includes(pc.iceConnectionState) &&
-                                await inbound() > before) return true;
-                          }
-                          return false;
-                        }"""), "No inbound audio after ICE restart"
+                        check_voice(page)
                         if relay:
                             assert_relay(page, 1, relay)
             check_restart()
