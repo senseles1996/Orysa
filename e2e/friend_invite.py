@@ -52,12 +52,19 @@ def check_invited_call(base, owner, guest):
     expect(guest.locator(".bubble-row")).to_have_count(2, timeout=12000)
     expect(guest.locator(".bubble-row").last).to_contain_text("Можна дзвонити")
 
+    drafts = [(guest, "demo_owner", "Після дзвінка"), (owner, "new_member", "Зустрінемось завтра")]
+    for page, _, text in drafts:
+        page.locator("#reply-box").fill(text)
     guest.locator(".chat-call").click()
+    expect(guest.locator(".call-return-chat")).to_be_visible()
     guest.locator('[data-call-mode="audio"]').click()
+    expect(guest.locator(".call-return-chat")).to_be_hidden()
     owner.locator(".incoming-call a").click(timeout=15000)
+    expect(owner.locator(".call-return-chat")).to_be_hidden()
     owner.get_by_role("button", name="Прийняти").click()
     for page in (guest, owner):
         page.wait_for_function("() => !!window.peerUnderTest?.remoteDescription", timeout=15000)
+        expect(page.locator(".call-return-chat")).to_be_hidden()
         assert page.evaluate("""() => {
           const tracks = peerUnderTest.getSenders().map(s => s.track).filter(Boolean);
           return tracks.length === 1 && tracks[0].kind === 'audio' && tracks[0].enabled;
@@ -71,6 +78,15 @@ def check_invited_call(base, owner, guest):
     guest.locator("#call-hangup").click()
     for page in (guest, owner):
         expect(page.locator("#call-hangup")).to_be_hidden(timeout=10000)
+    for page, partner, text in drafts:
+        back = page.locator(".call-return-chat")
+        expect(back).to_have_attribute("href", "/messages/" + partner)
+        expect(back).to_be_visible()
+        assert back.bounding_box()["height"] >= 44
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        back.click()
+        expect(page.locator("#reply-box")).to_have_value(text)
+        expect(page.locator(".bubble-row")).to_have_count(2)
 
 
 def check(port):
