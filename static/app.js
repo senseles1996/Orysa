@@ -32,6 +32,7 @@ const T = (document.documentElement &&
   itemStudio: "Як створити 3D на комп’ютері",
   itemOriginal: "Каталог", itemInput: "Зображення", itemRebuilt: "3D з одного зображення", fitSample: "Куртка TripoSR",
   inspectItem: "Оглянути в 3D", itemFailed: "3D недоступне", itemRetry: "Повторити",
+  heroLoading: "Завантажуємо 3D…", heroRetry: "Повторити 3D",
   posterNote: "Ваш образ уже тут — 3D завантажується",
   lockedItem: "Ця річ доступна в нагородних ящиках.",
   unsaved: "Є незбережені зміни.",
@@ -96,6 +97,7 @@ const T = (document.documentElement &&
   itemStudio: "Create 3D on your computer",
   itemOriginal: "Catalog", itemInput: "Image", itemRebuilt: "3D from one image", fitSample: "TripoSR jacket",
   inspectItem: "View in 3D", itemFailed: "3D unavailable", itemRetry: "Retry",
+  heroLoading: "Loading 3D…", heroRetry: "Retry 3D",
   posterNote: "Your look is already here — 3D is loading",
   lockedItem: "Unlock this item in reward crates.",
   unsaved: "You have unsaved changes.",
@@ -2261,12 +2263,42 @@ function mountWardrobeCamera(canvas, viewer) {
   });
   canvas.parentElement.append(zoom, reset);
 }
+// Only display a pre-rendered portrait for its exact starter configuration.
+// Order follows POSTER_FIELDS plus pose and scene. Checked against STARTER_LOOKS.
+const starterPortraits = {
+  iris: ["female","bun","#1a1a1a","#f1c27d","shirt","#7b5cd6","jeans","#22252a","sneakers","#ffffff","none","#22252a","#4a6741",1.0,1.0,1.0,1.0,1.0,"idle","studio"],
+  ocean: ["male","short","#4a2c14","#f1c27d","tshirt","#3b6fd4","jeans","#2e4a7a","sneakers","#ffffff","none","#22252a","#3f6d8e",1.0,1.0,1.0,1.0,1.0,"idle","studio"],
+  coral: ["female","short","#b5522a","#e0ac69","tshirt","#d44a8a","jeans","#ffffff","sneakers","#ffffff","none","#22252a","#3b2314",1.0,1.0,1.0,1.0,1.0,"idle","studio"],
+  onyx: ["male","buzz","#1a1a1a","#8d5524","shirt","#22252a","trousers","#c2a878","sneakers","#ffffff","none","#22252a","#3b2314",1.0,1.0,1.0,1.0,1.0,"idle","studio"],
+};
+function addHeroPortrait(poster, cfg) {
+  const fields = [...POSTER_FIELDS, "pose", "scene"];
+  const key = Object.keys(cfg).length === fields.length && Object.keys(starterPortraits)
+    .find(id => fields.every((name, i) => cfg[name] === starterPortraits[id][i]));
+  // A custom look can reuse its own previous render, never a similar template.
+  const previous = !key && (posterCacheGet(posterSig(cfg, "cover")) ||
+    posterCacheGet(posterSig(cfg, "body")));
+  if (!key && !previous?.startsWith("data:image/jpeg;base64,")) return;
+  const img = new Image();
+  img.className = "hero-still";
+  img.alt = "";
+  img.draggable = false;
+  img.onload = () => {
+    if (!poster.classList.contains("poster-hidden")) poster.prepend(img);
+  };
+  img.src = key ? versioned("/static/starter-" + key + ".webp") : previous;
+}
+
 const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
-  // Реальна людина (MakeHuman CC0) через three.js лінивим чанком;
-  // постер — миттєвий перший кадр, примітив — фолбек при помилці.
   const poster = existingPoster || makeAvatarPoster(canvas, cfg);
   const room = canvas.closest("#world-room .world-room");
-  if (room && canvas.parentElement.classList.contains("avatar-stage")) {
+  const portraitView = room || canvas.closest(".welcome-step");
+  if (portraitView && poster && !existingPoster) {
+    poster.classList.add("hero-preview");
+    poster.querySelector(".poster-note").textContent = T.heroLoading;
+    addHeroPortrait(poster, cfg);
+  }
+  if (room && !existingPoster && canvas.parentElement.classList.contains("avatar-stage")) {
     const skyline = document.createElement("img");
     skyline.alt = "";
     skyline.className = "world-skyline";
@@ -2278,7 +2310,6 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
   loadAvatarChunks()
     .then(() => window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
     .then((viewer) => {
-      if (poster) poster.classList.add("poster-hidden");
       window.OrysaApplyFaceShape(viewer, cfg);
       if (viewer.setConfig && !viewer._faceShapeWrapped) {
         viewer._faceShapeWrapped = true;
@@ -2303,28 +2334,39 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
         // завантаження моделі, а не лише початкову конфігурацію.
         viewer.setConfig({ ...(editorConfig || cfg) });
       }
+      const refocus = poster?.contains(document.activeElement);
+      poster?.classList.add("poster-hidden");
+      poster?.setAttribute("aria-hidden", "true");
+      if (refocus) {
+        if (!canvas.hasAttribute("tabindex")) canvas.tabIndex = -1;
+        canvas.focus({preventScroll:true});
+      }
     })
     .catch(() => {
-      // Невдалий чанк не кешуємо назавжди: наступний геройський
-      // аватар спробує ще раз, а тут лишається постер.
+      // Повторне завантаження має повторити лише невдалий запит.
       heroChunk = null;
-      if (!canvas.dataset.avatarEditor || !poster) return;
+      if (!poster || (!canvas.dataset.avatarEditor && !portraitView)) return;
       poster.removeAttribute("aria-hidden");
-      const note = document.createElement("span");
-      note.className = "poster-note";
+      if (!portraitView) poster.querySelector("svg")?.remove();
+      const note = poster.querySelector(".poster-note");
       note.setAttribute("role", "status");
       note.textContent = T.itemFailed;
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "btn btn-secondary";
-      retry.textContent = T.itemRetry;
-      retry.addEventListener("click", () => {
-        retry.disabled = true;
-        note.textContent = T.posterNote;
-        canvas.focus({preventScroll:true});
-        initHeroAvatar(canvas, {...editorConfig}, poster);
-      }, {once:true});
-      poster.replaceChildren(note, retry);
+      let retry = poster.querySelector("button");
+      if (!retry) {
+        retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "btn btn-secondary";
+        retry.textContent = portraitView ? T.heroRetry : T.itemRetry;
+        retry.addEventListener("click", () => {
+          if (retry.getAttribute("aria-disabled") === "true") return;
+          retry.setAttribute("aria-disabled", "true");
+          note.textContent = portraitView ? T.heroLoading : T.posterNote;
+          // Only the wardrobe has an unsaved local draft.
+          initHeroAvatar(canvas, canvas.dataset.avatarEditor ? { ...editorConfig } : cfg, poster);
+        });
+        poster.append(retry);
+      }
+      retry.removeAttribute("aria-disabled");
     });
 };
 const initAvatarCanvas = (canvas) => {
