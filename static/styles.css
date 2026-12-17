@@ -7404,10 +7404,32 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .lens-tools { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:6px; background:#292139f2; border-radius:22px; margin-top:6px; }
 .lens-tools select { min-width:0; width:100%; padding-inline:8px; color-scheme:dark; }
 .lens-dialog {
-  width:min(94vw,480px); max-height:94dvh; overflow:auto; padding:12px;
+  width:min(94vw,480px); min-height:68px; max-height:94dvh; overflow:auto; padding:12px;
   border:0; border-radius:24px; background:#100d1a; color:white; text-align:center;
 }
 .lens-dialog::backdrop { background:#070414dc; }
-.lens-dialog canvas { display:block; width:100%; max-height:54dvh; object-fit:contain; border-radius:16px; }
-.lens-dialog > button { margin:6px 2px 0; }
+.lens-dialog canvas { display:block; width:100%; max-height:clamp(110px, 94dvh - 372px, 54dvh); object-fit:contain; border-radius:16px; }
+.lens-dialog > button { margin:6px 2px 0; padding-inline:10px; }
 .lens-dialog [role=status]:not(:empty) { padding:8px; }
+
+.lens-tools .lens-slider {
+  grid-column:1 / -1; display:grid; grid-template-columns:auto minmax(70px,1fr) 46px;
+  gap:8px; align-items:center; margin:0; padding:0 8px; color:white;
+  font-size:.83rem; font-weight:500; text-align:left;
+}
+.lens-slider span { font-variant-numeric:tabular-nums; text-align:right; }
+.lens-slider input[type=range] {
+  width:100%; min-width:0; height:44px; accent-color:#b68bff;
+  cursor:pointer; padding:0; margin:0; background:transparent; border:0;
+}
+.lens-dialog button[aria-pressed=true] { background:#5623ba; }
+.lens-dialog button:disabled { opacity:.55; }
+.lens-dialog > .lens-close {
+  position:absolute; top:8px; right:8px; margin:0; width:44px; height:44px;
+  line-height:1; font-size:1.6rem; background:#110c20ce;
+}
+.live-options .lens-tools { max-height:40dvh; overflow-y:auto; }
+@media (prefers-reduced-motion:no-preference) {
+  .live-options[open] .lens-tools, .lens-dialog[open] { animation:live-sheet .18s ease-out; }
+  .lens-dialog button, .live-tools button { transition:background-color .16s, opacity .16s; }
+}

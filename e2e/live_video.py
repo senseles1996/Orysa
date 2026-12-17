@@ -64,11 +64,18 @@ def check(port):
         a.locator(".live-options summary").click()
         a.get_by_text("Дзеркало", exact=True).click()
         a.locator(".lens-tools select").select_option(label="Бузок")
+        a.get_by_label("Масштаб").press("End")
+        a.get_by_label("Яскравість").press("End")
         a.get_by_label("Повернути на 90°").click()
         a.locator(".live-options summary").click()
         start(b)
         frames(b)
         assert b.locator(".live-video").evaluate("v => v.videoWidth < v.videoHeight")
+        assert b.locator(".live-video").evaluate("""v => {
+          const ctx = document.createElement('canvas').getContext('2d');
+          ctx.drawImage(v,0,0,1,1);
+          return Math.min(...ctx.getImageData(0,0,1,1).data) >= 110;
+        }""")
         expect(b.locator(".live-options")).to_be_hidden()
         a.locator(".live-sound").click()
         expect(a.locator(".live-sound")).to_have_attribute("aria-pressed", "true")
