@@ -7437,3 +7437,10 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
   .live-options[open] .lens-tools, .lens-dialog[open] { animation:live-sheet .18s ease-out; }
   .lens-dialog button, .live-tools button { transition:background-color .16s, opacity .16s; }
 }
+
+#photo3d-confirm .photo-restore-hair {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

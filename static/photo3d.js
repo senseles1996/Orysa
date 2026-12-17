@@ -193,7 +193,9 @@ const appearance = (data, w, h, palettes, aligned = false) => {
       if (!data[(Math.floor(h * top) * w + Math.floor(w / 2)) * 4 + 3]) break;
       const band = medianBox(data, w, h, .42, .58, top, top + .04);
       if (Math.hypot(...band.map((v, k) => v - previous[k])) > 80) {
-        hair = band;
+        // Avoid blended pixels along the forehead boundary. Sample inside
+        // the newly detected band, away from its lower edge.
+        hair = medianBox(data, w, h, .42, .58, top, top + .02);
         break;
       }
       previous = band;
@@ -206,9 +208,9 @@ const appearance = (data, w, h, palettes, aligned = false) => {
   const sideClose = [sideL, sideR].filter(
     (c) => Math.abs(lum(c) - hairLum) < 45).length;
   let hairStyle = "short";
-  if (hairLum > 215) hairStyle = "bald";
-  else if (sideClose === 2) hairStyle = "long";
-  else if (sideClose === 1) hairStyle = "ponytail";
+  // Bright hair alone is not evidence of a shaved head.
+  if (hairLum <= 215 && sideClose === 2) hairStyle = "long";
+  else if (hairLum <= 215 && sideClose === 1) hairStyle = "ponytail";
   return {
     skin,
     skin_tone: nearestPalette(skin, palettes.skin_tone),
@@ -256,6 +258,7 @@ if (typeof document !== "undefined") {
     const $ = (id) => document.getElementById(id);
     const status = $("photo3d-status");
     const T = document.documentElement.lang === "uk" ? {
+      ownHair: "Повернути зачіску й колір із профілю",
       licenses: "Ліцензії MediaPipe", files: ["Ліцензія", "Сторонні компоненти"],
       undo: "Скасувати зміну", redo: "Повторити зміну",
       restore: "Повернути початкове значення",
@@ -275,6 +278,7 @@ if (typeof document !== "undefined") {
       notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
       readFailed: "Не вдалося прочитати фото. Спробуйте інше.",
     } : {
+      ownHair: "Restore profile hairstyle and color",
       licenses: "MediaPipe licenses", files: ["License", "Third-party notices"],
       undo: "Undo change", redo: "Redo change",
       restore: "Restore initial value",
@@ -491,7 +495,25 @@ if (typeof document !== "undefined") {
           button.setAttribute("aria-pressed", String(i === select.selectedIndex)));
       };
     });
+    const hairStyle = $("photo3d-hair-style");
+    const hairColor = $("photo3d-hair-color");
+    const restoreHair = document.createElement("button");
+    restoreHair.type = "button";
+    restoreHair.className = "btn btn-secondary photo-restore-hair";
+    restoreHair.textContent = T.ownHair;
+    hairStyle.closest("label").after(restoreHair);
+    restoreHair.addEventListener("click", () => {
+      if (!estimate || !allowed()) return;
+      hairColor.value = baseConfig.hair_color;
+      hairStyle.value = baseConfig.hair_style;
+      // Both fields belong to one undo step.
+      hairStyle.dispatchEvent(new Event("input", {bubbles:true}));
+      hairStyle.dispatchEvent(new Event("change", {bubbles:true}));
+      hairStyle.focus({preventScroll:true});
+    });
     const syncVariants = () => {
+      restoreHair.disabled = hairColor.value === baseConfig.hair_color &&
+        hairStyle.value === baseConfig.hair_style;
       palettesUI.forEach(sync => sync());
       const adjusted = adjustments.some(({input, restore}) =>
         input.name !== "build" && !restore.disabled);
