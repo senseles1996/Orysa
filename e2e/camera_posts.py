@@ -23,12 +23,14 @@ def check(port):
           const media = navigator.mediaDevices, get = media.getUserMedia.bind(media);
           media.getUserMedia = async opts => {
             // Chromium's fake camera has no facingMode. Simulate a second lens.
-            if (opts.video.facingMode?.exact) {
+            if (opts.audio && window.denyMic) throw new DOMException("Denied", "NotAllowedError");
+            if (opts.video?.facingMode?.exact) {
               window.side = opts.video.facingMode.exact;
               delete opts.video.facingMode;
             }
             const stream = await get(opts);
             tracks.push(...stream.getTracks());
+            if (opts.audio && window.delayMic) await new Promise(r => { window.grantMic = r; });
             return stream;
           };""")
         errors, posts = [], []
@@ -50,6 +52,9 @@ def check(port):
             assert page.evaluate("side === 'environment' && tracks.length === 2 && tracks[0].readyState === 'ended'")
             dialog.get_by_text("Дзеркало").click()
             expect(dialog.get_by_text("Дзеркало")).to_have_attribute("aria-pressed","true")
+            dialog.get_by_label("Масштаб").press("End")
+            dialog.get_by_label("Яскравість").press("End")
+            expect(dialog.get_by_label("Масштаб")).to_have_attribute("aria-valuetext", "3.0×")
             dialog.get_by_label("Повернути на 90°").click()
             dialog.locator("select").select_option(label="Чорно-білий")
             assert page.evaluate("""() => new Promise(resolve => {
@@ -57,7 +62,7 @@ def check(port):
               function check() {
               const c = document.querySelector('.lens-dialog canvas');
               const [r,g,b] = c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data;
-              if (c.width < c.height && r === g && g === b && r > 0) resolve(true);
+              if (c.width < c.height && r === g && g === b && r >= 127) resolve(true);
               else requestAnimationFrame(check);
               }
               check();
@@ -66,19 +71,60 @@ def check(port):
             image = form.locator(".attachment-preview img")
             expect(image).to_be_visible()
             assert image.evaluate("async i=>{await i.decode();return i.naturalWidth < i.naturalHeight}")
+            assert image.evaluate("""i=>{
+              const c = document.createElement('canvas').getContext('2d');
+              c.drawImage(i,0,0,1,1);
+              return c.getImageData(0,0,1,1).data[0] >= 125;
+            }""")
             assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
             launch.click()
-            dialog.get_by_text("Відео без звуку").click()
+            audible = path == "/"
+            if audible:
+                sound = dialog.get_by_text("Звук", exact=True)
+                sound.click()
+                assert page.evaluate("tracks.every(t=>t.kind!=='audio')")
+                page.evaluate("window.denyMic=true")
+                dialog.get_by_text("Відео зі звуком").click()
+                expect(dialog.get_by_role("status")).to_contain_text("Дозвольте")
+                page.evaluate("window.denyMic=false")
+                dialog.get_by_text("Відео зі звуком").click()
+            else:
+                dialog.get_by_text("Відео без звуку").click()
+            expect(dialog.get_by_text("Зупинити")).to_be_enabled()
             page.wait_for_timeout(800)
             dialog.get_by_text("Зупинити").click()
-            expect(form.locator(".attachment-preview video")).to_be_visible()
+            video = form.locator(".attachment-preview video")
+            expect(video).to_be_visible()
+            assert video.evaluate("""async v => {
+              v.muted = true;
+              await v.play();
+              const count = v.captureStream().getAudioTracks().length;
+              v.pause();
+              return count;
+            }""") == int(audible)
+            assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
             assert form.evaluate("f=>f.elements.image.files[0].size>0 && f.checkValidity()")
             expect(form.locator("[name=body]")).to_have_value("Тест")
             launch.click()
             expect(dialog.locator("canvas")).to_be_visible()
+            dialog.get_by_text("Звук", exact=True).click()
+            dialog.get_by_text("Відео зі звуком").click()
+            expect(dialog.get_by_text("Зупинити")).to_be_enabled()
             page.keyboard.press("Escape")
             expect(dialog).to_have_count(0)
             assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
+        # Closing during a permission prompt must dispose a late stream.
+        launch.click()
+        page.evaluate("window.delayMic=true")
+        dialog.get_by_text("Звук", exact=True).click()
+        dialog.get_by_text("Відео зі звуком").click()
+        assert page.evaluate("""async () => {
+          for (let i=0; i<100 && !window.grantMic; i++) await new Promise(r=>setTimeout(r,50));
+          return typeof window.grantMic === 'function';
+        }""")
+        dialog.get_by_role("button",name="Закрити").click()
+        page.evaluate("grantMic()")
+        assert page.evaluate("tracks.every(t=>t.readyState==='ended')")
         assert not errors and not posts, (errors, posts)
         browser.close()
 

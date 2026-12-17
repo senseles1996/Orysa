@@ -1,3 +1,25 @@
+function slider(parent, name, min, max, initial, format) {
+  const row = document.createElement("label");
+  row.className = "lens-slider";
+  const range = document.createElement("input");
+  range.type = "range";
+  range.min = min;
+  range.max = max;
+  range.value = initial;
+  range.setAttribute("aria-label", name);
+  const value = document.createElement("span");
+  value.setAttribute("aria-hidden", "true");
+  function update() {
+    value.textContent = format(range.valueAsNumber);
+    range.setAttribute("aria-valuetext", value.textContent);
+  }
+  range.addEventListener("input", update);
+  update();
+  row.append(name, range, value);
+  parent.append(row);
+  return range;
+}
+
 // The preview, captured file and outgoing WebRTC track share one rendered frame.
 const tr = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
 function button(label, fn) {
@@ -91,6 +113,8 @@ export async function openCamera(signal, notify, ended) {
   filter.add(new Option(tr("Бузок", "Lilac"), "#b173ff"));
   filter.add(new Option(tr("Чорно-білий", "Mono"), "#888888"));
   controls.append(swap, mirror, rotate, filter);
+  const zoom = slider(controls, tr("Масштаб", "Zoom"), 10, 30, 10, v => (v / 10).toFixed(1) + "×");
+  const light = slider(controls, tr("Яскравість", "Brightness"), -50, 50, 0, v => (v > 0 ? "+" : "") + v + "%");
   let last = -Infinity;
   function draw(time) {
     if (signal.aborted) return;
@@ -106,7 +130,8 @@ export async function openCamera(signal, notify, ended) {
     }
     ctx.save();
     ctx.translate(width / 2, height / 2);
-    ctx.scale(flip ? -1 : 1, 1);
+    const scale = zoom.valueAsNumber / 10;
+    ctx.scale(flip ? -scale : scale, scale);
     ctx.rotate(angle * Math.PI / 2);
     ctx.drawImage(camera, -w / 2, -h / 2);
     ctx.restore();
@@ -115,6 +140,15 @@ export async function openCamera(signal, notify, ended) {
       ctx.globalCompositeOperation = "color";
       ctx.globalAlpha = filter.value === "#888888" ? 1 : 0.23;
       ctx.fillStyle = filter.value;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+    // Canvas filter is unavailable in some mobile browsers.
+    const brightness = light.valueAsNumber;
+    if (brightness) {
+      ctx.save();
+      ctx.globalAlpha = Math.abs(brightness) / 100;
+      ctx.fillStyle = brightness > 0 ? "#fff" : "#000";
       ctx.fillRect(0, 0, width, height);
       ctx.restore();
     }
@@ -139,7 +173,9 @@ export async function composeCamera(input) {
     dialog.close();
     dialog.remove();
   };
-  const cancel = button(tr("Закрити", "Close"), close);
+  const cancel = button("×", close);
+  cancel.className = "lens-close";
+  cancel.setAttribute("aria-label", tr("Закрити", "Close"));
   dialog.append(status, cancel);
   document.body.append(dialog);
   dialog.addEventListener("cancel", close);
@@ -164,33 +200,86 @@ export async function composeCamera(input) {
     dialog.insertBefore(photo, cancel);
     const format = ["video/mp4", "video/webm"].find(m => window.MediaRecorder?.isTypeSupported(m));
     if (!format || !camera.canvas.captureStream) return;
-    let recorder;
-    const record = button(tr("Відео без звуку", "Silent video"), () => {
+    const sound = button(tr("Звук", "Audio"), () => {
+      const enabled = sound.getAttribute("aria-pressed") !== "true";
+      sound.setAttribute("aria-pressed", String(enabled));
+      record.textContent = enabled ? withAudio : silent;
+    });
+    sound.setAttribute("aria-pressed", "false");
+    const silent = tr("Відео без звуку", "Silent video");
+    const withAudio = tr("Відео зі звуком", "Video with audio");
+    const record = button(silent, start);
+    dialog.insertBefore(sound, cancel);
+    dialog.insertBefore(record, cancel);
+    let recorder, microphone, tick, limit;
+    function releaseMic() {
+      microphone?.getTracks().forEach(track => track.stop());
+      microphone = null;
+      clearTimeout(limit);
+      clearInterval(tick);
+    }
+    function stopRecording() {
+      if (recorder?.state === "recording") recorder.stop();
+      releaseMic();
+    }
+    signal.addEventListener("abort", stopRecording, {once:true});
+    function reset(message) {
+      releaseMic();
+      recorder = null;
+      photo.disabled = camera.rotate.disabled = sound.disabled = record.disabled = false;
+      record.textContent = sound.getAttribute("aria-pressed") === "true" ? withAudio : silent;
+      notify(message);
+    }
+    async function start() {
       if (recorder) {
-        if (recorder.state === "recording") recorder.stop();
+        record.disabled = true;
+        stopRecording();
         return;
       }
-      try {
-        recorder = new MediaRecorder(camera.stream(), {mimeType:format, videoBitsPerSecond:2500000});
-        const parts = [];
-        recorder.ondataavailable = e => parts.push(e.data);
-        recorder.onstop = () => attach(new Blob(parts, {type:format}));
-        recorder.start();
-        photo.disabled = true;
-        camera.rotate.disabled = true;
-        record.textContent = tr("Зупинити", "Stop");
-        const limit = setTimeout(() => record.click(), 30000);
-        signal.addEventListener("abort", () => {
-          clearTimeout(limit);
-          if (recorder.state === "recording") recorder.stop();
-        }, {once:true});
-        notify(tr("Запис до 30 с", "Recording up to 30 s"));
-      } catch {
-        recorder = null;
-        notify(tr("Запис недоступний", "Recording unavailable"));
+      const audible = sound.getAttribute("aria-pressed") === "true";
+      photo.disabled = camera.rotate.disabled = sound.disabled = record.disabled = true;
+      if (audible) {
+        try {
+          microphone = await navigator.mediaDevices.getUserMedia({audio:true, video:false});
+          if (signal.aborted) return releaseMic();
+          const mic = microphone.getAudioTracks()[0];
+          if (!mic || mic.readyState !== "live") throw new Error();
+          mic.onended = stopRecording;
+        } catch {
+          reset(tr("Дозвольте мікрофон або вимкніть звук.", "Allow the microphone or turn audio off."));
+          return;
+        }
       }
-    });
-    dialog.insertBefore(record, cancel);
+      try {
+        // Keep the canvas stream video-only for retries and silent recordings.
+        const stream = new MediaStream([...camera.stream().getVideoTracks(),
+          ...(microphone?.getAudioTracks() || [])]);
+        const current = recorder = new MediaRecorder(stream, {mimeType:format, videoBitsPerSecond:2500000});
+        const parts = [];
+        current.ondataavailable = e => parts.push(e.data);
+        current.onerror = () => reset(tr("Помилка запису", "Recording failed"));
+        current.onstop = () => {
+          if (current !== recorder || signal.aborted) return;
+          releaseMic();
+          const blob = new Blob(parts, {type:format});
+          if (!blob.size) return reset(tr("Не вдалося зберегти", "Could not save"));
+          attach(blob);
+        };
+        current.start();
+        record.disabled = false;
+        record.textContent = tr("Зупинити", "Stop");
+        const started = performance.now();
+        const update = () => {
+          const seconds = Math.min(30, Math.floor((performance.now() - started) / 1000));
+          notify((audible ? withAudio : silent) + " · 0:" + String(seconds).padStart(2, "0") + " / 0:30");
+        };
+        update();
+        tick = setInterval(update, 1000);
+        limit = setTimeout(stopRecording, 30000);
+      } catch {
+        reset(tr("Запис недоступний", "Recording unavailable"));
+      }
+    }
   } catch {
     if (!signal.aborted) notify(tr("Перевірте доступ до камери", "Check camera access"));
   }
