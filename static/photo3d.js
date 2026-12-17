@@ -175,6 +175,8 @@ if (typeof document !== "undefined") {
     const T = document.documentElement.lang === "uk" ? {
       undo: "Скасувати зміну", redo: "Повторити зміну",
       restore: "Повернути початкове значення",
+      angles: "Ракурс аватара", front: "Анфас", quarter: "Три чверті", side: "Профіль",
+      privacy: "Фото залишається на пристрої", current: "Мій образ", draft: "Новий образ",
       full: "На повний зріст", face: "Обличчя",
       compare: "Показати поточний образ", edit: "Повернутися до змін",
       discard: "Відкинути зміни", previewError: "Не вдалося показати 3D. Параметри можна змінити вручну.",
@@ -189,6 +191,8 @@ if (typeof document !== "undefined") {
     } : {
       undo: "Undo change", redo: "Redo change",
       restore: "Restore initial value",
+      angles: "Avatar angle", front: "Front", quarter: "Three-quarter", side: "Profile",
+      privacy: "Your photo stays on this device", current: "Saved look", draft: "Preview",
       full: "Full body", face: "Face",
       compare: "Show current look", edit: "Return to edits",
       discard: "Discard changes", previewError: "3D unavailable. You can adjust the settings manually.",
@@ -224,7 +228,43 @@ if (typeof document !== "undefined") {
     const stage = document.createElement("div");
     stage.className = "photo-stage";
     const preview = $("photo3d-preview");
-    form.before(stage);
+    // Keep the full privacy notice available before both consent controls.
+    const notice = root.querySelector(":scope > p");
+    const rules = root.querySelector(":scope > ul");
+    const intro = fileInput.closest(".form");
+    const privacy = document.createElement("details");
+    privacy.className = "photo-privacy";
+    const privacySummary = document.createElement("summary");
+    privacySummary.textContent = T.privacy;
+    privacy.append(privacySummary);
+    intro.before(stage, privacy);
+    if (notice) privacy.append(notice);
+    if (rules) privacy.append(rules);
+    preview.setAttribute("data-avatar-editor", "");
+    const angles = document.createElement("div");
+    angles.hidden = true;
+    angles.className = "photo-angles";
+    angles.setAttribute("role", "group");
+    angles.setAttribute("aria-label", T.angles);
+    const markAngle = active => {
+      for (const button of angles.children) {
+        button.setAttribute("aria-pressed", String(button === active));
+      }
+    };
+    for (const [degrees, label] of [[0, T.front], [-45, T.quarter], [-90, T.side]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.setAttribute("aria-controls", preview.id);
+      button.addEventListener("click", () => {
+        viewer.setViewAngle(degrees);
+        markAngle(button);
+      });
+      angles.append(button);
+    }
+    preview.addEventListener("avatarfreeturn", () => markAngle(null));
+    const caption = document.createElement("span");
+    caption.className = "photo-caption";
     const warning = document.createElement("p");
     warning.setAttribute("role", "status");
     const compare = document.createElement("button");
@@ -242,7 +282,12 @@ if (typeof document !== "undefined") {
     const frame = () => {
       framing.textContent = closeUp ? T.full : T.face;
       if (!viewer) return;
-      if (viewer.setZoom) return viewer.setZoom(closeUp ? 3 : 1);
+      if (viewer.setZoom) {
+        // Keep the eyes centred and use more of the available portrait area.
+        viewer.camera.zoom = closeUp ? 1.38 : 1;
+        viewer.camera.updateProjectionMatrix();
+        return viewer.setZoom(closeUp ? 3 : 1);
+      }
       // Keep older cached bundles usable while the new camera loads.
       const camera = viewer.camera;
       if (closeUp) camera.setViewOffset(720, 840, 240, 0, 240, 280);
@@ -256,7 +301,8 @@ if (typeof document !== "undefined") {
     const controls = document.createElement("div");
     controls.hidden = true;
     controls.append(framing, compare);
-    stage.append(preview, warning, controls);
+    controls.className = "photo-tools";
+    stage.append(preview, caption, warning, angles, controls);
     cancel.before(status);
     form.append(discard);
     const unavailable = () => { warning.textContent = T.previewError; };
@@ -273,6 +319,11 @@ if (typeof document !== "undefined") {
           viewer = v;
           preview.tabIndex = 0;
           controls.hidden = false;
+          if (viewer.setViewAngle) {
+            viewer.setViewAngle(0);
+            markAngle(angles.firstElementChild);
+            angles.hidden = false;
+          }
           frame();
           applyToPreview();
         })
@@ -294,6 +345,7 @@ if (typeof document !== "undefined") {
     });
 
     const applyToPreview = async () => {
+      caption.textContent = original || !estimate ? T.current : T.draft;
       compare.textContent = original ? T.edit : T.compare;
       form.querySelector('[type="submit"]').disabled = original || !estimate || !allowed();
       if (!viewer) return;
@@ -483,6 +535,7 @@ if (typeof document !== "undefined") {
       form.hidden = true;
       adjustments.forEach(adjustment => adjustment.reset());
       root.removeAttribute("data-review");
+      if (stage.nextElementSibling !== privacy) privacy.before(stage);
       form.querySelectorAll("[data-photo3d-variant]").forEach(button =>
         button.setAttribute("aria-pressed", String(button.dataset.photo3dVariant === "1")));
       for (const name of ["consent", "own_photo", "source"]) form.elements[name].value = "";
@@ -617,6 +670,7 @@ if (typeof document !== "undefined") {
         $("photo3d-hair-style").value = estimate.hair_style;
         $("photo3d-source").value = estimate.source;
         form.hidden = false;
+        form.before(stage);
         root.dataset.review = "true";
         fillShape();
         stage.after(status);

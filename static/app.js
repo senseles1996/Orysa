@@ -7611,8 +7611,18 @@ function setupChatSendButton(send) {
       else sessionStorage.removeItem(uncertainKey);
     } catch {}
   }
+  const replyKey = draftKey + "reply";
+  function saveReply() {
+    if (!account || group) return;
+    try {
+      if (input.value.trim() && reply.value && messageRow(Number(reply.value))) {
+        sessionStorage.setItem(replyKey, reply.value);
+      } else sessionStorage.removeItem(replyKey);
+    } catch {}
+  }
   function saveDraft() {
     if (!account) return;
+    saveReply();
     try {
       if (input.value) sessionStorage.setItem(draftKey, input.value);
       else sessionStorage.removeItem(draftKey);
@@ -7730,6 +7740,8 @@ function setupChatSendButton(send) {
   }
   function selectReply(id, focus = true) {
     reply.value = id;
+    // Viewing a search or older page alone must not discard the live draft.
+    if (focus || live || id) saveReply();
     preview.hidden = !id;
     const original = messageRow(Number(id));
     linkQuote(quote, original, id ? T.chatReply + " · " + (excerpt(original) || "#" + id) : "");
@@ -7742,7 +7754,16 @@ function setupChatSendButton(send) {
     }
     if (focus) input.focus({preventScroll: true});
   }
-  selectReply(reply.value, false);
+  // Returning from a call opens the plain conversation URL. Restore only
+  // the ID of a message still present in this account's loaded history.
+  let selected = reply.value;
+  if (account && live && !params.has("reply") && input.value.trim()) {
+    try {
+      const saved = sessionStorage.getItem(replyKey);
+      if (saved && messageRow(Number(saved))) selected = String(Number(saved));
+    } catch {}
+  }
+  selectReply(selected, false);
   cancel.addEventListener("click", () => selectReply(""));
   function answerRow(row) {
     const follow = nearLatest();
