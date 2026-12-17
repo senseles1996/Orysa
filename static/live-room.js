@@ -223,6 +223,18 @@
     if (!response.ok) throw Object.assign(new Error(T.requestError), {status:response.status});
     return new DOMParser().parseFromString(await response.text(), "text/html");
   }
+  // Gifts sent by others arrive as .live-gift rows in the chat: float an emoji.
+  let lastGift = -1;
+  for (const gift of chat.querySelectorAll(".live-gift")) lastGift = Math.max(lastGift, Number(gift.dataset.giftId));
+  if (lastGift < 0) lastGift = 0;
+  function rain(emoji) {
+    if (!emoji || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const effect = el("div", "live-effect", emoji);
+    effect.setAttribute("aria-hidden", "true");
+    stage.append(effect);
+    effect.addEventListener("animationend", e => { if (e.target === effect) effect.remove(); });
+    setTimeout(() => effect.remove(), 3000);
+  }
   let timer, pending, stopped = false;
   let stopVideo, checkVideo, sfu;
   function pause() {
@@ -244,6 +256,17 @@
         return;
       }
       checkVideo?.(page);
+      const count = page.querySelector(".live-viewers");
+      const mine = stage.querySelector(".live-viewers");
+      if (count && mine) mine.textContent = count.textContent;
+      else if (count && !mine) stage.prepend(count);
+      for (const gift of fresh.querySelectorAll(".live-gift")) {
+        const id = Number(gift.dataset.giftId);
+        if (id > lastGift) {
+          if (lastGift >= 0) rain(gift.dataset.emoji);
+          lastGift = id;
+        }
+      }
       sfu?.guestState(page.querySelector(".live-guest-box")?.dataset.state || "");
       if (fresh.innerHTML !== chat.innerHTML) {
         const follow = sent || nearBottom();
@@ -819,7 +842,8 @@
           const match = description.match(/^(\S+) (.+) — (\d+)/);
           if (!match) continue;
           addChoice({label:match[2], emoji:match[1], price:match[3], description,
-            url:path, data:{gift_key:option.value, idem:source.elements.idem.value}});
+            url:path, data:{gift_key:option.value, idem:source.elements.idem.value,
+              live_id:form?.getAttribute("action").match(/\/live\/(\d+)\//)?.[1]}});
         }
         if (!grid.children.length) throw new Error(T.requestError);
         const label = source.querySelector(".coin-inline")?.nextSibling?.textContent.trim().replace(/[)]$/, "");

@@ -38,6 +38,11 @@ class LiveModerationTest(unittest.TestCase):
         self.saved = {k: os.environ.get(k) for k in ENV}
         os.environ.update(ENV)
         self.calls = []
+        orig_call = social_app.SocialHandler._livekit_call
+        social_app.SocialHandler._livekit_call = staticmethod(
+            lambda service, method, payload: {"participants": []})
+        self.addCleanup(setattr, social_app.SocialHandler,
+                        "_livekit_call", orig_call)
         original = social_app.SocialHandler._livekit_admin
         social_app.SocialHandler._livekit_admin = staticmethod(
             lambda service, method, payload: self.calls.append(

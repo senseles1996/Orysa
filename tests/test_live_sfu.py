@@ -49,6 +49,11 @@ class LiveSfuTest(unittest.TestCase):
     def setUp(self):
         self.saved = {k: os.environ.get(k) for k in ENV}
         os.environ.update(ENV)
+        orig_call = social_app.SocialHandler._livekit_call
+        social_app.SocialHandler._livekit_call = staticmethod(
+            lambda service, method, payload: {"participants": []})
+        self.addCleanup(setattr, social_app.SocialHandler,
+                        "_livekit_call", orig_call)
         self.addCleanup(self.restore)
 
     def restore(self):
