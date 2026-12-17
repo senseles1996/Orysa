@@ -19017,6 +19017,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " VALUES (?, ?, ?, ?)",
                 (user["id"], callee["id"], mode, now_iso()))
             call_id = cur.lastrowid
+            # Web Push «дзвінок»: будить телефон, коли вкладка закрита або
+            # прихована. Без payload: сервіс-воркер сам питає /api/poll.
+            if conn.execute(
+                    "SELECT 1 FROM push_subscriptions WHERE user_id = ?"
+                    " LIMIT 1", (callee["id"],)).fetchone():
+                conn.execute(
+                    "INSERT INTO push_outbox (user_id, kind, created_at)"
+                    " VALUES (?, 'call', ?)", (callee["id"], now_iso()))
         conn.close()
         self._send_json({"ok": True, "id": call_id, "mode": mode,
                          "status": "ringing"}, HTTPStatus.CREATED)

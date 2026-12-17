@@ -129,19 +129,52 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  // Tickle-push без payload: показуємо загальне сповіщення Orysa.
+  // Tickle-push без payload. Спершу питаємо /api/poll (куки сесії): якщо
+  // зараз дзвонять — показуємо дзвінок з ім'ям і діями, інакше загальне
+  // сповіщення. Сповіщення показуємо завжди (userVisibleOnly).
+  const generic = () => self.registration.showNotification("Orysa", {
+    body: "У вас є нове сповіщення",
+    icon: "/static/icon-192.png",
+    badge: "/static/icon-192.png",
+    data: { url: "/notifications" },
+  });
   event.waitUntil(
-    self.registration.showNotification("Orysa", {
-      body: "У вас є нове сповіщення",
-      icon: "/static/icon-192.png",
-      badge: "/static/icon-192.png",
-      data: { url: "/notifications" },
-    })
+    fetch("/api/poll", { credentials: "same-origin", cache: "no-store",
+        headers: { "Accept": "application/json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const call = data && data.incoming && data.incoming[0];
+        if (!call || !Number.isSafeInteger(call.id) || call.id <= 0) return generic();
+        const uk = (self.navigator.language || "").startsWith("uk");
+        const kinds = uk
+          ? { audio: "Голосовий дзвінок", video: "Відеодзвінок", avatar: "Дзвінок в аватар-режимі" }
+          : { audio: "Voice call", video: "Video call", avatar: "Avatar call" };
+        return self.registration.showNotification(String(call.name || call.from).slice(0, 60), {
+          body: kinds[call.mode] || (uk ? "Вхідний дзвінок" : "Incoming call"),
+          icon: "/static/icon-192.png",
+          badge: "/static/icon-192.png",
+          tag: "call-" + call.id,
+          renotify: true,
+          requireInteraction: true,
+          vibrate: [300, 150, 300, 150, 300],
+          actions: [
+            { action: "answer", title: uk ? "Прийняти" : "Answer" },
+            { action: "decline", title: uk ? "Відхилити" : "Decline" },
+          ],
+          data: { url: "/calls/" + encodeURIComponent(call.from) + "?incoming=" +
+                  call.id + "&mode=" + encodeURIComponent(call.mode), callId: call.id },
+        });
+      })
+      .catch(generic)
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const note = event.notification.data || {};
+  // «Відхилити» не відкриває застосунок: CSRF-токен є лише на сторінці,
+  // тому просто закриваємо; виклик сам завершиться як пропущений.
+  if (event.action === "decline" && note.callId) return;
   const url = (event.notification.data && event.notification.data.url)
     || "/notifications";
   event.waitUntil(
