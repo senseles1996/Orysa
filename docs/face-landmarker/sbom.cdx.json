@@ -67,7 +67,7 @@
         },
         {
           "type": "file",
-          "name": "docs/face-landmarker/LICENSE",
+          "name": "static/face-LICENSE.txt",
           "hashes": [
             {
               "alg": "SHA-256",
@@ -78,7 +78,7 @@
         },
         {
           "type": "file",
-          "name": "docs/face-landmarker/NOTICE",
+          "name": "static/face-NOTICE.txt",
           "hashes": [
             {
               "alg": "SHA-256",

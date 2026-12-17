@@ -53,6 +53,18 @@ def check_photo(port):
         choose = page.locator(".photo-choose")
         cancel = page.locator(".photo-cancel")
         expect(choose).to_be_disabled()
+        licenses = page.locator(".photo-licenses")
+        summary = licenses.locator("summary")
+        summary.press("Enter")
+        for filename in ("face-LICENSE.txt", "face-NOTICE.txt"):
+            with page.expect_download() as download:
+                licenses.locator(f'[download="{filename}"]').click()
+            assert download.value.suggested_filename == filename
+            assert download.value.path().read_bytes() == (ROOT / "static" / filename).read_bytes()
+        summary.press("Enter")
+        expect(consent).not_to_be_checked()
+        expect(choose).to_be_disabled()
+        assert not posts and not outside and not assets
         consent.check()
         expect(choose).to_be_disabled()
         expect(upload).to_be_disabled()

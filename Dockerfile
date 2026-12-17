@@ -7,7 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 COPY *.py README.md ./
 COPY static ./static
-COPY docs/face-landmarker/LICENSE docs/face-landmarker/NOTICE docs/face-landmarker/sbom.cdx.json ./licenses/face-landmarker/
+COPY docs/face-landmarker/sbom.cdx.json ./licenses/face-landmarker/
+RUN ln static/face-LICENSE.txt licenses/face-landmarker/LICENSE && ln static/face-NOTICE.txt licenses/face-landmarker/NOTICE
 COPY scripts ./scripts
 COPY assets-b64 ./assets-b64
 RUN python3 scripts/decode_assets.py && rm -rf assets-b64

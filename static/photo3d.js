@@ -256,6 +256,7 @@ if (typeof document !== "undefined") {
     const $ = (id) => document.getElementById(id);
     const status = $("photo3d-status");
     const T = document.documentElement.lang === "uk" ? {
+      licenses: "Ліцензії MediaPipe", files: ["Ліцензія", "Сторонні компоненти"],
       undo: "Скасувати зміну", redo: "Повторити зміну",
       restore: "Повернути початкове значення",
       full: "На повний зріст", face: "Обличчя",
@@ -274,6 +275,7 @@ if (typeof document !== "undefined") {
       notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
       readFailed: "Не вдалося прочитати фото. Спробуйте інше.",
     } : {
+      licenses: "MediaPipe licenses", files: ["License", "Third-party notices"],
       undo: "Undo change", redo: "Redo change",
       restore: "Restore initial value",
       full: "Full body", face: "Face",
@@ -313,6 +315,19 @@ if (typeof document !== "undefined") {
     choose.setAttribute("aria-describedby", tip.id);
     fileInput.hidden = true;
     tip.after(choose, cancel);
+    const licenses = document.createElement("details");
+    licenses.className = "photo-licenses";
+    const summary = document.createElement("summary");
+    summary.textContent = T.licenses;
+    licenses.append(summary);
+    ["LICENSE", "NOTICE"].forEach((name, i) => {
+      const link = document.createElement("a");
+      link.download = "face-" + name + ".txt";
+      link.href = "/static/" + link.download;
+      link.textContent = T.files[i] + " (.txt)";
+      licenses.append(link);
+    });
+    status.after(licenses);
     const consent = [$("photo3d-consent"), $("photo3d-own")];
     const allowed = () => consent.every(input => input.checked);
     const stage = document.createElement("div");

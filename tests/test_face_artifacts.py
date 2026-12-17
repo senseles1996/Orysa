@@ -22,7 +22,7 @@ class FaceArtifactsTest(unittest.TestCase):
         for item in files + [model]:
             actual = hashlib.sha256((ROOT / item['name']).read_bytes()).hexdigest()
             self.assertEqual(actual, item['hashes'][0]['content'], item['name'])
-            if item['name'].startswith('static/'):
+            if not item['name'].endswith('.txt'):
                 self.assertIn(actual, worker)
         with zipfile.ZipFile(ROOT / model['name']) as task:
             self.assertCountEqual(task.namelist(), [f['name'] for f in model['components']])
