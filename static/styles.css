@@ -5340,6 +5340,11 @@ main > .hero:has(.btn-hero) a[href="/login"] {
 .auth-password button { position: absolute; inset-inline-end: 2px; bottom: 2px; color: var(--text); }
 .auth-password:has(.field-hint) button { bottom: auto; top: 1.8rem; }
 .auth-password button[aria-pressed="false"] .eye-slash { display: none; }
+.auth-factor summary {
+  cursor: pointer; min-height: 44px; padding-block: 12px;
+  color: var(--link); font-size: .925rem;
+}
+.auth-factor summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .auth-code { display: grid; grid-template-columns: 1fr auto; align-items: center; }
 .auth-card .auth-code label { display: contents; }
 .auth-code input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
