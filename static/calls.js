@@ -108,12 +108,18 @@
       btn.disabled = busy || !reachable;
     });
   }
-  // The server may already be ringing the other phone while permission
-  // is pending. Keep only the cancelled call ID for this page's next resume.
-  var cancelledCall = null;
+  // A late create response may arrive after a newer call has ended.
+  // Keep distinct IDs in this page only, never in persistent storage.
+  var pendingEnds = new Set();
+  function notifyEnd(id) {
+    if (!reachable) {
+      pendingEnds.add(id);
+      return;
+    }
+    api("/calls/" + id + "/end", {}).catch(function () {});
+  }
   function cancelOfflineCapture() {
-    cancelledCall = callId;
-    endCall(false);
+    endCall(true);
     say(uk ? "Виклик скасовано через втрату мережі." : "Call cancelled after losing connection.");
   }
   function syncNetwork(event) {
@@ -124,10 +130,9 @@
       cancelOfflineCapture();
       return;
     }
-    if (reachable && cancelledCall) {
-      var id = cancelledCall;
-      cancelledCall = null;
-      api("/calls/" + id + "/end", {}).catch(function () {});
+    if (reachable) {
+      pendingEnds.forEach(notifyEnd);
+      pendingEnds.clear();
     }
     updateChoices();
   }
@@ -549,7 +554,7 @@
     pc = null; stream = null;
     if (hangup) hangup.hidden = true;
     say(T.ended);
-    if (notify && callId) api("/calls/" + callId + "/end", {}).catch(function () {});
+    if (notify && callId) notifyEnd(callId);
     callId = null;
     setBusy(false);
   }
@@ -699,7 +704,7 @@
       api("/calls", { to: target, mode: mode })
         .then(function (data) {
           if (mine !== generation) { // скасували, поки сервер створював
-            return api("/calls/" + data.id + "/end", {}).catch(function () {});
+            return notifyEnd(data.id);
           }
           callId = data.id; return begin(true, data.turn);
         })

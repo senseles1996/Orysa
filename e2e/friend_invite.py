@@ -84,9 +84,26 @@ def check_invited_call(base, owner, guest):
               return [...stats.values()].some(s => s.type === "inbound-rtp" &&
                 s.kind === "audio" && s.bytesReceived > 0 && s.totalAudioEnergy > 0);
             }""", timeout=20000)
-    guest.locator("#call-hangup").click()
+    # Stop capture immediately even when the end request cannot leave the
+    # phone. Resuming twice must send only one end for the original call.
+    ends = []
+    guest.on("request", lambda r: ends.append(r.url)
+             if r.method == "POST" and r.url.endswith("/end") else None)
+    guest.evaluate("window.micBeforeLoss = peerUnderTest.getSenders()[0].track")
+    guest.context.set_offline(True)
+    try:
+        guest.wait_for_function("!navigator.onLine")
+        guest.locator("#call-hangup").click()
+        expect(guest.locator("#call-hangup")).to_be_hidden()
+        assert guest.evaluate("micBeforeLoss.readyState === 'ended' && peerUnderTest.connectionState === 'closed'")
+        assert not ends
+    finally:
+        guest.context.set_offline(False)
+    guest.wait_for_function("navigator.onLine")
+    guest.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
     for page in (guest, owner):
         expect(page.locator("#call-hangup")).to_be_hidden(timeout=10000)
+    assert len(ends) == 1
     for page, partner, text in drafts:
         back = page.locator(".call-return-chat")
         expect(back).to_have_attribute("href", "/messages/" + partner)
