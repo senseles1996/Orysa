@@ -86,9 +86,36 @@ def check_photo(port):
             return {"name":"synthetic.png", "mimeType":"image/png", "buffer":bytes(data)}
 
         single = portrait(1)
+        # Capture dimensions only, never the decoded pixels or the file.
+        page.evaluate("""() => {
+          const decode = window.createImageBitmap.bind(window);
+          window.decodeWidths = [];
+          window.createImageBitmap = async (input, ...args) => {
+            if (input instanceof File) decodeWidths.push(null);
+            const bitmap = await decode(input, ...args);
+            if (input instanceof File) decodeWidths[decodeWidths.length - 1] = bitmap.width;
+            return bitmap;
+          };
+        }""")
         source = page.locator("#photo3d-source")
         status = page.locator("#photo3d-status")
         expect(status).to_contain_text("не знайдено")
+        # A 12,000 x 8,000 header must be refused before allocating a bitmap.
+        giant = bytearray(single["buffer"])
+        giant[16:24] = (12000).to_bytes(4, "big") + (8000).to_bytes(4, "big")
+        upload.set_input_files({**single, "buffer": bytes(giant)})
+        expect(status).to_contain_text("Не вдалося прочитати")
+        assert page.evaluate("decodeWidths.length === 0")
+        large = page.evaluate("""async () => {
+          const c=document.createElement("canvas");
+          c.width=c.height=2048;
+          c.getContext("2d").drawImage(synthetic(1),0,0,2048,2048);
+          const b=await new Promise(done=>c.toBlob(done,"image/jpeg",0.9));
+          return Array.from(new Uint8Array(await b.arrayBuffer()));
+        }""")
+        upload.set_input_files({"name":"large.jpg","mimeType":"image/jpeg","buffer":bytes(large)})
+        expect(source).to_have_value("mediapipe-on-device", timeout=12000)
+        assert page.evaluate("decodeWidths") == [512]
         # Revoke while the real worker is loading. No stale worker may survive.
         with page.expect_worker() as pending:
             upload.set_input_files(single)
@@ -99,14 +126,23 @@ def check_photo(port):
         upload.set_input_files(portrait(2))
         expect(status).to_contain_text("кілька облич", timeout=12000)
         expect(form).to_be_hidden()
-        model = "**/face_landmarker.task*"
-        for failure in ("corrupt", "offline"):
-            page.context.route(model, lambda route: route.fulfill(body=b"corrupt")
-                               if failure == "corrupt" else route.abort())
+        # A corrupt JS module must be rejected before its top-level code runs.
+        for asset in ("face-wasm-1.4.0.js", "face-vision-1.4.0.js", "face-wasm-1.4.0.wasm",
+                      "face_landmarker.task", None):
+            model = "**/" + (asset or "face_landmarker.task") + "*"
+            intercepted = []
+            def break_asset(route):
+                intercepted.append(True)
+                if asset:
+                    route.fulfill(body=b"throw Error('untrusted')",content_type="text/javascript")
+                else:
+                    route.abort()
+            page.context.route(model, break_asset)
             upload.set_input_files(single)
             expect(form).to_be_visible(timeout=12000)
             expect(source).to_have_value("local-estimator-v2")
             page.context.unroute(model)
+            assert len(intercepted) == 1
         if os.getenv("ORYSA_PHOTO_SHOTS"):
             page.wait_for_timeout(1000)
             page.locator(".photo-stage").screenshot(path=str(Path(os.environ["ORYSA_PHOTO_SHOTS"])/"before.png"))

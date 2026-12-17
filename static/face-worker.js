@@ -15,21 +15,21 @@ async function verified(name, expected) {
 }
 
 async function init() {
-  const [model, wasm] = await Promise.all([
+  const [model, module] = await Promise.all([
     verified("face_landmarker.task", "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"),
-    verified("face-wasm-1.4.0.wasm", "14066d89e6339d0a5957754adb33f95e2e8b68a1276183d77dc7125e360cf48f"),
+    verified("face-wasm-1.4.0.wasm", "14066d89e6339d0a5957754adb33f95e2e8b68a1276183d77dc7125e360cf48f").then(bytes => WebAssembly.compile(bytes)),
     verified("face-wasm-1.4.0.js", "046d9379701c7dfe637daa64abfa9a7202b5600ce1ea59a8fed86a57bb7a35e7"),
     verified("face-vision-1.4.0.js", "17897aaa970254b67480e15e574a07eefff881b837e64e686e0b09ccd1db80e6")
   ]);
   const {FaceLandmarker} = await import(asset("face-vision-1.4.0.js"));
-  // Serve an in-memory copy to Emscripten. Never fall through to a URL.
-  const binary = asset("face-wasm-1.4.0.wasm");
-  self.fetch = async (url, options) => {
-    if (String(url) === binary && (!options?.method || options.method === "GET"))
-      return new Response(wasm, {headers:{"Content-Type":"application/wasm"}});
-    throw new TypeError("Offline analysis");
+  // Emscripten accepts a precompiled module. Keep fetch closed throughout
+  // SDK startup and avoid retaining another 14 MiB Response per analysis.
+  self.Module = {
+    instantiateWasm(imports, receive) {
+      receive(new WebAssembly.Instance(module, imports));
+    }
   };
-  await import(asset("photo3d.js"));
+  await import("/static/photo3d.js" + location.search);
   const task = await FaceLandmarker.createFromOptions({
     wasmLoaderPath:asset("face-wasm-1.4.0.js"),
     wasmBinaryPath:asset("face-wasm-1.4.0.wasm"),

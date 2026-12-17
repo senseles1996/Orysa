@@ -15,6 +15,61 @@
 
 const clampFace = (v) => Math.min(1.15, Math.max(0.85, v));
 
+// Inspect only the container dimensions. Do not parse or retain EXIF.
+// An unknown header keeps the existing post-decode size check.
+const imageSize = bytes => {
+  const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (d.byteLength < 12) return null;
+  const magic = d.getUint32(0);
+  if (magic === 0x89504e47 && d.getUint32(4) === 0x0d0a1a0a &&
+      d.byteLength >= 24 && d.getUint32(12) === 0x49484452)
+    return [d.getUint32(16), d.getUint32(20)];
+  if (magic === 0x47494638) return [d.getUint16(6, true), d.getUint16(8, true)];
+  if (magic === 0x52494646 && d.getUint32(8) === 0x57454250 && d.byteLength >= 30) {
+    const chunk = d.getUint32(12);
+    if (chunk === 0x56503858) // VP8X
+      return [1 + (d.getUint32(24, true) & 0xffffff), 1 + (d.getUint32(26, true) >>> 8)];
+    if (chunk === 0x5650384c && bytes[20] === 0x2f) { // VP8L
+      const packed = d.getUint32(21, true);
+      return [1 + (packed & 0x3fff), 1 + ((packed >>> 14) & 0x3fff)];
+    }
+    if (chunk === 0x56503820) // VP8
+      return [d.getUint16(26, true) & 0x3fff, d.getUint16(28, true) & 0x3fff];
+  }
+  if (d.getUint16(0) !== 0xffd8) return null;
+  // JPEG marker lengths include their own two length bytes.
+  let pos = 2;
+  while (pos < bytes.length && bytes[pos] === 0xff) {
+    while (bytes[pos] === 0xff) pos++;
+    const marker = bytes[pos++];
+    if (pos + 2 > bytes.length || marker === 0xda || marker === 0xd9) break;
+    const size = d.getUint16(pos);
+    if (size < 2) break;
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (size < 8 || pos + 7 > bytes.length) break;
+      return [d.getUint16(pos + 5), d.getUint16(pos + 3)];
+    }
+    pos += size;
+  }
+  return null;
+};
+
+const maxPixels = 48000000;
+const decodeOptions = async file => {
+  const bytes = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+  try {
+    const size = imageSize(bytes);
+    if (!size) return {};
+    const [w, h] = size;
+    if (!w || !h || w * h > maxPixels) throw new RangeError();
+    // One axis preserves aspect ratio even when the decoder rotates the image.
+    if (Math.min(w, h) > 512) return {resizeWidth:512, resizeQuality:"high"};
+    return {};
+  } finally {
+    bytes.fill(0);
+  }
+};
+
 const hexRgb = (hex) => [
   parseInt(hex.slice(1, 3), 16),
   parseInt(hex.slice(3, 5), 16),
@@ -163,7 +218,7 @@ const variantParams = (base, strength) => ({
 });
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { portraitFrame, estimateFromPixels, proportionsFromLandmarks,
+  module.exports = { imageSize, decodeOptions, portraitFrame, estimateFromPixels, proportionsFromLandmarks,
                      variantParams, clampFace };
 }
 
@@ -584,7 +639,9 @@ if (typeof document !== "undefined") {
       let bitmap, canvas;
       try {
         if (!file.size || file.size > 20 * 1024 * 1024) throw Error();
-        bitmap = await createImageBitmap(file);
+        const options = await decodeOptions(file);
+        if (!valid()) return;
+        bitmap = await createImageBitmap(file, options);
         file = null;
         if (!valid()) return;
         releasePhoto = () => {
@@ -593,7 +650,7 @@ if (typeof document !== "undefined") {
           bitmap = null;
           releasePhoto = null;
         };
-        if (bitmap.width * bitmap.height > 48000000) throw Error();
+        if (bitmap.width * bitmap.height > maxPixels) throw Error();
         const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
         let w = Math.max(1, Math.round(bitmap.width * scale));
         let h = Math.max(1, Math.round(bitmap.height * scale));
