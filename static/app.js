@@ -8227,7 +8227,7 @@ function showChatInvite() {
   main.prepend(actions);
 }
 showChatInvite();
-window.addEventListener("hashchange", showChatInvite);
+if (typeof window !== "undefined") window.addEventListener?.("hashchange", showChatInvite);
 /* Жива перевірка username при реєстрації: вільне/зайняте + варіанти. */
 (() => {
   const input = document.querySelector('form[action="/register"] input[name="username"], form[action="/settings/username"] input[name="username"]');
