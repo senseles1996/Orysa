@@ -18,8 +18,7 @@ COPY docker-entrypoint.sh ./
 RUN mkdir -p /data/uploads && useradd --system --no-create-home orysa \
     && chown -R orysa /data /app && chmod +x docker-entrypoint.sh
 
-# Прод-образ fail-closed: безпечні cookie/проксі й закрита бета за
-# замовчуванням, щоб забутий env на Railway не відкрив реєстрацію.
+# Entrypoint resolves auto for the existing Orysa site. Other sites require invites.
 ENV HOST=0.0.0.0 \
     PORT=8000 \
     DATABASE_PATH=/data/social.db \
@@ -27,7 +26,7 @@ ENV HOST=0.0.0.0 \
     COOKIE_SECURE=1 \
     TRUST_PROXY=1 \
     WORKERS=1 \
-    REGISTRATION_MODE=invite \
+    REGISTRATION_MODE=auto \
     USER_MEDIA_QUOTA_MB=250 \
     DISK_MIN_FREE_MB=128 \
     MAX_CONNECTIONS=16 \
