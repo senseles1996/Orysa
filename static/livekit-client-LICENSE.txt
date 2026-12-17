@@ -1,0 +1,2 @@
+livekit-client 2.9.9 (https://github.com/livekit/client-sdk-js), Apache License 2.0.
+Vendored unmodified from jsdelivr npm livekit-client@2.9.9 dist/livekit-client.umd.js

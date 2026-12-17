@@ -257,7 +257,31 @@
   window.addEventListener("pageshow", e => { if (e.persisted) refresh(); });
 
   // One-way WebRTC. Only signed-in viewers can use the session signalling API.
-  if (form && !ai) setupVideo();
+  if (form && !ai) stage.dataset.sfu ? setupSfu() : setupVideo();
+
+  // LiveKit SFU: no viewer limit, the host uploads one stream.
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error(src));
+      document.head.append(script);
+    });
+  }
+  async function setupSfu() {
+    try {
+      await loadScript("/static/livekit-client.umd.js");
+      await loadScript("/static/live-sfu.js");
+      await window.orysaLiveSfu.setup({
+        stage, publishing: !report, tr, el, button, notify, postJson,
+        liveId: form.getAttribute("action").match(/\/live\/(\d+)\//)[1],
+        setStop: fn => { stopVideo = fn; },
+      });
+    } catch (error) {
+      setupVideo(); // SFU недоступний: лишаємо пряме WebRTC
+    }
+  }
 
   function setupVideo() {
     const publishing = !report;
