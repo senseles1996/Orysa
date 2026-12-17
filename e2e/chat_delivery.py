@@ -1,4 +1,5 @@
 """Verify explicit refusals, uncertain retries and in-flight edits on mobile."""
+import os
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -13,7 +14,9 @@ def check(port):
     owner = register(port, "lilia_demo")
     register(port, "maks_demo")
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        browser = pw.chromium.launch(
+            executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"),
+            args=["--disable-webgl"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
                                 reduced_motion="reduce", service_workers="block")
         page.set_default_timeout(5000)
@@ -96,6 +99,38 @@ def check(port):
         expect(status).to_be_empty()
         expect(page.locator(".mine p", has_text="Так")).to_have_count(1)
         assert len(sent) == 4
+
+        # A phone can discard the page after a committed POST, before JS gets
+        # the response. A retyped, still-pending draft needs confirmation.
+        page.evaluate("""() => {
+            const get = window.fetch;
+            window.fetch = async (url, options) => {
+              const r = await get(url, options);
+              if (r.url.endsWith('/messages/maks_demo') && options?.method === 'POST') {
+                document.body.dataset.committed = String(r.status);
+                await new Promise(() => {});
+              }
+              return r;
+            };
+        }""")
+        field.fill("Вже вдома")
+        send.click()
+        expect(page.locator("body")).to_have_attribute("data-committed", "201")
+        field.fill("Інший текст")
+        assert not page.evaluate("Object.values(sessionStorage).includes('Вже вдома')")
+        field.fill(" Вже вдома ")
+        expect(status).to_be_empty()
+        page.reload()
+        expect(page.locator(".mine p", has_text="Вже вдома")).to_have_count(1)
+        expect(status).to_contain_text("не підтверджено")
+        field.press("Enter")
+        expect(confirm).to_be_visible()
+        confirm.locator(".btn-secondary").click()
+        assert len(sent) == 5
+        field.fill("Нова чернетка")
+        page.reload()
+        expect(status).to_be_empty()
+        expect(field).to_have_value("Нова чернетка")
         assert not errors, errors
         browser.close()
 

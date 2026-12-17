@@ -7637,11 +7637,19 @@ function setupChatSendButton(send) {
   // POST is in flight must not turn it into a fresh, safe-to-send draft.
   const uncertainKey = draftKey + "unconfirmed";
   let uncertain = "", confirming = false, draftRevision = 0;
+  function matchesUnconfirmed() {
+    return !!uncertain && input.value.trim() === uncertain;
+  }
   function markUncertain(body) {
     uncertain = body.trim();
+    syncUncertainFlag();
+  }
+  // Keep the last attempt in memory until it is resolved or superseded.
+  // Only persist a flag when it describes the current draft, including undo.
+  function syncUncertainFlag() {
     if (!account) return;
     try {
-      if (uncertain) sessionStorage.setItem(uncertainKey, "1");
+      if (matchesUnconfirmed()) sessionStorage.setItem(uncertainKey, "1");
       else sessionStorage.removeItem(uncertainKey);
     } catch {}
   }
@@ -7686,11 +7694,12 @@ function setupChatSendButton(send) {
       delete status.dataset.refused;
       status.textContent = reachable ? "" : offline;
     }
-    if (uncertain && input.value.trim() !== uncertain) markUncertain("");
-    if (!uncertain && status.textContent === T.chatUnconfirmed) {
-      status.textContent = reachable ? "" : offline;
-    }
     saveDraft();
+    if (uncertain) {
+      syncUncertainFlag();
+      if (!send.disabled && matchesUnconfirmed()) status.textContent = T.chatUnconfirmed;
+      else if (status.textContent === T.chatUnconfirmed) status.textContent = reachable ? "" : offline;
+    }
     if (group) return;
     const now = Date.now();
     if (!input.value.trim() || now - lastTyping < 4000) return;
@@ -8162,7 +8171,7 @@ function setupChatSendButton(send) {
       if (status.textContent !== T.chatUnconfirmed) status.textContent = offline;
       return;
     }
-    const retrying = uncertain === body.trim();
+    const retrying = matchesUnconfirmed();
     if (retrying) {
       const quoted = reply?.value;
       confirming = true;
@@ -8219,7 +8228,6 @@ function setupChatSendButton(send) {
         if (follow) showLatest(true);
         return;
       }
-      if (input.value.trim() === body.trim()) markUncertain(body);
       status.textContent = T.chatUnconfirmed;
       if (follow) showLatest(true);
       // Refresh the history without replaying the write or inferring
