@@ -1056,12 +1056,12 @@ function buildAvatar(cfg, time) {
     g.box(0.16, 0.5, 0.04, topDark, { x: 0.2, y: 2.18, z: 0.37, rz: -0.35 });
     g.sphere(0.04, [0.85, 0.7, 0.3], { y: 1.78, z: 0.39 });
     g.box(0.16, 0.05, 0.03, [0.96, 0.96, 0.96], { x: -0.3, y: 2.2, z: 0.36 });
-  } else if (cfg.top === "hoodie") {
+  } else if (cfg.top === "hoodie" || cfg.top === "orysa_pulse") {
     g.box(0.44, 0.26, 0.07, topDark, { y: 1.66, z: 0.34 });           // кишеня-кенгуру
     g.sphere(0.34, topDark, { y: 2.52, z: -0.3, sy: 0.8, sz: 0.7 });  // капюшон ззаду
     g.cylinder(0.025, 0.025, 0.3, [0.95, 0.95, 0.95], { x: -0.1, y: 2.24, z: 0.38, rz: 0.12 });
     g.cylinder(0.025, 0.025, 0.3, [0.95, 0.95, 0.95], { x: 0.1, y: 2.24, z: 0.38, rz: -0.12 });
-  } else if (cfg.top === "shirt") {
+  } else if (cfg.top === "shirt" || cfg.top === "orysa_grid") {
     for (let i = 0; i < 4; i++) {
       g.sphere(0.035, [0.98, 0.98, 0.98], { y: 2.26 - i * 0.24, z: 0.38 });
     }
@@ -1101,7 +1101,7 @@ function buildAvatar(cfg, time) {
     const foreDir = dir(foreAngle);
     const hand = [elbow[0] + foreDir[0] * 0.55, elbow[1] + foreDir[1] * 0.55];
     const sleeveColor = top;
-    const forearmColor = cfg.top === "tshirt" ? skin : top;
+    const forearmColor = ["tshirt", "orysa_loop"].includes(cfg.top) ? skin : top;
     g.cylinder(0.155, 0.14, 0.52, sleeveColor, {
       x: (shoulder[0] + elbow[0]) / 2, y: (shoulder[1] + elbow[1]) / 2,
       rz: Math.PI + side * angle });
@@ -2185,10 +2185,14 @@ const stylePieces = [
   ["sandals","Сандалі","Sandals"], ["platform","Платформа","Platforms"],
   ["glasses","Окуляри","Glasses"], ["sunglasses","Сонцезахисні окуляри","Sunglasses"],
   ["cap","Кепка","Cap"], ["headphones","Навушники","Headphones"],
-  ["backpack","Рюкзак","Backpack"], ["watch","Годинник","Watch"]
+  ["backpack","Рюкзак","Backpack"], ["watch","Годинник","Watch"],
+  ["orysa_loop","Футболка Orysa Loop","Orysa Loop T-shirt"],
+  ["orysa_pulse","Худі Orysa Pulse","Orysa Pulse hoodie"],
+  ["orysa_grid","Сорочка Orysa Grid","Orysa Grid shirt"]
 ];
 function addGarmentPicture(parent, key) {
-  const index = stylePieces.findIndex(piece => piece[0] === key);
+  const shape = {orysa_loop:"tshirt", orysa_pulse:"hoodie", orysa_grid:"shirt"}[key] || key;
+  const index = stylePieces.findIndex(piece => piece[0] === shape);
   if (index < 0 || index >= 16) return;
   const picture = document.createElement("span");
   picture.className = "garment-photo";

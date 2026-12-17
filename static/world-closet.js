@@ -27,13 +27,12 @@
   let saved = JSON.parse(canvas.getAttribute("data-avatar-3d"));
   let selected = 0;
   let busy = false;
-  // Only the shirt and T-shirt are free in every account. Include the
-  // current top, even when the user is already wearing an unlocked item.
+  // All three Orysa prints are starter items. Preserve the saved outfit.
   const options = [
     [saved.top, saved.top_color, uk ? "Початковий одяг" : "Original top"],
-    ["shirt", "#22252a", uk ? "Чорна сорочка" : "Black shirt"],
-    ["tshirt", "#ffffff", uk ? "Біла футболка" : "White T-shirt"],
-    ["tshirt", "#d64545", uk ? "Червона футболка" : "Red T-shirt"],
+    ["orysa_loop", "#ffffff", uk ? "Футболка Orysa Loop" : "Orysa Loop T-shirt"],
+    ["orysa_pulse", "#22252a", uk ? "Худі Orysa Pulse" : "Orysa Pulse hoodie"],
+    ["orysa_grid", "#7b5cd6", uk ? "Сорочка Orysa Grid" : "Orysa Grid shirt"],
     ["shirt", "#3b6fd4", uk ? "Синя сорочка" : "Blue shirt"]
   ].filter(([top, color], index) =>
     !index || top !== saved.top || color !== saved.top_color).slice(0, 4);
