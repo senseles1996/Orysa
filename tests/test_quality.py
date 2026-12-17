@@ -550,7 +550,7 @@ class DeadCssTest(unittest.TestCase):
 class PosterCacheVersionTest(unittest.TestCase):
     def test_poster_cache_versioned_v2(self):
         js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
-        self.assertIn('const POSTER_CACHE = "orysa-poster-v3:";', js)
+        self.assertIn('const POSTER_CACHE = "orysa-poster-v4:";', js)
         self.assertNotIn("orysa-poster-v1", js)
 
 
@@ -812,7 +812,7 @@ class Design74Test(unittest.TestCase):
         self.assertIn("post-look-canvas", app)
         self.assertIn("stage-v{sum(", app)
         self.assertIn("out.width = 720; out.height = 840", js)
-        self.assertIn("orysa-poster-v3:", js)
+        self.assertIn("orysa-poster-v4:", js)
 
 class DropWaitlistTest(unittest.TestCase):
     def test_waitlist_toggle_and_button(self):

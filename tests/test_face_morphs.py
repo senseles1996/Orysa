@@ -48,3 +48,32 @@ class FaceMorphsTest(unittest.TestCase):
         self.assertTrue(r["identity"])             # 1/1/1 = оригінал
         self.assertLessEqual(r["clampCheek"], 0.08 * 1.16)
         self.assertTrue(r["finite"])
+
+    def test_jaw_and_cheeks_respect_body_and_material(self):
+        driver = """
+        const { deformHeadPositions: morph } = require(process.argv[1]);
+        const assert = require('node:assert/strict');
+        for (const [body, chin, height, front] of [
+              ['male', 1.49508, .11636, .13908], ['female', 1.39078, .10143, .12373]]) {
+          const points = Float32Array.of(
+            .047, chin + .22*height, front-.04, // jaw
+            .043, chin + .65*height, front-.01, // cheek
+            .032, chin + height, front,         // eye
+            .153, chin - .02, .04,              // shoulder
+            .040, chin + .012, -.01);           // neck
+          for (const v of [.85, 1.15]) {
+            const jaw = morph(points, {body, jaw_width:v});
+            const cheeks = morph(points, {body, cheek_full:v});
+            assert.ok((jaw[0]-points[0]) * Math.sign(v-1) > .004);
+            assert.ok((cheeks[5]-points[5]) * Math.sign(v-1) > .004);
+            for (const result of [jaw, cheeks]) assert.deepEqual(result.slice(6), points.slice(6));
+            for (const part of ['Iris','Eyes','Cloth','Shoes']) {
+              assert.deepEqual(morph(points, {body,jaw_width:v,cheek_full:v}, part), points);
+            }
+            assert.deepEqual(morph(points, {body,cheek_full:v}, 'Hair'), points);
+          }
+        }"""
+        proc = subprocess.run(
+            ["node", "-e", driver, str(ROOT / "static" / "face-morphs.js")],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0, proc.stderr)

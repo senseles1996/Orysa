@@ -1,0 +1,256 @@
+{
+  "calibration": {
+    "female-cheek_full": {
+      "calibrated_mae": 0.075,
+      "ordered": false,
+      "predicted": [
+        0.85,
+        1.15
+      ],
+      "raw": [
+        0.99556,
+        0.99631,
+        0.99621,
+        0.99806,
+        1.00027
+      ],
+      "raw_mae": 0.07412,
+      "training_knots": [
+        0.9965,
+        0.99685,
+        0.99742
+      ]
+    },
+    "female-jaw_width": {
+      "calibrated_mae": 0.01557,
+      "ordered": true,
+      "predicted": [
+        0.92003,
+        1.04882
+      ],
+      "raw": [
+        1.01116,
+        1.02949,
+        1.04198,
+        1.04867,
+        1.05609
+      ],
+      "raw_mae": 0.06541,
+      "training_knots": [
+        1.01681,
+        1.04397,
+        1.05841
+      ]
+    },
+    "male-cheek_full": {
+      "calibrated_mae": 0.09089,
+      "ordered": false,
+      "predicted": [
+        1.04323,
+        1.01145
+      ],
+      "raw": [
+        0.9965,
+        0.99738,
+        0.99685,
+        0.99652,
+        0.99742
+      ],
+      "raw_mae": 0.07543,
+      "training_knots": [
+        0.99556,
+        0.99621,
+        1.00027
+      ]
+    },
+    "male-jaw_width": {
+      "calibrated_mae": 0.0262,
+      "ordered": true,
+      "predicted": [
+        0.9361,
+        1.1163
+      ],
+      "raw": [
+        1.01681,
+        1.02885,
+        1.04397,
+        1.05292,
+        1.05841
+      ],
+      "raw_mae": 0.06296,
+      "training_knots": [
+        1.01116,
+        1.04198,
+        1.05609
+      ]
+    }
+  },
+  "female-cheek_full-1075": {
+    "cheek_full": 0.99806,
+    "face_length": 0.96378,
+    "face_width": 1.04357,
+    "jaw_width": 1.04095,
+    "state": "single"
+  },
+  "female-cheek_full-1150": {
+    "cheek_full": 1.00027,
+    "face_length": 0.96099,
+    "face_width": 1.04669,
+    "jaw_width": 1.04048,
+    "state": "single"
+  },
+  "female-cheek_full-850": {
+    "cheek_full": 0.99556,
+    "face_length": 0.96578,
+    "face_width": 1.0413,
+    "jaw_width": 1.04068,
+    "state": "single"
+  },
+  "female-cheek_full-925": {
+    "cheek_full": 0.99631,
+    "face_length": 0.965,
+    "face_width": 1.04219,
+    "jaw_width": 1.04122,
+    "state": "single"
+  },
+  "female-jaw_width-1075": {
+    "cheek_full": 0.99899,
+    "face_length": 0.96258,
+    "face_width": 1.04491,
+    "jaw_width": 1.04867,
+    "state": "single"
+  },
+  "female-jaw_width-1150": {
+    "cheek_full": 1.00242,
+    "face_length": 0.95965,
+    "face_width": 1.04818,
+    "jaw_width": 1.05609,
+    "state": "single"
+  },
+  "female-jaw_width-850": {
+    "cheek_full": 0.99349,
+    "face_length": 0.96853,
+    "face_width": 1.03817,
+    "jaw_width": 1.01116,
+    "state": "single"
+  },
+  "female-jaw_width-925": {
+    "cheek_full": 0.99365,
+    "face_length": 0.96682,
+    "face_width": 1.04012,
+    "jaw_width": 1.02949,
+    "state": "single"
+  },
+  "female-narrow": {
+    "cheek_full": 0.99192,
+    "face_length": 0.96968,
+    "face_width": 1.03686,
+    "jaw_width": 1.01131,
+    "state": "single"
+  },
+  "female-neutral": {
+    "cheek_full": 0.99621,
+    "face_length": 0.96581,
+    "face_width": 1.04127,
+    "jaw_width": 1.04198,
+    "state": "single"
+  },
+  "female-ordering": {
+    "cheek_full": true,
+    "jaw_width": true
+  },
+  "female-side": {
+    "state": "quality"
+  },
+  "female-wide": {
+    "cheek_full": 1.00589,
+    "face_length": 0.95576,
+    "face_width": 1.05246,
+    "jaw_width": 1.05606,
+    "state": "single"
+  },
+  "male-cheek_full-1075": {
+    "cheek_full": 0.99652,
+    "face_length": 0.98025,
+    "face_width": 1.02447,
+    "jaw_width": 1.04383,
+    "state": "single"
+  },
+  "male-cheek_full-1150": {
+    "cheek_full": 0.99742,
+    "face_length": 0.97939,
+    "face_width": 1.02549,
+    "jaw_width": 1.04427,
+    "state": "single"
+  },
+  "male-cheek_full-850": {
+    "cheek_full": 0.9965,
+    "face_length": 0.98077,
+    "face_width": 1.02385,
+    "jaw_width": 1.04276,
+    "state": "single"
+  },
+  "male-cheek_full-925": {
+    "cheek_full": 0.99738,
+    "face_length": 0.98095,
+    "face_width": 1.02364,
+    "jaw_width": 1.04349,
+    "state": "single"
+  },
+  "male-jaw_width-1075": {
+    "cheek_full": 1.00024,
+    "face_length": 0.97469,
+    "face_width": 1.03105,
+    "jaw_width": 1.05292,
+    "state": "single"
+  },
+  "male-jaw_width-1150": {
+    "cheek_full": 1.00269,
+    "face_length": 0.97135,
+    "face_width": 1.03493,
+    "jaw_width": 1.05841,
+    "state": "single"
+  },
+  "male-jaw_width-850": {
+    "cheek_full": 0.99436,
+    "face_length": 0.98239,
+    "face_width": 1.0219,
+    "jaw_width": 1.01681,
+    "state": "single"
+  },
+  "male-jaw_width-925": {
+    "cheek_full": 0.99416,
+    "face_length": 0.97912,
+    "face_width": 1.02581,
+    "jaw_width": 1.02885,
+    "state": "single"
+  },
+  "male-narrow": {
+    "cheek_full": 0.99317,
+    "face_length": 0.98062,
+    "face_width": 1.02403,
+    "jaw_width": 1.01502,
+    "state": "single"
+  },
+  "male-neutral": {
+    "cheek_full": 0.99685,
+    "face_length": 0.98039,
+    "face_width": 1.0243,
+    "jaw_width": 1.04397,
+    "state": "single"
+  },
+  "male-ordering": {
+    "cheek_full": true,
+    "jaw_width": true
+  },
+  "male-side": {
+    "state": "quality"
+  },
+  "male-wide": {
+    "cheek_full": 1.0035,
+    "face_length": 0.97062,
+    "face_width": 1.03577,
+    "jaw_width": 1.05793,
+    "state": "single"
+  }
+}
