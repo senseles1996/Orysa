@@ -1,0 +1,108 @@
+/* Keep the full wardrobe accessible while 3D is still loading. */
+#world-room .loft-closet { display: none; }
+body.in-loft #world-room .loft-closet:not([hidden]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+  padding: 6px 16px 10px;
+  background: #101014;
+  color: #faf8ff;
+  border-radius: 22px 22px 0 0;
+  width: 100%;
+  z-index: 2;
+}
+.loft-closet > a, .loft-closet .loft-save {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+  color: inherit;
+  font-size: 1.15rem;
+  letter-spacing: -.025em;
+  line-height: 1.15;
+}
+.loft-closet .loft-save {
+  justify-content: flex-end;
+  padding: 0;
+  margin: 0;
+  background: none;
+  border: 0;
+  color: #c69cff;
+  font-size: .96rem;
+  cursor: pointer;
+}
+.loft-closet [role="status"] {
+  font-size: .8rem;
+  text-align: center;
+  color: #dedbe7;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.loft-closet [role="status"]:not(:empty):has(+ .loft-save:disabled) {
+  grid-column: 2 / -1;
+  justify-self: end;
+  color: #c69cff;
+  font-size: .95rem;
+  font-weight: 650;
+}
+.loft-closet [role="status"]:not(:empty) + .loft-save:disabled { display: none; }
+.loft-closet .loft-tops {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 9px;
+  width: min(100%, 410px);
+  justify-self: center;
+}
+.loft-closet .loft-tops button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(54px, 20vw, 82px);
+  padding: 4px;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: #28282e;
+  cursor: pointer;
+}
+.loft-closet .loft-tops button[aria-pressed="true"] { border-color: #c398ff; }
+.loft-closet .loft-tops button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  background: #7341cc url("/static/wardrobe-check-lg.svg") center/66% no-repeat;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.loft-closet .garment-photo {
+  position: relative;
+  width: min(100%, clamp(42px, calc(20vw - 12px), 70px));
+  isolation: isolate;
+  background-image: none;
+}
+.loft-closet .garment-photo::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/static/wardrobe-garments.png") no-repeat var(--loft-position) / 400% 400%;
+  filter: grayscale(1) brightness(1.18);
+}
+.loft-closet .garment-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--loft-color);
+  mix-blend-mode: multiply;
+  mask: url("/static/wardrobe-garments.png") no-repeat;
+  mask-size: 400% 400%;
+  mask-position: var(--loft-position);
+}
+.loft-closet button:disabled { opacity: .7; cursor: default; }
+.loft-closet :is(a, button):focus-visible { outline: 2px solid white; outline-offset: 2px; }
+@media (hover:hover) {
+  .loft-closet .loft-tops button:enabled:hover { background: #393842; }
+  .loft-closet .loft-save:enabled:hover { text-decoration: underline; }
+}

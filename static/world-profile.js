@@ -1,0 +1,252 @@
+// Enhance only full profiles. The server has already checked each post's visibility.
+(() => {
+  const root = document.getElementById("world-room");
+  const tools = document.getElementById("loft-tools")?.content;
+  if (!root || !tools) return;
+  const uk = document.documentElement.lang === "uk";
+  const label = (ua, en) => uk ? ua : en;
+  const main = root.closest("main");
+  const stage = root.querySelector(".world-room");
+  const owner = Boolean(root.querySelector(".loft-closet"));
+  const get = selector => tools.querySelector(selector);
+  const make = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  };
+  const actions = get(".loft-actions");
+  const filters = get(".loft-filters");
+  const back = get("[data-loft-back]");
+  const coverButton = get("[data-cover-select]");
+  const edit = get("[data-edit-profile]");
+  const bar = get(".loft-top");
+  const heading = make("h2", "loft-title", root.dataset.worldTitle);
+  const meta = root.querySelector(".profile-meta");
+  const stats = meta.querySelector(".profile-stats");
+  const name = meta.querySelector("h1");
+  const handle = Array.from(meta.querySelectorAll(".muted")).find(p => p.textContent.trim().startsWith("@"));
+  if (handle) handle.textContent = handle.textContent.trim().split(" · ")[0];
+  const photo = root.querySelector(".loft-cover");
+  const articleIDs = new Set(root.dataset.coverOptions.split(" ").filter(Boolean));
+  const nav = document.querySelector(".topbar .nav");
+  const roomLink = actions.querySelector('[href="#world-room"]');
+  const customize = root.querySelector(".world-customize");
+  const account = main.querySelector(".profile-options:has(.more-grid)");
+  const editor = main.querySelector(".profile-edit");
+  const hero = make("div", "loft-hero");
+  if (photo) {
+    hero.append(photo);
+    hero.classList.add("has-image");
+    const fail = () => {
+      hero.classList.remove("has-image");
+      photo.remove();
+    };
+    photo.addEventListener("error", fail);
+    if (photo.complete && !photo.naturalWidth) fail();
+  }
+  root.prepend(hero);
+  const originalActions = root.querySelector(".profile-actions");
+  root.insertBefore(stats, originalActions);
+  stats.after(actions);
+  const status = make("p", "loft-status");
+  status.setAttribute("role", "status");
+  root.append(status);
+  let timer;
+  function announce(message) {
+    clearTimeout(timer);
+    status.textContent = message;
+    timer = setTimeout(() => { status.textContent = ""; }, 3500);
+  }
+  if (customize) {
+    const parent = customize.parentElement;
+    customize.title = customize.getAttribute("aria-label") || customize.textContent;
+    stage.append(customize);
+    parent.remove();
+    actions.classList.add("profile-editors");
+  }
+  hero.append(stage, meta, heading);
+  bar.append(back);
+  nav.before(bar);
+  const goToDetails = panel => {
+    panel.open = true;
+    panel.querySelector("summary").focus({preventScroll:true});
+    panel.scrollIntoView({block:"start"});
+  };
+  if (editor) {
+    actions.append(edit);
+    edit.addEventListener("click", () => goToDetails(editor));
+    if (articleIDs.size) editor.querySelector("summary").after(coverButton);
+  }
+  bar.querySelector("[data-account]")?.addEventListener("click", () => goToDetails(account));
+  bar.querySelector("[data-share-profile]").addEventListener("click", async () => {
+    const url = location.origin + location.pathname + (inside() ? "#world-room" : "");
+    try {
+      if (navigator.share) await navigator.share({title:name.textContent.trim(), url});
+      else {
+        await navigator.clipboard.writeText(url);
+        announce(label("Посилання скопійовано", "Link copied"));
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") window.prompt(label("Посилання на профіль", "Profile link"), url);
+    }
+  });
+  // Preserve the actual post DOM, including moderated text, video and controls.
+  const cards = Array.from(main.querySelectorAll("#world-posts ~ article.post"));
+  const shelf = make("section", "loft-album");
+  shelf.id = "gallery";
+  const grid = make("div", "loft-grid");
+  const empty = make("p", "loft-empty");
+  empty.setAttribute("role", "status");
+  shelf.append(filters, grid, empty);
+  root.after(shelf);
+  const total = stats.firstElementChild;
+  const jump = make("a", "loft-count");
+  jump.href = "#gallery";
+  jump.append(...total.childNodes);
+  total.replaceWith(jump);
+  const dialog = make("dialog", "loft-dialog");
+  const close = make("button", "loft-close", label("Закрити", "Close"));
+  close.type = "button";
+  close.addEventListener("click", () => dialog.close());
+  dialog.setAttribute("aria-label", label("Допис","Post"));
+  dialog.append(close);
+  main.append(dialog);
+  const options = make("dialog", "loft-dialog");
+  const cancel = close.cloneNode(true);
+  cancel.addEventListener("click", () => options.close());
+  const choices = make("div", "loft-grid");
+  const errors = make("p", "loft-errors");
+  errors.setAttribute("role","status");
+  const pick = label("Закріпити фото як обкладинку", "Pin a photo as your cover");
+  options.setAttribute("aria-label", pick);
+  options.append(cancel, make("h2", "", pick), make("p", "", label(
+    "Фото замінить закріплений допис. Видимість залишиться такою, як у дописі.",
+    "This replaces the pinned post and keeps the original audience.")), choices, errors);
+  if (owner && articleIDs.size) main.append(options);
+  coverButton.addEventListener("click", () => options.showModal());
+  let saving = false;
+  function addChoice(id, image) {
+    const current = id === root.dataset.coverId;
+    const button = make("button", "loft-tile");
+    button.type = "button";
+    button.setAttribute("aria-label", current ? label("Зняти обкладинку", "Remove cover") :
+      pick + " · " + (image.alt || id));
+    button.append(image.cloneNode());
+    if (current) button.append(make("span", "loft-remove", label("Зняти", "Remove")));
+    button.addEventListener("click", async () => {
+      if (saving) return;
+      saving = true;
+      errors.textContent = label("Зберігаємо…","Saving…");
+      try {
+        await postJson("/posts/" + id + "/pin", {});
+        location.replace(location.pathname);
+      } catch (err) {
+        errors.textContent = err.message;
+        if (err.rejected) saving = false;
+        else errors.textContent = label("Оновіть сторінку, щоб перевірити результат.", "Refresh to check the result.");
+      }
+    });
+    choices.append(button);
+  }
+  for (const card of cards) {
+    const id = card.id.slice(5);
+    const media = card.querySelector("img.post-image, video.post-video");
+    const video = media?.tagName === "VIDEO";
+    const tile = make("button", "loft-tile");
+    tile.type = "button";
+    tile.dataset.kind = video ? "video" : "post";
+    const words = card.querySelector(".post-body")?.textContent.trim() || "";
+    tile.setAttribute("aria-label", (video ? label("Відео", "Video") : label("Допис", "Post")) +
+      " · " + (words || media?.alt || id).slice(0,100));
+    if (media && !video) {
+      const image = new Image();
+      image.loading = "lazy";
+      image.alt = media.alt;
+      image.src = media.src;
+      tile.append(image);
+      if (articleIDs.has(id)) addChoice(id, image);
+    } else if (video) {
+      const poster = media.getAttribute("poster");
+      if (poster) {
+        const image = new Image();
+        image.loading = "lazy";
+        image.alt = "";
+        image.src = poster;
+        tile.append(image);
+      } else {
+        // Use an offscreen decoder for a single frame, never autoplay a grid of videos.
+        if (words) tile.append(make("span", "loft-excerpt", words.slice(0,66)));
+        const frame = document.createElement("video");
+        frame.setAttribute("aria-hidden","true");
+        frame.muted = frame.playsInline = true;
+        frame.preload = "none";
+        frame.src = media.src;
+        tile.append(frame);
+        bindVideoCover(frame, Number(media.dataset.coverAt || media.dataset.trimStart) || .001);
+      }
+      tile.append(filters.querySelector('[data-kind="video"] svg').cloneNode(true));
+    } else {
+      tile.append(make("span", "loft-excerpt", words.slice(0,90) || label("Допис","Post")));
+    }
+    const gift = card.querySelector('.post-actions a[href$="#gifts"]');
+    if (gift && gift.pathname === location.pathname) {
+      const panel = main.querySelector("#gifts");
+      if (!panel?.querySelector('form[action$="/gift"]')) gift.remove();
+      else gift.addEventListener("click", event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        dialog.close();
+        if (location.hash !== "#gifts") location.hash = "gifts";
+        goToDetails(panel);
+      });
+    }
+    card.hidden = true;
+    dialog.append(card);
+    tile.addEventListener("click", () => {
+      card.hidden = false;
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    });
+    grid.append(tile);
+  }
+  dialog.addEventListener("close", () => {
+    dialog.querySelectorAll("video, audio").forEach(media => media.pause());
+    cards.forEach(card => {card.hidden = true;});
+  });
+  const select = kind => {
+    filters.querySelectorAll("button").forEach(button =>
+      button.setAttribute("aria-pressed", String(button.dataset.kind === kind)));
+    for (const tile of grid.children) tile.hidden = kind !== "all" && tile.dataset.kind !== kind;
+    empty.textContent = grid.querySelector("button:not([hidden])") ? "" : kind === "video"
+      ? label("Відео ще немає", "No videos yet") : label("Дописів ще немає", "No posts yet");
+  };
+  filters.querySelectorAll("button").forEach(button => button.addEventListener("click", () => select(button.dataset.kind)));
+  select("all");
+  main.querySelector("#world-posts + .empty")?.remove();
+  main.querySelector("#world-posts")?.remove();
+  function inside() { return location.hash === "#world-room"; }
+  function route() {
+    const open = inside();
+    document.body.classList.toggle("in-loft", open);
+    if (open) {
+      window.scrollTo(0,0);
+      back.focus({preventScroll:true});
+    } else if (location.hash === "#world-posts") {
+      shelf.scrollIntoView();
+    }
+  }
+  back.addEventListener("click", () => {
+    history.replaceState(null, "", location.pathname + location.search);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    roomLink.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  });
+  window.addEventListener("hashchange", route);
+  window.addEventListener("pageshow", route);
+  document.addEventListener("keydown", event => {
+    if (inside() && event.key === "Escape" && !document.querySelector("dialog[open]")) back.click();
+  });
+  document.body.classList.add("loft-ready");
+  route();
+})();
