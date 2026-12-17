@@ -2162,6 +2162,9 @@ function initNotificationList() {
   }
 }
 initNotificationList();
+// Finish an invitation before the first-use tour starts a WebGL renderer.
+// An ordinary visit (including the explicit tour link) still runs all steps.
+if (document.querySelector(".welcome-progress")) showChatInvite();
 initPosters();
 
 /* Форма обличчя з фото: вершинні морфи голови — static/face-morphs.js
@@ -8387,6 +8390,17 @@ function showChatInvite() {
   hint.className = "muted";
   hint.textContent = uk ? "Для дзвінків підпишіться одне на одного." : "Follow each other to enable calls.";
   actions.append(open, profile, hint);
+  if (main.querySelector(".welcome-progress")) {
+    const title = document.createElement("h1");
+    title.textContent = uk ? "Запрошення в чат" : "Chat invitation";
+    const tour = document.createElement("a");
+    tour.href = "/welcome";
+    tour.className = "invite-tour";
+    tour.textContent = uk ? "Перейти до знайомства з Orysa" : "Explore Orysa";
+    main.classList.add("welcome-invite");
+    main.replaceChildren(title, actions, tour);
+    return;
+  }
   main.prepend(actions);
 }
 showChatInvite();
