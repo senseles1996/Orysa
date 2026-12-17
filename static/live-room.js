@@ -105,6 +105,7 @@
         const result = await postJson("/live/stop", {});
         if (!result.ok || result.live !== false) throw new Error(T.requestError);
         stopped = true;
+        stopVideo?.();
         pause();
         location.replace("/live");
       } catch (e) {
@@ -196,6 +197,7 @@
     return new DOMParser().parseFromString(await response.text(), "text/html");
   }
   let timer, pending, stopped = false;
+  let stopVideo, checkVideo;
   function pause() {
     clearTimeout(timer);
     pending?.abort();
@@ -210,9 +212,11 @@
       const fresh = page.querySelector(".live-chat");
       if (!fresh || (form && page.querySelector(".comment-form")?.getAttribute("action") !== form.getAttribute("action"))) {
         stopped = true;
+        stopVideo?.();
         location.reload();
         return;
       }
+      checkVideo?.(page);
       if (fresh.innerHTML !== chat.innerHTML) {
         const follow = sent || nearBottom();
         chat.replaceChildren(...fresh.childNodes);
@@ -223,6 +227,7 @@
       if (request.signal.aborted) return;
       if ([401,403,404].includes(error.status)) {
         stopped = true;
+        stopVideo?.();
         location.reload();
         return;
       }
@@ -250,6 +255,221 @@
   document.addEventListener("visibilitychange", () => document.hidden ? pause() : refresh());
   window.addEventListener("pagehide", pause);
   window.addEventListener("pageshow", e => { if (e.persisted) refresh(); });
+
+  // One-way WebRTC. Only signed-in viewers can use the session signalling API.
+  if (form && !ai) setupVideo();
+
+  function setupVideo() {
+    const publishing = !report;
+    const room = form.getAttribute("action");
+    const start = publishing ? tr("Увімкнути камеру", "Start camera") : tr("Дивитися відео", "Watch video");
+    const stop = publishing ? tr("Вимкнути камеру", "Stop camera") : tr("Закрити відео", "Close video");
+    const prompt = sheet(start);
+    const consent = button("btn btn-primary", start, begin);
+    prompt.append(el("p", "", publishing ?
+      tr("Відео без звуку для чотирьох глядачів публічного ефіру. За прямого з’єднання вони можуть бачити вашу IP-адресу.",
+        "Silent video for up to four viewers in a public room. Direct connections may reveal your IP address to viewers.") :
+      tr("Ваша камера й мікрофон залишаться вимкненими. За прямого з’єднання ведучий може бачити вашу IP-адресу.",
+        "Your camera and mic stay off. A direct connection may reveal your IP address to the host.")), consent);
+    const control = button("live-camera", start, () => active ? finish() : prompt.showModal());
+    control.setAttribute("aria-pressed", "false");
+    const video = el("video", "live-video");
+    video.muted = video.autoplay = video.playsInline = true;
+    video.hidden = true;
+    stage.append(video, control);
+    const peers = new Map();
+    let active, source, pollTimer, deadline;
+    const failure = tr("Відео недоступне. Спробуйте ще раз.", "Video unavailable. Try again.");
+
+    function drop(name) {
+      const peer = peers.get(name);
+      if (!peer) return;
+      peers.delete(name);
+      clearTimeout(peer.timeout);
+      peer.pc.close();
+    }
+    function finish(message) {
+      active?.abort();
+      active = null;
+      clearTimeout(pollTimer);
+      clearTimeout(deadline);
+      for (const name of peers.keys()) drop(name);
+      source?.getTracks().forEach(track => track.stop());
+      source = video.srcObject = null;
+      video.hidden = true;
+      control.textContent = start;
+      control.setAttribute("aria-pressed", "false");
+      if (message) notify(message);
+    }
+    function play() {
+      const current = video.srcObject;
+      if (!current || document.hidden) return;
+      video.play().catch(() => {
+        if (video.srcObject === current && !document.hidden && video.paused) finish(failure);
+      });
+    }
+    function show(stream) {
+      video.srcObject = stream;
+      video.hidden = false;
+      control.textContent = stop;
+      play();
+    }
+    // The generic signal route is not proof of a private follow relationship.
+    // Fail closed for private hosts and stale or signed-out tabs.
+    stopVideo = finish;
+    async function verifyHost(signal, page) {
+      // Use the anonymous room view to check public access without reading settings.
+      const publicRoom = await fetch(location.pathname, {
+        credentials:"omit", cache:"no-store", signal, redirect:"error"
+      });
+      if (!publicRoom.ok || page.querySelector(".live-room + section .post-menu") ||
+          page.querySelector(".comment-form")?.getAttribute("action") !== room) {
+        throw new Error("Unavailable");
+      }
+    }
+    const unavailable = tr("Перевірте доступ до публічного ефіру.", "Check public room access.");
+    checkVideo = page => {
+      if (!publishing || !active) return;
+      const {signal} = active;
+      verifyHost(signal, page).catch(() => { if (!signal.aborted) finish(unavailable); });
+    };
+    function connect(name, id) {
+      drop(name);
+      const pc = window.orysaCallPeer();
+      const peer = {pc, id};
+      peers.set(name, peer);
+      function failed() {
+        if (peers.get(name) !== peer) return;
+        if (publishing) drop(name);
+        else finish(failure);
+      }
+      peer.timeout = setTimeout(failed, 20000);
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "connected") clearTimeout(peer.timeout);
+        if (pc.connectionState === "disconnected") {
+          clearTimeout(peer.timeout);
+          peer.timeout = setTimeout(failed, 4000);
+        }
+        if (["failed", "closed"].includes(pc.connectionState)) failed();
+      };
+      return peer;
+    }
+    // Include gathered candidates in one SDP so out-of-order ICE cannot be lost.
+    async function send(name, peer, description, signal) {
+      const pc = peer.pc;
+      await pc.setLocalDescription(description);
+      if (pc.iceGatheringState !== "complete") {
+        await new Promise(resolve => {
+          const timeout = setTimeout(done, 3000);
+          function done() {
+            clearTimeout(timeout);
+            pc.onicegatheringstatechange = null;
+            resolve();
+          }
+          pc.onicegatheringstatechange = () => {
+            if (pc.iceGatheringState === "complete") done();
+          };
+        });
+      }
+      if (signal.aborted || peers.get(name) !== peer) return;
+      await postJson("/live/signal", {to:name, kind:description.type,
+        payload:{room, id:peer.id, sdp:pc.localDescription.sdp}}, signal);
+    }
+    async function handle({from, kind, payload}, signal) {
+      if (payload?.room !== room || typeof payload.sdp !== "string" ||
+          typeof payload.id !== "string" || payload.id.length !== 36) return;
+      const desc = {type:kind, sdp:payload.sdp};
+      if (!publishing) {
+        const peer = peers.get(username);
+        if (kind !== "answer" || from !== username || peer?.id !== payload.id ||
+            peer.pc.signalingState !== "have-local-offer") return;
+        await peer.pc.setRemoteDescription(desc);
+        return;
+      }
+      if (kind !== "offer" || !source || (peers.size >= 4 && !peers.has(from))) return;
+      const peer = connect(from, payload.id);
+      try {
+        await peer.pc.setRemoteDescription(desc);
+        if (signal.aborted || peers.get(from) !== peer) return;
+        peer.pc.addTrack(source.getVideoTracks()[0], source);
+        await send(from, peer, await peer.pc.createAnswer(), signal);
+      } catch {
+        if (peers.get(from) === peer) drop(from);
+      }
+    }
+    async function poll(signal) {
+      if (signal.aborted) return;
+      try {
+        const response = await fetch("/live/signal", {cache:"no-store", signal});
+        if (!response.ok) throw new Error();
+        const {signals} = await response.json();
+        if (signal.aborted) return;
+        for (const item of signals) handle(item, signal).catch(() => {
+          if (!signal.aborted && !publishing) finish(failure);
+        });
+      } catch {
+        if (!signal.aborted) finish(failure);
+        return;
+      }
+      pollTimer = setTimeout(() => poll(signal), 1500);
+    }
+    async function begin() {
+      prompt.close();
+      if (active || stopped) return;
+      active = new AbortController();
+      const {signal} = active;
+      control.textContent = tr("Скасувати", "Cancel");
+      control.setAttribute("aria-pressed", "true");
+      try {
+        if (publishing) {
+          try { await verifyHost(signal, await readPage(location.pathname, signal)); }
+          catch {
+            if (!signal.aborted) finish(unavailable);
+            return;
+          }
+          if (signal.aborted) return;
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video:{facingMode:"user", width:{ideal:640}, frameRate:{ideal:24}}, audio:false
+          });
+          if (signal.aborted) return stream.getTracks().forEach(t => t.stop());
+          source = stream;
+          const track = stream.getVideoTracks()[0];
+          track.onended = () => { if (!signal.aborted) finish(failure); };
+          track.onunmute = () => { if (!signal.aborted) play(); };
+          show(stream);
+        } else {
+          deadline = setTimeout(() => finish(tr("Немає відео від ведучого.", "No video from host.")), 18000);
+          const peer = connect(username, crypto.randomUUID());
+          peer.pc.addTransceiver("video", {direction:"recvonly"});
+          peer.pc.ontrack = ({track}) => {
+            const display = () => {
+              if (!signal.aborted) show(new MediaStream([track]));
+            };
+            track.onmute = () => {
+              if (signal.aborted) return;
+              video.hidden = true;
+              clearTimeout(deadline);
+              deadline = setTimeout(() => finish(failure), 8000);
+            };
+            track.onunmute = display;
+            if (!track.muted) display();
+            track.onended = () => { if (!signal.aborted) finish(); };
+          };
+          await send(username, peer, await peer.pc.createOffer(), signal);
+        }
+        poll(signal);
+      } catch (error) {
+        if (!signal.aborted) finish(error.name === "NotAllowedError" ?
+          tr("Дозвольте доступ до камери в браузері.", "Allow camera access in your browser.") : failure);
+      }
+    }
+    video.addEventListener("playing", () => clearTimeout(deadline));
+    document.addEventListener("visibilitychange", () => {
+      if (publishing && document.hidden) finish();
+      else play();
+    });
+    window.addEventListener("pagehide", () => finish());
+  }
 
   // Only other signed-in viewers of a human host have a report form.
   if (!form || !report || ai || !giftLink) return;
