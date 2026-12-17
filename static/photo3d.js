@@ -15,6 +15,61 @@
 
 const clampFace = (v) => Math.min(1.15, Math.max(0.85, v));
 
+// Inspect only the container dimensions. Do not parse or retain EXIF.
+// An unknown header keeps the existing post-decode size check.
+const imageSize = bytes => {
+  const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (d.byteLength < 12) return null;
+  const magic = d.getUint32(0);
+  if (magic === 0x89504e47 && d.getUint32(4) === 0x0d0a1a0a &&
+      d.byteLength >= 24 && d.getUint32(12) === 0x49484452)
+    return [d.getUint32(16), d.getUint32(20)];
+  if (magic === 0x47494638) return [d.getUint16(6, true), d.getUint16(8, true)];
+  if (magic === 0x52494646 && d.getUint32(8) === 0x57454250 && d.byteLength >= 30) {
+    const chunk = d.getUint32(12);
+    if (chunk === 0x56503858) // VP8X
+      return [1 + (d.getUint32(24, true) & 0xffffff), 1 + (d.getUint32(26, true) >>> 8)];
+    if (chunk === 0x5650384c && bytes[20] === 0x2f) { // VP8L
+      const packed = d.getUint32(21, true);
+      return [1 + (packed & 0x3fff), 1 + ((packed >>> 14) & 0x3fff)];
+    }
+    if (chunk === 0x56503820) // VP8
+      return [d.getUint16(26, true) & 0x3fff, d.getUint16(28, true) & 0x3fff];
+  }
+  if (d.getUint16(0) !== 0xffd8) return null;
+  // JPEG marker lengths include their own two length bytes.
+  let pos = 2;
+  while (pos < bytes.length && bytes[pos] === 0xff) {
+    while (bytes[pos] === 0xff) pos++;
+    const marker = bytes[pos++];
+    if (pos + 2 > bytes.length || marker === 0xda || marker === 0xd9) break;
+    const size = d.getUint16(pos);
+    if (size < 2) break;
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      if (size < 8 || pos + 7 > bytes.length) break;
+      return [d.getUint16(pos + 5), d.getUint16(pos + 3)];
+    }
+    pos += size;
+  }
+  return null;
+};
+
+const maxPixels = 48000000;
+const decodeOptions = async file => {
+  const bytes = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+  try {
+    const size = imageSize(bytes);
+    if (!size) return {};
+    const [w, h] = size;
+    if (!w || !h || w * h > maxPixels) throw new RangeError();
+    // One axis preserves aspect ratio even when the decoder rotates the image.
+    if (Math.min(w, h) > 512) return {resizeWidth:512, resizeQuality:"high"};
+    return {};
+  } finally {
+    bytes.fill(0);
+  }
+};
+
 const hexRgb = (hex) => [
   parseInt(hex.slice(1, 3), 16),
   parseInt(hex.slice(3, 5), 16),
@@ -39,6 +94,7 @@ const medianBox = (data, w, h, x0, x1, y0, y1) => {
   for (let y = ya; y < yb; y += 2) {
     for (let x = xa; x < xb; x += 2) {
       const i = (y * w + x) * 4;
+      if (data[i + 3] === 0) continue;
       rs.push(data[i]); gs.push(data[i + 1]); bs.push(data[i + 2]);
     }
   }
@@ -98,11 +154,35 @@ const proportionsFromLandmarks = (lm, w = 1, h = 1) => {
   const cheekW = dist(234, 454), faceH = dist(10, 152), jawW = dist(172, 397);
   if (!cheekW || !faceH) return null;
   const ratio = cheekW / faceH;              // ~0.78 за лендмарками
+  // Estimate cheek curvature in the image plane, independently of overall
+  // face width. Project each side onto the cheekbone axis so roll cancels.
+  const axisX = (lm[454].x - lm[234].x) * w / cheekW;
+  const axisY = (lm[454].y - lm[234].y) * h / cheekW;
+  const curve = (top, mid, bottom, side) => {
+    if (!Number.isFinite(lm[mid]?.x) || !Number.isFinite(lm[mid]?.y)) return null;
+    const x = i => (lm[i].x - lm[top].x) * w;
+    const y = i => (lm[i].y - lm[top].y) * h;
+    const depth = i => axisX * y(i) - axisY * x(i);
+    if (depth(bottom) < faceH * .05) return null;
+    const t = depth(mid) / depth(bottom);
+    if (t <= 0 || t >= 1) return null;
+    const outward = i => side * (axisX * x(i) + axisY * y(i));
+    return (outward(mid) - t * outward(bottom)) / cheekW;
+  };
+  const left = curve(234, 132, 172, -1);
+  const right = curve(454, 361, 397, 1);
+  // Keep the earlier estimate for sparse or inconsistent contours.
+  const fullness = left !== null && right !== null && Math.abs(left - right) < .06
+    ? ((left + right) / 2 - .025) * 1.2
+    : (ratio - .78) * .35;
+  // Compress extremes continuously instead of flattening different faces
+  // onto the same slider stop. Keep neutral geometry and the editor limits.
+  const morph = delta => 1 + delta / (1 + Math.abs(delta) / 0.15);
   return {
-    face_width: clampFace(1 + (ratio - 0.78) * 0.9),
-    face_length: clampFace(1 + (0.78 - ratio) * 0.7),
-    jaw_width: clampFace(1 + (jawW / cheekW - 0.72) * 0.8),
-    cheek_full: clampFace(1 + (ratio - 0.78) * 0.35),
+    face_width: morph((ratio - 0.78) * 0.9),
+    face_length: morph((0.78 - ratio) * 0.7),
+    jaw_width: morph((jawW / cheekW - 0.72) * 0.8),
+    cheek_full: morph(fullness),
     found: true,
   };
 };
@@ -122,9 +202,26 @@ const portraitFrame = (box, w, h) => {
 
 /* Повна оцінка з пікселів. palettes: {skin_tone:[hex], hair_color:[hex]}.
  * Повертає лише параметри образу — жодних біометричних даних. */
-const estimateFromPixels = (data, w, h, palettes, landmarks) => {
+const appearance = (data, w, h, palettes, aligned = false) => {
   const skin = medianBox(data, w, h, 0.42, 0.58, 0.38, 0.55);
-  const hair = medianBox(data, w, h, 0.38, 0.62, 0.04, 0.22);
+  let hair = medianBox(data, w, h, 0.38, 0.62, 0.04, 0.22);
+  if (aligned) {
+    // Walk upward from the forehead. Stop at the first contrasting band
+    // before a larger patch of background can dominate the sample.
+    let previous = medianBox(data, w, h, .42, .58, .26, .31);
+    for (let i = 22; i >= 4; i -= 3) {
+      const top = i / 100;
+      if (!data[(Math.floor(h * top) * w + Math.floor(w / 2)) * 4 + 3]) break;
+      const band = medianBox(data, w, h, .42, .58, top, top + .04);
+      if (Math.hypot(...band.map((v, k) => v - previous[k])) > 80) {
+        // Avoid blended pixels along the forehead boundary. Sample inside
+        // the newly detected band, away from its lower edge.
+        hair = medianBox(data, w, h, .42, .58, top, top + .02);
+        break;
+      }
+      previous = band;
+    }
+  }
   const sideL = medianBox(data, w, h, 0.24, 0.36, 0.55, 0.80);
   const sideR = medianBox(data, w, h, 0.64, 0.76, 0.55, 0.80);
   const lum = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
@@ -132,16 +229,22 @@ const estimateFromPixels = (data, w, h, palettes, landmarks) => {
   const sideClose = [sideL, sideR].filter(
     (c) => Math.abs(lum(c) - hairLum) < 45).length;
   let hairStyle = "short";
-  if (hairLum > 215) hairStyle = "bald";
-  else if (sideClose === 2) hairStyle = "long";
-  else if (sideClose === 1) hairStyle = "ponytail";
-  const measured = proportionsFromLandmarks(landmarks, w, h);
-  const props = measured ||
-    proportionsFromSkin(data, w, h, skin);
+  // Bright hair alone is not evidence of a shaved head.
+  if (hairLum <= 215 && sideClose === 2) hairStyle = "long";
+  else if (hairLum <= 215 && sideClose === 1) hairStyle = "ponytail";
   return {
+    skin,
     skin_tone: nearestPalette(skin, palettes.skin_tone),
     hair_color: nearestPalette(hair, palettes.hair_color),
     hair_style: hairStyle,
+  };
+};
+const estimateFromPixels = (data, w, h, palettes, landmarks) => {
+  const {skin, ...colors} = appearance(data, w, h, palettes);
+  const measured = proportionsFromLandmarks(landmarks, w, h);
+  const props = measured || proportionsFromSkin(data, w, h, skin);
+  return {
+    ...colors,
     face_width: props.face_width,
     face_length: props.face_length,
     jaw_width: props.jaw_width,
@@ -160,9 +263,12 @@ const variantParams = (base, strength) => ({
 });
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { portraitFrame, estimateFromPixels, proportionsFromLandmarks,
+  module.exports = { imageSize, decodeOptions, portraitFrame, estimateFromPixels, proportionsFromLandmarks,
                      variantParams, clampFace };
 }
+
+if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope)
+  self.faceMath = {proportionsFromLandmarks, appearance};
 
 /* ---------- Браузерна частина: екран /photo3d ---------- */
 if (typeof document !== "undefined") {
@@ -173,6 +279,8 @@ if (typeof document !== "undefined") {
     const $ = (id) => document.getElementById(id);
     const status = $("photo3d-status");
     const T = document.documentElement.lang === "uk" ? {
+      ownHair: "Повернути зачіску й колір із профілю",
+      licenses: "Ліцензії MediaPipe", files: ["Ліцензія", "Сторонні компоненти"],
       undo: "Скасувати зміну", redo: "Повторити зміну",
       restore: "Повернути початкове значення",
       full: "На повний зріст", face: "Обличчя",
@@ -180,13 +288,19 @@ if (typeof document !== "undefined") {
       discard: "Відкинути зміни", previewError: "Не вдалося показати 3D. Параметри можна змінити вручну.",
       consent: "Спершу дайте згоду й підтвердьте, що фото ваше.",
       choose: "Вибрати фото", replace: "Змінити фото", cancel: "Скасувати аналіз",
+      offline: "Немає зв’язку. Залиште вкладку відкритою й підтвердьте образ після підключення.",
+      online: "Зв’язок відновлено. Перевірте й підтвердьте образ.",
+      interrupted: "Аналіз зупинено у фоні. Виберіть фото ще раз.",
       cancelled: "Аналіз скасовано. Можна вибрати інше фото.",
       analyzing: "Аналізуємо на вашому пристрої…",
       done: "Готово. Фото стерто з памʼяті — перевірте й підтвердьте образ.",
+      quality: "Виберіть чітке фото анфас при рівномірному освітленні.",
       multiple: "На фото кілька облич. Виберіть фото, де лише ви.",
       notFound: "Обличчя впевнено не знайдено: підберіть параметри вручну нижче.",
       readFailed: "Не вдалося прочитати фото. Спробуйте інше.",
     } : {
+      ownHair: "Restore profile hairstyle and color",
+      licenses: "MediaPipe licenses", files: ["License", "Third-party notices"],
       undo: "Undo change", redo: "Redo change",
       restore: "Restore initial value",
       full: "Full body", face: "Face",
@@ -194,9 +308,13 @@ if (typeof document !== "undefined") {
       discard: "Discard changes", previewError: "3D unavailable. You can adjust the settings manually.",
       consent: "First give consent and confirm the photo is yours.",
       choose: "Choose photo", replace: "Change photo", cancel: "Cancel analysis",
+      offline: "Offline. Keep this tab open and confirm your look after reconnecting.",
+      online: "Back online. Review and confirm your look.",
+      interrupted: "Analysis stopped in the background. Choose the photo again.",
       cancelled: "Analysis cancelled. Choose another photo.",
       analyzing: "Analyzing on your device…",
       done: "Done. The photo is erased from memory — check and confirm your look.",
+      quality: "Choose a clear, evenly lit front-facing portrait.",
       multiple: "Several faces detected. Choose a photo of just yourself.",
       notFound: "No face found with confidence: adjust the parameters manually below.",
       readFailed: "Could not read the photo. Try another one.",
@@ -205,6 +323,9 @@ if (typeof document !== "undefined") {
     let request = 0, revision = 0, original = false, scheduled = 0;
     let releasePhoto;
     const form = $("photo3d-confirm");
+    let confirmationTimer;
+    const confirmButton = form.querySelector('[type="submit"]');
+    const csrf = form.querySelector('input[name="csrf_token"]');
     const fileInput = $("photo3d-file");
     const choose = document.createElement("button");
     choose.className = "btn btn-primary photo-choose";
@@ -219,6 +340,19 @@ if (typeof document !== "undefined") {
     choose.setAttribute("aria-describedby", tip.id);
     fileInput.hidden = true;
     tip.after(choose, cancel);
+    const licenses = document.createElement("details");
+    licenses.className = "photo-licenses";
+    const summary = document.createElement("summary");
+    summary.textContent = T.licenses;
+    licenses.append(summary);
+    ["LICENSE", "NOTICE"].forEach((name, i) => {
+      const link = document.createElement("a");
+      link.download = "face-" + name + ".txt";
+      link.href = "/static/" + link.download;
+      link.textContent = T.files[i] + " (.txt)";
+      licenses.append(link);
+    });
+    status.after(licenses);
     const consent = [$("photo3d-consent"), $("photo3d-own")];
     const allowed = () => consent.every(input => input.checked);
     const stage = document.createElement("div");
@@ -234,6 +368,9 @@ if (typeof document !== "undefined") {
       button.className = "btn btn-secondary";
     }
     compare.textContent = T.compare;
+    compare.classList.add("photo-compare");
+    compare.title = document.documentElement.lang === "uk"
+      ? "Утримуйте для швидкого порівняння" : "Hold to compare briefly";
     discard.textContent = T.discard;
     const framing = document.createElement("button");
     framing.type = "button";
@@ -293,9 +430,12 @@ if (typeof document !== "undefined") {
       build: parseFloat($("photo3d-build").value),
     });
 
+    function updateConfirmation() {
+      confirmButton.disabled = !!confirmationTimer || held || original || !estimate || !allowed();
+    }
     const applyToPreview = async () => {
       compare.textContent = original ? T.edit : T.compare;
-      form.querySelector('[type="submit"]').disabled = original || !estimate || !allowed();
+      updateConfirmation();
       if (!viewer) return;
       const id = ++revision;
       const cfg = original || !estimate ? baseConfig : { ...baseConfig, ...currentParams() };
@@ -379,7 +519,25 @@ if (typeof document !== "undefined") {
           button.setAttribute("aria-pressed", String(i === select.selectedIndex)));
       };
     });
+    const hairStyle = $("photo3d-hair-style");
+    const hairColor = $("photo3d-hair-color");
+    const restoreHair = document.createElement("button");
+    restoreHair.type = "button";
+    restoreHair.className = "btn btn-secondary photo-restore-hair";
+    restoreHair.textContent = T.ownHair;
+    hairStyle.closest("label").after(restoreHair);
+    restoreHair.addEventListener("click", () => {
+      if (!estimate || !allowed()) return;
+      hairColor.value = baseConfig.hair_color;
+      hairStyle.value = baseConfig.hair_style;
+      // Both fields belong to one undo step.
+      hairStyle.dispatchEvent(new Event("input", {bubbles:true}));
+      hairStyle.dispatchEvent(new Event("change", {bubbles:true}));
+      hairStyle.focus({preventScroll:true});
+    });
     const syncVariants = () => {
+      restoreHair.disabled = hairColor.value === baseConfig.hair_color &&
+        hairStyle.value === baseConfig.hair_style;
       palettesUI.forEach(sync => sync());
       const adjusted = adjustments.some(({input, restore}) =>
         input.name !== "build" && !restore.disabled);
@@ -458,8 +616,47 @@ if (typeof document !== "undefined") {
       applyToPreview();
     };
 
+    // A short activation toggles comparison. Holding previews the other
+    // look only until release, including when the pointer leaves the button.
+    let holdTimer, pointer = null, held = false, skipClick = false;
+    const toggleLook = () => {
+      if (!estimate || !allowed()) return;
+      original = !original;
+      updateHistory();
+      applyToPreview();
+    };
+    const finishHold = event => {
+      if (pointer === null || (event?.pointerId != null && event.pointerId !== pointer)) return;
+      clearTimeout(holdTimer);
+      pointer = null;
+      if (held) {
+        held = false;
+        toggleLook();
+      }
+    };
+    compare.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0 || pointer !== null) return;
+      skipClick = false;
+      compare.setPointerCapture(event.pointerId);
+      pointer = event.pointerId;
+      holdTimer = setTimeout(() => {
+        held = skipClick = true;
+        toggleLook();
+      }, 300);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+      compare.addEventListener(type, finishHold);
+    window.addEventListener("blur", finishHold);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) finishHold();
+    });
     let abortDetection;
     const resetReview = () => {
+      clearTimeout(holdTimer);
+      pointer = null;
+      held = false;
+      clearTimeout(confirmationTimer);
+      confirmationTimer = null;
       abortDetection?.();
       abortDetection = null;
       cancel.hidden = true;
@@ -491,10 +688,12 @@ if (typeof document !== "undefined") {
       status.textContent = "";
       applyToPreview();
     };
-    compare.addEventListener("click", () => {
-      original = !original;
-      updateHistory();
-      applyToPreview();
+    compare.addEventListener("click", event => {
+      if (event.detail && skipClick) {
+        skipClick = false;
+        return;
+      }
+      toggleLook();
     });
     discard.addEventListener("click", () => {
       resetReview();
@@ -506,14 +705,58 @@ if (typeof document !== "undefined") {
       choose.focus();
     });
     for (const input of consent) input.addEventListener("change", resetReview);
-    form.addEventListener("submit", event => {
-      if (!allowed() || !estimate || original) {
-        event.preventDefault();
+    // Never serialize the editor itself. New controls, duplicate names and
+    // file inputs must not expand the payload sent by a confirmation.
+    form.addEventListener("submit", event => event.preventDefault());
+    window.addEventListener("online", () => {
+      if (estimate && status.textContent === T.offline) status.textContent = T.online;
+    });
+    confirmButton.addEventListener("click", event => {
+      event.preventDefault();
+      if (!event.isTrusted || held || confirmationTimer || !allowed() || !estimate || original ||
+          document.hidden || form.hidden || !form.reportValidity()) return;
+      if (navigator.onLine === false) {
+        status.textContent = T.offline;
+        status.scrollIntoView({block:"nearest"});
         return;
       }
-      form.elements.consent.value = "1";
-      form.elements.own_photo.value = "1";
+      const payload = {
+        csrf_token:csrf.value, consent:"1", own_photo:"1",
+        source:estimate.source, ...currentParams()
+      };
+      const submission = document.createElement("form");
+      submission.method = "post";
+      submission.action = "/photo3d";
+      submission.hidden = true;
+      for (const [name, value] of Object.entries(payload)) {
+        const field = document.createElement("input");
+        field.type = "hidden";
+        field.name = name;
+        field.value = String(value);
+        submission.append(field);
+      }
+      document.body.append(submission);
+      // Ignore a second tap while the native navigation starts. Restore the
+      // button if the browser cancels navigation and keeps this page alive.
+      confirmationTimer = setTimeout(() => {
+        confirmationTimer = null;
+        updateConfirmation();
+      }, 2000);
+      updateConfirmation();
+      try { submission.submit(); }
+      finally { submission.remove(); }
     });
+    // A phone can freeze the tab without pagehide. Release only in-flight
+    // image data. Completed edits have no source pixels and remain editable.
+    function interruptAnalysis() {
+      if (!stage.hasAttribute("aria-busy")) return;
+      resetReview();
+      status.textContent = T.interrupted;
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) interruptAnalysis();
+    });
+    document.addEventListener("freeze", interruptAnalysis);
     window.addEventListener("pagehide", () => {
       consent.forEach(input => { input.checked = false; });
       resetReview();
@@ -523,13 +766,14 @@ if (typeof document !== "undefined") {
        тихо працює власна оцінка пропорцій. */
     const detectWithin = async (detect, timeout) => {
       let timer, cancel;
+      const controller = new AbortController();
       const fallback = new Promise(resolve => {
-        cancel = () => resolve(null);
+        cancel = () => { controller.abort(); resolve(null); };
         abortDetection = cancel;
         timer = setTimeout(cancel, timeout);
       });
       try {
-        return await Promise.race([detect(), fallback]);
+        return await Promise.race([detect(controller.signal), fallback]);
       } catch {
         return null;
       } finally {
@@ -538,7 +782,7 @@ if (typeof document !== "undefined") {
       }
     };
     let detectorLoad;
-    const tryLandmarks = async (bitmap, valid) => {
+    const tryLandmarks = async (canvas, valid) => {
       try {
         if (!window.OrysaFaceLandmarker) {
           detectorLoad ??= Promise.race([
@@ -551,10 +795,10 @@ if (typeof document !== "undefined") {
             new Promise((_, reject) =>
               setTimeout(() => reject(new Error("chunk timeout")), 3000)),
           ]);
-          await detectorLoad;
+          await detectorLoad.catch(() => { detectorLoad = null; });
         }
         if (valid() && window.OrysaFaceLandmarker) {
-          return await detectWithin(() => window.OrysaFaceLandmarker.detect(bitmap), 5000);
+          return await detectWithin(signal => window.OrysaFaceLandmarker.detect(canvas, signal, palettes), 5000);
         }
       } catch (e) { /* чанка немає — власна оцінка */ }
       return null;
@@ -566,6 +810,10 @@ if (typeof document !== "undefined") {
         status.textContent = T.consent;
         return;
       }
+      if (document.hidden) {
+        status.textContent = T.interrupted;
+        return;
+      }
       const id = request;
       const valid = () => id === request && allowed();
       cancel.hidden = false;
@@ -574,7 +822,11 @@ if (typeof document !== "undefined") {
       status.textContent = T.analyzing;
       let bitmap, canvas;
       try {
-        bitmap = await createImageBitmap(file);
+        if (!file.size || file.size > 20 * 1024 * 1024) throw Error();
+        const options = await decodeOptions(file);
+        if (!valid()) return;
+        bitmap = await createImageBitmap(file, options);
+        file = null;
         if (!valid()) return;
         releasePhoto = () => {
           if (canvas) canvas.width = canvas.height = 0;
@@ -582,6 +834,7 @@ if (typeof document !== "undefined") {
           bitmap = null;
           releasePhoto = null;
         };
+        if (bitmap.width * bitmap.height > maxPixels) throw Error();
         const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
         let w = Math.max(1, Math.round(bitmap.width * scale));
         let h = Math.max(1, Math.round(bitmap.height * scale));
@@ -589,11 +842,17 @@ if (typeof document !== "undefined") {
         canvas.width = w; canvas.height = h;
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         ctx.drawImage(bitmap, 0, 0, w, h);
-        const landmarks = await tryLandmarks(bitmap, valid);
+        bitmap.close();
+        bitmap = null;
+        const result = await tryLandmarks(canvas, valid);
         if (!valid()) return;
+        if (result?.state === "multiple" || result?.state === "quality") {
+          status.textContent = T[result.state];
+          return;
+        }
         // Native Shape Detection is optional. Use only the downscaled
         // canvas and never apply full-image landmarks to a cropped photo.
-        if (!proportionsFromLandmarks(landmarks, w, h) && typeof window.FaceDetector === "function") {
+        if (!result && typeof window.FaceDetector === "function") {
           const faces = await detectWithin(() =>
             new window.FaceDetector({maxDetectedFaces: 2}).detect(canvas), 1500);
           if (!valid()) return;
@@ -604,14 +863,22 @@ if (typeof document !== "undefined") {
           const frame = portraitFrame(faces?.[0]?.boundingBox, w, h);
           if (frame) {
             const [x, y, width, height] = frame;
-            const sx = bitmap.width / w, sy = bitmap.height / h;
-            canvas.width = w = Math.round(width);
-            canvas.height = h = Math.round(height);
-            ctx.drawImage(bitmap, x * sx, y * sy, width * sx, height * sy, 0, 0, w, h);
+            // The original bitmap is already closed. Crop in place.
+            w = Math.round(width);
+            h = Math.round(height);
+            ctx.drawImage(canvas, x, y, width, height, 0, 0, w, h);
           }
         }
-        const pixels = ctx.getImageData(0, 0, w, h).data;
-        estimate = estimateFromPixels(pixels, w, h, palettes, landmarks);
+        if (result?.state === "single") estimate = result.estimate;
+        else {
+          const pixels = ctx.getImageData(0, 0, w, h).data;
+          try { estimate = estimateFromPixels(pixels, w, h, palettes); }
+          finally { pixels.fill(0); }
+          if (result?.state === "none") {
+            Object.assign(estimate, {face_found:false, face_width:1, face_length:1,
+              jaw_width:1, cheek_full:1});
+          }
+        }
         $("photo3d-skin").value = estimate.skin_tone;
         $("photo3d-hair-color").value = estimate.hair_color;
         $("photo3d-hair-style").value = estimate.hair_style;

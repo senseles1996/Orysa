@@ -1,6 +1,7 @@
 """Local image review on a temporary Orysa instance with synthetic pixels."""
 from pathlib import Path
 from shutil import which
+import os
 import sys
 import tempfile
 import threading
@@ -26,7 +27,18 @@ def check_photo(port):
         page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
                                 service_workers="block", reduced_motion="reduce")
         page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in owner.cookies.items()])
-        errors, posts = [], []
+        errors, posts, outside, assets = [], [], [], []
+        analyzing = False
+        def audit(req):
+            if not req.url.startswith((url + "/", "data:", "blob:")):
+                outside.append(req.method)
+            if analyzing and req.url.startswith(url + "/") and not (
+                req.method == "GET" and (req.url.startswith(url + "/static/") or req.url == url + "/api/poll")
+            ):
+                outside.append(req.method)
+            if "/static/vendor/mediapipe" in req.url or "/static/face_landmarker" in req.url:
+                assets.append(req.method)
+        page.context.on("request", audit)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: posts.append(r) if r.method == "POST" else None)
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
@@ -41,6 +53,18 @@ def check_photo(port):
         choose = page.locator(".photo-choose")
         cancel = page.locator(".photo-cancel")
         expect(choose).to_be_disabled()
+        licenses = page.locator(".photo-licenses")
+        summary = licenses.locator("summary")
+        summary.press("Enter")
+        for filename in ("face-LICENSE.txt", "face-NOTICE.txt"):
+            with page.expect_download() as download:
+                licenses.locator(f'[download="{filename}"]').click()
+            assert download.value.suggested_filename == filename
+            assert download.value.path().read_bytes() == (ROOT / "static" / filename).read_bytes()
+        summary.press("Enter")
+        expect(consent).not_to_be_checked()
+        expect(choose).to_be_disabled()
+        assert not posts and not outside and not assets
         consent.check()
         expect(choose).to_be_disabled()
         expect(upload).to_be_disabled()
@@ -57,10 +81,133 @@ def check_photo(port):
         photo = {"name": "private.png", "mimeType": "image/png", "buffer": bytes(pixels)}
         with page.expect_file_chooser() as picker:
             choose.click()
+        analyzing = True
+        assert not assets
         picker.value.set_files(photo)
         expect(form).to_be_visible(timeout=12000)
         expect(choose).to_have_text("Змінити фото")
         assert not upload.input_value()
+        # Run the pinned SDK with the real editor before exercising cancellation doubles.
+        page.evaluate("window.synthetic = " + (ROOT / "e2e/synthetic_portrait.js").read_text())
+        def portrait(count, shade=None):
+            data = page.evaluate("""async ([n, shade]) => {
+              const canvas = synthetic(n);
+              if (shade) {
+                const ctx = canvas.getContext("2d");
+                ctx.fillStyle = "rgba(0,0,0,.65)";
+                ctx.fillRect(shade === "right" ? 256 : 0, 0, shade === "both" ? 512 : 256, 512);
+              }
+              const blob = await new Promise(done => canvas.toBlob(done));
+              return Array.from(new Uint8Array(await blob.arrayBuffer()));
+            }""", [count, shade])
+            return {"name":"synthetic.png", "mimeType":"image/png", "buffer":bytes(data)}
+
+        single = portrait(1)
+        # Capture dimensions only, never the decoded pixels or the file.
+        page.evaluate("""() => {
+          const decode = window.createImageBitmap.bind(window);
+          window.decodeWidths = [];
+          window.createImageBitmap = async (input, ...args) => {
+            if (input instanceof File) decodeWidths.push(null);
+            const bitmap = await decode(input, ...args);
+            if (input instanceof File) decodeWidths[decodeWidths.length - 1] = bitmap.width;
+            return bitmap;
+          };
+        }""")
+        source = page.locator("#photo3d-source")
+        status = page.locator("#photo3d-status")
+        expect(status).to_contain_text("не знайдено")
+        # A 12,000 x 8,000 header must be refused before allocating a bitmap.
+        giant = bytearray(single["buffer"])
+        giant[16:24] = (12000).to_bytes(4, "big") + (8000).to_bytes(4, "big")
+        upload.set_input_files({**single, "buffer": bytes(giant)})
+        expect(status).to_contain_text("Не вдалося прочитати")
+        assert page.evaluate("decodeWidths.length === 0")
+        large = page.evaluate("""async () => {
+          const c=document.createElement("canvas");
+          c.width=c.height=2048;
+          c.getContext("2d").drawImage(synthetic(1),0,0,2048,2048);
+          const b=await new Promise(done=>c.toBlob(done,"image/jpeg",0.9));
+          return Array.from(new Uint8Array(await b.arrayBuffer()));
+        }""")
+        upload.set_input_files({"name":"large.jpg","mimeType":"image/jpeg","buffer":bytes(large)})
+        expect(source).to_have_value("mediapipe-on-device", timeout=12000)
+        assert page.evaluate("decodeWidths") == [512]
+        # Each rejection must replace an existing estimate. Uniform dimming
+        # is a control for the contrast gate, not a color accuracy test.
+        for side in ("left", "right"):
+            upload.set_input_files(portrait(1, side))
+            expect(status).to_contain_text("рівномірному освітленні", timeout=12000)
+            expect(form).to_be_hidden()
+            expect(upload).to_have_value("")
+            assert not posts and not outside
+            upload.set_input_files(portrait(1, "both"))
+            expect(form).to_be_visible(timeout=12000)
+            expect(source).to_have_value("mediapipe-on-device")
+        # Simulate a mobile lifecycle transition with a real running worker.
+        def background():
+            page.evaluate("""() => {
+              Object.defineProperty(document, "hidden", {configurable:true, value:true});
+              document.dispatchEvent(new Event("visibilitychange"));
+              document.dispatchEvent(new Event("freeze"));
+              delete document.hidden;
+              document.dispatchEvent(new Event("visibilitychange"));
+            }""")
+
+        with page.expect_worker() as pending:
+            upload.set_input_files(single)
+        with pending.value.expect_event("close"):
+            background()
+        expect(status).to_contain_text("зупинено у фоні")
+        expect(form).to_be_hidden()
+        expect(upload).to_have_value("")
+        expect(choose).to_be_enabled()
+        expect(consent).to_be_checked()
+        expect(cancel).to_be_hidden()
+        # Revoke while the real worker is loading. No stale worker may survive.
+        with page.expect_worker() as pending:
+            upload.set_input_files(single)
+        with pending.value.expect_event("close"):
+            consent.uncheck()
+        expect(form).to_be_hidden()
+        consent.check()
+        upload.set_input_files(portrait(2))
+        expect(status).to_contain_text("кілька облич", timeout=12000)
+        expect(form).to_be_hidden()
+        # A corrupt JS module must be rejected before its top-level code runs.
+        for asset in ("face-wasm-1.4.0.js", "face-vision-1.4.0.js", "face-wasm-1.4.0.wasm",
+                      "face_landmarker.task", None):
+            model = "**/" + (asset or "face_landmarker.task") + "*"
+            intercepted = []
+            def break_asset(route):
+                intercepted.append(True)
+                if asset:
+                    route.fulfill(body=b"throw Error('untrusted')",content_type="text/javascript")
+                else:
+                    route.abort()
+            page.context.route(model, break_asset)
+            upload.set_input_files(single)
+            expect(form).to_be_visible(timeout=12000)
+            expect(source).to_have_value("local-estimator-v2")
+            page.context.unroute(model)
+            assert len(intercepted) == 1
+        if os.getenv("ORYSA_PHOTO_SHOTS"):
+            page.wait_for_timeout(1000)
+            page.locator(".photo-stage").screenshot(path=str(Path(os.environ["ORYSA_PHOTO_SHOTS"])/"before.png"))
+        upload.set_input_files(single)
+        expect(source).to_have_value("mediapipe-on-device", timeout=12000)
+        if os.getenv("ORYSA_PHOTO_SHOTS"):
+            page.wait_for_timeout(1000)
+            page.locator(".photo-stage").screenshot(path=str(Path(os.environ["ORYSA_PHOTO_SHOTS"])/"after.png"))
+        analyzing = False
+        assert not posts and not outside, "Unexpected network traffic"
+        assert page.evaluate("""async () => {
+          const keys = await caches.keys();
+          return !keys.length && !(await indexedDB.databases()).length &&
+            !Object.keys(localStorage).some(k=>/landmark|biometric|photo3d/i.test(k));
+        }""")
+        upload.set_input_files(photo)
+        expect(status).to_contain_text("не знайдено", timeout=12000)
         undo = page.locator(".photo-history[data-action=undo]")
         redo = page.locator(".photo-history[data-action=redo]")
         expect(undo).to_be_disabled()
@@ -85,6 +232,30 @@ def check_photo(port):
             expect(choice).to_have_attribute("aria-pressed", "true")
             undo.click()
         hair = page.locator("#photo3d-hair-style")
+        profile = page.locator("#photo3d-root").evaluate("el => JSON.parse(el.dataset.config)")
+        color = page.locator("#photo3d-hair-color")
+        different = "long" if profile["hair_style"] != "long" else "short"
+        hair.select_option(different)
+        swatches = colors.last.locator("button")
+        index = color.evaluate("(el, saved) => [...el.options].findIndex(o => o.value !== saved)",
+                               profile["hair_color"])
+        assert index >= 0
+        swatches.nth(index).click()
+        custom = color.input_value()
+        width = page.locator("#photo3d-face-width")
+        width.fill("1.115")
+        restore_hair = form.locator(".photo-restore-hair")
+        restore_hair.press("Enter")
+        expect(hair).to_have_value(profile["hair_style"])
+        expect(color).to_have_value(profile["hair_color"])
+        expect(width).to_have_value("1.115")
+        expect(restore_hair).to_be_disabled()
+        undo.click()
+        expect(color).to_have_value(custom)
+        expect(hair).to_have_value(different)
+        expect(width).to_have_value("1.115")
+        redo.click()
+        expect(restore_hair).to_be_disabled()
         hair.select_option("short")
         form.locator('[data-photo3d-variant="0.5"]').click()
         expect(hair).to_have_value("short")
@@ -103,6 +274,10 @@ def check_photo(port):
         expect(width).to_have_value(initial)
         width.fill("1.135")
         expect(width).to_have_attribute("aria-valuetext", "113,5%")
+        background()
+        expect(form).to_be_visible()
+        expect(width).to_have_value("1.135")
+        expect(undo).to_be_enabled()
         expect(form.locator('[data-photo3d-variant][aria-pressed=true]')).to_have_count(0)
         form.locator('[data-photo3d-variant="1.3"]').click()
         undo.click()
@@ -129,7 +304,35 @@ def check_photo(port):
         expect(framing).to_have_text("Обличчя")
         framing.click()
         expect(framing).to_have_text("На повний зріст")
-        compare.click()
+        compare.scroll_into_view_if_needed()
+        touch = page.context.new_cdp_session(page)
+        touch.send("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        for end in ("touchEnd", "touchCancel"):
+            box = compare.bounding_box()
+            point = {"x": box["x"] + box["width"]/2, "y": box["y"] + box["height"]/2}
+            touch.send("Input.dispatchTouchEvent", {"type":"touchStart", "touchPoints":[point]})
+            expect(submit).to_be_disabled()
+            touch.send("Input.dispatchTouchEvent", {"type":end, "touchPoints":[]})
+            expect(submit).to_be_enabled()
+            expect(undo).to_be_enabled()
+        touch.send("Emulation.setTouchEmulationEnabled", {"enabled": False})
+        touch.detach()
+        compare.hover()
+        page.mouse.down()
+        expect(submit).to_be_disabled()
+        expect(undo).to_be_disabled()
+        page.mouse.up()
+        expect(submit).to_be_enabled()
+        expect(undo).to_be_enabled()
+        # Interrupted holds restore editing even without a normal release.
+        compare.hover()
+        page.mouse.down()
+        expect(submit).to_be_disabled()
+        background()
+        expect(submit).to_be_enabled()
+        page.mouse.up()
+        expect(submit).to_be_enabled()
+        compare.press("Enter")
         expect(submit).to_be_disabled()
         expect(undo).to_be_disabled()
         compare.click()
@@ -153,6 +356,26 @@ def check_photo(port):
                 break
             page.wait_for_timeout(50)
         expect(cancel).to_be_visible()
+        expect(page.locator(".photo-stage")).to_have_attribute("aria-busy","true")
+        # Freeze without visibilitychange. A late reply cannot restore the form.
+        page.evaluate("document.dispatchEvent(new Event('freeze'))")
+        assert page.evaluate("window.pendingPhoto.width === 0")
+        page.evaluate("window.finishDetection({state:'multiple'}); window.finishDetection=null")
+        expect(status).to_contain_text("зупинено у фоні")
+        expect(form).to_be_hidden()
+        upload.set_input_files(photo)
+        for _ in range(100):
+            if page.evaluate("Boolean(window.finishDetection)"):
+                break
+            page.wait_for_timeout(50)
+        # Replace the pending image before the first detector resolves.
+        page.evaluate("window.oldDetection=window.finishDetection; window.finishDetection=null")
+        upload.set_input_files(photo)
+        for _ in range(100):
+            if page.evaluate("Boolean(window.finishDetection)"):
+                break
+            page.wait_for_timeout(50)
+        page.evaluate("window.oldDetection({state:'multiple'})")
         expect(page.locator(".photo-stage")).to_have_attribute("aria-busy","true")
         cancel.click()
         expect(choose).to_be_focused()
@@ -216,12 +439,54 @@ def check_photo(port):
         expect(form).to_be_hidden()
         upload.set_input_files(photo)
         expect(form).to_be_visible()
-        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/photo3d")) as saved:
+        # Future changes to the editor must not silently expand the POST.
+        form.evaluate("""f => {
+          for (const name of ["landmarks", "exif", "face_width"]) {
+            const field = document.createElement("input");
+            field.type = "hidden";
+            field.name = name;
+            field.value = "unexpected";
+            f.append(field);
+          }
+          const file = document.createElement("input");
+          file.type = "file";
+          file.name = "photo";
+          f.append(file);
+          f.requestSubmit();
+          f.querySelector("[type=submit]").click();
+        }""")
+        expect(form).to_be_visible()
+        assert not posts
+        slider = page.locator("#photo3d-face-width")
+        slider.fill("1.115")
+        page.context.set_offline(True)
+        try:
             submit.click()
+            expect(status).to_contain_text("Немає зв’язку")
+            expect(slider).to_have_value("1.115")
+            assert not posts
+        finally:
+            page.context.set_offline(False)
+        expect(status).to_contain_text("Зв’язок відновлено")
+        expect(slider).to_have_value("1.115")
+        assert not posts
+        page.evaluate("""() => {
+          const send = HTMLFormElement.prototype.submit;
+          HTMLFormElement.prototype.submit = function() {
+            if (!document.querySelector('#photo3d-confirm [type=submit]').disabled) {
+              throw Error("Confirmation must lock before navigation");
+            }
+            return send.call(this);
+          };
+        }""")
+        with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/photo3d")) as saved:
+            submit.press("Enter")
         assert saved.value.status == 200
         expect(page.locator("h1")).to_contain_text("Образ оновлено")
         assert len(posts) == 1
         data = parse_qs(posts[0].post_data)
+        assert data["face_width"] == ["1.115"]
+        assert "unexpected" not in posts[0].post_data
         assert data["consent"] == data["own_photo"] == ["1"]
         assert set(data) == {"csrf_token", "consent", "own_photo", "source", "skin_tone",
                              "hair_color", "hair_style", "face_width", "face_length",

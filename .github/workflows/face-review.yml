@@ -1,0 +1,49 @@
+name: Photo editor image check
+on:
+  pull_request:
+    paths:
+      - .github/workflows/face-review.yml
+      - Dockerfile
+      - docs/face-landmarker/**
+      - static/face-*
+      - static/face_landmarker.task
+      - static/mediapipe-face.js
+      - static/photo3d.js
+      - tests/test_face_artifacts.py
+permissions:
+  contents: read
+jobs:
+  check-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check pinned files before building
+        run: python3 -m unittest discover -s tests -p test_face_artifacts.py
+      - name: Build without publishing
+        run: docker build --tag orysa:photo-check .
+      - name: Verify SDK, model and notices inside the image without starting the app
+        run: |
+          docker run --rm -i --network none --read-only --user orysa \
+            --entrypoint python3 orysa:photo-check - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          notices = Path("/app/licenses/face-landmarker")
+          sdk, model = json.loads((notices / "sbom.cdx.json").read_text())["components"]
+          for item in [model, *sdk["components"]]:
+              if item["type"] != "file":
+                  continue
+              name = Path(item["name"])
+              path = Path("/app") / name
+              if name.suffix == ".txt" and path.read_bytes() != (notices / name.stem.removeprefix("face-")).read_bytes():
+                  raise SystemExit(f"Notice mismatch for {path}")
+              if hashlib.sha256(path.read_bytes()).hexdigest() != item["hashes"][0]["content"]:
+                  raise SystemExit(f"Unexpected contents of {path}")
+          for script in ("face-worker.js", "mediapipe-face.js", "photo3d.js"):
+              if not (Path("/app/static") / script).is_file():
+                  raise SystemExit(f"Missing {script}")
+          PY

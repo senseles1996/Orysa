@@ -32,7 +32,7 @@ CC0 — пріоритет для всього, що користувач мож
 
 | Технологія | Ліцензія | Статус |
 |---|---|---|
-| MediaPipe Face Landmarker (Google) | Apache-2.0 | ✅ трек зараз: локальний чанк без CDN, обробка на пристрої |
+| MediaPipe Face Landmarker (Google) | Apache-2.0 для моделі за карткою та SDK, окремі умови залежностей | [Аудит версії 1.4.0](docs/face-landmarker/README.md). Перед випуском уточнити склад WASM та умови поширення. |
 | TRELLIS / TRELLIS.2 (Microsoft) | MIT | ✅ кандидат для речей брендів (не ідентичність людини) |
 | SAM 3D Body (Meta) | SAM License, ваги gated | ⚠️ пропорції тіла, лише після перевірки умов і окремої згоди |
 | LAM / Spark (Gaussian-портрет) | LICENSE_WEIGHT | ⚠️ преміум-портрет лише після юридичної перевірки LICENSE_WEIGHT |
