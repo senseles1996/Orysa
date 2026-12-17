@@ -1,0 +1,83 @@
+"""One-way live video in separate browser contexts with synthetic media."""
+import os
+from pathlib import Path
+from shutil import which
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+from chat_flow import register, social_app
+from relay_peer import install_peer
+
+
+def check(port):
+    url = f"http://127.0.0.1:{port}"
+    host = register(port, "video_host")
+    viewer = register(port, "video_fan")
+    assert host.post_json("/live/start", {"title": "Video"})[0] == 201
+    errors = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"),
+            args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        def enter(user):
+            page = browser.new_page(locale="uk-UA", viewport={"width":320, "height":640},
+                                    service_workers="block")
+            install_peer(page, False)
+            page.context.add_cookies([{"name": k, "value": v, "url":url} for k,v in user.cookies.items()])
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.add_init_script("""Object.defineProperty(navigator,'connection',{value:{saveData:true}});
+              window.tracks = [];
+              const media = navigator.mediaDevices, get = media.getUserMedia.bind(media);
+              media.getUserMedia = async opts => {
+                const stream = await get(opts);
+                tracks.push(...stream.getTracks());
+                return stream;
+              };""")
+            page.goto(url+"/live/video_host")
+            expect(page.locator(".live-camera")).to_be_visible()
+            assert page.evaluate("tracks.length === 0 && document.documentElement.scrollWidth <= innerWidth")
+            return page
+
+        def start(page):
+            page.locator(".live-camera").click()
+            page.locator("dialog[open] .btn-primary").click()
+
+        def frames(page):
+            video = page.locator(".live-video")
+            expect(video).to_be_visible(timeout=18000)
+            assert video.evaluate("""v => new Promise(resolve => {
+              setTimeout(() => resolve(false), 4000);
+              v.requestVideoFrameCallback(() => resolve(!v.paused && v.videoWidth > 0));
+            })""")
+
+        a = enter(host)
+        assert host.post_json("/settings/privacy", {"is_private":"1"})[0] == 200
+        start(a)
+        expect(a.locator(".broadcast-status")).to_contain_text("публічного")
+        assert a.evaluate("tracks.length === 0")
+        assert host.post_json("/settings/privacy", {"is_private":"0"})[0] == 200
+        b = enter(viewer)
+        start(a)
+        frames(a)
+        assert a.evaluate("tracks.length === 1 && tracks[0].kind === 'video'")
+        start(b)
+        frames(b)
+        assert b.evaluate("tracks.length === 0")
+        a.locator(".live-camera").click()
+        assert a.evaluate("tracks.every(t => t.readyState === 'ended')")
+        expect(a.locator(".live-video")).to_be_hidden()
+        expect(b.locator(".live-video")).to_be_hidden(timeout=20000)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

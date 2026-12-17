@@ -7378,3 +7378,16 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .group-options form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .group-options input { min-width: 0; flex: 1 1 140px; font-size: 1rem; }
 .group-options button { min-height: 44px; }
+
+.broadcast .live-video {
+  position:absolute; inset:0; width:100%; height:100%; z-index:1;
+  object-fit:cover; background:#090715; pointer-events:none;
+}
+.broadcast .live-video[hidden] { display:none; }
+.broadcast .live-camera {
+  position:absolute; z-index:3; top:calc(68px + env(safe-area-inset-top));
+  right:max(12px, env(safe-area-inset-right)); min-height:44px; padding:8px 15px;
+  border:0; border-radius:24px; font:inherit; font-size:.88rem; color:white;
+  background:#5623bae6; box-shadow:0 4px 18px #17093652;
+}
+.broadcast .live-camera[aria-pressed="true"] { background:#191129da; }
