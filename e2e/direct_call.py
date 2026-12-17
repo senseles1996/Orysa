@@ -48,6 +48,33 @@ def check(port):
         expect(page.locator("#call-remote")).to_be_hidden()
         assert page.evaluate("streams.length === 0")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # Losing service on the mode picker must not originate a call,
+        # including when the app poll recovers before navigator.onLine.
+        starts = []
+        page.on("request", lambda req: starts.append(req.url)
+                if req.method == "POST" and req.url == base + "/calls" else None)
+        choices = page.locator("[data-call-mode]")
+        note = page.locator(".call-offline")
+        page.context.set_offline(True)
+        expect(note).to_be_visible()
+        expect(choices).to_have_count(3)
+        for choice in choices.all():
+            expect(choice).to_be_disabled()
+            choice.dispatch_event("click")
+        page.context.set_offline(False)
+        expect(video).to_be_enabled()
+        expect(note).to_be_hidden()
+        page.evaluate("""() => {
+          Object.defineProperty(navigator, 'onLine', {value:false, configurable:true});
+          window.dispatchEvent(new Event('offline'));
+        }""")
+        expect(video).to_be_disabled()
+        page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
+        for choice in choices.all():
+            expect(choice).to_be_enabled()
+        expect(note).to_be_hidden()
+        page.evaluate("delete navigator.onLine")
+        assert not starts and page.evaluate("streams.length === 0")
         for width in (320, 390, 768):
             page.set_viewport_size({"width":width, "height":568})
             for button in page.locator("[data-call-mode]").all():

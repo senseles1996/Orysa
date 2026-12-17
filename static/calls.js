@@ -93,12 +93,31 @@
     if (kind === "ice" || !window.orysaCallDescriptions) return api(path, body).catch(function () {});
     window.orysaCallDescriptions.start(pc, api, path, body);
   }
+  // Gate only new outgoing calls. Incoming invitations have their own
+  // freshness check, and an established peer may still carry audio.
+  var reachable = navigator.onLine;
+  var offlineNote = document.createElement("div");
+  offlineNote.setAttribute("role", "status");
+  offlineNote.className = "muted call-offline";
+  offlineNote.textContent = uk ? "Немає мережі. Дзвінки недоступні." : "Offline. Calls unavailable.";
+  offlineNote.hidden = true;
+  card.querySelector(".call-actions").after(offlineNote);
+  function updateChoices() {
+    offlineNote.hidden = reachable || busy || ringing;
+    card.querySelectorAll("[data-call-mode]").forEach(function (btn) {
+      btn.disabled = busy || !reachable;
+    });
+  }
+  function syncNetwork(event) {
+    var next = event.type === "orysa:reachable" || navigator.onLine;
+    if (next === reachable) return;
+    reachable = next;
+    updateChoices();
+  }
   function setBusy(value) {
     busy = value;
     card.toggleAttribute("data-busy", value);
-    document.querySelectorAll("[data-call-mode]").forEach(function (btn) {
-      btn.disabled = value;
-    });
+    updateChoices();
   }
   function flushIce() {
     if (!pc || !pc.remoteDescription) return;
@@ -651,6 +670,7 @@
 
   document.querySelectorAll("[data-call-mode]").forEach(function (btn) {
     btn.addEventListener("click", function () {
+      if (!reachable) return;
       if (busy) return; // подвійний дотик не створює два дзвінки/потоки
       setBusy(true);
       generation += 1;
@@ -812,6 +832,10 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) checkIncoming(); });
     checkIncoming();
   }
+  ["online", "offline", "pageshow", "orysa:reachable"].forEach(function (type) {
+    window.addEventListener(type, syncNetwork);
+  });
+  updateChoices();
   // Закриття вкладки під час дзвінка: сервер дізнається одразу,
   // а не після таймауту пропущеного.
   window.addEventListener("pagehide", function () {
