@@ -265,7 +265,7 @@
     const start = publishing ? tr("Увімкнути камеру", "Start camera") : tr("Дивитися відео", "Watch video");
     const stop = publishing ? tr("Вимкнути камеру", "Stop camera") : tr("Закрити відео", "Close video");
     const prompt = sheet(start);
-    const consent = button("btn btn-primary", start, begin);
+    const consent = button("btn btn-primary", start, () => begin());
     prompt.append(el("p", "", publishing ?
       tr("До чотирьох глядачів. Мікрофон вмикається окремо. За прямого з’єднання вони можуть бачити вашу IP-адресу.",
         "Up to four viewers. Turn on the microphone separately. Direct connections may reveal your IP address to viewers.") :
@@ -334,9 +334,19 @@
     }
     sound.hidden = true;
     tools.append(control, sound, options);
-    stage.append(video, audio, tools);
+    const waiting = el("div", "live-waiting");
+    waiting.setAttribute("role", "status");
+    waiting.hidden = true;
+    stage.append(video, audio, waiting, tools);
+    function waitForVideo(message) {
+      // Let the existing IntersectionObserver suspend 3D while the browser
+      // negotiates WebRTC or renders the camera in front of the avatar.
+      stage.toggleAttribute("data-video-active", true);
+      waiting.textContent = message;
+      waiting.hidden = false;
+    }
     const peers = new Map();
-    let active, source, pollTimer, deadline;
+    let active, source, pollTimer, deadline, retryTimer;
     const failure = tr("Відео недоступне. Спробуйте ще раз.", "Video unavailable. Try again.");
 
     function drop(name) {
@@ -351,6 +361,9 @@
       active = null;
       clearTimeout(pollTimer);
       clearTimeout(deadline);
+      clearTimeout(retryTimer);
+      waiting.hidden = true;
+      stage.removeAttribute("data-video-active");
       for (const name of peers.keys()) drop(name);
       source?.getTracks().forEach(track => track.stop());
       source = video.srcObject = null;
@@ -374,6 +387,7 @@
       });
     }
     function show(stream) {
+      stage.toggleAttribute("data-video-active", true);
       video.srcObject = stream;
       video.hidden = false;
       control.textContent = stop;
@@ -399,6 +413,16 @@
       const {signal} = active;
       verifyHost(signal, page).catch(() => { if (!signal.aborted) finish(unavailable); });
     };
+    function resumeViewer(expiresAt) {
+      finish();
+      resuming = true;
+      begin(expiresAt);
+    }
+    function noRoute(peer, desc) {
+      // Only complete descriptions are exchanged here. A candidate on
+      // either end may still allow a peer-reflexive connection.
+      return !peer.sentCandidates && !/^a=candidate:/m.test(desc.sdp);
+    }
     function connect(name, id) {
       drop(name);
       const pc = window.orysaCallPeer();
@@ -409,10 +433,7 @@
         if (publishing) drop(name);
         else if (peer.wasConnected && !resuming && !stopped && !document.hidden) {
           // Replace a failed viewer connection once after a network handoff.
-          finish();
-          resuming = true;
-          notify(tr("Відновлюємо ефір…", "Reconnecting…"));
-          begin();
+          resumeViewer();
         } else finish(failure);
       }
       peer.timeout = setTimeout(failed, 20000);
@@ -447,8 +468,10 @@
         });
       }
       if (signal.aborted || peers.get(name) !== peer) return;
+      const sdp = pc.localDescription.sdp;
+      peer.sentCandidates = /^a=candidate:/m.test(sdp);
       await postJson("/live/signal", {to:name, kind:description.type,
-        payload:{room, id:peer.id, sdp:pc.localDescription.sdp}}, signal);
+        payload:{room, id:peer.id, sdp}}, signal);
     }
     async function handle({from, kind, payload}, signal) {
       if (payload?.room !== room || typeof payload.sdp !== "string" ||
@@ -458,7 +481,13 @@
         const peer = peers.get(username);
         if (kind !== "answer" || from !== username || peer?.id !== payload.id ||
             peer.pc.signalingState !== "have-local-offer") return;
+        clearTimeout(retryTimer);
         await peer.pc.setRemoteDescription(desc);
+        if (signal.aborted || peers.get(username) !== peer) return;
+        if (noRoute(peer, desc)) {
+          finish(tr("Не вдалося підключити відео. Спробуйте іншу мережу.",
+            "Could not connect video. Try another network."));
+        }
         return;
       }
       if (kind !== "offer" || !source || (peers.size >= 4 && !peers.has(from))) return;
@@ -475,6 +504,7 @@
           await setMic(peer);
         }
         await send(from, peer, await peer.pc.createAnswer(), signal);
+        if (peers.get(from) === peer && noRoute(peer, desc)) drop(from);
       } catch {
         if (peers.get(from) === peer) drop(from);
       }
@@ -503,7 +533,7 @@
       }
       pollTimer = setTimeout(() => poll(signal), 1500);
     }
-    async function begin() {
+    async function begin(expiresAt = performance.now() + 18000) {
       prompt.close();
       if (active || stopped) return;
       active = new AbortController();
@@ -535,7 +565,10 @@
           track.onunmute = () => { if (!signal.aborted) play(); };
           show(source);
         } else {
-          deadline = setTimeout(() => finish(tr("Немає відео від ведучого.", "No video from host.")), 18000);
+          waitForVideo(resuming ? tr("Відновлюємо ефір…", "Reconnecting…") :
+            tr("Підключаємо відео…", "Connecting video…"));
+          deadline = setTimeout(() => finish(tr("Немає відео від ведучого.", "No video from host.")),
+            expiresAt - performance.now());
           const peer = connect(username, crypto.randomUUID());
           peer.pc.addTransceiver("video", {direction:"recvonly"});
           peer.pc.addTransceiver("audio", {direction:"recvonly"});
@@ -552,6 +585,7 @@
             track.onmute = () => {
               if (signal.aborted) return;
               video.hidden = true;
+              waitForVideo(tr("Відновлюємо ефір…", "Reconnecting…"));
               clearTimeout(deadline);
               deadline = setTimeout(() => finish(failure), 8000);
             };
@@ -560,6 +594,16 @@
             track.onended = () => { if (!signal.aborted) finish(); };
           };
           await send(username, peer, await peer.pc.createOffer(), signal);
+          if (signal.aborted) return;
+          // A lost answer has already been drained from the signalling queue.
+          // Retry once with a new ID so stale answers cannot replace this peer.
+          if (!resuming) {
+            retryTimer = setTimeout(() => {
+              if (signal.aborted || peer.pc.remoteDescription || stopped || document.hidden) return;
+              // Keep the original startup deadline, including this retry.
+              if (expiresAt - performance.now() >= 6000) resumeViewer(expiresAt);
+            }, 7000);
+          }
         }
         poll(signal);
       } catch (error) {
@@ -569,6 +613,8 @@
     }
     audio.addEventListener("pause", updateSound);
     video.addEventListener("playing", () => {
+      if (!active || !video.srcObject || video.hidden) return;
+      waiting.hidden = true;
       clearTimeout(deadline);
       resuming = false;
     });

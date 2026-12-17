@@ -7657,6 +7657,23 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .group-options input { min-width: 0; flex: 1 1 140px; font-size: 1rem; }
 .group-options button { min-height: 44px; }
 
+/* Keep chat and Cancel usable until the first live frame. */
+.broadcast .live-room[data-video-active] :is(.avatar-stage, .avatar-3d),
+.broadcast .live-waiting[hidden] { display:none; }
+.broadcast .live-waiting {
+  position:absolute; inset:0; z-index:2; pointer-events:none;
+  display:grid; justify-items:center; align-content:center; gap:10px;
+  padding:0 12px 14dvh; text-align:center; color:#fff; font-size:.94rem;
+  background:radial-gradient(ellipse at 50% 42%,#462775,transparent 54%),#100d23;
+}
+.broadcast .live-waiting::before {
+  content:""; width:72px; height:36px;
+  background:url("/static/orysa-infinity.svg") center / contain no-repeat;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .broadcast .live-waiting::before { animation:live-wait 1.6s ease-in-out infinite alternate; }
+  @keyframes live-wait { from { opacity:.55; } to { opacity:1; } }
+}
 .broadcast .live-video {
   position:absolute; inset:0; width:100%; height:100%; z-index:1;
   object-fit:cover; background:#090715; pointer-events:none;
