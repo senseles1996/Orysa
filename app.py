@@ -2166,6 +2166,11 @@ CREATE TABLE IF NOT EXISTS post_views (
     PRIMARY KEY (post_id, viewer_id, viewed_on)
 );
 CREATE INDEX IF NOT EXISTS idx_post_views_post ON post_views(post_id);
+CREATE TABLE IF NOT EXISTS post_view_rollups (
+    post_id INTEGER NOT NULL PRIMARY KEY
+        REFERENCES posts(id) ON DELETE CASCADE,
+    views INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS beta_invites (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code_hash TEXT NOT NULL UNIQUE,
@@ -3056,9 +3061,11 @@ def erase_media_family(upload_dir: str, image_name: str | None) -> None:
 
 
 def cleanup_expired(db_path: str, upload_dir: str) -> dict:
-    """Прибирає прострочене: історії (+файли), сесії, токени, сигнали."""
+    """Прибирає прострочене: історії (+файли), сесії, токени, сигнали,
+    старі перегляди дописів (зі згортанням лічильників у rollup)."""
     counts = {"stories": 0, "sessions": 0, "auth_tokens": 0,
-              "signals": 0, "impressions": 0, "quarantine": 0}
+              "signals": 0, "impressions": 0, "quarantine": 0,
+              "post_views": 0}
     now = now_iso()
     with connect(db_path) as conn:
         expired = conn.execute(
@@ -3092,6 +3099,22 @@ def cleanup_expired(db_path: str, upload_dir: str) -> dict:
             counts["impressions"] = conn.execute(
                 "DELETE FROM post_impressions WHERE created_at < ?",
                 (impression_cutoff,)).rowcount
+            # Ретеншн переглядів: детальні рядки — 90 днів (вікна
+            # аналітики — 7/30 днів), далі лічильник згортається
+            # в post_view_rollups, щоб підсумки за весь час і топ
+            # дописів не губили старі перегляди.
+            views_cutoff = (datetime.now(timezone.utc)
+                            - timedelta(days=90)).date().isoformat()
+            conn.execute(
+                "INSERT INTO post_view_rollups (post_id, views)"
+                " SELECT post_id, COUNT(*) FROM post_views"
+                " WHERE viewed_on < ? GROUP BY post_id"
+                " ON CONFLICT(post_id) DO UPDATE SET"
+                " views = views + excluded.views",
+                (views_cutoff,))
+            counts["post_views"] = conn.execute(
+                "DELETE FROM post_views WHERE viewed_on < ?",
+                (views_cutoff,)).rowcount
             scrub_mail_tokens(conn)
     # TTL карантину доказів: старіші за 90 днів файли стираються
     # (обидві історичні локації), щоб докази не жили вічно.
@@ -21023,11 +21046,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             def scalar(sql: str, params: tuple) -> int:
                 return conn.execute(sql, params).fetchone()[0]
 
+            views_total = scalar(
+                "SELECT COUNT(*) FROM post_views v"
+                " JOIN posts p ON p.id = v.post_id"
+                " WHERE p.author_id = ?", (uid,)) + scalar(
+                "SELECT COALESCE(SUM(r.views), 0)"
+                " FROM post_view_rollups r"
+                " JOIN posts p ON p.id = r.post_id"
+                " WHERE p.author_id = ?", (uid,))
             totals = {
-                "views": scalar(
-                    "SELECT COUNT(*) FROM post_views v"
-                    " JOIN posts p ON p.id = v.post_id"
-                    " WHERE p.author_id = ?", (uid,)),
+                "views": views_total,
                 "likes": scalar(
                     "SELECT COUNT(*) FROM likes l"
                     " JOIN posts p ON p.id = l.post_id"
@@ -21067,8 +21095,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             top = conn.execute(
                 """
                 SELECT p.id, p.body, p.created_at,
-                       (SELECT COUNT(*) FROM post_views v
-                        WHERE v.post_id = p.id) AS views,
+                       ((SELECT COUNT(*) FROM post_views v
+                         WHERE v.post_id = p.id)
+                        + COALESCE((SELECT r.views FROM post_view_rollups r
+                                    WHERE r.post_id = p.id), 0)) AS views,
                        (SELECT COUNT(*) FROM likes l
                         WHERE l.post_id = p.id) AS likes,
                        (SELECT COUNT(*) FROM comments c
@@ -21078,10 +21108,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                 """, (uid,)).fetchall()
             kind_rows = conn.execute(
                 "SELECT p.media_kind, COUNT(DISTINCT p.id) AS posts,"
-                " COUNT(v.post_id) AS views FROM posts p"
-                " LEFT JOIN post_views v ON v.post_id = p.id"
-                " WHERE p.author_id = ? GROUP BY p.media_kind"
-                " ORDER BY views DESC", (uid,)).fetchall()
+                " (SELECT COUNT(*) FROM post_views v"
+                "  JOIN posts pv ON pv.id = v.post_id"
+                "  WHERE pv.author_id = ? AND pv.media_kind = p.media_kind)"
+                " + (SELECT COALESCE(SUM(r.views), 0)"
+                "    FROM post_view_rollups r"
+                "    JOIN posts pr ON pr.id = r.post_id"
+                "    WHERE pr.author_id = ?"
+                "    AND pr.media_kind = p.media_kind) AS views"
+                " FROM posts p WHERE p.author_id = ?"
+                " GROUP BY p.media_kind ORDER BY views DESC",
+                (uid, uid, uid)).fetchall()
             template_uses = conn.execute(
                 "SELECT COALESCE(SUM(uses), 0) FROM edit_templates"
                 " WHERE user_id = ?", (uid,)).fetchone()[0]
