@@ -7193,6 +7193,15 @@ window.orysaCallPeer = function (turn) {
       // Only offer issuance if the server exposes the operator form.
       // Do not insert the private beta page into the DOM.
       try {
+        const signup = await fetch("/register", {credentials:"omit", cache:"no-store", redirect:"error"});
+        if (!signup.ok) return;
+        const form = await signup.text();
+        if (form.includes('action="/register"') && !form.includes('name="invite_code"')) {
+          link.value = location.origin + "/register#chat=" + username;
+          info.textContent = uk ? "Друг зможе зареєструватися або увійти й відкрити чат."
+            : "Your friend can sign up or sign in and open your chat.";
+          return;
+        }
         const response = await fetch("/beta", {cache:"no-store", redirect:"error"});
         if (!response.ok) return;
         const html = await response.text();
@@ -8194,8 +8203,8 @@ function showChatInvite() {
   if (auth) {
     auth.action = new URL(auth.action).pathname;
     document.querySelector(".friend-hint")?.remove();
-    const login = document.querySelector('.auth-card a[href^="/login"]');
-    if (login) login.href = "/login";
+    const switchLink = document.querySelector('.auth-card a[href^="/login"], .auth-card a[href^="/register"]');
+    if (switchLink) switchLink.setAttribute("href", switchLink.pathname);
   }
   if (!chat || !/^[a-zA-Z0-9_]{3,30}$/.test(chat)) return;
   const uk = document.documentElement.lang === "uk";
@@ -8205,8 +8214,8 @@ function showChatInvite() {
     hint.className = "friend-hint";
     hint.textContent = (uk ? "Запрошення в чат від @" : "Chat invitation from @") + chat;
     auth.before(hint);
-    const login = document.querySelector('.auth-card a[href="/login"]');
-    if (login) login.href += "#chat=" + chat;
+    const switchLink = document.querySelector('.auth-card a[href="/login"], .auth-card a[href="/register"]');
+    if (switchLink) switchLink.setAttribute("href", switchLink.pathname + "#chat=" + chat);
     return;
   }
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]');

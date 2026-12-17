@@ -72,6 +72,24 @@ def check(port):
         returning.locator("[name=password]").fill("temporary123")
         returning.locator("[data-testid=auth-submit]").click()
         expect(returning.locator(".friend-open")).to_have_attribute("href", "/messages/demo_owner")
+        with patch.dict(os.environ, {"REGISTRATION_MODE":"open"}):
+            owner.goto(base + "/messages")
+            owner.locator(".invite-friend").click()
+            public_link = base + "/register#chat=demo_owner"
+            expect(sheet.locator("input")).to_have_value(public_link)
+            guest = browser.new_page(service_workers="block")
+            guest.goto(public_link)
+            expect(guest.locator("[name=invite_code]")).to_have_count(0)
+            guest.locator('.auth-card a[href^="/login"]').click()
+            guest.locator('.auth-card a[href^="/register"]').click()
+            guest.locator("[name=username]").fill("new_member")
+            guest.locator("[name=display_name]").fill("New")
+            guest.locator("[name=password]").fill("temporary123")
+            guest.locator("[name=date_of_birth]").fill("1990-01-01")
+            guest.locator("[name=rules_accepted]").check()
+            guest.locator("[data-testid=auth-submit]").click()
+            guest.locator(".friend-open").click(timeout=7000)
+            expect(guest.locator("#reply-box")).to_be_visible()
         browser.close()
 
 
