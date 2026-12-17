@@ -64,6 +64,36 @@ def check(tmp, port):
             v.pause();
             return v.currentTime >= 0.5 && v.currentTime < 2 && v.playbackRate === 1.5;
         }""")
+        # Simulate a decoder that notifies us only after seeked. An early draw
+        # would silently produce an empty (black) JPEG on some mobile browsers.
+        delayed = browser.new_page(viewport={"width": 390, "height": 700},
+                                   reduced_motion="reduce", service_workers="block")
+        delayed.add_init_script("""
+          HTMLVideoElement.prototype.requestVideoFrameCallback = function(callback) {
+            this.addEventListener("seeked", () => {
+              setTimeout(() => {
+                window.coverFrameReady = true;
+                callback(performance.now(), {mediaTime:this.currentTime});
+              }, 90);
+            }, {once:true});
+            return 10;
+          };
+          const draw = CanvasRenderingContext2D.prototype.drawImage;
+          CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
+            if (source instanceof HTMLVideoElement && !source.isConnected) {
+              window.coverDrawnBeforeFrame = !window.coverFrameReady;
+            }
+            return draw.call(this, source, ...args);
+          };
+        """)
+        delayed.goto(url)
+        target = delayed.locator("video[data-cover-at]")
+        target.scroll_into_view_if_needed()
+        expect(target).to_have_attribute("poster", re.compile("^data:image/jpeg"), timeout=10000)
+        assert delayed.evaluate("window.coverDrawnBeforeFrame === false")
+        delayed.close()
+        # Exercise the no-frame-callback fallback in the dynamically loaded feed.
+        page.add_init_script("HTMLVideoElement.prototype.requestVideoFrameCallback = undefined")
         # With a cover alone the native playback controls keep the chosen speed.
         assert user.request("POST", f"/studio/edit/{post['id']}", {
             "csrf_token": user.csrf(), "cover_at": "3"})[0] == 303

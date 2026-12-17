@@ -64,6 +64,46 @@ def check(port):
                 config = page.locator("canvas[data-avatar-hero]").get_attribute("data-avatar-3d")
                 assert json.loads(config) == social_app.STARTER_LOOKS["coral"]
             page.close()
+        # Use real touch input on the portrait. Swiping updates the normal
+        # radio field and the separate bottom sign-up link, including in RTL.
+        for locale in ("uk-UA", "ar"):
+            page = browser.new_page(locale=locale, viewport={"width": 390, "height": 844},
+                                    is_mobile=True, has_touch=True, reduced_motion="reduce")
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.goto(url)
+            touch = page.context.new_cdp_session(page)
+            selected = page.locator('.hero input[name="starter_look"]:checked')
+            expect(selected).to_have_value("iris")
+            rect = page.locator(".hero-poster:visible").bounding_box()
+            x, y = rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] * .35
+            forward = 76 if locale == "ar" else -76
+
+            def swipe(dx, dy=0, cancel=False):
+                for kind, factor in (("touchStart", 0), ("touchMove", .5), ("touchMove", 1)):
+                    touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [
+                        {"x": x + dx * factor, "y": y + dy * factor}]})
+                # Do not synthesize a fling by lifting in the same millisecond.
+                page.wait_for_timeout(100)
+                touch.send("Input.dispatchTouchEvent", {
+                    "type": "touchCancel" if cancel else "touchEnd", "touchPoints": []})
+
+            swipe(10)
+            swipe(forward, cancel=True)
+            expect(selected).to_have_value("iris")
+            swipe(forward)
+            expect(selected).to_have_value("ocean")
+            swipe(-forward)
+            expect(selected).to_have_value("iris")
+            swipe(-forward)
+            expect(selected).to_have_value("onyx")
+            join = page.locator(".bottom-nav .bn-center")
+            expect(join).to_have_js_property("href", url + "/register?starter_look=onyx")
+            # Leave Chromium's touch suppression window after the last swipe.
+            page.wait_for_timeout(850)
+            join.tap()
+            page.wait_for_url(url + "/register?starter_look=onyx")
+            expect(page.locator('input[name="starter_look"]:checked')).to_have_value("onyx")
+            page.close()
         page = browser.new_page(java_script_enabled=False, locale="uk-UA", reduced_motion="no-preference",
                                 viewport={"width": 375, "height": 810}, is_mobile=True, has_touch=True)
         page.goto(url)

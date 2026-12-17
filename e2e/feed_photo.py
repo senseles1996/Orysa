@@ -88,6 +88,8 @@ def check(tmp, port):
         # Measure from the tap itself, after any browser scrolling to reach the photo.
         photo.evaluate("""el => el.addEventListener('click', () => {
             window.photoTapY = scrollY;
+            // Reproduce a smooth scroll still in flight from a menu focus change.
+            scrollTo({top: scrollY > 80 ? 0 : 120, behavior: "smooth"});
         }, {once: true, capture: true})""")
         photo.tap()
         expect(viewer).to_be_visible()

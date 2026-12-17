@@ -6027,10 +6027,14 @@ function bindVideoCover(video) {
   if (!(at > 0) || !window.IntersectionObserver || connection?.saveData ||
       /2g/.test(connection?.effectiveType || "")) return;
   const source = video.src;
-  let probe, timer;
+  let probe, timer, fallback, frame, paint;
   function release() {
     clearTimeout(timer);
+    clearTimeout(fallback);
+    cancelAnimationFrame(paint);
     if (!probe) return;
+    if (frame != null) probe.cancelVideoFrameCallback?.(frame);
+    frame = null;
     probe.onloadedmetadata = probe.onseeked = probe.onerror = null;
     probe.removeAttribute("src");
     probe.load();
@@ -6045,15 +6049,44 @@ function bindVideoCover(video) {
     if (!entries[entries.length - 1].isIntersecting) return release();
     if (!video.paused || video.played.length) return finish();
     if (probe) return;
-    probe = document.createElement("video");
+    const decoder = probe = document.createElement("video");
     probe.muted = probe.playsInline = true;
     probe.preload = "metadata";
     probe.onerror = finish;
+    // A seek can complete before the requested frame is available to canvas.
+    // Listen before seeking, including for a paused video with just one frame.
+    let sought = false, presented = false;
+    const onFrame = (_, metadata) => {
+      if (probe !== decoder) return;
+      frame = null;
+      // The initial frame can still arrive while the seek is in progress.
+      if (decoder.seeking || (metadata.mediaTime === 0 && at > 0.1)) {
+        frame = decoder.requestVideoFrameCallback(onFrame);
+        return;
+      }
+      presented = true;
+      if (sought) capture();
+    };
     probe.onloadedmetadata = () => {
       if (!(at < probe.duration)) return finish();
+      frame = decoder.requestVideoFrameCallback?.(onFrame);
       probe.currentTime = at;
     };
     probe.onseeked = () => {
+      sought = true;
+      if (presented) return capture();
+      // Some browsers do not present frames for detached videos.
+      const afterPaint = () => {
+        if (probe !== decoder) return;
+        paint = requestAnimationFrame(() => {
+          if (probe === decoder) paint = requestAnimationFrame(capture);
+        });
+      };
+      if (frame == null) afterPaint();
+      else fallback = setTimeout(afterPaint, 350);
+    };
+    function capture() {
+      if (probe !== decoder) return;
       try {
         if (!video.paused || !probe.videoWidth || !probe.videoHeight) return;
         const canvas = document.createElement("canvas");
@@ -6064,7 +6097,7 @@ function bindVideoCover(video) {
         video.poster = canvas.toDataURL("image/jpeg", 0.82);
       } catch { /* Keep the server poster if canvas decoding is unavailable. */ }
       finally { finish(); }
-    };
+    }
     timer = setTimeout(finish, 8000);
     probe.src = source;
   });
@@ -8505,6 +8538,10 @@ function bindPostPhotos(root) {
     });
     photo.addEventListener("click", event => {
       if (event.defaultPrevented) return; // Long press opened the share menu.
+      // A menu closing above the post may still be scrolling the document.
+      // Stop that movement before opening the viewer and restore after focus.
+      const origin = { left: window.scrollX, top: window.scrollY, behavior: "instant" };
+      window.scrollTo(origin);
       const viewer = document.createElement("dialog");
       viewer.className = "post-viewer";
       viewer.setAttribute("aria-label", T.photoPreview);
@@ -8520,7 +8557,10 @@ function bindPostPhotos(root) {
       document.body.append(viewer);
       viewer.addEventListener("close", () => {
         viewer.remove();
-        if (photo.isConnected) photo.focus({preventScroll: true});
+        if (photo.isConnected) {
+          photo.focus({preventScroll: true});
+          window.scrollTo(origin);
+        }
       });
       viewer.showModal();
       const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -8586,6 +8626,32 @@ bindPostPhotos(document);
     if (!selected) return;
     for (const link of links) link.search = new URLSearchParams({starter_look:selected.value});
   }
+  // Swiping the large portrait follows the same native choice as a tap.
+  // Leave vertical scrolling, pinch zoom and browser edge gestures alone.
+  const choices = [...form.querySelectorAll('input[name="starter_look"]')];
+  let swipe;
+  form.addEventListener("pointerdown", event => {
+    swipe = null;
+    if (event.pointerType === "mouse" || !event.isPrimary || choices.length < 2 ||
+        event.target.closest("a, button, input, label") ||
+        event.clientX < 24 || event.clientX > innerWidth - 24) return;
+    const portrait = form.querySelector("input:checked ~ .hero-poster")?.getBoundingClientRect();
+    if (!portrait || event.clientX < portrait.left || event.clientX > portrait.right ||
+        event.clientY < portrait.top || event.clientY > portrait.bottom) return;
+    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    form.setPointerCapture(event.pointerId);
+  });
+  form.addEventListener("pointercancel", () => { swipe = null; });
+  form.addEventListener("lostpointercapture", () => { swipe = null; });
+  form.addEventListener("pointerup", event => {
+    if (!swipe || swipe.id !== event.pointerId) return;
+    const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+    const step = (dx < 0) === (getComputedStyle(form).direction === "ltr") ? 1 : -1;
+    const index = choices.findIndex(option => option.checked);
+    choices[(index + step + choices.length) % choices.length].click();
+  });
   form.addEventListener("change", syncLook);
   window.addEventListener("pageshow", syncLook);
   syncLook();
