@@ -715,7 +715,22 @@
     root.removeAttribute("data-joining");
     updateChoices();
   }
-  var leavePending = false;
+  var leavePending = false, unconfirmedRoom = null;
+  // Membership belongs to the account, not the tab. Never replay a leave
+  // automatically after a network handoff or a join on another device.
+  var retryLeave = document.createElement("button");
+  retryLeave.type = "button";
+  retryLeave.className = "btn btn-secondary";
+  retryLeave.id = "group-call-retry-leave";
+  retryLeave.textContent = uk ? "Повторити вихід" : "Retry leaving";
+  retryLeave.setAttribute("aria-describedby", "group-call-status");
+  retryLeave.hidden = true;
+  leaveBtn.after(retryLeave);
+  retryLeave.addEventListener("click", function () {
+    if (reachable && unconfirmedRoom && !leavePending && !joining && !joined) {
+      sendLeave(unconfirmedRoom);
+    }
+  });
   var reachable = navigator.onLine;
   var offlineNote = document.createElement("div");
   offlineNote.className = "muted group-call-offline";
@@ -724,7 +739,9 @@
   offlineNote.hidden = true;
   statusEl.after(offlineNote);
   function updateChoices() {
-    offlineNote.hidden = reachable || joined || joining;
+    retryLeave.hidden = !unconfirmedRoom || joining || joined || leavePending;
+    retryLeave.disabled = leavePending || !reachable;
+    offlineNote.hidden = reachable || joined || joining || !!unconfirmedRoom;
     root.querySelectorAll("[data-group-call-mode]").forEach(function (btn) {
       btn.disabled = !reachable || joining || joined || leavePending;
     });
@@ -784,24 +801,40 @@
       // the next tap and never race the previous leave with a new join.
       var leaving = roomId;
       roomId = null;
-      leavePending = true;
-      root.querySelectorAll("[data-group-call-mode]").forEach(function (btn) { btn.disabled = true; });
-      var request = new AbortController();
-      var timeout = setTimeout(function () { request.abort(); }, 10000);
-      api("/group-calls/" + leaving + "/leave", {}, request.signal).catch(function () {
-        say(uk ? "Пристрої вимкнено. Сервер не підтвердив вихід." :
-          "Devices stopped. The server did not confirm you left.");
-      }).finally(function () {
-        clearTimeout(timeout);
-        leavePending = false;
-        resetJoin();
-      });
+      sendLeave(leaving);
     }
+  }
+  function sendLeave(id) {
+    unconfirmedRoom = id;
+    if (!reachable) {
+      say(uk ? "Пристрої вимкнено. Повторіть вихід після відновлення мережі." :
+        "Devices off. Retry leaving when back online.");
+      updateChoices();
+      return;
+    }
+    leavePending = true;
+    updateChoices();
+    say(uk ? "Виходимо…" : "Leaving…");
+    var request = new AbortController();
+    var timeout = setTimeout(function () { request.abort(); }, 10000);
+    api("/group-calls/" + id + "/leave", {}, request.signal).then(function (result) {
+      if (result.ok !== true) throw new Error(T.error);
+      unconfirmedRoom = null;
+      say(T.left);
+    }).catch(function () {
+      say(uk ? "Пристрої вимкнено. Сервер не підтвердив вихід." :
+        "Devices stopped. The server did not confirm you left.");
+    }).finally(function () {
+      clearTimeout(timeout);
+      leavePending = false;
+      updateChoices();
+    });
   }
   function join(selectedMode) {
     if (joined || joining) return; // подвійний дотик — один потік
     if (leavePending || !reachable) return;
     joining = true;
+    retryLeave.hidden = true;
     root.dataset.joining = "true";
     generation += 1;
     stateSeq += 1;
@@ -834,6 +867,7 @@
       joining = false;
       root.removeAttribute("data-joining");
       root.dataset.connected = "true";
+      unconfirmedRoom = null;
       roomId = data.room.id;
       turn = data.turn || null;
       joined = true;
@@ -905,7 +939,6 @@
   });
   leaveBtn.addEventListener("click", function () {
     cleanup(true);
-    say(T.left);
   });
   var endSheet = document.createElement("dialog");
   endSheet.className = "broadcast-sheet group-end-sheet";

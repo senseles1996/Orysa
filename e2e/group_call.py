@@ -152,8 +152,16 @@ def check_call(port):
         mute.click()
         assert page.evaluate("!streams[0].getAudioTracks()[0].enabled")
         page.evaluate("releaseRoster()")
-        with page.expect_response(lambda r: r.url.endswith("/leave")):
-            page.locator("#group-call-leave").click()
+        page.route("**/group-calls/*/leave", lambda r: r.fulfill(status=503, json={}), times=1)
+        page.locator("#group-call-leave").click()
+        retry = page.locator("#group-call-retry-leave")
+        expect(retry).to_be_enabled()
+        expect(page.locator("#group-call-status")).to_contain_text("не підтвердив")
+        assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
+        with page.expect_response(lambda r: r.url.endswith("/leave") and r.ok):
+            retry.click()
+        expect(page.locator("#group-call-status")).to_contain_text("Ви вийшли")
+        expect(retry).to_be_hidden()
         expect(page.locator(".group-call-tile")).to_have_count(0)
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
         # Returning as the last participant must resolve a fresh room.

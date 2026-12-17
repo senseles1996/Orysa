@@ -4812,6 +4812,7 @@ input[type="number"], textarea { font-size: 1.0625rem; }
 .group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])) #group-call-end { grid-column: auto; }
 .group-call[data-connected] .call-actions:has(#group-call-camera:not([hidden])):has(#group-call-end[hidden]) #group-call-leave { grid-column: 1 / -1; }
+#group-call-retry-leave { grid-column: 1 / -1; }
 #group-call-leave { color: #fff; background: #ad234b; }
 @media (prefers-reduced-motion: no-preference) {
   .group-call-tile { animation: bubble-in .28s var(--spring-gentle) both; }
