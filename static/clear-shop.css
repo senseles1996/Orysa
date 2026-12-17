@@ -1,0 +1,104 @@
+/* Quiet surfaces leave contrast for clothing, prices and actions. */
+body:has(main:is(.clear-shop,.clear-market)) { background: var(--bg); }
+main:is(.clear-shop,.clear-market) { --shop-hint: color-mix(in srgb,var(--text) 75%,var(--bg)); }
+main:is(.clear-shop,.clear-market) .screen-head {
+  align-items:center; margin-block:0 .5rem; gap: .5rem; flex-wrap:wrap;
+}
+main:is(.clear-shop,.clear-market) .screen-head h1 { font-size:1.5rem; margin:0; }
+.clear-shop .shop-controls, .clear-shop .shop-wallet, .clear-shop .shop-market {
+  display:flex; align-items:center; gap:.5rem; min-height:44px;
+}
+.clear-shop .shop-controls { justify-content:space-between; flex-wrap:wrap; margin-bottom:1rem; }
+.clear-shop .shop-market { color:var(--link); font-size:.9rem; font-weight:600; }
+.clear-shop .shop-market::after,.clear-shop .shop-wallet::after,.clear-shop .shop-open strong::after {
+  content:""; flex:none; width:6px; height:6px; border:solid currentColor;
+  border-width:1.6px 1.6px 0 0; transform:rotate(45deg); margin-inline-end:4px;
+}
+.clear-shop .shop-wallet::after { transform:rotate(135deg); margin-block-end:3px; }
+.clear-shop .shop-wallet[aria-expanded="true"]::after { transform:rotate(-45deg); margin-block-end:-3px; }
+.clear-shop .shop-wallet,.clear-shop .shop-filter {
+  color:var(--text); background:var(--surface); min-height:44px; border:0; box-shadow:none;
+  font:600 .9rem system-ui,sans-serif; width:auto; max-width:100%; padding:0 12px;
+  border-radius:14px; cursor:pointer;
+}
+.clear-shop .shop-wallet .icon { color:var(--link); width:20px; height:20px; }
+.clear-shop .rules-card:not([open]) { display:none; }
+main:is(.clear-shop,.clear-market) .card.rules-card {
+  background:var(--surface); padding:1rem; box-shadow:none; border:0; border-radius:14px;
+}
+main.clear-shop > h2 { margin:1rem 0 .65rem; font-size:1.05rem; }
+.clear-shop .item-rail {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,max(8rem,23%)),1fr));
+  overflow:visible; padding:0; gap:1.1rem .75rem; mask-image:none;
+}
+main.clear-shop .item-rail > .item-card {
+  background:transparent; border:0; box-shadow:none; padding:0; gap:0; min-width:0;
+  content-visibility:visible; animation:none; border-radius:0;
+}
+.clear-shop .item-rail[hidden], .clear-shop .item-rail .item-card[hidden],
+.clear-shop .item-card > .muted, .clear-shop .item-stage .rarity-tag,
+.clear-shop .item-stage:has(.garment-photo) .item-icon { display:none; }
+.clear-shop .shop-open { display:block; border-radius:14px; color:var(--text); }
+.clear-shop .shop-open strong {
+  display:flex; gap:.4rem; align-items:center; justify-content:space-between; padding-top:.5rem;
+  overflow-wrap:anywhere; font-size:.975rem; line-height:1.3;
+}
+.clear-shop .shop-open strong::after { color:var(--shop-hint); }
+.clear-shop .item-card .item-stage {
+  margin:0; aspect-ratio:1; border-radius:16px; border:0;
+  background:linear-gradient(145deg,#f4f3f3,#d9d6de); box-shadow:none;
+}
+.clear-shop .item-stage .garment-photo { width:84%; height:auto; filter:drop-shadow(0 5px 6px #100e211f); }
+.clear-shop .item-stage::before,.clear-shop .item-stage::after { content:none; }
+.clear-shop .item-stage .item-icon { color:#665781; filter:none; width:40%; height:40%; animation:none; }
+.clear-shop .item-actions { padding-top:5px; min-height:1.3rem; }
+.clear-shop .item-actions form { flex:1; }
+.clear-shop .item-actions .btn-price { width:100%; min-height:44px; font-size:.875rem; flex-wrap:wrap; gap:5px; box-shadow:none; }
+.clear-shop .item-actions .price-tag { display:flex; gap:.3rem; align-items:center; color:var(--shop-hint); font-size:.9rem; font-weight:600; }
+.clear-shop .price-tag .icon { color:var(--link); }
+.clear-shop :is(a, button,select):focus-visible { outline:2px solid var(--focus); outline-offset:3px; }
+main.clear-market .item-grid { gap:14px 12px; }
+main.clear-market .basic3d-card .basic3d-stage {
+  background:radial-gradient(ellipse at 50% 75%,#544961,#332e40 60%,#282533);
+}
+main.clear-market .market-card { padding:8px; min-width:0; box-shadow:none; border:0; border-radius:16px; }
+main.clear-market .market-card :is(.market-meta, strong) {
+  white-space:normal; overflow-wrap:anywhere; overflow:visible; display:block; line-height:1.35;
+}
+.clear-market .market-price { color:var(--text); flex-wrap:wrap; }
+.clear-market .market-buy,.clear-market .market-waitlist { min-width:0; }
+main.clear-market .market-card .btn { max-width:100%; min-height:44px; white-space:normal; overflow-wrap:anywhere; height:auto; }
+main.clear-market .empty-state { border:0; box-shadow:none; padding-block:1.5rem; }
+main.clear-market .empty-state .empty-ring { display:none; }
+main.clear-market .market-availability { display:flex; gap:4px; justify-content:space-between; align-items:center; flex-wrap:wrap; background:none; }
+.clear-market .market-availability .btn { background:none; color:var(--link); box-shadow:none; border:0; min-height:44px; padding:0; }
+.clear-market .market-stage:has(.garment-photo) {
+  background:linear-gradient(145deg,#f4f3f3,#d9d6de); box-shadow:none;
+}
+.clear-market .market-stage:has(.garment-photo) .item-icon,
+.clear-market .market-stage:has(.garment-photo)::before,
+.clear-market .market-stage:has(.garment-photo)::after { display:none; }
+.clear-market .market-stage .garment-photo { width:74%; height:auto; margin-top:15%; }
+.clear-market .market-stage .rarity-tag { background:#201c2d; color:#fff; font-size:.75rem; }
+.clear-market .market-buy .btn { box-shadow:none; }
+.clear-market .market-offer { flex-wrap:wrap; }
+.clear-market .market-offer :is(input,button) { min-width:0; width:100%; min-height:44px; }
+.clear-market .edition-alerts summary, .clear-market > .shop-market {
+  cursor:pointer; color:var(--link); font-size:.875rem; font-weight:600;
+  min-height:44px; text-align:center; overflow-wrap:anywhere; padding-block:11px;
+}
+.clear-market > .shop-market { display:block; }
+.clear-market .edition-alerts .btn {
+  font-size:.875rem; width:100%; padding:.45rem; border-radius:12px;
+}
+.clear-market .edition-alerts .btn[aria-pressed="true"] { border:1px solid var(--focus); }
+.clear-market .edition-alerts summary, :is(.clear-market,.clear-shop) .rules-card summary {
+  justify-content:space-between; gap:6px;
+}
+.clear-market .edition-alerts summary::after, :is(.clear-market,.clear-shop) .rules-card summary::after {
+  content:""; flex:none; width:7px; height:7px; margin-inline-end:5px;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+}
+.clear-market .edition-alerts[open] summary::after, :is(.clear-market,.clear-shop) .rules-card[open] summary::after {
+  transform:rotate(225deg);
+}

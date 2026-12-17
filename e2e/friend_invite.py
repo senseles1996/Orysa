@@ -168,10 +168,15 @@ def check(port):
                                 password="temporary123", date_of_birth="1990-01-01").items():
             friend.locator(f"[name={name}]").fill(value)
         friend.locator("[name=rules_accepted]").check()
+        invite_start = len(requests)
         friend.locator("[data-testid=auth-submit]").click()
         open_chat = friend.locator(".friend-open")
         expect(open_chat).to_have_attribute("href", "/messages/demo_owner")
         assert code not in friend.url and not any(code in u for u in requests)
+        # First contact must work before the optional 3D tour starts.
+        expect(friend.locator(".invite-tour")).to_have_attribute("href", "/welcome")
+        expect(friend.locator(".welcome-step canvas")).to_have_count(0)
+        assert not any("/static/avatar3d.js" in url for url in requests[invite_start:])
         assert Client(port).request("POST", "/register", data={
             **data, "username":"other_friend", "invite_code":code})[0] != 303
         expect(friend.locator(".friend-actions .btn-secondary")).to_have_attribute(

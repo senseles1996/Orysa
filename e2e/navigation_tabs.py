@@ -110,7 +110,7 @@ def check_tabs(port):
             for width in (320, 390, 761, 1280):
                 page.set_viewport_size({"width":width, "height":844})
                 assert page.evaluate("""() => {
-                  const anchors = [...document.querySelectorAll('.topbar a, .bottom-nav a')];
+                  const anchors = [...document.querySelectorAll('.topbar a:not(.loft-menu a), .bottom-nav a')];
                   return anchors.length === 6 && anchors.every(a => {
                     const r = a.getBoundingClientRect();
                     return r.width >= 44 && r.height >= 44 && r.left >= 0 &&

@@ -2162,6 +2162,9 @@ function initNotificationList() {
   }
 }
 initNotificationList();
+// Finish an invitation before the first-use tour starts a WebGL renderer.
+// An ordinary visit (including the explicit tour link) still runs all steps.
+if (document.querySelector(".welcome-progress")) showChatInvite();
 initPosters();
 
 /* Форма обличчя з фото: вершинні морфи голови — static/face-morphs.js
@@ -2271,10 +2274,13 @@ const starterPortraits = {
   coral: ["female","short","#b5522a","#e0ac69","tshirt","#d44a8a","jeans","#ffffff","sneakers","#ffffff","none","#22252a","#3b2314",1.0,1.0,1.0,1.0,1.0,"idle","studio"],
   onyx: ["male","buzz","#1a1a1a","#8d5524","shirt","#22252a","trousers","#c2a878","sneakers","#ffffff","none","#22252a","#3b2314",1.0,1.0,1.0,1.0,1.0,"idle","studio"],
 };
-function addHeroPortrait(poster, cfg) {
+function starterPortraitKey(cfg) {
   const fields = [...POSTER_FIELDS, "pose", "scene"];
-  const key = Object.keys(cfg).length === fields.length && Object.keys(starterPortraits)
+  return Object.keys(cfg).length === fields.length && Object.keys(starterPortraits)
     .find(id => fields.every((name, i) => cfg[name] === starterPortraits[id][i]));
+}
+function addHeroPortrait(poster, cfg) {
+  const key = starterPortraitKey(cfg);
   // A custom look can reuse its own previous render, never a similar template.
   const previous = !key && (posterCacheGet(posterSig(cfg, "cover")) ||
     posterCacheGet(posterSig(cfg, "body")));
@@ -3033,7 +3039,6 @@ function simplifyProfile(room, nav, customize) {
     customize.textContent = uk ? "Кімната" : "Room";
     customize.classList.replace("btn-primary", "btn-secondary");
     actions.prepend(avatar);
-    grid.querySelector('a[href="/shop"]')?.remove();
     const edit = main.querySelector('form[action="/profile/edit"]')?.closest("details");
     if (edit) {
       edit.className = "profile-options profile-edit";
@@ -3244,6 +3249,7 @@ function setupWardrobe(wardrobe) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = fields[0].querySelector("legend").textContent;
+    if (typeof key === "string") button.dataset.avatarSection = key;
     buttons.set(key, button);
     button.addEventListener("click", () => activate(key));
     if (key === "top") picker.prepend(button);
@@ -6651,48 +6657,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
 (function () {
   const nav = document.querySelector(".bottom-nav");
   if (!nav) return;
-  const tab = path => nav.querySelector('a[href="' + path + '"]');
-  if (!tab("/avatar")) {
-    // Guest markup has two /login targets. Reuse translated header actions.
-    const logins = nav.querySelectorAll('a[href="/login"]');
-    const login = document.querySelector('.topbar .nav a[href="/login"]');
-    const register = document.querySelector('.topbar .nav a[href="/register"]');
-    const search = document.querySelector('.topbar .nav a[href="/search"]');
-    if (logins.length !== 2 || !login || !register || !search || !tab("/register")) return;
-    logins[1].lastElementChild.textContent = login.textContent;
-    const join = tab("/register");
-    join.setAttribute("aria-label", register.textContent);
-    join.lastElementChild.textContent = document.documentElement.lang === "uk"
-      ? "Реєстрація" : register.textContent;
-    join.querySelector("svg").innerHTML = '<path d="M12 5v14M5 12h14"/>';
-    const find = logins[0];
-    find.href = search.pathname;
-    find.removeAttribute("aria-current");
-    find.firstElementChild.replaceChildren(search.querySelector("svg").cloneNode(true));
-    find.lastElementChild.textContent = document.documentElement.lang === "uk" ? "Пошук" : search.getAttribute("aria-label");
-    if (find.pathname === location.pathname) find.setAttribute("aria-current", "page");
-    tab("/people")?.remove();
-    nav.insertBefore(find, join);
-    if (/^\/(people|profile|groups|trending|shop|marketplace)(\/|$)/.test(location.pathname)) {
-      find.setAttribute("aria-current", "location");
-    }
-    nav.dataset.guest = "true";
-    return;
-  }
   const path = location.pathname;
-  const find = tab("/people");
-  const search = document.querySelector('.topbar .nav a[href="/search"]');
-  const profile = nav.querySelector('a[href^="/profile/"]');
-  if (!find || !search || !profile) return;
-  const peopleLabel = find.textContent.trim();
-  find.href = search.pathname;
-  find.firstElementChild.replaceChildren(search.querySelector("svg"));
-  find.lastElementChild.textContent = document.documentElement.lang === "uk" ? "Пошук" : search.getAttribute("aria-label");
-  find.removeAttribute("aria-current");
-  if (path === find.pathname) find.setAttribute("aria-current", "page");
-  search.remove();
-  document.querySelector('.topbar .nav a[href="/shop"]')?.remove();
-  tab("/avatar").remove();
+  const peopleLabel = nav.dataset.peopleLabel;
 
   // A contextual return link preserves filters without hijacking Search.
   if (path.startsWith("/profile/") && document.referrer) {
@@ -6724,14 +6690,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     }
   }
   const active = nav.querySelector('a[aria-current="page"]');
-  if (!active) {
-    let target;
-    if (/^\/(messages|chats|calls)(\/|$)/.test(path)) target = tab("/messages");
-    else if (/^\/(avatar|photo3d|tryon|looks|settings|wallet|saved|missions)(\/|$)/.test(path)) target = profile;
-    else if (/^\/(people|profile|groups|trending|shop|marketplace)(\/|$)/.test(path)) target = find;
-    else if (/^\/(watch|posts|tags)(\/|$)/.test(path)) target = tab("/");
-    target?.setAttribute("aria-current", "location");
-  } else if (active.href === location.href) {
+  if (active && active.href === location.href) {
     active.addEventListener("click", event => {
       if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
           event.shiftKey || event.altKey || active.href !== location.href) return;
@@ -8285,7 +8244,8 @@ function setupChatSendButton(send) {
    без JS сторінка лишається звичайною. */
 (function () {
   var main = document.querySelector("main.container");
-  if (!main || main.querySelector("#world-room, .world-head + .world-tabs")) return;
+  if (!main || main.querySelector("#world-room, .world-head + .world-tabs") ||
+      !/^\/(rules|trust|pricing|help|beta)(\/|$)/.test(location.pathname)) return;
   var heads = Array.prototype.slice.call(main.querySelectorAll("h2"))
     .filter(function (h) { return h.textContent.trim(); });
   if (heads.length < 4) return;
@@ -8430,6 +8390,17 @@ function showChatInvite() {
   hint.className = "muted";
   hint.textContent = uk ? "Для дзвінків підпишіться одне на одного." : "Follow each other to enable calls.";
   actions.append(open, profile, hint);
+  if (main.querySelector(".welcome-progress")) {
+    const title = document.createElement("h1");
+    title.textContent = uk ? "Запрошення в чат" : "Chat invitation";
+    const tour = document.createElement("a");
+    tour.href = "/welcome";
+    tour.className = "invite-tour";
+    tour.textContent = uk ? "Перейти до знайомства з Orysa" : "Explore Orysa";
+    main.classList.add("welcome-invite");
+    main.replaceChildren(title, actions, tour);
+    return;
+  }
   main.prepend(actions);
 }
 showChatInvite();

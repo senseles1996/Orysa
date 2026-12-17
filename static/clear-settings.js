@@ -1,0 +1,106 @@
+/* Every form is usable in server HTML. Move the original nodes so form state,
+   permission prompts and passkey handlers remain attached. */
+(() => {
+  const main = document.querySelector('main:has(form[action="/settings/privacy"])');
+  if (!main) return;
+  const uk = document.documentElement.lang === "uk";
+  const label = (a, b) => uk ? a : b;
+  const list = [
+    [label("Обліковий запис", "Account"), ["username", "privacy", "close-friends", "age"]],
+    [label("Застосунок", "App"), ["appearance", "language", "notifications", "push", "interests"]],
+    [label("Вхід і безпека", "Sign-in and security"), ["security", "two-factor", "passkeys", "sessions"]],
+    [label("Додаткові можливості", "More tools"), ["business", "student", "tokens"]],
+    [label("Керування даними", "Manage data"), ["data", "delete"]]
+  ];
+  const titles = {
+    username: label("Ім’я користувача", "Username"),
+    security: label("Пошта й пароль", "Email and password"),
+    appearance: label("Тема", "Theme"),
+    "two-factor": label("Двоетапний вхід", "Two-step verification"),
+    passkeys: label("Ключі доступу", "Passkeys"),
+    interests: label("Рекомендації у стрічці", "Feed recommendations"),
+    push: label("Сповіщення на пристрої", "Device notifications"),
+    notifications: label("Події та нагадування", "Activity and reminders"),
+    data: label("Завантажити свої дані", "Download your data"),
+    student: label("Студентський статус", "Student badge"),
+    delete: label("Видалити акаунт", "Delete account")
+  };
+  const make = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (text) el.textContent = text;
+    return el;
+  };
+  const search = make("input", "settings-search");
+  search.type = "search";
+  search.placeholder = label("Пошук у налаштуваннях", "Find a setting");
+  search.setAttribute("aria-label", search.placeholder);
+  search.autocomplete = "off";
+  const empty = make("p","muted",label("Не знайдено. Спробуйте інше слово.", "No matches. Try another word."));
+  empty.setAttribute("role","status");
+  empty.hidden = true;
+  main.classList.add("clear-settings");
+  main.querySelector("h1").after(search, empty);
+  const rows = new Map();
+  const currentTheme = document.documentElement.dataset.theme;
+  for (const [title, keys] of list) {
+    const group = make("section", "settings-group");
+    group.append(make("h2", "", title));
+    for (const key of keys) {
+      const panel = document.getElementById(key);
+      const heading = panel?.querySelector(":scope > h2");
+      if (!heading || panel.parentElement !== main) continue;
+      const initial = heading.textContent.trim();
+      const name = titles[key] || initial;
+      const row = make("details", "setting");
+      row.id = key;
+      panel.removeAttribute("id");
+      const toggle = make("summary", "setting-toggle");
+      const glyph = heading.querySelector("svg");
+      if (glyph) toggle.append(glyph);
+      heading.remove();
+      toggle.append(make("span", "setting-name", name));
+      let note = panel.dataset.settingNote;
+      if (key === "appearance") {
+        for (const link of panel.querySelectorAll('a[href^="/theme/"]')) {
+          if (link.pathname === "/theme/" + currentTheme) {
+            link.setAttribute("aria-current", "true");
+            note = link.textContent.trim();
+          }
+          link.setAttribute("href", link.pathname + "?" + new URLSearchParams({ next: "/settings#appearance" }));
+        }
+      }
+      if (key === "privacy") {
+        note = panel.dataset.private === "1" ? label("Приватний", "Private") : label("Публічний", "Public");
+        const pending = panel.querySelectorAll('form[action^="/users/"][action*="approve"]').length;
+        if (pending) note += " · " + pending;
+      }
+      if (key === "two-factor") note = panel.dataset.enabled === "1"
+        ? label("Увімкнено", "On") : label("Вимкнено", "Off");
+      if (note) toggle.append(make("span", "setting-note", note));
+      row.append(toggle, panel);
+      rows.set(key, {row, index:[name, initial, note, title, key].join(" ").toLocaleLowerCase()});
+      group.append(row);
+    }
+    if (group.childElementCount > 1) main.append(group);
+  }
+  function filter() {
+    const text = search.value.toLocaleLowerCase().trim();
+    for (const {row,index} of rows.values()) row.hidden = !index.includes(text);
+    const groups = [...main.querySelectorAll(".settings-group")];
+    for (const group of groups) group.hidden = !group.querySelector("details:not([hidden])");
+    empty.hidden = groups.some(g => !g.hidden);
+  }
+  search.addEventListener("input",filter);
+  function reveal() {
+    const selected = rows.get(location.hash.slice(1))?.row;
+    if (!selected) return;
+    search.value = "";
+    filter();
+    selected.open = true;
+    selected.firstElementChild.focus({preventScroll:true});
+    selected.scrollIntoView({block:"start", behavior:"instant"});
+  }
+  window.addEventListener("hashchange", reveal);
+  reveal();
+})();

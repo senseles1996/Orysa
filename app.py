@@ -53,6 +53,19 @@ STATIC_DIR = BASE_DIR / "static"
 _static_version_cache: tuple[float, str] = (0.0, "")
 
 
+# Split UI assets by route. Only the shared navigation is loaded everywhere.
+_TAB_MODULES = {
+    "search": "clear-search", "people": "clear-search",
+    "messages": "clear-chat", "chats": "clear-chat", "calls": "clear-chat",
+    "avatar": "clear-studio", "photo3d": "clear-studio",
+    "marketplace": "clear-shop", "shop": "clear-shop",
+    "settings": "clear-settings",
+}
+_TAB_FILES = tuple(f"{name}.{ext}" for name in
+                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav")
+                   for ext in ("css", "js"))
+
+
 def static_version() -> str:
     """Версія CSS/JS за mtime+розміром: новий деплой = новий URL,
     браузер не тримає застарілий файл із кешу. Кеш на 1 с: сторінка
@@ -65,13 +78,13 @@ def static_version() -> str:
     for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp"):
+                 "world-loft.webp", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
         except OSError:
             parts.append("0")
-    version = "-".join(parts)
+    version = hashlib.sha256("-".join(parts).encode("ascii")).hexdigest()[:20]
     _static_version_cache = (now, version)
     return version
 
@@ -5223,46 +5236,67 @@ class SocialHandler(BaseHTTPRequestHandler):
             notif_label = t("notifications") + (
                 f" ({unread_notif})" if unread_notif else "")
             chats_label = t("chats") + (f" ({unread})" if unread else "")
-            nav = (
-                f'<a href="/search" aria-label="{t("search")}">'
-                '<svg viewBox="0 0 24 24" aria-hidden="true">'
-                '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></a>'
-                '<a href="/shop" aria-label="Магазин">'
-                '<svg viewBox="0 0 24 24" aria-hidden="true">'
-                '<path d="M6 8h15l-1.5 9h-12z"/><path d="M6 8 5 3H2"/>'
-                '<circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/></svg></a>'
-                f'<a href="/notifications"'
-                f' aria-label="{notif_label}">'
-                '<svg viewBox="0 0 24 24" aria-hidden="true">'
-                '<path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7"/>'
-                f'<path d="M10 20a2 2 0 0 0 4 0"/></svg>{notif_badge}</a>'
-            )
+            nav = (f'<a href="/notifications" aria-label="{notif_label}">'
+                   f'{icon("bell")}{notif_badge}</a>')
             csrf_meta = f'<meta name="csrf-token" content="{esc(user["csrf_token"])}">'
             if reminder:
                 csrf_meta += (f'<meta name="time-reminder" '
                               f'content="{reminder}">')
-            bottom_nav = f"""
-<nav class="bottom-nav" aria-label="{t("bottom_nav")}">
-  <a href="/"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="18.2" cy="5.8" r="2" fill="#FF9E7A" stroke="none"/></svg></span><span>{t("feed")}</span></a>
-  <a href="/people"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2.2.2 3.6 1.6 4 4"/></svg></span><span>{t("people")}</span></a>
-  <a href="/avatar" class="bn-center"><span class="ring ring-story">{self._mini_avatar(user)}</span><span>{t("avatar")}</span></a>
-  <a href="/messages" aria-label="{chats_label}"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z" transform="translate(0.5 0)"/></svg>{badge}</span><span>{t("chats")}</span></a>
-  <a href="/profile/{quote(user["username"])}"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.4 7-5.4s6.2 1.8 7 5.4"/></svg></span><span>{t("profile")}</span></a>
-</nav>"""
         else:
-            nav = (f'<a href="/search" aria-label="{t("search")}">{icon("search")}</a>'
-                   f'<a href="/login">{t("login")}</a>'
+            nav = (f'<a href="/login">{t("login")}</a>'
                    f'<a href="/register" class="nav-cta">{t("register")}</a>')
             csrf_meta = ""
-            bottom_nav = f"""
-<nav class="bottom-nav" aria-label="{t("bottom_nav")}">
-  <a href="/"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="18.2" cy="5.8" r="2" fill="#FF9E7A" stroke="none"/></svg></span><span>{t("feed")}</span></a>
-  <a href="/people"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5S13.9 16 14.5 19"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2.2.2 3.6 1.6 4 4"/></svg></span><span>{t("people")}</span></a>
-  <a href="/register" class="bn-center"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="18.2" cy="5.8" r="2" fill="#FF9E7A" stroke="none"/></svg></span><span>{t("avatar")}</span></a>
-  <a href="/login"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z" transform="translate(0.5 0)"/></svg></span><span>{t("chats")}</span></a>
-  <a href="/login"><span class="bn-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.6-5.4 7-5.4s6.2 1.8 7 5.4"/></svg></span><span>{t("profile")}</span></a>
-</nav>"""
+
         current_path = urlparse(getattr(self, "path", "/")).path
+        section = current_path.strip("/").split("/", 1)[0]
+        profile_url = f'/profile/{quote(user["username"])}' if user is not None else "/login"
+        search_title = "Пошук" if lang == "uk" else t("search")
+        # Make the same four destinations available on first paint and without JS.
+        # Do not mark a parent tab as the exact page while visiting a child.
+        if section in {"people", "profile", "trending", "groups", "shop", "marketplace",
+                       "city", "games", "designer", "registry", "ai"}:
+            parent = "/search"
+        elif section in {"messages", "chats", "calls"}:
+            parent = "/messages"
+        elif section in {"avatar", "photo3d", "tryon", "looks", "settings", "wallet", "saved",
+                         "collections", "missions", "referrals", "analytics", "season", "brand"}:
+            parent = profile_url if user is not None else ""
+        elif section in {"watch", "posts", "tags", "live", "studio", "drafts", "notifications"}:
+            parent = "/"
+        else:
+            parent = ""
+        if section == "profile" and current_path.lower() == profile_url.lower():
+            current_path = parent = profile_url
+
+        def tab(href: str, symbol: str, label: str, aria: str = "", count: str = "") -> str:
+            active = (' aria-current="page"' if current_path == href else
+                      ' aria-current="location"' if parent == href else "")
+            spoken = f' aria-label="{aria}"' if aria else ""
+            return (f'<a href="{href}"{active}{spoken}><span class="bn-icon" aria-hidden="true">'
+                    f'{icon(symbol)}{count}</span><span>{label}</span></a>')
+
+        tabs = tab("/", "home", t("feed")) + tab("/search", "search", search_title)
+        if user is not None:
+            tabs += tab("/messages", "comment", t("chats"), chats_label, badge)
+            tabs += tab(profile_url, "person", t("profile"))
+        else:
+            tabs += tab("/register", "plus", "Реєстрація" if lang == "uk" else t("register"), t("register"))
+            tabs += tab("/login", "person", t("login"))
+        guest_attr = ' data-guest="true"' if user is None else ""
+        bottom_nav = (f'<nav class="bottom-nav" aria-label="{t("bottom_nav")}"{guest_attr}'
+                      f' data-people-label="{t("people")}">{tabs}</nav>')
+        # Always give a useful way out of secondary views, even on a direct link.
+        parent_link = ""
+        if current_path in {"/settings", "/groups", "/notifications", "/saved", "/wallet",
+                            "/live", "/trending", "/collections", "/missions", "/referrals",
+                            "/drafts", "/studio", "/looks", "/shop", "/marketplace"}:
+            destination = {"/drafts": "/studio", "/looks": "/avatar"}.get(current_path, parent)
+            if destination:
+                parent_link = (f'<a class="section-back" href="{destination}" aria-label="{t("back")}">'
+                               '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></a>')
+        if current_path == "/notifications" and user is not None:
+            nav = (f'<a href="/settings#notifications" aria-label="{t("settings")}">'
+                   f'{icon("gear")}</a>')
         def mark_current(markup: str, count: int = 0) -> str:
             pattern = re.compile(
                 r'<a href="' + re.escape(current_path) + r'"(?![^>]*aria-current)')
@@ -5273,7 +5307,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             i18n.localize_attrs(content, lang), lang)
         nav = i18n.localize_text_nodes(
             i18n.localize_attrs(mark_current(nav), lang), lang)
-        bottom_nav = mark_current(bottom_nav)
         if 'aria-current="page"' not in nav + bottom_nav:
             content = mark_current(content, count=1)
         # theme-color поважає явний вибір теми: світла тема на темній
@@ -5291,6 +5324,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ' content="#FAF6F0">')
         assets = {"world-profile": ("world-profile", "world-closet"),
                   "watch-page": ("world-feed",)}.get(body_class, ())
+        module = "clear-feed" if current_path == "/" and user is not None else _TAB_MODULES.get(section)
+        assets = ("clear-nav", *assets) + ((module,) if module else ())
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
         return f"""<!DOCTYPE html>
@@ -5319,7 +5354,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <body{(' class=\"' + body_class + '\"') if body_class else ''}>
 <a class="skip-link" href="#main">{t("skip_to_content")}</a>
 <header class="topbar">
-  <a class="logo" href="/" aria-label="{esc(APP_NAME)}"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/><stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs><circle cx="16" cy="16" r="12.5" fill="none" stroke="url(#dawn)" stroke-width="3.4"/><circle cx="25.5" cy="7.5" r="3.2" fill="#FF9E7A"/></svg>orysa</a>
+  {parent_link}<a class="logo" href="/" aria-label="{esc(APP_NAME)}"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/><stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs><circle cx="16" cy="16" r="12.5" fill="none" stroke="url(#dawn)" stroke-width="3.4"/><circle cx="25.5" cy="7.5" r="3.2" fill="#FF9E7A"/></svg>orysa</a>
   <nav class="nav" aria-label="{t("main_nav")}">{nav}</nav>
 </header>
 <div id="live-region" class="visually-hidden" aria-live="polite"></div>
@@ -7937,6 +7972,19 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             viewer_id = viewer["id"] if viewer else 0
             vis_sql, vis_params = self._people_visibility(viewer)
+            # Discovery uses the same age and block boundary as People. Never
+            # recommend a private profile, the viewer, or an existing follow.
+            discovery = []
+            if viewer and not query_text:
+                discovery = conn.execute(
+                    f"""SELECT u.username, u.display_name, u.avatar_config
+                        FROM users u WHERE u.id <> ? AND u.is_private = 0
+                          AND u.is_ai = 0 AND u.is_assistant = 0 AND {vis_sql}
+                          AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                          AND NOT EXISTS(SELECT 1 FROM follows f
+                            WHERE f.follower_id = ? AND f.following_id = u.id)
+                        ORDER BY u.id DESC LIMIT 3""",
+                    (viewer_id, *vis_params, now_iso(), viewer_id)).fetchall()
             if query_text:
                 like = like_pattern(query_text.lstrip("@#"))
                 if tab in ("all", "posts"):
@@ -8038,6 +8086,21 @@ class SocialHandler(BaseHTTPRequestHandler):
                         (*vis_params, like, like, viewer_id, viewer_id)).fetchall()
         cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
         sections = []
+        lang = self._language(viewer)
+        if discovery:
+            faces = "".join(
+                f'<a href="/profile/{quote(person["username"])}">'
+                f'<span class="hero-person-photo"><canvas width="240" height="300" '
+                f'data-avatar-poster="{esc(json.dumps(avatar_config_of(person)))}" '
+                f'data-initials="{esc(initials(person["display_name"], person["username"]))}" '
+                f'aria-hidden="true"></canvas></span>'
+                f'<bdi>{esc(person["display_name"])}</bdi>'
+                f'<small>@{esc(person["username"])}</small></a>'
+                for person in discovery)
+            sections.append(
+                '<section class="search-faces"><h2>'
+                + ("Нові люди" if lang == "uk" else "New people")
+                + '</h2><div>' + faces + '</div></section>')
         if tab in ("all", "people") and people:
             items = "".join(
                 f'<div class="person">{self._mini_avatar(person)}'
@@ -8046,7 +8109,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'{esc(person["display_name"])}</a>{self._ai_badge(person)} '
                 f'<span class="muted">@{esc(person["username"])} · '
                 f'{person["follower_count"]} '
-                f'{plural_uk(person["follower_count"], ("підписник", "підписники", "підписників"))}'
+                f'{esc(i18n.plural_word(lang, person["follower_count"], "followers"))}'
                 f'</span></div></div>'
                 for person in people)
             sections.append(
@@ -8071,7 +8134,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<div class="person-meta"><a class="author-name" '
                 f'href="/groups/{quote(g["slug"])}">{esc(g["name"])}</a> '
                 f'<span class="muted">/{esc(g["slug"])} · {g["member_count"]} '
-                f'{plural_uk(g["member_count"], ("учасник", "учасники", "учасників"))}'
+                f'{esc(i18n.plural_word(lang, g["member_count"], "members"))}'
                 f'</span></div></div>'
                 for g in groups)
             sections.append(
@@ -8129,6 +8192,12 @@ class SocialHandler(BaseHTTPRequestHandler):
           <datalist id="search-suggestions"></datalist>
           <button type="submit" class="btn btn-primary">{self._p('Знайти')}</button>
         </form>
+        <noscript><nav class="feed-tabs" aria-label="{self._p('Пошук')}">
+          <a href="/people">{self._p('Люди')}</a>
+          <a href="/trending">{self._p('Тренди')}</a>
+          <a href="/groups">{self._p('Спільноти')}</a>
+          <a href="/shop">{self._p('Магазин')}</a>
+        </nav></noscript>
         {tabs_html}
         {''.join(sections)}"""
         self._send_html(self._page("Пошук", content, viewer))
@@ -8225,6 +8294,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def page_people(self) -> None:
         query_text = (self.query.get("q", [""])[0] or "").strip()[:LIMITS["search"]]
+        query_text = query_text.removeprefix("@")
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             viewer_id = viewer["id"] if viewer else 0
@@ -8232,7 +8302,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             vis_sql, vis_params = self._people_visibility(viewer)
             people = conn.execute(
                 f"""
-                SELECT u.id, u.username, u.display_name, u.bio,
+                SELECT u.id, u.username, u.display_name, u.bio, u.is_ai,
                        u.avatar_config, u.created_at,
                        u.follower_count AS follower_count,
                        EXISTS(SELECT 1 FROM follows f
@@ -8240,7 +8310,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                            AS is_following
                 FROM users u
                 WHERE (? = '' OR u.username LIKE ? ESCAPE '\\'
-                       OR u.display_name LIKE ? ESCAPE '\\')
+                       OR ulower(u.display_name) LIKE ulower(?) ESCAPE '\\')
                   AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
                       (b.blocker_id = ? AND b.blocked_id = u.id)
                       OR (b.blocker_id = u.id AND b.blocked_id = ?))
@@ -8792,8 +8862,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         create_form = ""
         if viewer is not None:
             create_form = f"""
-        <section class="card">
-          <h2>{self._p('Створити спільноту')}</h2>
+        <details class="create-community" id="new-community">
+          <summary>{icon('plus')} {self._p('Створити спільноту')}</summary>
           <form method="post" action="/groups" class="form">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
             <label>Назва
@@ -8826,18 +8896,25 @@ class SocialHandler(BaseHTTPRequestHandler):
             Не публікуйте адреси гуртожитків і розклади.</p>
             <button type="submit" class="btn btn-primary">{self._p('Створити')}</button>
           </form>
-        </section>"""
+        </details>"""
         content = f"""
         <h1>{self._p('Спільноти')}</h1>
         <form method="get" action="/groups" class="search-form" role="search">
           <input type="search" name="q" enterkeyhint="search" value="{esc(query_text)}"
                  maxlength="{LIMITS["search"]}" placeholder="Пошук спільнот"
                  aria-label="Пошук спільнот">
-          <input type="text" name="lang" value="{esc(lang_filter)}" maxlength="10"
-                 placeholder="Мова (uk)" aria-label="Мова спільноти">
-          <input type="text" name="city" value="{esc(city_filter)}" maxlength="60"
-                 placeholder="Місто" aria-label="Місто спільноти">
-          <button type="submit" class="btn btn-primary">{self._p('Знайти')}</button>
+          <button type="submit" class="btn btn-primary" aria-label="{self._p('Знайти')}">{icon('search')}</button>
+          <details class="group-filters"{" open" if lang_filter or city_filter else ""}>
+            <summary>{self._p('Мова')} · {self._p('Місто')}</summary>
+            <div>
+              <label>{self._p('Мова')}<input type="text" name="lang" value="{esc(lang_filter)}" maxlength="10"
+                     placeholder="uk" aria-label="Мова спільноти"></label>
+              <label>{self._p('Місто')}<input type="text" name="city" value="{esc(city_filter)}" maxlength="60"
+                     placeholder="{self._p('Місто')}" aria-label="Місто спільноти"></label>
+              <button type="submit" class="btn btn-secondary">{self._p('Знайти')}</button>
+              <a class="btn" href="/groups">{self._p('Скинути')}</a>
+            </div>
+          </details>
         </form>
         <section class="card people-list">{listing}</section>
         {create_form}"""
@@ -9597,6 +9674,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                             if viewer is not None else 0)
 
         is_own = viewer is not None and viewer["id"] == profile["id"]
+        uk = self._language(viewer) == "uk"
         edit_form = ""
         if is_own:
             edit_form = f"""
@@ -9604,13 +9682,13 @@ class SocialHandler(BaseHTTPRequestHandler):
               <summary>{self._p('Редагувати профіль')}</summary>
               <form method="post" action="/profile/edit" class="form">
                 <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-                <label>Ім'я, яке бачитимуть інші
+                <label>{"Ім’я" if uk else "Display name"}
                   <input type="text" name="display_name" maxlength="{LIMITS["display_name"]}"
                          required value="{esc(profile["display_name"])}">
                 </label>
-                <label>Про себе
+                <label>{"Про себе" if uk else "Bio"}
                   <textarea name="bio" rows="3" maxlength="{LIMITS["bio"]}"
-                            placeholder="Кілька слів про себе…">{esc(profile["bio"])}</textarea>
+                            placeholder="{"Кілька слів про себе…" if uk else "A few words about you…"}">{esc(profile["bio"])}</textarea>
                 </label>
                 <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
               </form>
@@ -9636,7 +9714,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                       if post["pinned"] and str(post["id"]) in cover_ids), None)
         cover_html = (f'<img class="loft-cover" src="/media/{esc(cover["image_name"])}" '
                       f'alt="{esc(cover["image_alt"] or "")}" fetchpriority="high">') if cover else ""
-        uk = self._language(viewer) == "uk"
+        following_label = ({"one": "підписка", "few": "підписки"}.get(
+            i18n.plural_category("uk", following), "підписок")
+            if uk else self._tr("following_tab", viewer))
         header = f"""
         <div class="screen-head world-head"><p class="world-title">{world_title}</p>
           <span class="balance-pill">{icon("sparkles", "icon")}{esc(scene_label)}</span></div>
@@ -9664,7 +9744,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </div>
             <div class="loft-top">
               <button type="button" data-share-profile aria-label="{"Поділитися" if uk else "Share"}">{icon("share")}</button>
-              {f'<button type="button" data-account aria-label="{self._p("Налаштування")}">{icon("gear")}</button>' if is_own else ''}
+              <span data-menu-icon>{icon("dots")}</span>
             </div>
             <div class="loft-filters">
               <button type="button" data-kind="all" aria-pressed="true" aria-label="{self._p('Дописи')}">{icon("doc")}</button>
@@ -9691,12 +9771,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 {esc(i18n.plural_word(self._language(), post_count, "posts"))}</span>
               <span><strong data-follower-count>{followers}</strong>
                 {esc(i18n.plural_word(self._language(), followers, "followers"))}</span>
-              <span><strong data-countup>{following}</strong> підписок</span>
+              <span><strong data-countup>{following}</strong> {following_label}</span>
             </p>
           </div>
           <div class="profile-actions">
             {self._follow_button(viewer, profile, bool(profile["is_following"]))}
-            {f'<a class="btn btn-secondary" href="/messages/{quote(profile["username"])}">Написати</a>'
+            {f'<a class="btn btn-secondary" href="/messages/{quote(profile["username"])}">{"Написати" if uk else "Message"}</a>'
              if viewer is not None and not is_own and not profile["is_ai"] else ""}
             {f'<a class="btn btn-secondary" href="/calls/{quote(profile["username"])}">Дзвінок</a>'
              if viewer is not None and not is_own and not profile["is_ai"] else ""}
@@ -9791,21 +9871,19 @@ class SocialHandler(BaseHTTPRequestHandler):
             more_section = f"""
             <section class="card">
               <h2>{self._p('Ще')}</h2>
-              <nav class="more-grid" aria-label="Ще можливості">
+              <nav class="more-grid" aria-label="{"Обліковий запис" if uk else "Account"}">
                 <a href="/avatar">{icon('person')} {self._p('Мій образ')}</a>
-                <a href="/shop">{icon('bag')} {self._p('Магазин')}</a>
+                <a href="/settings">{icon('gear')} {self._p('Налаштування')}</a>
+                <a href="/settings#privacy">{icon('lock')} {"Приватність" if uk else "Privacy"}</a>
+                <a href="/saved">{icon('bookmark')} {self._p('Збережене')}</a>
                 <a href="/missions">{icon('target')} {self._p('Місії')}</a>
                 <a href="/wallet">{icon('wallet')} {self._p('Гаманець')}</a>
-                <a href="/saved">{icon('bookmark')} {self._p('Збережене')}</a>
-                <a href="/settings">{icon('gear')} {self._p('Налаштування')}</a>
               </nav>
-              <p class="muted more-note">Колекції, сезон, ефіри, спільноти,
-                 тренди, чернетки й аналітика — у стрічці та розділі «Люди».</p>
               <form method="post" action="/logout">
                 <input type="hidden" name="csrf_token"
                        value="{esc(viewer['csrf_token'])}">
                 <button type="submit" class="btn btn-secondary">
-                  Вийти</button>
+                  {self._tr("logout", viewer)}</button>
               </form>
             </section>"""
         self._send_html(self._page(
@@ -10881,19 +10959,19 @@ class SocialHandler(BaseHTTPRequestHandler):
             for code in i18n.LOCALES)
         content = f"""
         <h1>{self._p('Налаштування')}</h1>
-        <section class="card">
-          <h2>{self._t("language", current_lang)} / Language</h2>
+        <section class="card" id="language" data-setting-note="{esc(i18n.native_name(current_lang))}">
+          <h2>{icon('globe')} {self._t("language", current_lang)}</h2>
           <form method="post" action="/settings/language" class="form">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
             <label>{self._t("language", current_lang)}
               <select name="language">{language_options}</select>
             </label>
-            <button type="submit" class="btn btn-primary">OK</button>
+            <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
           </form>
         </section>
         {f'''
-        <section class="card">
-          <h2>{self._p('Вік')}</h2>
+        <section class="card" id="age">
+          <h2>{icon('clock')} {self._p('Вік')}</h2>
           <p class="muted">Якщо вам уже виповнилося 16 або 18, підтвердьте
              дату народження — обмеження знімуться. Дата не зберігається,
              лише вікова смуга.</p>
@@ -10907,8 +10985,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">Підтвердити вік</button>
           </form>
         </section>''' if viewer["age_band"] != "18+" else ""}
-        <section class="card">
-          <h2>{self._p('Нік (username)')}</h2>
+        <section class="card" id="username" data-setting-note="@{esc(viewer['username'])}">
+          <h2>{icon('person')} {self._p('Нік (username)')}</h2>
           <p class="muted">Ваш нік: <strong>@{esc(viewer["username"])}</strong>.
             Новий нік: 3–30 символів (латиниця, цифри, _). Змінювати можна
             раз на {USERNAME_CHANGE_COOLDOWN_DAYS} днів; старий нік одразу
@@ -10925,8 +11003,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">Змінити нік</button>
           </form>
         </section>
-        <section class="card">
-          <h2>{self._p('Email і пароль')}</h2>
+        <section class="card" id="security">
+          <h2>{icon('lock')} {self._p('Email і пароль')}</h2>
           {email_status}
           {resend_form}
           <form method="post" action="/settings/email" class="form">
@@ -10958,8 +11036,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">{self._p('Змінити пароль')}</button>
           </form>
         </section>
-        <section class="card">
-          <h2>{icon('lock')} {self._p('Двофакторна автентифікація (2FA)')}</h2>
+        <section class="card" id="two-factor" data-enabled="{int(bool(viewer['totp_enabled_at']))}">
+          <h2>{icon('shield')} {self._p('Двофакторна автентифікація (2FA)')}</h2>
           {f'<p>{icon("check")} Увімкнено. Вхід вимагає код із застосунку-автентифікатора.</p>' if viewer["totp_enabled_at"] else '<p class="muted">Код із застосунку-автентифікатора (TOTP) захищає акаунт, навіть якщо пароль витік.</p>'}
           {f"""
           <form method="post" action="/settings/2fa/disable" class="form">
@@ -10983,7 +11061,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-secondary">{self._p('Підтвердити й увімкнути')}</button>
           </form>"""}
         </section>
-        <section class="card">
+        <section class="card" id="student">
           <h2>{icon('cap')} Бейдж студента</h2>
           <p class="muted">Добровільно. Вкажіть університетську пошту —
           збережемо лише її домен, не саму адресу й не документи.
@@ -11002,7 +11080,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-secondary">Прибрати бейдж</button>
           </form>
         </section>
-        <section class="card">
+        <section class="card" id="passkeys">
           <h2>{icon('key')} Passkeys</h2>
           <p class="muted">Вхід Face ID, відбитком або PIN пристрою —
              без пароля й захищено від фішингу: ключ привʼязаний до
@@ -11030,7 +11108,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p id="passkey-add-status" class="muted" role="status"></p>
           <script src="/static/passkeys.js" defer></script>
         </section>
-        <section class="card">
+        <section class="card" id="tokens">
           <h2>{icon('key')} {self._p('API-токени')}</h2>
           <p class="muted">Для власних застосунків і скриптів:
              <code>Authorization: Bearer orysa_…</code>. Read — лише читання,
@@ -11060,7 +11138,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">{self._p('Створити токен')}</button>
           </form>
         </section>
-        <section class="card">
+        <section class="card" id="business">
           <h2>{icon('building')} {self._p('Бізнес-сторінка')}</h2>
           <form method="post" action="/settings/business" class="form">
             <input type="hidden" name="csrf_token"
@@ -11083,14 +11161,14 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p class="muted"><a href="/pricing">{self._p('Як Orysa заробляє')}</a> —
              Orysa+, сезонний пропуск, 70% авторам.</p>
         </section>
-        <section class="card">
+        <section class="card" id="appearance">
           <h2>{icon('palette')} {self._p('Тема оформлення')}</h2>
           <p class="muted">Темна, світла або як у системі.</p>
           <a class="btn btn-secondary" href="/theme/dark">{icon('moon')} {self._p('Темна')}</a>
           <a class="btn btn-secondary" href="/theme/light">{icon('sun')} {self._p('Світла')}</a>
           <a class="btn btn-secondary" href="/theme/system">{icon('monitor')} {self._p('Системна')}</a>
         </section>
-        <section class="card">
+        <section class="card" id="privacy" data-private="{int(viewer['is_private'])}">
           <h2>{icon('lock')} {self._p('Приватність')}</h2>
           <p class="muted">Приватний акаунт: дописи бачать лише схвалені
              підписники, нові підписки — за вашим схваленням.
@@ -11121,7 +11199,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               f'<button type="submit" class="btn btn-secondary">{self._p('Відхилити')}</button>'
               f'</form></p>' for r in follow_requests)}
         </section>
-        <section class="card">
+        <section class="card" id="push">
           <h2>{icon('bell')} {self._p('Push-сповіщення')}</h2>
           <p class="muted">Сповіщення браузера про лайки, коментарі та
              повідомлення. Вмикається лише за вашою згодою, вимикається
@@ -11130,7 +11208,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             Увімкнути push</button>
           <p class="muted" id="push-status" role="status"></p>
         </section>
-        <section class="card">
+        <section class="card" id="close-friends">
           <h2>{icon('heart')} {self._p('Близькі друзі')}</h2>
           <p class="muted">Дописи й історії «лише для близьких» бачить тільки
              це коло. Додавайте людей, яким довіряєте.</p>
@@ -11152,8 +11230,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               for f in following_people
               if f["username"] not in {c["username"] for c in close_friends})}
         </section>
-        <section class="card">
-          <h2>{self._p('Активні сесії')}</h2>
+        <section class="card" id="sessions">
+          <h2>{icon('monitor')} {self._p('Активні сесії')}</h2>
           <p class="muted">Сесія без активності понад {SESSION_IDLE_DAYS} днів
              завершується автоматично.</p>
           <ul>{session_items}</ul>
@@ -11163,8 +11241,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               Вийти на інших пристроях</button>
           </form>
         </section>
-        <section class="card">
-          <h2>{self._p('Ваші дані')}</h2>
+        <section class="card" id="data">
+          <h2>{icon('doc')} {self._p('Ваші дані')}</h2>
           <p class="muted">Завантажте копію своїх даних у форматі JSON:
              профіль, дописи, коментарі, повідомлення, колекцію та активність.</p>
           <form method="post" action="/settings/export" class="form">
@@ -11178,8 +11256,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               Завантажити мої дані</button>
           </form>
         </section>
-        <section class="card danger-zone">
-          <h2>{self._p('Видалення акаунта')}</h2>
+        <section class="card danger-zone" id="delete">
+          <h2>{icon('trash')} {self._p('Видалення акаунта')}</h2>
           <p class="muted">Це незворотно: профіль, дописи, фото, повідомлення
              та колекція будуть видалені. Спочатку варто завантажити копію даних.</p>
           <form method="post" action="/settings/delete-account" class="form"
@@ -11196,8 +11274,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-danger">{self._p('Видалити акаунт назавжди')}</button>
           </form>
         </section>
-        <section class="card">
-          <h2>{self._p('Сповіщення')}</h2>
+        <section class="card" id="notifications">
+          <h2>{icon('bell')} {self._p('Сповіщення')}</h2>
           <p class="muted">Ви самі вирішуєте, про що ми сповіщаємо. Жодних
              нав'язливих пушів заради залученості.</p>
           <form method="post" action="/settings" class="form">
@@ -11228,8 +11306,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
           </form>
         </section>
-        <section class="card">
-          <h2>{self._p('Ваша стрічка — під вашим контролем')}</h2>
+        <section class="card" id="interests">
+          <h2>{icon('home')} {self._p('Ваша стрічка — під вашим контролем')}</h2>
           <p class="muted">Режим «Для вас» можна будь-коли замінити на
              «Найновіші» або «За підписками» вкладками над стрічкою.
              Авторів, яких ви попросили показувати менше: {less_count}.</p>
@@ -18263,7 +18341,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                   "bottoms": "hanger", "shoes": "shoe",
                                   "accessory": "glasses"}.get(field, "sparkles")
                     cards.append(f"""
-                    <div class="item-card rarity-border-{rarity}">
+                    <div class="item-card rarity-border-{rarity}" data-piece="{esc(value)}" data-slot="{esc(field)}">
                       <div class="item-stage stage-v{sum((field + value).encode()) % 4}" aria-hidden="true">
                         {icon(field_icon, "icon item-icon")}
                         <span class="rarity-tag rarity-{rarity}">{esc(RARITY_LABELS[rarity])}</span>
@@ -19009,7 +19087,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           </form>
         </section>"""
         content = f"""
-        <div class="screen-head"><h1>Live</h1>
+        <div class="screen-head"><h1>{"Ефіри" if self._language(viewer) == "uk" else "Live"}</h1>
           <span class="balance-pill">{icon("sparkles", "icon")}{len(lives)} {self._p('в ефірі')}</span></div>
         {f'<nav class="live-rings" aria-label="Live">{ring_row}</nav>' if ring_row else ''}
         <section class="discover-grid live-grid">{items}</section>
@@ -21188,24 +21266,36 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " FROM coin_transactions WHERE user_id = ?"
                 " ORDER BY id DESC LIMIT 100", (viewer["id"],)).fetchall()
         consistent = balance == ledger_sum
+        uk = self._language(viewer) == "uk"
+        reasons = {"post": "Допис", "comment": "Коментар", "mission": "Місія",
+                   "season": "Сезон", "shop": "Покупка", "gift": "Подарунок",
+                   "like": "Вподобання"} if uk else {}
         items = "".join(
             f"<tr><td>{esc(format_datetime(r['created_at']))}</td>"
-            f"<td>{esc(r['reason'])}</td>"
+            f"<td>{esc(reasons.get(r['reason'], r['reason']))}</td>"
             f"<td>{'+' if r['amount'] > 0 else ''}{r['amount']} {icon("coin", "icon coin-inline")}</td></tr>"
             for r in rows)
         content = f"""
-        <h1>{icon('wallet')} {self._p('Гаманець')}</h1>
+        <h1>{self._p('Гаманець')}</h1>
         <section class="card">
-          <p>Баланс: <strong>{icon("coin", "icon coin-inline")} {balance}</strong> зароблених монет.
-             Ledger-звірка: {icon("check") + ' баланс дорівнює сумі записів' if consistent else icon("warn") + ' розбіжність, зверніться до підтримки'}.</p>
-          <p class="muted">Монети заробляються активністю і не є грошима:
-             їх не можна купити чи вивести в тестовому режимі.
-             Жодного продажу випадковості.</p>
-          <table><thead><tr><th>Коли</th><th>Причина</th><th>Сума</th></tr>
-          </thead><tbody>
-          {items or '<tr><td colspan="3">Операцій ще немає.</td></tr>'}
-          </tbody></table>
-        </section>"""
+          <span class="muted">{"Баланс монет" if uk else "Coin balance"}</span>
+          <p class="wallet-total">{icon("coin")} {balance}</p>
+          <p class="muted">{"Тестові монети нараховуються за активність. Купити їх або вивести як гроші не можна." if uk else "Earn test coins through activity. They cannot be bought or redeemed for money."}</p>
+          <details class="wallet-check"{"" if consistent else " open"}>
+            <summary>{"Перевірка балансу" if uk else "Balance check"}</summary>
+            <p class="{"" if consistent else "wallet-warning"}">
+              {"Ledger-звірка" if uk else "Ledger"} ·
+              {icon("check") if consistent else icon("warn")}
+              {("баланс дорівнює сумі записів" if uk else "Balance matches the ledger") if consistent else
+               ("Є розбіжність. Зверніться до підтримки." if uk else "Balance mismatch. Contact support.")}
+            </p>
+          </details>
+        </section>
+        <h2>{"Історія операцій" if uk else "History"}</h2>
+        <table class="wallet-history">
+          <thead><tr><th>{"Дата" if uk else "Date"}</th><th>{"Подія" if uk else "Activity"}</th><th>{"Сума" if uk else "Amount"}</th></tr></thead>
+          <tbody>{items or '<tr><td colspan="3">Операцій ще немає.</td></tr>'}</tbody>
+        </table>"""
         self._send_html(self._page("Гаманець", content, viewer))
 
     def page_owner_finance(self) -> None:
@@ -21470,14 +21560,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                         for p in posts)
         if not cards:
             cards = ('<section class="card empty"><p>Поки нічого не збережено. '
-                     'Тисніть закладку під дописами, щоб повернутися до них пізніше.'
-                     '</p></section>')
+                     'Натисніть закладку під дописом, щоб повернутися до нього пізніше.'
+                     f'</p><a class="btn btn-secondary" href="/">{self._tr("feed", viewer)}</a></section>')
         pager = '<nav class="pager" aria-label="Сторінки">'
         if page > 1:
             pager += f'<a class="btn btn-secondary" href="/saved?page={page - 1}">← Новіші</a>'
         if has_next:
             pager += f'<a class="btn btn-secondary" data-infinite-next href="/saved?page={page + 1}">Старіші →</a>'
         pager += "</nav>"
+        if page <= 1 and not has_next:
+            pager = ""
         content = f"<h1>{self._p('Збережене')} {icon('bookmark')}</h1>{cards}{pager}"
         self._send_html(self._page("Збережене", content, viewer))
 
@@ -23810,7 +23902,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         cat_icons = {"items": "shirt", "rooms": "home",
                      "pets": "paw", "cars": "car"}
         edition_cards = "".join(
-            f'<div class="item-card market-card"><div class="item-stage market-stage stage-v{sum(e["title"].encode()) % 4}" aria-hidden="true">'
+            f'<div class="item-card market-card" data-piece="{esc(e["value"])}"><div class="item-stage market-stage stage-v{sum(e["title"].encode()) % 4}" aria-hidden="true">'
             f'{icon(cat_icons.get(market_category(e["field"]), "sparkles"), "icon item-icon")}'
             f'<span class="rarity-tag rarity-{ITEM_RARITY.get(e["field"], {}).get(e["value"], "common")}">{esc(RARITY_LABELS.get(ITEM_RARITY.get(e["field"], {}).get(e["value"], "common"), ""))}</span></div>'
             f'<strong>{esc(e["title"])}</strong>'
@@ -23851,7 +23943,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                if viewer is not None else "")
             + "</div>" for e in editions)
         listing_cards = "".join(
-            f'<div class="item-card market-card"><div class="item-stage market-stage stage-v{sum(l["title"].encode()) % 4}" aria-hidden="true">'
+            f'<div class="item-card market-card" data-piece="{esc(l["value"])}"><div class="item-stage market-stage stage-v{sum(l["title"].encode()) % 4}" aria-hidden="true">'
             f'{icon(cat_icons.get(market_category(l["field"]), "hanger"), "icon item-icon")}'
             f'<span class="rarity-tag rarity-{ITEM_RARITY.get(l["field"], {}).get(l["value"], "common")}">{esc(RARITY_LABELS.get(ITEM_RARITY.get(l["field"], {}).get(l["value"], "common"), ""))}</span></div>'
             f'<strong>{esc(l["title"])}</strong>'

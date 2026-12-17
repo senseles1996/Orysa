@@ -1,0 +1,136 @@
+/* A common, quiet surface for workspaces. Keep full-bleed media independent. */
+:root[data-theme="dark"] {
+  --bg:#0d0d13; --surface:#191921; --surface-2:#24242f; --surface-solid:#17171f;
+  --text:#faf9fd; --muted:#b0adbd; --link:#c7aaff; --focus:#c4a1ff;
+  --border:#ffffff17; --accent:#9866ef; --accent-strong:#7240d6;
+}
+:root[data-theme="light"] {
+  --bg:#faf9fc; --surface:#fff; --surface-solid:#fff; --surface-2:#eeedf5;
+  --text:#18171e; --muted:#616070; --link:#6136bb; --focus:#6742bd;
+}
+@media screen {
+  body:has(> .bottom-nav > a[href^="/profile/"]):not(.watch-page,.world-profile,.broadcast,.direct-chat,.group-chat) {
+    background:var(--bg);
+  }
+  body > header.topbar:has(.section-back) {gap:0; justify-content:flex-start}
+  .topbar:has(.section-back) .nav {margin-inline-start:auto}
+  header.topbar .section-back {
+    display:inline-grid; place-items:center; min-width:44px; min-height:44px; margin-inline: -10px 2px;
+    border-radius:50%; color:var(--text);
+  }
+  .section-back svg {width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round}
+  [dir=rtl] .section-back svg {transform:scaleX(-1)}
+  body:not(.watch-page,.world-profile) header.topbar,
+  body:not(.watch-page,.world-profile) nav.bottom-nav {box-shadow:none; background: color-mix(in srgb, var(--bg) 95%, transparent)}
+  body:not(.watch-page,.world-profile) header.topbar {border-bottom:1px solid var(--border)}
+  body:not(.watch-page) nav.bottom-nav {border-top:1px solid var(--border)}
+  body:not(.watch-page) nav.bottom-nav a,
+  body:not(.watch-page) nav.bottom-nav a[aria-current] {
+    min-height:46px; border:0; background:none; box-shadow:none; position:relative;
+    font-weight:550; transform:none; border-radius:10px;
+  }
+  body:not(.watch-page,.world-profile) nav.bottom-nav a:not([aria-current]) {color: var(--muted)}
+  body:not(.watch-page) nav.bottom-nav a[aria-current] {color:var(--link); font-weight:700}
+  body:not(.watch-page) nav.bottom-nav a[aria-current]::before {
+    content:""; position:absolute; inset:0 calc(50% - 13px) auto; height:2px;
+    background: currentColor; border-radius:2px; pointer-events:none;
+  }
+  body:not(.watch-page) nav.bottom-nav a .bn-icon svg {width:23px;height:23px;opacity:1;stroke-width:1.8}
+  body:not(.watch-page) nav.bottom-nav a[aria-current] svg {stroke-width:2.1}
+  body:not(.watch-page) nav.bottom-nav a .bn-icon .badge {
+    background:#7441d4; color:#fff; padding:1px 4px; font-size:10px; border-radius:12px;
+    line-height:14px; min-width:16px; font-weight:650;
+  }
+  main.container.clear-detail > h1, main.container.clear-detail > .screen-head h1 {
+    font-size:clamp(1.5rem, 6vw, 1.75rem); line-height:1.24; font-weight:730;
+    letter-spacing:-.035em; margin-block:8px 16px; overflow-wrap:anywhere;
+  }
+  main.clear-detail > .card:not(.post,.look-card), main.clear-detail > section.people-list {
+    box-shadow:none; border-color:var(--border); border-radius:16px;
+  }
+  main.clear-detail .btn {box-shadow:none}
+  main.clear-detail .btn-primary, main.clear-detail button.btn-primary[type="submit"] {
+    background:#7140d5; color:white; border:1px solid transparent; text-shadow:none;
+  }
+  main.clear-detail :is(input,textarea,select,button,a):focus-visible {outline:2px solid var(--focus); outline-offset:2px}
+  main.clear-detail input:not([type]), main.clear-detail .search-form input[type=search] {
+    font:inherit; font-size:16px; color:var(--text); background:var(--surface-2);
+    border:1px solid var(--border); padding:10px 13px; min-height:44px; border-radius:13px; max-width:100%; min-width:0;
+  }
+  main.clear-detail .search-form[action="/groups"] {
+    display:grid; grid-template-columns:minmax(0,1fr) 46px; gap:4px 8px; align-items:center;
+    margin:0 0 8px;
+  }
+  main.clear-detail .search-form[action="/groups"] input[type=search] {width:100%; min-height:46px}
+  .search-form[action="/groups"] > button {width:46px; min-height:46px; padding:0; border-radius:15px}
+  .search-form .group-filters {grid-column:1/-1; width:100%; margin:0}
+  .group-filters > summary, .create-community > summary {
+    display:flex; gap:9px; align-items:center; color:var(--link); font-weight:600;
+    cursor:pointer; min-height:46px; list-style:none;
+  }
+  :is(.group-filters,.create-community) summary::-webkit-details-marker {display:none}
+  .group-filters summary::after, .create-community summary::after {
+    content:""; margin-inline-end: 5px; width:7px; height:7px; border:solid currentColor;
+    border-width:0 1.6px 1.6px 0; transform:rotate(45deg);
+  }
+  .create-community summary::after {margin-inline-start:auto}
+  :is(.group-filters,.create-community)[open] > summary::after {transform:rotate(225deg)}
+  .group-filters > div {display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:16px}
+  .group-filters > div label {display:grid;gap:4px;min-width:0}
+  .group-filters input {max-width:100%;min-width:0}
+  main > details.create-community {padding:6px 2px; scroll-margin-top:80px; margin:14px 0}
+  main > details.create-community form {margin-top:14px}
+  main.clear-detail .activity-list {background:none; border:0; padding:0}
+  .clear-detail .activity-filters {
+    display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); margin-bottom:10px;
+  }
+  .activity-filters button {
+    min-height:46px; padding:0 9px; background:none; color:var(--muted); font-size: .92rem; font-weight:600;
+    border:0; border-bottom:2px solid transparent; border-radius:0; cursor:pointer; font-family:inherit;
+  }
+  .activity-filters button[aria-pressed=true]{color:var(--text);border-bottom-color:var(--link)}
+  main.clear-detail .activity-list a[hidden] {display:none}
+  main.clear-detail .live-grid .empty-state, main.clear-detail > .card.empty {
+    width:100%; grid-column:1/-1; min-height:0; border:0; background:none;
+    display:flex; flex-direction:column; justify-content:center; align-items:center;
+    text-align:center; padding:clamp(36px, 10vh, 92px) 18px 28px; color:var(--muted); gap:12px;
+  }
+  main.clear-detail .empty-state .empty-ring {background:var(--surface-2);box-shadow:none;animation:none}
+  .clear-detail .empty-state .empty-ring::before {display:none}
+  main.clear-detail .empty-state .empty-ring svg {color:var(--link); height:26px; width:26px}
+  main.clear-detail .empty p {max-width:32ch; margin:0; line-height:1.55}
+  main.clear-detail .pager:not(:has(a,button)) {display:none}
+  main.clear-detail .live-directory-head .balance-pill {background:none; border:0; padding:0; color:var(--muted); font-size:.82rem}
+  .clear-detail .live-directory-head .balance-pill svg {display:none}
+  .clear-detail .live-directory-head h1 {margin:0}
+  .clear-detail .live-directory-head {gap:10px; flex-wrap:wrap}
+  .clear-detail .live-directory-head .live-open {margin-inline-start:auto}
+  .clear-detail .wallet-total {display:flex; gap:8px; align-items:center; margin: 0; font-size:2.2rem; font-weight:740}
+  .clear-detail .wallet-total svg {height:28px; width:28px; color:var(--link)}
+  .clear-detail .wallet-history {width:100%;border-collapse:collapse;font-size:.89rem; table-layout:fixed}
+  .clear-detail .wallet-history :is(td,th) {padding:11px 3px; overflow-wrap:anywhere; text-align:start}
+  .clear-detail .wallet-history :is(td,th):first-child {width:40%}
+  .clear-detail .wallet-history :is(td,th):last-child {width:23%;text-align:end}
+  .clear-detail .wallet-history tr {border-bottom:1px solid var(--border)}
+  .clear-detail .wallet-check {margin:8px 0;color:var(--muted);font-size:.88rem}
+  .clear-detail .wallet-check summary {cursor:pointer; min-height:44px; display:flex; gap:6px; align-items:center}
+  .clear-detail .wallet-check summary::after {content:"＋"}
+  .clear-detail .wallet-check[open] summary::after {content:"−"}
+  .clear-detail .wallet-warning {color:var(--danger)}
+}
+@media (max-width:760px) {
+  body:not(.watch-page) nav.bottom-nav > a > span:last-child {line-height:1.25}
+  body:has(nav[data-guest]):not(.watch-page,.world-profile) header.topbar .nav a[href="/login"] {display:none}
+}
+@media (forced-colors:active) {
+  body:not(.watch-page) nav.bottom-nav a[aria-current] {outline:2px solid Highlight}
+  .activity-filters button[aria-pressed=true] {border-bottom-color:Highlight}
+}
+
+/* The invitation is the first action after signup. The tour is still optional. */
+main.welcome-invite { max-width: 30rem; padding-top: clamp(24px, 8vh, 72px); }
+.welcome-invite h1 { font-size: clamp(1.5rem, 6vw, 2rem); margin: 0 0 24px; }
+.welcome-invite .friend-actions { display: grid; gap: 10px; }
+.welcome-invite .friend-actions .btn { width: 100%; margin: 0; min-height: 48px; }
+.welcome-invite .friend-actions small { margin: 4px 0 12px; font-size: .925rem; line-height: 1.45; }
+.welcome-invite .invite-tour { display: flex; align-items: center; min-height: 48px; border-top: 1px solid var(--border); }
