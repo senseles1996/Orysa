@@ -108,10 +108,27 @@
       btn.disabled = busy || !reachable;
     });
   }
+  // The server may already be ringing the other phone while permission
+  // is pending. Keep only the cancelled call ID for this page's next resume.
+  var cancelledCall = null;
+  function cancelOfflineCapture() {
+    cancelledCall = callId;
+    endCall(false);
+    say(uk ? "Виклик скасовано через втрату мережі." : "Call cancelled after losing connection.");
+  }
   function syncNetwork(event) {
     var next = event.type === "orysa:reachable" || navigator.onLine;
     if (next === reachable) return;
     reachable = next;
+    if (!reachable && busy && callId && !ringing && !stream) {
+      cancelOfflineCapture();
+      return;
+    }
+    if (reachable && cancelledCall) {
+      var id = cancelledCall;
+      cancelledCall = null;
+      api("/calls/" + id + "/end", {}).catch(function () {});
+    }
     updateChoices();
   }
   function setBusy(value) {
@@ -638,6 +655,7 @@
   }
 
   function begin(isCaller, turn) {
+    if (!reachable) return cancelOfflineCapture();
     caller = isCaller;
     var mine = generation;
     if (hangup) {

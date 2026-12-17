@@ -273,6 +273,29 @@ def check(port, expect_turn=False, *, relay=False):
         caller.evaluate("window.grantLater()")
         assert caller.evaluate("localMedia.getTracks().every(t => t.readyState === 'ended')")
         expect(caller.locator("#call-hangup")).to_be_hidden()
+        # A network handoff while the permission dialog is still open must
+        # close only this call, even if the microphone is granted after resume.
+        caller.evaluate("window.grantLater = null")
+        with caller.expect_response(lambda r: r.url == base + "/calls" and r.ok) as created:
+            caller.locator('[data-call-mode="audio"]').click()
+        pending_url = base + "/calls/" + str(created.value.json()["id"])
+        caller.wait_for_function("!!window.grantLater")
+        ends = []
+        caller.on("request", lambda r: ends.append(r.url)
+                  if r.url == pending_url + "/end" else None)
+        caller.context.set_offline(True)
+        expect(caller.locator("#call-hangup")).to_be_hidden()
+        expect(caller.locator("#call-status")).to_contain_text("скасовано")
+        assert not ends
+        with caller.expect_response(lambda r: r.url == pending_url + "/end" and r.ok):
+            caller.context.set_offline(False)
+        caller.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
+        caller.evaluate("window.grantLater()")
+        caller.wait_for_function("localMedia.getTracks().every(t => t.readyState === 'ended')")
+        expect(caller.locator('[data-call-mode="audio"]')).to_be_enabled()
+        assert ends == [pending_url + "/end"]
+        assert json.loads(bob.request("GET", pending_url[len(base):])[2])["status"] == "ended"
+
         # A second tab must not end a call accepted on another device.
         def ring():
             status, _, body = bob.post_json("/calls", {"to":"alice_test", "mode":"audio"})
