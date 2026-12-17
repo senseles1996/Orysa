@@ -152,6 +152,38 @@ class QaRegressionTest(unittest.TestCase):
         _, _, feed = bob.request("GET", "/")
         self.assertNotIn("secret-original", feed)
 
+    def test_embedded_video_respects_current_access(self):
+        author, name = self.register("creator")
+        sharer, handle = self.register("sharer")
+        follower, _ = self.register("follower")
+        other, _ = self.register("other")
+        guest = Client(self.port)
+        self.assertEqual(follower.post_json(f"/users/{name}/follow", {})[0], 200)
+        _, _, body = author.post_json("/posts", {"body": "original-caption"})
+        original = json.loads(body)["id"]
+        filename = "7" * 32 + ".mp4"
+        self.sql("UPDATE posts SET media_kind='video', image_name=?, edit_graph=? WHERE id=?",
+                 (filename, json.dumps({"text_overlay": "original-overlay"}), original))
+        status, _, body = sharer.post_json("/posts", {"body": "shared-post", "repost_of": original})
+        self.assertEqual(status, 201)
+        paths = (f"/profile/{handle}", "/search?q=shared-post")
+
+        def check(client, allowed):
+            for path in paths:
+                status, _, html = client.request("GET", path)
+                self.assertEqual(status, 200, path)
+                self.assertIn("shared-post", html)
+                for token in ("original-caption", "original-overlay", filename):
+                    self.assertEqual(token in html, allowed, (path, token))
+
+        check(guest, True)
+        self.sql("UPDATE users SET is_private=1 WHERE username=?", (name,))
+        check(guest, False)
+        check(other, False)
+        check(follower, True)
+        self.sql("UPDATE posts SET held=1 WHERE id=?", (original,))
+        check(follower, False)
+
     def test_search_hides_blocked_commenter(self):
         alice, _ = self.register("alice")
         bob, bob_name = self.register("bob")

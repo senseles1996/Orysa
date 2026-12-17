@@ -6056,8 +6056,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                    op.media_height AS orig_media_height,
                    ou.username AS orig_username,
                    ou.display_name AS orig_display_name,
-                   op.author_id AS orig_author_id,
-                   dp.author_id AS duet_author_id,
                    dp.image_name AS duet_image_name,
                    dp.image_alt AS duet_image_alt,
                    du.username AS duet_username,
@@ -6308,25 +6306,35 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _hide_blocked_embeds(self, conn: sqlite3.Connection,
                              posts: list, viewer_id: int | None) -> list:
-        """Репост/дуєт не показує вміст автора, з яким у глядача блок."""
-        if not viewer_id or not posts:
+        """Перевірити всі оригінали ще раз перед показом, одним запитом."""
+        ids = {p[field] for p in posts for field in ("repost_of_id", "duet_of_id")
+               if p[field] is not None}
+        if not ids:
             return posts
-        blocked = {row[0] for row in conn.execute(
-            "SELECT blocked_id FROM blocks WHERE blocker_id = ?"
-            " UNION SELECT blocker_id FROM blocks WHERE blocked_id = ?",
-            (viewer_id, viewer_id))}
-        if not blocked:
+        if viewer_id:
+            originals = self._visible_posts(conn, viewer_id, ids)
+        else:
+            marks = ",".join("?" for _ in ids)
+            originals = conn.execute(
+                f"""SELECT p.id, p.status, p.held, p.audience, p.group_id
+                    FROM posts p JOIN users u ON u.id = p.author_id
+                    WHERE p.id IN ({marks}) AND u.is_private = 0
+                      AND u.age_band = '18+'""", tuple(ids))
+        visible = {row["id"] for row in originals
+                   if row["status"] == "published" and not row["held"]
+                   and row["audience"] == "public" and row["group_id"] is None}
+        if visible == ids:
             return posts
         result = []
         for post in posts:
             post = dict(post)
-            if post.get("orig_author_id") in blocked:
+            if post["repost_of_id"] and post["repost_of_id"] not in visible:
                 for key in ("orig_body", "orig_image_name", "orig_image_alt",
                             "orig_media_width", "orig_media_height", "orig_media_kind",
                             "orig_edit_graph", "orig_captions", "orig_captions_en",
                             "orig_username", "orig_display_name"):
                     post[key] = None
-            if post.get("duet_author_id") in blocked:
+            if post["duet_of_id"] and post["duet_of_id"] not in visible:
                 for key in ("duet_image_name", "duet_image_alt",
                             "duet_username", "duet_display_name"):
                     post[key] = None
@@ -8088,8 +8096,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                    op.media_height AS orig_media_height,
                    ou.username AS orig_username,
                    ou.display_name AS orig_display_name,
-                   op.author_id AS orig_author_id,
-                   dp.author_id AS duet_author_id,
                    dp.image_name AS duet_image_name,
                    dp.image_alt AS duet_image_alt,
                    du.username AS duet_username,
@@ -20587,11 +20593,18 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _post_visible(self, conn, viewer_id: int, post_id: int):
         """Допис, видимий глядачу, або None (QA P0: дії за id не
         розкривають чернетки/close-friends/приватних/неповнолітніх)."""
+        rows = self._visible_posts(conn, viewer_id, (post_id,))
+        return rows[0] if rows else None
+
+    @staticmethod
+    def _visible_posts(conn, viewer_id: int, post_ids):
+        """Спільні правила доступу для дій над дописом та вкладених оригіналів."""
+        marks = ",".join("?" for _ in post_ids)
         return conn.execute(
-            """SELECT p.id, p.author_id, p.status, p.audience, p.held, p.group_id
+            f"""SELECT p.id, p.author_id, p.status, p.audience, p.held, p.group_id
                FROM posts p JOIN users u ON u.id = p.author_id
                JOIN users v ON v.id = ?
-               WHERE p.id = ?
+               WHERE p.id IN ({marks})
                  AND (p.author_id = ? OR (
                    p.status = 'published' AND p.held = 0
                    AND (p.audience = 'public' OR EXISTS(
@@ -20618,9 +20631,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                      (b.blocker_id = ? AND b.blocked_id = p.author_id)
                      OR (b.blocker_id = p.author_id
                          AND b.blocked_id = ?))))""",
-            (viewer_id, post_id, viewer_id, viewer_id, viewer_id,
+            (viewer_id, *post_ids, viewer_id, viewer_id, viewer_id,
              viewer_id, viewer_id, viewer_id, viewer_id,
-             viewer_id)).fetchone()
+             viewer_id)).fetchall()
 
     def action_toggle_reaction(self, post_id: int) -> None:
         ctx = self._authed_write()
