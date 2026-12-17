@@ -785,6 +785,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   canvas.addEventListener('pointerleave', () => { gazePointerAt = -1e9; }, sig);
   bindTurn(canvas, lifecycle.signal, () => {
     dragging = true;
+    canvas.dispatchEvent(new Event('avatarfreeturn'));
     spinMs = 0; targetY = group.rotation.y;
     introStart = performance.now() - 1000;
   }, delta => { targetY += delta; }, () => { dragging = false; });
@@ -793,6 +794,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     if (spinMs || performance.now() - introStart < 900) targetY = group.rotation.y;
+    canvas.dispatchEvent(new Event('avatarfreeturn'));
     targetY += e.key === 'ArrowLeft' ? -0.35 : 0.35;
     spinMs = 0;
     introStart = performance.now() - 1000;
@@ -1138,6 +1140,19 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   canvas.dataset.bbox = [bbox.min, bbox.max].map(v =>
     [v.x, v.y, v.z].map(n => n.toFixed(2)).join(',')).join(' / ');
   canvas.dataset.avatar3dReady = '1';
+  // Move to the nearest equivalent angle after any number of free turns.
+  // This only changes the viewport, never the saved appearance or zoom.
+  function setViewAngle(degrees) {
+    if (!Number.isFinite(degrees) || stopped || posterMode) return;
+    spinMs = 0;
+    keyTurnAt = performance.now();
+    introStart = keyTurnAt - 1000;
+    const turn = 2 * Math.PI;
+    const angle = THREE.MathUtils.degToRad(degrees % 360);
+    targetY = angle + Math.round((group.rotation.y - angle) / turn) * turn;
+    if (reduced) group.rotation.y = targetY;
+    renderer.shadowMap.needsUpdate = true;
+  }
   function resetView() {
     spinMs = 0;
     introStart = performance.now() - 1000;
@@ -1150,7 +1165,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     await setConfig({top:useFit ? 'jacket' : originalTop}, useFit);
     canvas.dataset.jacketFit = current.top === fittedTop ? 'skinned' : 'original';
   }
-  return { scene, camera, renderer, group, setConfig, spin, syncHeadwear, setZoom, resetView,
+  return { scene, camera, renderer, group, setConfig, spin, syncHeadwear, setZoom, setViewAngle, resetView,
            compareJacket,
            stop: () => { if (stopped) return; stopped = true; ++swapToken;
                          lifecycle.abort(); io.disconnect(); if (ro) ro.disconnect();
