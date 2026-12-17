@@ -2036,6 +2036,13 @@ CREATE TABLE IF NOT EXISTS live_bans (
     created_at TEXT NOT NULL,
     PRIMARY KEY (host_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS live_guests (
+    live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('invited', 'accepted')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (live_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS live_chat (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
@@ -4441,6 +4448,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/live/(\d+)/chat", path)
             if m:
                 return self.action_live_chat(int(m.group(1)))
+            m = re.fullmatch(r"/live/(\d+)/guest", path)
+            if m:
+                return self.action_live_guest(int(m.group(1)))
             m = re.fullmatch(r"/live/(\d+)/moderate", path)
             if m:
                 return self.action_live_moderate(int(m.group(1)))
@@ -19160,7 +19170,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         def ban_button(m) -> str:
             if not is_host_view or m["user_id"] == host["id"]:
                 return ""
-            return (f' <button type="button" class="live-ban" '
+            return (f' <button type="button" class="live-invite" '
+                    f'data-user="{esc(m["username"])}" '
+                    f'aria-label="Запросити {esc(m["display_name"])} в ефір" '
+                    f'title="Запросити в ефір">+</button>'
+                    f' <button type="button" class="live-ban" '
                     f'data-user="{esc(m["username"])}" '
                     f'aria-label="Видалити {esc(m["display_name"])} з ефіру" '
                     f'title="Видалити з ефіру">×</button>')
@@ -19169,6 +19183,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'{linkify_hashtags(m["body"])}{ban_button(m)}</div>'
             for m in chat) or (
             '<p class="muted">Чат поки тихий — привітайтеся!</p>')
+        guest_box = ""
+        if viewer is not None and viewer["id"] != host["id"]:
+            with connect(self.db_path) as conn3:
+                grow = conn3.execute(
+                    "SELECT status FROM live_guests WHERE live_id = ?"
+                    " AND user_id = ?", (live["id"], viewer["id"])).fetchone()
+            if grow is not None:
+                guest_box = (f'<div class="live-guest-box" hidden '
+                             f'data-state="{esc(grow["status"])}"></div>')
         report_live = ""
         if viewer is not None and viewer["id"] != host["id"]:
             report_live = self._report_form(
@@ -19198,6 +19221,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <h2>{self._p('Чат ефіру')}</h2>
           <div class="live-chat" aria-live="polite">{chat_items}</div>
           {chat_form}
+            {guest_box}
             {report_live}
         </section>"""
         self._send_html(self._page(live["title"] or "Ефір", content, viewer))
@@ -19333,6 +19357,64 @@ class SocialHandler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, OSError):
             return False
 
+    MAX_LIVE_GUESTS = 3
+
+    def _live_guest_problem(self, conn, live, user_id: int):
+        """Чому цього користувача не можна запросити гостем (або None)."""
+        guest = conn.execute(
+            "SELECT age_band, is_ai FROM users WHERE id = ?",
+            (user_id,)).fetchone()
+        host = conn.execute("SELECT age_band FROM users WHERE id = ?",
+                            (live["host_id"],)).fetchone()
+        if guest is None or guest["is_ai"]:
+            return ("Некоректна дія.", HTTPStatus.BAD_REQUEST)
+        if guest["age_band"] != "18+" or host["age_band"] != "18+":
+            return ("Гостями ефіру можуть бути лише дорослі.",
+                    HTTPStatus.FORBIDDEN)
+        if self._block_between(conn, user_id, live["host_id"]) \
+                or self._live_banned(conn, live["host_id"], user_id):
+            return ("Цього користувача не можна запросити.",
+                    HTTPStatus.FORBIDDEN)
+        taken = conn.execute(
+            "SELECT COUNT(*) FROM live_guests WHERE live_id = ?",
+            (live["id"],)).fetchone()[0]
+        if taken >= self.MAX_LIVE_GUESTS:
+            return ("Гостей уже забагато.", HTTPStatus.CONFLICT)
+        return None
+
+    def action_live_guest(self, live_id: int) -> None:
+        """Відповідь запрошеного: accept, decline або leave (гість іде сам)."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        action = str(data.get("action") or "")
+        row = conn.execute(
+            "SELECT g.status FROM live_guests g JOIN live_sessions l"
+            " ON l.id = g.live_id WHERE g.live_id = ? AND g.user_id = ?"
+            " AND l.ended_at IS NULL", (live_id, user["id"])).fetchone()
+        if action not in ("accept", "decline", "leave") or row is None \
+                or (action == "accept" and row["status"] != "invited"):
+            conn.close()
+            return self._error("Запрошення недійсне.", HTTPStatus.NOT_FOUND)
+        with conn:
+            if action == "accept":
+                conn.execute(
+                    "UPDATE live_guests SET status = 'accepted'"
+                    " WHERE live_id = ? AND user_id = ?",
+                    (live_id, user["id"]))
+            else:
+                conn.execute(
+                    "DELETE FROM live_guests WHERE live_id = ? AND user_id = ?",
+                    (live_id, user["id"]))
+        conn.close()
+        if action == "leave":
+            self._livekit_admin(
+                "RoomService", "RemoveParticipant",
+                {"room": f"orysa-live-{live_id}",
+                 "identity": user["username"]})
+        self._send_json({"ok": True, "action": action})
+
     def action_live_moderate(self, live_id: int) -> None:
         """Ведучий видаляє глядача з ефіру (kick) або банить (ban/unban).
 
@@ -19352,11 +19434,25 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Ефір недоступний.", HTTPStatus.NOT_FOUND)
         target = conn.execute("SELECT id, username FROM users WHERE username = ?",
                               (target_name,)).fetchone()
-        if action not in ("kick", "ban", "unban") or target is None \
-                or target["id"] == user["id"]:
+        if action not in ("kick", "ban", "unban", "invite", "remove_guest") \
+                or target is None or target["id"] == user["id"]:
             conn.close()
             return self._error("Некоректна дія.", HTTPStatus.BAD_REQUEST)
+        if action == "invite":
+            problem = self._live_guest_problem(conn, live, target["id"])
+            if problem:
+                conn.close()
+                return self._error(*problem)
         with conn:
+            if action == "invite":
+                conn.execute(
+                    "INSERT OR IGNORE INTO live_guests (live_id, user_id,"
+                    " status, created_at) VALUES (?, ?, 'invited', ?)",
+                    (live_id, target["id"], now_iso()))
+            elif action in ("remove_guest", "ban", "kick"):
+                conn.execute(
+                    "DELETE FROM live_guests WHERE live_id = ? AND user_id = ?",
+                    (live_id, target["id"]))
             if action == "ban":
                 conn.execute(
                     "INSERT OR IGNORE INTO live_bans (host_id, user_id,"
@@ -19368,7 +19464,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["id"], target["id"]))
         conn.close()
         removed = None
-        if action in ("kick", "ban"):
+        if action in ("kick", "ban", "remove_guest"):
             removed = self._livekit_admin(
                 "RoomService", "RemoveParticipant",
                 {"room": f"orysa-live-{live_id}",
@@ -19414,13 +19510,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn.close()
         if denied:
             return self._error(*denied)
+        with connect(self.db_path) as conn2:
+            is_guest = not is_host and conn2.execute(
+                "SELECT 1 FROM live_guests WHERE live_id = ? AND user_id = ?"
+                " AND status = 'accepted'", (live_id, user["id"])
+            ).fetchone() is not None
+        can_publish = is_host or is_guest
         sfu = self._livekit_token(
-            None, user, is_host, room_name=f"orysa-live-{live_id}",
+            None, user, can_publish, room_name=f"orysa-live-{live_id}",
             publish_data=False)
         if sfu is None:
             return self._error("Відеосервер не налаштований.",
                                HTTPStatus.NOT_FOUND)
-        sfu["publish"] = is_host
+        sfu["publish"] = can_publish
+        sfu["guest"] = is_guest
         self._send_json(sfu)
 
     def _mutual_followers(self, conn, a: int, b: int) -> bool:
