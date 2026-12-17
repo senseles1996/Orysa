@@ -16,6 +16,7 @@ import group_mesh
 from chat_flow import social_app
 from relay_peer import local_relay
 from turn_server import TurnHandler
+from deploy.turn_host import policy
 
 
 def run(protocol):
@@ -30,23 +31,13 @@ def run(protocol):
         config = root / "turn.conf"
         # The listener is local. Relay allocations can exchange media only
         # with other allocations on the same container's private address.
-        config.write_text(f"""listening-ip=127.0.0.1
-listening-port=3478
+        config.write_text(policy() + f"""listening-ip=127.0.0.1
 relay-ip={address}
-min-port=50000
-max-port=50100
 denied-peer-ip=0.0.0.0-255.255.255.255
 allowed-peer-ip={address}
 realm=orysa.test
-use-auth-secret
 static-auth-secret={secret}
-no-tls
-no-dtls
-no-cli
-no-multicast-peers
 {"no-udp" if protocol == "tcp" else "no-tcp"}
-no-tcp-relay
-no-software-attribute
 relay-threads=1
 pidfile={root / 'turn.pid'}
 userdb={root / 'turn.db'}
