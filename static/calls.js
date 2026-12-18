@@ -457,7 +457,22 @@
       if (pc === connection) makingRestart = false;
     }
   }
-  var lastRemoteOffer = null;
+  var lastRemoteOffer = null, retryAnswer = false;
+  async function answerOffer(connection, retry) {
+    try {
+      var answer = await connection.createAnswer();
+      if (connection !== pc) return;
+      await connection.setLocalDescription(answer);
+      if (connection === pc) signal("answer", connection.localDescription.toJSON());
+    } catch (error) {
+      if (connection !== pc) return;
+      if (!retry && error?.name === "OperationError" && connection.signalingState === "have-remote-offer") {
+        retryAnswer = true;
+      } else {
+        say(T.failed);
+      }
+    }
+  }
   function pollSignals() {
     // Повільна мережа не має складати паралельні полінги один на одного.
     if (pollInFlight || !pc) return;
@@ -472,6 +487,9 @@
       if (!r.ok) throw new Error(T.error);
       return r.json();
     }).then(async function (data) {
+      if (connection !== pc) return;
+      // Retry on the next successful poll, unless a newer offer supersedes it.
+      var pendingAnswer = retryAnswer && lastRemoteOffer;
       // Apply SDP in order, including candidates received before a new ufrag.
       for (var s of data.signals || []) {
         if (connection !== pc) return;
@@ -487,14 +505,10 @@
             restartAt = 0;
             await connection.setRemoteDescription(s.payload);
             if (connection !== pc) return;
+            lastRemoteOffer = s.payload.sdp;
+            retryAnswer = false;
             flushIce();
-            var answer = await connection.createAnswer();
-            if (connection !== pc) return;
-            await connection.setLocalDescription(answer);
-            if (connection === pc) {
-              lastRemoteOffer = s.payload.sdp;
-              signal("answer", connection.localDescription.toJSON());
-            }
+            await answerOffer(connection, false);
           } else if (s.kind === "answer" && connection.signalingState === "have-local-offer") {
             await connection.setRemoteDescription(s.payload);
             if (connection === pc) {
@@ -514,6 +528,10 @@
           if (connection === pc && s.kind === "offer") say(T.failed);
         }
       }
+      if (connection === pc && pendingAnswer && pendingAnswer === lastRemoteOffer) {
+        retryAnswer = false;
+        if (connection.signalingState === "have-remote-offer") await answerOffer(connection, true);
+      }
     }).catch(function () {})
       .finally(function () { if (mine === generation) pollInFlight = false; });
   }
@@ -524,6 +542,7 @@
   function endCall(notify) {
     window.orysaCallDescriptions?.stop(pc);
     lastRemoteOffer = null;
+    retryAnswer = false;
     clearTimeout(connectTimer); connectTimer = null;
     pollInFlight = false;
     restartAt = nextSignalCheck = 0;

@@ -145,6 +145,24 @@ def check(port, expect_turn=False, *, relay=False):
         expect(receiver.locator(".incoming-call a")).to_be_visible(timeout=3500)
         expect(receiver.locator(".bubble-row")).to_have_count(3)
         receiver.locator(".incoming-call a").click()
+        # Fail locally after accepting the remote SDP. A duplicate offer
+        # must not reapply the description or create another connection.
+        receiver.evaluate("""() => {
+          const proto = RTCPeerConnection.prototype;
+          const apply = proto.setRemoteDescription, answer = proto.createAnswer;
+          window.remoteOffers = window.answerAttempts = 0;
+          proto.setRemoteDescription = function (desc) {
+            if (desc.type === 'offer') window.remoteOffers++;
+            return apply.call(this, desc);
+          };
+          proto.createAnswer = function (...args) {
+            if (++window.answerAttempts === 1) {
+              window.answerMedia = localMedia;
+              return Promise.reject(new DOMException('Network changing', 'OperationError'));
+            }
+            return answer.apply(this, args);
+          };
+        }""")
         receiver.get_by_role("button", name="Прийняти").click()
         expect(receiver.locator(".incoming-call")).to_have_count(0)
         for page in (caller, receiver):
@@ -181,6 +199,9 @@ def check(port, expect_turn=False, *, relay=False):
                 assert_relay(page, 1, relay)
         assert caller.evaluate("""startAttempts === 2 && allPeers.length === 1 &&
             localMedia === startMedia && localMedia.active"""), "Expected retry on the same call"
+        assert receiver.evaluate("""remoteOffers === 1 && answerAttempts === 2 &&
+            allPeers.length === 1 && localMedia === answerMedia && localMedia.active"""), (
+            "Retry the answer once without applying duplicate offers or reopening the microphone")
         check_playback(receiver, 1, relay or os.getenv("ORYSA_REQUIRE_RTP") == "1")
         expect(caller.locator(".call-playback")).to_be_hidden()
         for sent in attempts.values():
