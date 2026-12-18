@@ -164,6 +164,25 @@ def check(port):
         expect(page.locator(".mine .bubble-quote")).to_have_text("Так")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert len(sent) == 6
+        # A delayed failure describes the previous send, not the next draft.
+        page.route(path, lambda r: r.fulfill(status=503, body="Busy"), times=1)
+        delay_confirmation()
+        send.click()
+        page.wait_for_function("() => !!window.deliver")
+        field.fill("Наступний текст")
+        page.evaluate("window.deliver()")
+        expect(status).to_contain_text("попереднього повідомлення")
+        expect(field).to_have_value("Наступний текст")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.context.set_offline(True)
+        expect(status).to_contain_text("попереднього повідомлення")
+        page.context.set_offline(False)
+        field.fill("Друга відповідь")
+        expect(status).to_have_text("Надсилання не підтверджено. Перевірте чат.")
+        field.press("Enter")
+        expect(confirm).to_be_visible()
+        confirm.locator(".btn-secondary").click()
+        assert len(sent) == 7
         assert not errors, errors
         browser.close()
 

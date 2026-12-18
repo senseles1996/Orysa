@@ -20,6 +20,7 @@ const T = (document.documentElement &&
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
   chatActions: "Дії з повідомленням", chatReply: "Відповісти", chatOriginal: "Перейти до повідомлення", chatTyping: "Друкує…", newMessages: "Нові повідомлення",
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте чат.",
+  chatPreviousUnconfirmed: "Доставку попереднього повідомлення не підтверджено. Перевірте чат.",
   chatRefresh: "Оновити повідомлення", chatRefreshFailed: "Не вдалося оновити чат. Спробуйте ще раз.",
   chatResend: "Повідомлення могло дійти. Надіслати ще раз?",
   baseItem: "Базова річ", filterLooks: "Категорії гардероба", allItems: "Усі",
@@ -86,6 +87,7 @@ const T = (document.documentElement &&
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
   chatActions: "Message actions", chatReply: "Reply", chatOriginal: "Go to original message", chatTyping: "Typing…", newMessages: "New messages",
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the chat.",
+  chatPreviousUnconfirmed: "Delivery of your previous message is unconfirmed. Check the chat.",
   chatRefresh: "Refresh messages", chatRefreshFailed: "Could not refresh chat. Try again.",
   chatResend: "This message may have arrived already. Send it again?",
   baseItem: "Base item", filterLooks: "Wardrobe categories", allItems: "All",
@@ -8022,7 +8024,8 @@ function setupChatSendButton(send) {
     delay = 4000;
     fastRetryUsed = false;
     reachable = navigator.onLine;
-    if (!reachable && status.textContent !== T.chatUnconfirmed) status.textContent = offline;
+    if (!reachable && status.textContent !== T.chatUnconfirmed &&
+        status.textContent !== T.chatPreviousUnconfirmed) status.textContent = offline;
     if (reachable && status.textContent === offline) status.textContent = live ? recovering : "";
     schedule(0);
   }
@@ -8250,7 +8253,8 @@ function setupChatSendButton(send) {
         if (follow) showLatest(true);
         return;
       }
-      status.textContent = T.chatUnconfirmed;
+      // The composer may already contain a different, unsent draft.
+      status.textContent = matchesUnconfirmed() ? T.chatUnconfirmed : T.chatPreviousUnconfirmed;
       if (follow) showLatest(true);
       // Refresh the history without replaying the write or inferring
       // delivery from a matching text (identical messages are valid).
