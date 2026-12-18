@@ -65,7 +65,45 @@ def check_voice_privacy(page):
     expect(notice).to_be_empty()
     expect(preview).to_have_attribute("src", original)
     assert not uploads
+    reason = "Аудіо не прийнято."
+    page.route("**/messages/maks_demo/voice", lambda route: route.fulfill(
+        status=403, json={"ok": False, "error": reason}), times=1)
+    submit.click()
+    expect(notice).to_have_text(reason)
+    expect(preview).to_have_attribute("src", original)
+    assert len(uploads) == 1
+    uploads.clear()
+    # Simulate the server accepting one upload but losing its acknowledgement.
+    page.evaluate("""() => {
+        const originalFetch = window.fetch;
+        window.voicePosts = 0;
+        window.fetch = async (url, options) => {
+            if (!String(url).endsWith('/voice')) return originalFetch(url, options);
+            voicePosts++;
+            const result = await originalFetch(url, options);
+            if (voicePosts === 1) {
+                window.voiceStatus = result.status;
+                await new Promise(resolve => window.loseAck = resolve);
+                throw new TypeError('connection lost');
+            }
+            return result;
+        };
+    }""")
+    submit.click()
+    page.wait_for_function("() => !!window.loseAck")
+    assert page.evaluate("voiceStatus === 201")
+    expect(submit).to_be_disabled()
+    submit.evaluate("button => button.form.requestSubmit()")
+    assert page.evaluate("voicePosts === 1")
+    page.evaluate("loseAck()")
+    expect(notice).to_contain_text("не підтверджено")
+    expect(preview).to_have_attribute("src", original)
+    submit.click()
+    page.locator(".confirm-sheet[open] .btn-secondary").click()
+    expect(submit).to_be_enabled()
+    assert len(uploads) == 1
     page.keyboard.press("Escape")
+    expect(page.locator(".mine audio")).to_have_count(1, timeout=10000)
 
 
 def check(port):
