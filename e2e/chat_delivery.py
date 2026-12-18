@@ -9,6 +9,45 @@ from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
 
 
+def check_voice_privacy(page):
+    page.locator(".chat-audio").click()
+    record = page.locator("#voice-record")
+    submit = page.locator(".voice-form [type=submit]")
+    page.evaluate("""() => {
+        const devices = navigator.mediaDevices;
+        const capture = devices.getUserMedia.bind(devices);
+        window.streams = [];
+        devices.getUserMedia = async options => {
+            const stream = await capture(options);
+            streams.push(stream);
+            if (streams.length === 1) await new Promise(resolve => window.grant = resolve);
+            return stream;
+        };
+        window.visibility = hidden => {
+            Object.defineProperty(document, 'hidden', {configurable: true, value: hidden});
+            document.dispatchEvent(new Event('visibilitychange'));
+        };
+    }""")
+    # Permission arrives after switching away and returning to the chat.
+    record.click()
+    page.wait_for_function("() => !!window.grant")
+    page.evaluate("visibility(true); visibility(false); grant()")
+    page.wait_for_function("() => streams[0].getAudioTracks()[0].readyState === 'ended'")
+    expect(submit).to_be_hidden()
+    record.click()
+    expect(record).to_contain_text("Зупинити")
+    page.wait_for_timeout(600)
+    page.evaluate("visibility(true)")
+    assert page.evaluate("streams[1].getAudioTracks()[0].readyState === 'ended'")
+    page.evaluate("visibility(false)")
+    expect(page.locator(".voice-form audio")).to_be_visible()
+    expect(submit).to_be_visible()
+    assert page.evaluate("streams.length === 2")
+    page.locator(".voice-form audio").evaluate("player => player.play()")
+    page.wait_for_function("() => document.querySelector('.voice-form audio').currentTime > 0")
+    page.keyboard.press("Escape")
+
+
 def check(port):
     base = f"http://127.0.0.1:{port}"
     owner = register(port, "lilia_demo")
@@ -16,7 +55,8 @@ def check(port):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"),
-            args=["--disable-webgl"])
+            args=["--disable-webgl", "--use-fake-device-for-media-stream",
+                  "--use-fake-ui-for-media-stream"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
                                 reduced_motion="reduce", service_workers="block")
         page.set_default_timeout(5000)
@@ -183,6 +223,8 @@ def check(port):
         expect(confirm).to_be_visible()
         confirm.locator(".btn-secondary").click()
         assert len(sent) == 7
+        check_voice_privacy(page)
+        expect(field).to_have_value("Друга відповідь")
         assert not errors, errors
         browser.close()
 
