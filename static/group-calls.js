@@ -28,6 +28,7 @@
   var joined = false, joining = false;
   var members = new Map(), deferredSignals = [];
   var negotiation = new WeakMap(), recovery = new WeakMap(), lastOffer = new WeakMap();
+  var pendingStarts = new WeakMap();
   var pendingIce = Object.create(null), generation = 0, stateSeq = 0;
   var disconnectTimers = Object.create(null);
   var qualityTimer = null;
@@ -286,7 +287,7 @@
     var previous = negotiation.get(pc) || Promise.resolve();
     negotiation.set(pc, previous.then(work).catch(function () {}));
   }
-  function offerTo(person, attempt) {
+  function offerTo(person, attempt, retryStart) {
     var name = person.username;
     var pc = peerFor(person);
     serialize(pc, async function () {
@@ -294,9 +295,28 @@
         return peers[name] === pc && (!attempt || recovery.get(pc) === attempt);
       }
       if (!current() || pc.signalingState !== "stable" || attempt?.sent) return;
-      var offer = await pc.createOffer(attempt ? {iceRestart:true} : {});
-      if (!current()) return;
-      await pc.setLocalDescription(offer);
+      // An incoming offer may have completed while this retry was queued.
+      if (retryStart && (pc.localDescription || pc.remoteDescription || recovery.has(pc))) return;
+      try {
+        var offer = await pc.createOffer(attempt ? {iceRestart:true} : {});
+        if (!current()) return;
+        await pc.setLocalDescription(offer);
+      } catch (error) {
+        // A local failure before the first SDP leaves the peer in "new".
+        // No connection-state notification will start normal ICE recovery.
+        if (attempt || !current() || pc.signalingState !== "stable" ||
+            pc.localDescription || pc.remoteDescription) return;
+        var retry = !retryStart && error.name === "OperationError";
+        if (retry) pendingStarts.set(pc, person);
+        var badge = tiles[name]?.querySelector(".group-call-recovery");
+        if (badge) {
+          badge.textContent = retry ? (uk ? "Відновлюємо зв’язок…" : "Reconnecting…") :
+            (uk ? "Не вдалося підключитися. Увійдіть у дзвінок ще раз." :
+              "Could not connect. Rejoin the call.");
+          badge.hidden = false;
+        }
+        return;
+      }
       if (peers[name] !== pc) return;
       if (attempt) attempt.sent = true;
       signal(pc, person.id, "offer", pc.localDescription.toJSON());
@@ -307,6 +327,11 @@
   function recoverPeers() {
     Object.keys(peers).forEach(function (name) {
       var pc = peers[name], attempt = recovery.get(pc);
+      var pending = pendingStarts.get(pc);
+      if (pending) {
+        pendingStarts.delete(pc);
+        if (!attempt && members.get(name) === pending.id) offerTo(pending, null, true);
+      }
       if (!attempt || members.get(name) !== attempt.person.id || Date.now() < attempt.due) return;
       if (!attempt.deadline) attempt.deadline = Date.now() + 20000;
       if (Date.now() >= attempt.deadline) {
