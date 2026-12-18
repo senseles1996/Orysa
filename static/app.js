@@ -7619,12 +7619,31 @@ window.orysaCallPeer = function (turn) {
   const player = document.createElement("audio");
   player.controls = true;
   player.setAttribute("aria-label", T.voiceNote);
-  submit.before(player);
+  const notice = document.createElement("small");
+  notice.setAttribute("role", "status");
+  submit.before(player, notice);
+  function syncVoiceSend() {
+    const offline = navigator.onLine === false;
+    submit.disabled = offline || !file.files.length;
+    notice.hidden = !offline || !file.files.length;
+    notice.textContent = notice.hidden ? "" : (uk
+      ? "Без мережі. Залиште вікно відкритим і надішліть запис після підключення."
+      : "Offline. Keep this window open and send the recording when you reconnect.");
+  }
+  for (const type of ["online", "offline", "pageshow"]) {
+    window.addEventListener(type, syncVoiceSend);
+  }
+  voice.addEventListener("submit", event => {
+    // The network can change before the offline event reaches the button.
+    syncVoiceSend();
+    if (submit.disabled) event.preventDefault();
+  });
   function showAudio() {
     if (player.src) URL.revokeObjectURL(player.src);
     player.removeAttribute("src");
     const selected = file.files[0];
     player.hidden = submit.hidden = !selected;
+    syncVoiceSend();
     if (selected) player.src = URL.createObjectURL(selected);
     else player.load();
   }
