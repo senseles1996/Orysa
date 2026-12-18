@@ -45,6 +45,26 @@ def check_voice_privacy(page):
     assert page.evaluate("streams.length === 2")
     page.locator(".voice-form audio").evaluate("player => player.play()")
     page.wait_for_function("() => document.querySelector('.voice-form audio').currentTime > 0")
+    # Offline submission must not navigate away and lose the local recording.
+    uploads = []
+    page.on("request", lambda r: uploads.append(r.url)
+            if r.method == "POST" and r.url.endswith("/voice") else None)
+    preview = page.locator(".voice-form audio")
+    original = preview.get_attribute("src")
+    notice = page.locator(".voice-form [role=status]")
+    page.context.set_offline(True)
+    expect(submit).to_be_disabled()
+    expect(notice).to_contain_text("мережі")
+    expect(notice).to_be_in_viewport()
+    assert submit.evaluate("""button => {
+        const event = new Event('submit', {cancelable: true, bubbles: true});
+        return !button.form.dispatchEvent(event);
+    }""")
+    page.context.set_offline(False)
+    expect(submit).to_be_enabled()
+    expect(notice).to_be_empty()
+    expect(preview).to_have_attribute("src", original)
+    assert not uploads
     page.keyboard.press("Escape")
 
 
