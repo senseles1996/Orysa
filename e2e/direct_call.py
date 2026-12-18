@@ -491,6 +491,13 @@ def check(port):
         hangup.click()
         assert page.evaluate("stalledPeer.signalingState === 'closed'")
         page.goto(path)
+        # A permanent refusal must not be replayed after a connectivity event.
+        end_requests = []
+        def refuse_end(route):
+            end_requests.append(route.request.url)
+            route.fulfill(status=403, json={"ok":False})
+
+        page.route(base + "/calls/12/end", refuse_end)
         # Exercise the accepted-but-no-media deadline without waiting 35s.
         page.evaluate("""() => {
           const schedule = window.setTimeout;
@@ -504,12 +511,28 @@ def check(port):
         expect(page.locator("#call-status")).to_contain_text("Медіаз’єднання не встановлено")
         expect(hangup).to_be_hidden()
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
+        page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
+        page.wait_for_timeout(1500)
+        assert len(end_requests) == 1
+        # A continuing outage gets only one retry. Repeated network events
+        # must not create a fresh retry budget.
+        def unavailable(route):
+            end_requests.append(route.request.url)
+            route.fulfill(status=503, json={"ok":False})
+
+        page.route(base + "/calls/12/end", unavailable)
         page.goto(path)
         page.evaluate("() => { window.RTCPeerConnection = class { constructor() { throw Error('offline'); } }; }")
         with page.expect_request("**/calls/12/end"):
             page.locator('[data-call-mode="avatar"]').click()
         expect(hangup).to_be_hidden()
         assert page.evaluate("streams[0].getVideoTracks().length === 0 && streams[0].getAudioTracks()[0].readyState === 'ended'")
+        page.wait_for_timeout(1400)
+        page.evaluate("""() => {
+          for (let i = 0; i < 3; i++) window.dispatchEvent(new Event("orysa:reachable"));
+        }""")
+        page.wait_for_timeout(1200)
+        assert end_requests == [base + "/calls/12/end"] * 3
         assert not errors, errors
         browser.close()
 

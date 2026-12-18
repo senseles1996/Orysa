@@ -110,13 +110,20 @@
   }
   // A late create response may arrive after a newer call has ended.
   // Keep distinct IDs in this page only, never in persistent storage.
-  var pendingEnds = new Set();
-  function notifyEnd(id) {
+  var pendingEnds = new Map();
+  function notifyEnd(id, retried = false) {
     if (!reachable) {
-      pendingEnds.add(id);
+      pendingEnds.set(id, retried);
       return;
     }
-    api("/calls/" + id + "/end", {}).catch(function () {});
+    var request = new AbortController();
+    var deadline = setTimeout(function () { request.abort(); }, 5000);
+    api("/calls/" + id + "/end", {}, request.signal).catch(function (error) {
+      // The first POST after a handoff can fail even while online. Ending
+      // the same call is idempotent. Never retry creation or acceptance.
+      if (retried || (error.status && error.status < 500)) return;
+      setTimeout(function () { notifyEnd(id, true); }, 1000);
+    }).finally(function () { clearTimeout(deadline); });
   }
   function cancelOfflineCapture() {
     endCall(true);
@@ -131,7 +138,7 @@
       return;
     }
     if (reachable) {
-      pendingEnds.forEach(notifyEnd);
+      pendingEnds.forEach(function (retried, id) { notifyEnd(id, retried); });
       pendingEnds.clear();
     }
     updateChoices();

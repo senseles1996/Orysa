@@ -350,13 +350,15 @@ def check(port, expect_turn=False, *, relay=False):
         expect(caller.locator("#call-hangup")).to_be_hidden()
         expect(caller.locator("#call-status")).to_contain_text("скасовано")
         assert not ends
-        with caller.expect_response(lambda r: r.url == pending_url + "/end" and r.ok):
+        # A phone can report online before the first POST can reach the server.
+        caller.route(pending_url + "/end", lambda route: route.abort(), times=1)
+        with caller.expect_response(lambda r: r.url == pending_url + "/end" and r.ok, timeout=6500):
             caller.context.set_offline(False)
         caller.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
         caller.evaluate("window.grantLater()")
         caller.wait_for_function("localMedia && localMedia.getTracks().every(t => t.readyState === 'ended')")
         expect(caller.locator('[data-call-mode="audio"]')).to_be_enabled()
-        assert ends == [pending_url + "/end"]
+        assert ends == [pending_url + "/end"] * 2
         assert json.loads(bob.request("GET", pending_url[len(base):])[2])["status"] == "ended"
 
         # A second tab must not end a call accepted on another device.
