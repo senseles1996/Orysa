@@ -91,6 +91,37 @@ def check_call(port):
             streams[1].getTracks().every(t => t.readyState === 'ended')""")
         assert page.evaluate("prompts === 3") and not attempts
         page.evaluate("() => { navigator.mediaDevices.getUserMedia = realMedia; streams.length = 0; }")
+        # Device access succeeded but room admission has not. A late reply
+        # after cancellation or network loss must never connect the old stream.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.heldJoins = [];
+          window.fetch = (url, opts) => {
+            if (!String(url).endsWith('/call/start')) return real(url, opts);
+            return new Promise(resolve => heldJoins.push({
+              signal:opts.signal, finish:() => resolve(Response.json({room:{id:99}}))
+            }));
+          };
+          window.restoreJoin = () => { window.fetch = real; };
+        }""")
+        for index, action in enumerate(("cancel", "offline", "timeout")):
+            video.click()
+            page.wait_for_function("n => heldJoins.length === n", arg=index + 1)
+            expect(cancel).to_be_visible()
+            if action == "cancel":
+                cancel.click()
+            elif action == "offline":
+                page.context.set_offline(True)
+            expect(cancel).to_be_hidden(timeout=12500)
+            assert page.evaluate("""i => heldJoins[i].signal.aborted &&
+                streams[i].getTracks().every(t => t.readyState === 'ended')""", index)
+            page.context.set_offline(False)
+            expect(video).to_be_enabled()
+            page.evaluate("i => heldJoins[i].finish()", index)
+            expect(page.locator("#group-call-status")).to_contain_text("Пристрої вимкнено")
+            expect(page.locator("#group-call-leave")).to_be_hidden()
+        assert not attempts
+        page.evaluate("() => { restoreJoin(); streams.length = 0; }")
         page.locator('[data-group-call-mode="avatar"]').click()
         expect(cancel).to_be_hidden()
         canvas = page.locator(".group-call-avatar canvas.poster-ready")
