@@ -278,7 +278,7 @@ def test_chat(port):
         expect(submit).to_be_visible()
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/voice"), timeout=6000) as sent:
             submit.click()
-        assert sent.value.status == 303, sent.value.status
+        assert sent.value.status == 201, sent.value.status
         expect(page.locator(".mine audio")).to_be_visible()
         assert not errors, errors
         browser.close()

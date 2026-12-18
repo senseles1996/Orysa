@@ -180,6 +180,11 @@ const csrfToken = () => {
   return meta ? meta.getAttribute("content") : "";
 };
 
+function isWriteRefusal(response, data) {
+  return [400, 401, 403, 404, 413, 422, 429].includes(response.status) &&
+    data?.ok === false && typeof data.error === "string" && !!data.error.trim();
+}
+
 async function postJson(url, body, signal) {
   const response = await fetch(url, {
     signal, method: "POST",
@@ -197,8 +202,7 @@ async function postJson(url, body, signal) {
     const error = new Error(data?.error || T.requestError);
     // Only a structured refusal is evidence that a write was rejected.
     // A proxy timeout, network failure or 5xx may follow a committed write.
-    error.rejected = [400, 401, 403, 404, 413, 422, 429].includes(response.status) &&
-      data?.ok === false && typeof data.error === "string" && !!data.error.trim();
+    error.rejected = isWriteRefusal(response, data);
     throw error;
   }
   return data;
@@ -7622,23 +7626,69 @@ window.orysaCallPeer = function (turn) {
   const notice = document.createElement("small");
   notice.setAttribute("role", "status");
   submit.before(player, notice);
+  let busy = false, uncertain = false, failure = "";
   function syncVoiceSend() {
     const offline = navigator.onLine === false;
-    submit.disabled = offline || !file.files.length;
-    notice.hidden = !offline || !file.files.length;
-    notice.textContent = notice.hidden ? "" : (uk
+    submit.disabled = busy || offline || !file.files.length;
+    record.disabled = busy;
+    let message = failure;
+    if (busy) message = uk ? "Надсилання…" : "Sending…";
+    else if (offline) message = uk
       ? "Без мережі. Залиште вікно відкритим і надішліть запис після підключення."
-      : "Offline. Keep this window open and send the recording when you reconnect.");
+      : "Offline. Keep this window open and send the recording when you reconnect.";
+    else if (uncertain) message = T.chatUnconfirmed;
+    notice.hidden = !message || !file.files.length;
+    notice.textContent = notice.hidden ? "" : message;
   }
   for (const type of ["online", "offline", "pageshow"]) {
     window.addEventListener(type, syncVoiceSend);
   }
-  voice.addEventListener("submit", event => {
-    // The network can change before the offline event reaches the button.
+  file.addEventListener("click", event => { if (busy) event.preventDefault(); });
+  voice.addEventListener("submit", async event => {
+    event.preventDefault();
     syncVoiceSend();
-    if (submit.disabled) event.preventDefault();
+    if (submit.disabled) return;
+    const selected = file.files[0];
+    busy = true;
+    syncVoiceSend();
+    const request = new AbortController();
+    const cancel = () => request.abort();
+    let deadline;
+    try {
+      if (uncertain && !await confirmSheet(T.chatResend, T.itemRetry)) return;
+      if (!navigator.onLine || selected !== file.files[0]) return;
+      // Cancel a pending microphone grant before uploading the current preview.
+      voice.dispatchEvent(new Event("cancelrecording"));
+      deadline = setTimeout(cancel, 60000);
+      window.addEventListener("offline", cancel);
+      const response = await fetch(voice.action, {
+        method: "POST", credentials: "same-origin", redirect: "error",
+        headers: {Accept: "application/json"}, body: new FormData(voice), signal: request.signal
+      });
+      const result = await response.json();
+      if (isWriteRefusal(response, result)) {
+        if (selected === file.files[0]) failure = result.error;
+        return;
+      }
+      if (response.status !== 201 || result.ok !== true ||
+          !Number.isSafeInteger(result.id) || result.id <= 0) throw new Error(T.chatUnconfirmed);
+      if (selected === file.files[0]) {
+        file.value = "";
+        audio.dialog.close();
+      }
+      box.dispatchEvent(new CustomEvent("voicesent", {detail: result.id}));
+    } catch {
+      if (selected === file.files[0]) uncertain = true;
+    } finally {
+      window.removeEventListener("offline", cancel);
+      clearTimeout(deadline);
+      busy = false;
+      syncVoiceSend();
+    }
   });
   function showAudio() {
+    uncertain = false;
+    failure = "";
     if (player.src) URL.revokeObjectURL(player.src);
     player.removeAttribute("src");
     const selected = file.files[0];
@@ -7952,6 +8002,15 @@ function setupChatSendButton(send) {
     clearTimeout(timer);
     if (live && !document.hidden && reachable) timer = setTimeout(tick, ms);
   }
+  function refreshSent(id) {
+    pendingId = id;
+    if (last >= pendingId) { pendingId = 0; showLatest(); }
+    else tick();
+  }
+  if (!group) box.addEventListener("voicesent", event => {
+    if (live) refreshSent(event.detail);
+    else location.assign(path);
+  });
   function makeRow(m, batch) {
     const row = document.createElement("div");
     row.className = "bubble-row bubble-new" + (m.mine ? " mine" : "");
@@ -8274,9 +8333,7 @@ function setupChatSendButton(send) {
         location.assign(path);
         return;
       }
-      pendingId = result.id;
-      if (last >= pendingId) { pendingId = 0; showLatest(); }
-      else tick();
+      refreshSent(result.id);
     } catch (error) {
       const follow = live && nearLatest();
       // Refusing a retry says nothing about delivery of the original attempt.
