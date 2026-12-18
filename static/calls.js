@@ -133,7 +133,9 @@
     var next = event.type === "orysa:reachable" || navigator.onLine;
     if (next === reachable) return;
     reachable = next;
-    if (!reachable && busy && callId && !ringing && !stream) {
+    // Invalidate pending creation too. A late ID can still be used to
+    // close that invitation, but must never start capture after reconnect.
+    if (!reachable && busy && !ringing && !stream) {
       cancelOfflineCapture();
       return;
     }
@@ -745,8 +747,10 @@
       if (hangup) hangup.hidden = false;
       mode = btn.getAttribute("data-call-mode");
       if (["audio", "video", "avatar"].indexOf(mode) < 0) mode = "audio";
+      say(uk ? "Створюємо виклик…" : "Starting call…");
       api("/calls", { to: target, mode: mode })
         .then(function (data) {
+          if (!Number.isSafeInteger(data?.id) || data.id <= 0) throw new Error(T.error);
           if (mine !== generation) { // скасували, поки сервер створював
             return notifyEnd(data.id);
           }

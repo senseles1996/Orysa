@@ -75,6 +75,41 @@ def check(port):
         expect(note).to_be_hidden()
         page.evaluate("delete navigator.onLine")
         assert not starts and page.evaluate("streams.length === 0")
+        # A successful create response can surface after an offline/online
+        # cycle. Never reactivate the camera for that stale invitation.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.lateEnds = [];
+          window.fetch = (url, opts) => {
+            if (url === '/calls') return new Promise(resolve => {
+              window.releaseStart = () => resolve(Response.json({id:71}));
+            });
+            if (url === '/calls/71/end') {
+              lateEnds.push(url);
+              return Promise.resolve(Response.json({ok:true}));
+            }
+            return real(url, opts);
+          };
+          window.restoreStart = () => { window.fetch = real; };
+        }""")
+        video.click()
+        page.wait_for_function("!!window.releaseStart")
+        page.context.set_offline(True)
+        expect(hangup).to_be_hidden()
+        expect(page.locator("#call-status")).to_contain_text("скасовано")
+        page.context.set_offline(False)
+        expect(video).to_be_enabled()
+        page.evaluate("releaseStart()")
+        page.wait_for_function("lateEnds.length === 1")
+        page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
+        assert page.evaluate("lateEnds.length === 1 && streams.length === 0")
+        page.evaluate("restoreStart()")
+        # A truncated success response is not permission to start media.
+        page.route(base + "/calls", lambda r: r.fulfill(status=201, body="{"), times=1)
+        video.click()
+        expect(page.locator("#call-status")).to_contain_text("Помилка дзвінка")
+        expect(video).to_be_enabled()
+        assert page.evaluate("streams.length === 0")
         for width in (320, 390, 768):
             page.set_viewport_size({"width":width, "height":568})
             for button in page.locator("[data-call-mode]").all():
