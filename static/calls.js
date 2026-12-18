@@ -792,8 +792,10 @@
   function pauseIncoming() {
     clearTimeout(ringTimer);
     ringTimer = null;
-    if (ringRequest) ringRequest.abort();
+    // Invalidate first: abort listeners run synchronously, including on pagehide.
+    var previous = ringRequest;
     ringRequest = null;
+    if (previous) previous.abort();
   }
   function clearIncoming() {
     ringing = accepting = false;
@@ -828,6 +830,22 @@
     if (!ringing || busy || document.hidden || ringRequest) return;
     ringTimer = null;
     var request = ringRequest = new AbortController();
+    // A deadline must release the slot even if the body reader ignores abort.
+    // Late results and the old finally handler cannot replace a newer probe.
+    function finishRead() {
+      if (request !== ringRequest) return;
+      ringRequest = null;
+      if (!ringing || busy || document.hidden) return;
+      if (foreground && request.signal.aborted && navigator.onLine) readIncoming();
+      else ringTimer = setTimeout(readIncoming, navigator.onLine ? 1500 : 2500);
+    }
+    function failRead() {
+      if (request !== ringRequest) return;
+      accept.disabled = decline.disabled = true;
+      say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
+      finishRead();
+    }
+    request.signal.addEventListener("abort", failRead, {once: true});
     readCall("/calls/" + callId, function (response) {
       if ([401, 403, 404].includes(response.status)) return {status:"ended"};
       if (!response.ok) throw new Error(T.error);
@@ -854,20 +872,7 @@
       uncertainAction = null;
       accept.disabled = decline.disabled = false;
       say(T.incoming + labels[mode] + T.acceptQ);
-    }).catch(function () {
-      if (request !== ringRequest) return;
-      accept.disabled = decline.disabled = true;
-      say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
-    }).finally(function () {
-      if (request !== ringRequest) return;
-      ringRequest = null;
-      // A successful read is authoritative even if navigator.onLine is stale.
-      if (ringing && !busy && !document.hidden) {
-        // pauseIncoming invalidates ringRequest, so only a timeout reaches here.
-        if (foreground && request.signal.aborted && navigator.onLine) readIncoming();
-        else ringTimer = setTimeout(readIncoming, navigator.onLine ? 1500 : 2500);
-      }
-    });
+    }).catch(failRead).finally(finishRead);
   }
   function resumeIncoming() {
     // A successful app poll is stronger evidence than a stale navigator.onLine.
