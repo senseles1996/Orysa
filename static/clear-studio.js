@@ -6,6 +6,12 @@
   const studio = document.querySelector(".wardrobe.avatar-studio");
   const photo = document.getElementById("photo3d-root");
   if (studio) {
+    const title = studio.querySelector(".studio-heading h1");
+    const models = document.createElement("a");
+    models.href = "/avatar?studio=1";
+    models.className = "studio-models";
+    models.textContent = text("Моделі", "Models");
+    title.after(models);
     const picker = studio.querySelector(".compact-picker");
     const more = picker.querySelector(".wardrobe-more");
     picker.setAttribute("role", "group");
@@ -72,7 +78,7 @@
     const back = document.createElement("a");
     back.className = "studio-return";
     back.href = "/avatar";
-    back.textContent = text("Гардероб", "Wardrobe");
+    back.textContent = text("Студія", "Studio");
     heading.setAttribute("aria-label", heading.textContent.trim());
     heading.append(back);
     // Keep both unselected checkboxes and their original, independent handlers.

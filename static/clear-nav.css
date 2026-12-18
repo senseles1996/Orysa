@@ -1,12 +1,12 @@
 /* A common, quiet surface for workspaces. Keep full-bleed media independent. */
 :root[data-theme="dark"] {
-  --bg:#0d0d13; --surface:#191921; --surface-2:#24242f; --surface-solid:#17171f;
-  --text:#faf9fd; --muted:#b0adbd; --link:#c7aaff; --focus:#c4a1ff;
-  --border:#ffffff17; --accent:#9866ef; --accent-strong:#7240d6;
+  --bg:#101113; --surface:#1a1c20; --surface-2:#272a30; --surface-solid:#17191d;
+  --text:#f6f7f8; --muted:#acb1bc; --link:#dfe5f0; --focus:#b2cbfa;
+  --border:#ffffff1c; --accent:#829ac4; --accent-strong:#344764;
 }
 :root[data-theme="light"] {
-  --bg:#faf9fc; --surface:#fff; --surface-solid:#fff; --surface-2:#eeedf5;
-  --text:#18171e; --muted:#616070; --link:#6136bb; --focus:#6742bd;
+  --bg:#f7f7f6; --surface:#fff; --surface-solid:#fff; --surface-2:#ebedf0;
+  --text:#17191d; --muted:#585e68; --link:#33476a; --focus:#335b96;
 }
 @media screen {
   body:has(> .bottom-nav > a[href^="/profile/"]):not(.watch-page,.world-profile,.broadcast,.direct-chat,.group-chat) {
@@ -38,7 +38,7 @@
   body:not(.watch-page) nav.bottom-nav a .bn-icon svg {width:23px;height:23px;opacity:1;stroke-width:1.8}
   body:not(.watch-page) nav.bottom-nav a[aria-current] svg {stroke-width:2.1}
   body:not(.watch-page) nav.bottom-nav a .bn-icon .badge {
-    background:#7441d4; color:#fff; padding:1px 4px; font-size:10px; border-radius:12px;
+    background:#344764; color:#fff; padding:1px 4px; font-size:10px; border-radius:12px;
     line-height:14px; min-width:16px; font-weight:650;
   }
   main.container.clear-detail > h1, main.container.clear-detail > .screen-head h1 {
@@ -134,3 +134,236 @@ main.welcome-invite { max-width: 30rem; padding-top: clamp(24px, 8vh, 72px); }
 .welcome-invite .friend-actions .btn { width: 100%; margin: 0; min-height: 48px; }
 .welcome-invite .friend-actions small { margin: 4px 0 12px; font-size: .925rem; line-height: 1.45; }
 .welcome-invite .invite-tour { display: flex; align-items: center; min-height: 48px; border-top: 1px solid var(--border); }
+
+/* Collection photography shared by the guest, search and sign-in screens. */
+.collection-preview {
+  container-type:inline-size; margin:0 0 26px; min-width:0; isolation:isolate;
+  --ink:#171721; --paper:#f9f9fc;
+}
+.collection-frame {
+  isolation:isolate; position:relative; display:flex; align-items:center; overflow:hidden;
+  background:radial-gradient(ellipse 57% 76% at 73% 45%,#ffffffaf,transparent),
+    linear-gradient(150deg,#e9eaec,#aab0bc 68%,#d8dade);
+  color:var(--ink); border-radius:14px; min-height:clamp(275px,55cqw,360px);
+}
+.collection-copy { padding:clamp(30px,6cqw,54px) 5.5%; position:relative; z-index:1; pointer-events:none; }
+.collection-preview .season,.collection-count {
+  display:flex; align-items:center; gap:.65em; font:650 clamp(10px,2.4cqw,12px)/1.5 ui-monospace,monospace;
+  letter-spacing:.11em; color:#3c374c; text-transform:uppercase;
+}
+.collection-preview .season i { width:28px; height:1px; background:currentColor; }
+.collection-preview .collection-copy h2 {
+  font-size:clamp(34px,10.6cqw,76px); max-width:5.5ch; line-height:.93; font-weight:640; text-align:left;
+  margin:clamp(12px,3cqw,22px) 0 16px; letter-spacing:-.066em; color:var(--ink);
+}
+.collection-count { white-space:pre; letter-spacing:.015em; font-weight:550; }
+.collection-preview a, .collection-preview button { text-decoration:none; touch-action:manipulation; }
+.collection-preview .open-look {
+  display:inline-flex; align-items:center; gap:16px; min-height:44px; margin-block-start:clamp(20px,5cqw,38px);
+  padding:0 17px; background:var(--ink); color:white; font-size:.875rem; font-weight:600; border-radius:30px;
+  pointer-events:auto;
+}
+.collection-frame .collection-model {
+  position:absolute; inset-block:0; inset-inline:49% 0; user-select:none; touch-action:pan-y pinch-zoom;
+  -webkit-user-drag:none; display:block;
+}
+.collection-model::before {
+  content:""; position:absolute; bottom:4%; inset-inline:7% 13%; height:8%;
+  background:radial-gradient(ellipse,#2b273b70,transparent 68%);
+}
+.collection-model img {
+  height:87%; width:89%; top:6%; left:5%; object-fit:contain; position:absolute;
+  max-width:none; pointer-events:none; filter:drop-shadow(4px 6px 5px #241c3621);
+}
+.collection-model img:not(:last-child) { height:69%; top:12%; opacity:.58; filter:blur(3px); }
+.collection-model img:first-child { left:-26%; }
+.collection-model img:nth-child(2) { left:42%; }
+.collection-controls { display:flex; gap:5px; position:absolute; inset-inline-end:12px; inset-block-end:12px; }
+.collection-frame .collection-controls button {
+  width:44px; height:44px; border:1px solid #19192b3b; cursor:pointer; background:#fbfaffde;
+  color:var(--ink); border-radius:50%; display:grid; place-items:center; padding:0;
+}
+.collection-controls button:first-child svg,[dir=rtl] .collection-controls button:last-child svg,
+[dir=rtl] .open-look svg,[dir=rtl] .collection-links svg { transform:rotate(180deg); }
+[dir=rtl] .collection-controls button:first-child svg { transform:none; }
+.collection-frame :is(a,button):focus-visible { outline:3px solid #4c22b3; outline-offset:2px; }
+.collection-links { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:10px; }
+.collection-links a {
+  display:flex; justify-content:space-between; align-items:center; color:var(--text); padding:12px 14px;
+  min-height:52px; background:var(--surface); border:1px solid var(--border); border-radius:15px;
+  font-size:.93rem; font-weight:600; gap:5px; overflow-wrap:anywhere;
+}
+.collection-links svg { color:var(--link); flex:none; }
+@container (max-width:480px) {
+  .collection-model img:first-child { visibility:hidden; }
+  .collection-model img:nth-child(2) { left:49%; }
+  .collection-model img { top:6%; height:77%; left:2%; }
+  .collection-model::before { bottom:14%; }
+  .collection-links { grid-template-columns:1fr 1fr; }
+  .collection-links a:last-child { grid-column:1/-1; }
+  .collection-controls { inset-inline-end:8px; inset-block-end:8px; gap:4px; }
+  .collection-links a { font-size:.85rem; padding-inline:10px; }
+}
+@container (max-width:324px) {
+  .collection-controls { gap:0; }
+  .collection-links { gap:6px; }
+  .collection-links svg { width:16px; }
+  .collection-preview .open-look { padding-inline:12px; gap:8px; }
+}
+main:has(.search-explore[hidden]) > .collection-preview, main.find-editing > .collection-preview { display:none; }
+@media (hover:hover) {
+  .collection-controls button:hover,.collection-frame .open-look:hover { background:#42375f; color:white; }
+  .collection-links a:hover { border-color:var(--link); }
+}
+@media (min-width:960px) {
+  main.container.entry-screen {
+    max-width:1080px; margin-top:clamp(10px,4vh,64px); display:grid; align-items:start;
+    grid-template-columns:minmax(0,1.12fr) minmax(380px,.88fr); gap:clamp(24px,4vw,70px);
+  }
+  .entry-screen .auth-card { grid-area:1/2; margin:0; max-width:none; width:100%; }
+  .entry-screen .collection-preview { grid-area:1/1; position:sticky; top:88px; }
+  .entry-screen .collection-frame { min-height:clamp(470px,65vh,670px); align-items:flex-start; }
+  .entry-screen .collection-copy { padding:11% 7%; }
+  .entry-screen .collection-frame .collection-model { inset-inline:32% -7%; inset-block:5% 0; }
+  .entry-screen .collection-model img:first-child { display:none; }
+  .entry-screen .collection-model img { height:85%; top:11%; }
+  .entry-screen .collection-model img:nth-child(2) { height:64%; top:21%; }
+
+}
+@media (max-width:959px) {
+  .entry-screen .collection-preview { display:none; }
+}
+
+/* The guest storefront and signup form share one responsive layout. */
+body.public-shop {
+  --link:var(--text);
+  background:var(--bg);
+}
+body.public-shop header.topbar {
+  border-radius:0; margin:0; padding-inline:clamp(14px,4vw,64px);
+}
+body:has(.runway-home) header.topbar {
+  gap:clamp(8px,3.4vw,50px); padding-inline:clamp(14px,4vw,64px);
+  border-radius:0; margin:0; align-items:center; justify-content:flex-start;
+}
+body:not(.watch-page) header.topbar .logo {
+  text-transform:uppercase; font-size:clamp(.85rem,1.3vw,1.05rem); letter-spacing:.14em;
+}
+body:not(.watch-page) header.topbar .logo::before {
+  background:currentColor; mask:url(/static/orysa-infinity.svg) center/contain no-repeat;
+  width:2.1em; height:1.4em;
+}
+body:has(.runway-home) .topbar .nav {margin-inline-start:auto}
+body.public-shop .nav .nav-cta, body.public-shop nav.bottom-nav[data-guest] .bn-center .bn-icon {
+  background:var(--text);color:var(--bg);border-radius:36px;box-shadow:none;
+}
+.collection-nav { display:flex; align-items:center; gap:clamp(18px,2vw,36px); }
+.collection-nav a {
+  display:flex; align-items:center; height:44px; font-size:.79rem; letter-spacing:.06em;
+  font-weight:600; text-transform:uppercase; text-decoration:none; color:var(--text);
+}
+.collection-nav a:hover {text-decoration:underline;text-underline-offset:6px}
+main.runway-home > .collection-preview { margin-bottom:12px; }
+.runway-home .collection-frame {
+  color:#fff; --ink:#fff;
+  background:radial-gradient(ellipse at 84% 94%,#e5e6ea 4%,transparent 61%),
+    linear-gradient(149deg,#262d37,#475464 57%,#a8adb4);
+}
+.runway-home .collection-copy :is(.collection-count,.season) {color:#fff}
+.runway-home .collection-controls button, .runway-home .open-look {
+  background:#fff; color:#15181c; border:0;
+}
+.runway-home .collection-controls button:hover, .runway-home .open-look:hover {background:#dfe2e6}
+.runway-home .collection-model img:not(:last-child) {opacity:.65; filter:blur(4px)}
+main.container.runway-home > form.hero:has(.btn-hero) {
+  border-radius:14px; background:linear-gradient(115deg,#171a20 20%,#3b414a 67%,#7b818b);
+  margin:0; padding:clamp(14px,3vw,26px); gap:16px; align-content:center; min-height:200px;
+  min-width:0; isolation:isolate; position:relative;
+}
+main.runway-home > form.hero::before, .runway-home .hero .tagline {display:none}
+main.container.runway-home > form.hero:has(.btn-hero)::after {
+  background:linear-gradient(0deg,#10131c9c,transparent 40%),linear-gradient(90deg,#10131970 45%,transparent 70%);
+}
+.runway-home .hero .starter-looks legend { font-size:1.05rem; color:white; letter-spacing:-.035em; margin-bottom:12px; }
+.runway-home .hero .starter-looks .hero-poster { width:44%; inset-inline-end:0; min-height:180px; filter:saturate(.48); }
+.runway-home .hero .starter-looks .starter-thumb { background:#737a84; filter:saturate(.6); }
+main.container.runway-home > form.hero:has(.btn-hero) .btn-hero {
+  font-size:.865rem; color:#17191c; border-radius:32px; font-weight:600;
+}
+main.container.runway-home > form.hero:has(.btn-hero) + .home-links {
+  margin:10px 0 16px; width:100%; min-width:0;
+}
+@media (min-width:980px) {
+  main.container.runway-home {
+    max-width:1220px; padding:clamp(16px,3vw,42px) 32px 60px;
+    display:grid; grid-template-columns:minmax(0,1fr) clamp(360px,33vw,432px); grid-template-rows:auto min-content;
+    column-gap:18px; align-items:start;
+  }
+  .runway-home > * {grid-column:1/-1; min-width:0; width:100%; max-width:800px; margin-inline:auto}
+  .runway-home > .hero-people, .runway-home > .hero-people-head {max-width:none}
+  main.runway-home > .collection-preview {grid-area:1/1/3/2; margin:0; height:100%; max-width:none}
+  .runway-home .collection-frame {height:100%; min-height:clamp(388px,48vh,525px)}
+  main.container.runway-home > form.hero:has(.btn-hero) {grid-area:1/2; height:100%; min-height:258px}
+  .runway-home .hero .starter-looks .hero-poster {width:52%}
+  .runway-home .hero .starter-looks legend {font-size:1.45rem;line-height:1.08; max-width:8.7ch; margin-bottom:20px}
+  main.container.runway-home > form.hero:has(.btn-hero) + .home-links {
+    grid-area:2/2; align-self:end; margin:14px 0 0; padding:10px 0; border-block:1px solid var(--border);
+  }
+  main.container.runway-home > form.hero + .home-links a {flex-direction:column; font-size:.82rem}
+}
+@media (max-width:760px) {
+  .collection-nav {margin-inline-start:auto; gap:16px}
+  .collection-nav a {font-size:.68rem; letter-spacing:.04em}
+  .collection-nav a:first-child {display:none}
+}
+@media (max-width:360px) {
+  .collection-nav {gap:10px}
+  .runway-home .hero .starter-looks .hero-poster {width:42%;min-width:120px}
+  .runway-home .hero .starter-actions {gap:2px}
+  .runway-home .hero .starter-actions a {font-size:.85rem; padding-inline:6px}
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  @view-transition { navigation:auto; }
+  ::view-transition-group(root) { animation-duration:.2s; }
+  .collection-controls button, .collection-preview .open-look { transition:transform .18s, background .18s; }
+  .collection-controls button:active, .collection-preview .open-look:active { transform:scale(.95); }
+}
+
+/* Retain distinct media controls and destructive actions on specialised screens. */
+body:not(.watch-page,.broadcast,.world-profile) main.container
+  :is(.auth-card,.search-form,.studio-actions,.live-directory-head,.settings-group,.group-list,.empty-state,.friend-actions)
+  .btn.btn-primary:not(.btn-danger) {
+  background:var(--text); color:var(--bg); box-shadow:none; border-color:transparent; border-radius:28px;
+}
+body:not(.watch-page,.broadcast) main.container > .auth-card {
+  border:1px solid var(--border); border-radius:18px; box-shadow:none; background:var(--surface);
+  padding:clamp(18px,4vw,34px);
+}
+.entry-screen .auth-card :is(input,select), main.clear-settings .settings-search {
+  background:var(--surface-2); color:var(--text); border:1px solid var(--border); box-shadow:none;
+}
+.entry-screen .auth-card h1, main.container:is(.chat-inbox,.clear-shop,.clear-detail,.clear-settings,.find-view) h1 {
+  font-weight:650; letter-spacing:-.045em;
+}
+body:not(.watch-page,.broadcast,.world-profile) main.container > :is(.screen-head,.hero-people-head,.live-directory-head) {
+  min-height:48px; align-items:center;
+}
+body:not(.watch-page,.broadcast) header.topbar .badge, main.chat-inbox .dialog .badge {
+  background:#48618b; color:#fff; border-color:var(--bg);
+}
+body:not(.watch-page,.broadcast,.world-profile) :is(header.topbar,nav.bottom-nav) {
+  -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px);
+}
+body:not(.watch-page,.broadcast,.world-profile) nav.bottom-nav a {transition:color .14s ease}
+body:not(.watch-page) main > .search-form :is(input,select), body:not(.watch-page) main.settings-search {
+  background-color:var(--surface); border:1px solid var(--border); box-shadow:none;
+}
+body:not(.watch-page) .feed-tabs a.chip[aria-current],body:not(.watch-page) .inbox-filters button[aria-pressed=true] {
+  color:var(--text); border-bottom-color:var(--text); box-shadow:none;
+}
+body:not(.watch-page) .feed-tabs a.chip[aria-current]::after {background:currentColor; box-shadow:none}
+@media (prefers-reduced-motion:no-preference) {
+  main .activity-list a, .settings-group summary, .chat-inbox a.dialog {transition:background-color .2s}
+  main .activity-list a:hover, .settings-group summary:hover, .chat-inbox a.dialog:hover {background-color:var(--surface)}
+}

@@ -3,7 +3,7 @@
 export function software(canvas) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error('Canvas 2D unavailable');
-  const w = canvas.width = Math.min(336, Math.ceil(innerHeight*.41));
+  const w = canvas.width = Math.min(512, Math.max(384, Math.ceil(innerHeight*.61)));
   const h = canvas.height = w*3;
   const depth = new Float32Array(w*h);
   const image = ctx.createImageData(w,h);

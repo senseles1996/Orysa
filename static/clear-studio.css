@@ -112,3 +112,18 @@
 @media(forced-colors:active) {
   .avatar-studio button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset:-3px; }
 }
+.avatar-studio .studio-heading .studio-models {
+  display:inline-flex; min-height:44px; padding-inline:13px; border-radius:28px;
+  font-weight:620; font-size:.87rem; background:var(--surface-2); color:var(--text);
+  pointer-events:auto; align-items:center; margin-inline-start:auto; margin-inline-end:6px;
+}
+.avatar-studio .studio-heading #avatar-save {background:var(--text); color:var(--bg); border-radius:32px;}
+.avatar-studio .wardrobe-picker.compact-picker button[aria-pressed=true] {
+  background:var(--text); color:var(--bg);
+}
+.avatar-studio .wardrobe-stage .avatar-stage {
+  background:radial-gradient(ellipse 46% 70% at center,#858d9d55,transparent);
+}
+@media(max-width:760px) {
+  .avatar-studio .studio-heading .studio-models {margin-inline:0 auto; position:absolute; top:50px; inset-inline-start:0;}
+}

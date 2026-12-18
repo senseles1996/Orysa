@@ -3,6 +3,7 @@ const {looks, prices, owned, balance, uid, csrf, version} = JSON.parse(document.
 const uk = document.documentElement.lang === 'uk';
 const t = (ua,en) => uk ? ua : en;
 if (uk) document.querySelectorAll('[data-uk]').forEach(el => el.textContent = el.dataset.uk);
+if (!uid) $('.studio-me').href = '/login#wardrobe';
 const pieces = [
   ['Светр із рваним краєм','Distressed Knit Sweater','Чорний','Black'],
   ['Джинси карго','Baggy Cargo Denim','Світлий денім','Light wash'],
@@ -26,6 +27,15 @@ const num = n => String(n).padStart(2,'0');
 const coin = n => n.toLocaleString(uk?'uk-UA':'en-US')+' OC';
 const stage = $('.stage'), dialog = $('dialog'), bagButton = $('#bag'), checkout = $('#checkout');
 const figures = [], ticks = [], pins = [];
+const params = new URLSearchParams(location.search);
+const inStudio = params.get('studio')==='1' || location.pathname==='/avatar';
+const credits = $('#credits');
+$('.credits-open').onclick = () => {
+  stop();
+  $('#credits .primary').href = '/avatar?studio=1&model=' + (current===2 ? 3 : 1);
+  credits.showPopover();
+};
+$('#credits .close').onclick = () => credits.hidePopover();
 
 const mobile = matchMedia('(max-width:860px)');
 const inventory = new Set(owned);
@@ -94,10 +104,10 @@ function thumb(p, badges=false) {
 function about(p) {
   const copy = node('span','about');
   copy.append(node('span','tone',p.color),node('span','title',p.title),
-    node('span','cost',inventory.has(p.id)?t('У гардеробі','Owned'):coin(p.price)));
+    node('span','cost',inventory.has(p.id)?t('У колекції','Owned'):coin(p.price)));
   return copy;
 }
-function goWardrobe() {
+function goStudio() {
   location.assign('/avatar?runway='+(current+1));
 }
 function add(p) {
@@ -164,7 +174,7 @@ function update() {
     section.querySelector('.choices').hidden = !show;
     toggle.classList.toggle('done',taken);
     toggle.textContent = taken?'✓':'';
-    const verb = inventory.has(p.id)?t('Гардероб','Wardrobe'):cart.has(p.id)?t('Кошик','Bag'):t('Розмір','Size');
+    const verb = inventory.has(p.id)?t('Студія','Studio'):cart.has(p.id)?t('Кошик','Bag'):t('Розмір','Size');
     label(toggle,verb+' · '+p.title);
     if (!taken) toggle.setAttribute('aria-expanded', show);
     else toggle.removeAttribute('aria-expanded');
@@ -184,15 +194,15 @@ function update() {
   if (full) price.append(node('s',null,coin(total)));
   if (total) price.append(node('strong',null,coin(full?total-Math.floor(total/10):total)));
   $('.summary small').textContent = full ? t('Усі 3 речі зі знижкою 10%','Bundle all 3 and save 10%') :
-    available.length ? t('Лише відсутні речі','Only missing pieces') : t('Усі речі в гардеробі','All pieces owned');
-  action($('#bundle'),!total?t('Приміряти в гардеробі','Try on in wardrobe'):
+    available.length ? t('Лише відсутні речі','Only missing pieces') : t('Усі речі в колекції','All pieces owned');
+  action($('#bundle'),!total?t('Приміряти в студії','Try on in studio'):
     available.every(p=>cart.has(p.id))?t('Відкрити кошик','View bag'):
     full?t('Додати весь образ','Add full look to bag'):t('Доповнити образ','Complete the look'));
   $('#bag span').textContent = cart.size;
   label(bagButton,t('Кошик','Bag')+' · '+cart.size);
 }
 $('#bundle').onclick = () => {
-  if (trio().every(p=>inventory.has(p.id))) return goWardrobe();
+  if (trio().every(p=>inventory.has(p.id))) return goStudio();
   for (const p of trio()) if (!inventory.has(p.id)) cart.set(p.id,p);
   remember();
   update();
@@ -256,7 +266,7 @@ function openBag() {
     action(checkout,t('До місій','Earn coins'));
     checkout.onclick = () => location.assign('/missions');
   } else {
-    status.textContent = t('OC — монети Orysa. Колір можна змінити в гардеробі. Розмір лише для примірки.','OC are Orysa coins. Colours are editable in your wardrobe. Sizes are for preview only.');
+    status.textContent = t('OC — монети Orysa. Колір можна змінити в студії. Розмір лише для примірки.','OC are Orysa coins. Colours are editable in your studio. Sizes are for preview only.');
     action(checkout,t('Купити за ','Buy for ')+coin(due));
     checkout.onclick = purchase;
   }
@@ -277,9 +287,9 @@ async function purchase() {
     remember();
     products();
     openBag();
-    $('dialog p').textContent = t('Покупку завершено. Речі вже у вашому гардеробі.','Purchased. Your pieces are in your wardrobe.');
-    action(checkout,t('До гардероба','Open wardrobe'));
-    checkout.onclick = goWardrobe;
+    $('dialog p').textContent = t('Покупку завершено. Речі вже у вашій студії.','Purchased. Your pieces are in your studio.');
+    action(checkout,t('До студії','Open studio'));
+    checkout.onclick = goStudio;
   } catch {
     $('dialog p').textContent = t('Не вдалося підтвердити покупку. Повторіть спробу.','Could not confirm purchase. Try again.');
   } finally { pending = checkout.disabled = false; }
@@ -356,6 +366,7 @@ for (let k=0;k<3;k++) {
 }
 async function draw() {
   const index = current;
+  $('#rotate').disabled = true;
   if (!viewer) return;
   try {
     await viewer.select(figures[index],index);
@@ -363,8 +374,9 @@ async function draw() {
     applySizes();
     viewer.turn(angle);
     if (figures[index].classList.contains('live')) {
-      $('.copy p').textContent = t('Шість образів колекції SS27. Обертайте модель або торкніться її, щоб роздивитися речі.',
-        'Six looks from the SS27 capsule, styled head to toe. Drag to rotate or tap to explore.');
+      $('#rotate').disabled = false;
+      $('.copy p').textContent = t('Перетягніть, щоб повернути. Торкніться, щоб обрати річ.',
+        'Drag to rotate. Tap to explore the pieces.');
     }
   } catch {
     // Keep the local Blender poster interactive even if GLB or WebGL fails.
@@ -375,9 +387,13 @@ function show(i,manual=true) {
   if (manual) stop();
   if (detail) back();
   current = (i+looks.length)%looks.length;
+  if (history.state?.runwayLook !== current) {
+    history.replaceState({...history.state,runwayLook:current},'');
+  }
   angle = 0;
   expanded = selected = -1;
   const look = looks[current];
+  $('h1').textContent = look.name;
   figures.forEach((fig,j)=>{
     const offset = (j-current+8)%6-2;
     fig.dataset.pos = offset;
@@ -400,7 +416,8 @@ for (const [i,look] of looks.entries()) {
   const img = node('img');
   img.draggable = false;
   img.alt = '';
-  img.src = '/static/runway-'+(i+1)+'.webp';
+  if (inStudio) img.loading = 'lazy';
+  img.src = '/static/runway-'+(i+1)+'.webp?v='+version;
   fig.append(img);
   label(fig,look.name+' · '+t('Розглянути образ','Explore look'));
   fig.onclick = e => {
@@ -420,7 +437,7 @@ for (const [i,look] of looks.entries()) {
 }
 stage.addEventListener('pointerdown',e=>{
   drag = null;
-  if (!e.isPrimary || e.button!==0 || e.target.closest('.controls,.pin,.close')) return;
+  if (!e.isPrimary || e.button!==0 || e.target.closest('.controls,.pin,.close,.axis')) return;
   const rotate = e.target.closest('.figure')===figures[current] && figures[current].classList.contains('live');
   drag = {id:e.pointerId,x:e.clientX,y:e.clientY,origin:angle,rotate};
 });
@@ -461,7 +478,33 @@ stage.addEventListener('wheel',e=>{
   }
 },{passive:false});
 const play = $('#play');
+const toggleSpin = makeSpinner($('#rotate'),delta => { if(viewer) viewer.turn(angle+=delta); });
+function makeSpinner(button,onTurn) {
+  let frame = 0, last = 0;
+  function pause() {
+    cancelAnimationFrame(frame);
+    frame = last = 0;
+    button.setAttribute('aria-pressed','false');
+    label(button,t('Обертати на 360°','Rotate 360°'));
+  }
+  function step(now) {
+    if (last) onTurn(Math.min(64,now-last)*.00054);
+    last = now;
+    frame = requestAnimationFrame(step);
+  }
+  button.onclick = () => {
+    if (frame) return pause();
+    stop();
+    button.setAttribute('aria-pressed','true');
+    label(button,t('Зупинити обертання','Pause rotation'));
+    frame = requestAnimationFrame(step);
+  };
+  document.addEventListener('visibilitychange',()=>{ if (document.hidden) pause(); });
+  pause();
+  return pause;
+}
 function stop() {
+  toggleSpin();
   clearInterval(autoplay);
   autoplay = null;
   play.setAttribute('aria-pressed','false');
@@ -469,6 +512,7 @@ function stop() {
 }
 play.onclick = () => {
   if (autoplay) return stop();
+  toggleSpin();
   autoplay = setInterval(()=>show(current+1,false),4500);
   play.setAttribute('aria-pressed','true');
   label(play,t('Пауза','Pause'));
@@ -479,7 +523,7 @@ for (const [selector,direction,text] of [['#prev',-1,t('Попередній о�
   $(selector).onclick=()=>show(current+direction);
 }
 document.addEventListener('keydown',e=>{
-  if (dialog.open || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (inStudio || credits.matches(":popover-open") || dialog.open || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key==='Escape' && detail) selected!==-1 ? focusPiece() : back();
   if (e.key==='ArrowRight' || e.key==='ArrowLeft') {
     e.preventDefault();
@@ -492,14 +536,145 @@ new ResizeObserver(camera).observe(stage);
 // A trip to the wardrobe or another tab can change inventory.
 window.addEventListener('pageshow',event=>{ if(event.persisted) location.reload(); });
 const requested = Number(new URLSearchParams(location.search).get('look'))-1;
-show(returning && looks[guest.current] ? guest.current : looks[requested] ? requested : 0);
+show(returning && looks[guest.current] ? guest.current : looks[history.state?.runwayLook] ? history.state.runwayLook : looks[requested] ? requested : 0);
 if (returning) {
   remember();
-  history.replaceState(null,'',location.pathname);
+  history.replaceState(history.state,'',location.pathname);
   openBag();
 }
-import('/static/runway-3d.js?v='+version).then(module=>{
+if (inStudio) openStudio();
+else import('/static/runway-3d.js?v='+version).then(module=>{
   viewer = module.viewer(version);
   if (!viewer) stage.classList.add('poster');
   draw();
 }).catch(()=>stage.classList.add('poster'));
+
+async function openStudio() {
+  const area = $('#studio'), panel = $('.studio-view'), model = $('.studio-figure');
+  const slider = $('.spin-control input'), output = $('.spin-control output');
+  const status = $('.studio-status'), reset = $('#reset-angle');
+  const frames = [...document.querySelectorAll('.frames button')];
+  const entry = $('nav a[href*="studio"]');
+  const exit = $('nav a[href="/shop/runway"]');
+  document.title = '3D Studio · Orysa';
+  $('main').hidden = true;
+  area.hidden = false;
+  $('nav [aria-current]').removeAttribute('aria-current');
+  entry.setAttribute('aria-current','page');
+  label(slider,t('Кут повороту','Rotation angle'));
+  $('.frames').setAttribute('aria-label', t('Ракурс','Framing'));
+  const switcher = $('.studio-switch');
+  const options = [...switcher.querySelectorAll('button')];
+  switcher.setAttribute('aria-label',t('Модель','Model'));
+  let leo = params.get('model')==='3', revision = 0;
+  let phi = 0, motion, cameraIndex = 0, object, nextFrame;
+  const pause = makeSpinner($('#spin'), delta => turn(phi+delta));
+  function turn(next) {
+    phi = Math.atan2(Math.sin(next), Math.cos(next));
+    const deg = Math.round(phi * 180 / Math.PI);
+    slider.value = deg;
+    output.value = deg+'°';
+    if (!nextFrame) nextFrame = requestAnimationFrame(()=>{
+      nextFrame = 0;
+      object?.turn(phi);
+    });
+  }
+  function frame(n) {
+    cameraIndex=n;
+    const [scale,y] = leo
+      ? [[1,.5],[4.1,.888],[1.96,.561],[3.3,.129]][n]
+      : [[1,.5],[3.65,.88],[1.94,.565],[3.2,.129]][n];
+    const width = panel.clientWidth;
+    const height = Math.min(panel.clientHeight*.94,width*3);
+    model.style.height = height+'px';
+    const zoom = Math.min(scale, width / height * [2.3,6.6,2.8,4.2][n]);
+    const drift = n ? (y-.5)*height*zoom : 0;
+    model.style.transform = 'translate(-50%,-50%) translateY('+drift+'px) scale('+zoom+')';
+    frames.forEach((btn,i)=>btn.setAttribute('aria-pressed',n===i));
+  }
+  frames.forEach((btn,i)=>btn.onclick=()=>frame(i));
+  function stepCamera(dir) {
+    const n = Math.max(0, Math.min(frames.length-1, cameraIndex+dir));
+    if (n !== cameraIndex) frame(n);
+  }
+  let wheelAt = 0;
+  panel.addEventListener('wheel',e=>{
+    if (e.ctrlKey || Math.abs(e.deltaY)<4 || area.getBoundingClientRect().bottom>innerHeight+1) return;
+    if (document.documentElement.scrollHeight>innerHeight) return;
+    e.preventDefault();
+    if (performance.now() > wheelAt) {
+      stepCamera(Math.sign(e.deltaY));
+      wheelAt = performance.now()+540;
+    }
+  },{passive:false});
+  frame(0);
+  new ResizeObserver(()=>frame(cameraIndex)).observe(panel);
+  reset.onclick = ()=>{ pause(); turn(0); frame(0); };
+  panel.addEventListener('pointerdown',e=>{
+    if (e.button || !e.isPrimary || !object) return;
+    pause();
+    motion={id:e.pointerId,x:e.clientX,origin:phi};
+    panel.setPointerCapture(e.pointerId);
+  });
+  panel.addEventListener('pointermove',e=>{
+    if (motion?.id===e.pointerId) turn(motion.origin+(e.clientX-motion.x)*.013);
+  });
+  panel.addEventListener('lostpointercapture',()=>{ motion=null; });
+  slider.oninput=()=>{pause();turn(Number(slider.value)*Math.PI/180);};
+  document.addEventListener('keydown',e=>{
+    if (dialog.open || e.ctrlKey || e.metaKey || e.altKey || e.target===slider) return;
+    if (e.key==='ArrowLeft'||e.key==='ArrowRight') {
+      pause();
+      turn(phi + (e.key==='ArrowRight'?1:-1)*Math.PI/12);
+      e.preventDefault();
+    }
+    if (e.key==='ArrowUp' || e.key==='ArrowDown') {
+      stepCamera(e.key==='ArrowUp' ? -1 : 1);
+      e.preventDefault();
+    }
+    if (e.key==='Escape') reset.click();
+  });
+  const spin = $('#spin');
+  async function changeModel(next) {
+    const request = ++revision;
+    leo = next;
+    pause();
+    slider.disabled = spin.disabled = true;
+    options.forEach((btn,i)=>btn.setAttribute('aria-pressed',Boolean(i)===leo));
+
+    model.classList.remove('live');
+    const image = model.querySelector('img');
+    image.src = '/static/runway-'+(leo ? 3 : 1)+'.webp?v='+version;
+    image.alt = leo ? 'Leo · Raw Edge' : 'Mila · Never Basic';
+    exit.href = $('.studio-exit').href = leo ? '/shop/runway?look=3' : '/shop/runway?look=1';
+    frame(cameraIndex);
+    status.textContent=t('Завантажуємо 3D…','Loading 3D…');
+    try {
+      const mod = await import('/static/runway-3d.js?v='+version);
+      if (revision!==request) return;
+      object ||= mod.viewer(version);
+      await object.select(model,leo ? 2 : 0);
+      if (revision!==request) return;
+      slider.disabled = spin.disabled = false;
+      object.turn(phi);
+      status.textContent='';
+    } catch {
+      if (revision!==request) return;
+      object?.dispose();
+      object = null;
+      status.textContent = t('Доступне фото. ','Photo only. ');
+      const retry = node('button','retry',t('Повторити 3D','Retry 3D'));
+      retry.onclick = ()=>changeModel(leo);
+      status.append(retry);
+    }
+  }
+  options.forEach((btn,i)=>btn.onclick=()=>{
+    if (Boolean(i)===leo) return;
+    const url = new URL(location.href);
+    if (i) url.searchParams.set('model','3');
+    else url.searchParams.delete('model');
+    history.replaceState(history.state,'',url);
+    changeModel(Boolean(i));
+  });
+  await changeModel(leo);
+}

@@ -3,6 +3,10 @@
   if (!main) return;
   const uk = document.documentElement.lang === "uk";
   const path = location.pathname;
+  if (document.querySelector("nav.bottom-nav[data-guest]") &&
+      ["/","/shop","/marketplace","/search","/login","/register"].includes(path)) {
+    document.body.classList.add("public-shop");
+  }
   if (/^\/(settings|notifications|groups|live|saved|wallet|looks|studio|drafts|trending|help|collections|missions|referrals)$/.test(path)) {
     main.classList.add("clear-detail");
   }
@@ -39,16 +43,127 @@
     [uk ? "Активність" : "Activity", row => !message(row)],
     [uk ? "Чати" : "Chats", message]
   ];
-  for (const [name, test] of filters) {
+  function selectFilter(index) {
+    const test = filters[index][1];
+    for (const peer of group.children) peer.setAttribute("aria-pressed",String(group.children[index] === peer));
+    for (const row of rows) row.hidden = !test(row);
+  }
+  for (const [index, [name]] of filters.entries()) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = name;
-    button.setAttribute("aria-pressed", String(!group.childElementCount));
     button.addEventListener("click", () => {
-      for (const peer of group.children) peer.setAttribute("aria-pressed",String(button === peer));
-      for (const row of rows) row.hidden = !test(row);
+      selectFilter(index);
+      try { history.replaceState({...history.state, activityFilter:index}, ""); } catch {}
     });
     group.append(button);
   }
+  const previousFilter = history.state?.activityFilter;
+  selectFilter(Number.isInteger(previousFilter) && filters[previousFilter] ? previousFilter : 0);
   list.before(group);
+})();
+
+// A route into a specific look. Keep checkout and the heavy 3D viewer on the runway.
+(() => {
+  const main = document.querySelector("main.container");
+  if (!main) return;
+  const home = main.querySelector(":scope > form.hero + .home-links");
+  const search = main.querySelector(":scope > .search-explore");
+  const auth = main.querySelector(':scope > .auth-card:has(form[action^="/login"],form[action^="/register"])');
+  if (!home && !search && !auth) return;
+  const uk = document.documentElement.lang === "uk";
+  const t = (ua,en) => uk ? ua : en;
+  const section = document.createElement("section");
+  section.className = "collection-preview";
+  section.setAttribute("aria-label", t("Колекція SS27","SS27 collection"));
+  const names = ["Never Basic", "After Hours", "Raw Edge", "City Drift", "Soft Focus", "Off Grid"];
+  const arrow = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>';
+  section.innerHTML = `
+    <div class="collection-frame">
+      <div class="collection-copy">
+        <span class="season">SS27 <i></i> ORYSA</span>
+        <h2 dir="ltr"></h2>
+        <span class="collection-count" aria-live="polite" aria-atomic="true"></span>
+        <a class="open-look">${t("На подіум","View look")}${arrow}</a>
+      </div>
+      <a class="collection-model" tabindex="-1" aria-hidden="true" draggable="false">
+        <img alt="" draggable="false"><img alt="" draggable="false"><img alt="" draggable="false">
+      </a>
+      <div class="collection-controls">
+        <button type="button" aria-label="${t('Попередній образ','Previous look')}">${arrow}</button>
+        <button type="button" aria-label="${t('Наступний образ','Next look')}">${arrow}</button>
+      </div>
+    </div>`;
+  const copy = section.querySelector(".collection-count");
+  const model = section.querySelector(".collection-model");
+  const open = section.querySelector(".open-look");
+  const controls = section.querySelectorAll("button");
+  const key = "orysaCollection";
+  const rtl = document.documentElement.dir === "rtl";
+  let current = 0;
+  function select(n, changed = true) {
+    current = (n + names.length) % names.length;
+    const on = current + 1;
+    section.querySelector("h2").textContent = names[current];
+    copy.textContent = "0" + on + " / 06   " + t("3D-подіум","3D Runway");
+    open.href = model.href = "/shop/runway?look=" + on;
+    open.setAttribute("aria-label", t("Оглянути образ ","View look ") + names[current]);
+    for (const [i,img] of [...model.children].entries()) {
+      const index = (current + (i === 2 ? 0 : i ? 1 : -1) + names.length) % names.length;
+      img.src = versioned("/static/runway-" + (index+1) + ".webp");
+    }
+    if (!changed) return;
+    try { history.replaceState({...history.state,[key]:current},""); } catch {}
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      model.lastElementChild.animate([{opacity:.52,transform:"translateX(9px)"},{opacity:1,transform:"none"}],{duration:215});
+    }
+  }
+  const saved = history.state?.[key];
+  select(Number.isInteger(saved) && saved>=0 && saved<names.length ? saved : auth ? 2 : 0,false);
+  controls[0].onclick = () => select(current-1);
+  controls[1].onclick = () => select(current+1);
+  section.addEventListener("keydown", e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || !["ArrowLeft","ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    select(current + ((e.key === "ArrowRight") !== rtl ? 1 : -1));
+  });
+  let start, suppress = false;
+  model.addEventListener("pointerdown", e => {
+    if (e.button || !e.isPrimary) return;
+    suppress = false;
+    start = {x:e.clientX,y:e.clientY,id:e.pointerId};
+    model.setPointerCapture(e.pointerId);
+  });
+  model.addEventListener("pointercancel", () => { start = null; });
+  model.addEventListener("pointerup", e => {
+    if (start?.id !== e.pointerId) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    start = null;
+    if (Math.abs(dx) < 28 || Math.abs(dx)<Math.abs(dy)) return;
+    suppress = true;
+    select(current + ((dx < 0) !== rtl ? 1 : -1));
+  });
+  model.addEventListener("click", e => { if (suppress) e.preventDefault(); suppress = false; });
+  if (auth) {
+    main.classList.add("entry-screen");
+    auth.after(section);
+  } else if (search) {
+    const links = document.createElement("div");
+    links.className = "collection-links";
+    links.innerHTML = `<a href="/shop">${t("Каталог","Catalogue")}${arrow}</a>
+      <a href="/avatar?studio=1">${t("3D-студія","3D Studio")}${arrow}</a>
+      <a href="/marketplace">${t("Маркетплейс","Marketplace")}${arrow}</a>`;
+    section.append(links);
+    search.after(section);
+  } else {
+    main.classList.add("runway-home");
+    home.previousElementSibling.before(section);
+    const top = document.createElement("nav");
+    top.className = "collection-nav";
+    top.ariaLabel = t("Магазин","Shop");
+    top.innerHTML = `<a href="/search">${t("Пошук","Search")}</a>
+      <a href="/shop">${t("Каталог","Catalogue")}</a>
+      <a href="/avatar?studio=1">${t("3D-студія","3D Studio")}</a>`;
+    document.querySelector(".topbar .logo")?.after(top);
+  }
 })();

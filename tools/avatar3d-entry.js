@@ -7,6 +7,14 @@ import { setGarmentPrint } from './garment-print.js';
 import { fitStudioJacket } from './studio-jacket.js';
 import { studioMesh } from './studio-mesh.js';
 import * as THREE from 'three';
+import { canvasRenderer } from './canvas-renderer.js';
+
+function makeRenderer(canvas) {
+  const attributes = {antialias:true,alpha:true,stencil: false,powerPreference:'high-performance'};
+  const context = canvas.getContext('webgl2', attributes);
+  if (!context) return canvasRenderer(canvas);
+  return new THREE.WebGLRenderer({canvas,context,...attributes});
+}
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
@@ -74,22 +82,20 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
               pose: 'idle', scene: 'studio', ...opts };
   const posterMode = !!opts.poster;
-  const reduced = posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const renderer = makeRenderer(canvas);
+  const reduced = renderer.cpu || posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const smallScreen = Math.min(innerWidth, innerHeight) < 760
     || navigator.connection?.saveData;
-  const renderer = new THREE.WebGLRenderer({
-    canvas, antialias: true, alpha: true, stencil: false,
-    powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.18;
   // Програмний рендер (SwiftShader/llvmpipe) ламає shadow-sampler:
   // людина ставала невидимою. Там тіні вимикаємо, контактна тінь лишається.
-  const glExt = renderer.getContext().getExtension(
+  const glExt = !renderer.cpu && renderer.getContext().getExtension(
     'WEBGL_debug_renderer_info');
   const glName = glExt ? String(renderer.getContext().getParameter(
     glExt.UNMASKED_RENDERER_WEBGL)) : '';
-  const softwareGl = /swiftshader|llvmpipe|software/i.test(glName);
+  const softwareGl = renderer.cpu || /swiftshader|llvmpipe|software/i.test(glName);
   renderer.shadowMap.enabled = !softwareGl;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   canvas.dataset.softwareGl = softwareGl ? '1' : '0';
@@ -119,9 +125,12 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   const envTex = new THREE.CanvasTexture(envCanvas);
   envTex.mapping = THREE.EquirectangularReflectionMapping;
   envTex.colorSpace = THREE.SRGBColorSpace;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromEquirectangular(envTex).texture;
-  pmrem.dispose(); envTex.dispose();
+  if (!renderer.cpu) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromEquirectangular(envTex).texture;
+    pmrem.dispose();
+  }
+  envTex.dispose();
   scene.environmentIntensity = 0.55;
 
   const face = opts.framing === 'face';
@@ -527,6 +536,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (!hex || !mats) return;
     const want = new THREE.Color(hex);
     for (const mat of mats) {
+      if (renderer.cpu) mat.userData.previewColor = want;
       const baseColor = mat.userData.baseColor;
       if (!baseColor) continue;
       const def = mat.userData.tint?.default
@@ -570,6 +580,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (progress === 1) transition = null;
   }
   function syncHeadwear() {
+    if (renderer.cpu) renderer.dirty = true;
     if (zoom > 1) setZoom(zoom);
     const worn = accessoryGroup?.name === 'headwear';
     if (!face && !worn) return;
@@ -672,6 +683,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     key.color.set(lights[0]); fill.color.set(lights[1]); rim.color.set(lights[2]);
     buildAccessory();
     syncHeadwear();
+    if (renderer.cpu) renderer.dirty = true;
     canvas.dataset.avatarConfig = JSON.stringify(cfg);
   }
 
@@ -882,17 +894,26 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       lastFrameAt = now;
       return;
     }
+    if (renderer.cpu) {
+      // Reuse the last frame until pose, camera, slot, framing or rotation changes.
+      const tag = [targetY, camera.zoom, ...camera.position.toArray(), swapToken].join('/');
+      if (!renderer.dirty && renderer.tag === tag) return;
+      renderer.tag = tag;
+    }
     const turning = dragging || Math.abs(targetY - group.rotation.y) > 0.0001;
-    if (saveData || lowBattery) { frameSkip = !frameSkip; if (frameSkip) return; }
+    if (saveData || lowBattery) {
+      frameSkip = !frameSkip;
+      if (frameSkip && !renderer.cpu) return;
+    }
     // Спокійна сцена (без drag/spin/інтро) не потребує 60 FPS:
     // дихання й кліпання плавні й на 30, GPU/батарея відпочивають.
     const introDone = reduced
       || performance.now() - introStart > 950;
-    if (!turning && !transition && !spinMs && introDone
+    if (!renderer.cpu && !turning && !transition && !spinMs && introDone
         && now - lastRenderAt < 33) return;
     // Reduced-motion: сцена статична, рендер 5 кадрів/с вистачає для
     // повороту клавішами й економить батарею; drag/spin — без тротлінгу.
-    if (reduced && !turning && !spinMs
+    if (!renderer.cpu && reduced && !turning && !spinMs
         && now - keyTurnAt > 350 && now - lastRenderAt < 200) {
       return;
     }
@@ -1295,8 +1316,7 @@ export async function mountItem3D(canvas, opts = {}) {
     loader.setMeshoptDecoder(MeshoptDecoder);
     model = (await loader.loadAsync(opts.src)).scene;
   }
-  const renderer = new THREE.WebGLRenderer({
-    canvas, antialias: true, alpha: true, stencil: false });
+  const renderer = makeRenderer(canvas);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -1411,9 +1431,11 @@ export async function mountItem3D(canvas, opts = {}) {
     const t = (now - t0) / 1000;
     const dt = THREE.MathUtils.clamp((now - lastFrame) / 1000, 0, 0.05);
     lastFrame = now;
-    const idle = !reduced && !manual && !dragging;
+    if (renderer.cpu && !renderer.dirty && yaw === targetYaw && renderer.drawn) return;
+    renderer.drawn = true;
+    const idle = !renderer.cpu && !reduced && !manual && !dragging;
     if (idle) targetYaw += 0.21 * dt;
-    yaw = reduced || Math.abs(targetYaw - yaw) < 0.001
+    yaw = renderer.cpu || reduced || Math.abs(targetYaw - yaw) < 0.001
       ? targetYaw : THREE.MathUtils.damp(yaw, targetYaw, dragging ? 35 : 19, dt);
     holder.rotation.y = yaw;
     holder.position.y = !idle ? 0 : Math.sin(t * 1.6) * fit * 0.02;

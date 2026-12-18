@@ -32,8 +32,8 @@ main.chat-inbox .screen-head :is(.invite-friend,.chat-icon,.chat-start) {
 }
 main.chat-inbox .screen-head .chat-start,
 body:is(.direct-chat,.group-chat) .message-form button[type=submit] {
-  background: #7040dc;
-  color: white;
+  background: var(--text);
+  color: var(--bg);
   border: 0;
   box-shadow: none;
   border-radius: 50%;
@@ -142,7 +142,7 @@ main.chat-inbox.inbox-first .empty-state p { margin: 0; }
 main.chat-inbox.inbox-first .empty-state p:first-of-type { font-size: 1.3rem; font-weight: 700; }
 main.chat-inbox.inbox-first .empty-state .muted { max-width: 28ch; text-wrap: balance; }
 main.chat-inbox.inbox-first .empty-state button {
-  background: #7040dc; color: white; border: none; box-shadow: none;
+  background: var(--text); color: var(--bg); border: none; box-shadow: none;
   margin-top: 12px; padding-inline: 24px;
 }
 main.chat-inbox .inbox-directory {
@@ -179,7 +179,7 @@ body:is(.direct-chat,.group-chat) main .conversation .bubble {
   background: var(--surface-2); line-height: 1.4;
 }
 body:is(.direct-chat,.group-chat) main .conversation .bubble.bubble-mine {
-  background: #6133c7; color: #fff;
+  background: #385072; color: #fff;
 }
 body:is(.direct-chat,.group-chat) .conversation .bubble-time {
   color: var(--muted); opacity: 1; margin-inline-start: 4px;
@@ -217,7 +217,7 @@ main.calls-log .personal-history:not(:has(.call-history)) {
 }
 main.calls-log .personal-history > p.muted { max-width: 34ch; text-wrap: balance; margin: 0; }
 main.calls-log .personal-history > .btn-primary {
-  background: #7040dc; color: white; box-shadow: none; border: 0;
+  background: var(--text); color: var(--bg); box-shadow: none; border: 0;
 }
 main .call-card .call-actions .btn[data-call-mode] {
   background: var(--surface-2); color: var(--text);

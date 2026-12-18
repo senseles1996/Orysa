@@ -9,7 +9,7 @@ export function viewer(version) {
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true });
   const cpu = context ? null : software(canvas);
   const renderer = context && new WebGLRenderer({canvas, context, alpha:true, antialias:true});
-  const height = Math.min(1440, Math.round(innerHeight * Math.min(devicePixelRatio, 2) * 1.4 / 3) * 3);
+  const height = Math.min(1536, Math.round(innerHeight * Math.min(devicePixelRatio, 2) * 1.4 / 3) * 3);
   renderer?.setSize(height / 3, height, false);
   const camera = new OrthographicCamera(-1/6, 1/6, 1, 0, .01, 5);
   camera.position.z = 2;

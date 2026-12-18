@@ -37,6 +37,20 @@ def check(port, db, relay=False):
         shop = base + "/shop/runway"
         a.goto(shop)
         expect(a.locator(".figure.live")).to_be_visible()
+        a.locator('nav a[href="/avatar?studio=1"]').click()
+        expect(a.locator(".studio-figure.live canvas")).to_be_visible()
+        a.locator(".frames button").nth(1).click()
+        a.keyboard.press("ArrowRight")
+        a.locator(".studio-switch button").last.click()
+        expect(a.locator(".spin-control input")).to_have_value("15")
+        expect(a.locator(".studio-figure.live canvas")).to_be_visible()
+        expect(a.locator(".studio-figure img")).to_have_attribute("alt", "Leo · Raw Edge")
+        a.locator("#spin").click()
+        expect(a.locator(".spin-control input")).not_to_have_value("15")
+        a.locator("#reset-angle").click()
+        expect(a.locator(".spin-control input")).to_have_value("0")
+        expect(a.locator(".frames button").first).to_have_attribute("aria-pressed", "true")
+        a.goto(shop)
         for i in range(6):
             a.locator(".ticks button").nth(i).click()
             expect(a.locator(".figure").nth(i).locator("canvas")).to_be_visible()
@@ -69,7 +83,7 @@ def check(port, db, relay=False):
         expect(a.locator('[data-avatar-value="sweater"]')).to_have_attribute("aria-pressed","true")
         a.goto(shop)
         expect(a.locator("#bundle")).to_contain_text("Приміряти")
-        print("Guest, six GLBs, 18 camera targets, sign-in, debit and fitting passed", flush=True)
+        print("Guest, six looks, studio switch, 18 camera targets, sign-in, debit and fitting passed", flush=True)
 
         b = new_page()
         b.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in bob.cookies.items()])
@@ -99,13 +113,20 @@ def check(port, db, relay=False):
             expect(page.locator(".shared-model.live canvas")).to_be_visible()
         b.locator(".shared-runway input").press("End")
         expect(a.locator(".shared-runway input")).to_have_value("180")
+        a.locator(".shared-runway button").first.click()
+        for page in (a, b):
+            expect(page.locator(".shared-runway a")).to_have_attribute("href", "/shop/runway?look=1")
+            expect(page.locator(".shared-model.live canvas")).to_be_visible()
+            expect(page.locator(".shared-runway input")).to_have_value("0")
+        a.locator(".shared-runway input").press("Home")
+        expect(b.locator(".shared-runway input")).to_have_value("-180")
         b.locator(".call-runway-toggle").click()
         expect(a.locator(".shared-runway small")).to_contain_text("Очікуємо")
         a.locator("#call-hangup").click()
         for page in (a,b):
             expect(page.locator(".shared-runway")).to_have_count(0,timeout=10000)
         assert not errors, errors
-        print("Call opt-in, model change, rotation, leave and teardown passed")
+        print("Call opt-in, two models, rotation both ways, leave and teardown passed")
         browser.close()
 
 

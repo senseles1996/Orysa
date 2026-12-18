@@ -41,6 +41,8 @@ def check(port):
         for key in social_app.STARTER_LOOKS:
             client, name = member(port, key)
             page = signed_in(offline, client)
+            # The software renderer still works without WebGL. Simulate a missing model.
+            page.route("**/static/models/body-*.glb*", lambda route: route.abort())
             for path in ("/welcome", f"/profile/{name}#world-room"):
                 page.goto(base + path)
                 poster = page.locator(".hero-preview")
@@ -74,6 +76,7 @@ def check(port):
         cfg = dict(social_app.STARTER_LOOKS["ocean"], eye_color="#3b2314")
         assert custom.post_json("/avatar/save", {"avatar": cfg})[0] == 200
         page = signed_in(offline, custom, "en-US")
+        page.route("**/static/models/body-*.glb*", lambda route: route.abort())
         page.goto(base + "/welcome")
         expect(page.locator(".hero-preview button")).to_have_text("Retry 3D")
         expect(page.locator(".hero-preview img")).to_have_count(0)

@@ -229,6 +229,8 @@ LABELS_EN: dict[str, str] = {
     "Ваша стрічка — під вашим контролем": "Your feed — under your control",
     "Місії та нагороди": "Missions and rewards",
     "Мої колекції": "My collections",
+    "До студії": "Open studio",
+    "Відкрити студію": "Open studio",
     "До гардероба": "To wardrobe",
     "Колекції моди": "Fashion collections",
     "Мій аватар": "My avatar",

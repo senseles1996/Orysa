@@ -49,7 +49,7 @@ const T = (document.documentElement &&
   lookPublishFailed: "Не вдалося опублікувати — відео можна завантажити файлом.",
   avatarSaved: "Аватар збережено ✓",
   saveFailed: "Не вдалося зберегти: ",
-  crateOpened: "Ви відкрили: ", crateWear: "Вдягнути в гардеробі",
+  crateOpened: "Ви відкрили: ", crateWear: "Приміряти в студії",
   timeReminder: (m) => `Ви вже ${m} хв в Orysa. Може, перерва? Світ зачекає 🙂`,
   close: "Закрити", cancel: "Скасувати", confirm: "Підтвердити",
   pushOff: "Вимкнути push", pushOn: "Увімкнути push",
@@ -62,7 +62,7 @@ const T = (document.documentElement &&
   cameraFailed: "Камера недоступна. Спробуйте ще раз або виберіть фото.",
   cameraDenied: "Дозвольте камеру або виберіть фото.",
   cameraPending: "Очікуємо на камеру…",
-  fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Гардероб",
+  fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Студія",
   fitPrivate: "Фото й відео залишаються на пристрої.", fitItems: "Речі", fitMode: "Об’ємна примірка", fitFallback: "3D недоступне. Примірка працює у 2D.",
   fitLoading: "Завантажуємо 3D…", fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
   fitReset: "Скинути позицію", fitClear: "Прибрати фото", fitX: "По горизонталі",
@@ -116,7 +116,7 @@ const T = (document.documentElement &&
   lookPublishFailed: "Could not publish — you can download the video file.",
   avatarSaved: "Avatar saved ✓",
   saveFailed: "Could not save: ",
-  crateOpened: "You opened: ", crateWear: "Wear it in the wardrobe",
+  crateOpened: "You opened: ", crateWear: "Try on in studio",
   timeReminder: (m) => `You have been in Orysa for ${m} min. Maybe a break? The world will wait 🙂`,
   close: "Close", cancel: "Cancel", confirm: "Confirm",
   pushOff: "Turn off push", pushOn: "Turn on push",
@@ -129,7 +129,7 @@ const T = (document.documentElement &&
   cameraFailed: "Camera unavailable. Try again or choose a photo.",
   cameraDenied: "Allow camera access in your browser or choose a photo.",
   cameraPending: "Waiting for camera…",
-  fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Wardrobe",
+  fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Studio",
   fitPrivate: "Photos and video stay on this device.", fitItems: "Items", fitMode: "3D fitting", fitFallback: "3D unavailable. Using 2D fitting.",
   fitLoading: "Loading 3D…", fitHint: "Drag the item. Resize with two fingers or the slider.",
   fitReset: "Reset position", fitClear: "Remove photo", fitX: "Horizontal position",
@@ -461,7 +461,7 @@ document.querySelectorAll("form[data-confirm]").forEach((form) => {
 function renderLookFrame({renderer, scene, camera}, ctx) {
   const source = renderer.domElement;
   const out = ctx.canvas;
-  if (renderer.getContext().isContextLost()) throw new Error("3D unavailable");
+  if (renderer.getContext().isContextLost?.()) throw new Error("3D unavailable");
   // Render the current camera and pose at photo resolution, then restore
   // the drawing buffer before yielding control back to the editor.
   const ratio = renderer.getPixelRatio();
@@ -3387,7 +3387,7 @@ function setupWardrobe(wardrobe) {
     links.append(...actions.querySelectorAll("a.tool-btn"));
     for (const link of links.children) {
       const short = {
-        "/looks": uk ? "Студія" : "Studio",
+        "/looks": uk ? "Образи" : "Looks",
         "/tryon": uk ? "Примірка" : "Try on",
         "/photo3d": uk ? "З фото" : "From photo"
       }[link.pathname];
@@ -4383,7 +4383,7 @@ function setupWearingFilter(results, uk) {
   const all = document.createElement("button");
   const worn = document.createElement("button");
   all.type = worn.type = "button";
-  all.textContent = (uk ? "У гардеробі" : "In wardrobe") + " · " + rows.length;
+  all.textContent = (uk ? "У колекції" : "In wardrobe") + " · " + rows.length;
   worn.textContent = (uk ? "На аватарі" : "Wearing") + " · " + wearing.length;
   bar.append(all, worn);
   results.before(bar, empty);
@@ -4477,7 +4477,7 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       const label = document.createElement("small");
       const worn = wearingPiece(row, key);
       row.classList.toggle("wearing-piece", worn);
-      const state = worn ? (uk ? "На аватарі" : "Wearing") : (uk ? "У гардеробі" : "Wardrobe");
+      const state = worn ? (uk ? "На аватарі" : "Wearing") : (uk ? "У колекції" : "Wardrobe");
       label.textContent = state + " · " + piece[lang];
       meta.after(label);
       addGarmentPicture(row, key);
@@ -8882,6 +8882,7 @@ bindPostPhotos(document);
   const form = document.querySelector("form.hero[action='/register']");
   if (!form) return;
   const links = document.querySelectorAll('.topbar a[href="/register"], .bottom-nav a[href="/register"]');
+  form.ownerDocument.querySelector('.bottom-nav a[href="/register"]')?.classList.add("bn-center");
   function syncLook() {
     const selected = form.querySelector('input[name="starter_look"]:checked');
     if (!selected) return;
@@ -9250,16 +9251,34 @@ if (document.querySelector(".live-room")) {
   header.append(open);
 })();
 
-// Preserve a guest's shopping trip through login and signup, without an open redirect.
+// Fixed destinations only. Pass the fragment through sign-in, passkeys and onboarding.
 (() => {
-  if (typeof location === "undefined" || location.hash !== "#runway") return;
-  if (location.pathname === "/" && document.querySelector('meta[name="csrf-token"]')?.content) {
-    location.replace("/shop/runway#bag");
-  } else if (["/login", "/register"].includes(location.pathname)) {
+  if (typeof location === "undefined") return;
+  const {pathname,hash} = location;
+  const piece = /^#piece=([a-z0-9_]{1,48})$/.exec(hash)?.[1];
+  const destination = hash === "#runway" ? "/shop/runway#bag" :
+      hash === "#wardrobe" ? "/avatar" : piece ? "/avatar#piece=" + piece : null;
+  if (!destination) return;
+  if (pathname === "/" && document.querySelector('meta[name="csrf-token"]')?.content) {
+    location.replace(destination);
+  } else if (pathname === "/welcome") {
+    const finish = document.querySelector("form.welcome-finish");
+    if (finish) finish.action = "/welcome/finish" + hash;
+  } else if (["/login", "/register"].includes(pathname)) {
     const form = document.querySelector(".auth-card form");
-    if (form) form.action = location.pathname + "#runway";
-    for (const link of document.querySelectorAll('.auth-card a[href="/login"], .auth-card a[href="/register"]')) {
-      link.hash = "runway";
-    }
+    if (!form) return;
+    form.action = pathname + hash;
+    const uk = document.documentElement.lang === "uk";
+    const info = document.createElement("p");
+    info.className = "return-info";
+    info.textContent = hash === "#runway"
+      ? (uk ? "Після входу повернемо вас до кошика." : "You’ll return to your bag after signing in.")
+      : (uk ? "Щоб змінити свій образ, увійдіть." : "Sign in to edit your look.");
+    const back = document.createElement("a");
+    back.href = piece ? "/shop" : "/shop/runway";
+    back.textContent = piece ? (uk ? "До каталогу" : "Back to catalogue") : (uk ? "На подіум" : "Back to runway");
+    info.append(" ", back);
+    form.before(info);
+    for (const link of document.querySelectorAll('a[href="/login"], a[href="/register"]')) link.hash = hash;
   }
 })();

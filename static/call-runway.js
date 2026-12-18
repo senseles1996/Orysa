@@ -47,9 +47,9 @@ window.attachRunway = function (pc, caller, card) {
     choose.value = String(angle);
     if (switched) {
       const n = index+1;
-      link.textContent = text('Відкрити образ 0','Open look 0')+n+' ↗';
+      link.textContent = text('Відкрити образ 0','Open look 0')+n;
       link.href = '/shop/runway?look='+n;
-      poster.src = '/static/runway-'+n+'.webp';
+      poster.src = '/static/runway-'+n+'.webp?v='+version;
       poster.alt = 'SS27 / 0'+n;
       try {
         if (!viewer) {
@@ -58,7 +58,8 @@ window.attachRunway = function (pc, caller, card) {
           viewer ||= mod.viewer(version);
         }
         await viewer?.select(figure,index);
-      } catch { figure.classList.remove('live'); }
+      } catch { if (index===next) figure.classList.remove('live'); }
+      if (disposed || index!==next) return;
       choose.hidden = !figure.classList.contains('live');
     }
     if (!disposed) viewer?.turn(angle*Math.PI/180);

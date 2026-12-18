@@ -108,3 +108,37 @@ main.clear-market .market-availability { display:flex; gap:4px; justify-content:
   background:#303740; color:white; font-size:.8rem; font-weight:600;
   border-radius:14px; margin-right:auto;
 }
+
+main.clear-shop .shop-controls {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:10px; margin:12px 0;
+}
+main.clear-shop .shop-query {
+  display:block; width:100%; min-width:0; min-height:46px; font:inherit; font-size:16px;
+  padding:10px 14px; background:var(--surface); color:var(--text); border-radius:14px; border:1px solid var(--border);
+}
+.shop-feedback:not([hidden]) { display:flex; justify-content:space-between; gap:10px; align-items:center; }
+.shop-results { font-size:.9rem; color:var(--muted); margin:0; }
+.shop-reset, .clear-shop .item-card .shop-outfit {
+  display:inline-flex; align-items:center; color:var(--link); background:none; border:0;
+  font-family:inherit; line-height:1.3; font-size:.875rem; font-weight:600; cursor:pointer; padding:0; min-height:44px;
+}
+.clear-shop .item-card .shop-outfit { width:fit-content; }
+.clear-shop .item-card .shop-open:hover strong { color:var(--link); }
+.clear-shop .item-card .shop-open { text-decoration:none; }
+.clear-shop .runway-link { background:var(--surface-2); color:var(--text); }
+main.clear-shop .shop-wallet { padding-inline:10px; }
+@media(max-width:620px) {
+  main.clear-shop .shop-controls { grid-template-columns:minmax(0,1fr) auto; }
+  main.clear-shop .shop-query { grid-column:1/-1; }
+  .clear-shop .shop-filter { min-width:0; }
+  .clear-shop .runway-link { padding-inline:6px; background:none; color:var(--link); }
+}
+@media(max-width:380px) {
+  .clear-shop .screen-head .shop-wallet { margin-inline-start:auto; font-size:.79rem; }
+  main.clear-shop .screen-head h1 { font-size:1.24rem; }
+  .clear-shop .screen-head .runway-link { padding-inline:0; }
+}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+  .clear-shop .garment-photo { transition:scale .25s; }
+  .clear-shop .shop-open:hover .garment-photo { scale:1.07; }
+}

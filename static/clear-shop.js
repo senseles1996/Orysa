@@ -57,6 +57,9 @@
   if (!rails.length || !summary || !balance || !intro || !rails.every(rail =>
       rail.previousElementSibling?.matches("h2"))) return;
   main.classList.add("clear-shop");
+  const guest = !!document.querySelector(".bottom-nav[data-guest]");
+  const runway = head.querySelector(".runway-link");
+  if (runway) runway.textContent = label("Подіум","Runway");
   // Replace the automatic index (including a dead link to collapsed history)
   // with filters that do not require horizontal swiping.
   main.querySelector(":scope > .toc-rail")?.remove();
@@ -66,7 +69,18 @@
   choose.add(new Option(label("Усі речі", "All items"), ""));
   const toMarket = make("a", "shop-market", label("Маркетплейс", "Marketplace"));
   toMarket.href = "/marketplace";
-  controls.append(choose, toMarket);
+  const query = make("input","shop-query");
+  query.type = "search";
+  query.placeholder = label("Знайти річ", "Find an item");
+  query.setAttribute("aria-label", query.placeholder);
+  query.autocomplete = "off";
+  const result = make("p","shop-results");
+  result.setAttribute("role","status");
+  const reset = make("button","shop-reset",label("Скинути","Reset"));
+  reset.type = "button";
+  controls.append(query,choose,toMarket);
+  const feedback = make("div","shop-feedback");
+  feedback.append(result,reset);
   const wallet = make("button", "shop-wallet");
   wallet.type = "button";
   wallet.append(...balance.childNodes);
@@ -84,7 +98,7 @@
   sync();
   balance.replaceWith(wallet);
   summary.after(intro);
-  head.after(details, controls);
+  head.after(details, controls, feedback);
   const groups = [
     ["top", label("Верхній одяг", "Tops")],
     ["bottoms", label("Низ", "Bottoms")],
@@ -115,7 +129,7 @@
       const price = card.querySelector(".price-tag");
       const buy = card.querySelector(".btn-price");
       const name = title.textContent.trim();
-      if (price) {
+      if (price && !guest) {
         price.title = label("Недостатньо монет", "Not enough coins");
         price.append(make("span", "visually-hidden", label(" монет. Недостатній баланс", " coins. Insufficient balance")));
       }
@@ -123,21 +137,47 @@
         buy.setAttribute("aria-label", label("Купити ", "Buy ") + name + " · " + buy.textContent.trim() + label(" монет", " coins"));
         buy.prepend(document.createTextNode(label("Купити ", "Buy ")));
       }
-      go.href = "/avatar#piece=" + encodeURIComponent(piece);
+      go.href = (guest ? "/login" : "/avatar") + "#piece=" + encodeURIComponent(piece);
       go.className = "shop-open";
-      go.setAttribute("aria-label", label("У гардеробі · ", "View in wardrobe · ") + name);
+      go.setAttribute("aria-label", (guest ? label("Увійти для примірки · ","Sign in to try on · ")
+          : label("У студії · ", "View in studio · ")) + name);
       go.replaceChildren(stage, title);
       card.prepend(go);
+      if (card.dataset.look) {
+        const outfit = make("a","shop-outfit",label("Образ ","Look ")+"0"+card.dataset.look);
+        outfit.href = "/shop/runway?look=" + card.dataset.look;
+        outfit.setAttribute("aria-label", name + " · " + outfit.textContent);
+        card.append(outfit);
+      }
     }
   });
-  function filter() {
+  function filter(save = false) {
+    const text = query.value.trim().toLocaleLowerCase();
+    let count = 0;
     for (const rail of rails) {
-      for (const card of rail.children) card.hidden = !!choose.value && card.dataset.slot !== choose.value;
+      for (const card of rail.children) {
+        card.hidden = (!!choose.value && card.dataset.slot !== choose.value) ||
+          !card.querySelector("strong").textContent.toLocaleLowerCase().includes(text);
+        if (!card.hidden) count++;
+      }
       const empty = !rail.querySelector(".item-card:not([hidden])");
       rail.hidden = rail.previousElementSibling.hidden = empty;
     }
+    feedback.hidden = !text && !choose.value;
+    result.textContent = count ? label("Знайдено · ","Results · ") + count
+      : label("Таких речей немає","No matching items");
+    if (save) {
+      try { history.replaceState({...history.state,shopCategory:choose.value}, ""); } catch {}
+    }
   }
-  choose.addEventListener("change", filter);
-  window.addEventListener("pageshow", filter);
+  reset.onclick = () => {
+    query.value = choose.value = "";
+    filter(true);
+    query.focus({preventScroll:true});
+  };
+  if (history.state?.shopCategory) choose.value = history.state.shopCategory;
+  choose.addEventListener("change", () => filter(true));
+  query.addEventListener("input", () => filter());
+  window.addEventListener("pageshow", () => filter());
   filter();
 })();

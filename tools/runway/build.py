@@ -8,6 +8,9 @@ from math import pi, sin, cos, exp
 from pathlib import Path
 
 src = Path(__file__).resolve().parent
+import sys
+sys.path.insert(0, str(src))
+from fashion import fashion
 out = src.parents[1] / 'static'
 # front centre, back centre, hairline envelope to sole, split at crotch
 models = [
@@ -155,16 +158,19 @@ for sheet, name in enumerate(['1f08','c45f']):
     links.new(emission.outputs[0], nodes['Material Output'].inputs[0])
     group = []
     for index in range(sheet*3,sheet*3+3):
-        ob = build(index,mask,mat)
+        ob = fashion(index) if index in (0,2) else build(index,mask,mat)
         group.append(ob)
         scene.render.filepath = str(out/f'runway-{index+1}.webp')
         bpy.ops.render.render(write_still=True)
         ob.hide_render = True
-    links.new(tex.outputs[0], nodes['Principled BSDF'].inputs['Base Color'])
-    links.new(nodes['Principled BSDF'].outputs[0],nodes['Material Output'].inputs[0])
+    for ob in group:
+        tree=ob.data.materials[0].node_tree
+        pic=next(n for n in tree.nodes if n.type=='TEX_IMAGE')
+        tree.links.new(pic.outputs[0],tree.nodes['Principled BSDF'].inputs['Base Color'])
+        tree.links.new(tree.nodes['Principled BSDF'].outputs[0],tree.nodes['Material Output'].inputs[0])
     bpy.ops.object.select_all(action='DESELECT')
     for ob in group:
         ob.select_set(True)
     bpy.ops.export_scene.gltf(filepath=str(out/'models'/f'runway-{sheet}.glb'),
-                              use_selection=True,export_image_format='AUTO',
+                              use_selection=True,export_image_format='JPEG' if not sheet else 'AUTO',export_jpeg_quality=94,
                               export_normals=False,export_yup=True)

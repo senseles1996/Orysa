@@ -2382,7 +2382,7 @@ ASSISTANT_TOPICS = (
      "й кімната. Образ із фото (18+) — на сторінці /photo3d, фото "
      "обробляється лише на вашому пристрої й нікуди не надсилається."),
     (("гардероб", "одяг", "речі", "скін", "wardrobe"),
-     "Гардероб — у профілі, вкладка «Гардероб»: усі ваші речі за "
+     "Студія доступна у профілі, вкладка «Студія»: усі ваші речі за "
      "рідкістю й колекціями. Приміряти річ можна одним дотиком."),
     (("монет", "coins", "зароб", "баланс", "гаманець"),
      "Монети заробляються активністю: місії, дописи, турніри образів. "
@@ -9747,7 +9747,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <template id="loft-tools">
             <div class="loft-actions">
               <a href="#world-room">{icon("globe")}{world_title}</a>
-              {f'<a href="/avatar">{icon("hanger")}{self._p("Гардероб")}</a>' if is_own else ''}
+              {f'<a href="/avatar">{icon("hanger")}{"Студія" if uk else "Studio"}</a>' if is_own else ''}
             </div>
             <div class="loft-top">
               <button type="button" data-share-profile aria-label="{"Поділитися" if uk else "Share"}">{icon("share")}</button>
@@ -10848,7 +10848,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <h2>{self._p('1. Створіть свій образ')}</h2>
           <canvas class="avatar-3d" width="300" height="350"
                   data-avatar-3d="{config_json}" data-avatar-hero="1" role="img" aria-label="Ваш 3D-аватар"></canvas>
-          <p><a class="btn btn-primary" href="/avatar">{self._p('Відкрити гардероб')}</a></p>
+          <p><a class="btn btn-primary" href="/avatar">{self._p('Відкрити студію')}</a></p>
           <p class="muted">Стартовий набір уже ваш. Рідкісніші речі
              відкриваються з ящиків за активність.</p>
         </section>
@@ -11894,7 +11894,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p class="muted">Нові речі відкриваються з нагородних ящиків, які
              заробляються активністю: дописами, коментарями, місіями.
              Жодного платного азарту — лише косметика.</p>
-          <p><a class="btn btn-primary" href="/avatar">{self._p('До гардероба')}</a></p>
+          <p><a class="btn btn-primary" href="/avatar">{self._p('До студії')}</a></p>
         </section>
         {''.join(sections)}
         <h2>{self._p('Колекції моди')}</h2>
@@ -11914,6 +11914,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_html(self._page("Колекції", content, viewer))
 
     def page_avatar(self) -> None:
+        # The public models share the studio route. Personal editing still requires login.
+        if self.query.get("studio", [""])[0] == "1":
+            return self.page_runway()
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             if viewer is None:
@@ -11956,7 +11959,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<fieldset class="wardrobe-group"><legend>{self._p(AVATAR_LABELS[field])}</legend>'
                 f'<div class="wardrobe-options">{"".join(buttons)}</div></fieldset>')
         content = f"""
-        <h1 class="visually-hidden">{self._p('Мій аватар')}</h1>
+        <h1 class="visually-hidden">{'Студія' if self._language(viewer) == 'uk' else 'Studio'}</h1>
         <div class="wardrobe">
           <section class="card wardrobe-stage">
             <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
@@ -12003,7 +12006,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </fieldset>
           </section>
         </div>"""
-        self._send_html(self._page("Мій аватар", content, viewer))
+        self._send_html(self._page("Студія" if self._language(viewer) == "uk" else "Studio", content, viewer))
 
 
     def page_photo3d(self) -> None:
@@ -12021,8 +12024,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             content = """
             <section class="card"><h1>Образ із фото</h1>
             <p>Створення образу з фото доступне лише повнолітнім.
-            Свій образ можна зібрати вручну в гардеробі.</p>
-            <p><a class="btn btn-primary" href="/avatar">До гардероба</a></p>
+            Свій образ можна зібрати вручну в студії.</p>
+            <p><a class="btn btn-primary" href="/avatar">До студії</a></p>
             </section>"""
             return self._send_html(self._page("Образ із фото", content, viewer))
         config = avatar_config_of(viewer)
@@ -12732,7 +12735,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               {self._p('Зберегти образ')}</button>
           </form>
           <p class="muted">Спочатку зберіть образ у
-          <a href="/avatar">гардеробі</a>, потім збережіть його тут.</p>
+          <a href="/avatar">студії</a>, потім збережіть його тут.</p>
         </section>
         {look_of_day}
         <h2>{self._p('Мої образи')}</h2>
@@ -13205,7 +13208,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <section class="card"><h1>AR-примірка</h1>
             <p>Для безпеки камера в AR доступна лише повнолітнім.
             Свій образ можна приміряти на 3D-аватарі в гардеробі.</p>
-            <p><a class="btn btn-primary" href="/avatar">До гардероба</a></p>
+            <p><a class="btn btn-primary" href="/avatar">До студії</a></p>
             </section>"""
             return self._send_html(self._page("AR-примірка", content, viewer))
         content = f"""
@@ -18373,11 +18376,9 @@ class SocialHandler(BaseHTTPRequestHandler):
     def page_shop(self) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
-            if viewer is None:
-                return self._redirect("/login")
-            owned = owned_items(conn, viewer["id"])
-            balance = coin_balance(conn, viewer["id"])
-            history = conn.execute(
+            owned = owned_items(conn, viewer["id"]) if viewer else set()
+            balance = coin_balance(conn, viewer["id"]) if viewer else None
+            history = [] if not viewer else conn.execute(
                 "SELECT amount, reason, created_at FROM coin_transactions"
                 " WHERE user_id = ? ORDER BY id DESC LIMIT 10",
                 (viewer["id"],)).fetchall()
@@ -18394,7 +18395,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     if have:
                         action = (f'<span class="owned-tag">{icon("check")} '
                                   f'У колекції</span>')
-                    elif balance >= price:
+                    elif viewer and balance >= price:
                         action = f"""
                         <form method="post" action="/shop/buy"
                               data-confirm="Купити «{esc(label)}» за {price} монет?">
@@ -18409,8 +18410,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                     field_icon = {"hair_style": "hair", "top": "shirt",
                                   "bottoms": "hanger", "shoes": "shoe",
                                   "accessory": "glasses"}.get(field, "sparkles")
+                    look = next((n for n, items in enumerate(runway.SETS, 1)
+                                 if (field, value) in items), "")
+                    try_url = "/avatar" if viewer else "/login#piece=" + quote(value)
                     cards.append(f"""
-                    <div class="item-card rarity-border-{rarity}" data-piece="{esc(value)}" data-slot="{esc(field)}">
+                    <div class="item-card rarity-border-{rarity}" data-piece="{esc(value)}" data-slot="{esc(field)}" data-look="{look}">
                       <div class="item-stage stage-v{sum((field + value).encode()) % 4}" aria-hidden="true">
                         {icon(field_icon, "icon item-icon")}
                         <span class="rarity-tag rarity-{rarity}">{esc(RARITY_LABELS[rarity])}</span>
@@ -18418,7 +18422,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                       <strong>{esc(label)}</strong>
                       <span class="muted">{esc(AVATAR_LABELS[field])}</span>
                       <div class="item-actions">
-                        <a class="btn btn-secondary btn-try" href="/avatar">{self._p('Приміряти')}</a>
+                        <a class="btn btn-secondary btn-try" href="{try_url}">{self._p('Приміряти' if viewer else 'Увійти')}</a>
                         {action}
                       </div>
                     </div>""")
@@ -18434,11 +18438,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'{esc(reason_labels.get(row["reason"], row["reason"]))} '
             f'<span class="muted">{esc(format_datetime(row["created_at"]))}</span></li>'
             for row in history) or '<li class="muted">Поки порожньо.</li>'
+        wallet = balance if viewer else ("Монети" if self._language() == "uk" else "Coins")
+        history_html = (f'<h2>{self._p("Останні операції")}</h2>'
+                        f'<ul class="coin-history">{history_items}</ul>') if viewer else ""
         content = f"""
         <div class="screen-head">
           <h1>{self._p('Магазин')}</h1>
           <a class="runway-link" href="/shop/runway">SS27 · 3D Runway</a>
-          <span class="balance-pill">{icon("coin")} {balance}</span>
+          <span class="balance-pill">{icon("coin")} {wallet}</span>
         </div>
         <p class="muted screen-sub">{self._p('Речі для вашого образу. Монети — лише за активність, жодного pay-to-win.')}
           <a href="/pricing">{self._p('Як це працює')}</a></p>
@@ -18448,8 +18455,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p class="muted">Допис +5 (до 25/день), коментар +2 (до 20/день),
              місія +50, сезон +100. Монети не продаються за реальні гроші
              й не виводяться — це лише косметика.</p>
-          <h2>{self._p('Останні операції')}</h2>
-          <ul class="coin-history">{history_items}</ul>
+          {history_html}
         </details>"""
         self._send_html(self._page("Магазин", content, viewer))
 

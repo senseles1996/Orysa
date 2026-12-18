@@ -6,16 +6,15 @@
   <title>@BRAND@ — SS27 Runway</title>
   <link rel="icon" href="/static/orysa-infinity.svg">
   <link rel="stylesheet" href="/static/runway.css?v=@VERSION@">
-  <link rel="preload" as="image" href="/static/runway-1.webp">
+  <link rel="preload" as="image" href="/static/runway-1.webp?v=@VERSION@">
   <script type="module" src="/static/runway.js?v=@VERSION@"></script>
 </head>
 <body data-runway="@DATA@">
   <header>
     <a class="brand" href="/"><img src="/static/orysa-infinity.svg" alt="">@BRAND@</a>
     <nav>
-      <a href="/" data-uk="Головна">Home</a>
+      <a href="/avatar?studio=1" data-uk="Студія">Studio</a>
       <a href="/shop" data-uk="Каталог">Catalogue</a>
-      <a href="/avatar" data-uk="Гардероб">Wardrobe</a>
       <a href="/shop/runway" aria-current="page" data-uk="Подіум">Runway</a>
     </nav>
     <button id="bag" aria-haspopup="dialog" title="Bag">
@@ -28,18 +27,20 @@
     <section class="stage" aria-label="SS27">
       <div class="grid intro" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <div class="copy intro">
-        <span>SS27</span>
-        <h1>Wear the edit.</h1>
-        <p data-uk="Шість образів колекції SS27. Торкніться моделі, щоб роздивитися речі.">Six looks from the SS27 capsule, styled head to toe. Tap a look to explore the pieces.</p>
+        <span>ORYSA &nbsp;/&nbsp; SS27</span>
+        <h1>Never Basic</h1>
+        <p data-uk="Торкніться моделі, щоб обрати річ.">Tap the model to explore.</p>
       </div>
-      <div class="technical intro" aria-hidden="true">
-        ORY/SS27 // RUNWAY.SYS<br>BUILD 27.03 : ONLINE<br>RENDER : STUDIO SLATE
-        <div>{ "look": "<b id="index"></b>/06",<br>
-          &nbsp; "name": "<b id="name"></b>",<br>
-          &nbsp; "fit": "<span id="fit"></span>",<br>
-          &nbsp; "status": "in_stock" }</div>
+      <div class="technical intro">
+        <b id="index">01</b> / 06
+        <span id="name" hidden></span><span id="fit"></span>
       </div>
-      <div class="axis intro" aria-hidden="true">X 50.0 / Y 100.0<br>AXIS : CENTER</div>
+      <div class="axis intro">
+        <button type="button" id="rotate" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7c-7 1.3-7 8 0 10 6 1.8 14-1 14-5 0-2-2-4-5-5M6 3l3 4-4 3"/></svg>
+          <span>360°</span>
+        </button>
+      </div>
       <div id="cast"></div>
       <div id="focus" hidden>
         <div class="caption"><span></span><strong></strong></div>
@@ -56,7 +57,10 @@
       <noscript><a href="/shop">Open catalogue · Каталог</a></noscript>
     </section>
     <aside>
-      <h2 data-uk="У цьому образі">In this look</h2>
+      <div class="list-head">
+        <h2 data-uk="У цьому образі">In this look</h2>
+        <button class="credits-open" aria-haspopup="dialog" type="button" data-uk="Про 3D">3D Info</button>
+      </div>
       <div class="products"></div>
       <footer>
         <div class="summary"><div><div data-uk="Повний образ">Complete the look</div><small></small></div>
@@ -74,5 +78,41 @@
     <button class="primary" id="checkout"></button>
   </dialog>
   <div class="sr" aria-live="polite"></div>
+  <div popover id="credits" role="dialog" aria-labelledby="credits-title">
+    <div class="dialog-head"><h2 id="credits-title" data-uk="Моделі Orysa">Orysa models</h2>
+      <button class="close" type="button" title="Close"></button></div>
+    <p data-uk="Перетягніть модель, щоб повернути її. Торкніться номера на одязі для наближення.">Drag to rotate the model. Tap a clothing number to zoom in.</p>
+    <a class="primary" href="/avatar?studio=1&amp;model=1" data-uk="Відкрити студію">Open studio</a>
+  </div>
+  <section id="studio" hidden aria-labelledby="studio-name">
+    <div class="studio-copy">
+      <h1 id="studio-name" data-uk="Студія">Studio</h1>
+      <a class="studio-me" href="/avatar" data-uk="Мій образ">My look</a>
+      <p data-uk="Обертайте модель пальцем або мишею. Для наближення оберіть ракурс.">Drag to turn the model. Pick a view to zoom in.</p>
+      <div class="studio-switch" role="group" aria-label="Model">
+        <button aria-pressed="true">Mila</button>
+        <button aria-pressed="false">Leo</button>
+      </div>
+      <div class="frames" role="group" aria-label="Camera">
+        <button data-uk="На весь зріст">Full length</button>
+        <button data-uk="Портрет">Portrait</button>
+        <button data-uk="Одяг">Outfit</button>
+        <button data-uk="Взуття">Shoes</button>
+      </div>
+    </div>
+    <div class="studio-view">
+      <div class="studio-figure"><img src="/static/runway-1.webp?v=@VERSION@" alt="" loading="lazy" draggable="false"></div>
+    </div>
+    <div class="studio-machine">
+      <div class="spin-control">
+        <button id="spin" aria-pressed="false">360°</button>
+        <input type="range" min="-180" max="180" value="0" step="1" dir="ltr" aria-label="Rotation">
+        <output>0°</output>
+        <button id="reset-angle" data-uk="Скинути">Reset</button>
+      </div>
+      <span role="status" class="studio-status"></span>
+    </div>
+    <a class="studio-exit" href="/shop/runway"><span data-uk="На подіум">View runway</span><i class="arrow"></i></a>
+  </section>
 </body>
 </html>

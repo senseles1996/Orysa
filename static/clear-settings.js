@@ -77,7 +77,8 @@
       }
       if (key === "two-factor") note = panel.dataset.enabled === "1"
         ? label("Увімкнено", "On") : label("Вимкнено", "Off");
-      if (note) toggle.append(make("span", "setting-note", note));
+      if (key === "appearance" && note === name) note = label("Системна", "System");
+      if (note && note!==name) toggle.append(make("span", "setting-note", note));
       row.append(toggle, panel);
       rows.set(key, {row, index:[name, initial, note, title, key].join(" ").toLocaleLowerCase()});
       group.append(row);
@@ -92,6 +93,13 @@
     empty.hidden = groups.some(g => !g.hidden);
   }
   search.addEventListener("input",filter);
+  main.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    const panel = event.target.closest("details.setting[open]");
+    if (!panel) return;
+    panel.open = false;
+    panel.querySelector("summary").focus();
+  });
   function reveal() {
     const selected = rows.get(location.hash.slice(1))?.row;
     if (!selected) return;
