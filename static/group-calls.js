@@ -742,8 +742,22 @@
         throw err;
       });
   }
-  // Cancel only the device request. Once the server join starts, its response
-  // determines room membership and normal leave controls take over.
+  // Keep cancellation available while the server confirms room admission.
+  var joinRequest = null;
+  function cancelJoin() {
+    if (!joining) return;
+    if (stream) {
+      // Membership may belong to another device. Never replay a join or
+      // leave automatically when this tab did not receive confirmation.
+      cleanup(false);
+      say(uk ? "Пристрої вимкнено. Вхід не підтверджено." :
+        "Devices off. Could not confirm joining.");
+    } else {
+      generation += 1;
+      resetJoin();
+      say(uk ? "Вхід скасовано." : "Joining cancelled.");
+    }
+  }
   var cancelBtn = document.createElement("button");
   cancelBtn.type = "button";
   cancelBtn.id = "group-call-cancel";
@@ -752,10 +766,8 @@
   cancelBtn.hidden = true;
   leaveBtn.before(cancelBtn);
   cancelBtn.addEventListener("click", function () {
-    if (!joining || stream) return;
-    generation += 1;
-    resetJoin();
-    say(uk ? "Вхід скасовано." : "Joining cancelled.");
+    if (!joining) return;
+    cancelJoin();
     root.querySelector('[data-group-call-mode="' + mode + '"]').focus();
   });
   function resetJoin() {
@@ -800,14 +812,7 @@
     if (next === reachable) return;
     reachable = next;
     if (!reachable && muteRequest) muteRequest.abort();
-    // Invalidate only pending permission prompts. A late stream will be
-    // stopped by the generation check, even if connectivity has returned.
-    if (!reachable && joining && !stream) {
-      generation += 1;
-      resetJoin();
-      say(uk ? "Вхід скасовано." : "Joining cancelled.");
-      return;
-    }
+    if (!reachable && joining) return cancelJoin();
     updateChoices();
   }
   ["online", "offline", "pageshow", "orysa:reachable"].forEach(function (type) {
@@ -817,6 +822,8 @@
   function cleanup(notify) {
     turn = null;
     if (endSheet.open) endSheet.close();
+    if (joinRequest) joinRequest.abort();
+    joinRequest = null;
     if (endRequest) endRequest.abort();
     endRequest = null;
     endNotice = "";
@@ -905,7 +912,6 @@
         s.getTracks().forEach(function (t) { t.stop(); });
         throw new Error(T.ended);
       }
-      cancelBtn.hidden = true;
       say(uk ? "Підключення…" : "Connecting…");
       stream = s;
       stream.getTracks().forEach(watchDevice);
@@ -913,9 +919,17 @@
         ? "/group-calls/" + roomId + "/join"
         : "/groups/" + encodeURIComponent(group) + "/channels/" +
           channel + "/call/start";
-      return api(path, { mode: mode });
+      var request = joinRequest = new AbortController();
+      var deadline = setTimeout(function () {
+        if (joinRequest === request) cancelJoin();
+      }, 10000);
+      return api(path, { mode: mode }, request.signal).finally(function () {
+        clearTimeout(deadline);
+        if (joinRequest === request) joinRequest = null;
+      });
     }).then(function (data) {
       if (mine !== generation) return;
+      cancelBtn.hidden = true;
       joining = false;
       root.removeAttribute("data-joining");
       root.dataset.connected = "true";
