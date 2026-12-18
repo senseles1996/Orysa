@@ -55,6 +55,11 @@ STATIC_DIR = BASE_DIR / "static"
 _static_version_cache: tuple[float, str] = (0.0, "")
 
 
+# Declare navigation before the first paint, even on a cold stylesheet cache.
+# Only these exact bytes are allowed inline by the site CSP.
+_NAV_CSS = "@view-transition{navigation:auto}"
+_NAV_HASH = base64.b64encode(hashlib.sha256(_NAV_CSS.encode()).digest()).decode()
+
 # Split UI assets by route. Only the shared navigation is loaded everywhere.
 _TAB_MODULES = {
     "search": "clear-search", "people": "clear-search",
@@ -4868,7 +4873,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             # blob: потрібен GLTFLoader для вбудованих текстур власних
             # glTF-моделей; зовнішні джерела й далі заборонені.
             "default-src 'self'; img-src 'self' data: blob:; "
-            "media-src 'self' blob:; style-src 'self'; "
+            f"media-src 'self' blob:; style-src 'self' 'sha256-{_NAV_HASH}'; "
             "script-src 'self' 'wasm-unsafe-eval' 'inline-speculation-rules'; "
             f"connect-src 'self' blob:{self._livekit_csp()}; "
             "worker-src 'self'; manifest-src 'self'; base-uri 'self'; "
@@ -5378,6 +5383,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
 <head>
 <meta charset="utf-8">
+<style>{_NAV_CSS}</style>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 {theme_color_meta}
 <meta name="description" content="{esc(t("tagline"))}">
@@ -5674,7 +5680,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           {f'<p class="post-body" dir="auto">{linkify_hashtags(post["body"])}</p>' if post["body"] else ""}
           {self._transcript_block(post)}
           {self._repost_embed(post)}
-          {self._duet_pair(post) or ("" if post["repost_of_id"] else self._post_look(post))}
+          {self._group_media_login(post, viewer) or self._duet_pair(post) or ("" if post["repost_of_id"] else self._post_look(post))}
           {self._poll_block(viewer, post)}
           <div class="post-actions">{like_button}
             <a class="like-btn" href="/posts/{post["id"]}/comments"
@@ -5802,6 +5808,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 </form>
               </div>
             </details>"""
+
+    def _group_media_login(self, post: sqlite3.Row, viewer: sqlite3.Row | None) -> str:
+        # Public group text is visible to guests. serve_media requires a session
+        # for group uploads, so don't emit thumbnails or broken media URLs.
+        if viewer is not None or not post["image_name"] or not post["group_id"]:
+            return ""
+        return (f'<a class="post-unavailable group-media-login" href="/login">'
+                f'{icon("camera")}{self._p("Увійдіть, щоб переглянути медіа спільноти")}</a>')
 
     def _duet_pair(self, post: sqlite3.Row) -> str:
         """Відео дуєту поруч з оригіналом; звичайний допис — просто медіа."""
@@ -7547,7 +7561,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             permalink = f'/posts/{post["id"]}/comments'
             name = esc(post["display_name"] or post["username"])
             world, gift, portrait, backdrop = "", "", "", ""
-            media = self._post_image(post, autoplay=True)
+            media = self._group_media_login(post, viewer) or self._post_image(post, autoplay=True)
             caption = post["body"]
             source = ""
             # _fetch_posts already redacts inaccessible originals. Never look
@@ -9827,6 +9841,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         available = [post for post in posts if post["status"] == "published" and not post["held"]]
         cover_ids = [str(post["id"]) for post in available
                      if post["author_id"] == profile["id"] and not post["repost_of_id"]
+                     and (viewer is not None or not post["group_id"])
                      and post["media_kind"] != "video"
                      and self._photo_available(post["image_name"])]
         cover = next((post for post in available

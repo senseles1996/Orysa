@@ -7,6 +7,7 @@
 
 PHRASES_EN: dict[str, str] = {
     "Зображення недоступне": "Image unavailable",
+    "Увійдіть, щоб переглянути медіа спільноти": "Sign in to see community photos and videos",
     "Перевірте параметри моделі.": "Check your model settings.",
     "Модель змінилася в іншій вкладці. Оновіть сторінку.": "Your model changed in another tab. Reload this page.",
     "Цієї речі немає у каталозі.": "This item is not in the catalogue.",

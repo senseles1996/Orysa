@@ -61,6 +61,39 @@ class ProfileModelTest(unittest.TestCase):
             settings=dict(model_studio.DEFAULT, **{key:value})
             self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":0})[0],400)
 
+    def test_navigation_rule_precedes_external_css_with_exact_hash(self):
+        import base64
+        import hashlib
+        guest = Client(self.port)
+        rule = "@view-transition{navigation:auto}"
+        digest = base64.b64encode(hashlib.sha256(rule.encode()).digest()).decode()
+        for path in ("/shop", "/marketplace", "/model", "/shop/runway"):
+            status, headers, html = guest.request("GET",path)
+            self.assertEqual(status,200)
+            csp = headers["content-security-policy"][0]
+            self.assertIn(f"'sha256-{digest}'",csp)
+            self.assertNotIn("'unsafe-inline'",csp)
+            self.assertLess(html.index(f"<style>{rule}</style>"),html.index('rel="stylesheet"'))
+
+    def test_group_photos_require_login_in_feed_and_profile(self):
+        import base64
+        author = self.account("look_group")
+        guest = Client(self.port)
+        self.assertEqual(author.post_json("/groups", {"name":"Look studio","slug":"looks"})[0],201)
+        png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+        status, _, raw = author.post_multipart("/posts", fields={
+            "group_slug":"looks", "body":"Look of the day"}, file_field="image", file_bytes=png)
+        self.assertEqual(status,201,raw)
+        photo = json.loads(raw)["image_url"]
+        self.assertEqual(guest.request("GET",photo)[0],404)
+        for path in ("/", "/profile/look_group", "/groups/looks"):
+            html = guest.request("GET",path)[2]
+            self.assertIn("Look of the day",html)
+            self.assertIn("group-media-login",html)
+            self.assertNotIn(photo,html)
+            self.assertIn(photo,author.request("GET",path)[2])
+
     def test_first_model_tone_prefers_worn_then_bookmarked_coat(self):
         owner = self.account("portrait_coat")
         def tone(value):
