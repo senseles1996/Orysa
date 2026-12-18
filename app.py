@@ -33,6 +33,8 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import urllib.error
+import urllib.request
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import catalogs
@@ -2031,6 +2033,12 @@ CREATE TABLE IF NOT EXISTS live_sessions (
     ended_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_live_active ON live_sessions(ended_at, id DESC);
+CREATE TABLE IF NOT EXISTS live_bans (
+    host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (host_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS live_chat (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     live_id INTEGER NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
@@ -4436,6 +4444,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/live/(\d+)/chat", path)
             if m:
                 return self.action_live_chat(int(m.group(1)))
+            m = re.fullmatch(r"/live/(\d+)/moderate", path)
+            if m:
+                return self.action_live_moderate(int(m.group(1)))
             m = re.fullmatch(r"/live/(\d+)/token", path)
             if m:
                 return self.action_live_token(int(m.group(1)))
@@ -19147,9 +19158,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                  <a class="btn btn-secondary" href="/profile/{quote(host["username"])}">Профіль</a></p>
             </section>"""
             return self._send_html(self._page("Ефір", content, viewer))
+        is_host_view = viewer is not None and viewer["id"] == host["id"]
+
+        def ban_button(m) -> str:
+            if not is_host_view or m["user_id"] == host["id"]:
+                return ""
+            return (f' <button type="button" class="live-ban" '
+                    f'data-user="{esc(m["username"])}" '
+                    f'aria-label="Видалити {esc(m["display_name"])} з ефіру" '
+                    f'title="Видалити з ефіру">×</button>')
         chat_items = "".join(
             f'<div class="live-chat-item"><strong>{esc(m["display_name"])}</strong> '
-            f'{linkify_hashtags(m["body"])}</div>' for m in chat) or (
+            f'{linkify_hashtags(m["body"])}{ban_button(m)}</div>'
+            for m in chat) or (
             '<p class="muted">Чат поки тихий — привітайтеся!</p>')
         report_live = ""
         if viewer is not None and viewer["id"] != host["id"]:
@@ -19257,7 +19278,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Чат ефіру недоступний за віком.",
                                HTTPStatus.FORBIDDEN)
-        if self._block_between(conn, user["id"], live["host_id"]):
+        if self._block_between(conn, user["id"], live["host_id"]) \
+                or self._live_banned(conn, live["host_id"], user["id"]):
             conn.close()
             return self._error("Чат недоступний.", HTTPStatus.FORBIDDEN)
         with conn:
@@ -19272,6 +19294,91 @@ class SocialHandler(BaseHTTPRequestHandler):
                             HTTPStatus.CREATED)
         else:
             self._back("/live")
+
+    @staticmethod
+    def _live_banned(conn, host_id: int, user_id: int) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM live_bans WHERE host_id = ? AND user_id = ?",
+            (host_id, user_id)).fetchone() is not None
+
+    @staticmethod
+    def _livekit_admin(service: str, method: str, payload: dict) -> bool:
+        """Серверний виклик LiveKit (Twirp) з коротким admin-JWT."""
+        url = os.environ.get("LIVEKIT_URL", "").strip()
+        api_key = os.environ.get("LIVEKIT_API_KEY", "").strip()
+        api_secret = os.environ.get("LIVEKIT_API_SECRET", "")
+        if not (url and api_key and api_secret):
+            return False
+        base = re.sub(r"^ws", "http", url).rstrip("/")
+        now = int(time.time())
+
+        def encoded(value: dict) -> str:
+            raw = json.dumps(value, separators=(",", ":")).encode()
+            return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+        head = encoded({"alg": "HS256", "typ": "JWT"})
+        body = encoded({"iss": api_key, "nbf": now, "exp": now + 60,
+                        "video": {"roomAdmin": True,
+                                  "room": payload.get("room", "")}})
+        sig = base64.urlsafe_b64encode(hmac.new(
+            api_secret.encode(), f"{head}.{body}".encode(),
+            hashlib.sha256).digest()).rstrip(b"=").decode()
+        request = urllib.request.Request(
+            f"{base}/twirp/livekit.{service}/{method}",
+            data=json.dumps(payload).encode(), method="POST",
+            headers={"Authorization": f"Bearer {head}.{body}.{sig}",
+                     "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return 200 <= response.status < 300
+        except urllib.error.HTTPError as exc:
+            return exc.code == 404  # учасника вже немає: мета досягнута
+        except (urllib.error.URLError, OSError):
+            return False
+
+    def action_live_moderate(self, live_id: int) -> None:
+        """Ведучий видаляє глядача з ефіру (kick) або банить (ban/unban).
+
+        kick і ban від'єднують глядача від LiveKit; ban ще блокує токен і
+        чат цього ведучого. Лише власник ефіру."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        action = str(data.get("action") or "")
+        target_name = str(data.get("username") or "").strip().lower()
+        live = conn.execute(
+            "SELECT * FROM live_sessions WHERE id = ? AND ended_at IS NULL",
+            (live_id,)).fetchone()
+        if live is None or live["host_id"] != user["id"]:
+            conn.close()
+            return self._error("Ефір недоступний.", HTTPStatus.NOT_FOUND)
+        target = conn.execute("SELECT id, username FROM users WHERE username = ?",
+                              (target_name,)).fetchone()
+        if action not in ("kick", "ban", "unban") or target is None \
+                or target["id"] == user["id"]:
+            conn.close()
+            return self._error("Некоректна дія.", HTTPStatus.BAD_REQUEST)
+        with conn:
+            if action == "ban":
+                conn.execute(
+                    "INSERT OR IGNORE INTO live_bans (host_id, user_id,"
+                    " created_at) VALUES (?, ?, ?)",
+                    (user["id"], target["id"], now_iso()))
+            elif action == "unban":
+                conn.execute(
+                    "DELETE FROM live_bans WHERE host_id = ? AND user_id = ?",
+                    (user["id"], target["id"]))
+        conn.close()
+        removed = None
+        if action in ("kick", "ban"):
+            removed = self._livekit_admin(
+                "RoomService", "RemoveParticipant",
+                {"room": f"orysa-live-{live_id}",
+                 "identity": target["username"]})
+        self._send_json({"ok": True, "action": action,
+                         "username": target["username"],
+                         "disconnected": removed})
 
     def action_live_token(self, live_id: int) -> None:
         """Токен LiveKit для ефіру: ведучий публікує, глядач лише дивиться.
@@ -19302,7 +19409,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 denied = ("Ефір недоступний.", HTTPStatus.NOT_FOUND)
             elif (live["host_age"] == "18+") != (user["age_band"] == "18+"):
                 denied = ("Ефір недоступний за віком.", HTTPStatus.FORBIDDEN)
-            elif self._block_between(conn, user["id"], live["host_id"]):
+            elif self._block_between(conn, user["id"], live["host_id"]) \
+                    or self._live_banned(conn, live["host_id"], user["id"]):
                 denied = ("Ефір недоступний.", HTTPStatus.FORBIDDEN)
         elif user["age_band"] != "18+":
             denied = ("Вести ефіри можуть лише дорослі.", HTTPStatus.FORBIDDEN)
