@@ -28,7 +28,7 @@
   var joined = false, joining = false;
   var members = new Map(), deferredSignals = [];
   var negotiation = new WeakMap(), recovery = new WeakMap(), lastOffer = new WeakMap();
-  var pendingStarts = new WeakMap();
+  var pendingStarts = new WeakMap(), pendingAnswers = new WeakMap();
   var pendingIce = Object.create(null), generation = 0, stateSeq = 0;
   var disconnectTimers = Object.create(null);
   var qualityTimer = null;
@@ -287,6 +287,28 @@
     var previous = negotiation.get(pc) || Promise.resolve();
     negotiation.set(pc, previous.then(work).catch(function () {}));
   }
+  function showNegotiationError(name, retry) {
+    var badge = tiles[name]?.querySelector(".group-call-recovery");
+    if (badge) {
+      badge.textContent = retry ? (uk ? "Відновлюємо зв’язок…" : "Reconnecting…") :
+        (uk ? "Не вдалося підключитися. Увійдіть у дзвінок ще раз." :
+          "Could not connect. Rejoin the call.");
+      badge.hidden = false;
+    }
+  }
+  async function answerPeer(pc, name, id, retried) {
+    try {
+      var answer = await pc.createAnswer();
+      if (peers[name] !== pc) return;
+      await pc.setLocalDescription(answer);
+      if (peers[name] === pc) signal(pc, id, "answer", pc.localDescription.toJSON());
+    } catch (error) {
+      if (peers[name] !== pc || pc.signalingState !== "have-remote-offer") return;
+      var retry = !retried && error?.name === "OperationError";
+      if (retry) pendingAnswers.set(pc, {id:id, sdp:lastOffer.get(pc)});
+      if (!pc.localDescription) showNegotiationError(name, retry);
+    }
+  }
   function offerTo(person, attempt, retryStart) {
     var name = person.username;
     var pc = peerFor(person);
@@ -308,13 +330,7 @@
             pc.localDescription || pc.remoteDescription) return;
         var retry = !retryStart && error.name === "OperationError";
         if (retry) pendingStarts.set(pc, person);
-        var badge = tiles[name]?.querySelector(".group-call-recovery");
-        if (badge) {
-          badge.textContent = retry ? (uk ? "Відновлюємо зв’язок…" : "Reconnecting…") :
-            (uk ? "Не вдалося підключитися. Увійдіть у дзвінок ще раз." :
-              "Could not connect. Rejoin the call.");
-          badge.hidden = false;
-        }
+        showNegotiationError(name, retry);
         return;
       }
       if (peers[name] !== pc) return;
@@ -327,6 +343,16 @@
   function recoverPeers() {
     Object.keys(peers).forEach(function (name) {
       var pc = peers[name], attempt = recovery.get(pc);
+      var answer = pendingAnswers.get(pc);
+      if (answer) {
+        pendingAnswers.delete(pc);
+        serialize(pc, function () {
+          // New offers in this poll take precedence over the queued retry.
+          if (peers[name] !== pc || members.get(name) !== answer.id ||
+              lastOffer.get(pc) !== answer.sdp || pc.signalingState !== "have-remote-offer") return;
+          return answerPeer(pc, name, answer.id, true);
+        });
+      }
       var pending = pendingStarts.get(pc);
       if (pending) {
         pendingStarts.delete(pc);
@@ -657,14 +683,10 @@
         var attempt = recovery.get(pc);
         if (attempt) attempt.sent = true;
         if (peers[s.from] !== pc) return;
+        lastOffer.set(pc, s.payload.sdp);
+        pendingAnswers.delete(pc);
         flushIce(s.from);
-        var answer = await pc.createAnswer();
-        if (peers[s.from] !== pc) return;
-        await pc.setLocalDescription(answer);
-        if (peers[s.from] === pc) {
-          lastOffer.set(pc, s.payload.sdp);
-          signal(pc, s.from_id, "answer", pc.localDescription.toJSON());
-        }
+        await answerPeer(pc, s.from, s.from_id, false);
       } else if (s.kind === "answer" && pc.signalingState === "have-local-offer") {
         await pc.setRemoteDescription(s.payload);
         if (peers[s.from] === pc) {
