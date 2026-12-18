@@ -193,6 +193,25 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(choices(bob), {})
         self.assertEqual(choices(guest), {})
 
+    def test_reviewed_campaign_clips(self):
+        from unittest.mock import patch
+        guest = Client(self.port)
+        with tempfile.TemporaryDirectory() as d, patch.object(social_app, "STATIC_DIR", Path(d)):
+            meta = '<meta name="orysa-world"'
+            def slots():
+                return guest.request("GET", "/?world=sofia")[2].split(meta)[1].split(">")[0]
+            self.assertNotIn("data-feed", slots())
+            for name, scene in (("sofia-feed.mp4", "feed"), ("ss27-motion.mp4", "show")):
+                url = "/static/" + name
+                self.assertEqual(guest.request("GET", url)[0], 404)
+                (Path(d) / name).write_bytes(b"0123456789")
+                self.assertIn(f'data-{scene}="{url}?rev=', slots())
+                status, headers, body = guest.request("GET", url, headers={"Range": "bytes=3-6"})
+                self.assertEqual((status, body), (206, "3456"))
+                self.assertEqual(headers["content-type"], ["video/mp4"])
+                self.assertEqual(headers["content-range"], ["bytes 3-6/10"])
+                self.assertEqual(guest.request("GET", url, headers={"Range": "bytes=10-"})[0], 416)
+
     def test_full_social_flow(self):
         andrii, reg_headers = self.register("andrii", "Андрій")
         # Cookie сесії має бути HttpOnly + SameSite=Lax

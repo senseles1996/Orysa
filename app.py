@@ -5350,7 +5350,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 with connect(self.db_path) as conn:
                     choices = dict(conn.execute("SELECT item,value FROM world_choices WHERE user_id=?",
                                                 (user["id"],)))
-            csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}">'
+            # Only locally reviewed campaign renders are served. Client sessions
+            # never start paid jobs or reach the media providers directly.
+            clips = ""
+            for scene, file in (("feed", "sofia-feed.mp4"), ("show", "ss27-motion.mp4")):
+                clip = STATIC_DIR / file
+                if clip.is_file():
+                    clips += f' data-{scene}="/static/{file}?rev={clip.stat().st_mtime_ns}"'
+            csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
@@ -6653,6 +6660,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             "cache_age": 3600})
 
     def serve_static(self, name: str) -> None:
+        if name in ("sofia-feed.mp4", "ss27-motion.mp4"):
+            clip = STATIC_DIR / name
+            if not clip.is_file():
+                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+            return self._serve_range(clip, "video/mp4", "public, max-age=3600")
         # лише ім'я файлу або models/<ім'я>.glb, без переходів каталогами
         if name.startswith("models/") and name.endswith(".glb"):
             target = STATIC_DIR / "models" / Path(name).name
@@ -6825,12 +6837,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                             target.suffix, "application/octet-stream")
         # Не читаємо весь файл у пам'ять заради Range: велике відео
         # віддаємо лише потрібним зрізом через seek.
-        size = target.stat().st_size
         # private, не public: серед медіа є голосові DM, історії й
         # дописи близьких друзів — спільні проксі не мають їх зберігати.
         # Браузер власника кешує так само довго (immutable).
         media_cache = ("private, no-store" if media_sensitive else
                        "private, max-age=31536000, immutable")
+        return self._serve_range(target, content_type, media_cache)
+
+    def _serve_range(self, target: Path, content_type: str, media_cache: str) -> None:
+        size = target.stat().st_size
         headers = [("Cache-Control", media_cache),
                    ("Content-Disposition", "inline"),
                    ("Accept-Ranges", "bytes")]

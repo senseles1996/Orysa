@@ -119,6 +119,37 @@
   document.querySelector('header.topbar').before(root);
   const $=s=>root.querySelector(s), $$=s=>[...root.querySelectorAll(s)];
   const panes=$$('.ow-pane'), actor=$('.ow-actor'), dlg=$('dialog');
+  if (data.dataset.show) {
+    const link=document.createElement('a');
+    link.href=data.dataset.show;
+    link.textContent=t('Фільм колекції SS27','SS27 collection film');
+    $('.ow-menu [data-do="motion"]').before(link);
+  }
+  // Preserve the local poster on slow connections or if autoplay is blocked.
+  let film;
+  function syncFilm() {
+    const url=data.dataset.feed;
+    if (!url || navigator.connection?.saveData) return;
+    if (paused || !onscreen || document.hidden || (!wide.matches && index!==0)) {
+      film?.pause();
+      return;
+    }
+    if (!film) {
+      film=document.createElement('video');
+      film.className='ow-scene';
+      film.setAttribute('aria-hidden','true');
+      film.muted=film.loop=film.playsInline=true;
+      film.addEventListener('playing',()=>panes[0].classList.add('ow-filming'));
+      film.addEventListener('error',()=>{
+        panes[0].classList.remove('ow-filming');
+        delete data.dataset.feed;
+        film.remove();
+      });
+      film.src=url;
+      $('.ow-summit').append(film);
+    }
+    if(film.paused) film.play().catch(()=>panes[0].classList.remove('ow-filming'));
+  }
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
   const wide=matchMedia('(min-width:900px) and (min-aspect-ratio: 21/20)');
   let paused=reduced.matches, walking=false, lighting=1, angle=0;
@@ -153,7 +184,7 @@
     root.classList.toggle('ow-static',paused || !onscreen);
     viewer?.suspend(paused || !onscreen || (!wide.matches && index!==1));
     $('[data-do="motion"]').textContent=paused?playText:pauseText;
-    weather();blink();
+    syncFilm();weather();blink();
   }
   function show(n, push=true) {
     const previous=index;

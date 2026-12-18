@@ -177,3 +177,7 @@ body:has(#orysa-world) { padding-top:0!important }
 @media(prefers-reduced-motion:reduce) {
   #orysa-world *, #orysa-world *::after {animation:none!important;transition:none!important}
 }
+#orysa-world .ow-summit video {opacity:0;transition:opacity .35s}
+#orysa-world .ow-filming .ow-summit video {opacity:1}
+#orysa-world .ow-filming :is(.ow-eyes,.ow-snow) {visibility:hidden}
+#orysa-world .ow-filming .ow-summit {animation:none}
