@@ -1,4 +1,4 @@
-"""Local WebRTC signalling and hangup. Set ORYSA_REQUIRE_RTP=1 to require audio packets."""
+"""Local WebRTC signalling and hangup. Set ORYSA_REQUIRE_RTP=1 to require audio and video."""
 import json
 from pathlib import Path
 from shutil import which
@@ -10,6 +10,64 @@ from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
 from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
+
+
+def check_video(base, caller, receiver, relay):
+    """Use synthetic devices and real media. Only the handoff event is simulated."""
+    receiver.goto(base + "/messages/alice_test")
+    caller.goto(base + "/calls/bob_test")
+    caller.locator('[data-call-mode="video"]').click()
+    receiver.locator(".incoming-call a").click(timeout=15000)
+    receiver.get_by_role("button", name="Прийняти").click()
+
+    def check_media(page):
+        expect(page.locator("#call-remote")).to_be_visible(timeout=15000)
+        assert page.evaluate("""async () => {
+          const pc = peerUnderTest, video = document.querySelector('#call-remote');
+          const sample = async () => {
+            const inbound = [...(await pc.getStats()).values()].filter(s => s.type === 'inbound-rtp');
+            return ['bytesReceived', 'framesDecoded'].map((key, i) => inbound
+              .filter(s => s.kind === (i ? 'video' : 'audio'))
+              .reduce((sum, s) => sum + (s[key] || 0), 0));
+          };
+          const before = await sample();
+          for (let i = 0; i < 80; i++) {
+            await new Promise(resolve => setTimeout(resolve, 150));
+            if (video.videoWidth && !video.paused && ['connected','completed'].includes(pc.iceConnectionState)
+                && (await sample()).every((n, index) => n > before[index])) return true;
+          }
+          return false;
+        }"""), "Expected both audio and decoded video on " + page.url
+        if relay:
+            assert_relay(page, 1, relay)
+
+    for page in (caller, receiver):
+        expect(page.locator("#call-status")).to_contain_text("На зв'язку", timeout=20000)
+        check_media(page)
+        page.evaluate("""() => {
+          window.originalStream = localMedia;
+          window.iceId = () => peerUnderTest.localDescription.sdp.match(/^a=ice-ufrag:(.+)$/m)[1];
+          window.beforeRestart = iceId();
+        }""")
+    caller.evaluate("""() => {
+      const pc = peerUnderTest;
+      Object.defineProperty(pc, 'connectionState', {configurable:true, value:'disconnected'});
+      pc.onconnectionstatechange();
+    }""")
+    for page in (caller, receiver):
+        page.wait_for_function("""() => peerUnderTest.signalingState === 'stable' &&
+            iceId() !== beforeRestart""", timeout=15000)
+    caller.evaluate("""() => {
+      delete peerUnderTest.connectionState;
+      peerUnderTest.onconnectionstatechange();
+    }""")
+    for page in (caller, receiver):
+        assert page.evaluate("localMedia === originalStream && allPeers.length === 1")
+        check_media(page)
+    caller.locator("#call-hangup").click()
+    for page in (caller, receiver):
+        expect(page.locator("#call-hangup")).to_be_hidden(timeout=10000)
+        assert page.evaluate("originalStream.getTracks().every(t => t.readyState === 'ended')")
 
 
 def check(port, expect_turn=False, *, relay=False):
@@ -475,6 +533,10 @@ def check(port, expect_turn=False, *, relay=False):
         draft.press("Enter")
         expect(caller.locator(".bubble-row.mine").last).to_contain_text("Залишити в чаті", timeout=9000)
         assert submitted == [chat]
+        if relay or os.getenv("ORYSA_REQUIRE_RTP") == "1":
+            caller.context.close()
+            receiver.context.close()
+            check_video(base, session(alice), session(bob), relay)
         assert not errors, errors
         browser.close()
 

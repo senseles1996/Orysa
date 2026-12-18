@@ -379,6 +379,16 @@
       reconnect:"Reconnect camera", lost:"Camera unavailable.", restored:"Camera reconnected."
     })
   };
+  function startConnectDeadline(mine) {
+    if (!connectTimer && pc.connectionState !== "connected") {
+      connectTimer = setTimeout(function () {
+        if (mine !== generation || !pc || pc.connectionState === "connected") return;
+        endCall(true);
+        say(uk ? "Медіаз’єднання не встановлено. Перевірте мережу та спробуйте ще раз." :
+          "Media connection failed. Check your network and try again.");
+      }, 35000);
+    }
+  }
   function peer(turn) {
     pc = window.orysaCallPeer ? window.orysaCallPeer(turn) :
       new RTCPeerConnection({iceServers: [{ urls: "stun:stun.l.google.com:19302" }]});
@@ -411,6 +421,12 @@
         clearTimeout(connectTimer); connectTimer = null;
         say(T.connected);
         startQuality();
+      } else if (!wasConnected && pc.remoteDescription &&
+                 (pc.connectionState === "failed" || pc.connectionState === "disconnected")) {
+        // Both peers must stay available for the caller's single ICE restart.
+        // An incoming offer can arrive before the first accepted-status poll.
+        startConnectDeadline(generation);
+        say(T.reconnecting);
       } else if (pc.connectionState === "disconnected" ||
                  (wasConnected && pc.connectionState === "failed")) {
         if (disconnectTimer) return;
@@ -645,21 +661,15 @@
             return;
           }
           if (data.status !== "accepted" || !pc) return;
-          if (!connectTimer && pc.connectionState !== "connected") {
-            connectTimer = setTimeout(function () {
-              if (mine !== generation || !pc || pc.connectionState === "connected") return;
-              endCall(true);
-              say(uk ? "Медіаз’єднання не встановлено. Перевірте мережу та спробуйте ще раз." :
-                "Media connection failed. Check your network and try again.");
-            }, 35000);
-          }
+          startConnectDeadline(mine);
           if (restartAt) return restartIce(pc);
           // Only the caller retries a stalled first connection, and only
           // after the first answer. Keep the original 35 s admission deadline.
           if (isCaller && offered && !wasConnected && pc.remoteDescription &&
               pc.signalingState === "stable" && !disconnectTimer) {
             if (initialRetryAt === null) initialRetryAt = Date.now() + 10000;
-            if (Date.now() >= initialRetryAt) {
+            if (initialRetryAt !== Infinity &&
+                (pc.connectionState === "failed" || Date.now() >= initialRetryAt)) {
               initialRetryAt = Infinity;
               return restartIce(pc, true);
             }
