@@ -263,6 +263,18 @@
     button.append(icon, label);
     hangup.before(button);
     var sender, paused, pending, replacement;
+    var attempt = 0, permissionTimer = null;
+    function cancelPermission() {
+      if (permissionTimer === null) return;
+      clearTimeout(permissionTimer);
+      permissionTimer = null;
+      attempt++;
+      pending = false;
+      update();
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) cancelPermission();
+    });
     var preview = video && document.getElementById("call-local");
 
     // The phone may suspend the video element independently of the sender.
@@ -319,17 +331,24 @@
         return;
       }
       var current = generation;
+      if (document.hidden) return;
+      var mine = ++attempt;
       pending = true;
+      permissionTimer = setTimeout(cancelPermission, 12000);
       update();
       var fresh;
       try {
         var capture = await navigator.mediaDevices.getUserMedia({
           audio: video ? false : AUDIO, video: video ? {facingMode:"user"} : false
         });
-        if (current !== generation) {
+        // A permission prompt cannot be aborted. Dispose of a late stream
+        // without touching the active attempt or its independent mute state.
+        if (current !== generation || mine !== attempt || document.hidden) {
           capture.getTracks().forEach(function (t) { t.stop(); });
           return;
         }
+        clearTimeout(permissionTimer);
+        permissionTimer = null;
         replacement = fresh = capture.getTracks()[0];
         fresh.enabled = false;
         await sender.replaceTrack(fresh);
@@ -342,9 +361,11 @@
         if (statusEl && statusEl.textContent === names.lost) say(names.restored);
       } catch (err) {
         if (fresh) fresh.stop();
-        if (current === generation) say(names.lost);
+        if (current === generation && mine === attempt) say(names.lost);
       } finally {
-        if (current === generation) {
+        if (current === generation && mine === attempt) {
+          clearTimeout(permissionTimer);
+          permissionTimer = null;
           replacement = null;
           pending = false;
           update();
@@ -352,6 +373,9 @@
       }
     });
     return function bind(next) {
+      clearTimeout(permissionTimer);
+      permissionTimer = null;
+      attempt++;
       if (replacement) replacement.stop();
       replacement = null;
       sender = next;
