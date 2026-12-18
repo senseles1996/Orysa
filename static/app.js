@@ -4098,29 +4098,42 @@ if ("serviceWorker" in navigator) {
   var stopping = false;
   var maxTimer = null;
   var chunks = [];
-  var startedAt = 0;
+  var startedAt = 0, stoppedAt = 0;
+  function finishRecording() {
+    if (!recorder || recorder.state !== "recording") return;
+    stoppedAt = Date.now();
+    stopping = true;
+    recorder.stop();
+    // Release the mic even if the browser suspends the queued stop event.
+    recorder.stream.getTracks().forEach(function (track) { track.stop(); });
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) return;
+    if (starting) resetRecording();
+    else finishRecording();
+  });
   button.addEventListener("click", function () {
+    if (document.hidden) return;
     if (recorder && recorder.state === "recording") {
-      stopping = true;
-      recorder.stop();
+      finishRecording();
       return;
     }
     if (starting || stopping) return; // другий дотик — не другий мікрофон
     var mine = ++attempt;
     starting = true;
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (mine === attempt && document.hidden) resetRecording();
       if (mine !== attempt) {
         stream.getTracks().forEach(function (track) { track.stop(); });
         return;
       }
       starting = false;
-      fileInput.value = "";
-      fileInput.dispatchEvent(new Event("recordstart"));
       chunks = [];
       var rec;
       try { rec = new MediaRecorder(stream); }
       catch (error) { stream.getTracks().forEach(function (track) { track.stop(); }); throw error; }
       recorder = rec;
+      stoppedAt = 0;
       startedAt = Date.now();
       rec.ondataavailable = function (event) { if (mine === attempt) chunks.push(event.data); };
       rec.onerror = function () {
@@ -4144,7 +4157,7 @@ if ("serviceWorker" in navigator) {
         transfer.items.add(file);
         fileInput.files = transfer.files;
         if (secondsInput) {
-          secondsInput.value = String(Math.round((Date.now() - startedAt) / 1000));
+          secondsInput.value = String(Math.round(((stoppedAt || Date.now()) - startedAt) / 1000));
         }
         fileInput.dispatchEvent(new Event("recordready"));
         button.textContent = T.voiceRecorded;
@@ -4152,10 +4165,12 @@ if ("serviceWorker" in navigator) {
         stopping = false;
       };
       rec.start();
+      fileInput.value = "";
+      fileInput.dispatchEvent(new Event("recordstart"));
       // Межа 2 хвилини: забутий запис не з'їдає мікрофон і трафік,
       // файл не впирається в серверний ліміт після довгого монологу.
       maxTimer = setTimeout(function () {
-        if (rec.state === "recording") { stopping = true; rec.stop(); }
+        if (mine === attempt) finishRecording();
       }, 120000);
       button.textContent = T.voiceStop;
     }).catch(function () {
