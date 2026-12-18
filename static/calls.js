@@ -750,9 +750,27 @@
       mode = btn.getAttribute("data-call-mode");
       if (["audio", "video", "avatar"].indexOf(mode) < 0) mode = "audio";
       say(uk ? "Створюємо виклик…" : "Starting call…");
-      api("/calls", { to: target, mode: mode })
+      // Release the controls without replaying creation. A late ID still
+      // lets us close the invitation during its 60-second ringing window.
+      var request = new AbortController();
+      var expires = Date.now() + 10000;
+      function expireStart() {
+        if (mine !== generation) return;
+        endCall(false);
+        say(uk ? "Час очікування минув. Перевірте зв’язок." :
+          "Call request timed out. Check your connection.");
+      }
+      var deadline = setTimeout(expireStart, 10000);
+      var stopWaiting = setTimeout(function () { request.abort(); }, 60000);
+      api("/calls", { to: target, mode: mode }, request.signal)
+        .finally(function () {
+          clearTimeout(deadline);
+          clearTimeout(stopWaiting);
+        })
         .then(function (data) {
           if (!Number.isSafeInteger(data?.id) || data.id <= 0) throw new Error(T.error);
+          // Background tabs may resume a response before overdue timers.
+          if (Date.now() >= expires) expireStart();
           if (mine !== generation) { // скасували, поки сервер створював
             return notifyEnd(data.id);
           }

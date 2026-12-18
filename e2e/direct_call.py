@@ -80,12 +80,16 @@ def check(port):
         page.evaluate("""() => {
           const real = window.fetch;
           window.lateEnds = [];
+          window.creates = 0;
           window.fetch = (url, opts) => {
             if (url === '/calls') return new Promise(resolve => {
-              window.releaseStart = () => resolve(Response.json({id:71}));
+              const id = 70 + ++window.creates;
+              document.body.dataset.createCount = String(creates);
+              window.releaseStart = () => resolve(Response.json({id}));
             });
-            if (url === '/calls/71/end') {
+            if (['/calls/71/end', '/calls/72/end', '/calls/73/end'].includes(url)) {
               lateEnds.push(url);
+              document.body.dataset.endCount = String(lateEnds.length);
               return Promise.resolve(Response.json({ok:true}));
             }
             return real(url, opts);
@@ -93,16 +97,35 @@ def check(port):
           window.restoreStart = () => { window.fetch = real; };
         }""")
         video.click()
-        page.wait_for_function("!!window.releaseStart")
+        expect(page.locator("body")).to_have_attribute("data-create-count", "1")
         page.context.set_offline(True)
         expect(hangup).to_be_hidden()
         expect(page.locator("#call-status")).to_contain_text("скасовано")
         page.context.set_offline(False)
         expect(video).to_be_enabled()
         page.evaluate("releaseStart()")
-        page.wait_for_function("lateEnds.length === 1")
+        expect(page.locator("body")).to_have_attribute("data-end-count", "1")
         page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
         assert page.evaluate("lateEnds.length === 1 && streams.length === 0")
+        # A stalled POST can outlive the UI deadline without any offline
+        # event. Closing its late ID must not cancel a newer attempt.
+        video.click()
+        expect(page.locator("body")).to_have_attribute("data-create-count", "2")
+        page.evaluate("() => { window.releaseOld = releaseStart; }")
+        expect(video).to_be_enabled(timeout=12500)
+        expect(hangup).to_be_hidden()
+        expect(page.locator("#call-status")).to_contain_text("Час очікування")
+        assert page.evaluate("creates === 2 && !streams.length")
+        video.click()
+        expect(page.locator("body")).to_have_attribute("data-create-count", "3")
+        page.evaluate("releaseOld()")
+        expect(page.locator("body")).to_have_attribute("data-end-count", "2")
+        expect(hangup).to_be_visible()
+        assert page.evaluate("lateEnds[1] === '/calls/72/end' && !streams.length")
+        hangup.click()
+        page.evaluate("releaseStart()")
+        expect(page.locator("body")).to_have_attribute("data-end-count", "3")
+        assert page.evaluate("lateEnds[2] === '/calls/73/end' && !streams.length")
         page.evaluate("restoreStart()")
         # A truncated success response is not permission to start media.
         page.route(base + "/calls", lambda r: r.fulfill(status=201, body="{"), times=1)
