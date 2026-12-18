@@ -563,7 +563,7 @@ def check(port):
         page.goto(path)
         # Negotiate with a real peer but withhold every ICE candidate. Only
         # one fresh offer is allowed, even after a second stalled answer.
-        page.evaluate("""() => {
+        stalled_setup = """() => {
           const Peer = RTCPeerConnection;
           const partner = new Peer({iceServers: []});
           const fetch = window.fetch.bind(window);
@@ -593,7 +593,8 @@ def check(port):
           const now = Date.now;
           window.jump = 0;
           Date.now = () => now() + window.jump;
-        }""")
+        }"""
+        page.evaluate(stalled_setup)
         audio.click()
         def wait_answer(expected):
             for _ in range(100):
@@ -611,6 +612,23 @@ def check(port):
         page.evaluate("window.jump += 15000")
         page.wait_for_timeout(3200)
         assert page.evaluate("offers.length === 2 && offers[0] !== offers[1]")
+        hangup.click()
+        assert page.evaluate("stalledPeer.signalingState === 'closed'")
+        page.goto(path)
+        # Explicit initial ICE failure must not hang up before the one retry.
+        page.evaluate(stalled_setup)
+        audio.click()
+        wait_answer(1)
+        page.evaluate("""() => {
+          Object.defineProperty(stalledPeer, 'connectionState', {value:'failed'});
+          stalledPeer.onconnectionstatechange();
+        }""")
+        expect(hangup).to_be_visible()
+        wait_answer(2)
+        assert page.evaluate("offers.length === 2 && offers[0] !== offers[1]")
+        page.evaluate("stalledPeer.onconnectionstatechange(); window.jump += 15000")
+        page.wait_for_timeout(3200)
+        assert page.evaluate("offers.length === 2")
         hangup.click()
         assert page.evaluate("stalledPeer.signalingState === 'closed'")
         page.goto(path)
