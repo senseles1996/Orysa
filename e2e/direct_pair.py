@@ -125,6 +125,20 @@ def check(port, expect_turn=False, *, relay=False):
         assert receiver.evaluate("stalled.length === 2")
         caller.locator(".chat-call").click()
         caller.wait_for_url(base + "/calls/bob_test")
+        # The browser can briefly fail before there is any SDP to resend.
+        caller.evaluate("""() => {
+          const prototype = RTCPeerConnection.prototype;
+          const create = prototype.createOffer;
+          window.startAttempts = 0;
+          prototype.createOffer = function (options) {
+            if (++window.startAttempts === 1) {
+              window.startMedia = localMedia;
+              return Promise.reject(new DOMException('Network changing', 'OperationError'));
+            }
+            prototype.createOffer = create;
+            return create.call(this, options);
+          };
+        }""")
         caller.locator('[data-call-mode="avatar"]').click()
         expect(caller.locator("#call-status")).to_contain_text("Дзвонимо")
         receiver.evaluate("window.dispatchEvent(new Event('online'))")
@@ -165,6 +179,8 @@ def check(port, expect_turn=False, *, relay=False):
             }"""), "No inbound audio"
             if relay:
                 assert_relay(page, 1, relay)
+        assert caller.evaluate("""startAttempts === 2 && allPeers.length === 1 &&
+            localMedia === startMedia && localMedia.active"""), "Expected retry on the same call"
         check_playback(receiver, 1, relay or os.getenv("ORYSA_REQUIRE_RTP") == "1")
         expect(caller.locator(".call-playback")).to_be_hidden()
         for sent in attempts.values():

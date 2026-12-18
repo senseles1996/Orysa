@@ -597,7 +597,7 @@
   // A remote hangup can arrive before any peer connection exists.
   function watchCall(mine, isCaller) {
     var inFlight = null, offered = false, initialRetryAt = null;
-    var negotiating = false;
+    var negotiating = false, startRetried = false;
     function checkStatus() {
       if (inFlight || mine !== generation) return;
       var request = inFlight = new AbortController();
@@ -640,8 +640,16 @@
           return pc.createOffer()
             .then(function (offer) { if (mine === generation) return pc.setLocalDescription(offer); })
             .then(function () { if (mine === generation) return signal("offer", pc.localDescription.toJSON()); })
-            .catch(function () {
+            .catch(function (error) {
               if (mine !== generation) return;
+              // Retry only before SDP exists. The next status poll confirms
+              // acceptance again without extending the connection deadline.
+              if (!startRetried && error?.name === "OperationError" && connectTimer &&
+                  pc?.signalingState === "stable" && !pc.localDescription && !pc.remoteDescription) {
+                startRetried = true;
+                offered = false;
+                return;
+              }
               endCall(true);
               say(T.failed);
             });
