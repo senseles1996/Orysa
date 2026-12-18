@@ -167,6 +167,32 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("image/png", headers["content-type"][0])
 
+    def test_featured_world_preferences(self):
+        from html import unescape
+        endpoint = "/world/choice"
+        world = "/?world=sofia"
+        guest = Client(self.port)
+        self.assertIn("orysa-world.js", guest.request("GET", "/")[2])
+        self.assertNotIn("orysa-world.js", guest.request("GET", "/?feed=all")[2])
+        data = {"item": "coat", "value": 3}
+        self.assertEqual(guest.post_json(endpoint, data)[0], 401)
+        alice, _ = self.register("snow_visitor", "Alice")
+        bob, _ = self.register("loft_visitor", "Bob")
+        self.assertNotIn("orysa-world.js", alice.request("GET", "/")[2])
+        self.assertEqual(alice.post_json(endpoint, data, csrf=False)[0], 403)
+        for item, value in (("coat", 4), ("like", 2), ("bookmark", -1), ("like", True),
+                            ("unknown", 1), ("coat", "2")):
+            self.assertEqual(alice.post_json(endpoint, {"item": item, "value": value})[0], 400)
+        for item, value in (("coat", 0), ("like", 1), ("bookmark", 1), ("coat", 3)):
+            self.assertEqual(alice.post_json(endpoint, {"item": item, "value": value})[0], 200)
+        def choices(client):
+            doc = client.request("GET", world)[2]
+            raw = doc.split('<meta name="orysa-world" content="')[1].split('"')[0]
+            return json.loads(unescape(raw))
+        self.assertEqual(choices(alice), {"coat": 3, "like": 1, "bookmark": 1})
+        self.assertEqual(choices(bob), {})
+        self.assertEqual(choices(guest), {})
+
     def test_full_social_flow(self):
         andrii, reg_headers = self.register("andrii", "Андрій")
         # Cookie сесії має бути HttpOnly + SameSite=Lax

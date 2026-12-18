@@ -367,3 +367,63 @@ body:not(.watch-page) .feed-tabs a.chip[aria-current]::after {background:current
   main .activity-list a, .settings-group summary, .chat-inbox a.dialog {transition:background-color .2s}
   main .activity-list a:hover, .settings-group summary:hover, .chat-inbox a.dialog:hover {background-color:var(--surface)}
 }
+/* Keep the same luminous mark, motion and glass treatment across tabs. */
+@media screen and (forced-colors:none) {
+  body:not(.watch-page) header.topbar a.logo {
+    text-transform:capitalize;letter-spacing:.01em;font-weight:560;gap:.28em;font-size:clamp(17px,1.56vw,24px)
+  }
+  body:not(.watch-page) header.topbar a.logo::before {
+    mask:none;background:url(/static/orbit.svg) center/contain no-repeat;filter:drop-shadow(0 0 5px #9762da50);
+    width:2.16em;height:1.24em
+  }
+  body:not(.broadcast,.watch-page,.world-profile) > header.topbar.topbar {
+    background:color-mix(in srgb,var(--bg) 78%,transparent);backdrop-filter:blur(24px) saturate(1.35)
+  }
+  main .story-portal {
+    display:flex;justify-content:space-between;align-items:center;min-height:82px;text-decoration:none;
+    margin:12px auto;max-width:800px;width:100%;border-radius:23px;color:white;padding:14px 20px;
+    box-shadow:inset 0 0 0 1px #fff4,0 7px 22px #34164512;
+    background:linear-gradient(95deg,#1a0f29ba,transparent 75%),url(/static/sofia-loft.webp) center 49% /cover;
+    font:400 25px/1.2 Georgia,serif;text-shadow:0 1px 8px #270f28;
+  }
+  main .story-portal span {font:normal 22px/1 Arial;border-radius:50%;padding:9px;background:#37203f55;backdrop-filter:blur(12px)}
+  body:not(.watch-page,.broadcast,.world-profile,.direct-chat,.group-chat,.ow-full) {
+    background-image:radial-gradient(75vw 380px at 5% 0%,#deaaef1b,transparent),radial-gradient(70vw 380px at 97% 25%,#f9aa7f0e,transparent)
+  }
+}
+@media screen and (max-width:760px) and (forced-colors:none) {
+  body:has(>nav.bottom-nav):not(.broadcast,.direct-chat,.group-chat) > nav.bottom-nav.bottom-nav {
+    inset-inline:3%;margin-inline:auto;max-width:94%;bottom:max(10px,env(safe-area-inset-bottom));border-radius:48px;
+    padding:5px 6px;box-shadow:inset 0 1px 1px #fff3,0 4px 24px #1a0d302f;
+    border:1px solid #ffffff42;background:linear-gradient(130deg,#ffffff21,#f7d4ff09),#271c35b8;
+    -webkit-backdrop-filter:blur(22px) saturate(1.25);backdrop-filter:blur(22px) saturate(1.25);
+  }
+  body:has(>nav.bottom-nav) > nav.bottom-nav.bottom-nav a {
+    color:#fff;min-height:50px;gap:3px;border-radius:34px;font-weight:430;
+  }
+  body:has(>nav.bottom-nav) > nav.bottom-nav.bottom-nav a[aria-current] {
+    color:white;text-shadow:0 0 9px #e192ff;background:radial-gradient(ellipse at 50% 121%,#c569fa6b,transparent 72%)
+  }
+  body:has(>nav.bottom-nav) > nav.bottom-nav.bottom-nav a[aria-current]::before {
+    display:block;content:"";position:absolute;inset:auto 23% -5px;
+    height:2px;background:linear-gradient(90deg,transparent,white,transparent);border-radius:100%;box-shadow:0 0 9px 2px #dc85ff
+  }
+  body > nav.bottom-nav a[aria-current] .bn-icon svg {filter:drop-shadow(0 0 5px #de9eff)}
+  body:not(.broadcast,.direct-chat,.group-chat,.watch-page) > .footer {padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:no-preference) {
+  @view-transition {navigation:auto}
+  body:not(.broadcast) :is(.topbar .logo::before,.bottom-nav a[aria-current] .bn-icon) {animation:mark-shine 4.6s ease-in-out infinite alternate}
+  @keyframes mark-shine {to{filter:drop-shadow(0 0 7px #c282ef88) brightness(1.12)}}
+  main.container :is(.btn,.chip,.story-portal,.dialog,.look-card),.bottom-nav a {transition:background-color .24s,box-shadow .24s,scale .24s}
+  main.container :is(.btn,.chip,.story-portal,.dialog,.look-card):active,.bottom-nav a:active {scale:.965}
+  main.container > :is(.auth-card,.clear-chat,.feed-actions,.studio-heading,.activity-list,.post,.search-explore):nth-child(-n+5) {animation:orysa-enter .47s cubic-bezier(.18,.78,.25,1) backwards}
+  @keyframes orysa-enter {from{opacity:.32;translate:0 10px}}
+}
+.collection-frame .collection-actor {position:absolute;display:block;aspect-ratio:1/3;pointer-events:none;translate:-50% -50%}
+.collection-actor canvas {display:block;height:100%;width:100%}
+.collection-frame:has(.collection-actor.live) .collection-model img:last-child {visibility:hidden}
+@media(prefers-reduced-motion:no-preference) {
+  .collection-frame .collection-actor.live {animation:tile-arrive .45s ease-out}
+  @keyframes tile-arrive {from {opacity:.75;translate:-48% -50%}}
+}

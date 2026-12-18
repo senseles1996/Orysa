@@ -386,3 +386,62 @@ header nav a { min-height:44px; }
   .studio-switch button {min-width:54px; padding-inline:8px}
   .studio-machine {margin:5px 4vw max(16px,env(safe-area-inset-bottom))}
 }
+/* The studio and runway share the story's lighting and floating controls. */
+body {--panel:#faf8fb;--ink:#211b28;--line:#e2dce6}
+header {background:#2c2433;color:white;border-color:#ffffff2f}
+header nav a {color:#e1d8e8;font-weight:500;letter-spacing:.02em;text-transform:none;font-size:clamp(14px,1vw,20px)}
+header nav a:hover, header nav a[aria-current] {color:#fff;border-color:#efc5ff;text-shadow:0 0 12px #cc95ff}
+header .brand {text-transform:none;font-weight:550;font-size:clamp(18px,1.76vw,28px);letter-spacing:0;gap:.3em}
+header .brand img {width:2em;filter:drop-shadow(0 0 5px #b38bdd88)}
+.stage,#studio {background:#342b3a;color:#fff;isolation:isolate}
+.stage::before,#studio::before {content:"";position:absolute;inset:0;z-index:-2;background:linear-gradient(147deg,#16132ce0,transparent 58%,#1a1e4147),url(/static/ss27-hall.webp) center 72%/cover;transition:filter .85s}
+#studio::before {inset:-6px;background:linear-gradient(107deg,#23192de6,#26153229 60%,#26163242),url(/static/sofia-loft.webp) center 54%/cover;filter:blur(2px)}
+:is(#studio,.stage)[data-lighting="2"]::before {filter:hue-rotate(45deg) brightness(.76) saturate(1.45)}
+#studio[data-lighting="0"]::before {filter:hue-rotate(-17deg) brightness(1.17) saturate(.65)}
+.stage[data-lighting="1"]::before {filter:sepia(.77) hue-rotate(-28deg) saturate(1.5)}
+.stage .grid {display:none}
+.controls,.spin-control,.studio-switch,.motion-tools,.studio-me,.studio-exit {
+  color:white; background:linear-gradient(130deg,#ffe4fe24,#a98dac0c),#251e3359;
+  border:1px solid #fffbff4d; border-top-color:#fff8; backdrop-filter:blur(22px) saturate(1.24);
+  border-radius:36px; box-shadow:0 8px 18px #160e241a,inset 0 1px 4px #ffeef51a;
+}
+.controls {padding:2px 1.5%;color:#fff}
+.ticks button:before {background:#ffffff4f}
+.ticks button[aria-current]:before,.ticks button:hover:before {background:white;box-shadow:0 1px 6px 1px #dc88fe}
+.spin-control input {accent-color:#efd1ff}
+.studio-switch a {display:grid;place-items:center;min-height:44px;font-size:13px;font-weight:540;padding:0 12px}
+.studio-switch button[aria-pressed=true],#spin[aria-pressed=true],.motion-tools button[aria-pressed=true] {background:#d8bbee3b;box-shadow:inset 0 -2px 3px #f4ceff6b;text-shadow:0 0 5px #db93ff}
+.studio-copy h1,.copy h1 {font-family:Georgia,"Times New Roman",serif;letter-spacing:-.04em;font-weight:400}
+.studio-copy p,.copy p {font-weight:420;text-shadow:0 1px 6px #181021}
+.studio-figure::before {bottom:-2%;height:6%;border-radius:50%;border:1px solid #ffefffa3;box-shadow:0 5px 12px -3px #cf84f8ab, inset 0 -4px 8px -5px #e481ff;background:radial-gradient(ellipse,#1b1218b5,transparent 65%)}
+.frames button {border-top-color:#fff4}
+.frames button[aria-pressed=true] {font-weight:550;text-shadow:0 0 7px #e991ff}
+.motion-tools {display:flex;position:absolute;z-index:5;padding:3px;flex-direction:column;right:4%;top:31%}
+.motion-tools button {width:44px;height:44px;display:grid;place-items:center;border-radius:50%;transition:background-color .2s}
+.motion-tools button:hover {background-color:#fff2}
+#still[aria-pressed=false] path:last-child,#still[aria-pressed=true] path:first-child {display:none}
+.stage .motion-tools {top:auto;bottom:22%;right:auto;left:5%;flex-direction:row}
+.hint {color:white;text-shadow:0 1px 4px #24152c}
+.primary {background:linear-gradient(120deg,#392645,#251a30)}
+@media(max-width:860px) {
+  .stage .motion-tools {left:4%;bottom:18%;flex-direction:column}
+  .stage .motion-tools button {height:39px;width:39px}
+  #studio::before {background:linear-gradient(#100a1dcc,transparent 50%,#160d255c),url(/static/sofia-loft.webp) center/cover;filter:blur(1.8px)}
+  .studio-view {z-index:0}
+  .studio-switch {background-color:#21172d73}
+  .studio-switch a {padding-inline:4px;font-size:12px}
+  .studio-status:not(:empty) {background:#21172d73;border-radius:26px}
+  .frames {background:#1a112f36;backdrop-filter:blur(14px);border-radius:24px;gap:0;border:1px solid #fff4}
+  .frames button {border:none!important;height:42px;min-height:42px;border-radius:24px}
+  .frames button[aria-pressed=true] {background:#ffffff26;box-shadow:inset 0 -1px 3px #e9b6ff}
+  header nav a {font-size:12px}
+}
+@media(max-width:370px) {
+  header .brand {font-size:15px}
+  header nav a {font-size:11px}
+  .frames button {font-size:11.5px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .stage::before,#studio::before {animation:set-camera 14s ease-in-out infinite alternate}
+  @keyframes set-camera {to {transform:scale(1.042)}}
+}

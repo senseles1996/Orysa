@@ -437,7 +437,7 @@ for (const [i,look] of looks.entries()) {
 }
 stage.addEventListener('pointerdown',e=>{
   drag = null;
-  if (!e.isPrimary || e.button!==0 || e.target.closest('.controls,.pin,.close,.axis')) return;
+  if (!e.isPrimary || e.button!==0 || e.target.closest('.controls,.pin,.close,.axis,.motion-tools')) return;
   const rotate = e.target.closest('.figure')===figures[current] && figures[current].classList.contains('live');
   drag = {id:e.pointerId,x:e.clientX,y:e.clientY,origin:angle,rotate};
 });
@@ -545,6 +545,7 @@ if (returning) {
 if (inStudio) openStudio();
 else import('/static/runway-3d.js?v='+version).then(module=>{
   viewer = module.viewer(version);
+  motionTools(stage,()=>viewer,0);
   if (!viewer) stage.classList.add('poster');
   draw();
 }).catch(()=>stage.classList.add('poster'));
@@ -568,6 +569,7 @@ async function openStudio() {
   switcher.setAttribute('aria-label',t('Модель','Model'));
   let leo = params.get('model')==='3', revision = 0;
   let phi = 0, motion, cameraIndex = 0, object, nextFrame;
+  const syncMotion=motionTools(area,()=>object,1);
   const pause = makeSpinner($('#spin'), delta => turn(phi+delta));
   function turn(next) {
     phi = Math.atan2(Math.sin(next), Math.cos(next));
@@ -654,6 +656,7 @@ async function openStudio() {
       if (revision!==request) return;
       object ||= mod.viewer(version);
       await object.select(model,leo ? 2 : 0);
+      syncMotion();
       if (revision!==request) return;
       slider.disabled = spin.disabled = false;
       object.turn(phi);
@@ -677,4 +680,54 @@ async function openStudio() {
     changeModel(Boolean(i));
   });
   await changeModel(leo);
+}
+
+// Shared controls for the active skinned model, independent of camera rotation.
+function motionTools(area, get, preset) {
+  const group = node('div','motion-tools');
+  group.setAttribute('role','group');
+  group.setAttribute('aria-label',t('Рух і світло','Motion and lighting'));
+  let walk=false, paused=matchMedia('(prefers-reduced-motion:reduce)').matches, manual=false;
+  function tool(id,title,paths,handler) {
+    const btn=node('button');
+    btn.id=id;
+    btn.type='button';
+    btn.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths+'</svg>';
+    btn.onclick=handler;
+    label(btn,title);
+    group.append(btn);
+    return btn;
+  }
+  const gait=tool('gait',t('Хода','Walk'),'<circle cx="13.5" cy="4" r="2"/><path d="m5 13 2.5-4L12 8l-2.1 6 4.7 2.4L16 22M12 8l4 4 3 .4M9.6 16.5l-1.5 3-3.6 2"/>',()=>{
+    manual=true;walk=!walk;paused=false;sync();
+  });
+  const light=tool('light',t('Змінити освітлення','Change lighting'),'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',()=>{
+    preset=(preset+1)%3;sync();
+  });
+  const pause=tool('still','','<path d="M9 6v12m6-12v12"/><path d="M7 4 19 12 7 20Z"/>',()=>{
+    manual=true;paused=!paused;sync();
+  });
+  function sync() {
+    const view=get();
+    area.dataset.lighting=preset;
+    group.hidden=!view;
+    if (!view) return;
+    view.light(preset);
+    if (manual) view.pose(paused?'still':walk?'walk':'idle');
+    view.suspend(dialog.open);
+    gait.setAttribute('aria-pressed',String(walk && !paused));
+    pause.setAttribute('aria-pressed',String(paused));
+    label(pause,paused?t('Відновити рух','Resume motion'):t('Зупинити рух','Pause motion'));
+    label(light,t('Змінити освітлення','Change lighting')+' · '+[t('День','Day'),t('Вечір','Evening'),t('Сутінки','Dusk')][preset]);
+  }
+  if (area===stage) group.classList.add('intro');
+  area.append(group);
+  area.addEventListener('pointermove',e=>{
+    const r=area.getBoundingClientRect();
+    get()?.gaze((e.clientX-r.left)*2/r.width-1);
+  });
+  area.addEventListener('pointerleave',()=>get()?.gaze(0));
+  new MutationObserver(()=>get()?.suspend(dialog.open)).observe(dialog,{attributes:true,attributeFilter:['open']});
+  sync();
+  return sync;
 }

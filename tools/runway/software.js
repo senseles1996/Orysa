@@ -1,16 +1,16 @@
-// Orthographic, textured triangle rasterizer for devices without WebGL2.
-// Input is the same indexed, unlit standing mesh as in the GPU renderer.
+// Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
+// Evaluate diffuse and rim lighting per vertex to keep the CPU path usable.
 export function software(canvas) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error('Canvas 2D unavailable');
-  const w = canvas.width = Math.min(512, Math.max(384, Math.ceil(innerHeight*.61)));
+  const w = canvas.width = Math.min(390, Math.max(258, Math.ceil(innerHeight*.44)));
   const h = canvas.height = w*3;
   const depth = new Float32Array(w*h);
   const image = ctx.createImageData(w,h);
   const pixels = new Uint32Array(image.data.buffer);
   let source, texture, projected = new Float32Array(0);
 
-  return mesh => {
+  return (mesh, light) => {
     const map = mesh.material.map.image;
     if (map !== source) {
       const sheet = document.createElement('canvas');
@@ -23,13 +23,36 @@ export function software(canvas) {
     }
     const {attributes, index} = mesh.geometry;
     const pos = attributes.position.array, uv = attributes.uv.array;
-    if (projected.length < pos.length) projected = new Float32Array(pos.length);
-    const c = Math.cos(mesh.rotation.y), s = Math.sin(mesh.rotation.y);
+    const normal = attributes.normal.array, joints = attributes.skinIndex.array;
+    const weights = attributes.skinWeight.array, matrices = mesh.skeleton.boneMatrices;
+    const count = attributes.position.count, g = pos.length;
+    if (projected.length < count*5) projected = new Float32Array(count*5);
     const p = projected;
-    for (let i=0; i<pos.length; i+=3) {
-      p[i] = w/2 + h*(pos[i]*c + pos[i+2]*s) - .5;
-      p[i+1] = (1-pos[i+1])*h - .5;
-      p[i+2] = pos[i+2]*c - pos[i]*s;
+    const uniforms = mesh.material.uniforms;
+    const {x:lx,y:ly,z:lz} = uniforms.key.value;
+    const [red,green,blue] = light.edge;
+    for (let v=0; v<count; v++) {
+      const i=v*3, x=pos[i],y=pos[i+1],z=pos[i+2];
+      const nx=normal[i],ny=normal[i+1],nz=normal[i+2];
+      let px=0,py=0,pz=0,dx=0,dy=0,dz=0;
+      for (let j=v*4;j<v*4+4;j++) {
+        const t=weights[j];
+        if (!t) break;
+        const m=joints[j]*16;
+        px+=t*(x*matrices[m]+y*matrices[m+4]+z*matrices[m+8]+matrices[m+12]);
+        py+=t*(x*matrices[m+1]+y*matrices[m+5]+z*matrices[m+9]+matrices[m+13]);
+        pz+=t*(x*matrices[m+2]+y*matrices[m+6]+z*matrices[m+10]+matrices[m+14]);
+        dx+=t*(nx*matrices[m]+ny*matrices[m+4]+nz*matrices[m+8]);
+        dy+=t*(nx*matrices[m+1]+ny*matrices[m+5]+nz*matrices[m+9]);
+        dz+=t*(nx*matrices[m+2]+ny*matrices[m+6]+nz*matrices[m+10]);
+      }
+      const focal = h*3.020/(3.19-pz);
+      p[i] = w/2 + focal*px - .5;
+      p[i+1] = h/2 + (.5-py)*focal - .5;
+      p[i+2] = pz;
+      p[g+v] = .73 + Math.max(0,Math.min(1,lx*dx+ly*dy+lz*dz+.16))*.38;
+      const edge = Math.max(0, .85*dx+.35*dy-.32*dz);
+      p[g+count+v] = 56*edge*edge + 36*(1-Math.abs(dz))**3;
     }
     depth.fill(-Infinity);
     pixels.fill(0);
@@ -45,6 +68,8 @@ export function software(canvas) {
       const y0=Math.max(0,Math.ceil(y+Math.min(0,by,dy)));
       const x1=Math.min(w-1,Math.floor(x+Math.max(0,bx,dx)));
       const y1=Math.min(h-1,Math.floor(y+Math.max(0,by,dy)));
+      const gain=p[g+a], gb=p[g+b]-gain, gd=p[g+d]-gain;
+      const rim=p[g+count+a], rb=p[g+count+b]-rim, rd=p[g+count+d]-rim;
       const u=uv[2*a], v=uv[2*a+1];
       const bu=uv[2*b]-u, bv=uv[2*b+1]-v;
       const du=uv[2*d]-u, dv=uv[2*d+1]-v;
@@ -58,7 +83,12 @@ export function software(canvas) {
           depth[offset]=distance;
           const tx=Math.floor((u+bu*r+du*t)*map.width);
           const ty=Math.floor((v+bv*r+dv*t)*map.height);
-          pixels[offset]=texture[ty*map.width+tx];
+          const sampled=texture[ty*map.width+tx];
+          const value=gain+gb*r+gd*t, shine=rim+rb*r+rd*t;
+          const rr=Math.min(255,(sampled&255)*value+red*shine);
+          const gg=Math.min(255,((sampled>>8)&255)*value+green*shine);
+          const bb=Math.min(255,((sampled>>16)&255)*value+blue*shine);
+          pixels[offset]=0xff000000 | rr | (gg<<8) | (bb<<16);
         }
       }
     }

@@ -113,11 +113,54 @@
       img.src = versioned("/static/runway-" + (index+1) + ".webp");
     }
     if (!changed) return;
+    renderTile();
     try { history.replaceState({...history.state,[key]:current},""); } catch {}
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       model.lastElementChild.animate([{opacity:.52,transform:"translateX(9px)"},{opacity:1,transform:"none"}],{duration:215});
     }
   }
+  // Lazy 3D on visible collection tiles. Preserve the image as fallback and keep
+  // pointer handling on the original link so swipe and navigation still work.
+  const motion=matchMedia('(prefers-reduced-motion:reduce)');
+  const poster=model.lastElementChild;
+  const layer=document.createElement('span');
+  layer.className='collection-actor';
+  layer.ariaHidden=true;
+  model.after(layer);
+  let subject, seen=false, sequence=0;
+  function place() {
+    const height=Math.min(poster.clientHeight, poster.clientWidth*3);
+    layer.style.cssText='height:'+height+'px;left:'+
+      (model.offsetLeft+poster.offsetLeft+poster.clientWidth*.5)+'px;top:'+
+      (model.offsetTop+poster.offsetTop+poster.clientHeight*.5)+'px';
+  }
+  new ResizeObserver(place).observe(poster);
+  async function renderTile() {
+    const token=++sequence;
+    if(!seen || motion.matches || navigator.connection?.saveData) {
+      subject?.suspend(true);
+      return;
+    }
+    try {
+      const api=await import(versioned('/static/runway-3d.js'));
+      if(token!==sequence) return;
+      subject ||= api.viewer(assetV,{preview:true});
+      subject.suspend(false);
+      place();
+      await subject.select(layer,current);
+    } catch {
+      if (token===sequence) {subject?.dispose();subject=null;layer.classList.remove('live');}
+    }
+  }
+  new IntersectionObserver(([item])=>{
+    seen=item.isIntersecting;
+    renderTile();
+  },{threshold:0}).observe(model);
+  motion.addEventListener('change',renderTile);
+  model.addEventListener('pointermove',e=>{
+    const r=model.getBoundingClientRect();
+    subject?.gaze((e.clientX-r.left)*2/r.width-1);
+  });
   const saved = history.state?.[key];
   select(Number.isInteger(saved) && saved>=0 && saved<names.length ? saved : auth ? 2 : 0,false);
   controls[0].onclick = () => select(current-1);
@@ -166,4 +209,35 @@
       <a href="/avatar?studio=1">${t("3D-студія","3D Studio")}</a>`;
     document.querySelector(".topbar .logo")?.after(top);
   }
+})();
+
+// Keep the personal feed as the destination of the Home tab after sign-in.
+(() => {
+  const main=document.querySelector('main.container');
+  if (!main || document.querySelector('meta[name="orysa-world"]')) return;
+  const uk=document.documentElement.lang==='uk';
+  const signed=!!document.querySelector('.bottom-nav a[href^="/profile/"]');
+  function portal(container,hash='') {
+    const a=document.createElement('a');
+    a.href='/?world=sofia'+hash;
+    a.className='story-portal';
+    a.textContent=hash ? (uk?'Примірка Софії':'Sofia’s fitting') : (uk?'Світ Софії':'Sofia’s world');
+    const arrow=document.createElement('span');
+    arrow.textContent='↗';
+    arrow.ariaHidden=true;
+    a.append(arrow);
+    container.before(a);
+  }
+  if (location.pathname==='/' && signed) {
+    const logo=document.querySelector('header.topbar a.logo');
+    if (logo) {
+      logo.href='/?world=sofia';
+      logo.title=uk?'Світ Софії':'Sofia’s world';
+    }
+  }
+  if (location.pathname==='/search') {
+    const preview=main.querySelector('.collection-preview');
+    if (preview) portal(preview);
+  }
+  if(location.pathname==='/saved' && signed) portal(main.querySelector('h1')||main.firstElementChild,'#style');
 })();

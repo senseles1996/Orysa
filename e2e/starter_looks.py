@@ -21,7 +21,7 @@ def check(port):
         for locale in ("uk-UA", "en-US", "ar"):
             page = browser.new_page(locale=locale, reduced_motion="reduce", service_workers="block")
             page.on("pageerror", lambda err: errors.append(str(err)))
-            page.goto(url)
+            page.goto(url + "/?feed=all")
             for width in (320, 390, 768, 1280):
                 page.emulate_media(reduced_motion="no-preference" if width == 390 else "reduce")
                 page.set_viewport_size({"width":width, "height":760})
@@ -70,7 +70,7 @@ def check(port):
             page = browser.new_page(locale=locale, viewport={"width": 390, "height": 844},
                                     is_mobile=True, has_touch=True, reduced_motion="reduce")
             page.on("pageerror", lambda err: errors.append(str(err)))
-            page.goto(url)
+            page.goto(url + "/?feed=all")
             touch = page.context.new_cdp_session(page)
             selected = page.locator('.hero input[name="starter_look"]:checked')
             expect(selected).to_have_value("iris")

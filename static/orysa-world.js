@@ -1,0 +1,452 @@
+// Featured story. The regular feed, composer and pagination stay in the same document.
+(() => {
+  const data = document.querySelector('meta[name="orysa-world"]');
+  if (!data) return;
+  const t = (ua,en) => document.documentElement.lang==='uk' ? ua : en;
+  const user = document.querySelector('.bottom-nav a[href^="/profile/"]');
+  const choices = JSON.parse(data.content);
+  const key = 'orysa:sofia:'+(user?.pathname || 'guest')+':';
+  function read(name,fallback) {
+    try { return JSON.parse(localStorage.getItem(key+name)) ?? fallback; }
+    catch { return fallback; }
+  }
+  async function save(item,value) {
+    if (user) {
+      const res = await postJson('/world/choice',{item,value});
+      if (!res.ok) throw Error();
+    } else localStorage.setItem(key+item,JSON.stringify(value));
+    choices[item] = value;
+  }
+  if (!user) for (const item of ['like','bookmark','coat']) choices[item] = read(item,null);
+  const valid = n=>Number.isInteger(n) && n>=0 && n<4;
+  let coat = valid(choices.coat) ? choices.coat : 2;
+  const icons = {
+    home:'M2.6 11 11 3.8a1.55 1.55 0 0 1 2 0l8.4 7.2v9.1a.9.9 0 0 1-1.2.85 24 24 0 0 0-16.4 0 .9.9 0 0 1-1.2-.85Z',
+    search:'M18.2 10.5a7.7 7.7 0 1 1-15.4 0 7.7 7.7 0 1 1 15.4 0ZM16 16l5.5 5.5',
+    chat:'M21.8 11.3c0 5.1-4.4 8.9-9.9 8.9a12 12 0 0 1-4.4-.85L2.6 21l1.7-4.45a8.5 8.5 0 0 1-2.1-5.3c0-4.85 4.45-8.55 9.8-8.55s9.8 3.7 9.8 8.6Z',
+    profile:'M16.55 6.5a4.55 4.55 0 1 1-9.1 0 4.55 4.55 0 1 1 9.1 0ZM3.2 22c0-4.7 3.9-8.2 8.8-8.2s8.8 3.5 8.8 8.2',
+    like:'M12 21.33C9 18.7 1.6 13.1 1.6 8.1c0-5.8 7.2-7.6 10.4-2.65C15.2.5 22.4 2.3 22.4 8.1c0 5-7.4 10.6-10.4 13.23Z',
+    bookmark:'M4 21.8V2.5h16v19.3l-8-6.2Z',
+    share:'M2 10.8 22.7 1.6 15 22l-3.5-8.6ZM11.5 13.4 22 2',
+    next:'M9 5l7 7-7 7', arrow:'M4 20 20 4M8 4h12v12',
+    close:'M6 6l12 12M6 18 18 6', more:'M6 12h.1m5.9 0h.1m5.9 0h.1'
+  };
+  const svg = name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3:1.38}" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
+  const sofia=t('Софія Коваль','Sofia Koval');
+  const feed=t('Стрічка','Feed'), room=t('Мій світ','My world'), wardrobe=t('Гардероб','Wardrobe');
+  const studio=t('3D-студія','3D Studio'), runway=t('Подіум','Runway');
+  const wardrobeLabel=t('Примірка в студії','Studio fitting');
+  const names=[t('Шкіряна косуха','Biker jacket'),t('Графітовий бомбер','Graphite bomber'),t('Лавандова куртка','Lilac jacket'),t('Молочний тренч','Ivory trench')];
+  const action=(id,label,icon,css='')=>`<button type="button" class="${css}" data-do="${id}" title="${label}" aria-label="${label}">${svg(icon)}</button>`;
+  const head=`<div class="ow-head"><button data-do="home"><img src="/static/orbit.svg" alt="">Orysa</button>${action('menu',t('Меню','Menu'),'more','ow-more')}</div>`;
+  const dock=which=>`<nav class="ow-glass ow-dock" aria-label="${[feed,room,wardrobeLabel][which]}">
+    <button data-do="home" ${which===2?'':'aria-current="page"'}>${svg('home')}${feed}</button>
+    <a href="/search">${svg('search')}${t('Пошук','Search')}</a>
+    <a href="/messages">${svg('chat')}${t('Чати','Chats')}</a>
+    <a href="${user?.pathname||'/login'}" ${which===2?'aria-current="location"':''}>${svg('profile')}${t('Профіль','Profile')}</a></nav>`;
+  const pin=(id,label)=>`<button data-do="${id}" aria-label="${label}" title="${label}" class="ow-pin ow-${id}"><i></i></button>`;
+  const pauseText=t('Зупинити рух','Pause motion'),playText=t('Увімкнути рух','Resume motion');
+  const root=document.createElement('section');
+  root.id='orysa-world';
+  root.dir='ltr';
+  root.setAttribute('aria-label','Orysa · '+sofia);
+  root.innerHTML=`
+  <div class="ow-reel">
+    <section class="ow-pane ow-feed" aria-label="${feed}">
+      <div class="ow-summit"><img class="ow-scene" fetchpriority="high" draggable="false" src="/static/sofia-feed.webp" alt="${t('Софія в Карпатах на заході сонця','Sofia at sunset in the mountains')}"></div>
+      <div class="ow-flare"></div><canvas class="ow-snow" aria-hidden="true"></canvas>
+      ${head}
+      <div class="ow-tabs ow-glass">
+        <button aria-pressed="true" data-do="for-you">${t('Для вас','For you')}</button>
+        <a href="/?feed=following">${t('Підписки','Following')}</a>
+      </div>
+      <div class="ow-reactions">
+        ${action('like',t('Подобається','Like'),'like')}
+        ${action('note',t('Мої нотатки','My notes'),'chat')}
+        ${action('share',t('Поділитися','Share'),'share')}
+        ${action('bookmark',t('Зберегти історію','Bookmark story'),'bookmark')}
+      </div>
+      <button class="ow-author" data-do="room"><span></span>${sofia}</button>
+      <button class="ow-story" data-do="room"><b>${t('Світ автора','Creator’s world')}</b><i>${svg('arrow')}</i></button>
+      ${dock(0)}
+    </section>
+    <section class="ow-pane ow-room" aria-label="${room}">
+      <img class="ow-scene" draggable="false" src="/static/sofia-loft.webp" alt="">
+      <div class="ow-flare"></div><div class="ow-glint"></div>
+      <div class="ow-floor"><b></b><i></i></div>
+      <div class="ow-actor" tabindex="0" role="slider" aria-label="${t('Обертати Софію','Turn Sofia')}" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0">
+        <img src="/static/runway-7.webp" draggable="false" alt="${sofia}">
+      </div>
+      ${head}<h2>${room}</h2>
+      <button data-do="style" class="ow-tag ow-glass" title="${wardrobeLabel}">${wardrobe}${svg('next')}<i></i></button>
+      ${pin('light',t('Змінити світло','Change lighting'))}
+      ${pin('walk',t('Змінити ходу','Toggle walk'))}
+      ${pin('shop',runway)}
+      ${dock(1)}
+    </section>
+    <section class="ow-pane ow-style" aria-label="${wardrobeLabel}">
+      <div class="ow-portraits"><img class="ow-scene" draggable="false" alt="${names[coat]}" src="/static/sofia-${coat}.webp"></div>
+      <div class="ow-flare"></div>
+      ${head}
+      <div class="ow-tray ow-glass">
+        <div><h2>${wardrobe}</h2><button data-do="save"></button></div>
+        <div class="ow-coats">${names.map((name,i)=>`<button title="${name}" aria-label="${name}" data-coat="${i}"><span></span></button>`).join('')}</div>
+      </div>
+      ${dock(2)}
+    </section>
+  </div>
+  <div class="ow-notice ow-glass" role="status"></div>
+  <dialog class="ow-dialog ow-glass">
+    ${action('close',t('Закрити','Close'),'close')}
+    <div class="ow-menu">
+      <h2>Orysa</h2>
+      <button data-do="room">${room} ${svg('next')}</button>
+      <button data-do="style">${wardrobeLabel} ${svg('next')}</button>
+      <a href="/avatar?studio=1">${studio} ${svg('arrow')}</a>
+      <a href="/shop/runway">${runway} SS27 ${svg('arrow')}</a>
+      <a href="/?feed=all">${t('Усі дописи','All posts')} ${svg('arrow')}</a>
+      <a href="${user?'/settings':'/login'}">${user?t('Налаштування','Settings'):t('Увійти','Sign in')} ${svg('next')}</a>
+      <button data-do="motion"></button>
+    </div>
+    <form class="ow-note" method="dialog">
+      <h2>${t('Мої нотатки','My notes')}</h2>
+      <p>${t('Видно лише вам у цьому браузері.','Only visible to you in this browser.')}</p>
+      <textarea maxlength="1200" rows="5" aria-label="${t('Нотатка до історії','Story note')}"></textarea>
+      <button type="submit">${t('Зберегти','Save')}</button>
+    </form>
+    <div class="ow-link"><h2>${t('Посилання','Story link')}</h2><input aria-label="URL" readonly></div>
+  </dialog>`;
+  document.querySelector('header.topbar').before(root);
+  const $=s=>root.querySelector(s), $$=s=>[...root.querySelectorAll(s)];
+  const panes=$$('.ow-pane'), actor=$('.ow-actor'), dlg=$('dialog');
+  const reduced=matchMedia('(prefers-reduced-motion:reduce)');
+  const wide=matchMedia('(min-width:900px) and (min-aspect-ratio: 21/20)');
+  let paused=reduced.matches, walking=false, lighting=1, angle=0;
+  let index=0, viewer, loading=false, timer, onscreen=true;
+  const routes=['home','room','style'];
+  function notice(msg,n=index) {
+    const text=$('.ow-notice');
+    text.textContent=msg;
+    text.style.left=wide.matches ? (n+.5)*100/3+'%' : '50%';
+    text.classList.add('ow-show');
+    clearTimeout(timer);
+    timer=setTimeout(()=>text.classList.remove('ow-show'),2100);
+  }
+  async function loadActor() {
+    if (loading || viewer || (!wide.matches && index!==1)) return;
+    loading=true;
+    try {
+      const mod=await import(versioned('/static/runway-3d.js'));
+      viewer=mod.viewer(assetV,{preview:true});
+      viewer.suspend(paused || !onscreen);
+      viewer.light(lighting);
+      await viewer.select(actor,6);
+      viewer.turn(angle);
+      if (walking) viewer.pose('walk');
+    } catch {
+      viewer?.dispose();
+      viewer=null;
+      notice(t('3D недоступне. Торкніться моделі для повтору','3D unavailable. Tap the model to retry'),1);
+    } finally { loading=false; }
+  }
+  function sync() {
+    root.classList.toggle('ow-static',paused || !onscreen);
+    viewer?.suspend(paused || !onscreen || (!wide.matches && index!==1));
+    $('[data-do="motion"]').textContent=paused?playText:pauseText;
+    weather();blink();
+  }
+  function show(n, push=true) {
+    const previous=index;
+    $('.ow-notice').classList.remove('ow-show');
+    index=Math.min(2,Math.max(0,n));
+    panes.forEach((pane,i)=>{
+      pane.inert=!wide.matches && i!==index;
+      pane.dataset.place=String(Math.sign(i-index));
+    });
+    if (push && routes[index]!==location.hash.slice(1)) {
+      history.pushState(history.state,'','#'+routes[index]);
+    }
+    if (push && !paused && wide.matches) {
+      const target=index===1?actor:index===2?$('.ow-tray'):$('.ow-story');
+      target.animate([{scale:1},{scale:1.045,offset:.36},{scale:1}],{duration:720,easing:'ease-out'});
+    }
+    if (!wide.matches && previous!==index && panes[previous].contains(document.activeElement))
+      panes[index].querySelector('button').focus({preventScroll:true});
+    sync();
+    loadActor();
+  }
+  function fromHash() { show(routes.indexOf(location.hash.slice(1)),false); }
+  window.addEventListener('hashchange',fromHash);
+  wide.addEventListener('change',()=>show(index,false));
+  reduced.addEventListener('change',()=>{paused=reduced.matches;sync();});
+  function update() {
+    for (const item of ['like','bookmark']) $('[data-do="'+item+'"]').setAttribute('aria-pressed',String(choices[item]===1));
+    $$('.ow-coats button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===coat)));
+    $('[data-do="save"]').textContent=choices.coat===coat?t('Збережено','Saved'):t('Зберегти','Save');
+    $('[data-do="save"]').disabled=choices.coat===coat;
+  }
+  let requested=coat;
+  async function fit(n) {
+    requested=n;
+    const photo=new Image();
+    photo.className='ow-scene';
+    photo.draggable=false;
+    photo.alt=names[n];
+    photo.src='/static/sofia-'+n+'.webp';
+    try { await photo.decode(); }
+    catch { return notice(t('Спробуйте ще раз','Try again'),2); }
+    if (requested!==n || n===coat) return;
+    const old=$('.ow-portraits img:last-of-type');
+    old.after(photo);
+    coat=n;
+    update();
+    if (!paused) await photo.animate([{opacity:0},{opacity:1}],{duration:340}).finished.catch(()=>{});
+    old.remove();
+  }
+  function openDialog(view,n) {
+    for (const name of ['menu','note','link']) $('.ow-'+name).hidden=name!==view;
+    dlg.style.setProperty('--panel',wide.matches?(n+.5)*100/3+'%':'50%');
+    dlg.showModal();
+  }
+  dlg.addEventListener('click',e=>{
+    if (e.target!==dlg) return;
+    const r=dlg.getBoundingClientRect();
+    if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) dlg.close();
+  });
+  $('.ow-note').onsubmit=e=>{
+    e.preventDefault();
+    try { localStorage.setItem(key+'note',$('textarea').value.trim());dlg.close();notice(t('Нотатку збережено','Note saved'),0); }
+    catch { notice(t('Не вдалося зберегти','Unable to save'),0); }
+  };
+  async function share() {
+    const url=location.origin+'/?world=sofia';
+    try {
+      if(navigator.share) return await navigator.share({title:'Orysa · '+sofia,url});
+      await navigator.clipboard.writeText(url);
+      notice(t('Посилання скопійовано','Link copied'),0);
+    } catch(e) {
+      if(e.name==='AbortError') return;
+      $('.ow-link input').value=url;
+      openDialog('link',0);
+      $('.ow-link input').select();
+    }
+  }
+  async function persist(button,item) {
+    button.disabled=true;
+    const value=item==='coat'?coat:1-(choices[item]||0);
+    try {
+      await save(item,value);
+      if (item==='coat') notice(user?t('Образ збережено в акаунті','Look saved to account'):t('Образ збережено на пристрої','Look saved on device'),2);
+      if (item==='bookmark') notice(value?t('Історію збережено','Story saved'):t('Прибрано зі збережених','Bookmark removed'),0);
+    } catch { notice(t('Не вдалося зберегти','Unable to save'),item==='coat'?2:0); }
+    finally { button.disabled=false; update(); }
+  }
+  function toggleWalk() {
+    if (!viewer) return loadActor();
+    walking=!walking;
+    if (walking) paused=false;
+    viewer.pose(walking?'walk':'idle');
+    root.classList.toggle('ow-stride',walking);
+    sync();
+    notice(walking?t('Хода','Walk'):t('Поза','Pose'),1);
+  }
+  root.addEventListener('click',e=>{
+    const btn=e.target.closest('button');
+    if (!btn || (!btn.dataset.do && !btn.hasAttribute('data-coat'))) return;
+    if (btn.hasAttribute('data-coat')) return fit(+btn.dataset.coat);
+    const action=btn.dataset.do;
+    const n=panes.indexOf(btn.closest('.ow-pane'));
+    if (dlg.open) dlg.close();
+    switch(action) {
+      case 'home':
+        if (n===0 && btn.closest('.ow-dock')) return document.querySelector('header.topbar').scrollIntoView({behavior:paused?'instant':'smooth'});
+        return show(0);
+      case 'for-you': location.assign('/?feed=foryou');return;
+      case 'room': return show(1);
+      case 'style': return show(2);
+      case 'menu': return openDialog('menu',n);
+      case 'like': case 'bookmark': return persist(btn,action);
+      case 'save': return persist(btn,'coat');
+      case 'note': $('textarea').value=read('note','');openDialog('note',0);$('textarea').focus();return;
+      case 'share': return share();
+      case 'shop': location.assign('/shop/runway');return;
+      case 'motion': paused=!paused;sync();if(!paused) viewer?.pose(walking?'walk':'idle');return;
+      case 'walk': return toggleWalk();
+      case 'light':
+        lighting=(lighting+1)%3;
+        panes[1].dataset.light=lighting;
+        viewer?.light(lighting);
+        return notice([t('Світанок','Dawn'),t('Захід сонця','Sunset'),t('Сутінки','Dusk')][lighting],1);
+    }
+  });
+  $('.ow-feed').addEventListener('dblclick',e=>{
+    if(e.target.closest('a,button') || choices.like===1) return;
+    $('[data-do="like"]').click();
+  });
+  function turn(next) {
+    angle=next;
+    viewer?.turn(next);
+    actor.setAttribute('aria-valuenow',String((Math.round(angle*180/Math.PI)%360+360)%360));
+  }
+  let drag, coast=0;
+  function release(velocity) {
+    // Exponential damping integrates to a finite angle even at low frame rates.
+    if (paused || Math.abs(velocity)<.15) return;
+    let last=performance.now();
+    function step(now) {
+      if (paused || !onscreen || document.hidden || (!wide.matches && index!==1)) return;
+      const elapsed=Math.min(.09,Math.max(0,(now-last)/1000));
+      last=now;
+      const k=Math.exp(-5.6*elapsed);
+      turn(angle+velocity*(1-k)/5.6);
+      velocity*=k;
+      if (Math.abs(velocity)>.035) coast=requestAnimationFrame(step);
+    }
+    coast=requestAnimationFrame(step);
+  }
+  root.addEventListener('pointerdown',e=>{
+    if (!e.isPrimary || e.button || e.target.closest('dialog,a,button')) return;
+    const spin=actor.contains(e.target), pane=e.target.closest('.ow-pane');
+    if (!pane) return;
+    cancelAnimationFrame(coast);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,angle,spin,pane,speed:0,time:e.timeStamp};
+    pane.setPointerCapture(e.pointerId);
+  });
+  root.addEventListener('pointermove',e=>{
+    const box=panes[1].getBoundingClientRect();
+    if(e.clientX>=box.left && e.clientX<=box.right) viewer?.gaze((e.clientX-box.left)/box.width*2-1);
+    if (drag?.id!==e.pointerId) return;
+    const dx=e.clientX-drag.x;
+    if (drag.spin) {
+      const next=drag.angle+dx*.017;
+      const speed=(next-angle)*1000/Math.max(10,e.timeStamp-drag.time);
+      drag.speed=.54*drag.speed+.46*Math.max(-6,Math.min(6,speed));
+      drag.time=e.timeStamp;
+      turn(next);
+    }
+  });
+  panes[1].addEventListener('pointerleave',()=>viewer?.gaze(0));
+  root.addEventListener('pointercancel',()=>drag=null);
+  root.addEventListener('pointerup',e=>{
+    if (drag?.id!==e.pointerId) return;
+    const {x,y,spin,pane,speed,time}=drag;
+    drag=null;
+    const dx=e.clientX-x, dy=e.clientY-y;
+    if(spin) {
+      if (Math.hypot(dx,dy)<7) toggleWalk();
+      else if (e.timeStamp-time<100) release(speed);
+    } else if (Math.abs(dx)>Math.max(38,Math.abs(dy))) {
+      if (!wide.matches) show(index+(dx<0?1:-1));
+      else if (pane===panes[2]) fit((coat+(dx<0?1:3))%4);
+    }
+  });
+  root.addEventListener('keydown',e=>{
+    if(dlg.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    if(e.key==='Escape' && index) return show(index-1);
+    if (e.target===actor) cancelAnimationFrame(coast);
+    if (e.target===actor && e.key==='Home') { e.preventDefault();turn(0);return; }
+    if (e.target===actor && ['Enter',' '].includes(e.key)) {e.preventDefault();return toggleWalk();}
+    if(!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const step=e.key==='ArrowLeft'?-1:1;
+    if(e.target===actor) turn(angle+step*Math.PI/12);
+    else if(e.target.hasAttribute('data-coat')) {
+      const n=(Number(e.target.dataset.coat)+4+step)%4;
+      $$('.ow-coats button')[n].focus();
+      fit(n);
+    } else show(index+step);
+  });
+  // Snowfall in three depth bands. A gust changes the trajectory of each flake
+  // according to its drag and depth. Stop drawing when the story leaves view.
+  const snow=$('.ow-snow'), ctx=snow.getContext('2d');
+  const flakes=Array.from({length:78},(_,i)=>({
+    x:Math.random(),y:Math.random(),z:[.34,.65,1.2][i%3],a:Math.random()*6.28
+  }));
+  let raf=0,last=0,wind=0;
+  function weather() {
+    const run=ctx && !paused && onscreen && !document.hidden && (index===0 || wide.matches);
+    if(run && !raf) raf=requestAnimationFrame(frame);
+    if(!run) { cancelAnimationFrame(raf);raf=last=0; }
+  }
+  function frame(now) {
+    raf=requestAnimationFrame(frame);
+    if (now-last<33) return;
+    const dt=Math.min(.08,(now-last)/1000);
+    last=now;
+    const w=snow.clientWidth, h=snow.clientHeight;
+    if (snow.width!==w*2 || snow.height!==h*2) { snow.width=w*2; snow.height=h*2;ctx.scale(2,2); }
+    ctx.clearRect(0,0,w,h);
+    wind+=(Math.sin(now*.0006)*.026+.014-wind)*dt;
+    for (const f of flakes) {
+      f.x=(f.x+(wind+Math.sin(f.a+now*.0015)*.019)*f.z*dt+1)%1;
+      f.y=(f.y+(.035+.048*f.z)*dt)%1;
+      ctx.fillStyle='rgba(255,246,234,'+(.26+.27*f.z+.14*Math.cos(f.a+now*.002))+')';
+      ctx.beginPath();
+      ctx.arc(f.x*w,f.y*h,f.z*1.45,0,Math.PI*2);
+      ctx.fill();
+    }
+  }
+  // Eyelid paths use the same image coordinates as the two editorial frames.
+  // The upper lid rotates down over the cornea before the lower lid rises.
+  function eyelids(parent, outdoors) {
+    const ns='http://www.w3.org/2000/svg';
+    const layer=document.createElementNS(ns,'svg');
+    const id=outdoors?'snow-lid':'studio-lid';
+    layer.setAttribute('aria-hidden','true');
+    layer.setAttribute('viewBox',outdoors?'0 0 887 1774':'0 0 1024 1536');
+    layer.classList.add('ow-eyes');
+    const eyes=outdoors ? [[407,491,-17,1.03],[516,459,-14,.76]] : [[574,229,-10,1],[651,216,-7,.78]];
+    layer.innerHTML=`<defs><radialGradient id="${id}" cy="20%" r="86%">
+      <stop stop-color="${outdoors?'#bc7155':'#c07962'}"/><stop offset=".65" stop-color="${outdoors?'#99533f':'#a15a4b'}"/>
+      <stop offset="1" stop-color="#592b24"/></radialGradient></defs>`+
+      eyes.map(([x,y,a,s])=>`<g transform="translate(${x} ${y}) rotate(${a}) scale(${s} 1)">
+       <path fill="url(#${id})"/>
+       <path fill="none" stroke="#371a1a" stroke-width="4" stroke-linecap="round"/>
+      </g>`).join('');
+    parent.append(layer);
+    const parts=layer.querySelectorAll('g');
+    let opened=true;
+    return progress=>{
+      if (!progress && opened) return;
+      opened=!progress;
+      layer.style.opacity=Math.min(1,progress*2);
+      if (opened) return;
+      const k=Math.sin(progress*Math.PI/2);
+      const arc=`M-29 2 Q0 ${-19+35*k} 29 2`;
+      for(const g of parts) {
+        g.firstElementChild.setAttribute('d',arc+' Q-2 -33 -29 2');
+        g.lastElementChild.setAttribute('d',arc);
+      }
+    };
+  }
+  const eyes=[eyelids($('.ow-summit'),true),null,eyelids($('.ow-portraits'),false)];
+  let blinkTimer=0,blinkFrame=0,cycle=0;
+  function blink() {
+    clearTimeout(blinkTimer);
+    cancelAnimationFrame(blinkFrame);
+    eyes[0](0);eyes[2](0);
+    if(paused || !onscreen || document.hidden || (index===1 && !wide.matches)) return;
+    const n=wide.matches ? (cycle%2 ? 0:2) : index;
+    blinkTimer=setTimeout(()=>{
+      const start=performance.now();
+      function tick(now) {
+        const t=Math.max(0,now-start);
+        eyes[n](t<78?t/78:Math.max(0,1-((t-78)/127)));
+        if (t<205) blinkFrame=requestAnimationFrame(tick);
+        else {cycle++;blink();}
+      }
+      blinkFrame=requestAnimationFrame(tick);
+    },[2270,1850,2390,1970,1530,2630][cycle%6]*(wide.matches?1:1.82));
+  }
+
+  document.addEventListener('visibilitychange',sync);
+  window.addEventListener('pageshow',e=>{ if(e.persisted) sync(); });
+  new IntersectionObserver(([entry])=>{
+    onscreen=entry.isIntersecting;
+    sync();
+  }).observe(root);
+  const chrome=()=>document.body.classList.toggle('ow-full',root.getBoundingClientRect().bottom>innerHeight*.42);
+  addEventListener('scroll',chrome,{passive:true});
+  addEventListener('resize',chrome);
+  chrome();update();fromHash();
+})();

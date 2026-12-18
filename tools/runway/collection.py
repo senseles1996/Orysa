@@ -10,27 +10,40 @@ folder = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
 folder.mkdir(exist_ok=True, parents=True)
 src = Path(__file__).resolve().parents[2] / 'static' / 'models'
 bpy.ops.wm.read_factory_settings(use_empty=True)
-for i in (0, 1):
+for i in (0, 1, 2):
     bpy.ops.import_scene.gltf(filepath=str(src / f'runway-{i}.glb'))
 scene = bpy.context.scene
-objects = sorted((obj for obj in scene.objects if obj.type == 'MESH'), key=lambda obj: obj.name)
-assert len(objects) == 6
+objects = sorted((obj for obj in scene.objects if obj.type == 'MESH' and obj.find_armature()), key=lambda obj: obj.name)
+assert len(objects) == 7
 
 for i, obj in enumerate(objects):
-    if i in (0, 2):
-        name = 'Mila' if i == 0 else 'Leo'
+    rig = obj.find_armature()
+    assert rig is not None
+    root = rig
+    while root.parent:
+        root = root.parent
+    if i in (0, 2, 6):
+        name = {0:'Mila', 2:'Leo', 6:'Sofia'}[i]
         bpy.ops.object.select_all(action='DESELECT')
-        obj.select_set(True)
+        for part in (root, *root.children_recursive):
+            part.select_set(True)
         bpy.context.view_layer.objects.active = obj
         obj.name = name
         obj.data.name = name
         for face in obj.data.polygons:
             face.use_smooth = True
-        obj.scale *= 1.78 if i == 0 else 1.87
+        root.scale *= 1.87 if i == 2 else 1.78
         bpy.ops.export_scene.gltf(filepath=str(folder/f'Orysa-{name}.glb'),
-                                  use_selection=True, export_image_format='AUTO')
-        obj.scale = (1, 1, 1)
-    obj.location.x = (i-2.5)*.39
+                                  use_selection=True, export_anim_single_armature=False,
+                                  export_image_format='AUTO')
+        root.scale = (1, 1, 1)
+    # glTF imports the first clip of each sheet as the sole active action.
+    # Start the collection with all seven characters breathing together.
+    tracks = rig.animation_data.nla_tracks
+    idle = next(strip.action for track in tracks for strip in track.strips
+                if strip.action.name.startswith(f'Idle{i+1}_'))
+    rig.animation_data.action = idle
+    root.location.x = (i-3)*.39
     for mat in obj.data.materials:
         tree = mat.node_tree
         image = next(n for n in tree.nodes if n.type == 'TEX_IMAGE')
@@ -38,13 +51,14 @@ for i, obj in enumerate(objects):
         tree.links.new(image.outputs[0], emit.inputs[0])
         tree.links.new(emit.outputs[0], tree.nodes['Material Output'].inputs[0])
 
+scene.frame_end = 12*scene.render.fps
 scene.world = bpy.data.worlds.new('Studio')
 scene.world.color = (.42, .44, .48)
 bpy.ops.object.camera_add(location=(0,-3,.5), rotation=(pi/2,0,0))
 scene.camera = bpy.context.object
 scene.camera.data.type = 'ORTHO'
-scene.camera.data.ortho_scale = 2.51
-scene.render.resolution_x = 2240
+scene.camera.data.ortho_scale = 2.86
+scene.render.resolution_x = 2700
 scene.render.resolution_y = 1080
 scene.render.engine = 'CYCLES'
 scene.cycles.samples = 4

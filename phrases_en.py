@@ -6,6 +6,10 @@
 """
 
 PHRASES_EN: dict[str, str] = {
+    "Некоректний вибір.": "Invalid selection.",
+    "Некоректний кошик.": "Invalid shopping bag.",
+    "Ціна змінилася. Оновіть сторінку.": "The price has changed. Refresh the page.",
+    "Не вистачає монет або річ уже куплено.": "Insufficient coins or item already owned.",
     "Невірний пароль.": "Incorrect password.",
     "Невірна дата народження.": "Invalid date of birth.",
     "Вікова смуга не змінюється за цією датою.": "Your age band does not change with this date.",

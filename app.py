@@ -63,7 +63,7 @@ _TAB_MODULES = {
     "settings": "clear-settings",
 }
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav")
+                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav", "orysa-world")
                    for ext in ("css", "js"))
 
 
@@ -1821,6 +1821,12 @@ CREATE TABLE IF NOT EXISTS post_tags (
     PRIMARY KEY (post_id, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_post_tags_tag ON post_tags(tag, post_id DESC);
+CREATE TABLE IF NOT EXISTS world_choices (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item TEXT NOT NULL CHECK (item IN ('coat','like','bookmark')),
+    value INTEGER NOT NULL CHECK (value BETWEEN 0 AND 3),
+    PRIMARY KEY (user_id,item)
+);
 CREATE TABLE IF NOT EXISTS user_prefs (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     notify_likes INTEGER NOT NULL DEFAULT 1,
@@ -4443,6 +4449,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_live_token(int(m.group(1)))
             if path == "/live/signal":
                 return self.action_live_signal_send()
+            if path == "/world/choice":
+                return self.action_world_choice()
             if path == "/shop/checkout":
                 return self.action_runway_checkout()
             if path == "/shop/buy":
@@ -5333,6 +5341,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                   "watch-page": ("world-feed",)}.get(body_class, ())
         module = "clear-feed" if current_path == "/" and user is not None else _TAB_MODULES.get(section)
         assets = ("clear-nav", *assets) + ((module,) if module else ())
+        query = getattr(self, "query", {})
+        if current_path == "/" and (query.get("world") == ["sofia"] or
+                                     (not user and not {"before", "page", "feed"} & query.keys())):
+            assets += ("orysa-world",)
+            choices = {}
+            if user:
+                with connect(self.db_path) as conn:
+                    choices = dict(conn.execute("SELECT item,value FROM world_choices WHERE user_id=?",
+                                                (user["id"],)))
+            csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}">'
+                          '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
         return f"""<!DOCTYPE html>
@@ -18329,6 +18348,24 @@ class SocialHandler(BaseHTTPRequestHandler):
     @staticmethod
     def _runway_prices():
         return {v: SHOP_PRICES[ITEM_RARITY[f][v]] for f, v in runway.PIECES}
+
+    def action_world_choice(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            item, value = data.get("item"), data.get("value")
+            if (item not in ("coat", "like", "bookmark") or type(value) is not int
+                    or not 0 <= value <= (3 if item == "coat" else 1)):
+                return self._error("Некоректний вибір.", HTTPStatus.BAD_REQUEST)
+            with immediate(conn):
+                conn.execute("INSERT INTO world_choices(user_id,item,value) VALUES (?,?,?) "
+                             "ON CONFLICT(user_id,item) DO UPDATE SET value=excluded.value",
+                             (user["id"], item, value))
+            self._send_json({"ok": True})
+        finally:
+            conn.close()
 
     def action_runway_checkout(self) -> None:
         ctx = self._authed_write()

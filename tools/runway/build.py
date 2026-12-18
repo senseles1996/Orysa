@@ -143,22 +143,26 @@ bpy.ops.object.camera_add(location=(0,-3,.5), rotation=(pi/2,0,0))
 scene.camera = bpy.context.object
 scene.camera.data.type = 'ORTHO'
 scene.camera.data.ortho_scale = 1
-for sheet, name in enumerate(['1f08','c45f']):
-    image = bpy.data.images.load(str(src/(name+'.jpg')))
-    pixels = np.empty(len(image.pixels),np.float32)
-    image.pixels.foreach_get(pixels)
-    mask = pixels.reshape(1024,1536,4)[::-1,:,:3].min(axis=2) < .74
+for sheet, name in enumerate(['1f08','c45f','sofia']):
+    if '--sofia' in sys.argv and sheet != 2:
+        continue
+    if sheet != 2:
+        image = bpy.data.images.load(str(src/(name+'.jpg')))
+        pixels = np.empty(len(image.pixels),np.float32)
+        image.pixels.foreach_get(pixels)
+        mask = pixels.reshape(1024,1536,4)[::-1,:,:3].min(axis=2) < .74
     mat = bpy.data.materials.new('Studio'+str(sheet))
     mat.use_nodes = True
     nodes, links = mat.node_tree.nodes,mat.node_tree.links
     tex = nodes.new('ShaderNodeTexImage')
-    tex.image = image
+    if sheet != 2:
+        tex.image = image
     emission = nodes.new('ShaderNodeEmission')
     links.new(tex.outputs[0],emission.inputs[0])
     links.new(emission.outputs[0], nodes['Material Output'].inputs[0])
     group = []
-    for index in range(sheet*3,sheet*3+3):
-        ob = fashion(index) if index in (0,2) else build(index,mask,mat)
+    for index in range(sheet*3,min(7,sheet*3+3)):
+        ob = fashion(index) if index in (0,2,6) else build(index,mask,mat)
         group.append(ob)
         scene.render.filepath = str(out/f'runway-{index+1}.webp')
         bpy.ops.render.render(write_still=True)
@@ -172,5 +176,5 @@ for sheet, name in enumerate(['1f08','c45f']):
     for ob in group:
         ob.select_set(True)
     bpy.ops.export_scene.gltf(filepath=str(out/'models'/f'runway-{sheet}.glb'),
-                              use_selection=True,export_image_format='JPEG' if not sheet else 'AUTO',export_jpeg_quality=94,
+                              use_selection=True,export_image_format='JPEG' if sheet!=1 else 'AUTO',export_jpeg_quality=94,
                               export_normals=False,export_yup=True)

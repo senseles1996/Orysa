@@ -31,6 +31,8 @@ def check_tabs(port):
         tabs = page.locator(".bottom-nav a")
         current = page.locator(".bottom-nav a[aria-current]")
         page.goto(base + "/")
+        expect(page.locator(".ow-feed .ow-story")).to_be_in_viewport()
+        page.goto(base + "/?feed=all")
         expect(page.locator(".hero + h2")).to_be_hidden()
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width": width, "height": 844})

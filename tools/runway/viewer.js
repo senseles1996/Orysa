@@ -1,103 +1,187 @@
-// Build with esbuild tools/runway/viewer.js --bundle --minify --format=esm --outfile=static/runway-3d.js
-import { Scene, OrthographicCamera, WebGLRenderer, MeshBasicMaterial, SRGBColorSpace } from 'three';
+// Bundle as ESM with Three.js and GLTFLoader, see README.md.
+import { AnimationMixer, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-
 import { software } from './software.js';
+import { lights, material } from './material.js';
 
-export function viewer(version) {
+export function viewer(version, {preview=false} = {}) {
   const canvas = document.createElement('canvas');
-  const context = canvas.getContext('webgl2', { alpha: true, antialias: true });
+  canvas.setAttribute('aria-hidden','true');
+  const context = canvas.getContext('webgl2', { alpha:true, antialias:true });
   const cpu = context ? null : software(canvas);
   const renderer = context && new WebGLRenderer({canvas, context, alpha:true, antialias:true});
-  const height = Math.min(1536, Math.round(innerHeight * Math.min(devicePixelRatio, 2) * 1.4 / 3) * 3);
-  renderer?.setSize(height / 3, height, false);
-  const camera = new OrthographicCamera(-1/6, 1/6, 1, 0, .01, 5);
-  camera.position.z = 2;
+  const h = Math.min(preview?1152:1728, Math.max(900, Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3));
+  renderer?.setSize(h/3,h,false);
+  const camera = new PerspectiveCamera(18.8, 1/3, .02, 8);
+  camera.position.set(0,.5,3.19);
   const scene = new Scene(), cache = new Map(), loader = new GLTFLoader();
-  let mesh, target, sequence = 0;
-  function render() {
-    if (mesh && !context?.isContextLost()) {
-      if (cpu) cpu(mesh);
-      else renderer.render(scene, camera);
-      target.classList.add('live');
+  const reduced = matchMedia('(prefers-reduced-motion:reduce)');
+  let active, target, sequence=0, handle=0, last=0, shown=true, disposed=false;
+  let clock=0, mode='idle', preset=0, tilt=0, desired=0, walkWeight=0, manual=false;
+  let suspended = false;
+  const canAnimate = ()=> mode!=='still' && (manual || !reduced.matches) && !suspended;
+  const visible = ()=> shown && !document.hidden && !context?.isContextLost();
+  function render(dt=0) {
+    if (!active || disposed || context?.isContextLost()) return;
+    const {root, mesh, idle, stride, mixer, head} = active;
+    if (dt) {
+      clock += dt;
+      tilt += (desired-tilt)*(1-Math.exp(-6*dt));
+      walkWeight += ((mode==='walk'?1:0)-walkWeight)*(1-Math.exp(-5*dt));
+    }
+    idle.setEffectiveWeight(1-walkWeight);
+    stride.setEffectiveWeight(walkWeight);
+    mixer.update(dt);
+    if (head && dt) head.rotateY(tilt);
+    const un = mesh.material.uniforms;
+    const lighting = lights[preset];
+    un.key.value.fromArray(lighting.key);
+    un.key.value.x += .19*Math.sin(clock*.72);
+    un.tint.value.fromArray(lighting.fill);
+    un.edge.value.fromArray(lighting.edge);
+    const phase = clock%11.7;
+    const lid = t=> t<0 || t>.215 ? 0 : t<.078 ? t/.078 : Math.pow(1-(t-.078)/.137,1.45);
+    un.blink.value = Math.max(lid(phase-2.17),lid(phase-6.08),lid(phase-6.43),lid(phase-10.18));
+    un.glance.value = .78*Math.tanh(Math.sin(clock*1.48)*3)+tilt*4;
+    un.wind.value = clock*(1.45+walkWeight*3.4);
+    if (cpu) {
+      root.updateMatrixWorld(true);
+      mesh.skeleton.update();
+      cpu(mesh,lighting);
+    } else renderer.render(scene,camera);
+    target.classList.add('live');
+  }
+  function tick(now) {
+    handle=0;
+    if (!active || !visible() || !canAnimate() || disposed) { last=0; return; }
+    const elapsed = now-last;
+    const limit = cpu ? (preview?10:18) : preview ? 24 : 45;
+    if (!last || elapsed>=1000/limit-1) {
+      render(last ? Math.min(.12,elapsed*.001) : .016);
+      last=now;
+    }
+    handle=requestAnimationFrame(tick);
+  }
+  function sync() {
+    if (active && visible() && canAnimate() && !disposed) {
+      if (!handle) handle=requestAnimationFrame(tick);
+    } else {
+      cancelAnimationFrame(handle);
+      handle=last=0;
     }
   }
-  canvas.addEventListener('webglcontextlost', () => target?.classList.remove('live'));
-  canvas.addEventListener('webglcontextrestored', render);
+  const observe = new IntersectionObserver(entries=>{
+    shown=entries.at(-1).isIntersecting;
+    sync();
+  });
+  reduced.addEventListener('change',sync);
+  document.addEventListener('visibilitychange',sync);
+  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();target?.classList.remove('live');sync();});
+  canvas.addEventListener('webglcontextrestored',()=>{render();sync();});
   function load(sheet) {
     if (!cache.has(sheet)) {
-      const url = '/static/models/runway-' + sheet + '.glb?v=' + version;
-      const job = loader.loadAsync(url).then(gltf => {
+      const url='/static/models/runway-'+sheet+'.glb?v='+version;
+      const job = loader.loadAsync(url).then(({scene:catalog,animations})=>{
         const looks = new Map();
-        gltf.scene.traverse(object => {
-          if (!object.isMesh) return;
-          // Studio illumination is baked into the UVs.
-          const map = object.material.map;
-          map.colorSpace = SRGBColorSpace;
-          if (renderer) map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-          object.material = new MeshBasicMaterial({map});
-          object.userData.base = object.geometry.attributes.position.array.slice();
-          looks.set(object.name, object);
-        });
+        for (const root of catalog.children.slice()) {
+          const num=Number(root.name.slice(4));
+          const mesh=root.getObjectByName('Look'+num);
+          if (!mesh?.isSkinnedMesh) throw Error('Missing skeleton');
+          const map=mesh.material.map;
+          map.colorSpace=SRGBColorSpace;
+          if (renderer) map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+          mesh.material.dispose();
+          mesh.material=material(map,num);
+          mesh.frustumCulled=false;
+          mesh.userData.base=mesh.geometry.attributes.position.array.slice();
+          const mixer=new AnimationMixer(root);
+          const clip=key=>mixer.clipAction(animations.find(c=>c.name===key+num)).play();
+          const idle=clip('Idle'), stride=clip('Stride');
+          const head=root.getObjectByName('L'+num+'_Head');
+          looks.set(num,{root,mesh,mixer,idle,stride,head});
+        }
         return looks;
-      }).catch(error => { cache.delete(sheet); throw error; });
-      cache.set(sheet, job);
+      }).catch(e=>{cache.delete(sheet);throw e;});
+      cache.set(sheet,job);
     }
     return cache.get(sheet);
   }
   return {
-    async select(button, index) {
-      const turn = ++sequence;
+    async select(button,index) {
+      const token=++sequence;
+      observe.disconnect();
       target?.classList.remove('live');
-      target = button;
-      if (mesh) scene.remove(mesh);
-      mesh = null;
+      if (active) scene.remove(active.root);
+      active=null;
+      sync();
       canvas.remove();
-      const objects = await load(Math.floor(index / 3));
-      if (turn !== sequence) return;
-      mesh = objects.get('Look' + (index+1));
-      if (!mesh) throw Error('Look missing');
-      mesh.rotation.y = 0;
+      target=button;
+      const objects=await load(Math.floor(index/3));
+      if (token!==sequence || disposed) return;
+      active=objects.get(index+1);
+      const {root,mesh}=active;
+      root.rotation.y=0;
       mesh.geometry.attributes.position.array.set(mesh.userData.base);
-      mesh.geometry.attributes.position.needsUpdate = true;
-      scene.add(mesh);
+      mesh.geometry.attributes.position.needsUpdate=true;
+      scene.add(root);
       button.append(canvas);
+      observe.observe(button);
       render();
+      sync();
     },
     dispose() {
+      disposed=true;
       sequence++;
-      for (const job of cache.values()) job.then(models => {
-        for (const model of models.values()) {
-          model.geometry.dispose();
-          model.material.map.dispose();
-          model.material.dispose();
+      sync();
+      observe.disconnect();
+      document.removeEventListener('visibilitychange',sync);
+      reduced.removeEventListener('change',sync);
+      for (const job of cache.values()) job.then(models=>{
+        for (const {mesh,mixer,root} of models.values()) {
+          mixer.stopAllAction();
+          mixer.uncacheRoot(root);
+          mesh.skeleton.dispose();
+          mesh.geometry.dispose();
+          mesh.material.map.dispose();
+          mesh.material.dispose();
         }
       }).catch(()=>{});
       cache.clear();
-      mesh = target = null;
+      target=active=null;
       renderer?.dispose();
       canvas.remove();
     },
     turn(angle) {
-      if (!mesh || angle === mesh.rotation.y) return;
-      mesh.rotation.y = angle;
+      if (!active || !Number.isFinite(angle) || angle===active.root.rotation.y) return;
+      active.root.rotation.y=angle;
       render();
     },
-    // Fit preview is local. Blend garment volume across hems, preserving the head.
+    gaze(value) { desired=Math.max(-1,Math.min(1,value))*.105; },
+    pose(next) {
+      mode=next;
+      manual=true;
+      sync();
+    },
+    suspend(value) { suspended=value;sync(); },
+    light(index) {
+      preset=lights[index]?index:0;
+      render();
+    },
     fit(sizes) {
-      if (!mesh) return;
+      if (!active) return;
+      const {mesh} = active;
+      const attr=mesh.geometry.attributes.position, base=mesh.userData.base;
       if (!mesh.userData.fitted && sizes.every(s=>!s)) return;
-      mesh.userData.fitted = sizes.some(s=>s!==0);
-      const attr = mesh.geometry.attributes.position, base = mesh.userData.base;
-      const blend = (y, at) => Math.min(1, Math.max(0, (y-at)*18+.5));
-      for (let k=0; k<attr.count; k++) {
-        const y = base[3*k+1];
-        const hem = blend(y,.5), ankle = blend(y,.09);
-        const gain = sizes[0]*hem*(1-blend(y,.84)) + sizes[1]*(ankle-hem) + sizes[2]*(1-ankle);
-        attr.setX(k, base[3*k]*(1+gain));
-        attr.setZ(k, base[3*k+2]*(1+gain));
+      mesh.userData.fitted=sizes.some(s=>s!==0);
+      const blend=(y,at)=>Math.min(1,Math.max(0,(y-at)*18+.5));
+      for (let k=0;k<attr.count;k++) {
+        const y=base[3*k+1];
+        const hem=blend(y,.5), ankle=blend(y,.09);
+        const gain=sizes[0]*hem*(1-blend(y,.84))+sizes[1]*(ankle-hem)+sizes[2]*(1-ankle);
+        attr.setX(k,base[3*k]*(1+gain));
+        attr.setZ(k,base[3*k+2]*(1+gain));
       }
-      attr.needsUpdate = true;
+      attr.needsUpdate=true;
       render();
     }
   };
