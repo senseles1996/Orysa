@@ -27,6 +27,7 @@ def run(port):
         page.set_default_timeout(15000)
         page.goto(url+'/me')
         capture('owner')
+        page.locator("[data-account]").click()
         page.locator('[data-edit-profile]').click()
         page.locator('form[action="/profile/edit"] [name=display_name]').fill('Софія Марчук')
         page.locator('form[action="/profile/edit"] textarea').fill('Створюю власний стиль.')

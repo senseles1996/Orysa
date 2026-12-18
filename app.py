@@ -85,7 +85,7 @@ def static_version() -> str:
     for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "pose-worker.js", "showroom.js", *_TAB_FILES):
+                 "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -9718,8 +9718,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         uk = self._language(viewer) == "uk"
         title = "3D-студія" if uk else "3D Studio"
         back = "/profile/" + quote(viewer["username"]) if viewer else "/"
+        scan = viewer["id"] if viewer and viewer["age_band"]=="18+" and not viewer["is_ai"] else ""
         content = f"""
-        <section id="portrait-editor" data-settings="{esc(json.dumps(settings))}"
+        <section id="portrait-editor" data-scan="{scan}" data-settings="{esc(json.dumps(settings))}"
                  data-revision="{revision}" data-back="{esc(back)}">
           <h1>{title}</h1>
           <noscript>Для перегляду 3D увімкніть JavaScript. <a href="/avatar">{"Примірка" if uk else "Fitting"}</a></noscript>
@@ -9736,6 +9737,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             revision, settings = data.get("revision"), data.get("settings")
             if (type(revision) is not int or revision < 0 or not model_studio.is_model(settings)):
                 return self._error("Перевірте параметри моделі.", HTTPStatus.BAD_REQUEST)
+            if ("features" in settings or "emotes" in settings) and (user["age_band"]!="18+" or user["is_ai"]):
+                return self._error("Створення образу зі сканування доступне з 18 років.", HTTPStatus.FORBIDDEN)
             with immediate(conn):
                 saved = model_studio.save(conn, user["id"], revision, settings)
             if not saved:
@@ -9828,7 +9831,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         studio_data = ""
         if is_own:
             draft = portrait if portrait_revision else model_studio.initial(avatar_cfg)
-            studio_data = (f'data-studio="{esc(json.dumps(draft))}" '
+            scan = viewer["id"] if viewer["age_band"]=="18+" and not viewer["is_ai"] else ""
+            studio_data = (f'data-scan="{scan}" data-studio="{esc(json.dumps(draft))}" '
                            f'data-revision="{portrait_revision}"')
         avatar_config_json = esc(json.dumps(avatar_cfg))
         scene_label = dict(AVATAR_OPTIONS["scene"]).get(
@@ -9880,7 +9884,6 @@ class SocialHandler(BaseHTTPRequestHandler):
           <template id="loft-tools">
             <div class="loft-actions">
               <a href="#world-room">{icon("globe")}{world_title}</a>
-              {f'<a href="/avatar">{icon("hanger")}{"Примірка" if uk else "Fitting"}</a>' if is_own else ''}
             </div>
             <div class="loft-top">
               <button type="button" data-share-profile aria-label="{"Поділитися" if uk else "Share"}">{icon("share")}</button>

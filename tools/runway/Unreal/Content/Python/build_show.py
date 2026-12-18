@@ -44,7 +44,7 @@ def import_actor(name):
     if PERSONAL and (walk is None or walk == idle):
         raise RuntimeError("The Orysa model needs both Idle and Stride tracks")
     portrait = next((a for a in clips if any(key in a.get_name().lower()
-                     for key in ("gesture", "nod", "glance"))), idle)
+                     for key in ("gesture", "nod", "glance", "wave", "smile"))), idle)
     return mesh, idle, walk, portrait
 
 

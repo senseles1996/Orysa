@@ -33,8 +33,17 @@ export function zones(mesh,num) {
   const weights=new Float32Array(xyz.length/3*2);
   for(let i=0,j=0;i<xyz.length;i+=3,j+=2) {
     const x=Math.abs(xyz[i]), y=xyz[i+1], z=xyz[i+2];
+    // The hand samples a patch of the cheek. It must not inherit a sleeve dye.
+    if(y<.518&&y>.375&&x>.103&&mesh.geometry.attributes.skinWeight.getX(j/2)>0){
+      const bone=mesh.skeleton.bones[mesh.geometry.attributes.skinIndex.getX(j/2)].name;
+      if(/Wrist|Thumb|Index|Middle|Ring|Pinky/.test(bone))continue;
+    }
     if(num===7) {
-      const uv=mesh.geometry.attributes.uv, u=uv.getX(j/2)*1024, v=uv.getY(j/2)*1536;
+      const uv=mesh.geometry.attributes.uv, u=uv.getX(j/2)*1024, v=uv.getY(j/2)*2048;
+      if(v>1536){
+        weights[j+1]=Math.max(ramp(.943,.976,y),ramp(.025,.054,x),1-ramp(.008,.027,z));
+        continue;
+      }
       weights[j]=jacket(u,v);
       const forehead=contour(v,[[48,331],[67,285],[104,273],[159,249],[195,278],[233,262]]);
       weights[j+1]=(1-ramp(193,233,v))*(u>525?1:Math.max(1-ramp(48,72,v),
@@ -51,7 +60,7 @@ export function zones(mesh,num) {
   }
   mesh.geometry.setAttribute('portraitZones',new BufferAttribute(weights,2));
 }
-export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0}) {
+export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0,features}) {
   const pos=mesh.geometry.attributes.position, base=mesh.userData.base;
   mesh.material.uniforms.dye.value.fromArray(pigments[tone]||pigments[0]);
   mesh.material.uniforms.hairDye.value.fromArray(hairDyes[hair]||hairDyes[0]);
@@ -61,7 +70,22 @@ export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0}) {
     const head=ramp(.84,.9,y)*(1-ramp(.961,1,y));
     const torso=ramp(.06,.43,y)*(1-ramp(.732,.857,y));
     const width=body*.012*torso+face*.012*head+jaw*.013*lower;
-    pos.setXYZ(v,x*(1+width),y,z*(1+body*.011*torso+jaw*.004*lower));
+    let dx=0,dy=0,dz=0;
+    if(features && y>.835) {
+      const [length,cheek,eyes,lip,nose,bridge,chin,lowerLip]=features;
+      const num=mesh.material.uniforms.modelID.value;
+      const cy=[0,.921,.949,.939,.943,.941,.944,.943][num];
+      const center=0;
+      const axis=x-center;
+      const spot=(px,py,sx,sy)=>Math.exp(-(((Math.abs(axis)-px)/sx)**2+((y-cy-py)/sy)**2));
+      const mask=ramp(.006,.039,z);
+      dx=mask*axis*(cheek*.011*spot(.031,-.019,.023,.023)+eyes*.016*spot(.016,0,.012,.009)+
+         lip*.024*spot(.015,-.033,.012,.012)+nose*.027*spot(.005,-.018,.008,.008));
+      dz=mask*.00054*(bridge*spot(0,-.016,.009,.016)+cheek*.47*spot(.023,-.013,.018,.015)+
+           lowerLip*.45*spot(0,-.036,.012,.007)+chin*.5*spot(0,-.051,.018,.014));
+      dy=mask*((y-cy)*length*.009*head-.0004*chin*spot(0,-.05,.02,.014));
+    }
+    pos.setXYZ(v,x*(1+width)+dx,y+dy,z*(1+body*.011*torso+jaw*.004*lower)+dz);
   }
   pos.needsUpdate=true;
   mesh.userData.fitted=Boolean(body || jaw || face);

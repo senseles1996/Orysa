@@ -19,6 +19,7 @@
     panel.id='portrait-editor';
     panel.hidden=true;
     panel.dataset.settings=root.dataset.studio;
+    panel.dataset.scan=root.dataset.scan||'';
     panel.dataset.revision=root.dataset.revision;
     panel.dataset.back=location.pathname;
     panel.setAttribute('role','tabpanel');
@@ -99,7 +100,25 @@
   if (owner) {
     profileTabs(profile);
     const summary=owner.querySelector('[data-edit-profile]');
-    summary.append(document.createTextNode(t('Редагувати','Edit')));
+    const account=document.querySelector('.loft-menu .more-grid');
+    if(account) {
+      const trigger=document.createElement('button');
+      trigger.type='button';
+      trigger.innerHTML=summary.innerHTML;
+      trigger.append(document.createTextNode(t('Редагувати профіль','Edit profile')));
+      trigger.dataset.editProfile='';
+      delete summary.dataset.editProfile;
+      summary.textContent=t('Закрити','Close');
+      summary.setAttribute('aria-label',summary.textContent);
+      summary.title=summary.textContent;
+      const details=summary.closest('details');
+      trigger.onclick=()=>{
+        account.closest('details').open=false;
+        details.open=true;
+        details.querySelector('input[name=display_name]').focus({preventScroll:true});
+      };
+      account.prepend(trigger);
+    }
     const form=owner.querySelector('form[action="/profile/edit"]');
     const bio=form.querySelector('textarea');
     const count=document.createElement('small');
@@ -116,7 +135,16 @@
     window.addEventListener('pageshow',e=>{if (e.persisted) location.reload();});
   }
   if (!saved) return;
-  let exporting=false,capture=null;
+  const ownerKey=(editor||profile).dataset.scan;
+  let exporting=false,capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
+  const restorePatch=ownerKey && saved.features ? (async()=>{
+    try{
+      const api=await import(versioned('/static/portrait-scan.js'));
+      const record=await api.loadFace(ownerKey,Number((editor||profile).dataset.revision));
+      initialPatch=patch=await api.openPatch(record);
+      remember=!!record;
+    } catch { /* Storage is optional in a private browsing session. */ }
+  })():null;
   let draft={...saved}, viewer, epoch=0, busy=false, loaded=false, paused=false, tab='cast';
   const auth=!!document.querySelector('meta[name="csrf-token"]');
   const params=new URLSearchParams(location.search);
@@ -136,11 +164,11 @@
                      ['Original','Dark','Copper','Gold','Plum']);
   const frames=t(['На весь зріст','До пояса','Портрет'],['Full length','Waist up','Portrait']);
   const motions=t(['Дихання','Хода','Без руху'],['Breathing','Walk','Still']);
-  const names={cast:t('Основа','Base'),shape:t('Риси','Shape'),style:t('Стиль','Style'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
+  const names={cast:t('Основа','Base'),shape:t('Риси','Shape'),style:t('Гардероб','Wardrobe'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
   const icon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const wrap=document.createElement('div');
   wrap.className='pm-set';
-  wrap.innerHTML=`<div class="pm-land"></div><div class="pm-plane">
+  wrap.innerHTML=`<div class="pm-land"><span class="pm-clouds"></span><span class="pm-haze"></span><span class="pm-sheen"></span></div><div class="pm-plane">
     <div class="pm-figure"><img alt="" draggable="false"></div></div>
     <div class="pm-touch" role="slider" aria-label="${t('Обертання моделі','Rotate model')}" tabindex="0"
        aria-valuemin="-180" aria-valuemax="180"></div>
@@ -151,7 +179,7 @@
       profile.classList.add('pm-preview');
       const badge=document.createElement('span');
       badge.className='pm-badge';
-      badge.textContent=t('Примірка · лише ви','Preview · only you');
+      badge.textContent=t('Лише ви','Only you');
       wrap.append(badge);
     } else profile.classList.add('pm-active');
     profile.querySelector('.loft-hero').prepend(wrap);
@@ -174,7 +202,8 @@
     <section class="pm-panel">
       <div class="pm-brand"><img src="/static/orbit.svg" alt="">Orysa</div>
       <div class="pm-ident"><div><small>${t('3D-ОБКЛАДИНКА','3D COVER')}</small><h2></h2></div>
-        <a class="pm-source"></a></div>
+        <a class="pm-source"></a>
+        ${ownerKey?`<button class="pm-scan" type="button">${icon('M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M8 9v2m8-2v2m-7 4q3 3 6 0')}<span></span></button>`:''}</div>
       <div class="pm-tabs">${Object.keys(names).map(key=>`<button data-tab="${key}">${names[key]}</button>`).join('')}</div>
       <div class="pm-options"></div>
       <div class="pm-commit">
@@ -233,7 +262,7 @@
     wrap.dataset.scene=draft.scene;
     wrap.dataset.light=draft.light;
     viewer?.light(draft.light);
-    viewer?.portrait(draft);
+    viewer?.portrait(draft,fittedPatch);
     turn(draft.angle);
     animate();
   }
@@ -247,7 +276,16 @@
     try {
       const module=await import(versioned('/static/runway-3d.js'));
       if (token!==epoch) return;
-      viewer ||= module.viewer(assetV,{preview:inline});
+      await restorePatch;
+      if(token!==epoch)return;
+      let next=patch;
+      if(patch && patch.num!==draft.model) {
+        const api=await import(versioned('/static/portrait-scan.js'));
+        next=await api.retarget(patch,draft.model,versioned);
+        if(token!==epoch){next.image.close();return;}
+      }
+      fittedPatch=next;
+      viewer ||= module.viewer(assetV,{preview:inline,wide:true});
       await viewer.select(fig,draft.model-1);
       if (token!==epoch) return;
       loaded=true;
@@ -273,6 +311,15 @@
     const piece=coatKeys[draft.tone-1];
     link.href=draft.model===7?'/shop?'+(piece?'piece='+piece:'collection=sofia'):'/shop/runway?look='+draft.model;
     link.textContent=t('Речі образу','Shop look');
+    const scan=editor.querySelector('.pm-scan');
+    link.hidden=!!scan&&tab!=='style';
+    if(scan) {
+      scan.hidden=tab==='style';
+      scan.disabled=!!capture||!loaded||busy;
+      scan.querySelector('span').textContent=draft.features?t('Моє обличчя','My face'):t('Сканувати','Scan face');
+    }
+    editor.dataset.localFace=String(!!fittedPatch&&draft.model===fittedPatch.num);
+    if(patch)editor.querySelector('h2').textContent=t('Мій аватар','My avatar');
     const submit=editor.querySelector('.pm-save');
     if(submit.tagName==='A')submit.inert=!!capture;
     else submit.disabled=!loaded||busy||!!capture;
@@ -304,6 +351,7 @@
     return;
   }
   const options=editor.querySelector('.pm-options');
+  editor.querySelector('.pm-scan')?.addEventListener('click',openScanner);
   const buttons=(key,labels,colors)=>`<div class="pm-choices">${labels.map((label,i)=>
     `<button type="button" data-key="${key}" data-value="${i}" title="${label}" aria-label="${label}">${colors?`<i data-color="${colors[i]}"></i>`:label}</button>`).join('')}</div>`;
   const slider=(key,label)=>`<label class="pm-range">${label}<input type="range" min="-10" max="10" data-range="${key}" value="${draft[key]}"><output>${draft[key]}</output></label>`;
@@ -315,17 +363,20 @@
     } else if(tab==='shape') {
       options.innerHTML=slider('face',t('Обличчя','Face'))+slider('jaw',t('Щелепа','Jaw'))+slider('body',t('Статура','Build'));
     } else if(tab==='style') {
-      options.innerHTML=`<div class="pm-line">${t('Одяг','Clothes')}${buttons('tone',tones,palette)}</div>
+      const caption=t('Змінити весь образ разом з основою','Switch full look and base');
+      options.innerHTML=`<div class="pm-outfits" role="group" aria-label="${caption}">
+      ${[7,1,3,5,4,6,2].map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="/static/runway-${i}.webp" alt=""></button>`).join('')}
+      </div><div class="pm-line">${t('Одяг','Clothes')}${buttons('tone',tones,palette)}</div>
       <div class="pm-line">${t('Волосся','Hair')}${buttons('hair',hairLabels,hair)}</div>
       <div class="pm-links"><button class="pm-glb" type="button" title="Blender · Unreal Engine">${t('Завантажити GLB','Download GLB')}</button>
-      <a class="pm-garments" href="/avatar">${t('Одяг аватара','Avatar outfits')}</a></div>`;
+      <a class="pm-garments" href="/avatar">${t('Мої речі','My items')}</a></div>`;
       for (const i of options.querySelectorAll('[data-color]')) i.style.backgroundColor=i.dataset.color;
     } else if(tab==='motion') {
       motionControls();
     } else {
       options.innerHTML=`<div class="pm-line">${t('Світло','Light')}${buttons('light',t(['День','Захід','Неон'],['Day','Sunset','Neon']))}</div>
       <div class="pm-line">${t('Місце','Place')}${buttons('scene',t(['Лофт','Зала','Місто'],['Loft','Hall','City']))}</div>
-      <a class="pm-garments" href="/avatar">${t('Примірка одягу','Try on clothes')}</a>`;
+      <button type="button" class="pm-garments" data-wardrobe>${t('Відкрити гардероб','Open wardrobe')}</button>`;
     }
     syncButtons();
     options.querySelector('.pm-roster [aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -339,6 +390,12 @@
         <button type="button" class="pm-import">${t('Рух із відео','Motion from video')}</button>
         <output aria-live="polite"></output>
       </div>`;
+    const grid=options.querySelector('.pm-moves .pm-choices');
+    for(const [idx,name] of [[6,t('Привіт','Wave')],[7,t('Усмішка','Smile')]]) {
+      const button=document.createElement('button');
+      button.type='button';button.textContent=name;button.dataset.key='motion';button.dataset.value=idx;
+      grid.append(button);
+    }
     const start=options.querySelector('.pm-import'), input=options.querySelector('input');
     const note=options.querySelector('output');
     const label=start.textContent;
@@ -367,7 +424,7 @@
           note.textContent=t('Зчитуємо рух','Reading motion')+' · '+n+' / 24';
         });
         if(capture!==job)return;
-        draft.gesture=clip;draft.motion=5;paused=false;
+        draft.gesture=clip;delete draft.emotes;draft.motion=5;paused=false;
         capture=null;
         compose();build();
       } catch(error) {
@@ -384,10 +441,116 @@
   function stopCapture(){
     if(!capture)return;
     capture.abort();capture=null;
-    if(tab==='motion')build();
+    if(tab==='motion')build();else syncButtons();
   }
-  editor.addEventListener('studiohidden',stopCapture);
+  editor.addEventListener('studiohidden',()=>{
+    document.querySelector('dialog.pm-scanner[open]')?.close();
+    stopCapture();
+  });
   window.addEventListener('pagehide',stopCapture);
+
+  function openScanner() {
+    if(busy||!loaded||capture||!ownerKey)return;
+    const modal=document.createElement('dialog');
+    modal.className='pm-scanner';
+    modal.setAttribute('aria-labelledby','scan-heading');
+    modal.innerHTML=`<div class="scan-close"><img src="/static/orbit.svg" alt=""><button type="button" aria-label="${t('Закрити','Close')}">${icon('M5 5L19 19M5 19L19 5')}</button></div>
+      <h2 id="scan-heading">${t('Моє обличчя','My face')}</h2>
+      <p>${t('Дивіться прямо. Обличчя має бути добре освітлене й повністю в кадрі. Для міміки виберіть відео від 1,2 с. Використаємо перші 3 секунди.',
+         'Look straight ahead in good light. Keep your whole face in the frame. Choose a video of at least 1.2 seconds to animate your expression. We use the first 3 seconds.')}</p>
+      <div class="scan-policy">${t('Файл і точки обличчя не надсилаються. Після збереження профілю інші побачать пропорції та рухи. Текстура обличчя доступна лише тут і в завантаженій моделі GLB.',
+        'Your file and face landmarks stay here. Saving shares proportions and motion with profile viewers. The face texture appears only on this device and in your GLB export.')}</div>
+      <label><input type="checkbox" class="scan-own"><span>${t('Це моє обличчя. Мені є 18 років. Погоджуюся на локальну обробку.','This is my face. I am 18 or older and agree to on-device processing.')}</span></label>
+      <label><input type="checkbox" class="scan-remember" ${remember?'checked':''}><span>${t('Зберегти текстуру в цьому браузері після збереження профілю','Keep the texture in this browser when I save the profile')}</span></label>
+      <input hidden class="scan-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/avif,video/*">
+      <output role="status"></output>
+      <button type="button" disabled class="pm-pick">${t('Вибрати фото або відео','Choose photo or video')}</button>
+      ${draft.features?`<button type="button" class="pm-forget">${t('Прибрати сканування','Remove scan')}</button>`:''}`;
+    document.body.append(modal);
+    const pick=modal.querySelector('.pm-pick'), own=modal.querySelector('.scan-own');
+    const file=modal.querySelector('.scan-file'), output=modal.querySelector('output');
+    const local=modal.querySelector('.scan-remember'), forget=modal.querySelector('.pm-forget');
+    const close=()=>modal.close();
+    modal.querySelector('button').onclick=close;
+    modal.onclose=()=>{
+      stopCapture();
+      animate();
+      modal.remove();
+      syncButtons();
+    };
+    modal.onclick=e=>{
+      if(e.target!==modal)return;
+      const bounds=modal.getBoundingClientRect();
+      if(e.clientX<bounds.left||e.clientX>bounds.right||e.clientY<bounds.top||e.clientY>bounds.bottom)close();
+    };
+    if(forget)forget.onclick=()=>{
+      fittedPatch=patch=null;remember=false;
+      draft.face=draft.jaw=0;
+      delete draft.features;
+      if(draft.emotes) {
+        delete draft.emotes;delete draft.gesture;
+        if(draft.motion===5)draft.motion=0;
+      }
+      compose();build();close();
+      state.textContent=t('Збережіть профіль, щоб видалити текстуру.','Save your profile to remove the texture.');
+    };
+    own.onchange=()=>{pick.disabled=!own.checked;};
+    pick.onclick=()=>capture?close():file.click();
+    file.onchange=async()=>{
+      const source=file.files[0];
+      if(!source||capture||!own.checked)return;
+      file.value='';
+      const job=capture=new AbortController();
+      own.disabled=local.disabled=true;
+      if(forget)forget.disabled=true;
+      const label=pick.textContent;
+      pick.textContent=t('Скасувати','Cancel');
+      output.textContent=t('Готуємо сканер на пристрої…','Preparing on this device…');
+      syncButtons();
+      try {
+        const api=await import(versioned('/static/portrait-scan.js'));
+        const result=await api.scan(source,draft.model,versioned,job.signal,(i,n)=>{
+          output.textContent=(n===1?t('Визначаємо риси…','Mapping your face…'):t('Зчитуємо міміку','Reading expressions')+' · '+i+' / '+n);
+        });
+        job.signal.throwIfAborted();
+        const next=await api.openPatch(result.patch);
+        if(job.signal.aborted){next.image.close();return;}
+        if(patch&&patch!==initialPatch)patch.image.close();
+        fittedPatch=patch=next;
+        remember=local.checked;
+        if(!result.settings.emotes&&draft.emotes) {
+          delete draft.emotes; delete draft.gesture;
+          if(draft.motion===5)draft.motion=0;
+        }
+        Object.assign(draft,result.settings,{frame:2,angle:0});
+        tab=draft.emotes?'motion':'shape';
+        paused=false;
+        capture=null;
+        compose();build();
+        modal.close();
+        state.textContent='';
+      } catch(error) {
+        if(capture!==job)return;
+        capture=null;
+        output.textContent=({
+          many:t('У кадрі кілька людей. Виберіть інший файл.','Use a file with just one person.'),
+          missing:t('Обличчя не видно. Спробуйте інший ракурс.','No face found. Try another angle.'),
+          close:t('Наблизьте обличчя до камери.','Move closer to the camera.'),
+          angle:t('Дивіться прямо в камеру.','Look directly at the camera.'),
+          size:t('Фото до 18 МБ, відео до 120 МБ.','Use a photo up to 18 MB or a video up to 120 MB.'),
+          short:t('Відео має тривати від 1,2 с.','Use at least 1.2 seconds of video.'),
+          decode:t('Спробуйте фото JPEG або відео MP4.','Try a JPEG photo or MP4 video.')
+        })[error.message]||t('Сканер недоступний. Перевірте зв’язок або оновіть браузер.','Scanner unavailable. Check your connection or update your browser.');
+        own.disabled=local.disabled=false;
+        if(forget)forget.disabled=false;
+        pick.textContent=label;
+        syncButtons();
+      }
+    };
+    viewer?.suspend(true);
+    modal.showModal();
+  }
+
 
   async function downloadModel() {
     if (!loaded || exporting) return;
@@ -411,19 +574,25 @@
   editor.addEventListener('click',e=>{
     if(busy) return;
     const b=e.target.closest('button');
-    if(!b || b.classList.contains('pm-import')) return;
+    if(!b || b.matches('.pm-import, .pm-scan')) return;
     if(capture && b.closest('.pm-panel, .pm-reset'))stopCapture();
     if(b.classList.contains('pm-glb'))return downloadModel();
-    if(b.dataset.tab){tab=b.dataset.tab;build();return;}
+    if(b.dataset.tab||b.hasAttribute('data-wardrobe')){tab=b.dataset.tab||'style';build();return;}
     if(b.classList.contains('pm-reset')){
       const change=draft.model!==saved.model;
-      draft={...saved};paused=false;compose();build();if(change)load();return;
+      draft={...saved};paused=false;
+      fittedPatch=patch=initialPatch;remember=!!patch;state.textContent='';
+      compose();build();if(change||patch&&patch.num!==draft.model)load();return;
     }
     const key=b.dataset.key;
     if(!key) return;
     if(key==='motion') paused=false;
     draft[key]=+b.dataset.value;
-    if (key==='model') { draft.angle=0;load(); }
+    if (key==='model') {
+      draft.angle=0;
+      if(tab==='style')draft.frame=0;
+      load();
+    }
     else compose();
     if(key==='motion') {
       motionControls();
@@ -435,7 +604,7 @@
     if(!e.target.dataset.range||busy) return;
     draft[e.target.dataset.range]=+e.target.value;
     e.target.nextElementSibling.textContent=e.target.value;
-    viewer?.portrait(draft);
+    viewer?.portrait(draft,fittedPatch);
   };
   async function save(active) {
     if (busy || (!loaded && active)) return;
@@ -444,12 +613,24 @@
     const config=active?{...draft,active:1}:{...saved,active:0};
     if(config.motion!==5 || !active) {
       if(config.motion===5)config.motion=0;
-      delete config.gesture;
+      delete config.gesture;delete config.emotes;
     }
+    if(!active)delete config.features;
     state.textContent=t('Зберігаємо…','Saving…');
     try {
       const response=await postJson('/model/save',{settings:config,revision:Number(editor.dataset.revision)});
       if(!response.ok) throw Error();
+      if(ownerKey&&(saved.features||draft.features||patch)){
+        try{
+          const api=await import(versioned('/static/portrait-scan.js'));
+          const local=active&&remember&&patch;
+          const data=local?{num:patch.num,x:patch.x,y:patch.y,w:patch.w,h:patch.h,blob:patch.blob}:null;
+          await api.saveFace(ownerKey,Number(editor.dataset.revision)+1,data);
+        } catch {
+          window.alert(t('Профіль збережено. Браузер не надав доступу до локальної текстури.',
+                         'Profile saved. The browser blocked local texture storage.'));
+        }
+      }
       if(editor.getAttribute('role')==='tabpanel'){
         history.replaceState(null,'',editor.dataset.back);
         location.reload();

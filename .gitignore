@@ -33,3 +33,7 @@ tools/runway/Unreal/Intermediate/
 tools/runway/Unreal/Saved/
 .venv-media/
 tools/runway/Unreal/SourceArt/
+
+# Distributed through assets-b64.
+/static/vision_wasm*.wasm
+/static/face_landmarker.task

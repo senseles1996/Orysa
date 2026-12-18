@@ -176,6 +176,8 @@ def fashion(index):
             if y >= neck+26:
                 return b
             a = head(y)
+            # Transition to the rear collar on its own UV island.
+            a = (*a[:2],bx-(a[1]-a[0])*.45,bx+(a[1]-a[0])*.45,*a[4:])
             t = (y-neck)/26
             t = t*t*(3-2*t)
             return (*(u+(v-u)*t for u,v in zip(a[:7],b[:7])), 'body')

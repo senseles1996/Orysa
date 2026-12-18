@@ -62,6 +62,7 @@ def check(port, db):
         expect(page.locator(".loft-empty")).to_be_visible()
         page.locator('[data-kind=all]').click()
         expect(page.locator("#gallery .loft-tile:visible")).to_have_count(2)
+        page.locator("[data-account]").click()
         page.locator("[data-edit-profile]").click()
         page.locator("[data-cover-select]").click()
         with page.expect_navigation():
@@ -71,6 +72,7 @@ def check(port, db):
         expect(page.locator('.loft-title')).to_be_visible()
         page.keyboard.press("Escape")
         expect(photo).to_be_visible()
+        page.locator("[data-account]").click()
         page.locator("[data-edit-profile]").click()
         page.locator("[data-cover-select]").click()
         with page.expect_navigation():

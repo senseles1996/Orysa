@@ -90,6 +90,20 @@ class ProfileModelTest(unittest.TestCase):
         self.assertEqual(post(dict(draft,motion=0),1),200)
         self.assertNotIn('&quot;gesture&quot;',owner.request("GET",path)[2])
 
+    def test_scan_is_eligible_owner_only(self):
+        owner = self.account("studio_scan")
+        guest = Client(self.port)
+        page = "/profile/studio_scan"
+        self.assertIn('data-scan="',owner.request("GET",page)[2])
+        self.assertNotIn('data-scan="',guest.request("GET",page)[2])
+        with social_app.connect(self.db) as conn:
+            conn.execute("UPDATE users SET age_band='16-17' WHERE username='studio_scan'")
+            conn.commit()
+        self.assertIn('data-scan=""',owner.request("GET",page)[2])
+        for extras in (dict(features=[1]*8),dict(motion=5,gesture=[0]*96,emotes=[1]*144)):
+            draft = dict(model_studio.DEFAULT, **extras)
+            self.assertEqual(owner.post_json("/model/save",{"settings":draft,"revision":0})[0],403)
+
     def test_untrusted_input(self):
         user = self.account("portrait_input")
         for key,value in (("file","bad"),("angle",181),("active",True),
@@ -153,3 +167,18 @@ class ProfileModelTest(unittest.TestCase):
             self.assertEqual(user.post_json("/shop/buy",{"field":"top","value":key})[0],400)
         self.assertEqual(user.post_json("/avatar/save",{"avatar":{"top":"blazer"}})[0],403)
         self.assertEqual(user.post_json("/shop/buy",{"field":"car","value":"city_car"})[0],400)
+
+class FaceSettingsTest(unittest.TestCase):
+    def test_bounds_and_capture_dependencies(self):
+        base = dict(model_studio.DEFAULT, features=[-10, 10]*4)
+        self.assertTrue(model_studio.is_model(base))
+        scan = dict(base, motion=5, emotes=[0, 100]*72, gesture=[1, -1]*48)
+        self.assertTrue(model_studio.is_model(scan))
+        for key, maximum, minimum in (('features',10,-10),('emotes',100,0)):
+            for bad in [None, [], scan[key][1:], scan[key]+[0], *(
+                    [v]+scan[key][1:] for v in [maximum+1,minimum-1,True,1.0,'1'])]:
+                with self.subTest(field=key, bad=str(bad)[:10]):
+                    self.assertFalse(model_studio.is_model(dict(scan, **{key:bad})))
+        self.assertFalse(model_studio.is_model(dict(base, motion=5, emotes=scan['emotes'])))
+        self.assertFalse(model_studio.is_model(dict(base, motion=6, emotes=scan['emotes'])))
+        self.assertFalse(model_studio.is_model(dict(scan, patch='private')))

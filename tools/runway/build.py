@@ -55,11 +55,11 @@ def build(i, mask, mat):
 
     # Paired half-rings share positions at their side seams but have distinct UVs.
     def loft(start, stop, leg):
-        n = 16
+        n = 32
         rings = []
         rows = list(range(start, stop, 5))
         if not leg:
-            rows = list(range(start, start+140, 2)) + rows[28:]
+            rows = list(range(start, start+140, 1)) + rows[28:]
         for y in rows + [stop]:
             t = (y-top)/height
             left, right = extent(y, leg, False)

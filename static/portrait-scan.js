@@ -1,0 +1,210 @@
+// All frames, textures and landmark coordinates stay on this device.
+// Only editable proportions and (for a video) normalized motion are shared.
+const clamp=(n,limit=10)=>Math.max(-limit,Math.min(limit,Math.round(n)));
+const canvas=(w,h)=>{
+  const c=document.createElement('canvas');
+  c.width=w;c.height=h;
+  return c;
+};
+function waitFor(target,event,start,signal,timeout=18000) {
+  return new Promise((ok,fail)=>{
+    const stop=e=>{
+      target.removeEventListener(event,stop);
+      target.removeEventListener('error',stop);
+      signal.removeEventListener('abort',stop);
+      clearTimeout(timer);
+      if(e?.type===event)ok();else fail(Error('decode'));
+    };
+    const timer=setTimeout(stop,timeout);
+    signal.addEventListener('abort',stop,{once:true});
+    target.addEventListener(event,stop);
+    target.addEventListener('error',stop);
+    if(signal.aborted)return stop();
+    try{start();}catch{stop();}
+  });
+}
+
+function metrics(points,w,h) {
+  const p=points.map(({x,y,z})=>[x*w,y*h,z*w]);
+  const length=(a,b)=>Math.hypot(p[a][0]-p[b][0],p[a][1]-p[b][1]);
+  const width=length(234,454),height=length(10,152),eyes=length(33,263);
+  if(width<74||height<85||!isFinite(height)||!eyes)throw Error('close');
+  const yaw=(length(33,1)-length(263,1))/eyes;
+  const pitch=length(1,152)/height;
+  const roll=Math.atan2(p[263][1]-p[33][1],p[263][0]-p[33][0]);
+  const features=[
+    (height/width-1.26)*31,(length(93,323)/width-.96)*125,
+    (length(133,362)/width-.23)*116,(length(61,291)/width-.36)*86,
+    (length(98,327)/width-.23)*136,((p[234][2]+p[454][2]-2*p[1][2])/width-.85)*32,
+    (length(1,152)/height-.37)*84,(length(152,17)/height-.18)*84
+  ].map(n=>clamp(n));
+  return {p,yaw,pitch,roll,features,face:clamp((width/height-.84)*38),
+    jaw:clamp((length(172,397)/width-.82)*39)};
+}
+
+const oval=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+const openings=[[33,246,161,160,159,158,157,173,133,155,154,153,145,144,163,7],
+ [362,398,384,385,386,387,388,466,263,249,390,373,374,380,381,382],
+ [78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95]];
+
+// Transfer the facial region between corresponding triangles. UV islands and
+// their feathered borders are defined in each outfit's own rest coordinates.
+async function atlas(url,signal) {
+  const res=await fetch(url,{signal});
+  if(!res.ok)throw Error('atlas');
+  return res.json();
+}
+
+// Refit from the original UV patch, never a previously resampled outfit.
+export async function retarget(patch,num,versioned) {
+  const data=await atlas(versioned('/static/face-atlas.json'));
+  const frame=canvas(patch.image.width,patch.image.height);
+  frame.getContext('2d').drawImage(patch.image,0,0);
+  const scale=512/Math.max(patch.w,patch.h);
+  const source=data.refs[patch.num-1].map(([x,y])=>[(x*.1-patch.x)*scale,(y*.1-patch.y)*scale]);
+  return openPatch(await texture(frame,source,num,data));
+}
+async function texture(frame,source,num,{refs,triangles}) {
+  const ref=refs[num-1].map(([x,y])=>[x*.1,y*.1]);
+  const box=axis=>[Math.floor(Math.min(...ref.map(v=>v[axis])))-2,Math.ceil(Math.max(...ref.map(v=>v[axis])))+2];
+  const [x,right]=box(0),[y,bottom]=box(1),w=right-x,h=bottom-y;
+  const scale=512/Math.max(w,h);
+  const dst=ref.map(([u,v])=>[(u-x)*scale,(v-y)*scale]);
+  const out=canvas(Math.ceil(w*scale),Math.ceil(h*scale));
+  const ctx=out.getContext('2d',{willReadFrequently:true});
+  const pixels=ctx.createImageData(out.width,out.height);
+  const input=frame.getContext('2d').getImageData(0,0,frame.width,frame.height).data;
+  for(const open of openings) {
+    // The canonical topology leaves mouth and eyes open. Fill these with
+    // corresponding pixels from the same frame, including iris and teeth.
+    const center=pts=>[0,1].map(k=>open.reduce((n,i)=>n+pts[i][k],0)/open.length);
+    const extra=dst.length;
+    dst.push(center(dst));source.push(center(source));
+    open.forEach((a,i)=>triangles.push([extra,a,open[(i+1)%open.length]]));
+  }
+  for(const [a,b,c] of triangles) {
+    const [ax,ay]=dst[a],[bx,by]=dst[b],[cx,cy]=dst[c];
+    const dx=bx-ax,dy=by-ay,ex=cx-ax,ey=cy-ay;
+    const area=dx*ey-dy*ex;
+    if(Math.abs(area)<.0001)continue;
+    const l=Math.floor(Math.min(ax,bx,cx)),r=Math.ceil(Math.max(ax,bx,cx));
+    const t=Math.floor(Math.min(ay,by,cy)),d=Math.ceil(Math.max(ay,by,cy));
+    for(let j=t;j<=d;j++)for(let i=l;i<=r;i++) {
+      const u=((i-ax)*ey-(j-ay)*ex)/area,v=((j-ay)*dx-(i-ax)*dy)/area;
+      if(u<-.001||v<-.001||u+v>1.001)continue;
+      const pos=k=>(1-u-v)*source[a][k]+u*source[b][k]+v*source[c][k];
+      const ix=Math.round(pos(0)),iy=Math.round(pos(1));
+      if(ix<0||ix>=frame.width||iy<0||iy>=frame.height)continue;
+      const idx=(iy*frame.width+ix)*4,at=(j*out.width+i)*4;
+      pixels.data[at]=input[idx];pixels.data[at+1]=input[idx+1];
+      pixels.data[at+2]=input[idx+2];pixels.data[at+3]=input[idx+3];
+    }
+  }
+  ctx.putImageData(pixels,0,0);
+  const mask=canvas(out.width,out.height),m=mask.getContext('2d');
+  const cx=out.width/2,cy=out.height/2;
+  m.beginPath();
+  for(const n of oval)m.lineTo(cx+.83*(dst[n][0]-cx),cy+.89*(dst[n][1]-cy));
+  m.closePath();m.fill();
+  ctx.globalCompositeOperation='destination-in';
+  ctx.filter='blur(15px)';
+  ctx.drawImage(mask,0,0);
+  const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
+  if(!blob)throw Error('decode');
+  return {num,x,y,w,h,blob};
+}
+
+export async function scan(file,num,versioned,signal,progress) {
+  const movie=file.type.startsWith('video/');
+  if(!movie&&!['image/jpeg','image/png','image/webp','image/heic','image/heif','image/avif'].includes(file.type))throw Error('decode');
+  if(file.size>(movie?120:18)*1024*1024)throw Error('size');
+  const media=movie?document.createElement('video'):new Image();
+  const url=URL.createObjectURL(file);
+  let frame,best=null,bestScore=Infinity;
+  const samples=[];
+  try {
+    if(movie) {
+      media.playsInline=media.muted=true;media.preload='auto';
+      await waitFor(media,'loadeddata',()=>{media.src=url;},signal);
+      if(!isFinite(media.duration)||media.duration<1.2)throw Error('short');
+    } else await waitFor(media,'load',()=>{media.src=url;},signal);
+    const w=movie?media.videoWidth:media.naturalWidth,h=movie?media.videoHeight:media.naturalHeight;
+    if(!w||!h||w*h>54000000)throw Error('size');
+    const gain=Math.min(1,1024/Math.max(w,h));
+    frame=canvas(Math.round(w*gain),Math.round(h*gain));
+    const ctx=frame.getContext('2d',{willReadFrequently:true});
+    await import(versioned('/static/mediapipe-face.js'));
+    const total=movie?24:1;
+    for(let i=0;i<total;i++){
+      signal.throwIfAborted();
+      if(movie)await waitFor(media,'seeked',()=>{media.currentTime=(i+.2)*Math.min(media.duration,3)/24;},signal);
+      ctx.drawImage(media,0,0,frame.width,frame.height);
+      progress(i+1,total);
+      let found;
+      try{found=await window.OrysaFaceLandmarker.measure(frame);}
+      catch(err){
+        if(movie&&err.message==='missing'){samples.push(null);continue;}
+        throw err;
+      }
+      signal.throwIfAborted();
+      const result=metrics(found.points,frame.width,frame.height);
+      const f=found.channels;
+      const shape=[f.jawOpen,f.mouthSmileLeft,f.mouthSmileRight,f.browInnerUp,f.eyeBlinkLeft,f.eyeBlinkRight];
+      const score=Math.abs(result.yaw)+.36*Math.abs(result.roll)+.35*(shape[4]+shape[5])+.19*shape[0];
+      if(score<bestScore) {
+        const copy=canvas(frame.width,frame.height);
+        copy.getContext('2d').drawImage(frame,0,0);
+        best={...result,frame:copy};bestScore=score;
+      }
+      samples.push({angles:[result.yaw,result.pitch,result.roll,0],shape});
+    }
+    if(!best||samples.filter(Boolean).length<total*.65)throw Error('missing');
+    if(Math.abs(best.yaw)>.38||Math.abs(best.roll)>.58)throw Error('angle');
+    const {face,jaw,features}=best;
+    const patch=await texture(best.frame,best.p,num,await atlas(versioned('/static/face-atlas.json'),signal));
+    const settings={face,jaw,features};
+    if(movie) {
+      const origin=samples.find(Boolean);
+      const seq=[];
+      for(const sample of samples)seq.push(sample||seq.at(-1)||origin);
+      settings.motion=5;
+      settings.gesture=seq.flatMap(({angles})=>angles.map((a,i)=>clamp((a-origin.angles[i])*[235,550,-340,0][i],100)));
+      settings.emotes=seq.flatMap(({shape})=>shape.map(v=>clamp(100*v,100)));
+    }
+    return {patch,settings};
+  } finally {
+    media.removeAttribute('src');if(movie)media.load();
+    URL.revokeObjectURL(url);
+    window.OrysaFaceLandmarker?.close();
+  }
+}
+
+// One optional, cropped UV patch per signed-in owner, tied to the saved
+// revision. Only the current browser can restore it. No original frames.
+async function access(owner,write,record) {
+  if(!owner)return;
+  const db=await new Promise((ok,fail)=>{
+    const req=indexedDB.open('orysa-portraits',1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('faces');
+    req.onerror=()=>fail(req.error);
+    req.onsuccess=()=>ok(req.result);
+  });
+  try {
+    return await new Promise((ok,fail)=>{
+      const tx=db.transaction('faces',write?'readwrite':'readonly');
+      const table=tx.objectStore('faces');
+      const req=!write?table.get(owner):record?table.put(record,owner):table.delete(owner);
+      tx.oncomplete=()=>ok(req.result);tx.onabort=()=>fail(tx.error);
+    });
+  } finally {db.close();}
+}
+export async function loadFace(owner,revision) {
+  const row=await access(owner,false);
+  return row?.revision===revision?row.patch:null;
+}
+export function saveFace(owner,revision,patch) {
+  return access(owner,true,patch?{revision,patch}:null);
+}
+export async function openPatch(patch) {
+  return patch?{...patch,image:await createImageBitmap(patch.blob)}:null;
+}

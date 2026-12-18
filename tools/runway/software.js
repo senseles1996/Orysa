@@ -1,10 +1,11 @@
 // Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
 // Evaluate diffuse and rim lighting per vertex to keep the CPU path usable.
-export function software(canvas) {
+export function software(canvas,wide) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw Error('Canvas 2D unavailable');
-  const w = canvas.width = Math.min(390, Math.max(258, Math.ceil(innerHeight*.44)));
-  const h = canvas.height = w*3;
+  const base = Math.min(390, Math.max(258, Math.ceil(innerHeight*.44)));
+  const h = canvas.height = base*3;
+  const w = canvas.width = wide?Math.round(h*.54):base;
   const depth = new Float32Array(w*h);
   const image = ctx.createImageData(w,h);
   const pixels = new Uint32Array(image.data.buffer);

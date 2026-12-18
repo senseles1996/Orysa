@@ -1,6 +1,6 @@
 // Extract just one character from a local, versioned Orysa GLB sheet.
 // Use the original skeleton and animation channels, not the live deformed pose.
-export async function exportModel({sheet,number,positions,colors,animation}) {
+export async function exportModel({sheet,number,positions,colors,animation,atlas}) {
   const response=await fetch(sheet);
   if(!response.ok) throw Error('Model unavailable');
   const bytes=await response.arrayBuffer();
@@ -94,7 +94,12 @@ export async function exportModel({sheet,number,positions,colors,animation}) {
   }
   const indexRef=copy(primitive.indices);
   const bindRef=copy(skin.inverseBindMatrices);
-  image.bufferView=copyView(image.bufferView);
+  if(atlas) {
+    const jpeg=await new Promise(resolve=>atlas.toBlob(resolve,'image/jpeg',.955));
+    if(!jpeg)throw Error('Texture export failed');
+    image.mimeType=jpeg.type;
+    image.bufferView=append(new Uint8Array(await jpeg.arrayBuffer()));
+  } else image.bufferView=copyView(image.bufferView);
   tex.index=0;
   const sampler=source.samplers[texture.sampler];
   const scale=number===3?1.87:1.78;

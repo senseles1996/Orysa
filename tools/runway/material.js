@@ -14,14 +14,14 @@ export function material(map, number) {
       atlas:{value:map}, key:{value:new Vector3()}, tint:{value:new Vector3()},
       edge:{value:new Vector3()}, blink:{value:0}, modelID:{value:number},
       dye:{value:new Vector3(1,1,1)}, hairDye:{value:new Vector3(1,1,1)},
-      glance:{value:0}, wind:{value:0}
+      glance:{value:0}, wind:{value:0}, inertia:{value:0}, stride:{value:0}
     },
     vertexShader:`
       #include <common>
       #include <skinning_pars_vertex>
       varying vec2 vUV, vZones;
       varying vec3 vN, vEye, bindPoint;
-      uniform float wind, modelID;
+      uniform float wind, modelID, inertia, stride;
       attribute vec2 portraitZones;
       void main(){
         #include <skinbase_vertex>
@@ -30,7 +30,14 @@ export function material(map, number) {
         #include <begin_vertex>
         // Fabric moves most at the free hems and lags the torso during each step.
         float hem = smoothstep(.37,.46,position.y)*(1.-smoothstep(.46,.54,position.y));
-        transformed += normal * hem * sin(wind + 41.*position.x) * .0016;
+        float flutter = .0016*sin(wind+41.*position.x)+.0013*stride*cos(2.4*wind+position.x*34.);
+        float skirt = modelID==5. ? (1.-smoothstep(.1,.47,position.y))*smoothstep(.065,.09,position.y) : 0.;
+        float cloth = max(hem,skirt);
+        transformed += normal*cloth*flutter;
+        transformed.xz += cloth*vec2(position.z,-position.x)*(.11*inertia+.017*sin(wind));
+        float lock = smoothstep(.88,.921,position.y)*(1.-smoothstep(.971,1.,position.y));
+        transformed.xz += vec2(.0045,.002)*lock*inertia*smoothstep(.032,.061,abs(position.x));
+
         if (modelID==7.) {
           // The outside of the bob is free to move. Lock roots and jaw in place.
           float hair = smoothstep(.853,.879,position.y) * (1.-smoothstep(.942,.99,position.y))
@@ -59,18 +66,18 @@ export function material(map, number) {
         float wet = 0., sparkle = 0.;
         // The paired eyelid masks are in bind space. They remain locked to the
         // sockets when the head nods or turns. Sample skin above the lash line.
-        if ((modelID==1. || modelID==3. || modelID==7.) && bindPoint.y>.89 && bindPoint.z>.025) {
+        if (bindPoint.y>.88 && bindPoint.z>.025) {
           bool leo = modelID==3.;
           vec2 pp = vec2(bindPoint.x,1.-bindPoint.y) * (leo?1497.:1509.);
           pp -= leo ? vec2(3.,91.) : vec2(.5,121.);
 
           vec2 eye = vec2((abs(pp.x)-24.)/12.5,pp.y/6.);
           eye.y += eye.x*.15;
-          if (modelID==7.) {
-            vec2 pixel = vUV*vec2(1024.,1536.);
-            eye = pixel.x < 323. ? (pixel-vec2(300.,110.))/vec2(15.,5.)
-                                 : (pixel-vec2(344.,105.))/vec2(11.,4.6);
-            eye.y += eye.x*.32;
+          if (!leo && modelID!=1.) {
+            vec2 pixel = vUV * (modelID==7. ? vec2(1024.,2048.) : vec2(1536.,1536.));
+            vec2 center = modelID==7.?vec2(512.,1718.):modelID==2.?vec2(768.,1175.):
+              modelID==4.?vec2(256.,1198.):modelID==5.?vec2(768.,1213.):vec2(1280.,1184.);
+            eye=vec2((abs(pixel.x-center.x)-(modelID==7.?55.:30.))/(modelID==7.?28.:15.),(pixel.y-center.y)/8.);
           }
           float aperture = 1.-smoothstep(.80,1.12,length(eye));
           if (abs(eye.x)<1.15 && abs(eye.y)<1.3) {
@@ -80,7 +87,7 @@ export function material(map, number) {
             float line = mix(-1.17,curve,blink);
             float lower = mix(1.08,curve,blink);
             float lid = 1.-smoothstep(line-.11,line+.05,eye.y) + smoothstep(lower-.16,lower,eye.y);
-            vec3 skin = texture2D(atlas,vUV-vec2(0.,.0125+eye.y*.003)).rgb;
+            vec3 skin = texture2D(atlas,vUV-vec2(0.,(modelID==3.||modelID==1.?.011:.005)+eye.y*.002)).rgb;
             float lashes = 1.-smoothstep(.03,.265,abs(eye.y-line));
             albedo = mix(albedo,skin*mix(.98,.32,lashes),aperture*clamp(lid+lashes,0.,1.)*smoothstep(0.,.28,blink));
             wet = aperture*(1.-blink);

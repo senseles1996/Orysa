@@ -1,26 +1,51 @@
 // Bundle as ESM with Three.js and GLTFLoader, see README.md.
-import { AnimationMixer, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
+import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gestureRig, bakeGesture } from './gesture.js';
 import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
 import { lights, material } from './material.js';
 
-export function viewer(version, {preview=false} = {}) {
+export function viewer(version, {preview=false,wide=false} = {}) {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden','true');
   const context = canvas.getContext('webgl2', { alpha:true, antialias:true });
-  const cpu = context ? null : software(canvas);
+  const cpu = context ? null : software(canvas,wide);
   const renderer = context && new WebGLRenderer({canvas, context, alpha:true, antialias:true});
   const h = Math.min(preview?1152:1728, Math.max(900, Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3));
-  renderer?.setSize(h/3,h,false);
-  const camera = new PerspectiveCamera(18.8, 1/3, .02, 8);
+  const aspect=wide?.54:1/3;
+  renderer?.setSize(Math.round(h*aspect),h,false);
+  if(wide)canvas.classList.add('studio-action');
+  const camera = new PerspectiveCamera(18.8, aspect, .02, 8);
   camera.position.set(0,.5,3.19);
   const scene = new Scene(), cache = new Map(), loader = new GLTFLoader();
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
   let active, target, sequence=0, handle=0, last=0, shown=true, disposed=false;
   let clock=0, mode='idle', preset=0, tilt=0, desired=0, walkWeight=0, manual=false;
   let suspended = false;
+  let flutter=0,velocity=0;
+  function skin(actor,patch) {
+    if(actor.patch===patch)return;
+    const material=actor.mesh.material;
+    if(actor.patch)material.map.dispose();
+    let map=actor.original;
+    if(patch) {
+      const {width,height}=map.image;
+      const scale=Math.min(2,Math.floor(3072/Math.max(width,height)));
+      const atlas=document.createElement('canvas');
+      atlas.width=width*scale;atlas.height=height*scale;
+      const ctx=atlas.getContext('2d');
+      ctx.scale(scale,scale);
+      ctx.drawImage(map.image,0,0);
+      ctx.drawImage(patch.image,patch.x,patch.y,patch.w,patch.h);
+      const decorated=new CanvasTexture(atlas);
+      decorated.flipY=false;decorated.colorSpace=SRGBColorSpace;
+      decorated.anisotropy=map.anisotropy;
+      map=decorated;
+    }
+    material.map=material.uniforms.atlas.value=map;
+    actor.patch=patch;
+  }
   const canAnimate = ()=> mode!=='still' && (manual || !reduced.matches) && !suspended;
   const visible = ()=> shown && !document.hidden && !context?.isContextLost();
   function render(dt=0) {
@@ -28,6 +53,12 @@ export function viewer(version, {preview=false} = {}) {
     const {root, mesh, idle, stride, mixer, rig} = active;
     if (dt) {
       clock += dt;
+      // A damped torsion spring drives secondary motion after a drag.
+      for(let remaining=dt;remaining>0;remaining-=1/100) {
+        const step=Math.min(remaining,1/100);
+        velocity+=(-93*flutter-9*velocity)*step;
+        flutter+=velocity*step;
+      }
       tilt += (desired-tilt)*(1-Math.exp(-6*dt));
       walkWeight += ((mode==='walk'?1:0)-walkWeight)*(1-Math.exp(-5*dt));
     }
@@ -49,6 +80,8 @@ export function viewer(version, {preview=false} = {}) {
     // The eye acquires a new target just before the head follows.
     const focus = .48*Math.tanh(6*Math.sin(clock*.91)) + .19*Math.tanh(7*Math.sin(clock*2.3));
     un.glance.value = Math.max(-1, Math.min(1, focus + 5.3*desired - 2.6*tilt + gaze));
+    un.inertia.value=canAnimate()?Math.max(-1,Math.min(1,flutter)):0;
+    un.stride.value=walkWeight;
     un.wind.value += dt*(1.45+walkWeight*3.4);
     if (cpu) {
       root.updateMatrixWorld(true);
@@ -105,7 +138,7 @@ export function viewer(version, {preview=false} = {}) {
           const clip=key=>mixer.clipAction(animations.find(c=>c.name===key+num)).play();
           const idle=clip('Idle'), stride=clip('Stride');
           const rig=gestureRig(root,num);
-          looks.set(num,{root,mesh,mixer,idle,stride,rig});
+          looks.set(num,{root,mesh,mixer,idle,stride,rig,original:map,patch:null});
         }
         return looks;
       }).catch(e=>{cache.delete(sheet);throw e;});
@@ -118,7 +151,11 @@ export function viewer(version, {preview=false} = {}) {
       const token=++sequence;
       observe.disconnect();
       target?.classList.remove('live');
-      if (active) scene.remove(active.root);
+      if (active) {
+        scene.remove(active.root);
+        // Keep a single personal atlas in GPU memory across all seven outfits.
+        if(active.patch)skin(active,null);
+      }
       active=null;
       sync();
       canvas.remove();
@@ -128,6 +165,7 @@ export function viewer(version, {preview=false} = {}) {
       active=objects.get(index+1);
       const {root,mesh}=active;
       root.rotation.y=0;
+      flutter=velocity=0;
       mesh.geometry.attributes.position.array.set(mesh.userData.base);
       mesh.geometry.attributes.position.needsUpdate=true;
       scene.add(root);
@@ -144,7 +182,8 @@ export function viewer(version, {preview=false} = {}) {
       document.removeEventListener('visibilitychange',sync);
       reduced.removeEventListener('change',sync);
       for (const job of cache.values()) job.then(models=>{
-        for (const {mesh,mixer,root} of models.values()) {
+        for (const {mesh,mixer,root,original} of models.values()) {
+          if(mesh.material.map!==original)original.dispose();
           mixer.stopAllAction();
           mixer.uncacheRoot(root);
           mesh.skeleton.dispose();
@@ -160,6 +199,7 @@ export function viewer(version, {preview=false} = {}) {
     },
     turn(angle) {
       if (!active || !Number.isFinite(angle) || angle===active.root.rotation.y) return;
+      if(canAnimate())velocity-=Math.sin(angle-active.root.rotation.y)*10;
       active.root.rotation.y=angle;
       render();
     },
@@ -192,13 +232,16 @@ export function viewer(version, {preview=false} = {}) {
         }
       }
       return {number,positions:attrs.position.array.slice(),colors,animation:bakeGesture(active,number),
+              atlas:active.patch?mesh.material.map.image:null,
               sheet:'/static/models/runway-'+Math.floor((number-1)/3)+'.glb?v='+version};
     },
-    portrait(settings) {
+    portrait(settings,patch=null) {
       if (!active) return;
       active.motion=settings.motion;
       active.frames=settings.motion===5?settings.gesture:null;
-      active.rig.select(reduced.matches?0:settings.motion||0,settings.gesture);
+      active.emotes=settings.motion===5?settings.emotes:null;
+      active.rig.select(reduced.matches?0:settings.motion||0,settings.gesture,active.emotes);
+      skin(active,patch?.num===settings.model?patch:null);
       sculpt(active.mesh,settings);
       render();
     },

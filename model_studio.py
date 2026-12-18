@@ -11,7 +11,7 @@ COATS = (
 # Explicit integer ranges prevent URLs, face images and arbitrary user strings
 # from entering public profile markup. Dyes and scenes are local assets.
 RANGES = {
-    "model": (1, 7), "light": (0, 2), "motion": (0, 5),
+    "model": (1, 7), "light": (0, 2), "motion": (0, 7),
     "scene": (0, 2), "frame": (0, 2), "angle": (-180, 180),
     "body": (-10, 10), "jaw": (-10, 10), "face": (-10, 10),
     "tone": (0, 6), "hair": (0, 4), "active": (0, 1),
@@ -35,14 +35,22 @@ def initial(cfg):
 def is_model(value):
     if not isinstance(value, dict):
         return False
-    # A 3s clip contains 24 sets of four normalized angles. Reject images,
-    # landmark arrays, floats and unbounded data even on private profiles.
-    if value.get("motion") == 5:
-        clip = value.get("gesture")
-        if (not isinstance(clip, list) or len(clip) != 96
-                or any(type(v) is not int or not -100 <= v <= 100 for v in clip)):
+    # Only bounded, editable parameters may appear in profile markup.
+    # Never accept a photo, personal texture or landmark array.
+    extra = {"features":8}
+    if value.get("motion")==5:
+        if "gesture" not in value:
             return False
-        value = {k:v for k,v in value.items() if k != "gesture"}
+        extra.update(gesture=96,emotes=144)
+    for name, size in extra.items():
+        if name not in value:
+            continue
+        data=value[name]
+        limit=10 if name=="features" else 100
+        if (not isinstance(data,list) or len(data)!=size or
+                any(type(n) is not int or abs(n)>limit or (name=="emotes" and n<0) for n in data)):
+            return False
+    value={key:v for key,v in value.items() if key not in extra}
     return (value.keys() == RANGES.keys()
             and all(type(value[k]) is int and lo <= value[k] <= hi
                     for k, (lo, hi) in RANGES.items()))

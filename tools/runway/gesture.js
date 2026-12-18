@@ -1,11 +1,15 @@
 // Upper body layer in the skeleton's local frame. All dimensions are radians.
-// Hands stay by the jacket. Yaw starts at the eyes, followed by neck and chest.
+// The greeting transfers weight into the collar, elbow, wrist and individual phalanges.
+const faceKeys=['Jaw','Brow_L','Brow_R','Lid_L','Lid_R','Lip_L','Lip_R'];
+const waveKeys=['Collar_L','Shoulder_L','Elbow_L','Forearm_L','Wrist_L',
+  ...['Thumb','Index','Middle','Ring','Pinky'].flatMap(d=>[1,2,3].map(k=>d+k+'_L'))];
+const trunk=['Chest','Neck','Head'];
 const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t);};
 const beat=(t,start,mid,end)=>smooth((t-start)/(mid-start))*smooth((end-t)/(end-mid));
-function motion(clip,t,k) {
+function motion(clip,t,k,stride=4) {
   if(!clip || t<0 || t>=3.46)return 0;
   const u=Math.min(t*8,23),i=Math.floor(u);
-  const read=n=>clip[Math.min(23,Math.max(n,0))*4+k]/100;
+  const read=n=>clip[Math.min(23,Math.max(n,0))*stride+k]/100;
   const a=read(i-1),b=read(i),c=read(i+1),d=read(i+2),f=u-i;
   // Cubic interpolation around the sample, then return smoothly to the idle pose.
   const value=b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)));
@@ -13,12 +17,14 @@ function motion(clip,t,k) {
 }
 
 export function gestureRig(root,id) {
-  const bones=['Chest','Neck','Head'].map(name=>root.getObjectByName('L'+id+'_'+name));
+  const joints=Object.fromEntries([...trunk,...faceKeys,...waveKeys].map(k=>[k,root.getObjectByName('L'+id+'_'+k)]));
+  const bones=Object.values(joints).filter(Boolean);
   const base=bones.map(b=>b.quaternion.clone());
-  let clip=null, time=0, mode=0, strength=0;
+  let clip=null, expression=null, time=0, mode=0, strength=0;
   return {
     before() {bones.forEach((b,i)=>b.quaternion.copy(base[i]));},
-    select(next,frames) {
+    select(next,frames,emotes) {
+      expression=next===5?emotes:null;
       const nextClip=next===5?frames:null;
       if(next!==mode||clip!==nextClip){time=0;strength=0;}
       mode=next;
@@ -48,6 +54,39 @@ export function gestureRig(root,id) {
       head.rotateY(.68*turn-.12*follow);
       head.rotateX(.69*pitch);
       head.rotateZ(.72*roll-.54*shoulder);
+      // Recorded coefficients are independent of the head pose and stay in
+      // the local coordinate system of the face. There are no camera frames here.
+      const greeting=mode===6;
+      const smile=(mode===7||greeting)?beat(phase,.15,1.08,3.45):0;
+      const lift=phase>.2 && phase<3.4 && greeting ?
+        smooth((phase-.2)/.81)*smooth((3.4-phase)/.86):0;
+      const sample=n=>motion(expression,phase,n,6);
+      if(joints.Jaw) {
+        joints.Jaw.rotateX(sample(0)*.135+smile*.024);
+        for(const [i,side] of ['L','R'].entries()) {
+          const amount=smile*(i?.89:1)+sample(1+i);
+          joints['Lip_'+side].rotateX(-.237*amount);
+          joints['Lip_'+side].rotateY((i?-1:1)*.084*amount);
+          joints['Brow_'+side].rotateX(-.16*(sample(3)+nod*.49+smile*.67));
+          joints['Lid_'+side].rotateX(sample(4+i)*.191+smile*.03);
+        }
+      }
+      if(lift && joints.Wrist_L) {
+        const oscillate=Math.sin(phase*8.4)*beat(phase,.74,1.52,2.98);
+        joints.Collar_L.rotateZ(.105*lift);
+        joints.Shoulder_L.rotateZ(.17*lift);
+        joints.Shoulder_L.rotateX(-.38*lift);
+        joints.Elbow_L.rotateX(-2.23*lift);
+        joints.Forearm_L.rotateY(-1.14*lift);
+        joints.Wrist_L.rotateY(-.36*lift);
+        joints.Wrist_L.rotateX((.11+.35*oscillate)*lift);
+        for(let i=0;i<15;i++) {
+          const digit=Math.floor(i/3), k=i%3;
+          const joint=joints[waveKeys[5+i]];
+          joint.rotateZ(lift*(.046+.017*digit+.03*Math.sin(8*phase-.32*digit-.41*k)));
+          if(!k)joint.rotateX((digit-2)*.129*lift);
+        }
+      }
       return 2.1*(yaw(phase+.116)-yaw(phase))+.47*turn;
     }
   };
@@ -55,18 +94,19 @@ export function gestureRig(root,id) {
 
 // Sample an independent set of joints so downloading never rewinds the viewer.
 // Preserve all unmodified keys in Idle, including feet, breathing and weight shifts.
-export function bakeGesture({root,idle,motion,frames},id) {
-  if(![3,4,5].includes(motion))return null;
+export function bakeGesture({root,idle,motion,frames,emotes},id) {
+  if(![3,4,5,6,7].includes(motion))return null;
   const idleClip=idle.getClip();
   const joints=new Map();
-  for(const key of ['Chest','Neck','Head']) {
+  const keys=[...trunk,...(emotes||motion>=6?faceKeys:[]),...(motion===6?waveKeys:[])];
+  for(const key of keys) {
     const name='L'+id+'_'+key;
     const track=idleClip.tracks.find(t=>t.name===name+'.quaternion');
     if(!track)throw Error('Incomplete idle animation');
     joints.set(name,{joint:root.getObjectByName(name).clone(false),sampler:track.createInterpolant()});
   }
-  const rig=gestureRig({getObjectByName:name=>joints.get(name).joint},id);
-  rig.select(motion,frames);
+  const rig=gestureRig({getObjectByName:name=>joints.get(name)?.joint},id);
+  rig.select(motion,frames,emotes);
   const count=Math.round(idleClip.duration*30)+1;
   const step=idleClip.duration/(count-1), times=new Float32Array(count);
   const tracks={};
@@ -78,5 +118,5 @@ export function bakeGesture({root,idle,motion,frames},id) {
     rig.pose(i?step:0,time,0,idleClip.duration/(motion===5?3:2),smooth((idleClip.duration-time)/.6));
     for(const [name,{joint}] of joints)joint.quaternion.toArray(tracks[name],i*4);
   }
-  return {name:['Nod','Glance','Gesture'][motion-3]+id,times,tracks};
+  return {name:['Nod','Glance','Gesture','Wave','Smile'][motion-3]+id,times,tracks};
 }
