@@ -4169,7 +4169,9 @@ if ("serviceWorker" in navigator) {
       fileInput.dispatchEvent(new Event("recordstart"));
       // Межа 2 хвилини: забутий запис не з'їдає мікрофон і трафік,
       // файл не впирається в серверний ліміт після довгого монологу.
-      maxTimer = setTimeout(finishRecording, 120000);
+      maxTimer = setTimeout(function () {
+        if (mine === attempt) finishRecording();
+      }, 120000);
       button.textContent = T.voiceStop;
     }).catch(function () {
       if (mine !== attempt) return;
