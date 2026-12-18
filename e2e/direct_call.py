@@ -273,6 +273,34 @@ def check(port):
         expect(page.get_by_role("button", name="Відхилити")).to_have_count(0)
         page.goto(path + "?incoming=12&mode=audio")
         expect(page.locator("#call-status")).to_contain_text("Відео")
+        # A body reader may settle late even after the request is aborted.
+        # A stale "ringing" result must not resurrect an ended call.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.probes = 0;
+          window.writes = 0;
+          window.fetch = (url, opts) => {
+            if (String(url).startsWith('/calls/') && opts?.method === 'POST') writes++;
+            if (url !== '/calls/12') return real(url, opts);
+            const reply = status => ({id:12, caller:'friend_demo', mode:'video', status});
+            if (++window.probes === 1) {
+              window.firstProbe = opts.signal;
+              return Promise.resolve({ok:true, status:200, json:() => new Promise(resolve => {
+                window.lateRing = () => resolve(reply('ringing'));
+              })});
+            }
+            return Promise.resolve(Response.json(reply('ended')));
+          };
+          window.dispatchEvent(new Event('online'));
+        }""")
+        expect(page.get_by_role("button", name="Прийняти")).to_be_disabled()
+        expect(page.locator("#call-status")).to_contain_text("завершено", timeout=6500)
+        page.evaluate("lateRing()")
+        assert page.evaluate("firstProbe.aborted && probes === 2 && !writes && !streams.length")
+        expect(page.get_by_role("button", name="Прийняти")).to_have_count(0)
+        expect(page.locator("#call-status")).to_contain_text("завершено")
+        page.goto(path + "?incoming=12&mode=audio")
+        expect(page.locator("#call-status")).to_contain_text("Відео")
         # An app poll may recover while the phone still reports offline. Hold
         # the fallback timer so only the reachability event can trigger a GET.
         page.evaluate("""() => {
@@ -367,14 +395,14 @@ def check(port):
           };
         }""")
         accept.click()
-        page.wait_for_function("!!window.releaseAccept")
+        page.wait_for_function("() => !!window.releaseAccept")
         page.context.set_offline(True)
-        page.wait_for_function("!navigator.onLine")
+        page.wait_for_function("() => !navigator.onLine")
         page.context.set_offline(False)
-        page.wait_for_function("navigator.onLine")
+        page.wait_for_function("() => navigator.onLine")
         assert page.evaluate("actions.length === 1 && !asks")
         page.evaluate("releaseAccept()")
-        page.wait_for_function("actions.length === 2")
+        page.wait_for_function("() => actions.length === 2")
         assert page.evaluate("!asks && actions.join() === '/calls/12/accept,/calls/12/end'")
         expect(page.locator("#call-status")).to_contain_text("скасовано")
         expect(video).to_be_enabled()
