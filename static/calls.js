@@ -13,7 +13,7 @@
   var pollTimer = null, waitTimer = null, busy = false, generation = 0;
   var disconnectTimer = null, connectTimer = null, stopWatching = null;
   var caller = false, wasConnected = false, restartAt = 0, nextSignalCheck = 0;
-  var makingRestart = false;
+  var makingRestart = false, restartRetried = false;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
   var minimized = false;
   var pollInFlight = false, pendingIce = [];
@@ -407,6 +407,7 @@
         say(T.reconnecting);
         var mine = generation;
         // Allow a short handoff to heal on its own before renegotiation.
+        restartRetried = false;
         if (wasConnected) restartAt = Date.now() + (caller ? 1500 : 5000);
         disconnectTimer = setTimeout(function () {
           if (mine !== generation || !pc || pc.connectionState === "connected") return;
@@ -433,16 +434,25 @@
   async function restartIce(connection, initial) {
     if (!initial && (!restartAt || Date.now() < restartAt)) return;
     if (connection.signalingState !== "stable") return;
+    var deadline = initial ? connectTimer : disconnectTimer;
+    if (!deadline) return;
     restartAt = 0;
     makingRestart = true;
     try {
       var offer = await connection.createOffer({iceRestart: true});
-      if (pc !== connection || !makingRestart || !(initial ? connectTimer : disconnectTimer) ||
+      if (pc !== connection || !makingRestart || deadline !== (initial ? connectTimer : disconnectTimer) ||
           connection.connectionState === "connected" || connection.signalingState !== "stable") return;
       await connection.setLocalDescription(offer);
       if (pc === connection && makingRestart) signal("offer", connection.localDescription.toJSON());
-    } catch {
-      // The recovery deadline still applies if the browser rejects ICE restart.
+    } catch (error) {
+      // A network change can briefly prevent the browser from creating SDP.
+      // Retry through the existing status poll, within the same outage only.
+      if (!initial && error.name === "OperationError" && !restartRetried &&
+          pc === connection && makingRestart && deadline === disconnectTimer &&
+          connection.connectionState !== "connected" && connection.signalingState === "stable") {
+        restartRetried = true;
+        restartAt = Date.now() + 1000;
+      }
     } finally {
       if (pc === connection) makingRestart = false;
     }
