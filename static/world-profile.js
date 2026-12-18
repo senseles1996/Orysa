@@ -293,9 +293,12 @@
   main.querySelector("#world-posts + .empty")?.remove();
   main.querySelector("#world-posts")?.remove();
   function inside() { return location.hash === "#world-room"; }
-  function route() {
+  function route(event) {
     const open = inside();
     document.body.classList.toggle("in-loft", open);
+    // Deep links and BFCache restores already have a document transition.
+    document.body.classList.toggle("loft-entry", open && event?.type === "hashchange" &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (open) {
       menu.open = false;
       window.scrollTo(0,0);

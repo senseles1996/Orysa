@@ -57,6 +57,7 @@ body.loft-ready.world-profile:has(#world-room) .topbar {
 .loft-ready #world-room .world-skyline { object-fit:cover; object-position:center 55%; transform:none; }
 .loft-ready #world-room .loft-hero .avatar-stage canvas.avatar-3d {
   display:block; position:relative; height:100%; width:100%; max-height:none; z-index:1;
+  animation:none; /* The viewer animates the model. Do not pulse the entire canvas. */
 }
 .loft-ready:not(.in-loft) #world-room .avatar-stage canvas.avatar-3d {
   transform-origin:center 6%; transform:scale(1.7); pointer-events:none;
@@ -137,8 +138,14 @@ body.loft-ready.world-profile:has(#world-room) .topbar {
 .loft-dialog article.post { margin:0; }
 .loft-ready [data-cover-select] { gap:7px; color:var(--loft-link); }
 .loft-ready .loft-status { position:fixed; inset:16% 16px auto; margin:auto; width:fit-content; padding:12px; z-index:15; background:#141319; color:white; border-radius:12px; }
-body.loft-ready.in-loft #world-room .loft-hero { height:calc(100svh - 65px - env(safe-area-inset-bottom)); min-height:320px; display:block; }
-body.in-loft #world-room:has(.loft-closet) .loft-hero { height:calc(100svh - 208px - env(safe-area-inset-bottom)); }
+/* The standard tray is at most 145px tall. Reserve the actual nav height so
+   focusing a garment doesn't scroll the stage behind the fixed controls. */
+body.loft-ready.in-loft {
+  --loft-nav-space:calc(max(65px, 48px + .875rem) + env(safe-area-inset-bottom));
+  padding-bottom:var(--loft-nav-space);
+}
+body.loft-ready.in-loft #world-room .loft-hero { height:calc(100svh - var(--loft-nav-space)); min-height:320px; display:block; }
+body.in-loft #world-room:has(.loft-closet) .loft-hero { height:calc(100svh - 145px - var(--loft-nav-space)); }
 .loft-ready.in-loft #world-room .world-room {
   position:absolute; inset:0; margin:0; padding:0; height:100%; width:100%; max-width:none;
   background:transparent; border-radius:0; border:0;
@@ -154,13 +161,42 @@ body.in-loft #world-room .world-customize {
 }
 body.in-loft #world-room .wardrobe-camera { z-index:4; background:#08080db8; border:0; padding:1px 4px; }
 body.in-loft #world-room .avatar-poster { z-index:3; }
+/* Light recedes behind the live model as the room opens. The camera, cover,
+   fallback portrait and pointer targets stay under the viewer's control. */
+@keyframes orysa-room-light {
+  from { opacity:1; transform:translateY(16px); }
+  to { opacity:0; transform:none; }
+}
+@keyframes orysa-room-title {
+  from { opacity:.5; transform:translateY(-6px); }
+}
+@media screen and (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  body.loft-entry #world-room .loft-hero .avatar-stage::after {
+    content:""; position:absolute; inset:-16px 0 0; z-index:0; pointer-events:none;
+    background:radial-gradient(ellipse at 45% 48%, #bb96ff4d, #2b175861 55%, #090512a3);
+    opacity:0; animation:orysa-room-light 360ms cubic-bezier(.22,.74,.2,1);
+  }
+  body.loft-entry #world-room .loft-title {
+    animation:orysa-room-title 220ms ease-out;
+  }
+}
 body.loft-ready:has(#world-room) nav.bottom-nav {
   inset:auto 0 0; margin:auto; width:100%; max-width:var(--loft-width); height:calc(65px + env(safe-area-inset-bottom));
   background:#09090dfa; border:0; border-radius:0; box-shadow:none; padding:0 4px env(safe-area-inset-bottom);
 }
 body.loft-ready nav.bottom-nav a { color:#aba9b5; min-height:56px; font-size:.75rem; gap:4px; }
 body.loft-ready nav.bottom-nav a[aria-current] { color:var(--loft-link); background:none; }
-body.loft-ready nav.bottom-nav a[aria-current]::before { display:none; }
+/* Keep the mobile indicator on the same baseline as the three other tabs.
+   On desktop the profile bar sits at the bottom while the others sit at the top. */
+@media (max-width:760px) {
+  body.loft-ready:has(#world-room) nav.bottom-nav {
+    max-width:none; height:auto; padding:5px 4px calc(5px + env(safe-area-inset-bottom));
+  }
+  body.loft-ready nav.bottom-nav a { min-height:46px; font-size:.7rem; gap:2px; }
+}
+@media (min-width:761px) {
+  body.loft-ready nav.bottom-nav a[aria-current]::before { view-transition-name:none; }
+}
 body.loft-ready.world-profile nav.bottom-nav a[aria-current] .bn-icon { color:inherit; }
 body.loft-ready :is(a,button):focus-visible { outline:3px solid #b397ff; outline-offset:-3px; }
 @media (min-width:801px) {

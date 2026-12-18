@@ -67,8 +67,10 @@ body.in-loft #world-room .loft-closet:not([hidden]) {
   cursor: pointer;
 }
 .loft-closet .loft-tops button[aria-pressed="true"] { border-color: #c398ff; }
-.loft-closet .loft-tops button[aria-pressed="true"]::after {
+.loft-closet .loft-tops button::after {
   content: "";
+  opacity: 0;
+  pointer-events: none;
   position: absolute;
   inset-block-start: 3px;
   inset-inline-end: 3px;
@@ -76,6 +78,26 @@ body.in-loft #world-room .loft-closet:not([hidden]) {
   width: 18px;
   height: 18px;
   border-radius: 50%;
+}
+.loft-closet .loft-tops button[aria-pressed="true"]::after { opacity: 1; }
+.loft-closet .loft-tops button:active { transform: none; }
+/* Only aria-pressed drives preview feedback. Saving remains a separate action
+   with its own server-confirmed status and no optimistic success animation. */
+@keyframes orysa-closet-in {
+  from { opacity: .5; transform: translateY(14px); }
+}
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  body.loft-entry #world-room .loft-closet:not([hidden]) {
+    animation: orysa-closet-in 240ms cubic-bezier(.2,.8,.25,1);
+  }
+  .loft-closet .loft-tops button { transition: border-color 120ms ease-out; }
+  .loft-closet .loft-tops button::after { transition: opacity 120ms ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loft-closet .loft-tops button, .loft-closet .loft-tops button::after { transition-property: none; }
+}
+@media (forced-colors: active) {
+  .loft-closet .loft-tops button[aria-pressed="true"] { border-color: Highlight; }
 }
 .loft-closet .garment-photo {
   position: relative;

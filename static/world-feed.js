@@ -7,6 +7,18 @@
   const tab = document.querySelector('.bottom-nav a[href="/"]');
   if (tab) tab.setAttribute("aria-current", "location");
 
+  // Two consecutive posts can belong to the same author. Keep only the
+  // originating slide ID on this history entry, never a snapshot of a room.
+  feed.addEventListener("click", event => {
+    const link = event.target.closest("a.watch-world");
+    if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey || link.target || link.origin !== location.origin) return;
+    const id = link.closest(".slide")?.id;
+    if (!id) return;
+    try { history.replaceState({...history.state, watchRoomSlide: id}, ""); }
+    catch { /* Native navigation and browser scroll restoration still work. */ }
+  });
+
   async function share(link) {
     const url = link.href;
     if (navigator.share) {

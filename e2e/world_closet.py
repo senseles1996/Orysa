@@ -89,7 +89,7 @@ def check(port):
         options.last.press("Enter")
         expect(options.last).to_have_attribute("aria-pressed", "true")
         expect(save).to_be_enabled()
-        assert page.evaluate("window.applied.at(-1)") == dict(initial, top_color="#3b6fd4")
+        assert page.evaluate("window.applied.at(-1)") == dict(initial, top="orysa_grid", top_color="#7b5cd6")
         page.evaluate("location.hash = ''")
         expect(tray).to_be_hidden()
         assert page.evaluate("window.applied.at(-1)") == initial
@@ -109,7 +109,7 @@ def check(port):
         save.evaluate("el => { el.click(); el.click(); }")
         expect(status).to_have_text("Збережено")
         expect(save).to_be_disabled()
-        updated = dict(initial, top="tshirt", top_color="#ffffff")
+        updated = dict(initial, top="orysa_loop", top_color="#ffffff")
         assert len(writes) == 2 and current() == updated
         assert writes[-1]["avatar"] == updated
         assert json.loads(canvas.get_attribute("data-avatar-3d")) == updated
