@@ -127,6 +127,21 @@ def check(port):
         assert page.evaluate("!!window.releasePost")
         assert len(sent) == 2
 
+        # Drop the acknowledgement while the next group draft is being typed.
+        page.route(chat + "/messages", lambda r: r.fulfill(status=503, body="Busy"), times=1)
+        page.evaluate("window.releasePost = null")
+        field.fill("Без підтвердження")
+        field.press("Enter")
+        page.wait_for_function("() => !!window.releasePost")
+        field.fill("Ще одна чернетка")
+        page.evaluate("releasePost()")
+        expect(status).to_contain_text("попереднього повідомлення")
+        expect(field).to_have_value("Ще одна чернетка")
+        assert len(sent) == 3
+        page.reload()
+        expect(field).to_have_value("Ще одна чернетка")
+        expect(status).to_be_empty()
+
         # A transient read failure can use the next successful connectivity
         # probe. Neither that probe nor the manual refresh should repeat a POST.
         page.set_viewport_size({"width": 320, "height": 568})
@@ -155,7 +170,7 @@ def check(port):
         expect(rows.last).to_have_text("<b>Останнє</b>")
         expect(rows.last.locator("b")).to_have_count(0)
         expect(field).to_have_value("Ще одна чернетка")
-        assert len(sent) == 2
+        assert len(sent) == 3
         options = page.locator(".group-options")
         page.locator(".chat-more").click()
         expect(options).to_be_visible()
