@@ -518,6 +518,7 @@
     cameraPaused = !cameraPaused;
     syncCamera();
   });
+  var endRequest = null, endNotice = "";
   function render(state) {
     if (state.status !== "active" || (joined && !state.joined)) {
       say(state.status !== "active" ? T.ended : T.removed);
@@ -605,7 +606,8 @@
          p.group_role === "moderator");
     }));
     if (endBtn.hidden && endSheet.open) endSheet.close();
-    if (joined) {
+    // A routine roster refresh must not erase the host's pending action.
+    if (joined && (endBtn.hidden || !endNotice || statusEl.textContent !== endNotice)) {
       say(T.inCall + state.participants.length + "/" +
           state.max_participants +
           " · mesh");
@@ -815,6 +817,9 @@
   function cleanup(notify) {
     turn = null;
     if (endSheet.open) endSheet.close();
+    if (endRequest) endRequest.abort();
+    endRequest = null;
+    endNotice = "";
     endBtn.disabled = false;
     generation += 1;
     stateSeq += 1;
@@ -1016,7 +1021,11 @@
     if (!joined || !roomId || endBtn.hidden || endBtn.disabled) return;
     var current = generation;
     endBtn.disabled = true;
-    api("/group-calls/" + roomId + "/end", {}).then(function (result) {
+    var request = endRequest = new AbortController();
+    var deadline = setTimeout(function () { request.abort(); }, 8000);
+    endNotice = uk ? "Завершуємо дзвінок…" : "Ending call…";
+    say(endNotice);
+    api("/group-calls/" + roomId + "/end", {}, request.signal).then(function (result) {
       if (current !== generation) return;
       if (!result.ok || result.status !== "ended") throw new Error(T.error);
       roomId = null;
@@ -1024,8 +1033,15 @@
       say(T.endedAll);
     }).catch(function (err) {
       if (current !== generation) return;
+      // The server may have ended the room. Never replay this action.
       endBtn.disabled = false;
-      say(err.message);
+      endNotice = err.status ? err.message : (uk ?
+        "Завершення не підтверджено. Перевірте стан дзвінка." :
+        "Could not confirm the call ended. Check the call status.");
+      say(endNotice);
+    }).finally(function () {
+      clearTimeout(deadline);
+      if (endRequest === request) endRequest = null;
     });
   });
   window.addEventListener("pagehide", function () {

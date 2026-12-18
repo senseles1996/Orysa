@@ -184,6 +184,30 @@ def check_call(port):
         sheet.locator(".btn-secondary").click()
         assert not requests
         assert page.evaluate("streams[1].getAudioTracks()[0].readyState === 'live'")
+        # A network handoff can stall the host's end request indefinitely.
+        # Keep personal leave available and require a new confirmation.
+        page.evaluate("""() => {
+          const send = window.fetch;
+          window.endAttempts = 0;
+          window.fetch = (url, options) => {
+            if (!String(url).endsWith('/end')) return send(url, options);
+            window.endAttempts++;
+            window.endSignal = options.signal;
+            return new Promise((_, reject) => options.signal?.addEventListener(
+              'abort', () => reject(options.signal.reason), {once:true}));
+          };
+          window.restoreFetch = () => { window.fetch = send; };
+        }""")
+        end.click()
+        sheet.locator(".btn-danger").click()
+        expect(end).to_be_disabled()
+        expect(page.locator("#group-call-leave")).to_be_enabled()
+        expect(end).to_be_enabled(timeout=10500)
+        expect(page.locator("#group-call-status")).to_contain_text("не підтверджено")
+        page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
+        assert page.evaluate("endAttempts === 1 && endSignal.aborted")
+        assert page.evaluate("streams[1].getAudioTracks()[0].readyState === 'live'")
+        page.evaluate("restoreFetch()")
         page.route("**/group-calls/*/end", lambda route: route.abort(), times=1)
         end.click()
         with page.expect_event("requestfailed", predicate=lambda r: r.url.endswith("/end")):
