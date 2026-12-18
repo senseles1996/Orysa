@@ -203,10 +203,40 @@ def check(port):
         }""")
         assert local.evaluate(visible_frame), "No visible camera frame after track resumed"
         assert page.evaluate("streams.length === 2 && !streams[0].getAudioTracks()[0].enabled")
-        page.evaluate("disconnect('audio')")
+        # A stalled permission request must not lock the mic button or
+        # replace the newer, muted track when the old permission arrives.
+        page.evaluate("""() => {
+          const devices = navigator.mediaDevices;
+          const get = devices.getUserMedia.bind(devices);
+          window.savedTimer = window.setTimeout;
+          window.setTimeout = (fn, ms, ...args) =>
+            savedTimer(fn, ms === 12000 ? 400 : ms, ...args);
+          window.grants = [];
+          devices.getUserMedia = opts => new Promise(resolve => {
+            grants.push(async () => resolve(await get(opts)));
+          });
+          disconnect('audio');
+        }""")
         mic.click()
+        expect(mic).to_be_enabled(timeout=2500)
+        expect(mic).to_have_accessible_name("Підключити мікрофон")
+        page.evaluate("window.setTimeout = window.savedTimer")
+        mic.click()
+        page.evaluate("""() => {
+          Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+          document.dispatchEvent(new Event('visibilitychange'));
+          delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        expect(mic).to_be_enabled()
+        mic.click()
+        page.evaluate("grants[2]()")
         expect(mic).to_have_accessible_name("Увімкнути мікрофон")
-        assert page.evaluate("!streams[0].getAudioTracks()[0].enabled && !streams[2].getVideoTracks().length")
+        page.evaluate("Promise.all([grants[0](), grants[1]()])")
+        assert page.evaluate("""streams.length === 5 &&
+          streams.slice(3).every(s => s.getTracks().every(t => t.readyState === 'ended')) &&
+          streams[0].getAudioTracks()[0] === streams[2].getAudioTracks()[0] &&
+          !streams[0].getAudioTracks()[0].enabled && !streams[2].getVideoTracks().length""")
         mic.click()
         assert page.evaluate("streams[0].getAudioTracks()[0].enabled")
         page.evaluate("window.dispatchEvent(new Event('pagehide'))")
