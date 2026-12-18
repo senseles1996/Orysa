@@ -49,7 +49,7 @@ const T = (document.documentElement &&
   lookPublishFailed: "Не вдалося опублікувати — відео можна завантажити файлом.",
   avatarSaved: "Аватар збережено ✓",
   saveFailed: "Не вдалося зберегти: ",
-  crateOpened: "Ви відкрили: ", crateWear: "Приміряти в студії",
+  crateOpened: "Ви відкрили: ", crateWear: "Приміряти",
   timeReminder: (m) => `Ви вже ${m} хв в Orysa. Може, перерва? Світ зачекає 🙂`,
   close: "Закрити", cancel: "Скасувати", confirm: "Підтвердити",
   pushOff: "Вимкнути push", pushOn: "Увімкнути push",
@@ -62,7 +62,7 @@ const T = (document.documentElement &&
   cameraFailed: "Камера недоступна. Спробуйте ще раз або виберіть фото.",
   cameraDenied: "Дозвольте камеру або виберіть фото.",
   cameraPending: "Очікуємо на камеру…",
-  fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Студія",
+  fitCloth: "Приміряти", fitDress: "Сукня", fitAngle: "Поворот речі", fitMarket: "Маркетплейс", fitCamera: "Камера", fitPhoto: "Фото", fitAdjust: "Налаштувати", fitBack: "Примірка",
   fitPrivate: "Фото й відео залишаються на пристрої.", fitItems: "Речі", fitMode: "Об’ємна примірка", fitFallback: "3D недоступне. Примірка працює у 2D.",
   fitLoading: "Завантажуємо 3D…", fitHint: "Перетягніть річ. Змініть розмір двома пальцями або повзунком.",
   fitReset: "Скинути позицію", fitClear: "Прибрати фото", fitX: "По горизонталі",
@@ -116,7 +116,7 @@ const T = (document.documentElement &&
   lookPublishFailed: "Could not publish — you can download the video file.",
   avatarSaved: "Avatar saved ✓",
   saveFailed: "Could not save: ",
-  crateOpened: "You opened: ", crateWear: "Try on in studio",
+  crateOpened: "You opened: ", crateWear: "Try on",
   timeReminder: (m) => `You have been in Orysa for ${m} min. Maybe a break? The world will wait 🙂`,
   close: "Close", cancel: "Cancel", confirm: "Confirm",
   pushOff: "Turn off push", pushOn: "Turn on push",
@@ -129,7 +129,7 @@ const T = (document.documentElement &&
   cameraFailed: "Camera unavailable. Try again or choose a photo.",
   cameraDenied: "Allow camera access in your browser or choose a photo.",
   cameraPending: "Waiting for camera…",
-  fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Studio",
+  fitCloth: "Try on", fitDress: "Dress", fitAngle: "Item rotation", fitMarket: "Marketplace", fitCamera: "Camera", fitPhoto: "Photo", fitAdjust: "Adjust", fitBack: "Fitting",
   fitPrivate: "Photos and video stay on this device.", fitItems: "Items", fitMode: "3D fitting", fitFallback: "3D unavailable. Using 2D fitting.",
   fitLoading: "Loading 3D…", fitHint: "Drag the item. Resize with two fingers or the slider.",
   fitReset: "Reset position", fitClear: "Remove photo", fitX: "Horizontal position",
@@ -2036,7 +2036,7 @@ function initFeedHome() {
     guest.after(rail);
   } else {
     const panels = [];
-    add("/studio", "Студія", "Studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
+    add("/studio", "Відеостудія", "Video studio", "M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5m-8 3 4 2-4 2z");
     panels.push(rail);
     tabs.classList.add("home-filters");
     const composer = document.querySelector("main > details.composer");
@@ -3361,7 +3361,7 @@ function setupWardrobe(wardrobe) {
     trigger.type = "button";
     trigger.className = "btn btn-secondary showroom-open";
     trigger.setAttribute("aria-haspopup", "dialog");
-    trigger.textContent = uk ? "Шоурум" : "Showroom";
+    trigger.textContent = uk ? "Мої речі" : "My items";
     trigger.onclick = async () => {
       trigger.disabled = true;
       try {
@@ -3374,7 +3374,7 @@ function setupWardrobe(wardrobe) {
             revealControl(button.parentElement, button, true);
           }});
       } catch {
-        showToast(uk ? "Шоурум недоступний. Спробуйте ще раз." : "Showroom unavailable. Try again.");
+        showToast(uk ? "Не вдалося відкрити речі. Спробуйте ще раз." : "Items unavailable. Try again.");
       } finally {
         trigger.disabled = false;
       }
@@ -4588,7 +4588,7 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       explore.append(link);
     }
     for (const [path, label] of [["/marketplace", uk ? "Маркет" : "Marketplace"],
-                                 ["/shop/runway", uk ? "Магазин" : "Shop"]]) {
+                                 ["/shop", uk ? "Магазин" : "Shop"]]) {
       const link = document.createElement("a");
       link.href = path;
       link.textContent = label;

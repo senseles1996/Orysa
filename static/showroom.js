@@ -4,7 +4,7 @@ export function openShowroom({trigger, garments, draft, field, choose, load3D, u
   const t = (ua, en) => uk ? ua : en;
   const dialog = document.createElement("dialog");
   dialog.className = "showroom";
-  dialog.setAttribute("aria-label", t("Шоурум", "Showroom"));
+  dialog.setAttribute("aria-label", t("Мої речі", "My items"));
   dialog.innerHTML = `
     <header><strong></strong><button type="button" class="sr-close" autofocus>×</button></header>
     <section class="sr-stage">
@@ -23,7 +23,7 @@ export function openShowroom({trigger, garments, draft, field, choose, load3D, u
   const rack = get(".sr-rack"), canvas = get("canvas"), message = get("p");
   const prev = get(".sr-prev"), next = get(".sr-next"), close = get(".sr-close");
   const back = get(".btn-secondary"), action = get(".btn-primary");
-  const title = t("Шоурум", "Showroom");
+  const title = t("Мої речі", "My items");
   get("strong").textContent = title;
   rack.setAttribute("aria-label", t("Мої речі", "My clothes"));
   close.setAttribute("aria-label", t("Закрити", "Close"));

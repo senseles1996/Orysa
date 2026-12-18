@@ -56,7 +56,7 @@ export function material(map, number) {
       void main(){
         vec3 albedo = texture2D(atlas,vUV).rgb;
         albedo *= mix(vec3(1.),dye*dye,vZones.x)*mix(vec3(1.),hairDye*hairDye,vZones.y);
-        float wet = 0.;
+        float wet = 0., sparkle = 0.;
         // The paired eyelid masks are in bind space. They remain locked to the
         // sockets when the head nods or turns. Sample skin above the lash line.
         if ((modelID==1. || modelID==3. || modelID==7.) && bindPoint.y>.89 && bindPoint.z>.025) {
@@ -84,6 +84,8 @@ export function material(map, number) {
             float lashes = 1.-smoothstep(.03,.265,abs(eye.y-line));
             albedo = mix(albedo,skin*mix(.98,.32,lashes),aperture*clamp(lid+lashes,0.,1.)*smoothstep(0.,.28,blink));
             wet = aperture*(1.-blink);
+            vec2 catchLight=(eye-vec2(glance*.115-.15+key.x*.06,-.24))*vec2(1.,.52);
+            sparkle=wet*exp(-170.*dot(catchLight,catchLight));
           }
         }
         vec3 N = normalize(vN);
@@ -113,6 +115,12 @@ export function material(map, number) {
         vec3 light = ambient + diffuse*vec3(.74,.726,.70);
         vec3 col = albedo * light + vec3(D*G*F*max(nl,0.))*(.55+wet);
         col += (rim*.22+fresnel*.18)*edge*(.7+.4*cloth);
+        // Warm diffuse wrap at the cheek terminator, with separate corneal reflections.
+        float wrap=smoothstep(-.52,.27,nl)*(1.-smoothstep(.02,.65,nl));
+        col += skin*wrap*albedo*vec3(.17,.055,.026);
+        col += sparkle*vec3(.41,.39,.35);
+        float threads=pow(max(0.,1.-nv),4.)*cloth;
+        col += threads*sqrt(albedo)*edge*.092;
         col += max(N.y,0.)*tint*.015;
         col *= .78+.22*smoothstep(0.,.065,bindPoint.y);
         gl_FragColor = vec4(col,1.);

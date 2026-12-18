@@ -17,7 +17,7 @@
   const nav = make("nav","store-tabs");
   nav.setAttribute("aria-label",label("Магазин","Shop"));
   for (const [path,name] of [["/shop",label("Каталог","Catalogue")],["/shop/runway",label("Подіум","Runway")],
-      ["/marketplace",label("Маркетплейс","Marketplace")],["/model",label("Модель","Model")]]) {
+      ["/marketplace",label("Маркетплейс","Marketplace")]]) {
     const anchor=make("a",path==="/marketplace"?"shop-market":"",name);
     anchor.href=path;
     if(location.pathname===path) anchor.setAttribute("aria-current","page");
@@ -200,7 +200,7 @@
       go.href = (guest ? "/login" : "/avatar") + "#piece=" + encodeURIComponent(piece);
       go.className = "shop-open";
       go.setAttribute("aria-label", (guest ? label("Увійти для примірки · ","Sign in to try on · ")
-          : label("У студії · ", "View in studio · ")) + name);
+          : label("Приміряти · ", "Try on · ")) + name);
       go.replaceChildren(stage, title);
       card.prepend(go);
       const coat=studioCoats.findIndex(c=>c[0]===piece);

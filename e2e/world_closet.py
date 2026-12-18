@@ -47,7 +47,7 @@ def check(port):
     with sync_playwright() as pw:
         offline = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
         page = owner_page(offline, "en-US")
-        expect(page.locator(".loft-closet a")).to_have_text("Wardrobe")
+        expect(page.locator(".loft-closet a")).to_have_text("Fitting")
         expect(page.locator(".loft-closet a")).to_have_attribute("href", "/avatar")
         expect(page.locator(".loft-save")).to_be_disabled()
         expect(page.locator(".loft-tops button:enabled")).to_have_count(0)
@@ -69,6 +69,8 @@ def check(port):
         expect(save).to_be_disabled()
         for width, height in ((320, 568), (390, 844), (768, 900), (1280, 900)):
             page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_function("w=>innerWidth===w",arg=width)
+            page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
             assert options.evaluate_all("""buttons => buttons.every(b => {
               const r = b.getBoundingClientRect();
               const hit = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
@@ -89,7 +91,7 @@ def check(port):
         options.last.press("Enter")
         expect(options.last).to_have_attribute("aria-pressed", "true")
         expect(save).to_be_enabled()
-        assert page.evaluate("window.applied.at(-1)") == dict(initial, top_color="#3b6fd4")
+        assert page.evaluate("window.applied.at(-1)") == dict(initial, top="orysa_grid",top_color="#7b5cd6")
         page.evaluate("location.hash = ''")
         expect(tray).to_be_hidden()
         assert page.evaluate("window.applied.at(-1)") == initial
@@ -109,7 +111,7 @@ def check(port):
         save.evaluate("el => { el.click(); el.click(); }")
         expect(status).to_have_text("Збережено")
         expect(save).to_be_disabled()
-        updated = dict(initial, top="tshirt", top_color="#ffffff")
+        updated = dict(initial, top="orysa_loop", top_color="#ffffff")
         assert len(writes) == 2 and current() == updated
         assert writes[-1]["avatar"] == updated
         assert json.loads(canvas.get_attribute("data-avatar-3d")) == updated

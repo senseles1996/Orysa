@@ -8,9 +8,11 @@
   if (studio) {
     const title = studio.querySelector(".studio-heading h1");
     const models = document.createElement("a");
-    models.href = "/model";
+    title.textContent = text("Примірка","Fitting");
+    const account = document.querySelector('.bottom-nav a[href^="/profile/"]');
+    models.href = account ? account.pathname+"#studio" : "/model";
     models.className = "studio-models";
-    models.textContent = text("Моя модель", "My model");
+    models.textContent = text("3D-студія", "3D Studio");
     title.after(models);
     const picker = studio.querySelector(".compact-picker");
     const more = picker.querySelector(".wardrobe-more");
@@ -90,7 +92,7 @@
     const back = document.createElement("a");
     back.className = "studio-return";
     back.href = "/avatar";
-    back.textContent = text("Студія", "Studio");
+    back.textContent = text("Примірка", "Fitting");
     heading.setAttribute("aria-label", heading.textContent.trim());
     heading.append(back);
     // Keep both unselected checkboxes and their original, independent handlers.

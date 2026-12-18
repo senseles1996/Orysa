@@ -1,23 +1,103 @@
 // The editor and the public profile mount the same actor. No images are uploaded.
 (() => {
-  const editor=document.getElementById('portrait-editor');
-  const profile=document.getElementById('world-room');
-  if (!editor && !profile) return;
   const uk=document.documentElement.lang==='uk';
   const t=(a,b)=>uk?a:b;
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
-  const inline=!!profile;
+  // The owner gets a second panel in the same profile. Keep a draft while
+  // switching panels, and mount the editor only when it is actually opened.
+  function profileTabs(root) {
+    const bar=document.querySelector('header.topbar');
+    if(!root.dataset.studio || !bar) return;
+    const tabs=document.createElement('nav');
+    tabs.className='pm-switch';
+    tabs.setAttribute('role','tablist');
+    tabs.setAttribute('aria-label',t('Мій профіль','My profile'));
+    tabs.innerHTML=`<button id="pm-profile-tab" role="tab" aria-controls="world-room">${t('Профіль','Profile')}</button>
+       <button id="pm-studio-tab" role="tab" aria-controls="portrait-editor" class="pm-entry">${t('3D-студія','3D Studio')}</button>`;
+    const [home,studio]=tabs.children;
+    const panel=document.createElement('section');
+    panel.id='portrait-editor';
+    panel.hidden=true;
+    panel.dataset.settings=root.dataset.studio;
+    panel.dataset.revision=root.dataset.revision;
+    panel.dataset.back=location.pathname;
+    panel.setAttribute('role','tabpanel');
+    panel.setAttribute('aria-labelledby',studio.id);
+    root.setAttribute('role','tabpanel');
+    root.setAttribute('aria-labelledby',home.id);
+    panel.innerHTML=`<h1>${studio.textContent}</h1>`;
+    root.after(panel);
+    const share=bar.querySelector('[data-share-profile]');
+    const menu=bar.querySelector('.loft-menu .more-grid');
+    const shareIcon=share?.parentElement;
+    const shareLabel=document.createTextNode(t('Поділитися профілем','Share profile'));
+    if(share && menu) {
+      share.addEventListener('click',()=>{menu.closest('details').open=false;});
+    }
+    bar.after(tabs);
+    document.body.classList.add('pm-own');
+    let mounted=false;
+    function route() {
+      const selected=location.hash==='#studio';
+      if(share && menu) {
+        if(location.hash==='#world-room') {
+          shareLabel.remove();
+          shareIcon.prepend(share);
+        } else if(share.parentElement!==menu) {
+          share.append(shareLabel);
+          menu.prepend(share);
+        }
+      }
+      const changed=panel.hidden===selected;
+      panel.hidden=!selected;
+      document.body.classList.toggle('pm-editing',selected);
+      for(const el of [home,studio]) {
+        const active=(el===studio)===selected;
+        el.setAttribute('aria-selected',String(active));
+        el.tabIndex=active?0:-1;
+      }
+      if(selected && !mounted) { mounted=true;mount(panel,null); }
+      if(changed && (selected || !location.hash)) window.scrollTo(0,0);
+      if(!selected && mounted) panel.dispatchEvent(new Event('studiohidden'));
+    }
+    function choose(edit) {
+      if(edit===!panel.hidden)return;
+      const url=new URL(location.href);
+      url.hash=edit?'studio':'';
+      if(!edit)url.searchParams.delete('look');
+      history.pushState(history.state,'',url);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    }
+    home.onclick=()=>choose(false);
+    studio.onclick=()=>choose(true);
+    tabs.onkeydown=e=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+      e.preventDefault();
+      const next=e.key==='Home'?home:e.key==='End'?studio:e.target===studio?home:studio;
+      next.click();next.focus({preventScroll:true});
+    };
+    panel.addEventListener('click',e=>{
+      if(!e.target.closest('.pm-back')||e.ctrlKey||e.metaKey||e.shiftKey)return;
+      e.preventDefault();choose(false);home.focus();
+    });
+    window.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!panel.hidden&&!document.querySelector('dialog[open]')){
+        choose(false);home.focus();
+      }
+    });
+    window.addEventListener('hashchange',route);
+    window.addEventListener('pageshow',route);
+    route();
+  }
+  function mount(editor,profile) {
+    const inline=!!profile;
   const preview=profile?.dataset.previewModel==='3';
   const saved=preview ? {model:3,light:1,scene:0,frame:1,motion:0,angle:0} :
     JSON.parse(editor?.dataset.settings || profile?.dataset.portrait || 'null');
   const owner=profile?.querySelector('.loft-owner');
   const active=!!saved?.active;
   if (owner) {
-    const open=document.createElement('a');
-    open.href='/model';
-    open.className='pm-entry';
-    open.innerHTML=`<img src="/static/orbit.svg" alt=""><span>${active?t('Моя 3D-модель','My 3D model'):t('Створити 3D-модель','Create a 3D model')}</span><b aria-hidden="true"></b>`;
-    owner.before(open);
+    profileTabs(profile);
     const summary=owner.querySelector('[data-edit-profile]');
     summary.append(document.createTextNode(t('Редагувати','Edit')));
     const form=owner.querySelector('form[action="/profile/edit"]');
@@ -36,7 +116,7 @@
     window.addEventListener('pageshow',e=>{if (e.persisted) location.reload();});
   }
   if (!saved) return;
-  let exporting=false;
+  let exporting=false,capture=null;
   let draft={...saved}, viewer, epoch=0, busy=false, loaded=false, paused=false, tab='cast';
   const auth=!!document.querySelector('meta[name="csrf-token"]');
   const params=new URLSearchParams(location.search);
@@ -56,7 +136,7 @@
                      ['Original','Dark','Copper','Gold','Plum']);
   const frames=t(['На весь зріст','До пояса','Портрет'],['Full length','Waist up','Portrait']);
   const motions=t(['Дихання','Хода','Без руху'],['Breathing','Walk','Still']);
-  const names={cast:t('Основа','Base'),shape:t('Риси','Shape'),style:t('Стиль','Style'),scene:t('Сцена','Scene')};
+  const names={cast:t('Основа','Base'),shape:t('Риси','Shape'),style:t('Стиль','Style'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
   const icon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const wrap=document.createElement('div');
   wrap.className='pm-set';
@@ -193,13 +273,18 @@
     const piece=coatKeys[draft.tone-1];
     link.href=draft.model===7?'/shop?'+(piece?'piece='+piece:'collection=sofia'):'/shop/runway?look='+draft.model;
     link.textContent=t('Речі образу','Shop look');
-    const submit=editor.querySelector('button.pm-save');
-    if(submit) submit.disabled=!loaded||busy;
+    const submit=editor.querySelector('.pm-save');
+    if(submit.tagName==='A')submit.inert=!!capture;
+    else submit.disabled=!loaded||busy||!!capture;
+    const reset=editor.querySelector('.pm-remove');
+    if(reset)reset.disabled=!!capture;
     const download=editor.querySelector('.pm-glb');
     if(download) download.disabled=!loaded||busy||exporting;
   }
   if (inline) {
+    let started=false;
     const update=()=>{
+      if(profile.dataset.studio && location.hash==='#studio')return;
       const inside=document.body.classList.contains('in-loft');
       wrap.dataset.frame=inside?0:saved.frame;
       if(preview && inside && !profile.dataset.classicReady) {
@@ -209,9 +294,13 @@
           initHeroAvatar(canvas,JSON.parse(canvas.getAttribute('data-avatar-3d')));
         }
       }
+      if(!started && !(preview && inside)) {
+        started=true;
+        load().then(update);
+      }
     };
     window.addEventListener('hashchange',update);
-    compose();update();load().then(update);
+    compose();update();
     return;
   }
   const options=editor.querySelector('.pm-options');
@@ -231,14 +320,75 @@
       <div class="pm-links"><button class="pm-glb" type="button" title="Blender · Unreal Engine">${t('Завантажити GLB','Download GLB')}</button>
       <a class="pm-garments" href="/avatar">${t('Одяг аватара','Avatar outfits')}</a></div>`;
       for (const i of options.querySelectorAll('[data-color]')) i.style.backgroundColor=i.dataset.color;
+    } else if(tab==='motion') {
+      motionControls();
     } else {
       options.innerHTML=`<div class="pm-line">${t('Світло','Light')}${buttons('light',t(['День','Захід','Неон'],['Day','Sunset','Neon']))}</div>
       <div class="pm-line">${t('Місце','Place')}${buttons('scene',t(['Лофт','Зала','Місто'],['Loft','Hall','City']))}</div>
-      <div class="pm-line">${t('Рух','Motion')}${buttons('motion',motions)}</div>`;
+      <a class="pm-garments" href="/avatar">${t('Примірка одягу','Try on clothes')}</a>`;
     }
     syncButtons();
     options.querySelector('.pm-roster [aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
+  function motionControls() {
+    const names=motions.concat(t(['Кивок','Погляд'],['Nod','Glance']));
+    if(draft.gesture)names.push(t('Мій жест','My gesture'));
+    options.innerHTML=`<div class="pm-moves">${buttons('motion',names)}</div>
+      <div class="pm-capture">
+        <input type="file" hidden accept="video/*">
+        <button type="button" class="pm-import">${t('Рух із відео','Motion from video')}</button>
+        <output aria-live="polite"></output>
+      </div>`;
+    const start=options.querySelector('.pm-import'), input=options.querySelector('input');
+    const note=options.querySelector('output');
+    const label=start.textContent;
+    const hint=t('Обличчя й плечі в кадрі. Беремо перші 3 с. Відео лишається на пристрої.',
+                 'Choose your own clip. Face and shoulders, first 3 s. Video stays on this device.');
+    const info=t('У профілі буде видно рух. Відео на сервер не передається.',
+                 'The motion will appear on your profile. The video stays here.');
+    note.textContent=draft.motion===5?info:hint;
+    start.onclick=()=>{
+      if(capture) {stopCapture();return;}
+      input.click();
+    };
+    input.onchange=async()=>{
+      const file=input.files[0];
+      if(!file||capture)return;
+      input.value='';
+      const job=new AbortController();
+      capture=job;
+      start.textContent=t('Скасувати','Cancel');
+      note.textContent=t('Готуємо рух на пристрої…','Preparing on device…');
+      syncButtons();
+      try {
+        const {readMotion}=await import(versioned('/static/gesture.js'));
+        if(job.signal.aborted)return;
+        const clip=await readMotion(file,versioned('/static/pose-worker.js'),job.signal,n=>{
+          note.textContent=t('Зчитуємо рух','Reading motion')+' · '+n+' / 24';
+        });
+        if(capture!==job)return;
+        draft.gesture=clip;draft.motion=5;paused=false;
+        capture=null;
+        compose();build();
+      } catch(error) {
+        if(capture!==job)return;
+        capture=null;
+        start.textContent=label;
+        note.textContent=error.message==='visibility'?t('Обличчя нечітке. Підійдіть ближче й спробуйте знову.','Move closer and keep your face in view.'):
+          error.message==='still'?t('Рух ледь помітний. Повільно кивніть.','Little motion detected. Try a slow nod.'):
+          t('Не вдалося зчитати рух. Спробуйте MP4 від 1,2 с до 120 МБ.','Try an MP4 over 1.2 s, up to 120 MB.');
+        syncButtons();
+      }
+    };
+  }
+  function stopCapture(){
+    if(!capture)return;
+    capture.abort();capture=null;
+    if(tab==='motion')build();
+  }
+  editor.addEventListener('studiohidden',stopCapture);
+  window.addEventListener('pagehide',stopCapture);
+
   async function downloadModel() {
     if (!loaded || exporting) return;
     exporting=true;
@@ -261,7 +411,8 @@
   editor.addEventListener('click',e=>{
     if(busy) return;
     const b=e.target.closest('button');
-    if(!b) return;
+    if(!b || b.classList.contains('pm-import')) return;
+    if(capture && b.closest('.pm-panel, .pm-reset'))stopCapture();
     if(b.classList.contains('pm-glb'))return downloadModel();
     if(b.dataset.tab){tab=b.dataset.tab;build();return;}
     if(b.classList.contains('pm-reset')){
@@ -274,6 +425,10 @@
     draft[key]=+b.dataset.value;
     if (key==='model') { draft.angle=0;load(); }
     else compose();
+    if(key==='motion') {
+      motionControls();
+      options.querySelector('[data-value="'+draft.motion+'"]').focus({preventScroll:true});
+    }
     syncButtons();
   });
   options.oninput=e=>{
@@ -287,11 +442,18 @@
     busy=true;
     editor.querySelector('.pm-panel').inert=true;
     const config=active?{...draft,active:1}:{...saved,active:0};
+    if(config.motion!==5 || !active) {
+      if(config.motion===5)config.motion=0;
+      delete config.gesture;
+    }
     state.textContent=t('Зберігаємо…','Saving…');
     try {
       const response=await postJson('/model/save',{settings:config,revision:Number(editor.dataset.revision)});
       if(!response.ok) throw Error();
-      location.replace(editor.dataset.back);
+      if(editor.getAttribute('role')==='tabpanel'){
+        history.replaceState(null,'',editor.dataset.back);
+        location.reload();
+      } else location.replace(editor.dataset.back);
     } catch(error) {
       state.textContent=error.rejected?error.message:t('Оновіть сторінку, щоб перевірити збереження.','Refresh to check the saved model.');
       busy=false;editor.querySelector('.pm-panel').inert=false;syncButtons();
@@ -305,13 +467,22 @@
       const raw=sessionStorage.getItem(stash);
       if(raw && location.hash==='#draft'){
         const pending=JSON.parse(raw);
-        if(Object.keys(saved).every(k=>Number.isInteger(pending[k]))&&pending.model>0&&pending.model<8)
-          for (const k of Object.keys(saved)) draft[k]=pending[k];
+        const keys=Object.keys(saved).filter(k=>k!=='gesture');
+        if(keys.every(k=>Number.isInteger(pending[k]))&&pending.model>0&&pending.model<8) {
+          for (const k of keys) draft[k]=pending[k];
+          if(pending.motion===5 && Array.isArray(pending.gesture) && pending.gesture.length===96 &&
+             pending.gesture.every(v=>Number.isInteger(v)&&Math.abs(v)<=100))draft.gesture=pending.gesture;
+        }
         sessionStorage.removeItem(stash);
       }
     } catch {}
   } else editor.querySelector('.pm-save').onclick=()=>{
-    try { sessionStorage.setItem(stash,JSON.stringify(draft)); } catch {}
+    try { sessionStorage.setItem(stash,JSON.stringify({...draft,gesture:draft.motion===5?draft.gesture:undefined})); } catch {}
   };
   build();compose();load();
+  }
+  const profile=document.getElementById('world-room');
+  const standalone=document.getElementById('portrait-editor');
+  if(profile) mount(null,profile);
+  else if(standalone) mount(standalone,null);
 })();

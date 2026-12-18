@@ -85,7 +85,7 @@ def static_version() -> str:
     for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", *_TAB_FILES):
+                 "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "pose-worker.js", "showroom.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -2398,12 +2398,13 @@ ASSISTANT_TOPICS = (
      "Допис створюється кнопкою «+» внизу або у стрічці: текст, фото "
      "чи відео. Чернетки й заплановані дописи — на сторінці /drafts."),
     (("аватар", "образ", "3d", "3д", "вигляд", "look"),
-     "Ваш 3D-аватар живе у вкладці «Аватар»: там поза, одяг, зачіска "
-     "й кімната. Образ із фото (18+) — на сторінці /photo3d, фото "
+     "У профілі відкрийте «3D-студія» для обкладинки й рухів моделі. "
+     "У «Примірці» можна змінити одяг, зачіску та кімнату аватара. "
+     "Образ із фото (18+) доступний на /photo3d. Фото "
      "обробляється лише на вашому пристрої й нікуди не надсилається."),
     (("гардероб", "одяг", "речі", "скін", "wardrobe"),
-     "Студія доступна у профілі, вкладка «Студія»: усі ваші речі за "
-     "рідкістю й колекціями. Приміряти річ можна одним дотиком."),
+     "У профілі виберіть «Примірка» → «Мої речі». Виберіть річ, "
+     "приміряйте її та збережіть образ. Нові речі шукайте у магазині."),
     (("монет", "coins", "зароб", "баланс", "гаманець"),
      "Монети заробляються активністю: місії, дописи, турніри образів. "
      "Баланс і історія — у «Гаманці» (/wallet). Монети не купуються "
@@ -5291,7 +5292,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             parent = "/search"
         elif section in {"messages", "chats", "calls"}:
             parent = "/messages"
-        elif section in {"avatar", "photo3d", "tryon", "looks", "settings", "wallet", "saved",
+        elif section in {"model", "avatar", "photo3d", "tryon", "looks", "settings", "wallet", "saved",
                          "collections", "missions", "referrals", "analytics", "season", "brand"}:
             parent = profile_url if user is not None else ""
         elif section in {"watch", "posts", "tags", "live", "studio", "drafts", "notifications"}:
@@ -6718,6 +6719,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             ".webp": "image/webp",
             ".svg": "image/svg+xml",
             ".glb": "model/gltf-binary",
+            ".wasm": "application/wasm",
             ".woff2": "font/woff2",
         }.get(target.suffix, "application/octet-stream")
         stat = target.stat()
@@ -9697,7 +9699,14 @@ class SocialHandler(BaseHTTPRequestHandler):
     def page_my_profile(self) -> None:
         with connect(self.db_path) as conn:
             user = self.current_user(conn)
-        self._redirect("/profile/" + quote(user["username"]) if user else "/login")
+        if not user:
+            return self._redirect("/login")
+        tab = self.query.get("tab", [""])[0]
+        fragment = {"studio": "#studio", "world": "#world-room"}.get(tab, "")
+        look = self.query.get("look", [""])[0]
+        if tab == "studio" and look in {str(n) for n in range(1,8)}:
+            fragment = "?look=" + look + fragment
+        self._redirect("/profile/" + quote(user["username"]) + fragment)
 
     def page_model(self) -> None:
         with connect(self.db_path) as conn:
@@ -9705,29 +9714,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             settings, revision = (model_studio.load(conn, viewer["id"]) if viewer
                                   else (model_studio.DEFAULT.copy(), 0))
             if viewer and not revision:
-                cfg = avatar_config_of(viewer)
-                settings.update(model=7 if cfg["body"] == "female" else 3,
-                                face=round((cfg["face_width"]-1)*60),
-                                jaw=round((cfg["jaw_width"]-1)*60),
-                                body=round((cfg["build"]-1)*100))
-                coat = conn.execute("SELECT value FROM world_choices "
-                                    "WHERE user_id=? AND item='coat'", (viewer["id"],)).fetchone()
-                if coat and coat[0] in range(len(model_studio.COATS)):
-                    settings["tone"] = coat[0] + 1
-                for i, (key, *_) in enumerate(model_studio.COATS, 1):
-                    if cfg["top"] == key:
-                        settings["tone"] = i
-                        break
-                for key in ("face", "jaw", "body"):
-                    settings[key] = min(10, max(-10, settings[key]))
+                settings = model_studio.initial(avatar_config_of(viewer))
         uk = self._language(viewer) == "uk"
-        title = "Моя модель" if uk else "My model"
+        title = "3D-студія" if uk else "3D Studio"
         back = "/profile/" + quote(viewer["username"]) if viewer else "/"
         content = f"""
         <section id="portrait-editor" data-settings="{esc(json.dumps(settings))}"
                  data-revision="{revision}" data-back="{esc(back)}">
           <h1>{title}</h1>
-          <noscript>Для перегляду 3D увімкніть JavaScript. <a href="/avatar">{"Студія" if uk else "Studio"}</a></noscript>
+          <noscript>Для перегляду 3D увімкніть JavaScript. <a href="/avatar">{"Примірка" if uk else "Fitting"}</a></noscript>
         </section>"""
         self._send_html(self._page(title, content, viewer, "portrait-page"),
                         extra_headers=[("Cache-Control", "private, no-store")])
@@ -9830,6 +9825,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         followers, following = profile["follower_count"], profile["following_count"]
         post_count = posts[0]["profile_total"] if posts else 0
         avatar_cfg = avatar_config_of(profile)
+        studio_data = ""
+        if is_own:
+            draft = portrait if portrait_revision else model_studio.initial(avatar_cfg)
+            studio_data = (f'data-studio="{esc(json.dumps(draft))}" '
+                           f'data-revision="{portrait_revision}"')
         avatar_config_json = esc(json.dumps(avatar_cfg))
         scene_label = dict(AVATAR_OPTIONS["scene"]).get(
             avatar_cfg.get("scene", "studio"), "Студія")
@@ -9863,7 +9863,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a class="chip" href="#world-wardrobe">{self._p('Гардероб')}</a>
           <a class="chip" href="#world-posts">{self._p('Дописи')}</a>
         </nav>
-        <section class="card profile-head" id="world-room"
+        <section class="card profile-head" id="world-room" {studio_data}
                  data-preview-model="{'3' if preview else ''}"
                  data-portrait="{esc(json.dumps(portrait)) if portrait["active"] else ''}"
                  data-cover-options="{' '.join(cover_ids) if is_own else ''}"
@@ -9880,7 +9880,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <template id="loft-tools">
             <div class="loft-actions">
               <a href="#world-room">{icon("globe")}{world_title}</a>
-              {f'<a href="/avatar">{icon("hanger")}{"Студія" if uk else "Studio"}</a>' if is_own else ''}
+              {f'<a href="/avatar">{icon("hanger")}{"Примірка" if uk else "Fitting"}</a>' if is_own else ''}
             </div>
             <div class="loft-top">
               <button type="button" data-share-profile aria-label="{"Поділитися" if uk else "Share"}">{icon("share")}</button>
@@ -10981,7 +10981,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <h2>{self._p('1. Створіть свій образ')}</h2>
           <canvas class="avatar-3d" width="300" height="350"
                   data-avatar-3d="{config_json}" data-avatar-hero="1" role="img" aria-label="Ваш 3D-аватар"></canvas>
-          <p><a class="btn btn-primary" href="/avatar">{self._p('Відкрити студію')}</a></p>
+          <p><a class="btn btn-primary" href="/avatar">{self._p('Приміряти образ')}</a></p>
           <p class="muted">Стартовий набір уже ваш. Рідкісніші речі
              відкриваються з ящиків за активність.</p>
         </section>
@@ -12027,7 +12027,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p class="muted">Нові речі відкриваються з нагородних ящиків, які
              заробляються активністю: дописами, коментарями, місіями.
              Жодного платного азарту — лише косметика.</p>
-          <p><a class="btn btn-primary" href="/avatar">{self._p('До студії')}</a></p>
+          <p><a class="btn btn-primary" href="/avatar">{self._p('Приміряти')}</a></p>
         </section>
         {''.join(sections)}
         <h2>{self._p('Колекції моди')}</h2>
@@ -12092,7 +12092,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<fieldset class="wardrobe-group"><legend>{self._p(AVATAR_LABELS[field])}</legend>'
                 f'<div class="wardrobe-options">{"".join(buttons)}</div></fieldset>')
         content = f"""
-        <h1 class="visually-hidden">{'Студія' if self._language(viewer) == 'uk' else 'Studio'}</h1>
+        <h1 class="visually-hidden">{'Примірка' if self._language(viewer) == 'uk' else 'Fitting'}</h1>
         <div class="wardrobe">
           <section class="card wardrobe-stage">
             <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
@@ -12105,7 +12105,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               {self._p('Зберегти аватар')}</button>
             <div class="wardrobe-tools">
             <a class="tool-btn" href="/looks" data-testid="looks-link">
-              {icon("sparkles")}<span>{self._p('Студія образів')}</span></a>
+              {icon("sparkles")}<span>{self._p('Мої образи')}</span></a>
             <a class="tool-btn" href="/tryon" data-testid="tryon-link">
               {icon("camera")}<span>{self._p('AR-примірка')}</span></a>
             <a class="tool-btn" href="/photo3d" data-testid="photo3d-link">
@@ -12139,7 +12139,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </fieldset>
           </section>
         </div>"""
-        self._send_html(self._page("Студія" if self._language(viewer) == "uk" else "Studio", content, viewer))
+        self._send_html(self._page("Примірка" if self._language(viewer) == "uk" else "Fitting", content, viewer))
 
 
     def page_photo3d(self) -> None:
@@ -12157,8 +12157,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             content = """
             <section class="card"><h1>Образ із фото</h1>
             <p>Створення образу з фото доступне лише повнолітнім.
-            Свій образ можна зібрати вручну в студії.</p>
-            <p><a class="btn btn-primary" href="/avatar">До студії</a></p>
+            Свій образ можна зібрати вручну.</p>
+            <p><a class="btn btn-primary" href="/avatar">До примірки</a></p>
             </section>"""
             return self._send_html(self._page("Образ із фото", content, viewer))
         config = avatar_config_of(viewer)
@@ -12868,7 +12868,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               {self._p('Зберегти образ')}</button>
           </form>
           <p class="muted">Спочатку зберіть образ у
-          <a href="/avatar">студії</a>, потім збережіть його тут.</p>
+          <a href="/avatar">примірці</a>, потім збережіть його тут.</p>
         </section>
         {look_of_day}
         <h2>{self._p('Мої образи')}</h2>
@@ -13340,8 +13340,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             content = """
             <section class="card"><h1>AR-примірка</h1>
             <p>Для безпеки камера в AR доступна лише повнолітнім.
-            Свій образ можна приміряти на 3D-аватарі в гардеробі.</p>
-            <p><a class="btn btn-primary" href="/avatar">До студії</a></p>
+            Свій образ можна приміряти на 3D-аватарі.</p>
+            <p><a class="btn btn-primary" href="/avatar">До примірки</a></p>
             </section>"""
             return self._send_html(self._page("AR-примірка", content, viewer))
         content = f"""
@@ -21789,8 +21789,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             has_next = len(ids) > per_page
             posts, comments = self._posts_by_ids(
                 conn, viewer["id"], ids[:per_page])
+            campaign = page == 1 and conn.execute(
+                "SELECT 1 FROM world_choices WHERE user_id=? AND item='bookmark' AND value=1",
+                (viewer["id"],)).fetchone()
         cards = "".join(self._post_card(p, comments[p["id"]], viewer)
                         for p in posts)
+        if campaign:
+            label = "Колекція Софії" if self._language(viewer) == "uk" else "Sofia’s collection"
+            cards = f'<a class="story-portal" href="/?world=sofia">{label} {icon("bookmark")}</a>' + cards
         if not cards:
             cards = ('<section class="card empty"><p>Поки нічого не збережено. '
                      'Натисніть закладку під дописом, щоб повернутися до нього пізніше.'

@@ -10,4 +10,7 @@ sed 's/group1-shard/movenet-v4-shard/g' "$tmp/model.json" > ../../static/movenet
 for i in 1 2; do
   base64 "$tmp/group1-shard${i}of2.bin" > "../../assets-b64/static/movenet-v4-shard${i}of2.bin.b64"
 done
+cp node_modules/@tensorflow/tfjs-backend-wasm/dist/tfjs-backend-wasm*.wasm ../../static/
+chmod 644 ../../static/tfjs-backend-wasm*.wasm
 node_modules/.bin/esbuild worker.js --bundle --minify --supported:template-literal=false --legal-comments=inline --outfile=../../static/pose-worker.js
+sed -i 's/[[:blank:]]*$//' ../../static/pose-worker.js

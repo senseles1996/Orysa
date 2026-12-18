@@ -76,7 +76,7 @@ def check_showroom(port):
         expect(preview).to_have_attribute("data-avatar-config", re.compile('"top":"shirt"'))
         dialog.locator(".sr-next").click()
         expect(preview).to_have_attribute("data-avatar-config", re.compile('"bottoms":"jeans"'))
-        expect(preview).to_have_attribute("data-avatar-config", re.compile('"top":"tshirt"'))
+        expect(preview).to_have_attribute("data-avatar-config", re.compile('"top":"orysa_loop"'))
         dialog.locator(".sr-prev").click()
         expect(preview).to_have_attribute("data-avatar-config", re.compile('"top":"shirt"'))
         action.click()

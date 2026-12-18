@@ -5,12 +5,12 @@
   const canvas = document.querySelector("#world-room [data-avatar-hero]");
   if (!closet || !canvas) return;
   const uk = document.documentElement.lang === "uk";
-  const title = uk ? "Студія" : "Studio";
+  const title = uk ? "Примірка" : "Fitting";
   const label = uk ? "Зберегти" : "Save";
   const editor = document.createElement("a");
   editor.href = "/avatar";
   editor.textContent = title;
-  editor.title = uk ? "Відкрити студію" : "Open studio";
+  editor.title = uk ? "Відкрити примірку" : "Open fitting";
   const status = document.createElement("span");
   status.setAttribute("role", "status");
   const save = document.createElement("button");

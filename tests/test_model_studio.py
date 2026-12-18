@@ -52,7 +52,43 @@ class ProfileModelTest(unittest.TestCase):
         self.assertIn('&quot;angle&quot;: -51',owner.request("GET",path)[2])
         self.assertEqual(owner.post_json("/model/save",{
             "revision":1,"settings":dict(config,active=0)})[0],200)
-        self.assertNotIn('&quot;angle&quot;: -51',owner.request("GET",path)[2])
+        html=owner.request("GET",path)[2]
+        self.assertIn('data-portrait=""',html)
+        self.assertIn('&quot;angle&quot;: -51',html.split('data-studio="',1)[1].split('"',1)[0])
+        with social_app.connect(self.db) as conn:
+            conn.execute("UPDATE users SET is_private=0 WHERE username='portrait_owner'")
+            conn.commit()
+        for client in (visitor,other):
+            html=client.request("GET",path)[2]
+            self.assertNotIn('data-studio="',html)
+            self.assertNotIn('&quot;angle&quot;: -51',html)
+
+    def test_motion_settings_and_visibility(self):
+        owner = self.account("motion_owner")
+        visitor = Client(self.port)
+        path = "/profile/motion_owner"
+        valid = [0,-100,20,100]*24
+        draft = dict(model_studio.DEFAULT,active=1,motion=5)
+        def post(settings,revision=0):
+            return owner.post_json("/model/save",{"settings":settings,"revision":revision})[0]
+        self.assertEqual(post(draft),400)
+        self.assertEqual(post(dict(draft,motion=3,gesture=valid)),400)
+        for clip in [valid[:-1], valid+[0], '0'*96, None, *([v]+valid[1:] for v in
+                     [101,-101,0.0,True,"0",None,[0]])]:
+            with self.subTest(clip=str(clip)[:12]):
+                self.assertEqual(post(dict(draft,gesture=clip)),400)
+        config = dict(draft,gesture=valid)
+        self.assertEqual(post(config),200)
+        self.assertEqual(post(config),409)
+        html=visitor.request("GET",path)[2]
+        self.assertIn('&quot;gesture&quot;: [0, -100, 20, 100',html)
+        self.assertNotIn('data-studio="',html)
+        with social_app.connect(self.db) as conn:
+            conn.execute("UPDATE users SET is_private=1 WHERE username='motion_owner'")
+            conn.commit()
+        self.assertNotIn('&quot;gesture&quot;',visitor.request("GET",path)[2])
+        self.assertEqual(post(dict(draft,motion=0),1),200)
+        self.assertNotIn('&quot;gesture&quot;',owner.request("GET",path)[2])
 
     def test_untrusted_input(self):
         user = self.account("portrait_input")
@@ -94,12 +130,12 @@ class ProfileModelTest(unittest.TestCase):
             self.assertNotIn(photo,html)
             self.assertIn(photo,author.request("GET",path)[2])
 
-    def test_first_model_tone_prefers_worn_then_bookmarked_coat(self):
+    def test_first_model_tone_uses_only_explicitly_worn_coat(self):
         owner = self.account("portrait_coat")
         def tone(value):
             self.assertIn(f'&quot;tone&quot;: {value}', owner.request("GET", "/model")[2])
         self.assertEqual(owner.post_json("/world/choice", {"item":"coat","value":2})[0], 200)
-        tone(3)
+        tone(0)
         self.assertEqual(owner.post_json("/avatar/save", {"avatar":{"top":"sofia_trench"}})[0], 200)
         tone(4)
         settings = dict(model_studio.DEFAULT, active=1, tone=5)

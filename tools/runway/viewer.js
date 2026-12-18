@@ -1,6 +1,7 @@
 // Bundle as ESM with Three.js and GLTFLoader, see README.md.
 import { AnimationMixer, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { gestureRig, bakeGesture } from './gesture.js';
 import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
 import { lights, material } from './material.js';
@@ -24,7 +25,7 @@ export function viewer(version, {preview=false} = {}) {
   const visible = ()=> shown && !document.hidden && !context?.isContextLost();
   function render(dt=0) {
     if (!active || disposed || context?.isContextLost()) return;
-    const {root, mesh, idle, stride, mixer, head} = active;
+    const {root, mesh, idle, stride, mixer, rig} = active;
     if (dt) {
       clock += dt;
       tilt += (desired-tilt)*(1-Math.exp(-6*dt));
@@ -33,15 +34,9 @@ export function viewer(version, {preview=false} = {}) {
     idle.setEffectiveWeight(1-walkWeight);
     stride.setEffectiveWeight(walkWeight);
     // Start every frame from the clip, including pointer redraws at dt = 0.
-    if (head) head.quaternion.copy(active.baseline);
+    rig.before();
     mixer.update(dt);
-    if (head) {
-      active.baseline.copy(head.quaternion);
-      const reaction = .008*Math.sin(clock*2.1)+.006*Math.sin(clock*3.21);
-      head.rotateY(tilt+reaction);
-      head.rotateX(.013*Math.sin(clock*1.71)+Math.abs(tilt)*.09);
-      head.rotateZ(tilt*-.14);
-    }
+    const gaze=rig.pose(dt,clock,tilt);
     const un = mesh.material.uniforms;
     const lighting = lights[preset];
     un.key.value.fromArray(lighting.key);
@@ -53,7 +48,7 @@ export function viewer(version, {preview=false} = {}) {
     un.blink.value = Math.max(lid(phase-2.17),lid(phase-6.08),lid(phase-6.43),lid(phase-10.18));
     // The eye acquires a new target just before the head follows.
     const focus = .48*Math.tanh(6*Math.sin(clock*.91)) + .19*Math.tanh(7*Math.sin(clock*2.3));
-    un.glance.value = focus + 5.3*desired - 2.6*tilt;
+    un.glance.value = Math.max(-1, Math.min(1, focus + 5.3*desired - 2.6*tilt + gaze));
     un.wind.value += dt*(1.45+walkWeight*3.4);
     if (cpu) {
       root.updateMatrixWorld(true);
@@ -109,8 +104,8 @@ export function viewer(version, {preview=false} = {}) {
           const mixer=new AnimationMixer(root);
           const clip=key=>mixer.clipAction(animations.find(c=>c.name===key+num)).play();
           const idle=clip('Idle'), stride=clip('Stride');
-          const head=root.getObjectByName('L'+num+'_Head');
-          looks.set(num,{root,mesh,mixer,idle,stride,head,baseline:head?.quaternion.clone()});
+          const rig=gestureRig(root,num);
+          looks.set(num,{root,mesh,mixer,idle,stride,rig});
         }
         return looks;
       }).catch(e=>{cache.delete(sheet);throw e;});
@@ -196,11 +191,14 @@ export function viewer(version, {preview=false} = {}) {
           colors[i*3+k]=Math.round(255*Math.max(0,Math.min(1,tint)));
         }
       }
-      return {number,positions:attrs.position.array.slice(),colors,
+      return {number,positions:attrs.position.array.slice(),colors,animation:bakeGesture(active,number),
               sheet:'/static/models/runway-'+Math.floor((number-1)/3)+'.glb?v='+version};
     },
     portrait(settings) {
       if (!active) return;
+      active.motion=settings.motion;
+      active.frames=settings.motion===5?settings.gesture:null;
+      active.rig.select(reduced.matches?0:settings.motion||0,settings.gesture);
       sculpt(active.mesh,settings);
       render();
     },

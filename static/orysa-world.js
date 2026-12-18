@@ -33,11 +33,11 @@
   };
   const svg = name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3:1.38}" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
   const sofia=t('Софія Коваль','Sofia Koval');
-  const feed=t('Стрічка','Feed'), room=t('Мій світ','My world'), wardrobe=t('Студія','Studio');
+  const feed=t('Стрічка','Feed'), room=t('Світ Софії','Sofia’s world'), wardrobe=t('Примірка','Fitting');
   const studio=t('3D-студія','3D Studio'), runway=t('Подіум','Runway');
   const coatParam=new URLSearchParams(location.search).get('coat');
   if (/^[0-3]$/.test(coatParam)) coat=Number(coatParam);
-  const wardrobeLabel=t('Примірка в студії','Studio fitting');
+  const wardrobeLabel=t('Примірка колекції','Collection fitting');
   const names=[t('Шкіряна косуха','Biker jacket'),t('Графітовий бомбер','Graphite bomber'),t('Лавандова куртка','Lilac jacket'),t('Молочний тренч','Ivory trench')];
   const action=(id,label,icon,css='')=>`<button type="button" class="${css}" data-do="${id}" title="${label}" aria-label="${label}">${svg(icon)}</button>`;
   const head=`<div class="ow-head"><button data-do="home"><img src="/static/orbit.svg" alt="">Orysa</button>${action('menu',t('Меню','Menu'),'more','ow-more')}</div>`;
@@ -45,7 +45,7 @@
     <button data-do="home" ${which===2?'':'aria-current="page"'}>${svg('home')}${feed}</button>
     <a href="/search">${svg('search')}${t('Пошук','Search')}</a>
     <a href="/messages">${svg('chat')}${t('Чати','Chats')}</a>
-    <a href="${user?.pathname||'/login'}" ${which===2?'aria-current="location"':''}>${svg('profile')}${t('Профіль','Profile')}</a></nav>`;
+    <a href="${user?.pathname||'/login'}" >${svg('profile')}${t('Профіль','Profile')}</a></nav>`;
   const pin=(id,label)=>`<button data-do="${id}" aria-label="${label}" title="${label}" class="ow-pin ow-${id}"><i></i></button>`;
   const pauseText=t('Зупинити рух','Pause motion'),playText=t('Увімкнути рух','Resume motion');
   const root=document.createElement('section');
@@ -91,7 +91,7 @@
       <div class="ow-flare"></div>
       ${head}
       <div class="ow-tray ow-glass">
-        <div><h2>${t('Студія','Studio')}</h2><a class="ow-open-piece">${t('У магазин','Shop')} ${svg('next')}</a><button data-do="save"></button></div>
+        <div><h2>${wardrobe}</h2><a class="ow-open-piece">${t('У магазин','Shop')} ${svg('next')}</a><button data-do="save"></button></div>
         <div class="ow-coats">${names.map((name,i)=>`<button title="${name}" aria-label="${name}" data-coat="${i}"><span></span></button>`).join('')}</div>
       </div>
       ${dock(2)}
@@ -104,8 +104,7 @@
       <h2>Orysa</h2>
       <button data-do="room">${room} ${svg('next')}</button>
       <button data-do="style">${wardrobeLabel} ${svg('next')}</button>
-      <a href="/model?look=7">${t("Моя модель","My model")} ${svg("next")}</a>
-      <a href="/avatar?studio=1">${studio} ${svg('arrow')}</a>
+      <a href="${user ? user.pathname+'#studio' : '/model?look=7'}">${studio} ${svg('arrow')}</a>
       <a href="/shop/runway">${runway} SS27 ${svg('arrow')}</a>
       <a href="/?feed=all">${t('Усі дописи','All posts')} ${svg('arrow')}</a>
       <a href="${user?'/settings':'/login'}">${user?t('Налаштування','Settings'):t('Увійти','Sign in')} ${svg('next')}</a>
@@ -303,6 +302,7 @@
     if (dlg.open) dlg.close();
     switch(action) {
       case 'home':
+        if (user) return location.assign('/');
         if (n===0 && btn.closest('.ow-dock')) return document.querySelector('header.topbar').scrollIntoView({behavior:paused?'instant':'smooth'});
         return show(0);
       case 'for-you': location.assign('/?feed=foryou');return;

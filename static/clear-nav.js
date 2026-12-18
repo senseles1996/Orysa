@@ -71,6 +71,7 @@
   const search = main.querySelector(":scope > .search-explore");
   const auth = main.querySelector(':scope > .auth-card:has(form[action^="/login"],form[action^="/register"])');
   if (!home && !search && !auth) return;
+  if (search && new URLSearchParams(location.search).get('q')?.trim()) return;
   const uk = document.documentElement.lang === "uk";
   const t = (ua,en) => uk ? ua : en;
   const section = document.createElement("section");
@@ -191,12 +192,6 @@
     main.classList.add("entry-screen");
     auth.after(section);
   } else if (search) {
-    const links = document.createElement("div");
-    links.className = "collection-links";
-    links.innerHTML = `<a href="/shop">${t("Каталог","Catalogue")}${arrow}</a>
-      <a href="/avatar?studio=1">${t("3D-студія","3D Studio")}${arrow}</a>
-      <a href="/model">${t("Моя модель","My model")}${arrow}</a>`;
-    section.append(links);
     search.after(section);
   } else {
     main.classList.add("runway-home");
@@ -206,38 +201,7 @@
     top.ariaLabel = t("Магазин","Shop");
     top.innerHTML = `<a href="/search">${t("Пошук","Search")}</a>
       <a href="/shop">${t("Каталог","Catalogue")}</a>
-      <a href="/avatar?studio=1">${t("3D-студія","3D Studio")}</a>`;
+      <a href="/model">${t("3D-студія","3D Studio")}</a>`;
     document.querySelector(".topbar .logo")?.after(top);
   }
-})();
-
-// Keep the personal feed as the destination of the Home tab after sign-in.
-(() => {
-  const main=document.querySelector('main.container');
-  if (!main || document.querySelector('meta[name="orysa-world"]')) return;
-  const uk=document.documentElement.lang==='uk';
-  const signed=!!document.querySelector('.bottom-nav a[href^="/profile/"]');
-  function portal(container,hash='') {
-    const a=document.createElement('a');
-    a.href='/?world=sofia'+hash;
-    a.className='story-portal';
-    a.textContent=hash ? (uk?'Примірка Софії':'Sofia’s fitting') : (uk?'Світ Софії':'Sofia’s world');
-    const arrow=document.createElement('span');
-    arrow.textContent='↗';
-    arrow.ariaHidden=true;
-    a.append(arrow);
-    container.before(a);
-  }
-  if (location.pathname==='/' && signed) {
-    const logo=document.querySelector('header.topbar a.logo');
-    if (logo) {
-      logo.href='/?world=sofia';
-      logo.title=uk?'Світ Софії':'Sofia’s world';
-    }
-  }
-  if (location.pathname==='/search') {
-    const preview=main.querySelector('.collection-preview');
-    if (preview) portal(preview);
-  }
-  if(location.pathname==='/saved' && signed) portal(main.querySelector('h1')||main.firstElementChild,'#style');
 })();

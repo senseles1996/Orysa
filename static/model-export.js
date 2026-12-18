@@ -1,6 +1,6 @@
 // Extract just one character from a local, versioned Orysa GLB sheet.
 // Use the original skeleton and animation channels, not the live deformed pose.
-export async function exportModel({sheet,number,positions,colors}) {
+export async function exportModel({sheet,number,positions,colors,animation}) {
   const response=await fetch(sheet);
   if(!response.ok) throw Error('Model unavailable');
   const bytes=await response.arrayBuffer();
@@ -77,6 +77,21 @@ export async function exportModel({sheet,number,positions,colors}) {
     for(const s of anim.samplers){s.input=copy(s.input);s.output=copy(s.output);}
   }
   if(animations.length!==2)throw Error('Missing animation');
+  if(animation) {
+    const {times,tracks,name}=animation;
+    const idle=animations.find(a=>a.name==='Idle'+number);
+    const count=times.length;
+    const input=accessors.push({bufferView:append(times),type:'SCALAR',componentType:5126,
+      count,min:[0],max:[times[count-1]]})-1;
+    const samplers=idle.samplers.slice();
+    for(const [joint,values] of Object.entries(tracks)) {
+      const channel=idle.channels.find(c=>c.target.path==='rotation'&&nodes[c.target.node].name===joint);
+      if(!channel||values.length!==count*4)throw Error('Invalid gesture track');
+      const output=accessors.push({bufferView:append(values),type:'VEC4',componentType:5126,count})-1;
+      samplers[channel.sampler]={input,output,interpolation:'LINEAR'};
+    }
+    animations.push({name,channels:idle.channels,samplers});
+  }
   const indexRef=copy(primitive.indices);
   const bindRef=copy(skin.inverseBindMatrices);
   image.bufferView=copyView(image.bufferView);

@@ -2,7 +2,7 @@
 .portrait-page {margin:0;padding:0!important;background:#17141c;color:#fff}
 body.portrait-page :is(.topbar,.bottom-nav,.footer) {display:none!important}
 body.portrait-page #main {max-width:none;width:100%;padding:0;margin:0;display:block;animation:none;transform:none;background:none;border:0}
-#portrait-editor,.pm-set,.pm-entry {--line:#ffffff30;--glass:#231d2cc7;--orchid:#e0bfff;--ease:cubic-bezier(.21,.85,.26,1)}
+#portrait-editor,.pm-set,.pm-switch {--line:#ffffff30;--glass:#231d2cc7;--orchid:#e0bfff;--ease:cubic-bezier(.21,.85,.26,1)}
 #portrait-editor {position:relative;isolation:isolate;display:grid;grid-template-rows:minmax(254px,1fr) auto;height:100dvh;min-height:550px;overflow:hidden;background:#17131e;color:#fff}
 #portrait-editor :is(a,button),.pm-set button {font:inherit;letter-spacing:normal;color:inherit;text-decoration:none;cursor:pointer;border:0;box-shadow:none;background:none;padding:0;display:inline-flex;justify-content:center;align-items:center;line-height:1.16;min-height:0;transition:background .22s,color .22s,transform .25s}
 #portrait-editor :is(button,a):active,.pm-set button:active {transform:scale(.95)}
@@ -98,9 +98,6 @@ body.portrait-page #main {max-width:none;width:100%;padding:0;margin:0;display:b
 /* Personal profile */
 body.loft-ready:not(.in-loft) #world-room .loft-hero {border-radius:0 0 27px 27px;background:#332239 url(/static/sofia-loft.webp) center / cover}
 .loft-ready #world-room .profile-stats {padding:14px var(--loft-pad) 12px}
-.loft-ready .pm-entry {display:flex;align-items:center;gap:12px;min-height:49px;margin:0 var(--loft-pad) 10px;color:#fff;background:linear-gradient(110deg,#443346dc,#2a1c37cc),url(/static/sofia-loft.webp) center 52%/cover;border:1px solid #dfb0fa45;border-radius:16px;font-size:.95rem;font-weight:540;padding:0 15px;text-decoration:none}
-.pm-entry img {width:35px;filter:drop-shadow(0 1px 6px #dab7ff8e)}
-.pm-entry b {margin-inline-start:auto;font-size:1.25rem;font-weight:400}
 .loft-ready #world-room .loft-owner .loft-actions {padding-inline-end:calc(var(--loft-pad) + 37% + 5px)}
 .loft-ready #world-room .profile-edit>summary {width:36%;font-size:.86rem;gap:6px;background:#ffffff13;border:1px solid #9385a14d;font-weight:540}
 .loft-ready #world-room .profile-edit>summary svg.icon {width:17px}
@@ -108,7 +105,7 @@ body.loft-ready:not(.in-loft) #world-room .loft-hero {border-radius:0 0 27px 27p
 .loft-ready #world-room .profile-edit small {display:block;text-align:right;color:var(--muted);font-size:.78rem}
 .loft-ready #world-room .loft-owner .loft-actions a {font-size:.85rem;white-space:nowrap}
 .loft-ready #world-room .loft-owner .loft-actions svg {display:none}
-.loft-ready #world-room.pm-active :is(.world-room,.loft-cover,.loft-closet),body.in-loft #world-room .pm-entry {display:none!important}
+.loft-ready #world-room.pm-active :is(.world-room,.loft-cover,.loft-closet) {display:none!important}
 .loft-ready #world-room.pm-active .pm-play {bottom:auto;top:71px;z-index:4}
 .loft-ready #world-room.pm-active .pm-plane {inset:10% 0 0}
 body.loft-ready.in-loft #world-room.pm-active .loft-hero {height:calc(100svh - 65px - env(safe-area-inset-bottom))}
@@ -120,7 +117,7 @@ body.loft-ready.in-loft #world-room.pm-active .pm-plane {inset:13% 0 9%}
   #portrait-editor .pm-choices button {font-size:.74rem}
 }
 
-.pm-entry b,.pm-source:after,.pm-garments:after {content:"";display:inline-block;width:8px;height:8px;border-top:1.6px solid currentColor;border-right:1.6px solid currentColor;transform:rotate(45deg);margin-right:6px}
+.pm-source:after,.pm-garments:after {content:"";display:inline-block;width:8px;height:8px;border-top:1.6px solid currentColor;border-right:1.6px solid currentColor;transform:rotate(45deg);margin-right:6px}
 #portrait-editor .pm-camera button {padding-inline:clamp(8px,2.4vw,16px)}
 #portrait-editor .pm-set[data-frame="2"] .pm-figure {transform:scale(3.55)}
 #portrait-editor .pm-options p {font-size:.74rem}
@@ -133,3 +130,59 @@ body.loft-ready.in-loft #world-room.pm-active .pm-plane {inset:13% 0 9%}
 .loft-ready #world-room.pm-preview .pm-play {bottom:auto;top:68px;z-index:5}
 .loft-ready #world-room.pm-preview .pm-plane {inset:9% 0 0}
 .pm-badge {position:absolute;top:72px;left:14px;border:1px solid #ffffff42;background:#21152466;backdrop-filter:blur(12px);color:#fff;font-size:.74rem;letter-spacing:.012em;padding:6px 10px;border-radius:18px}
+
+/* One profile switch, with a lazily mounted editor. */
+#portrait-editor[hidden],body.in-loft .pm-switch,
+body.loft-ready.pm-editing #main > :not(#portrait-editor),
+body.loft-ready.pm-editing :is(.topbar,.bottom-nav,.footer){display:none!important}
+body.loft-ready.pm-editing {padding:0!important;background:#17131e}
+body.loft-ready.pm-editing #main {max-width:none}
+.pm-switch {position:absolute;z-index:13;top:calc(9px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:0;padding:3px;background:#21172577;backdrop-filter:blur(24px) saturate(145%);border:1px solid #ffffff44;box-shadow:inset 0 1px 4px #fff1,0 3px 20px #1b101b1f;border-radius:25px}
+.pm-switch button {position:relative;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:22px;color:#fff;cursor:pointer;font:550 14px/1 system-ui;background:none;border:none;white-space:nowrap;box-shadow:none}
+.pm-switch [aria-selected=true] {background:linear-gradient(160deg,#fff4,#e9c3fe55);box-shadow:inset 0 1px 2px #fff5}
+.pm-switch [aria-selected=true]:after {content:"";position:absolute;inset:auto 21% 0;height:2px;border-radius:50%;box-shadow:0 0 8px 1px #ea99ff;background:#ffe4ff}
+.pm-switch button:focus-visible {outline:2px solid white}
+body.pm-own:not(.in-loft) .topbar .logo {font-size:0!important;width:44px;height:44px;padding:0;gap:0;min-width:44px}
+body.pm-own:not(.in-loft) .topbar .logo:before {width:38px;min-width:38px}
+body.pm-own:not(.in-loft) header.topbar.topbar {padding-inline:8px}
+body.pm-own .topbar .loft-panel button[data-share-profile] {display:flex;justify-content:flex-start;gap:12px;width:100%;padding:10px 13px;font-size:1rem}
+body.pm-own .topbar .loft-panel button[data-share-profile] svg {width:20px;height:20px;color:var(--loft-link)}
+body.pm-own:not(.in-loft) header.topbar.topbar .nav a {display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+body.pm-editing #portrait-editor .pm-view header h1 {display:none}
+body.pm-editing #portrait-editor .pm-view header {inset:calc(9px + env(safe-area-inset-top)) 12px auto}
+@media(max-width:480px) {
+  .pm-switch {left:calc(50% - 22px)}
+  .pm-switch button {padding-inline:clamp(8px,2.6vw,12px);font-size:clamp(12px,3.5vw,14px)}
+  .pm-editing .pm-switch {left:50%}
+  body.pm-own .loft-top > button:not([data-loft-back]),body.pm-own .loft-top summary {min-width:44px;width:44px}
+}
+@media(min-width:850px) {
+  body.pm-editing .pm-switch {left:min(31%,calc(50% - 200px))}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .pm-switch button {transition:background .3s,box-shadow .3s}
+  body.pm-editing .pm-panel,.pm-options {animation:pm-appear .24s ease-out}
+  @keyframes pm-appear {from {opacity:.45;translate:0 6px}}
+}
+
+body.pm-own:not(.in-loft) header.topbar a.logo:before {width:37px;height:24px;min-width:37px}
+body.pm-own .pm-switch button {min-height:34px}
+body.pm-own .pm-switch button:before {content:"";position:absolute;inset:-5px 0}
+body.pm-own.in-loft .loft-top [data-loft-back] {width:auto;padding-inline:12px;border-radius:24px;background:#21172577;border:1px solid #ffffff30;font-size:14px}
+body.loft-ready.pm-own:not(.in-loft) #world-room .pm-plane {top:max(60px,11%)}
+#portrait-editor .pm-moves .pm-choices {display:grid;max-width:100%;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+#portrait-editor .pm-moves .pm-choices button {grid-column:span 2}
+#portrait-editor .pm-moves .pm-choices:not(:has(:nth-child(6))) button:nth-child(n+4) {grid-column:span 3}
+#portrait-editor .pm-moves .pm-choices button {min-height:36px;border-radius:12px;background:#ffffff0c;border:1px solid #fff1}
+#portrait-editor .pm-moves button[aria-pressed=true] {background:#e5cefb26;color:white;border-color:#ebccffa1}
+.pm-capture {display:flex;gap:12px;align-items:center;margin-top:5px}
+#portrait-editor .pm-capture button {flex:none;min-height:40px;padding-inline:12px;font-size:.8rem;gap:5px;border-radius:24px;background:#d9adff1c;color:#eed3ff;border:1px solid #d9adff33}
+#portrait-editor .pm-capture output {padding:0;font-size:.74rem;line-height:1.3;letter-spacing:0;color:#d0c6da}
+#portrait-editor .pm-panel .pm-tabs button {font-size:clamp(.71rem,3.4vw,.89rem)}
+@media(max-height:730px) and (max-width:849px) {
+  #portrait-editor {min-height:540px;grid-template-rows:minmax(190px,1fr) auto}
+  #portrait-editor .pm-moves .pm-choices button {min-height:30px}
+  #portrait-editor .pm-capture output {font-size:.68rem}
+  #portrait-editor .pm-capture button {font-size:.73rem;padding-inline:9px}
+  .pm-capture {gap:7px;margin-top:3px}
+}

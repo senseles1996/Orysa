@@ -42,7 +42,7 @@
   const style = main.querySelector(".search-style");
   if (style) {
     const market = style.querySelector('a[href="/marketplace"]');
-    const shop = style.querySelector('a[href="/shop/runway"]');
+    const shop = style.querySelector('a[href="/shop"]');
     if (market) market.textContent = uk ? "Речі від авторів" : "Creator items";
     if (shop) shop.textContent = uk ? "Магазин Orysa" : "Orysa shop";
   }

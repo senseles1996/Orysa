@@ -174,7 +174,7 @@ function update() {
     section.querySelector('.choices').hidden = !show;
     toggle.classList.toggle('done',taken);
     toggle.textContent = taken?'✓':'';
-    const verb = inventory.has(p.id)?t('Студія','Studio'):cart.has(p.id)?t('Кошик','Bag'):t('Розмір','Size');
+    const verb = inventory.has(p.id)?t('Приміряти','Try on'):cart.has(p.id)?t('Кошик','Bag'):t('Розмір','Size');
     label(toggle,verb+' · '+p.title);
     if (!taken) toggle.setAttribute('aria-expanded', show);
     else toggle.removeAttribute('aria-expanded');
@@ -195,7 +195,7 @@ function update() {
   if (total) price.append(node('strong',null,coin(full?total-Math.floor(total/10):total)));
   $('.summary small').textContent = full ? t('Усі 3 речі зі знижкою 10%','Bundle all 3 and save 10%') :
     available.length ? t('Лише відсутні речі','Only missing pieces') : t('Усі речі в колекції','All pieces owned');
-  action($('#bundle'),!total?t('Приміряти в студії','Try on in studio'):
+  action($('#bundle'),!total?t('Приміряти образ','Try on look'):
     available.every(p=>cart.has(p.id))?t('Відкрити кошик','View bag'):
     full?t('Додати весь образ','Add full look to bag'):t('Доповнити образ','Complete the look'));
   $('#bag span').textContent = cart.size;
@@ -266,7 +266,7 @@ function openBag() {
     action(checkout,t('До місій','Earn coins'));
     checkout.onclick = () => location.assign('/missions');
   } else {
-    status.textContent = t('OC — монети Orysa. Колір можна змінити в студії. Розмір лише для примірки.','OC are Orysa coins. Colours are editable in your studio. Sizes are for preview only.');
+    status.textContent = t('OC — монети Orysa. Колір можна змінити під час примірки. Розмір лише для примірки.','OC are Orysa coins. Change colours during fitting. Sizes are for preview only.');
     action(checkout,t('Купити за ','Buy for ')+coin(due));
     checkout.onclick = purchase;
   }
@@ -287,8 +287,8 @@ async function purchase() {
     remember();
     products();
     openBag();
-    $('dialog p').textContent = t('Покупку завершено. Речі вже у вашій студії.','Purchased. Your pieces are in your studio.');
-    action(checkout,t('До студії','Open studio'));
+    $('dialog p').textContent = t('Покупку завершено. Відкрийте «Мої речі» у примірці.','Purchased. Find your pieces in My items under Fitting.');
+    action(checkout,t('До примірки','Try on'));
     checkout.onclick = goStudio;
   } catch {
     $('dialog p').textContent = t('Не вдалося підтвердити покупку. Повторіть спробу.','Could not confirm purchase. Try again.');
@@ -640,7 +640,7 @@ async function openStudio() {
   async function changeModel(next) {
     const request = ++revision;
     leo = next;
-    $('.studio-me').href='/model?look='+(leo?3:1);
+    $('.studio-me').href=uid?'/me?tab=studio&look='+(leo?3:1):'/model?look='+(leo?3:1);
     pause();
     slider.disabled = spin.disabled = true;
     options.forEach((btn,i)=>btn.setAttribute('aria-pressed',Boolean(i)===leo));

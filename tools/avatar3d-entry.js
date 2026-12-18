@@ -2,6 +2,7 @@
 // Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
 // наживо через setConfig; моделі кешуються, кадр не блокується.
 import { eyeLandmarks, fitHeadwear, makeHeadwear } from './headwear.js';
+import { rigPuppy } from './companion.js';
 import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
 import { fitStudioJacket } from './studio-jacket.js';
@@ -1413,6 +1414,8 @@ export async function mountItem3D(canvas, opts = {}) {
   scene.add(glow);
   let yaw = opts.yaw ?? 0.5, targetYaw = yaw, dragging = false;
   const lifecycle = new AbortController();
+  const puppy=!renderer.cpu && opts.src?.split('?')[0]==='/static/models/item-puppy.glb'
+    ? rigPuppy(model,canvas,lifecycle.signal,!reduced) : null;
   const initialYaw = yaw;
   let manual = false;
   const controls = createItemControls(direction => {
@@ -1460,12 +1463,13 @@ export async function mountItem3D(canvas, opts = {}) {
     if (renderer.cpu && !renderer.dirty && yaw === targetYaw && renderer.drawn) return;
     renderer.drawn = true;
     const idle = !renderer.cpu && !reduced && !manual && !dragging;
-    if (idle) targetYaw += 0.21 * dt;
+    if (puppy) puppy(dt);
+    else if (idle) targetYaw += 0.21 * dt;
     yaw = renderer.cpu || reduced || Math.abs(targetYaw - yaw) < 0.001
       ? targetYaw : THREE.MathUtils.damp(yaw, targetYaw, dragging ? 35 : 19, dt);
     holder.rotation.y = yaw;
-    holder.position.y = !idle ? 0 : Math.sin(t * 1.6) * fit * 0.02;
-    holder.rotation.z = !idle ? 0 : Math.sin(t * 0.9) * 0.015;
+    holder.position.y = !idle || puppy ? 0 : Math.sin(t * 1.6) * fit * 0.02;
+    holder.rotation.z = !idle || puppy ? 0 : Math.sin(t * 0.9) * 0.015;
     const pulse = !idle ? 0.2 : 0.18 + Math.sin(t * 2.2) * 0.07;
     glow.material.opacity = pulse;
     const s = 1 + (!idle ? 0 : Math.sin(t * 2.2) * 0.05);

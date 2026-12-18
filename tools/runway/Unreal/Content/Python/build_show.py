@@ -43,7 +43,9 @@ def import_actor(name):
     walk = next((a for a in clips if "stride" in a.get_name().lower()), None)
     if PERSONAL and (walk is None or walk == idle):
         raise RuntimeError("The Orysa model needs both Idle and Stride tracks")
-    return mesh, idle, walk
+    portrait = next((a for a in clips if any(key in a.get_name().lower()
+                     for key in ("gesture", "nod", "glance"))), idle)
+    return mesh, idle, walk, portrait
 
 
 def stage():
@@ -99,7 +101,7 @@ def build():
     seq.set_playback_end(END)
     stage()
     for name, y in CAST:
-        mesh, idle, walk = import_actor(name)
+        mesh, idle, walk, portrait = import_actor(name)
         actor = spawn(ue.SkeletalMeshActor, name, (0,y,0))
         comp = actor.get_component_by_class(ue.SkeletalMeshComponent)
         comp.set_skeletal_mesh_asset(mesh)
@@ -110,7 +112,7 @@ def build():
         actor.set_actor_scale3d(V(factor, factor, factor))
         actor.set_actor_location(V(0, y, (extent.z-origin.z)*factor), False, False)
         track = seq.add_possessable(actor).add_track(ue.MovieSceneSkeletalAnimationTrack)
-        for first, last, clip in [(0,96,idle), (96,192,walk or idle), (192,END,idle)]:
+        for first, last, clip in [(0,96,idle), (96,192,walk or idle), (192,END,portrait)]:
             section = track.add_section()
             params = ue.MovieSceneSkeletalAnimationParams()
             params.set_editor_property("animation", clip)

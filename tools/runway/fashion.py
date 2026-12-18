@@ -43,7 +43,7 @@ def fashion(index):
     interp = np.interp
     def loft(rows, shape, n):
         # Side seams share vertices with separate front and back texture coordinates.
-        previous = None
+        previous = last_part = None
         for y in rows:
             left,right,bl,br,front,rear,z,part = shape(y)
             ring, coords = [], []
@@ -84,6 +84,19 @@ def fashion(index):
                 ring.append(len(verts))
                 verts.append((x/length,-(z+d)/length,1-(y-top)/length))
             if previous:
+                if last_part == 'face' and part != 'face':
+                    # Switch UV islands at one shared ring. No end caps through
+                    # the neck, no triangle interpolating across the atlas.
+                    old = []
+                    for j in range(2*n+1):
+                        f = .5*(1-cos(j*pi/n))
+                        aa,bb = (cx, False) if j<=n else (bx, True)
+                        left,right = limits(neck,bb)
+                        r = 46 if male else 40
+                        lo,hi = max(left,aa-r),min(right,aa+r)
+                        u = f+(1-2*f)**3*4/max(1,hi-lo)
+                        tx = lo+u*(hi-lo) if j<=n else hi-u*(hi-lo)
+                        old.append((tx/1024,1-(neck+.5)/portrait.H))
                 for j in range(2*n):
                     k=(j+1)%(2*n)
                     faces.append((previous[j],ring[j],ring[k],previous[k]))
@@ -92,6 +105,7 @@ def fashion(index):
                 faces.append(ring)
                 uv.extend([coords[n//2]]*len(ring))
             previous,old=ring,coords
+            last_part = part
         faces.append(ring[::-1])
         uv.extend([coords[n//2]]*len(ring))
 
@@ -125,8 +139,6 @@ def fashion(index):
         neck=229
     else:
         portrait.bake(rgba.reshape(1536,1024,4)[::-1],top,neck,male,tex)
-    if not sofia:
-        loft(list(range(top,neck+1,2))+[neck+2],head,40)
     def bodice(y):
         a,b=limits(y,False)
         c,d=limits(y,True)
@@ -157,7 +169,17 @@ def fashion(index):
             return (*(u+(v-u)*t for u,v in zip(a[:7],b[:7])), 'body')
         loft(list(range(top,245,2))+list(range(245,fork,4))+[fork],joined,40)
     else:
-        loft(list(range(neck, fork,4))+[fork],bodice,24)
+        def neckline(y):
+            if y <= neck:
+                return head(y)
+            b = bodice(y)
+            if y >= neck+26:
+                return b
+            a = head(y)
+            t = (y-neck)/26
+            t = t*t*(3-2*t)
+            return (*(u+(v-u)*t for u,v in zip(a[:7],b[:7])), 'body')
+        loft(list(range(top,neck,2))+list(range(neck, fork,4))+[fork],neckline,40)
     for side in (-1,1):
         def sleeve(y):
             a,b=limits(y,False)
