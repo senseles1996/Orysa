@@ -423,9 +423,9 @@
     return pc;
   }
   // A stalled read must not block subsequent signalling or remote hangups.
-  function readCall(url, handle, request) {
+  function readCall(url, handle, request, timeoutMs = 8000) {
     request = request || new AbortController();
-    var timer = setTimeout(function () { request.abort(); }, 8000);
+    var timer = setTimeout(function () { request.abort(); }, timeoutMs);
     return fetch(url, {headers: {"Accept": "application/json"}, cache:"no-store", signal:request.signal})
       .then(handle).finally(function () { clearTimeout(timer); });
   }
@@ -789,9 +789,11 @@
       return;
     }
     say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
-    readIncoming();
+    // A foreground read blocks both buttons. Give a stalled response one
+    // early retry, then keep the normal deadline even on a slow network.
+    readIncoming(true);
   }
-  function readIncoming() {
+  function readIncoming(foreground = false) {
     if (!ringing || busy || document.hidden || ringRequest) return;
     ringTimer = null;
     var request = ringRequest = new AbortController();
@@ -799,7 +801,7 @@
       if ([401, 403, 404].includes(response.status)) return {status:"ended"};
       if (!response.ok) throw new Error(T.error);
       return response.json();
-    }, request).then(function (data) {
+    }, request, foreground ? 3500 : undefined).then(function (data) {
       if (request !== ringRequest) return;
       mode = data.mode;
       if (data.id !== callId || data.caller !== target ||
@@ -830,7 +832,9 @@
       ringRequest = null;
       // A successful read is authoritative even if navigator.onLine is stale.
       if (ringing && !busy && !document.hidden) {
-        ringTimer = setTimeout(readIncoming, navigator.onLine ? 1500 : 2500);
+        // pauseIncoming invalidates ringRequest, so only a timeout reaches here.
+        if (foreground && request.signal.aborted && navigator.onLine) readIncoming();
+        else ringTimer = setTimeout(readIncoming, navigator.onLine ? 1500 : 2500);
       }
     });
   }
