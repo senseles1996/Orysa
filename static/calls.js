@@ -133,6 +133,8 @@
     var next = event.type === "orysa:reachable" || navigator.onLine;
     if (next === reachable) return;
     reachable = next;
+    // Reconnecting before the accept response must not revive capture.
+    if (!reachable && accepting) acceptInterrupted = true;
     // Invalidate pending creation too. A late ID can still be used to
     // close that invitation, but must never start capture after reconnect.
     if (!reachable && busy && !ringing && !stream) {
@@ -768,7 +770,7 @@
   // or device may answer while this screen is open.
   var incoming = new URLSearchParams(location.search).get("incoming");
   var ringing = false, accepting = false, ringRequest = null, ringTimer = null;
-  var uncertainAction = null;
+  var uncertainAction = null, acceptInterrupted = false;
   function pauseIncoming() {
     clearTimeout(ringTimer);
     ringTimer = null;
@@ -860,6 +862,7 @@
     if (!ringing || busy || accept.disabled) return;
     pauseIncoming();
     accepting = action === "accept";
+    acceptInterrupted = false;
     setBusy(true);
     accept.disabled = decline.disabled = true;
     var mine = ++generation;
@@ -875,6 +878,9 @@
         if (action === "decline") return finishIncoming(T.declinedDone);
         if (!data.ok || data.id !== callId || data.status !== "accepted") throw new Error(T.error);
         clearIncoming();
+        // Only the confirmed acceptance belongs to this tab. An ambiguous
+        // result still follows the read-only status check below.
+        if (acceptInterrupted) return cancelOfflineCapture();
         return begin(false, data.turn);
       })
       .catch(function () {

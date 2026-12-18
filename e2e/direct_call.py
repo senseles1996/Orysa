@@ -320,6 +320,43 @@ def check(port):
         assert page.evaluate("streams.length === 0")
         page.goto(path + "?incoming=12&mode=audio")
         expect(page.locator("#call-status")).to_contain_text("Відео")
+        # A successful accept may arrive after a full offline/online cycle.
+        # End only this confirmed call without requesting camera or microphone.
+        page.evaluate("""() => {
+          const real = window.fetch;
+          window.actions = [];
+          window.asks = 0;
+          navigator.mediaDevices.getUserMedia = () => {
+            window.asks++;
+            return Promise.reject(new DOMException('denied', 'NotAllowedError'));
+          };
+          window.fetch = (url, opts) => {
+            if (url === '/calls/12/accept') {
+              actions.push(url);
+              return new Promise(resolve => window.releaseAccept = () =>
+                resolve(Response.json({ok:true, id:12, status:'accepted'})));
+            }
+            if (url === '/calls/12/end') {
+              actions.push(url);
+              return Promise.resolve(Response.json({ok:true}));
+            }
+            return real(url, opts);
+          };
+        }""")
+        accept.click()
+        page.wait_for_function("!!window.releaseAccept")
+        page.context.set_offline(True)
+        page.wait_for_function("!navigator.onLine")
+        page.context.set_offline(False)
+        page.wait_for_function("navigator.onLine")
+        assert page.evaluate("actions.length === 1 && !asks")
+        page.evaluate("releaseAccept()")
+        page.wait_for_function("actions.length === 2")
+        assert page.evaluate("!asks && actions.join() === '/calls/12/accept,/calls/12/end'")
+        expect(page.locator("#call-status")).to_contain_text("скасовано")
+        expect(video).to_be_enabled()
+        page.goto(path + "?incoming=12&mode=audio")
+        expect(page.locator("#call-status")).to_contain_text("Відео")
         page.evaluate("""() => {
           const d = navigator.mediaDevices;
           window.asks = 0;
