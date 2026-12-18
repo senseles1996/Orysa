@@ -62,17 +62,20 @@ def check(port):
         confirm.locator(".btn-secondary").click()
         assert len(sent) == 3
 
+        def delay_confirmation():
+            page.evaluate("""path => {
+              const fetchNow = window.fetch;
+              window.fetch = async (url, options) => {
+                const response = await fetchNow(url, options);
+                if (url === path && options?.method === "POST") {
+                  await new Promise(done => { window.deliver = done; });
+                }
+                return response;
+              };
+            }""", "/messages/maks_demo")
+
         # Let the server commit, but withhold the response until the next edit.
-        page.evaluate("""path => {
-          const fetchNow = window.fetch;
-          window.fetch = async (url, options) => {
-            const response = await fetchNow(url, options);
-            if (url === path && options?.method === "POST") {
-              await new Promise(done => { window.deliver = done; });
-            }
-            return response;
-          };
-        }""", "/messages/maks_demo")
+        delay_confirmation()
         field.fill("Так")
         initial = send.bounding_box()
         send.click()
@@ -131,6 +134,36 @@ def check(port):
         page.reload()
         expect(status).to_be_empty()
         expect(field).to_have_value("Нова чернетка")
+
+        # Compose a second quoted reply while the first is still sending.
+        def quote_message(text):
+            row = page.locator(".bubble-row").filter(has=page.locator(".bubble > p", has_text=text))
+            row.locator("summary").click()
+            row.locator("a[href^='?reply=']").click()
+
+        preview = page.locator(".chat-reply")
+        quote_message("Так")
+        field.fill("Перша відповідь")
+        delay_confirmation()
+        send.click()
+        page.wait_for_function("() => !!window.deliver")
+        field.fill("Друга відповідь")
+        quote_message("Вже вдома")
+        expect(preview).to_contain_text("Вже вдома")
+        field.press("Enter")
+        expect(send).to_be_disabled()
+        page.evaluate("window.deliver()")
+        expect(send).to_be_enabled()
+        expect(preview).to_contain_text("Вже вдома")
+        expect(field).to_have_value("Друга відповідь")
+        page.locator(".chat-call").click()
+        page.wait_for_url(base + "/calls/maks_demo")
+        page.goto(path)
+        expect(field).to_have_value("Друга відповідь")
+        expect(preview).to_contain_text("Вже вдома")
+        expect(page.locator(".mine .bubble-quote")).to_have_text("Так")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert len(sent) == 6
         assert not errors, errors
         browser.close()
 

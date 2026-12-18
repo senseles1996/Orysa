@@ -7656,7 +7656,7 @@ function setupChatSendButton(send) {
   // Keep one flag with the existing per-account draft. A reload while the
   // POST is in flight must not turn it into a fresh, safe-to-send draft.
   const uncertainKey = draftKey + "unconfirmed";
-  let uncertain = "", confirming = false, draftRevision = 0;
+  let uncertain = "", confirming = false, draftRevision = 0, replyRevision = 0;
   function matchesUnconfirmed() {
     return !!uncertain && input.value.trim() === uncertain;
   }
@@ -7812,6 +7812,7 @@ function setupChatSendButton(send) {
     if (original) linkQuote(block, original, block.textContent);
   }
   function selectReply(id, focus = true) {
+    replyRevision++;
     reply.value = id;
     // Viewing a search or older page alone must not discard the live draft.
     if (focus || live || id) saveReply();
@@ -7848,7 +7849,7 @@ function setupChatSendButton(send) {
     const link = e.target.closest('a[href^="?reply="]');
     if (!link || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    if (!send.disabled) answerRow(link.closest(".bubble-row"));
+    answerRow(link.closest(".bubble-row"));
   });
 
   // Keep vertical scrolling, pinch zoom and the browser's back edge available.
@@ -7861,7 +7862,7 @@ function setupChatSendButton(send) {
   }
   box.addEventListener("pointerdown", e => {
     resetDrag();
-    if (e.pointerType !== "touch" || !e.isPrimary || e.clientX < 40 || send.disabled ||
+    if (e.pointerType !== "touch" || !e.isPrimary || e.clientX < 40 ||
         e.target.closest("a,button,input,select,audio,details,form")) return;
     const bubble = e.target.closest(".bubble");
     if (bubble) drag = {bubble, id:e.pointerId, x:e.clientX, y:e.clientY};
@@ -7884,7 +7885,7 @@ function setupChatSendButton(send) {
     const row = drag.bubble.closest(".bubble-row");
     const activate = e.clientX - drag.x >= 68 && Math.abs(e.clientY - drag.y) < 45;
     resetDrag();
-    if (activate && !send.disabled) answerRow(row);
+    if (activate) answerRow(row);
   });
   function addQuote(row, id, replyId, batch) {
     const target = sentQuotes.get(id) ?? replyId;
@@ -8200,7 +8201,7 @@ function setupChatSendButton(send) {
       } finally { confirming = false; }
       if (!form.isConnected || input.value !== body || reply?.value !== quoted || !reachable) return;
     }
-    const revision = draftRevision;
+    const revision = draftRevision, sentReplyRevision = replyRevision;
     saveDraft();
     markUncertain(body);
     delete status.dataset.refused;
@@ -8229,7 +8230,8 @@ function setupChatSendButton(send) {
           const existing = document.getElementById("msg-" + result.id);
           if (existing) addQuote(existing, result.id);
         }
-        selectReply("", false);
+        // A new draft may quote even the same message while we wait.
+        if (replyRevision === sentReplyRevision) selectReply("", false);
       }
       if (!live) {
         location.assign(path);
