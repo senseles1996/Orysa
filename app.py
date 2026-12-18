@@ -44,6 +44,7 @@ import i18n
 import providers
 import pricing
 import reco
+import runway
 import webauthn
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -78,7 +79,7 @@ def static_version() -> str:
     for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", *_TAB_FILES):
+                 "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -4122,6 +4123,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/registry": self.page_registry,
             "/push/vapid-public-key": self.api_vapid_public_key,
             "/shop": self.page_shop,
+            "/shop/runway": self.page_runway,
             "/live": self.page_live_list,
             "/live/signal": self.api_live_signal_poll,
             "/calls/incoming": self.api_calls_incoming,
@@ -4441,6 +4443,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_live_token(int(m.group(1)))
             if path == "/live/signal":
                 return self.action_live_signal_send()
+            if path == "/shop/checkout":
+                return self.action_runway_checkout()
             if path == "/shop/buy":
                 return self.action_buy_item()
             if path == "/gifts":
@@ -8199,7 +8203,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a href="/people">{self._p('Люди')}</a>
           <a href="/trending">{self._p('Тренди')}</a>
           <a href="/groups">{self._p('Спільноти')}</a>
-          <a href="/shop">{self._p('Магазин')}</a>
+          <a href="/shop/runway">{self._p('Магазин')}</a>
         </nav></noscript>
         {tabs_html}
         {''.join(sections)}"""
@@ -11916,6 +11920,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._redirect("/login")
             owned = owned_items(conn, viewer["id"])
         config = avatar_config_of(viewer)
+        # Preview a purchased look without modifying the saved avatar.
+        selection = self.query.get("runway", [""])[0]
+        if selection in {str(i+1) for i in range(len(runway.SETS))}:
+            index = int(selection)-1
+            if owned.issuperset(runway.SETS[index]):
+                config.update(runway.outfit(index))
         groups = []
         for field, options in AVATAR_OPTIONS.items():
             buttons = []
@@ -17198,7 +17208,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return None
         path = urlparse(self.path).path
         economy = (
-            path in ("/shop/buy", "/gifts", "/gift-link", "/season/pass",
+            path.rstrip("/") in ("/shop/buy", "/shop/checkout", "/gifts", "/gift-link", "/season/pass",
                      "/phygital/redeem", "/settings/business",
                      "/crates/open", "/season/claim")
             or re.fullmatch(r"/missions/[^/]+/claim", path)
@@ -18304,6 +18314,62 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect("/")
 
+    def page_runway(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            owned = owned_items(conn, viewer["id"]) if viewer else set()
+            balance = coin_balance(conn, viewer["id"]) if viewer else 0
+        body = runway.page(viewer, owned, balance, self._runway_prices(),
+                           self._language(viewer), static_version(), APP_NAME)
+        self._send_html(body, extra_headers=[("Cache-Control", "private, no-store")])
+
+    @staticmethod
+    def _runway_prices():
+        return {v: SHOP_PRICES[ITEM_RARITY[f][v]] for f, v in runway.PIECES}
+
+    def action_runway_checkout(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        uid = user["id"]
+        try:
+            try:
+                items, total = runway.price_cart(data.get("items"), self._runway_prices())
+            except ValueError:
+                return self._error("Некоректний кошик.", HTTPStatus.BAD_REQUEST)
+            if data.get("total") != total:
+                return self._error("Ціна змінилася. Оновіть сторінку.", HTTPStatus.CONFLICT)
+            replay = False
+            try:
+                with immediate(conn):
+                    self._idem_claim(conn, uid, data)
+                    if owned_items(conn, uid) & items:
+                        raise _RaceLost
+                    debit = conn.execute(
+                        "UPDATE wallets SET balance = balance - ?"
+                        " WHERE user_id = ? AND balance >= ?", (total, uid, total))
+                    if debit.rowcount != 1:
+                        raise _RaceLost
+                    stamp = now_iso()
+                    for field, value in items:
+                        conn.execute(
+                            "INSERT INTO inventory (user_id, field, value, source,"
+                            " acquired_at) VALUES (?, ?, ?, 'shop', ?)",
+                            (uid, field, value, stamp))
+                    conn.execute(
+                        "INSERT INTO coin_transactions (user_id, amount, reason,"
+                        " created_at) VALUES (?, ?, 'shop', ?)", (uid, -total, stamp))
+            except _IdemReplay:
+                replay = True
+            except (_RaceLost, sqlite3.IntegrityError):
+                return self._error("Не вистачає монет або річ уже куплено.",
+                                   HTTPStatus.CONFLICT)
+            self._send_json({"ok": True, "replay": replay, "balance": coin_balance(conn, uid),
+                             "owned": [v for f, v in owned_items(conn, uid) & runway.PIECES]})
+        finally:
+            conn.close()
+
     def page_shop(self) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -18371,6 +18437,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <div class="screen-head">
           <h1>{self._p('Магазин')}</h1>
+          <a class="runway-link" href="/shop/runway">SS27 · 3D Runway</a>
           <span class="balance-pill">{icon("coin")} {balance}</span>
         </div>
         <p class="muted screen-sub">{self._p('Речі для вашого образу. Монети — лише за активність, жодного pay-to-win.')}
@@ -19677,7 +19744,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._send_html(self._page("Дзвінок", content, viewer))
         content = f"""
         <h1>{icon('phone')} {esc(target["display_name"])}</h1>
-        <section class="card call-card" data-call-target="{esc(target["username"])}">
+        <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}">
           <div class="call-stage">
             <video id="call-remote" autoplay playsinline
                    aria-label="{self._p('Відео співрозмовника')}"></video>
@@ -19702,7 +19769,8 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p class="muted">Аватар-режим: голос + ваш 3D-образ замість
           камери. Групові дзвінки спільнот — наступний етап.</p>
         </section>
-        <script src="/static/calls.js" defer></script>"""
+        <script src="/static/call-runway.js?v={static_version()}" defer></script>
+        <script src="/static/calls.js?v={static_version()}" defer></script>"""
         self._send_html(self._page("Дзвінок", content, viewer))
 
     # -- групові дзвінки спільнот ---------------------------------------

@@ -4557,7 +4557,7 @@ document.querySelectorAll("[data-search-suggest]").forEach((input) => {
       explore.append(link);
     }
     for (const [path, label] of [["/marketplace", uk ? "Маркет" : "Marketplace"],
-                                 ["/shop", uk ? "Магазин" : "Shop"]]) {
+                                 ["/shop/runway", uk ? "Магазин" : "Shop"]]) {
       const link = document.createElement("a");
       link.href = path;
       link.textContent = label;
@@ -9248,4 +9248,18 @@ if (document.querySelector(".live-room")) {
   document.body.append(sheet);
   header.classList.add("live-directory-head");
   header.append(open);
+})();
+
+// Preserve a guest's shopping trip through login and signup, without an open redirect.
+(() => {
+  if (typeof location === "undefined" || location.hash !== "#runway") return;
+  if (location.pathname === "/" && document.querySelector('meta[name="csrf-token"]')?.content) {
+    location.replace("/shop/runway#bag");
+  } else if (["/login", "/register"].includes(location.pathname)) {
+    const form = document.querySelector(".auth-card form");
+    if (form) form.action = location.pathname + "#runway";
+    for (const link of document.querySelectorAll('.auth-card a[href="/login"], .auth-card a[href="/register"]')) {
+      link.hash = "runway";
+    }
+  }
 })();

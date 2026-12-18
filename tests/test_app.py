@@ -1673,6 +1673,40 @@ class SocialNetworkTest(unittest.TestCase):
         _, _, body = other.request("GET", "/")
         self.assertNotIn('href="/stories/story_user"', body)
 
+    def test_runway_checkout(self):
+        guest = Client(self.port)
+        self.assertEqual(guest.request("GET", "/shop/runway")[0], 200)
+        user, _ = self.register("ss27_buyer", "Buyer")
+        path = "/shop/checkout"
+        order = {"items": ["sweater", "cargo", "shoes"], "total": 270, "idem": "same"}
+        self.assertNotEqual(guest.post_json(path, order)[0], 200)
+        self.assertEqual(user.request("POST", path, json_body=order)[0], 403)
+        self.assertEqual(user.post_json(path, order)[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            uid = conn.execute("SELECT id FROM users WHERE username='ss27_buyer'").fetchone()[0]
+            conn.execute("INSERT OR REPLACE INTO wallets(user_id,balance) VALUES (?,1000)", (uid,))
+            conn.commit()
+        for items in ([], ["cargo", "cargo"], ["tshirt"], ["glasses"], [None], "cargo"):
+            self.assertEqual(user.post_json(path, dict(order, items=items))[0], 400)
+        self.assertEqual(user.post_json(path, dict(order, total=1))[0], 409)
+        self.assertEqual(user.post_json(path, dict(order, items=["hoodie"], total=90))[0], 409)
+        for replay in (False, True):
+            status, _, body = user.post_json(path, order)
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertEqual(result["balance"], 730)
+            self.assertEqual(result["replay"], replay)
+            self.assertCountEqual(result["owned"], order["items"])
+        mixed = {"items": ["cargo", "hoodie", "boots"], "total": 450}
+        self.assertEqual(user.post_json(path, mixed)[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertNotIn(("top", "hoodie"), social_app.owned_items(conn, uid))
+            self.assertEqual(social_app.coin_balance(conn, uid), 730)
+        self.assertIn('data-avatar-value="sweater" aria-pressed="true"',
+                      user.request("GET", "/avatar?runway=1")[2])
+        self.assertNotIn('data-avatar-value="sweater" aria-pressed="true"',
+                         user.request("GET", "/avatar")[2])
+
     def test_shop_earned_currency(self):
         user, _ = self.register("shop_user", "Покупець")
         other, _ = self.register("shop_other", "Інший")

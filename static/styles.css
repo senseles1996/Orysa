@@ -7744,3 +7744,16 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .invite-friend, .friend-actions { margin-block:8px; }
 .friend-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .friend-actions .btn { min-height:44px; min-width:0; }
+
+/* Optional peer-to-peer look review, below the existing call controls. */
+.shared-runway:not([hidden]) {
+  display:grid; grid-template-columns:44px 1fr 44px; align-items:center;
+  background:linear-gradient(#3d4651,#c9cdd3); margin-top:14px;
+  border-radius:16px; text-align:center; padding:14px; gap:10px;
+}
+.shared-runway small,.shared-runway input,.shared-runway a { grid-column:1/-1; width:100%; }
+.shared-runway small { color:white; }
+.shared-runway a { color:#161b22; font-weight:600; text-decoration:underline; }
+.shared-runway .shared-model { height:min(36svh,345px); aspect-ratio:1/3; position:relative; margin:auto; }
+.shared-model :is(canvas,img) { position:absolute; inset:0; width:100%; height:100%; }
+.shared-model.live img { visibility:hidden; }

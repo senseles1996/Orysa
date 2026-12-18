@@ -13,13 +13,14 @@ from unittest.mock import patch
 
 import direct_pair
 import group_mesh
+import shop_runway
 from chat_flow import social_app
 from relay_peer import local_relay
 from turn_server import TurnHandler
 from deploy.turn_host import policy
 
 
-def run(protocol):
+def run(protocol, runway_only=False):
     address = ipaddress.IPv4Address(socket.gethostbyname(socket.gethostname()))
     if not address.is_private or address.is_loopback:
         raise RuntimeError("Expected a private container network")
@@ -69,6 +70,9 @@ log-file=stdout
                     time.sleep(.1)
             else:
                 raise TimeoutError("coturn did not start")
+            if runway_only:
+                shop_runway.check(server.server_port, str(root / "test.db"), relay=protocol)
+                return
             direct_pair.check(server.server_port, relay=protocol)
             print("Direct call and ICE restarts passed using relay pairs", flush=True)
             group_mesh.check(server.server_port, relay=protocol)
@@ -83,4 +87,6 @@ log-file=stdout
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--transport", choices=("udp", "tcp"), default="tcp")
-    run(parser.parse_args().transport)
+    parser.add_argument("--runway", action="store_true")
+    options = parser.parse_args()
+    run(options.transport, options.runway)

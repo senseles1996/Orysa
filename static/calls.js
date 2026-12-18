@@ -389,10 +389,12 @@
       }, 35000);
     }
   }
+  var closeRunway;
   function peer(turn) {
     pc = window.orysaCallPeer ? window.orysaCallPeer(turn) :
       new RTCPeerConnection({iceServers: [{ urls: "stun:stun.l.google.com:19302" }]});
     stream.getTracks().forEach(function (track) { devices[track.kind](pc.addTrack(track, stream)); });
+    closeRunway = window.attachRunway?.(pc, caller, card);
     pc.ontrack = function (event) {
       var remote = document.getElementById("call-remote");
       if (remote && event.streams[0]) {
@@ -595,6 +597,8 @@
     devices.video(null);
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
     if (pc) {
+      closeRunway?.();
+      closeRunway = null;
       pc.ontrack = pc.onicecandidate = pc.onconnectionstatechange = null;
       pc.close();
     }

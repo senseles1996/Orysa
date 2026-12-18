@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="@LANG@">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>@BRAND@ — SS27 Runway</title>
+  <link rel="icon" href="/static/orysa-infinity.svg">
+  <link rel="stylesheet" href="/static/runway.css?v=@VERSION@">
+  <link rel="preload" as="image" href="/static/runway-1.webp">
+  <script type="module" src="/static/runway.js?v=@VERSION@"></script>
+</head>
+<body data-runway="@DATA@">
+  <header>
+    <a class="brand" href="/"><img src="/static/orysa-infinity.svg" alt="">@BRAND@</a>
+    <nav>
+      <a href="/" data-uk="Головна">Home</a>
+      <a href="/shop" data-uk="Каталог">Catalogue</a>
+      <a href="/avatar" data-uk="Гардероб">Wardrobe</a>
+      <a href="/shop/runway" aria-current="page" data-uk="Подіум">Runway</a>
+    </nav>
+    <button id="bag" aria-haspopup="dialog" title="Bag">
+      <svg viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+        <path d="M4 8h16l1.6 16H2.4L4 8ZM8 8V6a4 4 0 0 1 8 0v2"/>
+      </svg><span>0</span>
+    </button>
+  </header>
+  <main>
+    <section class="stage" aria-label="SS27">
+      <div class="grid intro" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="copy intro">
+        <span>SS27</span>
+        <h1>Wear the edit.</h1>
+        <p data-uk="Шість образів колекції SS27. Торкніться моделі, щоб роздивитися речі.">Six looks from the SS27 capsule, styled head to toe. Tap a look to explore the pieces.</p>
+      </div>
+      <div class="technical intro" aria-hidden="true">
+        ORY/SS27 // RUNWAY.SYS<br>BUILD 27.03 : ONLINE<br>RENDER : STUDIO SLATE
+        <div>{ "look": "<b id="index"></b>/06",<br>
+          &nbsp; "name": "<b id="name"></b>",<br>
+          &nbsp; "fit": "<span id="fit"></span>",<br>
+          &nbsp; "status": "in_stock" }</div>
+      </div>
+      <div class="axis intro" aria-hidden="true">X 50.0 / Y 100.0<br>AXIS : CENTER</div>
+      <div id="cast"></div>
+      <div id="focus" hidden>
+        <div class="caption"><span></span><strong></strong></div>
+        <button class="close" title="Close"></button>
+        <div class="pins"></div>
+        <div class="hint"></div>
+      </div>
+      <div class="controls intro">
+        <button id="prev"><span class="arrow"></span></button>
+        <div class="ticks"></div>
+        <button id="play" aria-pressed="false"></button>
+        <button id="next"><span class="arrow"></span></button>
+      </div>
+      <noscript><a href="/shop">Open catalogue · Каталог</a></noscript>
+    </section>
+    <aside>
+      <h2 data-uk="У цьому образі">In this look</h2>
+      <div class="products"></div>
+      <footer>
+        <div class="summary"><div><div data-uk="Повний образ">Complete the look</div><small></small></div>
+          <div class="price"></div>
+        </div>
+        <button id="bundle" class="primary"></button>
+      </footer>
+    </aside>
+  </main>
+  <dialog aria-labelledby="bagTitle">
+    <div class="dialog-head"><h2 id="bagTitle" data-uk="Кошик">Shopping bag</h2><button class="close"></button></div>
+    <div class="lines"></div>
+    <div class="bill"></div>
+    <p role="status"></p>
+    <button class="primary" id="checkout"></button>
+  </dialog>
+  <div class="sr" aria-live="polite"></div>
+</body>
+</html>

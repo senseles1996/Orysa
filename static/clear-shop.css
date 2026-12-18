@@ -102,3 +102,9 @@ main.clear-market .market-availability { display:flex; gap:4px; justify-content:
 .clear-market .edition-alerts[open] summary::after, :is(.clear-market,.clear-shop) .rules-card[open] summary::after {
   transform:rotate(225deg);
 }
+
+.clear-shop .runway-link {
+  display:inline-flex; align-items:center; min-height:44px; padding:0 14px;
+  background:#303740; color:white; font-size:.8rem; font-weight:600;
+  border-radius:14px; margin-right:auto;
+}

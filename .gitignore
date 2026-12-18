@@ -16,6 +16,10 @@ backups/
 
 # Генеровано scripts/decode_assets.py з assets-b64/
 static/icon-*.png
+static/item-*.png
+static/wardrobe-garments.png
+static/source-jacket.png
+tools/runway/node_modules/
 static/starter-*.webp
 static/models/
 static/movenet-v4-shard*.bin
