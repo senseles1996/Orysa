@@ -27,3 +27,9 @@ tools/pose/node_modules/
 
 railway.env
 turnserver.conf
+
+media-review/
+tools/runway/Unreal/Intermediate/
+tools/runway/Unreal/Saved/
+.venv-media/
+tools/runway/Unreal/SourceArt/

@@ -16,3 +16,7 @@ store/
 
 railway.env
 turnserver.conf
+
+media-review/
+.venv-media/
+tools/runway/Unreal/
