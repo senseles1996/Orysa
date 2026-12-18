@@ -187,6 +187,34 @@ def check(port):
         page.goto(path + "?incoming=12&mode=audio")
         expect(page.locator("#call-status")).to_contain_text("Відео")
         expect(video).to_be_hidden()
+        # After a phone resumes, headers can arrive while the response body
+        # stalls. Another device already answered. Only repeat the status GET.
+        page.evaluate("""() => {
+          window.dispatchEvent(new Event('pagehide'));
+          const real = window.fetch;
+          window.resumeReads = 0;
+          window.callWrites = 0;
+          window.fetch = (url, opts) => {
+            if (typeof url === 'string' && url.startsWith('/calls/12') && opts?.method === 'POST')
+              window.callWrites++;
+            if (url !== '/calls/12') return real(url, opts);
+            if (++window.resumeReads === 1) {
+              window.stalledRead = opts.signal;
+              return Promise.resolve({ok:true, status:200, json:() => new Promise((_, reject) =>
+                opts.signal.addEventListener('abort', () => reject(opts.signal.reason), {once:true}))});
+            }
+            return Promise.resolve(new Response(JSON.stringify({
+              id:12, caller:'friend_demo', mode:'video', status:'accepted'
+            })));
+          };
+          window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+        }""")
+        expect(page.get_by_role("button", name="Прийняти")).to_be_disabled()
+        expect(page.locator("#call-status")).to_contain_text("уже відповіли", timeout=6500)
+        assert page.evaluate("stalledRead.aborted && resumeReads === 2 && !callWrites && !streams.length")
+        expect(page.get_by_role("button", name="Відхилити")).to_have_count(0)
+        page.goto(path + "?incoming=12&mode=audio")
+        expect(page.locator("#call-status")).to_contain_text("Відео")
         # An app poll may recover while the phone still reports offline. Hold
         # the fallback timer so only the reachability event can trigger a GET.
         page.evaluate("""() => {
