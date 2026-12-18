@@ -29,7 +29,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 def plan(provider, look):
     if provider == "fal":
-        return (TRELLIS, STATIC / f"runway-{look}.webp", {"resolution": "1024"},
+        return (TRELLIS, STATIC / f"runway-{look}.webp", {"resolution": 1024, "decimation_target": 50000},
                 f"candidate-{look}.glb")
     if look != 7:
         raise ValueError("The Higgsfield portrait is for Sofia only")

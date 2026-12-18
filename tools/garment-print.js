@@ -3,7 +3,7 @@
 const styles = { tshirt: 1, hoodie: 2, sweater: 3, shirt: 4, blazer: 5, jacket: 6, inner: 7,
   jeans: 8, shorts: 9, skirt: 10, trousers: 11, cargo: 12,
   sneakers: 13, boots: 14, platform: 15, sandals: 16, shoes: 17,
-  orysa_loop: 18, orysa_pulse: 19, orysa_grid: 20 };
+  orysa_loop: 18, orysa_pulse: 19, orysa_grid: 20, sofia_biker: 21, sofia_bomber: 22, sofia_lilac: 23, sofia_trench: 24 };
 
 export function setGarmentPrint(material, item) {
   const style = styles[item] || 0;
@@ -41,6 +41,21 @@ vec3 garment(vec3 base) {
   vec3 cream = vec3(0.94, 0.80, 0.57);
   vec3 red = vec3(0.76, 0.068, 0.033);
   vec3 navy = vec3(0.009, 0.019, 0.045);
+  if (orysaPrint >= 21) {
+    bool biker=orysaPrint==21;
+    bool trench=orysaPrint==24;
+    float seam=abs(p.x+(biker ? (y+.18)*.35 : 0.));
+    float glint=ink(abs(seam-.033)-.002,aa)*step(.01,clothPoint.z);
+    if (trench) {
+      float belt=ink(abs(y+.23)-.023,aa);
+      return mix(base,base*.5,belt*.68+glint*.6);
+    }
+    if (orysaPrint==22 || orysaPrint==23) {
+      float cuff=ink(y+.35,aa);
+      base*=1.-cuff*(.17+.1*sin(p.x*590.));
+    }
+    return mix(base,vec3(.65,.61,.60),glint*.83);
+  }
   if (orysaPrint >= 18 && orysaPrint <= 20) {
     vec3 violet = vec3(0.32,0.095,0.94);
     vec3 pearl = vec3(0.92,0.92,1.0);

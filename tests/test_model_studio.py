@@ -1,0 +1,86 @@
+"""Live profile settings may change only through their owner's session."""
+import json
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from test_app import Client, social_app
+import model_studio
+
+
+class ProfileModelTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.db = str(Path(cls.folder.name)/"test.db")
+        cls.server = social_app.make_server("127.0.0.1", 0, cls.db)
+        cls.port = cls.server.server_port
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.folder.cleanup()
+
+    def account(self, username):
+        client = Client(self.port)
+        status, _, body = client.request("POST", "/register", data={
+            "username": username, "display_name": username, "date_of_birth":"1990-03-12",
+            "password":"testing-orysa-local", "rules_accepted":"1"})
+        self.assertEqual(status,303,body)
+        return client
+
+    def test_visibility_and_conflicts(self):
+        owner = self.account("portrait_owner")
+        other = self.account("portrait_other")
+        visitor = Client(self.port)
+        path = "/profile/portrait_owner"
+        config = dict(model_studio.DEFAULT, active=1, model=4, hair=2, angle=-51)
+        payload = {"settings":config, "revision":0}
+        self.assertEqual(visitor.post_json("/model/save",payload)[0],401)
+        self.assertEqual(owner.post_json("/model/save",payload,csrf=False)[0],403)
+        self.assertEqual(owner.post_json("/model/save",payload)[0],200)
+        self.assertEqual(owner.post_json("/model/save",payload)[0],409)
+        self.assertIn('&quot;angle&quot;: -51',visitor.request("GET",path)[2])
+        self.assertNotIn('&quot;angle&quot;: -51',other.request("GET","/model")[2])
+        with social_app.connect(self.db) as conn:
+            conn.execute("UPDATE users SET is_private=1 WHERE username='portrait_owner'")
+            conn.commit()
+        for client in (visitor,other):
+            self.assertNotIn("data-portrait",client.request("GET",path)[2])
+        self.assertIn('&quot;angle&quot;: -51',owner.request("GET",path)[2])
+        self.assertEqual(owner.post_json("/model/save",{
+            "revision":1,"settings":dict(config,active=0)})[0],200)
+        self.assertNotIn('&quot;angle&quot;: -51',owner.request("GET",path)[2])
+
+    def test_untrusted_input(self):
+        user = self.account("portrait_input")
+        for key,value in (("file","bad"),("angle",181),("active",True),
+                          ("model","1"),("jaw",-11),("model",8),("hair",1.5)):
+            settings=dict(model_studio.DEFAULT, **{key:value})
+            self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":0})[0],400)
+
+    def test_first_model_tone_prefers_worn_then_bookmarked_coat(self):
+        owner = self.account("portrait_coat")
+        def tone(value):
+            self.assertIn(f'&quot;tone&quot;: {value}', owner.request("GET", "/model")[2])
+        self.assertEqual(owner.post_json("/world/choice", {"item":"coat","value":2})[0], 200)
+        tone(3)
+        self.assertEqual(owner.post_json("/avatar/save", {"avatar":{"top":"sofia_trench"}})[0], 200)
+        tone(4)
+        settings = dict(model_studio.DEFAULT, active=1, tone=5)
+        self.assertEqual(owner.post_json("/model/save", {"settings":settings,"revision":0})[0], 200)
+        tone(5)
+
+    def test_coats_are_wearable_and_free(self):
+        user = self.account("coat_owner")
+        shop=user.request("GET","/shop")[2]
+        for key,_,_,color in model_studio.COATS:
+            self.assertIn(f'data-piece="{key}"',shop)
+            status,_,body=user.post_json("/avatar/save", {"avatar":{"top":key,"top_color":color}})
+            self.assertEqual(status,200)
+            self.assertEqual(json.loads(body)["avatar"]["top"],key)
+            self.assertEqual(user.post_json("/shop/buy",{"field":"top","value":key})[0],400)
+        self.assertEqual(user.post_json("/avatar/save",{"avatar":{"top":"blazer"}})[0],403)
+        self.assertEqual(user.post_json("/shop/buy",{"field":"car","value":"city_car"})[0],400)

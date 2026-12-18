@@ -33,8 +33,10 @@
   };
   const svg = name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3:1.38}" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
   const sofia=t('Софія Коваль','Sofia Koval');
-  const feed=t('Стрічка','Feed'), room=t('Мій світ','My world'), wardrobe=t('Гардероб','Wardrobe');
+  const feed=t('Стрічка','Feed'), room=t('Мій світ','My world'), wardrobe=t('Студія','Studio');
   const studio=t('3D-студія','3D Studio'), runway=t('Подіум','Runway');
+  const coatParam=new URLSearchParams(location.search).get('coat');
+  if (/^[0-3]$/.test(coatParam)) coat=Number(coatParam);
   const wardrobeLabel=t('Примірка в студії','Studio fitting');
   const names=[t('Шкіряна косуха','Biker jacket'),t('Графітовий бомбер','Graphite bomber'),t('Лавандова куртка','Lilac jacket'),t('Молочний тренч','Ivory trench')];
   const action=(id,label,icon,css='')=>`<button type="button" class="${css}" data-do="${id}" title="${label}" aria-label="${label}">${svg(icon)}</button>`;
@@ -89,7 +91,7 @@
       <div class="ow-flare"></div>
       ${head}
       <div class="ow-tray ow-glass">
-        <div><h2>${wardrobe}</h2><button data-do="save"></button></div>
+        <div><h2>${t('Студія','Studio')}</h2><a class="ow-open-piece">${t('У магазин','Shop')} ${svg('next')}</a><button data-do="save"></button></div>
         <div class="ow-coats">${names.map((name,i)=>`<button title="${name}" aria-label="${name}" data-coat="${i}"><span></span></button>`).join('')}</div>
       </div>
       ${dock(2)}
@@ -102,6 +104,7 @@
       <h2>Orysa</h2>
       <button data-do="room">${room} ${svg('next')}</button>
       <button data-do="style">${wardrobeLabel} ${svg('next')}</button>
+      <a href="/model?look=7">${t("Моя модель","My model")} ${svg("next")}</a>
       <a href="/avatar?studio=1">${studio} ${svg('arrow')}</a>
       <a href="/shop/runway">${runway} SS27 ${svg('arrow')}</a>
       <a href="/?feed=all">${t('Усі дописи','All posts')} ${svg('arrow')}</a>
@@ -172,6 +175,7 @@
       viewer.suspend(paused || !onscreen);
       viewer.light(lighting);
       await viewer.select(actor,6);
+      viewer.portrait({tone:coat+1});
       viewer.turn(angle);
       if (walking) viewer.pose('walk');
     } catch {
@@ -211,6 +215,10 @@
   wide.addEventListener('change',()=>show(index,false));
   reduced.addEventListener('change',()=>{paused=reduced.matches;sync();});
   function update() {
+    const shop=$('.ow-open-piece');
+    shop.href='/shop?piece='+studioCoats[coat][0];
+    shop.setAttribute('aria-label',names[coat]+t(' у магазині',' in shop'));
+    viewer?.portrait({tone:coat+1});
     for (const item of ['like','bookmark']) $('[data-do="'+item+'"]').setAttribute('aria-pressed',String(choices[item]===1));
     $$('.ow-coats button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===coat)));
     $('[data-do="save"]').textContent=choices.coat===coat?t('Збережено','Saved'):t('Зберегти','Save');
@@ -230,6 +238,11 @@
     const old=$('.ow-portraits img:last-of-type');
     old.after(photo);
     coat=n;
+    if(coatParam!==null){
+      const next=new URL(location.href);
+      next.searchParams.set('coat',String(n));
+      history.replaceState(history.state,'',next);
+    }
     update();
     if (!paused) await photo.animate([{opacity:0},{opacity:1}],{duration:340}).finished.catch(()=>{});
     old.remove();
@@ -300,7 +313,7 @@
       case 'save': return persist(btn,'coat');
       case 'note': $('textarea').value=read('note','');openDialog('note',0);$('textarea').focus();return;
       case 'share': return share();
-      case 'shop': location.assign('/shop/runway');return;
+      case 'shop': location.assign('/shop?collection=sofia');return;
       case 'motion': paused=!paused;sync();if(!paused) viewer?.pose(walking?'walk':'idle');return;
       case 'walk': return toggleWalk();
       case 'light':

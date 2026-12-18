@@ -8,9 +8,9 @@
   if (studio) {
     const title = studio.querySelector(".studio-heading h1");
     const models = document.createElement("a");
-    models.href = "/avatar?studio=1";
+    models.href = "/model";
     models.className = "studio-models";
-    models.textContent = text("Моделі", "Models");
+    models.textContent = text("Моя модель", "My model");
     title.after(models);
     const picker = studio.querySelector(".compact-picker");
     const more = picker.querySelector(".wardrobe-more");
@@ -44,6 +44,18 @@
         item.classList.add("studio-target");
         item.addEventListener("blur", () => item.classList.remove("studio-target"), {once:true});
         item.scrollIntoView({block:"nearest", inline:"center"});
+      });
+    }
+    const shop=document.createElement("a");
+    shop.className="studio-shop-link";
+    shop.href="/shop";
+    shop.textContent=text("Магазин","Shop");
+    const links=studio.querySelector(".studio-links");
+    if (links) links.append(shop);
+    for (const button of studio.querySelectorAll('button[data-locked="1"]')) {
+      button.addEventListener("click",()=>{
+        shop.href="/shop?piece="+encodeURIComponent(button.dataset.avatarValue);
+        shop.textContent=text("У магазин","Find in shop");
       });
     }
     showPiece();

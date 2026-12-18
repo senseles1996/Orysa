@@ -1050,7 +1050,7 @@ function buildAvatar(cfg, time) {
   // Торс (верхній одяг)
   g.cylinder(0.5, 0.43, 0.98, top, { y: 1.94, sz: 0.74 });
   g.sphere(0.5, top, { y: 2.4, sy: 0.55, sz: 0.74 }); // плечі
-  if (cfg.top === "jacket") {
+  if (cfg.top === "jacket" || cfg.top?.startsWith("sofia_")) {
     g.box(0.22, 0.9, 0.06, [0.96, 0.96, 0.96], { y: 1.94, z: 0.35 }); // футболка під курткою
     g.box(0.05, 0.9, 0.03, topDark, { x: -0.13, y: 1.94, z: 0.38 });
     g.box(0.05, 0.9, 0.03, topDark, { x: 0.13, y: 1.94, z: 0.38 });
@@ -2180,6 +2180,12 @@ initPosters();
 
 /* 3D-переглядачі (профіль) та редактор гардероба */
 // The first sixteen entries follow the wardrobe sprite's row order.
+const studioCoats = [
+  ["sofia_biker","Шкіряна косуха","Biker jacket","#22252a"],
+  ["sofia_bomber","Графітовий бомбер","Graphite bomber","#444550"],
+  ["sofia_lilac","Лавандова куртка","Lilac jacket","#aa93cd"],
+  ["sofia_trench","Молочний тренч","Ivory trench","#e7dac6"]
+];
 const stylePieces = [
   ["tshirt","Футболка","T-shirt"], ["hoodie","Худі","Hoodie"],
   ["shirt","Сорочка","Shirt"], ["jacket","Куртка","Jacket"],
@@ -2194,9 +2200,19 @@ const stylePieces = [
   ["backpack","Рюкзак","Backpack"], ["watch","Годинник","Watch"],
   ["orysa_loop","Футболка Orysa Loop","Orysa Loop T-shirt"],
   ["orysa_pulse","Худі Orysa Pulse","Orysa Pulse hoodie"],
-  ["orysa_grid","Сорочка Orysa Grid","Orysa Grid shirt"]
+  ["orysa_grid","Сорочка Orysa Grid","Orysa Grid shirt"],
+  ...studioCoats
 ];
 function addGarmentPicture(parent, key) {
+  const coat = studioCoats.findIndex(c => c[0] === key);
+  if (coat !== -1) {
+    const photo = document.createElement("span");
+    photo.className = "garment-photo sofia-piece";
+    photo.setAttribute("aria-hidden","true");
+    photo.style.backgroundPosition = (coat%2*100) + "% " + (Math.floor(coat/2)*100) + "%";
+    parent.prepend(photo);
+    return;
+  }
   const shape = {orysa_loop:"tshirt", orysa_pulse:"hoodie", orysa_grid:"shirt"}[key] || key;
   const index = stylePieces.findIndex(piece => piece[0] === shape);
   if (index < 0 || index >= 16) return;
@@ -2400,7 +2416,10 @@ const initAvatarCanvas = (canvas) => {
         editorViewer = { setConfig() {} };
         bindWardrobeEditor();
       }
-      initHeroAvatar(canvas, cfg);
+      // A saved 3D cover has its own rig. Avoid a second hidden WebGL renderer.
+      if (!canvas.closest('#world-room[data-portrait]:not([data-portrait=""]), #world-room[data-preview-model="3"]')) {
+        initHeroAvatar(canvas, cfg);
+      }
       return;
     }
     // Не-hero canvas: постер реальної людини, без примітивного WebGL.
@@ -3587,12 +3606,24 @@ function bindWardrobeEditor() {
       const status = document.getElementById("avatar-status");
       if (button.dataset.locked === "1") {
         if (status) {
-          status.textContent = T.lockedItem;
+          const open=document.createElement("a");
+          open.href="/shop?piece="+encodeURIComponent(button.dataset.avatarValue);
+          open.textContent=document.documentElement.lang==="uk"?"Знайти в магазині":"Find in shop";
+          status.replaceChildren(open);
         }
         return;
       }
       const field = button.dataset.avatarField;
       editorConfig[field] = button.dataset.avatarValue;
+      const coat = field === "top" && studioCoats.find(c => c[0]===editorConfig.top);
+      if (coat) {
+        editorConfig.top_color = coat[3];
+        for (const choice of document.querySelectorAll('[data-avatar-field="top_color"]')) {
+          const on = choice.dataset.avatarValue === coat[3];
+          choice.classList.toggle('selected',on);
+          choice.setAttribute('aria-pressed',String(on));
+        }
+      }
       updateFitLink(field);
       document.querySelectorAll(`[data-avatar-field="${field}"]`)
         .forEach((b) => {
@@ -9257,6 +9288,7 @@ if (document.querySelector(".live-room")) {
   const {pathname,hash} = location;
   const piece = /^#piece=([a-z0-9_]{1,48})$/.exec(hash)?.[1];
   const destination = hash === "#runway" ? "/shop/runway#bag" :
+      hash === "#model" ? "/model#draft" :
       hash === "#wardrobe" ? "/avatar" : piece ? "/avatar#piece=" + piece : null;
   if (!destination) return;
   if (pathname === "/" && document.querySelector('meta[name="csrf-token"]')?.content) {
@@ -9277,6 +9309,10 @@ if (document.querySelector(".live-room")) {
     const back = document.createElement("a");
     back.href = piece ? "/shop" : "/shop/runway";
     back.textContent = piece ? (uk ? "До каталогу" : "Back to catalogue") : (uk ? "На подіум" : "Back to runway");
+    if(hash==="#model") {
+      back.href="/model#draft";
+      back.textContent=uk ? "До моделі" : "Back to model";
+    }
     info.append(" ", back);
     form.before(info);
     for (const link of document.querySelectorAll('a[href="/login"], a[href="/register"]')) link.hash = hash;

@@ -7757,3 +7757,10 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .shared-runway .shared-model { height:min(36svh,345px); aspect-ratio:1/3; position:relative; margin:auto; }
 .shared-model :is(canvas,img) { position:absolute; inset:0; width:100%; height:100%; }
 .shared-model.live img { visibility:hidden; }
+
+.garment-photo.sofia-piece, .item-stage .garment-photo.sofia-piece,
+.avatar-studio .garment-strip .garment-photo.sofia-piece {
+  background-image:url('/static/sofia-coats.webp');
+  background-size:200% 200%;background-repeat:no-repeat;aspect-ratio:1;
+}
+.post-unavailable {display:flex;align-items:center;justify-content:center;gap:8px;padding:1.5rem .6rem;color:var(--muted);background:var(--surface-2);font-size:.9rem;border-radius:16px}

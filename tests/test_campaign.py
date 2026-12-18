@@ -42,7 +42,8 @@ class CampaignTest(unittest.TestCase):
                     sdk.submit.assert_called_once()
                     args = sdk.submit.call_args.kwargs["arguments"]
                     if provider == "fal":
-                        self.assertEqual(args["resolution"], "1024")
+                        self.assertEqual(args["resolution"], 1024)
+                        self.assertEqual(args["decimation_target"], 50000)
                     else:
                         self.assertEqual(args["duration"], 5)
                         self.assertEqual(args["sound"], "off")

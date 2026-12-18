@@ -1,0 +1,106 @@
+"""Personal model and profile integration via local accounts only."""
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from shutil import which
+from playwright.sync_api import expect, sync_playwright
+from chat_flow import register, social_app
+
+def run(port):
+    url=f'http://127.0.0.1:{port}'
+    user=register(port,'sofia_model')
+    folder=os.environ.get('MODEL_SHOTS')
+    errors=[]
+    def capture(name):
+        if folder:
+            page.wait_for_timeout(600)
+            page.screenshot(path=str(Path(folder) / (name+'.png')))
+    with sync_playwright() as pw:
+        args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'] if os.getenv('MODEL_GPU') else ['--disable-webgl']
+        browser=pw.chromium.launch(executable_path=which('chromium'),args=args)
+        page=browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True,
+                              locale='uk-UA',service_workers='block')
+        page.context.add_cookies([{'name':k,'value':v,'url':url} for k,v in user.cookies.items()])
+        page.on('pageerror',lambda err: errors.append(str(err)))
+        page.on('console',lambda msg: print(msg.text[:280]) if msg.type=='error' else None)
+        page.set_default_timeout(15000)
+        page.goto(url+'/me')
+        capture('owner')
+        page.locator('[data-edit-profile]').click()
+        page.locator('form[action="/profile/edit"] [name=display_name]').fill('Софія Марчук')
+        page.locator('form[action="/profile/edit"] textarea').fill('Створюю власний стиль.')
+        page.locator('form[action="/profile/edit"] button').click()
+        expect(page.locator('#world-room h1')).to_contain_text('Софія Марчук')
+        expect(page.locator('.profile-bio')).to_have_text('Створюю власний стиль.')
+        page.locator('.pm-entry').click()
+        model=page.locator('.pm-figure.live canvas')
+        expect(model).to_be_visible(timeout=30000)
+        capture('start')
+        page.locator('[data-key=model][data-value="7"]').tap()
+        expect(model).to_be_visible(timeout=30000)
+        page.locator('[data-tab=shape]').tap()
+        page.locator('[data-range=face]').press('End')
+        page.locator('[data-range=body]').press('ArrowLeft')
+        page.locator('.pm-touch').press('ArrowLeft')
+        page.locator('[data-key=frame][data-value="2"]').tap()
+        capture('face')
+        page.locator('[data-tab=style]').tap()
+        page.locator('[data-key=tone][data-value="3"]').tap()
+        page.locator('[data-key=frame][data-value="1"]').tap()
+        capture('style')
+        with page.expect_download() as file:
+            page.locator('.pm-glb').click()
+        download=file.value
+        assert download.suggested_filename=='Orysa-Model.glb'
+        if folder: download.save_as(Path(folder)/download.suggested_filename)
+        import struct, json
+        raw=download.path().read_bytes()
+        assert raw[:4]==b'glTF' and struct.unpack_from('<I',raw,8)[0]==len(raw)
+        data=json.loads(raw[20:20+struct.unpack_from('<I',raw,12)[0]])
+        assert len(data['skins'])==1 and len(data['meshes'])==1
+        assert [anim['name'] for anim in data['animations']]==['Idle7','Stride7']
+        page.locator('[data-tab=scene]').tap()
+        page.locator('[data-key=motion][data-value="1"]').tap()
+        page.locator('[data-key=light][data-value="2"]').tap()
+        capture('scene')
+        for w,h in ((320,568),(1280,820),(390,844)):
+            page.set_viewport_size({'width':w,'height':h})
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            capture('size'+str(w))
+        with page.expect_response('**/model/save') as write:
+            page.locator('.pm-save').click()
+        assert write.value.ok
+        page.wait_for_url('**/profile/sofia_model')
+        expect(model).to_be_visible(timeout=30000)
+        expect(page.locator('.pm-touch')).to_have_attribute('aria-valuenow','-10')
+        capture('profile')
+        page.locator('.loft-actions a[href="#world-room"]').click()
+        expect(page.locator('.pm-set')).to_have_attribute('data-frame','0')
+        capture('room')
+        page.locator('[data-loft-back]').click()
+        visitor=browser.new_page(service_workers='block',reduced_motion='reduce')
+        visitor.goto(url+'/profile/sofia_model')
+        expect(visitor.locator('.pm-figure.live canvas')).to_be_visible(timeout=20000)
+        expect(visitor.locator('.pm-entry')).to_have_count(0)
+        visitor.close()
+        page.locator('.pm-entry').click()
+        expect(page.locator('[data-key=model][data-value="7"]')).to_have_attribute('aria-pressed','true')
+        page.locator('[data-tab=shape]').click()
+        expect(page.locator('[data-range=face]')).to_have_value('10')
+        page.locator('.pm-remove').click()
+        page.wait_for_url('**/profile/sofia_model')
+        expect(page.locator('.pm-figure')).to_have_count(0)
+        assert not errors,errors
+        browser.close()
+        print('Profile, personalization, guest view and restore passed.')
+
+if __name__=='__main__':
+    with TemporaryDirectory() as tmp:
+        server=social_app.make_server('127.0.0.1',0,str(Path(tmp)/'test.db'))
+        Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            run(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

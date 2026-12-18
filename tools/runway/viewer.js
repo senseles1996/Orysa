@@ -1,6 +1,7 @@
 // Bundle as ESM with Three.js and GLTFLoader, see README.md.
 import { AnimationMixer, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
 import { lights, material } from './material.js';
 
@@ -31,19 +32,29 @@ export function viewer(version, {preview=false} = {}) {
     }
     idle.setEffectiveWeight(1-walkWeight);
     stride.setEffectiveWeight(walkWeight);
+    // Start every frame from the clip, including pointer redraws at dt = 0.
+    if (head) head.quaternion.copy(active.baseline);
     mixer.update(dt);
-    if (head && dt) head.rotateY(tilt);
+    if (head) {
+      active.baseline.copy(head.quaternion);
+      const reaction = .008*Math.sin(clock*2.1)+.006*Math.sin(clock*3.21);
+      head.rotateY(tilt+reaction);
+      head.rotateX(.013*Math.sin(clock*1.71)+Math.abs(tilt)*.09);
+      head.rotateZ(tilt*-.14);
+    }
     const un = mesh.material.uniforms;
     const lighting = lights[preset];
     un.key.value.fromArray(lighting.key);
     un.key.value.x += .19*Math.sin(clock*.72);
     un.tint.value.fromArray(lighting.fill);
     un.edge.value.fromArray(lighting.edge);
-    const phase = clock%11.7;
+    const phase = (clock + un.modelID.value*.54)%11.7;
     const lid = t=> t<0 || t>.215 ? 0 : t<.078 ? t/.078 : Math.pow(1-(t-.078)/.137,1.45);
     un.blink.value = Math.max(lid(phase-2.17),lid(phase-6.08),lid(phase-6.43),lid(phase-10.18));
-    un.glance.value = .78*Math.tanh(Math.sin(clock*1.48)*3)+tilt*4;
-    un.wind.value = clock*(1.45+walkWeight*3.4);
+    // The eye acquires a new target just before the head follows.
+    const focus = .48*Math.tanh(6*Math.sin(clock*.91)) + .19*Math.tanh(7*Math.sin(clock*2.3));
+    un.glance.value = focus + 5.3*desired - 2.6*tilt;
+    un.wind.value += dt*(1.45+walkWeight*3.4);
     if (cpu) {
       root.updateMatrixWorld(true);
       mesh.skeleton.update();
@@ -94,11 +105,12 @@ export function viewer(version, {preview=false} = {}) {
           mesh.material=material(map,num);
           mesh.frustumCulled=false;
           mesh.userData.base=mesh.geometry.attributes.position.array.slice();
+          zones(mesh,num);
           const mixer=new AnimationMixer(root);
           const clip=key=>mixer.clipAction(animations.find(c=>c.name===key+num)).play();
           const idle=clip('Idle'), stride=clip('Stride');
           const head=root.getObjectByName('L'+num+'_Head');
-          looks.set(num,{root,mesh,mixer,idle,stride,head});
+          looks.set(num,{root,mesh,mixer,idle,stride,head,baseline:head?.quaternion.clone()});
         }
         return looks;
       }).catch(e=>{cache.delete(sheet);throw e;});
@@ -159,12 +171,37 @@ export function viewer(version, {preview=false} = {}) {
     gaze(value) { desired=Math.max(-1,Math.min(1,value))*.105; },
     pose(next) {
       mode=next;
+      if (mode==='still') {
+        walkWeight=0;
+        render();
+      }
       manual=true;
       sync();
     },
     suspend(value) { suspended=value;sync(); },
     light(index) {
       preset=lights[index]?index:0;
+      render();
+    },
+    snapshot() {
+      if (!active) throw Error('Select a model');
+      const {mesh}=active, uniforms=mesh.material.uniforms;
+      const number=uniforms.modelID.value;
+      const attrs=mesh.geometry.attributes, zone=attrs.portraitZones;
+      const colors=new Uint8Array(zone.count*3);
+      const dye=uniforms.dye.value.toArray(), hair=uniforms.hairDye.value.toArray();
+      for (let i=0;i<zone.count;i++) {
+        for (let k=0;k<3;k++) {
+          const tint=(1+(dye[k]**2-1)*zone.getX(i))*(1+(hair[k]**2-1)*zone.getY(i));
+          colors[i*3+k]=Math.round(255*Math.max(0,Math.min(1,tint)));
+        }
+      }
+      return {number,positions:attrs.position.array.slice(),colors,
+              sheet:'/static/models/runway-'+Math.floor((number-1)/3)+'.glb?v='+version};
+    },
+    portrait(settings) {
+      if (!active) return;
+      sculpt(active.mesh,settings);
       render();
     },
     fit(sizes) {

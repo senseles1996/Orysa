@@ -23,6 +23,8 @@ const FILES = {
   hair: { short: 'hair-short', long: 'hair-long', bun: 'hair-bob',
           mohawk: 'hair-buzz', buzz: 'hair-buzz', ponytail: 'hair-ponytail' },
   top: { tshirt: 'top-tshirt', hoodie: 'top-hoodie', shirt: 'top-shirt',
+         sofia_biker: 'top-jacket', sofia_bomber: 'top-jacket',
+         sofia_lilac: 'top-jacket', sofia_trench: 'top-jacket',
          jacket: 'top-jacket', sweater: 'top-hoodie', blazer: 'top-jacket',
          orysa_loop: 'top-tshirt', orysa_pulse: 'top-hoodie', orysa_grid: 'top-shirt' },
   bottoms: { jeans: 'bottoms-jeans', trousers: 'bottoms-jeans',
@@ -656,7 +658,31 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     }
     if (current.top !== fittedTop) {
       tint(slotMats.top, cfg.top_color);
-      for (const mat of slotMats.top || []) setGarmentPrint(mat, cfg.top || 'tshirt');
+      for (const mat of slotMats.top || []) {
+        setGarmentPrint(mat, cfg.top || 'tshirt');
+        mat.userData.initialFinish ??= [mat.roughness,mat.clearcoat];
+        const finish = {sofia_biker:[.39,.23],sofia_lilac:[.52,.14],
+          sofia_trench:[.96,0],sofia_bomber:[.66,.08]}[cfg.top] || mat.userData.initialFinish;
+        const compile = !!mat.clearcoat !== !!finish[1];
+        [mat.roughness,mat.clearcoat] = finish;
+        if (compile) mat.needsUpdate = true;
+      }
+      if (current.top?.userData.file === 'top-jacket') current.top.traverse(part => {
+        if (!part.isMesh || part.userData.cut === cfg.top) return;
+        const g = part.geometry, p = g.attributes.position;
+        const base = g.userData.originalJacket ||= p.array.slice();
+        for(let i=0; i<p.count; i++){
+          const x=base[i*3], y=base[i*3+1], z=base[i*3+2];
+          const hem = (1-THREE.MathUtils.smoothstep(y,.81,1.11))*
+                      (1-THREE.MathUtils.smoothstep(Math.abs(x),.2,.31));
+          const trench=cfg.top==='sofia_trench', cropped=cfg.top==='sofia_lilac'||cfg.top==='sofia_bomber';
+          const flare=1+hem*(trench ? .175 : cropped ? .045 : 0);
+          p.setXYZ(i,x*flare,y+hem*(trench ? -.13 : cropped ? .086 : 0),z*flare);
+        }
+        p.needsUpdate=true;
+        g.computeVertexNormals();
+        part.userData.cut=cfg.top;
+      });
     }
     for (const mat of slotMats.inner || []) {
       if (fittedTop) mat.color.copy(mat.userData.baseColor);
@@ -689,7 +715,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
 
   const wantedFile = slot => {
     if (slot === 'inner')
-      return cfg.top === 'blazer' || cfg.top === 'jacket' ? FILES.top.tshirt : null;
+      return FILES.top[cfg.top] === 'top-jacket' ? FILES.top.tshirt : null;
     if (slot === 'body') return FILES.body[cfg.body] || FILES.body.male;
     if (slot === 'hair')
       return cfg.hair_style === 'bald' ? null

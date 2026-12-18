@@ -142,3 +142,26 @@ main.clear-shop .shop-wallet { padding-inline:10px; }
   .clear-shop .garment-photo { transition:scale .25s; }
   .clear-shop .shop-open:hover .garment-photo { scale:1.07; }
 }
+
+/* One storefront, separate prices for catalogue and numbered editions. */
+main :is(.item-grid,.market-card,.basic3d-card,.shop-feedback)[hidden] {display:none!important}
+main .store-tabs {display:flex;gap:4px;align-items:center;justify-content:space-between;padding:4px;background:var(--surface-2);border:1px solid color-mix(in srgb,var(--text) 10%,transparent);border-radius:23px;margin:12px 0 16px}
+main:is(.clear-shop,.clear-market) .store-tabs a {display:flex;align-items:center;justify-content:center;text-decoration:none;white-space:nowrap;flex:1 0 auto;min-height:38px;font-size:clamp(.77rem,3.4vw,.9rem);padding:5px 9px;border-radius:22px;color:var(--muted);font-weight:540}
+main .store-tabs a.shop-market::after {display:none}
+main:is(.clear-shop,.clear-market) .store-tabs [aria-current=page] {background:linear-gradient(112deg,#e6d0ff,#fff7ed);box-shadow:0 1px 7px #2d223025;color:#291d35;font-weight:640}
+main.clear-shop .shop-controls {display:grid;grid-template-columns:minmax(0,1fr) minmax(135px,.62fr);gap:8px}
+main.clear-shop .shop-filter {min-width:0;width:100%;text-overflow:ellipsis;padding-right:20px}
+main:is(.clear-shop,.clear-market) input.shop-query {display:block;min-width:0;width:100%;min-height:45px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:10px 13px;box-shadow:none;font-size:16px}
+main.clear-market input.shop-query {margin-block:12px}
+main.clear-market .market-compare {display:block;text-align:center;line-height:1.3;font-size:.8rem;margin:10px auto;color:var(--link)}
+main.clear-shop .item-card:has(.sofia-piece) .item-stage {background:linear-gradient(140deg,#b6aebb,#ebdddb 60%,#c8bacc)}
+main.clear-shop .owned-tag {color:var(--shop-hint);font-size:.82rem}
+@media(max-width:620px) {
+ main.clear-shop .shop-query {grid-column:auto}
+ main .store-tabs {gap:0}
+ main:is(.clear-shop,.clear-market) .store-tabs a {font-size:clamp(.69rem,3.18vw,.88rem);padding:5px clamp(3px,1.3vw,10px)}
+}
+@media(max-width:375px) {
+ main.clear-shop .shop-controls {grid-template-columns:1fr}
+ main .store-tabs {margin-inline:-4px}
+}

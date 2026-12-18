@@ -195,7 +195,7 @@
     links.className = "collection-links";
     links.innerHTML = `<a href="/shop">${t("Каталог","Catalogue")}${arrow}</a>
       <a href="/avatar?studio=1">${t("3D-студія","3D Studio")}${arrow}</a>
-      <a href="/marketplace">${t("Маркетплейс","Marketplace")}${arrow}</a>`;
+      <a href="/model">${t("Моя модель","My model")}${arrow}</a>`;
     section.append(links);
     search.after(section);
   } else {

@@ -45,6 +45,7 @@ import providers
 import pricing
 import reco
 import runway
+import model_studio
 import webauthn
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -58,7 +59,7 @@ _static_version_cache: tuple[float, str] = (0.0, "")
 _TAB_MODULES = {
     "search": "clear-search", "people": "clear-search",
     "messages": "clear-chat", "chats": "clear-chat", "calls": "clear-chat",
-    "avatar": "clear-studio", "photo3d": "clear-studio",
+    "model": "model-studio", "avatar": "clear-studio", "photo3d": "clear-studio",
     "marketplace": "clear-shop", "shop": "clear-shop",
     "settings": "clear-settings",
 }
@@ -79,7 +80,7 @@ def static_version() -> str:
     for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", *_TAB_FILES):
+                 "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -785,12 +786,14 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("jacket", "Куртка"), ("sweater", "Светр"), ("blazer", "Піджак"),
         ("orysa_loop", "Футболка Orysa Loop"), ("orysa_pulse", "Худі Orysa Pulse"),
         ("orysa_grid", "Сорочка Orysa Grid"),
+        *((key, ua) for key, ua, _, _ in model_studio.COATS),
     ],
     "top_color": [
         ("#ffffff", "Білий"), ("#22252a", "Чорний"), ("#d64545", "Червоний"),
         ("#f08c2e", "Помаранчевий"), ("#f2c94c", "Жовтий"), ("#3fae6a", "Зелений"),
         ("#3b6fd4", "Синій"), ("#7b5cd6", "Фіолетовий"), ("#d44a8a", "Рожевий"),
         ("#8a8f98", "Сірий"),
+        ("#444550", "Графіт"), ("#aa93cd", "Лаванда"), ("#e7dac6", "Айворі"),
     ],
     "bottoms": [
         ("jeans", "Джинси"), ("trousers", "Штани"), ("shorts", "Шорти"),
@@ -911,7 +914,8 @@ ITEM_RARITY: dict[str, dict[str, str]] = {
                    "ponytail": "rare"},
     "top": {"tshirt": "common", "shirt": "common", "hoodie": "rare",
             "sweater": "rare", "jacket": "epic", "blazer": "epic",
-            "orysa_loop": "common", "orysa_pulse": "common", "orysa_grid": "common"},
+            "orysa_loop": "common", "orysa_pulse": "common", "orysa_grid": "common",
+            **{key: "common" for key, *_ in model_studio.COATS}},
     "bottoms": {"jeans": "common", "trousers": "common", "shorts": "rare",
                 "skirt": "rare", "cargo": "rare"},
     "shoes": {"sneakers": "common", "sandals": "common", "shoes": "rare",
@@ -1821,6 +1825,11 @@ CREATE TABLE IF NOT EXISTS post_tags (
     PRIMARY KEY (post_id, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_post_tags_tag ON post_tags(tag, post_id DESC);
+CREATE TABLE IF NOT EXISTS profile_models (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    settings TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0)
+);
 CREATE TABLE IF NOT EXISTS world_choices (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     item TEXT NOT NULL CHECK (item IN ('coat','like','bookmark')),
@@ -4140,6 +4149,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/reset-password": self.page_reset_password,
             "/verify-email": self.page_verify_email,
             "/season": self.page_season,
+            "/me": self.page_my_profile,
+            "/model": self.page_model,
             "/avatar": self.page_avatar,
             "/tryon": self.page_tryon,
             "/photo3d": self.page_photo3d,
@@ -4449,6 +4460,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_live_token(int(m.group(1)))
             if path == "/live/signal":
                 return self.action_live_signal_send()
+            if path == "/model/save":
+                return self.action_model_save()
             if path == "/world/choice":
                 return self.action_world_choice()
             if path == "/shop/checkout":
@@ -5337,7 +5350,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ' content="#12101A">\n'
                 '<meta name="theme-color" media="(prefers-color-scheme: light)"'
                 ' content="#FAF6F0">')
-        assets = {"world-profile": ("world-profile", "world-closet"),
+        assets = {"world-profile": ("world-profile", "world-closet", "model-studio"),
                   "watch-page": ("world-feed",)}.get(body_class, ())
         module = "clear-feed" if current_path == "/" and user is not None else _TAB_MODULES.get(section)
         assets = ("clear-nav", *assets) + ((module,) if module else ())
@@ -5897,6 +5910,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             return ""
         return f' width="{width}" height="{height}"'
 
+    def _photo_available(self, name: str) -> bool:
+        """A missing upload cannot serve as a feed image or profile cover."""
+        return bool(name and MEDIA_NAME_RE.fullmatch(name)
+                    and _media_derived_exists(Path(self.upload_dir) / name))
+
     def _post_image(self, post: sqlite3.Row, autoplay: bool = False) -> str:
         try:
             image_name = post["image_name"]
@@ -5974,6 +5992,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             if overlays:
                 return f'<span class="video-wrap">{video}{overlays}</span>'
             return video
+        if not self._photo_available(image_name):
+            return (f'<span class="post-unavailable">{icon("camera")}'
+                    f'{self._p("Зображення недоступне")}</span>')
         return (f'<img class="post-image" src="/media/{image_name}" '
                 f'alt="{esc(image_alt)}"{self._dims_attr(post)} '
                 'loading="lazy" decoding="async">')
@@ -9659,6 +9680,62 @@ class SocialHandler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def page_my_profile(self) -> None:
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+        self._redirect("/profile/" + quote(user["username"]) if user else "/login")
+
+    def page_model(self) -> None:
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            settings, revision = (model_studio.load(conn, viewer["id"]) if viewer
+                                  else (model_studio.DEFAULT.copy(), 0))
+            if viewer and not revision:
+                cfg = avatar_config_of(viewer)
+                settings.update(model=7 if cfg["body"] == "female" else 3,
+                                face=round((cfg["face_width"]-1)*60),
+                                jaw=round((cfg["jaw_width"]-1)*60),
+                                body=round((cfg["build"]-1)*100))
+                coat = conn.execute("SELECT value FROM world_choices "
+                                    "WHERE user_id=? AND item='coat'", (viewer["id"],)).fetchone()
+                if coat and coat[0] in range(len(model_studio.COATS)):
+                    settings["tone"] = coat[0] + 1
+                for i, (key, *_) in enumerate(model_studio.COATS, 1):
+                    if cfg["top"] == key:
+                        settings["tone"] = i
+                        break
+                for key in ("face", "jaw", "body"):
+                    settings[key] = min(10, max(-10, settings[key]))
+        uk = self._language(viewer) == "uk"
+        title = "Моя модель" if uk else "My model"
+        back = "/profile/" + quote(viewer["username"]) if viewer else "/"
+        content = f"""
+        <section id="portrait-editor" data-settings="{esc(json.dumps(settings))}"
+                 data-revision="{revision}" data-back="{esc(back)}">
+          <h1>{title}</h1>
+          <noscript>Для перегляду 3D увімкніть JavaScript. <a href="/avatar">{"Студія" if uk else "Studio"}</a></noscript>
+        </section>"""
+        self._send_html(self._page(title, content, viewer, "portrait-page"),
+                        extra_headers=[("Cache-Control", "private, no-store")])
+
+    def action_model_save(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            revision, settings = data.get("revision"), data.get("settings")
+            if (type(revision) is not int or revision < 0 or not model_studio.is_model(settings)):
+                return self._error("Перевірте параметри моделі.", HTTPStatus.BAD_REQUEST)
+            with immediate(conn):
+                saved = model_studio.save(conn, user["id"], revision, settings)
+            if not saved:
+                return self._error("Модель змінилася в іншій вкладці. Оновіть сторінку.",
+                                   HTTPStatus.CONFLICT)
+            self._send_json({"ok": True, "revision": revision + 1})
+        finally:
+            conn.close()
+
     def page_profile(self, username: str) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -9704,6 +9781,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             posts, comments = self._fetch_posts(
                 conn, viewer["id"] if viewer else None, author_id=profile["id"])
             badges = self._badges(conn, profile["id"])
+            portrait, portrait_revision = model_studio.load(conn, profile["id"])
             received_gifts = conn.execute(
                 """
                 SELECT ag.*, u.username AS sender_username,
@@ -9749,10 +9827,14 @@ class SocialHandler(BaseHTTPRequestHandler):
         available = [post for post in posts if post["status"] == "published" and not post["held"]]
         cover_ids = [str(post["id"]) for post in available
                      if post["author_id"] == profile["id"] and not post["repost_of_id"]
-                     and post["image_name"] and post["media_kind"] != "video"
-                     and MEDIA_NAME_RE.fullmatch(post["image_name"])]
+                     and post["media_kind"] != "video"
+                     and self._photo_available(post["image_name"])]
         cover = next((post for post in available
                       if post["pinned"] and str(post["id"]) in cover_ids), None)
+        # The starter preview is local to an untouched owner's profile. Never
+        # change the public identity, pinned posts or a previously edited avatar.
+        preview = (is_own and not portrait_revision and not cover
+                   and avatar_cfg == DEFAULT_AVATAR)
         cover_html = (f'<img class="loft-cover" src="/media/{esc(cover["image_name"])}" '
                       f'alt="{esc(cover["image_alt"] or "")}" fetchpriority="high">') if cover else ""
         following_label = ({"one": "підписка", "few": "підписки"}.get(
@@ -9767,6 +9849,8 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a class="chip" href="#world-posts">{self._p('Дописи')}</a>
         </nav>
         <section class="card profile-head" id="world-room"
+                 data-preview-model="{'3' if preview else ''}"
+                 data-portrait="{esc(json.dumps(portrait)) if portrait["active"] else ''}"
                  data-cover-options="{' '.join(cover_ids) if is_own else ''}"
                  data-cover-id="{cover['id'] if cover else ''}" data-world-title="{world_title}">
           {cover_html}
@@ -14567,7 +14651,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 dict(AVATAR_OPTIONS[f])[v] for f, v in locked)
             return self._error(
                 f"Цих речей ще немає у вашій колекції: {names}. "
-                "Їх можна отримати з нагородних ящиків за активність.",
+                "Знайдіть їх у магазині або отримайте за активність.",
                 HTTPStatus.FORBIDDEN)
         with conn:
             conn.execute("UPDATE users SET avatar_config = ? WHERE id = ?",
@@ -18435,18 +18519,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " WHERE user_id = ? ORDER BY id DESC LIMIT 10",
                 (viewer["id"],)).fetchall()
         sections = []
-        for rarity in ("rare", "epic", "legendary"):
-            price = SHOP_PRICES[rarity]
+        for rarity in ("rare", "epic", "legendary", "common"):
+            price = SHOP_PRICES.get(rarity, 0)
             cards = []
             for field in ITEM_FIELDS:
                 for value, item_rarity in ITEM_RARITY[field].items():
-                    if item_rarity != rarity:
+                    if item_rarity != rarity or value in ("none", "bald"):
                         continue
                     label = dict(AVATAR_OPTIONS[field])[value]
                     have = (field, value) in owned
                     if have:
                         action = (f'<span class="owned-tag">{icon("check")} '
                                   f'У колекції</span>')
+                    elif not price:
+                        action = f'<span class="owned-tag">{self._p("Безкоштовно")}</span>'
                     elif viewer and balance >= price:
                         action = f"""
                         <form method="post" action="/shop/buy"
@@ -18478,7 +18564,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         {action}
                       </div>
                     </div>""")
-            rarity_plural = {"rare": "Рідкісні", "epic": "Епічні",
+            rarity_plural = {"common": "Базові", "rare": "Рідкісні", "epic": "Епічні",
                              "legendary": "Легендарні"}[rarity]
             sections.append(f'<h2>{rarity_plural} речі</h2>'
                             f'<div class="item-rail">{"".join(cards)}</div>')
@@ -18540,6 +18626,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f"Не вистачає монет: треба {price}, у вас {balance}. "
                 "Заробляйте активністю та місіями.",
                 HTTPStatus.BAD_REQUEST)
+        if field not in ITEM_FIELDS:
+            conn.close()
+            return self._error("Цієї речі немає у каталозі.", HTTPStatus.BAD_REQUEST)
         label = dict(AVATAR_OPTIONS[field])[value]
         try:
             with immediate(conn):

@@ -8,6 +8,9 @@
 """
 
 TEXT_EN: dict[str, str] = {
+    "Для перегляду 3D увімкніть JavaScript.": "Enable JavaScript to see 3D.",
+    "Безкоштовно": "Free", "Базові речі": "Essentials",
+    "Моя модель": "My model", "Графіт": "Graphite", "Лаванда": "Lavender", "Айворі": "Ivory",
     "3–30 символів: латинські літери, цифри або _":
         "3–30 characters: Latin letters, digits or _",
     "Код запрошення закритої бети": "Closed beta invite code",

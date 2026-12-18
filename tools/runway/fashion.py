@@ -125,7 +125,8 @@ def fashion(index):
         neck=229
     else:
         portrait.bake(rgba.reshape(1536,1024,4)[::-1],top,neck,male,tex)
-    loft(list(range(top,neck+1,2))+[neck+2],head,40)
+    if not sofia:
+        loft(list(range(top,neck+1,2))+[neck+2],head,40)
     def bodice(y):
         a,b=limits(y,False)
         c,d=limits(y,True)
@@ -143,7 +144,20 @@ def fashion(index):
         depth=interp(y,[neck,277,330,434,560,730,820,906],[43,91,112,129,106,113,104,89])
         return max(cx-half,a),min(cx+half,b),max(bx-half,c),min(bx+half,d),depth,depth*.87,0,'body'
     fork = 774 if sofia else 897 if male else 903
-    loft(list(range(neck, fork,4))+[fork],bodice,24)
+    if sofia:
+        # A single surface over the neckline avoids a dark end-cap seam on turns.
+        def joined(y):
+            if y <= 211:
+                return head(y)
+            if y >= 243:
+                return bodice(y)
+            a, b = head(min(y,231)), bodice(max(y,229))
+            t = (y-211)/32
+            t = t*t*(3-2*t)
+            return (*(u+(v-u)*t for u,v in zip(a[:7],b[:7])), 'body')
+        loft(list(range(top,245,2))+list(range(245,fork,4))+[fork],joined,40)
+    else:
+        loft(list(range(neck, fork,4))+[fork],bodice,24)
     for side in (-1,1):
         def sleeve(y):
             a,b=limits(y,False)

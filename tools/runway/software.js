@@ -29,6 +29,8 @@ export function software(canvas) {
     if (projected.length < count*5) projected = new Float32Array(count*5);
     const p = projected;
     const uniforms = mesh.material.uniforms;
+    const zone=attributes.portraitZones.array;
+    const cloth=uniforms.dye.value, hair=uniforms.hairDye.value;
     const {x:lx,y:ly,z:lz} = uniforms.key.value;
     const [red,green,blue] = light.edge;
     for (let v=0; v<count; v++) {
@@ -68,6 +70,8 @@ export function software(canvas) {
       const y0=Math.max(0,Math.ceil(y+Math.min(0,by,dy)));
       const x1=Math.min(w-1,Math.floor(x+Math.max(0,bx,dx)));
       const y1=Math.min(h-1,Math.floor(y+Math.max(0,by,dy)));
+      const ca=zone[a*2], cb=zone[b*2]-ca, cd=zone[d*2]-ca;
+      const ha=zone[a*2+1], hb=zone[b*2+1]-ha, hd=zone[d*2+1]-ha;
       const gain=p[g+a], gb=p[g+b]-gain, gd=p[g+d]-gain;
       const rim=p[g+count+a], rb=p[g+count+b]-rim, rd=p[g+count+d]-rim;
       const u=uv[2*a], v=uv[2*a+1];
@@ -85,9 +89,10 @@ export function software(canvas) {
           const ty=Math.floor((v+bv*r+dv*t)*map.height);
           const sampled=texture[ty*map.width+tx];
           const value=gain+gb*r+gd*t, shine=rim+rb*r+rd*t;
-          const rr=Math.min(255,(sampled&255)*value+red*shine);
-          const gg=Math.min(255,((sampled>>8)&255)*value+green*shine);
-          const bb=Math.min(255,((sampled>>16)&255)*value+blue*shine);
+          const tc=ca+cb*r+cd*t, th=ha+hb*r+hd*t;
+          const rr=Math.min(255,(sampled&255)*value*(1+(cloth.x-1)*tc+(hair.x-1)*th)+red*shine);
+          const gg=Math.min(255,((sampled>>8)&255)*value*(1+(cloth.y-1)*tc+(hair.y-1)*th)+green*shine);
+          const bb=Math.min(255,((sampled>>16)&255)*value*(1+(cloth.z-1)*tc+(hair.z-1)*th)+blue*shine);
           pixels[offset]=0xff000000 | rr | (gg<<8) | (bb<<16);
         }
       }

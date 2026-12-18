@@ -3,10 +3,12 @@ import html
 import re
 
 from catalogs import GIFT_CATALOG
+from model_studio import COATS
 
 RARITY = {"Звичайна": "Common", "Рідкісна": "Rare", "Епічна": "Epic",
           "Легендарна": "Legendary", "Міфічна": "Mythic"}
 ITEMS = {
+    **{ua: en for _, ua, en, _ in COATS},
     "Коротке": "Short", "Пучок": "Bun", "Довге": "Long", "Без волосся": "Bald",
     "Ірокез": "Mohawk", "Їжачок": "Buzz cut", "Хвіст": "Ponytail",
     "Футболка": "T-shirt", "Сорочка": "Shirt", "Худі": "Hoodie", "Светр": "Sweater",

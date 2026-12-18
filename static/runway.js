@@ -640,6 +640,7 @@ async function openStudio() {
   async function changeModel(next) {
     const request = ++revision;
     leo = next;
+    $('.studio-me').href='/model?look='+(leo?3:1);
     pause();
     slider.disabled = spin.disabled = true;
     options.forEach((btn,i)=>btn.setAttribute('aria-pressed',Boolean(i)===leo));

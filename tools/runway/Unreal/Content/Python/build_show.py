@@ -6,7 +6,8 @@ import unreal as ue
 
 SOURCE = Path(ue.Paths.convert_relative_path_to_full(ue.Paths.project_dir())) / "SourceArt"
 DEST = "/Game/Orysa/SS27"
-CAST = (("Mila", -128), ("Sofia", 0), ("Leo", 128))
+PERSONAL = (SOURCE / "Orysa-Model.glb").is_file()
+CAST = (("Model", 0),) if PERSONAL else (("Mila", -128), ("Sofia", 0), ("Leo", 128))
 FPS, END = 24, 24*12
 V = ue.Vector
 actors = ue.get_editor_subsystem(ue.EditorActorSubsystem)
@@ -40,6 +41,8 @@ def import_actor(name):
         raise RuntimeError(f"Interchange needs skeletal mesh and animation import enabled for {name}")
     idle = next((a for a in clips if "idle" in a.get_name().lower()), clips[0])
     walk = next((a for a in clips if "stride" in a.get_name().lower()), None)
+    if PERSONAL and (walk is None or walk == idle):
+        raise RuntimeError("The Orysa model needs both Idle and Stride tracks")
     return mesh, idle, walk
 
 

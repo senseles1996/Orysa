@@ -13,7 +13,79 @@
     return node;
   };
   const market = main.querySelector(".market-tabs");
+  const params = new URLSearchParams(location.search);
+  const nav = make("nav","store-tabs");
+  nav.setAttribute("aria-label",label("Магазин","Shop"));
+  for (const [path,name] of [["/shop",label("Каталог","Catalogue")],["/shop/runway",label("Подіум","Runway")],
+      ["/marketplace",label("Маркетплейс","Marketplace")],["/model",label("Модель","Model")]]) {
+    const anchor=make("a",path==="/marketplace"?"shop-market":"",name);
+    anchor.href=path;
+    if(location.pathname===path) anchor.setAttribute("aria-current","page");
+    nav.append(anchor);
+  }
+  head.querySelector(".runway-link")?.remove();
+  head.after(nav);
+  const query = make("input","shop-query");
+  query.type = "search";
+  query.placeholder = label("Знайти річ", "Find an item");
+  query.setAttribute("aria-label", query.placeholder);
+  query.autocomplete = "off";
+  query.value=params.get("q")?.slice(0,90)||"";
+  function updateUrl(state, q, category) {
+    const url=new URL(location.href);
+    url.searchParams.delete("piece");
+    url.searchParams.delete("collection");
+    if(q) url.searchParams.set("q",q); else url.searchParams.delete("q");
+    if(category) url.searchParams.set("slot",category); else url.searchParams.delete("slot");
+    try {history.replaceState({...history.state,...state},"",url);}catch{}
+    sharedSearch();
+  }
+  function sharedSearch() {
+    for (const a of main.querySelectorAll('.store-tabs a, .market-tabs a')) {
+      if(!['/shop','/marketplace'].includes(a.pathname))continue;
+      const u=new URL(a.href);
+      if(query.value.trim()) u.searchParams.set('q',query.value.trim());
+      else u.searchParams.delete('q');
+      a.href=u.pathname+u.search;
+    }
+  }
   if (market) {
+    head.querySelector("h1").textContent=label("Магазин","Shop");
+    const feedback=make('div','shop-feedback');
+    const note=make('span','shop-results');
+    note.setAttribute("role","status");
+    const clear=make("button","shop-reset",label("Скинути","Reset"));
+    clear.type="button";
+    feedback.append(note,clear);
+    market.before(query,feedback);
+    const cards=[...main.querySelectorAll('.market-card,.basic3d-card')];
+    for(const card of cards) {
+      const key=card.dataset.piece;
+      if(!key || !stylePieces.some(c=>c[0]===key))continue;
+      const link=make('a','market-compare',label("Базова річ у каталозі","Base item in catalogue"));
+      link.href='/shop?piece='+encodeURIComponent(key);
+      card.append(link);
+    }
+    function search(){
+      const q=query.value.trim().toLocaleLowerCase();
+      for(const card of cards) {
+        const piece=stylePieces.find(p=>p[0]===card.dataset.piece);
+        const name=card.querySelector("strong,h3")?.textContent||card.textContent;
+        card.hidden=!([name,card.dataset.piece,...(piece||[])].join(" ").toLocaleLowerCase().includes(q));
+      }
+      for(const grid of main.querySelectorAll('.item-grid')) {
+        if(!grid.querySelector('.market-card,.basic3d-card'))continue;
+        grid.hidden=!grid.querySelector(':scope > :not([hidden])');
+        if(grid.previousElementSibling?.matches('h2'))grid.previousElementSibling.hidden=grid.hidden;
+      }
+      const n=cards.filter(c=>!c.hidden).length;
+      feedback.hidden=!q;
+      note.textContent=n?label("Знайдено · ","Results · ")+n:label("Спробуйте пошук у каталозі","Try searching the catalogue");
+      sharedSearch();
+    }
+    query.oninput=()=>{search();updateUrl({},query.value.trim());};
+    clear.onclick=()=>{query.value="";query.oninput();query.focus();};
+    search();
     main.classList.add("clear-market");
     // Move notification controls out of the purchase path. Preserve each real
     // form, including any active alert, the current price and the seller.
@@ -40,11 +112,6 @@
       empty.querySelector("p").textContent = label("Лімітованих видань поки немає", "No limited editions yet");
       link.textContent = label("До магазину", "Open shop");
     }
-    if (!link && main.querySelector(".market-card")) {
-      const shop = make("a", "shop-market", label("До магазину", "Open shop"));
-      shop.href = "/shop";
-      main.querySelector(".rules-card")?.before(shop);
-    }
     const pets = market.querySelector('a[href$="?cat=pets"]');
     if (uk && pets) pets.textContent = "Улюбленці";
     return;
@@ -58,8 +125,6 @@
       rail.previousElementSibling?.matches("h2"))) return;
   main.classList.add("clear-shop");
   const guest = !!document.querySelector(".bottom-nav[data-guest]");
-  const runway = head.querySelector(".runway-link");
-  if (runway) runway.textContent = label("Подіум","Runway");
   // Replace the automatic index (including a dead link to collapsed history)
   // with filters that do not require horizontal swiping.
   main.querySelector(":scope > .toc-rail")?.remove();
@@ -67,18 +132,13 @@
   const choose = make("select", "shop-filter");
   choose.setAttribute("aria-label", label("Категорія речей", "Item category"));
   choose.add(new Option(label("Усі речі", "All items"), ""));
-  const toMarket = make("a", "shop-market", label("Маркетплейс", "Marketplace"));
-  toMarket.href = "/marketplace";
-  const query = make("input","shop-query");
-  query.type = "search";
-  query.placeholder = label("Знайти річ", "Find an item");
-  query.setAttribute("aria-label", query.placeholder);
-  query.autocomplete = "off";
   const result = make("p","shop-results");
   result.setAttribute("role","status");
   const reset = make("button","shop-reset",label("Скинути","Reset"));
   reset.type = "button";
-  controls.append(query,choose,toMarket);
+  controls.append(query,choose);
+  choose.add(new Option(label("Колекція Софії","Sofia collection"), "sofia"));
+  if(!guest)choose.add(new Option(label("У моїй колекції","My collection"), "owned"));
   const feedback = make("div","shop-feedback");
   feedback.append(result,reset);
   const wallet = make("button", "shop-wallet");
@@ -98,7 +158,7 @@
   sync();
   balance.replaceWith(wallet);
   summary.after(intro);
-  head.after(details, controls, feedback);
+  nav.after(details, controls, feedback);
   const groups = [
     ["top", label("Верхній одяг", "Tops")],
     ["bottoms", label("Низ", "Bottoms")],
@@ -108,7 +168,7 @@
     ["scene", label("Кімнати", "Rooms")]
   ];
   const rank = card => groups.findIndex(([key]) => key === card.dataset.slot);
-  const headings = [label("Рідкісні", "Rare"), label("Епічні", "Epic"), label("Легендарні", "Legendary")];
+  const headings = [label("Рідкісні", "Rare"), label("Епічні", "Epic"), label("Легендарні", "Legendary"), label("Базові речі","Essentials")];
   for (const [key, name] of groups) {
     if (main.querySelector('.item-card[data-slot="' + key + '"]')) choose.add(new Option(name, key));
   }
@@ -143,6 +203,12 @@
           : label("У студії · ", "View in studio · ")) + name);
       go.replaceChildren(stage, title);
       card.prepend(go);
+      const coat=studioCoats.findIndex(c=>c[0]===piece);
+      if(coat>=0) {
+        const photo=make("a","shop-outfit",label("На Софії","On Sofia"));
+        photo.href="/?world=sofia&coat="+coat+"#style";
+        card.append(photo);
+      }
       if (card.dataset.look) {
         const outfit = make("a","shop-outfit",label("Образ ","Look ")+"0"+card.dataset.look);
         outfit.href = "/shop/runway?look=" + card.dataset.look;
@@ -151,33 +217,41 @@
       }
     }
   });
+  let target=params.get("piece");
+  if(![...main.querySelectorAll('.item-card')].some(c=>c.dataset.piece===target)) target=null;
+  if(target) query.value="";
   function filter(save = false) {
     const text = query.value.trim().toLocaleLowerCase();
     let count = 0;
     for (const rail of rails) {
       for (const card of rail.children) {
-        card.hidden = (!!choose.value && card.dataset.slot !== choose.value) ||
-          !card.querySelector("strong").textContent.toLocaleLowerCase().includes(text);
+        const id=card.dataset.piece;
+        const group=choose.value;
+        const matches=group==='sofia'?id.startsWith('sofia_'):
+           group==='owned'?!!card.querySelector('.owned-tag'):!group||card.dataset.slot===group;
+        const names=stylePieces.find(p=>p[0]===id)||[];
+        card.hidden = target ? id!==target : !matches ||
+          ![card.querySelector("strong").textContent,...names].join(" ").toLocaleLowerCase().includes(text);
         if (!card.hidden) count++;
       }
       const empty = !rail.querySelector(".item-card:not([hidden])");
       rail.hidden = rail.previousElementSibling.hidden = empty;
     }
-    feedback.hidden = !text && !choose.value;
+    feedback.hidden = !text && !choose.value && !target;
     result.textContent = count ? label("Знайдено · ","Results · ") + count
       : label("Таких речей немає","No matching items");
-    if (save) {
-      try { history.replaceState({...history.state,shopCategory:choose.value}, ""); } catch {}
-    }
+    if (save) updateUrl({shopCategory:choose.value},text,choose.value);
+    else sharedSearch();
   }
   reset.onclick = () => {
-    query.value = choose.value = "";
+    target=null;query.value = choose.value = "";
     filter(true);
     query.focus({preventScroll:true});
   };
-  if (history.state?.shopCategory) choose.value = history.state.shopCategory;
-  choose.addEventListener("change", () => filter(true));
-  query.addEventListener("input", () => filter());
+  const group=params.get("collection")==="sofia"?"sofia":params.get("slot")||history.state?.shopCategory;
+  if(!target && [...choose.options].some(o=>o.value===group)) choose.value=group;
+  choose.addEventListener("change", () => {target=null; filter(true);});
+  query.addEventListener("input", () => {target=null; filter(true);});
   window.addEventListener("pageshow", () => filter());
   filter();
 })();

@@ -13,14 +13,16 @@ export function material(map, number) {
     uniforms: {
       atlas:{value:map}, key:{value:new Vector3()}, tint:{value:new Vector3()},
       edge:{value:new Vector3()}, blink:{value:0}, modelID:{value:number},
+      dye:{value:new Vector3(1,1,1)}, hairDye:{value:new Vector3(1,1,1)},
       glance:{value:0}, wind:{value:0}
     },
     vertexShader:`
       #include <common>
       #include <skinning_pars_vertex>
-      varying vec2 vUV;
+      varying vec2 vUV, vZones;
       varying vec3 vN, vEye, bindPoint;
       uniform float wind, modelID;
+      attribute vec2 portraitZones;
       void main(){
         #include <skinbase_vertex>
         vec3 objectNormal = normal;
@@ -40,18 +42,20 @@ export function material(map, number) {
         vec4 mv = modelViewMatrix*vec4(transformed,1.);
         vEye = -mv.xyz;
         vUV = uv;
+        vZones = portraitZones;
         vN = normalMatrix*objectNormal;
         bindPoint = position;
         gl_Position = projectionMatrix*mv;
       }`,
     fragmentShader:`
       uniform sampler2D atlas;
-      uniform vec3 key, tint, edge;
+      uniform vec3 key, tint, edge, dye, hairDye;
       uniform float blink, modelID, glance;
-      varying vec2 vUV;
+      varying vec2 vUV, vZones;
       varying vec3 vN, vEye, bindPoint;
       void main(){
         vec3 albedo = texture2D(atlas,vUV).rgb;
+        albedo *= mix(vec3(1.),dye*dye,vZones.x)*mix(vec3(1.),hairDye*hairDye,vZones.y);
         float wet = 0.;
         // The paired eyelid masks are in bind space. They remain locked to the
         // sockets when the head nods or turns. Sample skin above the lash line.

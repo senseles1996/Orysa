@@ -181,3 +181,8 @@ body:has(#orysa-world) { padding-top:0!important }
 #orysa-world .ow-filming .ow-summit video {opacity:1}
 #orysa-world .ow-filming :is(.ow-eyes,.ow-snow) {visibility:hidden}
 #orysa-world .ow-filming .ow-summit {animation:none}
+
+#orysa-world .ow-tray .ow-open-piece {font-size:calc(16 * var(--u));border-radius:20px;min-height:38px;gap:3px;padding:0 5px}
+#orysa-world .ow-open-piece svg {width:.98em}
+#orysa-world .ow-tray h2 {font-size:calc(26 * var(--u))}
+#orysa-world .ow-tray [data-do=save] {font-size:calc(17 * var(--u))}
