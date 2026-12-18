@@ -99,18 +99,32 @@ body.watch-page .slide .slide-body {
 .watch-page .slide .slide-body a { color: #e0c6ff; }
 .watch-page .watch-source { color: #ece6ff; font-size: .87rem; display: inline-flex; gap: 5px; align-items: center; }
 .watch-page .watch-world {
-  display: flex; gap: 11px; align-items: center; background: #ffffff24;
-  border: 1px solid #ffffff14; border-radius: 14px; min-height: 55px;
+  display: flex; gap: 11px; align-items: center;
+  background: linear-gradient(112deg, #28223fba, #100e1b99 64%, #42336da6);
+  border: 1px solid #dbceff50; border-radius: 14px; min-height: 55px;
+  box-shadow: inset 0 1px #ffffff1f;
   backdrop-filter: blur(21px); -webkit-backdrop-filter: blur(21px);
   text-shadow: 0 1px 4px #0008; padding: 4px 16px 4px 7px; margin-top: 14px;
   color: white; text-decoration: none; font-size: 1rem; font-weight: 690;
 }
-.watch-page .watch-world img { width: 66px; height: 46px; border-radius: 9px; object-fit: cover; flex: none; }
+.watch-page .watch-world img {
+  width: 66px; height: 46px; border-radius: 9px; flex: none;
+  object-fit: cover; object-position: center 55%;
+  outline: 1px solid #ffffff45; outline-offset: -1px;
+}
+.watch-page .watch-world:focus-visible { outline: 3px solid currentColor; outline-offset: -3px; }
 .watch-page .watch-world::after {
   content: ""; width: 9px; height: 9px; flex: none; margin-inline-start: auto;
   border-inline-end: 2px solid; border-block-start: 2px solid; transform: rotate(45deg);
 }
 [dir=rtl] .watch-page .watch-world::after { transform: rotate(-45deg); }
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .watch-page .watch-world { transition: border-color 160ms ease-out; }
+  .watch-page .watch-world::after { transition: translate 180ms ease-out; }
+  .watch-page .watch-world:is(:focus-visible,:active) { border-color: #d6c0ff; }
+  .watch-page .watch-world:is(:focus-visible,:active)::after { translate: 4px 0; }
+  [dir=rtl] .watch-page .watch-world:is(:focus-visible,:active)::after { translate: -4px 0; }
+}
 body.watch-page .slide:not(.watch-framed) .slide-rail {
   display: flex; flex-direction: column; align-items: center; width: 48px;
   inset: 0 auto calc(var(--watch-bottom) + 22px); inset-inline-end: var(--watch-actions);

@@ -3,6 +3,18 @@
   if (!main) return;
   const uk = document.documentElement.lang === "uk";
   const path = location.pathname;
+  // Peer tabs dissolve in place. Keep the existing push/pop for details and
+  // never intercept a click, a hash target or browser history restoration.
+  window.addEventListener("pagereveal", event => {
+    const types = event.viewTransition?.types;
+    const from = window.navigation?.activation?.from?.url;
+    if (!types || !from || location.hash || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const previous = new URL(from);
+    if (previous.origin !== location.origin || previous.hash || previous.pathname === path) return;
+    const tabs = document.querySelectorAll("nav.bottom-nav:not([data-guest]) > a");
+    const routes = Array.from(tabs, link => link.pathname);
+    if (routes.includes(path) && routes.includes(previous.pathname)) types.add("orysa-tab");
+  });
   if (/^\/(settings|notifications|groups|live|saved|wallet|looks|studio|drafts|trending|help|collections|missions|referrals)$/.test(path)) {
     main.classList.add("clear-detail");
   }

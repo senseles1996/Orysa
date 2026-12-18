@@ -9249,3 +9249,49 @@ if (document.querySelector(".live-room")) {
   header.classList.add("live-directory-head");
   header.append(open);
 })();
+
+// The same room photo travels between the selected Watch card and the
+// server-authorised profile, including browser Back. Leave the camera, live
+// canvas, post video, focus and the browser's actual navigation untouched.
+(() => {
+  const feed = document.querySelector(".watch-page .watch-feed");
+  if (!feed && !document.body?.classList?.contains?.("world-profile")) return;
+  function roomWindow(event) {
+    const entering = event.type !== "pageswap";
+    const nav = event.activation || window.navigation?.activation;
+    const other = entering ? nav?.from : nav?.entry;
+    if (!other?.url) return;
+    const url = new URL(other.url);
+    if (url.origin !== location.origin) return;
+    let image;
+    if (feed) {
+      const id = history.state?.watchRoomSlide;
+      if (!id) return;
+      const slide = document.getElementById(id);
+      const link = slide?.querySelector("a.watch-world");
+      // A hidden, removed or no longer loaded post must not fall through to
+      // another thumbnail, even when that post belongs to the same author.
+      if (!link || slide.parentElement !== feed || link.href !== url.href) return;
+      if (entering && nav.navigationType === "traverse") {
+        const offset = slide.getBoundingClientRect().top - feed.getBoundingClientRect().top;
+        if (Math.abs(offset) > 1) feed.scrollBy({top: offset, behavior: "instant"});
+      }
+      image = link.querySelector("img");
+    } else {
+      if (url.pathname !== "/watch" || location.hash !== "#world-room") return;
+      image = document.querySelector("body.world-profile #world-room .world-skyline");
+    }
+    const vt = event.viewTransition;
+    if (!vt?.types || !matchMedia("(prefers-reduced-motion: no-preference) and (forced-colors: none)").matches) return;
+    const rect = image?.getBoundingClientRect();
+    if (!rect?.width || rect.bottom <= 0 || rect.top >= innerHeight) return;
+    vt.types.add("orysa-window");
+    image.style.viewTransitionName = "orysa-window";
+    vt.finished.finally(() => { image.style.viewTransitionName = ""; }).catch(() => {});
+  }
+  window.addEventListener("pageswap", roomWindow);
+  window.addEventListener("pagereveal", roomWindow);
+  // On a cold load deferred scripts may run after pagereveal. Restore the
+  // exact card on pageshow as well, including when transitions are disabled.
+  if (feed) window.addEventListener("pageshow", roomWindow);
+})();

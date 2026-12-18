@@ -6,6 +6,7 @@ CC0 — пріоритет для всього, що користувач мож
 
 | Асет | Файл | Автор/джерело | URL | Дата | Ліцензія | Експорт/перепродаж |
 |---|---|---|---|---|---|---|
+| Макети інтерфейсу й вигадані фотопортрети Orysa | `docs/motion/*.webp` | Згенеровано для цього дизайн-завдання на основі візуальних матеріалів проєкту, грудень 2026 | — | Тільки дизайн-документація і локальний прототип | Немає дозволу на перенесення до каталогу товарів або використання як фото реальних профілів |
 | MoveNet SinglePose Lightning TFJS v4 | `static/movenet-v4.json`, `assets-b64/static/movenet-v4-*.bin.b64` | Google | https://www.kaggle.com/models/google/movenet/TfJs/singlepose-lightning/4 | 2026-12-16 | Apache-2.0 | Локальне виконання, змінено назви файлів ваг |
 | TensorFlow.js 4.22.0, long 4.0.0, seedrandom | `static/pose-worker.js` | Google, long.js, David Bau та інші | https://github.com/tensorflow/tfjs | 2026-12-16 | Apache-2.0, MIT | Локальне виконання, див. static/pose-LICENSE.txt |
 | Волосся short02 | `static/models/hair-short.glb` | MakeHuman system assets | http://www.makehumancommunity.org | 2026-12-14 | CC0 1.0 | так |

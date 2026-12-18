@@ -232,3 +232,51 @@ main .call-card .call-actions .btn[data-call-mode]:is(:focus-visible,:hover) {
     outline: 2px solid Highlight; outline-offset:-3px;
   }
 }
+
+/* A poll can append a whole page. Only the last new bubble enters. Leave
+   the row itself still: it anchors scrollIntoView and the unread divider.
+   Group history has no stable message IDs and stays static on refresh. */
+.direct-chat .conversation > .bubble-row.bubble-new,
+:is(.direct-chat,.group-chat) .message-form .chat-jump:not([hidden]) {
+  animation: none;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .direct-chat .conversation > .bubble-new:last-child > .bubble:not(.reply-drag) {
+    /* Preserve the independent horizontal return after swipe-to-reply. */
+    transition: translate .2s ease-out, transform 160ms cubic-bezier(.2,.8,.25,1), opacity 140ms ease-out;
+  }
+  :is(.direct-chat,.group-chat) .message-form .chat-jump:not([hidden]) {
+    transition: transform 140ms ease-out, opacity 140ms ease-out;
+  }
+  :is(.direct-chat,.group-chat) .message-form .chat-status:not(:empty) {
+    transition: opacity 120ms ease-out;
+  }
+  .direct-chat .bubble .chat-options > summary::after {
+    transition: transform 150ms ease-out;
+  }
+  .direct-chat .conversation-head .typing-dots i {
+    animation-name: chat-typing;
+    animation-duration: 900ms;
+    animation-iteration-count: 3;
+  }
+  @keyframes chat-typing { 50% { opacity: .45; } }
+
+  /* The control state and the actual track switch immediately. Animate
+     only the short stroke on a deliberate pause, never a lost device. */
+  .call-card .call-device[data-state=paused]::after {
+    transition: transform 90ms ease-out;
+  }
+  @starting-style {
+    .direct-chat .conversation > .bubble-new:last-child > .bubble:not(.reply-drag),
+    :is(.direct-chat,.group-chat) .message-form .chat-jump:not([hidden]) {
+      transform: translateY(6px);
+      opacity: .45;
+    }
+    :is(.direct-chat,.group-chat) .message-form .chat-status:not(:empty) {
+      opacity: .75;
+    }
+    .call-card .call-device[data-state=paused]::after {
+      transform: rotate(45deg) scaleX(.4);
+    }
+  }
+}
