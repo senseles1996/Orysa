@@ -91,8 +91,13 @@
     window.addEventListener('pageshow',route);
     route();
   }
+  // Only the server-rendered owner gets a local collection. Never populate a
+  // guest draft, the public roster or a profile save payload from local bytes.
+  let collection=null;
+  const localStore=()=>import('./personal-store.js');
   function mount(editor,profile) {
     const inline=!!profile;
+  const cover=inline && collection?.active;
   const preview=Number(profile?.dataset.previewModel);
   const saved=preview ? {model:preview,light:1,scene:0,frame:1,motion:0,angle:0} :
     JSON.parse(editor?.dataset.settings || profile?.dataset.portrait || 'null');
@@ -135,7 +140,7 @@
     });
     window.addEventListener('pageshow',e=>{if (e.persisted) location.reload();});
   }
-  if (!saved) return;
+  if (!saved && !cover) return;
   const ownerKey=(editor||profile).dataset.scan;
   let exporting=false,capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
   let fitting=null,disposed=false,guestView=false,restoreFailed=false;
@@ -148,7 +153,7 @@
     patch=source;
     fittedPatch=fitted;
   }
-  const restorePatch=ownerKey && saved.features ? (async()=>{
+  const restorePatch=!cover && ownerKey && saved.features ? (async()=>{
     try{
       const api=await import(versioned('/static/portrait-scan.js'));
       const record=await api.loadFace(ownerKey,Number((editor||profile).dataset.revision));
@@ -158,7 +163,8 @@
       remember=!!record;
     } catch { restoreFailed=true; }
   })():null;
-  let draft={...saved}, viewer, epoch=0, busy=false, loaded=false, paused=false, tab='cast';
+  let privateMode=!!cover, previous=null, shelf=null, rendererType='';
+  let draft={...(cover||saved)}, viewer, epoch=0, busy=false, loaded=false, paused=false, tab='cast';
   const auth=!!document.querySelector('meta[name="csrf-token"]');
   const params=new URLSearchParams(location.search);
   const look=Number(params.get('look'));
@@ -198,7 +204,7 @@
   credit.rel='noopener';
   wrap.append(credit);
   if(inline) {
-    if (preview) {
+    if (preview||cover) {
       profile.classList.add('pm-preview');
       const badge=document.createElement('span');
       badge.className='pm-badge';
@@ -230,6 +236,7 @@
           <button type="button" data-view="local" title="${t('З фото на цьому пристрої','With the photo on this device')}">${t('Бачу я','My view')}</button>
           <button type="button" data-view="guest" title="${t('Вигляд профілю без текстури фото','Profile view without the photo texture')}">${t('Бачать інші','Visitor view')}</button>
         </div>`:''}
+        ${ownerKey?`<button type="button" class="pm-mine" aria-label="${t('Мої 3D','My 3D')}">${icon('M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10')}<span>${t('Мої 3D','My 3D')}</span></button>`:''}
         <a class="pm-source"></a>
         ${ownerKey?`<button class="pm-scan" type="button">${icon('M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M8 9v2m8-2v2m-7 4q3 3 6 0')}<span></span></button>`:''}</div>
       ${ownerKey?`<output class="pm-refit-note" hidden role="status">${t('Фото не завантажилося. Натисніть «Бачу я», щоб повторити.','Photo unavailable. Select My view to retry.')}</output>`:''}
@@ -276,12 +283,13 @@
     viewer?.suspend(stopped);
     viewer?.pose(draft.motion===1?'walk':stopped?'still':'idle');
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
-    play.hidden=reduced.matches || (inline && draft.motion===2);
+    play.hidden=reduced.matches || (inline && draft.motion===2) || (privateMode && (!loaded||!viewer?.animated));
     play.innerHTML=icon(stopped?'M7 4l12 8-12 8Z':'M9 5v14M15 5v14');
     wrap.classList.toggle('pm-static',stopped);
   }
   play.onclick=()=>{
-    if(draft.motion===2) { draft.motion=0;paused=false; }
+    if(privateMode && !inline)draft.motion=draft.motion===2?0:2;
+    else if(draft.motion===2) { draft.motion=0;paused=false; }
     else paused=!paused;
     animate();syncButtons();
   };
@@ -339,10 +347,12 @@
     if(angle!==undefined) { e.preventDefault();turn(angle); }
   };
   function applyPortrait() {
-    if(loaded)viewer.portrait(draft,guestView?null:fittedPatch);
+    if(loaded&&!privateMode)viewer.portrait(draft,guestView?null:fittedPatch);
   }
   function compose() {
-    credit.hidden=draft.model<=7;
+    credit.hidden=privateMode||draft.model<=7;
+    wrap.classList.toggle('pm-person',privateMode);
+    wrap.classList.toggle('pm-empty',privateMode&&!draft.id);
     frameScene();
     wrap.dataset.scene=draft.scene;
     wrap.dataset.light=draft.light;
@@ -357,15 +367,42 @@
     fitting=null;
     let pending=null;
     loaded=false;
+    const type=privateMode?'private':'catalog';
+    if(rendererType!==type) {
+      viewer?.dispose();
+      viewer=null;
+      rendererType=type;
+    }
     setFace(patch,null);
     fig.setAttribute('aria-busy','true');
     viewer?.suspend(true);
     fig.classList.remove('live');
     frameScene();
-    fig.querySelector('img').src=versioned('/static/runway-'+model+'.webp');
+    if(!privateMode)fig.querySelector('img').src=versioned('/static/runway-'+model+'.webp');
     state.textContent=t('Завантаження 3D…','Loading 3D…');
     syncButtons();
     try {
+      if(privateMode) {
+        if(draft.id) {
+          const [module,buffer]=await Promise.all([
+            import(versioned('/static/personal-viewer.js')),
+            localStore().then(store=>store.readAvatar(ownerKey,draft.id))
+          ]);
+          if(token!==epoch)return;
+          if(!buffer)throw Error('Missing avatar');
+          viewer ||= module.viewer({preview:inline,onFallback:animate});
+          await viewer.select(fig,buffer);
+          if(token!==epoch)return;
+          loaded=true;
+        } else {
+          viewer?.dispose();viewer=null;
+        }
+        compose();
+        fig.removeAttribute('aria-busy');
+        state.textContent='';
+        syncButtons();
+        return;
+      }
       const module=await import(versioned('/static/runway-3d.js'));
       if (token!==epoch) return;
       await restorePatch;
@@ -428,6 +465,12 @@
   function syncButtons() {
     if (!editor) return;
     editor.querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed',String(draft[b.dataset.key]===+b.dataset.value)));
+    if(privateMode) {
+      shelf?.sync(draft,loaded);
+      editor.querySelector('.pm-camera').hidden=!draft.id;
+      editor.querySelector('.pm-expand').hidden=!draft.id;
+      return;
+    }
     editor.querySelectorAll('[data-tab]').forEach(b=>{
       const selected=tab===b.dataset.tab;
       b.setAttribute('aria-selected',String(selected));
@@ -463,6 +506,7 @@
     }
     if(patch)editor.querySelector('h2').textContent=t('Мій аватар','My avatar');
     const submit=editor.querySelector('.pm-save');
+    if(collection?.active)submit.textContent=t('Зберегти для інших','Save for visitors');
     if(submit.tagName==='A')submit.inert=!!capture;
     else submit.disabled=!loaded||busy||!!capture;
     const reset=editor.querySelector('.pm-remove');
@@ -489,6 +533,51 @@
     return;
   }
   const options=editor.querySelector('.pm-options');
+  const mine=editor.querySelector('.pm-mine');
+  function showProfile() {
+    if(editor.getAttribute('role')==='tabpanel'){
+      history.replaceState(null,'',editor.dataset.back);
+      location.reload();
+    } else location.replace(editor.dataset.back);
+  }
+  async function openMine() {
+    if(!mine||busy||privateMode||mine.disabled)return;
+    mine.disabled=true;
+    try {
+      const [api,data]=await Promise.all([
+        import(versioned('/static/personal-studio.js')),
+        localStore().then(store=>store.listAvatars(ownerKey))
+      ]);
+      if(disposed||busy||capture||editor.hidden)return;
+      collection=data;
+      shelf ||= api.personalPanel({
+        root:editor.querySelector('.pm-panel'),owner:ownerKey,t,icon,
+        profile:showProfile,
+        choose(id,config) {
+          draft=config?{...config}:{id,angle:0,frame:0,light:1,scene:0,motion:0};
+          paused=false;
+          compose();load();
+        },
+        exit() {
+          privateMode=false;
+          editor.classList.remove('pm-personal-mode');
+          editor.querySelector('.pm-camera').hidden=false;
+          editor.querySelector('.pm-expand').hidden=false;
+          draft=previous.draft;paused=previous.paused;previous=null;
+          loaded=false;
+          compose();build();load();
+          mine.focus({preventScroll:true});
+        }
+      });
+      previous={draft,paused};
+      privateMode=true;
+      editor.classList.add('pm-personal-mode');
+      shelf.open(collection);
+    } catch {
+      state.textContent=t('Мої 3D недоступні. Перевірте сховище браузера.','My 3D unavailable. Check browser storage.');
+    } finally {mine.disabled=false;}
+  }
+  if(mine)mine.onclick=openMine;
   function centerChoice() {
     const current=options.querySelector(':is(.pm-roster,.pm-outfits) [aria-pressed="true"]');
     const rail=current?.parentElement;
@@ -507,6 +596,10 @@
     next.click();next.focus({preventScroll:true});
   };
   document.querySelector('#world-room')?.addEventListener('coat-saved',e=>{
+    if(privateMode) {
+      if(previous?.draft.model===7)previous.draft.tone=e.detail;
+      return;
+    }
     if (draft.model !== 7) return;
     draft.tone=e.detail;
     compose();
@@ -618,7 +711,7 @@
   window.addEventListener('pagehide',cancelScan);
 
   function openScanner() {
-    if(busy||!loaded||capture||!ownerKey)return;
+    if(privateMode||busy||!loaded||capture||!ownerKey)return;
     const modal=document.createElement('dialog');
     modal.className='pm-scanner';
     modal.setAttribute('aria-labelledby','scan-heading');
@@ -755,7 +848,7 @@
 
 
   async function downloadModel() {
-    if (!loaded || exporting) return;
+    if (privateMode || !loaded || exporting) return;
     const token=epoch, face=fittedPatch, guest=guestView;
     exporting=true;
     syncButtons();
@@ -782,6 +875,15 @@
     const b=e.target.closest('button');
     if(!b || b.matches('.pm-import, .pm-scan')) return;
     if(capture && b.closest('.pm-panel, .pm-reset'))stopCapture();
+    if(privateMode) {
+      if(b.classList.contains('pm-reset')){
+        Object.assign(draft,{frame:0,angle:0,light:1,scene:0,motion:0});
+        paused=false;
+      } else if(['frame','light','scene'].includes(b.dataset.key)) {
+        draft[b.dataset.key]=Number(b.dataset.value);
+      } else return;
+      compose();syncButtons();return;
+    }
     if(b.dataset.view) {
       if(!loaded||!patch)return;
       // Preview only. Never change the saved draft or the local consent choice.
@@ -842,7 +944,7 @@
     applyPortrait();
   };
   async function save(active) {
-    if (busy || (!loaded && active)) return;
+    if (privateMode || busy || (!loaded && active)) return;
     busy=true;
     editor.querySelector('.pm-panel').inert=true;
     const config=active?{...draft,active:1}:{...saved,active:0};
@@ -868,10 +970,7 @@
                          'Profile saved. Could not update the local photo. To remove it, clear site data in this browser.'));
         }
       }
-      if(editor.getAttribute('role')==='tabpanel'){
-        history.replaceState(null,'',editor.dataset.back);
-        location.reload();
-      } else location.replace(editor.dataset.back);
+      showProfile();
     } catch(error) {
       state.textContent=error.rejected?error.message:t('Оновіть сторінку, щоб перевірити збереження.','Refresh to check the saved model.');
       busy=false;editor.querySelector('.pm-panel').inert=false;syncButtons();
@@ -916,10 +1015,24 @@
   } else editor.querySelector('.pm-save').onclick=()=>{
     try { sessionStorage.setItem(stash,JSON.stringify(guestLook(draft))); } catch {}
   };
-  build();compose();load();
+  build();compose();
+  if(mine && collection?.active && !look && location.hash!=='#draft')openMine().then(()=>{
+    if(!privateMode&&!disposed)load();
+  });
+  else load();
   }
   const profile=document.getElementById('world-room');
   const standalone=document.getElementById('portrait-editor');
-  if(profile) mount(null,profile);
-  else if(standalone) mount(standalone,null);
+  const key=(profile||standalone)?.dataset.scan;
+  function start() {
+    if(profile) mount(null,profile);
+    else if(standalone) mount(standalone,null);
+  }
+  if(key&&/^[1-9]\d*$/.test(key)) {
+    // Local storage may be blocked or slow. The public profile must still work.
+    Promise.race([
+      localStore().then(store=>store.listAvatars(key)),
+      new Promise(resolve=>setTimeout(()=>resolve(null),1400))
+    ]).then(data=>{collection=data;},()=>{}).then(start);
+  } else start();
 })();

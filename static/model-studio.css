@@ -483,6 +483,8 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
 
 
 /* The floor has to meet the soles even with the tools open. */
+.pm-set[data-frame="0"] .pm-land {background-position:center 81%}
+.pm-set[data-frame="0"][data-scene="2"] .pm-land {background-position:center 86%}
 .pm-figure:after,.pm-figure:before {z-index:-1}
 .pm-figure {isolation:isolate}
 #portrait-editor .pm-set .pm-figure:before {inset:92% -12% -3%;filter:blur(3px)}
@@ -575,8 +577,80 @@ body.loft-ready.in-loft #world-room.pm-active .loft-room-closet {bottom:calc(88p
   body.loft-ready.in-loft #world-room.pm-active .pm-plane {top:calc(108px + env(safe-area-inset-top))}
 }
 body.loft-ready #world-room .pm-badge {top:calc(72px + env(safe-area-inset-top))}
+body.loft-ready.in-loft #world-room .pm-badge {
+  top:auto;bottom:calc(94px + env(safe-area-inset-bottom));pointer-events:none
+}
+body.loft-ready.in-loft #world-room .pm-credit:not([hidden]) ~ .pm-badge {bottom:calc(125px + env(safe-area-inset-bottom))}
 @media(min-width:850px) {
   body.loft-ready {--loft-width:740px}
   body.loft-ready:not(.in-loft) #world-room:is(.pm-active,.pm-preview) .loft-hero{min-height:clamp(470px,68dvh,850px)}
   body.loft-ready:not(.in-loft) .pm-switch {top:max(16px,env(safe-area-inset-top))}
+}
+
+/* Imported characters keep their own dimensions, independent of the catalog atlas. */
+.pm-set.pm-person .pm-figure {
+  width:100%;height:100%;aspect-ratio:auto;left:0;translate:none;transform:none!important;transition:none
+}
+.pm-set.pm-person .pm-figure img,.pm-set.pm-empty .pm-plane,.pm-set.pm-empty .pm-touch {display:none!important}
+#portrait-editor.pm-personal-mode .pm-view:has(.pm-empty) .pm-reset {visibility:hidden}
+.pm-set.pm-person .pm-figure:after,#portrait-editor .pm-set.pm-person .pm-figure:after {display:none}
+.pm-set.pm-person .pm-figure:before,#portrait-editor .pm-set.pm-person .pm-figure:before {
+  inset:93% auto auto 50%;translate:-50% 0;width:var(--footprint,32cqh);height:6%;filter:blur(3px)
+}
+#portrait-editor .pm-ident .pm-mine {
+  margin-inline-start:auto;flex:none;min-height:36px;padding:4px 11px;gap:5px;color:#fff6ff;
+  border-radius:20px;background:#f6e9ff17;border:1px solid #ffffff36;font-size:.81rem
+}
+#portrait-editor .pm-mine svg,#portrait-editor .pm-personal svg {width:18px;height:18px;flex:none}
+#portrait-editor.pm-personal-mode .pm-panel>:not(.pm-personal) {display:none}
+#portrait-editor .pm-panel .pm-personal {
+  flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:6px;container-type:inline-size
+}
+#portrait-editor .pm-personal button {font-size:.83rem;min-height:36px;gap:5px;border-radius:20px}
+.pm-local-head,.pm-local-files,.pm-local-row,.pm-local-actions,.pm-local-head span {
+  display:flex;align-items:center;gap:8px;min-width:0
+}
+.pm-local-head,.pm-local-row {justify-content:space-between}
+.pm-local-head {position:relative}
+.pm-local-head>span {
+  position:absolute;left:50%;translate:-50% 0;gap:4px;white-space:nowrap;color:#f3daff;font-size:.83rem
+}
+#portrait-editor .pm-local-head .pm-erase {margin-left:auto;width:38px;color:#ffdfde}
+#portrait-editor .pm-local-head .pm-catalog {padding-right:6px}
+.pm-local-list {min-width:0;position:relative;display:flex;gap:6px;overflow:auto;scrollbar-width:none;padding-block:2px}
+#portrait-editor .pm-local-files button {
+  max-width:100%;flex:none;padding:5px 13px;background:#1009154d;color:white;border:1px solid #ffffff29
+}
+#portrait-editor .pm-local-list button {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#portrait-editor .pm-local-list .is-pinned:before {content:'✓';padding-right:5px}
+#portrait-editor .pm-local-files .pm-add {border:1px dashed #ffffff83;background:#ffffff10}
+.pm-local-row {font-size:.83rem}
+.pm-local-row div {width:76%;display:flex;align-items:center;gap:3px}
+#portrait-editor .pm-local-row button {flex:1;min-width:0;color:#f0e8f6}
+#portrait-editor .pm-personal [aria-pressed=true] {color:white;background:#efccff29;box-shadow:inset 0 0 0 1px #f5d4ff9e}
+#portrait-editor .pm-personal .pm-local-hint {
+  font:400 .76rem/1.3 system-ui;letter-spacing:0;color:#ebdeef;overflow-wrap:anywhere;padding:0 2px
+}
+#portrait-editor .pm-personal .pm-pin {
+  flex:1;min-height:42px;padding-inline:10px;background:linear-gradient(107deg,#fff8f3,#eed7ff);
+  color:#221b2a;font-size:.88rem;font-weight:620
+}
+#portrait-editor .pm-personal .pm-unpin {padding:4px 10px;border:1px solid #fff5;max-width:44%;min-height:42px}
+.pm-personal.is-empty .pm-local-files {flex:1;justify-content:center}
+.pm-personal.is-empty .pm-local-list {display:none}
+#portrait-editor .pm-personal.is-empty .pm-add {
+  flex:1;min-height:76px;background:#ebd2ff12;font-size:1rem;gap:9px
+}
+#portrait-editor .pm-personal.is-empty .pm-local-hint {text-align:center;max-width:340px;margin:0 auto 12px;font-size:.84rem}
+@media(max-width:420px),(max-height:520px) {
+  #portrait-editor .pm-panel .pm-ident {gap:6px}
+  #portrait-editor .pm-panel .pm-ident .pm-mine {padding:4px 8px;font-size:.75rem}
+  #portrait-editor .pm-ident:has(.pm-audience:not([hidden])) .pm-mine span,
+  #portrait-editor .pm-ident:has(.pm-audience:not([hidden])) .pm-scan svg {display:none}
+}
+@media(max-height:730px) {
+  #portrait-editor .pm-panel .pm-personal {gap:3px}
+  #portrait-editor .pm-personal button {min-height:32px;font-size:.78rem}
+  #portrait-editor .pm-personal .pm-local-actions button {min-height:36px;font-size:.77rem}
+  #portrait-editor .pm-personal .pm-local-hint {font-size:.7rem}
 }
