@@ -29,6 +29,40 @@ def main():
                   morphs:g.morphAttributes.position.map(decoded),
                   influences:jacketMesh().morphTargetInfluences.slice()};
               };
+              window.checkCuffs=()=>{
+                const mesh=jacketMesh(), g=mesh.geometry, original=g.userData.originalJacket.position;
+                const p=g.attributes.position, skin=g.attributes.skinIndex, weights=g.attributes.skinWeight;
+                const report={changed:0, outside:0, radialError:0, maxShift:0, left:0, right:0};
+                for(const side of ['l','r']){
+                  const elbow=mesh.skeleton.bones.findIndex(b=>b.name==='lowerarm_'+side);
+                  const wrist=mesh.skeleton.bones.findIndex(b=>b.name==='hand_'+side);
+                  const inverse=mesh.bindMatrix.clone().invert(), vec=view.group.position.clone();
+                  const joint=i=>vec.clone().setFromMatrixPosition(mesh.skeleton.boneInverses[i].clone().invert()).applyMatrix4(inverse);
+                  const at=joint(wrist), axis=at.clone().sub(joint(elbow)).normalize();
+                  let oldEnd=-Infinity,newEnd=-Infinity;
+                  for(let i=0;i<p.count;i++){
+                    if((side==='l')!==(original[i*3]>0))continue;
+                    let influence=0;
+                    for(let k=0;k<4;k++)if([elbow,wrist].includes(skin.getComponent(i,k)))influence+=weights.getComponent(i,k);
+                    const before=vec.clone().fromArray(original,i*3);
+                    const after=vec.clone().fromBufferAttribute(p,i);
+                    const delta=after.clone().sub(before), shift=-delta.dot(axis);
+                    if(influence>0.5){
+                      oldEnd=Math.max(oldEnd,before.clone().sub(at).dot(axis));
+                      newEnd=Math.max(newEnd,after.clone().sub(at).dot(axis));
+                    }
+                    if(delta.length()>1e-6){
+                      report.changed++;
+                      if(influence<=0) report.outside++;
+                      report.radialError=Math.max(report.radialError,
+                        delta.clone().addScaledVector(axis,shift).length());
+                      report.maxShift=Math.max(report.maxShift,shift);
+                    }
+                  }
+                  report[side==='l'?'left':'right']=oldEnd-newEnd;
+                }
+                return report;
+              };
               window.checkCut=style=>{
                 const smooth=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t)};
                 const cut=([x,y,z])=>{
@@ -59,6 +93,10 @@ def main():
             for body in ("male","female"):
                 page.evaluate("async c=>await view.setConfig(c)",{"body":body,"top":"jacket","build":1,"top_color":"#374151"})
                 page.evaluate("window.baseJacket=jacketSnapshot()")
+                cuffs=page.evaluate("checkCuffs()")
+                assert cuffs["changed"]>0 and cuffs["outside"]==0 and cuffs["radialError"]<.000003, (body,cuffs)
+                assert .018<cuffs["maxShift"]<.02501 and cuffs["left"]>.015 and cuffs["right"]>.015, (body,cuffs)
+                print(body,"cuff clearance",cuffs,flush=True)
                 assert page.evaluate("Object.keys(fitSnapshot()).length") == 4, (body,"missing inner layer")
                 for style in ("jacket","sofia_trench","sofia_bomber"):
                     page.evaluate("async top=>await view.setConfig({top,build:1})",style)
