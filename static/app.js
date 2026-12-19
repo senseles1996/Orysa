@@ -3583,6 +3583,7 @@ function bindWardrobeEditor() {
   const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const buildSlider = document.getElementById("avatar-build");
   let baseline = {...editorConfig};
+  let previous = JSON.parse(editorCanvas.dataset.avatarPrevious);
   let preferred;
   function updateFitLink(field) {
     if (!fitLink) return;
@@ -3877,7 +3878,8 @@ function bindWardrobeEditor() {
       saveButton.disabled = true;
       try {
         const submitted = { ...editorConfig };
-        await postJson("/avatar/save", { avatar: submitted });
+        const result = await postJson("/avatar/save", { avatar: submitted, previous });
+        previous = result.avatar;
         baseline = submitted;
         const changed = Object.keys(editorConfig).some(key => editorConfig[key] !== submitted[key]);
         if (status) status.textContent = changed ? T.unsaved : T.avatarSaved;

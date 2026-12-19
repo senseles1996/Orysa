@@ -3935,6 +3935,10 @@ class _TooLarge(Exception):
     """Тіло запиту завелике (413)."""
 
 
+class _InsufficientLookBalance(Exception):
+    """Roll back the checkout key so the buyer can retry after funding."""
+
+
 class _RaceLost(Exception):
     """Паралельний запит встиг першим; операцію треба відхилити."""
 
@@ -10089,6 +10093,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         looks_section = ""
         if viewer is not None and not profile["is_ai"]:
             with connect(self.db_path) as conn:
+                look_inventory = owned_items(conn, viewer["id"])
                 if is_own:
                     profile_looks = conn.execute(
                         "SELECT l.*, u.username FROM saved_looks l"
@@ -10108,7 +10113,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if profile_looks:
                 looks_section = (
                     f"<h2 id=\"world-looks\">{self._p('Образи автора')}</h2>"
-                    + "".join(self._look_card(viewer, look, is_own)
+                    + "".join(self._look_card(viewer, look, is_own, look_inventory)
                               for look in profile_looks))
         ratings_section = self._profile_ratings(profile)
         more_section = ""
@@ -12164,6 +12169,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             index = int(selection)-1
             if owned.issuperset(runway.SETS[index]):
                 config.update(runway.outfit(index))
+        self._render_wardrobe(viewer, owned, config)
+
+    def _render_wardrobe(self, viewer, owned, config, notice=""):
         groups = []
         for field, options in AVATAR_OPTIONS.items():
             buttons = []
@@ -12195,10 +12203,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<div class="wardrobe-options">{"".join(buttons)}</div></fieldset>')
         content = f"""
         <h1 class="visually-hidden">{'Примірка' if self._language(viewer) == 'uk' else 'Fitting'}</h1>
+        {notice}
         <div class="wardrobe">
           <section class="card wardrobe-stage">
             <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
                     data-avatar-3d="{esc(json.dumps(config))}" data-avatar-editor="1" data-avatar-hero="1"
+                    data-avatar-previous="{esc(json.dumps(avatar_config_of(viewer)))}"
                     tabindex="0" role="img"
                     aria-label="{esc(self._avatar_description(config))}"></canvas>
             <p class="visually-hidden">{esc(self._avatar_description(config))}</p>
@@ -12691,7 +12701,20 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     LOOK_IDENTITY_FIELDS = ("body", "skin_tone", "eye_color")
 
-    def _look_card(self, viewer, look, own: bool) -> str:
+    @staticmethod
+    def _look_quote(config, inventory):
+        missing = []
+        for field in ITEM_FIELDS:
+            value = config[field]
+            price = SHOP_PRICES.get(ITEM_RARITY[field].get(value))
+            if price and (field, value) not in inventory:
+                missing.append((field, value, price))
+        subtotal = sum(price for _, _, price in missing)
+        total = subtotal - subtotal // 10 if len(missing) >= 2 else subtotal
+        quote = hashlib.sha256(json.dumps([missing, total]).encode()).hexdigest()
+        return missing, subtotal, total, quote
+
+    def _look_card(self, viewer, look, own: bool, inventory) -> str:
         config = validate_avatar_config(
             json.loads(look["config"] or "{}")) or dict(DEFAULT_AVATAR)
         items = []
@@ -12721,14 +12744,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                   {self._p('Видалити')}</button>
               </form>"""
         buy = ""
-        if viewer["age_band"] == "18+" and not viewer["is_ai"]:
+        missing, _, total, quote = self._look_quote(config, inventory)
+        if missing and viewer["age_band"] == "18+" and not viewer["is_ai"]:
+            labels = ", ".join(self._p(dict(AVATAR_OPTIONS[f])[v]) for f, v, _ in missing)
+            button = "Купити" if self._language(viewer) == "uk" else "Buy"
             buy = f"""
               <form method="post" class="inline-form"
                     action="/looks/{look["id"]}/buy">
                 <input type="hidden" name="csrf_token" value="{csrf}">
-                <button type="submit" class="btn btn-secondary"
-                        data-testid="look-buy">
-                  {self._p('Купити цей образ')}</button>
+                <input type="hidden" name="look_quote" value="{secrets.token_hex(16)}.{quote}">
+                <button type="submit" class="btn btn-secondary" data-testid="look-buy">
+                  {button} · {labels} · {total} OC</button>
               </form>"""
         author = ("" if own else
                   f' · <a href="/profile/{esc(look["username"])}">'
@@ -12928,6 +12954,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
+            look_inventory = owned_items(conn, viewer["id"])
             own = conn.execute(
                 "SELECT * FROM saved_looks WHERE user_id = ?"
                 " ORDER BY id DESC LIMIT 50", (viewer["id"],)).fetchall()
@@ -12947,10 +12974,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             chosen = public[day.toordinal() % len(public)]
             look_of_day = (
                 f"<h2>{icon('sunrise')} {self._p('Образ дня')}</h2>"
-                + self._look_card(viewer, chosen, False))
-        own_cards = "".join(self._look_card(viewer, look, True)
+                + self._look_card(viewer, chosen, False, look_inventory))
+        own_cards = "".join(self._look_card(viewer, look, True, look_inventory)
                             for look in own)
-        public_cards = "".join(self._look_card(viewer, look, False)
+        public_cards = "".join(self._look_card(viewer, look, False, look_inventory)
                                for look in public)
         content = f"""
         <h1>{self._p('Студія образів')}</h1>
@@ -12984,6 +13011,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
+            look_inventory = owned_items(conn, viewer["id"])
             look = conn.execute(
                 "SELECT l.*, u.username, u.is_private, u.age_band"
                 " FROM saved_looks l JOIN users u ON u.id = l.user_id"
@@ -13001,7 +13029,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Образ не знайдено.", HTTPStatus.NOT_FOUND)
         content = ("<h1>Образ</h1>"
                    + self._look_card(viewer, look,
-                                     look["user_id"] == viewer["id"])
+                                     look["user_id"] == viewer["id"], look_inventory)
                    + '<p><a href="/looks">← Студія образів</a></p>')
         self._send_html(self._page("Образ", content, viewer))
 
@@ -13078,7 +13106,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         look_config = validate_avatar_config(
             json.loads(look["config"] or "{}")) or dict(DEFAULT_AVATAR)
         if action == "buy":
-            return self._buy_look(conn, user, look, look_config, own)
+            return self._buy_look(conn, user, look, look_config, data)
         config = avatar_config_of(user)
         owned = owned_items(conn, user["id"])
         missing = []
@@ -13089,106 +13117,69 @@ class SocialHandler(BaseHTTPRequestHandler):
                 missing.append(dict(AVATAR_OPTIONS[field]).get(value, value))
                 continue
             config[field] = value
-        with conn:
-            conn.execute(
-                "UPDATE users SET avatar_config = ? WHERE id = ?",
-                (json.dumps(config), user["id"]))
-            if not own:
-                conn.execute(
-                    "UPDATE saved_looks SET uses = uses + 1 WHERE id = ?",
-                    (look_id,))
+        if not own:
+            with conn:
+                conn.execute("UPDATE saved_looks SET uses = uses + 1 WHERE id = ?", (look_id,))
         conn.close()
         if self._wants_json():
-            return self._send_json({"ok": True, "avatar": config,
-                                    "missing_items": missing})
-        note = ""
+            preview = {"ok": True, "avatar": config, "preview": True,
+                       "previous": avatar_config_of(user), "missing_items": missing}
+            if user["age_band"] == "18+" and not user["is_ai"]:
+                pieces, subtotal, total, quote = self._look_quote(look_config, owned)
+                if pieces:
+                    preview.update(look_quote=secrets.token_hex(16) + "." + quote,
+                                   items=pieces, subtotal=subtotal, total=total)
+            return self._send_json(preview)
+        uk = self._language(user) == "uk"
+        message = "Примірка. Зміни ще не збережено." if uk else "Preview. Changes have not been saved."
         if missing:
-            note = ("<p>Цих речей ще немає у вашій колекції, тож вони не "
-                    "застосувалися: " + esc(", ".join(missing)) + ". "
-                    "Їх можна отримати з нагородних ящиків за активність "
-                    "або в магазині — без тиску й таймерів.</p>")
-        content = f"""
-        <section class="card">
-          <h1>{self._p('Образ приміряно')} {icon('sparkles')}</h1>
-          {note}
-          <p><a class="btn btn-primary" href="/me?tab=wardrobe">
-            {self._p('Побачити аватар')}</a></p>
-          <p><a href="/looks">← Студія образів</a></p>
-        </section>"""
-        self._send_html(self._page("Студія образів", content, user))
+            message += (" Відсутні речі: " if uk else " Missing items: ") + ", ".join(i18n.phrase(x, self._language(user)) for x in missing)
+        notice = (f'<p role="status">{esc(message)} '
+                  f'<a href="/looks">{"Скасувати" if uk else "Cancel"}</a></p>')
+        self._render_wardrobe(user, owned, config, notice)
 
-    def _buy_look(self, conn, user, look, look_config, own) -> None:
-        """Купити образ кошиком: відсутні магазинні речі одним платежем,
-        знижка комплекту 10% від двох речей, чесна ціна до оплати в
-        помилці/відповіді. Економіка 18+ гейтиться в _authed_write."""
-        owned = owned_items(conn, user["id"])
-        missing = []
-        for field, value in look_config.items():
-            if field in self.LOOK_IDENTITY_FIELDS or field in SHAPE_PARAMS:
-                continue
-            if field in ITEM_FIELDS and (field, value) not in owned:
-                rarity = ITEM_RARITY.get(field, {}).get(value)
-                if rarity in SHOP_PRICES:
-                    missing.append((field, value, SHOP_PRICES[rarity]))
-        if not missing:
-            conn.close()
-            return self._error(
-                "Усі речі образу вже у вашій колекції — просто приміряйте.",
-                HTTPStatus.BAD_REQUEST)
-        subtotal = sum(price for _f, _v, price in missing)
-        total = subtotal - subtotal // 10 if len(missing) >= 2 else subtotal
-        balance = coin_balance(conn, user["id"])
-        if balance < total:
-            conn.close()
-            return self._error(
-                f"Образ коштує {total} монет"
-                + (f" (комплект −10% від {subtotal})"
-                   if total < subtotal else "")
-                + f", у вас {balance}. Заробляйте активністю та місіями.",
-                HTTPStatus.BAD_REQUEST)
-        config = avatar_config_of(user)
-        for field, value in look_config.items():
-            if field in self.LOOK_IDENTITY_FIELDS or field in SHAPE_PARAMS:
-                continue
-            if field in ITEM_FIELDS and (field, value) not in owned \
-                    and (field, value) not in [(f, v) for f, v, _ in missing]:
-                continue
-            config[field] = value
+    def _buy_look(self, conn, user, look, config, data) -> None:
+        """Charge only for the confirmed selection. Wearing is a separate action."""
+        uid = user["id"]
         try:
             with immediate(conn):
-                cursor = conn.execute(
-                    "UPDATE wallets SET balance = balance - ?"
-                    " WHERE user_id = ? AND balance >= ?",
-                    (total, user["id"], total))
-                if cursor.rowcount != 1:
+                author = look["user_id"]
+                available = conn.execute(
+                    "SELECT 1 FROM saved_looks l JOIN users u ON u.id=l.user_id"
+                    " WHERE l.id=? AND l.user_id=? AND l.config=? AND"
+                    " (l.user_id=? OR (l.is_public=1 AND u.is_private=0 AND u.age_band='18+'))",
+                    (look["id"], author, look["config"], uid)).fetchone()
+                if not available or self._block_between(conn, uid, author):
                     raise _RaceLost
-                for field, value, _price in missing:
+                missing, subtotal, total, quote = self._look_quote(config, owned_items(conn, uid))
+                key, _, expected = str(data.get("look_quote", "")).partition(".")
+                if not missing or not re.fullmatch("[0-9a-f]{32}", key) or expected != quote:
+                    raise _RaceLost
+                self._idem_claim(conn, uid, {"idem": key}, receipt=quote)
+                debit = conn.execute(
+                    "UPDATE wallets SET balance=balance-? WHERE user_id=? AND balance>=?",
+                    (total, uid, total))
+                if not debit.rowcount:
+                    raise _InsufficientLookBalance
+                stamp = now_iso()
+                for field, value, _ in missing:
                     conn.execute(
-                        "INSERT INTO inventory (user_id, field, value,"
-                        " source, acquired_at) VALUES (?, ?, ?, 'shop', ?)",
-                        (user["id"], field, value, now_iso()))
+                        "INSERT INTO inventory (user_id,field,value,source,acquired_at)"
+                        " VALUES (?,?,?,'shop',?)", (uid, field, value, stamp))
                 conn.execute(
-                    "INSERT INTO coin_transactions (user_id, amount, reason,"
-                    " created_at) VALUES (?, ?, 'shop', ?)",
-                    (user["id"], -total, now_iso()))
-                conn.execute(
-                    "UPDATE users SET avatar_config = ? WHERE id = ?",
-                    (json.dumps(config), user["id"]))
-                if not own:
-                    conn.execute(
-                        "UPDATE saved_looks SET uses = uses + 1"
-                        " WHERE id = ?", (look["id"],))
-        except (_RaceLost, sqlite3.IntegrityError):
+                    "INSERT INTO coin_transactions (user_id,amount,reason,created_at)"
+                    " VALUES (?,?,'shop',?)", (uid, -total, stamp))
+                new_balance = coin_balance(conn, uid)
+        except (_RaceLost, _IdemReplay, _IdemConflict, sqlite3.IntegrityError):
+            return self._error("Оновіть сторінку й перевірте склад та ціну образу.", HTTPStatus.CONFLICT)
+        except _InsufficientLookBalance:
+            return self._error(f"Не вистачає монет. Вартість образу — {total} OC.", HTTPStatus.BAD_REQUEST)
+        finally:
             conn.close()
-            return self._error("Не вистачає монет або речі вже куплено.",
-                               HTTPStatus.BAD_REQUEST)
-        new_balance = coin_balance(conn, user["id"])
-        conn.close()
         if self._wants_json():
-            return self._send_json(
-                {"ok": True, "items": len(missing), "subtotal": subtotal,
-                 "total": total, "balance": new_balance})
-        return self._redirect("/me?tab=wardrobe")
+            return self._send_json({"ok": True, "items": len(missing), "subtotal": subtotal,
+                                    "total": total, "balance": new_balance})
+        return self._redirect(f"/looks/{look['id']}")
 
     GAME_THEMES = ["Світанок", "Неонове місто", "Лісова прогулянка",
                    "Космос", "Вуличний стиль", "Вечірній образ",

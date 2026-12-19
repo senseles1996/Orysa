@@ -3789,6 +3789,62 @@ console.log(JSON.stringify({est, soft}));
         self.assertEqual(status, 404)
 
 
+    def test_saved_look_preview_purchase_and_stale_confirmation(self):
+        author, _ = self.register("lookdesign", "Design")
+        buyer, _ = self.register("lookclient", "Client")
+        uid = self._seed_coins("lookclient", 500)
+        with social_app.connect(self.db_path) as conn:
+            aid = conn.execute("SELECT id FROM users WHERE username='lookdesign'").fetchone()[0]
+            social_app.grant_items(conn, aid, [("top", "hoodie"), ("bottoms", "cargo")], "test")
+        style = dict(social_app.DEFAULT_AVATAR, top="hoodie", bottoms="cargo", pose="wave")
+        self.assertEqual(author.post_json("/avatar/save", {"avatar": style})[0], 200)
+        look = json.loads(author.post_json("/looks/save", {"name": "Two pieces"})[2])["id"]
+        url = f"/looks/{look}"
+        author.post_json(url + "/publish")
+
+        def current():
+            return json.loads(buyer.request("GET", "/api/avatar/lookclient")[2])["avatar"]
+
+        def quote():
+            doc = buyer.request("GET", url)[2]
+            return re.search(r'name="look_quote" value="([^"]+)"', doc)[1]
+
+        before = current()
+        preview = json.loads(buyer.post_json(url + "/apply")[2])
+        self.assertEqual(preview["avatar"]["pose"], "wave")
+        self.assertEqual(current(), before)
+        self.assertIn("180 OC", buyer.request("GET", url)[2])
+        self.assertEqual((preview["subtotal"], preview["total"]), (200, 180))
+        self.assertEqual(quote().split(".")[1], preview["look_quote"].split(".")[1])
+        old = preview["look_quote"]
+        self.assertEqual(buyer.post_json(url + "/buy", {})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            social_app.grant_items(conn, uid, [("top", "hoodie")], "gift")
+        self.assertEqual(buyer.post_json(url + "/buy", {"look_quote": old})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), 500)
+        fresh = quote()
+        status, _, body = buyer.post_json(url + "/buy", {"look_quote": fresh})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["balance"], 400)
+        self.assertEqual(current(), before)
+        self.assertNotEqual(buyer.post_json(url + "/buy", {"look_quote": fresh})[0], 200)
+        status, _, html = buyer.request("POST", url + "/apply", data={"csrf_token":buyer.csrf()})
+        self.assertEqual(status, 200)
+        self.assertIn('data-avatar-value="hoodie" aria-pressed="true"', html)
+        self.assertIn('data-avatar-previous=', html)
+        self.assertEqual(current(), before)
+        buyer.post_json("/avatar/save", {"avatar":dict(before, build=1.04)})
+        self.assertEqual(buyer.post_json("/avatar/save", {"avatar":style, "previous":before})[0], 409)
+        self.assertEqual(current()["build"], 1.04)
+        self.register("lookrecipient", "Friend")
+        gift = {"username": "lookrecipient", "field": "bottoms", "value": "cargo"}
+        self.assertEqual(buyer.post_json("/gifts", gift)[0], 200)
+        self.assertEqual(buyer.post_json(url + "/buy", {"look_quote": fresh})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), 400)
+            self.assertNotIn(("bottoms", "cargo"), social_app.owned_items(conn, uid))
+
     def test_look_studio_save_publish_try(self):
         author, _ = self.register("look_author", "Стиліст")
         guest, _ = self.register("look_guest", "Гість образу")
