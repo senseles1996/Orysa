@@ -94,7 +94,7 @@
   // Only the server-rendered owner gets a local collection. Never populate a
   // guest draft, the public roster or a profile save payload from local bytes.
   let collection=null;
-  const localStore=()=>import('./personal-store.js?v=2');
+  const localStore=()=>import('./personal-store.js?v=3');
   function mount(editor,profile) {
     const inline=!!profile;
   const cover=inline && collection?.active;
@@ -387,7 +387,7 @@
         if(draft.id) {
           const ids=draft.partner?[draft.id,draft.partner]:[draft.id];
           const [module,buffers]=await Promise.all([
-            import(versioned('/static/personal-viewer.js')),
+            import('./personal-viewer.js?v=3'),
             localStore().then(store=>Promise.all(ids.map(id=>store.readAvatar(ownerKey,id))))
           ]);
           if(token!==epoch)return;
@@ -453,6 +453,8 @@
       state.replaceChildren(retry);
     } finally {
       pending?.image.close();
+      if(inline && profile.studioWardrobe && token===epoch)
+        profile.dispatchEvent(new Event('studio-wardrobe-ready'));
     }
   }
   window.addEventListener('pagehide',e=>{
@@ -531,6 +533,97 @@
         load();
       }
     };
+    if(owner && cover) {
+      profile.addEventListener('personal-saved',({detail:next})=>{
+        if(!next || next.id!==draft.id || (next.partner||'')!==(draft.partner||''))return;
+        const changes=new Map();
+        if(next.look!==draft.look)changes.set(next.id,next.look);
+        if(next.partner && next.partnerLook!==draft.partnerLook)changes.set(next.partner,next.partnerLook);
+        collection.active={...next};
+        draft.look=next.look;
+        if(next.partner)draft.partnerLook=next.partnerLook;
+        compose();
+        document.getElementById('portrait-editor')?.dispatchEvent(
+          new CustomEvent('studio-outfits',{detail:{active:next,changes}}));
+      });
+    } else if(owner && saved) {
+      // Reparent the live actor. A second viewer would lose the local face
+      // and duplicate the atlas, physics and WebGL context on small devices.
+      const home=wrap.parentElement;
+      let host, prior;
+      const validTone=value=>Number.isInteger(value) && value>=0 && value<tones.length;
+      profile.studioWardrobe={
+        tones,palette,model:saved.model,canSave:active && !preview,
+        get ready(){return loaded && !disposed && fig.classList.contains('live');},
+        get failed(){return !loaded && !!state.querySelector('button') && !fig.hasAttribute('aria-busy');},
+        get tone(){return saved.tone||0;},
+        mount(display) {
+          if(!host) {
+            prior={draft,paused};
+            draft={...draft,frame:0,angle:0};
+          }
+          host?.classList.remove('wc-studio-host');
+          host=display;
+          host.classList.add('wc-studio-host');
+          host.append(wrap);
+          compose();
+        },
+        unmount() {
+          if(!host)return;
+          home.prepend(wrap);
+          host.classList.remove('wc-studio-host');
+          host=null;
+          ({draft,paused}=prior);
+          prior=null;
+          compose();
+        },
+        zoom(close) {
+          if(!host)return;
+          draft.frame=close?1:0;
+          frameScene();
+        },
+        preview(tone) {
+          if(!host || !validTone(tone))return;
+          draft.tone=tone;
+          applyPortrait();
+        },
+        async save(tone) {
+          if(!host || !this.canSave || !this.ready || busy || !validTone(tone))throw Error();
+          if(saved.tone===tone)return;
+          busy=true;
+          try {
+            // Commit just the dye, never the fitting camera or temporary
+            // rotation. Only the server's committed revision can advance.
+            const revision=Number(profile.dataset.revision);
+            const settings={...saved,tone};
+            const response=await postJson('/model/save',{settings,revision});
+            if(!response.ok || response.revision!==revision+1)throw Error();
+            saved.tone=tone;
+            draft.tone=tone;
+            if(prior)prior.draft.tone=tone;
+            profile.dataset.portrait=profile.dataset.studio=JSON.stringify(saved);
+            profile.dataset.revision=String(response.revision);
+            const panel=document.getElementById('portrait-editor');
+            if(panel) {
+              panel.dataset.settings=profile.dataset.studio;
+              panel.dataset.revision=profile.dataset.revision;
+              panel.dispatchEvent(new CustomEvent('studio-dye',{detail:tone}));
+            }
+            applyPortrait();
+            if(ownerKey && saved.features) {
+              try {
+                const api=await import(versioned('/static/portrait-scan.js'));
+                await api.saveFace(ownerKey,response.revision,null,{preserve:true});
+              } catch {
+                window.alert(t('Колір збережено. Не вдалося оновити локальне фото.',
+                               'Colour saved. The local photo could not be updated.'));
+              }
+            }
+          } finally {busy=false;}
+        }
+      };
+      profile.dispatchEvent(new Event('studio-wardrobe-ready'));
+    }
     window.addEventListener('hashchange',update);
     compose();update();
     return;
@@ -609,16 +702,22 @@
     const next=e.key==='Home'?items[0]:e.key==='End'?items[items.length-1]:items[(index+items.length)%items.length];
     next.click();next.focus({preventScroll:true});
   };
-  document.querySelector('#world-room')?.addEventListener('coat-saved',e=>{
-    if(privateMode) {
-      if(previous?.draft.model===7)previous.draft.tone=e.detail;
-      return;
-    }
-    if (draft.model !== 7) return;
-    draft.tone=e.detail;
-    compose();
-    syncButtons();
-  });
+  if(editor.getAttribute('role')==='tabpanel') {
+    editor.addEventListener('studio-dye',({detail:tone})=>{
+      // Carry a wardrobe change into a pristine field. An independently
+      // styled editor draft must survive switching tabs.
+      const current=privateMode?previous.draft:draft;
+      const follow=current.model===saved.model && current.tone===saved.tone;
+      saved.tone=tone;
+      if(!follow)return;
+      current.tone=tone;
+      if(!privateMode){applyPortrait();syncButtons();}
+    });
+    editor.addEventListener('studio-outfits',({detail})=>{
+      shelf?.outfits(detail);
+      if(privateMode){compose();syncButtons();}
+    });
+  }
   editor.querySelector('.pm-scan')?.addEventListener('click',openScanner);
   const buttons=(key,labels,colors)=>`<div class="pm-choices">${labels.map((label,i)=>
     `<button type="button" data-key="${key}" data-value="${i}" title="${label}" aria-label="${label}">${colors?`<i data-color="${colors[i]}"></i>`:label}</button>`).join('')}</div>`;
@@ -1066,7 +1165,7 @@
     // Local storage may be blocked or slow. The public profile must still work.
     Promise.race([
       localStore().then(store=>store.listAvatars(key)),
-      new Promise(resolve=>setTimeout(()=>resolve(null),1400))
+      new Promise(resolve=>setTimeout(()=>resolve(null),5000))
     ]).then(data=>{collection=data;},()=>{}).then(start);
   } else start();
 })();

@@ -165,3 +165,98 @@ main.clear-shop .owned-tag {color:var(--shop-hint);font-size:.82rem}
  main.clear-shop .shop-controls {grid-template-columns:1fr}
  main .store-tabs {margin-inline:-4px}
 }
+
+/* Garment collections and the wallet work independently of type filters. */
+.clear-shop .shop-closet,.clear-shop .shop-earn a,.clear-shop .shop-guide:not([hidden]) {
+  display:inline-flex;align-items:center;min-height:40px;text-decoration:none;
+  color:var(--link);font:600 .86rem/1.2 system-ui,sans-serif
+}
+.clear-shop .shop-closet {margin-inline-start:auto}
+.clear-shop .shop-earn {display:flex;gap:1rem;flex-wrap:wrap}
+.clear-shop .shop-collections {
+  display:flex;align-items:center;gap:4px;justify-content:space-between;margin:0 0 6px
+}
+.clear-shop .shop-collections button {
+  flex:1;min-width:0;min-height:38px;color:var(--muted);border-radius:14px;
+  border:0;background:none;box-shadow:none;padding:0 4px;cursor:pointer;
+  font:550 clamp(.74rem,3.32vw,.91rem)/1.2 system-ui,sans-serif
+}
+.clear-shop .shop-collections [aria-pressed=true] {
+  background:var(--surface-2);color:var(--text);box-shadow:inset 0 -2px 0 var(--link)
+}
+.clear-shop .shop-collections button[data-collection=orysa] {font-weight:720;letter-spacing:-.025em}
+.clear-shop .shop-guide:not([hidden]) {display:flex;gap:.35rem}
+.clear-shop .shop-guide::after {content:"›";font-size:1.2rem}
+.clear-shop .shop-fit {
+  position:absolute;inset:auto auto 7px 7px;display:flex;gap:5px;align-items:center;
+  color:#fff;padding:6px 10px 6px 8px;max-width:calc(100% - 14px);
+  font:540 .76rem/1.15 system-ui,sans-serif;border-radius:20px;
+  background:#281e36bf;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)
+}
+.clear-shop .shop-fit::before {
+  content:"";box-sizing:content-box;flex:none;width:5px;height:5px;padding:3px;
+  border:1px solid #fffc;border-radius:50%;background:#fff content-box;
+  box-shadow:0 0 0 2px #fff2
+}
+.clear-shop .shop-open strong::after {display:none}
+.clear-shop .shop-looks,.clear-shop .item-actions {flex-wrap:wrap;gap:.25rem}
+.clear-shop .shop-looks {
+  display:flex;align-items:center;min-height:42px;
+  color:var(--shop-hint);font-size:.8rem;font-weight:500
+}
+.clear-shop .shop-looks span {margin-inline-end:3px}
+.clear-shop .item-card .shop-looks .shop-outfit {
+  text-decoration:none;min-width:36px;min-height:40px;justify-content:center;position:relative
+}
+.clear-shop .shop-looks .shop-outfit::after {
+  content:"";position:absolute;inset:4px 0;border-radius:12px;
+  background:color-mix(in srgb,var(--link) 10%,transparent)
+}
+.clear-shop .shop-need {
+  color:var(--link);display:inline-flex;align-items:center;min-height:36px;
+  font-size:.78rem;font-weight:540;line-height:1.25;text-decoration:none
+}
+.clear-shop .item-actions .price-tag {min-height:36px}
+.clear-shop .item-card .item-actions {column-gap:.55rem;row-gap:0}
+.clear-shop .item-card .item-actions .btn-price {padding-inline:.25rem}
+@media (max-width:380px) {
+  main.clear-shop .shop-controls {grid-template-columns:minmax(0,1fr) minmax(0,.87fr)}
+  main.clear-shop .shop-filter {padding-inline-start:8px}
+  main.clear-shop .screen-head .shop-closet {font-size:.78rem}
+  main.clear-shop .screen-head .shop-wallet {margin-inline-start:0;padding:0 7px}
+  main.clear-shop .item-rail {grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem .6rem}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .clear-shop .shop-fit::before {transition:transform .24s}
+  .clear-shop .shop-open:is(:hover,:focus-visible) .shop-fit::before {transform:scale(1.12)}
+  .clear-shop .shop-collections button {transition:color .2s,background-color .2s}
+}
+
+.clear-shop .shop-scope,.clear-shop .shop-swatch {
+  color:var(--shop-hint);font-size:.82rem;line-height:1.35;margin:.35rem 0
+}
+.clear-shop .shop-swatch {display:flex;align-items:center;gap:.4rem}
+.clear-shop .shop-swatch[style]::before {
+  content:"";background:var(--swatch);border:1px solid currentColor;
+  border-radius:50%;width:14px;height:14px;flex:none
+}
+main.clear-shop.shop-focus :is(.shop-controls,.shop-collections),main.clear-shop.shop-focus>h2 {display:none}
+main.clear-shop.shop-focus .item-rail:not([hidden]) {
+  grid-template-columns:minmax(0,340px);justify-content:center
+}
+main.clear-shop.shop-focus .shop-open strong {font-size:1.2rem}
+main.clear-shop.shop-focus .item-stage {width:min(100%,max(140px,35dvh));margin:auto}
+main.clear-shop.shop-focus .shop-fit {font-size:.88rem;padding:8px 13px;gap:7px;inset:auto auto 12px 12px}
+main.clear-shop.shop-focus .shop-feedback {max-width:340px;margin:0 auto 6px}
+main.clear-shop.shop-focus .shop-looks {gap:.45rem}
+main.clear-shop.shop-focus .shop-looks .shop-outfit {min-width:42px}
+@media (max-height:680px) {
+  main.clear-shop .screen-head {margin:0}
+  main.clear-shop .store-tabs,main.clear-shop .shop-controls {margin-block:.3rem}
+  main.clear-shop .shop-collections {margin:0}
+  main.clear-shop > h2 {margin:.25rem 0 .4rem;font-size:.9rem}
+  main.clear-shop .shop-reset,main.clear-shop .shop-guide:not([hidden]) {min-height:34px}
+  main.clear-shop .shop-feedback {margin-bottom:.4rem}
+  main.clear-shop:has(.shop-feedback:not([hidden])) > h2 {display:none}
+  main.clear-shop:has(.shop-feedback:not([hidden])) .item-rail:not([hidden]) {margin-bottom:1rem}
+}

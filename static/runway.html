@@ -43,10 +43,11 @@
         </button>
       </div>
       <div id="cast"></div>
+      <div class="pins"></div>
       <div id="focus" hidden>
         <div class="caption"><span></span><strong></strong></div>
         <button class="close" title="Close"></button>
-        <div class="pins"></div>
+        <a class="pin-link"></a>
         <div class="hint"></div>
       </div>
       <div class="controls intro">
@@ -59,7 +60,8 @@
     </section>
     <aside>
       <div class="list-head">
-        <h2 data-uk="У цьому образі">In this look</h2>
+        <h2 data-uk="Для аватара">For your avatar</h2>
+        <a id="wear"></a>
         <button class="credits-open" aria-haspopup="dialog" type="button" data-uk="Про 3D">3D Info</button>
       </div>
       <div class="products"></div>
@@ -82,18 +84,18 @@
   <div popover id="credits" role="dialog" aria-labelledby="credits-title">
     <div class="dialog-head"><h2 id="credits-title" data-uk="Моделі Orysa">Orysa models</h2>
       <button class="close" type="button" title="Close"></button></div>
-    <p data-uk="Перетягніть модель, щоб повернути її. Торкніться номера на одязі для наближення.">Drag to rotate the model. Tap a clothing number to zoom in.</p>
+    <p data-uk="Перетягніть модель, щоб повернути її. Торкніться крапки, щоб наблизити річ, а потім назви, щоб приміряти її.">Drag to rotate the model. Tap a dot to zoom in, then its label to try on the item.</p>
+    <p data-uk="У різних образах може бути та сама річ. Вона відкривається за одну покупку. На вашому аватарі крій може відрізнятися.">One purchase unlocks a piece across looks. The cut can differ on your avatar.</p>
     <a class="primary" href="/shop/runway?studio=1&amp;model=1" data-uk="Огляд 360°">360° preview</a>
   </div>
   <section id="studio" hidden aria-labelledby="studio-name">
     <div class="studio-copy">
       <h1 id="studio-name" data-uk="Огляд 360°">360° preview</h1>
-      <a class="studio-me" href="/me?tab=wardrobe" data-uk="Мій образ">My look</a>
+      <a class="studio-me" href="/me?tab=wardrobe" data-uk="Приміряти">Try on</a>
       <p data-uk="Обертайте модель пальцем або мишею. Для наближення оберіть ракурс.">Drag to turn the model. Pick a view to zoom in.</p>
-      <div class="studio-switch" role="group" aria-label="Model">
-        <button aria-pressed="true">Mila</button>
-        <a href="/?world=sofia#room" data-uk="Софія">Sofia</a>
-        <button aria-pressed="false">Leo</button>
+      <div class="studio-switch">
+        <div class="studio-picker"><select aria-label="Model"></select></div>
+        <a class="studio-draft" data-uk="У 3D-студію">Edit model</a>
       </div>
       <div class="frames" role="group" aria-label="Camera">
         <button data-uk="На весь зріст">Full length</button>

@@ -1,4 +1,5 @@
 """Live profile settings may change only through their owner's session."""
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import tempfile
@@ -6,6 +7,23 @@ import threading
 import unittest
 from test_app import Client, social_app
 import model_studio
+
+
+class WardrobePage(HTMLParser):
+    """Read the same server-rendered metadata as the wardrobe and shop."""
+    def __init__(self, html):
+        super().__init__()
+        self.collection = None
+        self.cards = {}
+        self.feed(html)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if attrs.get("id") == "world-room" and "data-collection" in attrs:
+            self.collection = json.loads(attrs["data-collection"])
+        if "data-piece" in attrs and "item-card" in attrs.get("class", "").split():
+            self.cards[attrs["data-piece"]] = attrs
 
 
 class ProfileModelTest(unittest.TestCase):
@@ -175,6 +193,141 @@ class ProfileModelTest(unittest.TestCase):
             self.assertEqual(user.post_json("/shop/buy",{"field":"top","value":key})[0],400)
         self.assertEqual(user.post_json("/avatar/save",{"avatar":{"top":"blazer"}})[0],403)
         self.assertEqual(user.post_json("/shop/buy",{"field":"car","value":"city_car"})[0],400)
+
+    def test_wardrobe_redirects_preserve_only_matching_runway_variants(self):
+        owner = self.account("wardrobe_links")
+        guest = Client(self.port)
+        cases = [
+            ("", "#wardrobe"),
+            ("&piece=sofia_trench", "#piece=sofia_trench"),
+            ("&piece=jacket&runway=6", "#piece=jacket&runway=6"),
+            ("&piece=jacket&runway=1", "#piece=jacket"),
+            ("&piece=boots&runway=9", "#piece=boots"),
+            ("&piece=boots%26runway%3D2", "#wardrobe"),
+            ("&runway=5", "#outfit=5"),
+            ("&runway=0", "#wardrobe"),
+        ]
+        for client, base in ((owner, "/profile/wardrobe_links"), (guest, "/login")):
+            for query, fragment in cases:
+                with self.subTest(base=base, query=query):
+                    status, headers, _ = client.request("GET", "/me?tab=wardrobe" + query)
+                    self.assertEqual(status, 303)
+                    self.assertEqual(headers["location"], [base + fragment])
+
+    def test_wardrobe_owner_and_catalogue_share_prices_and_dyes(self):
+        owner = self.account("wardrobe_owner")
+        path = "/profile/wardrobe_owner"
+        for visitor in (Client(self.port), self.account("wardrobe_other")):
+            status, _, html = visitor.request("GET", path)
+            self.assertEqual(status, 200)
+            self.assertIsNone(WardrobePage(html).collection)
+        closet = WardrobePage(owner.request("GET", path)[2]).collection
+        self.assertEqual(closet["handle"], "wardrobe_owner")
+        self.assertTrue(closet["canPurchase"])
+        self.assertEqual(len(closet["lookNames"]), len(closet["looks"]))
+        self.assertEqual(closet["looks"][0]["top"], "sweater")
+        self.assertEqual(closet["colors"]["sweater"], "#771e32")
+        self.assertEqual(closet["looks"][0]["top_color"], "#22252a")
+        cards = WardrobePage(owner.request("GET", "/shop")[2]).cards
+        inventory = {(slot, key): owned for slot, key, _, owned in closet["items"]}
+        for key, _, _, color in model_studio.COATS:
+            self.assertTrue(inventory["top", key])
+            self.assertEqual(closet["colors"][key], color)
+        dyes = {"top": "top_color", "bottoms": "bottom_color", "shoes": "shoe_color"}
+        self.assertLessEqual({key for slot, key in inventory if slot in dyes}, cards.keys())
+        for key, card in cards.items():
+            with self.subTest(piece=key):
+                slot = card["data-slot"]
+                self.assertEqual(int(card["data-owned"]), inventory[slot, key])
+                self.assertEqual(int(card["data-price"]), closet["prices"][key])
+                if slot not in dyes:
+                    continue
+                dye = dyes[slot]
+                self.assertIn(closet["colors"][key], dict(social_app.AVATAR_OPTIONS[dye]))
+                variants = [(str(i), look[dye]) for i, look in enumerate(closet["looks"], 1)
+                            if look[slot] == key]
+                self.assertEqual(card["data-looks"], ",".join(i for i, _ in variants))
+                self.assertEqual(card["data-colors"], ",".join(color for _, color in variants))
+
+    def funded_account(self, username, balance):
+        owner = self.account(username)
+        with social_app.connect(self.db) as conn:
+            uid = conn.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()[0]
+            conn.execute("INSERT OR REPLACE INTO wallets(user_id,balance) VALUES (?,?)", (uid, balance))
+            conn.commit()
+        return owner
+
+    def test_catalogue_form_returns_to_look_and_charges_only_missing_items(self):
+        owner = self.funded_account("wardrobe_outfit", 1000)
+        path = "/profile/wardrobe_outfit"
+        closet = WardrobePage(owner.request("GET", path)[2]).collection
+        look = closet["looks"][3]
+        form = dict(field="top", value=look["top"], total=closet["prices"][look["top"]],
+                    csrf_token=owner.csrf(), idem="wardrobe-jacket-004")
+        for number, destination in (("4", "/shop?piece=jacket&look=4"),
+                                    ("1", "/shop?piece=jacket")):
+            status, headers, _ = owner.request("POST", "/shop/buy", data=dict(form, runway=number))
+            self.assertEqual(status, 303)
+            self.assertEqual(headers["location"], [destination])
+        missing = [look["bottoms"], look["shoes"]]
+        total = sum(closet["prices"][key] for key in missing)
+        order = dict(items=missing, total=total, idem="wardrobe-complete-004")
+        status, _, body = owner.post_json("/shop/checkout", order)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["balance"], 1000 - form["total"] - total)
+        updated = WardrobePage(owner.request("GET", path)[2]).collection
+        owned = {key for _, key, _, have in updated["items"] if have}
+        self.assertLessEqual({look["top"], *missing}, owned)
+        before = json.loads(owner.request("GET", "/api/avatar/wardrobe_outfit")[2])["avatar"]
+        self.assertNotEqual(before["top"], look["top"])
+        outfit = {**before, **look}
+        status, _, body = owner.post_json("/avatar/save", {"previous": before, "avatar": outfit})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["avatar"], outfit)
+
+    def test_purchase_is_not_wear_and_stale_edits_do_not_overwrite(self):
+        owner = self.funded_account("wardrobe_buyer", 500)
+
+        def avatar():
+            return json.loads(owner.request("GET", "/api/avatar/wardrobe_buyer")[2])["avatar"]
+
+        def closet():
+            return WardrobePage(owner.request("GET", "/profile/wardrobe_buyer")[2]).collection
+
+        original = dict(avatar(), face_width=1.03, build=0.97)
+        self.assertEqual(owner.post_json("/avatar/save", {"avatar": original})[0], 200)
+        before = closet()
+        price = before["prices"]["sweater"]
+        draft = dict(original, top="sweater", top_color=before["looks"][0]["top_color"])
+        wear = {"previous": original, "avatar": draft}
+        self.assertEqual(owner.post_json("/avatar/save", wear)[0], 403)
+        order = dict(field="top", value="sweater", total=price, idem="wardrobe-sweater-001")
+        self.assertEqual(owner.post_json("/shop/buy", dict(order, total=price - 1))[0], 409)
+        self.assertEqual(closet()["balance"], 500)
+        status, _, body = owner.post_json("/shop/buy", order)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["price"], price)
+        self.assertEqual(json.loads(body)["balance"], 500 - price)
+        status, _, body = owner.post_json("/shop/buy", order)
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)["replay"])
+        purchased = closet()
+        self.assertEqual(purchased["balance"], 500 - price)
+        self.assertTrue(any(key == "sweater" and owned for _, key, _, owned in purchased["items"]))
+        self.assertEqual(avatar(), original)
+        self.assertEqual(owner.post_json("/avatar/save", wear)[0], 200)
+        self.assertEqual(avatar(), draft)
+        cards = WardrobePage(owner.request("GET", "/shop")[2]).cards
+        self.assertEqual(cards["sweater"]["data-worn"], "1")
+        coat = dict(draft, top="sofia_lilac", top_color=purchased["colors"]["sofia_lilac"])
+        stale = {"previous": original, "avatar": coat}
+        self.assertEqual(owner.post_json("/avatar/save", stale)[0], 409)
+        self.assertEqual(avatar(), draft)
+        self.assertEqual(closet()["favorite"], before["favorite"])
+        self.assertEqual(owner.post_json("/avatar/save", dict(stale, previous=draft))[0], 200)
+        self.assertEqual(avatar(), coat)
+        self.assertEqual(closet()["favorite"], 2)
+
 
 class FaceSettingsTest(unittest.TestCase):
     def test_bounds_and_capture_dependencies(self):

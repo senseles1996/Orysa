@@ -31,10 +31,11 @@
   query.setAttribute("aria-label", query.placeholder);
   query.autocomplete = "off";
   query.value=params.get("q")?.slice(0,90)||"";
-  function updateUrl(state, q, category) {
+  function updateUrl(state, q, category, collection) {
     const url=new URL(location.href);
     url.searchParams.delete("piece");
-    url.searchParams.delete("collection");
+    url.searchParams.delete("look");
+    if(collection) url.searchParams.set("collection",collection); else url.searchParams.delete("collection");
     if(q) url.searchParams.set("q",q); else url.searchParams.delete("q");
     if(category) url.searchParams.set("slot",category); else url.searchParams.delete("slot");
     try {history.replaceState({...history.state,...state},"",url);}catch{}
@@ -43,7 +44,7 @@
   function sharedSearch() {
     for (const a of main.querySelectorAll('.store-tabs a, .market-tabs a')) {
       if(!['/shop','/marketplace'].includes(a.pathname))continue;
-      const u=new URL(a.href);
+      const u=new URL(a.pathname===location.pathname && a.closest(".store-tabs") ? location.href : a.href);
       if(query.value.trim()) u.searchParams.set('q',query.value.trim());
       else u.searchParams.delete('q');
       a.href=u.pathname+u.search;
@@ -51,6 +52,14 @@
   }
   if (market) {
     head.querySelector("h1").textContent=label("Магазин","Shop");
+    // The personal GLB preview button may share a row with the heading.
+    const headingFor=grid=>{
+      const before=grid.previousElementSibling;
+      return before?.matches(".market-tools")?before.querySelector("h2"):before;
+    };
+    const showcase=main.querySelector(".basic3d-grid");
+    const header=showcase && headingFor(showcase);
+    if(header?.matches("h2"))header.textContent=label("3D · Лише огляд","3D · Preview only");
     const feedback=make('div','shop-feedback');
     const note=make('span','shop-results');
     note.setAttribute("role","status");
@@ -60,6 +69,12 @@
     market.before(query,feedback);
     const cards=[...main.querySelectorAll('.market-card,.basic3d-card')];
     for(const card of cards) {
+      if(card.matches('.basic3d-card')) {
+        const badge=card.querySelector('.rarity-tag'), info=card.querySelector('.market-meta');
+        if(badge)badge.textContent=label("3D · Огляд","3D · Preview");
+        if(info)info.textContent=label("Поверніть модель пальцем. Лише для перегляду.","Drag to rotate. Display only.");
+        continue;
+      }
       const key=card.dataset.piece;
       if(!key || !stylePieces.some(c=>c[0]===key))continue;
       const link=make('a','market-compare',label("Базова річ у каталозі","Base item in catalogue"));
@@ -76,7 +91,8 @@
       for(const grid of main.querySelectorAll('.item-grid')) {
         if(!grid.querySelector('.market-card,.basic3d-card'))continue;
         grid.hidden=!grid.querySelector(':scope > :not([hidden])');
-        if(grid.previousElementSibling?.matches('h2'))grid.previousElementSibling.hidden=grid.hidden;
+        const title=headingFor(grid);
+        if(title?.matches('h2'))title.hidden=grid.hidden;
       }
       const n=cards.filter(c=>!c.hidden).length;
       feedback.hidden=!q;
@@ -125,6 +141,9 @@
       rail.previousElementSibling?.matches("h2"))) return;
   main.classList.add("clear-shop");
   const guest = !!document.querySelector(".bottom-nav[data-guest]");
+  const wardrobe = make("a","shop-closet",label("Гардероб","Wardrobe"));
+  wardrobe.href=guest?"/login#wardrobe":"/me?tab=wardrobe";
+  head.querySelector("h1").after(wardrobe);
   // Replace the automatic index (including a dead link to collapsed history)
   // with filters that do not require horizontal swiping.
   main.querySelector(":scope > .toc-rail")?.remove();
@@ -137,12 +156,32 @@
   const reset = make("button","shop-reset",label("Скинути","Reset"));
   reset.type = "button";
   controls.append(query,choose);
-  choose.add(new Option(label("Колекція Софії","Sofia collection"), "sofia"));
-  if(!guest)choose.add(new Option(label("У моїй колекції","My collection"), "owned"));
+  const collections=make("div","shop-collections");
+  collections.setAttribute("role","group");
+  collections.setAttribute("aria-label",label("Колекції","Collections"));
+  const collectionsById=new Map([
+    ["",label("Усі","All")],["orysa","Orysa"],["sofia","Sofia"],["ss27","SS27"]
+  ]);
+  if(!guest)collectionsById.set("owned",label("Мої","Mine"));
+  for(const [key,name] of collectionsById) {
+    const tab=make("button","",name);
+    tab.type="button";
+    tab.dataset.collection=key;
+    if(key==="owned")tab.setAttribute("aria-label",label("Мої речі","My items"));
+    tab.onclick=()=>{
+      if(collection===key&&!target)return;
+      collection=key;
+      target=null;
+      filter(true);
+    };
+    collections.append(tab);
+  }
   const feedback = make("div","shop-feedback");
   feedback.append(result,reset);
   const wallet = make("button", "shop-wallet");
   wallet.type = "button";
+  const coins=Number(balance.dataset.balance ?? balance.textContent.trim());
+  const canBuy=!guest && balance.dataset.purchase!=="0";
   wallet.append(...balance.childNodes);
   const walletName = label("Баланс монет", "Coin balance") + " " + wallet.textContent.trim()
     + ". " + summary.textContent.trim();
@@ -158,7 +197,26 @@
   sync();
   balance.replaceWith(wallet);
   summary.after(intro);
-  nav.after(details, controls, feedback);
+  if(!guest) {
+    const links=make("div","shop-earn");
+    for(const [path,text] of [["/missions",label("Заробити монети","Earn coins")],["/wallet",label("Гаманець","Wallet")]]) {
+      const a=make("a","",text);
+      a.href=path;
+      links.append(a);
+    }
+    intro.after(links);
+  }
+  const guide=make("a","shop-guide",label("−10% за образ на подіумі","10% off a runway look"));
+  guide.href="/shop/runway";
+  reset.before(guide);
+  const scope=make("p","shop-scope",label(
+    "Речі лише для базового аватара.",
+    "Items fit the base avatar only."
+  ));
+  if(!guest && !canBuy) {
+    scope.append(" ",label("Покупки доступні з 18 років.","Purchases are for ages 18+."));
+  }
+  nav.after(details, scope, controls, collections, feedback);
   const groups = [
     ["top", label("Верхній одяг", "Tops")],
     ["bottoms", label("Низ", "Bottoms")],
@@ -172,6 +230,9 @@
   for (const [key, name] of groups) {
     if (main.querySelector('.item-card[data-slot="' + key + '"]')) choose.add(new Option(name, key));
   }
+  const catalogue=[];
+  const requestedLook=params.get("look");
+  let target=params.get("piece");
   rails.forEach((rail, index) => {
     if (headings[index]) rail.previousElementSibling.textContent = headings[index];
     for (const card of [...rail.children].sort((a, b) => rank(a) - rank(b))) {
@@ -182,25 +243,53 @@
       if (!stage || !title || !go || !piece) continue;
       rail.append(card);
       if (typeof addGarmentPicture === "function") addGarmentPicture(stage, piece);
-      if (!uk && document.documentElement.lang === "en" && typeof stylePieces !== "undefined") {
-        const english = stylePieces.find(([key]) => key === piece)?.[2];
-        if (english) title.textContent = english;
-      }
+      const original=title.textContent;
+      const description=stylePieces.find(([key]) => key===piece);
+      if (!uk) title.textContent=description?.[2]||piece.replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
       const price = card.querySelector(".price-tag");
       const buy = card.querySelector(".btn-price");
       const name = title.textContent.trim();
-      if (price && !guest) {
-        price.title = label("Недостатньо монет", "Not enough coins");
-        price.append(make("span", "visually-hidden", label(" монет. Недостатній баланс", " coins. Insufficient balance")));
+      const owned = !guest && (card.dataset.owned === "1" ||
+        (card.dataset.owned === undefined && !!card.querySelector(".owned-tag")));
+      const worn = owned && card.dataset.worn==="1";
+      const cost = Number(card.dataset.price ?? (price || buy)?.textContent.trim());
+      const looks = (card.dataset.looks || card.dataset.look || "").split(",").filter(n=>/^[1-6]$/.test(n));
+      const collection = piece.startsWith("sofia_") ? "sofia" : piece.startsWith("orysa_") ? "orysa" : looks.length ? "ss27" : "";
+      const terms = [original,name,piece,...(description||[]),collection];
+      const entry={card,owned,collection,terms:terms.join(" ").toLocaleLowerCase(),looks,go};
+      catalogue.push(entry);
+      const tag=card.querySelector(".owned-tag");
+      if(tag) {
+        if(worn)tag.textContent=label("На базовому аватарі","On base avatar");
+        else if(!uk)tag.lastChild.textContent=owned?" In collection":"Free";
+      }
+      if (price && canBuy) {
+        if(Number.isFinite(coins)&&Number.isFinite(cost)&&coins<cost) {
+          const need=make("a","shop-need",label("Бракує ","Need ")+(cost-coins)+" OC");
+          need.href="/missions";
+          need.setAttribute("aria-label",need.textContent+" · "+label("Заробити на місіях","Earn coins on missions"));
+          price.after(need);
+        }
       }
       if (buy) {
         buy.setAttribute("aria-label", label("Купити ", "Buy ") + name + " · " + buy.textContent.trim() + label(" монет", " coins"));
         buy.prepend(document.createTextNode(label("Купити ", "Buy ")));
+        if(buy.form?.dataset.confirm && Number.isFinite(coins) && Number.isFinite(cost) && coins>=cost) {
+          buy.form.dataset.confirm=label(
+            "Додати «"+name+"» до гардероба базового аватара за "+cost+" OC? Залишиться "+(coins-cost)+" OC.",
+            "Add “"+name+"” to your base avatar’s wardrobe for "+cost+" OC? Remaining balance will be "+(coins-cost)+" OC."
+          );
+        }
       }
-      go.href = (guest ? "/login#piece=" : "/me?tab=wardrobe&piece=") + encodeURIComponent(piece);
+      entry.href=(guest ? "/login#piece=" : "/me?tab=wardrobe&piece=") + encodeURIComponent(piece);
+      go.href=entry.href;
       go.className = "shop-open";
-      go.setAttribute("aria-label", (guest ? label("Увійти до гардероба · ","Sign in for wardrobe · ")
-          : label("У гардеробі · ", "In wardrobe · ")) + name);
+      const setting=card.dataset.slot==="scene"||card.dataset.slot==="hair_style";
+      const tryLabel=guest ? label("Увійти","Sign in") : worn ? label("Переглянути","View") :
+        owned ? (setting ? label("Вибрати","Choose") : label("Вдягнути","Wear")) :
+        setting ? label("Огляд","Preview") : label("Приміряти","Try on");
+      go.setAttribute("aria-label", tryLabel+" · "+name+" · "+label("Базовий аватар","Base avatar"));
+      stage.append(make("span","shop-fit",tryLabel));
       go.replaceChildren(stage, title);
       card.prepend(go);
       const coat=studioCoats.findIndex(c=>c[0]===piece);
@@ -209,47 +298,94 @@
         photo.href="/?world=sofia&coat="+coat+"#style";
         card.append(photo);
       }
-      if (card.dataset.look) {
-        const outfit = make("a","shop-outfit",label("Образ ","Look ")+"0"+card.dataset.look);
-        outfit.href = "/shop/runway?look=" + card.dataset.look;
-        outfit.setAttribute("aria-label", name + " · " + outfit.textContent);
-        card.append(outfit);
+      if (looks.length) {
+        if(buy?.form) {
+          const context=make("input","");
+          context.type="hidden";
+          context.name="runway";
+          context.disabled=true;
+          buy.form.append(context);
+          entry.context=context;
+        }
+        const row=make("div","shop-looks");
+        row.append(make("span","",label("Подіум","Runway")));
+        for(const number of looks) {
+          const outfit = make("a","shop-outfit","0"+number);
+          outfit.href = "/shop/runway?look="+number+"&piece="+encodeURIComponent(piece);
+          outfit.setAttribute("aria-label",name+" · "+label("Образ ","Look ")+"0"+number);
+          row.append(outfit);
+        }
+        card.append(row);
       }
     }
   });
-  let target=params.get("piece");
-  if(![...main.querySelectorAll('.item-card')].some(c=>c.dataset.piece===target)) target=null;
+  if(!catalogue.some(({card})=>card.dataset.piece===target)) target=null;
   if(target) query.value="";
+  const group=params.get("slot")??history.state?.shopCategory;
+  const initial=params.get("collection")??group;
+  let collection=!target&&collectionsById.has(initial)?initial:"";
+  if(!target && [...choose.options].some(o=>o.value===group)) choose.value=group;
+  // A shared entitlement (e.g. cargo) has different colours in different
+  // outfits. Keep the real avatar mesh, fitting link and purchase route together.
+  function styleLook(entry) {
+    const {looks,card,context,href,go}=entry;
+    const look=target && looks.includes(requestedLook)?requestedLook:collection==="ss27"?looks[0]:"";
+    if(look===entry.look)return;
+    entry.look=look;
+    go.href=look?href+"&runway="+look:href;
+    if(context) {
+      context.value=look;
+      context.disabled=!look;
+    }
+    if(looks.length && typeof addGarmentPicture==="function") {
+      const stage=card.querySelector(".item-stage");
+      stage.querySelector(".garment-photo")?.remove();
+      addGarmentPicture(stage,card.dataset.piece,look,card.dataset.slot);
+    }
+    entry.swatch?.remove();
+    if(!look)return;
+    const color=card.dataset.colors?.split(",")[looks.indexOf(look)];
+    const swatch=make("span","shop-swatch",label("Колір образу 0","Look colour 0")+look);
+    if(/^#[a-f\d]{6}$/i.test(color))swatch.style.setProperty("--swatch",color);
+    go.after(swatch);
+    entry.swatch=swatch;
+  }
   function filter(save = false) {
     const text = query.value.trim().toLocaleLowerCase();
+    main.classList.toggle("shop-focus",!!target);
+    reset.textContent=target?label("Усі речі","All items"):label("Скинути","Reset");
     let count = 0;
-    for (const rail of rails) {
-      for (const card of rail.children) {
-        const id=card.dataset.piece;
-        const group=choose.value;
-        const matches=group==='sofia'?id.startsWith('sofia_'):
-           group==='owned'?!!card.querySelector('.owned-tag'):!group||card.dataset.slot===group;
-        const names=stylePieces.find(p=>p[0]===id)||[];
-        card.hidden = target ? id!==target : !matches ||
-          ![card.querySelector("strong").textContent,...names].join(" ").toLocaleLowerCase().includes(text);
-        if (!card.hidden) count++;
+    for (const tab of collections.children) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.collection===collection));
+    }
+    for(const entry of catalogue) {
+      const {card}=entry;
+      const matches=collection==="owned" ? entry.owned : !collection || entry.collection===collection;
+      card.hidden=target ? card.dataset.piece!==target : !matches ||
+        (!!choose.value && card.dataset.slot!==choose.value) || !entry.terms.includes(text);
+      if(!card.hidden) {
+        count++;
+        if(entry.looks.length)styleLook(entry);
       }
+    }
+    for (const rail of rails) {
       const empty = !rail.querySelector(".item-card:not([hidden])");
       rail.hidden = rail.previousElementSibling.hidden = empty;
     }
-    feedback.hidden = !text && !choose.value && !target;
-    result.textContent = count ? label("Знайдено · ","Results · ") + count
+    guide.hidden=collection!=="ss27"||count===0;
+    result.hidden=!guide.hidden;
+    feedback.hidden = !text && !choose.value && !target && !collection;
+    result.textContent = target ? label("Базовий аватар","Base avatar") :
+      count ? label("Знайдено · ","Results · ") + count
       : label("Таких речей немає","No matching items");
-    if (save) updateUrl({shopCategory:choose.value},text,choose.value);
+    if (save) updateUrl({shopCategory:choose.value},query.value.trim(),choose.value,collection);
     else sharedSearch();
   }
   reset.onclick = () => {
-    target=null;query.value = choose.value = "";
+    target=null;query.value = choose.value = collection = "";
     filter(true);
     query.focus({preventScroll:true});
   };
-  const group=params.get("collection")==="sofia"?"sofia":params.get("slot")||history.state?.shopCategory;
-  if(!target && [...choose.options].some(o=>o.value===group)) choose.value=group;
   choose.addEventListener("change", () => {target=null; filter(true);});
   query.addEventListener("input", () => {target=null; filter(true);});
   window.addEventListener("pageshow", () => filter());

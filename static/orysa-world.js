@@ -95,6 +95,7 @@
       <button data-do="room">${room} ${svg('next')}</button>
       <button data-do="style">${wardrobeLabel} ${svg('next')}</button>
       <a href="${user ? user.pathname+'#studio' : '/model?look=7'}">${studio} ${svg('arrow')}</a>
+      <a class="ow-try-on" href="/me?tab=wardrobe">${t('Приміряти на собі','Try on my avatar')} ${svg('arrow')}</a>
       <a href="/shop/runway">${runway} SS27 ${svg('arrow')}</a>
       <a href="/?feed=all">${t('Усі дописи','All posts')} ${svg('arrow')}</a>
       <a href="${user?'/settings':'/login'}">${user?t('Налаштування','Settings'):t('Увійти','Sign in')} ${svg('next')}</a>
@@ -209,6 +210,7 @@
     pin.querySelector('span').textContent=names[coat];
     pin.setAttribute('aria-label',t('Деталі · ','Details · ')+names[coat]);
     shop.href='/shop?piece='+studioCoats[coat][0];
+    $('.ow-try-on').href='/me?tab=wardrobe&piece='+studioCoats[coat][0];
     shop.setAttribute('aria-label',names[coat]+t(' у магазині',' in shop'));
     viewer?.portrait({tone:coat+1});
     for (const item of ['like','bookmark']) $('[data-do="'+item+'"]').setAttribute('aria-pressed',String(choices[item]===1));
@@ -271,7 +273,7 @@
     const value=item==='coat'?coat:1-(choices[item]||0);
     try {
       await save(item,value);
-      if (item==='coat') notice(user?t('Образ збережено в акаунті','Look saved to account'):t('Образ збережено на пристрої','Look saved on device'),2);
+      if (item==='coat') notice(user?t('Вибране фото колекції збережено','Collection photo saved'):t('Вибране фото збережено на пристрої','Collection photo saved locally'),2);
       if (item==='bookmark') notice(value?t('Історію збережено','Story saved'):t('Прибрано зі збережених','Bookmark removed'),0);
     } catch { notice(t('Не вдалося зберегти','Unable to save'),item==='coat'?2:0); }
     finally { button.disabled=false; update(); }

@@ -138,14 +138,15 @@ function gpu(canvas,gl,model) {
 
 // On devices without WebGL2 apply the same skin transforms on the CPU.
 // Use a smaller pixel and frame budget, especially with two avatars.
-function software(canvas,model) {
+function software(canvas,model,limit=Infinity) {
   const ctx=canvas.getContext('2d');
   function sample(image) {
     if(!image)return {width:1,height:1,data:new Uint8Array([255,255,255,255])};
     const a=document.createElement('canvas');
-    a.width=image.width;a.height=image.height;
+    const scale=min(1,limit/max(image.width,image.height));
+    a.width=max(1,Math.round(image.width*scale));a.height=max(1,Math.round(image.height*scale));
     const g=a.getContext('2d');
-    g.drawImage(image,0,0);
+    g.drawImage(image,0,0,a.width,a.height);
     const out=g.getImageData(0,0,a.width,a.height);
     a.width=a.height=1;
     return out;
@@ -214,6 +215,40 @@ function software(canvas,model) {
   return {draw,software:true,animated:!!model.rig.duration||model.rig.names.includes("pelvis"),dispose(){parts.length=0;}};
 }
 
+// Render only the garment in its bind pose. The rack uses the exact cut
+// and texture from the fitting, without a second GL context or portrait.
+function garmentCard(model,canvas,value) {
+  const parts=dress(model,value).filter(p=>/^Arm\.[LR]$|^Tee$/.test(p.tag));
+  const top=parts.find(p=>p.tag==='Tee');
+  if(!top||parts.length!==3)return;
+  let low=Infinity, high=-Infinity, radius=0;
+  for(let i=0;i<top.xyz.length;i+=3) {
+    low=min(low,top.xyz[i+1]);high=max(high,top.xyz[i+1]);
+    radius=max(radius,Math.abs(top.xyz[i]));
+  }
+  const long=value===1;
+  // The arm mesh also carries skin below each cuff. Clip the thumbnail
+  // inside the seam so only the cloth appears on the rack.
+  for(const p of parts)if(p!==top) {
+    const indices=[];
+    const end=long ? .975 : radius>model.height*.1125 ? .31 : .24;
+    for(let i=0;i<p.index.length;i+=3) {
+      const a=p.index[i],b=p.index[i+1],c=p.index[i+2];
+      if((p.uv[2*a+1]+p.uv[2*b+1]+p.uv[2*c+1])/3>end)continue;
+      indices.push(a,b,c);
+    }
+    p.index=new Uint16Array(indices);
+  }
+  const matrices=new Float32Array(model.rig.names.length*16);
+  for(let i=0;i<matrices.length;i+=16)matrices[i]=matrices[i+5]=matrices[i+10]=matrices[i+15]=1;
+  canvas.width=canvas.height=196;
+  const renderer=software(canvas,{...model,parts},320);
+  try {
+    const scale=min(173/(high-low),182/(model.height*(long?.5:.39)));
+    renderer.draw([0,(low+high)/2,model.center[1]],scale,1,0,lights[1],matrices);
+  } finally {renderer.dispose();}
+}
+
 function surface() {
   const canvas=document.createElement('canvas');
   canvas.setAttribute('aria-hidden','true');
@@ -231,14 +266,14 @@ function actor({preview=false,onFallback}={},read) {
   let canvas=surface(), target, model, renderer, disposed=false, epoch=0;
   let original,pose,physics,mode=0,look=0,gesture,emotes,tilt=0,goal=0;
   let shown=true, paused=false, time=0, last=0, handle=0, dirty=false;
-  let angle=0, frame=0, tint=lights[1], zoom=1;
+  let angle=0, frame=0, tint=lights[1], zoom=1, detail=false;
   const interval=1000/(preview?20:30);
   const visible=()=>target && shown && !document.hidden && !disposed;
   const playing=()=>renderer?.animated && mode!==2 && !paused && !reduced.matches;
   function draw(dt=0) {
     const width=target.clientWidth,height=target.clientHeight;
     if(!width||!height)return;
-    const ratio=min(devicePixelRatio||1,2,Math.sqrt((renderer.software?(model.sharedFit?180000:340000):model.sharedFit?1050000:2000000)/(width*height)));
+    const ratio=min(detail?3.5:min(devicePixelRatio||1,2),Math.sqrt((renderer.software?(model.sharedFit?180000:340000):model.sharedFit?1050000:2000000)/(width*height)));
     const w=max(1,Math.round(width*ratio)), h=max(1,Math.round(height*ratio));
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     const size=model.height;
@@ -344,6 +379,16 @@ function actor({preview=false,onFallback}={},read) {
     },
     frame(value){frame=value;zoom=[1,1.94,preview?3.9:3.5][frame]||1;update();},
     wear(value=0){if(original&&look!==value)fit(value);},
+    detail(value){detail=value;update();},
+    thumbnail(canvas,value) {
+      if(original)garmentCard(original,canvas,value);
+    },
+    canDress(){
+      return !!original && ['Tee','Arm.L','Arm.R','Leg.L','Leg.R']
+        .every(tag=>original.parts.filter(p=>p.tag===tag).length===1 &&
+          original.parts.some(p=>p.tag===tag&&p.image&&p.uv)) &&
+        footwear(original,1).length===2;
+    },
     turn(radians){
       if(playing())physics.turn(radians-angle);
       angle=radians;update();
@@ -417,6 +462,9 @@ export function duoViewer(options) {
       }
     },
     wear(first,second){slots[0].view.wear(first);slots[1].view.wear(second);},
+    detail(value,index){slots.forEach(({view},i)=>view.detail(value&&i===index));},
+    thumbnail(canvas,value,index=0){slots[index].view.thumbnail(canvas,value);},
+    canDress(index=0){return slots[index].view.canDress();},
     frame:both('frame'),turn:both('turn'),light:both('light'),
     pose:both('pose'),suspend:both('suspend'),gaze:both('gaze'),dispose
   };

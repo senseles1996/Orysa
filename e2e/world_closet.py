@@ -6,6 +6,7 @@ from shutil import which
 import sys
 import tempfile
 import threading
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -64,10 +65,47 @@ def check(port):
         dialog = page.locator(".profile-wardrobe")
         expect(dialog).to_be_visible()
         rack = dialog.locator(".wc-rack button")
-        expect(rack).to_have_count(4)
-        expect(rack.first).to_have_attribute("aria-pressed", "true")
-        page.wait_for_timeout(300)
+        save = dialog.locator(".wc-save")
+        compare = dialog.locator(".wc-person")
+        photo = dialog.locator(".wc-photos img")
+        avatar = dialog.locator(".wc-display canvas[data-avatar-config]")
+
+        def expect_owner(config):
+            expect(dialog).to_have_attribute("aria-busy", "false", timeout=15000)
+            expect(dialog.locator(".wc-logo")).to_contain_text("@loft_owner")
+            expect(photo).to_have_count(0)
+            expect(avatar).to_be_visible()
+            assert json.loads(avatar.get_attribute("data-avatar-config")) == config
+
+        def compare_coats():
+            dialog.locator('[data-slot="coats"]').click()
+            expect(rack).to_have_count(4)
+            expect(compare).to_have_attribute("aria-pressed", "false")
+            expect(avatar).to_be_visible()
+            expect(photo).to_have_count(0)
+            dialog.locator(".wc-inventory").click()
+            compare.click()
+            expect(compare).to_have_attribute("aria-pressed", "true")
+            expect(photo).to_be_visible()
+            expect(save).to_be_hidden()
+
+        # Opening from the profile must keep the owner's existing clothes and
+        # face. A campaign photo is a separate, explicitly requested comparison.
+        expect(page).to_have_url(url + path + "#wardrobe")
+        expect(dialog.locator('[data-piece="shirt"]')).to_have_attribute("aria-pressed", "true")
+        expect_owner(initial)
+        expect(compare).to_be_hidden()
+        expect(save).to_be_disabled()
+        expect(save).to_have_text("Збережено")
         capture(page, "phone")
+        dialog.locator(".piece-pin").click()
+        expect(dialog.locator(".piece-pin")).to_have_attribute("aria-pressed", "true")
+        page.keyboard.press("Escape")
+        expect(dialog.locator(".piece-pin")).to_have_attribute("aria-pressed", "false")
+        expect_owner(initial)
+        compare_coats()
+        expect(rack.first).to_have_attribute("aria-pressed", "true")
+        capture(page, "campaign")
         dialog.locator(".piece-pin").click()
         expect(dialog.locator(".piece-pin")).to_have_attribute("aria-pressed","true")
         capture(page, "zoom")
@@ -84,31 +122,43 @@ def check(port):
         expect(dialog).to_be_hidden()
         assert not writes and current() == initial
         page.locator(".loft-wardrobe").click()
-        expect(rack.first).to_have_attribute("aria-pressed","true")
+        expect_owner(initial)
+        compare_coats()
         page.evaluate("""() => {
           const list=document.querySelectorAll('.wc-rack button');
           for(const i of [1,3,1,2]) list[i].click();
         }""")
         expect(rack.nth(2)).to_have_attribute("aria-pressed","true")
-        expect(dialog.locator(".wc-photos img")).to_have_attribute("src","/static/sofia-2.webp")
+        assert urlsplit(photo.get_attribute("src")).path == "/static/sofia-2.webp"
         expect(dialog.locator(".wc-shop")).to_have_attribute("href","/shop?piece=sofia_lilac")
         for width, height in [(320,568),(844,390),(1280,800),(390,844)]:
             page.set_viewport_size({"width":width,"height":height})
             capture(page, "layout-"+str(width))
             assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth && d.scrollHeight<=d.clientHeight")
             expect(rack.last).to_be_in_viewport()
-        save = dialog.locator(".wc-save")
+        expect(save).to_be_hidden()
+        compare.click()
+        expect(compare).to_have_attribute("aria-pressed", "false")
+        lilac = dict(initial, top="sofia_lilac", top_color="#aa93cd")
+        expect_owner(lilac)
+        expect(save).to_be_enabled()
+        assert not writes and current() == initial
         page.route("**/avatar/save",lambda r:r.abort(), times=1)
         save.click()
         expect(save).to_be_enabled()
         expect(dialog.locator(".wc-message")).to_contain_text("Спробуйте")
         save.click()
         expect(save).to_have_text("Збережено")
-        assert current() == dict(initial, top="sofia_lilac",top_color="#aa93cd")
+        assert current() == lilac
         page.goto(url + "/me?tab=wardrobe")
         expect(rack.nth(2)).to_have_attribute("aria-pressed","true")
+        expect_owner(lilac)
+        expect(compare).to_have_attribute("aria-pressed", "false")
+        expect(save).to_be_disabled()
         dialog.locator(".wc-close").click()
-        expect(page.locator(".wc-cover img")).to_have_attribute("src","/static/sofia-2.webp")
+        expect(page.locator(".wc-cover img")).to_have_count(0)
+        hero = page.locator("#world-room [data-avatar-hero]")
+        assert json.loads(hero.get_attribute("data-avatar-3d")) == lilac
         capture(page, "saved")
         page.locator("#pm-studio-tab").click()
         page.locator('[data-tab="style"]').click()
@@ -126,9 +176,11 @@ def check(port):
         save.click()
         expect(dialog.locator(".wc-message")).to_contain_text("Оновіть")
         assert current() == changed
-        page.goto(url+"/avatar#piece=sofia_bomber")
+        page.goto(url+"/me?tab=wardrobe&piece=sofia_bomber")
         expect(page).to_have_url(url+path+"#piece=sofia_bomber")
         expect(rack.nth(1)).to_have_attribute("aria-pressed","true")
+        expect(compare).to_have_attribute("aria-pressed", "false")
+        expect_owner(dict(changed, top="sofia_bomber", top_color="#444550"))
         dialog.locator(".wc-inventory").click()
         dialog.locator('[data-slot="models"]').click()
         dialog.locator('[data-piece="dress"]').click()
@@ -139,12 +191,27 @@ def check(port):
         dialog.locator('[data-piece="hoodie"]').click()
         expect(dialog.locator('[data-piece="hoodie"]')).to_have_attribute("aria-pressed","true")
         expect(dialog.locator(".wc-save")).to_be_disabled()
+        expect(dialog.locator(".wc-buy")).to_be_visible()
+        expect_owner(dict(changed, top="hoodie", top_color="#d2b89c"))
         capture(page,"item")
+        # Browsing a different slot must not put a paid hoodie in the cart.
+        dialog.locator('[data-slot="bottoms"]').click()
+        expect_owner(changed)
+        expect(dialog.locator(".wc-buy")).to_be_hidden()
+        dialog.locator('[data-slot="top"]').click()
         dialog.locator('[data-piece="orysa_loop"]').click()
         expect(dialog.locator(".wc-save")).to_be_enabled()
-        expect(dialog.locator(".wc-person")).to_be_visible()
+        expect(compare).to_be_hidden()
+        pending = dict(changed, top="orysa_loop", top_color="#ffffff")
+        expect_owner(pending)
         # A runway outfit or a read-only item must not replace a pending shirt.
         dialog.locator('[data-slot="looks"]').click()
+        expect_owner(dict(changed, **social_app.runway.outfit(0)))
+        expect(save).to_be_disabled()
+        expect(compare).to_have_attribute("aria-pressed", "false")
+        compare.click()
+        expect(compare).to_have_attribute("aria-pressed", "true")
+        expect(save).to_be_hidden()
         expect(dialog.locator(".wc-display.wc-runway")).to_be_visible()
         for w,h in [(390,844),(568,320),(844,390)]:
             page.set_viewport_size({"width":w,"height":h})
@@ -160,6 +227,15 @@ def check(port):
         dialog.locator('[data-slot="top"]').click()
         expect(dialog.locator('[data-piece="orysa_loop"]')).to_have_attribute("aria-pressed","true")
         expect(save).to_be_enabled()
+        expect_owner(pending)
+        dialog.locator(".wc-close").click()
+        # A single piece from a runway set keeps its runway colour and does
+        # not silently preview or purchase the rest of that set.
+        page.goto(url + "/me?tab=wardrobe&piece=sweater&runway=1")
+        expect(page).to_have_url(url + path + "#piece=sweater&runway=1")
+        expect_owner(dict(changed, top="sweater", top_color="#22252a"))
+        expect(dialog.locator(".wc-shop")).to_have_attribute("href", "/shop?piece=sweater&look=1")
+        expect(save).to_be_disabled()
         dialog.locator(".wc-close").click()
         assert current() == changed
         assert not errors, errors

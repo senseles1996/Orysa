@@ -2204,23 +2204,31 @@ const stylePieces = [
   ["orysa_grid","Сорочка Orysa Grid","Orysa Grid shirt"],
   ...studioCoats
 ];
-function addGarmentPicture(parent, key) {
-  const coat = studioCoats.findIndex(c => c[0] === key);
-  if (coat !== -1) {
-    const photo = document.createElement("span");
-    photo.className = "garment-photo sofia-piece";
-    photo.setAttribute("aria-hidden","true");
-    photo.style.backgroundPosition = (coat%2*100) + "% " + (Math.floor(coat/2)*100) + "%";
-    parent.prepend(photo);
-    return;
-  }
-  const shape = {orysa_loop:"tshirt", orysa_pulse:"hoodie", orysa_grid:"shirt"}[key] || key;
-  const index = stylePieces.findIndex(piece => piece[0] === shape);
-  if (index < 0 || index >= 16) return;
+// All product cutouts are rendered from the same meshes and prints as the
+// owner preview. Keep separate editorial photography on the collection page.
+const garmentKeys = [
+  'tshirt','hoodie','shirt','jacket','sweater','blazer',
+  'jeans','trousers','shorts','skirt','cargo','sneakers','boots','shoes','sandals','platform',
+  'orysa_loop','orysa_pulse','orysa_grid',...studioCoats.map(c=>c[0])
+];
+function addGarmentPicture(parent, key, look, field) {
+  const index = garmentKeys.indexOf(key);
+  if (index < 0) return;
   const picture = document.createElement("span");
   picture.className = "garment-photo";
   picture.setAttribute("aria-hidden", "true");
-  picture.style.backgroundPosition = (index % 4 * 100 / 3) + "% " + (Math.floor(index / 4) * 100 / 3) + "%";
+  const slot = ["top", "bottoms", "shoes"].indexOf(field);
+  if (slot >= 0 && /^[1-6]$/.test(look)) {
+    // Same three columns and six rows as the runway and its receipt.
+    picture.style.backgroundImage = "url(" + versioned("/static/wardrobe-ss27.webp") + ")";
+    picture.style.backgroundSize = "300% 600%";
+    picture.style.backgroundPosition = (slot * 50) + "% " + ((Number(look) - 1) * 20) + "%";
+    parent.prepend(picture);
+    return;
+  }
+  picture.style.backgroundImage = "url(" + versioned("/static/wardrobe-collection.webp") + ")";
+  picture.style.backgroundSize = "500% 500%";
+  picture.style.backgroundPosition = (index % 5 * 25) + "% " + (Math.floor(index / 5) * 25) + "%";
   parent.prepend(picture);
 }
 
@@ -2783,9 +2791,14 @@ if (itemCanvases.length) {
         if (match) {
           const link = document.createElement("a");
           link.className = "btn btn-primary item-tryon";
-          const guest = !document.querySelector('.bottom-nav a[href^="/profile/"]');
-          link.href = (guest ? '/login#piece=' : '/me?tab=wardrobe&piece=') + match[1];
-          link.textContent = document.documentElement.lang === 'uk' ? 'У гардероб' : 'Open wardrobe';
+          const uk = document.documentElement.lang === "uk";
+          if (match[1] === "dress") {
+            link.href = "/shop?slot=top";
+            link.textContent = uk ? "Сукня для огляду · До каталогу" : "Display dress · Browse catalogue";
+          } else {
+            link.href = "/shop?piece=" + match[1];
+            link.textContent = uk ? "Базова версія в каталозі" : "Base version in catalogue";
+          }
           dialog.append(link);
         }
         dialog.addEventListener("click", e => {
@@ -9284,11 +9297,13 @@ if (document.querySelector(".live-room")) {
 (() => {
   if (typeof location === "undefined") return;
   const {pathname,hash} = location;
-  const piece = /^#piece=([a-z0-9_]{1,48})$/.exec(hash)?.[1];
+  const match = /^#piece=([a-z0-9_]{1,48})(?:&runway=([1-6]))?$/.exec(hash);
+  const piece = match?.[1];
+  const variant = match?.[2] ? "&runway=" + match[2] : "";
   const look = /^#outfit=([1-6])$/.exec(hash)?.[1];
   const destination = look ? "/me?tab=wardrobe&runway=" + look : hash === "#runway" ? "/shop/runway#bag" :
       hash === "#mine" ? "/model#mine" : hash === "#model" ? "/model#draft" :
-      hash === "#wardrobe" ? "/me?tab=wardrobe" : piece ? "/me?tab=wardrobe&piece=" + piece : null;
+      hash === "#wardrobe" ? "/me?tab=wardrobe" : piece ? "/me?tab=wardrobe&piece=" + piece + variant : null;
   if (!destination) return;
   if (pathname === "/" && document.querySelector('meta[name="csrf-token"]')?.content) {
     location.replace(destination);

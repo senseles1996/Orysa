@@ -123,7 +123,11 @@ function samples(track,count,low) {
   return copy;
 }
 
-export async function setActive(owner,config) {
+// A wardrobe fit is an edit of a specific saved person or pair. Compare
+// that snapshot in the same transaction as the write, even across tabs.
+const selectionKey=value=>value==null?'':JSON.stringify(value,Object.keys(value).sort());
+export async function setActive(owner,config,previous) {
+  const expected=previous===undefined?undefined:selectionKey(previous);
   let active=null;
   if(config!==null) {
     const {id,partner,frame,angle,light,scene,motion,look,partnerLook}=config??{};
@@ -151,6 +155,7 @@ export async function setActive(owner,config) {
     }
   }
   return access(owner,true,shelf=>{
+    if(expected!==undefined && selectionKey(shelf.active)!==expected)fail('stale');
     const owns=id=>shelf.items.some(item=>item.id===id);
     if(active&&(!owns(active.id)||(active.partner&&!owns(active.partner))))fail('missing');
     shelf.active=active;

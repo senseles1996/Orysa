@@ -715,3 +715,69 @@ body.loft-ready.in-loft #world-room.pm-active .pm-person .pm-plane:has(.pm-duo) 
   #portrait-editor .pm-personal [data-pane=move] button {min-height:30px;font-size:.71rem}
   .pm-local-controls [data-pane] {min-height:62px}
 }
+
+/* Personal wardrobe. Only the selected local avatars are rendered here. */
+.profile-wardrobe[data-fitting-scene] {
+  background:linear-gradient(130deg,#89635d,#755763 60%,#372942)
+}
+.profile-wardrobe[data-fitting-scene]::before {
+  content:"";position:absolute;inset:0 0 auto;height:var(--pc-floor,100%);pointer-events:none;
+  background:#4c434a url(/static/studio-horizon.webp) center 85%/cover;
+  mask-image:linear-gradient(#000 calc(100% - 82px),transparent)
+}
+.profile-wardrobe[data-fitting-scene="1"]::before {background-image:url(/static/ss27-hall.webp)}
+.profile-wardrobe[data-fitting-scene="2"]::before {background-image:url(/static/world-loft.webp)}
+.wc-stage[data-mode=personal].zoom-piece {overflow:visible}
+.wc-stage[data-mode=personal].zoom-piece .pc-stage {
+  mask-image:linear-gradient(#000 calc(var(--pc-focus) + 12%),transparent calc(var(--pc-focus) + 25%))
+}
+.wc-stage[data-mode=personal] .pc-stage {
+  display:flex;justify-content:center;transition:transform .62s var(--ease);
+  touch-action:pan-y pinch-zoom;cursor:grab
+}
+.wc-display.pc-stage:not(.pm-duo)::before,.wc-display.pc-stage .pm-actor::before {
+  content:"";position:absolute;bottom:1%;height:6%;width:var(--footprint,28cqh);
+  left:50%;translate:-50% 0;background:radial-gradient(ellipse,#210f1cbb,transparent 70%);filter:blur(3px)
+}
+.profile-wardrobe .pc-stage canvas {
+  background:transparent;max-width:none;padding:0;border:none;border-radius:0;box-shadow:none
+}
+.profile-wardrobe .wc-stage[data-mode=personal] .piece-pin {
+  transition:left .62s var(--ease),top .62s var(--ease)
+}
+.profile-wardrobe .wc-stage[data-mode=personal] .piece-pin span {
+  max-width:54cqw;width:max-content;white-space:normal;padding:8px 12px
+}
+.pc-people {
+  display:flex;justify-self:center;align-items:center;gap:4px;max-width:94%;font-size:14px;
+  padding:4px;border-radius:25px;border:1px solid #fff5;background:#24192e87;backdrop-filter:blur(14px)
+}
+.pc-people>span {flex:none;font-size:12px;padding:0 10px;color:#fbe8ff}
+.profile-wardrobe .pc-people button {
+  display:block;border-radius:20px;padding:0 15px;min-width:0;min-height:35px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+.pc-people [aria-pressed=true] {background:#fff3;box-shadow:inset 0 0 0 1px #fff7}
+.profile-wardrobe .wc-rack[data-mode=personal] {justify-content:center;text-align:center}
+.profile-wardrobe .wc-rack[data-mode=personal] button {flex:1;min-width:0}
+.wc-rack[data-mode=personal] canvas {
+  display:block;width:auto;height:auto;max-height:73%;max-width:96%;
+  filter:drop-shadow(0 5px 6px #1c0c273f);transition:transform .45s var(--ease)
+}
+.wc-rack[data-mode=personal] [aria-pressed=true] canvas {
+  transform:translateY(-3%) scale(1.055);filter:drop-shadow(0 5px 8px #dbabff77)
+}
+@media(max-height:500px) and (min-aspect-ratio:9/10) {
+  .pc-people {font-size:12px;padding:2px}
+  .profile-wardrobe .pc-people button {min-height:28px;padding-inline:9px}
+  .profile-wardrobe .wc-rack[data-mode=personal] {height:20dvh}
+}
+
+/* A studio cover borrowed by the owner's wardrobe keeps its live canvas. */
+.wc-display.wc-studio-host .pm-set .pm-land {display:none}
+.wc-display.wc-studio-host .pm-set .pm-plane {inset:1% 0 3%}
+.wc-display.wc-studio-host .pm-set .pm-touch {inset:0}
+.wc-display.wc-studio-host .pm-set .pm-play {right:12px;bottom:12px}
+.wc-display.wc-studio-host .pm-set a.pm-credit {inset:auto auto 12px 12px;font-size:10px}
+.wc-display.wc-studio-host .pm-set .pm-badge {top:8px}
+.wc-display.wc-studio-host .pm-set .pm-figure:after {display:none}

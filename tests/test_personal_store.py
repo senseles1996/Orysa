@@ -82,6 +82,15 @@ class PersonalStoreTests(unittest.TestCase):
             gesture[0]=0;emotes[0]=0;
             await pending;
             assert.deepEqual((await listAvatars('1')).active,expected);
+            // The wardrobe may replace just the looks. Even if a second tab
+            // changes only a motion sample, an older selection must not win.
+            const outfit={...expected,look:2,partnerLook:1};
+            await setActive('1',outfit,expected);
+            assert.deepEqual((await listAvatars('1')).active,outfit);
+            await assert.rejects(setActive('1',pin,expected),{code:'stale'});
+            await setActive('1',{...outfit,gesture},outfit);
+            await assert.rejects(setActive('1',pin,outfit),{code:'stale'});
+            await setActive('1',expected,{...outfit,gesture});
             for(const bad of [
               {...pin,partnerLook:0},{...duo,partnerLook:4},{...duo,partnerLook:1.5},
               {...pin,look:-1},{...pin,look:'2'},{...pin,look:null},
@@ -102,6 +111,7 @@ class PersonalStoreTests(unittest.TestCase):
             assert.deepEqual((await listAvatars('1')).active,duo);
             await removeAvatar('1',partner);
             assert.equal((await listAvatars('1')).active,null);
+            await assert.rejects(setActive('1',pin,duo),{code:'stale'});
             await assert.rejects(setActive('1',duo),{code:'missing'});
             assert.deepEqual((await listAvatars('2')).active,duo);
             await addAvatars('1',[two]);

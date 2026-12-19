@@ -27,7 +27,7 @@ def initial(cfg):
         draft[key] = min(10, max(-10, round((cfg[field]-1) * scale)))
     for index, (item, *_) in enumerate(COATS, 1):
         if cfg["top"] == item:
-            draft["model"] = 7
+            # A garment can suggest a dye, never another person's identity.
             draft["tone"] = index
             break
     return draft

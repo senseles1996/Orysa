@@ -1,5 +1,5 @@
 // An owner-only shelf. Nothing here calls the public profile save endpoint.
-import {listAvatars, addAvatars, removeAvatar, setActive} from './personal-store.js?v=2';
+import {listAvatars, addAvatars, removeAvatar, setActive} from './personal-store.js?v=3';
 import {readAvatars} from './personal-import.js?v=2';
 
 export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readClip}) {
@@ -212,6 +212,17 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   };
   return {
     stop,
+    outfits({active,changes}) {
+      // A pinned person can also occur in a solo draft or on the other
+      // side of a pair. Match by id and leave everyone else's draft alone.
+      shelf.active={...active};
+      for(const [id,value] of changes)looks.set(id,value);
+      for(const view of [...drafts.values(),config]) {
+        if(!view)continue;
+        if(changes.has(view.id))view.look=changes.get(view.id);
+        if(changes.has(view.partner))view.partnerLook=changes.get(view.partner);
+      }
+    },
     open(data) {
       shelf=data;
       if(!item(current))current='';

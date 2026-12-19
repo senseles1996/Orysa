@@ -799,6 +799,7 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("#3b6fd4", "Синій"), ("#7b5cd6", "Фіолетовий"), ("#d44a8a", "Рожевий"),
         ("#8a8f98", "Сірий"),
         ("#444550", "Графіт"), ("#aa93cd", "Лаванда"), ("#e7dac6", "Айворі"),
+        ("#771e32", "Бордо"), ("#7894b9", "Блакитний"), ("#d2b89c", "Пісочний"),
     ],
     "bottoms": [
         ("jeans", "Джинси"), ("trousers", "Штани"), ("shorts", "Шорти"),
@@ -808,6 +809,7 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("#2e4a7a", "Джинсовий"), ("#22252a", "Чорний"), ("#6b7280", "Сірий"),
         ("#c2a878", "Бежевий"), ("#7a4a2e", "Коричневий"), ("#ffffff", "Білий"),
         ("#3fae6a", "Зелений"), ("#d64545", "Червоний"),
+        ("#cd958d", "Пудра"), ("#59583e", "Оливковий"),
     ],
     "shoes": [
         ("sneakers", "Кросівки"), ("boots", "Черевики"), ("shoes", "Туфлі"),
@@ -816,6 +818,7 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
     "shoe_color": [
         ("#ffffff", "Білий"), ("#22252a", "Чорний"), ("#d64545", "Червоний"),
         ("#3b6fd4", "Синій"), ("#8a5a2b", "Коричневий"), ("#f2c94c", "Жовтий"),
+        ("#b099bb", "Бузковий"),
     ],
     "accessory": [
         ("none", "Без аксесуара"), ("glasses", "Окуляри"), ("sunglasses", "Сонцезахисні окуляри"),
@@ -909,6 +912,17 @@ def clamp_build_param(value: object) -> float:
 # Речі гардероба мають рідкість (як скіни в іграх). Кольори й тон шкіри —
 # вільна кастомізація, вони не є речами інвентаря.
 ITEM_FIELDS = ("hair_style", "top", "bottoms", "shoes", "accessory", "scene")
+# The catalogue swatch travels with a newly tried piece. A runway look can
+# override it. Browsing a garment already being worn preserves its custom dye.
+GARMENT_COLORS = {
+    "tshirt": "#ffffff", "hoodie": "#d2b89c", "shirt": "#7894b9", "jacket": "#22252a",
+    "sweater": "#771e32", "blazer": "#444550", "orysa_loop": "#ffffff",
+    "orysa_pulse": "#22252a", "orysa_grid": "#7894b9",
+    **{key: color for key, _, _, color in model_studio.COATS},
+    "jeans": "#2e4a7a", "trousers": "#6b7280", "shorts": "#c2a878", "skirt": "#cd958d",
+    "cargo": "#59583e", "sneakers": "#ffffff", "boots": "#8a5a2b", "shoes": "#22252a",
+    "sandals": "#8a5a2b", "platform": "#b099bb",
+}
 RARITY_LABELS = {
     "common": "Звичайна", "rare": "Рідкісна",
     "epic": "Епічна", "legendary": "Легендарна", "mythic": "Міфічна",
@@ -9707,6 +9721,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             outfit = self.query.get("runway", [""])[0]
             if re.fullmatch(r"[a-z0-9_]{1,48}", piece):
                 fragment = "#piece=" + piece
+                if runway.look_for(piece, outfit):
+                    fragment += "&runway=" + outfit
             elif outfit in {str(n+1) for n in range(len(runway.LOOKS))}:
                 fragment = "#outfit=" + outfit
         if not user:
@@ -9809,6 +9825,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 # This payload is only present on the owner's own profile.
                 inventory = owned_items(conn, viewer["id"])
                 closet = {
+                    "handle": profile["username"],
+                    "colors": GARMENT_COLORS,
+                    "balance": coin_balance(conn, viewer["id"]),
+                    "canPurchase": viewer["age_band"] == "18+" and not viewer["is_ai"],
+                    "prices": {value: SHOP_PRICES.get(tier, 0) for key in ITEM_FIELDS
+                               for value, tier in ITEM_RARITY[key].items()},
+                    "lookNames": [look[0] for look in runway.LOOKS],
                     "items": [[key, value, label, (key, value) in inventory]
                               for key in ITEM_FIELDS for value, label in AVATAR_OPTIONS[key]],
                     "looks": [runway.outfit(i) for i in range(len(runway.LOOKS))],
@@ -9874,10 +9897,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                      and self._photo_available(post["image_name"])]
         cover = next((post for post in available
                       if post["pinned"] and str(post["id"]) in cover_ids), None)
-        # The starter preview is local to an untouched owner's profile. Never
-        # change the public identity, pinned posts or a previously edited avatar.
-        preview = (is_own and not portrait_revision and not cover
-                   and avatar_cfg == DEFAULT_AVATAR)
         cover_html = (f'<img class="loft-cover" src="/media/{esc(cover["image_name"])}" '
                       f'alt="{esc(cover["image_alt"] or "")}" fetchpriority="high">') if cover else ""
         following_label = ({"one": "підписка", "few": "підписки"}.get(
@@ -9892,7 +9911,6 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a class="chip" href="#world-posts">{self._p('Дописи')}</a>
         </nav>
         <section class="card profile-head" id="world-room" {studio_data}
-                 data-preview-model="{draft['model'] if preview else ''}"
                  data-portrait="{esc(json.dumps(portrait)) if portrait["active"] else ''}"
                  data-cover-options="{' '.join(cover_ids) if is_own else ''}"
                  data-cover-id="{cover['id'] if cover else ''}" data-world-title="{world_title}">
@@ -18532,7 +18550,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 items, total = runway.price_cart(data.get("items"), self._runway_prices())
             except ValueError:
                 return self._error("Некоректний кошик.", HTTPStatus.BAD_REQUEST)
-            if data.get("total") != total:
+            if type(data.get("total")) is not int or data["total"] != total:
                 return self._error("Ціна змінилася. Оновіть сторінку.", HTTPStatus.CONFLICT)
             replay = False
             try:
@@ -18569,6 +18587,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             owned = owned_items(conn, viewer["id"]) if viewer else set()
             balance = coin_balance(conn, viewer["id"]) if viewer else None
+            wearing = avatar_config_of(viewer) if viewer else {}
+            can_purchase = bool(viewer and viewer["age_band"] == "18+" and not viewer["is_ai"])
             history = [] if not viewer else conn.execute(
                 "SELECT amount, reason, created_at FROM coin_transactions"
                 " WHERE user_id = ? ORDER BY id DESC LIMIT 10",
@@ -18588,13 +18608,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                                   f'У колекції</span>')
                     elif not price:
                         action = f'<span class="owned-tag">{self._p("Безкоштовно")}</span>'
-                    elif viewer and balance >= price:
+                    elif can_purchase and balance >= price:
                         action = f"""
                         <form method="post" action="/shop/buy"
                               data-confirm="Купити «{esc(label)}» за {price} монет?">
                           <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
                           <input type="hidden" name="field" value="{esc(field)}">
                           <input type="hidden" name="value" value="{esc(value)}">
+                          <input type="hidden" name="total" value="{price}">
                           <button type="submit" class="btn btn-primary btn-price">{icon("coin")} {price}</button>
                         </form>"""
                     else:
@@ -18603,11 +18624,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     field_icon = {"hair_style": "hair", "top": "shirt",
                                   "bottoms": "hanger", "shoes": "shoe",
                                   "accessory": "glasses"}.get(field, "sparkles")
-                    look = next((n for n, items in enumerate(runway.SETS, 1)
-                                 if (field, value) in items), "")
+                    styles = runway.styles_for(field, value)
+                    look = styles[0] if styles else ""
+                    dye = {"top": "top_color", "bottoms": "bottom_color", "shoes": "shoe_color"}.get(field)
+                    colors = ",".join(runway.outfit(i - 1)[dye] for i in styles)
                     try_url = ("/me?tab=wardrobe&amp;piece=" if viewer else "/login#piece=") + quote(value)
                     cards.append(f"""
-                    <div class="item-card rarity-border-{rarity}" data-piece="{esc(value)}" data-slot="{esc(field)}" data-look="{look}">
+                    <div class="item-card rarity-border-{rarity}" data-piece="{esc(value)}" data-slot="{esc(field)}" data-look="{look}"
+                         data-price="{price}" data-owned="{int(have)}" data-worn="{int(wearing.get(field) == value)}"
+                         data-looks="{','.join(map(str, styles))}" data-colors="{colors}">
                       <div class="item-stage stage-v{sum((field + value).encode()) % 4}" aria-hidden="true">
                         {icon(field_icon, "icon item-icon")}
                         <span class="rarity-tag rarity-{rarity}">{esc(RARITY_LABELS[rarity])}</span>
@@ -18638,7 +18663,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         <div class="screen-head">
           <h1>{self._p('Магазин')}</h1>
           <a class="runway-link" href="/shop/runway">SS27 · 3D Runway</a>
-          <span class="balance-pill">{icon("coin")} {wallet}</span>
+          <span class="balance-pill" data-balance="{balance or 0}" data-purchase="{int(can_purchase)}">{icon("coin")} {wallet}</span>
         </div>
         <p class="muted screen-sub">{self._p('Речі для вашого образу. Монети — лише за активність, жодного pay-to-win.')}
           <a href="/pricing">{self._p('Як це працює')}</a></p>
@@ -18659,11 +18684,17 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, user, data = ctx
         field = str(data.get("field") or "")
         value = str(data.get("value") or "")
+        destination = "/shop"
+        if field in ITEM_FIELDS and value in ITEM_RARITY[field]:
+            destination += "?piece=" + quote(value)
+            number = runway.look_for(value, data.get("runway"))
+            if number:
+                destination += "&look=" + str(number)
         if self._idem_seen(conn, user["id"], data):
             conn.close()
             if self._wants_json():
                 return self._send_json({"ok": True, "replay": True})
-            return self._redirect("/shop")
+            return self._redirect(destination)
         rarity = ITEM_RARITY.get(field, {}).get(value)
         if rarity not in SHOP_PRICES:
             conn.close()
@@ -18674,6 +18705,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Ця річ уже у вашій колекції.",
                                HTTPStatus.BAD_REQUEST)
         price = SHOP_PRICES[rarity]
+        if "total" in data and str(data["total"]) != str(price):
+            conn.close()
+            return self._error("Ціна змінилася. Оновіть сторінку.", HTTPStatus.CONFLICT)
         balance = coin_balance(conn, user["id"])
         if balance < price:
             conn.close()
@@ -18706,7 +18740,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             if self._wants_json():
                 return self._send_json({"ok": True, "replay": True})
-            return self._redirect("/shop")
+            return self._redirect(destination)
         except (_RaceLost, sqlite3.IntegrityError):
             conn.close()
             return self._error("Не вистачає монет або річ уже куплено.",
@@ -18717,7 +18751,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "item": label, "price": price,
                              "balance": new_balance})
         else:
-            self._redirect("/shop")
+            self._redirect(destination)
 
     def action_send_animated_gift(self, username: str) -> None:
         ctx = self._authed_write()

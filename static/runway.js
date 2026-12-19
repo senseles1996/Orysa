@@ -1,9 +1,28 @@
 const $ = selector => document.querySelector(selector);
-const {looks, prices, owned, balance, uid, csrf, version} = JSON.parse(document.body.dataset.runway);
+const {looks, prices, owned, balance, uid, csrf, version, canPurchase} = JSON.parse(document.body.dataset.runway);
 const uk = document.documentElement.lang === 'uk';
 const t = (ua,en) => uk ? ua : en;
 if (uk) document.querySelectorAll('[data-uk]').forEach(el => el.textContent = el.dataset.uk);
-if (!uid) $('.studio-me').href = '/login#wardrobe';
+const previewOnly = !!uid && !canPurchase;
+const cast = ['Mila','Noah','Leo','Kai','Zoe','Eli'];
+// An entitlement can style several looks. Carry the variant when fitting
+// a single item without changing any other part of the owner's wardrobe.
+function fittingUrl(index, key) {
+  return '/me?tab=wardrobe&'+(key?'piece='+encodeURIComponent(key)+'&':'')+'runway='+(index+1);
+}
+const previewUrl = (i,key)=>'/shop/runway?studio=1&model='+(i+1)+(key?'&piece='+encodeURIComponent(key):'');
+const runwayUrl = (i,key)=>'/shop/runway?look='+(i+1)+(key?'&piece='+encodeURIComponent(key):'');
+const shopUrl = key=>key?'/shop?piece='+encodeURIComponent(key)+'&look='+(current+1):'/shop?collection=ss27';
+const previewEntry = $('nav a[href*="studio"]');
+const runwayEntry = $('nav a[href="/shop/runway"]');
+const catalogue = $('nav a[href="/shop"]');
+const pieceLink = $('.pin-link');
+const wear = $('#wear');
+const baseNames = {
+  sweater:t('Светр','Sweater'),hoodie:t('Худі','Hoodie'),blazer:t('Піджак','Blazer'),jacket:t('Куртка','Jacket'),
+  cargo:t('Карго','Cargo'),skirt:t('Спідниця','Skirt'),shorts:t('Шорти','Shorts'),
+  boots:t('Черевики','Boots'),shoes:t('Туфлі','Shoes'),platform:t('Платформа','Platforms')
+};
 const pieces = [
   ['Светр із рваним краєм','Distressed Knit Sweater','Чорний','Black'],
   ['Джинси карго','Baggy Cargo Denim','Світлий денім','Light wash'],
@@ -32,7 +51,7 @@ const inStudio = params.get('studio')==='1' || location.pathname==='/avatar';
 const credits = $('#credits');
 $('.credits-open').onclick = () => {
   stop();
-  $('#credits .primary').href = '/shop/runway?studio=1&model=' + (current===2 ? 3 : 1);
+  $('#credits .primary').href = previewEntry.href;
   credits.showPopover();
 };
 $('#credits .close').onclick = () => credits.hidePopover();
@@ -73,7 +92,7 @@ function remember() {
   orderKey = null;
   write(storage, {items:[...cart.values()].map(p=>[p.look,p.slot]),sizes, current});
 }
-const returning = location.hash === '#bag' && uid;
+let returning = location.hash === '#bag' && uid;
 const saved = read(storage), guest = returning ? read('orysa-runway-0') : {};
 const sizes = {...saved.sizes,...guest.sizes};
 for (const source of [saved, guest]) {
@@ -88,27 +107,28 @@ for (const source of [saved, guest]) {
 }
 if (returning) write('orysa-runway-0',{});
 const size = p => choices[p.slot].includes(sizes[p.id]) ? sizes[p.id] : choices[p.slot][p.slot===2?2:1];
-function applySizes() {
-  viewer?.fit(trio().map(p => .055*(choices[p.slot].indexOf(size(p))-(p.slot===2?2:1))));
+function applySizes(target=viewer) {
+  target?.fit(trio().map(p => .055*(choices[p.slot].indexOf(size(p))-(p.slot===2?2:1))));
 }
-function thumb(p, badges=false) {
+function thumb(p) {
   const box = node('span','thumb');
-  box.style.setProperty('--left',p.photo%4*100/3+'%');
-  box.style.setProperty('--top',Math.floor(p.photo/4)*100/3+'%');
-  if (badges) {
-    if (!p.slot) box.append(node('span','new','NEW'));
-    box.append(node('span','chip',p.slot+1));
-  }
+  // Show the actual wearable geometry in the selected colour. The larger
+  // editorial image stays on the stage, away from the purchase controls.
+  const image=node('span','wearable');
+  image.style.backgroundImage='url(/static/wardrobe-ss27.webp?v='+version+')';
+  image.style.backgroundPosition=(p.slot*50)+'% '+(p.look*20)+'%';
+  box.dataset.slot=p.slot;
+  box.append(image);
   return box;
 }
 function about(p) {
   const copy = node('span','about');
-  copy.append(node('span','tone',p.color),node('span','title',p.title),
+  copy.append(node('span','title',baseNames[p.id]),node('span','tone',looks[p.look].name),
     node('span','cost',inventory.has(p.id)?t('У колекції','Owned'):coin(p.price)));
   return copy;
 }
-function goStudio() {
-  location.assign('/me?tab=wardrobe&runway='+(current+1));
+function tryOnLook() {
+  location.assign(fittingUrl(current));
 }
 function add(p) {
   stop();
@@ -119,14 +139,15 @@ function add(p) {
 }
 function products() {
   const list = $('.products');
+  wear.textContent=t('Приміряти','Try on');
   list.replaceChildren();
   list.scrollTop = 0;
   trio().forEach(p => {
     const section = node('div','product');
     const row = node('button','row');
-    row.append(thumb(p,true), about(p));
+    row.append(thumb(p), about(p));
     row.onclick = () => {
-      focusPiece(p.slot);
+      focusPiece(selected===p.slot?-1:p.slot);
       if (mobile.matches) stage.scrollIntoView({block:'start'});
     };
     const plus = node('button','plus');
@@ -148,7 +169,7 @@ function products() {
     addButton.onclick = () => add(p);
     picker.append(addButton);
     plus.onclick = () => {
-      if (inventory.has(p.id)) location.assign('/me?tab=wardrobe&piece='+p.id);
+      if (previewOnly || inventory.has(p.id)) location.assign(fittingUrl(p.look,p.id));
       else if (cart.has(p.id)) openBag();
       else {
         stop();
@@ -169,13 +190,15 @@ function update() {
   const goods = trio();
   goods.forEach((p,k) => {
     const section = $('.products').children[k], toggle = section.querySelector('.plus');
-    const taken = inventory.has(p.id) || cart.has(p.id);
+    section.querySelector('.row').setAttribute('aria-pressed',selected===k);
+    const tryOn = previewOnly || inventory.has(p.id);
+    const taken = tryOn || cart.has(p.id);
     const show = !taken && expanded===k;
     section.querySelector('.choices').hidden = !show;
     toggle.classList.toggle('done',taken);
-    toggle.textContent = taken?'✓':'';
-    const verb = inventory.has(p.id)?t('Приміряти','Try on'):cart.has(p.id)?t('Кошик','Bag'):t('Розмір','Size');
-    label(toggle,verb+' · '+p.title);
+    toggle.textContent = tryOn?t('Приміряти','Try on'):cart.has(p.id)?t('У кошику','In bag'):'';
+    const verb = toggle.textContent||t('Розмір','Size');
+    label(toggle,verb+' · '+baseNames[p.id]);
     if (!taken) toggle.setAttribute('aria-expanded', show);
     else toggle.removeAttribute('aria-expanded');
     if (show && !mobile.matches) {
@@ -188,41 +211,59 @@ function update() {
   });
   const available = goods.filter(p=>!inventory.has(p.id));
   const full = available.length===3;
-  const total = available.reduce((sum,p)=>sum+p.price,0);
+  const preview = previewOnly || !available.length;
+  const order = new Map(cart);
+  for(const p of available) order.set(p.id,p);
+  const {discount,due}=bill(order);
+  const mixed=[...cart.keys()].some(id=>!goods.some(p=>p.id===id));
   const price = $('.price');
   price.replaceChildren();
-  if (full) price.append(node('s',null,coin(total)));
-  if (total) price.append(node('strong',null,coin(full?total-Math.floor(total/10):total)));
-  $('.summary small').textContent = full ? t('Усі 3 речі зі знижкою 10%','Bundle all 3 and save 10%') :
-    available.length ? t('Лише відсутні речі','Only missing pieces') : t('Усі речі в колекції','All pieces owned');
-  action($('#bundle'),!total?t('Приміряти образ','Try on look'):
+  wear.hidden=preview;
+  if (!preview && discount) price.append(node('s',null,coin(due+discount)));
+  if (!preview) price.append(node('strong',null,coin(due)));
+  $('.summary small').textContent =
+    !available.length ? t('Усі речі в колекції','All pieces owned') :
+    previewOnly ? t('Покупки для особистих акаунтів 18+','Purchases for personal accounts aged 18+') :
+    mixed ? t('Увесь кошик із цим образом','Bag total including this look') :
+    full ? t('Усі 3 речі зі знижкою 10%','Bundle all 3 and save 10%') : t('Лише відсутні речі','Only missing pieces');
+  action($('#bundle'),preview?t('Приміряти образ','Try on look'):
     available.every(p=>cart.has(p.id))?t('Відкрити кошик','View bag'):
     full?t('Додати весь образ','Add full look to bag'):t('Доповнити образ','Complete the look'));
+  bagButton.hidden=previewOnly;
   $('#bag span').textContent = cart.size;
   label(bagButton,t('Кошик','Bag')+' · '+cart.size);
 }
 $('#bundle').onclick = () => {
-  if (trio().every(p=>inventory.has(p.id))) return goStudio();
-  for (const p of trio()) if (!inventory.has(p.id)) cart.set(p.id,p);
+  if (previewOnly || trio().every(p=>inventory.has(p.id))) return tryOnLook();
+  for (const p of trio()) if (!inventory.has(p.id) && !cart.has(p.id)) cart.set(p.id,p);
   remember();
   update();
   openBag();
 };
 
-function bill() {
-  const remaining = new Set(cart.keys());
-  const total = [...cart.values()].reduce((sum,p)=>sum+p.price,0);
-  let discount = 0;
-  for (const look of looks) {
-    if (!look.items.every(id=>remaining.has(id))) continue;
-    discount += Math.floor(look.items.reduce((sum,id)=>sum+prices[id],0)/10);
-    look.items.forEach(id=>remaining.delete(id));
+// There are six possible trios. Compare every disjoint combination so
+// a cheaper earlier outfit never consumes an item from a bigger saving.
+function bill(order=cart) {
+  const total=[...order.values()].reduce((sum,p)=>sum+p.price,0);
+  function best(start,remaining) {
+    let saving=0;
+    for(let i=start;i<looks.length;i++) {
+      const keys=looks[i].items;
+      if(!keys.every(id=>remaining.has(id)))continue;
+      const rest=new Set(remaining);
+      keys.forEach(id=>rest.delete(id));
+      const amount=keys.reduce((sum,id)=>sum+prices[id],0);
+      saving=Math.max(saving,Math.floor(amount/10)+best(i+1,rest));
+    }
+    return saving;
   }
-  return {discount, due:total-discount};
+  const discount=best(0,new Set(order.keys()));
+  return {discount,due:total-discount};
 }
 function openBag() {
   stop();
   if (!dialog.open) dialog.showModal();
+  dialog.classList.remove('receipt');
   const lines = $('.lines'), summary = $('.bill'), status = $('dialog p');
   lines.replaceChildren();
   summary.replaceChildren();
@@ -230,9 +271,8 @@ function openBag() {
   for (const p of cart.values()) {
     const line = node('div','line');
     const copy = about(p);
-    copy.querySelector('.tone').append(' · '+size(p));
     const remove = node('button',null,t('Зняти','Remove'));
-    label(remove,t('Вилучити','Remove')+' · '+p.title);
+    label(remove,t('Вилучити','Remove')+' · '+baseNames[p.id]);
     remove.onclick = () => {
       if (pending) return;
       cart.delete(p.id);
@@ -240,7 +280,11 @@ function openBag() {
       update();
       openBag();
     };
-    line.append(thumb(p),copy,remove);
+    const tryItem=node('a','bag-item');
+    tryItem.href=fittingUrl(p.look,p.id);
+    label(tryItem,t('Приміряти · ','Try on · ')+baseNames[p.id]);
+    tryItem.append(thumb(p),copy);
+    line.append(tryItem,remove);
     lines.append(line);
   }
   const {discount,due} = bill();
@@ -261,19 +305,45 @@ function openBag() {
     status.textContent = t('Увійдіть, щоб придбати речі за монети Orysa.','Sign in to spend your Orysa coins.');
     action(checkout,t('Увійти','Sign in'));
     checkout.onclick = () => location.assign('/login#runway');
+  } else if (previewOnly) {
+    status.textContent=t('Покупки для особистих акаунтів 18+','Purchases for personal accounts aged 18+');
+    action(checkout,t('До подіуму','Back to runway'));
+    checkout.onclick=()=>dialog.close();
   } else if (wallet < due) {
     status.textContent = t('Бракує ','You need ')+coin(due-wallet)+t(' для покупки.',' more.');
     action(checkout,t('До місій','Earn coins'));
     checkout.onclick = () => location.assign('/missions');
   } else {
-    status.textContent = t('OC — монети Orysa. Колір можна змінити під час примірки. Розмір лише для примірки.','OC are Orysa coins. Change colours during fitting. Sizes are for preview only.');
+    status.textContent = t('Купуєте базові речі за монети Orysa. Спільна річ для кількох образів оплачується раз. Розмір діє лише на подіумі. Крій на аватарі може відрізнятися.',
+      'Orysa coins unlock each base piece once across looks. Sizes are for runway preview. The cut may differ on your avatar.');
     action(checkout,t('Купити за ','Buy for ')+coin(due));
     checkout.onclick = purchase;
   }
 }
+function receipt(order) {
+  dialog.classList.add('receipt');
+  const lines=$('.lines');
+  lines.replaceChildren();
+  for(const p of order) {
+    const link=node('a','line');
+    link.href=fittingUrl(p.look,p.id);
+    link.append(thumb(p),about(p),node('span','wear-line',t('Приміряти','Try on')));
+    lines.append(link);
+  }
+  const looksBought=new Set(order.map(p=>p.look));
+  const first=order[0];
+  const complete=looksBought.size===1 && looks[first.look].items.every(id=>inventory.has(id));
+  $('dialog p').textContent=t('Покупку завершено. Оберіть річ для примірки.','Purchase complete. Pick any piece to try it on.');
+  const one=order.length===1;
+  const destination=one?fittingUrl(first.look,first.id):complete?fittingUrl(first.look):'/shop?collection=owned';
+  action(checkout,one?t('Приміряти річ','Try on piece'):complete?t('Приміряти образ','Try on look'):t('Моя колекція','My collection'));
+  checkout.onclick=()=>location.assign(destination);
+}
 async function purchase() {
-  if (pending || !cart.size) return;
+  if (pending || !cart.size || !canPurchase || !uid) return;
+  const order=[...cart.values()];
   pending = checkout.disabled = true;
+  $('.lines').inert=true;
   orderKey ||= Date.now()+'-'+crypto.getRandomValues(new Uint32Array(2)).join('-');
   try {
     const response = await fetch('/shop/checkout', {
@@ -282,17 +352,17 @@ async function purchase() {
     });
     const result = await response.json();
     if (!result.ok) { $('dialog p').textContent = result.error; return; }
+    if (!Number.isSafeInteger(result.balance) || !Array.isArray(result.owned) ||
+        !order.every(p=>result.owned.includes(p.id))) throw Error('Incomplete order');
     wallet = result.balance;
     result.owned.forEach(id => {inventory.add(id); cart.delete(id);});
     remember();
     products();
     openBag();
-    $('dialog p').textContent = t('Покупку завершено. Відкрийте «Мої речі» у примірці.','Purchased. Find your pieces in My items under Fitting.');
-    action(checkout,t('До примірки','Try on'));
-    checkout.onclick = goStudio;
+    receipt(order);
   } catch {
     $('dialog p').textContent = t('Не вдалося підтвердити покупку. Повторіть спробу.','Could not confirm purchase. Try again.');
-  } finally { pending = checkout.disabled = false; }
+  } finally { $('.lines').inert=false; pending = checkout.disabled = false; }
 }
 bagButton.onclick = openBag;
 $('dialog .close').onclick = () => { if (!pending) dialog.close(); };
@@ -304,7 +374,7 @@ dialog.onclick = e => {
 };
 
 // Stage coordinates are fractions of model height from the head.
-const points = [[.01,.292],[-.058,.64],[-.062,.96]];
+const points = [[-.065,.292],[.054,.648],[-.060,.937]];
 const close = $('#focus .close');
 function camera() {
   const stageH = stage.clientHeight;
@@ -318,14 +388,33 @@ function camera() {
   figure.style.setProperty('--zoom',zoom);
   figure.style.setProperty('--dx',dx+'px');
   figure.style.setProperty('--dy',dy+'px');
+  if(inStudio)return;
+  const chosen=selected<0 ? null : item(current,selected);
+  previewEntry.href=previewUrl(current,chosen?.id);
+  wear.href=fittingUrl(current,chosen?.id);
+  label(wear,t('Приміряти · ','Try on · ')+(chosen?.title||looks[current].name));
+  if(chosen) {
+    pieceLink.href=fittingUrl(current,chosen.id);
+    pieceLink.textContent=chosen.title;
+    label(pieceLink,t('Приміряти · ','Try on · ')+chosen.title);
+    pieceLink.style.top=(selected===2?'69%':'50%');
+  }
+  pieceLink.hidden=!chosen;
+  catalogue.href=shopUrl(chosen?.id);
   pins.forEach((pin,k) => {
     pin.classList.toggle('active',selected===k);
     pin.hidden = selected!==-1 && selected!==k;
-    pin.style.left = (points[k][0]*modelH*zoom+dx)+'px';
-    pin.style.top = ((.5+(points[k][1]-.5)*zoom)*modelH+dy)+'px';
-    pin.querySelector('span').textContent = trio()[k].title;
+    pin.setAttribute('aria-pressed',selected===k);
+    pin.style.left = (points[k][0]*300)+'%';
+    pin.style.top = (points[k][1]*100)+'%';
+    label(pin,trio()[k].title);
   });
-  $('.hint').textContent = selected<0 ? t('Торкніться номера, щоб обрати річ','Tap a dot to shop the piece') :
+  const url=new URL(location.href);
+  if(!returning) {
+    const next=runwayUrl(current,chosen?.id);
+    if(url.pathname+url.search!==next)history.replaceState({...history.state,runwayLook:current},'',next);
+  }
+  $('.hint').textContent = selected<0 ? t('Торкніться крапки, щоб наблизити річ','Tap a dot to zoom in') :
     t('Торкніться поруч, щоб віддалити','Tap beside the piece to zoom out');
 }
 function explore(open) {
@@ -353,13 +442,13 @@ function back() {
 close.onclick = back;
 for (const btn of document.querySelectorAll('.close')) label(btn,t('Закрити','Close'));
 stage.addEventListener('click',e=>{
-  if (!detail || e.target.closest('button')) return;
+  if (!detail || e.target.closest('button,a')) return;
   if (selected!==-1) focusPiece();
   else back();
 });
 for (let k=0;k<3;k++) {
   const pin = node('button','pin');
-  pin.append(node('b',null,k+1),node('span'));
+  pin.append(node('b'));
   pin.onclick = () => focusPiece(selected===k ? -1 : k);
   $('.pins').append(pin);
   pins.push(pin);
@@ -374,13 +463,14 @@ async function draw() {
     applySizes();
     viewer.turn(angle);
     if (figures[index].classList.contains('live')) {
+      stage.classList.remove('poster');
       $('#rotate').disabled = false;
       $('.copy p').textContent = t('Перетягніть, щоб повернути. Торкніться, щоб обрати річ.',
         'Drag to rotate. Tap to explore the pieces.');
     }
   } catch {
     // Keep the local Blender poster interactive even if GLB or WebGL fails.
-    stage.classList.add('poster');
+    if(index===current)stage.classList.add('poster');
   }
 }
 function show(i,manual=true) {
@@ -395,7 +485,7 @@ function show(i,manual=true) {
   const look = looks[current];
   $('h1').textContent = look.name;
   figures.forEach((fig,j)=>{
-    const offset = (j-current+8)%6-2;
+    const offset = (j-current+looks.length+2)%looks.length-2;
     fig.dataset.pos = offset;
     fig.tabIndex = offset===0?0:-1;
     fig.setAttribute('aria-hidden',offset!==0);
@@ -437,7 +527,7 @@ for (const [i,look] of looks.entries()) {
 }
 stage.addEventListener('pointerdown',e=>{
   drag = null;
-  if (!e.isPrimary || e.button!==0 || e.target.closest('.controls,.pin,.close,.axis,.motion-tools')) return;
+  if (!e.isPrimary || e.button!==0 || e.target.closest('a,.controls,.pin,.close,.axis,.motion-tools')) return;
   const rotate = e.target.closest('.figure')===figures[current] && figures[current].classList.contains('live');
   drag = {id:e.pointerId,x:e.clientX,y:e.clientY,origin:angle,rotate};
 });
@@ -535,16 +625,23 @@ document.addEventListener('keydown',e=>{
 new ResizeObserver(camera).observe(stage);
 // A trip to the wardrobe or another tab can change inventory.
 window.addEventListener('pageshow',event=>{ if(event.persisted) location.reload(); });
-const requested = Number(new URLSearchParams(location.search).get('look'))-1;
-show(returning && looks[guest.current] ? guest.current : looks[history.state?.runwayLook] ? history.state.runwayLook : looks[requested] ? requested : 0);
+const requested = Number(params.get(inStudio?'model':'look'))-1;
+const piece = params.get('piece');
+show(returning && Number.isInteger(guest.current) && looks[guest.current] ? guest.current :
+  looks[requested] ? requested : looks[history.state?.runwayLook] ? history.state.runwayLook : 0);
+if(!inStudio&&!returning&&piece){
+  const index=looks[current].items.indexOf(piece);
+  if(index>=0)focusPiece(index);
+}
 if (returning) {
   remember();
-  history.replaceState(history.state,'',location.pathname);
-  openBag();
+  returning=false;
+  history.replaceState(history.state,'',runwayUrl(current));
+  if(!previewOnly)openBag();
 }
 if (inStudio) openStudio();
 else import('/static/runway-3d.js?v='+version).then(module=>{
-  viewer = module.viewer(version);
+  viewer = module.viewer(version,{wide:true,preview:mobile.matches});
   motionTools(stage,()=>viewer,0);
   if (!viewer) stage.classList.add('poster');
   draw();
@@ -555,8 +652,7 @@ async function openStudio() {
   const slider = $('.spin-control input'), output = $('.spin-control output');
   const status = $('.studio-status'), reset = $('#reset-angle');
   const frames = [...document.querySelectorAll('.frames button')];
-  const entry = $('nav a[href*="studio"]');
-  const exit = $('nav a[href="/shop/runway"]');
+  const entry=previewEntry, exit=runwayEntry;
   document.title = '3D Studio · Orysa';
   $('main').hidden = true;
   area.hidden = false;
@@ -564,10 +660,10 @@ async function openStudio() {
   entry.setAttribute('aria-current','page');
   label(slider,t('Кут повороту','Rotation angle'));
   $('.frames').setAttribute('aria-label', t('Ракурс','Framing'));
-  const switcher = $('.studio-switch');
-  const options = [...switcher.querySelectorAll('button')];
+  const switcher = $('.studio-switch select');
+  looks.forEach(({name},i)=>switcher.add(new Option(cast[i]+' · '+name,i)));
   switcher.setAttribute('aria-label',t('Модель','Model'));
-  let leo = params.get('model')==='3', revision = 0;
+  let index = current, revision = 0;
   let phi = 0, motion, cameraIndex = 0, object, nextFrame;
   const syncMotion=motionTools(area,()=>object,1);
   const pause = makeSpinner($('#spin'), delta => turn(phi+delta));
@@ -583,7 +679,7 @@ async function openStudio() {
   }
   function frame(n) {
     cameraIndex=n;
-    const [scale,y] = leo
+    const [scale,y] = index===2
       ? [[1,.5],[4.1,.888],[1.96,.561],[3.3,.129]][n]
       : [[1,.5],[3.65,.88],[1.94,.565],[3.2,.129]][n];
     const width = panel.clientWidth;
@@ -624,7 +720,7 @@ async function openStudio() {
   panel.addEventListener('lostpointercapture',()=>{ motion=null; });
   slider.oninput=()=>{pause();turn(Number(slider.value)*Math.PI/180);};
   document.addEventListener('keydown',e=>{
-    if (dialog.open || e.ctrlKey || e.metaKey || e.altKey || e.target===slider) return;
+    if (dialog.open || e.ctrlKey || e.metaKey || e.altKey || e.target===slider || e.target===switcher) return;
     if (e.key==='ArrowLeft'||e.key==='ArrowRight') {
       pause();
       turn(phi + (e.key==='ArrowRight'?1:-1)*Math.PI/12);
@@ -639,26 +735,35 @@ async function openStudio() {
   const spin = $('#spin');
   async function changeModel(next) {
     const request = ++revision;
-    leo = next;
-    $('.studio-me').href=uid?'/me?tab=studio&look='+(leo?3:1):'/model?look='+(leo?3:1);
+    current=index=next;
+    const activePiece = index===requested && looks[index].items.includes(piece) ? piece : null;
+    $('.studio-me').href=fittingUrl(index,activePiece);
+    // A full cast member opens an editable draft of the exact model. Only
+    // an explicit studio save may replace an existing profile portrait.
+    const draft=$('.studio-draft');
+    draft.href=(uid?'/me?tab=studio&look=':'/model?look=')+(index+1);
+    label(draft,t('Відкрити в 3D-студії · ','Edit in 3D studio · ')+cast[index]);
+    entry.href=previewUrl(index,activePiece);
+    catalogue.href=shopUrl(activePiece);
     pause();
     slider.disabled = spin.disabled = true;
-    options.forEach((btn,i)=>btn.setAttribute('aria-pressed',Boolean(i)===leo));
+    switcher.value=index;
 
     model.classList.remove('live');
     const image = model.querySelector('img');
-    image.src = '/static/runway-'+(leo ? 3 : 1)+'.webp?v='+version;
-    image.alt = leo ? 'Leo · Raw Edge' : 'Mila · Never Basic';
-    exit.href = $('.studio-exit').href = leo ? '/shop/runway?look=3' : '/shop/runway?look=1';
+    image.src='/static/runway-'+(index+1)+'.webp?v='+version;
+    image.alt=cast[index]+' · '+looks[index].name;
+    exit.href=$('.studio-exit').href=runwayUrl(index,activePiece);
     frame(cameraIndex);
     status.textContent=t('Завантажуємо 3D…','Loading 3D…');
     try {
       const mod = await import('/static/runway-3d.js?v='+version);
       if (revision!==request) return;
-      object ||= mod.viewer(version);
-      await object.select(model,leo ? 2 : 0);
-      syncMotion();
+      object ||= mod.viewer(version,{wide:true,preview:mobile.matches});
+      await object.select(model,index);
       if (revision!==request) return;
+      applySizes(object);
+      syncMotion();
       slider.disabled = spin.disabled = false;
       object.turn(phi);
       status.textContent='';
@@ -666,21 +771,20 @@ async function openStudio() {
       if (revision!==request) return;
       object?.dispose();
       object = null;
+      syncMotion();
       status.textContent = t('Доступне фото. ','Photo only. ');
       const retry = node('button','retry',t('Повторити 3D','Retry 3D'));
-      retry.onclick = ()=>changeModel(leo);
+      retry.onclick = ()=>changeModel(index);
       status.append(retry);
     }
   }
-  options.forEach((btn,i)=>btn.onclick=()=>{
-    if (Boolean(i)===leo) return;
-    const url = new URL(location.href);
-    if (i) url.searchParams.set('model','3');
-    else url.searchParams.delete('model');
-    history.replaceState(history.state,'',url);
-    changeModel(Boolean(i));
-  });
-  await changeModel(leo);
+  switcher.onchange=()=>{
+    const next=Number(switcher.value);
+    if(next===index||!looks[next])return;
+    history.replaceState({...history.state,runwayLook:next},'',previewUrl(next,next===requested&&looks[next].items.includes(piece)?piece:null));
+    changeModel(next);
+  };
+  await changeModel(index);
 }
 
 // Shared controls for the active skinned model, independent of camera rotation.
@@ -722,6 +826,7 @@ function motionTools(area, get, preset) {
     label(light,t('Змінити освітлення','Change lighting')+' · '+[t('День','Day'),t('Вечір','Evening'),t('Сутінки','Dusk')][preset]);
   }
   if (area===stage) group.classList.add('intro');
+  if(area===stage && detail)group.inert=true;
   area.append(group);
   area.addEventListener('pointermove',e=>{
     const r=area.getBoundingClientRect();

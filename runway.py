@@ -16,6 +16,16 @@ SETS = [tuple(zip(SLOTS, row[2])) for row in LOOKS]
 PIECES = {piece for look in SETS for piece in look}
 
 
+def styles_for(field, value):
+    return [i for i, look in enumerate(SETS, 1) if (field, value) in look]
+
+
+def look_for(value, number):
+    """Only a look which contains the given piece may supply its colour."""
+    return next((i for i, row in enumerate(LOOKS, 1)
+                 if str(i) == str(number) and value in row[2]), None)
+
+
 def outfit(index):
     _, _, values, top, bottom = LOOKS[index]
     return dict(zip(SLOTS, values), top_color=top, bottom_color=bottom, shoe_color="#22252a")
@@ -31,13 +41,18 @@ def price_cart(values, prices):
     items = {by_key[key] for key in values}
     if len(items) != len(values):
         raise ValueError
-    remaining = items.copy()
     total = sum(prices[value] for field, value in items)
-    for look in SETS:
-        if remaining.issuperset(look):
-            total -= sum(prices[value] for field, value in look) // 10
-            remaining.difference_update(look)
-    return items, total
+    # A single cargo entitlement participates in four looks. Do not let
+    # catalogue order choose a smaller discount or discount it twice.
+    bundles = [(set(look), sum(prices[v] for _, v in look) // 10)
+               for look in SETS if items.issuperset(look)]
+
+    def saving(remaining, start):
+        return max((amount + saving(remaining - trio, i + 1)
+                    for i, (trio, amount) in enumerate(bundles)
+                    if i >= start and trio <= remaining), default=0)
+
+    return items, total - saving(items, 0)
 
 
 def page(viewer, owned, balance, prices, lang, version, brand):
@@ -45,6 +60,7 @@ def page(viewer, owned, balance, prices, lang, version, brand):
                        for name, fit, values, *_ in LOOKS],
                 prices=prices, owned=[v for f, v in owned & PIECES],
                 balance=balance, uid=viewer["id"] if viewer else 0,
+                canPurchase=bool(viewer and viewer["age_band"] == "18+" and not viewer["is_ai"]),
                 csrf=viewer["csrf_token"] if viewer else "", version=version)
     template = Path(__file__).with_name("static").joinpath("runway.html").read_text("utf-8")
     return (template.replace("@LANG@", "uk" if lang == "uk" else "en")
