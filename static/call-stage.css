@@ -58,6 +58,12 @@ body.call-page {
 .call-page .call-card .call-return-chat { margin:10px auto 0; }
 .call-page .call-card > p.muted:last-child { font-size:.86rem; margin:.5em 0; text-wrap:balance; }
 .call-page .call-card[data-busy] > p.muted:last-child { display:none; }
+/* Keep audio recovery, mute and hangup above the mobile navigation together.
+   Cap the old portrait height too while the browser resizes the visual viewport. */
+.call-page .call-card:has(.call-playback:not([hidden])) {
+  --diameter:min(38vw,19svh,136px);
+}
+.call-page .call-card:has(.call-playback:not([hidden])) #call-remote { max-height:23svh; }
 @media(max-height:680px) {
   .call-page #main {padding-top:8px;}
   .call-page #main .call-name {margin-bottom:18px; font-size:1.2rem;}

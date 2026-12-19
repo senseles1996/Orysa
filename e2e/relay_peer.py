@@ -132,10 +132,15 @@ def check_playback(page, count, strict):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if count == 1:
         page.set_viewport_size({"width":320,"height":568})
-        assert button.evaluate("""b => {
+        # Chromium may still use the old svh for a frame after changing
+        # innerWidth. Measure the first painted layout for the new size.
+        assert button.evaluate("""async b => {
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
           const hangup = document.querySelector('#call-hangup').getBoundingClientRect();
           const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
-          return b.getBoundingClientRect().bottom <= hangup.top && hangup.bottom <= nav.top;
+          const playback = b.getBoundingClientRect();
+          return innerWidth === 320 && innerHeight === 568 && playback.top >= 0
+            && playback.bottom <= hangup.top && hangup.bottom <= nav.top;
         }""")
         page.set_viewport_size({"width":390,"height":844})
     mic = page.locator("#call-audio, #group-call-mute")
