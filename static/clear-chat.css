@@ -830,7 +830,7 @@ main .call-card[data-call-target] .call-actions .btn[data-call-mode].preferred-m
 main .call-card[data-call-target] .call-actions .btn[data-answer=accept]:not([hidden]) svg {background:#167c5b}
 main .call-card[data-call-target] .call-actions .btn[data-answer=decline]:not([hidden]) svg {background:#d4474f}
 main .call-card[data-call-target] .call-actions .btn.call-device[data-state=lost] svg {background:#982e48}
-body .incoming-call {background:#1c1c30f5;border:1px solid #ffffff26;backdrop-filter:blur(18px)}
+body .incoming-call {color:#f4f4ff;background:#1c1c30f5;border:1px solid #ffffff26;backdrop-filter:blur(18px)}
 body .incoming-call :is(strong,a,a span:last-child) {color:#f4f4ff}
 body .incoming-call .incoming-icon {background:#c4bdff;color:#22213d}
 @media(prefers-reduced-motion:no-preference) {
