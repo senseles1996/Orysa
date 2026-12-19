@@ -365,3 +365,31 @@ main.chat-inbox .people-list > a.dialog .badge:not(.badge-ai) {
   .chat-sheet .voice-clock::before {animation:orysa-record 1.3s ease-in-out infinite alternate}
   @keyframes orysa-record {to{opacity:.42}}
 }
+
+main.calls-log .personal-history .call-search {
+  width:100%;box-sizing:border-box;min-height:46px;margin-block:4px 10px;
+  padding-inline:16px;font-size:max(16px,1rem);color:var(--text);
+  background:var(--surface-2);border:1px solid transparent;border-radius:18px;
+}
+main.calls-log .personal-history .call-search:focus {border-color:var(--focus)}
+main.calls-log .personal-history .personal-call:not([hidden]) {
+  border-bottom:1px solid var(--border);border-radius:0;padding:8px 2px;
+}
+main.calls-log .personal-call.call-missed > span a::before {
+  content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;margin-inline-end:7px;
+}
+main.calls-log .personal-call .chat-icon {border-radius:50%;min-width:44px;min-height:44px}
+main .conversation .bubble .voice-note {
+  display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px;white-space:normal;
+}
+main .conversation .bubble .voice-note audio {flex:1 1 220px;min-width:0;width:100%}
+main .conversation .voice-note .voice-speed {
+  margin-inline-start:auto;min-height:44px;min-width:54px;padding:4px 10px;
+  border:1px solid var(--border);border-radius:22px;background:var(--surface-solid);
+  color:var(--text);font:inherit;font-size:.9rem;font-weight:650;cursor:pointer;
+  font-variant-numeric:tabular-nums;
+}
+main .conversation .bubble-mine .voice-speed {background:#fff;color:#35419b}
+@media (prefers-reduced-motion:no-preference) {
+  main .conversation .voice-speed:active {scale:.95}
+}
