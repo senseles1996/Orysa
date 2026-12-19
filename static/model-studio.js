@@ -637,6 +637,9 @@
       const home=wrap.parentElement;
       profile.roomActor={
         // Keep the owner's room lens separate from the garment close-up.
+        isPaused(id) {
+          return !!cover && cover.id===id && (prior?.paused??paused);
+        },
         framing() {
           if(cover && room)return {frame:room.frame,light:room.light,angle:(prior?.draft||draft).angle};
         },
@@ -648,7 +651,7 @@
         mount(display) {
           if(!host) {
             prior={draft,paused};
-            draft={...draft,frame:0,angle:0,light:room?.light??draft.light};
+            draft={...draft,frame:0,light:room?.light??draft.light};
           }
           host?.classList.remove('wc-studio-host');
           host=display;

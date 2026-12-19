@@ -134,3 +134,38 @@ class FittingTests(unittest.TestCase):
               }
             }
         """], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_room_angle_pause_and_fitting_motion(self):
+        subprocess.run(["node", "-e", r"""
+            const assert=require('node:assert/strict'),vm=require('node:vm');
+            const read=file=>require('node:fs').readFileSync('static/'+file+'.js','utf8');
+            const js=read('model-studio');
+            const host={append(){},prepend(){},classList:{add(){},remove(){}}};
+            const state={profile:{},owner:true,cover:{id:'a'},room:{light:2},
+              draft:{angle:-47,frame:1,light:0},paused:true,compose(){},wrap:{parentElement:host}};
+            vm.runInNewContext(js.slice(js.indexOf('let host, prior;'),
+              js.indexOf('if(owner && cover)')),state);
+            const actor=state.profile.roomActor;
+            actor.mount(host);
+            assert.equal(state.draft.angle,-47);
+            assert.equal(state.draft.light,2);
+            assert.equal(state.draft.frame,0);
+            state.draft.angle=90;
+            state.paused=false;
+            assert.equal(actor.isPaused('a'),true);
+            assert.equal(actor.isPaused('b'),false);
+            actor.unmount();
+            assert.deepEqual(state.draft,{angle:-47,frame:1,light:0});
+            assert.equal(state.paused,true);
+            const pc=read('personal-closet');
+            const init=pc.slice(pc.indexOf('walking??='),pc.indexOf('let field=fitting'));
+            for(const [motion,paused,walk,expected] of [
+              [1,true,undefined,2],[5,true,false,2],[1,false,false,2],
+              [5,false,false,5],[2,false,true,1],[1,false,undefined,1]]) {
+              const got=[];
+              vm.runInNewContext(init+'applyMotion();walking=true;applyMotion();',
+                {current:{motion},paused,walking:walk,model:{pose:m=>got.push(m)}});
+              assert.deepEqual(got,[expected,1]);
+            }
+        """], check=True)

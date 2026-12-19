@@ -99,7 +99,7 @@
   let busy=false, loading=false, failed=false, editorial=false, back='', timer;
   let sceneActor,locationArt;
   let fitApi,store,fitting,layer,actor=0,flat=false,unsupported=false;
-  let session,rotation,roomView,walking=false;
+  let session,rotation,roomView,walking=false,paused=false;
   const activeFit=()=>!!(fitting&&layer);
   const isGarment=()=>['top','bottoms','shoes','coats','looks'].includes(slot);
   const fittingSlot=()=>slot==='coats'||slot==='looks'?'top':slot;
@@ -408,7 +408,7 @@
       ]);
       if(id!==token)return false;
       fitting=api.personalCloset({modal,owner,shelf,notice,renderer,items,rotation,onActor,
-        light:roomView?.light,fitting:{index:actor,change:changeActor}
+        light:roomView?.light,walking,paused,fitting:{index:actor,change:changeActor}
       });
     }
     const ready=await fitting.ready;
@@ -571,7 +571,7 @@
         if(id!==token)return;
         fittingRoom();
         personal=module.personalCloset({modal,owner,shelf,items,notice,renderer,rotation,onActor,
-          light:roomView?.light,personIndex:actor,saved:config=>{
+          light:roomView?.light,walking,paused,personIndex:actor,saved:config=>{
           shelf.active=config;
           root.dispatchEvent(new CustomEvent('personal-saved',{detail:config}));
         }});
@@ -871,7 +871,8 @@
       const context=session?.resume(owner,shelf.active,!event)||{};
       actor=context.actor??0;
       rotation=context.rotation;
-      walking=context.walk??(shelf.active.motion===1);
+      paused=!!root.roomActor?.isPaused?.(shelf.active.id);
+      walking=context.walk??(!paused&&shelf.active.motion===1);
       if(context.back)back=context.back;
       if(back==='#world-room') {
         roomView=context.room??root.roomActor?.framing();
