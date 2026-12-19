@@ -808,6 +808,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     const prevCfg = cfg;
     cfg = { ...cfg, ...next };
     const token = ++swapToken;
+    let rigChanged = false;
     try {
       // Спочатку завантажуємо ВСІ нові частини паралельно й лише потім
       // міняємо сцену одним махом: збій однієї моделі не лишає людину
@@ -825,6 +826,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
         return file ? load(file) : null;
       }));
       if (token !== swapToken) return cfg;
+      rigChanged = changes.length > 0;
       resetBuild();
       // The cached tee can move between outer and inner layers in one swap.
       // Detach both first, then assign materials only for the winning request.
@@ -846,7 +848,8 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       if (token === swapToken) cfg = prevCfg;
       throw err;
     }
-    rebuildRig();
+    // Colour/pose changes must not reset the active skeleton to rest.
+    if (rigChanged) rebuildRig();
     applyLook();
     return cfg;
   }
@@ -997,6 +1000,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   // на хвилини вперед (THREE.Clock elapsedTime так і робив).
   let animT = 0, lastFrameAt = performance.now(), lastRenderAt = 0;
   let stopped = false;
+  const poseBlend = {wave:0,hero:0,bow:0,jump:0,dance:0};
   function frame(now) {
     if (stopped) return;
     requestAnimationFrame(frame);
@@ -1163,17 +1167,23 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       camera.position.y = camBase.y - gazeY * 0.022;
       camera.lookAt(camTarget);
       const pose = cfg.pose || 'idle';
-      if (pose === 'wave')
-        (bones.upperarm_r || []).forEach(b =>
-          b.rotation.z += 2.25 + Math.sin(t * 6) * 0.35);
-      if (pose === 'hero') {
-        (bones.upperarm_r || []).forEach(b => b.rotation.z += 0.55);
-        (bones.upperarm_l || []).forEach(b => b.rotation.z -= 0.55);
+      // Cross-fade offsets on the same rig, including every garment skeleton.
+      // Use bounded simulation dt rather than frame count or wall-clock gaps.
+      for (const name of Object.keys(poseBlend)) {
+        const target = pose === name ? 1 : 0;
+        const w = THREE.MathUtils.damp(poseBlend[name], target, 6, dt);
+        poseBlend[name] = Math.abs(w - target) < .001 ? target : w;
       }
-      if (pose === 'bow')
-        (bones.spine_03 || []).forEach((b, i) => {
-          if (baseRot.spine_03[i]) b.rotation.x = baseRot.spine_03[i].x + 0.55;
-        });
+      const {wave, hero, bow, jump, dance} = poseBlend;
+      // This rig's right arm moves outward with negative local Z.
+      // Lift at the shoulder and wave with a smaller forearm movement,
+      // rather than swinging the whole straight arm across the chest.
+      (bones.upperarm_r || []).forEach(b =>
+        b.rotation.z -= 1.05 * wave + .32 * hero);
+      (bones.lowerarm_r || []).forEach(b =>
+        b.rotation.z -= (1.75 + Math.sin(t * 5) * .13) * wave);
+      (bones.upperarm_l || []).forEach(b => b.rotation.z += .32 * hero);
+      (bones.spine_03 || []).forEach(b => { b.rotation.x += .55 * bow; });
       // Перенос ваги й саккади: тіло не стоїть як статуя, погляд
       // мікрозсувається, як у живої людини.
       group.position.x = Math.sin(t * 0.32) * 0.008;
@@ -1184,8 +1194,8 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
           b.rotation.y = baseRot[n][i].y + saccade + gazeX * 0.18;
           b.rotation.x = baseRot[n][i].x + gazeY * 0.1;
         });
-      group.position.y = pose === 'jump' ? Math.abs(Math.sin(t * 4.2)) * 0.16
-        : pose === 'dance' ? Math.abs(Math.sin(t * 5)) * 0.045 : 0;
+      group.position.y = jump * Math.abs(Math.sin(t * 4.2)) * .16
+        + dance * Math.abs(Math.sin(t * 5)) * .045;
       contact.position.x = group.position.x;
       // Дрейф пилу: повільний підйом і погойдування, без різких рухів.
       if (dust.visible) {
@@ -1201,7 +1211,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       const air = Math.min(1, group.position.y * 3);
       contact.scale.setScalar(1 - air * 0.25);
       contact.material.opacity = 1 - air * 0.45;
-      group.rotation.z = pose === 'dance' ? Math.sin(t * 5) * 0.045 : 0;
+      group.rotation.z = dance * Math.sin(t * 5) * .045;
       // Ковтання й мікро-опад плечей раз на ~26 с (people-motion P0):
       // короткий м'який імпульс 1.1 с, амплітуда ≤0.01 рад, лише
       // spine_03/neck_01 — фази дихання й кліпання не чіпаємо.
