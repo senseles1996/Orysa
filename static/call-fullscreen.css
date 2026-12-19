@@ -50,6 +50,14 @@ body.call-page .call-card .call-stage canvas.avatar-3d { display: none; }
 body.call-page .call-card[data-mode="avatar"][data-busy] .call-stage canvas.avatar-3d {
   display: block; max-height: 52dvh; max-width: 100%;
 }
+/* app.js огортає канву в .avatar-stage з постером «Orysa 3D» — на
+   екрані дзвінка ця панель власнику не потрібна взагалі: до розмови
+   видно лише ім'я, портрет і статус, а жива модель — тільки в
+   аватар-режимі під час розмови. */
+body.call-page .call-card .call-stage .avatar-stage { display: none; }
+body.call-page .call-card[data-mode="avatar"][data-busy] .call-stage .avatar-stage {
+  display: block;
+}
 body.call-page .call-card[data-mode="avatar"][data-busy] .call-portrait { display: none; }
 /* Відео співрозмовника — на весь екран картки. */
 body.call-page .call-card[data-remote-video] .call-stage { position: static; }
@@ -87,14 +95,9 @@ body.call-page main .call-card .call-actions .btn {
   flex: 0 1 auto; min-height: 52px; padding: 10px 20px;
   border-radius: 999px; white-space: nowrap;
 }
-body.call-page main .call-card .call-actions .btn.call-start[data-call-mode] {
+body.call-page main .call-card .call-actions .btn.call-start#call-start {
   flex: 1 1 100%; flex-direction: row; justify-content: center;
   min-height: 56px; font-size: 1.05rem;
-}
-body.call-page main .call-card .call-actions .btn.call-alt[data-call-mode] {
-  flex: 0 1 auto; flex-direction: row; min-height: 44px; padding: 8px 16px;
-  background: transparent; color: #cfc8e8;
-  border: 1px solid #ffffff40; font-size: .92rem;
 }
 body.call-page .call-card:is([data-busy], [data-incoming]) .call-actions .btn {
   background: #17122b9e; color: #fff; border: 1px solid #ffffff38;
@@ -123,6 +126,36 @@ body.call-page .call-card.controls-idle .call-elapsed,
 body.call-page .call-card.controls-idle .call-return-chat {
   opacity: 0; pointer-events: none;
 }
+/* Плаваюче вікно згорнутого відеодзвінка: сцена стає маленьким
+   віконцем поверх екрана дзвінка або поверх відкритого чату під час
+   дзвінка (тоді calls.js переносить сцену в dialog.call-thread).
+   Позицію міняє перетягування в calls.js (inline left/top). */
+body.call-page .call-card[data-floating] .call-stage,
+body.call-page dialog.call-thread .call-stage {
+  position: fixed; z-index: 90; flex: none;
+  right: 12px; bottom: calc(92px + env(safe-area-inset-bottom));
+  width: min(42vw, 172px); aspect-ratio: 3 / 4; min-height: 0;
+  border-radius: 18px; overflow: hidden; background: #000;
+  box-shadow: 0 14px 36px #000000b3; touch-action: none; cursor: grab;
+}
+body.call-page .call-card[data-floating] .call-stage #call-remote,
+body.call-page dialog.call-thread .call-stage #call-remote {
+  position: absolute; inset: 0; z-index: 0;
+  width: 100%; height: 100%; min-height: 0; max-height: none;
+  object-fit: cover; border-radius: 0; background: #000;
+}
+body.call-page .call-card[data-floating] .call-stage #call-local,
+body.call-page dialog.call-thread .call-stage #call-local,
+body.call-page .call-card[data-floating] .call-stage .call-portrait,
+body.call-page dialog.call-thread .call-stage .call-portrait { display: none; }
+body.call-page .call-stage #call-expand {
+  display: none; position: absolute; z-index: 5; top: 6px; right: 6px;
+  width: 36px; height: 36px; padding: 0; place-items: center;
+  border-radius: 50%; border: 1px solid #ffffff40;
+  background: #17122bb8; color: #fff; font-size: 16px; cursor: pointer;
+}
+body.call-page .call-card[data-floating] .call-stage #call-expand,
+body.call-page dialog.call-thread .call-stage #call-expand { display: grid; }
 @media (prefers-reduced-motion: reduce) {
   body.call-page .call-name, body.call-page #call-status,
   body.call-page .call-elapsed, body.call-page .call-card .call-actions,

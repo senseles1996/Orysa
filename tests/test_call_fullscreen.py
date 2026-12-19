@@ -1,6 +1,7 @@
-"""Повноекранний екран дзвінка: без шапки/навігації застосунку, без
-3D-моделі на головному екрані, одна головна кнопка замість плиток
-режимів, відео на весь екран і автоприховування кнопок."""
+"""Повноекранний екран дзвінка без проміжної сторінки: виклик
+стартує одразу з точки входу (чат/профіль/історія), без 3D-панелі,
+без плиток режимів; відео на весь екран, згортання у плаваюче
+вікно або нативний PiP."""
 
 import os
 import sys
@@ -53,7 +54,7 @@ class CallFullscreenPageTest(unittest.TestCase):
         self.assertEqual(b.post_json(f"/users/{a_name}/follow", {})[0], 200)
         return a
 
-    def test_call_page_is_fullscreen_without_mode_tiles(self):
+    def test_call_page_autostarts_without_mode_tiles(self):
         anna = self.mutual_pair("fs_anna", "fs_boris")
         status, _, body = anna.request("GET", "/calls/fs_boris")
         self.assertEqual(status, 200)
@@ -65,27 +66,38 @@ class CallFullscreenPageTest(unittest.TestCase):
         # лише для аватар-режиму.
         self.assertIn("call-portrait", body)
         self.assertIn("avatar-3d", body)
-        # Одна головна кнопка (голос за замовчуванням) + тихі альтернативи
-        # відео й аватара — жодних трьох великих плиток.
-        self.assertEqual(body.count("data-call-mode="), 3)
-        self.assertIn('data-call-mode="audio"', body)
-        self.assertIn('data-call-mode="video"', body)
-        self.assertIn("Аватар-режим", body)
+        # Жодних кнопок вибору режиму: виклик стартує сам (calls.js),
+        # а єдина кнопка старту — прихований запасний шлях.
+        self.assertNotIn("data-call-mode=", body)
+        self.assertIn('id="call-start"', body)
         self.assertIn('data-mode="audio"', body)
+        # Жодної проміжної підказки про «режими» й наступні етапи.
+        self.assertNotIn("наступний етап", body)
+        self.assertNotIn("лише після початку дзвінка", body)
+        self.assertIn("З'єднуємо…", body)
+        # Іконки кнопок пристроїв беруться з прихованих шаблонів, а не
+        # з видалених кнопок режимів.
+        self.assertIn('data-call-icon="audio"', body)
+        self.assertIn('data-call-icon="video"', body)
 
-    def test_call_page_primary_mode_comes_from_chat_entry(self):
+    def test_call_page_entry_mode_comes_from_chat_entry(self):
         anna = self.mutual_pair("fs2_anna", "fs2_boris")
         status, _, body = anna.request("GET", "/calls/fs2_boris?mode=video")
         self.assertEqual(status, 200)
-        # Точка входу з чату обрала відео: головна кнопка — відео.
-        # Усі три режими лишаються в DOM (тиха альтернатива «Голосовий»
-        # замість «Відео»): calls.js бере іконки кнопок режимів для
-        # кнопок пристроїв, і відсутня кнопка ламала вхідні дзвінки.
-        self.assertEqual(body.count("data-call-mode="), 3)
-        self.assertIn('data-call-mode="audio"', body)
+        # Точка входу з чату обрала відео — сторінка одразу в цьому
+        # режимі, без вибору на місці.
+        self.assertNotIn("data-call-mode=", body)
         self.assertIn('data-mode="video"', body)
-        self.assertIn('class="btn btn-primary call-start" '
-                      'data-call-mode="video"', body)
+        self.assertIn("Відеодзвінок", body)
+
+    def test_call_page_avatar_entry_mode_is_kept(self):
+        anna = self.mutual_pair("fs3_anna", "fs3_boris")
+        status, _, body = anna.request("GET", "/calls/fs3_boris?mode=avatar")
+        self.assertEqual(status, 200)
+        # Аватар-режим не видалено з функціоналу: це режим точки
+        # входу, а не окремий крок перед дзвінком.
+        self.assertIn('data-mode="avatar"', body)
+        self.assertNotIn("data-call-mode=", body)
 
 
 class CallFullscreenSourceTest(unittest.TestCase):
@@ -112,6 +124,14 @@ class CallFullscreenSourceTest(unittest.TestCase):
         self.assertIn('canvas.avatar-3d { display: none; }', self.css)
         self.assertIn('[data-mode="avatar"][data-busy]', self.css)
 
+    def test_css_hides_3d_poster_panel_outside_avatar_call(self):
+        # Постер «Orysa 3D» від app.js не має права показуватись на
+        # екрані дзвінка поза живою аватар-розмовою.
+        self.assertIn(".call-stage .avatar-stage { display: none; }",
+                      self.css)
+        self.assertIn('[data-mode="avatar"][data-busy] .call-stage '
+                      '.avatar-stage', self.css)
+
     def test_controls_auto_hide_after_idle(self):
         self.assertIn("controls-idle", self.css)
         self.assertIn("controls-idle", self.ui_js)
@@ -128,6 +148,27 @@ class CallFullscreenSourceTest(unittest.TestCase):
         self.assertIn("call-upgrade", self.calls_js)
         self.assertIn("connection.addTrack(track, stream)", self.calls_js)
         self.assertIn('signal("offer"', self.calls_js)
+
+    def test_calls_js_autostarts_from_entry_point(self):
+        # Автостарт: один шлях startCall, виклик при завантаженні в
+        # режимі точки входу; вхідні автостарту не мають.
+        self.assertIn("function startCall(chosenMode)", self.calls_js)
+        self.assertIn("startCall(entryMode)", self.calls_js)
+        self.assertIn("if (!incoming)", self.calls_js)
+        self.assertIn("autoStartPending", self.calls_js)
+        # Запасна кнопка старту лишається в розмітці прихованою.
+        self.assertIn('getElementById("call-start")', self.calls_js)
+
+    def test_calls_js_minimize_pip_and_floating_window(self):
+        # Нативний PiP — для виходу із застосунку; плаваюче вікно —
+        # чесний фолбек усередині застосунку.
+        self.assertIn("requestPictureInPicture", self.calls_js)
+        self.assertIn("webkitSetPresentationMode", self.calls_js)
+        self.assertIn("setFloating(true)", self.calls_js)
+        self.assertIn('setAttribute("data-floating", "")', self.calls_js)
+        self.assertIn("[data-floating] .call-stage", self.css)
+        self.assertIn("dialog.call-thread .call-stage", self.css)
+        self.assertIn("#call-expand", self.css)
 
 
 if __name__ == "__main__":
