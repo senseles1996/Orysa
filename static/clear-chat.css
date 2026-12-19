@@ -289,3 +289,52 @@ main :is(.call-card,.group-call) .call-actions :is(.call-device[data-state=pause
 main .call-card .call-actions .call-device[data-state=lost]:not([hidden]) {
   background:#ffe1e4;color:#821631;
 }
+
+/* An in-page call surface. Keep short landscape screens scrollable. */
+main:has(> .call-card[data-call-target]) > h1 {
+  text-align:center; text-wrap:balance; margin-block:12px;
+}
+main .call-card[data-call-target] .call-stage {
+  background:radial-gradient(ellipse at 50% 35%,#8195eb36,transparent 70%),var(--surface-2);
+}
+main .call-card[data-call-target][data-remote-video] .call-stage {background:#10121c}
+main .call-card[data-call-target] #call-local {
+  border:2px solid #ffffffab; box-shadow:0 4px 18px #0003;
+}
+main .call-card[data-incoming] .call-actions .btn[data-answer] {
+  flex:1 1 104px; min-width:0; min-height:60px; border:0; border-radius:30px;
+  color:white; font-weight:650; gap:9px; padding:10px; justify-content:center;
+}
+main .call-card .btn[data-answer=accept] {background:#097450}
+main .call-card .btn[data-answer=decline] {background:var(--orysa-danger)}
+main .call-card :is([data-answer=decline],#call-hangup) svg {transform:rotate(135deg)}
+main .call-card .btn[data-answer]:disabled {opacity:.58;cursor:wait}
+main .call-card:is([data-busy],[data-incoming]) > p.muted:not(.call-offline,.call-quality) {display:none}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  main .call-card[data-incoming] [data-answer=accept]:enabled {
+    animation:orysa-ring 2.2s ease-out infinite;
+  }
+  @keyframes orysa-ring {
+    from {box-shadow:0 0 0 0 #14a57655}
+    75%,to {box-shadow:0 0 0 10px #14a57600}
+  }
+}
+@media(max-width:760px) {
+  body:has(main > .call-card:is([data-busy],[data-incoming]:has([data-answer=accept]:enabled))) {
+    padding-block:0;
+  }
+  body:has(main > .call-card:is([data-busy],[data-incoming]:has([data-answer=accept]:enabled))) > :is(header.topbar,nav.bottom-nav,footer) {
+    display:none;
+  }
+  main.container:has(> .call-card:is([data-busy],[data-incoming])) {
+    box-sizing:border-box; min-height:100dvh; margin-block:0;
+    padding-block:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;justify-content:safe center;
+  }
+  main .card.call-card:is([data-busy],[data-incoming]) .call-stage {
+    min-height:min(32dvh,300px);align-items:center;
+  }
+  main .card.call-card:is([data-busy],[data-incoming]) .call-actions {
+    margin-block-start:18px; gap:8px;
+  }
+}

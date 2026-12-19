@@ -859,7 +859,7 @@
   // or device may answer while this screen is open.
   var incoming = new URLSearchParams(location.search).get("incoming");
   var ringing = false, accepting = false, ringRequest = null, ringTimer = null;
-  var uncertainAction = null, acceptInterrupted = false;
+  var uncertainAction = null, acceptInterrupted = false, leftDuringAccept = false;
   function pauseIncoming() {
     clearTimeout(ringTimer);
     ringTimer = null;
@@ -956,7 +956,7 @@
     if (!ringing || busy || accept.disabled) return;
     pauseIncoming();
     accepting = action === "accept";
-    acceptInterrupted = false;
+    acceptInterrupted = leftDuringAccept = false;
     setBusy(true);
     accept.disabled = decline.disabled = true;
     var mine = ++generation;
@@ -974,6 +974,7 @@
         clearIncoming();
         // Only the confirmed acceptance belongs to this tab. An ambiguous
         // result still follows the read-only status check below.
+        if (leftDuringAccept) return endCall(true);
         if (acceptInterrupted) return cancelOfflineCapture();
         return begin(false, data.turn);
       })
@@ -993,13 +994,19 @@
     say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
     var accept = document.createElement("button");
     accept.className = "btn btn-primary";
+    accept.dataset.answer = "accept";
     accept.textContent = T.accept;
     var decline = document.createElement("button");
     decline.className = "btn btn-secondary";
+    decline.dataset.answer = "decline";
     decline.textContent = T.decline;
     accept.disabled = decline.disabled = true;
     accept.onclick = function () { answerIncoming("accept"); };
     decline.onclick = function () { answerIncoming("decline"); };
+    if (phone) {
+      accept.prepend(phone.cloneNode(true));
+      decline.prepend(phone.cloneNode(true));
+    }
     card.querySelector(".call-actions").append(accept, decline);
     window.addEventListener("orysa:reachable", resumeIncoming);
     window.addEventListener("online", checkIncoming);
@@ -1015,7 +1022,9 @@
   // Закриття вкладки під час дзвінка: сервер дізнається одразу,
   // а не після таймауту пропущеного.
   window.addEventListener("pagehide", function () {
-    if (ringing && !accepting) {
+    // Until /accept succeeds this tab cannot end a call another device owns.
+    if (ringing) {
+      if (accepting) leftDuringAccept = true;
       pauseIncoming();
       accept.disabled = decline.disabled = true;
       return;
@@ -1026,7 +1035,6 @@
       navigator.sendBeacon("/calls/" + callId + "/end", body);
     }
     if (busy) {
-      if (ringing) clearIncoming();
       endCall(false);
     }
   });

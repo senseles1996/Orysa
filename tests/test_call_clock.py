@@ -25,3 +25,40 @@ class CallClockTests(unittest.TestCase):
           update(false,true);assert.equal(tick,undefined);
           update(true);assert.equal(node.textContent,'00:00');assert.equal(count,1);
         """], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_leave_while_answer_is_pending(self):
+        subprocess.run(["node", "-e", r"""
+          const assert=require('node:assert/strict'),vm=require('node:vm');
+          const src=require('fs').readFileSync('static/calls.js','utf8');
+          const answer=src.slice(src.indexOf('function answerIncoming('),
+                                 src.indexOf('  if (incoming &&'));
+          const hide=src.slice(src.lastIndexOf('window.addEventListener("pagehide"'),
+                               src.lastIndexOf('})();'));
+          async function run(action,success,leave) {
+            let resolve,events=[],pagehide;
+            const ctx={ringing:true,accept:{},decline:{},generation:0,busy:false,
+              callId:9,accepting:false,uk:false,AbortController,setTimeout,clearTimeout,
+              pauseIncoming(){},say(){},setBusy(v){ctx.busy=v},T:{},
+              api:()=>new Promise(done=>resolve=done),
+              clearIncoming(){ctx.ringing=false},finishIncoming(){events.push('finish')},
+              begin(){events.push('media')},readIncoming(){events.push('read')},
+              endCall(notify){events.push(notify?'end':'stop')},
+              window:{addEventListener(_,fn){pagehide=fn}},
+              navigator:{sendBeacon(){events.push('beacon')}},Blob,csrf:''};
+            vm.runInNewContext(answer+hide,ctx);
+            ctx.answerIncoming(action);
+            if(leave)pagehide();
+            assert.deepEqual(events,[]);
+            resolve({ok:success,id:9,status:'accepted'});
+            await new Promise(done=>setImmediate(done));
+            if(!leave)pagehide();
+            return events;
+          }
+          (async()=>{
+            assert.deepEqual(await run('accept',true,true),['end']);
+            assert.deepEqual(await run('accept',false,true),['read']);
+            assert.deepEqual(await run('decline',true,true),['finish']);
+            assert.deepEqual(await run('accept',true,false),['media','beacon','stop']);
+          })().catch(e=>{console.error(e);process.exitCode=1});
+        """], check=True)
