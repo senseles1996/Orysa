@@ -1475,7 +1475,7 @@ export async function mountItem3D(canvas, opts = {}) {
   // those same details instead of painting every catalogue item a flat color.
   // Only opt-in wardrobe previews use this path; model-studio and other
   // marketplace assets keep their existing rendering behaviour.
-  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans', 'shorts', 'skirt'].includes(opts.garment);
+  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans', 'shorts', 'skirt', 'sneakers', 'boots'].includes(opts.garment);
   const wardrobeTextures = new Set(), originalMaterials = new Set();
   let meshIndex = 0;
   model.traverse((obj) => {
