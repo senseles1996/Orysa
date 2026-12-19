@@ -48,7 +48,7 @@ function jpeg(bytes) {
 }
 
 function readRig(doc,attr) {
-  const [skin]=list(doc.skins,1), count=list(skin.joints,53).length;
+  const [skin]=list(doc.skins,1), count=list(skin.joints,62).length;
   check(count>0 && skin.skeleton===0 && list(doc.nodes,count+1).length===count+1);
   const [scene]=list(doc.scenes,1);
   check((doc.scene??0)===0 && list(scene.nodes,2).length===2 && scene.nodes.includes(0) && scene.nodes.includes(count));
@@ -91,7 +91,8 @@ function readRig(doc,attr) {
       tracks.push({joint,times,rotations:values});
     }
   }
-  return {parents,translations,rotations,inverse,tracks,duration};
+  const names=skin.joints.map(i=>typeof doc.nodes[i].name==='string'?doc.nodes[i].name.slice(0,48):'');
+  return {parents,translations,rotations,inverse,tracks,duration,names};
 }
 
 function parse(buffer) {
@@ -178,7 +179,8 @@ function parse(buffer) {
     } else {
       colors=attr(a.COLOR_0,'VEC3',count).map(x=>{check(x>=0 && x<=1);return gamma(x);});
     }
-    parts.push({xyz,norm,index,image,uv,colors,weights,joints});
+    const tag=typeof mat.name==='string'?mat.name.slice(0,48):'';
+    parts.push({xyz,norm,index,image,uv,colors,weights,joints,tag});
   }
   const height=hi[1]-lo[1],width=hi[0]-lo[0];
   check(height>=.5 && height<=3 && width>0 && width<=height*1.5 && hi[2]-lo[2]<=height);

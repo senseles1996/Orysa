@@ -1,0 +1,159 @@
+// Local avatars use metres and separate surfaces. Adapt the runway springs
+// and corrective shapes in bind space, before applying the skin matrices.
+const clamp=(n,max=1)=>Math.max(-max,Math.min(max,n));
+const bell=x=>Math.max(0,1-x*x)**2;
+const smooth=x=>{ x=clamp(x);return x>0?x*x*(3-2*x):0; };
+const beat=(x,a,b,c)=>smooth((x-a)/(b-a))*smooth((c-x)/(c-b));
+const step=1/120;
+
+function sample(clip,t,k) {
+  if(!clip||clip.length!==144||t>=3.46)return 0;
+  const u=Math.min(t*8,23),i=Math.floor(u),f=u-i;
+  const read=n=>clip[6*Math.max(0,Math.min(23,n))+k]/100;
+  const a=read(i-1),b=read(i),c=read(i+1),d=read(i+2);
+  return clamp(b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a))))*smooth(t/.25)*smooth((3.46-t)/.59);
+}
+
+// The portraits have a continuous textured face, without separate eyelids
+// or teeth. Local soft masks close the lids and lift cheeks and lips without
+// pulling the far side of the head or opening a hole in the mesh.
+function portrait(part) {
+  const a=part.xyz;
+  let top=-Infinity,bottom=Infinity,front=-Infinity,noseY=0,noseX=0;
+  for(let k=0;k<a.length;k+=3) {
+    top=Math.max(top,a[k+1]);bottom=Math.min(bottom,a[k+1]);
+    if(a[k+2]>front){front=a[k+2];noseY=a[k+1];noseX=a[k];}
+  }
+  const size=top-bottom,field=[];
+  if(size<.1 || Math.abs((top-noseY)/size-.5)>.07)return field;
+  for(let k=0;k<a.length;k+=3) {
+    const u=(a[k]-noseX)/size, v=(top-a[k+1])/size;
+    const x=Math.abs(u), w=size*smooth((a[k+2]-front)/(.22*size)+1);
+    if(!w||v<.28||v>.75||x>.18)continue;
+    const eye=bell((x-.09)/.063);
+    const eyeY=v-.399;
+    const lid=w*eye*eyeY*bell(eyeY/.043)*.92;
+    const brow=w*eye*bell((v-.344)/.044)*.011;
+    const lip=w*bell((x-.058)/.061)*bell((v-(top-noseY)/size-.099)/.06);
+    const cheek=w*bell((x-.102)/.071)*bell((v-.521)/.091);
+    const jaw=w*bell(x/.151)*beat(v,.577,.659,.75);
+    field.push(k,u>=0?0:1,lid,brow,lip*.014+cheek*.006,lip*.008*clamp(u/.03),jaw*.016);
+  }
+  return field;
+}
+
+function prepare(part,h,floor,hasFaceRig) {
+  const {tag,xyz:a}=part;
+  const hair=[],fabric=[],flex=[],face=tag==='Portrait'&&!hasFaceRig?portrait(part):[];
+  const arm=/^Arm\.[LR]$/.test(tag), leg=/^Leg\.[LR]$/.test(tag);
+  let hem=Infinity;
+  if(tag==='Tee')for(let i=1;i<a.length;i+=3)hem=Math.min(hem,a[i]);
+  for(let k=0;k<a.length;k+=3){
+    const x=a[k]/h,y=(a[k+1]-floor)/h,z=a[k+2]/h;
+    const left=x>0?1:0, sign=left?1:-1;
+    if(arm){
+      const mid=bell((y-.697)/.081), delt=bell((y-.762)/.054), fore=bell((y-.586)/.062);
+      if(mid+delt+fore>0)flex.push(k,left,sign*h*(mid*.0019+fore*.0012),h*(mid*.0041+fore*.001),sign*h*delt*.0027,0);
+    } else if(leg){
+      const calf=bell((y-.181)/.078),quad=bell((y-.352)/.083);
+      const w=h*smooth(Math.abs(x)/.041);
+      if(calf+quad>0)flex.push(k,left+2,sign*w*(quad*.002+calf*.0008),w*(quad*.003-calf*.002),0,0);
+    } else if(tag==='Tee'){
+      const ribs=bell((y-.685)/.115);
+      if(ribs)flex.push(k,6,a[k]*.021*ribs,a[k+2]*.041*ribs,0,.0011*h*ribs);
+      const cloth=bell((a[k+1]-hem)/(.079*h));
+      if(cloth)fabric.push(k,cloth,Math.sin(x*41+z*17),Math.cos(x*41+z*17));
+    } else if(tag==='Bun'||tag==='Portrait'){
+      const t=smooth((y-(tag==='Bun'?.941:.962))/.043);
+      if(t)hair.push(k,t*(tag==='Bun'?1:.35),Math.sin(46*x+23*z),Math.min(2,Math.floor(t*3)));
+    }
+  }
+  return {part,rest:a.slice(),hair:new Float32Array(hair),hems:new Float32Array(fabric),
+          flex:new Float32Array(flex),face:new Float32Array(face)};
+}
+
+export function dynamicsFor(model) {
+  const h=model.height, names=model.rig.names||[];
+  const hasFaceRig=['Jaw','Brow_L','Brow_R','Lid_L','Lid_R','Lip_L','Lip_R'].every(k=>names.includes(k));
+  const fields=model.parts.filter(p=>/^(Tee|Portrait|Bun|Arm\.[LR]|Leg\.[LR])$/.test(p.tag))
+    .map(p=>prepare(p,h,model.lo[1],hasFaceRig));
+  const changed=new Set(fields.map(f=>f.part));
+  const joints=['lowerarm_r','lowerarm_l','calf_r','calf_l','upperarm_r','upperarm_l','head'].map(k=>16*names.indexOf(k));
+  const force=new Float32Array(7),angle=new Float64Array(5),speed=new Float64Array(5);
+  let prev=0,accum=0,seeded=false;
+  function turn(delta){
+    const impulse=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),.72);
+    for(let i=0;i<5;i++)speed[i]=clamp(speed[i]-impulse*(i===4?3.6:2.4+i*1.65),9);
+  }
+  function apply(dt,time,mode,tilt=0,gesture,emotes,matrices) {
+    if(mode===2){
+      if(seeded)for(const {part,rest} of fields)part.xyz.set(rest);
+      angle.fill(0);speed.fill(0);accum=0;seeded=false;
+      return;
+    }
+    const head=joints[6],walk=mode===1?1:0;
+    const yaw=matrices&&head>=0?Math.atan2(matrices[head+8],matrices[head+10]):tilt;
+    if(seeded)turn((yaw-prev)*1.16);
+    seeded=true;prev=yaw;
+    accum+=Math.min(.1,Math.max(0,dt));
+    const wind=.047*Math.sin(time*1.57)+.021*Math.sin(time*2.36)+.062*walk*Math.sin(time*4.62);
+    while(accum>=step){
+      accum-=step;
+      for(let i=0;i<5;i++){
+        const rate=i===4?11:17-i*2;
+        const goal=i===0?wind:i===4?wind*.6:angle[i-1]*.81+wind*.31;
+        speed[i]+=step*(rate*rate*(goal-angle[i])-rate*(i===4?1.07:1.28)*speed[i]);
+        angle[i]=clamp(angle[i]+step*speed[i],.54);
+      }
+    }
+    // Half-angle from the trace of each pose rotation relative to bind.
+    for(let j=0;j<6;j++){
+      const k=joints[j];
+      const n=matrices&&k>=0?(3-matrices[k]-matrices[k+5]-matrices[k+10])*.25:0;
+      force[j]=Math.min(1,Math.sqrt(Math.max(0,n))*(j<2?1.15:2.15));
+    }
+    force[6]=.57*Math.sin(1.57*time)+.115*Math.sin(3.14*time-.4);
+    const wave=Math.sin(time*2.24),swell=Math.cos(time*2.24);
+    const phase=time%(mode===5?4.35:6.8);
+    const smile=(mode===7||mode===6)?beat(phase,.15,1.08,3.45):0;
+    const value=k=>mode===5?sample(emotes,phase,k):0;
+    const jaw=value(0),left=clamp(smile+value(1)),right=clamp(.89*smile+value(2));
+    const brow=clamp(value(3)+smile*.67+(mode===3?.49*beat(phase,.28,.59,.93):0));
+    const blinkTime=time%11.7;
+    const blink=at=>beat(blinkTime-at,0,.078,.215);
+    const close=Math.max(blink(2.17),blink(6.08),blink(6.43),blink(10.18));
+    const lidL=clamp(close+value(4)),lidR=clamp(close+value(5));
+    for(const {part,rest,flex,hems,hair,face} of fields){
+      const a=part.xyz;
+      a.set(rest);
+      for(let j=0;j<flex.length;j+=6){
+        const k=flex[j],m=flex[j+1],gain=force[m];
+        a[k]+=flex[j+2]*gain+flex[j+4]*force[4+(m%2)];
+        a[k+1]+=flex[j+5]*gain;
+        a[k+2]+=flex[j+3]*gain;
+      }
+      for(let j=0;j<hems.length;j+=4){
+        const k=hems[j],w=hems[j+1];
+        const ripple=w*(hems[j+2]*wave+hems[j+3]*swell)*(.0013+walk*.0011)*h;
+        a[k]+=w*angle[4]*rest[k+2]*.18;
+        a[k+1]+=ripple*.46;
+        a[k+2]+=ripple-w*angle[4]*rest[k]*.18;
+      }
+      for(let j=0;j<hair.length;j+=4){
+        const k=hair[j],w=hair[j+1],q=hair[j+3];
+        const swing=(angle[q]+angle[q+1])*.5;
+        const drift=h*w*(swing*.011+.00032*hair[j+2]*swell);
+        a[k]+=drift;
+        a[k+1]+=Math.abs(drift)*.16;
+        a[k+2]+=w*swing*rest[k]*.13-Math.abs(drift)*.17;
+      }
+      for(let j=0;j<face.length;j+=7){
+        const k=face[j],side=face[j+1],lift=side?right:left,lid=side?lidR:lidL;
+        a[k]+=face[j+5]*lift;
+        a[k+1]+=face[j+2]*lid+face[j+3]*brow+face[j+4]*lift-face[j+6]*jaw;
+        a[k+2]-=face[j+6]*jaw*.34;
+      }
+    }
+  }
+  return {apply,turn,changed};
+}

@@ -654,3 +654,64 @@ body.loft-ready.in-loft #world-room .pm-credit:not([hidden]) ~ .pm-badge {bottom
   #portrait-editor .pm-personal .pm-local-actions button {min-height:36px;font-size:.77rem}
   #portrait-editor .pm-personal .pm-local-hint {font-size:.7rem}
 }
+
+/* Keep the pair on one floor and crop each portrait around its own face. */
+.pm-set.pm-person .pm-figure.pm-duo {display:flex;justify-content:center}
+/* Leave room below both pairs of shoes for the privacy badge and pause. */
+body.loft-ready.in-loft #world-room.pm-active .pm-person .pm-plane:has(.pm-duo) {
+  bottom:calc(129px + env(safe-area-inset-bottom))
+}
+.pm-set.pm-person .pm-figure.pm-duo:before {display:none}
+.pm-duo .pm-actor {position:relative;flex:0 0 50%;max-width:58cqh;height:100%;min-width:0}
+.pm-set:not([data-frame="0"]) .pm-actor {
+  max-width:41cqh;flex-basis:49.5%;overflow:hidden;
+  mask-image:linear-gradient(90deg,transparent,#000 10%,#000 90%,transparent)
+}
+.pm-set:not([data-frame="0"]) .pm-duo {gap:1%}
+.pm-set[data-frame="0"] .pm-duo .pm-actor:before {
+  content:"";position:absolute;bottom:1%;height:6%;width:var(--footprint,28cqh);left:50%;translate:-50% 0;
+  background:radial-gradient(ellipse,#210f1cbb,transparent 70%);filter:blur(3px)
+}
+#portrait-editor .pm-unavailable {
+  position:absolute;top:50%;left:50%;translate:-50% -50%;width:min(90%,420px);border-radius:24px;
+  padding:24px;background:#211526d9;color:#fff;text-align:center
+}
+#portrait-editor .pm-unavailable a {display:block;margin-top:18px;text-decoration:underline}
+#portrait-editor .pm-panel .pm-personal {gap:3px;min-height:0;overflow-y:auto;scrollbar-width:none}
+#portrait-editor .pm-personal:not(.is-empty) .pm-add {width:36px;height:36px;padding:0}
+#portrait-editor .pm-personal:not(.is-empty) .pm-add span {display:none}
+#portrait-editor .pm-local-files .pm-together {margin-left:auto;padding-inline:10px}
+.pm-local-tabs {display:flex;gap:2px;margin-bottom:3px;border-bottom:1px solid #ffffff30}
+#portrait-editor .pm-personal .pm-local-tabs button {
+  position:relative;flex:1;min-height:32px;padding:0;color:#e8d9ed;background:none;box-shadow:none
+}
+#portrait-editor .pm-local-tabs [aria-pressed=true]:after {
+  content:"";position:absolute;bottom:-1px;height:2px;left:21%;right:21%;
+  border-radius:2px;background:#ffe7ff;box-shadow:0 0 9px #e4c7fa
+}
+#portrait-editor .pm-local-tabs button[aria-pressed=true] {font-weight:650;color:white}
+.pm-local-controls [data-pane] {min-height:72px;align-content:center}
+.pm-local-row>span {max-width:21%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#portrait-editor .pm-personal .pm-local-row button {min-height:35px;padding-inline:2px}
+#portrait-editor .pm-local-controls [data-pane=outfit] button {font-size:clamp(.72rem,3.9cqw,.88rem)}
+.pm-local-controls [data-pane=outfit] .pm-local-row+div {margin-top:2px}
+.pm-local-controls [data-pane=move] {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;align-items:center
+}
+#portrait-editor .pm-personal [data-pane=move] button {font-size:.78rem;padding:0;min-height:34px}
+#portrait-editor .pm-personal [data-pane=move] .pm-movie {border:1px dashed #ecd6f5ad}
+#portrait-editor .pm-personal [data-pane=move]:has([data-value="5"]:not([hidden])) {
+  grid-template-columns:repeat(5,minmax(0,1fr))
+}
+#portrait-editor .pm-personal [data-pane=move]:has([data-value="5"]:not([hidden])) button {font-size:.7rem}
+#portrait-editor .pm-personal [data-pane=move]:has([data-value="5"]:not([hidden])) .pm-movie {grid-column:span 2}
+#portrait-editor .pm-personal .pm-local-hint {font-size:.72rem}
+@media(max-height:730px),(max-width:360px) {
+  #portrait-editor .pm-panel .pm-personal {gap:2px}
+  #portrait-editor .pm-personal .pm-local-hint {font-size:.68rem}
+  #portrait-editor .pm-personal .pm-local-list button {padding-inline:9px}
+  #portrait-editor .pm-personal .pm-local-tabs button {min-height:29px}
+  #portrait-editor .pm-personal .pm-local-row button,
+  #portrait-editor .pm-personal [data-pane=move] button {min-height:30px;font-size:.71rem}
+  .pm-local-controls [data-pane] {min-height:62px}
+}

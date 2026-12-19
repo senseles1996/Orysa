@@ -1,6 +1,6 @@
 // Private GLBs stay on this device. Owner IDs come only from the owner's
 // data-scan attribute. Loading the list never reads or decodes the GLBs.
-import { inspectAvatar } from './personal-format.js';
+import { inspectAvatar } from './personal-format.js?v=2';
 
 const limit=8, maxBytes=8*1024*1024;
 function fail(code) {
@@ -110,17 +110,49 @@ export async function addAvatars(owner,entries) {
   });
 }
 
+// Copy just the bounded samples before opening IndexedDB. Reading each
+// index also rejects sparse tracks that Array.prototype.every would skip.
+function samples(track,count,low) {
+  if(!Array.isArray(track)||track.length!==count)fail('invalid');
+  const copy=[];
+  for(let i=0;i<count;i++) {
+    const n=track[i];
+    if(!Number.isInteger(n)||n<low||n>100)fail('invalid');
+    copy.push(n);
+  }
+  return copy;
+}
+
 export async function setActive(owner,config) {
   let active=null;
   if(config!==null) {
-    const {id,frame,angle,light,scene,motion}=config??{};
+    const {id,partner,frame,angle,light,scene,motion,look,partnerLook}=config??{};
     checkId(id);
     if(![frame,light,scene].every(n=>[0,1,2].includes(n))||
-       !Number.isInteger(angle)||Math.abs(angle)>180||![0,2].includes(motion))fail('invalid');
+       !Number.isInteger(angle)||Math.abs(angle)>180||
+       !Number.isInteger(motion)||motion<0||motion>7)fail('invalid');
     active={id,frame,angle,light,scene,motion};
+    if(partner!=null&&partner!=='') {
+      checkId(partner);
+      if(partner===id)fail('invalid');
+      active.partner=partner;
+    }
+    if(look!==undefined) {
+      if(![0,1,2,3].includes(look))fail('invalid');
+      active.look=look;
+    }
+    if(partnerLook!==undefined) {
+      if(!active.partner||![0,1,2,3].includes(partnerLook))fail('invalid');
+      active.partnerLook=partnerLook;
+    }
+    if(motion===5) {
+      active.gesture=samples(config.gesture,96,-100);
+      if(config.emotes!==undefined)active.emotes=samples(config.emotes,144,0);
+    }
   }
   return access(owner,true,shelf=>{
-    if(active&&!shelf.items.some(item=>item.id===active.id))fail('missing');
+    const owns=id=>shelf.items.some(item=>item.id===id);
+    if(active&&(!owns(active.id)||(active.partner&&!owns(active.partner))))fail('missing');
     shelf.active=active;
   });
 }
@@ -130,6 +162,6 @@ export async function removeAvatar(owner,id) {
   return access(owner,true,(shelf,models)=>{
     models.delete([owner,id]);
     shelf.items=shelf.items.filter(item=>item.id!==id);
-    if(shelf.active?.id===id)shelf.active=null;
+    if(shelf.active?.id===id||shelf.active?.partner===id)shelf.active=null;
   });
 }

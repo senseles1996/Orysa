@@ -1,17 +1,19 @@
-// This shelf has no public save action. Only the explicit local selection
-// changes what the account owner sees on this browser.
-import {listAvatars, addAvatars, removeAvatar, setActive} from './personal-store.js';
-import {readAvatars} from './personal-import.js';
+// An owner-only shelf. Nothing here calls the public profile save endpoint.
+import {listAvatars, addAvatars, removeAvatar, setActive} from './personal-store.js?v=2';
+import {readAvatars} from './personal-import.js?v=2';
 
-export function personalPanel({root,owner,t,icon,choose,exit,profile}) {
+export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readClip}) {
   const panel=document.createElement('section');
   panel.className='pm-personal';
   panel.setAttribute('aria-label',t('Мої 3D','My 3D'));
   panel.hidden=true;
-  const group=(key,label,values)=>`<div class="pm-local-row"><span>${label}</span><div role="group" aria-label="${label}">
-      ${values.map((value,i)=>`<button type="button" data-key="${key}" data-value="${i}">${value}</button>`).join('')}
-    </div></div>`;
+  const buttons=(key,values)=>values.map((v,i)=>`<button type="button" data-key="${key}" data-value="${i}">${v}</button>`).join('');
+  const group=(key,label,values)=>`<div class="pm-local-row"><span>${label}</span><div role="group" aria-label="${label}">${buttons(key,values)}</div></div>`;
   const del=t('Видалити модель із браузера','Delete from browser');
+  const outfits=t(['База','Стріт','Денім','Спорт'],['Base','Street','Denim','Sport']);
+  const addTitle=t('Додати з файлу','Add from file');
+  const moves=t(['Дихання','Хода','Спокій','Кивок','Погляд','Мій жест','Привіт','Усмішка'],
+                ['Breathe','Walk','Still','Nod','Glance','My move','Wave','Smile']);
   panel.innerHTML=`
     <div class="pm-local-head">
       <button type="button" class="pm-catalog">${icon('M15 5 8 12l7 7')}${t('Каталог','Catalog')}</button>
@@ -20,12 +22,24 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile}) {
     </div>
     <div class="pm-local-files">
       <input type="file" multiple hidden accept=".glb,.zip,model/gltf-binary,application/zip">
-      <button type="button" class="pm-add">${icon('M12 5v14M5 12h14')}<span></span></button>
+      <button type="button" class="pm-add" aria-label="${addTitle}">${icon('M12 5v14M5 12h14')}<span>${addTitle}</span></button>
       <div class="pm-local-list" role="group" aria-label="${t('Моделі з пристрою','Device models')}"></div>
+      <button type="button" class="pm-together">${t('Удвох','Duo')}</button>
     </div>
     <div class="pm-local-controls">
-      ${group('scene',t('Фон','Scene'),t(['Лофт','Зала','Місто'],['Loft','Hall','City']))}
-      ${group('light',t('Світло','Light'),t(['День','Захід','Неон'],['Day','Sunset','Neon']))}
+      <div class="pm-local-tabs" role="group" aria-label="${t('Редактор','Editor')}">
+        <button type="button" data-section="outfit">${t('Гардероб','Wardrobe')}</button>
+        <button type="button" data-section="move">${t('Рух','Motion')}</button>
+        <button type="button" data-section="scene">${t('Сцена','Scene')}</button>
+      </div>
+      <div data-pane="outfit">${group('look','',outfits)}${group('partnerLook','',outfits)}</div>
+      <div data-pane="move">${buttons('motion',moves)}
+        <input type="file" hidden accept="video/*"><button type="button" class="pm-movie">${t('+ Відео','+ Video')}</button>
+      </div>
+      <div data-pane="scene">
+        ${group('scene',t('Фон','Scene'),t(['Лофт','Зала','Місто'],['Loft','Hall','City']))}
+        ${group('light',t('Світло','Light'),t(['День','Захід','Неон'],['Day','Sunset','Neon']))}
+      </div>
     </div>
     <output class="pm-local-hint" role="status"></output>
     <div class="pm-local-actions">
@@ -34,43 +48,78 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile}) {
     </div>`;
   root.append(panel);
   const find=s=>panel.querySelector(s);
-  const picker=find('input'),add=find('.pm-add'),list=find('.pm-local-list');
+  const picker=find('input'),add=find('.pm-add'),list=find('.pm-local-list'),duo=find('.pm-together');
   const hint=find('output'),erase=find('.pm-erase'),pin=find('.pm-pin'),clear=find('.pm-unpin');
-  let shelf, current='', writing=false;
-  const privacy=t('Моделі бачите тільки ви в цьому браузері.','Only you can see these models in this browser.');
-  const formats=t('Виберіть модель Orysa у GLB до 8 МіБ або ZIP до 64 МіБ.','Choose an Orysa model in a GLB up to 8 MiB or ZIP up to 64 MiB.');
-  function display(id) {
-    current=id;
+  const movie=find('.pm-movie'),video=find('[accept="video/*"]');
+  let shelf,current='',partner='',config,writing=false,job,section='outfit';
+  const looks=new Map(),drafts=new Map();
+  const privacy=t('Моделі залишаються в цьому браузері.','Models stay in this browser.');
+  const formats=t('Виберіть GLB від Orysa до 8 МіБ або ZIP до 64 МіБ.','Choose an Orysa GLB up to 8 MiB or ZIP up to 64 MiB.');
+  const item=id=>shelf.items.find(a=>a.id===id);
+  const key=(a,b)=>a+':'+(b||'');
+  function show(next) {
+    section=next;
+    for(const b of panel.querySelectorAll('[data-section]'))b.setAttribute('aria-pressed',String(b.dataset.section===next));
+    for(const pane of panel.querySelectorAll('[data-pane]'))pane.hidden=pane.dataset.pane!==next;
+    if(current)hint.textContent=next==='move'?t('Відео до 120 МБ · зчитуємо перші 3 с на пристрої.','Video up to 120 MiB · first 3 s on device.'):
+      partner?t('Щоб залишити одного, торкніться імені.','Tap a name to show one person.'):privacy;
+  }
+  function remember() {
+    if(!config?.id)return;
+    looks.set(config.id,config.look||0);
+    if(config.partner)looks.set(config.partner,config.partnerLook||0);
+    drafts.set(key(config.id,config.partner),{...config});
+  }
+  function display(id,other='',imported=false) {
+    remember();
+    current=id;partner=other;
     const empty=!current;
     panel.classList.toggle('is-empty',empty);
-    erase.hidden=empty;
+    erase.hidden=empty||!!partner;
     find('.pm-local-controls').hidden=empty;
     find('.pm-local-actions').hidden=empty;
-    add.querySelector('span').textContent=empty?t('Додати з файлу','Add from file'):t('Додати','Add');
     hint.textContent=empty?formats+' '+privacy:privacy;
-    clear.hidden=!shelf?.active;
-    pin.textContent=shelf?.active?.id===id?t('Зберегти вигляд','Save view'):t('Показати в моєму профілі','Show on my profile');
+    clear.hidden=!shelf.active;
+    duo.hidden=shelf.items.length<2;
+    duo.setAttribute('aria-pressed',String(!!partner));
+    const active=shelf.active;
+    const pinned=active?.id===id&&(active.partner||'')===other;
+    pin.textContent=pinned?t('Зберегти вигляд','Save view'):t('Показати в моєму профілі','Show on my profile');
     list.replaceChildren();
-    for(const item of shelf?.items||[]) {
+    for(const entry of shelf.items) {
       const button=document.createElement('button');
       button.type='button';
-      button.textContent=item.name;
-      button.title=item.name;
-      button.setAttribute('aria-pressed',String(item.id===id));
-      if(shelf.active?.id===item.id) {
+      button.textContent=entry.name;
+      button.title=entry.name;
+      button.setAttribute('aria-pressed',String(entry.id===id||entry.id===partner));
+      if(active?.id===entry.id||active?.partner===entry.id) {
         button.className='is-pinned';
-        button.setAttribute('aria-label',item.name+t(' · у профілі',' · on profile'));
+        button.setAttribute('aria-label',entry.name+t(' · у профілі',' · on profile'));
       }
       button.onclick=()=>{
-        if(writing||current===item.id)return;
-        display(item.id);
+        if(writing||(!partner&&current===entry.id))return;
+        if(partner&&entry.id!==current&&entry.id!==partner)display(current,entry.id);
+        else display(entry.id);
         list.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
       };
       list.append(button);
     }
     const selected=list.querySelector('[aria-pressed=true]');
     if(selected)list.scrollLeft=selected.offsetLeft+(selected.offsetWidth-list.clientWidth)/2;
-    choose(id,shelf?.active?.id===id?shelf.active:null);
+    const rows=panel.querySelectorAll('[data-pane=outfit] .pm-local-row');
+    [id,other].forEach((who,i)=>{
+      const row=rows[i],name=item(who)?.name||'';
+      row.hidden=!who;
+      row.firstElementChild.textContent=name;
+      row.firstElementChild.title=name;
+      row.lastElementChild.setAttribute('aria-label',name);
+    });
+    const view={...(drafts.get(key(id,other))||(pinned?active:null))};
+    view.look=looks.get(id)??view.look??(imported&&other?1:0);
+    if(other)view.partnerLook=looks.get(other)??view.partnerLook??(imported?2:0);
+    else delete view.partnerLook;
+    show(section);
+    choose(id,other,view);
   }
   async function change(action) {
     if(writing)return;
@@ -80,19 +129,23 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile}) {
     try {
       await action();
     } catch(e) {
-      hint.textContent=e.name==='QuotaExceededError'?t('Бракує вільного місця на пристрої.','Not enough storage on this device.'):
+      hint.textContent=e.name==='QuotaExceededError'?t('Бракує вільного місця.','Not enough storage.'):
         e.code==='limit'?t('До 8 моделей. Видаліть зайву й повторіть.','Up to 8 models. Remove one and retry.'):
-        e.code==='unsupported'?t('Розпакуйте ZIP та виберіть файли GLB з папки Mobile.','Unzip and select GLB files from Mobile.'):
+        e.code==='unsupported'?t('Розпакуйте ZIP та виберіть GLB з папки Mobile.','Unzip and select GLBs from Mobile.'):
         e.code==='size'?formats:
-        e.code==='invalid'?t('Не вдалося прочитати файл. Виберіть модель GLB або ZIP від Orysa.','Select a compatible Orysa GLB or ZIP.'):
+        e.code==='invalid'?t('Виберіть сумісний GLB або ZIP від Orysa.','Select a compatible Orysa GLB or ZIP.'):
         e.code==='missing'?t('Модель видалено. Оновіть сторінку.','Model removed. Refresh the page.'):
-        t('Сховище браузера недоступне. Спробуйте ще раз.','Browser storage unavailable. Try again.');
+        t('Сховище браузера недоступне.','Browser storage unavailable.');
     } finally {
       panel.inert=false;
       panel.removeAttribute('aria-busy');
       writing=false;
     }
   }
+  duo.onclick=()=>{
+    if(!writing)display(current,partner?'':shelf.items.find(i=>i.id!==current)?.id);
+  };
+  for(const b of panel.querySelectorAll('[data-section]'))b.onclick=()=>show(b.dataset.section);
   add.onclick=()=>picker.click();
   picker.onchange=()=>{
     const files=Array.from(picker.files);
@@ -101,48 +154,79 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile}) {
     change(async()=>{
       hint.textContent=t('Перевіряємо файли…','Checking files…');
       const entries=await readAvatars(files);
-      const ids=await addAvatars(owner,entries);
+      const ids=[...new Set(await addAvatars(owner,entries))];
       shelf=await listAvatars(owner);
-      display(ids[0]);
+      section='outfit';
+      display(ids[0],ids.length===2?ids[1]:'',true);
     });
   };
   erase.onclick=()=>{
-    const name=shelf.items.find(i=>i.id===current)?.name;
-    if(!name||!window.confirm(t(`Видалити «${name}» з цього браузера?`,`Delete “${name}” from this browser?`)))return;
+    const name=item(current)?.name;
+    if(partner||!name||!window.confirm(t(`Видалити «${name}» з цього браузера?`,`Delete “${name}” from this browser?`)))return;
     change(async()=>{
       await removeAvatar(owner,current);
-      const pinned=shelf.active?.id===current;
-      if(pinned)return profile();
+      if(shelf.active?.id===current||shelf.active?.partner===current)return profile();
       shelf=await listAvatars(owner);
-      display(shelf.active?.id||shelf.items[0]?.id||'');
+      display(shelf.active?.id||shelf.items[0]?.id||'',shelf.active?.partner);
+      looks.forEach((_,id)=>{if(!item(id))looks.delete(id);});
+      drafts.forEach((v,k)=>{if(!item(v.id)||(v.partner&&!item(v.partner)))drafts.delete(k);});
     });
   };
   clear.onclick=()=>change(async()=>{
     await setActive(owner,null);
     profile();
   });
-  let config;
   pin.onclick=()=>change(async()=>{
-    if(!current||pin.disabled||config?.id!==current)return;
+    if(!current||pin.disabled||config?.id!==current||config.partner!==partner)return;
     await setActive(owner,config);
     profile();
   });
+  movie.onclick=()=>video.click();
+  video.onchange=async()=>{
+    const file=video.files[0];
+    video.value='';
+    if(!file||job)return;
+    const request=job=new AbortController();
+    const original=config;
+    hint.textContent=t('Зчитуємо рух…','Reading motion…');
+    movie.disabled=true;
+    try {
+      const samples=await readClip(file,request.signal);
+      if(request===job && config===original) {
+        edit(samples);
+        hint.textContent=t('Мій жест · збережено лише на пристрої','My move · local only');
+      }
+    } catch {
+      if(request===job && config===original)hint.textContent=t('Спробуйте чітке відео обличчя від 1,2 с.','Try a clear face video of at least 1.2 s.');
+    } finally {if(request===job){job=null;movie.disabled=false;}}
+  };
+  function stop() {
+    job?.abort();
+    job=null;movie.disabled=false;
+  }
   find('.pm-catalog').onclick=()=>{
     if(writing)return;
+    stop();remember();
     panel.hidden=true;
     exit();
   };
   return {
+    stop,
     open(data) {
       shelf=data;
-      if(!shelf.items.some(item=>item.id===current))current='';
+      if(!item(current))current='';
+      if(!item(partner))partner='';
       panel.hidden=false;
-      display(shelf.active?.id||current||shelf.items[0]?.id||'');
+      if(current)display(current,partner);
+      else if(shelf.active)display(shelf.active.id,shelf.active.partner);
+      else display(shelf.items[0]?.id||'');
       (list.querySelector('[aria-pressed=true]')||add).focus({preventScroll:true});
     },
     sync(draft,loaded) {
+      if(config!==draft)stop();
       config=draft;
       pin.disabled=!loaded||!current;
+      find('[data-key=motion][data-value="5"]').hidden=!draft.gesture;
     }
   };
 }

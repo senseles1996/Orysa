@@ -94,7 +94,7 @@
   // Only the server-rendered owner gets a local collection. Never populate a
   // guest draft, the public roster or a profile save payload from local bytes.
   let collection=null;
-  const localStore=()=>import('./personal-store.js');
+  const localStore=()=>import('./personal-store.js?v=2');
   function mount(editor,profile) {
     const inline=!!profile;
   const cover=inline && collection?.active;
@@ -281,15 +281,15 @@
   function animate() {
     const stopped=paused||draft.motion===2 ||reduced.matches;
     viewer?.suspend(stopped);
-    viewer?.pose(draft.motion===1?'walk':stopped?'still':'idle');
+    if(privateMode)viewer?.pose(draft.motion,draft.gesture,draft.emotes);
+    else viewer?.pose(draft.motion===1?'walk':stopped?'still':'idle');
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
     play.hidden=reduced.matches || (inline && draft.motion===2) || (privateMode && (!loaded||!viewer?.animated));
     play.innerHTML=icon(stopped?'M7 4l12 8-12 8Z':'M9 5v14M15 5v14');
     wrap.classList.toggle('pm-static',stopped);
   }
   play.onclick=()=>{
-    if(privateMode && !inline)draft.motion=draft.motion===2?0:2;
-    else if(draft.motion===2) { draft.motion=0;paused=false; }
+    if(draft.motion===2) { draft.motion=0;paused=false; }
     else paused=!paused;
     animate();syncButtons();
   };
@@ -357,6 +357,7 @@
     wrap.dataset.scene=draft.scene;
     wrap.dataset.light=draft.light;
     viewer?.light(draft.light);
+    if(loaded&&privateMode)viewer?.wear?.(draft.look,draft.partnerLook);
     applyPortrait();
     turn(draft.angle);
     animate();
@@ -367,7 +368,7 @@
     fitting=null;
     let pending=null;
     loaded=false;
-    const type=privateMode?'private':'catalog';
+    const type=!privateMode?'catalog':draft.partner?'duo':'private';
     if(rendererType!==type) {
       viewer?.dispose();
       viewer=null;
@@ -384,14 +385,16 @@
     try {
       if(privateMode) {
         if(draft.id) {
-          const [module,buffer]=await Promise.all([
+          const ids=draft.partner?[draft.id,draft.partner]:[draft.id];
+          const [module,buffers]=await Promise.all([
             import(versioned('/static/personal-viewer.js')),
-            localStore().then(store=>store.readAvatar(ownerKey,draft.id))
+            localStore().then(store=>Promise.all(ids.map(id=>store.readAvatar(ownerKey,id))))
           ]);
           if(token!==epoch)return;
-          if(!buffer)throw Error('Missing avatar');
-          viewer ||= module.viewer({preview:inline,onFallback:animate});
-          await viewer.select(fig,buffer);
+          if(buffers.some(b=>!b))throw Error('Missing avatar');
+          const create=type==='duo'?module.duoViewer:module.viewer;
+          viewer ||= create({preview:inline,onFallback:animate});
+          await viewer.select(fig,...buffers,draft.look||0,draft.partnerLook||0);
           if(token!==epoch)return;
           loaded=true;
         } else {
@@ -535,7 +538,9 @@
   const options=editor.querySelector('.pm-options');
   const mine=editor.querySelector('.pm-mine');
   function showProfile() {
-    if(editor.getAttribute('role')==='tabpanel'){
+    // Reload the owner's profile from the committed selection. Avoid taking
+    // a cross-document transition snapshot of the live private canvases.
+    if(privateMode||editor.getAttribute('role')==='tabpanel'){
       history.replaceState(null,'',editor.dataset.back);
       location.reload();
     } else location.replace(editor.dataset.back);
@@ -553,9 +558,18 @@
       shelf ||= api.personalPanel({
         root:editor.querySelector('.pm-panel'),owner:ownerKey,t,icon,
         profile:showProfile,
-        choose(id,config) {
-          draft=config?{...config}:{id,angle:0,frame:0,light:1,scene:0,motion:0};
-          paused=false;
+        async readClip(file,signal) {
+          const {readMotion}=await import(versioned('/static/gesture.js'));
+          if(signal.aborted)return;
+          return readMotion(file,versioned('/static/pose-worker.js'),signal,()=>{});
+        },
+        edit(clip) {
+          draft.motion=5;draft.gesture=clip;delete draft.emotes;paused=false;
+          compose();syncButtons();
+        },
+        choose(id,partner,config) {
+          draft={angle:0,frame:0,light:1,scene:0,motion:0,...config,id,partner};
+          paused=false;loaded=false;
           compose();load();
         },
         exit() {
@@ -702,6 +716,7 @@
   }
   function cancelScan() {
     stopCapture();
+    shelf?.stop();
     document.querySelector('dialog.pm-scanner[open]')?.close();
   }
   editor.addEventListener('studiohidden',()=>{
@@ -877,9 +892,12 @@
     if(capture && b.closest('.pm-panel, .pm-reset'))stopCapture();
     if(privateMode) {
       if(b.classList.contains('pm-reset')){
-        Object.assign(draft,{frame:0,angle:0,light:1,scene:0,motion:0});
+        Object.assign(draft,{frame:0,angle:0,light:1,scene:0,motion:0,look:0});
+        if(draft.partner)draft.partnerLook=0;
         paused=false;
-      } else if(['frame','light','scene'].includes(b.dataset.key)) {
+      } else if(b.closest('.pm-local-controls,.pm-camera')&&
+                ['frame','light','scene','look','partnerLook','motion'].includes(b.dataset.key)) {
+        if(b.dataset.key==='motion')paused=false;
         draft[b.dataset.key]=Number(b.dataset.value);
       } else return;
       compose();syncButtons();return;
@@ -1016,7 +1034,7 @@
     try { sessionStorage.setItem(stash,JSON.stringify(guestLook(draft))); } catch {}
   };
   build();compose();
-  if(mine && collection?.active && !look && location.hash!=='#draft')openMine().then(()=>{
+  if(mine && (location.hash==='#mine' || (collection?.active && !look && location.hash!=='#draft')))openMine().then(()=>{
     if(!privateMode&&!disposed)load();
   });
   else load();
@@ -1024,6 +1042,22 @@
   const profile=document.getElementById('world-room');
   const standalone=document.getElementById('portrait-editor');
   const key=(profile||standalone)?.dataset.scan;
+  if(standalone && !key && location.hash==='#mine') {
+    if(!document.querySelector('meta[name="csrf-token"]')) {
+      location.replace('/login#mine');
+      return;
+    }
+    // Signed-in accounts without eligibility must never cycle through login.
+    const note=document.createElement('p');
+    note.className='pm-unavailable';
+    note.textContent=t('«Мої 3D» доступні для особистих акаунтів від 18 років.','My 3D is available for personal accounts aged 18 and over.');
+    const back=document.createElement('a');
+    back.href='/model';
+    back.textContent=t('Відкрити каталог','View catalog');
+    note.append(back);
+    standalone.replaceChildren(note);
+    return;
+  }
   function start() {
     if(profile) mount(null,profile);
     else if(standalone) mount(standalone,null);

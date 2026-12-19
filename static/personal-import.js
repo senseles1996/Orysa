@@ -1,6 +1,6 @@
 // Import individual GLBs or the mobile models in a studio export. Only read
 // the directory and selected entries. No extraction, URLs or archive scripts.
-import { inspectAvatar } from './personal-format.js';
+import { inspectAvatar } from './personal-format.js?v=2';
 
 const maxModels=8, maxBytes=8*1024*1024;
 function fail(code='invalid') {

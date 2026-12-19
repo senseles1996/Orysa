@@ -9287,7 +9287,7 @@ if (document.querySelector(".live-room")) {
   const piece = /^#piece=([a-z0-9_]{1,48})$/.exec(hash)?.[1];
   const look = /^#outfit=([1-6])$/.exec(hash)?.[1];
   const destination = look ? "/me?tab=wardrobe&runway=" + look : hash === "#runway" ? "/shop/runway#bag" :
-      hash === "#model" ? "/model#draft" :
+      hash === "#mine" ? "/model#mine" : hash === "#model" ? "/model#draft" :
       hash === "#wardrobe" ? "/me?tab=wardrobe" : piece ? "/me?tab=wardrobe&piece=" + piece : null;
   if (!destination) return;
   if (pathname === "/" && document.querySelector('meta[name="csrf-token"]')?.content) {
@@ -9311,6 +9311,11 @@ if (document.querySelector(".live-room")) {
     if(hash==="#model") {
       back.href="/model#draft";
       back.textContent=uk ? "До моделі" : "Back to model";
+    }
+    if(hash==="#mine") {
+      info.textContent=uk ? "Після входу відкриється «Мої 3D»." : "My 3D will open after sign-in.";
+      back.href="/model";
+      back.textContent=uk ? "До студії" : "Back to studio";
     }
     info.append(" ", back);
     form.before(info);

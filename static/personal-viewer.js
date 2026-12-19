@@ -1,48 +1,24 @@
 // Orthographic preview for a self-contained studio GLB. No network assets.
-import { decodeAvatar } from './personal-format.js';
+import { decodeAvatar } from './personal-format.js?v=2';
+import { extendRig } from './personal-rig.js';
+import { motionFor } from './personal-motion.js';
+import { dynamicsFor } from './personal-dynamics.js';
+import { dress } from './personal-fashion.js';
+import { footwear } from './personal-shoes.js';
 
 const { min, max, cos, sin } = Math;
 const lights = [[1.025,1.03,1.045], [1.045,.998,.961], [.98,.93,1.095]];
 
-// glTF stores matrices column first. Transform each joint through its parent
-// before applying the inverse bind matrix. Reuse this palette between frames.
-function multiply(dst, a, b) {
-  for (let i=0;i<16;i+=4) {
-    for (let j=0;j<4;j++) {
-      dst[i+j]=a[j]*b[i]+a[4+j]*b[i+1]+a[8+j]*b[i+2]+a[12+j]*b[i+3];
-    }
+// Keep the original positions intact across outfit changes. New clothing
+// and shoes share the character's skin and are animated before rasterizing.
+function wardrobe(model,look) {
+  const parts=dress(model,look);
+  if(look && !parts.some(part=>part.tag==='Foot.L') && model.parts.some(p=>p.tag==='Foot.L')) {
+    const shoes=footwear(model,look);
+    if(!shoes.length)return wardrobe(model,0);
+    parts.push(...shoes);
   }
-}
-function palette({parents,translations,rotations,inverse,tracks,duration}) {
-  const q=rotations.slice(), local=new Float32Array(16), result=new Float32Array(inverse.length);
-  const bones=Array.from(parents,(parent,i)=>({
-    parent, world:new Float32Array(16),
-    bind:inverse.subarray(i*16,i*16+16), out:result.subarray(i*16,i*16+16)
-  }));
-  local[15]=1;
-  return elapsed=>{
-    const t=duration ? elapsed%duration : 0;
-    for(const {joint,times,rotations:r} of tracks) {
-      let end=1;
-      while(end<times.length-1 && times[end]<t)end++;
-      const k=4*end;
-      const f=max(0,min(1,(t-times[end-1])/(times[end]-times[end-1])));
-      const sign=r[k-4]*r[k]+r[k-3]*r[k+1]+r[k-2]*r[k+2]+r[k-1]*r[k+3]<0?-1:1;
-      for(let j=0;j<4;j++)q[4*joint+j]=r[k-4+j]*(1-f)+sign*r[k+j]*f;
-    }
-    for(let i=0;i<bones.length;i++) {
-      const {parent,world,bind,out}=bones[i], k=i*4;
-      const x=q[k], y=q[k+1], z=q[k+2], w=q[k+3], s=2/(x*x+y*y+z*z+w*w);
-      local[0]=1-s*(y*y+z*z); local[1]=s*(x*y+z*w); local[2]=s*(x*z-y*w);
-      local[4]=s*(x*y-z*w); local[5]=1-s*(x*x+z*z); local[6]=s*(y*z+x*w);
-      local[8]=s*(x*z+y*w); local[9]=s*(y*z-x*w); local[10]=1-s*(x*x+y*y);
-      local[12]=translations[3*i]; local[13]=translations[3*i+1]; local[14]=translations[3*i+2];
-      if(parent<0)world.set(local);
-      else multiply(world,bones[parent].world,local);
-      multiply(out,world,bind);
-    }
-    return result;
-  };
+  return {...model,parts};
 }
 
 function gpu(canvas,gl,model) {
@@ -62,7 +38,7 @@ function gpu(canvas,gl,model) {
     layout(location=3) in vec3 color;
     layout(location=4) in vec4 joints;
     layout(location=5) in vec4 weights;
-    uniform mat4 bones[53];
+    uniform mat4 bones[62];
     uniform vec3 pivot,scale;
     uniform vec2 turn;
     out vec2 st;
@@ -99,20 +75,24 @@ function gpu(canvas,gl,model) {
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
   const loc=name=>gl.getUniformLocation(program,name);
   const turn=loc('turn'),scale=loc('scale'),pivot=loc('pivot'),tint=loc('tint'),bones=loc('bones[0]');
-  const pose=palette(model.rig);
-  function bind(target,data) {
+
+  function bind(target,data,dynamic=false) {
     const buffer=gl.createBuffer();
     release.push(()=>gl.deleteBuffer(buffer));
     gl.bindBuffer(target,buffer);
-    gl.bufferData(target,data,gl.STATIC_DRAW);
+    gl.bufferData(target,data,dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);
+    return buffer;
   }
-  function prepare({index,xyz,norm,uv,colors,joints,weights,image}) {
+  function prepare(part) {
+    const {index,xyz,norm,uv,colors,joints,weights,image}=part;
+    let position;
     const vao=gl.createVertexArray(), map=gl.createTexture();
     release.push(()=>gl.deleteVertexArray(vao),()=>gl.deleteTexture(map));
     gl.bindVertexArray(vao);
     [xyz,norm,uv,colors,joints,weights].forEach((data,i)=>{
       if(!data)return;
-      bind(gl.ARRAY_BUFFER,data);
+      const buffer=bind(gl.ARRAY_BUFFER,data,i===0);
+      if(!i)position=buffer;
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i,[3,3,2,3,4,4][i],i===4?gl.UNSIGNED_BYTE:gl.FLOAT,false,0,0);
     });
@@ -124,12 +104,12 @@ function gpu(canvas,gl,model) {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
-    return {vao,map,count:index.length};
+    return {vao,map,count:index.length,part,position};
   }
   try {
     const parts=model.parts.map(prepare);
     if(gl.getError()!==gl.NO_ERROR)throw Error('3D resources');
-    function draw(center,pixels,c,s,light,time) {
+    function draw(center,pixels,c,s,light,matrices,changed) {
       const {width,height}=canvas;
       gl.viewport(0,0,width,height);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -137,23 +117,27 @@ function gpu(canvas,gl,model) {
       gl.uniform2f(turn,c,s);
       gl.uniform3f(scale,2*pixels/width,2*pixels/height,-1/model.height);
       gl.uniform3fv(tint,light);
-      gl.uniformMatrix4fv(bones,false,pose(time));
-      for(const {vao,map,count} of parts) {
+      gl.uniformMatrix4fv(bones,false,matrices);
+      for(const {vao,map,count,part,position} of parts) {
+        if(changed.has(part)) {
+          gl.bindBuffer(gl.ARRAY_BUFFER,position);
+          gl.bufferSubData(gl.ARRAY_BUFFER,0,part.xyz);
+        }
         gl.bindVertexArray(vao);
         gl.vertexAttrib3f(3,1,1,1);
         gl.bindTexture(gl.TEXTURE_2D,map);
         gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0);
       }
     }
-    return {draw,dispose,animated:!!model.rig.duration};
+    return {draw,dispose,animated:!!model.rig.duration||model.rig.names.includes("pelvis")};
   } catch(error) {
     dispose();
     throw error;
   }
 }
 
-// The software path displays the bind pose. Keep rotation, framing and light
-// usable on devices without WebGL2 and avoid running an animation timer.
+// On devices without WebGL2 apply the same skin transforms on the CPU.
+// Use a smaller pixel and frame budget, especially with two avatars.
 function software(canvas,model) {
   const ctx=canvas.getContext('2d');
   function sample(image) {
@@ -168,7 +152,7 @@ function software(canvas,model) {
   }
   const parts=model.parts.map(p=>({...p,pixels:sample(p.image),points:new Float32Array(p.xyz.length*2)}));
   let target,depth;
-  function draw(center,scale,c,s,tint) {
+  function draw(center,scale,c,s,tint,matrices) {
     const {width:w,height:h}=canvas;
     if(target?.width!==w||target.height!==h) {
       target=ctx.createImageData(w,h);
@@ -177,10 +161,18 @@ function software(canvas,model) {
     const out=target.data;
     out.fill(0);depth.fill(-Infinity);
     let budget=24*w*h;
-    for(const {xyz,index,norm,uv,colors,pixels,points:f} of parts) {
+    for(const {xyz,index,norm,uv,colors,joints,weights,pixels,points:f} of parts) {
       const {width:W,height:H,data:src}=pixels,X=W-1,Y=H-1;
       for(let i=0;i<xyz.length;i+=3) {
-        const k=i*2,x=xyz[i]-center[0],y=xyz[i+1]-center[1],z=xyz[i+2]-center[2];
+        const k=i*2,base=i/3*4,X0=xyz[i],Y0=xyz[i+1],Z0=xyz[i+2];
+        let x=-center[0],y=-center[1],z=-center[2];
+        for(let j=base;j<base+4;j++) {
+          const w=weights[j],p=joints[j]*16;
+          if(!w)continue;
+          x+=w*(matrices[p]*X0+matrices[p+4]*Y0+matrices[p+8]*Z0+matrices[p+12]);
+          y+=w*(matrices[p+1]*X0+matrices[p+5]*Y0+matrices[p+9]*Z0+matrices[p+13]);
+          z+=w*(matrices[p+2]*X0+matrices[p+6]*Y0+matrices[p+10]*Z0+matrices[p+14]);
+        }
         f[k]=scale*(c*x+s*z)+w*.5;f[k+1]=h*.5-scale*y;f[k+2]=c*z-s*x;
         f[k+3]=uv?uv[2*i/3]*W-.5:0;f[k+4]=uv?uv[2*i/3+1]*H-.5:0;
         const nx=c*norm[i]+s*norm[i+2],ny=norm[i+1],nz=c*norm[i+2]-s*norm[i];
@@ -219,7 +211,7 @@ function software(canvas,model) {
     }
     ctx.putImageData(target,0,0);
   }
-  return {draw,animated:false,dispose(){parts.length=0;}};
+  return {draw,software:true,animated:!!model.rig.duration||model.rig.names.includes("pelvis"),dispose(){parts.length=0;}};
 }
 
 function surface() {
@@ -230,22 +222,28 @@ function surface() {
   return canvas;
 }
 
-export function viewer({preview=false,onFallback}={}) {
+export function viewer(options) {
+  return actor(options,decodeAvatar);
+}
+
+function actor({preview=false,onFallback}={},read) {
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
   let canvas=surface(), target, model, renderer, disposed=false, epoch=0;
-  let shown=true, paused=false, idle=true, time=0, last=0, handle=0, dirty=false;
+  let original,pose,physics,mode=0,look=0,gesture,emotes,tilt=0,goal=0;
+  let shown=true, paused=false, time=0, last=0, handle=0, dirty=false;
   let angle=0, frame=0, tint=lights[1], zoom=1;
   const interval=1000/(preview?20:30);
   const visible=()=>target && shown && !document.hidden && !disposed;
-  const playing=()=>renderer?.animated && idle && !paused && !reduced.matches;
-  function draw() {
+  const playing=()=>renderer?.animated && mode!==2 && !paused && !reduced.matches;
+  function draw(dt=0) {
     const width=target.clientWidth,height=target.clientHeight;
     if(!width||!height)return;
-    const ratio=min(devicePixelRatio||1,2,Math.sqrt((renderer.animated?2000000:970000)/(width*height)));
+    const ratio=min(devicePixelRatio||1,2,Math.sqrt((renderer.software?(model.sharedFit?180000:340000):model.sharedFit?1050000:2000000)/(width*height)));
     const w=max(1,Math.round(width*ratio)), h=max(1,Math.round(height*ratio));
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     const size=model.height;
-    const full=min(.92*h/size,.91*w/max(model.width,.32*size));
+    const fit=model.sharedFit||model;
+    const full=min(.92*h/fit.height,.91*w/max(fit.width,.32*fit.height));
     const near=min(.96*h*zoom/size,.94*w/(.187*size));
     const blend=min(1,max(0,(zoom-1)/2.4));
     const pixels=frame?near:full;
@@ -255,19 +253,23 @@ export function viewer({preview=false,onFallback}={}) {
       model.center[1]+(model.head[1]-model.center[1])*blend
     ];
     if(!frame)target.style.setProperty('--footprint',(.39*size*pixels/ratio).toFixed(1)+'px');
-    renderer.draw(center,pixels,cos(angle),sin(angle),tint,time);
+    tilt+=(goal-tilt)*(1-Math.exp(-6*dt));
+    const motion=reduced.matches?2:mode;
+    const matrices=pose(time,motion,tilt,gesture,emotes);
+    physics.apply(dt,time,motion,tilt,gesture,emotes,matrices);
+    renderer.draw(center,pixels,cos(angle),sin(angle),tint,matrices,physics.changed);
     target.classList.add('live');
   }
   function tick(now) {
     handle=0;
     if(!visible()||!renderer){last=0;return;}
     const run=playing();
-    if(dirty||!last||now-last>=interval-1) {
+    if(dirty||!last||now-last>=(renderer.software?(model.sharedFit?120:85):interval)-1) {
       const dt=last?min(.1,(now-last)/1000):0;
       if(run)time+=dt;
       last=now;
       dirty=false;
-      draw();
+      draw(run?dt:0);
     }
     if(run)handle=requestAnimationFrame(tick);
     else last=0;
@@ -308,23 +310,32 @@ export function viewer({preview=false,onFallback}={}) {
     target?.style.removeProperty('--footprint');
     canvas.remove();
     renderer?.dispose();
-    renderer=target=model=null;
+    renderer=target=model=original=physics=pose=null;
+  }
+  function fit(value) {
+    const next=wardrobe(original,value);
+    const nextPose=motionFor(next), nextPhysics=dynamicsFor(next);
+    renderer?.dispose();
+    renderer=null;
+    model=next;look=value;
+    pose=nextPose;physics=nextPhysics;
+    try {
+      const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,depth:true});
+      if(gl)renderer=gpu(canvas,gl,model);
+    } catch { /* Use software skinning if GPU allocation fails. */ }
+    if(!renderer)fallback();
+    update();
   }
   return {
     get animated(){return !!renderer?.animated;},
-    async select(fig,buffer) {
+    async select(fig,input,outfit=0) {
       if(disposed)return;
       const token=++epoch;
       reset();
-      if(buffer.byteLength>8*1024*1024)throw Error('GLB size');
-      const avatar=await decodeAvatar(buffer);
+      const avatar=await read(input);
       if(disposed||token!==epoch)return;
-      target=fig;model=avatar;shown=true;
-      try {
-        const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,depth:true});
-        if(gl)renderer=gpu(canvas,gl,avatar);
-      } catch { /* Fall back to the software path if shader compilation fails. */ }
-      if(!renderer)fallback();
+      target=fig;original=extendRig(avatar);shown=true;
+      fit(outfit);
       target.append(canvas);
       resize.observe(target);
       observer.observe(target);
@@ -332,11 +343,20 @@ export function viewer({preview=false,onFallback}={}) {
       update();
     },
     frame(value){frame=value;zoom=[1,1.94,preview?3.9:3.5][frame]||1;update();},
-    turn(radians){angle=radians;update();},
+    wear(value=0){if(original&&look!==value)fit(value);},
+    turn(radians){
+      if(playing())physics.turn(radians-angle);
+      angle=radians;update();
+    },
     light(value){tint=lights[value]||lights[1];update();},
-    pose(mode){idle=mode!=='still';update();},
+    pose(value,frames,expression) {
+      const next=Number.isInteger(value)?value:value==='still'?2:value==='walk'?1:0;
+      if(next!==mode||gesture!==frames)time=last=0;
+      mode=next;gesture=frames;emotes=expression;
+      update();
+    },
     suspend(value){paused=value;update();},
-    gaze(){},
+    gaze(x){goal=max(-1,min(1,x))*.105;update();},
     dispose() {
       if(disposed)return;
       disposed=true;
@@ -347,5 +367,57 @@ export function viewer({preview=false,onFallback}={}) {
       canvas.removeEventListener('webglcontextlost',lost);
       canvas.width=canvas.height=1;
     }
+  };
+}
+
+// Keep both floor positions and pixels per metre identical in full length.
+// The two closer frames fit each face independently.
+export function duoViewer(options) {
+  const slots=[0,1].map(()=>{
+    const el=document.createElement('div');
+    el.className='pm-actor';
+    return {el,view:actor(options,model=>model)};
+  });
+  let target,epoch=0,disposed=false;
+  function detach() {
+    target?.classList.remove('live','pm-duo');
+    for(const {el} of slots)el.remove();
+    target=null;
+  }
+  function dispose() {
+    if(disposed)return;
+    disposed=true;
+    epoch++;
+    for(const {view} of slots)view.dispose();
+    detach();
+  }
+  const both=method=>(...args)=>slots.forEach(({view})=>view[method](...args));
+  return {
+    get animated(){return slots.some(({view})=>view.animated);},
+    async select(fig,left,right,first=0,second=0) {
+      if(disposed)return;
+      const token=++epoch;
+      detach();
+      try {
+        const models=await Promise.all([decodeAvatar(left),decodeAvatar(right)]);
+        if(token!==epoch)return;
+        const sharedFit={
+          height:max(models[0].height,models[1].height),
+          width:max(models[0].width,models[1].width)
+        };
+        target=fig;
+        fig.classList.add('pm-duo');
+        fig.append(slots[0].el,slots[1].el);
+        await Promise.all(slots.map(({el,view},i)=>view.select(el,{...models[i],sharedFit},i?second:first)));
+        if(token===epoch)fig.classList.add('live');
+      } catch(error) {
+        if(token!==epoch)return;
+        dispose();
+        throw error;
+      }
+    },
+    wear(first,second){slots[0].view.wear(first);slots[1].view.wear(second);},
+    frame:both('frame'),turn:both('turn'),light:both('light'),
+    pose:both('pose'),suspend:both('suspend'),gaze:both('gaze'),dispose
   };
 }

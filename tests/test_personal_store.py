@@ -20,7 +20,7 @@ class PersonalStoreTests(unittest.TestCase):
             globalThis.crypto ??= webcrypto;
             const source=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
             const code=fs.readFileSync('static/personal-store.js','utf8')
-              .replace('./personal-format.js',source(fs.readFileSync('static/personal-format.js')));
+              .replace('./personal-format.js?v=2',source(fs.readFileSync('static/personal-format.js')));
             const {addAvatars,readAvatar,listAvatars,setActive,removeAvatar}=await import(source(code));
 
             // Minimal serial IndexedDB double. Requests complete in order;
@@ -56,8 +56,60 @@ class PersonalStoreTests(unittest.TestCase):
             assert.deepEqual(await listAvatars('2'),{items:[],active:null});
             assert.equal(await readAvatar('2',id),null);
             await assert.rejects(setActive('2',pin),{code:'missing'});
+            for(const partner of [undefined,null,'']) {
+              await setActive('1',{...pin,partner});
+              assert.deepEqual((await listAvatars('1')).active,pin);
+            }
+            const two={name:'Second',buffer:avatar('Second')};
+            const [partner]=await addAvatars('2',[two]);
+            const duo={...pin,partner};
+            for(const bad of [id,'bad',false]) {
+              await assert.rejects(setActive('1',{...pin,partner:bad}),{code:'invalid'});
+            }
+            await assert.rejects(setActive('1',duo),{code:'missing'});
+            await assert.rejects(setActive('2',duo),{code:'missing'});
+            assert.deepEqual((await listAvatars('1')).active,pin);
+            await addAvatars('1',[two]);
             await addAvatars('2',[one]);
+            const gesture=Array.from({length:96},(_,i)=>i%2?-100:100);
+            const emotes=Array.from({length:144},(_,i)=>i%2?0:100);
+            const clip={...pin,motion:5,look:3,gesture};
+            await setActive('1',clip);
+            assert.deepEqual((await listAvatars('1')).active,clip);
+            const pairedClip={...clip,partner,partnerLook:0,emotes};
+            const pending=setActive('1',pairedClip);
+            const expected=structuredClone(pairedClip);
+            gesture[0]=0;emotes[0]=0;
+            await pending;
+            assert.deepEqual((await listAvatars('1')).active,expected);
+            for(const bad of [
+              {...pin,partnerLook:0},{...duo,partnerLook:4},{...duo,partnerLook:1.5},
+              {...pin,look:-1},{...pin,look:'2'},{...pin,look:null},
+              ...[-1,8,'1',.5,5].map(motion=>({...pin,motion})),
+              ...[new Int8Array(96),Array(96),gesture.slice(1),[...gesture,0],
+                  ...[-101,101,.5,'5'].map(n=>Array(96).fill(n))].map(gesture=>({...clip,gesture})),
+              ...[null,Array(144),emotes.slice(1),[...emotes,0],Array(144).fill(-1),
+                  Array(144).fill(101)].map(emotes=>({...clip,emotes}))
+            ])await assert.rejects(setActive('1',bad),{code:'invalid'});
+            assert.deepEqual((await listAvatars('1')).active,expected);
+            for(const motion of [0,1,2,3,4,6,7]) {
+              const styled={...duo,motion,look:motion%4,partnerLook:3-motion%4};
+              await setActive('1',{...styled,gesture,emotes});
+              assert.deepEqual((await listAvatars('1')).active,styled);
+            }
+            await setActive('1',duo);
+            await setActive('2',duo);
+            assert.deepEqual((await listAvatars('1')).active,duo);
+            await removeAvatar('1',partner);
+            assert.equal((await listAvatars('1')).active,null);
+            await assert.rejects(setActive('1',duo),{code:'missing'});
+            assert.deepEqual((await listAvatars('2')).active,duo);
+            await addAvatars('1',[two]);
+            await setActive('1',duo);
             await removeAvatar('1',id);
+            assert.equal((await listAvatars('1')).active,null);
+            await setActive('1',{...pin,id:partner});
+            await removeAvatar('1',partner);
             assert.deepEqual(await listAvatars('1'),{items:[],active:null});
             assert.equal(await readAvatar('1',id),null);
             await assert.rejects(setActive('1',pin),{code:'missing'});

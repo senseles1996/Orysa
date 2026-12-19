@@ -31,7 +31,7 @@ class PersonalImportTests(unittest.TestCase):
             import {Blob} from 'node:buffer';
             const bundles=JSON.parse(fs.readFileSync(0,'utf8'));
             const code=fs.readFileSync('static/personal-import.js','utf8')
-              .replace("import { inspectAvatar } from './personal-format.js';",
+              .replace("import { inspectAvatar } from './personal-format.js?v=2';",
                        "const inspectAvatar=b=>({name:String(new Uint8Array(b)[0])});");
             const {readAvatars}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
             const file=(bytes,name='pack.zip')=>Object.assign(new Blob([bytes]),{name});
