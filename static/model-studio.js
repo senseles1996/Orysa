@@ -1296,10 +1296,23 @@
     wardrobeItems=profile?JSON.parse(profile.dataset.collection||'{}').items||[]:
       JSON.parse(standalone.dataset.wardrobe||'[]');
     profile?.addEventListener('wardrobe-purchase',e=>{wardrobeItems=e.detail;});
+    // A direct runway link can finish fitting before the cover mounts.
+    // Keep only committed local changes during the initial shelf read.
+    let committed;
+    const rememberOutfit=event=>{committed=event.detail;};
+    profile?.addEventListener('personal-saved',rememberOutfit);
     // Local storage may be blocked or slow. The public profile must still work.
     Promise.race([
       localStore().then(store=>store.listAvatars(key)),
       new Promise(resolve=>setTimeout(()=>resolve(null),5000))
-    ]).then(data=>{collection=data;},()=>{}).then(start);
+    ]).catch(()=>null).then(data=>{
+      profile?.removeEventListener('personal-saved',rememberOutfit);
+      collection=data;
+      if(committed && data?.active?.id===committed.id &&
+         (data.active.partner||'')===(committed.partner||'')) {
+        collection={...data,active:{...committed}};
+      }
+      start();
+    });
   } else start();
 })();

@@ -3,7 +3,13 @@
 (() => {
   const root = document.querySelector('#world-room[data-collection]');
   if (!root) return;
-  const {items, looks, models, handle, colors, prices, lookNames, canPurchase, balance, outfit:initial} = JSON.parse(root.dataset.collection);
+  const inventory=JSON.parse(root.dataset.collection);
+  const {items, looks, models, handle, colors, prices, lookNames, canPurchase, balance, outfit:initial} = inventory;
+  // A late profile mount must see confirmed ownership and the last public
+  // outfit, never the current fitting or a device-only actor.
+  function publishInventory() {
+    root.dataset.collection=JSON.stringify({...inventory,balance:wallet,outfit:saved});
+  }
   const uk = document.documentElement.lang === 'uk';
   const t = (ua,en) => uk ? ua : en;
   const title = t('Гардероб','Wardrobe');
@@ -709,6 +715,7 @@
       payment=null;
       wallet=result.balance;
       for(const row of need)row[3]=true;
+      publishInventory();
       root.dispatchEvent(new CustomEvent('wardrobe-purchase',{detail:items}));
       for(const b of rack.children)if(keys.includes(b.dataset.piece)) {
         const caption=b.querySelector('.wc-caption');
@@ -743,6 +750,7 @@
         const data=await postJson('/avatar/save',{avatar:draft,previous:saved});
         if(!data.ok||!data.avatar)throw Error();
         saved=data.avatar;draft=outfit={...saved};
+        publishInventory();
         root.querySelector('.world-room').dataset.scene=saved.scene;
         notice(slot==='scene'?t('Сцену збережено','Scene saved'):t('Комплект збережено','Outfit saved'));
       }

@@ -53,3 +53,64 @@ class FittingTests(unittest.TestCase):
             assert.deepEqual(cleanFit({top:'hoodie',top_color:'url(example)'}),{});
             assert.deepEqual(cleanFit({shoes:'sandals',shoe_color:'#22252a'},null),{});
         """], input=json.dumps(data), text=True, check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_runway_return_and_delayed_profile_mount(self):
+        subprocess.run(["node", "--input-type=module", "-e", r"""
+            import assert from 'node:assert/strict';
+            import fs from 'node:fs';
+            import vm from 'node:vm';
+            const read=name=>fs.readFileSync('static/'+name+'.js','utf8');
+            const memory=new Map();
+            globalThis.sessionStorage={setItem:(k,v)=>memory.set(k,v),
+                getItem:k=>memory.get(k),removeItem:k=>memory.delete(k)};
+            const nav=await import('data:text/javascript;base64,'+
+                Buffer.from(read('personal-session')).toString('base64'));
+            const pair={id:'a',partner:'b',look:1,partnerLook:2};
+            const room={frame:1,light:2,angle:-45};
+            const trip={back:'#world-room',room,hash:'#piece=hoodie&runway=2',
+                        rotation:1,walk:true};
+            nav.remember('7',pair,1,trip);
+            assert.deepEqual(nav.resume('8',pair,true),{});
+            assert.deepEqual(nav.resume('7',{id:'b',partner:'a'},true),{actor:0,...trip});
+            assert.deepEqual(nav.resume('7',pair,true),{actor:1});
+            assert.deepEqual(nav.resume('7',{id:'a',partner:'c'},true),{});
+
+            const closet=read('world-closet');
+            const publish=closet.slice(closet.indexOf('  const inventory='),
+                                       closet.indexOf('  const uk ='));
+            const studio=read('model-studio');
+            const boot=studio.slice(studio.lastIndexOf('  const profile=document.getElementById'),
+                                    studio.lastIndexOf('})();'));
+            for(const partner of ['b','c']) {
+                const root=new EventTarget();
+                root.dataset={scan:'7',collection:JSON.stringify({
+                    items:[['top','hoodie','',false]],balance:80,outfit:{top:'old'},looks:[1]
+                })};
+                vm.runInNewContext(publish+`
+                    let wallet=30,saved={top:'old'},draft={top:'preview'};
+                    items[0][3]=true;publishInventory();
+                `,{root});
+                const inventory=JSON.parse(root.dataset.collection);
+                assert.equal(inventory.balance,30);
+                assert.equal(inventory.outfit.top,'old');
+                assert.deepEqual(inventory.looks,[1]);
+                let finish;
+                const delayed=new Promise(resolve=>{finish=resolve});
+                const ready=new Promise(resolve=>vm.runInNewContext(
+                    'let collection,wardrobeItems;const mount=()=>done({collection,wardrobeItems});(function(){'+boot+'})();',{
+                    document:{getElementById:id=>id==='world-room'?root:null},
+                    localStore:async()=>({listAvatars:()=>delayed}),setTimeout:()=>{},
+                    done:resolve
+                }));
+                const event=new Event('personal-saved');
+                event.detail={...pair,partnerLook:3};
+                root.dispatchEvent(event);
+                finish({active:{...pair,partner}});
+                const {collection,wardrobeItems}=await ready;
+                assert.equal(wardrobeItems[0][3],true);
+                assert.equal(collection.active.partner,partner);
+                assert.equal(collection.active.look,1);
+                assert.equal(collection.active.partnerLook,partner==='b'?3:2);
+            }
+        """], check=True)
