@@ -294,29 +294,50 @@ export async function scan(file,num,versioned,signal,progress) {
 
 // One optional, cropped UV patch per signed-in owner, tied to the saved
 // revision. Only the current browser can restore it. No original frames.
-async function access(owner,write,record) {
+async function access(owner,change) {
   if(!owner)return;
   const db=await new Promise((ok,fail)=>{
-    const req=indexedDB.open('orysa-portraits',1);
-    req.onupgradeneeded=()=>req.result.createObjectStore('faces');
+    const req=indexedDB.open('orysa-portraits',2);
+    let blocked=false;
+    req.onupgradeneeded=e=>{
+      if(!e.oldVersion)req.result.createObjectStore('faces');
+      // Keep only revision numbers after a deletion. A delayed tab must
+      // never be able to put the erased image back on the device.
+      req.result.createObjectStore('revisions');
+    };
+    req.onblocked=()=>{blocked=true;fail(Error('storage blocked'));};
     req.onerror=()=>fail(req.error);
-    req.onsuccess=()=>ok(req.result);
+    req.onsuccess=()=>{if(blocked)req.result.close();else ok(req.result);};
   });
   try {
     return await new Promise((ok,fail)=>{
-      const tx=db.transaction('faces',write?'readwrite':'readonly');
-      const table=tx.objectStore('faces');
-      const req=!write?table.get(owner):record?table.put(record,owner):table.delete(owner);
-      tx.oncomplete=()=>ok(req.result);tx.onabort=()=>fail(tx.error);
+      const tx=change?db.transaction(['faces','revisions'],'readwrite'):db.transaction('faces');
+      const faces=tx.objectStore('faces');
+      const current=faces.get(owner);
+      tx.onabort=()=>fail(tx.error);
+      tx.oncomplete=()=>ok(change?undefined:current.result);
+      if(!change)return;
+      const revisions=tx.objectStore('revisions');
+      // Requests in a transaction complete in order. Read the v1 row too,
+      // since it may predate the separate revision store.
+      const last=revisions.get(owner);
+      last.onsuccess=()=>{
+        const {revision,patch,preserve}=change, row=current.result;
+        if(revision<=Math.max(last.result??0,row?.revision??0))return;
+        const next=preserve&&row?.revision===revision-1?row.patch:patch;
+        if(next)faces.put({revision,patch:next},owner);
+        else faces.delete(owner);
+        revisions.put(revision,owner);
+      };
     });
   } finally {db.close();}
 }
 export async function loadFace(owner,revision) {
-  const row=await access(owner,false);
+  const row=await access(owner);
   return row?.revision===revision?row.patch:null;
 }
-export function saveFace(owner,revision,patch) {
-  return access(owner,true,patch?{revision,patch}:null);
+export function saveFace(owner,revision,patch,{preserve=false}={}) {
+  return access(owner,{revision,patch,preserve});
 }
 export async function openPatch(patch) {
   return patch?{...patch,image:await createImageBitmap(patch.blob)}:null;

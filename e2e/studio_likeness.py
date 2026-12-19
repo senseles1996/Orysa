@@ -53,10 +53,12 @@ def check(port):
         def scan(file):
             page.locator('.pm-scan').click()
             modal=page.locator('dialog.pm-scanner')
+            if modal.locator('.pm-replace').count():
+                modal.locator('.pm-replace').click()
+            expect(modal.locator('.scan-remember')).not_to_be_checked()
             expect(modal.locator('.pm-pick')).to_be_disabled()
             modal.locator('.scan-own').check()
-            if not modal.locator('.scan-remember').is_checked():
-                modal.locator('.scan-remember').check()
+            modal.locator('.scan-remember').check()
             shot('scan-dialog')
             modal.locator('.scan-file').set_input_files(file if isinstance(file,dict) else str(root/'static'/file))
             page.wait_for_function("""()=>!document.querySelector('.pm-scanner[open]')||
@@ -68,6 +70,7 @@ def check(port):
             shot('scan-'+('photo' if file['mimeType'].startswith('image') else 'video'))
         page.goto(url+'/me?tab=studio&look=3')
         ready()
+        check_storage(page)
         assert not page.locator('.loft-actions a[href="/avatar"]').count()
         page.locator('.pm-tabs [data-tab=motion]').click()
         page.locator('[data-key=motion][data-value="6"]').click()
@@ -172,23 +175,104 @@ def check(port):
         guest.goto(url+'/profile/atelier')
         expect(guest.locator('.pm-figure.live canvas')).to_be_visible(timeout=35000)
         assert not guest.locator('[data-scan],.pm-scan,[data-studio],.pm-audience').count()
+        # Bring a guest outfit back to an account with both features and emotes.
+        guest.goto(url+'/model?look=7')
+        guest.locator('.pm-tabs [data-tab=style]').click()
+        guest.locator('[data-key=tone][data-value="3"]').click()
+        guest.locator('.pm-save').click()
+        guest.wait_for_url(url+'/login#model')
+        guest.context.add_cookies([{"name":k,"value":v,"url":url} for k,v in owner.cookies.items()])
+        guest.goto(url+'/model#draft')
+        expect(guest.locator('[data-key=model][data-value="7"]')).to_have_attribute('aria-pressed','true')
+        guest.locator('.pm-tabs [data-tab=style]').click()
+        expect(guest.locator('[data-key=tone][data-value="3"]')).to_have_attribute('aria-pressed','true')
+        assert guest.evaluate("sessionStorage.getItem('orysa:pending-portrait')") is None
         guest.close()
         expect(mine).to_have_attribute('aria-pressed','true')
+        page.locator('.pm-scan').click()
+        keep=page.locator('.scan-keep')
+        expect(keep).to_be_checked()
+        keep.uncheck()
+        page.locator('.pm-done').click()
+        page.locator('.pm-scan').click()
+        expect(keep).not_to_be_checked()
+        page.locator('.pm-replace').click()
+        expect(page.locator('.scan-remember')).not_to_be_checked()
+        page.locator('.scan-remember').check()
+        page.locator('.scan-close button').click()
+        page.locator('.pm-scan').click()
+        expect(keep).not_to_be_checked()
+        page.locator('.pm-done').click()
+        # Removing only the local image must leave the public animation intact.
+        with page.expect_response('**/model/save') as saved_profile:
+            page.locator('.pm-save').click()
+        assert saved_profile.value.ok
+        page.wait_for_url(url+'/profile/atelier')
+        expect(page.locator('#world-room')).to_have_attribute('data-revision','2')
+        assert json.loads(page.locator('#world-room').get_attribute('data-portrait'))==cfg
+        page.locator('#pm-studio-tab').click()
+        ready()
+        expect(page.locator('.pm-audience')).to_be_hidden()
+        expect(page.locator('#portrait-editor')).to_have_attribute('data-local-face','false')
         page.locator('.pm-scan').click()
         page.locator('.pm-forget').click()
         expect(page.locator('#portrait-editor')).to_have_attribute('data-local-face','false')
         expect(page.locator('.pm-audience')).to_be_hidden()
-        page.locator('.pm-save').click()
+        with page.expect_response('**/model/save') as saved_profile:
+            page.locator('.pm-save').click()
+        assert saved_profile.value.ok
         page.wait_for_url(url+'/profile/atelier')
+        expect(page.locator('#world-room')).to_have_attribute('data-revision','3')
         assert not json.loads(page.locator('#world-room').get_attribute('data-portrait')).get('features')
-        assert page.evaluate("""()=>new Promise(resolve=>{
-           const req=indexedDB.open('orysa-portraits',1);
-           req.onsuccess=()=>{const count=req.result.transaction('faces').objectStore('faces').count();
-            count.onsuccess=()=>resolve(count.result);};
+        assert page.evaluate("""()=>new Promise((resolve,reject)=>{
+           const req=indexedDB.open('orysa-portraits');
+           req.onerror=()=>reject(req.error);
+           req.onsuccess=()=>{
+             const count=req.result.transaction('faces').objectStore('faces').count();
+             count.onsuccess=()=>{req.result.close();resolve(count.result);};
+           };
         })""")==0
         assert not errors,errors
         browser.close()
         print('Consent, local texture, photo/video, 60-joint GLB, profile privacy and erasure OK')
+
+
+def check_storage(page):
+    """Synthetic legacy record in this isolated browser context, before its first scan."""
+    result=page.evaluate("""async()=>{
+        const owner='migration-test';
+        const old={blob:new Blob(['old'])}, fresh={blob:new Blob(['new'])};
+        const db=await new Promise((resolve,reject)=>{
+            const req=indexedDB.open('orysa-portraits',1);
+            req.onupgradeneeded=()=>req.result.createObjectStore('faces');
+            req.onsuccess=()=>resolve(req.result);
+            req.onerror=()=>reject(req.error);
+        });
+        await new Promise((resolve,reject)=>{
+            const tx=db.transaction('faces','readwrite');
+            tx.objectStore('faces').put({revision:3,patch:old},owner);
+            tx.oncomplete=resolve;
+            tx.onabort=()=>reject(tx.error);
+        });
+        db.close();
+        const {loadFace,saveFace}=await import(versioned('/static/portrait-scan.js'));
+        const read=async n=>(await loadFace(owner,n))?.blob.text()??null;
+        const migrated=await read(3);
+        await saveFace(owner,4,null,{preserve:true});
+        const carried=await read(4);
+        await saveFace(owner,6,fresh);
+        await saveFace(owner,5,null);
+        const newer=await read(6);
+        const other=await loadFace('different-owner',6);
+        await saveFace(owner,8,null);
+        await saveFace(owner,7,old);
+        const late=await read(7);
+        await saveFace(owner,9,fresh);
+        await saveFace(owner,11,null,{preserve:true});
+        return [migrated,carried,newer,other,late,await read(11)];
+    }""")
+    assert result==['old','old','new',None,None,None],result
+
 
 if __name__=='__main__':
     with TemporaryDirectory() as tmp:

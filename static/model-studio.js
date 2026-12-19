@@ -138,7 +138,7 @@
   if (!saved) return;
   const ownerKey=(editor||profile).dataset.scan;
   let exporting=false,capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
-  let fitting=null,disposed=false,guestView=false;
+  let fitting=null,disposed=false,guestView=false,restoreFailed=false;
   // Keep the saved original available for Reset, but retire superseded
   // scans and temporary outfit bitmaps as soon as the editor drops them.
   function setFace(source,fitted=source) {
@@ -156,7 +156,7 @@
       if(disposed){restored?.image.close();return;}
       initialPatch=patch=restored;
       remember=!!record;
-    } catch { /* Storage is optional in a private browsing session. */ }
+    } catch { restoreFailed=true; }
   })():null;
   let draft={...saved}, viewer, epoch=0, busy=false, loaded=false, paused=false, tab='cast';
   const auth=!!document.querySelector('meta[name="csrf-token"]');
@@ -563,12 +563,15 @@
     capture.abort();capture=null;
     if(tab==='motion')build();else syncButtons();
   }
+  function cancelScan() {
+    stopCapture();
+    document.querySelector('dialog.pm-scanner[open]')?.close();
+  }
   editor.addEventListener('studiohidden',()=>{
     viewer?.suspend(true);
-    document.querySelector('dialog.pm-scanner[open]')?.close();
-    stopCapture();
+    cancelScan();
   });
-  window.addEventListener('pagehide',stopCapture);
+  window.addEventListener('pagehide',cancelScan);
 
   function openScanner() {
     if(busy||!loaded||capture||!ownerKey)return;
@@ -577,28 +580,63 @@
     modal.setAttribute('aria-labelledby','scan-heading');
     modal.innerHTML=`<div class="scan-close"><img src="/static/orbit.svg" alt=""><button type="button" aria-label="${t('Закрити','Close')}">${icon('M5 5L19 19M5 19L19 5')}</button></div>
       <h2 id="scan-heading">${t('Моє обличчя','My face')}</h2>
+      ${draft.features?`<div class="scan-current">
+        ${patch?`<label><input type="checkbox" class="scan-keep" aria-describedby="scan-storage" ${remember?'checked':''}>
+          <span>${t('Зберігати це обличчя в цьому браузері','Keep this face in this browser')}</span></label>
+          <p class="scan-policy" role="status" id="scan-storage"></p>`:
+          `<p class="scan-policy">${restoreFailed?
+            t('Не вдалося відкрити локальне фото. Зміна образу збереже ваш вибір.','Could not open your local photo. Changing your look will keep your preference.'):
+            t('У цьому браузері є лише риси обличчя й рухи.','Only facial proportions and motion are available in this browser.')}</p>`}
+        <button type="button" class="pm-done">${t('Готово','Done')}</button>
+        <button type="button" class="pm-replace">${t('Нове фото або відео','New photo or video')}</button>
+        <button type="button" class="pm-forget">${t('Прибрати сканування','Remove scan')}</button>
+      </div>`:''}
+      <div class="scan-new" ${draft.features?'hidden':''}>
       <p>${t('Дивіться прямо. Обличчя має бути добре освітлене й повністю в кадрі. Для міміки виберіть відео від 1,2 с. Використаємо перші 3 секунди.',
          'Look straight ahead in good light. Keep your whole face in the frame. Choose a video of at least 1.2 seconds to animate your expression. We use the first 3 seconds.')}</p>
-      <div class="scan-policy">${t('Файл і точки обличчя не надсилаються. Після збереження профілю інші побачать пропорції та рухи. Текстура обличчя доступна лише тут і в завантаженій моделі GLB.',
-        'Your file and face landmarks stay here. Saving shares proportions and motion with profile viewers. The face texture appears only on this device and in your GLB export.')}</div>
+      <div class="scan-policy">${t('Файл і точки обличчя не надсилаються. Після збереження профілю інші побачать пропорції та рухи. Фото буде у файлі, якщо вибрати «GLB з фото».',
+        'Your file and face landmarks stay here. Saving shares proportions and motion with profile viewers. Only “GLB with photo” includes the photo in the file.')}</div>
       <label><input type="checkbox" class="scan-own"><span>${t('Це моє обличчя. Мені є 18 років. Погоджуюся на локальну обробку.','This is my face. I am 18 or older and agree to on-device processing.')}</span></label>
-      <label><input type="checkbox" class="scan-remember" ${remember?'checked':''}><span>${t('Зберегти текстуру в цьому браузері після збереження профілю','Keep the texture in this browser when I save the profile')}</span></label>
+      <label><input type="checkbox" class="scan-remember"><span>${t('Зберегти текстуру в цьому браузері після збереження профілю','Keep the texture in this browser when I save the profile')}</span></label>
       <input hidden class="scan-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/avif,video/*">
       <output role="status"></output>
       <button type="button" disabled class="pm-pick">${t('Вибрати фото або відео','Choose photo or video')}</button>
-      ${draft.features?`<button type="button" class="pm-forget">${t('Прибрати сканування','Remove scan')}</button>`:''}`;
+      </div>`;
     document.body.append(modal);
     const pick=modal.querySelector('.pm-pick'), own=modal.querySelector('.scan-own');
     const file=modal.querySelector('.scan-file'), output=modal.querySelector('output');
     const local=modal.querySelector('.scan-remember'), forget=modal.querySelector('.pm-forget');
-    const close=()=>modal.close();
+    const close=()=>{stopCapture();modal.close();};
+    const current=modal.querySelector('.scan-current');
+    if(current) {
+      const keep=current.querySelector('.scan-keep');
+      if(keep) {
+        const describe=()=>{
+          current.querySelector('#scan-storage').textContent=remember?
+            t('Після збереження профілю фото буде видно вам у цьому браузері. Інші бачитимуть риси й рухи.',
+              'After you save your profile, only you will see this photo in this browser. Others will see facial proportions and motion.'):
+            t('Після збереження профілю браузер видалить локальне фото. Риси й рухи залишаться.',
+              'Saving your profile will remove the local photo. Facial proportions and motion will stay.');
+        };
+        keep.onchange=()=>{remember=keep.checked;describe();};
+        describe();
+      }
+      current.querySelector('.pm-done').onclick=close;
+      current.querySelector('.pm-replace').onclick=()=>{
+        current.hidden=true;
+        modal.querySelector('.scan-new').hidden=false;
+        modal.querySelector('h2').textContent=t('Нове фото або відео','New photo or video');
+        own.focus();
+      };
+    }
     modal.querySelector('button').onclick=close;
     modal.onclose=()=>{
       stopCapture();
-      animate();
+      if(!editor.hidden&&!disposed)animate();
       modal.remove();
       syncButtons();
     };
+    modal.oncancel=stopCapture;
     modal.onclick=e=>{
       if(e.target!==modal)return;
       const bounds=modal.getBoundingClientRect();
@@ -619,7 +657,7 @@
     pick.onclick=()=>capture?close():file.click();
     file.onchange=async()=>{
       const source=file.files[0];
-      if(!source||capture||!own.checked)return;
+      if(!source||capture||!own.checked||!modal.open||modal.querySelector('.scan-new').hidden)return;
       file.value='';
       const job=capture=new AbortController();
       own.disabled=local.disabled=true;
@@ -767,15 +805,17 @@
     try {
       const response=await postJson('/model/save',{settings:config,revision:Number(editor.dataset.revision)});
       if(!response.ok) throw Error();
-      if(ownerKey&&(saved.features||draft.features||patch)){
+      if(ownerKey&&(saved.features||config.features)){
         try{
           const api=await import(versioned('/static/portrait-scan.js'));
           const local=active&&remember&&patch;
           const data=local?{num:patch.num,x:patch.x,y:patch.y,w:patch.w,h:patch.h,blob:patch.blob}:null;
-          await api.saveFace(ownerKey,Number(editor.dataset.revision)+1,data);
+          // A failed restore is not consent to erase the previous scan.
+          const preserve=!!config.features&&!patch&&restoreFailed;
+          await api.saveFace(ownerKey,Number(editor.dataset.revision)+1,data,{preserve});
         } catch {
-          window.alert(t('Профіль збережено. Браузер не надав доступу до локальної текстури.',
-                         'Profile saved. The browser blocked local texture storage.'));
+          window.alert(t('Профіль збережено. Не вдалося оновити локальне фото. Щоб видалити його, очистьте дані сайту в цьому браузері.',
+                         'Profile saved. Could not update the local photo. To remove it, clear site data in this browser.'));
         }
       }
       if(editor.getAttribute('role')==='tabpanel'){
@@ -787,25 +827,44 @@
       busy=false;editor.querySelector('.pm-panel').inert=false;syncButtons();
     }
   }
+  // Sign-in can return to an account that already has its own scan. Carry
+  // only editable guest controls. Never read face data or consent from storage.
   const stash='orysa:pending-portrait';
+  const ranges={model:[1,12],light:[0,2],motion:[0,7],scene:[0,2],frame:[0,2],
+    angle:[-180,180],body:[-10,10],jaw:[-10,10],face:[-10,10],tone:[0,6],hair:[0,4]};
+  function guestLook(value) {
+    const look={};
+    for(const [key,[low,high]] of Object.entries(ranges)) {
+      const n=value?.[key];
+      if(!Number.isInteger(n)||n<low||n>high)return null;
+      look[key]=n;
+    }
+    if(look.motion===5) {
+      const clip=value.gesture;
+      if(!Array.isArray(clip)||clip.length!==96||
+         !clip.every(v=>Number.isInteger(v)&&Math.abs(v)<=100))return null;
+      look.gesture=clip;
+    }
+    return look;
+  }
+  if(location.hash==='#draft') {
+    try {
+      const raw=sessionStorage.getItem(stash);
+      if(raw) {
+        sessionStorage.removeItem(stash);
+        const pending=guestLook(JSON.parse(raw));
+        if(pending) {
+          if(pending.gesture)delete draft.emotes;
+          Object.assign(draft,pending);
+        }
+      }
+    } catch { /* Invalid or unavailable storage leaves the saved profile intact. */ }
+  }
   if(auth) {
     editor.querySelector('.pm-save').onclick=()=>save(true);
     editor.querySelector('.pm-remove')?.addEventListener('click',()=>save(false));
-    try {
-      const raw=sessionStorage.getItem(stash);
-      if(raw && location.hash==='#draft'){
-        const pending=JSON.parse(raw);
-        const keys=Object.keys(saved).filter(k=>k!=='gesture');
-        if(keys.every(k=>Number.isInteger(pending[k]))&&pending.model>0&&pending.model<=12) {
-          for (const k of keys) draft[k]=pending[k];
-          if(pending.motion===5 && Array.isArray(pending.gesture) && pending.gesture.length===96 &&
-             pending.gesture.every(v=>Number.isInteger(v)&&Math.abs(v)<=100))draft.gesture=pending.gesture;
-        }
-        sessionStorage.removeItem(stash);
-      }
-    } catch {}
   } else editor.querySelector('.pm-save').onclick=()=>{
-    try { sessionStorage.setItem(stash,JSON.stringify({...draft,gesture:draft.motion===5?draft.gesture:undefined})); } catch {}
+    try { sessionStorage.setItem(stash,JSON.stringify(guestLook(draft))); } catch {}
   };
   build();compose();load();
   }

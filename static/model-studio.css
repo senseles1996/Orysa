@@ -222,7 +222,9 @@ body.pm-own .loft-menu button[data-edit-profile] svg {width:20px;color:var(--lof
 .pm-scanner button {min-height:44px;cursor:pointer;background:none;color:inherit;border:0}
 .pm-scanner .scan-close button {display:grid;place-items:center;border-radius:50%;width:44px;background:#fff1}
 .pm-scanner svg {width:21px;height:21px}
-.pm-scanner .pm-pick {width:100%;margin-top:12px;border-radius:26px;background:linear-gradient(110deg,#fff2e7,#e8d1ff);color:#211424;font-weight:600;font-size:.97rem;min-height:48px}
+.pm-scanner .scan-new[hidden],.pm-scanner .scan-current[hidden] {display:none}
+.pm-scanner .pm-replace {width:100%;border-radius:26px;margin-top:10px;border:1px solid #ffffff45}
+.pm-scanner :is(.pm-pick,.pm-done) {width:100%;margin-top:12px;border-radius:26px;background:linear-gradient(110deg,#fff2e7,#e8d1ff);color:#211424;font-weight:600;font-size:.97rem;min-height:48px}
 .pm-scanner button:disabled {opacity:.43;cursor:default}
 .pm-scanner .pm-forget {width:100%;margin-top:5px;color:#f4caca}
 .pm-clouds,.pm-haze,.pm-sheen {position:absolute;pointer-events:none}
