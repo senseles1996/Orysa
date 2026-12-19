@@ -496,6 +496,7 @@ LABELS_EN: dict[str, str] = {
     "Груповий дзвінок каналу": "Channel group call",
     "Голос": "Voice",
     "Відео": "Video",
+    "Відеодзвінок": "Video call",
     "Аватар": "Avatar",
     "Вимкнути мікрофон": "Mute microphone",
     "Вийти": "Leave",
