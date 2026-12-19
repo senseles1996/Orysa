@@ -84,7 +84,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   const localJacket = jacketSource && jacketSource !== 'triposr' ? studioMesh(jacketSource) : null;
   let cfg = { body: 'male', hair_style: 'short', top: 'tshirt',
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
-              pose: 'idle', scene: 'studio', ...opts };
+              pose: 'idle', scene: 'studio', build: 1, ...opts };
   const posterMode = !!opts.poster;
   const renderer = makeRenderer(canvas);
   const reduced = renderer.cpu || posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -648,6 +648,69 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     group.add(accessoryGroup);
   }
 
+  // Body and clothing share the same rest-space fit transform.  The
+  // head/neck, forearms, hands and lower legs remain at their original size.
+  // Keep immutable rest positions so repeated slider changes never accumulate.
+  const buildRest = new Map();
+  function resetBuild() {
+    for (const [geometry, rest] of buildRest) {
+      for (const [attribute, values] of rest) {
+        attribute.array.set(values);
+        attribute.needsUpdate = true;
+      }
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      // Three caches morph target data in GPU textures. Disposing the
+      // geometry buffers makes it upload the restored targets next frame.
+      geometry.dispose();
+    }
+    buildRest.clear();
+  }
+  function fitBuild() {
+    const build = THREE.MathUtils.clamp(Number.isFinite(cfg.build) ? cfg.build : 1, .9, 1.1);
+    if (build === 1) return;
+    const point = (x, y, z) => {
+      const vertical = THREE.MathUtils.smoothstep(y, .45, .83) *
+        (1 - THREE.MathUtils.smoothstep(y, 1.34, 1.48));
+      const torso = 1 - THREE.MathUtils.smoothstep(Math.abs(x), .23, .34);
+      const weight = vertical * torso * (build - 1);
+      return weight ? [x * (1 + weight), y, .035 + (z - .035) * (1 + weight)] : [x, y, z];
+    };
+    for (const slot of ['body', 'top', 'inner', 'bottoms']) {
+      current[slot]?.traverse(mesh => {
+        if (!mesh.isSkinnedMesh || (slot === 'body' && mesh.name !== 'Body')) return;
+        const geometry = mesh.geometry, position = geometry.attributes.position;
+        if (!position || buildRest.has(geometry)) return;
+        const morphs = geometry.morphAttributes.position || [];
+        const rest = new Map([position, geometry.attributes.normal, ...morphs]
+          .filter(Boolean).map(attribute => [attribute, attribute.array.slice()]));
+        buildRest.set(geometry, rest);
+        for (let i = 0; i < position.count; i++) {
+          const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+          const fitted = point(x, y, z);
+          position.setXYZ(i, ...fitted);
+          // Transform the morph endpoints with the same taper, so the
+          // male/female fitting targets still follow the resized base.
+          for (const morph of morphs) {
+            // Quantized targets store normalized int16 values. Read via
+            // BufferAttribute accessors, never raw integer arrays.
+            const dx = morph.getX(i), dy = morph.getY(i), dz = morph.getZ(i);
+            if (geometry.morphTargetsRelative) {
+              const target = point(x + dx, y + dy, z + dz);
+              morph.setXYZ(i, target[0] - fitted[0], target[1] - fitted[1], target[2] - fitted[2]);
+            } else morph.setXYZ(i, ...point(dx, dy, dz));
+          }
+        }
+        position.needsUpdate = true;
+        morphs.forEach(morph => { morph.needsUpdate = true; });
+        geometry.computeVertexNormals();
+        geometry.computeBoundingBox();
+        geometry.computeBoundingSphere();
+        geometry.dispose();
+      });
+    }
+  }
+
   function applyLook() {
     tint((slotMats.body || []).filter(m => m.name === 'Skin'),
          cfg.skin_tone || cfg.skinTone);
@@ -708,6 +771,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
           o.morphTargetInfluences[dict.gender_male] = female ? 0 : 0.88;
       });
     }
+    fitBuild();
     fitPockets(current.bottoms, cfg.bottoms === 'cargo', cfg.bottom_color);
     const lights = SCENES[cfg.scene] || SCENES.studio;
     key.color.set(lights[0]); fill.color.set(lights[1]); rim.color.set(lights[2]);
@@ -749,6 +813,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
         return file ? load(file) : null;
       }));
       if (token !== swapToken) return cfg;
+      resetBuild();
       // The cached tee can move between outer and inner layers in one swap.
       // Detach both first, then assign materials only for the winning request.
       for (const { slot } of changes) {
@@ -781,7 +846,9 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (jacketSource) {
       const source = localJacket || await load('triposr-jacket');
       try {
+        resetBuild();
         fitStudioJacket(current.top, source);
+        fitBuild();
         fittedTop = current.top;
         cache.delete(fittedTop.userData.file);
         canvas.dataset.jacketFit = 'skinned';
