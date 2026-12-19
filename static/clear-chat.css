@@ -232,3 +232,60 @@ main .call-card .call-actions .btn[data-call-mode]:is(:focus-visible,:hover) {
     outline: 2px solid Highlight; outline-offset:-3px;
   }
 }
+
+/* Preserve the keyboard inset and the existing pending-send indicator. */
+body:is(.direct-chat,.group-chat) main .conversation .bubble {
+  border-radius:20px 20px 20px 6px; line-height:1.46; overflow-wrap:anywhere;
+}
+body:is(.direct-chat,.group-chat) main .conversation .bubble.bubble-mine {
+  border-radius:20px 20px 6px 20px; color:white;
+  background:linear-gradient(125deg,var(--orysa-action),#5941a5);
+}
+body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]) {
+  border-radius:28px; padding:6px; gap:5px; align-items:center;
+  box-shadow:0 4px 22px #10163212,inset 0 0 0 1px var(--border);
+}
+body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]):focus-within {
+  box-shadow:0 5px 24px #4146ae20,inset 0 0 0 2px var(--focus);
+}
+body:is(.direct-chat,.group-chat) main > .message-form input[name=body] {
+  min-width:0; flex:1 1 0; font-size: max(1rem,16px); min-height:44px;
+  background:transparent; color:var(--text); border:0; box-shadow:none;
+  caret-color:var(--focus); padding-inline:10px;
+}
+body:is(.direct-chat,.group-chat) main > .message-form input[name=body]:focus-visible {
+  outline-offset:-2px; border-radius:18px;
+}
+body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]:valid) button[type=submit] {
+  background:var(--orysa-action);color:white;box-shadow:0 3px 10px #3640b333;
+}
+main .call-card[data-call-target] {
+  background:var(--surface-solid);border:0;border-radius:26px;
+  box-shadow:0 12px 44px #0d183011;
+}
+main .call-card .call-stage { border-radius:20px; isolation:isolate; }
+main .call-card #call-status,main .group-call #group-call-status {
+  text-align:center; text-wrap:balance; font-weight:550; margin-block:12px 6px;
+}
+main .call-card .call-elapsed:not([hidden]) {
+  display:block;text-align:center; font-size:1.3rem; font-weight:600;
+  font-variant-numeric:tabular-nums;letter-spacing:.045em;color:var(--text);
+}
+main :is(.call-card,.group-call) .call-actions .btn:not([hidden]) {
+  border-radius:18px;min-height:48px;gap:4px;overflow-wrap:anywhere;justify-content:center;
+}
+main .call-card .call-actions .btn[data-call-mode]:not([hidden]) {
+  flex:1 1 86px; padding:12px 6px; flex-direction:column;
+}
+main .call-card .call-actions .btn[data-call-mode=audio] svg {color:#218766}
+main .call-card .call-actions .btn[data-call-mode=video] svg {color:var(--focus)}
+main .call-card .call-actions .btn[data-call-mode=avatar] svg {color:#a16ac7}
+main .call-actions :is(#call-hangup,#group-call-end,#group-call-leave):not([hidden]) {
+  background:var(--orysa-danger);color:white;border:0;
+}
+main :is(.call-card,.group-call) .call-actions :is(.call-device[data-state=paused],button[data-paused=true]):not([hidden]) {
+  background:#ffe6bd;color:#663700;
+}
+main .call-card .call-actions .call-device[data-state=lost]:not([hidden]) {
+  background:#ffe1e4;color:#821631;
+}

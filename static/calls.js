@@ -50,6 +50,37 @@
     qPoor: "poor", qMs: " ms", qLoss: "packet loss "
   };
 
+  // Keep elapsed time outside the live status region.
+  var clock, ticker=null, since=null, elapsed=0;
+  function updateClock(connected, reset=false) {
+    if (!statusEl) return;
+    const now=performance.now();
+    if (since!==null) elapsed+=now-since;
+    since=connected?now:null;
+    if (ticker!==null) clearInterval(ticker);
+    ticker=null;
+    if (reset) elapsed=0;
+    if (!connected) {
+      if(clock) clock.hidden=true;
+      return;
+    }
+    if(!clock) {
+      clock=document.createElement("span");
+      clock.className="call-elapsed";
+      clock.setAttribute("role","timer");
+      statusEl.after(clock);
+    }
+    clock.hidden=false;
+    function render() {
+      if(since===null)return;
+      const seconds=Math.floor((elapsed+performance.now()-since)/1000);
+      const pair=n=>String(n).padStart(2,"0");
+      clock.textContent=(seconds>=3600?Math.floor(seconds/3600)+":":"")+
+        pair(Math.floor(seconds/60)%60)+":"+pair(seconds%60);
+    }
+    render();
+    ticker=setInterval(render,1000);
+  }
   function say(text) { if (statusEl && statusEl.textContent !== text) statusEl.textContent = text; }
   var labels = uk ? {audio:"Голос", video:"Відео", avatar:"Аватар"}
                   : {audio:"Voice", video:"Video", avatar:"Avatar"};
@@ -440,6 +471,7 @@
       if (event.candidate) signal("ice", event.candidate.toJSON());
     };
     pc.onconnectionstatechange = function () {
+      updateClock(pc.connectionState === "connected");
       if (pc.connectionState === "connected") {
         wasConnected = true;
         restartAt = 0;
@@ -593,6 +625,7 @@
     pollSignals();
   }
   function endCall(notify) {
+    updateClock(false,true);
     window.orysaCallDescriptions?.stop(pc);
     lastRemoteOffer = null;
     retryAnswer = false;
