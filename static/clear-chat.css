@@ -563,7 +563,7 @@ main .call-card :is([data-answer=decline],#call-hangup) svg {transform:rotate(13
 main .call-card .btn[data-answer]:disabled {opacity:.58;cursor:wait}
 main .call-card:is([data-busy],[data-incoming]) > p.muted:not(.call-offline,.call-quality) {display:none}
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  main .call-card[data-incoming] [data-answer=accept]:enabled {
+  main .call-card[data-incoming] [data-answer=accept]:enabled svg {
     animation:orysa-ring 2.2s ease-out infinite;
   }
   @keyframes orysa-ring {
@@ -764,4 +764,77 @@ main .call-card[data-call-target] > p.muted:last-child {
     min-height: 60px; padding: 7px 2px; gap: 3px;
   }
   main .call-card .call-return-chat { margin-top: 0; }
+}
+
+/* Personal calls — the same controls from inbox through connection. */
+main.chat-inbox .screen-head a.chat-icon[href="/calls"],
+body.direct-chat .conversation-head .chat-icon:is(.chat-call,.chat-video),
+main.calls-log .personal-call a.chat-icon {
+  border-radius:50%; background:linear-gradient(150deg,#444660,#242538);
+  color:#f6f5ff; box-shadow:inset 0 0 0 1px #ffffff26;
+}
+body.direct-chat .conversation-head .chat-icon.chat-video,
+main.calls-log .personal-call a.chat-icon:last-child {
+  background:linear-gradient(145deg,#ddd9ff,#aba5fb);color:#222149;
+}
+main.calls-log > h1 {
+  display:flex;align-items:center;gap:14px;padding:18px;border-radius:24px;
+  color:white;background:radial-gradient(ellipse at 95% 120%,#514e94,transparent 68%),#171929;
+}
+main.calls-log > h1 svg {
+  box-sizing:border-box;width:46px;height:46px;padding:11px;
+  background:#c4bdff;color:#242040;border-radius:50%;
+}
+main.calls-log .personal-history:not(:has(.call-history)) {
+  padding:24px 16px;border-radius:26px;
+  background:radial-gradient(ellipse at top,#383758,#141523 80%);
+}
+main.calls-log .personal-history:not(:has(.call-history)) > p.muted {color:#eeeefe}
+main.calls-log .personal-history > a.btn-primary {background:#c4bdff;color:#191939;border-radius:28px}
+main.calls-log .personal-history .personal-call:not([hidden]) {
+  padding:10px;border-radius:20px;background:color-mix(in srgb,#978fff 10%,var(--bg));
+}
+main.calls-log .personal-history .inbox-filters button[aria-pressed=true] {
+  background:#c4bdff;color:#191939;
+}
+
+body:has(main > .call-card[data-call-target]) {
+  --bg:#0f101d; --text:#f8f7ff; --muted:#c5c5de;
+  background:radial-gradient(ellipse at 50% 26%,#302d4d,transparent 60%),#0f101d;
+}
+main:has(> .call-card[data-call-target]) > h1 {color:#faf9ff;font-size:clamp(22px,6vw,32px)}
+main .call-card[data-call-target]:not([data-busy]) {
+  background:transparent;box-shadow:none;color:#faf9ff;padding:0;
+}
+main .call-card[data-call-target]:not([data-remote-video]) .call-stage {
+  width:min(100%,38svh,360px);margin:auto;border-radius:24%;
+  background:radial-gradient(ellipse at 24% 78%,#a57266,transparent 63%),
+             linear-gradient(130deg,#49405e,#25233e 74%);
+  box-shadow:-10px 4px 36px #ffae7238,12px 5px calc(32px + 38px * var(--voice,0)) #9b8aff52;
+}
+main .call-card[data-call-target] :is(#call-status,.call-elapsed,.call-offline,.call-quality,.muted) {color:#e2e1f6}
+main .call-card[data-call-target] .call-return-chat {color:#cecaff}
+main .call-card[data-call-target] .call-actions .btn:is([data-call-mode],[data-answer],#call-hangup,.call-device):not([hidden]) {
+  background:transparent;color:#fff;box-shadow:none;border:none;outline-offset:1px;
+  padding:6px 1px;gap:7px;flex-direction:column;font-size:.83rem;line-height:1.3;
+}
+main .call-card[data-call-target] .call-actions .btn:is([data-call-mode],[data-answer]):not([hidden]) svg {
+  box-sizing:border-box;width:clamp(52px,15vw,64px);height:clamp(52px,15vw,64px);
+  padding:14px;flex:none;border-radius:50%;color:#fff;
+  background:linear-gradient(145deg,#454559,#242434);
+  box-shadow:inset 0 0 0 1px #ffffff38,inset 0 2px 4px #ffffff0c,0 4px 12px #08081740;
+}
+main .call-card[data-call-target] .call-actions .btn[data-call-mode].preferred-mode:not([hidden]) svg {
+  background:linear-gradient(140deg,#e1ddff,#aea7fb);color:#191836;
+}
+main .call-card[data-call-target] .call-actions .btn[data-answer=accept]:not([hidden]) svg {background:#167c5b}
+main .call-card[data-call-target] .call-actions .btn[data-answer=decline]:not([hidden]) svg {background:#d4474f}
+main .call-card[data-call-target] .call-actions .btn.call-device[data-state=lost] svg {background:#982e48}
+body .incoming-call {color:#f4f4ff;background:#1c1c30f5;border:1px solid #ffffff26;backdrop-filter:blur(18px)}
+body .incoming-call :is(strong,a,a span:last-child) {color:#f4f4ff}
+body .incoming-call .incoming-icon {background:#c4bdff;color:#22213d}
+@media(prefers-reduced-motion:no-preference) {
+  main .call-card[data-call-target] .call-stage {transition:box-shadow .14s linear}
+  main .call-card .call-actions button svg,main .chat-icon {transition:scale .16s ease-out}
+  main .chat-icon:active,main .call-card .call-actions button:active svg {scale:.91}
 }
