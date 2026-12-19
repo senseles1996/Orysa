@@ -750,17 +750,49 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       if (current.top?.userData.file === 'top-jacket') current.top.traverse(part => {
         if (!part.isMesh || part.userData.cut === cfg.top) return;
         const g = part.geometry, p = g.attributes.position;
-        const base = g.userData.originalJacket ||= p.array.slice();
-        for(let i=0; i<p.count; i++){
-          const x=base[i*3], y=base[i*3+1], z=base[i*3+2];
-          const hem = (1-THREE.MathUtils.smoothstep(y,.81,1.11))*
-                      (1-THREE.MathUtils.smoothstep(Math.abs(x),.2,.31));
-          const trench=cfg.top==='sofia_trench', cropped=cfg.top==='sofia_lilac'||cfg.top==='sofia_bomber';
-          const flare=1+hem*(trench ? .175 : cropped ? .045 : 0);
-          p.setXYZ(i,x*flare,y+hem*(trench ? -.13 : cropped ? .086 : 0),z*flare);
+        const morphs = g.morphAttributes.position || [];
+        const normals = g.attributes.normal;
+        // All cut variants derive from the same original rest shape and
+        // quantized fitting targets, not the previously selected variant.
+        const base = g.userData.originalJacket ||= {
+          position: p.array.slice(), normal: normals?.array.slice(),
+          morphs: morphs.map(morph => morph.array.slice())
+        };
+        p.array.set(base.position);
+        if (normals && base.normal) normals.array.set(base.normal);
+        morphs.forEach((morph, i) => morph.array.set(base.morphs[i]));
+        const trench = cfg.top === 'sofia_trench';
+        const cropped = cfg.top === 'sofia_lilac' || cfg.top === 'sofia_bomber';
+        if (trench || cropped) {
+          const cut = (x, y, z) => {
+            const hem = (1 - THREE.MathUtils.smoothstep(y, .81, 1.11)) *
+              (1 - THREE.MathUtils.smoothstep(Math.abs(x), .2, .31));
+            const flare = 1 + hem * (trench ? .175 : .045);
+            return [x * flare, y + hem * (trench ? -.13 : .086), z * flare];
+          };
+          for (let i = 0; i < p.count; i++) {
+            const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+            const fitted = cut(x, y, z);
+            p.setXYZ(i, ...fitted);
+            // Fit the gender morph endpoints through the same cut function.
+            // Accessors decode normalized Int16 deltas before arithmetic.
+            for (const morph of morphs) {
+              const dx = morph.getX(i), dy = morph.getY(i), dz = morph.getZ(i);
+              if (g.morphTargetsRelative) {
+                const target = cut(x + dx, y + dy, z + dz);
+                morph.setXYZ(i, target[0] - fitted[0], target[1] - fitted[1], target[2] - fitted[2]);
+              } else morph.setXYZ(i, ...cut(dx, dy, dz));
+            }
+          }
+          g.computeVertexNormals();
         }
-        p.needsUpdate=true;
-        g.computeVertexNormals();
+        p.needsUpdate = true;
+        if (normals) normals.needsUpdate = true;
+        morphs.forEach(morph => { morph.needsUpdate = true; });
+        g.computeBoundingBox();
+        g.computeBoundingSphere();
+        // Force Three's cached morph data to follow the newly selected cut.
+        g.dispose();
         part.userData.cut=cfg.top;
       });
     }
