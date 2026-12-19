@@ -26,6 +26,66 @@ CREATE_GATE = """
 RELEASE_CREATE = "() => { window.__holdCreate = false; window.__releaseCreate(); }"
 
 
+
+def check_idle_video_controls(browser):
+    """Real fullscreen styles: idle must not strand the hangup or sound retry."""
+    root = Path(__file__).resolve().parents[1]
+    for width, height in ((320, 568), (390, 844)):
+        page = browser.new_page(viewport={"width": width, "height": height},
+                                reduced_motion="reduce", locale="uk-UA")
+        try:
+            page.set_content("""<!doctype html>
+            <html lang="uk"><body class="call-page"><main class="container">
+            <section class="card call-card" data-call-target="peer"
+                     data-mode="video" data-remote-video data-busy>
+              <h1 class="call-name">Абонент</h1>
+              <div class="call-stage"><video id="call-remote"></video></div>
+              <p id="call-status">На зв'язку</p>
+              <div class="call-actions">
+                <button class="btn btn-secondary call-device" id="call-audio">Мікрофон</button>
+                <button class="btn btn-secondary call-playback">Увімкнути звук</button>
+                <button class="btn btn-secondary" id="call-hangup">Завершити</button>
+              </div>
+            </section></main><nav class="bottom-nav"></nav></body></html>""")
+            for name in ("styles.css", "clear-nav.css", "clear-chat.css",
+                         "call-fullscreen.css"):
+                page.add_style_tag(path=root / "static" / name)
+            page.add_script_tag(path=root / "static" / "call-fullscreen.js")
+            page.wait_for_function("""() => document.querySelector('.call-card')
+                .classList.contains('controls-idle')""", timeout=6000)
+            mic = page.locator("#call-audio")
+            hangup = page.locator("#call-hangup")
+            playback = page.locator(".call-playback")
+            for control in (hangup, playback):
+                expect(control).to_be_in_viewport(ratio=.99)
+                # Sample before mouse movement: merely clicking could wake
+                # the layer and mask the regression.
+                assert control.evaluate("""b => {
+                    const r = b.getBoundingClientRect();
+                    return getComputedStyle(b).opacity === '1'
+                      && b.contains(document.elementFromPoint(
+                        r.left + r.width / 2, r.top + r.height / 2));
+                }"""), "Critical action is obscured in idle video"
+            assert mic.evaluate("""b => getComputedStyle(b).opacity === '0'
+                && getComputedStyle(b).pointerEvents === 'none'""")
+            # Keyboard users can reveal and operate the secondary controls.
+            page.keyboard.press("Tab")
+            expect(mic).to_be_focused()
+            assert mic.evaluate("""b => getComputedStyle(b).opacity === '1'
+                && getComputedStyle(b).pointerEvents !== 'none'""")
+            mic.evaluate("b => b.blur()")
+            page.evaluate("""() => {
+                window.hangupClicks = 0;
+                document.querySelector('#call-hangup').addEventListener(
+                    'click', () => window.hangupClicks++);
+            }""")
+            hangup.click(timeout=2000)
+            assert page.evaluate("window.hangupClicks === 1")
+            expect(mic).to_have_css("opacity", "1")
+        finally:
+            page.close()
+
+
 def check(port):
     a, b = register(port, "caller_demo"), register(port, "friend_demo")
     for client, name in [(a, "friend_demo"), (b, "caller_demo")]:
@@ -35,6 +95,7 @@ def check(port):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"), args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        check_idle_video_controls(browser)
         page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 568},
                                 reduced_motion="reduce", service_workers="block")
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in a.cookies.items()])

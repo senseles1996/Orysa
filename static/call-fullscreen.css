@@ -1,7 +1,7 @@
 /* Екран дзвінка Orysa — один повноекранний шар, як FaceTime/Telegram:
    без шапки застосунку, нижньої навігації та карткової рамки. Відео
    співрозмовника — на весь екран, своє — маленьке вікно в куті, кнопки
-   напівпрозорі й самі ховаються під час відеорозмови (клас
+   напівпрозорі, другорядні дії ховаються під час відеорозмови (клас
    .controls-idle ставить call-fullscreen.js). */
 body.call-page { background: #0c0a13; }
 body.call-page .topbar,
@@ -117,13 +117,19 @@ body.call-page .call-return-chat {
   position: relative; z-index: 4; align-self: center;
   margin-top: 10px; color: #cfc8e8; transition: opacity .25s ease;
 }
-/* Автоприховування: call-fullscreen.js ставить .controls-idle після
-   кількох секунд без дотику під час відеорозмови. */
-body.call-page .call-card.controls-idle .call-actions,
+/* Автоприховування: другорядні дії ховаються, але завершення
+   дзвінка і відновлення звуку завжди доступні. Не приховуємо всю
+   панель: інакше відео перехоплює натискання критичних кнопок.
+   Фокус клавіатури повертає другорядні дії без зміни розкладки. */
+body.call-page .call-card .call-actions > :not(#call-hangup, .call-playback) {
+  transition: opacity .25s ease;
+}
+body.call-page .call-card.controls-idle
+  .call-actions:not(:has(:focus-visible)) > :not(#call-hangup, .call-playback),
 body.call-page .call-card.controls-idle .call-name,
 body.call-page .call-card.controls-idle #call-status,
 body.call-page .call-card.controls-idle .call-elapsed,
-body.call-page .call-card.controls-idle .call-return-chat {
+body.call-page .call-card.controls-idle .call-return-chat:not(:focus-visible) {
   opacity: 0; pointer-events: none;
 }
 /* Плаваюче вікно згорнутого відеодзвінка: сцена стає маленьким
@@ -159,5 +165,6 @@ body.call-page dialog.call-thread .call-stage #call-expand { display: grid; }
 @media (prefers-reduced-motion: reduce) {
   body.call-page .call-name, body.call-page #call-status,
   body.call-page .call-elapsed, body.call-page .call-card .call-actions,
+  body.call-page .call-card .call-actions > :not(#call-hangup, .call-playback),
   body.call-page .call-return-chat { transition: none; }
 }
