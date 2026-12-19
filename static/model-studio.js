@@ -556,12 +556,24 @@
       pick.textContent=t('Скасувати','Cancel');
       output.textContent=t('Готуємо сканер на пристрої…','Preparing on this device…');
       syncButtons();
+      // Bound each wait separately, so a progressing video can take longer.
+      let timer;
+      const deadline=()=>{
+        clearTimeout(timer);
+        timer=setTimeout(()=>job.abort(Error('timeout')),30000);
+      };
+      const cancelled=new Promise((_,reject)=>{
+        job.signal.addEventListener('abort',()=>reject(job.signal.reason),{once:true});
+      });
+      deadline();
       try {
-        const api=await import(versioned('/static/portrait-scan.js'));
-        const result=await api.scan(source,draft.model,versioned,job.signal,(i,n)=>{
+        const api=await Promise.race([import(versioned('/static/portrait-scan.js')),cancelled]);
+        const result=await Promise.race([api.scan(source,draft.model,versioned,job.signal,(i,n)=>{
+          deadline();
           output.textContent=(n===1?t('Визначаємо риси…','Mapping your face…'):t('Зчитуємо міміку','Reading expressions')+' · '+i+' / '+n);
-        });
+        }),cancelled]);
         job.signal.throwIfAborted();
+        clearTimeout(timer);
         const next=await api.openPatch(result.patch);
         if(job.signal.aborted){next.image.close();return;}
         if(patch&&patch!==initialPatch)patch.image.close();
@@ -582,6 +594,7 @@
         if(capture!==job)return;
         capture=null;
         output.textContent=({
+          timeout:t('Сканер довго не відповідає. Спробуйте ще раз.','Scanner timed out. Please try again.'),
           many:t('У кадрі кілька людей. Виберіть інший файл.','Use a file with just one person.'),
           missing:t('Обличчя не видно. Спробуйте інший ракурс.','No face found. Try another angle.'),
           close:t('Наблизьте обличчя до камери.','Move closer to the camera.'),
@@ -594,6 +607,8 @@
         if(forget)forget.disabled=false;
         pick.textContent=label;
         syncButtons();
+      } finally {
+        clearTimeout(timer);
       }
     };
     viewer?.suspend(true);
