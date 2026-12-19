@@ -64,25 +64,34 @@ export async function retarget(patch,num,versioned) {
   const source=data.refs[patch.num-1].map(([x,y])=>[(x*.1-patch.x)*scale,(y*.1-patch.y)*scale]);
   return openPatch(await texture(frame,source,num,data));
 }
-async function texture(frame,source,num,{refs,triangles}) {
+// MediaPipe returns 468 mesh landmarks plus, on some models, ten iris
+// landmarks. The extra vertices are not part of the atlas topology. Reserve
+// the same indices on both sides before filling each eye and the inner mouth.
+export function faceTriangles(points,uv,triangles) {
+  if(points.length < uv.length) throw Error('missing');
+  const source=points.slice(0,uv.length), dst=uv.slice(), faces=triangles.slice();
+  for(const open of openings) {
+    const center=pts=>[0,1].map(k=>open.reduce((n,i)=>n+pts[i][k],0)/open.length);
+    const extra=dst.length;
+    dst.push(center(dst));
+    source.push(center(source));
+    open.forEach((a,i)=>faces.push([extra,a,open[(i+1)%open.length]]));
+  }
+  return {source,dst,faces};
+}
+
+async function texture(frame,points,num,{refs,triangles}) {
   const ref=refs[num-1].map(([x,y])=>[x*.1,y*.1]);
   const box=axis=>[Math.floor(Math.min(...ref.map(v=>v[axis])))-2,Math.ceil(Math.max(...ref.map(v=>v[axis])))+2];
   const [x,right]=box(0),[y,bottom]=box(1),w=right-x,h=bottom-y;
   const scale=512/Math.max(w,h);
-  const dst=ref.map(([u,v])=>[(u-x)*scale,(v-y)*scale]);
+  const uv=ref.map(([u,v])=>[(u-x)*scale,(v-y)*scale]);
+  const {source,dst,faces}=faceTriangles(points,uv,triangles);
   const out=canvas(Math.ceil(w*scale),Math.ceil(h*scale));
   const ctx=out.getContext('2d',{willReadFrequently:true});
   const pixels=ctx.createImageData(out.width,out.height);
   const input=frame.getContext('2d').getImageData(0,0,frame.width,frame.height).data;
-  for(const open of openings) {
-    // The canonical topology leaves mouth and eyes open. Fill these with
-    // corresponding pixels from the same frame, including iris and teeth.
-    const center=pts=>[0,1].map(k=>open.reduce((n,i)=>n+pts[i][k],0)/open.length);
-    const extra=dst.length;
-    dst.push(center(dst));source.push(center(source));
-    open.forEach((a,i)=>triangles.push([extra,a,open[(i+1)%open.length]]));
-  }
-  for(const [a,b,c] of triangles) {
+  for(const [a,b,c] of faces) {
     const [ax,ay]=dst[a],[bx,by]=dst[b],[cx,cy]=dst[c];
     const dx=bx-ax,dy=by-ay,ex=cx-ax,ey=cy-ay;
     const area=dx*ey-dy*ex;
@@ -92,12 +101,20 @@ async function texture(frame,source,num,{refs,triangles}) {
     for(let j=t;j<=d;j++)for(let i=l;i<=r;i++) {
       const u=((i-ax)*ey-(j-ay)*ex)/area,v=((j-ay)*dx-(i-ax)*dy)/area;
       if(u<-.001||v<-.001||u+v>1.001)continue;
-      const pos=k=>(1-u-v)*source[a][k]+u*source[b][k]+v*source[c][k];
-      const ix=Math.round(pos(0)),iy=Math.round(pos(1));
-      if(ix<0||ix>=frame.width||iy<0||iy>=frame.height)continue;
-      const idx=(iy*frame.width+ix)*4,at=(j*out.width+i)*4;
-      pixels.data[at]=input[idx];pixels.data[at+1]=input[idx+1];
-      pixels.data[at+2]=input[idx+2];pixels.data[at+3]=input[idx+3];
+      const sx=(1-u-v)*source[a][0]+u*source[b][0]+v*source[c][0];
+      const sy=(1-u-v)*source[a][1]+u*source[b][1]+v*source[c][1];
+      if(sx<0||sy<0||sx>=frame.width||sy>=frame.height)continue;
+      // Interpolate neighbouring texels instead of snapping fine details
+      // (eyelashes, lips) to a single pixel on each outfit.
+      const ix=Math.floor(sx), iy=Math.floor(sy), fx=sx-ix, fy=sy-iy;
+      const tl=(iy*frame.width+ix)*4, tr=tl+(ix+1<frame.width?4:0);
+      const row=iy+1<frame.height?frame.width*4:0;
+      const at=(j*out.width+i)*4;
+      for(let k=0;k<4;k++) {
+        const top=input[tl+k]*(1-fx)+input[tr+k]*fx;
+        const bottom=input[tl+row+k]*(1-fx)+input[tr+row+k]*fx;
+        pixels.data[at+k]=top*(1-fy)+bottom*fy;
+      }
     }
   }
   ctx.putImageData(pixels,0,0);
