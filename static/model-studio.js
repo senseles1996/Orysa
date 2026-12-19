@@ -138,11 +138,23 @@
   if (!saved) return;
   const ownerKey=(editor||profile).dataset.scan;
   let exporting=false,capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
+  let fitting=null,disposed=false,guestView=false;
+  // Keep the saved original available for Reset, but retire superseded
+  // scans and temporary outfit bitmaps as soon as the editor drops them.
+  function setFace(source,fitted=source) {
+    for(const old of new Set([fittedPatch,patch])) {
+      if(old && old!==initialPatch && old!==source && old!==fitted)old.image.close();
+    }
+    patch=source;
+    fittedPatch=fitted;
+  }
   const restorePatch=ownerKey && saved.features ? (async()=>{
     try{
       const api=await import(versioned('/static/portrait-scan.js'));
       const record=await api.loadFace(ownerKey,Number((editor||profile).dataset.revision));
-      initialPatch=patch=await api.openPatch(record);
+      const restored=await api.openPatch(record);
+      if(disposed){restored?.image.close();return;}
+      initialPatch=patch=restored;
       remember=!!record;
     } catch { /* Storage is optional in a private browsing session. */ }
   })():null;
@@ -213,9 +225,14 @@
     </div>
     <section class="pm-panel">
       <div class="pm-brand"><img src="/static/orbit.svg" alt="">Orysa</div>
-      <div class="pm-ident"><div><small>${t('3D-ОБКЛАДИНКА','3D COVER')}</small><h2></h2></div>
+      <div class="pm-ident"><div class="pm-title"><small>${t('3D-ОБКЛАДИНКА','3D COVER')}</small><h2></h2></div>
+        ${ownerKey?`<div class="pm-audience" hidden role="group" aria-label="${t('Перегляд аватара','Avatar preview')}">
+          <button type="button" data-view="local" title="${t('З фото на цьому пристрої','With the photo on this device')}">${t('Бачу я','My view')}</button>
+          <button type="button" data-view="guest" title="${t('Вигляд профілю без текстури фото','Profile view without the photo texture')}">${t('Бачать інші','Visitor view')}</button>
+        </div>`:''}
         <a class="pm-source"></a>
         ${ownerKey?`<button class="pm-scan" type="button">${icon('M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M8 9v2m8-2v2m-7 4q3 3 6 0')}<span></span></button>`:''}</div>
+      ${ownerKey?`<output class="pm-refit-note" hidden role="status">${t('Фото не завантажилося. Натисніть «Бачу я», щоб повторити.','Photo unavailable. Select My view to retry.')}</output>`:''}
       <div class="pm-tabs">${Object.keys(names).map(key=>`<button data-tab="${key}">${names[key]}</button>`).join('')}</div>
       <div class="pm-options"></div>
       <div class="pm-commit">
@@ -296,6 +313,9 @@
     const angle={ArrowLeft:draft.angle-10,ArrowRight:draft.angle+10,Home:0,End:180}[e.key];
     if(angle!==undefined) { e.preventDefault();turn(angle); }
   };
+  function applyPortrait() {
+    if(loaded)viewer.portrait(draft,guestView?null:fittedPatch);
+  }
   function compose() {
     credit.hidden=draft.model<=7;
     wrap.dataset.frame=draft.frame;
@@ -303,15 +323,21 @@
     wrap.dataset.light=draft.light;
     viewer?.frame(draft.frame);
     viewer?.light(draft.light);
-    viewer?.portrait(draft,fittedPatch);
+    applyPortrait();
     turn(draft.angle);
     animate();
   }
   async function load() {
-    const token=++epoch;
+    const token=++epoch, model=draft.model;
+    fitting?.abort();
+    fitting=null;
+    let pending=null;
     loaded=false;
+    setFace(patch,null);
+    fig.setAttribute('aria-busy','true');
+    viewer?.suspend(true);
     fig.classList.remove('live');
-    fig.querySelector('img').src=versioned('/static/runway-'+draft.model+'.webp');
+    fig.querySelector('img').src=versioned('/static/runway-'+model+'.webp');
     state.textContent=t('Завантаження 3D…','Loading 3D…');
     syncButtons();
     try {
@@ -319,30 +345,61 @@
       if (token!==epoch) return;
       await restorePatch;
       if(token!==epoch)return;
-      let next=patch;
-      if(patch && patch.num!==draft.model) {
-        const api=await import(versioned('/static/portrait-scan.js'));
-        next=await api.retarget(patch,draft.model,versioned);
-        if(token!==epoch){next.image.close();return;}
+      const source=patch;
+      if(source && source.num!==model) {
+        const job=fitting=new AbortController();
+        const timeout=setTimeout(()=>job.abort(),15000);
+        try {
+          const api=await import(versioned('/static/portrait-scan.js'));
+          if(token!==epoch)return;
+          pending=await api.retarget(source,model,versioned,job.signal);
+        } catch {
+          // The base look is usable offline. Keep the source for retry,
+          // local storage and removal instead of discarding the whole viewer.
+          if(token!==epoch)return;
+          guestView=true;
+        } finally {
+          clearTimeout(timeout);
+          if(fitting===job)fitting=null;
+        }
+        if(token!==epoch)return;
       }
-      fittedPatch=next;
       viewer ||= module.viewer(assetV,{preview:inline,wide:true});
-      await viewer.select(fig,draft.model-1);
+      await viewer.select(fig,model-1);
       if (token!==epoch) return;
+      setFace(source,source?.num===model?source:pending);
+      pending=null;
       loaded=true;
       compose();
+      fig.removeAttribute('aria-busy');
       state.textContent='';
       syncButtons();
     } catch {
       if (token!==epoch) return;
+      loaded=false;
+      setFace(patch,null);
       viewer?.dispose();viewer=null;
+      fig.classList.remove('live');
+      fig.removeAttribute('aria-busy');
+      syncButtons();
       const retry=document.createElement('button');
       retry.textContent=t('Завантажити 3D знову','Reload 3D');
       retry.onclick=load;
       state.replaceChildren(retry);
+    } finally {
+      pending?.image.close();
     }
   }
-  window.addEventListener('pagehide',e=>{if(!e.persisted) {epoch++;viewer?.dispose();}});
+  window.addEventListener('pagehide',e=>{
+    if(e.persisted || disposed)return;
+    disposed=true;
+    epoch++;
+    fitting?.abort();
+    viewer?.dispose();
+    setFace(null);
+    initialPatch?.image.close();
+    initialPatch=null;
+  });
   function syncButtons() {
     if (!editor) return;
     editor.querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed',String(draft[b.dataset.key]===+b.dataset.value)));
@@ -360,7 +417,18 @@
       scan.disabled=!!capture||!loaded||busy;
       scan.querySelector('span').textContent=draft.features?t('Моє обличчя','My face'):t('Сканувати','Scan face');
     }
-    editor.dataset.localFace=String(!!fittedPatch&&draft.model===fittedPatch.num);
+    const local=loaded && fittedPatch?.num===draft.model;
+    editor.dataset.localFace=String(local);
+    const audience=editor.querySelector('.pm-audience');
+    if(audience) {
+      audience.hidden=!patch;
+      editor.querySelector('.pm-title').hidden=!!patch;
+      editor.querySelector('.pm-refit-note').hidden=!loaded||!patch||local;
+      for(const b of audience.children) {
+        b.disabled=!loaded||busy||!!capture;
+        b.setAttribute('aria-pressed',String(guestView===(b.dataset.view==='guest')));
+      }
+    }
     if(patch)editor.querySelector('h2').textContent=t('Мій аватар','My avatar');
     const submit=editor.querySelector('.pm-save');
     if(submit.tagName==='A')submit.inert=!!capture;
@@ -368,7 +436,11 @@
     const reset=editor.querySelector('.pm-remove');
     if(reset)reset.disabled=!!capture;
     const download=editor.querySelector('.pm-glb');
-    if(download) download.disabled=!loaded||busy||exporting;
+    if(download) {
+      download.disabled=!loaded||busy||exporting;
+      download.textContent=!patch?t('Завантажити GLB','Download GLB'):
+        guestView?t('GLB без фото','GLB without photo'):t('GLB з фото','GLB with photo');
+    }
   }
   if (inline) {
     let started=false;
@@ -533,7 +605,7 @@
       if(e.clientX<bounds.left||e.clientX>bounds.right||e.clientY<bounds.top||e.clientY>bounds.bottom)close();
     };
     if(forget)forget.onclick=()=>{
-      fittedPatch=patch=null;remember=false;
+      setFace(null);remember=false;guestView=false;
       draft.face=draft.jaw=0;
       delete draft.features;
       if(draft.emotes) {
@@ -564,8 +636,7 @@
         job.signal.throwIfAborted();
         const next=await api.openPatch(result.patch);
         if(job.signal.aborted){next.image.close();return;}
-        if(patch&&patch!==initialPatch)patch.image.close();
-        fittedPatch=patch=next;
+        setFace(next);guestView=false;
         remember=local.checked;
         if(!result.settings.emotes&&draft.emotes) {
           delete draft.emotes; delete draft.gesture;
@@ -603,12 +674,16 @@
 
   async function downloadModel() {
     if (!loaded || exporting) return;
+    const token=epoch, face=fittedPatch, guest=guestView;
     exporting=true;
     syncButtons();
     try {
       const snapshot=viewer.snapshot();
+      if(snapshot.number!==draft.model)throw Error('model');
+      if(guest||!face)snapshot.atlas=null;
       const {exportModel}=await import(versioned('/static/model-export.js'));
       const blob=await exportModel(snapshot);
+      if(token!==epoch||guest!==guestView||face!==fittedPatch)return;
       const link=document.createElement('a');
       link.href=URL.createObjectURL(blob);
       link.download='Orysa-Model.glb';
@@ -625,6 +700,15 @@
     const b=e.target.closest('button');
     if(!b || b.matches('.pm-import, .pm-scan')) return;
     if(capture && b.closest('.pm-panel, .pm-reset'))stopCapture();
+    if(b.dataset.view) {
+      if(!loaded||!patch)return;
+      // Preview only. Never change the saved draft or the local consent choice.
+      guestView=b.dataset.view==='guest';
+      if(!guestView&&!fittedPatch)return load();
+      applyPortrait();
+      syncButtons();
+      return;
+    }
     if(b.classList.contains('pm-glb'))return downloadModel();
     if (b.hasAttribute('data-wardrobe')) {
       location.href=editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe';
@@ -640,10 +724,11 @@
       return;
     }
     if(b.classList.contains('pm-reset')){
-      const change=draft.model!==saved.model;
-      draft={...saved};paused=false;
-      fittedPatch=patch=initialPatch;remember=!!patch;state.textContent='';
-      compose();build();if(change||patch&&patch.num!==draft.model)load();return;
+      const reload=!loaded || draft.model!==saved.model || (initialPatch && initialPatch.num!==saved.model);
+      draft={...saved};paused=false;guestView=false;
+      setFace(initialPatch);remember=!!patch;state.textContent='';
+      if(reload)load();else compose();
+      build();return;
     }
     const key=b.dataset.key;
     if(!key) return;
@@ -666,7 +751,7 @@
     if(!e.target.dataset.range||busy) return;
     draft[e.target.dataset.range]=+e.target.value;
     e.target.nextElementSibling.textContent=e.target.value;
-    viewer?.portrait(draft,fittedPatch);
+    applyPortrait();
   };
   async function save(active) {
     if (busy || (!loaded && active)) return;

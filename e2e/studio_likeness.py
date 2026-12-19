@@ -35,17 +35,21 @@ def check(port):
         def ready():
             expect(page.locator('#portrait-editor .pm-figure.live canvas:visible')).to_be_visible(timeout=30000)
         target=int(os.getenv("SCAN_LOOK","11"))
-        def export(name,index=3):
+        def export(name,index=3,suffix=''):
             page.locator('.pm-tabs [data-tab=style]').click()
             with page.expect_download() as dl:
                 page.locator('.pm-glb').click()
             raw=dl.value.path().read_bytes()
-            model=json.loads(raw[20:20+struct.unpack_from('<I',raw,12)[0]])
+            length=struct.unpack_from('<I',raw,12)[0]
+            model=json.loads(raw[20:20+length])
             assert len(model["skins"][0]["joints"])==60
             assert len([n for n in model["nodes"] if any(k in n['name'] for k in ('Thumb','Index','Middle','Ring','Pinky'))])==30
             assert model['animations'][-1]['name']==name+str(index)
             if index>7:assert 'CC BY 4.0' in model['asset']['copyright']
-            if folder:dl.value.save_as(Path(folder)/(name+str(index)+'.glb'))
+            if folder:dl.value.save_as(Path(folder)/(name+str(index)+suffix+'.glb'))
+            view=model['bufferViews'][model['images'][0]['bufferView']]
+            start=28+length+view.get('byteOffset',0)
+            return raw[start:start+view['byteLength']]
         def scan(file):
             page.locator('.pm-scan').click()
             modal=page.locator('dialog.pm-scanner')
@@ -69,7 +73,8 @@ def check(port):
         page.locator('[data-key=motion][data-value="6"]').click()
         page.wait_for_timeout(1450)
         shot('wave')
-        export('Wave')
+        original=export('Wave')
+        expect(page.locator('.pm-audience')).to_be_hidden()
         page.locator('.pm-tabs [data-tab=cast]').click()
         print('Wave export OK',flush=True)
         writes.clear()
@@ -89,6 +94,31 @@ def check(port):
         scan(dict(name='sample.png',mimeType='image/png',buffer=buf.getvalue()))
         assert not writes
         print('Photo OK',flush=True)
+        # Reset while refitting to the saved look. Its model number already
+        # matches the draft, but the in-flight portrait must still be retired.
+        saved=page.eval_on_selector('#portrait-editor','e=>JSON.parse(e.dataset.settings).model')
+        if saved!=3:
+            page.evaluate("""()=>{
+                const copy=window.createImageBitmap;
+                window.createImageBitmap=async function(source,...args){
+                    const bitmap=await copy.call(window,source,...args);
+                    if(source instanceof HTMLCanvasElement){
+                        window.createImageBitmap=copy;
+                        await new Promise(done=>{window.finishRefit=done});
+                    }
+                    return bitmap;
+                };
+            }""")
+            page.locator('.pm-tabs [data-tab=cast]').click()
+            page.locator(f'.pm-roster [data-value="{saved}"]').click()
+            page.wait_for_function('()=>!!window.finishRefit')
+            page.locator('.pm-reset').click()
+            page.evaluate('()=>{window.finishRefit();delete window.finishRefit}')
+            ready()
+            expect(page.locator('#portrait-editor')).to_have_attribute('data-local-face','false')
+            expect(page.locator('.pm-audience')).to_be_hidden()
+            page.locator('.pm-roster [data-value="3"]').click()
+            ready()
         # Exercise real demuxing and tracking on a front-facing test clip.
         with TemporaryDirectory() as folder_video:
             path=Path(folder_video)/'test.webm'
@@ -100,16 +130,31 @@ def check(port):
             scan(dict(name=path.name,mimeType='video/webm',buffer=path.read_bytes()))
         print('Video OK',flush=True)
         assert not writes
-        export('Gesture')
+        mine=page.locator('.pm-audience [data-view="local"]')
+        guest_view=page.locator('.pm-audience [data-view="guest"]')
+        expect(mine).to_have_attribute('aria-pressed','true')
+        private_texture=export('Gesture')
+        assert private_texture!=original
+        guest_view.click()
+        expect(guest_view).to_have_attribute('aria-pressed','true')
+        expect(page.locator('.pm-glb')).to_have_text('GLB без фото')
+        public_texture=export('Gesture',suffix='-visitor')
+        assert public_texture==original
         assert not writes
         page.locator(f'.pm-outfits [data-value="{target}"]').click()
         ready()
         expect(page.locator('#portrait-editor')).to_have_attribute('data-local-face','true')
-        export('Gesture',target)
+        expect(guest_view).to_have_attribute('aria-pressed','true')
+        public_texture=export('Gesture',target,suffix='-visitor')
+        mine.click()
+        expect(page.locator('.pm-glb')).to_have_text('GLB з фото')
+        private_texture=export('Gesture',target)
+        assert private_texture!=public_texture
         shot('wardrobe')
         page.locator('[data-key=frame][data-value="2"]').click()
         page.wait_for_timeout(1000)
         shot('retarget')
+        guest_view.click()
         page.locator('.pm-save').click()
         page.wait_for_url(url+'/profile/atelier')
         expect(page.locator('.pm-figure.live canvas:visible')).to_be_visible(timeout=35000)
@@ -126,11 +171,13 @@ def check(port):
         guest=browser.new_page(locale='uk-UA',service_workers='block')
         guest.goto(url+'/profile/atelier')
         expect(guest.locator('.pm-figure.live canvas')).to_be_visible(timeout=35000)
-        assert not guest.locator('[data-scan],.pm-scan,[data-studio]').count()
+        assert not guest.locator('[data-scan],.pm-scan,[data-studio],.pm-audience').count()
         guest.close()
+        expect(mine).to_have_attribute('aria-pressed','true')
         page.locator('.pm-scan').click()
         page.locator('.pm-forget').click()
         expect(page.locator('#portrait-editor')).to_have_attribute('data-local-face','false')
+        expect(page.locator('.pm-audience')).to_be_hidden()
         page.locator('.pm-save').click()
         page.wait_for_url(url+'/profile/atelier')
         assert not json.loads(page.locator('#world-room').get_attribute('data-portrait')).get('features')

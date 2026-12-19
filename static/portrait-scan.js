@@ -49,20 +49,54 @@ const openings=[[33,246,161,160,159,158,157,173,133,155,154,153,145,144,163,7],
 
 // Transfer the facial region between corresponding triangles. UV islands and
 // their feathered borders are defined in each outfit's own rest coordinates.
+// Reuse only the public, versioned layout. Do not share pending requests:
+// cancelling one editor must not cancel a different viewer's load.
+let layout;
 async function atlas(url,signal) {
+  signal?.throwIfAborted();
+  if(layout?.url===url)return layout.data;
   const res=await fetch(url,{signal});
   if(!res.ok)throw Error('atlas');
-  return res.json();
+  const data=await res.json();
+  signal?.throwIfAborted();
+  if(!Array.isArray(data.refs)||data.refs.length<12||data.refs.some(r=>r?.length!==468)||
+     !Array.isArray(data.triangles)||!data.triangles.length)throw Error('atlas');
+  layout={url,data};
+  return data;
+}
+
+// createImageBitmap cannot be cancelled. Release the editor immediately on
+// timeout or Reset, then close any image that arrives after cancellation.
+function copyFit(out,signal) {
+  if(!signal)return createImageBitmap(out);
+  signal.throwIfAborted();
+  return new Promise((resolve,reject)=>{
+    const abort=()=>reject(signal.reason);
+    signal.addEventListener('abort',abort,{once:true});
+    createImageBitmap(out).then(image=>{
+      if(signal.aborted)image.close();
+      else resolve(image);
+    },reject).finally(()=>signal.removeEventListener('abort',abort));
+  });
 }
 
 // Refit from the original UV patch, never a previously resampled outfit.
-export async function retarget(patch,num,versioned) {
-  const data=await atlas(versioned('/static/face-atlas.json'));
+export async function retarget(patch,num,versioned,signal) {
+  const data=await atlas(versioned('/static/face-atlas.json'),signal);
+  signal?.throwIfAborted();
   const frame=canvas(patch.image.width,patch.image.height);
-  frame.getContext('2d').drawImage(patch.image,0,0);
-  const scale=512/Math.max(patch.w,patch.h);
-  const source=data.refs[patch.num-1].map(([x,y])=>[(x*.1-patch.x)*scale,(y*.1-patch.y)*scale]);
-  return openPatch(await texture(frame,source,num,data));
+  try {
+    frame.getContext('2d').drawImage(patch.image,0,0);
+    const scale=512/Math.max(patch.w,patch.h);
+    const source=data.refs[patch.num-1].map(([x,y])=>[(x*.1-patch.x)*scale,(y*.1-patch.y)*scale]);
+    // A fitted image is transient. Only the original scan needs PNG storage.
+    const {out,...fit}=project(frame,source,num,data);
+    try {
+      const image=await copyFit(out,signal);
+      if(signal?.aborted){image.close();signal.throwIfAborted();}
+      return {...fit,image};
+    } finally {out.width=out.height=0;}
+  } finally {frame.width=frame.height=0;}
 }
 // MediaPipe returns 468 mesh landmarks plus, on some models, ten iris
 // landmarks. The extra vertices are not part of the atlas topology. Reserve
@@ -172,7 +206,7 @@ export function faceLayout(landmarks) {
   return {x,y,w,h,uv,width:Math.ceil(w*scale),height:Math.ceil(h*scale)};
 }
 
-async function texture(frame,points,num,{refs,triangles}) {
+function project(frame,points,num,{refs,triangles}) {
   const {x,y,w,h,uv,width,height}=faceLayout(refs[num-1]);
   const mesh=faceTriangles(points,uv,triangles);
   const out=canvas(width,height);
@@ -181,9 +215,16 @@ async function texture(frame,points,num,{refs,triangles}) {
   const input=frame.getContext('2d').getImageData(0,0,frame.width,frame.height);
   transferFace(pixels,input,mesh);
   ctx.putImageData(pixels,0,0);
-  const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
-  if(!blob)throw Error('decode');
-  return {num,x,y,w,h,blob};
+  return {num,x,y,w,h,out};
+}
+
+async function texture(frame,points,num,data) {
+  const {out,...patch}=project(frame,points,num,data);
+  try {
+    const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
+    if(!blob)throw Error('decode');
+    return {...patch,blob};
+  } finally {out.width=out.height=0;}
 }
 
 export async function scan(file,num,versioned,signal,progress) {

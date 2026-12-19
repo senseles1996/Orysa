@@ -274,6 +274,9 @@ body.pm-own .loft-menu button[data-edit-profile] svg {width:20px;color:var(--lof
 .pm-set .pm-land {inset:-3px; background-repeat:no-repeat;background-size:cover}
 .pm-set .pm-figure:not(.live) canvas {visibility:hidden}
 .pm-set .pm-figure.live canvas {visibility:visible}
+/* An outgoing animation can mark its canvas live again during a refit. */
+.pm-set .pm-figure[aria-busy="true"] canvas {visibility:hidden}
+.pm-set .pm-figure[aria-busy="true"] img {display:block}
 .pm-set a.pm-credit,#portrait-editor a.pm-credit {position:absolute;z-index:4;bottom:63px;left:14px;padding:6px 8px;line-height:1.15;font-size:10px;background:#24162d70;border-radius:16px;backdrop-filter:blur(14px);color:#fff;text-decoration:none}
 .pm-set a.pm-credit[hidden],#portrait-editor a.pm-credit[hidden]{display:none}
 .loft-ready #world-room .pm-set a.pm-credit {bottom:14px;left:auto;right:14px}
@@ -347,6 +350,18 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
 #portrait-editor.pm-focused .pm-panel {visibility:hidden;opacity:0;transform:translateY(calc(100% + 70px));pointer-events:none}
 #portrait-editor .pm-panel>* {flex:none;min-width:0}
 #portrait-editor .pm-panel .pm-ident {padding-inline:2px}
+#portrait-editor .pm-ident:has(.pm-audience:not([hidden])) {gap:6px;flex-wrap:wrap}
+#portrait-editor .pm-audience {display:flex;gap:2px;padding:2px;border-radius:24px;
+  background:#18101f69;box-shadow:inset 0 0 0 1px #ffffff2a}
+#portrait-editor .pm-refit-note {font-size:.8rem;color:#ffe4cb;margin:4px 2px 0}
+#portrait-editor .pm-audience button {min-height:40px;min-width:44px;padding:0 clamp(8px,2.3vw,14px);
+  border-radius:22px;font-size:.82rem;white-space:nowrap;color:#f5eafc;font-weight:550}
+#portrait-editor .pm-audience button[aria-pressed=true] {background:#fff9f6;color:#382935}
+#portrait-editor .pm-audience button:focus-visible {outline:2px solid #cb86ff;outline-offset:1px}
+@media(max-width:375px) {
+  #portrait-editor .pm-audience button {font-size:.73rem;padding-inline:6px}
+  #portrait-editor .pm-ident:has(.pm-audience:not([hidden])) .pm-scan {gap:4px;padding-inline:8px}
+}
 #portrait-editor .pm-ident small {color:#e9ccff;letter-spacing:.19em;font-size:9px}
 #portrait-editor .pm-ident h2 {font-family:Georgia,serif;font-weight:400;line-height:1.12;font-size:1.82rem;letter-spacing:-.035em}
 #portrait-editor .pm-source,#portrait-editor .pm-garments {color:#fff0fc}
