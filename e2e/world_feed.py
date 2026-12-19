@@ -1,5 +1,6 @@
 """Exercise Watch with a real vertical upload and a second account."""
 import json
+import os
 from pathlib import Path
 from shutil import which
 import subprocess
@@ -12,6 +13,63 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from test_app import Client, social_app
+
+
+def check_recovery(browser, url, viewer):
+    """Fail a real upload, retry on the same slide, and exercise a stalled load."""
+    page = browser.new_page(locale="uk-UA", viewport={"width":390, "height":844},
+                            has_touch=True, is_mobile=True, service_workers="block")
+    page.set_default_timeout(9000)
+    page.context.add_cookies([{"name":k,"value":v,"url":url} for k,v in viewer.cookies.items()])
+    errors, requests, pending = [], [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+
+    def transport(route):
+        requests.append(route.request.url)
+        if len(requests) == 1:
+            route.abort("failed")
+        elif len(requests) == 2:
+            pending.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/media/*.webm", transport)
+    page.goto(url+"/watch")
+    original = page.locator(".slide video").element_handle()
+    retry = page.get_by_role("button", name="Повторити")
+    expect(retry).to_be_visible()
+    for w,h in [(390,844),(320,568),(568,320),(844,390)]:
+        page.set_viewport_size({"width":w, "height":h})
+        page.wait_for_timeout(270)
+        assert retry.evaluate("""b=>{
+            const r=b.getBoundingClientRect();
+            return r.height>=44 && b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+        }""")
+        assert page.locator("nav.bottom-nav").evaluate("""nav => {
+            const dock=nav.getBoundingClientRect();
+            return [...nav.querySelectorAll('a > span:last-child')].every(s=>{
+                const r=s.getBoundingClientRect();
+                return r.bottom<=dock.bottom+1 && r.top>=dock.top-1;
+            });
+        }""")
+        if os.environ.get("WATCH_SHOTS"):
+            page.screenshot(path=str(Path(os.environ["WATCH_SHOTS"])/f"retry-{w}.png"))
+    assert len(requests)==1
+    page.set_viewport_size({"width":390, "height":844})
+    retry.tap()
+    expect(page.locator(".watch-media-error.waiting")).to_be_visible()
+    expect(retry).to_be_hidden()
+    assert len(requests)==2 and len(pending)==1
+    expect(retry).to_be_visible(timeout=14000)
+    assert len(requests)==2
+    retry.tap()
+    pending.pop().abort("aborted")  # Release the intercepted, superseded request.
+    page.wait_for_function("() => document.querySelector('.slide video').currentTime>0")
+    expect(page.locator(".watch-media-error")).to_have_count(0)
+    assert len(requests)>=3 and len(set(requests))==1
+    assert original.evaluate("v=>v===document.querySelector('.slide video') && v.muted && !v.paused")
+    assert not errors, errors
+    page.close()
 
 
 def check(tmp, port):
@@ -33,6 +91,7 @@ def check(tmp, port):
     permalink = f"/posts/{json.loads(raw)['id']}/comments"
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        check_recovery(browser, url, viewer)
         page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
                                 reduced_motion="reduce", service_workers="block")
         page.set_default_timeout(5500)

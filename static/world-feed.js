@@ -44,32 +44,100 @@
     if (!video.poster && matchMedia("(prefers-reduced-motion: reduce)").matches) {
       bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
     }
-    let tap;
-    const errorText = document.createElement("p");
-    errorText.className = "watch-media-error";
-    errorText.setAttribute("role", "status");
+    let tap, spinner, deadline, attempt = 0, resumeAt = 0;
+    let buffering = false, timedOut = false;
+    const recovery = document.createElement("div");
+    recovery.className = "watch-media-error";
+    const status = document.createElement("span");
+    status.setAttribute("role", "status");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3.6 10a8.5 8.5 0 1 1 .7 6"/></svg>';
+    retry.append(uk ? "Повторити" : "Retry");
+    recovery.append(status, retry);
+
     function refresh() {
       const full = slide.classList.contains("watch-framed");
-      const failed = !!video.error;
+      const failed = !!video.error || timedOut;
       video.controls = full;
       sound.hidden = play.hidden = full || failed;
-      if (failed && !full) {
-        errorText.textContent = uk ? "Браузер не зміг відтворити відео" : "The browser could not play this video";
-        if (!errorText.isConnected) slide.append(errorText);
-      } else errorText.remove();
+      if (failed || buffering) {
+        recovery.classList.toggle("waiting", !failed);
+        const label = failed
+          ? (timedOut ? (uk ? "Відео довго завантажується" : "Video is taking too long")
+                      : (uk ? "Відео не завантажилося" : "Video could not load"))
+          : (uk ? "Завантаження відео…" : "Loading video…");
+        if (status.textContent !== label) status.textContent = label;
+        retry.hidden = !failed;
+        if (!recovery.isConnected) slide.append(recovery);
+      } else recovery.remove();
       sound.setAttribute("aria-pressed", String(!video.muted));
       play.classList.toggle("is-playing", !video.paused);
       play.setAttribute("aria-label", video.paused ? (uk ? "Відтворити" : "Play") : (uk ? "Пауза" : "Pause"));
     }
-    function toggle() {
-      if (!video.paused) return video.pause();
+    function settle() {
+      clearTimeout(spinner);
+      clearTimeout(deadline);
+      spinner = deadline = null;
+      buffering = timedOut = false;
+      refresh();
+    }
+    function waitForFrame() {
+      if (video.paused || video.error || deadline || timedOut) return;
+      spinner = setTimeout(() => {
+        buffering = true;
+        refresh();
+      }, 450);
+      // Waiting and stalled may fire repeatedly. Keep the first deadline.
+      deadline = setTimeout(() => {
+        timedOut = true;
+        refresh();
+      }, 10000);
+    }
+    function requestPlay() {
+      const id = ++attempt;
       video.play().catch(error => {
-        if (!video.error && error.name !== "AbortError") {
+        if (id !== attempt || error.name === "AbortError") return;
+        settle();
+        if (!video.error) {
           video.controls = true;
           showToast(uk ? "Не вдалося відтворити відео" : "Could not play video", "error");
         }
       });
     }
+    function toggle() {
+      if (video.error || timedOut) return;
+      if (!video.paused) return video.pause();
+      requestPlay();
+    }
+    retry.addEventListener("click", () => {
+      if (!video.error && !timedOut) return;
+      clearTimeout(tap);
+      const focused = document.activeElement === retry;
+      resumeAt = video.currentTime || resumeAt;
+      // Reuse the same element and source. This preserves captions, the
+      // user's mute setting, and the existing native HLS fallback.
+      settle();
+      video.load();
+      requestPlay();
+      waitForFrame();
+      refresh();
+      if (focused) (video.controls ? video : play).focus({preventScroll:true});
+    });
+    video.addEventListener("loadedmetadata", () => {
+      if (!resumeAt) return;
+      const start = Number(video.dataset.trimStart) || 0;
+      const end = Math.min(video.duration, Number(video.dataset.trimEnd) || Infinity);
+      if (Number.isFinite(end) && end > start) {
+        video.currentTime = resumeAt >= end ? start : Math.max(start, resumeAt);
+      }
+      resumeAt = 0;
+    });
+    for (const event of ["playing", "pause", "error", "ended"]) video.addEventListener(event, settle);
+    video.addEventListener("waiting", waitForFrame);
+    video.addEventListener("stalled", () => {
+      if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) waitForFrame();
+    });
     play.addEventListener("click", toggle);
     sound.addEventListener("click", () => {
       video.muted = !video.muted;
@@ -87,7 +155,7 @@
       }, 300);
     });
     video.addEventListener("dblclick", () => clearTimeout(tap));
-    for (const type of ["play", "pause", "volumechange", "error", "loadeddata"]) video.addEventListener(type, refresh);
+    for (const type of ["play", "volumechange", "loadeddata", "emptied"]) video.addEventListener(type, refresh);
     new MutationObserver(refresh).observe(slide, {attributes: true, attributeFilter: ["class"]});
     refresh();
   }
