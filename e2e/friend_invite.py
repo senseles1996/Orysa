@@ -9,10 +9,11 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 from chat_flow import Client, social_app
-from relay_peer import install_peer
+from relay_peer import assert_relay, install_peer, wait_for_media
+from direct_pair import check_lightweight_stage
 
 
-def check_invited_call(base, owner, guest):
+def check_invited_call(base, owner, guest, *, relay=False):
     # No call or media access until both participants have opted in.
     guest.locator(".chat-call").click()
     expect(guest.locator("[data-call-mode]")).to_have_count(0)
@@ -83,12 +84,15 @@ def check_invited_call(base, owner, guest):
           const tracks = peerUnderTest.getSenders().map(s => s.track).filter(Boolean);
           return tracks.length === 1 && tracks[0].kind === 'audio' && tracks[0].enabled;
         }""")
-        if os.getenv("ORYSA_REQUIRE_RTP") == "1":
-            page.wait_for_function("""async () => {
+        if relay or os.getenv("ORYSA_REQUIRE_RTP") == "1":
+            wait_for_media(page, """async () => {
               const stats = await peerUnderTest.getStats();
               return [...stats.values()].some(s => s.type === "inbound-rtp" &&
                 s.kind === "audio" && s.bytesReceived > 0 && s.totalAudioEnergy > 0);
             }""", timeout=20000)
+            check_lightweight_stage(page)
+            if relay:
+                assert_relay(page, 1, relay)
     # Stop capture immediately even when the end request cannot leave the
     # phone. Resuming twice must send only one end for the original call.
     ends = []
@@ -133,7 +137,7 @@ def check_invited_call(base, owner, guest):
     expect(guest.locator("#reply-box")).to_have_value("Після дзвінка")
 
 
-def check(port):
+def check(port, *, relay=False):
     base = f"http://127.0.0.1:{port}"
     admin = Client(port)
     data = {"username":"demo_owner", "display_name":"Owner", "password":"temporary123",
@@ -209,7 +213,7 @@ def check(port):
             guest = browser.new_page(service_workers="block", viewport={"width":390,"height":844},
                                      locale="uk-UA")
             for page in (guest, owner):
-                install_peer(page, False)
+                install_peer(page, relay)
             guest.goto(public_link)
             expect(guest.locator("[name=invite_code]")).to_have_count(0)
             guest.locator('.auth-card a[href^="/login"]').click()
@@ -223,7 +227,7 @@ def check(port):
             expect(guest.locator(".friend-actions small")).to_contain_text("одне на одного")
             guest.locator(".friend-open").click(timeout=7000)
             expect(guest.locator("#reply-box")).to_be_visible()
-            check_invited_call(base, owner, guest)
+            check_invited_call(base, owner, guest, relay=relay)
         browser.close()
 
 

@@ -10,8 +10,15 @@ import { studioMesh } from './studio-mesh.js';
 import * as THREE from 'three';
 import { canvasRenderer } from './canvas-renderer.js';
 
-function makeRenderer(canvas) {
+function makeRenderer(canvas, call = false) {
   const attributes = {antialias:true,alpha:true,stencil: false,powerPreference:'high-performance'};
+  // A software WebGL shader compile can stall RTP and call controls for seconds.
+  // Prefer the existing on-demand skinned canvas path on constrained calls.
+  if (call) {
+    if (navigator.connection?.saveData && matchMedia('(prefers-reduced-motion: reduce)').matches)
+      return canvasRenderer(canvas);
+    attributes.failIfMajorPerformanceCaveat = true;
+  }
   const context = canvas.getContext('webgl2', attributes);
   if (!context) return canvasRenderer(canvas);
   return new THREE.WebGLRenderer({canvas,context,...attributes});
@@ -85,7 +92,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
               pose: 'idle', scene: 'studio', ...opts };
   const posterMode = !!opts.poster;
-  const renderer = makeRenderer(canvas);
+  const renderer = makeRenderer(canvas, opts.call === true);
   const reduced = renderer.cpu || posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const smallScreen = Math.min(innerWidth, innerHeight) < 760
     || navigator.connection?.saveData;

@@ -1,0 +1,82 @@
+/* The portrait does not capture taps or occupy space behind a video. */
+body.call-page {
+  background-image: radial-gradient(ellipse 72% 46% at 50% 26%, #a881ed27, transparent),
+                    radial-gradient(ellipse 53% 45% at 96% 36%, #e9878e10, transparent);
+  background-repeat:no-repeat;
+}
+.call-page #main { max-width:540px; text-align:center; padding-top:clamp(12px,4svh,42px); }
+.call-page #main .call-name { display:block; font-size:clamp(1.38rem,6vw,1.9rem); font-weight:650; margin:0 0 1em; line-height:1.17; text-wrap:balance; overflow-wrap:anywhere; }
+.call-page .call-name svg { display:none; }
+.call-page .call-card { --diameter: min(70vw,32svh,296px); }
+.call-page .call-stage { margin-block: 10px 20px; grid-template-rows:auto; }
+.call-page .call-portrait {
+  width:var(--diameter); aspect-ratio:1; border-radius:50%; position:relative;
+  color:white; background:radial-gradient(ellipse at 58% 15%,#bd9fba,#745f83 50%,#393450);
+  box-shadow: 0 14px 42px #12092245, inset 0 1px 4px #fff3;
+  isolation:isolate; display:grid; place-items:center;
+}
+.call-portrait::before,.call-portrait::after {
+  content:""; position:absolute; inset:-6px;
+  border:1px solid #e5c7ff66; border-radius:inherit; pointer-events:none;
+  transform:scale(calc(1 + var(--voice,0)*.08)); transition:transform 140ms ease-out;
+}
+.call-portrait::after {
+  inset:-12px; opacity:calc(.26 + var(--voice,0)*.65);
+  transform:scale(calc(1 + var(--voice,0)*.15)); transition:transform .23s ease-out, opacity .18s;
+}
+.call-portrait .call-monogram { font-size:calc(var(--diameter)*.3); font-weight:530; letter-spacing:-.035em; }
+.call-portrait .call-photo { display:none; width:100%; height:100%; object-fit:cover; object-position:50% 0; position:absolute; inset:0; border-radius:inherit; }
+.call-portrait.has-photo .call-photo { display:block; }
+.call-portrait.has-photo .call-monogram,.call-portrait:has(.live) :is(.call-photo,.call-monogram) { visibility:hidden; }
+.call-portrait .call-bust { position:absolute; inset:0; overflow:hidden; border-radius:inherit; opacity:0; }
+.call-portrait .call-bust.live { opacity:1; }
+.call-page .call-card .call-bust canvas { position:absolute; left:0!important; top:0; width:100%!important; height:100%; max-height:none; border-radius:0; touch-action:pan-y; }
+.call-page .call-card .call-bust .call-classic { object-fit:cover; }
+.call-page .call-card[data-remote-video] .call-portrait { display:none; }
+.call-page .call-card #call-remote { border-radius:24px; max-height:42svh; }
+.call-page .call-meta { display:flex; gap:.75em; justify-content:center; align-items:baseline; margin:0 auto; color:var(--muted); font-size:.93rem; overflow-wrap:anywhere; }
+.call-page .call-duration { color:var(--text); font-variant-numeric:tabular-nums; font-weight:600; }
+.call-page .call-card #call-status { margin:10px auto 18px; font-size:.93rem; line-height:1.4; max-width:34ch; text-wrap:balance; }
+.call-page .call-card .call-actions { justify-content:center; gap:clamp(6px,2vw,12px); }
+.call-page .call-card .call-actions .btn[data-call-mode] {
+  border-radius:22px; min-height:84px; padding:10px 4px; gap:9px; border:1px solid #b4a5ce30;
+  background:linear-gradient(160deg,#b9a2e22a,#9a92ae18); color:inherit;
+  transition:transform .2s, background-color .2s;
+}
+.call-page .call-card .call-actions .btn[data-call-mode] svg { color:inherit; height:24px; width:24px; }
+.call-page .call-card .call-actions .btn[data-call-mode=audio] { background:linear-gradient(120deg,#e9dbff,#f8effd); color:#261931; }
+.call-page .call-card .call-actions .btn[data-call-mode]:is(:focus-visible,:hover) { box-shadow:0 0 0 2px var(--link); }
+.call-page .call-card .call-actions .btn:active { transform:scale(.96); }
+.call-page .call-card .call-actions :is(#call-hangup,.call-device) { border-radius:24px; }
+.call-page .call-card .call-actions .call-runway-toggle {
+  flex:0 0 100%; min-height:44px; padding:6px; border-radius:20px;
+  background:transparent; border-color:transparent; color:var(--link); font-size:.92rem;
+}
+.call-page .call-card .call-actions .call-runway-toggle:is(:hover,:focus-visible) {
+  background:var(--surface-2); color:var(--text);
+}
+.call-page .call-card .call-return-chat { margin:10px auto 0; }
+.call-page .call-card > p.muted:last-child { font-size:.86rem; margin:.5em 0; text-wrap:balance; }
+.call-page .call-card[data-busy] > p.muted:last-child { display:none; }
+@media(max-height:680px) {
+  .call-page #main {padding-top:8px;}
+  .call-page #main .call-name {margin-bottom:18px; font-size:1.2rem;}
+  .call-page .call-card {--diameter:min(43vw,23svh);}
+  .call-page .call-stage {margin-bottom:15px;}
+  .call-page .call-card #call-status {margin:6px auto 10px; font-size:.87rem;}
+  .call-page .call-card .call-actions .btn[data-call-mode] {min-height:62px; gap:5px; padding-block:7px;}
+  .call-page .call-card .call-return-chat {margin-top:2px;}
+}
+@media(max-height:440px) and (orientation:landscape) {
+  .call-page #main {max-width:800px;}
+  .call-page .call-card {display:grid; grid-template-columns:30% minmax(0,1fr); align-items:center; column-gap:14px; --diameter:min(21vw,38svh);}
+  .call-page .call-card > * {grid-column:2;}
+  .call-page .call-card .call-stage {grid-column:1; grid-row:1 / span 6; margin:0;}
+  .call-page #main .call-name {margin:0 0 4px;}
+  .call-page .call-card .call-actions {margin-top:0;}
+  .call-page .call-card .call-return-chat {margin:0;}
+}
+@media(prefers-reduced-motion:reduce) {
+  .call-page .call-card .call-actions .btn[data-call-mode]:is(:focus-visible,:hover) { box-shadow:0 0 0 2px var(--link); }
+.call-page .call-card .call-actions .btn:active, .call-portrait::before,.call-portrait::after {transition:none;transform:none;}
+}

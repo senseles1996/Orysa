@@ -23,6 +23,11 @@ export function gestureRig(root,id) {
   let clip=null, expression=null, time=0, mode=0, strength=0;
   return {
     before() {bones.forEach((b,i)=>b.quaternion.copy(base[i]));},
+    speak(value) {
+      joints.Jaw?.rotateX(.14*value);
+      joints.Lip_L?.rotateX(-.037*value);
+      joints.Lip_R?.rotateX(-.037*value);
+    },
     select(next,frames,emotes) {
       expression=next===5?emotes:null;
       const nextClip=next===5?frames:null;

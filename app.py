@@ -83,6 +83,7 @@ def static_version() -> str:
         return _static_version_cache[1]
     parts = []
     for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
+                 "call-stage.css", "call-stage.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
                  "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
@@ -5379,6 +5380,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
+        if body_class == "call-page":
+            css += f'<link rel="stylesheet" href="/static/call-stage.css?v={static_version()}">'
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
         return f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
@@ -19935,6 +19938,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                                    HTTPStatus.NOT_FOUND)
             mutual = self._mutual_followers(conn, viewer["id"], target["id"])
             blocked = self._block_between(conn, viewer["id"], target["id"])
+            portrait = None
+            if mutual and not blocked:
+                saved, _ = model_studio.load(conn, target["id"])
+                if saved["active"]:
+                    # Only the public styling controls. Never pass scan identifiers,
+                    # local face textures, private drafts or recorded motion.
+                    portrait = {k: saved[k] for k in ("model", "face", "jaw", "body",
+                                                     "tone", "hair", "light")}
         if blocked or not mutual:
             content = f"""
             <h1>{icon('phone')} Дзвінок</h1>
@@ -19944,18 +19955,28 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p><a href="/profile/{quote(target["username"])}">
             Профіль {esc(target["display_name"])}</a></p></section>"""
             return self._send_html(self._page("Дзвінок", content, viewer))
+        picture = (f'<img class="call-photo" alt="" fetchpriority="high" '
+                   f'src="/static/runway-{portrait["model"]}.webp?v={static_version()}">'
+                   if portrait else "")
         content = f"""
-        <h1>{icon('phone')} {esc(target["display_name"])}</h1>
+        <h1 class="call-name">{icon('phone')} {esc(target["display_name"])}</h1>
         <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}">
           <div class="call-stage">
             <video id="call-remote" autoplay playsinline
                    aria-label="{self._p('Відео співрозмовника')}"></video>
             <video id="call-local" autoplay playsinline muted
                    aria-label="{self._p('Ваше відео')}"></video>
-            <canvas class="avatar-3d" width="300" height="360"
-              data-avatar-3d="{esc(json.dumps(avatar_config_of(target)))}" data-avatar-hero="1"
-              role="img" aria-label="Аватар співрозмовника"></canvas>
+            <div class="call-portrait" data-cover="{esc(json.dumps(portrait))}"
+                 data-config="{esc(json.dumps(avatar_config_of(target)))}" aria-hidden="true">
+              <span class="call-monogram">{esc(initials(target["display_name"], target["username"]))}</span>
+              {picture}
+              <div class="call-bust"></div>
+            </div>
           </div>
+          <div class="call-meta"><span>@{esc(target["username"])}</span>
+            <time hidden role="timer" class="call-duration"></time>
+          </div>
+          <p class="call-fallback muted" role="status" hidden></p>
           <p id="call-status" role="status">Оберіть режим дзвінка.
           Камера й мікрофон вмикаються лише після вашого дотику.</p>
           <div class="call-actions">
@@ -19968,12 +19989,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button class="btn btn-secondary" id="call-hangup"
               type="button" hidden>Завершити</button>
           </div>
-          <p class="muted">Аватар-режим: голос + ваш 3D-образ замість
-          камери. Групові дзвінки спільнот — наступний етап.</p>
+          <p class="muted">Аватар — голос і 3D-образ без камери.</p>
         </section>
+        <script src="/static/call-stage.js?v={static_version()}" defer></script>
         <script src="/static/call-runway.js?v={static_version()}" defer></script>
         <script src="/static/calls.js?v={static_version()}" defer></script>"""
-        self._send_html(self._page("Дзвінок", content, viewer))
+        self._send_html(self._page("Дзвінок", content, viewer, body_class="call-page"))
 
     # -- групові дзвінки спільнот ---------------------------------------
     # Кімната прив'язана до каналу. Зараз транспорт — WebRTC mesh до 8
