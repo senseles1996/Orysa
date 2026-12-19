@@ -62,7 +62,7 @@
       <div class="list-head">
         <h2><a id="outfit" data-uk="Гардероб ›">Wardrobe ›</a></h2>
         <a id="wear" data-uk="У 3D-студію">3D studio</a>
-        <button class="credits-open" aria-haspopup="dialog" type="button" data-uk="Деталі">Details</button>
+        <button class="credits-open" aria-haspopup="dialog" aria-controls="credits" type="button" data-uk="Порівняти">Compare</button>
       </div>
       <small class="collection-note" data-uk="Для примірки в гардеробі виберіть сумісну модель у «Мої 3D» в цьому браузері. Крій і колір можуть відрізнятися.">To try on pieces in the wardrobe, select a compatible My 3D model in this browser. Cut and colour may vary.</small>
       <div class="products"></div>
@@ -83,13 +83,17 @@
   </dialog>
   <div class="sr" aria-live="polite"></div>
   <div popover id="credits" role="dialog" aria-labelledby="credits-title">
-    <div class="dialog-head"><h2 id="credits-title" data-uk="Як приміряти образ">How to try on a look</h2>
+    <div class="dialog-head"><h2 id="credits-title"></h2>
       <button class="close" type="button" title="Close"></button></div>
-    <p data-uk="Торкніться крапки, потім назви речі. Щоб відкрити весь образ, зніміть вибір і натисніть «Гардероб».">Tap a dot, then the item name. To open the whole look, clear the selection and choose Wardrobe.</p>
-    <p class="fit-info" data-uk="Увійдіть в особистий акаунт 18+ і виберіть сумісну модель у «Мої 3D» в цьому браузері. Крій і колір можуть відрізнятися від подіумних.">Sign in to a personal account aged 18 or over and select a compatible My 3D model in this browser. Cut and colour may differ from the runway.</p>
-    <p data-uk="Покупка додає речі до колекції. Після примірки натисніть «Одягнути», щоб змінити вбрання особистої моделі в цьому браузері.">Purchases add items to your collection. After trying them on, choose Wear to change your personal model’s outfit in this browser.</p>
-    <p data-uk="«У 3D-студію» відкриває подіумну модель у її вбранні без покупки.">Choose 3D studio to open the runway model in its own outfit for free.</p>
-    <a class="primary" href="/shop/runway?studio=1&amp;model=1" data-uk="Огляд 360°">360° preview</a>
+    <div class="comparison">
+      <strong data-uk="На подіумі">On the runway</strong>
+      <strong data-uk="У гардеробі">In the wardrobe</strong>
+      <a class="compare-model"><img alt=""><span>360°</span></a>
+      <div class="compare-pieces"></div>
+    </div>
+    <p class="compare-note" data-uk="Крій, колір і візерунок можуть відрізнятися. До колекції потраплять речі праворуч.">Cut, colour and pattern can differ. The pieces on the right are the ones added to your collection.</p>
+    <a class="primary compare-all" data-uk="Відкрити образ у гардеробі">Open look in wardrobe</a>
+    <p class="fit-info" data-uk="Для примірки виберіть сумісну модель у «Мої 3D». Після покупки натисніть «Одягнути».">To try on pieces, choose a compatible model in My 3D. After purchase, choose Wear.</p>
   </div>
   <section id="studio" hidden aria-labelledby="studio-name">
     <div class="studio-copy">

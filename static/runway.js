@@ -7,6 +7,7 @@ const previewOnly = !!uid && !canPurchase;
 if (previewOnly) {
   $('.collection-note').textContent=t('Примірка у «Мої 3D» й покупки доступні для особистих акаунтів від 18 років.',
     'My 3D try-on and purchases require a personal account aged 18 or over.');
+  $('.fit-info').textContent=$('.collection-note').textContent;
 } else {
   const mine=node('a','fit-link',t('Мої 3D','My 3D'));
   mine.href=uid?'/model#mine':'/login#mine';
@@ -58,12 +59,33 @@ const num = n => String(n).padStart(2,'0');
 const coin = n => n.toLocaleString(uk?'uk-UA':'en-US')+' OC';
 const stage = $('.stage'), dialog = $('dialog'), bagButton = $('#bag'), checkout = $('#checkout');
 const figures = [], ticks = [], pins = [];
+const posterUrl=i=>'/static/runway-'+(i+1)+'.webp?v='+version;
 const params = new URLSearchParams(location.search);
 const inStudio = params.get('studio')==='1' || location.pathname==='/avatar';
 const credits = $('#credits');
 $('.credits-open').onclick = () => {
   stop();
-  $('#credits .primary').href = previewEntry.href;
+  const name=looks[current].name;
+  $('#credits-title').textContent=name;
+  const model=$('.compare-model');
+  model.href=previewEntry.href;
+  label(model,name+t(' · Огляд 360°',' · 360° preview'));
+  model.querySelector('img').src=posterUrl(current);
+  const list=$('.compare-pieces');
+  list.replaceChildren();
+  // The show and the purchasable pieces use different meshes. Show the
+  // catalogue sprite used in the bag alongside this exact runway look.
+  for(const p of trio()) {
+    const link=node('a');
+    link.href=outfitUrl(p.look,p.id);
+    if(selected===p.slot)link.setAttribute('aria-current','true');
+    const copy=about(p);
+    copy.querySelector('.tone').remove();
+    link.append(thumb(p),copy);
+    list.append(link);
+  }
+  $('.compare-all').href=outfitUrl(current);
+  credits.scrollTop=0;
   credits.showPopover();
 };
 $('#credits .close').onclick = () => credits.hidePopover();
@@ -562,7 +584,7 @@ for (const [i,look] of looks.entries()) {
   img.draggable = false;
   img.alt = '';
   if (inStudio) img.loading = 'lazy';
-  img.src = '/static/runway-'+(i+1)+'.webp?v='+version;
+  img.src = posterUrl(i);
   fig.append(img);
   label(fig,look.name+' · '+t('Розглянути образ','Explore look'));
   fig.onclick = e => {
