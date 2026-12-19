@@ -20,7 +20,9 @@
     ["top:shirt", ["top-shirt", "#7894b9"]],
     ["bottoms:jeans", ["bottoms-jeans", "#2e4a7a"]],
     ["bottoms:shorts", ["bottoms-shorts", "#c2a878"]],
-    ["bottoms:skirt", ["bottoms-skirt", "#cd958d"]]
+    ["bottoms:skirt", ["bottoms-skirt", "#cd958d"]],
+    ["shoes:sneakers", ["shoes", "#ffffff"]],
+    ["shoes:boots", ["shoes-boots", "#8a5a2b"]]
   ]);
   function addMeshPreview(entry, name) {
     const {card, looks} = entry;
