@@ -15,12 +15,14 @@
   // Only show dedicated mesh previews for known, distinct catalogue assets.
   // Other items retain their existing photo/wardrobe paths until reviewed.
   const previewMeshes = new Map([
-    ["tshirt", ["top-tshirt", "#ffffff"]],
-    ["hoodie", ["top-hoodie", "#d2b89c"]]
+    ["top:tshirt", ["top-tshirt", "#ffffff"]],
+    ["top:hoodie", ["top-hoodie", "#d2b89c"]],
+    ["top:shirt", ["top-shirt", "#7894b9"]],
+    ["bottoms:jeans", ["bottoms-jeans", "#2e4a7a"]]
   ]);
   function addMeshPreview(entry, name) {
     const {card, looks} = entry;
-    const mesh = card.dataset.slot === "top" && previewMeshes.get(card.dataset.piece);
+    const mesh = previewMeshes.get(card.dataset.slot + ":" + card.dataset.piece);
     if (!mesh || typeof HTMLDialogElement === "undefined") return;
     const trigger = make("button", "btn btn-secondary shop-mesh-preview", label("Огляд 3D", "3D view"));
     trigger.type = "button";
@@ -62,13 +64,23 @@
         await loadAvatarChunks();
         if (closed) return;
         const selected = card.dataset.colors?.split(",")[looks.indexOf(entry.look)];
-        const color = /^#[a-f\\d]{6}$/i.test(selected || "") ? selected : mesh[1];
+        const color = /^#[a-f\d]{6}$/i.test(selected || "") ? selected : mesh[1];
         const model = await window.OrysaAvatar3D.mountItem3D(canvas, {
           src: versioned("/static/models/" + mesh[0] + ".glb"),
           color, finish:"fabric"
         });
         if (closed) { model.stop(); return; }
         viewer = model;
+        // The shared renderer owns the angle controls. Forward keyboard input
+        // from the focused canvas to those exact controls.
+        canvas.addEventListener("keydown", event => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          const index = ["ArrowLeft", "Home", "ArrowRight"].indexOf(event.key);
+          const control = frame.querySelectorAll(".item-turn button")[index];
+          if (index < 0 || !control) return;
+          event.preventDefault();
+          control.click();
+        });
         status.textContent = label("Поверніть річ, щоб оглянути її з усіх боків.", "Rotate the item to inspect every side.");
       } catch {
         if (!closed) {
@@ -513,3 +525,4 @@
     filter();
   },()=>{});
 })();
+
