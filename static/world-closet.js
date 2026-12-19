@@ -91,7 +91,11 @@
     const photo = new Image();
     photo.alt = coats[at][1];
     photo.src = '/static/sofia-'+at+'.webp';
-    photo.onerror = () => link.remove();
+    photo.onerror = () => {
+      if (!link.isConnected) return;
+      link.remove();
+      root.dispatchEvent(new Event('cover-unavailable'));
+    };
     const badge = document.createElement('span');
     badge.textContent = t('Лише ви','Only you');
     link.append(photo,badge);

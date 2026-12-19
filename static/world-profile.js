@@ -40,6 +40,7 @@
     hero.classList.add("has-image");
     const fail = () => {
       hero.classList.remove("has-image");
+      root.dispatchEvent(new Event('cover-unavailable'));
       photo.remove();
     };
     photo.addEventListener("error", fail);
