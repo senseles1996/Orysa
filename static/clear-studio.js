@@ -1,6 +1,14 @@
 /* Keep the live editor and its native controls. Group secondary actions below
    the fitting rail and preserve the two separate photo permissions. */
 (() => {
+  // A fragment is never sent to the server. Migrate old bookmarks once,
+  // including links shared before wardrobe selection moved into the profile.
+  if(location.pathname==='/avatar'){
+    const piece=/^#piece=([a-z0-9_]{1,48})$/.exec(location.hash)?.[1];
+    const look=new URLSearchParams(location.search).get('runway');
+    location.replace('/me?tab=wardrobe'+(piece?'&piece='+piece:/^[1-6]$/.test(look)?'&runway='+look:''));
+    return;
+  }
   const uk = document.documentElement.lang === "uk";
   const text = (ua, en) => uk ? ua : en;
   const studio = document.querySelector(".wardrobe.avatar-studio");
@@ -91,7 +99,7 @@
     const heading = photo.querySelector("h1");
     const back = document.createElement("a");
     back.className = "studio-return";
-    back.href = "/avatar";
+    back.href = "/me?tab=wardrobe";
     back.textContent = text("Примірка", "Fitting");
     heading.setAttribute("aria-label", heading.textContent.trim());
     heading.append(back);

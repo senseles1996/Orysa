@@ -1205,7 +1205,8 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("Ласкаво просимо до Orysa, Новачок!", body)
         self.assertIn("welcome_veteran", body)
         self.assertIn("Клуб новачків", body)
-        self.assertIn('href="/avatar"', body)
+        self.assertIn('href="/me?tab=wardrobe"', body)
+        self.assertNotIn('href="/avatar"', body)
         # Підписка з онбордингу працює
         status, _, body = client.post_json("/users/welcome_veteran/follow")
         self.assertTrue(json.loads(body)["following"])

@@ -1,3 +1,5 @@
+/* Avoid a flash of the legacy editor while resolving a bookmarked item. */
+@media (scripting:enabled) { main:has(> .wardrobe) {visibility:hidden} }
 /* Shared light and dark controls for the avatar and selfie editors. */
 .avatar-studio .studio-heading #avatar-save,
 #photo3d-root .photo-choose:not(:disabled) {

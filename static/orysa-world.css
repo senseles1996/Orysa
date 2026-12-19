@@ -186,3 +186,7 @@ body:has(#orysa-world) { padding-top:0!important }
 #orysa-world .ow-open-piece svg {width:.98em}
 #orysa-world .ow-tray h2 {font-size:calc(26 * var(--u))}
 #orysa-world .ow-tray [data-do=save] {font-size:calc(17 * var(--u))}
+
+.ow-style .ow-portraits :is(img,.ow-eyes) {transition:transform .8s var(--curve);transform-origin:44% 56%}
+.ow-style.zoom-piece .ow-portraits :is(img,.ow-eyes) {transform:scale(1.66) translateY(-3%)}
+.ow-static .ow-style .ow-portraits :is(img,.ow-eyes) {transition:none}

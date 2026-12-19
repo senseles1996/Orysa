@@ -44,11 +44,12 @@ def check(port, db):
         expect(page.locator('[data-piece="boots"]')).to_be_visible()
         select.select_option("top")
         hoodie.locator(".shop-open").click()
-        expect(page).to_have_url(base + "/avatar#piece=hoodie")
-        target = page.locator('button[data-avatar-value="hoodie"]')
+        expect(page).to_have_url(base + "/profile/shop_demo#piece=hoodie")
+        target = page.locator('.wc-rack button[data-piece="hoodie"]')
         expect(target).to_be_in_viewport()
-        expect(target).to_have_attribute("data-locked", "1")
-        expect(target).to_have_attribute("aria-pressed", "false")
+        expect(target).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(".wc-save")).to_be_disabled()
+        expect(page.locator(".wc-shop")).to_have_attribute("href","/shop?piece=hoodie")
         with social_app.connect(db) as conn:
             conn.execute("INSERT OR REPLACE INTO wallets(user_id,balance) "
                          "SELECT id, 500 FROM users WHERE username='shop_demo'")

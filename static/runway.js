@@ -32,7 +32,7 @@ const inStudio = params.get('studio')==='1' || location.pathname==='/avatar';
 const credits = $('#credits');
 $('.credits-open').onclick = () => {
   stop();
-  $('#credits .primary').href = '/avatar?studio=1&model=' + (current===2 ? 3 : 1);
+  $('#credits .primary').href = '/shop/runway?studio=1&model=' + (current===2 ? 3 : 1);
   credits.showPopover();
 };
 $('#credits .close').onclick = () => credits.hidePopover();
@@ -108,7 +108,7 @@ function about(p) {
   return copy;
 }
 function goStudio() {
-  location.assign('/avatar?runway='+(current+1));
+  location.assign('/me?tab=wardrobe&runway='+(current+1));
 }
 function add(p) {
   stop();
@@ -148,7 +148,7 @@ function products() {
     addButton.onclick = () => add(p);
     picker.append(addButton);
     plus.onclick = () => {
-      if (inventory.has(p.id)) location.assign('/avatar#piece='+p.id);
+      if (inventory.has(p.id)) location.assign('/me?tab=wardrobe&piece='+p.id);
       else if (cart.has(p.id)) openBag();
       else {
         stop();

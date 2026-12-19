@@ -7764,3 +7764,21 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
   background-size:200% 200%;background-repeat:no-repeat;aspect-ratio:1;
 }
 .post-unavailable {display:flex;align-items:center;justify-content:center;gap:8px;padding:1.5rem .6rem;color:var(--muted);background:var(--surface-2);font-size:.9rem;border-radius:16px}
+
+/* Product detail marker shared by the campaign and the profile wardrobe. */
+#orysa-world .piece-pin,.profile-wardrobe .piece-pin {
+  position:absolute;left:27%;top:42%;width:48px;height:48px;translate:-50% -50%;border-radius:50%;z-index:1
+}
+.piece-pin::before,.piece-pin::after {
+  content:'';position:absolute;width:24px;height:24px;border-radius:50%;border:1px solid #fffd;box-shadow:0 0 9px #41212944
+}
+.piece-pin::before {background:radial-gradient(circle,#fff 0 20%,#fff3 25%);backdrop-filter:blur(3px)}
+.piece-pin::after {animation:piece-pulse 2.7s infinite ease-out}
+.piece-pin span {
+  position:absolute;left:90%;font:500 clamp(12px,3.5vw,16px)/1.3 system-ui,sans-serif;
+  padding:9px 14px;white-space:nowrap;border-radius:40px;background:#301f3494;backdrop-filter:blur(15px);
+  border:1px solid #fff6;opacity:0;transform:translateX(-9px);transition:.32s;pointer-events:none
+}
+.piece-pin[aria-pressed=true] span {opacity:1;transform:none}
+@keyframes piece-pulse {0% {scale:.9;opacity:.9} 78%,100% {scale:1.8;opacity:0}}
+@media (prefers-reduced-motion:reduce) {.piece-pin::after {animation:none}}

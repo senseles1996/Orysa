@@ -33,14 +33,13 @@ def check(port):
         expect(page).to_have_url(base + "/shop?piece=sofia_lilac")
         expect(page.locator(".item-card:visible")).to_have_count(1)
         page.locator('[data-piece="sofia_lilac"] .shop-open').tap()
-        expect(page).to_have_url(base + "/avatar#piece=sofia_lilac")
-        item = page.locator('button[data-avatar-value="sofia_lilac"]')
+        expect(page).to_have_url(base + "/profile/coat_shop#piece=sofia_lilac")
+        item = page.locator('.wc-rack button[data-piece="sofia_lilac"]')
         expect(item).to_be_in_viewport()
-        expect(item).to_have_attribute("aria-pressed", "false")
-        item.tap()
+        expect(page.locator(".profile-wardrobe")).to_be_visible()
         expect(item).to_have_attribute("aria-pressed", "true")
         with page.expect_response("**/avatar/save") as saved:
-            page.locator("#avatar-save").tap()
+            page.locator(".wc-save").tap()
         assert saved.value.ok
         config = saved.value.json()["avatar"]
         assert config["top"] == "sofia_lilac" and config["top_color"] == "#aa93cd"

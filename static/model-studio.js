@@ -388,6 +388,12 @@
   }
   const options=editor.querySelector('.pm-options');
   editor.addEventListener('studioshown',animate);
+  document.querySelector('#world-room')?.addEventListener('coat-saved',e=>{
+    if (draft.model !== 7) return;
+    draft.tone=e.detail;
+    compose();
+    syncButtons();
+  });
   editor.querySelector('.pm-scan')?.addEventListener('click',openScanner);
   const buttons=(key,labels,colors)=>`<div class="pm-choices">${labels.map((label,i)=>
     `<button type="button" data-key="${key}" data-value="${i}" title="${label}" aria-label="${label}">${colors?`<i data-color="${colors[i]}"></i>`:label}</button>`).join('')}</div>`;
@@ -407,7 +413,7 @@
       </div><div class="pm-line">${t('Одяг','Clothes')}${buttons('tone',tones,palette)}</div>
       <div class="pm-line">${t('Волосся','Hair')}${buttons('hair',hairLabels,hair)}</div>
       <div class="pm-links"><button class="pm-glb" type="button" title="Blender · Unreal Engine">${t('Завантажити GLB','Download GLB')}</button>
-      <a class="pm-garments" href="/avatar">${t('Мої речі','My items')}</a></div>`;
+      <a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Мої речі','My items')}</a></div>`;
       for (const i of options.querySelectorAll('[data-color]')) i.style.backgroundColor=i.dataset.color;
     } else if(tab==='motion') {
       motionControls();
@@ -620,7 +626,11 @@
     if(!b || b.matches('.pm-import, .pm-scan')) return;
     if(capture && b.closest('.pm-panel, .pm-reset'))stopCapture();
     if(b.classList.contains('pm-glb'))return downloadModel();
-    if(b.dataset.tab||b.hasAttribute('data-wardrobe')){
+    if (b.hasAttribute('data-wardrobe')) {
+      location.href=editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe';
+      return;
+    }
+    if(b.dataset.tab){
       const prev=tab;
       tab=b.dataset.tab||'style';
       if(prev!==tab && !reduced.matches) {

@@ -1,5 +1,6 @@
-"""Exercise the owner's quick outfit preview and explicit save in My World."""
+"""Profile wardrobe navigation, draft isolation, accessibility and concurrent saves."""
 import json
+import os
 from pathlib import Path
 from shutil import which
 import sys
@@ -41,90 +42,112 @@ def check(port):
         page.on("request", lambda req: writes.append(req.post_data_json)
                 if req.method == "POST" and req.url.endswith("/avatar/save") else None)
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
-        page.goto(url + path + "#world-room", wait_until="domcontentloaded")
+        page.set_default_timeout(8500)
+        page.goto(url + path, wait_until="domcontentloaded")
         return page
 
+    def capture(page, name):
+        if os.environ.get("WARDROBE_SNAPSHOTS"):
+            page.screenshot(path=str(Path(os.environ["WARDROBE_SNAPSHOTS"]) / (name+".png")))
+
     with sync_playwright() as pw:
-        offline = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
-        page = owner_page(offline, "en-US")
-        expect(page.locator(".loft-closet a")).to_have_text("Fitting")
-        expect(page.locator(".loft-closet a")).to_have_attribute("href", "/avatar")
-        expect(page.locator(".loft-save")).to_be_disabled()
-        expect(page.locator(".loft-tops button:enabled")).to_have_count(0)
-        guest = offline.new_page(service_workers="block")
-        guest.goto(url + path + "#world-room", wait_until="domcontentloaded")
-        expect(guest.locator(".loft-closet")).to_have_count(0)
-        offline.close()
-
-        browser = pw.chromium.launch(executable_path=which("chromium"),
-                                     args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        guest = browser.new_page(service_workers="block")
+        guest.goto(url + path + "#wardrobe", wait_until="domcontentloaded")
+        expect(guest.locator("[data-collection], .loft-closet, .profile-wardrobe")).to_have_count(0)
+        guest.close()
         page = owner_page(browser, "uk-UA")
-        tray = page.locator(".loft-closet")
-        save = tray.locator(".loft-save")
-        status = tray.get_by_role("status")
-        options = tray.locator(".loft-tops button")
-        expect(options).to_have_count(4)
-        expect(options.first).to_be_enabled(timeout=90000)
-        expect(options.first).to_have_attribute("aria-pressed", "true")
-        expect(save).to_be_disabled()
-        for width, height in ((320, 568), (390, 844), (768, 900), (1280, 900)):
-            page.set_viewport_size({"width": width, "height": height})
-            page.wait_for_function("w=>innerWidth===w",arg=width)
-            page.evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
-            assert options.evaluate_all("""buttons => buttons.every(b => {
-              const r = b.getBoundingClientRect();
-              const hit = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
-              return r.width >= 44 && r.height >= 44 && r.x >= 0 && r.right <= innerWidth &&
-                b.contains(hit);
-            })""")
-        page.set_viewport_size({"width": 390, "height": 844})
-        canvas = page.locator("#world-room [data-avatar-hero]")
-        canvas.evaluate("""c => {
-            window.applied = [];
-            const viewer = c.orysaViewer;
-            const apply = viewer.setConfig.bind(viewer);
-            viewer.setConfig = cfg => { window.applied.push({...cfg}); return apply(cfg); };
-        }""")
-        options.first.press("End")
-        expect(options.last).to_be_focused()
-        expect(save).to_be_disabled()
-        options.last.press("Enter")
-        expect(options.last).to_have_attribute("aria-pressed", "true")
-        expect(save).to_be_enabled()
-        assert page.evaluate("window.applied.at(-1)") == dict(initial, top="orysa_grid",top_color="#7b5cd6")
-        page.evaluate("location.hash = ''")
-        expect(tray).to_be_hidden()
-        assert page.evaluate("window.applied.at(-1)") == initial
-        page.evaluate("location.hash = '#world-room'")
-        expect(tray).to_be_visible()
-        expect(options.first).to_have_attribute("aria-pressed", "true")
+        page.wait_for_timeout(300)
+        capture(page, "owner")
+        assert not errors, errors
+        page.locator(".loft-wardrobe").click()
+        dialog = page.locator(".profile-wardrobe")
+        expect(dialog).to_be_visible()
+        rack = dialog.locator(".wc-rack button")
+        expect(rack).to_have_count(4)
+        expect(rack.first).to_have_attribute("aria-pressed", "true")
+        page.wait_for_timeout(300)
+        capture(page, "phone")
+        dialog.locator(".piece-pin").click()
+        expect(dialog.locator(".piece-pin")).to_have_attribute("aria-pressed","true")
+        capture(page, "zoom")
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_visible()
+        page.mouse.move(305, 230)
+        page.mouse.down()
+        page.mouse.move(45, 250, steps=6)
+        page.mouse.up()
+        expect(rack.nth(1)).to_have_attribute("aria-pressed","true")
+        page.keyboard.press("End")
+        expect(rack.last).to_have_attribute("aria-pressed","true")
+        dialog.locator(".wc-close").click()
+        expect(dialog).to_be_hidden()
         assert not writes and current() == initial
-
-        # A failed request must retain the draft, and retry must save only once.
-        options.nth(1).click()
-        page.route("**/avatar/save", lambda route: route.fulfill(
-            status=503, json={"ok": False, "error": "unavailable"}), times=1)
+        page.locator(".loft-wardrobe").click()
+        expect(rack.first).to_have_attribute("aria-pressed","true")
+        page.evaluate("""() => {
+          const list=document.querySelectorAll('.wc-rack button');
+          for(const i of [1,3,1,2]) list[i].click();
+        }""")
+        expect(rack.nth(2)).to_have_attribute("aria-pressed","true")
+        expect(dialog.locator(".wc-photos img")).to_have_attribute("src","/static/sofia-2.webp")
+        expect(dialog.locator(".wc-shop")).to_have_attribute("href","/shop?piece=sofia_lilac")
+        for width, height in [(320,568),(844,390),(1280,800),(390,844)]:
+            page.set_viewport_size({"width":width,"height":height})
+            capture(page, "layout-"+str(width))
+            assert dialog.evaluate("d=>d.scrollWidth<=d.clientWidth && d.scrollHeight<=d.clientHeight")
+            expect(rack.last).to_be_in_viewport()
+        save = dialog.locator(".wc-save")
+        page.route("**/avatar/save",lambda r:r.abort(), times=1)
         save.click()
-        expect(status).to_have_text("Спробуйте ще")
         expect(save).to_be_enabled()
-        assert len(writes) == 1 and current() == initial
-        save.evaluate("el => { el.click(); el.click(); }")
-        expect(status).to_have_text("Збережено")
-        expect(save).to_be_disabled()
-        updated = dict(initial, top="orysa_loop", top_color="#ffffff")
-        assert len(writes) == 2 and current() == updated
-        assert writes[-1]["avatar"] == updated
-        assert json.loads(canvas.get_attribute("data-avatar-3d")) == updated
-
-        # A newer draft saved in another tab must not be overwritten.
-        other = dict(updated, build=1.04)
-        assert owner.post_json("/avatar/save", {"avatar": other})[0] == 200
-        options.last.click()
+        expect(dialog.locator(".wc-message")).to_contain_text("Спробуйте")
         save.click()
-        expect(status).to_have_text("Оновіть сторінку")
-        assert len(writes) == 2 and current() == other
+        expect(save).to_have_text("Збережено")
+        assert current() == dict(initial, top="sofia_lilac",top_color="#aa93cd")
+        page.goto(url + "/me?tab=wardrobe")
+        expect(rack.nth(2)).to_have_attribute("aria-pressed","true")
+        dialog.locator(".wc-close").click()
+        expect(page.locator(".wc-cover img")).to_have_attribute("src","/static/sofia-2.webp")
+        capture(page, "saved")
+        page.locator("#pm-studio-tab").click()
+        page.locator('[data-tab="style"]').click()
+        page.locator("a.pm-garments").click()
+        expect(dialog).to_be_visible()
+        dialog.locator(".wc-close").click()
+        expect(page).to_have_url(url+path+"#studio")
+        expect(page.locator('[data-tab="style"]')).to_have_attribute("aria-pressed","true")
+        page.goto(url+path+"#world-room")
+        page.locator(".loft-room-closet").click()
+        expect(dialog).to_be_visible()
+        changed = dict(current(), face_width=1.01)
+        assert owner.post_json("/avatar/save", {"avatar":changed})[0] == 200
+        rack.last.click()
+        save.click()
+        expect(dialog.locator(".wc-message")).to_contain_text("Оновіть")
+        assert current() == changed
+        page.goto(url+"/avatar#piece=sofia_bomber")
+        expect(page).to_have_url(url+path+"#piece=sofia_bomber")
+        expect(rack.nth(1)).to_have_attribute("aria-pressed","true")
+        dialog.locator(".wc-inventory").click()
+        dialog.locator('[data-slot="models"]').click()
+        dialog.locator('[data-piece="dress"]').click()
+        expect(dialog.locator('[data-piece="dress"]')).to_have_attribute("aria-pressed","true")
+        expect(dialog.locator(".wc-save")).to_be_hidden()
+        expect(dialog.locator(".wc-shop")).to_have_attribute("href","/marketplace?cat=items")
+        dialog.locator('[data-slot="top"]').click()
+        dialog.locator('[data-piece="hoodie"]').click()
+        expect(dialog.locator('[data-piece="hoodie"]')).to_have_attribute("aria-pressed","true")
+        expect(dialog.locator(".wc-save")).to_be_disabled()
+        capture(page,"item")
+        dialog.locator('[data-piece="orysa_loop"]').click()
+        expect(dialog.locator(".wc-save")).to_be_enabled()
+        expect(dialog.locator(".wc-person")).to_be_visible()
+        dialog.locator(".wc-close").click()
+        assert current() == changed
         assert not errors, errors
         browser.close()
+        print("Profile, campaign coats, direct links, gestures, draft, retry and conflict passed")
 
 
 if __name__ == "__main__":

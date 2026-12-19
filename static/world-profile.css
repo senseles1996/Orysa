@@ -138,7 +138,6 @@ body.loft-ready.world-profile:has(#world-room) .topbar {
 .loft-ready [data-cover-select] { gap:7px; color:var(--loft-link); }
 .loft-ready .loft-status { position:fixed; inset:16% 16px auto; margin:auto; width:fit-content; padding:12px; z-index:15; background:#141319; color:white; border-radius:12px; }
 body.loft-ready.in-loft #world-room .loft-hero { height:calc(100svh - 65px - env(safe-area-inset-bottom)); min-height:320px; display:block; }
-body.in-loft #world-room:has(.loft-closet) .loft-hero { height:calc(100svh - 208px - env(safe-area-inset-bottom)); }
 .loft-ready.in-loft #world-room .world-room {
   position:absolute; inset:0; margin:0; padding:0; height:100%; width:100%; max-width:none;
   background:transparent; border-radius:0; border:0;

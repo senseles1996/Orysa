@@ -202,6 +202,7 @@ async function postJson(url, body, signal) {
     const error = new Error(data?.error || T.requestError);
     // Only a structured refusal is evidence that a write was rejected.
     // A proxy timeout, network failure or 5xx may follow a committed write.
+    error.status = response.status;
     error.rejected = isWriteRefusal(response, data);
     throw error;
   }
@@ -2782,14 +2783,9 @@ if (itemCanvases.length) {
         if (match) {
           const link = document.createElement("a");
           link.className = "btn btn-primary item-tryon";
-          link.href = "/tryon#" + new URLSearchParams({item:match[1], color:config.color, from:"market"});
-          link.textContent = T.fitCloth;
-          link.addEventListener("click", event => {
-            if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
-                event.altKey || event.shiftKey) return;
-            try { history.replaceState({...history.state, fittingItem: config.src}, ""); }
-            catch { /* Browser history may be read-only. */ }
-          });
+          const guest = !document.querySelector('.bottom-nav a[href^="/profile/"]');
+          link.href = (guest ? '/login#piece=' : '/me?tab=wardrobe&piece=') + match[1];
+          link.textContent = document.documentElement.lang === 'uk' ? 'У гардероб' : 'Open wardrobe';
           dialog.append(link);
         }
         dialog.addEventListener("click", e => {
@@ -3061,13 +3057,13 @@ function simplifyProfile(room, nav, customize) {
   }
 
   const grid = main.querySelector(".more-grid");
-  const avatar = grid?.querySelector('a[href="/avatar"]');
+  const avatar = grid?.querySelector('[data-profile-closet]');
   if (avatar && customize) {
     const actions = customize.parentElement;
     actions.classList.add("profile-editors");
     avatar.className = "btn btn-primary";
-    avatar.textContent = uk ? "Редагувати аватар" : "Edit avatar";
-    customize.textContent = uk ? "Кімната" : "Room";
+    avatar.textContent = uk ? "Гардероб" : "Wardrobe";
+    customize.textContent = uk ? "Гардероб" : "Wardrobe";
     customize.classList.replace("btn-primary", "btn-secondary");
     actions.prepend(avatar);
     const edit = main.querySelector('form[action="/profile/edit"]')?.closest("details");
@@ -3102,8 +3098,8 @@ function simplifyProfile(room, nav, customize) {
 function setupWorldNavigation() {
   const nav = document.querySelector(".world-head + .world-tabs");
   if (!nav) return;
-  const customize = document.querySelector('#world-room .world-customize[href="/avatar"]');
-  if (customize) customize.hash = "room";
+  const customize = document.querySelector('#world-room .world-customize[href="#wardrobe"]');
+
   const room = document.querySelector("#world-room.profile-head");
   if (room && nav.previousElementSibling.querySelector(".world-title")) {
     simplifyProfile(room, nav, customize);
@@ -3873,7 +3869,7 @@ if (crateForm) {
         result.innerHTML =
           T.crateOpened + `<strong></strong> ` +
           `<span class="rarity-tag rarity-${rarity}"></span> ` +
-          `<a href="/avatar">${T.crateWear}</a>`;
+          `<a href="/me?tab=wardrobe">${T.crateWear}</a>`;
         result.querySelector("strong").textContent = reward.label;
         result.querySelector(".rarity-tag").textContent = reward.rarity_label;
         result.classList.add("crate-reveal");
@@ -4783,7 +4779,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   const market = params.get("from") === "market";
   const back = document.createElement("a");
   back.className = "tryon-back";
-  back.href = market ? "/marketplace?cat=items" : "/avatar";
+  back.href = market ? "/marketplace?cat=items" : "/me?tab=wardrobe";
   back.setAttribute("aria-label", market ? T.fitMarket : T.fitBack);
   back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   back.addEventListener("click", event => {
@@ -8967,7 +8963,7 @@ bindPostPhotos(document);
     : "#" + new URLSearchParams({ item: kind, color, from: "market" });
   if (location.pathname === "/") {
     if (document.querySelector('.bottom-nav a[href^="/profile/"]')) {
-      location.replace(kind === "triposr" ? "/marketplace?cat=items#wear=triposr" : "/tryon" + fragment);
+      location.replace(kind === "triposr" ? "/marketplace?cat=items#wear=triposr" : "/me?tab=wardrobe&piece=" + kind);
     }
     return;
   }
@@ -9289,9 +9285,10 @@ if (document.querySelector(".live-room")) {
   if (typeof location === "undefined") return;
   const {pathname,hash} = location;
   const piece = /^#piece=([a-z0-9_]{1,48})$/.exec(hash)?.[1];
-  const destination = hash === "#runway" ? "/shop/runway#bag" :
+  const look = /^#outfit=([1-6])$/.exec(hash)?.[1];
+  const destination = look ? "/me?tab=wardrobe&runway=" + look : hash === "#runway" ? "/shop/runway#bag" :
       hash === "#model" ? "/model#draft" :
-      hash === "#wardrobe" ? "/avatar" : piece ? "/avatar#piece=" + piece : null;
+      hash === "#wardrobe" ? "/me?tab=wardrobe" : piece ? "/me?tab=wardrobe&piece=" + piece : null;
   if (!destination) return;
   if (pathname === "/" && document.querySelector('meta[name="csrf-token"]')?.content) {
     location.replace(destination);
@@ -9309,8 +9306,8 @@ if (document.querySelector(".live-room")) {
       ? (uk ? "Після входу повернемо вас до кошика." : "You’ll return to your bag after signing in.")
       : (uk ? "Щоб змінити свій образ, увійдіть." : "Sign in to edit your look.");
     const back = document.createElement("a");
-    back.href = piece ? "/shop" : "/shop/runway";
-    back.textContent = piece ? (uk ? "До каталогу" : "Back to catalogue") : (uk ? "На подіум" : "Back to runway");
+    back.href = piece || hash === "#wardrobe" ? "/shop" : "/shop/runway";
+    back.textContent = piece || hash === "#wardrobe" ? (uk ? "До каталогу" : "Back to catalogue") : (uk ? "На подіум" : "Back to runway");
     if(hash==="#model") {
       back.href="/model#draft";
       back.textContent=uk ? "До моделі" : "Back to model";
@@ -9320,3 +9317,43 @@ if (document.querySelector(".live-room")) {
     for (const link of document.querySelectorAll('a[href="/login"], a[href="/register"]')) link.hash = hash;
   }
 })();
+
+// The four campaign photos share a camera and pose. Swap only after decoding,
+// then reveal the new garment from shoulder to hem. No intermediate blank frame.
+function revealCoat(rail, image, reverse, instant) {
+  const old=rail.querySelector('img:last-of-type');
+  for(const prior of rail.querySelectorAll('img')){
+    prior.getAnimations().forEach(anim=>anim.cancel());
+    if(prior!==old)prior.remove();
+  }
+  rail.append(image);
+  if(!old || instant || !image.animate){old?.remove();return;}
+  const cut=at=>reverse
+    ? `polygon(0 0,100% 0,100% ${at+13}%,0 ${at}%)`
+    : `polygon(0 0,100% 0,100% ${at}%,0 ${at+13}%)`;
+  image.animate([
+    {opacity:0,clipPath:cut(-14)},
+    {opacity:1,clipPath:cut(24),offset:.24},
+    {opacity:1,clipPath:cut(102)}
+  ],{duration:610,easing:'cubic-bezier(.32,.02,.19,1)'}).finished.then(()=>old.remove(),()=>{});
+  rail.getAnimations().filter(a=>a.id==='coat-camera').forEach(a=>a.cancel());
+  rail.animate([{scale:'1'},{scale:'1.055',offset:.39},{scale:'1'}],
+    {id:'coat-camera',duration:820,easing:'cubic-bezier(.22,.65,.21,1)'});
+}
+
+function worldIcon(name) {
+  const icons = {
+    hanger:'M9 6a3 3 0 1 1 4 2.82q-1 .3-1 1.6v1L2 18q-1 2 1 2h18q2 0 1-2l-10-6.58',
+    home:'M2.6 11 11 3.8a1.55 1.55 0 0 1 2 0l8.4 7.2v9.1a.9.9 0 0 1-1.2.85 24 24 0 0 0-16.4 0 .9.9 0 0 1-1.2-.85Z',
+    search:'M18.2 10.5a7.7 7.7 0 1 1-15.4 0 7.7 7.7 0 1 1 15.4 0ZM16 16l5.5 5.5',
+    chat:'M21.8 11.3c0 5.1-4.4 8.9-9.9 8.9a12 12 0 0 1-4.4-.85L2.6 21l1.7-4.45a8.5 8.5 0 0 1-2.1-5.3c0-4.85 4.45-8.55 9.8-8.55s9.8 3.7 9.8 8.6Z',
+    profile:'M16.55 6.5a4.55 4.55 0 1 1-9.1 0 4.55 4.55 0 1 1 9.1 0ZM3.2 22c0-4.7 3.9-8.2 8.8-8.2s8.8 3.5 8.8 8.2',
+    like:'M12 21.33C9 18.7 1.6 13.1 1.6 8.1c0-5.8 7.2-7.6 10.4-2.65C15.2.5 22.4 2.3 22.4 8.1c0 5-7.4 10.6-10.4 13.23Z',
+    bookmark:'M4 21.8V2.5h16v19.3l-8-6.2Z',
+    share:'M2 10.8 22.7 1.6 15 22l-3.5-8.6ZM11.5 13.4 22 2',
+    next:'M9 5l7 7-7 7', arrow:'M4 20 20 4M8 4h12v12',
+    close:'M6 6l12 12M6 18 18 6', more:'M6 12h.1m5.9 0h.1m5.9 0h.1'
+  };
+  const svg = name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3:1.38}" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
+  return svg(name);
+}

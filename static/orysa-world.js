@@ -20,24 +20,13 @@
   if (!user) for (const item of ['like','bookmark','coat']) choices[item] = read(item,null);
   const valid = n=>Number.isInteger(n) && n>=0 && n<4;
   let coat = valid(choices.coat) ? choices.coat : 2;
-  const icons = {
-    home:'M2.6 11 11 3.8a1.55 1.55 0 0 1 2 0l8.4 7.2v9.1a.9.9 0 0 1-1.2.85 24 24 0 0 0-16.4 0 .9.9 0 0 1-1.2-.85Z',
-    search:'M18.2 10.5a7.7 7.7 0 1 1-15.4 0 7.7 7.7 0 1 1 15.4 0ZM16 16l5.5 5.5',
-    chat:'M21.8 11.3c0 5.1-4.4 8.9-9.9 8.9a12 12 0 0 1-4.4-.85L2.6 21l1.7-4.45a8.5 8.5 0 0 1-2.1-5.3c0-4.85 4.45-8.55 9.8-8.55s9.8 3.7 9.8 8.6Z',
-    profile:'M16.55 6.5a4.55 4.55 0 1 1-9.1 0 4.55 4.55 0 1 1 9.1 0ZM3.2 22c0-4.7 3.9-8.2 8.8-8.2s8.8 3.5 8.8 8.2',
-    like:'M12 21.33C9 18.7 1.6 13.1 1.6 8.1c0-5.8 7.2-7.6 10.4-2.65C15.2.5 22.4 2.3 22.4 8.1c0 5-7.4 10.6-10.4 13.23Z',
-    bookmark:'M4 21.8V2.5h16v19.3l-8-6.2Z',
-    share:'M2 10.8 22.7 1.6 15 22l-3.5-8.6ZM11.5 13.4 22 2',
-    next:'M9 5l7 7-7 7', arrow:'M4 20 20 4M8 4h12v12',
-    close:'M6 6l12 12M6 18 18 6', more:'M6 12h.1m5.9 0h.1m5.9 0h.1'
-  };
-  const svg = name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3:1.38}" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
+  const svg=worldIcon;
   const sofia=t('Софія Коваль','Sofia Koval');
-  const feed=t('Стрічка','Feed'), room=t('Світ Софії','Sofia’s world'), wardrobe=t('Примірка','Fitting');
+  const feed=t('Стрічка','Feed'), room=t('Світ Софії','Sofia’s world'), wardrobe=t('Гардероб','Wardrobe');
   const studio=t('3D-студія','3D Studio'), runway=t('Подіум','Runway');
   const coatParam=new URLSearchParams(location.search).get('coat');
   if (/^[0-3]$/.test(coatParam)) coat=Number(coatParam);
-  const wardrobeLabel=t('Примірка колекції','Collection fitting');
+  const wardrobeLabel=t('Гардероб колекції','Collection wardrobe');
   const names=[t('Шкіряна косуха','Biker jacket'),t('Графітовий бомбер','Graphite bomber'),t('Лавандова куртка','Lilac jacket'),t('Молочний тренч','Ivory trench')];
   const action=(id,label,icon,css='')=>`<button type="button" class="${css}" data-do="${id}" title="${label}" aria-label="${label}">${svg(icon)}</button>`;
   const head=`<div class="ow-head"><button data-do="home"><img src="/static/orbit.svg" alt="">Orysa</button>${action('menu',t('Меню','Menu'),'more','ow-more')}</div>`;
@@ -90,6 +79,7 @@
       <div class="ow-portraits"><img class="ow-scene" draggable="false" alt="${names[coat]}" src="/static/sofia-${coat}.webp"></div>
       <div class="ow-flare"></div>
       ${head}
+      <button class="piece-pin" data-do="inspect" aria-pressed="false"><span></span></button>
       <div class="ow-tray ow-glass">
         <div><h2>${wardrobe}</h2><a class="ow-open-piece">${t('У магазин','Shop')} ${svg('next')}</a><button data-do="save"></button></div>
         <div class="ow-coats">${names.map((name,i)=>`<button title="${name}" aria-label="${name}" data-coat="${i}"><span></span></button>`).join('')}</div>
@@ -215,6 +205,9 @@
   reduced.addEventListener('change',()=>{paused=reduced.matches;sync();});
   function update() {
     const shop=$('.ow-open-piece');
+    const pin=$('.piece-pin');
+    pin.querySelector('span').textContent=names[coat];
+    pin.setAttribute('aria-label',t('Деталі · ','Details · ')+names[coat]);
     shop.href='/shop?piece='+studioCoats[coat][0];
     shop.setAttribute('aria-label',names[coat]+t(' у магазині',' in shop'));
     viewer?.portrait({tone:coat+1});
@@ -226,16 +219,16 @@
   let requested=coat;
   async function fit(n) {
     requested=n;
+    if(n===coat)return;
     const photo=new Image();
     photo.className='ow-scene';
     photo.draggable=false;
     photo.alt=names[n];
     photo.src='/static/sofia-'+n+'.webp';
     try { await photo.decode(); }
-    catch { return notice(t('Спробуйте ще раз','Try again'),2); }
+    catch { if(requested===n)notice(t('Спробуйте ще раз','Try again'),2);return; }
     if (requested!==n || n===coat) return;
-    const old=$('.ow-portraits img:last-of-type');
-    old.after(photo);
+    revealCoat($('.ow-portraits'),photo,n<coat,paused);
     coat=n;
     if(coatParam!==null){
       const next=new URL(location.href);
@@ -243,8 +236,7 @@
       history.replaceState(history.state,'',next);
     }
     update();
-    if (!paused) await photo.animate([{opacity:0},{opacity:1}],{duration:340}).finished.catch(()=>{});
-    old.remove();
+
   }
   function openDialog(view,n) {
     for (const name of ['menu','note','link']) $('.ow-'+name).hidden=name!==view;
@@ -310,6 +302,9 @@
       case 'style': return show(2);
       case 'menu': return openDialog('menu',n);
       case 'like': case 'bookmark': return persist(btn,action);
+      case 'inspect':
+        btn.setAttribute('aria-pressed',String($('.ow-style').classList.toggle('zoom-piece')));
+        return;
       case 'save': return persist(btn,'coat');
       case 'note': $('textarea').value=read('note','');openDialog('note',0);$('textarea').focus();return;
       case 'share': return share();

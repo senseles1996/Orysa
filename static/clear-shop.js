@@ -197,10 +197,10 @@
         buy.setAttribute("aria-label", label("Купити ", "Buy ") + name + " · " + buy.textContent.trim() + label(" монет", " coins"));
         buy.prepend(document.createTextNode(label("Купити ", "Buy ")));
       }
-      go.href = (guest ? "/login" : "/avatar") + "#piece=" + encodeURIComponent(piece);
+      go.href = (guest ? "/login#piece=" : "/me?tab=wardrobe&piece=") + encodeURIComponent(piece);
       go.className = "shop-open";
-      go.setAttribute("aria-label", (guest ? label("Увійти для примірки · ","Sign in to try on · ")
-          : label("Приміряти · ", "Try on · ")) + name);
+      go.setAttribute("aria-label", (guest ? label("Увійти до гардероба · ","Sign in for wardrobe · ")
+          : label("У гардеробі · ", "In wardrobe · ")) + name);
       go.replaceChildren(stage, title);
       card.prepend(go);
       const coat=studioCoats.findIndex(c=>c[0]===piece);
