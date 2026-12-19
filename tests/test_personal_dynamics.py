@@ -47,3 +47,51 @@ class PersonalDynamicsTests(unittest.TestCase):
             tick();
             assert.deepEqual(bun.xyz,baseline);
         """],check=True,timeout=15,cwd=Path(__file__).resolve().parents[1])
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_skirt_tracks_hips_and_settles_after_turn(self):
+        subprocess.run(["node", "--input-type=module", "-e", """
+            import assert from 'node:assert/strict';
+            import fs from 'node:fs';
+            const code=fs.readFileSync('static/personal-dynamics.js').toString('base64');
+            const {dynamicsFor}=await import('data:text/javascript;base64,'+code);
+            const rig={names:['thigh_r','head','thigh_l','pelvis']};
+            const pose=new Float32Array(64);
+            for(let i=0;i<64;i+=16)pose[i]=pose[i+5]=pose[i+10]=pose[i+15]=1;
+            const rest=Float32Array.of(0,.9,.1, 0,.7,.12, 0,.5,.15, 0,.5,-.15, 0,.5,-.15);
+            const skirt={tag:'Skirt',xyz:rest.slice(),uv:Float32Array.of(.5,0,.5,.5,.5,1,0,1,1,1)};
+            const simulation=dynamicsFor({height:1.82,lo:[-.3,0,-.2],parts:[skirt],rig});
+            assert.ok(simulation.changed.has(skirt));
+            function tick(mode=0,dt=1/30){
+              simulation.apply(dt,0,mode,0,null,null,pose);
+              const a=skirt.xyz;
+              assert.deepEqual(a.slice(0,6),rest.slice(0,6)); // waistband and upper panel
+              assert.deepEqual(a.slice(9,12),a.slice(12));   // duplicate seam
+              assert.ok(a.every((v,i)=>Math.abs(v-rest[i])<.02));
+              return a[6];
+            }
+            tick();
+            pose[16+8]=.43; // looking away alone leaves the hem still
+            assert.equal(tick(),0);
+            pose[32+6]=-.38;
+            assert.ok(tick(1)>.001);
+            pose[32+6]=0;
+            for(let i=0;i<70;i++)tick();
+            assert.ok(Math.abs(tick())<1e-6);
+            tick(2);
+            assert.deepEqual(skirt.xyz,rest);
+            simulation.turn(.3);
+            const once=tick(0,1/30);
+            assert.ok(once<-.001);
+            tick(2);
+            simulation.turn(.3-2*Math.PI);
+            tick(0,1/60);
+            assert.equal(tick(0,1/60),once);
+            for(let i=0;i<90;i++){
+              simulation.turn(i%18<9?.7:-.7);
+              tick(1,.1);
+            }
+            tick(2);
+            tick();
+            assert.deepEqual(skirt.xyz,rest);
+        """],check=True,timeout=15,cwd=Path(__file__).resolve().parents[1])

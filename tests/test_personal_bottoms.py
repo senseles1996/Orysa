@@ -89,6 +89,17 @@ class PersonalBottomsTests(unittest.TestCase):
               assert.ok(Math.abs(total-1)<1e-6);
             }
             assert.deepEqual(active,new Set([3,7,12]));
+            // The front follows the advancing leg. The rear stays closer
+            // to the pelvis and both edges of the back seam move together.
+            const column=u=>Array.from({length:n},(_,i)=>i).filter(i=>panel.uv[2*i]===u);
+            const pelvis=i=>panel.weights[4*i+2];
+            const front=column(.5),back=column(0),edge=column(1);
+            assert.equal(pelvis(front[0]),1);
+            assert.ok(pelvis(front.at(-1))<.1&&pelvis(back.at(-1))>.5);
+            for(const [row,i] of back.entries()){
+              assert.equal(pelvis(i),pelvis(edge[row]));
+              if(row)assert.ok(Math.abs(pelvis(front[row])-pelvis(front[row-1]))<.15);
+            }
             assert.deepEqual(originals,[leg(-1),leg(1)]);
             // No half-skirt or hidden triangles when rig detection fails.
             const missing=fresh();

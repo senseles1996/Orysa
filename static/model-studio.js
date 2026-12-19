@@ -636,6 +636,15 @@
       // and duplicate the atlas, physics and WebGL context on small devices.
       const home=wrap.parentElement;
       profile.roomActor={
+        // Keep the owner's room lens separate from the garment close-up.
+        framing() {
+          if(cover && room)return {frame:room.frame,light:room.light,angle:(prior?.draft||draft).angle};
+        },
+        restoreFraming(value) {
+          if(!cover||!value||room)return;
+          room={frame:value.frame,light:value.light,scene:draft.scene};
+          turn(value.angle);
+        },
         mount(display) {
           if(!host) {
             prior={draft,paused};

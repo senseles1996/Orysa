@@ -77,6 +77,28 @@ class PersonalTopTests(unittest.TestCase):
             assert.ok(coat.weights[10]>.4,'hem follows lifted thigh');
             assert.ok(Math.abs(coat.weights.slice(8).reduce((a,b)=>a+b)-1)<1e-6);
             assert.deepEqual(coat.weights.slice(0,8),weights.slice(0,8));
+            // A stride lifts the two front corners in turn. The seat stays
+            // closer to the pelvis, and a skirt keeps its independent drape.
+            for(const key of keys) {
+              const fork={...panel('Tee'),joints,weights,
+                xyz:Float32Array.of(.115,.88,.11,-.115,.88,.11,.115,.88,-.13),
+                uv:Float32Array.of(.60,.998,.40,.998,.90,.998)};
+              const skirt={...fork,xyz:fork.xyz.slice()};
+              top(fork,{top:key,bottoms:'cargo'},false,rig);
+              const w=fork.weights;
+              assert.ok(w[2]>w[10]&&w[10]>0,key+' front follows further');
+              assert.ok(w[2]===w[7]&&!w[3]&&!w[6],key+' mirrored thigh weights');
+              for(let i=0;i<w.length;i+=4) {
+                assert.ok(Math.abs(w[i]+w[i+1]+w[i+2]+w[i+3]-1)<1e-6);
+              }
+              if(key==='sofia_trench')assert.ok(w[2]>.7,'clear the raised thigh');
+              top(skirt,{top:key,bottoms:'skirt'},false,rig);
+              assert.equal(skirt.weights,weights);
+              assert.equal(skirt.joints,joints);
+              if(['blazer','shirt','tshirt'].includes(key)) {
+                assert.ok(fork.xyz[8]<skirt.xyz[8]-.004,key+' room for pockets');
+              }
+            }
             const rejected=panel('Tee');
             assert.equal(top(rejected,{top:'constructor'},false),false);
             assert.deepEqual(rejected,panel('Tee'));

@@ -288,7 +288,8 @@
       if (price && canBuy) {
         if(Number.isFinite(coins)&&Number.isFinite(cost)&&coins<cost) {
           const need=make("a","shop-need",label("Бракує ","Need ")+(cost-coins)+" OC");
-          need.href="/missions";
+          entry.need=need;
+          need.href="/missions#shop="+encodeURIComponent(piece);
           need.setAttribute("aria-label",need.textContent+" · "+label("Заробити на місіях","Earn coins on missions"));
           price.after(need);
         }
@@ -357,6 +358,7 @@
     if(look===entry.look)return;
     entry.look=look;
     go.href=look?href+"&runway="+look:href;
+    if(entry.need)entry.need.href="/missions#shop="+encodeURIComponent(card.dataset.piece)+(look?"&look="+look:"");
     if(context) {
       context.value=look;
       context.disabled=!look;

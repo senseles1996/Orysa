@@ -63,6 +63,11 @@ function prepare(part,h,floor,hasFaceRig) {
       if(ribs)flex.push(k,6,a[k]*.021*ribs,a[k+2]*.041*ribs,0,.0011*h*ribs);
       const cloth=bell((a[k+1]-hem)/(.079*h));
       if(cloth)fabric.push(k,cloth,Math.sin(x*41+z*17),Math.cos(x*41+z*17));
+    } else if(tag==='Skirt'){
+      // Pin the yoke under the coat. Both UV edges are the same back seam.
+      const i=k/3*2,u=part.uv[i]%1,v=part.uv[i+1];
+      const weight=v*smooth((v-.5)*2),phase=(u-.5)*2*Math.PI;
+      if(weight)fabric.push(k,weight,Math.sin(phase),Math.cos(phase));
     } else if(tag==='Bun'||tag==='Portrait'){
       const t=smooth((y-(tag==='Bun'?.941:.962))/.043);
       if(t)hair.push(k,t*(tag==='Bun'?1:.35),Math.sin(46*x+23*z),Math.min(2,Math.floor(t*3)));
@@ -75,30 +80,46 @@ function prepare(part,h,floor,hasFaceRig) {
 export function dynamicsFor(model) {
   const h=model.height, names=model.rig.names||[];
   const hasFaceRig=['Jaw','Brow_L','Brow_R','Lid_L','Lid_R','Lip_L','Lip_R'].every(k=>names.includes(k));
-  const fields=model.parts.filter(p=>/^(Tee|Portrait|Bun|Arm\.[LR]|Leg\.[LR])$/.test(p.tag))
+  const fields=model.parts.filter(p=>/^(Tee|Portrait|Bun|Arm\.[LR]|Leg\.[LR])$/.test(p.tag)||(p.tag==='Skirt'&&p.uv))
     .map(p=>prepare(p,h,model.lo[1],hasFaceRig));
   const changed=new Set(fields.map(f=>f.part));
   const joints=['lowerarm_r','lowerarm_l','calf_r','calf_l','upperarm_r','upperarm_l','head'].map(k=>16*names.indexOf(k));
+  const hasSkirt=fields.some(f=>f.part.tag==='Skirt');
+  const pelvis=16*names.indexOf('pelvis'),leftThigh=16*names.indexOf('thigh_l'),rightThigh=16*names.indexOf('thigh_r');
   const force=new Float32Array(7),angle=new Float64Array(5),speed=new Float64Array(5);
-  let prev=0,accum=0,seeded=false;
-  function turn(delta){
+  let prev=0,accum=0,seeded=false,prevHips=0,hemAngle=0,hemSpeed=0;
+  function turn(delta,headOnly=false){
     const impulse=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),.72);
     for(let i=0;i<5;i++)speed[i]=clamp(speed[i]-impulse*(i===4?3.6:2.4+i*1.65),9);
+    if(hasSkirt&&!headOnly)hemSpeed=clamp(hemSpeed-impulse*3,1.45);
   }
   function apply(dt,time,mode,tilt=0,gesture,emotes,matrices,life) {
     if(mode===2){
       if(seeded)for(const {part,rest} of fields)part.xyz.set(rest);
-      angle.fill(0);speed.fill(0);accum=0;seeded=false;
+      angle.fill(0);speed.fill(0);accum=hemAngle=hemSpeed=0;seeded=false;
       return;
     }
     const head=joints[6],walk=mode===1?1:0;
     const yaw=matrices&&head>=0?Math.atan2(matrices[head+8],matrices[head+10]):tilt;
-    if(seeded)turn((yaw-prev)*1.16);
+    if(seeded)turn((yaw-prev)*1.16,true);
+    // Inertia follows changes in the actual step, including IK and stopping.
+    // A glance alone must not move the skirt.
+    if(hasSkirt&&matrices&&pelvis>=0&&leftThigh>=0&&rightThigh>=0){
+      const hips=Math.atan2(matrices[pelvis+8],matrices[pelvis+10])
+                 +.42*(matrices[leftThigh+6]-matrices[rightThigh+6]);
+      const delta=hips-prevHips;
+      if(seeded)hemSpeed=clamp(hemSpeed-4*Math.atan2(Math.sin(delta),Math.cos(delta)),1.45);
+      prevHips=hips;
+    }
     seeded=true;prev=yaw;
     accum+=Math.min(.1,Math.max(0,dt));
     const wind=.047*Math.sin(time*1.57)+.021*Math.sin(time*2.36)+.062*walk*Math.sin(time*4.62);
     while(accum>=step){
       accum-=step;
+      if(hasSkirt){
+        hemSpeed-=step*(100*hemAngle+12*hemSpeed);
+        hemAngle=clamp(hemAngle+step*hemSpeed,.078);
+      }
       for(let i=0;i<5;i++){
         const rate=i===4?11:17-i*2;
         const goal=i===0?wind:i===4?wind*.6:angle[i-1]*.81+wind*.31;
@@ -134,6 +155,14 @@ export function dynamicsFor(model) {
       }
       for(let j=0;j<hems.length;j+=4){
         const k=hems[j],w=hems[j+1];
+        if(part.tag==='Skirt'){
+          // Tangent to the elliptical hem, with a little lift as it swings.
+          const drift=h*w*hemAngle;
+          a[k]+=drift*.115*hems[j+3];
+          a[k+1]+=Math.abs(drift)*.035;
+          a[k+2]-=drift*.078*hems[j+2];
+          continue;
+        }
         const ripple=w*(hems[j+2]*wave+hems[j+3]*swell)*(.0013+walk*.0011)*h;
         a[k]+=w*angle[4]*rest[k+2]*.18;
         a[k+1]+=ripple*.46;

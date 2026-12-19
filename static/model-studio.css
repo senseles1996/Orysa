@@ -740,7 +740,7 @@ body.loft-ready.in-loft #world-room.pm-active .pm-person .pm-plane:has(.pm-duo) 
   mask-image:linear-gradient(#000 calc(var(--pc-focus) + 12%),transparent calc(var(--pc-focus) + 25%))
 }
 .wc-stage[data-mode=personal] .pc-stage {
-  display:flex;justify-content:center;transition:transform .62s var(--ease);
+  display:flex;justify-content:center;transition:none;
   touch-action:pan-y pinch-zoom;cursor:grab
 }
 .wc-display.pc-stage:not(.pm-duo)::before,.wc-display.pc-stage .pm-actor::before {
@@ -751,7 +751,7 @@ body.loft-ready.in-loft #world-room.pm-active .pm-person .pm-plane:has(.pm-duo) 
   background:transparent;max-width:none;padding:0;border:none;border-radius:0;box-shadow:none
 }
 .profile-wardrobe .wc-stage[data-mode=personal] .piece-pin {
-  transition:left .62s var(--ease),top .62s var(--ease)
+  transition:scale .2s
 }
 .profile-wardrobe .wc-stage[data-mode=personal] .piece-pin span {
   max-width:54cqw;width:max-content;white-space:normal;padding:8px 12px

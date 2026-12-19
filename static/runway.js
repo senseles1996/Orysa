@@ -105,6 +105,7 @@ function remember() {
   write(storage, {items:[...cart.values()].map(p=>[p.look,p.slot]),sizes, current});
 }
 let returning = location.hash === '#bag' && uid;
+const resumeBag = !inStudio && uid && !previewOnly && location.hash==='#resume';
 const saved = read(storage), guest = returning ? read('orysa-runway-0') : {};
 const sizes = {...saved.sizes,...guest.sizes};
 for (const source of [saved, guest]) {
@@ -320,7 +321,7 @@ function openBag() {
   } else if (wallet < due) {
     status.textContent = t('Бракує ','You need ')+coin(due-wallet)+t(' для покупки.',' more.');
     action(checkout,t('До місій','Earn coins'));
-    checkout.onclick = () => location.assign('/missions');
+    checkout.onclick = () => location.assign('/missions#bag='+(current+1));
   } else {
     status.textContent = t('Спільну річ оплачуєте один раз. Покупка поповнить колекцію. Щоб змінити вбрання в «Мої 3D», натисніть «Одягнути» в гардеробі.',
       'Pay once per shared item. Purchases add items to your collection. Choose Wear in the wardrobe to change your My 3D outfit.');
@@ -687,7 +688,9 @@ if(!inStudio&&!returning&&piece){
   const index=looks[current].items.indexOf(piece);
   if(index>=0)focusPiece(index);
 }
-if (returning) {
+// Only a sign-in handoff can merge a guest bag. Missions reopen this
+// account's bag with current prices, balance and ownership from the server.
+if (returning || resumeBag) {
   remember();
   returning=false;
   history.replaceState(history.state,'',runwayUrl(current));

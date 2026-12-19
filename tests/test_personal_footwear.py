@@ -80,5 +80,37 @@ class PersonalFootwearTests(unittest.TestCase):
                 }
               }
               assert.deepEqual(model,original);
+
+              // Match the two studio shin/foot overlaps. Neither a strip
+              // of sock nor a change to the outsole should result from a
+              // different trouser hem. Check both sides in calf space as
+              // the foot rolls from heel strike through toe-off.
+              const cuff=.22*scale, length=.275*1.095*scale, floor=model.lo[1];
+              let previous;
+              for(const ratio of [.82,.855]) {
+                const hem=floor+cuff*ratio;
+                const legs=['L','R'].map((side,i)=>({
+                  tag:'Leg.'+side,
+                  xyz:[0,floor+.5*scale,0,.146*(i?-1:1),hem,-.03*scale]
+                }));
+                const pair=footwear({...model,parts:[...model.parts,...legs]},2,{shoes:'boots'});
+                for(const [i,p] of pair.entries()) {
+                  const ankle=floor+.135*scale, x=.146*(i?-1:1);
+                  const rim=[];
+                  for(let k=0,j=0;k<p.xyz.length;k+=3,j+=4) {
+                    const y=p.xyz[k+1], z=p.xyz[k+2]+.03*scale;
+                    if(previous && y<floor+.2*length)assert.deepEqual(
+                      p.xyz.subarray(k,k+3),previous[i].xyz.subarray(k,k+3));
+                    if(Math.abs(p.xyz[k]-x)>.14*length && Math.abs(z)<.01*length)
+                      rim.push({y,z,calf:p.weights[j]});
+                  }
+                  for(const pitch of [-.45,0,.53]) {
+                    const height=Math.max(...rim.map(({y,z,calf})=>
+                      y+(1-calf)*((y-ankle)*(Math.cos(pitch)-1)-z*Math.sin(pitch))));
+                    assert(height>hem+.02*cuff && height<hem+.065*cuff);
+                  }
+                }
+                previous=pair;
+              }
             }
         """], check=True, timeout=15, cwd=Path(__file__).resolve().parents[1])

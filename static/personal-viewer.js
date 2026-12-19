@@ -2,9 +2,9 @@
 import { decodeAvatar } from './personal-format.js?v=2';
 import { extendRig } from './personal-rig.js';
 import { motionFor, presenceAt } from './personal-motion.js?v=2';
-import { dynamicsFor } from './personal-dynamics.js?v=2';
-import { dress } from './personal-fashion.js?v=2';
-import { footwear } from './personal-shoes.js?v=2';
+import { dynamicsFor } from './personal-dynamics.js?v=3';
+import { dress } from './personal-fashion.js?v=3';
+import { footwear } from './personal-shoes.js?v=3';
 
 const { min, max, cos, sin } = Math;
 const lights = [[1.025,1.03,1.045], [1.045,.998,.961], [.98,.93,1.095]];
@@ -262,6 +262,56 @@ export function viewer(options) {
   return actor(options,decodeAvatar);
 }
 
+// Sample a cross-section once per outfit. The middle stays inside the
+// garment when it turns, even when a front-facing vertex would be hidden.
+function garmentAnchor(model,field) {
+  if(!model||!field)return null;
+  const part=tag=>model.parts.find(p=>p.tag===tag);
+  const mesh=field==='shoes'
+    ? model.parts.find(p=>/^(Sneaker|Boot|Loafer|Sandal|Platform)\.R$/.test(p.tag))||part('Foot.R')
+    : field==='bottoms' ? part('Skirt')||part('Leg.R') : part('Tee');
+  if(!mesh?.xyz.length)return null;
+  const {xyz,joints,weights}=mesh;
+  let left=Infinity,right=-Infinity,back=Infinity,front=-Infinity;
+  for(let k=0;k<xyz.length;k+=3) {
+    left=min(left,xyz[k]);right=max(right,xyz[k]);
+    back=min(back,xyz[k+2]);front=max(front,xyz[k+2]);
+  }
+  // On open sandals the continuous footbed is the reliable target.
+  const shoe=mesh.tag==='Sandal.R' ? .008 : .03;
+  const level=model.lo[1]+model.height*(field==='shoes' ? shoe : field==='bottoms' ? .38 : .704);
+  const midX=(left+right)/2, midZ=(back+front)/2;
+  const samples=[[left,midZ],[right,midZ],[midX,back],[midX,front]].map(([x,z])=>{
+    let best=Infinity,at=0;
+    for(let k=0;k<xyz.length;k+=3) {
+      const d=(xyz[k]-x)**2+4*(xyz[k+1]-level)**2+(xyz[k+2]-z)**2;
+      if(d<best){best=d;at=k;}
+    }
+    return at;
+  });
+  // Read the live cloth positions and skin them with the very same pose
+  // used for this frame, in both WebGL and the software renderer.
+  return (bones,center,c,s)=>{
+    let x=0,y=0,edge=Infinity;
+    for(const k of samples) {
+      const a=xyz[k],b=xyz[k+1],d=xyz[k+2],base=k/3*4;
+      let px=0,pz=0;
+      for(let j=base;j<base+4;j++) {
+        const w=weights[j],p=joints[j]*16;
+        if(!w)continue;
+        px+=w*(bones[p]*a+bones[p+4]*b+bones[p+8]*d+bones[p+12]);
+        y+=w*(bones[p+1]*a+bones[p+5]*b+bones[p+9]*d+bones[p+13]);
+        pz+=w*(bones[p+2]*a+bones[p+6]*b+bones[p+10]*d+bones[p+14]);
+      }
+      const u=c*(px-center[0])+s*(pz-center[2]);
+      edge=min(edge,u);x+=u;
+    }
+    // Leave the centre print on tees visible.
+    x/=samples.length;
+    return [mesh.tag==='Tee'?(x+edge)/2:x,y/samples.length-center[1]];
+  };
+}
+
 function actor({preview=false,onFallback}={},read) {
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
   let canvas=surface(), target, model, renderer, disposed=false, epoch=0;
@@ -271,6 +321,7 @@ function actor({preview=false,onFallback}={},read) {
   let angle=0, frame=0, tint=lights[1], detail=false;
   const lens=[1,0,0];
   let transition=null, ready=false;
+  let tracked,anchor,point,follow,settling=false;
   const closeZoom=preview?3.9:3.5;
   function updateLens(now) {
     if(!transition)return;
@@ -314,14 +365,23 @@ function actor({preview=false,onFallback}={},read) {
     const life=presenceAt(time,motion,model.partnerSide,tilt);
     const matrices=pose(time,motion,tilt,gesture,emotes,life);
     physics.apply(dt,time,motion,tilt,gesture,emotes,matrices,life);
-    renderer.draw(center,pixels,cos(angle),sin(angle),tint,matrices,physics.changed);
+    const c=cos(angle),s=sin(angle);
+    renderer.draw(center,pixels,c,s,tint,matrices,physics.changed);
+    if(follow) {
+      // A custom GLB without studio tags can only point to the torso.
+      const [x,y]=anchor?anchor(matrices,center,c,s):[0,model.lo[1]+size*.704-center[1]];
+      point={x:width*(.5+x*pixels/w),y:height*(.5-y*pixels/h),height:size*pixels*height/h,
+        floor:height*(.5-(model.lo[1]-center[1])*pixels/h)};
+    }
     target.classList.add('live');
   }
   function tick(now) {
     handle=0;
     if(!visible()||!renderer){last=0;return;}
     const run=playing();
-    if(dirty||!last||now-last>=(renderer.software?(model.sharedFit?120:85):interval)-1) {
+    const cadence=renderer.software?(model.sharedFit?120:85):interval;
+    const redraw=dirty||!last||((run||transition)&&now-last>=cadence-1);
+    if(redraw) {
       const dt=last?min(.1,(now-last)/1000):0;
       if(run)time+=dt;
       last=now;
@@ -330,7 +390,10 @@ function actor({preview=false,onFallback}={},read) {
       updateLens(now);
       draw(run?dt:0);
     }
-    if(run||transition)handle=requestAnimationFrame(tick);
+    // An easing camera may finish between two renders, or in a still
+    // pose. Reuse the last projection instead of reskinning a paused rig.
+    if(follow&&point&&(redraw||settling))settling=follow(point,now);
+    if(run||transition||settling)handle=requestAnimationFrame(tick);
     else last=0;
   }
   function update() {
@@ -382,6 +445,8 @@ function actor({preview=false,onFallback}={},read) {
     canvas.remove();
     renderer?.dispose();
     renderer=target=model=original=physics=pose=null;
+    tracked=anchor=point=follow=null;
+    settling=false;
   }
   function fit(value) {
     const next=wardrobe(original,value);
@@ -389,6 +454,7 @@ function actor({preview=false,onFallback}={},read) {
     renderer?.dispose();
     renderer=null;
     model=next;look=value;
+    anchor=garmentAnchor(model,tracked);
     pose=nextPose;physics=nextPhysics;
     try {
       const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,depth:true});
@@ -425,6 +491,13 @@ function actor({preview=false,onFallback}={},read) {
       if(original&&look!==value&&JSON.stringify(look)!==JSON.stringify(value))fit(value);
     },
     detail(value){detail=value;update();},
+    track(field,listener) {
+      if(disposed||tracked===field&&follow===listener)return;
+      tracked=field;follow=listener;
+      anchor=garmentAnchor(model,tracked);
+      point=null;settling=false;
+      if(follow)update();
+    },
     thumbnail(canvas,value) {
       if(original)garmentCard(original,canvas,value);
     },
@@ -512,6 +585,7 @@ export function duoViewer(options) {
     },
     wear(first,second){slots[0].view.wear(first);slots[1].view.wear(second);},
     detail(value,index){slots.forEach(({view},i)=>view.detail(value&&i===index));},
+    track(field,listener,index){slots.forEach(({view},i)=>view.track(i===index?field:null,i===index?listener:null));},
     thumbnail(canvas,value,index=0){slots[index].view.thumbnail(canvas,value);},
     canDress(index=0){return slots[index].view.canDress();},
     frame:both('frame'),turn:both('turn'),light:both('light'),

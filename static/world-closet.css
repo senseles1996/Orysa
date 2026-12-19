@@ -53,7 +53,20 @@ dialog.profile-wardrobe {
 }
 .profile-wardrobe .wc-logo {margin-right:auto;gap:7px;font-weight:540;letter-spacing:-.02em;font-size:clamp(23px,6vw,32px)}
 .wc-logo img {width:2.22em;filter:drop-shadow(0 0 6px #cd9bff88)}
-.wc-head button.wc-glass {width:42px;height:42px;border-radius:50%;background:#301d342e}
+.wc-head button.wc-glass {flex:none;width:42px;height:42px;border-radius:50%;background:#301d342e}
+.wc-head button.wc-walk {
+  gap:4px;font-size:13px;font-weight:550;
+  transition:scale .2s,background-color .3s,box-shadow .3s
+}
+.wc-walk span {display:none}
+.wc-head .wc-walk[aria-pressed=true] {
+  background:#7b559caf;border-color:#f1dcff;
+  box-shadow:inset 0 0 10px #f4deff55,0 0 13px #dda4ff8a
+}
+@media(min-width:380px) and (max-aspect-ratio:9/10),(min-width:960px) {
+  .wc-head button.wc-walk {width:auto;padding:0 12px 0 9px;border-radius:25px}
+  .wc-walk span {display:block}
+}
 .wc-bottom {
   position:absolute;bottom:var(--foot);left:var(--edge);right:var(--edge);
   max-width:550px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(10px,2.25dvh,23px);
@@ -178,7 +191,7 @@ dialog.profile-wardrobe {
 
 /* The owner stays visible. Campaign photography is an explicit comparison. */
 .wc-head,.wc-bottom {z-index:2}
-.profile-wardrobe .wc-logo {max-width:calc(100% - 100px);text-align:left}
+.profile-wardrobe .wc-logo {min-width:0;max-width:calc(100% - 100px);text-align:left}
 .wc-logo span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 clamp(16px,4.6vw,22px)/1.3 system-ui}
 .wc-logo small {display:block;color:#fff9fe;font:450 12px/1.35 system-ui;letter-spacing:0;text-shadow:0 1px 6px #271427}
 .wc-logo img {width:1.65em}
@@ -238,12 +251,28 @@ dialog.profile-wardrobe {
 .profile-wardrobe .wc-stage[data-mode=personal].zoom-piece .piece-pin span {
   max-width:var(--label-limit)
 }
+.profile-wardrobe .wc-stage[data-mode=personal].zoom-piece .piece-pin[data-shoe] span {
+  left:calc(50% + var(--shoe-shift,0px));top:calc(100% + var(--shoe-depth,4px));translate:-50% 0
+}
+/* Keep a full touch target without hiding a small shoe in the pair view. */
+.profile-wardrobe .wc-stage[data-mode=personal]:not(.zoom-piece) .piece-pin[data-shoe]::before,
+.profile-wardrobe .wc-stage[data-mode=personal]:not(.zoom-piece) .piece-pin[data-shoe]::after {
+  width:clamp(13px,5.2cqh,22px);height:clamp(13px,5.2cqh,22px)
+}
+.wc-stage[data-mode=personal]::before {
+  content:"";position:absolute;inset:0;opacity:0;transition:opacity .48s;pointer-events:none;
+  background:radial-gradient(ellipse 42% 5% at 50% var(--shoe-floor,73%),#1b1023ae,transparent),
+    linear-gradient(transparent 20%,#3c243dee 98%);
+  mask-image:linear-gradient(transparent,#000 35%,#000 84%,transparent)
+}
+.wc-stage[data-mode=personal].zoom-piece:has(.piece-pin[data-shoe])::before {opacity:1}
 @keyframes wc-beacon {
   from {transform:scale(.94);opacity:.85}
   78%,to {transform:scale(1.78);opacity:0}
 }
 @media(prefers-reduced-motion:reduce){
   .profile-wardrobe .piece-pin::after{animation:none;opacity:.45;scale:1.24}
+  .wc-stage[data-mode=personal]::before {transition:none}
 }
 @media(forced-colors:active){
   .profile-wardrobe .piece-pin::before {border:4px solid ButtonText;background:Canvas}
@@ -371,6 +400,8 @@ dialog.profile-wardrobe {
 
 /* Place the live actor in the selected room, behind all controls. */
 .profile-wardrobe .wc-location {position:absolute;inset:0;pointer-events:none}
+.profile-wardrobe[data-room-light="0"] .wc-location {filter:brightness(1.15) saturate(.54) hue-rotate(17deg)}
+.profile-wardrobe[data-room-light="2"] .wc-location {filter:brightness(.76) saturate(1.32) hue-rotate(-42deg)}
 .profile-wardrobe .wc-location::after {
   content:"";position:absolute;inset:0;
   background:linear-gradient(#24142880,transparent 26%,#24112815 58%,#2a152b80)

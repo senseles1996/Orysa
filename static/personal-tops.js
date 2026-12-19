@@ -13,18 +13,19 @@ function ease(a,b,v) {
   return f*f*(3-2*f);
 }
 
-// A long coat extends beyond the last pelvis-weighted ring of the shirt.
-// Share only that ring's pelvis influence with the advancing thigh. The skirt
-// has its own mesh, with a separate drape beginning below the coat.
-function followStride(part,rig) {
+// The advancing thigh lifts the front of a hem much further than its back.
+// Borrow only pelvis weight below the waist, blending across both side seams
+// and the centre line. Keep the original skin available for the next fitting.
+function followStride(part,rig,front,back) {
   const {xyz,uv}=part;
   if(!rig?.names||!part.joints||!part.weights)return;
   const [pelvis,left,right]=['pelvis','thigh_l','thigh_r'].map(n=>rig.names.indexOf(n));
   if(min(pelvis,left,right)<0)return;
   const joints=part.joints=part.joints.slice(),weights=part.weights=part.weights.slice();
   for(let k=0,i=0;k<xyz.length;k+=3,i+=2) {
-    const amount=.49*ease(.793,.995,uv[i+1]);
-    if(!amount)continue;
+    const hem=ease(.825,1,uv[i+1]);
+    if(!hem)continue;
+    const amount=hem*(back+(front-back)*ease(-.046,.078,xyz[k+2]));
     const j=i*2,hip=joints[j]===pelvis?j:j+1;
     if(joints[hip]!==pelvis||weights[j+2]||weights[j+3])continue;
     const l=ease(-.087,.087,xyz[k]),share=amount*weights[hip];
@@ -44,7 +45,9 @@ export function top(part,{top:key,top_color,bottoms},wide,rig) {
   const biker=key==='sofia_biker', trench=key==='sofia_trench';
   const suit=key==='blazer', jacket=key==='jacket', rib=hood||sweater||bomber;
   const short=tee&&!body;
-  const overSkirt=trench&&bottoms==='skirt';
+  const overSkirt=bottoms==='skirt';
+  // Clearance for the seat and pockets on close-fitting cuts, in metres.
+  const room=overSkirt?0:suit?.017:shirt?.015:tee?.008:rib?.002:0;
   const hem=a=>(wide?.375:.305)-.022*side*sin(a)+.006*cos(a);
   if(!body)part.sleeveEnd=short?hem(side*PI/2)-.012:.975;
 
@@ -69,6 +72,7 @@ export function top(part,{top:key,top_color,bottoms},wide,rig) {
       width+=bomber?.007:0;
       if(trench)width+=.032*skirt-.012*bell(v-.652,.05);
       if(rib)width+=.007*bell(v-.858,.05)-.006*cuff;
+      width+=room*ease(.79,1,v)*(.8+.8*x*x*z*z);
       depth=width+(tee?.003:.009)*waist;
       // Loft the hood over the shoulder blades and fold it around the neck.
       if(hood) {
@@ -79,7 +83,7 @@ export function top(part,{top:key,top_color,bottoms},wide,rig) {
       } else if(!tee)xyz[j+1]+=(shirt||suit||trench?.021:.012)*neck;
       // The A-line skirt flares forward on a stride. Keep the coat
       // above its moving folds and let the front panel clear both knees.
-      const extension=overSkirt?.045:trench?.074:suit?.03:shirt?.014:rib?-.009:0;
+      const extension=trench?(overSkirt?.045:.074):suit?.03:shirt?.014:rib?-.009:0;
       xyz[j+1]-=extension*skirt;
       if(trench)depth+=skirt*(.015+(overSkirt?.018*ease(0,.64,z):0));
       // Collar roll and front fastening sit proud of the fabric.
@@ -102,7 +106,12 @@ export function top(part,{top:key,top_color,bottoms},wide,rig) {
       +shine*(bell(x+.59,.14)+.5*bell(x-.81,.08))-.084*bell(v-end+.012,.009);
     colors.fill(1+mask*(light-1),j,j+3);
   }
-  if(body&&trench&&!overSkirt)followStride(part,rig);
+  // A skirt already delays its own thigh motion under the top.
+  if(body&&!overSkirt) {
+    const front=trench?.78:suit?.70:shirt?.52:rib?.20:.34;
+    const back=trench?.49:suit?.30:shirt?.21:.10;
+    followStride(part,rig,front,back);
+  }
   part.image=material(part,key,color,side,short?hem:null,{tee,hood,sweater,shirt,bomber,biker,trench,suit,jacket,rib});
   return true;
 }

@@ -13,6 +13,39 @@
   // A secondary screen always has a safe fixed destination. Use browser Back
   // only for the matching entry so a filtered list keeps its scroll position.
   const back = document.querySelector("a.section-back");
+  // A mission reward can change both the balance and the inventory.
+  // Reopen a known screen with fresh data, never a user-supplied redirect.
+  if (path === "/missions") {
+    const hash = location.hash;
+    const shop = /^#shop=([a-z0-9_]{1,48})(?:&look=([1-6]))?$/.exec(hash);
+    const bag = /^#bag=([1-6])$/.exec(hash);
+    const item = /^#piece=([a-z0-9_]{1,48})(?:&runway=([1-6]))?$/.exec(hash);
+    const look = /^#outfit=([1-6])$/.exec(hash);
+    if (shop || bag || item || look || hash === "#wardrobe") {
+      const link = document.createElement("a");
+      link.className = "mission-return btn btn-secondary";
+      if (shop) {
+        link.href = "/shop?piece="+shop[1]+(shop[2]?"&look="+shop[2]:"");
+        link.textContent = uk ? "До речі в магазині" : "Back to item";
+      } else if (bag) {
+        link.href = "/shop/runway?look="+bag[1]+"#resume";
+        link.textContent = uk ? "Повернутися до кошика" : "Back to bag";
+      } else {
+        link.href = "/me?tab=wardrobe"+(item?"&"+hash.slice(1):look?"&runway="+look[1]:"");
+        link.textContent = uk ? "Повернутися до примірки" : "Back to fitting";
+      }
+      main.querySelector("h1")?.after(link);
+      if (back) {
+        back.href = link.href;
+        back.setAttribute("aria-label",link.textContent);
+      }
+      // Preserve the same fragment on a normal POST followed by a 303.
+      for (const form of main.querySelectorAll('.mission form[action^="/missions/"]')) {
+        form.action = new URL(form.action).pathname+hash;
+      }
+      return;
+    }
+  }
   back?.addEventListener("click", event => {
     if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
     const nav = window.navigation;

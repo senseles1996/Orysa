@@ -38,6 +38,12 @@
     </div>
     <div class="wc-head">
       <button class="wc-logo"><img src="/static/orbit.svg" alt=""><span aria-live="polite"></span></button>
+      <button class="wc-walk wc-glass" hidden aria-pressed="false" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="14" cy="3.5" r="1.8" fill="currentColor" stroke="none"/>
+          <path d="m5 12 2-4 5-1.5 3.5 4.5 3.5 1M12 7l-2 7 4.5 3 .5 5M10 14l-2 4-4 3"/>
+        </svg><span>${t('Хода','Walk')}</span>
+      </button>
       <button class="wc-inventory wc-glass" aria-expanded="false" aria-controls="wc-tabs"
         aria-label="${t('Мої речі','My items')}">${icon('hanger')}</button>
       <button class="wc-close wc-glass" autofocus aria-label="${t('Закрити','Close')}">${icon('close')}</button>
@@ -75,6 +81,7 @@
   const person = $('.wc-person'), wear=$('.wc-fit');
   const buy=$('.wc-buy'), account=$('.wc-logo span'), sections=$('.wc-sections');
   const owner=root.dataset.scan;
+  const walk=$('.wc-walk');
   const create=$('.wc-create'),mine=$('.wc-mine');
   const cast=studioRoster.map(id=>[String(id),studioNames[id]]);
   const starter=JSON.parse(root.dataset.studio);
@@ -86,6 +93,7 @@
   let busy=false, loading=false, failed=false, editorial=false, back='', timer;
   let sceneActor,locationArt;
   let fitApi,store,fitting,layer,actor=0,flat=false,unsupported=false;
+  let session,rotation,roomView,walking=false;
   const activeFit=()=>!!(fitting&&layer);
   const isGarment=()=>['top','bottoms','shoes','coats','looks'].includes(slot);
   const fittingSlot=()=>slot==='coats'||slot==='looks'?'top':slot;
@@ -100,6 +108,24 @@
   space.observe(tray);
   const locked=()=>items.filter(([field,key,,owned])=>!owned&&(layer||draft)[field]===key);
   const guarded=()=>busy||personal?.busy;
+  function onActor(index) {
+    actor=index;
+    unsupported=false;
+    session?.remember(owner,shelf.active,actor);
+  }
+  function showWalk() {
+    const view=personal||fitting;
+    walk.hidden=!view||reduced.matches||!view.motion(walking);
+    walk.setAttribute('aria-pressed',String(walking));
+    walk.title=walking?t('Зупинити ходу','Stop walking'):t('Увімкнути ходу','Start walking');
+    walk.setAttribute('aria-label',walk.title);
+  }
+  walk.onclick=()=>{
+    if(guarded()||walk.hidden||loading)return;
+    walking=!walking;
+    showWalk();
+  };
+  reduced.addEventListener('change',showWalk);
   function notice(text) {
     clearTimeout(timer);
     message.textContent=text;
@@ -113,6 +139,8 @@
   }
   function stop(keepFit=false) {
     token++;
+    if(personal)rotation=personal.rotation;
+    if(!keepFit)walk.hidden=true;
     personal?.dispose();personal=null;
     if(keepFit) {
       fitting.zoom(false);
@@ -339,10 +367,14 @@
   const zoomed=()=>stage.classList.contains('zoom-piece');
 
   function fittingRoom() {
-    if(!locationArt&&saved.scene&&saved.scene!=='studio')backdrop(saved.scene);
+    if(!locationArt&&saved.scene&&(roomView||saved.scene!=='studio'))backdrop(saved.scene);
   }
   function releaseFit() {
-    if(fitting){locationArt?.remove();locationArt=null;}
+    if(fitting){
+      rotation=fitting.rotation;
+      walk.hidden=true;
+      locationArt?.remove();locationArt=null;
+    }
     fitting?.dispose();
     fitting=layer=null;
     if(buy.parentElement!==person.parentElement)person.after(buy);
@@ -354,6 +386,12 @@
     identify(t('Примірка 3D','3D fitting'));
     fitting.preview(previewConfig(),label,fittingSlot());
   }
+  function changeActor() {
+    if(guarded()||loading||!activeFit())return;
+    notice('');
+    previewPiece(choices[selected][1]);
+    sync();
+  }
   async function fitPiece(id,label) {
     const next=fitApi.selection(draft,slot);
     if(Object.keys(next).length!==(slot==='looks'?6:2))return false;
@@ -363,13 +401,8 @@
         import(versioned('/static/personal-viewer.js'))
       ]);
       if(id!==token)return false;
-      fitting=api.personalCloset({modal,owner,shelf,notice,renderer,items,
-        fitting:{index:actor,change(){
-          if(guarded()||loading||!activeFit())return;
-          notice('');
-          previewPiece(choices[selected][1]);
-          sync();
-        }}
+      fitting=api.personalCloset({modal,owner,shelf,notice,renderer,items,rotation,onActor,
+        light:roomView?.light,fitting:{index:actor,change:changeActor}
       });
     }
     const ready=await fitting.ready;
@@ -385,6 +418,7 @@
     fittingRoom();
     save.before(buy);
     previewPiece(label);
+    if(walk.hidden)showWalk();
     return true;
   }
 
@@ -505,7 +539,10 @@
     if(personal)actor=personal.actor;
     // A tab change only changes the clothes. Keep the decoded pair, its
     // camera angle and its WebGL contexts when switching garment slots.
-    stop(activeFit()&&['top','coats','bottoms','shoes','looks'].includes(next));
+    const garment=['top','coats','bottoms','shoes','looks'].includes(next);
+    const reuse=garment&&fitApi&&personal?.toFitting(changeActor);
+    if(reuse){fitting=personal;personal=null;}
+    stop(reuse||activeFit()&&garment);
     notice('');
     selected=-1;pending=0;choices=null;
     editorial=false;variantLook=look;variant=null;
@@ -527,11 +564,12 @@
       ]).then(([module,renderer])=>{
         if(id!==token)return;
         fittingRoom();
-        personal=module.personalCloset({modal,owner,shelf,items,notice,renderer,personIndex:actor,saved:config=>{
+        personal=module.personalCloset({modal,owner,shelf,items,notice,renderer,rotation,onActor,
+          light:roomView?.light,personIndex:actor,saved:config=>{
           shelf.active=config;
           root.dispatchEvent(new CustomEvent('personal-saved',{detail:config}));
         }});
-        return personal.ready;
+        return personal.ready.then(ready=>{if(ready&&id===token)showWalk();});
       }).catch(()=>{
         if(id===token)notice(t('Відкрийте «Мої 3D» у студії, щоб перевірити модель.','Open My 3D in the studio to check your model.'));
       }).finally(()=>{if(id===token)modal.removeAttribute('aria-busy');});
@@ -628,6 +666,7 @@
     }
   }
   root.addEventListener('studio-wardrobe-ready',()=>{
+    if(modal.open&&roomView)root.roomActor?.restoreFraming(roomView);
     refreshTabs();
     if(modal.open&&slot==='scene'&&root.roomActor&&!sceneActor&&choices?.[selected])previewRoom(choices[selected][0]);
     if(modal.open&&!sections.disabled&&slot==='choose'&&root.studioWardrobe&&!shelf?.active)show('portrait');
@@ -643,10 +682,17 @@
     const key=choices[selected]?.[0];
     if(slot==='looks'?!need.every(([field,value])=>looks[Number(key)-1]?.[field]===value):
        (need.length!==1||need[0][1]!==key))return;
-    if(total>wallet){location.assign('/missions');return;}
     const list=need.map(nameOf).join(', ');
     busy=true;sync();
     try {
+      if(total>wallet) {
+        const message=t('Вартість','Price')+' · '+total+' OC. '+t('Баланс','Balance')+' · '+wallet+' OC. '+
+          t('Монети можна заробити за виконані місії.','You can earn coins by completing missions.');
+        if(await confirmSheet(message,t('До місій','View missions'))&&modal.open) {
+          location.assign('/missions'+rememberTrip());
+        }
+        return;
+      }
       const action=activeFit()?t('Додати до гардероба. Щоб вдягнути річ після покупки, натисніть «Одягнути»','Add to wardrobe. Choose Wear after purchase to apply'):
         slot==='scene'?t('Додати сцену до гардероба','Add scene to wardrobe'):
         t('Одяг 3D-моделі не зміниться. Додати до колекції','Your 3D outfit stays the same. Add to collection');
@@ -739,8 +785,26 @@
   };
 
   const pattern=/^#(?:wardrobe|piece=([a-z0-9_]{1,48})(?:&runway=([1-6]))?|outfit=([1-6]))$/;
+  function rememberTrip() {
+    const key=choices?.[selected]?.[0];
+    let hash='#wardrobe';
+    if(slot==='looks'&&key)hash='#outfit='+key;
+    else if(key&&(isGarment()||['accessory','hair_style','scene'].includes(slot)))
+      hash='#piece='+key+(variant?'&runway='+variant:'');
+    if(!pattern.test(hash))return '#wardrobe';
+    if(shelf?.active)session?.remember(owner,shelf.active,actor,{back,walk:walking,hash,room:roomView,
+      rotation:(personal||fitting)?.rotation??rotation});
+    // Back should also open the last piece if the user browsed several tabs.
+    if(hash!==location.hash)history.replaceState(history.state,'',hash);
+    return hash;
+  }
+  shop.addEventListener('click',event=>{
+    if(!shelf?.active||shop.hidden||event.defaultPrevented||
+       event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button)return;
+    rememberTrip();
+  });
   async function route(event) {
-    const match=pattern.exec(location.hash);
+    let match=pattern.exec(location.hash);
     if(!match) {
       visit++;
       if(modal.open){stop();modal.close();}
@@ -786,12 +850,30 @@
     }
     if(id!==visit||!modal.open)return;
     shelf=collection;
-    actor=0;unsupported=flat=false;
+    actor=0;unsupported=flat=false;rotation=roomView=undefined;walking=false;
+    delete modal.dataset.roomLight;
     if(shelf?.active) {
+      let nav;
       try {
-        [store,fitApi]=await Promise.all([import('./personal-store.js?v=4'),import('./personal-fit.js?v=1')]);
+        [store,fitApi,nav]=await Promise.all([import('./personal-store.js?v=4'),import('./personal-fit.js?v=1'),
+          import(versioned('/static/personal-session.js')).catch(()=>null)]);
       } catch {unsupported=true;}
       if(id!==visit||!modal.open)return;
+      session=nav;
+      const context=session?.resume(owner,shelf.active,!event)||{};
+      actor=context.actor??0;
+      rotation=context.rotation;
+      walking=context.walk??(shelf.active.motion===1);
+      if(context.back)back=context.back;
+      if(back==='#world-room') {
+        roomView=context.room??root.roomActor?.framing();
+        if(roomView) {
+          rotation??=roomView.angle*Math.PI/180;
+          modal.dataset.roomLight=roomView.light;
+          root.roomActor?.restoreFraming(roomView);
+        }
+      }
+      if(context.hash&&location.hash==='#wardrobe')match=pattern.exec(context.hash);
     }
     sections.disabled=$('.wc-inventory').disabled=false;
     refreshTabs();

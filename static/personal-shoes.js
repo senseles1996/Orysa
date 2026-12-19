@@ -94,12 +94,17 @@ function shoe(model,look,side,design) {
   // The final ring goes inside the shin. The lower ring is inside the shoe.
   const cuff=top-floor;
   const rings=[[.22,.107],[.44,.119],[.64,.111],[.79,.119],[.815,.12],[.827,.12],
-               [.859,.12],[.874,.12],[.89,.118],[.91,.113],[.97,.086]];
+               [.859,.12],[.874,.12]];
+  // Turn the knit edge inward over a short distance. A long taper lets
+  // the curved front of the shin cut an uneven notch in the ribbing.
+  if(kind)rings.push([.902,.123],[.928,.124],[.936,.122],[.951,.086]);
+  else rings.push([.89,.118],[.91,.113],[.97,.086]);
   if(!open)grid(rings.length-1,32,(_,t,i,j)=>{
     const [h,r]=rings[i],angle=2*PI*t;
-    const rib=j%2?.94:1;
-    vertex([length*r*sin(angle),floor+cuff*h,length*r*1.33*cos(angle)],
-           i===4||i===6?accent:sock,rib*(.86+.12*h+.05*cos(angle)));
+    const rib=j%2?.94:1,ratio=kind?1.33+.075*ease(.84,.93,h):1.33;
+    const stripe=kind==='boots'?i===8:i===4||i===6;
+    vertex([length*r*sin(angle),floor+cuff*h,length*r*ratio*cos(angle)],
+           stripe?accent:sock,rib*(.86+.12*h+.05*cos(angle)));
   },true);
 
   // Parameter t runs from heel to toe, q across the arch from -1 to 1.
@@ -189,20 +194,39 @@ function shoe(model,look,side,design) {
     grid(3,10,(u,v)=>vertex(upper(.51+.025*u,.39*(v-.5),.016),accent,.76+.24*sin(u*PI)));
   }
   function boot() {
-    // Padded high collar, a forward tongue and crossed speed laces.
+    // Centre the padded rim on the actual trouser hem. The studio legs
+    // overlap their foot panels by different amounts. Leave the instep
+    // fixed while extending the tongue and upper eyelets with the shaft.
+    const leg=model.parts.find(p=>p.tag==='Leg'+label);
+    let hem=floor+cuff*.86;
+    if(leg?.xyz)for(let i=1;i<leg.xyz.length;i+=3)hem=min(hem,leg.xyz[i]);
+    const rise=max(.07,(hem-floor)/cuff-.73);
     const levels=[[.31,.139],[.5,.15],[.61,.143],[.69,.143],[.71,.153],[.755,.154],[.78,.146],[.796,.112]];
     grid(levels.length-1,32,(u,v,i)=>{
       const [h,r]=levels[i],a=2*PI*v;
-      vertex([r*length*sin(a),floor+cuff*h,r*length*1.16*cos(a)],i>=4?panel:mesh,.71+.16*u+.1*cos(a));
+      const height=h+rise*ease(.5,.69,h);
+      vertex([r*length*sin(a),floor+cuff*height,r*length*1.16*cos(a)],i>=4?panel:mesh,.71+.16*u+.1*cos(a));
     },true);
-    grid(5,8,(u,v)=>{
-      const a=(v-.5)*1.1;
-      vertex([.158*length*sin(a),floor+cuff*(.425+.354*u),.188*length*cos(a)],panel,.88+.1*u);
-    });
+    // Use one surface for the tongue and laces. Sink the ends into the
+    // shaft so the top crosses can't float free when seen in profile.
+    function tongue(q,h,lift=0) {
+      const z=.188-.039*q*q-.046*q**4+lift;
+      return [.105*q*length,floor+cuff*h,z*length];
+    }
+    grid(8,14,(u,v)=>{
+      vertex(tongue(2*v-1,.425+(.354+rise)*u),panel,.88+.1*u);
+    },true);
+    const spacing=.081+rise/3;
     for(const sign of [-1,1])for(let row=0;row<3;row++){
+      grid(2,10,(u,v)=>{
+        const a=2*PI*v,r=.006+.007*u;
+        vertex(tongue(sign*.68+r*cos(a)/.105,.442+spacing*(row+1)+r*sin(a)*length/cuff,
+          .003+.005*sin(PI*u)),u===0?lace:accent,.82+.16*sin(a));
+      });
       grid(9,3,(u,v)=>{
-        const q=sign*(1-2*u),y=.442+.081*(row+u)+.025*(v-.5);
-        vertex([.078*q*length,floor+cuff*y,length*(.207-.029*q*q+.005*sign)],lace,.83+.17*sin(PI*v));
+        const q=sign*(1-2*u),y=.442+spacing*(row+u)+.025*(v-.5);
+        const lift=(.006+.002*sign)*(1-q**8)-.002*q**8;
+        vertex(tongue(.68*q,y,lift),lace,.83+.17*sin(PI*v));
       },sign>0);
     }
   }

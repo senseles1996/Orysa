@@ -3,7 +3,7 @@
 import {readAvatar,setActive} from './personal-store.js?v=4';
 import {costume} from './personal-fit.js?v=1';
 
-export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[],fitting,personIndex=0}) {
+export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[],fitting,personIndex=0,rotation,onActor,light}) {
   const $=selector=>modal.querySelector(selector);
   const stage=$('.wc-stage'), display=$('.wc-display'), pin=$('.piece-pin');
   const rack=$('.wc-rack'), commit=$('.wc-save'), shop=$('.wc-shop');
@@ -26,12 +26,14 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
   lock.textContent=t('Лише я','Only me');
   const cards=ids.map(()=>[]);
   const supported=[];
-  let active=0,ready=false,busy=false,disposed=false,renderJob=0,angle=(current.angle||0)*Math.PI/180,drag;
+  let active=0,ready=false,busy=false,disposed=false,renderJob=0,drag;
+  let angle=Number.isFinite(rotation)?rotation:(current.angle||0)*Math.PI/180;
+  let walking=current.motion===1;
   let field=fitting?null:'top';
   const preset=()=>typeof looks[active]==='number'?looks[active]:looks[active].look;
   const controller=new AbortController();
   const listen=(event,fn)=>display.addEventListener(event,fn,{signal:controller.signal});
-  const resize=new ResizeObserver(()=>requestAnimationFrame(place));
+  const resize=new ResizeObserver(place);
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
   stage.dataset.mode='personal';
   modal.dataset.fittingScene=current.scene;
@@ -124,6 +126,7 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
       b.disabled=!!fitting&&!supported[i];
       b.setAttribute('aria-pressed',String(index===i));
     });
+    if(user)onActor?.(index);
     if(fitting) {
       if(user)fitting.change(index);
       return;
@@ -154,28 +157,63 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
     sync();
     place();
   }
-  // The viewer exposes the true on-screen height via its contact shadow.
-  // Keep the pin over the selected garment through resizes and duo switches.
+  // Layout reads happen on changes, never on every step of the walk.
+  let layout,camera,transition;
   function place() {
     if(!ready||disposed||!field)return;
     const target=current.partner?display.children[active]:display;
-    const h=parseFloat(target.style.getPropertyValue('--footprint'))/.39;
-    if(!h)return;
-    const x=(current.partner?target.offsetLeft:0)+target.clientWidth*.5-h*.063;
-    const height=field==='shoes' ? .04 : field==='bottoms' ? .355 : .704;
-    const y=target.clientHeight*.96-h*height;
     const close=stage.classList.contains('zoom-piece');
-    // Frame both feet above the floor even on a tall, narrow phone.
-    const scale=field==='bottoms'?2.5:field==='shoes'?Math.min(4.4,4*display.clientWidth/h):4.4;
-    const dx=close?display.clientWidth*.29-x:0;
-    const dy=close?display.clientHeight*(field==='shoes' ? .66 : .5)-y:0;
-    modal.style.setProperty('--pc-floor',stage.offsetTop+display.offsetTop+display.clientHeight+84+'px');
+    if(camera&&(layout.close!==close||layout.active!==active||layout.field!==field)) {
+      transition={from:camera,start:performance.now(),move:layout.active!==active||layout.field!==field};
+    }
+    layout={close,active,field,width:display.clientWidth,height:display.clientHeight,mid:target.clientWidth/2,
+      left:display.offsetLeft,top:display.offsetTop,
+      x:current.partner?target.offsetLeft:0,y:current.partner?target.offsetTop:0};
+    modal.style.setProperty('--pc-floor',stage.offsetTop+layout.top+layout.height+84+'px');
+    display.style.transformOrigin='0 0';
+    pin.style.left=pin.style.top='0';
+    pin.toggleAttribute('data-shoe',field==='shoes');
+    layout.shoeFloor=Math.max(layout.height*.45,Math.min(layout.height*.73,layout.height-60));
+    if(field==='shoes')stage.style.setProperty('--shoe-floor',layout.top+layout.shoeFloor+'px');
+    model.track(field,follow,active);
     model.detail(close,active);
-    display.style.transformOrigin=x+'px '+y+'px';
-    display.style.setProperty('--pc-focus',y+'px');
-    display.style.transform='translate('+dx+'px,'+dy+'px) scale('+(close?scale:1)+')';
-    pin.style.left=display.offsetLeft+x+dx+'px';
-    pin.style.top=display.offsetTop+Math.min(y+dy,display.clientHeight-24)+'px';
+  }
+  // Keep one clock for rig, camera and marker. Follow the skinned point
+  // throughout zoom and ease between points only when changing a selection.
+  function follow(point,now) {
+    const {width,height,close,left,top}=layout;
+    const x=layout.x+point.x,y=layout.y+point.y;
+    // Frame both shoes around the stage floor. Only the marker follows
+    // the moving foot, so the camera doesn't rock with each stride.
+    const shoes=field==='shoes';
+    const scale=!close ? 1 : field==='bottoms' ? 2.5 :
+      shoes ? Math.min(4.4,(walking&&!reduced.matches?1.8:2.85)*width/point.height) : 4.4;
+    const dx=!close ? 0 : shoes ? width*.5-(layout.x+layout.mid)*scale : width*.29-x*scale;
+    const dy=!close ? 0 : shoes ? layout.shoeFloor-(layout.y+point.floor)*scale : height*.5-y*scale;
+    camera={x,y,scale,dx,dy};
+    if(transition) {
+      const t=reduced.matches?1:Math.min(1,Math.max(0,(now-transition.start)/560));
+      const tail=(1-t)**3, {from,move}=transition;
+      for(const key of ['scale','dx','dy'])camera[key]+=(from[key]-camera[key])*tail;
+      if(move) {
+        camera.x+=(from.x-x)*tail;
+        camera.y+=(from.y-y)*tail;
+      }
+      if(t===1)transition=null;
+    }
+    const u=left+camera.x*camera.scale+camera.dx;
+    const v=top+camera.y*camera.scale+camera.dy;
+    if(close&&shoes) {
+      // Keep the caption below the planted sole as the other foot lifts.
+      const margin=width*.28, floor=top+(layout.y+point.floor)*camera.scale+camera.dy;
+      pin.style.setProperty('--shoe-shift',Math.max(left+margin,Math.min(left+width-margin,u))-u+'px');
+      pin.style.setProperty('--shoe-depth',Math.max(4,floor-v-10)+'px');
+    }
+    if(close)display.style.setProperty('--pc-focus',camera.y+'px');
+    display.style.transform='translate('+camera.dx+'px,'+camera.dy+'px) scale('+camera.scale+')';
+    // Independent translation won't shrink toward (0,0) on :active scale.
+    pin.style.translate='calc('+u+'px - 50%) calc('+v+'px - 50%)';
+    return !!transition;
   }
   function zoom(open) {
     if(!field)return;
@@ -212,15 +250,15 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
       const bytes=await Promise.all(ids.map(id=>readAvatar(owner,id)));
       if(disposed)return false;
       if(bytes.some(b=>!b))throw Error('Removed');
-      model.light(current.light);
+      model.light(light??current.light);
       model.pose(current.motion,current.gesture,current.emotes);
       await model.select(display,...bytes,...looks);
       if(disposed)return false;
       model.turn(angle);
       ids.forEach((_,i)=>supported.push(model.canDress(i)));
-      let first=fitting?.index??(ids[personIndex]?personIndex:0);
-      if(fitting&&!supported[first])first=supported.indexOf(true);
-      if(first<0)return false;
+      const first=fitting?.index??(ids[personIndex]?personIndex:0);
+      // A compatible partner is never a substitute for the chosen model.
+      if(fitting&&!supported[first])return false;
       ready=true;
       resize.observe(display);
       select(first);
@@ -259,6 +297,24 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
   }
   return {
     ready:load(),save,zoom,preview,get busy(){return busy;},get index(){return preset();},get actor(){return active;},
+    get rotation(){return angle;},
+    motion(walk=current.motion===1) {
+      if(!ready||!model.animated)return false;
+      if(walking!==walk&&field==='shoes'&&layout?.close&&camera)
+        transition={from:camera,start:performance.now(),move:false};
+      walking=walk;
+      model.pose(walk?1:current.motion===1?2:current.motion,current.gesture,current.emotes);
+      return true;
+    },
+    // Enter fitting in place. Keep the decoded avatars and live canvases,
+    // but never carry an unsaved preset or thumbnail job into the shop.
+    toFitting(change) {
+      if(!ready||busy||fitting||!supported[active]||looks.some((v,i)=>v!==original[i]))return false;
+      cancelAnimationFrame(renderJob);
+      fitting={index:active,change};
+      select(active);
+      return true;
+    },
     step(delta) {
       if(fitting||!supported[active])return;
       choose((preset()+delta+labels.length)%labels.length);
@@ -275,6 +331,7 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
       if(!fitting)rack.replaceChildren();
       delete modal.dataset.fittingScene;
       modal.style.removeProperty('--pc-floor');
+      stage.style.removeProperty('--shoe-floor');
       display.classList.remove('pc-stage');
       display.style.removeProperty('--pc-focus');
       display.style.removeProperty('transform');
@@ -282,6 +339,10 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
       if(field) {
         pin.style.removeProperty('top');
         pin.style.removeProperty('left');
+        pin.style.removeProperty('translate');
+        pin.style.removeProperty('--shoe-shift');
+        pin.style.removeProperty('--shoe-depth');
+        pin.removeAttribute('data-shoe');
         zoom(false);
       }
     }

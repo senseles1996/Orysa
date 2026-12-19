@@ -157,7 +157,7 @@ function skirt(parts,color){
     bones.push(thigh,pelvis);
   }
   if(bones[1]!==bones[3]||bones[0]===bones[2]||waist<=ankle||radius<=0||front<=back)return false;
-  // Delay thigh motion under long coats so their hem stays above the skirt.
+  // Keep the skirt narrower under long coats.
   let hem=waist;
   const tee=parts.find(p=>p.tag==='Tee');
   if(tee)for(let k=1;k<tee.xyz.length;k+=3)hem=min(hem,tee.xyz[k]);
@@ -166,7 +166,8 @@ function skirt(parts,color){
   const length=(waist-ankle)*.517;
   const overlap=step(.13,.30,(waist-hem)/length);
   for(let row=0;row<=rows;row++){
-    const v=row/rows, hip=step(.067+.03*overlap,.348+.094*overlap,v),follow=step(.142+.167*overlap,.406+.083*overlap,v);
+    const v=row/rows, hip=step(.067+.03*overlap,.348+.094*overlap,v);
+    const drape=step(.15,.75,v);
     for(let col=0;col<=cols;col++){
       const u=col/cols,a=2*PI*(u-.5),sn=sin(a),cs=cos(a);
       const fold=cos(10*a+v*.6)+.6*sin(16*a-.4*v);
@@ -174,7 +175,10 @@ function skirt(parts,color){
       const x=radius*sn*(.858+.154*hip+.157*v+.146*cs*cs*hip+ripple);
       const y=waist-length*v+.003*fold*v;
       const z=.5*(front+back)+cs*.5*(front-back)*(.735+.36*hip+.11*v+.254*sn*sn*hip+ripple);
-      const left=step(-.085,.085,x);
+      // The knee pushes the front forward, while the back hangs from the
+      // hips. Rotating both equally pulls the rear hem through a bent calf.
+      const follow=drape*(.68+.32*cs);
+      const left=step(-.1,.1,x);
       xyz.push(x,y,z);
       uv.push(u,v);
       norm.push(sn,0,cs);

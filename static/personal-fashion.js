@@ -1,8 +1,8 @@
 // Studio garments share the underlying skin weights, UV seams and joint order.
 // The sleeve and trouser panels are lofted with the front at u=.5. Keep their
 // original skin texture below each short hem, including on a turned avatar.
-import {top} from './personal-tops.js?v=1';
-import {bottoms} from './personal-bottoms.js?v=1';
+import {top} from './personal-tops.js?v=2';
+import {bottoms} from './personal-bottoms.js?v=2';
 
 const {sin,cos,PI,abs,min,max,exp}=Math;
 const smooth=(a,b,x)=>{
@@ -183,7 +183,10 @@ function garment(part,look,wide) {
   part.image=clothMap(part,look,body,arm,side,shortCut);
   const colors=part.colors=new Float32Array(xyz.length);
   for(let j=0,i=0;j<xyz.length;j+=3,i+=2) {
-    const a=(uv[i]-.5)*2*PI,v=uv[i+1],sn=sin(a),cs=cos(a);
+    // Both sides of the UV seam are the same row of vertices. The
+    // texture's half-texel inset must not split the back of the trousers.
+    const u=leg&&(uv[i]<.005||uv[i]>.995)?0:uv[i];
+    const a=(u-.5)*2*PI,v=uv[i+1],sn=sin(a),cs=cos(a);
     const cut=shortCut?shortCut(a):1;
     const mask=shortCut?smooth(cut+.008,cut-.01,v):1;
     const across=sin(a*7+v*4)+.5*cos(a*12-v*9);
