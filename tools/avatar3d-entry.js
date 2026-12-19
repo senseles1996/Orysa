@@ -668,15 +668,27 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   }
   function fitBuild() {
     const build = THREE.MathUtils.clamp(Number.isFinite(cfg.build) ? cfg.build : 1, .9, 1.1);
-    if (build === 1) return;
-    const point = (x, y, z) => {
+    // Only the verified tee/jeans combination gets additional hem clearance.
+    // Other styles keep their existing fit until independently measured.
+    const easeTee = current.top?.userData.file === 'top-tshirt' &&
+      current.bottoms?.userData.file === 'bottoms-jeans' && cfg.bottoms !== 'cargo';
+    if (build === 1 && !easeTee) return;
+    const point = (x, y, z, hem = false) => {
       const vertical = THREE.MathUtils.smoothstep(y, .45, .83) *
         (1 - THREE.MathUtils.smoothstep(y, 1.34, 1.48));
       const torso = 1 - THREE.MathUtils.smoothstep(Math.abs(x), .23, .34);
       const weight = vertical * torso * (build - 1);
-      return weight ? [x * (1 + weight), y, .035 + (z - .035) * (1 + weight)] : [x, y, z];
+      // Keep the shirt outside the high waistband, with a smooth, local
+      // flare that tapers back into the torso above the waist.
+      const ease = hem ? THREE.MathUtils.smoothstep(y, .70, .82) *
+        (1 - THREE.MathUtils.smoothstep(y, .94, 1.07)) : 0;
+      const width = (1 + weight) * (1 + .105 * ease);
+      const depth = (1 + weight) * (1 + .155 * ease);
+      return weight || ease ? [x * width, y, .035 + (z - .035) * depth] : [x, y, z];
     };
     for (const slot of ['body', 'top', 'inner', 'bottoms']) {
+      const hem = slot === 'top' && easeTee;
+      if (build === 1 && !hem) continue;
       current[slot]?.traverse(mesh => {
         if (!mesh.isSkinnedMesh || (slot === 'body' && mesh.name !== 'Body')) return;
         const geometry = mesh.geometry, position = geometry.attributes.position;
@@ -687,7 +699,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
         buildRest.set(geometry, rest);
         for (let i = 0; i < position.count; i++) {
           const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
-          const fitted = point(x, y, z);
+          const fitted = point(x, y, z, hem);
           position.setXYZ(i, ...fitted);
           // Transform the morph endpoints with the same taper, so the
           // male/female fitting targets still follow the resized base.
@@ -696,9 +708,9 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
             // BufferAttribute accessors, never raw integer arrays.
             const dx = morph.getX(i), dy = morph.getY(i), dz = morph.getZ(i);
             if (geometry.morphTargetsRelative) {
-              const target = point(x + dx, y + dy, z + dz);
+              const target = point(x + dx, y + dy, z + dz, hem);
               morph.setXYZ(i, target[0] - fitted[0], target[1] - fitted[1], target[2] - fitted[2]);
-            } else morph.setXYZ(i, ...point(dx, dy, dz));
+            } else morph.setXYZ(i, ...point(dx, dy, dz, hem));
           }
         }
         position.needsUpdate = true;
