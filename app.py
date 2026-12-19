@@ -2666,6 +2666,28 @@ def init_db(db_path: str) -> None:
             " savers INTEGER NOT NULL DEFAULT 0,"
             " score INTEGER NOT NULL DEFAULT 0,"
             " computed_at TEXT NOT NULL)")
+        # One validity marker, including when the public result is empty.
+        # Updating privacy and invalidating the snapshot must commit together
+        # for every writer, including imports and other server processes.
+        conn.execute("CREATE TABLE IF NOT EXISTS trend_snapshot ("
+                     "id INTEGER PRIMARY KEY CHECK(id=1), computed_at TEXT NOT NULL)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_trend_rank "
+                     "ON trend_aggregates(score DESC, tag)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_bookmarks_by_post "
+                     "ON bookmarks(post_id, created_at, user_id)")
+        for name, event in (
+            ("author", "UPDATE OF is_private, age_band, banned_until ON users"),
+            ("visibility", "UPDATE OF audience, status, held, group_id, author_id, created_at ON posts"),
+            ("add", "INSERT ON post_tags"),
+            ("edit", "UPDATE ON post_tags"),
+            ("remove", "DELETE ON post_tags"),
+            ("uncomment", "DELETE ON comments"),
+            ("comment_move", "UPDATE OF post_id, author_id, created_at ON comments"),
+            ("save_move", "UPDATE ON bookmarks"),
+            ("unsave", "DELETE ON bookmarks"),
+        ):
+            conn.execute(f"CREATE TRIGGER IF NOT EXISTS invalidate_trends_{name} "
+                         f"AFTER {event} BEGIN DELETE FROM trend_snapshot; END")
         conn.commit()
         conn.execute(
             "CREATE TABLE IF NOT EXISTS saved_looks ("
@@ -7650,99 +7672,87 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_html(self._page(i18n.translate("watch", lang), content, viewer,
                                    body_class="watch-page"))
 
-    _trends_cache: dict = {}
-
     @staticmethod
     def refresh_trend_aggregates(conn: sqlite3.Connection) -> int:
-        """Офлайн-агрегати трендів (№19): важкий скан — не на запит.
+        """Force a refresh, also usable by the offline worker."""
+        if conn.in_transaction:
+            return SocialHandler._write_trends(conn)
+        with immediate(conn):
+            return SocialHandler._write_trends(conn)
 
-        Рахує вагу тем за 7 днів (унікальні люди + осмислені дії),
-        зливає аліаси мовами в канонічну тему й пише trend_aggregates.
-        Викликається scripts/refresh_trends.py за розкладом оператора;
-        сторінка трендів лише читає готові рядки.
-        """
+    @staticmethod
+    def _write_trends(conn: sqlite3.Connection) -> int:
+        # Normalize before counting. A single post may have multiple aliases.
+        # Separate streams avoid a comments × saves join. SQLite CROSS JOIN
+        # keeps the selected posts first even with stale ANALYZE statistics.
+        conn.create_function("topic_key", 1, canonical_tag, deterministic=True)
         rows = conn.execute(
             """
-            SELECT pt.tag, COUNT(*) AS uses,
-                   COUNT(DISTINCT p.author_id) AS people,
-                   (SELECT COUNT(DISTINCT c.author_id) FROM comments c
-                    JOIN post_tags pt2 ON pt2.post_id = c.post_id
-                    JOIN posts p2 ON p2.id = c.post_id
-                    JOIN users u2 ON u2.id = p2.author_id
-                    WHERE pt2.tag = pt.tag
-                      AND p2.status = 'published' AND p2.held = 0
-                      AND p2.audience = 'public' AND p2.group_id IS NULL
-                      AND u2.age_band = '18+' AND u2.is_private = 0
-                      AND c.created_at >= datetime('now', '-7 days'))
-                       AS commenters,
-                   (SELECT COUNT(DISTINCT bm.user_id) FROM bookmarks bm
-                    JOIN post_tags pt3 ON pt3.post_id = bm.post_id
-                    JOIN posts p3 ON p3.id = bm.post_id
-                    JOIN users u3 ON u3.id = p3.author_id
-                    WHERE pt3.tag = pt.tag
-                      AND p3.status = 'published' AND p3.held = 0
-                      AND p3.audience = 'public' AND p3.group_id IS NULL
-                      AND u3.age_band = '18+' AND u3.is_private = 0)
-                       AS savers
-            FROM post_tags pt
-            JOIN posts p ON p.id = pt.post_id
-            JOIN users u ON u.id = p.author_id
-            WHERE p.created_at >= datetime('now', '-7 days')
-              AND p.status = 'published' AND p.held = 0
-              -- Тренди бачать усі, включно з гостями: лише публічні
-              -- дорослі дописи поза групами. Теги приватних акаунтів,
-              -- неповнолітніх, close-friends і груп не витікають назовні.
-              AND p.audience = 'public' AND p.group_id IS NULL
-              AND u.age_band = '18+' AND u.is_private = 0
-              AND (u.banned_until IS NULL OR u.banned_until <= datetime('now'))
-            GROUP BY pt.tag
+            WITH eligible AS (
+                SELECT DISTINCT topic_key(pt.tag) AS tag, p.id, p.author_id
+                FROM posts p JOIN users u ON u.id=p.author_id
+                JOIN post_tags pt ON pt.post_id=p.id
+                WHERE p.created_at >= date('now','-7 days')
+                  AND datetime(p.created_at) BETWEEN datetime('now','-7 days') AND datetime('now')
+                  AND p.status='published' AND p.held=0 AND p.audience='public'
+                  AND p.group_id IS NULL AND u.age_band='18+' AND u.is_private=0
+                  AND (u.banned_until IS NULL OR datetime(u.banned_until)<=datetime('now'))
+            ), activity AS (
+                SELECT tag, id AS post, author_id AS author, NULL AS commenter, NULL AS saver
+                FROM eligible
+                UNION ALL
+                SELECT p.tag, NULL, NULL, c.author_id, NULL FROM eligible p
+                CROSS JOIN comments c ON c.post_id=p.id CROSS JOIN users u ON u.id=c.author_id
+                WHERE c.author_id<>p.author_id AND u.age_band='18+' AND u.is_private=0
+                  AND (u.banned_until IS NULL OR datetime(u.banned_until)<=datetime('now'))
+                  AND datetime(c.created_at) BETWEEN datetime('now','-7 days') AND datetime('now')
+                UNION ALL
+                SELECT p.tag, NULL, NULL, NULL, b.user_id FROM eligible p
+                CROSS JOIN bookmarks b ON b.post_id=p.id CROSS JOIN users u ON u.id=b.user_id
+                WHERE b.user_id<>p.author_id AND u.age_band='18+' AND u.is_private=0
+                  AND (u.banned_until IS NULL OR datetime(u.banned_until)<=datetime('now'))
+                  AND datetime(b.created_at) BETWEEN datetime('now','-7 days') AND datetime('now')
+            )
+            SELECT tag, COUNT(post), COUNT(DISTINCT author),
+                   COUNT(DISTINCT commenter), COUNT(DISTINCT saver)
+            FROM activity GROUP BY tag
             """).fetchall()
-        merged: dict[str, dict] = {}
-        for row in rows:
-            canonical = canonical_tag(row["tag"])
-            slot = merged.setdefault(canonical, {
-                "tag": canonical, "uses": 0, "people": 0,
-                "commenters": 0, "savers": 0})
-            for field in ("uses", "people", "commenters", "savers"):
-                slot[field] += row[field]
         computed_at = now_iso()
-        with conn:
-            conn.execute("DELETE FROM trend_aggregates")
-            conn.executemany(
-                "INSERT INTO trend_aggregates"
-                " (tag, uses, people, commenters, savers, score,"
-                "  computed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [(r["tag"], r["uses"], r["people"], r["commenters"],
-                  r["savers"],
-                  r["people"] + r["commenters"] * 2 + r["savers"] * 2,
-                  computed_at) for r in merged.values()])
-        SocialHandler._trends_cache.clear()
-        return len(merged)
+        conn.execute("DELETE FROM trend_aggregates")
+        conn.executemany(
+            "INSERT INTO trend_aggregates "
+            "(tag, uses, people, commenters, savers, score, computed_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(tag, uses, authors, commenters, savers,
+              authors + 2 * (commenters + savers), computed_at)
+             for tag, uses, authors, commenters, savers in rows])
+        conn.execute("INSERT OR REPLACE INTO trend_snapshot VALUES (1, ?)", (computed_at,))
+        return len(rows)
 
     def _trending_tags(self, conn: sqlite3.Connection, limit: int = 20) -> list:
-        # Ключ із db_path: кеш класовий, а баз у процесі може бути
-        # кілька (тести, воркери) — чужі тренди не мають протікати.
-        cache_key = (self.db_path, limit)
-        cached = self._trends_cache.get(cache_key)
-        if cached and time.time() - cached[0] < 60:
-            return cached[1]
-        # Свіжі агрегати читаємо як є; якщо їх ще немає або вони
-        # старші за годину — перераховуємо один раз (далі це робить
-        # офлайн-скрипт за розкладом, а не кожен запит).
-        fresh = conn.execute(
-            "SELECT COUNT(*) FROM trend_aggregates"
-            " WHERE computed_at >= datetime('now', '-1 hour')"
-            " AND computed_at > COALESCE((SELECT MAX(created_at)"
-            "  FROM posts WHERE status = 'published' AND held = 0),"
-            "  computed_at)").fetchone()[0]
-        if not fresh:
-            self.refresh_trend_aggregates(conn)
-        rows = [dict(row) for row in conn.execute(
-            "SELECT tag, uses, people, commenters, savers, score"
-            " FROM trend_aggregates ORDER BY score DESC, tag ASC"
-            " LIMIT ?", (limit,)).fetchall()]
-        self._trends_cache[cache_key] = (time.time(), rows)
-        return rows
+        # One read snapshot for the validity marker and its rows. A valid
+        # empty result yields a single NULL via LEFT JOIN. New comments and
+        # saves take effect within one minute even without a scheduled worker.
+        def read():
+            return conn.execute(
+                "SELECT t.tag,t.uses,t.people,t.commenters,t.savers,t.score "
+                "FROM trend_snapshot s LEFT JOIN trend_aggregates t ON 1=1 "
+                "WHERE datetime(s.computed_at)>datetime('now','-1 minute') "
+                "ORDER BY score DESC,tag ASC LIMIT ?", (limit,)).fetchall()
+
+        rows = read()
+        if not rows:
+            if conn.in_transaction:
+                self._write_trends(conn)
+                rows = read()
+            else:
+                # A concurrent worker may have refreshed while we waited.
+                with immediate(conn):
+                    rows = read()
+                    if not rows:
+                        self._write_trends(conn)
+                        rows = read()
+        return [dict(row) for row in rows if row["tag"] is not None]
 
     def page_trending(self) -> None:
         with connect(self.db_path) as conn:
@@ -7784,8 +7794,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             # Споріднені теми: теги, що зустрічаються в тих самих
             # публічних дописах; вага — унікальні автори, аліаси
             # зливаються в канонічну тему, власна тема виключається.
+            conn.create_function("topic_key", 1, canonical_tag, deterministic=True)
             related_rows = conn.execute(
-                f"SELECT pt.tag, COUNT(DISTINCT p.author_id) AS people"
+                f"SELECT topic_key(pt.tag) AS tag, COUNT(DISTINCT p.author_id) AS people"
                 f" FROM post_tags pt"
                 f" JOIN posts p ON p.id = pt.post_id"
                 f" JOIN users u ON u.id = p.author_id"
@@ -7795,14 +7806,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " AND p.status = 'published' AND p.held = 0"
                 " AND p.audience = 'public' AND p.group_id IS NULL"
                 " AND u.age_band = '18+' AND u.is_private = 0"
-                " GROUP BY pt.tag",
+                " AND (u.banned_until IS NULL OR datetime(u.banned_until)<=datetime('now'))"
+                " GROUP BY topic_key(pt.tag)",
                 (*aliases, *aliases)).fetchall()
         related: dict[str, int] = {}
         for row in related_rows:
             canon = canonical_tag(row["tag"])
             if canon == tag:
                 continue
-            related[canon] = related.get(canon, 0) + row["people"]
+            related[canon] = row["people"]
         related_chips = ""
         if related:
             top = sorted(related.items(),
@@ -20604,7 +20616,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             for row in rows]})
 
     def action_create_post(self) -> None:
-        type(self)._trends_cache.clear()
         files: dict = {}
         if (self.headers.get("Content-Type") or "").startswith("multipart/form-data"):
             try:
