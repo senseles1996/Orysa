@@ -13,6 +13,7 @@ const files=['body-male','body-female','top-tshirt','top-shirt','top-hoodie','bo
 const components={5120:[1,'getInt8',127],5121:[1,'getUint8',255],5122:[2,'getInt16',32767],5123:[2,'getUint16',65535],5125:[4,'getUint32',4294967295],5126:[4,'getFloat32',1]};
 const dims={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16};
 const hashes=new Set();
+let referenceJointNames;
 for(const name of files){
  const f=Buffer.from(fs.readFileSync(new URL(name+'.glb.b64',packagedRoot),'utf8'),'base64');
  assert.equal(f.readUInt32LE(0),0x46546c67);assert.equal(f.readUInt32LE(4),2);assert.equal(f.readUInt32LE(8),f.length);
@@ -55,6 +56,10 @@ for(const name of files){
  for(const skin of j.skins??[]){
   const matrices=read(skin.inverseBindMatrices);assert.equal(matrices.count,skin.joints.length);assert.equal(matrices.n,16);
   assert.ok(skin.joints.every(x=>Number.isInteger(x)&&x>=0&&x<j.nodes.length));
+  const jointNames=skin.joints.map(x=>j.nodes[x].name);
+  assert.ok(jointNames.every(n=>typeof n==='string'&&n.length>0)&&new Set(jointNames).size===jointNames.length,'invalid named rig: '+name);
+  referenceJointNames??=jointNames;
+  assert.deepEqual(jointNames,referenceJointNames,'incompatible skeleton or joint order: '+name);
  }
  for(const image of j.images??[]){
   const bytes=Buffer.from(view(image.bufferView));
@@ -69,7 +74,12 @@ for(const name of files){
  assert.ok(j.materials.some(m=>m.pbrMetallicRoughness?.baseColorTexture!==undefined),'missing base colour texture: '+name);
  let vertices=0,triangles=0,morphs=0,worstWeightError=0,skinCount=0;const geo=crypto.createHash('sha256');
  for(const node of j.nodes.filter(n=>n.mesh!==undefined)){
-  for(const prim of j.meshes[node.mesh].primitives){
+  const mesh=j.meshes[node.mesh];
+  const targetNames=mesh.extras?.targetNames??[];
+  assert.ok(targetNames.includes('gender_female')&&targetNames.includes('gender_male'),'missing body-fit morphs: '+name);
+  assert.equal(new Set(targetNames).size,targetNames.length,'duplicate morph names: '+name);
+  for(const prim of mesh.primitives){
+   assert.equal((prim.targets??[]).length,targetNames.length,'morph names/targets mismatch: '+name);
    const pos=read(prim.attributes.POSITION),idx=read(prim.indices);
    assert.ok(Number.isInteger(prim.material)&&prim.material>=0&&prim.material<j.materials.length);assert.equal(pos.n,3);assert.equal(idx.out.length%3,0);assert.ok(idx.out.every(x=>Number.isInteger(x)&&x>=0&&x<pos.count),'invalid triangle index');
    vertices+=pos.count;triangles+=idx.out.length/3;geo.update(Buffer.from(Float64Array.from(pos.out).buffer));
@@ -86,4 +96,4 @@ for(const name of files){
  const h=geo.digest('hex');assert.ok(!hashes.has(h),'duplicate geometry '+name);hashes.add(h);
  console.log(name, 'vertices='+vertices,'triangles='+triangles,'morphs='+morphs,'textures='+j.textures.length,'weight_error='+worstWeightError.toExponential(2));
 }
-console.log('PASS: '+files.length+' GLB meshes, decoded geometry, skin weights, inverse bind matrices, morph sizes and embedded textures');
+console.log('PASS: '+files.length+' GLB meshes, decoded geometry, shared named rig, skin weights, inverse bind matrices, morph names/sizes and embedded textures');
