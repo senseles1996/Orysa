@@ -763,29 +763,68 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
         morphs.forEach((morph, i) => morph.array.set(base.morphs[i]));
         const trench = cfg.top === 'sofia_trench';
         const cropped = cfg.top === 'sofia_lilac' || cfg.top === 'sofia_bomber';
-        if (trench || cropped) {
-          const cut = (x, y, z) => {
-            const hem = (1 - THREE.MathUtils.smoothstep(y, .81, 1.11)) *
-              (1 - THREE.MathUtils.smoothstep(Math.abs(x), .2, .31));
-            const flare = 1 + hem * (trench ? .175 : .045);
-            return [x * flare, y + hem * (trench ? -.13 : .086), z * flare];
-          };
-          for (let i = 0; i < p.count; i++) {
-            const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-            const fitted = cut(x, y, z);
-            p.setXYZ(i, ...fitted);
-            // Fit the gender morph endpoints through the same cut function.
-            // Accessors decode normalized Int16 deltas before arithmetic.
-            for (const morph of morphs) {
-              const dx = morph.getX(i), dy = morph.getY(i), dz = morph.getZ(i);
-              if (g.morphTargetsRelative) {
-                const target = cut(x + dx, y + dy, z + dz);
-                morph.setXYZ(i, target[0] - fitted[0], target[1] - fitted[1], target[2] - fitted[2]);
-              } else morph.setXYZ(i, ...cut(dx, dy, dz));
-            }
+        // The shipped coat ends partly past the wrist joint. Shorten only
+        // its distal sleeve along the bind-space forearm axis, instead of
+        // scaling the arm or inflating the cuff. A smooth taper preserves
+        // the original opening width and the elbow/torso geometry.
+        const sleeves = {};
+        if (part.isSkinnedMesh && g.attributes.skinIndex && g.attributes.skinWeight) {
+          const inverseBind = part.bindMatrix.clone().invert();
+          for (const side of ['l', 'r']) {
+            const elbow = part.skeleton.bones.findIndex(bone => bone.name === 'lowerarm_' + side);
+            const wrist = part.skeleton.bones.findIndex(bone => bone.name === 'hand_' + side);
+            if (elbow < 0 || wrist < 0) continue;
+            const joint = index => new THREE.Vector3()
+              .setFromMatrixPosition(part.skeleton.boneInverses[index].clone().invert())
+              .applyMatrix4(inverseBind);
+            const at = joint(wrist);
+            const axis = at.clone().sub(joint(elbow)).normalize();
+            sleeves[side] = {elbow, wrist, at, axis};
           }
-          g.computeVertexNormals();
         }
+        const index = g.attributes.skinIndex, weight = g.attributes.skinWeight;
+        const getSleeve = i => {
+          let best = null, influence = 0;
+          if (!index || !weight) return [best, influence];
+          for (const sleeve of Object.values(sleeves)) {
+            let w = 0;
+            for (let k = 0; k < 4; k++) {
+              const bone = index.getComponent(i, k);
+              if (bone === sleeve.elbow || bone === sleeve.wrist) w += weight.getComponent(i, k);
+            }
+            if (w > influence) { best = sleeve; influence = w; }
+          }
+          return [best, influence];
+        };
+        const cut = (x, y, z, sleeve, influence) => {
+          if (sleeve && influence > 0) {
+            const {at, axis} = sleeve;
+            const along = (x - at.x) * axis.x + (y - at.y) * axis.y + (z - at.z) * axis.z;
+            const shift = .025 * influence * THREE.MathUtils.smoothstep(along, -.075, .015);
+            x -= shift * axis.x; y -= shift * axis.y; z -= shift * axis.z;
+          }
+          if (!trench && !cropped) return [x, y, z];
+          const hem = (1 - THREE.MathUtils.smoothstep(y, .81, 1.11)) *
+            (1 - THREE.MathUtils.smoothstep(Math.abs(x), .2, .31));
+          const flare = 1 + hem * (trench ? .175 : .045);
+          return [x * flare, y + hem * (trench ? -.13 : .086), z * flare];
+        };
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+          const [sleeve, influence] = getSleeve(i);
+          const fitted = cut(x, y, z, sleeve, influence);
+          p.setXYZ(i, ...fitted);
+          // Fit the gender morph endpoints through the same cuff/cut function.
+          // Accessors decode normalized Int16 deltas before arithmetic.
+          for (const morph of morphs) {
+            const dx = morph.getX(i), dy = morph.getY(i), dz = morph.getZ(i);
+            if (g.morphTargetsRelative) {
+              const target = cut(x + dx, y + dy, z + dz, sleeve, influence);
+              morph.setXYZ(i, target[0] - fitted[0], target[1] - fitted[1], target[2] - fitted[2]);
+            } else morph.setXYZ(i, ...cut(dx, dy, dz, sleeve, influence));
+          }
+        }
+        g.computeVertexNormals();
         p.needsUpdate = true;
         if (normals) normals.needsUpdate = true;
         morphs.forEach(morph => { morph.needsUpdate = true; });
