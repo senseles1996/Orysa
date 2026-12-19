@@ -84,7 +84,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   const localJacket = jacketSource && jacketSource !== 'triposr' ? studioMesh(jacketSource) : null;
   let cfg = { body: 'male', hair_style: 'short', top: 'tshirt',
               bottoms: 'jeans', shoes: 'sneakers', accessory: 'none',
-              pose: 'idle', scene: 'studio', ...opts };
+              pose: 'idle', scene: 'studio', build: 1, ...opts };
   const posterMode = !!opts.poster;
   const renderer = makeRenderer(canvas);
   const reduced = renderer.cpu || posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -648,6 +648,82 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     group.add(accessoryGroup);
   }
 
+  // Body and clothing share the same rest-space fit transform.  The
+  // head/neck, forearms, hands and lower legs remain at their original size.
+  // Keep immutable rest positions so repeated slider changes never accumulate.
+  const buildRest = new Map();
+  function resetBuild() {
+    for (const [geometry, rest] of buildRest) {
+      for (const [attribute, values] of rest) {
+        attribute.array.set(values);
+        attribute.needsUpdate = true;
+      }
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      // Three caches morph target data in GPU textures. Disposing the
+      // geometry buffers makes it upload the restored targets next frame.
+      geometry.dispose();
+    }
+    buildRest.clear();
+  }
+  function fitBuild() {
+    const build = THREE.MathUtils.clamp(Number.isFinite(cfg.build) ? cfg.build : 1, .9, 1.1);
+    // Ease the tee above verified high waistbands. Keep other top styles
+    // untouched until their own clearance is measured.
+    const easeTee = current.top?.userData.file === 'top-tshirt' &&
+      ['bottoms-jeans', 'bottoms-shorts', 'bottoms-skirt'].includes(current.bottoms?.userData.file) &&
+      cfg.bottoms !== 'cargo';
+    if (build === 1 && !easeTee) return;
+    const point = (x, y, z, hem = false) => {
+      const vertical = THREE.MathUtils.smoothstep(y, .45, .83) *
+        (1 - THREE.MathUtils.smoothstep(y, 1.34, 1.48));
+      const torso = 1 - THREE.MathUtils.smoothstep(Math.abs(x), .23, .34);
+      const weight = vertical * torso * (build - 1);
+      // Keep the shirt outside the high waistband, with a smooth, local
+      // flare that tapers back into the torso above the waist.
+      const ease = hem ? THREE.MathUtils.smoothstep(y, .70, .82) *
+        (1 - THREE.MathUtils.smoothstep(y, .94, 1.07)) : 0;
+      const width = (1 + weight) * (1 + .105 * ease);
+      const depth = (1 + weight) * (1 + .155 * ease);
+      return weight || ease ? [x * width, y, .035 + (z - .035) * depth] : [x, y, z];
+    };
+    for (const slot of ['body', 'top', 'inner', 'bottoms']) {
+      const hem = slot === 'top' && easeTee;
+      if (build === 1 && !hem) continue;
+      current[slot]?.traverse(mesh => {
+        if (!mesh.isSkinnedMesh || (slot === 'body' && mesh.name !== 'Body')) return;
+        const geometry = mesh.geometry, position = geometry.attributes.position;
+        if (!position || buildRest.has(geometry)) return;
+        const morphs = geometry.morphAttributes.position || [];
+        const rest = new Map([position, geometry.attributes.normal, ...morphs]
+          .filter(Boolean).map(attribute => [attribute, attribute.array.slice()]));
+        buildRest.set(geometry, rest);
+        for (let i = 0; i < position.count; i++) {
+          const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+          const fitted = point(x, y, z, hem);
+          position.setXYZ(i, ...fitted);
+          // Transform the morph endpoints with the same taper, so the
+          // male/female fitting targets still follow the resized base.
+          for (const morph of morphs) {
+            // Quantized targets store normalized int16 values. Read via
+            // BufferAttribute accessors, never raw integer arrays.
+            const dx = morph.getX(i), dy = morph.getY(i), dz = morph.getZ(i);
+            if (geometry.morphTargetsRelative) {
+              const target = point(x + dx, y + dy, z + dz, hem);
+              morph.setXYZ(i, target[0] - fitted[0], target[1] - fitted[1], target[2] - fitted[2]);
+            } else morph.setXYZ(i, ...point(dx, dy, dz, hem));
+          }
+        }
+        position.needsUpdate = true;
+        morphs.forEach(morph => { morph.needsUpdate = true; });
+        geometry.computeVertexNormals();
+        geometry.computeBoundingBox();
+        geometry.computeBoundingSphere();
+        geometry.dispose();
+      });
+    }
+  }
+
   function applyLook() {
     tint((slotMats.body || []).filter(m => m.name === 'Skin'),
          cfg.skin_tone || cfg.skinTone);
@@ -708,6 +784,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
           o.morphTargetInfluences[dict.gender_male] = female ? 0 : 0.88;
       });
     }
+    fitBuild();
     fitPockets(current.bottoms, cfg.bottoms === 'cargo', cfg.bottom_color);
     const lights = SCENES[cfg.scene] || SCENES.studio;
     key.color.set(lights[0]); fill.color.set(lights[1]); rim.color.set(lights[2]);
@@ -732,6 +809,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     const prevCfg = cfg;
     cfg = { ...cfg, ...next };
     const token = ++swapToken;
+    let rigChanged = false;
     try {
       // Спочатку завантажуємо ВСІ нові частини паралельно й лише потім
       // міняємо сцену одним махом: збій однієї моделі не лишає людину
@@ -749,6 +827,8 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
         return file ? load(file) : null;
       }));
       if (token !== swapToken) return cfg;
+      rigChanged = changes.length > 0;
+      resetBuild();
       // The cached tee can move between outer and inner layers in one swap.
       // Detach both first, then assign materials only for the winning request.
       for (const { slot } of changes) {
@@ -769,7 +849,8 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       if (token === swapToken) cfg = prevCfg;
       throw err;
     }
-    rebuildRig();
+    // Colour/pose changes must not reset the active skeleton to rest.
+    if (rigChanged) rebuildRig();
     applyLook();
     return cfg;
   }
@@ -781,7 +862,9 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (jacketSource) {
       const source = localJacket || await load('triposr-jacket');
       try {
+        resetBuild();
         fitStudioJacket(current.top, source);
+        fitBuild();
         fittedTop = current.top;
         cache.delete(fittedTop.userData.file);
         canvas.dataset.jacketFit = 'skinned';
@@ -918,6 +1001,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   // на хвилини вперед (THREE.Clock elapsedTime так і робив).
   let animT = 0, lastFrameAt = performance.now(), lastRenderAt = 0;
   let stopped = false;
+  const poseBlend = {wave:0,hero:0,bow:0,jump:0,dance:0};
   function frame(now) {
     if (stopped) return;
     requestAnimationFrame(frame);
@@ -1084,17 +1168,23 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       camera.position.y = camBase.y - gazeY * 0.022;
       camera.lookAt(camTarget);
       const pose = cfg.pose || 'idle';
-      if (pose === 'wave')
-        (bones.upperarm_r || []).forEach(b =>
-          b.rotation.z += 2.25 + Math.sin(t * 6) * 0.35);
-      if (pose === 'hero') {
-        (bones.upperarm_r || []).forEach(b => b.rotation.z += 0.55);
-        (bones.upperarm_l || []).forEach(b => b.rotation.z -= 0.55);
+      // Cross-fade offsets on the same rig, including every garment skeleton.
+      // Use bounded simulation dt rather than frame count or wall-clock gaps.
+      for (const name of Object.keys(poseBlend)) {
+        const target = pose === name ? 1 : 0;
+        const w = THREE.MathUtils.damp(poseBlend[name], target, 6, dt);
+        poseBlend[name] = Math.abs(w - target) < .001 ? target : w;
       }
-      if (pose === 'bow')
-        (bones.spine_03 || []).forEach((b, i) => {
-          if (baseRot.spine_03[i]) b.rotation.x = baseRot.spine_03[i].x + 0.55;
-        });
+      const {wave, hero, bow, jump, dance} = poseBlend;
+      // This rig's right arm moves outward with negative local Z.
+      // Lift at the shoulder and wave with a smaller forearm movement,
+      // rather than swinging the whole straight arm across the chest.
+      (bones.upperarm_r || []).forEach(b =>
+        b.rotation.z -= 1.05 * wave + .32 * hero);
+      (bones.lowerarm_r || []).forEach(b =>
+        b.rotation.z -= (1.75 + Math.sin(t * 5) * .13) * wave);
+      (bones.upperarm_l || []).forEach(b => b.rotation.z += .32 * hero);
+      (bones.spine_03 || []).forEach(b => { b.rotation.x += .55 * bow; });
       // Перенос ваги й саккади: тіло не стоїть як статуя, погляд
       // мікрозсувається, як у живої людини.
       group.position.x = Math.sin(t * 0.32) * 0.008;
@@ -1105,8 +1195,8 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
           b.rotation.y = baseRot[n][i].y + saccade + gazeX * 0.18;
           b.rotation.x = baseRot[n][i].x + gazeY * 0.1;
         });
-      group.position.y = pose === 'jump' ? Math.abs(Math.sin(t * 4.2)) * 0.16
-        : pose === 'dance' ? Math.abs(Math.sin(t * 5)) * 0.045 : 0;
+      group.position.y = jump * Math.abs(Math.sin(t * 4.2)) * .16
+        + dance * Math.abs(Math.sin(t * 5)) * .045;
       contact.position.x = group.position.x;
       // Дрейф пилу: повільний підйом і погойдування, без різких рухів.
       if (dust.visible) {
@@ -1122,7 +1212,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       const air = Math.min(1, group.position.y * 3);
       contact.scale.setScalar(1 - air * 0.25);
       contact.material.opacity = 1 - air * 0.45;
-      group.rotation.z = pose === 'dance' ? Math.sin(t * 5) * 0.045 : 0;
+      group.rotation.z = dance * Math.sin(t * 5) * .045;
       // Ковтання й мікро-опад плечей раз на ~26 с (people-motion P0):
       // короткий м'який імпульс 1.1 с, амплітуда ≤0.01 рад, лише
       // spine_03/neck_01 — фази дихання й кліпання не чіпаємо.
@@ -1381,6 +1471,12 @@ export async function mountItem3D(canvas, opts = {}) {
                    gloss: { rough: 0.26, coat: 0.85, metal: 0.25 } };
   const finish = FINISH[opts.finish] || FINISH.matte;
   const detailRough = makeItemDetailRoughness();
+  // Wardrobe assets already contain UV textures and a calibrated dye.  Use
+  // those same details instead of painting every catalogue item a flat color.
+  // Only opt-in wardrobe previews use this path; model-studio and other
+  // marketplace assets keep their existing rendering behaviour.
+  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans', 'shorts', 'skirt', 'sneakers', 'boots'].includes(opts.garment);
+  const wardrobeTextures = new Set(), originalMaterials = new Set();
   let meshIndex = 0;
   model.traverse((obj) => {
     if (obj.isMesh) {
@@ -1398,11 +1494,32 @@ export async function mountItem3D(canvas, opts = {}) {
       color.offsetHSL(0, 0, (frac - 0.5) * 0.1);
       const vertexColors = !!opts.useModelColors && obj.geometry.hasAttribute('color');
       if (vertexColors) color.set(0xffffff);
+      const original = obj.material;
+      if (wardrobe && original?.userData.tint?.default) {
+        const base = original.color;
+        const dye = new THREE.Color(original.userData.tint.default);
+        color.setRGB(
+          base.r * tint.r / Math.max(dye.r, .02),
+          base.g * tint.g / Math.max(dye.g, .02),
+          base.b * tint.b / Math.max(dye.b, .02));
+      }
+      if (wardrobe) {
+        originalMaterials.add(original);
+        for (const value of Object.values(original)) {
+          if (value?.isTexture) wardrobeTextures.add(value);
+        }
+      }
       obj.material = new THREE.MeshPhysicalMaterial({
+        ...(wardrobe ? {
+          map: original.map || null,
+          normalMap: original.normalMap || null,
+          normalScale: original.normalScale?.clone() || new THREE.Vector2(1, 1),
+          aoMap: original.aoMap || null,
+        } : {}),
         vertexColors,
         side: opts.finish === 'fabric' ? obj.material.side : THREE.FrontSide,
         color, roughness: finish.rough, metalness: finish.metal,
-        roughnessMap: detailRough,
+        roughnessMap: wardrobe && original.roughnessMap || detailRough,
         clearcoat: finish.coat, clearcoatRoughness: 0.5,
         // Sheen тонується власним кольором деталі (people-clothing P0),
         // не фіксованим персиком для всіх речей.
@@ -1411,8 +1528,10 @@ export async function mountItem3D(canvas, opts = {}) {
         emissive: new THREE.Color(opts.rim || 0x8b6ff0),
         emissiveIntensity: 0.04 });
       if (opts.finish === 'fabric') shadeFabric(obj.material);
+      if (wardrobe) setGarmentPrint(obj.material, opts.garment);
     }
   });
+  originalMaterials.forEach(material => material.dispose());
   const box = new THREE.Box3().setFromObject(model);
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
@@ -1500,6 +1619,7 @@ export async function mountItem3D(canvas, opts = {}) {
              controls.remove(); itemControls.delete(canvas);
              scene.traverse((o) => { o.geometry?.dispose?.();
                o.material?.dispose?.(); });
+             wardrobeTextures.forEach(texture => texture.dispose());
              renderer.dispose(); renderer.forceContextLoss?.(); } };
 }
 

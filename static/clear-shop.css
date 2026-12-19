@@ -268,3 +268,8 @@ main.clear-shop.shop-focus .shop-looks .shop-outfit {min-width:42px}
   main.clear-shop:has(.shop-feedback:not([hidden])) > h2 {display:none}
   main.clear-shop:has(.shop-feedback:not([hidden])) .item-rail:not([hidden]) {margin-bottom:1rem}
 }
+
+/* One on-demand item viewer; catalogue images and purchase controls stay intact. */
+.clear-shop .shop-mesh-preview { width:100%; min-height:44px; margin-block:6px 0; }
+.shop-mesh-dialog .shop-mesh-canvas { width:100%; height:100%; display:block; }
+.shop-mesh-dialog .item-viewer-frame[hidden] { display:none; }
