@@ -319,24 +319,13 @@ main .call-card:is([data-busy],[data-incoming]) > p.muted:not(.call-offline,.cal
     75%,to {box-shadow:0 0 0 10px #14a57600}
   }
 }
-@media(max-width:760px) {
-  body:has(main > .call-card:is([data-busy],[data-incoming]:has([data-answer=accept]:enabled))) {
-    padding-block:0;
-  }
-  body:has(main > .call-card:is([data-busy],[data-incoming]:has([data-answer=accept]:enabled))) > :is(header.topbar,nav.bottom-nav,footer) {
-    display:none;
-  }
-  main.container:has(> .call-card:is([data-busy],[data-incoming])) {
-    box-sizing:border-box; min-height:100dvh; margin-block:0;
-    padding-block:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-bottom));
-    display:flex;flex-direction:column;justify-content:safe center;
-  }
-  main .card.call-card:is([data-busy],[data-incoming]) .call-stage {
-    min-height:min(32dvh,300px);align-items:center;
-  }
-  main .card.call-card:is([data-busy],[data-incoming]) .call-actions {
-    margin-block-start:18px; gap:8px;
-  }
+/* Keep device controls above the navigation, including short screens. */
+@media(max-height:680px) {
+  main:has(> .call-card[data-call-target]) > h1 {margin-block:4px;font-size:1.25rem}
+  main .call-card[data-call-target] :is(#call-status,.call-actions) {margin-block:5px}
+  main .call-card[data-call-target] .call-elapsed:not([hidden]) {font-size:1rem}
+  main .call-card[data-call-target] .call-stage :is(canvas,#call-remote) {max-height:31svh;min-height:0}
+  main .call-card:is(:has(.call-quality[open]),:has(.call-playback:not([hidden]))) .call-stage :is(canvas,#call-remote) {max-height:17svh}
 }
 
 /* Keep wrapped drafts readable while leaving status and reply rows intact. */

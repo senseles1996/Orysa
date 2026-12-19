@@ -40,7 +40,7 @@ def check(port):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.set_viewport_size({"width": 320, "height": 568})
         page.goto(chat)
-        field = page.locator(".group-composer input[name=body]")
+        field = page.locator(".group-composer textarea[name=body]")
         refresh = page.get_by_role("button", name="Оновити повідомлення")
         send = page.locator(".group-composer button[type=submit]")
         status = page.locator(".chat-status")
