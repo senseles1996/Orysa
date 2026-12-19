@@ -80,21 +80,46 @@ class RunwayCollarTests(unittest.TestCase):
               normal.setXYZ(i,0,0,1);
               uv.setXYZ(i,x/1024,v/2048,0);
             }
+            const left=129*97, right=left+96, side=right-16, jacket=13823;
+            for(const i of [left,right]){
+              position.setXYZ(i,0,.865692,-.03073);
+              normal.setXYZ(i,0,.16,-.987);
+              uv.setXYZ(i,(i===left?28.195:995.805)/1024,1947.133/2048,0);
+            }
+            position.setXYZ(side,.0229,.865692,-.0142);
+            normal.setXYZ(side,.9,.1,-.4);
+            uv.setXYZ(side,834.5/1024,1947.133/2048,0);
+            position.setXYZ(jacket,0,.865199,-.03);
+            normal.setXYZ(jacket,0,.985,-.173);
+            uv.setXYZ(jacket,752/1024,233/2048,0);
             const before=position.a.slice(),original=uv.a.slice();
+            const originalNormals=normal.a.slice();
             uv.setX(48,0);
             fitCollar(mesh,7);
             assert.equal(mesh.userData.collarFitted,undefined);
             uv.setX(48,.5);
+            uv.setX(right,.3);
+            fitCollar(mesh,7);
+            assert.equal(mesh.userData.collarFitted,undefined);
+            assert.deepEqual(normal.a,originalNormals);
+            uv.setX(right,original[right*3]);
             assert.deepEqual(uv.a,original);
             fitCollar(mesh,7);
             assert.equal(mesh.userData.collarFitted,true);
             assert.deepEqual(position.a,before);
             assert.deepEqual(uv.a.slice(0,110*97*3),original.slice(0,110*97*3));
             assert.notEqual(uv.getY(13725),original[13725*3+1]);
-            for(const i of [13725,13790,13856]) {
+            const at=(a,i)=>a.slice(3*i,3*i+3);
+            assert.deepEqual(at(normal.a,left),at(normal.a,right));
+            assert(normal.getY(left)>.8 && normal.getZ(left)<0);
+            assert(uv.getX(side)>original[side*3] && uv.getX(side)<uv.getX(right));
+            for(const i of [left,right,jacket])assert.deepEqual(at(uv.a,i),at(original,i));
+            assert.deepEqual(at(normal.a,jacket),at(originalNormals,jacket));
+            for(const i of [13725,13790,13856,left,right,side]) {
               assert(Math.abs(Math.hypot(normal.getX(i),normal.getY(i),normal.getZ(i))-1)<1e-5);
             }
-            const once=uv.a.slice();
+            const once=uv.a.slice(),onceNormals=normal.a.slice();
             fitCollar(mesh,7);
             assert.deepEqual(uv.a,once);
+            assert.deepEqual(normal.a,onceNormals);
         """], check=True, timeout=12, cwd=Path(__file__).resolve().parents[1])

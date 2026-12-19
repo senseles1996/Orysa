@@ -199,6 +199,12 @@ main.clear-shop .owned-tag {color:var(--shop-hint);font-size:.82rem}
   border:1px solid #fffc;border-radius:50%;background:#fff content-box;
   box-shadow:0 0 0 2px #fff2
 }
+.clear-shop .shop-3d {
+  position:absolute;top:6px;right:6px;padding:4px 8px;border-radius:15px;
+  background:#efe4ffed;color:#4e305f;border:1px solid #fff9;
+  font:620 .7rem/1.1 system-ui,sans-serif;letter-spacing:.01em;
+  box-shadow:0 1px 5px #3f244020;pointer-events:none
+}
 .clear-shop .shop-open strong::after {display:none}
 .clear-shop .shop-looks,.clear-shop .item-actions {flex-wrap:wrap;gap:.25rem}
 .clear-shop .shop-looks {
@@ -236,6 +242,7 @@ main.clear-shop .owned-tag {color:var(--shop-hint);font-size:.82rem}
 .clear-shop .shop-scope,.clear-shop .shop-swatch {
   color:var(--shop-hint);font-size:.82rem;line-height:1.35;margin:.35rem 0
 }
+.clear-shop .shop-scope a {color:var(--link);text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 .clear-shop .shop-swatch {display:flex;align-items:center;gap:.4rem}
 .clear-shop .shop-swatch[style]::before {
   content:"";background:var(--swatch);border:1px solid currentColor;

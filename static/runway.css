@@ -499,6 +499,12 @@ header .brand img {width:2em;filter:drop-shadow(0 0 5px #b38bdd88)}
 .dialog-head h2,.primary {text-transform:none;letter-spacing:0;font-size:16px}
 dialog {border-radius:22px}
 dialog p {font-size:13px}
+@media(max-height:680px) {
+  dialog {padding:16px}
+  dialog .line {gap:9px;padding-block:7px}
+  dialog .line .thumb {width:46px}
+  dialog .bill {margin-top:10px}
+}
 .studio-switch {width:100%;max-width:280px;margin:0 0 14px;position:relative;inset:auto}
 .studio-picker {position:relative;min-width:0;flex:1}
 .studio-draft {

@@ -693,7 +693,15 @@ body.loft-ready.in-loft #world-room.pm-active .pm-person .pm-plane:has(.pm-duo) 
 .pm-local-controls [data-pane] {min-height:72px;align-content:center}
 .pm-local-row>span {max-width:21%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #portrait-editor .pm-personal .pm-local-row button {min-height:35px;padding-inline:2px}
-#portrait-editor .pm-local-controls [data-pane=outfit] button {font-size:clamp(.72rem,3.9cqw,.88rem)}
+#portrait-editor .pm-local-controls [data-pane=outfit] button {
+  font-size:clamp(.65rem,3.32cqw,.82rem);white-space:nowrap
+}
+#portrait-editor .pm-local-controls [data-pane=outfit] [data-value="0"] {flex:1.26}
+#portrait-editor .pm-local-hint a {color:#ffeaff;text-underline-offset:3px;text-decoration:underline}
+#portrait-editor .pm-local-row.has-fit>span::before {
+  content:"";display:inline-block;width:6px;height:6px;border-radius:50%;
+  margin:0 5px 2px 0;background:white;box-shadow:0 0 6px 1px #e2afff
+}
 .pm-local-controls [data-pane=outfit] .pm-local-row+div {margin-top:2px}
 .pm-local-controls [data-pane=move] {
   display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;align-items:center

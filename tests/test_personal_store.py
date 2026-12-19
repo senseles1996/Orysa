@@ -20,6 +20,7 @@ class PersonalStoreTests(unittest.TestCase):
             globalThis.crypto ??= webcrypto;
             const source=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
             const code=fs.readFileSync('static/personal-store.js','utf8')
+              .replace('./personal-fit.js?v=1',source(fs.readFileSync('static/personal-fit.js')))
               .replace('./personal-format.js?v=2',source(fs.readFileSync('static/personal-format.js')));
             const {addAvatars,readAvatar,listAvatars,setActive,removeAvatar}=await import(source(code));
 
@@ -91,7 +92,17 @@ class PersonalStoreTests(unittest.TestCase):
             await setActive('1',{...outfit,gesture},outfit);
             await assert.rejects(setActive('1',pin,outfit),{code:'stale'});
             await setActive('1',expected,{...outfit,gesture});
+            const fit={top:'hoodie',top_color:'#d2b89c'};
+            const partnerFit={shoes:'platform',shoe_color:'#22252a'};
+            const custom={...expected,fit,partnerFit};
+            const writing=setActive('1',structuredClone(custom),expected);
+            await writing;
+            assert.deepEqual((await listAvatars('1')).active,custom);
+            await assert.rejects(setActive('1',expected,{...custom,fit:{...fit,top:'shirt'}}),{code:'stale'});
+            await setActive('1',expected,{...custom,fit:{top_color:fit.top_color,top:fit.top}});
             for(const bad of [
+              {...pin,partnerFit},{...pin,fit:{top:'hoodie'}},{...pin,fit:{...fit,owned:true}},
+              {...pin,fit:{...fit,top:'boots'}},{...pin,fit:{...fit,top_color:'inherit'}},
               {...pin,partnerLook:0},{...duo,partnerLook:4},{...duo,partnerLook:1.5},
               {...pin,look:-1},{...pin,look:'2'},{...pin,look:null},
               ...[-1,8,'1',.5,5].map(motion=>({...pin,motion})),

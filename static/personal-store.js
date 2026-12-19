@@ -1,5 +1,6 @@
 // Private GLBs stay on this device. Owner IDs come only from the owner's
 // data-scan attribute. Loading the list never reads or decodes the GLBs.
+import { cleanFit } from './personal-fit.js?v=1';
 import { inspectAvatar } from './personal-format.js?v=2';
 
 const limit=8, maxBytes=8*1024*1024;
@@ -125,7 +126,9 @@ function samples(track,count,low) {
 
 // A wardrobe fit is an edit of a specific saved person or pair. Compare
 // that snapshot in the same transaction as the write, even across tabs.
-const selectionKey=value=>value==null?'':JSON.stringify(value,Object.keys(value).sort());
+const selectionKey=value=>value==null?'':JSON.stringify(value,(_key,v)=>
+  v && typeof v==='object' && !Array.isArray(v)
+    ?Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
 export async function setActive(owner,config,previous) {
   const expected=previous===undefined?undefined:selectionKey(previous);
   let active=null;
@@ -148,6 +151,12 @@ export async function setActive(owner,config,previous) {
     if(partnerLook!==undefined) {
       if(!active.partner||![0,1,2,3].includes(partnerLook))fail('invalid');
       active.partnerLook=partnerLook;
+    }
+    for(const key of ['fit','partnerFit']) {
+      if(config[key]===undefined)continue;
+      const fit=cleanFit(config[key]),count=Object.keys(fit).length;
+      if(!count||count!==Object.keys(config[key]).length||key==='partnerFit'&&!active.partner)fail('invalid');
+      active[key]=fit;
     }
     if(motion===5) {
       active.gesture=samples(config.gesture,96,-100);

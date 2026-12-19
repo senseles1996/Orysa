@@ -210,12 +210,32 @@
   const guide=make("a","shop-guide",label("−10% за образ на подіумі","10% off a runway look"));
   guide.href="/shop/runway";
   reset.before(guide);
-  const scope=make("p","shop-scope",label(
-    "Речі за монети — лише для колекції образів. У 3D-моделей окремий гардероб.",
-    "Items bought with coins are for your outfit collection only. 3D models have their own wardrobe."
-  ));
-  if(!guest && !canBuy) {
-    scope.append(" ",label("Покупки доступні з 18 років.","Purchases are for ages 18+."));
+  const scope=make("p","shop-scope");
+  const mine=make("a","",label("Мої 3D","My 3D"));
+  mine.href=guest?"/login#mine":"/model#mine";
+  const collectionOnly=label("Лише для колекції. Примірка на особистій 3D-моделі недоступна.",
+    "Collection only. This item cannot be tried on with a personal 3D model.");
+  const roomHint=label("Щоб змінити фон кімнати, виберіть сцену в гардеробі та збережіть її.",
+    "To change your room background, select the scene in your wardrobe and save it.");
+  const fittingHint=label("Для примірки виберіть сумісну модель у «Мої 3D» в цьому браузері. Крій і колір можуть відрізнятися.",
+    "To try this on, select a compatible model in My 3D in this browser. Cut and colour may vary.");
+  function describe(entry) {
+    const slot=entry?.card.dataset.slot || choose.value;
+    let text=label("Покупка додає річ до колекції. Ваш образ автоматично не зміниться.",
+      "Purchases add items to your collection. Your outfit stays the same until you change it.");
+    if(slot==="scene") text=roomHint;
+    else if(["hair_style","accessory"].includes(slot) || entry?.fits===false) text=collectionOnly;
+    else if(entry?.fits || slot==="fit3d") text=fittingHint;
+    else if(!entry && hasFitting) text=label(
+      "Позначені речі можна приміряти на активній сумісній моделі з «Мої 3D» у цьому браузері.",
+      "Items marked My 3D can be tried on with a compatible personal model active in this browser.");
+    if(!guest && !canBuy) text=label("Покупки й «Мої 3D» доступні для особистих акаунтів від 18 років.",
+      "Purchases and My 3D require a personal account aged 18 or over.");
+    if(guest && text.includes(mine.textContent)) text+=" "+label("Потрібен вхід в особистий акаунт 18+.","Sign in with an 18+ personal account.");
+    if(scope.textContent===text)return;
+    const parts=text.split(mine.textContent);
+    if(parts.length===2 && (canBuy||guest))scope.replaceChildren(parts[0],mine,parts[1]);
+    else scope.textContent=text;
   }
   nav.after(details, scope, controls, collections, feedback);
   const groups = [
@@ -232,6 +252,7 @@
     if (main.querySelector('.item-card[data-slot="' + key + '"]')) choose.add(new Option(name, key));
   }
   const catalogue=[];
+  let hasFitting=false;
   const requestedLook=params.get("look");
   let target=params.get("piece");
   rails.forEach((rail, index) => {
@@ -276,10 +297,13 @@
         buy.setAttribute("aria-label", label("Купити ", "Buy ") + name + " · " + buy.textContent.trim() + label(" монет", " coins"));
         buy.prepend(document.createTextNode(label("Купити ", "Buy ")));
         if(buy.form?.dataset.confirm && Number.isFinite(coins) && Number.isFinite(cost) && coins>=cost) {
-          buy.form.dataset.confirm=label(
-            "Додати «"+name+"» до колекції образів за "+cost+" OC? Одяг 3D-моделей не зміниться. Залишиться "+(coins-cost)+" OC.",
-            "Add “"+name+"” to your outfit collection for "+cost+" OC? This won’t change any 3D model’s clothing. You’ll have "+(coins-cost)+" OC left."
+          const question=label(
+            "Додати «"+name+"» до колекції за "+cost+" OC? Залишиться "+(coins-cost)+" OC.",
+            "Add “"+name+"” to your collection for "+cost+" OC? You’ll have "+(coins-cost)+" OC left."
           );
+          entry.confirm=hint=>{buy.form.dataset.confirm=question+" "+hint;};
+          entry.confirm(card.dataset.slot==="scene"?roomHint:["accessory","hair_style"].includes(card.dataset.slot)?
+            collectionOnly:label("Покупка не змінить образ автоматично.","This won’t change your outfit automatically."));
         }
       }
       entry.href=(guest ? "/login#piece=" : "/me?tab=wardrobe&piece=") + encodeURIComponent(piece);
@@ -354,6 +378,7 @@
     const text = query.value.trim().toLocaleLowerCase();
     main.classList.toggle("shop-focus",!!target);
     wardrobe.href=defaultWardrobe;
+    describe(target && catalogue.find(entry=>entry.card.dataset.piece===target));
     reset.textContent=target?label("Усі речі","All items"):label("Скинути","Reset");
     let count = 0;
     for (const tab of collections.children) {
@@ -362,13 +387,12 @@
     for(const entry of catalogue) {
       const {card}=entry;
       const matches=collection==="owned" ? entry.owned : !collection || entry.collection===collection;
-      card.hidden=target ? card.dataset.piece!==target : !matches ||
-        (!!choose.value && card.dataset.slot!==choose.value) || !entry.terms.includes(text);
+      const inCategory=choose.value==="fit3d" ? entry.fits : !choose.value || card.dataset.slot===choose.value;
+      card.hidden=target ? card.dataset.piece!==target : !matches || !inCategory || !entry.terms.includes(text);
       if(!card.hidden) {
         count++;
         if(entry.looks.length)styleLook(entry);
-        // Both entry points should open the same room when viewing its details.
-        if(target && card.dataset.slot==="scene") wardrobe.href=entry.href;
+        if(target) wardrobe.href=entry.go.getAttribute("href");
       }
     }
     for (const rail of rails) {
@@ -393,4 +417,28 @@
   query.addEventListener("input", () => {target=null; filter(true);});
   window.addEventListener("pageshow", () => filter());
   filter();
+  // Capability is per garment. The owner and active local rig are resolved only
+  // in the wardrobe. Keep the catalogue usable if the optional module is offline.
+  if(guest || canBuy) import("/static/personal-fit.js?v=1").then(({canFit})=>{
+    const badge=label("Мої 3D","My 3D");
+    for(const entry of catalogue) {
+      const {card,go}=entry;
+      const {piece,slot}=card.dataset;
+      if(!["top","bottoms","shoes"].includes(slot))continue;
+      entry.fits=canFit(slot,piece);
+      if(!entry.fits) {entry.confirm?.(collectionOnly);continue;}
+      hasFitting=true;
+      go.querySelector(".item-stage").append(make("span","shop-3d",badge));
+      go.setAttribute("aria-label",go.getAttribute("aria-label")+" · "+badge);
+      entry.terms+=" "+badge.toLocaleLowerCase();
+      entry.confirm?.(label(
+        "На активній сумісній моделі в «Мої 3D» крій і колір можуть відрізнятися. Щоб змінити образ, натисніть «Одягнути» в гардеробі.",
+        "Cut and colour may vary on your active compatible model in My 3D. Choose Wear in the wardrobe to change your outfit."));
+    }
+    if(hasFitting) {
+      choose.add(new Option(label("Примірка 3D","3D try-on"),"fit3d"),1);
+      if(!target && group==="fit3d" && new URLSearchParams(location.search).get("slot")==="fit3d") choose.value="fit3d";
+    }
+    filter();
+  },()=>{});
 })();

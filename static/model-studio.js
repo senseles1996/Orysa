@@ -94,7 +94,9 @@
   // Only the server-rendered owner gets a local collection. Never populate a
   // guest draft, the public roster or a profile save payload from local bytes.
   let collection=null;
-  const localStore=()=>import('./personal-store.js?v=3');
+  const localStore=()=>import('./personal-store.js?v=4');
+  // Server inventory shared by the owner profile and its studio.
+  let wardrobeItems=[];
   function mount(editor,profile) {
     const inline=!!profile;
   const cover=inline && collection?.active;
@@ -428,6 +430,8 @@
   function applyPortrait() {
     if(loaded&&!privateMode)viewer.portrait(draft,guestView?null:fittedPatch);
   }
+  let costume;
+  const costumes=()=>[0,1].map(i=>costume(draft,i,wardrobeItems));
   function compose() {
     credit.hidden=privateMode||draft.model<=7;
     wrap.classList.toggle('pm-person',privateMode);
@@ -435,7 +439,7 @@
     frameScene();
     environment();
     syncGuides();
-    if(loaded&&privateMode)viewer?.wear?.(draft.look,draft.partnerLook);
+    if(loaded&&privateMode)viewer?.wear?.(...costumes());
     applyPortrait();
     turn(draft.angle);
     animate();
@@ -464,15 +468,17 @@
       if(privateMode) {
         if(draft.id) {
           const ids=draft.partner?[draft.id,draft.partner]:[draft.id];
-          const [module,buffers]=await Promise.all([
+          const [module,buffers,clothes]=await Promise.all([
             import(versioned('/static/personal-viewer.js')),
-            localStore().then(store=>Promise.all(ids.map(id=>store.readAvatar(ownerKey,id))))
+            localStore().then(store=>Promise.all(ids.map(id=>store.readAvatar(ownerKey,id)))),
+            import('./personal-fit.js?v=1')
           ]);
           if(token!==epoch)return;
           if(buffers.some(b=>!b))throw Error('Missing avatar');
           const create=type==='duo'?module.duoViewer:module.viewer;
           viewer ||= create({preview:inline,onFallback:animate});
-          await viewer.select(fig,...buffers,draft.look||0,draft.partnerLook||0);
+          costume=clothes.costume;
+          await viewer.select(fig,...buffers,...costumes());
           if(token!==epoch)return;
           loaded=true;
         } else {
@@ -547,7 +553,11 @@
   });
   function syncButtons() {
     if (!editor) return;
-    editor.querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed',String(draft[b.dataset.key]===+b.dataset.value)));
+    editor.querySelectorAll('[data-key]').forEach(b=>{
+      const key=b.dataset.key;
+      const custom=key==='look'&&draft.fit||key==='partnerLook'&&draft.partnerFit;
+      b.setAttribute('aria-pressed',String(!custom&&draft[key]===+b.dataset.value));
+    });
     if(privateMode) {
       shelf?.sync(draft,loaded);
       editor.querySelector('.pm-camera').hidden=!draft.id;
@@ -657,11 +667,18 @@
       profile.addEventListener('personal-saved',({detail:next})=>{
         if(!next || next.id!==draft.id || (next.partner||'')!==(draft.partner||''))return;
         const changes=new Map();
-        if(next.look!==draft.look)changes.set(next.id,next.look);
-        if(next.partner && next.partnerLook!==draft.partnerLook)changes.set(next.partner,next.partnerLook);
+        for(const [id,look,fit] of [[next.id,'look','fit'],[next.partner,'partnerLook','partnerFit']]) {
+          if(!id)continue;
+          const before=prior?.draft||draft;
+          if(next[look]!==before[look]||JSON.stringify(next[fit])!==JSON.stringify(before[fit]))
+            changes.set(id,{look:next[look]??0,fit:next[fit]});
+          for(const view of new Set([draft,before])) {
+            view[look]=next[look];
+            if(next[fit])view[fit]=next[fit];
+            else delete view[fit];
+          }
+        }
         collection.active={...next};
-        draft.look=next.look;
-        if(next.partner)draft.partnerLook=next.partnerLook;
         compose();
         document.getElementById('portrait-editor')?.dispatchEvent(
           new CustomEvent('studio-outfits',{detail:{active:next,changes}}));
@@ -1085,10 +1102,13 @@
       if(b.classList.contains('pm-reset')){
         Object.assign(draft,{frame:0,angle:0,light:1,scene:0,motion:0,look:0});
         if(draft.partner)draft.partnerLook=0;
+        delete draft.fit;delete draft.partnerFit;
         paused=false;
       } else if(b.closest('.pm-local-controls,.pm-camera')&&
                 ['frame','light','scene','look','partnerLook','motion'].includes(b.dataset.key)) {
         if(b.dataset.key==='motion')paused=false;
+        if(b.dataset.key==='look')delete draft.fit;
+        if(b.dataset.key==='partnerLook')delete draft.partnerFit;
         draft[b.dataset.key]=Number(b.dataset.value);
       } else return;
       compose();syncButtons();return;
@@ -1254,6 +1274,9 @@
     else if(standalone) mount(standalone,null);
   }
   if(key&&/^[1-9]\d*$/.test(key)) {
+    wardrobeItems=profile?JSON.parse(profile.dataset.collection||'{}').items||[]:
+      JSON.parse(standalone.dataset.wardrobe||'[]');
+    profile?.addEventListener('wardrobe-purchase',e=>{wardrobeItems=e.detail;});
     // Local storage may be blocked or slow. The public profile must still work.
     Promise.race([
       localStore().then(store=>store.listAvatars(key)),

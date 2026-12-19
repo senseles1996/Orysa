@@ -1,5 +1,5 @@
 // An owner-only shelf. Nothing here calls the public profile save endpoint.
-import {listAvatars, addAvatars, removeAvatar, setActive} from './personal-store.js?v=3';
+import {listAvatars, addAvatars, removeAvatar, setActive} from './personal-store.js?v=4';
 import {readAvatars} from './personal-import.js?v=2';
 
 export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readClip}) {
@@ -10,7 +10,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   const buttons=(key,values)=>values.map((v,i)=>`<button type="button" data-key="${key}" data-value="${i}">${v}</button>`).join('');
   const group=(key,label,values)=>`<div class="pm-local-row"><span>${label}</span><div role="group" aria-label="${label}">${buttons(key,values)}</div></div>`;
   const del=t('Видалити модель із браузера','Delete from browser');
-  const outfits=t(['База','Стріт','Денім','Спорт'],['Base','Street','Denim','Sport']);
+  const outfits=t(['Футболка','Стріт','Денім','Спорт'],['T-shirt','Street','Denim','Sport']);
   const addTitle=t('Додати з файлу','Add from file');
   const moves=t(['Дихання','Хода','Спокій','Кивок','Погляд','Мій жест','Привіт','Усмішка'],
                 ['Breathe','Walk','Still','Nod','Glance','My move','Wave','Smile']);
@@ -61,13 +61,30 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     section=next;
     for(const b of panel.querySelectorAll('[data-section]'))b.setAttribute('aria-pressed',String(b.dataset.section===next));
     for(const pane of panel.querySelectorAll('[data-pane]'))pane.hidden=pane.dataset.pane!==next;
+    if(current&&next==='outfit'&&shelf.active?.id===current&&(shelf.active.partner||'')===partner) {
+      const link=document.createElement('a');
+      link.href=document.getElementById('world-room')?'#wardrobe':'/me?tab=wardrobe';
+      link.textContent=t('Приміряти речі на збереженому образі','Try on clothes with your saved look');
+      hint.replaceChildren(link);
+      return;
+    }
     if(current)hint.textContent=next==='move'?t('Відео до 120 МБ · зчитуємо перші 3 с на пристрої.','Video up to 120 MiB · first 3 s on device.'):
       partner?t('Щоб залишити одного, торкніться імені.','Tap a name to show one person.'):privacy;
   }
+  // An outfit follows the person if they swap sides or leave a pair.
+  function applyLooks(view,id,partner,source) {
+    for(const [person,key,fit] of [[id,'look','fit'],[partner,'partnerLook','partnerFit']]) {
+      if(!source.has(person))continue;
+      const value=source.get(person);
+      view[key]=value.look;
+      if(value.fit)view[fit]=value.fit;
+      else delete view[fit];
+    }
+  }
   function remember() {
     if(!config?.id)return;
-    looks.set(config.id,config.look||0);
-    if(config.partner)looks.set(config.partner,config.partnerLook||0);
+    looks.set(config.id,{look:config.look||0,fit:config.fit});
+    if(config.partner)looks.set(config.partner,{look:config.partnerLook||0,fit:config.partnerFit});
     drafts.set(key(config.id,config.partner),{...config});
   }
   function display(id,other='',imported=false) {
@@ -115,9 +132,10 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       row.lastElementChild.setAttribute('aria-label',name);
     });
     const view={...(drafts.get(key(id,other))||(pinned?active:null))};
-    view.look=looks.get(id)??view.look??(imported&&other?1:0);
-    if(other)view.partnerLook=looks.get(other)??view.partnerLook??(imported?2:0);
-    else delete view.partnerLook;
+    view.look??=(imported&&other?1:0);
+    if(other)view.partnerLook??=(imported?2:0);
+    else {delete view.partnerLook;delete view.partnerFit;}
+    applyLooks(view,id,other,looks);
     show(section);
     choose(id,other,view);
   }
@@ -134,6 +152,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
         e.code==='unsupported'?t('Розпакуйте ZIP та виберіть GLB з папки Mobile.','Unzip and select GLBs from Mobile.'):
         e.code==='size'?formats:
         e.code==='invalid'?t('Виберіть сумісний GLB або ZIP від Orysa.','Select a compatible Orysa GLB or ZIP.'):
+        e.code==='stale'?t('Образ змінився в іншій вкладці. Оновіть сторінку.','Outfit changed in another tab. Reload the page.'):
         e.code==='missing'?t('Модель видалено. Оновіть сторінку.','Model removed. Refresh the page.'):
         t('Сховище браузера недоступне.','Browser storage unavailable.');
     } finally {
@@ -173,12 +192,12 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     });
   };
   clear.onclick=()=>change(async()=>{
-    await setActive(owner,null);
+    await setActive(owner,null,shelf.active);
     profile();
   });
   pin.onclick=()=>change(async()=>{
     if(!current||pin.disabled||config?.id!==current||config.partner!==partner)return;
-    await setActive(owner,config);
+    await setActive(owner,config,shelf.active);
     profile();
   });
   movie.onclick=()=>video.click();
@@ -219,8 +238,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       for(const [id,value] of changes)looks.set(id,value);
       for(const view of [...drafts.values(),config]) {
         if(!view)continue;
-        if(changes.has(view.id))view.look=changes.get(view.id);
-        if(changes.has(view.partner))view.partnerLook=changes.get(view.partner);
+        applyLooks(view,view.id,view.partner,changes);
       }
     },
     open(data) {
@@ -236,6 +254,12 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     sync(draft,loaded) {
       if(config!==draft)stop();
       config=draft;
+      panel.querySelectorAll('[data-pane=outfit] .pm-local-row').forEach((row,i)=>{
+        const custom=!!draft[i?'partnerFit':'fit'];
+        row.classList.toggle('has-fit',custom);
+        const label=row.firstElementChild;
+        label.title=label.textContent+(custom?t(' · Мій комплект',' · Custom outfit'):'');
+      });
       pin.disabled=!loaded||!current;
       find('[data-key=motion][data-value="5"]').hidden=!draft.gesture;
     }

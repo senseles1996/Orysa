@@ -16,7 +16,7 @@ class RunwayPresenceTests(unittest.TestCase):
             const {presenceFor} = await import(fileURL('static/runway-presence.js'));
             const {gestureRig} = await import(fileURL('tools/runway/gesture.js'));
             const bundle=fs.readFileSync('static/runway-3d.js','utf8')
-              .replace('./runway-collar.js?v=2',fileURL('static/runway-collar.js'))
+              .replace('./runway-collar.js?v=3',fileURL('static/runway-collar.js'))
               .replace('./runway-presence.js',fileURL('static/runway-presence.js'));
             const {viewer} = await import(moduleURL(bundle));
             assert.equal(typeof viewer, 'function');

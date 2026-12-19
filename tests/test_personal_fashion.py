@@ -8,11 +8,13 @@ import unittest
 class PersonalFashionTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'requires Node.js')
     def test_change_outfits_without_mutating_the_import(self):
-        subprocess.run(['node', '--input-type=module', '-e', """
+        subprocess.run(['node', '--input-type=module', '-e', r"""
             import assert from 'node:assert/strict';
             import fs from 'node:fs';
-            const data=fs.readFileSync('static/personal-fashion.js').toString('base64');
-            const {dress}=await import('data:text/javascript;base64,'+data);
+            const source=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+            const code=fs.readFileSync('static/personal-fashion.js','utf8')
+              .replaceAll(/\.\/(personal-[a-z]+\.js)\?v=\d+/g,(_,file)=>source(fs.readFileSync('static/'+file)));
+            const {dress}=await import(source(code));
             // Record which skin maps are retained below the short hems.
             globalThis.Path2D=class {};
             globalThis.document={createElement:()=>({
@@ -22,6 +24,7 @@ class PersonalFashionTests(unittest.TestCase):
                   lineTo(){}, moveTo(){}, save(){}, restore(){}, setLineDash(){},
                   fillRect(){}, fill(){}, stroke(){},
                   createRadialGradient:()=>({addColorStop(){}}),
+                  createLinearGradient:()=>({addColorStop(){}}),
                   drawImage:source=>this.skin=source
                 };
               }
@@ -56,6 +59,23 @@ class PersonalFashionTests(unittest.TestCase):
                 } else assert.equal(q.image.skin,undefined);
               }
             }
+            // Changing one piece must leave both unrelated slots alone.
+            const tee=dress(model,0,{top:'tshirt'});
+            assert.notDeepEqual(tee[0].xyz,saved[0]);
+            assert.deepEqual(tee.slice(3),model.parts.slice(3));
+            const jeans=dress(model,0,{bottoms:'jeans'});
+            assert.notDeepEqual(jeans[3].xyz,saved[3]);
+            assert.deepEqual(jeans.slice(0,3),model.parts.slice(0,3));
+            assert.deepEqual(jeans.slice(5),model.parts.slice(5));
+            const shoes=dress(model,0,{shoes:'boots'});
+            assert.deepEqual(shoes,model.parts.filter(p=>!p.tag.startsWith('Foot.')));
+            const preset=dress(model,1);
+            const mixed=dress(model,1,{top:'tshirt'});
+            assert.deepEqual(mixed[1].xyz,tee[1].xyz);
+            assert.equal(mixed[1].image.skin,model.parts[1].image);
+            assert.deepEqual(mixed[3].xyz,preset[3].xyz);
+            assert.ok(!mixed.some(p=>p.tag.startsWith('Foot.')));
+            assert.deepEqual(dress(model,0,{top:'unknown'}),model.parts);
             // Other imported avatars can lack UV clothing panels.
             const unknown={...model,parts:model.parts.slice(1)};
             assert.deepEqual(dress(unknown,1),unknown.parts);

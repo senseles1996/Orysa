@@ -4,6 +4,16 @@ const uk = document.documentElement.lang === 'uk';
 const t = (ua,en) => uk ? ua : en;
 if (uk) document.querySelectorAll('[data-uk]').forEach(el => el.textContent = el.dataset.uk);
 const previewOnly = !!uid && !canPurchase;
+if (previewOnly) {
+  $('.collection-note').textContent=t('Примірка у «Мої 3D» й покупки доступні для особистих акаунтів від 18 років.',
+    'My 3D try-on and purchases require a personal account aged 18 or over.');
+} else {
+  const mine=node('a','fit-link',t('Мої 3D','My 3D'));
+  mine.href=uid?'/model#mine':'/login#mine';
+  const info=$('#credits .fit-info');
+  const [before,after]=info.textContent.split(mine.textContent);
+  info.replaceChildren(before,mine,after);
+}
 const cast = ['Mila','Noah','Leo','Kai','Zoe','Eli'];
 // A colour variant goes to the outfit builder. The runway model opens
 // separately as a 3D draft and never depends on an OC purchase.
@@ -114,8 +124,8 @@ function applySizes(target=viewer) {
 }
 function thumb(p) {
   const box = node('span','thumb');
-  // Show the actual wearable geometry in the selected colour. The larger
-  // editorial image stays on the stage, away from the purchase controls.
+  // The card shows the catalogue variant. The wardrobe adapts its cut to
+  // a compatible personal rig, separately from the runway model.
   const image=node('span','wearable');
   image.style.backgroundImage='url(/static/wardrobe-ss27.webp?v='+version+')';
   image.style.backgroundPosition=(p.slot*50)+'% '+(p.look*20)+'%';
@@ -269,7 +279,7 @@ function openBag() {
   for (const p of cart.values()) {
     const line = node('div','line');
     const copy = about(p);
-    const remove = node('button',null,t('Зняти','Remove'));
+    const remove = node('button',null,t('Вилучити','Remove'));
     label(remove,t('Вилучити','Remove')+' · '+baseNames[p.id]);
     remove.onclick = () => {
       if (pending) return;
@@ -312,8 +322,8 @@ function openBag() {
     action(checkout,t('До місій','Earn coins'));
     checkout.onclick = () => location.assign('/missions');
   } else {
-    status.textContent = t('Ви купуєте речі для колекції. Їх не можна одягнути на 3D-модель. За спільну річ у кількох образах платите один раз.',
-      'These pieces are for your collection only. They can’t be worn by 3D models. You pay once for a piece shared across looks.');
+    status.textContent = t('Спільну річ оплачуєте один раз. Покупка поповнить колекцію. Щоб змінити вбрання в «Мої 3D», натисніть «Одягнути» в гардеробі.',
+      'Pay once per shared item. Purchases add items to your collection. Choose Wear in the wardrobe to change your My 3D outfit.');
     action(checkout,t('Купити за ','Buy for ')+coin(due));
     checkout.onclick = purchase;
   }
@@ -332,7 +342,8 @@ function receipt(order) {
   const looksBought=new Set(order.map(p=>p.look));
   const first=order[0];
   const complete=looksBought.size===1 && looks[first.look].items.every(id=>inventory.has(id));
-  $('dialog p').textContent=t('Виберіть річ, щоб відкрити її в гардеробі.','Select a piece to open it in your wardrobe.');
+  $('dialog p').textContent=t('Додано до колекції. У гардеробі приміряйте вбрання на активній моделі з «Мої 3D» у цьому браузері й натисніть «Одягнути».',
+    'Added to your collection. Try on the outfit with your active My 3D model in this browser, then choose Wear in the wardrobe.');
   const one=order.length===1;
   const destination=one?outfitUrl(first.look,first.id):complete?outfitUrl(first.look):'/shop?collection=owned';
   action(checkout,one?t('Відкрити річ','Open item'):complete?t('Відкрити образ','Open look'):t('Моя колекція','My collection'));

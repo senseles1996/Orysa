@@ -65,6 +65,8 @@ function fitSofia(mesh) {
   const matches=(i,y,x,v)=>Math.abs(p.getY(i)-y)<1e-5 &&
     Math.abs(uv.getX(i)*1024-x)<.02 && Math.abs(uv.getY(i)*2048-v)<.02;
   if(!matches(48,1,512,1558)||!matches(13725,.853199,512,1988)||
+     !matches(129*stride,.865692,28.195,1947.133)||
+     !matches(130*stride-1,.865692,995.805,1947.133)||
      !matches(13790,.865199,302,233)||!matches(13856,.86129,303.796,238.056))return;
   function soften(i,q) {
     // Ease normals from the two surfaces toward a shared throat contour.
@@ -80,6 +82,29 @@ function fitSofia(mesh) {
     const u=uv.getX(i);
     uv.setY(i,Math.min(2009/2048,uv.getY(i)+q*60/2048));
     uv.setX(i,u+q*(.490-.81*u));
+  }
+  // The jacket slopes out from the vertical nape. Ease only the neck
+  // normals into that slope below the hairline, with the same direction
+  // at both copies of the split atlas edge.
+  for(let row=118;row<rows;row++){
+    const start=row*stride, edge=uv.getX(start+stride-1);
+    const weight=smooth(117,129,row);
+    for(let i=start;i<start+stride;i++){
+      const x=p.getX(i), z=p.getZ(i);
+      const q=weight*smooth(.008,-.003,z);
+      if(!q)continue;
+      const nx=n.getX(i)*(1-q)+q*x/.027;
+      const ny=n.getY(i)*(1-q)+q*3.35;
+      const nz=n.getZ(i)*(1-q)+q*(z-.003)/.034;
+      const len=Math.hypot(nx,ny,nz)||1;
+      n.setXYZ(i,nx/len,ny/len,nz/len);
+      // On the right the ribbed trim ends short of the shoulder.
+      // Bring it forward without moving the UV seam or the jacket.
+      if(x>0){
+        const u=uv.getX(i);
+        uv.setX(i,u+q*(edge-u)*.34);
+      }
+    }
   }
   // Only the front halves of the first two rings of the torso.
   for(let r=0;r<2;r++)for(let col=0;col<33;col++){

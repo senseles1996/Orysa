@@ -3,18 +3,19 @@ import { decodeAvatar } from './personal-format.js?v=2';
 import { extendRig } from './personal-rig.js';
 import { motionFor, presenceAt } from './personal-motion.js?v=2';
 import { dynamicsFor } from './personal-dynamics.js?v=2';
-import { dress } from './personal-fashion.js';
-import { footwear } from './personal-shoes.js';
+import { dress } from './personal-fashion.js?v=2';
+import { footwear } from './personal-shoes.js?v=2';
 
 const { min, max, cos, sin } = Math;
 const lights = [[1.025,1.03,1.045], [1.045,.998,.961], [.98,.93,1.095]];
 
 // Keep the original positions intact across outfit changes. New clothing
 // and shoes share the character's skin and are animated before rasterizing.
-function wardrobe(model,look) {
-  const parts=dress(model,look);
-  if(look && !parts.some(part=>part.tag==='Foot.L') && model.parts.some(p=>p.tag==='Foot.L')) {
-    const shoes=footwear(model,look);
+function wardrobe(model,value) {
+  const {look,fit}=typeof value==='number'?{look:value}:value;
+  const parts=dress(model,look,fit);
+  if((look||fit?.shoes) && !parts.some(part=>part.tag==='Foot.L') && model.parts.some(p=>p.tag==='Foot.L')) {
+    const shoes=footwear(model,look,fit);
     if(!shoes.length)return wardrobe(model,0);
     parts.push(...shoes);
   }
@@ -420,7 +421,9 @@ function actor({preview=false,onFallback}={},read) {
       else snapLens();
       update();
     },
-    wear(value=0){if(original&&look!==value)fit(value);},
+    wear(value=0){
+      if(original&&look!==value&&JSON.stringify(look)!==JSON.stringify(value))fit(value);
+    },
     detail(value){detail=value;update();},
     thumbnail(canvas,value) {
       if(original)garmentCard(original,canvas,value);

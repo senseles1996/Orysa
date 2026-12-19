@@ -1,6 +1,9 @@
 // Studio garments share the underlying skin weights, UV seams and joint order.
 // The sleeve and trouser panels are lofted with the front at u=.5. Keep their
 // original skin texture below each short hem, including on a turned avatar.
+import {top} from './personal-tops.js?v=1';
+import {bottoms} from './personal-bottoms.js?v=1';
+
 const {sin,cos,PI,abs,min,max,exp}=Math;
 const smooth=(a,b,x)=>{
   const t=min(1,max(0,(x-a)/(b-a)));
@@ -218,9 +221,10 @@ function garment(part,look,wide) {
   }
 }
 
-export function dress(model,look) {
+export function dress(model,look,fit={}) {
   const parts=model.parts.map(part=>({...part,xyz:part.xyz.slice()}));
-  if(![1,2,3].includes(look))return parts;
+  const preset=[1,2,3].includes(look);
+  if(!preset&&!fit.top&&!fit.bottoms&&!fit.shoes)return parts;
   const panels=[];
   for(const tag of ['Tee','Arm.L','Arm.R','Leg.L','Leg.R']) {
     const found=parts.filter(p=>p.tag===tag);
@@ -235,6 +239,11 @@ export function dress(model,look) {
     left=min(left,xyz[i]);right=max(right,xyz[i]);
   }
   const wide=right-left>.225*model.height;
-  for(const part of panels)garment(part,look,wide);
-  return parts.filter(part=>!/^Foot\.[LR]$/.test(part.tag));
+  for(const part of panels) {
+    if(part.tag.startsWith('Leg.')) {
+      if(fit.bottoms && bottoms(part,fit,wide,parts))continue;
+    } else if(fit.top && top(part,fit,wide,model.rig))continue;
+    if(preset)garment(part,look,wide);
+  }
+  return preset||fit.shoes ? parts.filter(part=>!/^Foot\.[LR]$/.test(part.tag)) : parts;
 }

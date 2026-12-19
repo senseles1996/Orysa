@@ -9754,6 +9754,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             settings, revision = (model_studio.load(conn, viewer["id"]) if viewer
                                   else (model_studio.DEFAULT.copy(), 0))
+            wardrobe = []
+            if viewer and viewer["age_band"] == "18+" and not viewer["is_ai"]:
+                wardrobe = [[field, value, "", True] for field, value in sorted(owned_items(conn, viewer["id"]))
+                            if field in runway.SLOTS]
             if viewer and not revision:
                 current_avatar = avatar_config_of(viewer)
                 if current_avatar != DEFAULT_AVATAR:
@@ -9764,7 +9768,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         scan = viewer["id"] if viewer and viewer["age_band"]=="18+" and not viewer["is_ai"] else ""
         content = f"""
         <section id="portrait-editor" data-scan="{scan}" data-settings="{esc(json.dumps(settings))}"
-                 data-revision="{revision}" data-back="{esc(back)}">
+                 data-wardrobe="{esc(json.dumps(wardrobe))}" data-revision="{revision}" data-back="{esc(back)}">
           <h1>{title}</h1>
           <noscript>Для перегляду 3D увімкніть JavaScript. <a href="/me?tab=wardrobe">{"Гардероб" if uk else "Wardrobe"}</a></noscript>
         </section>"""

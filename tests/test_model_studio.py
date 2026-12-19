@@ -14,6 +14,7 @@ class WardrobePage(HTMLParser):
     def __init__(self, html):
         super().__init__()
         self.collection = None
+        self.wardrobe = None
         self.cards = {}
         self.feed(html)
         self.close()
@@ -22,6 +23,8 @@ class WardrobePage(HTMLParser):
         attrs = dict(attrs)
         if attrs.get("id") == "world-room" and "data-collection" in attrs:
             self.collection = json.loads(attrs["data-collection"])
+        if attrs.get("id") == "portrait-editor" and "data-wardrobe" in attrs:
+            self.wardrobe = json.loads(attrs["data-wardrobe"])
         if "data-piece" in attrs and "item-card" in attrs.get("class", "").split():
             self.cards[attrs["data-piece"]] = attrs
 
@@ -48,6 +51,23 @@ class ProfileModelTest(unittest.TestCase):
             "password":"testing-orysa-local", "rules_accepted":"1"})
         self.assertEqual(status,303,body)
         return client
+
+    def test_standalone_wardrobe_only_exposes_owned_garments(self):
+        owner = self.account("private_fitting")
+        guest = Client(self.port)
+        self.assertEqual(WardrobePage(guest.request("GET", "/model")[2]).wardrobe, [])
+        path = "/profile/private_fitting"
+        self.assertIsNone(WardrobePage(guest.request("GET", path)[2]).collection)
+        for age in ("18+", "16-17"):
+            with social_app.connect(self.db) as conn:
+                conn.execute("UPDATE users SET age_band=? WHERE username='private_fitting'", (age,))
+                conn.commit()
+            items = WardrobePage(owner.request("GET", path)[2]).collection["items"]
+            expected = sorted([field, key, "", True] for field, key, _, owned in items
+                              if field in ("top", "bottoms", "shoes") and owned)
+            self.assertTrue(expected)
+            wardrobe = WardrobePage(owner.request("GET", "/model")[2]).wardrobe
+            self.assertEqual(wardrobe, expected if age == "18+" else [])
 
     def test_visibility_and_conflicts(self):
         owner = self.account("portrait_owner")
