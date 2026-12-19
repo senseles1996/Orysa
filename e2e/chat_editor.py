@@ -105,11 +105,16 @@ def check(port):
             assert client.post_json("/users/" + peer + "/follow", {})[0] == 200
         page.add_init_script("""
             window.captureCalls = 0;
-            navigator.mediaDevices.getUserMedia = () => { window.captureCalls++; };
+            navigator.mediaDevices.getUserMedia = () => {
+              window.captureCalls++;
+              return new Promise(() => {});
+            };
         """)
         video.click()
-        expect(page.locator('[data-call-mode="video"].preferred-mode')).to_be_visible()
-        assert page.evaluate("window.captureCalls === 0")
+        # Проміжної сторінки немає: відеодзвінок стартує одразу при
+        # завантаженні й сам запитує камеру/мікрофон.
+        page.wait_for_function("window.captureCalls === 1")
+        expect(page.locator("#call-hangup")).to_be_visible()
         page.goto(direct)
         expect(field).to_have_value("До вечора!")
         field.fill("")

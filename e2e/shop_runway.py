@@ -93,8 +93,8 @@ def check(port, db, relay=False):
             # animated talking avatar in software-rendered CI.
             page.route("**/static/avatar3d.js*", lambda route: route.abort())
         b.goto(base + "/messages/ss_buyer")
+        # Дзвінок стартує одразу при завантаженні сторінки.
         a.goto(base + "/calls/ss_friend")
-        a.locator('[data-call-mode="audio"]').click()
         b.locator(".incoming-call a").click(timeout=15000)
         b.get_by_role("button", name="Прийняти").click(timeout=30000)
         for page in (a,b):

@@ -70,8 +70,8 @@ def check_invited_call(base, owner, guest):
     original.locator("a[href^='?reply=']").click()
     expect(guest.locator(".chat-reply")).to_contain_text("Можна дзвонити")
     guest.locator(".chat-call").click()
-    expect(guest.locator(".call-return-chat")).to_be_visible()
-    guest.locator('[data-call-mode="audio"]').click()
+    # Дзвінок стартує одразу при завантаженні сторінки: посилання
+    # «До чату» ховається, щойно картка дзвінка стає зайнятою.
     expect(guest.locator(".call-return-chat")).to_be_hidden()
     owner.locator(".incoming-call a").click(timeout=15000)
     expect(owner.locator(".call-return-chat")).to_be_hidden()

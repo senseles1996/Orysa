@@ -569,4 +569,5 @@ LABELS_EN: dict[str, str] = {
     'Фото': 'Photo',
     'Документ': 'Document',
     'Файл': 'File',
+    "З'єднуємо…": 'Connecting…',
 }

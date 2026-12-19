@@ -20456,25 +20456,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p><a href="/profile/{quote(target["username"])}">
             Профіль {esc(target["display_name"])}</a></p></section>"""
             return self._send_html(self._page("Дзвінок", content, viewer))
-        # Режим обирає точка входу (чат: голос або відео через ?mode=);
-        # на самому екрані — одна головна кнопка, без плиток режимів.
+        # Проміжної сторінки вибору режиму більше немає: точка входу
+        # (кнопка дзвінка в чаті, профілі чи історії) одразу визначає
+        # режим через ?mode=, а calls.js автостартує виклик при
+        # завантаженні — натискання в чаті і є початком дзвінка.
         query = getattr(self, "query", {})
-        primary_mode = "video" if (query.get("mode") or [""])[0] == "video" \
-            else "audio"
-        primary_icon = "video" if primary_mode == "video" else "mic"
-        primary_label = "Відеодзвінок" if primary_mode == "video" \
-            else "Голосовий"
-        alt_video = "" if primary_mode == "video" else f"""
-            <button class="btn btn-secondary call-alt" data-call-mode="video"
-              type="button">{icon('video')} {self._p('Відео')}</button>"""
-        # Кнопки всіх режимів мусять бути в DOM завжди: calls.js бере з них
-        # іконки для кнопок пристроїв (#call-audio/#call-video), і відсутня
-        # кнопка ламала весь модуль дзвінків на вході ?mode=video.
-        alt_audio = "" if primary_mode == "audio" else f"""
-            <button class="btn btn-secondary call-alt" data-call-mode="audio"
-              type="button">{icon('mic')} {self._p('Голосовий')}</button>"""
+        entry_mode = (query.get("mode") or [""])[0]
+        if entry_mode not in ("audio", "video", "avatar"):
+            entry_mode = "audio"
+        start_icon = {"video": "video", "avatar": "person"}.get(
+            entry_mode, "mic")
+        start_label = {"video": "Відеодзвінок",
+                       "avatar": "Аватар-дзвінок"}.get(
+                           entry_mode, "Голосовий")
         content = f"""
-        <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}" data-mode="{primary_mode}">
+        <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}" data-mode="{entry_mode}">
           <h1 class="call-name">{icon('phone')} {esc(target["display_name"])}</h1>
           <div class="call-stage">
             <video id="call-remote" autoplay playsinline
@@ -20486,18 +20482,15 @@ class SocialHandler(BaseHTTPRequestHandler):
               data-avatar-3d="{esc(json.dumps(avatar_config_of(target)))}" data-avatar-hero="1"
               role="img" aria-label="Аватар співрозмовника"></canvas>
           </div>
-          <p id="call-status" role="status">Камера й мікрофон вмикаються
-          лише після початку дзвінка.</p>
+          <p id="call-status" role="status">З'єднуємо…</p>
           <div class="call-actions">
-            <button class="btn btn-primary call-start" data-call-mode="{primary_mode}"
-              type="button">{icon(primary_icon)} {self._p(primary_label)}</button>{alt_video}{alt_audio}
-            <button class="btn btn-secondary call-alt" data-call-mode="avatar"
-              type="button">{icon('person')} {self._p('Аватар-режим')}</button>
+            <button class="btn btn-primary call-start" id="call-start"
+              type="button" hidden>{icon(start_icon)} {self._p(start_label)}</button>
             <button class="btn btn-secondary" id="call-hangup"
               type="button" hidden>Завершити</button>
           </div>
-          <p class="muted">Аватар-режим: голос + ваш 3D-образ замість
-          камери. Групові дзвінки спільнот — наступний етап.</p>
+          <span hidden data-call-icon="audio">{icon('mic')}</span>
+          <span hidden data-call-icon="video">{icon('video')}</span>
         </section>
         <script src="/static/call-runway.js?v={static_version()}" defer></script>
         <script src="/static/calls.js?v={static_version()}" defer></script>"""
