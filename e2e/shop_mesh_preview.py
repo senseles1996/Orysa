@@ -10,7 +10,8 @@ from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = {"tshirt": "Футболка", "hoodie": "Худі", "shirt": "Сорочка",
-         "jeans": "Джинси", "shorts": "Шорти", "skirt": "Спідниця", "blazer": "Піджак", "cargo": "Карго"}
+         "jeans": "Джинси", "shorts": "Шорти", "skirt": "Спідниця", "blazer": "Піджак", "cargo": "Карго", "sneakers": "Кросівки", "boots": "Черевики",
+         "platform": "Платформа", "sandals": "Сандалі"}
 PIECES = (
     ("top", "tshirt", "top-tshirt", "#ffffff"),
     ("top", "hoodie", "top-hoodie", "#d2b89c"),
@@ -18,6 +19,8 @@ PIECES = (
     ("bottoms", "jeans", "bottoms-jeans", "#2e4a7a"),
     ("bottoms", "shorts", "bottoms-shorts", "#c2a878"),
     ("bottoms", "skirt", "bottoms-skirt", "#cd958d"),
+    ("shoes", "sneakers", "shoes", "#ffffff"),
+    ("shoes", "boots", "shoes-boots", "#8a5a2b"),
 )
 HTML = """<!doctype html><html lang="uk"><head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,7 +31,7 @@ HTML = """<!doctype html><html lang="uk"><head>
 """ + "".join(f"""<div class="item-card" data-slot="{slot}" data-piece="{piece}" data-looks="1" data-colors="#123456" data-price="0" data-owned="1">
 <div class="item-stage"></div><strong>{NAMES[piece]}</strong><span class="owned-tag">Owned</span>
 <div class="item-actions"><a class="btn-try" href="/me">Try</a></div></div>"""
-for slot, piece in [(slot,piece) for slot,piece,*_ in PIECES] + [("top","blazer"), ("bottoms","cargo")]) + """
+for slot, piece in [(slot,piece) for slot,piece,*_ in PIECES] + [("top","blazer"), ("bottoms","cargo"), ("shoes","platform"), ("shoes","sandals")]) + """
 </div><details class="rules-card"><summary>Rules</summary></details></main>
 <script src="/static/avatar3d.js"></script>
 <script>const stylePieces=[],studioCoats=[];const versioned=x=>x;
@@ -74,6 +77,8 @@ def main():
             expect(buttons).to_have_count(len(PIECES))
             assert page.locator('[data-piece="blazer"] .shop-mesh-preview').count() == 0
             assert page.locator('[data-piece="cargo"] .shop-mesh-preview').count() == 0
+            assert page.locator('[data-piece="platform"] .shop-mesh-preview').count() == 0
+            assert page.locator('[data-piece="sandals"] .shop-mesh-preview').count() == 0
             for slot, piece, asset, color in PIECES:
                 page.locator(f'[data-piece="{piece}"] .shop-mesh-preview').click()
                 dialog = page.locator(".shop-mesh-dialog")
