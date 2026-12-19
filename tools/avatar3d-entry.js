@@ -668,10 +668,11 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   }
   function fitBuild() {
     const build = THREE.MathUtils.clamp(Number.isFinite(cfg.build) ? cfg.build : 1, .9, 1.1);
-    // Only the verified tee/jeans combination gets additional hem clearance.
-    // Other styles keep their existing fit until independently measured.
+    // Ease the tee above verified high waistbands. Keep other top styles
+    // untouched until their own clearance is measured.
     const easeTee = current.top?.userData.file === 'top-tshirt' &&
-      current.bottoms?.userData.file === 'bottoms-jeans' && cfg.bottoms !== 'cargo';
+      ['bottoms-jeans', 'bottoms-shorts', 'bottoms-skirt'].includes(current.bottoms?.userData.file) &&
+      cfg.bottoms !== 'cargo';
     if (build === 1 && !easeTee) return;
     const point = (x, y, z, hem = false) => {
       const vertical = THREE.MathUtils.smoothstep(y, .45, .83) *
@@ -1474,7 +1475,7 @@ export async function mountItem3D(canvas, opts = {}) {
   // those same details instead of painting every catalogue item a flat color.
   // Only opt-in wardrobe previews use this path; model-studio and other
   // marketplace assets keep their existing rendering behaviour.
-  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans'].includes(opts.garment);
+  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans', 'shorts', 'skirt'].includes(opts.garment);
   const wardrobeTextures = new Set(), originalMaterials = new Set();
   let meshIndex = 0;
   model.traverse((obj) => {
