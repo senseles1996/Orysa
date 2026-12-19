@@ -67,7 +67,7 @@
         const color = /^#[a-f\d]{6}$/i.test(selected || "") ? selected : mesh[1];
         const model = await window.OrysaAvatar3D.mountItem3D(canvas, {
           src: versioned("/static/models/" + mesh[0] + ".glb"),
-          color, finish:"fabric"
+          color, finish:"fabric", garment:card.dataset.piece
         });
         if (closed) { model.stop(); return; }
         viewer = model;
