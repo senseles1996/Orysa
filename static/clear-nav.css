@@ -441,3 +441,26 @@ body:not(.watch-page) .feed-tabs a.chip[aria-current]::after {background:current
     scale:.97;
   }
 }
+
+/* Preserve the center creation action and the layout of full-screen media. */
+@media screen and (forced-colors:none) {
+  body:not(.watch-page,.broadcast) > nav.bottom-nav.bottom-nav a[aria-current]:not(.bn-center) {
+    font-weight:650;text-shadow:none;
+  }
+  body:not(.watch-page,.broadcast) > nav.bottom-nav.bottom-nav a[aria-current]:not(.bn-center) .bn-icon {
+    animation:none;
+  }
+  body:not(.watch-page,.broadcast) > nav.bottom-nav.bottom-nav a[aria-current]:not(.bn-center) .bn-icon svg {
+    filter:none;
+  }
+  main.container :is(.feed-tabs,.inbox-filters) {scroll-padding-inline:12px}
+  main.container :is(.feed-tabs,.inbox-filters) :is(a,button) {min-height:44px}
+}
+@media screen and (max-width:760px) and (forced-colors:none) {
+  body:not(.watch-page,.broadcast) > nav.bottom-nav.bottom-nav a[aria-current]:not(.bn-center) {
+    background:#ffffff21;box-shadow:inset 0 0 0 1px #ffffff29;
+  }
+  body:not(.watch-page,.broadcast) > nav.bottom-nav.bottom-nav a[aria-current]:not(.bn-center)::before {
+    display:none;
+  }
+}
