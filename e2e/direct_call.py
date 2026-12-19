@@ -498,8 +498,13 @@ def check(port):
         expect(stats).to_contain_text("2.0%")
         expect(stats).not_to_contain_text("private.invalid")
         expect(hangup).to_be_in_viewport(ratio=.99)
-        assert stats.evaluate("""el=>el.getBoundingClientRect().bottom <=
-            document.querySelector(".bottom-nav").getBoundingClientRect().top + 1""")
+        # Межа низу: верх нижньої навігації, а на повноекранному екрані
+        # дзвінка (навігація схована) — низ видимого вікна.
+        assert stats.evaluate("""el => {
+          const nav = document.querySelector(".bottom-nav").getBoundingClientRect();
+          const limit = nav.height > 0 ? nav.top : window.innerHeight;
+          return el.getBoundingClientRect().bottom <= limit + 1;
+        }""")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         for protocol in ("udp", "tcp", "tls", "private.invalid", None):
             page.evaluate("""protocol => {

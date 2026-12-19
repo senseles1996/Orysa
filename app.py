@@ -5423,7 +5423,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 '<meta name="theme-color" media="(prefers-color-scheme: light)"'
                 ' content="#FAF6F0">')
         assets = {"world-profile": ("world-profile", "world-closet", "model-studio"),
-                  "watch-page": ("world-feed",)}.get(body_class, ())
+                  "watch-page": ("world-feed",),
+                  "call-page": ("call-fullscreen",)}.get(body_class, ())
         module = "clear-feed" if current_path == "/" and user is not None else _TAB_MODULES.get(section)
         assets = ("clear-nav", *assets) + ((module,) if module else ())
         query = getattr(self, "query", {})
@@ -20146,26 +20147,42 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p><a href="/profile/{quote(target["username"])}">
             Профіль {esc(target["display_name"])}</a></p></section>"""
             return self._send_html(self._page("Дзвінок", content, viewer))
+        # Режим обирає точка входу (чат: голос або відео через ?mode=);
+        # на самому екрані — одна головна кнопка, без плиток режимів.
+        query = getattr(self, "query", {})
+        primary_mode = "video" if (query.get("mode") or [""])[0] == "video" \
+            else "audio"
+        primary_icon = "video" if primary_mode == "video" else "mic"
+        primary_label = "Відеодзвінок" if primary_mode == "video" \
+            else "Голосовий"
+        alt_video = "" if primary_mode == "video" else f"""
+            <button class="btn btn-secondary call-alt" data-call-mode="video"
+              type="button">{icon('video')} {self._p('Відео')}</button>"""
+        # Кнопки всіх режимів мусять бути в DOM завжди: calls.js бере з них
+        # іконки для кнопок пристроїв (#call-audio/#call-video), і відсутня
+        # кнопка ламала весь модуль дзвінків на вході ?mode=video.
+        alt_audio = "" if primary_mode == "audio" else f"""
+            <button class="btn btn-secondary call-alt" data-call-mode="audio"
+              type="button">{icon('mic')} {self._p('Голосовий')}</button>"""
         content = f"""
-        <h1>{icon('phone')} {esc(target["display_name"])}</h1>
-        <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}">
+        <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}" data-mode="{primary_mode}">
+          <h1 class="call-name">{icon('phone')} {esc(target["display_name"])}</h1>
           <div class="call-stage">
             <video id="call-remote" autoplay playsinline
                    aria-label="{self._p('Відео співрозмовника')}"></video>
             <video id="call-local" autoplay playsinline muted
                    aria-label="{self._p('Ваше відео')}"></video>
+            <div class="call-portrait">{self._avatar(target["display_name"], target["username"], "avatar-lg")}</div>
             <canvas class="avatar-3d" width="300" height="360"
               data-avatar-3d="{esc(json.dumps(avatar_config_of(target)))}" data-avatar-hero="1"
               role="img" aria-label="Аватар співрозмовника"></canvas>
           </div>
-          <p id="call-status" role="status">Оберіть режим дзвінка.
-          Камера й мікрофон вмикаються лише після вашого дотику.</p>
+          <p id="call-status" role="status">Камера й мікрофон вмикаються
+          лише після початку дзвінка.</p>
           <div class="call-actions">
-            <button class="btn btn-primary" data-call-mode="audio"
-              type="button">{icon('mic')} {self._p('Голосовий')}</button>
-            <button class="btn btn-primary" data-call-mode="video"
-              type="button">{icon('video')} {self._p('Відео')}</button>
-            <button class="btn btn-secondary" data-call-mode="avatar"
+            <button class="btn btn-primary call-start" data-call-mode="{primary_mode}"
+              type="button">{icon(primary_icon)} {self._p(primary_label)}</button>{alt_video}{alt_audio}
+            <button class="btn btn-secondary call-alt" data-call-mode="avatar"
               type="button">{icon('person')} {self._p('Аватар-режим')}</button>
             <button class="btn btn-secondary" id="call-hangup"
               type="button" hidden>Завершити</button>
@@ -20175,7 +20192,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         </section>
         <script src="/static/call-runway.js?v={static_version()}" defer></script>
         <script src="/static/calls.js?v={static_version()}" defer></script>"""
-        self._send_html(self._page("Дзвінок", content, viewer))
+        self._send_html(self._page("Дзвінок", content, viewer,
+                                   body_class="call-page"))
 
     # -- групові дзвінки спільнот ---------------------------------------
     # Кімната прив'язана до каналу. Зараз транспорт — WebRTC mesh до 8

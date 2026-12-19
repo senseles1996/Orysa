@@ -15,6 +15,7 @@
   var caller = false, wasConnected = false, restartAt = 0, nextSignalCheck = 0;
   var makingRestart = false, restartRetried = false;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
+  var upgradeBtn = null, upgrading = false;
   var minimized = false;
   var pollInFlight = false, pendingIce = [];
   var uk = document.documentElement.lang === "uk";
@@ -98,8 +99,8 @@
   var hint = card.querySelector(".call-actions + p.muted");
   if (hint) hint.textContent = uk ? "Аватар — голос і 3D-образ без камери." :
     "Avatar uses your voice and 3D look without the camera.";
-  say(uk ? "Камера й мікрофон вмикаються лише після вибору режиму." :
-    "Camera and microphone are only requested after you choose a mode.");
+  say(uk ? "Камера й мікрофон вмикаються лише після початку дзвінка." :
+    "Camera and microphone are only requested after you start the call.");
   function api(path, body, requestSignal) {
     return fetch(path, {
       method: "POST", signal: requestSignal,
@@ -289,9 +290,12 @@
     button.className = "btn btn-secondary call-device";
     button.id = "call-" + kind;
     button.hidden = true;
-    var icon = card.querySelector('[data-call-mode="' + kind + '"] svg').cloneNode(true);
+    // Іконка — декоративна: її відсутність не має права вбивати модуль
+    // дзвінків (сигналізація й вхідні важливіші за картинку кнопки).
+    var iconEl = card.querySelector('[data-call-mode="' + kind + '"] svg');
     var label = document.createElement("span");
-    button.append(icon, label);
+    if (iconEl) button.append(iconEl.cloneNode(true), label);
+    else button.append(label);
     hangup.before(button);
     var sender, paused, pending, replacement;
     var attempt = 0, permissionTimer = null;
@@ -449,6 +453,9 @@
     pc = window.orysaCallPeer ? window.orysaCallPeer(turn) :
       new RTCPeerConnection({iceServers: [{ urls: "stun:stun.l.google.com:19302" }]});
     stream.getTracks().forEach(function (track) { devices[track.kind](pc.addTrack(track, stream)); });
+    // Голосовий/аватар-дзвінок можна перевести на відео однією кнопкою,
+    // не кладучи слухавку: кнопка ховається лише у відеорежимі.
+    if (upgradeBtn) upgradeBtn.hidden = mode === "video";
     closeRunway = window.attachRunway?.(pc, caller, card);
     pc.ontrack = function (event) {
       var remote = document.getElementById("call-remote");
@@ -663,6 +670,7 @@
     pollTimer = waitTimer = null;
     stopQuality();
     if (pipBtn) pipBtn.hidden = true;
+    if (upgradeBtn) upgradeBtn.hidden = true;
     if (document.pictureInPictureElement) {
       document.exitPictureInPicture().catch(function () {});
     }
@@ -710,6 +718,12 @@
       pipBtn.hidden = true;
       pipBtn.addEventListener("click", toggleMinimize);
       actions.appendChild(pipBtn);
+      upgradeBtn = document.createElement("button");
+      upgradeBtn.type = "button";
+      upgradeBtn.className = "btn btn-secondary call-upgrade";
+      upgradeBtn.textContent = uk ? "📹 Увімкнути відео" : "📹 Enable video";
+      upgradeBtn.hidden = true;
+      actions.appendChild(upgradeBtn);
     }
     if (statusEl && statusEl.parentNode) {
       qualityEl = document.createElement("details");
@@ -721,6 +735,45 @@
       (actions || statusEl).after(qualityEl);
     }
   })();
+
+  // Перехід голос/аватар → відео під час розмови: додаємо відеотрек до
+  // наявного з'єднання й перепогоджуємо offer через той самий сигнальний
+  // канал. Дзвінок, статус і лічильник при цьому не скидаються.
+  if (upgradeBtn) upgradeBtn.addEventListener("click", function () {
+    if (!pc || !stream || upgrading || mode === "video") return;
+    upgrading = true;
+    upgradeBtn.disabled = true;
+    var mine = generation, connection = pc;
+    navigator.mediaDevices.getUserMedia(
+      { audio: false, video: { facingMode: "user" } })
+      .then(function (fresh) {
+        if (mine !== generation || connection !== pc) {
+          fresh.getTracks().forEach(function (t) { t.stop(); });
+          return;
+        }
+        var track = fresh.getVideoTracks()[0];
+        if (!track) throw new Error(T.error);
+        stream.addTrack(track);
+        devices.video(connection.addTrack(track, stream));
+        mode = "video";
+        card.setAttribute("data-mode", "video");
+        upgradeBtn.hidden = true;
+        return connection.createOffer()
+          .then(function (offer) {
+            if (connection === pc) return connection.setLocalDescription(offer);
+          })
+          .then(function () {
+            if (connection === pc) {
+              signal("offer", connection.localDescription.toJSON());
+            }
+          });
+      })
+      .catch(function () { if (mine === generation) say(T.noAccess); })
+      .finally(function () {
+        upgrading = false;
+        if (upgradeBtn) upgradeBtn.disabled = false;
+      });
+  });
 
   // Track the server call even while a permission prompt or ICE is pending.
   // A remote hangup can arrive before any peer connection exists.
@@ -847,6 +900,7 @@
       if (hangup) hangup.hidden = false;
       mode = btn.getAttribute("data-call-mode");
       if (["audio", "video", "avatar"].indexOf(mode) < 0) mode = "audio";
+      card.setAttribute("data-mode", mode);
       say(uk ? "Створюємо виклик…" : "Starting call…");
       // Release the controls without replaying creation. A late ID still
       // lets us close the invitation during its 60-second ringing window.
@@ -959,6 +1013,7 @@
     }, request, foreground ? 3500 : undefined).then(function (data) {
       if (request !== ringRequest) return;
       mode = data.mode;
+      card.setAttribute("data-mode", mode);
       if (data.id !== callId || data.caller !== target ||
           ["audio", "video", "avatar"].indexOf(mode) < 0) {
         finishIncoming(T.ended);
