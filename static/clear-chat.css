@@ -192,7 +192,7 @@ body.direct-chat .conversation .chat-unread::after { background: var(--border); 
 body.direct-chat .conversation > p.muted:only-child {
   text-align: center; margin: 32px auto; max-width: 26ch; text-wrap: balance;
 }
-body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]) {
+body:is(.direct-chat,.group-chat) main > .message-form:has(:is(input,textarea)[name=body]) {
   background: var(--surface-solid);
   box-shadow: inset 0 0 0 1px var(--border);
 }
@@ -201,7 +201,7 @@ body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]) {
     margin-inline: -12px;
     padding-inline: 6px;
   }
-  body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]) {
+  body:is(.direct-chat,.group-chat) main > .message-form:has(:is(input,textarea)[name=body]) {
     margin-inline: -4px; max-width: none; width: auto;
   }
 }
@@ -241,22 +241,22 @@ body:is(.direct-chat,.group-chat) main .conversation .bubble.bubble-mine {
   border-radius:20px 20px 6px 20px; color:white;
   background:linear-gradient(125deg,var(--orysa-action),#5941a5);
 }
-body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]) {
+body:is(.direct-chat,.group-chat) main > .message-form:has(:is(input,textarea)[name=body]) {
   border-radius:28px; padding:6px; gap:5px; align-items:center;
   box-shadow:0 4px 22px #10163212,inset 0 0 0 1px var(--border);
 }
-body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]):focus-within {
+body:is(.direct-chat,.group-chat) main > .message-form:has(:is(input,textarea)[name=body]):focus-within {
   box-shadow:0 5px 24px #4146ae20,inset 0 0 0 2px var(--focus);
 }
-body:is(.direct-chat,.group-chat) main > .message-form input[name=body] {
+body:is(.direct-chat,.group-chat) main > .message-form :is(input,textarea)[name=body] {
   min-width:0; flex:1 1 0; font-size: max(1rem,16px); min-height:44px;
   background:transparent; color:var(--text); border:0; box-shadow:none;
   caret-color:var(--focus); padding-inline:10px;
 }
-body:is(.direct-chat,.group-chat) main > .message-form input[name=body]:focus-visible {
+body:is(.direct-chat,.group-chat) main > .message-form :is(input,textarea)[name=body]:focus-visible {
   outline-offset:-2px; border-radius:18px;
 }
-body:is(.direct-chat,.group-chat) main > .message-form:has(input[name=body]:valid) button[type=submit] {
+body:is(.direct-chat,.group-chat) main > .message-form:has(:is(input,textarea)[name=body]:valid) button[type=submit] {
   background:var(--orysa-action);color:white;box-shadow:0 3px 10px #3640b333;
 }
 main .call-card[data-call-target] {
@@ -337,4 +337,42 @@ main .call-card:is([data-busy],[data-incoming]) > p.muted:not(.call-offline,.cal
   main .card.call-card:is([data-busy],[data-incoming]) .call-actions {
     margin-block-start:18px; gap:8px;
   }
+}
+
+/* Keep wrapped drafts readable while leaving status and reply rows intact. */
+body:is(.direct-chat,.group-chat) main > .message-form textarea[name=body] {
+  field-sizing:content; box-sizing:border-box; line-height:24px; min-height:44px;
+  max-height:140px; max-height:min(140px,max(68px,26dvh));
+  padding-block:10px; resize:none; overflow-y:auto; overflow-wrap:anywhere;
+  border-radius:18px; font-family:inherit; margin:0;
+}
+body:is(.direct-chat,.group-chat) main > .message-form:has(textarea[name=body]) > :is(.chat-audio,button[type=submit]) {
+  align-self:flex-end;
+}
+.chat-sheet .voice-form {align-items:center; padding-block:8px;}
+.chat-sheet .voice-form .btn-voice {min-height:48px;border-radius:16px;}
+.chat-sheet .voice-form #voice-record[data-recording] {background:var(--orysa-danger);color:#fff;}
+.chat-sheet .voice-clock:not([hidden]) {
+  display:inline-flex;align-items:center;gap:7px;padding-inline:10px;
+  font-variant-numeric:tabular-nums;font-weight:650;
+}
+.chat-sheet .voice-clock::before {
+  content:"";width:9px;height:9px;border-radius:50%;background:#ec4660;
+}
+.chat-sheet .voice-form audio {max-width:100%;margin-block:6px}
+main.chat-inbox .people-list > a.dialog {
+  padding:12px 8px; border-radius:18px;align-items:center;
+}
+main.chat-inbox .people-list > a.dialog .person-meta {min-width:0;gap:4px}
+main.chat-inbox .people-list > a.dialog:has(.badge:not(.badge-ai)) .dialog-preview {
+  font-weight:600; color:var(--text);
+}
+main.chat-inbox .people-list > a.dialog .badge:not(.badge-ai) {
+  background:var(--orysa-action);color:white;border-radius:99px;
+  font-variant-numeric:tabular-nums;min-width:22px;text-align:center;
+}
+@media (prefers-reduced-motion:no-preference) {
+  main.chat-inbox .people-list > a.dialog {transition:background-color .16s ease}
+  .chat-sheet .voice-clock::before {animation:orysa-record 1.3s ease-in-out infinite alternate}
+  @keyframes orysa-record {to{opacity:.42}}
 }

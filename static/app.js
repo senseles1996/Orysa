@@ -4154,7 +4154,30 @@ if ("serviceWorker" in navigator) {
   var secondsInput = document.getElementById("voice-seconds");
   var recorder = null, attempt = 0;
   var initial = button.textContent.trim();
+  var voiceClock, voiceTick;
+  function recordingTime(active) {
+    clearInterval(voiceTick);
+    button.toggleAttribute("data-recording",active);
+    if (!active) {
+      if (voiceClock) voiceClock.hidden = true;
+      return;
+    }
+    if (!voiceClock) {
+      voiceClock = document.createElement("span");
+      voiceClock.className = "voice-clock";
+      voiceClock.setAttribute("role","timer");
+      button.after(voiceClock);
+    }
+    voiceClock.hidden = false;
+    function render() {
+      const seconds = Math.min(120, Math.max(0, Math.floor((Date.now()-startedAt)/1000)));
+      voiceClock.textContent = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+    }
+    render();
+    voiceTick = setInterval(render,1000);
+  }
   function resetRecording() {
+    recordingTime(false);
     attempt++;
     clearTimeout(maxTimer);
     if (recorder) {
@@ -4179,6 +4202,7 @@ if ("serviceWorker" in navigator) {
   function finishRecording() {
     if (!recorder || recorder.state !== "recording") return;
     stoppedAt = Date.now();
+    recordingTime(false);
     stopping = true;
     recorder.stop();
     // Release the mic even if the browser suspends the queued stop event.
@@ -4216,6 +4240,7 @@ if ("serviceWorker" in navigator) {
       rec.onerror = function () {
         if (mine !== attempt) return;
         attempt++;
+        recordingTime(false);
         clearTimeout(maxTimer); maxTimer = null;
         stream.getTracks().forEach(function (track) { track.stop(); });
         if (recorder === rec) recorder = null;
@@ -4224,6 +4249,7 @@ if ("serviceWorker" in navigator) {
       };
       rec.onstop = function () {
         if (mine !== attempt) return;
+        recordingTime(false);
         clearTimeout(maxTimer); maxTimer = null;
         stream.getTracks().forEach(function (track) { track.stop(); });
         var blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
@@ -4250,6 +4276,7 @@ if ("serviceWorker" in navigator) {
         if (mine === attempt) finishRecording();
       }, 120000);
       button.textContent = T.voiceStop;
+      recordingTime(true);
     }).catch(function () {
       if (mine !== attempt) return;
       resetRecording();
@@ -7331,6 +7358,44 @@ window.orysaCallPeer = function (turn) {
   render();
 })();
 
+// Progressive enhancement: keep server forms usable without JavaScript.
+function setupMessageComposer(original) {
+  if (!original || !original.form?.requestSubmit) return;
+  const field = document.createElement("textarea");
+  for (const {name,value} of original.attributes) {
+    if (!["type","value"].includes(name)) field.setAttribute(name,value);
+  }
+  field.rows = 1;
+  field.defaultValue = original.defaultValue;
+  field.value = original.value;
+  const focused = document.activeElement === original;
+  original.replaceWith(field);
+  const touch = matchMedia("(pointer: coarse)");
+  field.addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.key !== "Enter" || e.isComposing || e.keyCode === 229 ||
+        e.shiftKey || e.altKey || (touch.matches && !e.ctrlKey && !e.metaKey)) return;
+    e.preventDefault();
+    const send = field.form.querySelector('button[type="submit"]');
+    if (!e.repeat && field.value.trim() && send && !send.disabled &&
+        send.getAttribute("aria-busy") !== "true") field.form.requestSubmit(send);
+  });
+  if (!window.CSS?.supports("field-sizing","content")) {
+    const resize = () => {
+      const top = field.scrollTop;
+      field.style.height = "auto";
+      field.style.height = field.scrollHeight + "px";
+      field.scrollTop = top;
+    };
+    field.addEventListener("input", resize);
+    field.addEventListener("composerresize", resize);
+    window.addEventListener("resize", resize);
+    window.addEventListener("pageshow", resize);
+    requestAnimationFrame(resize);
+  }
+  if (focused) field.focus({preventScroll:true});
+}
+document.querySelectorAll('main > form.message-form input[type="text"][name="body"]').forEach(setupMessageComposer);
+
 // Place the call entry in a human conversation. The server checks mutual
 // follows and offers call modes before any device can be switched on.
 (function () {
@@ -7621,7 +7686,7 @@ window.orysaCallPeer = function (turn) {
     head.prepend(back);
     wrapper.remove();
   }
-  const groupInput = document.querySelector('.message-form[action^="/chats/"] input[name=body]');
+  const groupInput = document.querySelector('.message-form[action^="/chats/"] [name=body]');
   if (head && groupInput && window.HTMLDialogElement?.prototype.showModal) {
     const back = head.previousElementSibling?.querySelector('a[href="/messages"]');
     const members = head.querySelector(".muted");
@@ -7795,7 +7860,7 @@ function setupChatSendButton(send) {
   const form = group || document.querySelector('.message-form[action^="/messages/"]');
   const box = document.querySelector(group ? ".conversation" : ".conversation[data-poll-user]");
   if (!form || !box || !window.fetch) return;
-  const input = form.querySelector('input[name="body"]');
+  const input = form.querySelector('[name="body"]');
   const send = form.querySelector('button[type="submit"]');
   if (!input || !send) return;
   for (const actions of box.querySelectorAll(".bubble-actions")) {
@@ -8389,6 +8454,7 @@ function setupChatSendButton(send) {
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
         input.value = "";
+        input.dispatchEvent(new Event("composerresize"));
         saveDraft();
       }
       if (group) {
