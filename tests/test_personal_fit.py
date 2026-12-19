@@ -114,3 +114,23 @@ class FittingTests(unittest.TestCase):
                 assert.equal(collection.active.partnerLook,partner==='b'?3:2);
             }
         """], check=True)
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_cancel_login_preserves_runway_selection(self):
+        subprocess.run(["node", "-e", r"""
+            const assert=require('node:assert/strict'),vm=require('node:vm');
+            const js=require('node:fs').readFileSync('static/app.js','utf8');
+            const start=js.lastIndexOf('(() => {',js.indexOf('const look = /^#outfit='));
+            const code=js.slice(start,js.indexOf('})();',start)+5);
+            for(const pathname of ['/login','/register']) {
+              for(const [hash,expected] of [['#outfit=2','/shop/runway?look=2'],
+                ['#piece=hoodie&runway=2','/shop?piece=hoodie&look=2'],
+                ['#wardrobe','/shop'],['#outfit=9',undefined]]) {
+                const back={};
+                const document={documentElement:{lang:'uk'},querySelector:()=>({before(){}}),
+                  createElement:tag=>tag==='a'?back:{append(){}},querySelectorAll:()=>[]};
+                vm.runInNewContext(code,{location:{pathname,hash},document});
+                assert.equal(back.href,expected);
+              }
+            }
+        """], check=True)

@@ -9354,7 +9354,9 @@ if (document.querySelector(".live-room")) {
       ? (uk ? "Після входу повернемо вас до кошика." : "You’ll return to your bag after signing in.")
       : (uk ? "Щоб змінити свій образ, увійдіть." : "Sign in to edit your look.");
     const back = document.createElement("a");
-    back.href = piece || hash === "#wardrobe" ? "/shop" : "/shop/runway";
+    back.href = look ? "/shop/runway?look=" + look :
+      piece ? "/shop?piece=" + piece + (match[2] ? "&look=" + match[2] : "") :
+      hash === "#wardrobe" ? "/shop" : "/shop/runway";
     back.textContent = piece || hash === "#wardrobe" ? (uk ? "До каталогу" : "Back to catalogue") : (uk ? "На подіум" : "Back to runway");
     if(hash==="#model") {
       back.href="/model#draft";
