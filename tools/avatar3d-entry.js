@@ -1381,6 +1381,12 @@ export async function mountItem3D(canvas, opts = {}) {
                    gloss: { rough: 0.26, coat: 0.85, metal: 0.25 } };
   const finish = FINISH[opts.finish] || FINISH.matte;
   const detailRough = makeItemDetailRoughness();
+  // Wardrobe assets already contain UV textures and a calibrated dye.  Use
+  // those same details instead of painting every catalogue item a flat color.
+  // Only opt-in wardrobe previews use this path; model-studio and other
+  // marketplace assets keep their existing rendering behaviour.
+  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans'].includes(opts.garment);
+  const wardrobeTextures = new Set(), originalMaterials = new Set();
   let meshIndex = 0;
   model.traverse((obj) => {
     if (obj.isMesh) {
@@ -1398,11 +1404,32 @@ export async function mountItem3D(canvas, opts = {}) {
       color.offsetHSL(0, 0, (frac - 0.5) * 0.1);
       const vertexColors = !!opts.useModelColors && obj.geometry.hasAttribute('color');
       if (vertexColors) color.set(0xffffff);
+      const original = obj.material;
+      if (wardrobe && original?.userData.tint?.default) {
+        const base = original.color;
+        const dye = new THREE.Color(original.userData.tint.default);
+        color.setRGB(
+          base.r * tint.r / Math.max(dye.r, .02),
+          base.g * tint.g / Math.max(dye.g, .02),
+          base.b * tint.b / Math.max(dye.b, .02));
+      }
+      if (wardrobe) {
+        originalMaterials.add(original);
+        for (const value of Object.values(original)) {
+          if (value?.isTexture) wardrobeTextures.add(value);
+        }
+      }
       obj.material = new THREE.MeshPhysicalMaterial({
+        ...(wardrobe ? {
+          map: original.map || null,
+          normalMap: original.normalMap || null,
+          normalScale: original.normalScale?.clone() || new THREE.Vector2(1, 1),
+          aoMap: original.aoMap || null,
+        } : {}),
         vertexColors,
         side: opts.finish === 'fabric' ? obj.material.side : THREE.FrontSide,
         color, roughness: finish.rough, metalness: finish.metal,
-        roughnessMap: detailRough,
+        roughnessMap: wardrobe && original.roughnessMap || detailRough,
         clearcoat: finish.coat, clearcoatRoughness: 0.5,
         // Sheen тонується власним кольором деталі (people-clothing P0),
         // не фіксованим персиком для всіх речей.
@@ -1411,8 +1438,10 @@ export async function mountItem3D(canvas, opts = {}) {
         emissive: new THREE.Color(opts.rim || 0x8b6ff0),
         emissiveIntensity: 0.04 });
       if (opts.finish === 'fabric') shadeFabric(obj.material);
+      if (wardrobe) setGarmentPrint(obj.material, opts.garment);
     }
   });
+  originalMaterials.forEach(material => material.dispose());
   const box = new THREE.Box3().setFromObject(model);
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
@@ -1500,6 +1529,7 @@ export async function mountItem3D(canvas, opts = {}) {
              controls.remove(); itemControls.delete(canvas);
              scene.traverse((o) => { o.geometry?.dispose?.();
                o.material?.dispose?.(); });
+             wardrobeTextures.forEach(texture => texture.dispose());
              renderer.dispose(); renderer.forceContextLoss?.(); } };
 }
 
