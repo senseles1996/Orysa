@@ -34,7 +34,7 @@ const loadAvatarChunks=()=>Promise.resolve();
 window.previewEvents=[];
 const real=OrysaAvatar3D.mountItem3D;
 window.OrysaAvatar3D={mountItem3D:async (canvas, config)=>{
-  previewEvents.push([config.src, config.color]);
+  previewEvents.push([config.src, config.color, config.garment]);
   const view=await real(canvas,config);
   return {stop(){previewEvents.push("stop");view.stop();}};
 }};
@@ -63,6 +63,10 @@ def main():
             browser = pw.chromium.launch(executable_path=environ.get("CHROME_PATH") or which("chromium") or which("google-chrome"),
                 args=["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
             page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            render_errors = []
+            page.on("pageerror", lambda error: render_errors.append(str(error)))
+            page.on("console", lambda msg: render_errors.append(msg.text)
+                    if msg.type == "error" and ("THREE." in msg.text or "GLSL" in msg.text) else None)
             page.goto(f"http://127.0.0.1:{server.server_port}/shop")
             buttons = page.locator(".shop-mesh-preview")
             expect(buttons).to_have_count(len(PIECES))
@@ -92,12 +96,12 @@ def main():
                 expect(dialog).to_have_count(0)
                 expect(page.locator(f'[data-piece="{piece}"] .shop-mesh-preview')).to_be_focused()
             assert page.evaluate("previewEvents") == [
-                event for _, _, asset, color in PIECES
-                for event in ([f"/static/models/{asset}.glb", color], "stop")]
+                event for _, piece, asset, color in PIECES
+                for event in ([f"/static/models/{asset}.glb", color, piece], "stop")]
             page.goto(f"http://127.0.0.1:{server.server_port}/shop?piece=tshirt&look=1")
             page.locator('[data-piece="tshirt"] .shop-mesh-preview').click()
             expect(page.locator(".shop-mesh-dialog canvas")).to_have_attribute("data-item3d-ready", "1", timeout=20000)
-            assert page.evaluate("previewEvents[0]") == ["/static/models/top-tshirt.glb", "#123456"]
+            assert page.evaluate("previewEvents[0]") == ["/static/models/top-tshirt.glb", "#123456", "tshirt"]
             page.keyboard.press("Escape")
             expect(page.locator(".shop-mesh-dialog")).to_have_count(0)
             # A failed asset request must leave a closeable dialog and permit a retry.
@@ -110,6 +114,7 @@ def main():
             page.unroute(asset)
             page.locator('[data-piece="tshirt"] .shop-mesh-preview').click()
             expect(page.locator(".shop-mesh-dialog canvas")).to_have_attribute("data-item3d-ready", "1", timeout=20000)
+            assert not render_errors, render_errors
             browser.close()
     finally:
         server.shutdown()
