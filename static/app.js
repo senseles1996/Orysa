@@ -7832,6 +7832,42 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   const back = document.querySelector('.back-link a[href="/messages"]');
   const search = document.querySelector(".chat-search");
   const voice = document.querySelector(".voice-form");
+  // Меню «+» вкладень: вибір файла одразу надсилає форму; успіх —
+  // подія chatattachment, і poll показує повідомлення без
+  // перезавантаження. Кнопка надсилання — фолбек без JS, ховаємо її.
+  document.querySelectorAll(".attach-form").forEach(form => {
+    const input = form.querySelector('input[type="file"]');
+    const send = form.querySelector(".attach-send");
+    if (send) send.hidden = true;
+    let sending = false;
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const file = input.files?.[0];
+      if (!file || sending) return;
+      sending = true;
+      try {
+        const response = await fetch(form.action, {
+          method: "POST", credentials: "same-origin", redirect: "error",
+          headers: {Accept: "application/json"}, body: new FormData(form)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.status !== 201 || result.ok !== true ||
+            !Number.isSafeInteger(result.id)) {
+          throw new Error(result.error || "attach");
+        }
+        input.value = "";
+        document.querySelector(".attach-menu")?.removeAttribute("open");
+        box.dispatchEvent(new CustomEvent("chatattachment",
+          {detail: result.id}));
+      } catch {
+        showToast(uk ? "Вкладення не надіслано" :
+          "Attachment was not sent", "error");
+      } finally { sending = false; }
+    });
+    input?.addEventListener("change", () => {
+      if (input.files?.length) form.requestSubmit();
+    });
+  });
   const block = head.querySelector('a[href$="#block"]');
   if (!window.HTMLDialogElement || !reply || !back || !voice || !search) return;
   document.body.classList.add("direct-chat");
@@ -8435,7 +8471,20 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const bubble = document.createElement("div");
     bubble.className = "bubble" + (m.mine ? " bubble-mine" : "");
     const p = document.createElement("p");
-    if (m.voice) {
+    if (m.attach && m.attach.kind === "image") {
+      const img = document.createElement("img");
+      img.className = "chat-photo";
+      img.src = "/attach/" + m.id;
+      img.alt = m.attach.label || "";
+      img.loading = "lazy";
+      p.append(img);
+    } else if (m.attach) {
+      const link = document.createElement("a");
+      link.className = "chat-file";
+      link.href = "/attach/" + m.id;
+      link.textContent = "📄 " + (m.attach.label || "Файл");
+      p.append(link);
+    } else if (m.voice) {
       const audio = document.createElement("audio");
       audio.controls = true;
       audio.preload = "none";

@@ -526,4 +526,10 @@ PHRASES_EN: dict[str, str] = {
     'Цей нік зарезервовано.': 'This nickname is reserved.',
     'Цей нік уже зайнятий.': 'This nickname is already taken.',
     'ШІ-помічнику можна писати лише текстом.': 'You can only text the AI assistant.',
+    'Додайте файл вкладення.': 'Add an attachment file.',
+    'Файл завеликий (максимум 10 МБ).': 'The file is too large (maximum 10 MB).',
+    'Фото завелике (максимум 5 МБ).': 'The photo is too large (maximum 5 MB).',
+    'Файл не схожий на фото PNG/JPEG/GIF/WebP.': 'The file does not look like a PNG/JPEG/GIF/WebP photo.',
+    'Підтримуються фото PNG/JPEG/GIF/WebP і документи: ': 'Supported: photos PNG/JPEG/GIF/WebP and documents: ',
+    'Приватне спілкування дорослого з дитиною 13–15 років': 'Private messaging between an adult and a child aged 13-15',
 }

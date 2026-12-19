@@ -151,6 +151,14 @@ MAX_IMAGE_DIMENSION = 8000
 MAX_IMAGE_PIXELS = 25_000_000
 MEDIA_NAME_RE = re.compile(
     r"^[a-f0-9]{32}\.(png|jpg|gif|webp|mp4|webm|ogg|wav|m4a|mp3)$")
+# Вкладення в особистих повідомленнях: фото — тим самим шляхом, що й
+# медіа дописів (сигнатура + MAX_IMAGE_BYTES), документи/файли — лише
+# білий список розширень із перевіркою сигнатури, ліміт як у голосових.
+MAX_ATTACH_BYTES = 10 * 1024 * 1024
+ATTACH_NAME_RE = re.compile(
+    r"^[a-f0-9]{32}\.(png|jpg|gif|webp|pdf|txt|md|csv|rtf|doc|docx|xls|"
+    r"xlsx|ppt|pptx|odt|ods|odp|zip)$")
+ATTACH_IMAGE_EXTS = {"png", "jpg", "jpeg", "gif", "webp"}
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,30}$")
 # Службові імена не можна зайняти реєстрацією (аудит S2): інакше хтось
@@ -405,6 +413,36 @@ def inspect_audio(payload: bytes) -> str | None:
     if payload[:3] == b"ID3" or payload[:2] in (b"\xff\xfb", b"\xff\xf3",
                                                 b"\xff\xf2"):
         return "mp3"
+    return None
+
+
+def inspect_document(payload: bytes, extension: str) -> str | None:
+    """Документ/файл вкладення за сигнатурою, а не за словом клієнта.
+
+    Повертає нормалізоване розширення або None. Office Open XML і ODF —
+    ZIP-контейнери; старий Office — OLE; текстові формати не мають
+    містити NUL і мусять читатися як UTF-8. Виконуваних форматів у
+    білому списку немає свідомо."""
+    if len(payload) < 4:
+        return None
+    if extension == "pdf":
+        return "pdf" if payload[:5] == b"%PDF-" else None
+    if extension in ("docx", "xlsx", "pptx", "odt", "ods", "odp", "zip"):
+        return extension if payload[:4] == b"PK\x03\x04" else None
+    if extension in ("doc", "xls", "ppt"):
+        ole = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+        return extension if payload[:8] == ole else None
+    if extension == "rtf":
+        return "rtf" if payload[:5] == b"{\\rtf" else None
+    if extension in ("txt", "md", "csv"):
+        head = payload[:8192]
+        if b"\x00" in head:
+            return None
+        try:
+            head.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        return extension
     return None
 
 
@@ -1641,6 +1679,10 @@ CREATE TABLE IF NOT EXISTS messages (
     body TEXT NOT NULL DEFAULT '',
     voice_name TEXT,
     voice_seconds INTEGER NOT NULL DEFAULT 0,
+    attach_name TEXT,
+    attach_kind TEXT,
+    attach_label TEXT,
+    attach_size INTEGER NOT NULL DEFAULT 0,
     world_share INTEGER NOT NULL DEFAULT 0,
     reply_to_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
     pinned INTEGER NOT NULL DEFAULT 0,
@@ -2858,6 +2900,14 @@ def init_db(db_path: str) -> None:
             conn.execute("ALTER TABLE messages ADD COLUMN voice_name TEXT")
             conn.execute(
                 "ALTER TABLE messages ADD COLUMN voice_seconds"
+                " INTEGER NOT NULL DEFAULT 0")
+            conn.commit()
+        if message_columns and "attach_name" not in message_columns:
+            conn.execute("ALTER TABLE messages ADD COLUMN attach_name TEXT")
+            conn.execute("ALTER TABLE messages ADD COLUMN attach_kind TEXT")
+            conn.execute("ALTER TABLE messages ADD COLUMN attach_label TEXT")
+            conn.execute(
+                "ALTER TABLE messages ADD COLUMN attach_size"
                 " INTEGER NOT NULL DEFAULT 0")
             conn.commit()
         event_columns = {row["name"] for row in conn.execute(
@@ -4396,6 +4446,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and m:
             self.serve_voice(int(m.group(1)))
             return
+        m = re.fullmatch(r"/attach/(\d+)", path)
+        if method == "GET" and m:
+            self.serve_attach(int(m.group(1)))
+            return
         m = re.fullmatch(r"/chats/(\d+)", path)
         if method == "GET" and m:
             self.page_group_chat(int(m.group(1)))
@@ -4759,6 +4813,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/messages/([^/]+)/voice", path)
             if m:
                 return self.action_send_voice(unquote(m.group(1)))
+            m = re.fullmatch(r"/messages/([^/]+)/attach", path)
+            if m:
+                return self.action_send_attach(unquote(m.group(1)))
             m = re.fullmatch(r"/messages/([^/]+)", path)
             if m:
                 return self.action_send_message(unquote(m.group(1)))
@@ -6688,12 +6745,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " UNION ALL SELECT image_name FROM stories"
                 " WHERE user_id = ? AND image_name IS NOT NULL"
                 " UNION ALL SELECT voice_name FROM messages"
-                " WHERE sender_id = ? AND voice_name IS NOT NULL",
-                (user["id"], user["id"], user["id"])).fetchall()]
+                " WHERE sender_id = ? AND voice_name IS NOT NULL"
+                " UNION ALL SELECT attach_name FROM messages"
+                " WHERE sender_id = ? AND attach_name IS NOT NULL",
+                (user["id"], user["id"], user["id"],
+                 user["id"])).fetchall()]
             used = 0
             upload_dir = Path(self.upload_dir)
             for name in names:
-                if name and MEDIA_NAME_RE.fullmatch(name):
+                if name and (MEDIA_NAME_RE.fullmatch(name)
+                             or ATTACH_NAME_RE.fullmatch(name)):
                     try:
                         used += (upload_dir / name).stat().st_size
                     except OSError:
@@ -13935,10 +13996,29 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f' src="/voice/{message["id"]}"></audio>'
                     f' <span class="muted">{seconds // 60}:{seconds % 60:02d}'
                     f'</span></p>')
+            attach_html = ""
+            if message["attach_name"]:
+                attach_label = message["attach_label"] or "Файл"
+                if message["attach_kind"] == "image":
+                    attach_html = (
+                        f'<p><a href="/attach/{message["id"]}">'
+                        f'<img class="chat-photo" src="/attach/{message["id"]}"'
+                        f' alt="{esc(attach_label)}" loading="lazy"></a></p>')
+                else:
+                    size_bytes = int(message["attach_size"] or 0)
+                    size_label = (f"{size_bytes / 1048576:.1f} МБ"
+                                  if size_bytes >= 1048576 else
+                                  f"{max(1, size_bytes // 1024)} КБ")
+                    attach_html = (
+                        f'<p><a class="chat-file" href="/attach/{message["id"]}"'
+                        f' download>📄 {esc(attach_label)}'
+                        f' <span class="muted">{size_label}</span></a></p>')
             quoted = by_id.get(message["reply_to_id"])
             quote_html = ""
             if quoted is not None and quoted["id"] < message["id"]:
                 excerpt = (self._p("Голосове повідомлення") if quoted["voice_name"]
+                           else esc(quoted["attach_label"] or "Вкладення")
+                           if quoted["attach_name"]
                            else esc(quoted["body"][:120]))
                 quote_html = (
                     f'<blockquote class="bubble-quote" data-reply-to="{quoted["id"]}">'
@@ -13958,6 +14038,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               <div class="bubble{' bubble-mine' if mine else ''}">
                 {quote_html}
                 {voice_html}
+                {attach_html}
                 {text_html}
                 <span class="bubble-time"><time datetime="{esc(message["created_at"])}">{esc(relative_time(message["created_at"]))}</time>{read_mark}</span>
                 {react_html}
@@ -14011,6 +14092,40 @@ class SocialHandler(BaseHTTPRequestHandler):
           <input type="hidden" name="seconds" id="voice-seconds" value="0">
           <button type="submit" class="btn btn-secondary btn-voice">{self._p('Надіслати голосове')}</button>
         </form>"""
+        # Меню «+» біля поля введення: фото, документ або файл — кожен
+        # пункт окрема форма на спільний /attach; app.js надсилає форму
+        # одразу після вибору файла, без JS лишається кнопка надсилання.
+        attach_url = f"/messages/{quote(partner['username'])}/attach"
+        attach_csrf = (f'<input type="hidden" name="csrf_token" '
+                       f'value="{esc(viewer["csrf_token"])}">')
+
+        def attach_form(kind_label, accept):
+            return f"""
+            <form method="post" enctype="multipart/form-data"
+                  action="{attach_url}" class="attach-form">
+              {attach_csrf}
+              <label class="attach-option">{kind_label}
+                <input type="file" name="file" hidden accept="{accept}">
+              </label>
+              <button type="submit" class="btn btn-primary attach-send">
+                {self._p('Надіслати')}</button>
+            </form>"""
+        attach_menu = "" if is_assistant_chat else f"""
+        <details class="attach-menu">
+          <summary class="btn btn-secondary attach-plus"
+                   aria-label="{self._p('Додати вкладення')}">+</summary>
+          <div class="attach-options">
+            {attach_form("🖼 " + self._p('Фото'),
+                         "image/png,image/jpeg,image/gif,image/webp")}
+            {attach_form("📄 " + self._p('Документ'),
+                         ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
+                         ".odt,.ods,.odp,.rtf")}
+            {attach_form("📎 " + self._p('Файл'),
+                         ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
+                         ".odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,"
+                         "image/png,image/jpeg,image/gif,image/webp")}
+          </div>
+        </details>"""
         content = f"""
         <p class="back-link"><a href="/messages">← {self._p('Усі повідомлення')}</a></p>
         <section class="conversation-head">
@@ -14040,6 +14155,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-last-id="{rows[-1]["id"] if rows else 0}"
                  aria-label="Історія розмови">{history}</section>
         {assistant_chips}
+        {attach_menu}
         <form method="post" action="/messages/{quote(partner["username"])}"
               class="comment-form message-form">
           <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
@@ -14185,6 +14301,194 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect(f"/messages/{quote(partner['username'])}")
 
+    def serve_attach(self, message_id: int) -> None:
+        """Вкладення бачать лише учасники розмови (як голосові):
+        фото — inline для показу в чаті, файли — завантаженням із
+        оригінальною назвою."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if viewer is None:
+                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+            row = conn.execute(
+                "SELECT attach_name, attach_kind, attach_label"
+                " FROM messages WHERE id = ?"
+                " AND (sender_id = ? OR recipient_id = ?)",
+                (message_id, viewer["id"], viewer["id"])).fetchone()
+        if row is None or not row["attach_name"]:
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        name = row["attach_name"]
+        if not ATTACH_NAME_RE.fullmatch(name):
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        target = Path(self.upload_dir) / name
+        if not target.is_file():
+            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        ext = target.suffix.lstrip(".")
+        content_type = {
+            "png": "image/png", "jpg": "image/jpeg", "gif": "image/gif",
+            "webp": "image/webp", "pdf": "application/pdf",
+            "txt": "text/plain; charset=utf-8",
+            "md": "text/plain; charset=utf-8",
+            "csv": "text/csv; charset=utf-8",
+            "zip": "application/zip",
+            "doc": "application/msword",
+            "docx": "application/vnd.openxmlformats-officedocument"
+                    ".wordprocessingml.document",
+            "xls": "application/vnd.ms-excel",
+            "xlsx": "application/vnd.openxmlformats-officedocument"
+                    ".spreadsheetml.sheet",
+            "ppt": "application/vnd.ms-powerpoint",
+            "pptx": "application/vnd.openxmlformats-officedocument"
+                    ".presentationml.presentation",
+            "odt": "application/vnd.oasis.opendocument.text",
+            "ods": "application/vnd.oasis.opendocument.spreadsheet",
+            "odp": "application/vnd.oasis.opendocument.presentation",
+            "rtf": "application/rtf",
+        }.get(ext, "application/octet-stream")
+        if row["attach_kind"] == "image":
+            # Keep authorization above all range requests, including seeks.
+            return self._serve_range(target, content_type,
+                                     "private, no-store")
+        label = row["attach_label"] or f"file.{ext}"
+        # HTTP-заголовки — latin-1: кирилична назва їде як RFC 5987
+        # filename*, а у filename лишається ASCII-запасний варіант.
+        ascii_name = "".join(
+            ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_"
+            for ch in label) or f"file.{ext}"
+        disposition = (f'attachment; filename="{ascii_name}"; '
+                       f"filename*=UTF-8''{quote(label, safe='')}")
+        self._send_bytes(
+            target.read_bytes(), content_type,
+            extra_headers=[("Content-Disposition", disposition),
+                           ("Cache-Control", "private, no-store")])
+
+    def action_send_attach(self, username: str) -> None:
+        """Вкладення в DM: фото, файл або документ через меню «+».
+        Перевірки пари — ті самі, що й для голосових повідомлень."""
+        files: dict = {}
+        if (self.headers.get("Content-Type") or "").startswith(
+                "multipart/form-data"):
+            try:
+                data, files = self._read_multipart()
+            except ValueError:
+                return self._error("Запит завеликий або некоректний.",
+                                   HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            ctx = self._authed_write_data(data)
+        else:
+            ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        if self._is_restricted(user):
+            conn.close()
+            return self._error(
+                "Ваш акаунт тимчасово обмежено за порушення правил.",
+                HTTPStatus.FORBIDDEN)
+        partner = conn.execute("SELECT * FROM users WHERE username = ?",
+                               (username,)).fetchone()
+        if partner is None or partner["id"] == user["id"]:
+            conn.close()
+            return self._error("Користувача не знайдено.",
+                               HTTPStatus.NOT_FOUND)
+        if partner["is_ai"] and partner["is_assistant"]:
+            conn.close()
+            return self._error(
+                "ШІ-помічнику можна писати лише текстом.",
+                HTTPStatus.FORBIDDEN)
+        if user["is_ai"] or partner["is_ai"]:
+            conn.close()
+            return self._error(
+                "ШІ-персонажі не ведуть приватних розмов.",
+                HTTPStatus.FORBIDDEN)
+        if self._block_between(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error("Спілкування з цим користувачем недоступне.",
+                               HTTPStatus.FORBIDDEN)
+        if "13-15" in {partner["age_band"], user["age_band"]} \
+                and partner["age_band"] != user["age_band"]:
+            conn.close()
+            return self._error(
+                "Приватне спілкування дорослого з дитиною 13–15 років"
+                " недоступне.",
+                HTTPStatus.FORBIDDEN)
+        if (partner["age_band"] == "18+") != (user["age_band"] == "18+") \
+                and not self._mutual_follow(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error(
+                "Дорослий і неповнолітній спілкуються лише за взаємної підписки.",
+                HTTPStatus.FORBIDDEN)
+        upload = files.get("file")
+        if upload is None:
+            conn.close()
+            return self._error("Додайте файл вкладення.",
+                               HTTPStatus.BAD_REQUEST)
+        original_name, _type, payload = upload
+        if len(payload) > MAX_ATTACH_BYTES:
+            conn.close()
+            return self._error("Файл завеликий (максимум 10 МБ).",
+                               HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        ext = Path(original_name or "").suffix.lstrip(".").lower()
+        if ext in ATTACH_IMAGE_EXTS:
+            # Розширення картинки зобов'язує: вміст мусить бути фото,
+            # інакше «fake.pdf» з PNG усередині став би «картинкою».
+            if len(payload) > MAX_IMAGE_BYTES:
+                conn.close()
+                return self._error("Фото завелике (максимум 5 МБ).",
+                                   HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            image = inspect_image(payload)
+            if image is None:
+                conn.close()
+                return self._error(
+                    "Файл не схожий на фото PNG/JPEG/GIF/WebP.",
+                    HTTPStatus.BAD_REQUEST)
+            kind, extension = "image", image[0]
+            stored = strip_media_metadata(payload, extension)
+        else:
+            extension = inspect_document(payload, ext)
+            if extension is None:
+                conn.close()
+                return self._error(
+                    "Підтримуються фото PNG/JPEG/GIF/WebP і документи: "
+                    "PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, ODT/ODS/ODP, "
+                    "RTF, TXT, MD, CSV, ZIP.",
+                    HTTPStatus.BAD_REQUEST)
+            kind, stored = "file", payload
+        label = Path(original_name or "").name
+        label = "".join(ch for ch in label
+                        if ch.isprintable() and ch not in '"\\')[:120]
+        if not label:
+            label = f"file.{extension}"
+        guard = self._media_guard(conn, user, len(stored))
+        if guard:
+            conn.close()
+            return self._error(guard, HTTPStatus.INSUFFICIENT_STORAGE)
+        attach_name = f"{secrets.token_hex(16)}.{extension}"
+        upload_dir = Path(self.upload_dir)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        (upload_dir / attach_name).write_bytes(stored)
+        try:
+            with conn:
+                cursor = conn.execute(
+                    "INSERT INTO messages (sender_id, recipient_id, body,"
+                    " attach_name, attach_kind, attach_label, attach_size,"
+                    " created_at) VALUES (?, ?, '', ?, ?, ?, ?, ?)",
+                    (user["id"], partner["id"], attach_name, kind, label,
+                     len(stored), now_iso()))
+                conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
+                             (user["id"], partner["id"]))
+                self._notify(conn, partner["id"], user["id"], "message",
+                             message_id=cursor.lastrowid)
+        except Exception:
+            (upload_dir / attach_name).unlink(missing_ok=True)
+            raise
+        message_id = cursor.lastrowid
+        conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
+        if self._wants_json():
+            self._send_json({"ok": True, "id": message_id},
+                            HTTPStatus.CREATED)
+        else:
+            self._redirect(f"/messages/{quote(partner['username'])}")
+
     def _dm_partner(self, conn, user, username: str):
         partner = conn.execute(
             "SELECT * FROM users WHERE username = ?", (username,)).fetchone()
@@ -14238,6 +14542,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             rows = conn.execute(
                 """
                 SELECT m.id, m.sender_id, m.body, m.voice_name, m.voice_seconds, m.world_share,
+                       m.attach_name, m.attach_kind, m.attach_label, m.attach_size,
                        m.created_at, q.id AS reply_to_id
                 FROM messages m
                 LEFT JOIN messages q ON q.id = m.reply_to_id AND q.id < m.id
@@ -14283,6 +14588,10 @@ class SocialHandler(BaseHTTPRequestHandler):
              "body": r["body"], "voice": bool(r["voice_name"]),
              "reply_to_id": r["reply_to_id"], "world": bool(r["world_share"]),
              "seconds": int(r["voice_seconds"] or 0),
+             "attach": ({"kind": r["attach_kind"],
+                         "label": r["attach_label"] or "Файл",
+                         "size": int(r["attach_size"] or 0)}
+                        if r["attach_name"] else None),
              "created_at": r["created_at"]} for r in rows]})
 
     def action_pin_message(self, username: str, message_id: int) -> None:

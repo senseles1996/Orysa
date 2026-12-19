@@ -2521,6 +2521,28 @@ main > .card > h1:first-child { margin-top: 0; }
   padding: var(--sp-2); box-shadow: var(--shadow); }
 @media (min-width: 900px) { .message-form { bottom: var(--sp-3); } }
 
+/* Меню «+» вкладень у чаті: кругла кнопка над композером, пункти —
+   спливний шит над нею (Фото / Документ / Файл). */
+.attach-menu { position: relative; display: inline-block; margin: 4px 0; }
+.attach-menu > summary { list-style: none; cursor: pointer;
+  width: 44px; height: 44px; border-radius: 50%; display: grid;
+  place-items: center; font-size: 24px; line-height: 1; padding: 0; }
+.attach-menu > summary::-webkit-details-marker { display: none; }
+.attach-options { position: absolute; bottom: calc(100% + 8px); left: 0;
+  z-index: 6; min-width: 220px; padding: 6px; border-radius: var(--r-l);
+  background: var(--surface); box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 2px; }
+.attach-option { display: block; padding: 10px 12px; border-radius: 12px;
+  cursor: pointer; font-size: 15px; }
+.attach-option:hover { background: var(--surface-2, #ffffff10); }
+.attach-form { margin: 0; }
+.attach-send { margin: 2px 6px 6px; }
+/* Вкладення в бульбашках: фото — картинкою, файл — карткою. */
+.bubble .chat-photo { max-width: min(260px, 62vw); max-height: 320px;
+  width: auto; height: auto; border-radius: 14px; display: block; }
+.bubble .chat-file { display: inline-flex; align-items: center; gap: 6px;
+  max-width: 100%; overflow-wrap: anywhere; font-weight: 600; }
+
 /* Direct messages: keep the composer and the newest bubble clear of the dock. */
 .people-list > .dialog { min-width: 0; gap: 12px; padding: 12px 8px; }
 .people-list > .dialog + .dialog { border-top: 1px solid var(--border); }
