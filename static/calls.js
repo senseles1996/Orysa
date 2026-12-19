@@ -5,6 +5,7 @@
   "use strict";
   var card = document.querySelector("[data-call-target]");
   if (!card) return;
+  var stage = window.orysaCallStage?.(card);
   var target = card.getAttribute("data-call-target");
   var statusEl = document.getElementById("call-status");
   var hangup = document.getElementById("call-hangup");
@@ -245,6 +246,7 @@
           var v = (data[i] - 128) / 128; sum += v * v;
         }
         var level = Math.min(1, Math.sqrt(sum / data.length) * 4);
+        stage?.level(level);
         window.dispatchEvent(new CustomEvent("orysa:speaking",
           { detail: level }));
       }, 80);
@@ -425,7 +427,7 @@
         if (window.orysaCallPlayback) window.orysaCallPlayback.attach(remote, event.streams[0], card);
         else remote.srcObject = event.streams[0];
       }
-      if (event.streams[0]) lipSync(event.streams[0]);
+      if (mode !== "video" && event.track.kind === "audio" && event.streams[0]) lipSync(event.streams[0]);
       if (event.track && event.track.kind === "video") {
         // Кнопка мінімізації — лише коли є справжнє відео співрозмовника;
         // у голосі/аватарі мінімізувати нічого.
@@ -442,6 +444,7 @@
     pc.onconnectionstatechange = function () {
       if (pc.connectionState === "connected") {
         wasConnected = true;
+        stage?.connected(mode);
         restartAt = 0;
         clearTimeout(disconnectTimer); disconnectTimer = null;
         clearTimeout(connectTimer); connectTimer = null;
@@ -457,6 +460,7 @@
                  (wasConnected && pc.connectionState === "failed")) {
         if (disconnectTimer) return;
         stopQuality();
+        stage?.suspend();
         say(T.reconnecting);
         var mine = generation;
         // Allow a short handoff to heal on its own before renegotiation.
@@ -641,6 +645,7 @@
     if (notify && callId) notifyEnd(callId);
     callId = null;
     setBusy(false);
+    stage?.end();
   }
   if (hangup) hangup.addEventListener("click", function () { endCall(true); });
   // Кнопка PiP та індикатор якості створюються тут, щоб розмітка

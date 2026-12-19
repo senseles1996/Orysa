@@ -11,7 +11,9 @@ import threading
 import time
 from unittest.mock import patch
 
+import call_stage
 import direct_pair
+import friend_invite
 import group_mesh
 import shop_runway
 from chat_flow import social_app
@@ -20,7 +22,7 @@ from turn_server import TurnHandler
 from deploy.turn_host import policy
 
 
-def run(protocol, runway_only=False):
+def run(protocol, runway_only=False, avatar_only=False, invite_only=False):
     address = ipaddress.IPv4Address(socket.gethostbyname(socket.gethostname()))
     if not address.is_private or address.is_loopback:
         raise RuntimeError("Expected a private container network")
@@ -70,6 +72,15 @@ log-file=stdout
                     time.sleep(.1)
             else:
                 raise TimeoutError("coturn did not start")
+            if invite_only:
+                with patch.dict(os.environ, {"REGISTRATION_MODE":"invite",
+                                             "BOOTSTRAP_SECRET":secrets.token_hex(24)}):
+                    friend_invite.check(server.server_port, relay=protocol)
+                print("Invitation and two-way voice passed using relay pairs", flush=True)
+                return
+            if avatar_only:
+                call_stage.check(server.server_port, relay=protocol)
+                return
             if runway_only:
                 shop_runway.check(server.server_port, str(root / "test.db"), relay=protocol)
                 return
@@ -87,6 +98,9 @@ log-file=stdout
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--transport", choices=("udp", "tcp"), default="tcp")
-    parser.add_argument("--runway", action="store_true")
+    cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--runway", action="store_true")
+    cases.add_argument("--avatar", action="store_true")
+    cases.add_argument("--invite", action="store_true")
     options = parser.parse_args()
-    run(options.transport, options.runway)
+    run(options.transport, options.runway, options.avatar, options.invite)

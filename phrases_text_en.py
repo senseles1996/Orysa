@@ -369,6 +369,7 @@ TEXT_EN: dict[str, str] = {
     "Подарувати подарунок ведучому": "Send the host a gift",
     "Дзвонити в Orysa можна лише взаємним підписникам — так жоден незнайомець не додзвониться вам чи дитині. Підпишіться одне на одного, щоб відкрити дзвінки.": "Calls on Orysa are mutual-followers only — no stranger can call you or a child. Follow each other to unlock calls.",
     "Оберіть режим дзвінка. Камера й мікрофон вмикаються лише після вашого дотику.": "Choose a call mode. Camera and microphone turn on only after your tap.",
+    "Аватар — голос і 3D-образ без камери.": "Avatar uses your voice and a 3D model with the camera off.",
     "Аватар-режим: голос + ваш 3D-образ замість камери. Групові дзвінки спільнот — наступний етап.": "Avatar mode: your voice plus your 3D look instead of a camera. Community group calls are the next stage.",
     "Час у застосунку не оптимізуємо вгору: фіча, що піднімає час без осмислених дій, не викочується.": "We do not optimize time in app upward: a feature that raises time without meaningful actions does not ship.",
     "Монети заробляються активністю і не є грошима: їх не можна купити чи вивести в тестовому режимі. Жодного продажу випадковості.": "Coins are earned through activity and are not money: they cannot be bought or withdrawn in test mode. No selling randomness.",

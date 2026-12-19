@@ -25,3 +25,5 @@ for protocol in tcp udp; do
     echo "Checking TURN over $protocol"
     docker run --rm --network "$network" --shm-size=512m "$tag" python e2e/turn_media.py --transport "$protocol"
 done
+echo "Checking studio avatar and audio fallback over TCP"
+docker run --rm --network "$network" --shm-size=512m "$tag" python e2e/turn_media.py --transport tcp --avatar

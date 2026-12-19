@@ -8,13 +8,13 @@ import { software } from './software.js';
 import { lights, material } from './material.js';
 
 const sheetFor=num=>num>7?num-5:Math.floor((num-1)/3);
-export function viewer(version, {preview=false,wide=false} = {}) {
+export function viewer(version, {preview=false,wide=false,call=false} = {}) {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden','true');
-  const context = canvas.getContext('webgl2', { alpha:true, antialias:true });
+  const context = canvas.getContext('webgl2', { alpha:true, antialias:true, failIfMajorPerformanceCaveat:call });
   const cpu = context ? null : software(canvas,wide);
-  const renderer = context && new WebGLRenderer({canvas, context, alpha:true, antialias:true});
-  const h = Math.min(preview?1152:wide?1392:1728, Math.max(900, Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3));
+  const renderer = context && new WebGLRenderer({canvas, context, alpha:true, antialias:true, failIfMajorPerformanceCaveat:call});
+  const h = Math.min(call?540:preview?1152:wide?1392:1728, Math.max(900, Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3));
   let aspect=wide?.68:1/3;
   renderer?.setSize(Math.round(h*aspect),h,false);
   if(wide)canvas.classList.add('studio-action');
@@ -24,7 +24,7 @@ export function viewer(version, {preview=false,wide=false} = {}) {
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
   let active, target, sequence=0, handle=0, last=0, shown=true, disposed=false;
   let clock=0, mode='idle', preset=0, tilt=0, desired=0, walkWeight=0, manual=false;
-  let suspended = false;
+  let suspended = false, speech = 0, jaw = 0;
   let zoom=1, zoomFrom=1, zoomTarget=1, zoomStart=0, zoomHandle=0;
   function frame(id) {
     if(!wide)return;
@@ -100,6 +100,12 @@ export function viewer(version, {preview=false,wide=false} = {}) {
     rig.before();
     mixer.update(dt);
     const gaze=rig.pose(dt,clock,tilt);
+    if (call && !reduced.matches) {
+      // Follow remote RMS with a fast onset and a softer release. Apply
+      // in local bone space after the breathing and head-pose layers.
+      jaw += (speech-jaw) * (1-Math.exp(-dt*(speech>jaw?26:12)));
+      rig.speak(jaw);
+    }
     const un = mesh.material.uniforms;
     const lighting = lights[preset];
     un.key.value.fromArray(lighting.key);
@@ -265,7 +271,11 @@ export function viewer(version, {preview=false,wide=false} = {}) {
       manual=true;
       sync();
     },
-    suspend(value) { suspended=value;sync(); },
+    speak(value) { speech = Number.isFinite(value) ? Math.max(0,Math.min(1,value)) : 0; },
+    suspend(value) {
+      if (value) speech=jaw=0;
+      suspended=value;sync();
+    },
     light(index) {
       preset=lights[index]?index:0;
       render();

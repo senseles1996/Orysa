@@ -9,7 +9,7 @@ import threading
 from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
-from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
+from relay_peer import wait_for_media, install_peer, assert_relay, block_remote_playback, check_playback
 
 
 def check(port, *, relay=False):
@@ -130,7 +130,7 @@ def check(port, *, relay=False):
                 pc.currentRemoteDescription && pc.currentLocalDescription)""", timeout=25000)
             expect(page.locator(".group-call-tile")).to_have_count(3)
             if strict:
-                page.wait_for_function("""async () => (await Promise.all(current().map(received)))
+                wait_for_media(page, """async () => current().length === 2 && (await Promise.all(current().map(received)))
                     .every(n => n > 0)""", timeout=20000)
             if relay:
                 assert_relay(page, 2, relay)
@@ -265,7 +265,7 @@ def check(port, *, relay=False):
             expect(page.locator(".group-call-tile")).to_have_count(3)
             if strict:
                 before = page.evaluate("Promise.all(current().map(received))")
-                page.wait_for_function("""async old => (await Promise.all(current().map(received)))
+                wait_for_media(page, """async old => current().length === 2 && (await Promise.all(current().map(received)))
                     .every((n,i) => n > old[i])""", arg=before, timeout=15000)
             if relay:
                 assert_relay(page, 2, relay)

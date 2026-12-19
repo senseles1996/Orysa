@@ -12,6 +12,13 @@ from chat_flow import register, social_app
 from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
 
 
+def check_lightweight_stage(page):
+    expect(page.locator(".call-duration")).to_be_visible()
+    expect(page.locator(".call-bust canvas")).to_have_count(0)
+    assert not page.evaluate("""performance.getEntriesByType('resource').some(
+        e => /avatar3d|runway-3d|[.]glb/.test(e.name))""")
+
+
 def check_video(base, caller, receiver, relay):
     """Use synthetic devices and real media. Only the handoff event is simulated."""
     receiver.goto(base + "/messages/alice_test")
@@ -22,6 +29,7 @@ def check_video(base, caller, receiver, relay):
 
     def check_media(page):
         expect(page.locator("#call-remote")).to_be_visible(timeout=15000)
+        check_lightweight_stage(page)
         assert page.evaluate("""async () => {
           const pc = peerUnderTest, video = document.querySelector('#call-remote');
           const sample = async () => {
@@ -199,6 +207,7 @@ def check(port, expect_turn=False, *, relay=False):
         }""")
         caller.locator('[data-call-mode="avatar"]').click()
         expect(caller.locator("#call-status")).to_contain_text("Дзвонимо")
+        expect(caller.locator(".call-bust canvas")).to_have_count(0)
         receiver.evaluate("window.dispatchEvent(new Event('online'))")
         expect(receiver.locator(".incoming-call a")).to_be_visible(timeout=3500)
         expect(receiver.locator(".bubble-row")).to_have_count(3)
@@ -243,6 +252,7 @@ def check(port, expect_turn=False, *, relay=False):
             if not relay and os.getenv("ORYSA_REQUIRE_RTP") != "1":
                 continue
             expect(page.locator("#call-status")).to_contain_text("На зв'язку", timeout=20000)
+            expect(page.locator(".call-duration")).to_be_visible()
             assert page.evaluate("""async () => {
               for (let i = 0; i < 50; i++) {
                 const stats = await peerUnderTest.getStats();

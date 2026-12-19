@@ -1,5 +1,20 @@
 """Browser setup shared by the direct and group media tests."""
 
+import time
+
+
+def wait_for_media(page, predicate, *, arg=None, timeout, polling=150):
+    """Poll the resolved boolean. A Promise itself is truthy in some browser runners."""
+    deadline = time.monotonic() + timeout / 1000
+    while True:
+        if page.evaluate(predicate, arg) is True:
+            return
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise AssertionError(f"Media check timed out after {timeout} ms: {predicate}")
+        page.wait_for_timeout(min(polling, left * 1000))
+
+
 def local_relay(protocol):
     if protocol not in ("udp", "tcp"):
         raise ValueError("Unsupported test transport")
@@ -27,7 +42,7 @@ def install_peer(page, relay):
 
 def assert_relay(page, count, protocol):
     # After an ICE restart RTP can resume before getStats reports the new pair.
-    page.wait_for_function("""async ([expected, protocol]) => {
+    wait_for_media(page, """async ([expected, protocol]) => {
       const peers = allPeers.filter(pc => pc.signalingState !== 'closed');
       if (peers.length !== expected) return false;
       for (const pc of peers) {
@@ -117,10 +132,15 @@ def check_playback(page, count, strict):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if count == 1:
         page.set_viewport_size({"width":320,"height":568})
-        assert button.evaluate("""b => {
+        # Chromium may still use the old svh for a frame after changing
+        # innerWidth. Measure the first painted layout for the new size.
+        assert button.evaluate("""async b => {
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
           const hangup = document.querySelector('#call-hangup').getBoundingClientRect();
           const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
-          return b.getBoundingClientRect().bottom <= hangup.top && hangup.bottom <= nav.top;
+          const playback = b.getBoundingClientRect();
+          return innerWidth === 320 && innerHeight === 568 && playback.top >= 0
+            && playback.bottom <= hangup.top && hangup.bottom <= nav.top;
         }""")
         page.set_viewport_size({"width":390,"height":844})
     mic = page.locator("#call-audio, #group-call-mute")
