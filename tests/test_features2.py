@@ -609,6 +609,14 @@ class Features2Test(unittest.TestCase):
         status, headers, _ = partner.request("GET", f"/voice/{row['id']}")
         self.assertEqual(status, 200)
         self.assertIn("audio/webm", str(headers.get("content-type", "")))
+        status, headers, _ = partner.request(
+            "GET", f"/voice/{row['id']}", headers={"Range": "bytes=0-3"})
+        self.assertEqual(status, 206)
+        self.assertEqual(headers["content-length"], ["4"])
+        self.assertEqual(headers["cache-control"], ["private, no-store"])
+        status, _, _ = outsider.request(
+            "GET", f"/voice/{row['id']}", headers={"Range": "bytes=0-3"})
+        self.assertEqual(status, 404)
         status, _, _ = outsider.request("GET", f"/voice/{row['id']}")
         self.assertEqual(status, 404)
         status, _, _ = Client(self.port).request("GET", f"/voice/{row['id']}")

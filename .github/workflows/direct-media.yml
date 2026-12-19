@@ -14,11 +14,17 @@ on:
       - e2e/group_call.py
       - e2e/group_delivery.py
       - e2e/chat_delivery.py
+      - e2e/chat_editor.py
+      - static/clear-chat.css
+      - static/clear-chat.js
+      - e2e/chat_flow.py
+      - static/chat-sky.svg
       - e2e/direct_call.py
       - e2e/direct_pair.py
       - e2e/friend_invite.py
       - e2e/relay_peer.py
       - e2e/turn_media.py
+      - e2e/mobile_link.py
       - e2e/run_turn_media.sh
       - e2e/turn.Dockerfile*
       - turn_server.py
@@ -53,6 +59,10 @@ jobs:
         run: python e2e/group_delivery.py
       - name: Check direct message retries and drafts after a lost acknowledgement
         run: python e2e/chat_delivery.py
+      - name: Check multiline messages and mobile emoji insertion
+        run: python e2e/chat_editor.py
+      - name: Check chat navigation, voice recording and playback
+        run: python e2e/chat_flow.py
       - name: Check camera effects in posts
         run: python e2e/camera_posts.py
       - name: Check lost live offers, missing ICE routes and cancellation

@@ -1635,6 +1635,7 @@ CREATE TABLE IF NOT EXISTS messages (
     body TEXT NOT NULL DEFAULT '',
     voice_name TEXT,
     voice_seconds INTEGER NOT NULL DEFAULT 0,
+    world_share INTEGER NOT NULL DEFAULT 0,
     reply_to_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
     pinned INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
@@ -2834,6 +2835,9 @@ def init_db(db_path: str) -> None:
         if message_columns and "reply_to_id" not in message_columns:
             conn.execute(
                 "ALTER TABLE messages ADD COLUMN reply_to_id INTEGER")
+            conn.commit()
+        if message_columns and "world_share" not in message_columns:
+            conn.execute("ALTER TABLE messages ADD COLUMN world_share INTEGER NOT NULL DEFAULT 0")
             conn.commit()
         if message_columns and "pinned" not in message_columns:
             conn.execute(
@@ -13812,6 +13816,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return
             if partner["id"] == viewer["id"]:
                 return self._redirect("/messages")
+            avatar = self._mini_avatar(partner)
+            if self._profile_full_visible(conn, viewer, partner):
+                # Only a public, published photo pinned by its own author.
+                cover = conn.execute(
+                    "SELECT image_name FROM posts WHERE author_id = ? AND pinned = 1"
+                    " AND held = 0 AND status = 'published' AND audience = 'public'"
+                    " AND group_id IS NULL AND repost_of_id IS NULL AND media_kind = 'image'"
+                    " AND image_name IS NOT NULL ORDER BY id DESC LIMIT 1",
+                    (partner["id"],)).fetchone()
+                if cover and self._photo_available(cover["image_name"]):
+                    avatar = (f'<img class="avatar-mini" alt="" width="50" height="50" '
+                              f'src="/media/{esc(cover["image_name"])}">')
             search_q = (self.query.get("q", [""])[0] or "").strip()[:100]
             before_raw = self.query.get("before", [""])[0]
             before_id = int(before_raw) if before_raw.isdigit() else None
@@ -13903,7 +13919,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     # preload="none": історія до 100 повідомлень не має
                     # тягнути метадані кожного голосового при відкритті
                     # чату — тривалість і так надрукована поруч сервером.
-                    f'<p><audio controls preload="none"'
+                    f'<p><audio controls preload="none" data-seconds="{seconds}"'
                     f' aria-label="Голосове повідомлення"'
                     f' src="/voice/{message["id"]}"></audio>'
                     f' <span class="muted">{seconds // 60}:{seconds % 60:02d}'
@@ -13920,13 +13936,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'<span class="bubble-reactions">'
                 f'{" ".join(reactions.get(message["id"], []))}</span>'
                 if reactions.get(message["id"]) else "")
+            text_html = f'<p>{esc(message["body"])}</p>' if message["body"] else ""
+            if message["world_share"]:
+                sender = viewer if mine else partner
+                destination = f'/profile/{quote(sender["username"])}#world-room'
+                text_html = (f'<p><a href="{destination}" class="world-invite">'
+                             f'{self._p("Мій світ")}</a></p>')
             bubbles.append(f"""
             <div class="bubble-row{' mine' if mine else ''}{' grouped' if grouped else ''}" id="msg-{message["id"]}">
               <div class="bubble{' bubble-mine' if mine else ''}">
                 {quote_html}
                 {voice_html}
-                {f'<p>{esc(message["body"])}</p>' if message["body"] else ''}
-                <span class="bubble-time">{esc(relative_time(message["created_at"]))}{read_mark}</span>
+                {text_html}
+                <span class="bubble-time"><time datetime="{esc(message["created_at"])}">{esc(relative_time(message["created_at"]))}</time>{read_mark}</span>
                 {react_html}
                 <span class="bubble-actions">
                   <a href="?reply={message["id"]}#reply-box">Відповісти</a>
@@ -13981,10 +14003,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <p class="back-link"><a href="/messages">← {self._p('Усі повідомлення')}</a></p>
         <section class="conversation-head">
-          {self._mini_avatar(partner)}
+          <a class="chat-portrait" href="/profile/{quote(partner["username"])}"
+             aria-label="{esc(partner["display_name"])}">{avatar}</a>
           <div>
             <a class="author-name" href="/profile/{quote(partner["username"])}">{esc(partner["display_name"])}</a>
-            <span class="muted">@{esc(partner["username"])}</span>
+            <span class="muted chat-presence">@{esc(partner["username"])}</span>
             {f'<span class="typing" aria-live="polite">друкує…</span>' if is_typing else ''}
             <span class="muted"><a href="/profile/{quote(partner["username"])}#block">Заблокувати</a></span>
           </div>
@@ -14010,9 +14033,10 @@ class SocialHandler(BaseHTTPRequestHandler):
               class="comment-form message-form">
           <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
           <input type="hidden" name="reply_to" value="{esc(self.query.get('reply', [''])[0][:12])}">
-          <input type="text" name="body" id="reply-box" maxlength="{LIMITS["message"]}" required
-                 placeholder="Написати повідомлення…" aria-label="Текст повідомлення"
-                 autocomplete="off">
+          <textarea name="body" id="reply-box" rows="1" maxlength="{LIMITS["message"]}" required
+                    placeholder="Написати повідомлення…" aria-label="Текст повідомлення"
+                    autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
+                    dir="auto" spellcheck="true"></textarea>
           <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
         </form>{voice_form}"""
         self._send_html(self._page(f"Розмова з {partner['display_name']}",
@@ -14041,10 +14065,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                         ".mp3": "audio/mpeg", ".m3u8": "application/vnd.apple.mpegurl",
                         ".ts": "video/mp2t"}.get(target.suffix,
                                                   "application/octet-stream")
-        self._send_bytes(
-            target.read_bytes(), content_type,
-            extra_headers=[("Cache-Control", "private, max-age=3600"),
-                           ("Content-Disposition", "inline")])
+        # Keep authorization above all range requests, including seeks.
+        self._serve_range(target, content_type, "private, no-store")
 
     def action_send_voice(self, username: str) -> None:
         files: dict = {}
@@ -14136,6 +14158,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " VALUES (?, ?, '', ?, ?, ?)",
                     (user["id"], partner["id"], voice_name, seconds,
                      now_iso()))
+                conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
+                             (user["id"], partner["id"]))
                 self._notify(conn, partner["id"], user["id"], "message",
                              message_id=cursor.lastrowid)
         except Exception:
@@ -14200,7 +14224,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             # Оригінал може бути старшим за курсор, але лише з цієї розмови.
             rows = conn.execute(
                 """
-                SELECT m.id, m.sender_id, m.body, m.voice_name, m.voice_seconds,
+                SELECT m.id, m.sender_id, m.body, m.voice_name, m.voice_seconds, m.world_share,
                        m.created_at, q.id AS reply_to_id
                 FROM messages m
                 LEFT JOIN messages q ON q.id = m.reply_to_id AND q.id < m.id
@@ -14217,6 +14241,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "UPDATE messages SET read_at = ? WHERE sender_id = ?"
                     " AND recipient_id = ? AND read_at IS NULL",
                     (now_iso(), partner["id"], viewer["id"]))
+            read_through = conn.execute(
+                "SELECT MAX(id) FROM messages WHERE sender_id = ? AND recipient_id = ?"
+                " AND read_at IS NOT NULL", (viewer["id"], partner["id"])).fetchone()[0]
+            online = False
+            if not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"]):
+                online = self.server.chat_presence(viewer["id"], partner["id"])
             typing_row = conn.execute(
                 "SELECT updated_at FROM typing_state"
                 " WHERE user_id = ? AND partner_id = ?",
@@ -14224,10 +14254,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         typing = bool(typing_row) and typing_row["updated_at"] > (
             datetime.now(timezone.utc) - timedelta(seconds=12)
         ).isoformat(timespec="seconds")
-        self._send_json({"ok": True, "typing": typing, "messages": [
+        self._send_json({"ok": True, "typing": typing, "online": online,
+                         "read_through": read_through, "messages": [
             {"id": r["id"], "mine": r["sender_id"] == viewer["id"],
              "body": r["body"], "voice": bool(r["voice_name"]),
-             "reply_to_id": r["reply_to_id"],
+             "reply_to_id": r["reply_to_id"], "world": bool(r["world_share"]),
              "seconds": int(r["voice_seconds"] or 0),
              "created_at": r["created_at"]} for r in rows]})
 
@@ -14316,7 +14347,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error(
                 "Ваш акаунт тимчасово обмежено за порушення правил.",
                 HTTPStatus.FORBIDDEN)
-        body = str(data.get("body") or "").strip()
+        # A world card can only lead to the authenticated sender's room.
+        # Never accept client-supplied destinations or preview URLs.
+        share_world = data.get("share_world") is True
+        body = "Мій світ" if share_world else str(data.get("body") or "").strip()
         if not body or len(body) > LIMITS["message"]:
             conn.close()
             return self._error(
@@ -14330,6 +14364,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if partner["id"] == user["id"]:
             conn.close()
             return self._error("Не можна писати самому собі.", HTTPStatus.BAD_REQUEST)
+        if share_world and partner["is_ai"]:
+            conn.close()
+            return self._error("Картку світу можна надіслати лише людині.", HTTPStatus.FORBIDDEN)
         if partner["is_ai"] and partner["is_assistant"] \
                 and partner["ai_active"] and not user["is_ai"]:
             # Офіційний ШІ-помічник: єдиний виняток із заборони DM для ШІ.
@@ -14390,8 +14427,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         with conn:
             cursor = conn.execute(
                 "INSERT INTO messages (sender_id, recipient_id, body,"
-                " reply_to_id, created_at) VALUES (?, ?, ?, ?, ?)",
-                (user["id"], partner["id"], body, reply_to, now_iso()))
+                " reply_to_id, created_at, world_share) VALUES (?, ?, ?, ?, ?, ?)",
+                (user["id"], partner["id"], body, reply_to, now_iso(), int(share_world)))
+            conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
+                         (user["id"], partner["id"]))
             self._notify(conn, partner["id"], user["id"], "message",
                          message_id=cursor.lastrowid)
         message_id = cursor.lastrowid
@@ -14562,9 +14601,10 @@ class SocialHandler(BaseHTTPRequestHandler):
               class="comment-form message-form">
           <input type="hidden" name="csrf_token"
                  value="{esc(viewer['csrf_token'])}">
-          <input type="text" name="body" maxlength="{LIMITS['message']}"
-                 required placeholder="Написати в чат…"
-                 aria-label="Текст повідомлення" autocomplete="off">
+          <textarea name="body" rows="1" maxlength="{LIMITS['message']}" required
+                    placeholder="Написати в чат…" aria-label="Текст повідомлення"
+                    autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
+                    dir="auto" spellcheck="true"></textarea>
           <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
         </form>
         {add_form}
@@ -25292,7 +25332,24 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, *args, max_connections: int = 64, **kwargs):
         self.request_slots = threading.BoundedSemaphore(max_connections)
+        self._chat_visits = {}
+        self._chat_lock = threading.Lock()
         super().__init__(*args, **kwargs)
+
+    def chat_presence(self, viewer_id: int, peer_id: int) -> bool:
+        """Only show mutual followers active in this specific chat, never last-seen times."""
+        with self._chat_lock:
+            now = time.monotonic()
+            # Refresh in insertion order. No persistent activity log.
+            while self._chat_visits:
+                oldest = next(iter(self._chat_visits))
+                if self._chat_visits[oldest] > now - 15:
+                    break
+                del self._chat_visits[oldest]
+            pair = (viewer_id, peer_id)
+            self._chat_visits.pop(pair, None)
+            self._chat_visits[pair] = now
+            return (peer_id, viewer_id) in self._chat_visits
 
     def process_request(self, request, client_address):
         if not self.request_slots.acquire(blocking=False):

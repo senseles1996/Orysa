@@ -43,6 +43,49 @@ class ChatReactionsTest(unittest.TestCase):
         self.assertEqual(status, 303, body)
         return client
 
+    def test_live_presence_and_room_card_are_scoped_to_the_chat(self):
+        sender = self.register("worldanna")
+        reader = self.register("worldivan")
+        observer = self.register("worldoleh")
+
+        def poll(client, username, after=0):
+            status, _, raw = client.request("GET", f"/messages/{username}/poll?after={after}")
+            self.assertEqual(status, 200, raw)
+            return json.loads(raw)
+
+        self.assertFalse(poll(sender, "worldivan")["online"])
+        self.assertFalse(poll(reader, "worldanna")["online"])
+        for user, peer in [(reader, "worldanna"), (sender, "worldivan"),
+                           (sender, "worldoleh"), (observer, "worldanna")]:
+            self.assertEqual(user.post_json(f"/users/{peer}/follow", {})[0], 200)
+        self.assertFalse(poll(sender, "worldivan")["online"])
+        self.assertTrue(poll(reader, "worldanna")["online"])
+        self.assertFalse(poll(observer, "worldanna")["online"])
+        with self.server._chat_lock:
+            for pair in self.server._chat_visits:
+                self.server._chat_visits[pair] -= 20
+        self.assertFalse(poll(reader, "worldanna")["online"])
+
+        self.assertEqual(sender.post_json("/messages/worldivan/typing")[0], 200)
+        self.assertTrue(poll(reader, "worldanna")["typing"])
+        status, _, raw = sender.post_json("/messages/worldivan", {
+            "share_world": True, "body": "https://example.org", "sender_id": 999})
+        self.assertEqual(status, 201, raw)
+        card = json.loads(raw)["id"]
+        self.assertIsNone(poll(sender, "worldivan")["read_through"])
+        received = poll(reader, "worldanna")
+        self.assertFalse(received["typing"])
+        self.assertTrue(received["messages"][0]["world"])
+        self.assertEqual(received["messages"][0]["body"], "Мій світ")
+        self.assertEqual(poll(sender, "worldivan", card)["read_through"], card)
+        self.assertFalse(poll(observer, "worldanna")["messages"])
+        self.assertEqual(sender.post_json("/messages/worldivan", {"body": "Мій світ"})[0], 201)
+        self.assertFalse(poll(reader, "worldanna", card)["messages"][0]["world"])
+        _, _, html = reader.request("GET", "/messages/worldanna")
+        self.assertEqual(html.count('class="world-invite"'), 1)
+        self.assertIn('href="/profile/worldanna#world-room"', html)
+        self.assertNotIn("https://example.org", html)
+
     def test_typing_reaction_reply(self):
         a = self.register("chata")
         b = self.register("chatb")

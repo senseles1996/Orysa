@@ -12,7 +12,7 @@ from chat_flow import register, social_app
 from relay_peer import install_peer, assert_relay, block_remote_playback, check_playback
 
 
-def check_video(base, caller, receiver, relay):
+def check_video(base, caller, receiver, relay, mobile=None):
     """Use synthetic devices and real media. Only the handoff event is simulated."""
     receiver.goto(base + "/messages/alice_test")
     caller.goto(base + "/calls/bob_test")
@@ -49,6 +49,22 @@ def check_video(base, caller, receiver, relay):
           window.iceId = () => peerUnderTest.localDescription.sdp.match(/^a=ice-ufrag:(.+)$/m)[1];
           window.beforeRestart = iceId();
         }""")
+    if mobile is not None:
+        capped = """() => peerUnderTest.getSenders().find(s => s.track?.kind === 'video')
+                     .getParameters().encodings[0].maxBitrate === 300000"""
+        mobile.set()
+        try:
+            for page in (caller, receiver):
+                page.wait_for_function(capped, timeout=30000)
+                expect(page.locator(".call-quality")).to_contain_text("Пріоритет голосу")
+                check_media(page)
+                print("Impaired", page.locator(".call-quality summary").inner_text(), flush=True)
+        finally:
+            mobile.clear()
+        for page in (caller, receiver):
+            page.wait_for_function("() => !(" + capped + ")()", timeout=40000)
+            check_media(page)
+            print("Recovered", page.locator(".call-quality summary").inner_text(), flush=True)
     caller.evaluate("""() => {
       const pc = peerUnderTest;
       Object.defineProperty(pc, 'connectionState', {configurable:true, value:'disconnected'});
@@ -70,7 +86,7 @@ def check_video(base, caller, receiver, relay):
         assert page.evaluate("originalStream.getTracks().every(t => t.readyState === 'ended')")
 
 
-def check(port, expect_turn=False, *, relay=False):
+def check(port, expect_turn=False, *, relay=False, mobile=None):
     base = f"http://127.0.0.1:{port}"
     alice, bob = register(port, "alice_test"), register(port, "bob_test")
     for user, name in [(alice, "bob_test"), (bob, "alice_test")]:
@@ -98,6 +114,11 @@ def check(port, expect_turn=False, *, relay=False):
             return page
 
         caller, receiver = session(alice), session(bob)
+        if mobile is not None:
+            check_video(base, caller, receiver, relay, mobile)
+            assert not errors, errors
+            browser.close()
+            return
         block_remote_playback(receiver)
         # Lose an offer before delivery and an answer before the POST reaches
         # the server. Simulate an ambiguous acknowledgement by delivering the

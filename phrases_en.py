@@ -6,6 +6,12 @@
 """
 
 PHRASES_EN: dict[str, str] = {
+    "Дорослий і неповнолітній спілкуються лише за взаємної підписки.": "Adults and minors can only chat when they follow each other.",
+    "Цих учасників не можна зібрати в один чат.": "These members cannot join the same chat.",
+    "Оновіть сторінку.": "Refresh the page.",
+    "Спільноти неповнолітніх можуть бути лише приватними.": "Communities for minors must be private.",
+    "Офлайн-зустрічі доступні лише повнолітнім учасникам.": "In-person meetups are only available to adults.",
+    "Оновіть сторінку й перевірте склад та ціну образу.": "Refresh the page and check the items and price of this look.",
     "Зображення недоступне": "Image unavailable",
     "Увійдіть, щоб переглянути медіа спільноти": "Sign in to see community photos and videos",
     "Перевірте параметри моделі.": "Check your model settings.",
@@ -21,6 +27,7 @@ PHRASES_EN: dict[str, str] = {
     "Підписка недоступна за віком.": "Following is unavailable due to age.",
     "Акаунт тимчасово обмежено модерацією.": "Your account is temporarily restricted by moderation.",
     "Чат недоступний.": "Chat unavailable.",
+    "Картку світу можна надіслати лише людині.": "You can only send a world card to a person.",
     "Сигнал недоступний.": "Signal unavailable.",
     "Не знайдено.": "Not found.",
     "Непідтримуваний URL.": "Unsupported URL.",

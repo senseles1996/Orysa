@@ -805,11 +805,13 @@ class SpeedQaTest(unittest.TestCase):
         self.assertEqual(mod.strip_bidi("‮gnp.exe"), "gnp.exe")
 
 class Design74Test(unittest.TestCase):
-    def test_feed_look_poster_and_hires_and_stage_variants(self):
+    def test_feed_author_preview_and_hires_and_stage_variants(self):
         app = (ROOT / "app.py").read_text(encoding="utf-8")
         js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
-        self.assertIn("def _post_look", app)
-        self.assertIn("post-look-canvas", app)
+        # Feed cards now render the author's miniature. Full 3D is opt-in.
+        self.assertIn("{self._mini_avatar(post)}", app)
+        self.assertIn('collect("canvas[data-avatar-mini]", "face")', js)
+        self.assertIn("data-initials=", app)
         self.assertIn("stage-v{sum(", app)
         self.assertIn("out.width = 720; out.height = 840", js)
         self.assertIn("orysa-poster-v3:", js)
@@ -849,7 +851,9 @@ class BuyLookTest(unittest.TestCase):
         self.assertIn("def _buy_look", app)
         self.assertIn(r're.fullmatch(r"/looks/\d+/buy", path)', app)
         self.assertIn("subtotal - subtotal // 10", app)
-        self.assertIn("Купити цей образ", app)
+        self.assertIn('data-testid="look-buy"', app)
+        self.assertIn('name="look_quote"', app)
+        self.assertIn("{button} · {labels} · {total} OC", app)
 
 class PinMessageTest(unittest.TestCase):
     def test_pin_message_participants_only(self):

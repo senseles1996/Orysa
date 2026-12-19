@@ -56,6 +56,201 @@
   }
 })();
 
+// Conversation controls are specific to personal chats. The history and
+// poll renderer both supply the same trusted, sender-bound room links.
+(() => {
+  const box = document.querySelector(".direct-chat .conversation[data-poll-user]");
+  if (!box) return;
+  const uk = document.documentElement.lang === "uk";
+  const text = (ua, en) => uk ? ua : en;
+  const header = document.querySelector(".conversation-head");
+  const composer = document.querySelector(".message-form");
+  function coverEdges() {
+    header.classList.toggle("scroll-cover", scrollY > 0);
+    composer.classList.toggle("scroll-cover", box.getBoundingClientRect().bottom >
+      composer.getBoundingClientRect().top + 1);
+  }
+  window.addEventListener("scroll", coverEdges, {passive: true});
+  window.addEventListener("resize", coverEdges);
+  if (window.ResizeObserver) new ResizeObserver(coverEdges).observe(box);
+  coverEdges();
+  const presence = document.querySelector(".chat-presence");
+  const handle = presence.textContent;
+  const tools = document.querySelector(".chat-tools");
+  const path = composer.getAttribute("action");
+  const profile = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  let expiry;
+  function setOnline(online) {
+    clearTimeout(expiry);
+    const label = online ? text("онлайн", "online") : handle;
+    if (presence.textContent !== label) presence.textContent = label;
+    presence.classList.toggle("online", online);
+    if (online) expiry = setTimeout(() => setOnline(false), 15000);
+  }
+  function clearPresence() {
+    setOnline(false);
+    box.querySelector(".typing")?.remove();
+  }
+  window.addEventListener("offline", clearPresence);
+  window.addEventListener("pagehide", clearPresence);
+  document.querySelector(".conversation-head .typing")?.remove();
+
+  function roomCard(link) {
+    link.className = "world-invite ready";
+    const photo = document.createElement("img");
+    photo.src = "/static/chat-world.webp";
+    photo.alt = "";
+    photo.loading = "lazy";
+    const brand = document.createElement("span");
+    brand.textContent = "Orysa";
+    const title = document.createElement("strong");
+    title.textContent = text("Мій світ", "My world");
+    const enter = document.createElement("span");
+    enter.className = "world-enter";
+    enter.textContent = text("Зайти", "Visit");
+    link.replaceChildren(photo, brand, title, enter);
+  }
+
+  if (profile && tools) {
+    const preview = document.createElement("a");
+    preview.href = profile + "#world-room";
+    roomCard(preview);
+    const share = document.createElement("button");
+    share.type = "button";
+    share.className = "btn btn-primary share-world";
+    const notice = document.createElement("span");
+    notice.setAttribute("role", "status");
+    let uncertain = false;
+    function syncShare() {
+      share.disabled = !navigator.onLine || share.hasAttribute("aria-busy");
+      share.textContent = share.hasAttribute("aria-busy") ? text("Надсилання…", "Sending…") :
+        text("Надіслати мій світ", "Send my world");
+    }
+    share.addEventListener("click", async () => {
+      if (share.disabled) return;
+      if (uncertain && !await confirmSheet(T.chatResend, T.itemRetry)) return;
+      const controller = new AbortController();
+      const deadline = setTimeout(() => controller.abort(), 15000);
+      share.setAttribute("aria-busy", "true");
+      syncShare();
+      notice.textContent = "";
+      try {
+        const result = await postJson(path, {share_world: true}, controller.signal);
+        if (!result.ok || !Number.isSafeInteger(result.id)) throw new Error();
+        uncertain = false;
+        tools.close();
+        box.dispatchEvent(new CustomEvent("chatattachment", {detail: result.id}));
+      } catch (error) {
+        if (!error?.rejected) uncertain = true;
+        notice.textContent = uncertain ? T.chatUnconfirmed : error.message;
+      } finally {
+        clearTimeout(deadline);
+        share.removeAttribute("aria-busy");
+        syncShare();
+      }
+    });
+    window.addEventListener("online", syncShare);
+    window.addEventListener("offline", syncShare);
+    syncShare();
+    tools.querySelector(".sheet-head").after(preview, share, notice);
+  }
+
+  // Keep preload=none. A voice file is requested only after pressing Play.
+  // The bars are a progress track. The playhead follows the audio clock.
+  let playing;
+  function voiceNote(audio) {
+    const host = audio.parentElement;
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "note-play";
+    const track = document.createElement("span");
+    track.className = "note-track";
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = 0;
+    slider.max = 1000;
+    slider.value = 0;
+    slider.setAttribute("aria-label", text("Позиція запису", "Voice message position"));
+    track.append(slider);
+    const timer = document.createElement("span");
+    timer.className = "note-time";
+    const duration = () => Number.isFinite(audio.duration) ? audio.duration : Number(audio.dataset.seconds) || 0;
+    function clock(seconds) {
+      return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
+    }
+    function sync() {
+      const total = duration(), elapsed = audio.currentTime;
+      const fraction = total ? Math.min(1, elapsed / total) : 0;
+      const pause = !audio.paused;
+      play.classList.toggle("playing", pause);
+      play.setAttribute("aria-label", pause ? text("Призупинити", "Pause") : text("Відтворити голосове", "Play voice message"));
+      timer.textContent = elapsed && !audio.ended ? clock(elapsed) : total ? clock(total) : "–:––";
+      slider.disabled = !audio.readyState || !total;
+      slider.value = Math.round(fraction * 1000);
+      slider.setAttribute("aria-valuetext", clock(elapsed) + " / " + clock(total));
+      track.style.setProperty("--heard", fraction * 100 + "%");
+    }
+    slider.addEventListener("input", () => {
+      audio.currentTime = duration() * slider.valueAsNumber / 1000;
+      sync();
+    });
+    play.addEventListener("click", async () => {
+      if (!audio.paused) return audio.pause();
+      if (playing && playing !== audio) playing.pause();
+      playing = audio;
+      try {
+        if (audio.error) audio.load();
+        await audio.play();
+      } catch (error) {
+        if (error.name === "AbortError") return;
+        // Leave the browser's native recovery controls available.
+        host.classList.remove("voice-note");
+        audio.controls = true;
+        audio.hidden = false;
+        host.replaceChildren(audio);
+      }
+    });
+    audio.controls = false;
+    audio.hidden = true;
+    audio.classList.add("note-media");
+    host.className = "voice-note";
+    const speed = host.querySelector(".voice-speed");
+    host.replaceChildren(audio, play, track, timer);
+    if (speed) host.append(speed);
+    for (const type of ["timeupdate", "durationchange", "loadedmetadata", "pause", "play", "ended"]) {
+      audio.addEventListener(type, sync);
+    }
+    sync();
+  }
+  window.addEventListener("pagehide", () => playing?.pause());
+
+  function enhance(readThrough) {
+    box.querySelectorAll(".world-invite:not(.ready)").forEach(roomCard);
+    box.querySelectorAll("audio[controls]:not(.note-media)").forEach(voiceNote);
+    for (const row of box.querySelectorAll(".bubble-row.mine:not(.read)")) {
+      const stamp = row.querySelector(".bubble-time");
+      let check = stamp.querySelector(".receipt");
+      const read = stamp.textContent.includes("✓✓") || (readThrough && Number(row.id.slice(4)) <= readThrough);
+      if (!check) {
+        if (stamp.lastChild?.nodeType === Node.TEXT_NODE && stamp.lastChild.textContent.includes("✓")) {
+          stamp.lastChild.remove();
+        }
+        check = document.createElement("span");
+        check.className = "receipt";
+        check.setAttribute("role", "img");
+        stamp.append(check);
+      }
+      if (read) row.classList.add("read");
+      check.setAttribute("aria-label", read ? text("Прочитано", "Read") : text("Надіслано", "Sent"));
+    }
+  }
+  enhance();
+  box.addEventListener("chatupdate", ({detail}) => {
+    setOnline(detail.online === true);
+    enhance(detail.read_through);
+  });
+})();
+
 // Combine the existing missed-call filter with local search. No query in URLs.
 (() => {
   const history = document.querySelector("main.calls-log .personal-history");

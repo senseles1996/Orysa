@@ -163,6 +163,7 @@ def check(port):
         incoming("<b>Останнє</b>")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         jump = page.locator(".chat-jump")
+        expect(jump).to_contain_text("Нові повідомлення")
         expect(jump).to_be_in_viewport()
         assert page.evaluate("scrollY === 0 && document.documentElement.scrollWidth <= innerWidth")
         jump.click()

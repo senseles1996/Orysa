@@ -2582,17 +2582,11 @@ main .conversation .bubble :is(audio,img,video,form,input,select) { max-width: 1
 main .conversation .bubble-actions { max-width: 100%; }
 main .message-form, main .voice-form, main .chat-search { max-width: 100%; min-width: 0; flex-wrap: wrap; }
 main .message-form input[type="text"], main .chat-search input[type="search"] { min-width: 0; flex: 1 1 120px; }
-main .message-form:has(#reply-box) { border: 0; padding: 6px; box-shadow: 0 6px 18px #09031a20; }
 @media (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
   main .conversation .bubble { background: color-mix(in srgb, var(--surface-2) 68%, transparent); }
   main .conversation .bubble.bubble-mine {
     background: linear-gradient(140deg, #7139d9eb, #5022afda); color: white;
   }
-  main .message-form:has(#reply-box) {
-    background: color-mix(in srgb, var(--surface-solid) 76%, transparent);
-    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-  }
-  main .message-form #reply-box { border: 0; background: transparent; }
 }
 
 ::view-transition-group(chat-partner) { animation-duration: .3s; }
@@ -2629,12 +2623,7 @@ main .message-form:has(#reply-box) { border: 0; padding: 6px; box-shadow: 0 6px 
   font-size: .82rem;
 }
 .bubble .chat-answer { margin-inline-start: 12px; }
-.message-form:has(#reply-box) {
-  border: 1px solid var(--border);
-  border-radius: 24px;
-  gap: 6px;
-  background: var(--surface-solid);
-}
+.message-form:has(#reply-box) { border-radius: 24px; }
 .message-form #reply-box { min-width: 0; font-size: 1rem; min-height: 44px; }
 /* Keep the last message readable while checking a missing acknowledgement. */
 .message-form .chat-status:not(:empty) {
@@ -7094,7 +7083,6 @@ main #photo3d-root:has(.photo-privacy) {
 .direct-chat .chat-call { background:var(--surface-2); color:var(--link); }
 :is(.direct-chat,.group-chat) .chat-more { font-size:17px; letter-spacing:1px; }
 .direct-chat .chat-audio .icon { width:22px; height:22px; }
-.direct-chat .message-form #reply-box { min-width:0; flex:1 1 0; padding-inline:0; }
 :is(.direct-chat .message-form, .group-composer) button[type=submit] { width:44px; height:44px; padding:0; border-radius:50%; flex:none; }
 :is(.direct-chat .message-form, .group-composer) button[type=submit][aria-busy=true] {
   display: grid; place-items: center;
@@ -7129,23 +7117,12 @@ main #photo3d-root:has(.photo-privacy) {
   .direct-chat main > .message-form:has(#reply-box), .group-chat main > .group-composer {
     transition:none;
     bottom:max(8px, env(safe-area-inset-bottom), var(--chat-inset));
-    margin-block:0; padding:6px; border-radius:28px; background:var(--surface-solid);
+    margin-block:0; border-radius:28px;
   }
   .direct-chat main > .message-form #reply-box { font-size:1rem; }
   :is(.direct-chat,.group-chat) main > .conversation { flex:1 0 auto; min-height:0; gap:6px; }
-  /* Reserve a touch target beside text without adding a separate menu row. */
-  .direct-chat .conversation .bubble:has(> p:first-child + .bubble-time):has(> .chat-options:not([open])) {
-    position:relative; max-width:min(92%, 38rem); min-height:44px; padding:9px 46px 9px 13px;
-  }
-  .direct-chat .bubble:has(> .chat-options:not([open])) > p:first-child:not(:has(audio)) { display:inline; }
-  .direct-chat .bubble:has(> p:first-child + .bubble-time) > .chat-options:not([open]) {
-    position:absolute; inset-inline-end:0; bottom:0;
-  }
-  .direct-chat .bubble > .bubble-time { display:inline-block; white-space:nowrap; }
   .direct-chat .bubble .chat-options summary { color:inherit; font-size:.75rem; }
   .direct-chat .bubble:not(.bubble-mine) .bubble-actions button { color:var(--text); }
-  .direct-chat .bubble:has(> .chat-answer) { padding-block:4px; }
-  .direct-chat .bubble:has(> .chat-answer) > p:first-child:not(:has(audio)) { display:inline; }
   .direct-chat .chat-options summary:focus-visible { outline-offset:-4px; }
   :is(.direct-chat,.group-chat) .conversation-head.conversation-head { top:0; padding-top:calc(8px + env(safe-area-inset-top)); }
   .direct-chat .conversation .bubble-row { scroll-margin-top:calc(70px + env(safe-area-inset-top)); }
@@ -7642,7 +7619,7 @@ main .group-composer {
   display: flex; align-items: center; gap: 6px; border: 0; padding: 6px;
   background: var(--surface-solid); border-radius: 28px; box-shadow: 0 6px 18px #09031a20;
 }
-main .group-composer input[name=body] {
+main .group-composer textarea[name=body] {
   flex: 1 1 0; min-width: 0; min-height: 44px; font-size: 1rem; border: 0; background: transparent;
 }
 body.group-chat main.container .card:is(.conversation,.conversation-head) {

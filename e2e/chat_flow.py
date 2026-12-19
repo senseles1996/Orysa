@@ -28,7 +28,7 @@ def test_chat(port):
     for i in range(24):
         assert b.post_json("/messages/lilia_demo", {"body": f"Кадр {i+1}"})[0] == 201
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl",
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"), args=["--disable-webgl",
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         page = browser.new_page(viewport={"width": 390, "height": 780}, locale="uk-UA",
                                 has_touch=True, reduced_motion="reduce", service_workers="block")
@@ -87,9 +87,10 @@ def test_chat(port):
           document.activeElement.blur();
           window.scrollTo(0,0);
         }""")
+        expect(jump).to_contain_text("До останніх")
         assert b.post_json("/messages/lilia_demo", {"body": "Сукня чи худі?"})[0] == 201
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        expect(jump).to_be_visible()
+        expect(jump).to_contain_text("· 1")
         assert page.evaluate("scrollY") < 5
         jump.click()
         expect(jump).to_be_hidden()
@@ -279,7 +280,25 @@ def test_chat(port):
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/voice"), timeout=6000) as sent:
             submit.click()
         assert sent.value.status == 201, sent.value.status
-        expect(page.locator(".mine audio")).to_be_visible()
+        # The custom player owns the controls, with a real lazy audio element.
+        media = page.locator(".mine audio")
+        expect(media).to_have_attribute("preload", "none")
+        play = page.locator(".mine .note-play")
+        expect(play).to_have_accessible_name("Відтворити голосове")
+        assert media.evaluate("a => a.readyState === 0")
+        page.locator(".mine .voice-speed").click()
+        assert media.evaluate("a => a.playbackRate === 1.25")
+        play.click()
+        assert media.evaluate("""a => a.currentTime > 0 || new Promise(resolve => {
+            const timer = setTimeout(() => resolve(false), 4000);
+            a.addEventListener("timeupdate", () => {
+              if (a.currentTime > 0) { clearTimeout(timer); resolve(true); }
+            });
+        })""")
+        expect(play).to_have_accessible_name("Призупинити")
+        play.click()
+        assert media.evaluate("a => a.paused")
+        expect(page.locator(".mine .note-track input")).to_be_enabled()
         assert not errors, errors
         browser.close()
 

@@ -6943,7 +6943,56 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     const loss = received + lost ? 100 * lost / (received + lost) : null;
     return {relay, relayProtocol, direct, rtt, loss, sentAudio, receivedAudio, counters};
   }
-  async function update(panel, pc, labels) {
+  // Let WebRTC handle short fluctuations. Reduce outgoing video only after
+  // sustained congestion, using feedback from the receiver, not local loss.
+  const videoLimits = new WeakMap();
+  async function adaptVideo(pc, report, rtt) {
+    const sender = pc.getSenders?.().find(s => s.track?.kind === "video" && s.track.readyState === "live");
+    if (!sender?.getParameters || !sender.setParameters) return false;
+    let state = videoLimits.get(sender);
+    if (!state) {
+      state = {bad:0, good:0, limited:false, pending:false};
+      videoLimits.set(sender, state);
+    }
+    if (state.pending || pc.signalingState !== "stable") return state.limited;
+    let loss = null;
+    report.forEach(s => {
+      if (s.type === "remote-inbound-rtp" && Number.isFinite(s.fractionLost) &&
+          s.fractionLost >= 0 && s.fractionLost <= 1) loss = Math.max(loss ?? 0, s.fractionLost);
+    });
+    const poor = rtt >= 350 || loss >= .06;
+    const healthy = rtt !== null && rtt < 200 && (loss === null || loss < .02);
+    state.bad = poor ? state.bad + 1 : 0;
+    state.good = healthy ? state.good + 1 : 0;
+    if (state.limited ? state.good < 3 : state.bad < 2) return state.limited;
+    state.pending = true;
+    try {
+      const params = sender.getParameters();
+      if (params.encodings?.length !== 1) return state.limited;
+      const encoding = params.encodings[0];
+      if (!state.limited) {
+        if (encoding.maxBitrate <= 300000) return false;
+        state.original = encoding.maxBitrate;
+        encoding.maxBitrate = 300000;
+      } else {
+        if (encoding.maxBitrate !== 300000) {
+          videoLimits.delete(sender);
+          return false;
+        }
+        if (state.original == null) delete encoding.maxBitrate;
+        else encoding.maxBitrate = state.original;
+      }
+      await sender.setParameters(params);
+      state.limited = !state.limited;
+    } catch {
+      // Some browsers or codec configurations don't support bitrate limits.
+    } finally {
+      state.pending = false;
+      state.bad = state.good = 0;
+    }
+    return state.limited;
+  }
+  async function update(panel, pc, labels, optimizeVideo = false) {
     if (!panel || !pc) return;
     if (pc.connectionState !== "connected" || !pc.getStats) return reset(panel);
     const previous = samples.get(panel)?.counters;
@@ -6955,6 +7004,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (pc.connectionState !== "connected") return reset(panel);
       const stats = measure(report, previous);
       sample.counters = stats.counters;
+      const limited = optimizeVideo && await adaptVideo(pc, report, stats.rtt);
+      if (samples.get(panel) !== sample || pc.connectionState !== "connected") return;
       const uk = document.documentElement.lang === "uk";
       const {relay, direct, rtt, loss, sentAudio, receivedAudio} = stats;
       const route = relay ? "TURN" : direct ? (uk ? "Напряму" : "Direct") : (uk ? "З’єднання" : "Connection");
@@ -6967,6 +7018,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (!panel.firstChild) {
         panel.append(document.createElement("summary"), document.createElement("p"));
       }
+      if (limited) parts.push(uk ? "Пріоритет голосу" : "Voice priority");
       panel.firstChild.textContent = parts.join(" · ");
       const audio = uk ? "Аудіопакети за інтервал" : "Audio packets since last check";
       const incoming = uk ? "Отримано" : "Received";
@@ -7661,24 +7713,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   const profile = document.querySelector("#world-room .profile-actions");
   if (profile?.querySelector('a[href^="/messages/"]')) profile.querySelector('a[href^="/calls/"]')?.remove();
   const head = document.querySelector(".conversation-head");
-  function setupChatLayout(field, back) {
-    // Mobile keyboards can shrink only the visual viewport. Ignore pinch zoom
-    // and keyboards belonging to a search sheet or another control.
-    const viewport = window.visualViewport;
-    if (viewport) {
-      const main = field.closest("main");
-      function positionComposer() {
-        const editing = field.form.contains(document.activeElement) && viewport.scale === 1;
-        const inset = editing ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
-        main.style.setProperty("--chat-inset", Math.ceil(inset) + "px");
-      }
-      viewport.addEventListener("resize", positionComposer);
-      viewport.addEventListener("scroll", positionComposer);
-      field.form.addEventListener("focusin", positionComposer);
-      field.form.addEventListener("focusout", event => {
-        if (!field.form.contains(event.relatedTarget)) positionComposer();
-      });
-    }
+  function setupChatLayout(back) {
     back.setAttribute("aria-label", back.textContent.trim());
     back.className = "chat-icon chat-back";
     back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>';
@@ -7686,13 +7721,13 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     head.prepend(back);
     wrapper.remove();
   }
-  const groupInput = document.querySelector('.message-form[action^="/chats/"] [name=body]');
+  const groupInput = document.querySelector('.message-form[action^="/chats/"] textarea[name=body]');
   if (head && groupInput && window.HTMLDialogElement?.prototype.showModal) {
     const back = head.previousElementSibling?.querySelector('a[href="/messages"]');
     const members = head.querySelector(".muted");
     if (!back || !members) return;
     document.body.classList.add("group-chat");
-    setupChatLayout(groupInput, back);
+    setupChatLayout(back);
     const options = panel(uk ? "Учасники групи" : "Group members", "chat-more");
     options.trigger.textContent = "•••";
     head.append(options.trigger);
@@ -7705,45 +7740,42 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   }
   const box = document.querySelector(".conversation[data-poll-user]");
   if (!head || !box || !document.querySelector(".voice-form")) return;
-  const call = document.createElement("a");
-  call.href = "/calls/" + encodeURIComponent(box.dataset.pollUser);
-  call.className = "chat-icon chat-call";
-  call.title = uk ? "Дзвінок" : "Call";
-  call.setAttribute("aria-label", call.title);
-  call.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 3h4l2 5-3 2c1 3 4 6 7 7l2-3 5 2v4q0 2-3 1C10 20 4 14 3 6q-1-3 1-3Z"/></svg>';
-  head.append(call);
-  const callPath = call.getAttribute("href");
-  const callLabel = call.title;
-  function syncCallLink(event) {
-    // A successful read can arrive before the phone reports being online.
-    if (navigator.onLine || event?.type === "orysa:reachable") {
-      if (call.hasAttribute("href")) return;
-      call.setAttribute("href", callPath);
-      call.removeAttribute("aria-disabled");
-      call.removeAttribute("role");
-      call.title = callLabel;
-    } else {
-      call.removeAttribute("href");
-      call.setAttribute("role", "link");
-      call.setAttribute("aria-disabled", "true");
-      call.title = uk ? "Дзвінок недоступний без мережі" : "Calls unavailable offline";
+  const callPath = "/calls/" + encodeURIComponent(box.dataset.pollUser);
+  function callLink(kind, label, path) {
+    const link = document.createElement("a");
+    link.className = "chat-icon " + kind;
+    function sync(event) {
+      const online = navigator.onLine || event?.type === "orysa:reachable";
+      if (online) {
+        link.setAttribute("href", path);
+        link.removeAttribute("aria-disabled");
+        link.removeAttribute("role");
+      } else {
+        link.removeAttribute("href");
+        link.setAttribute("role", "link");
+        link.setAttribute("aria-disabled", "true");
+      }
+      link.title = online ? label : (uk ? "Дзвінок недоступний без мережі" : "Calls unavailable offline");
+      link.setAttribute("aria-label", link.title);
     }
-    call.setAttribute("aria-label", call.title);
+    for (const type of ["offline", "online", "pageshow", "orysa:reachable"]) {
+      window.addEventListener(type, sync);
+    }
+    sync();
+    head.append(link);
   }
-  for (const type of ["offline", "online", "pageshow", "orysa:reachable"]) {
-    window.addEventListener(type, syncCallLink);
-  }
-  syncCallLink();
+  callLink("chat-call", uk ? "Дзвінок" : "Call", callPath);
+  callLink("chat-video", uk ? "Відеодзвінок" : "Video call", callPath + "?mode=video");
   const back = document.querySelector('.back-link a[href="/messages"]');
   const search = document.querySelector(".chat-search");
   const voice = document.querySelector(".voice-form");
   const block = head.querySelector('a[href$="#block"]');
   if (!window.HTMLDialogElement || !reply || !back || !voice || !search) return;
   document.body.classList.add("direct-chat");
-  setupChatLayout(reply, back);
+  setupChatLayout(back);
   const more = panel(uk ? "Дії в чаті" : "Chat options", "chat-more");
-  more.trigger.textContent = "•••";
-  head.append(more.trigger);
+  reply.before(more.trigger);
+  more.dialog.classList.add("chat-tools");
   if (!new URLSearchParams(location.search).get("q")) more.dialog.append(search);
   if (block) more.dialog.append(block);
   const audio = panel(T.voiceNote, "chat-audio");
@@ -7751,8 +7783,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   const file = voice.querySelector('input[type="file"]');
   const submit = voice.querySelector('[type="submit"]');
   const pick = file.closest("label");
-  audio.trigger.append(record.querySelector("svg").cloneNode(true));
-  reply.before(audio.trigger);
+  reply.after(audio.trigger);
   audio.dialog.append(voice);
   record.hidden = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
   pick.tabIndex = 0;
@@ -7816,7 +7847,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
         file.value = "";
         audio.dialog.close();
       }
-      box.dispatchEvent(new CustomEvent("voicesent", {detail: result.id}));
+      box.dispatchEvent(new CustomEvent("chatattachment", {detail: result.id}));
     } catch {
       if (selected === file.files[0]) uncertain = true;
     } finally {
@@ -7846,12 +7877,150 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     voice.reset();
     showAudio();
   });
-  setupChatSendButton(reply.form.querySelector("button[type=submit]"));
 })();
 
 function setupChatSendButton(send) {
   send.setAttribute("aria-label", send.textContent.trim());
-  send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>';
+  send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 9.8 14.2M21 3l-7 18-4.2-6.8L3 10Z"/></svg>';
+}
+
+// Keep the draft, focus and selection in the native textarea. All send paths
+// still go through the existing delivery and retry checks on the form.
+function setupChatEditor(input, send, nearLatest, showLatest) {
+  const form = input.form;
+  const uk = document.documentElement.lang === "uk";
+  const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!mobile) {
+    input.setAttribute("aria-description", uk ? "Enter надсилає, Shift + Enter додає рядок." :
+      "Enter to send, Shift + Enter for a new line.");
+  }
+  input.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.shiftKey || event.altKey || (mobile && !event.ctrlKey && !event.metaKey)) return;
+    event.preventDefault();
+    if (!event.repeat && !send.disabled && input.value.trim()) form.requestSubmit(send);
+  });
+
+  const counter = document.createElement("span");
+  counter.className = "chat-remaining";
+  counter.id = "chat-remaining";
+  input.setAttribute("aria-describedby", counter.id);
+  form.append(counter);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "chat-icon emoji-toggle";
+  toggle.title = uk ? "Додати емодзі" : "Insert emoji";
+  toggle.setAttribute("aria-label", toggle.title);
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-controls", "chat-emoji");
+  toggle.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8 14a4.8 4.8 0 0 0 8 0M9 9h.01M15 9h.01"/></svg>';
+  const picker = document.createElement("div");
+  picker.id = "chat-emoji";
+  picker.className = "chat-emoji";
+  picker.hidden = true;
+  picker.setAttribute("role", "group");
+  picker.setAttribute("aria-label", toggle.title);
+  if (form.querySelector(".chat-audio")) {
+    const field = document.createElement("div");
+    field.className = "chat-write";
+    input.before(field, picker);
+    field.append(input, toggle);
+  } else input.before(toggle, picker);
+  // Pointer users can tap the controls without dismissing the keyboard.
+  for (const target of [send, toggle, picker]) {
+    target.addEventListener("mousedown", event => {
+      if (document.activeElement === input) event.preventDefault();
+    });
+  }
+  function close() {
+    picker.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+  }
+  toggle.addEventListener("click", () => {
+    if (!picker.hidden) return close();
+    if (!picker.childElementCount) {
+      for (const symbol of "😊 😂 🥹 😍 🥰 😘 😎 🤔 🙌 👋 👍 🫶 💜 ❤️ 🔥 ✨ 🎉 🌻".split(" ")) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = symbol;
+        button.addEventListener("click", () => {
+          const start = input.selectionStart, end = input.selectionEnd;
+          close();
+          input.focus({preventScroll: true});
+          if (input.value.length - (end - start) + symbol.length > input.maxLength) return;
+          input.setRangeText(symbol, start, end, "end");
+          input.dispatchEvent(new Event("input", {bubbles: true}));
+        });
+        picker.append(button);
+      }
+    }
+    const free = input.maxLength - input.value.length + input.selectionEnd - input.selectionStart;
+    for (const button of picker.children) button.disabled = button.textContent.length > free;
+    const top = form.getBoundingClientRect().top - (window.visualViewport?.offsetTop || 0);
+    picker.style.maxHeight = Math.max(52, top - 80) + "px";
+    picker.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+  });
+  for (const type of ["pointerdown", "focusin"]) {
+    document.addEventListener(type, event => {
+      if (!picker.hidden && !picker.contains(event.target) && !toggle.contains(event.target)) close();
+    });
+  }
+  form.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || picker.hidden) return;
+    event.preventDefault();
+    close();
+    input.focus({preventScroll: true});
+  });
+
+  // Only follow the keyboard while editing at the end of the thread. A
+  // search sheet or a pinch gesture must not reposition the conversation.
+  const viewport = window.visualViewport;
+  if (viewport) {
+    const main = form.closest("main");
+    let previousInset = 0;
+    function positionComposer() {
+      const editing = form.contains(document.activeElement) && viewport.scale === 1;
+      const inset = editing ? Math.ceil(Math.max(0, innerHeight - viewport.height - viewport.offsetTop)) : 0;
+      if (inset === previousInset) return;
+      const follow = inset > previousInset && nearLatest();
+      previousInset = inset;
+      main.style.setProperty("--chat-inset", inset + "px");
+      if (follow) {
+        if (input.selectionEnd === input.value.length) input.scrollTop = input.scrollHeight;
+        showLatest(true);
+      }
+    }
+    viewport.addEventListener("resize", positionComposer);
+    viewport.addEventListener("scroll", positionComposer);
+    form.addEventListener("focusin", positionComposer);
+    form.addEventListener("focusout", event => {
+      if (!form.contains(event.relatedTarget)) positionComposer();
+    });
+  }
+
+  function fit() {
+    const height = form.offsetHeight;
+    const follow = nearLatest();
+    const scroll = input.scrollTop;
+    const remaining = input.maxLength - input.value.length;
+    counter.hidden = remaining > 80;
+    counter.textContent = counter.hidden ? "" : (uk ? "Залишилось " : "Remaining ") + remaining;
+    form.classList.toggle("has-text", !!input.value.trim());
+    // Use the whole width on small screens for paragraphs and longer drafts.
+    form.classList.toggle("chat-long", input.value.length > 48 || /\n[^\n]*\n/.test(input.value));
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
+    input.scrollTop = input.selectionEnd === input.value.length ? input.scrollHeight : scroll;
+    if (form.offsetHeight !== height && follow && document.activeElement === input) showLatest(true);
+  }
+  input.addEventListener("input", () => { close(); fit(); });
+  form.addEventListener("submit", close);
+  window.addEventListener("resize", fit);
+  document.fonts?.ready.then(fit);
+  fit();
+  return fit;
 }
 
 /* Shared delivery and draft protection. Only direct chats have a polling API. */
@@ -7860,7 +8029,7 @@ function setupChatSendButton(send) {
   const form = group || document.querySelector('.message-form[action^="/messages/"]');
   const box = document.querySelector(group ? ".conversation" : ".conversation[data-poll-user]");
   if (!form || !box || !window.fetch) return;
-  const input = form.querySelector('[name="body"]');
+  const input = form.querySelector('textarea[name="body"]');
   const send = form.querySelector('button[type="submit"]');
   if (!input || !send) return;
   for (const actions of box.querySelectorAll(".bubble-actions")) {
@@ -7978,7 +8147,7 @@ function setupChatSendButton(send) {
     jump.hidden = true;
   }
   function showLatest(instant = false) {
-    const row = box.querySelector(".bubble-row:last-of-type");
+    const row = box.querySelector(".typing:last-child") || box.querySelector(".bubble-row:last-of-type");
     if (!row) return;
     // The sticky composer can grow with a quote or delivery notice.
     const inset = parseFloat(getComputedStyle(form).bottom) || 0;
@@ -7989,8 +8158,15 @@ function setupChatSendButton(send) {
   }
   jump.addEventListener("click", () => showLatest());
   window.addEventListener("scroll", () => {
-    if (unseen && nearLatest()) clearJump();
+    if (!live && !group) return;
+    if (nearLatest()) clearJump();
+    else if (!unseen && jump.hidden && box.getBoundingClientRect().bottom > innerHeight + 180) {
+      jump.textContent = document.documentElement.lang === "uk" ? "↓ До останніх" : "↓ Latest";
+      jump.hidden = false;
+    }
   }, {passive: true});
+  setupChatSendButton(send);
+  const fitComposer = setupChatEditor(input, send, nearLatest, showLatest);
   const refreshGroup = group && setupGroupHistory();
   if (group) return;
   const preview = document.createElement("div");
@@ -8003,6 +8179,35 @@ function setupChatSendButton(send) {
   cancel.setAttribute("aria-label", T.cancel + " · " + T.chatReply);
   preview.append(quote, cancel);
   form.prepend(preview);
+  // Rebuild UTC day breaks in the reader's timezone. Use the same clock
+  // for history and live messages, keeping the server's read receipts.
+  const locale = document.documentElement.lang || undefined;
+  const clock = new Intl.DateTimeFormat(locale, {hour: "2-digit", minute: "2-digit"});
+  const calendar = new Intl.DateTimeFormat(locale, {day: "numeric", month: "long", year: "numeric"});
+  let lastDay = "", lastMine;
+  function localizeRow(row, time) {
+    const date = new Date(time.dateTime);
+    if (!Number.isFinite(date.getTime())) return;
+    time.textContent = clock.format(date);
+    const day = date.toDateString();
+    const mine = row.classList.contains("mine");
+    const unread = row.previousElementSibling?.id === "unread-divider";
+    row.classList.toggle("grouped", !unread && day === lastDay && mine === lastMine);
+    lastMine = mine;
+    if (day === lastDay) return;
+    lastDay = day;
+    const divider = document.createElement("p");
+    divider.className = "chat-day";
+    const label = document.createElement("span");
+    label.textContent = day === new Date().toDateString()
+      ? (locale === "uk" ? "Сьогодні" : "Today") : calendar.format(date);
+    divider.append(label);
+    (unread ? row.previousElementSibling : row).before(divider);
+  }
+  for (const divider of box.querySelectorAll(".chat-day")) divider.remove();
+  for (const time of box.querySelectorAll(".bubble-time time[datetime]")) {
+    localizeRow(time.closest(".bubble-row"), time);
+  }
   const sentQuotes = new Map();
   function excerpt(row) {
     const content = row?.querySelector(".bubble > p");
@@ -8138,16 +8343,25 @@ function setupChatSendButton(send) {
   let last = Number(box.dataset.lastId) || 0;
   let pendingId = 0, delay = 4000, timer, polling = null, again = false;
   let fastRetryUsed = false;
+  // Speed up short exchanges without running a permanent fast poll.
+  let activeUntil = 0;
+  function activeChat() { activeUntil = performance.now() + 12000; }
+  input.addEventListener("input", () => {
+    if (!live || !reachable || document.hidden) return;
+    if (performance.now() >= activeUntil && !polling && delay > 750 && delay <= 4000) schedule(750);
+    activeChat();
+  });
   function schedule(ms) {
     clearTimeout(timer);
     if (live && !document.hidden && reachable) timer = setTimeout(tick, ms);
   }
   function refreshSent(id) {
+    activeChat();
     pendingId = id;
     if (last >= pendingId) { pendingId = 0; showLatest(); }
     else tick();
   }
-  if (!group) box.addEventListener("voicesent", event => {
+  box.addEventListener("chatattachment", event => {
     if (live) refreshSent(event.detail);
     else location.assign(path);
   });
@@ -8162,24 +8376,28 @@ function setupChatSendButton(send) {
       const audio = document.createElement("audio");
       audio.controls = true;
       audio.preload = "none";
+      audio.dataset.seconds = String(m.seconds || 0);
       audio.src = "/voice/" + m.id;
       audio.setAttribute("aria-label", T.voiceNote);
       p.append(audio);
+    } else if (m.world && account) {
+      const world = document.createElement("a");
+      world.className = "world-invite";
+      world.href = (m.mine ? account : "/profile/" + encodeURIComponent(box.dataset.pollUser)) + "#world-room";
+      world.textContent = m.body;
+      p.append(world);
     } else {
       p.textContent = m.body || "";
     }
     const time = document.createElement("time");
     time.className = "bubble-time";
     const date = new Date(m.created_at);
-    if (Number.isFinite(date.getTime())) {
-      time.dateTime = date.toISOString();
-      time.textContent = date.toLocaleTimeString(document.documentElement.lang || undefined,
-        {hour: "2-digit", minute: "2-digit"});
-    }
+    if (Number.isFinite(date.getTime())) time.dateTime = date.toISOString();
     const answer = document.createElement("a");
     answer.className = "chat-answer";
     answer.href = "?reply=" + m.id + "#reply-box";
-    answer.textContent = T.chatReply;
+    answer.setAttribute("aria-label", T.chatReply);
+    answer.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 6 6 6M3 10h10q8 0 8 10"/></svg>';
     bubble.append(p, time, answer);
     row.append(bubble);
     addQuote(row, m.id, m.reply_to_id, batch);
@@ -8193,22 +8411,32 @@ function setupChatSendButton(send) {
       if (!Number.isSafeInteger(m.id) || m.id <= last) continue;
       last = m.id;
       if (document.getElementById("msg-" + m.id)) continue;
-      batch.append(makeRow(m, batch));
+      const row = makeRow(m, batch);
+      batch.append(row);
+      localizeRow(row, row.querySelector(".bubble-time"));
       if (!m.mine) incoming++;
     }
-    const head = document.querySelector(".conversation-head");
-    let typing = head?.querySelector(".typing");
-    if (head && data.typing && !typing) {
-      typing = document.createElement("span");
+    const changed = batch.childElementCount > 0;
+    if (changed) {
+      box.querySelector(":scope > p.muted:only-child")?.remove();
+      box.append(batch);
+    }
+    let typing = box.querySelector(".typing");
+    const wasTyping = !!typing;
+    if (data.typing && !typing) {
+      typing = document.createElement("p");
       typing.className = "typing";
       typing.setAttribute("role", "status");
       typing.setAttribute("aria-label", T.chatTyping);
       typing.innerHTML = '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
-      head.append(typing);
-    } else if (!data.typing) typing?.remove();
-    if (!batch.childElementCount) return;
-    box.querySelector(":scope > p.muted:only-child")?.remove();
-    box.append(batch);
+    }
+    if (!data.typing) typing?.remove();
+    else if (changed || !wasTyping) box.append(typing);
+    box.dispatchEvent(new CustomEvent("chatupdate", {detail:data}));
+    if (!changed) {
+      if (follow && !wasTyping && data.typing) showLatest(true);
+      return;
+    }
     box.dataset.lastId = String(last);
     const sent = pendingId && last >= pendingId;
     if (sent) pendingId = 0;
@@ -8235,12 +8463,14 @@ function setupChatSendButton(send) {
       if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
       if (!document.hidden) receive(data);
       fastRetryUsed = false;
-      delay = data.messages?.length === 50 ? 250 : 4000;
+      if (data.messages?.length || data.typing) activeChat();
+      delay = data.messages?.length === 50 ? 0 :
+        performance.now() < activeUntil ? 750 : data.online ? 2000 : 4000;
     } catch {
       if (request !== polling) return;
       if (!navigator.onLine) reachable = false;
       if (!status.textContent) status.textContent = reachable ? recovering : offline;
-      delay = Math.min(delay * 2, 30000);
+      delay = Math.min(Math.max(delay, 4000) * 2, 30000);
     } finally {
       clearTimeout(deadline);
       if (request === polling) {
@@ -8279,14 +8509,13 @@ function setupChatSendButton(send) {
   window.addEventListener("pageshow", e => { if (e.persisted) reconnect(); });
   window.addEventListener("online", reconnect);
   window.addEventListener("offline", reconnect);
-  if (navigator.onLine) schedule(delay);
+  if (navigator.onLine) schedule(0);
   else reconnect();
 
   // Groups expose a server-rendered window of 100 messages, without row IDs.
   // Read it on recovery or user action only. Each GET marks the group as read.
   function setupGroupHistory() {
     group.classList.add("group-composer");
-    setupChatSendButton(send);
     const url = path.slice(0, -"/messages".length);
     const refresh = document.createElement("button");
     refresh.type = "button";
@@ -8454,7 +8683,7 @@ function setupChatSendButton(send) {
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
         input.value = "";
-        input.dispatchEvent(new Event("composerresize"));
+        fitComposer();
         saveDraft();
       }
       if (group) {

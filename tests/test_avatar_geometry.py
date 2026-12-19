@@ -19,10 +19,9 @@ import app as social_app  # noqa: E402
 
 NODE_DRIVER = """
 const fs = require('fs');
-global.document = { querySelector: () => null, querySelectorAll: () => [],
-                    getElementById: () => null, hidden: false };
-global.window = {};
-const src = fs.readFileSync(process.argv[1], 'utf8');
+// Evaluate only the procedural avatar/export code. UI setup needs a browser.
+const app = fs.readFileSync(process.argv[1], 'utf8');
+const src = app.slice(app.indexOf('function hexRgb('), app.indexOf('function makeAvatarPoster('));
 require('vm').runInThisContext(
   src + ';globalThis.__buildAvatar = buildAvatar;'
   + 'globalThis.__avatarToGltf = avatarToGltf;');

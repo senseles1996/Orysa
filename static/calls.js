@@ -244,7 +244,7 @@
     say(minimized ? T.pipFallback : T.pipRestored);
   }
   function pollQuality() {
-    window.orysaCallStats?.update(qualityEl, pc, T);
+    window.orysaCallStats?.update(qualityEl, pc, T, mode === "video");
   }
   function startQuality() {
     if (qualityTimer) return;
@@ -620,9 +620,19 @@
     }).catch(function () {})
       .finally(function () { if (mine === generation) pollInFlight = false; });
   }
-  function startPolling() {
-    pollTimer = setInterval(pollSignals, 1500);
-    pollSignals();
+  // Only accelerate the first exchange after acceptance. One signal read
+  // at a time, including on slow links. Return to idle pacing after 8 s.
+  var fastSignalsUntil = 0;
+  function startPolling(accelerate) {
+    clearTimeout(pollTimer);
+    if (accelerate) fastSignalsUntil = performance.now() + 8000;
+    function read() {
+      if (!pc) return;
+      pollSignals();
+      var fast = !wasConnected && performance.now() < fastSignalsUntil;
+      pollTimer = setTimeout(read, fast ? 350 : 1500);
+    }
+    read();
   }
   function endCall(notify) {
     updateClock(false,true);
@@ -634,7 +644,8 @@
     restartAt = nextSignalCheck = 0;
     wasConnected = makingRestart = false;
     generation += 1; // застарілі async-відповіді більше не діють
-    if (pollTimer) clearInterval(pollTimer);
+    clearTimeout(pollTimer);
+    fastSignalsUntil = 0;
     if (waitTimer) clearInterval(waitTimer);
     if (stopWatching) { stopWatching(); stopWatching = null; }
     clearTimeout(disconnectTimer); disconnectTimer = null;
@@ -737,6 +748,7 @@
           }
           if (!isCaller || offered) return;
           offered = true;
+          startPolling(true);
           say(T.connecting);
           return pc.createOffer()
             .then(function (offer) { if (mine === generation) return pc.setLocalDescription(offer); })
@@ -776,6 +788,7 @@
       if (inFlight) inFlight.abort();
     };
     waitTimer = setInterval(checkStatus, 1500);
+    return checkStatus;
   }
 
   function begin(isCaller, turn) {
@@ -787,7 +800,7 @@
       hangup.focus();
     }
     say(T.connecting);
-    watchCall(mine, isCaller);
+    var checkReady = watchCall(mine, isCaller);
     return Promise.resolve().then(function () {
       if (mine !== generation) throw new Error(T.ended);
       return media(mine);
@@ -799,8 +812,9 @@
       stream = s;
       peer(turn);
       if (hangup) hangup.hidden = false;
-      startPolling();
+      startPolling(!isCaller);
       if (isCaller) say(T.calling);
+      checkReady();
     }).catch(function () {
       if (mine !== generation) return;
       // Камера/мікрофон недоступні: не лишаємо співрозмовника чекати.
@@ -855,9 +869,18 @@
     });
   });
 
+  // A chat shortcut selects a mode. Media capture still requires the user's click.
+  var callParams = new URLSearchParams(location.search);
+  if (!callParams.has("incoming")) {
+    var preferredMode = callParams.get("mode") === "video" ? "video" : "audio";
+    var preferredButton = card.querySelector('[data-call-mode="' + preferredMode + '"]');
+    preferredButton?.classList.add("preferred-mode");
+    if (preferredMode === "video") preferredButton?.focus({preventScroll:true});
+  }
+
   // An incoming link is a reference, not ownership of a call. Another tab
   // or device may answer while this screen is open.
-  var incoming = new URLSearchParams(location.search).get("incoming");
+  var incoming = callParams.get("incoming");
   var ringing = false, accepting = false, ringRequest = null, ringTimer = null;
   var uncertainAction = null, acceptInterrupted = false, leftDuringAccept = false;
   function pauseIncoming() {
