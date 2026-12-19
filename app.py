@@ -16800,7 +16800,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 new_user_id = cursor.lastrowid
                 grant_items(conn, new_user_id, STARTER_ITEMS, "starter")
                 for legacy, (number, _) in STARTER_MODELS.items():
-                    if starter == f"model-{number}":
+                    if starter in (legacy, f"model-{number}"):
                         model_studio.save(conn, new_user_id, 0,
                                           dict(model_studio.DEFAULT, model=number, active=0))
                         starter = legacy
