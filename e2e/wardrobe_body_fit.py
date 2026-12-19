@@ -114,6 +114,14 @@ def main():
                         print(body, top, build, "PASS", flush=True)
                     page.evaluate("async () => { await view.setConfig({build:1}) }")
                     assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(base)"), (body,top,"not reversible")
+                # Same mesh with a branded print / trousers alias, then a
+                # different top and back, must not accumulate hem deformation.
+                page.evaluate("async () => { await view.setConfig({top:'tshirt',bottoms:'jeans',build:1}); window.hemBase=fitSnapshot(); }")
+                page.evaluate("async () => { await view.setConfig({top:'orysa_loop',bottoms:'trousers',top_color:'#e2d2cf'}); }")
+                assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(hemBase)"), (body,"alias fit changed")
+                page.evaluate("async () => { await view.setConfig({top:'hoodie'}); await view.setConfig({top:'tshirt',bottoms:'jeans',top_color:'#ffffff'}); }")
+                assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(hemBase)"), (body,"hem accumulated on outfit change")
+                print(body, "hem aliases and outfit roundtrip PASS", flush=True)
             page.evaluate("view.stop()")
             assert not errors, errors
             browser.close()
