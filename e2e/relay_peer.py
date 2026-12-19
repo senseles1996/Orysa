@@ -117,11 +117,20 @@ def check_playback(page, count, strict):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if count == 1:
         page.set_viewport_size({"width":320,"height":568})
-        assert button.evaluate("""b => {
-          const hangup = document.querySelector('#call-hangup').getBoundingClientRect();
+        # Геометрію чекаємо опитуванням: розкладка повноекранного
+        # дзвінка усталюється не миттєво після зміни в'юпорта.
+        page.wait_for_function("""() => {
+          const b = document.querySelector('.call-playback');
+          const hangup = document.querySelector('#call-hangup');
+          if (!b || !hangup) return false;
           const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
-          return b.getBoundingClientRect().bottom <= hangup.top && hangup.bottom <= nav.top;
-        }""")
+          // На повноекранному екрані дзвінка навігація схована:
+          // межа низу — низ видимого вікна, а не верх відсутньої панелі.
+          const limit = nav.height > 0 ? nav.top : window.innerHeight;
+          const br = b.getBoundingClientRect();
+          const hr = hangup.getBoundingClientRect();
+          return br.bottom <= hr.top && hr.bottom <= limit;
+        }""", timeout=10000)
         page.set_viewport_size({"width":390,"height":844})
     mic = page.locator("#call-audio, #group-call-mute")
     mic.click()

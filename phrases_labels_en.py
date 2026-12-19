@@ -565,4 +565,5 @@ LABELS_EN: dict[str, str] = {
     'Створити ключ': 'Create key',
     'Ключів ще немає.': 'No keys yet.',
     'До кабінету бренду': 'To the brand cabinet',
+    "З'єднуємо…": 'Connecting…',
 }
