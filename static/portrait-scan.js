@@ -120,7 +120,7 @@ export async function scan(file,num,versioned,signal,progress) {
   if(file.size>(movie?120:18)*1024*1024)throw Error('size');
   const media=movie?document.createElement('video'):new Image();
   const url=URL.createObjectURL(file);
-  let frame,best=null,bestScore=Infinity;
+  let frame,detector,best=null,bestScore=Infinity;
   const samples=[];
   try {
     if(movie) {
@@ -134,6 +134,8 @@ export async function scan(file,num,versioned,signal,progress) {
     frame=canvas(Math.round(w*gain),Math.round(h*gain));
     const ctx=frame.getContext('2d',{willReadFrequently:true});
     await import(versioned('/static/mediapipe-face.js'));
+    signal.throwIfAborted();
+    detector=window.OrysaFaceLandmarker.session(signal);
     const total=movie?24:1;
     for(let i=0;i<total;i++){
       signal.throwIfAborted();
@@ -141,7 +143,7 @@ export async function scan(file,num,versioned,signal,progress) {
       ctx.drawImage(media,0,0,frame.width,frame.height);
       progress(i+1,total);
       let found;
-      try{found=await window.OrysaFaceLandmarker.measure(frame);}
+      try{found=await detector.measure(frame);}
       catch(err){
         if(movie&&err.message==='missing'){samples.push(null);continue;}
         throw err;
@@ -175,7 +177,7 @@ export async function scan(file,num,versioned,signal,progress) {
   } finally {
     media.removeAttribute('src');if(movie)media.load();
     URL.revokeObjectURL(url);
-    window.OrysaFaceLandmarker?.close();
+    detector?.close();
   }
 }
 

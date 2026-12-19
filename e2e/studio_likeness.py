@@ -1,7 +1,8 @@
 """On-device scan, owner-only texture, animation export and erasure."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
+from unittest.mock import patch
 from shutil import which
 import json
 from io import BytesIO
@@ -12,6 +13,60 @@ import subprocess
 
 from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
+
+def scan_recovery(page, sample, folder):
+    """Cancel a stalled model download, time out a second, then allow a real scan."""
+    blocked = []
+    failures = []
+    modal = page.locator("dialog.pm-scanner")
+    pattern = "**/face_landmarker.task*"
+
+    release = Event()
+    serve = social_app.SocialHandler.serve_static
+
+    def hold(handler, name):
+        if name.endswith("face_landmarker.task"):
+            blocked.append(name)
+            release.wait(60)
+            handler.close_connection = True
+            return
+        return serve(handler, name)
+
+    def rejected(request):
+        if "face_landmarker.task" in request.url:
+            failures.append(request.url)
+
+    def capture(name):
+        if folder:
+            page.screenshot(path=str(Path(folder) / (name + ".png")))
+
+    def start():
+        page.locator(".pm-scan").click()
+        modal.locator(".scan-own").check()
+        with page.expect_request(pattern):
+            modal.locator(".scan-file").set_input_files(sample)
+        expect(modal.locator(".pm-pick")).to_have_text("Скасувати")
+
+    page.on("requestfailed", rejected)
+    try:
+        with patch.object(social_app.SocialHandler, "serve_static", hold):
+            start()
+            modal.locator(".pm-pick").click()
+            expect(modal).to_have_count(0)
+            start()
+            expect(modal.locator(".scan-own")).to_be_enabled(timeout=40000)
+            expect(modal.locator("output")).to_contain_text("Спробуйте")
+            expect(modal.locator(".pm-pick")).to_be_enabled()
+            assert len(blocked) == 2 and len(failures) == 2, (len(blocked), failures)
+            assert not page.locator('[data-local-face=true]').count()
+            capture("scan-recovery")
+    finally:
+        release.set()
+        page.remove_listener("requestfailed", rejected)
+    modal.locator(".scan-close button").click()
+    expect(modal).to_have_count(0)
+    print("Cancelled and timed-out scans released model downloads", flush=True)
+
 
 def check(port):
     url=f'http://127.0.0.1:{port}'
@@ -86,7 +141,9 @@ def check(port):
         portrait=Image.open(BytesIO(data[start:start+view['byteLength']]))
         buf=BytesIO()
         portrait.crop((5,1650,515,2160)).save(buf,format='PNG')
-        scan(dict(name='sample.png',mimeType='image/png',buffer=buf.getvalue()))
+        sample_png = dict(name='sample.png', mimeType='image/png', buffer=buf.getvalue())
+        scan_recovery(page, sample_png, folder)
+        scan(sample_png)
         assert not writes
         print('Photo OK',flush=True)
         # Exercise real demuxing and tracking on a front-facing test clip.
