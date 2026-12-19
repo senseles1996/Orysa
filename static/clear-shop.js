@@ -18,9 +18,11 @@
     ["top:tshirt", ["top-tshirt", "#ffffff"]],
     ["top:hoodie", ["top-hoodie", "#d2b89c"]],
     ["top:shirt", ["top-shirt", "#7894b9"]],
+    ["top:orysa_meridian", ["top-orysa-meridian", "#343b48"]],
     ["bottoms:jeans", ["bottoms-jeans", "#2e4a7a"]],
     ["bottoms:shorts", ["bottoms-shorts", "#c2a878"]],
     ["bottoms:skirt", ["bottoms-skirt", "#cd958d"]],
+    ["bottoms:orysa_axis", ["bottoms-orysa-axis", "#303d39"]],
     ["shoes:sneakers", ["shoes", "#ffffff"]],
     ["shoes:boots", ["shoes-boots", "#8a5a2b"]]
   ]);

@@ -28,10 +28,10 @@ const FILES = {
          sofia_biker: 'top-jacket', sofia_bomber: 'top-jacket',
          sofia_lilac: 'top-jacket', sofia_trench: 'top-jacket',
          jacket: 'top-jacket', sweater: 'top-hoodie', blazer: 'top-jacket',
-         orysa_loop: 'top-tshirt', orysa_pulse: 'top-hoodie', orysa_grid: 'top-shirt' },
+         orysa_loop: 'top-tshirt', orysa_pulse: 'top-hoodie', orysa_grid: 'top-shirt', orysa_meridian: 'top-orysa-meridian' },
   bottoms: { jeans: 'bottoms-jeans', trousers: 'bottoms-jeans',
              shorts: 'bottoms-shorts', skirt: 'bottoms-skirt',
-             cargo: 'bottoms-jeans' },
+             cargo: 'bottoms-jeans', orysa_axis: 'bottoms-orysa-axis' },
   shoes: { sneakers: 'shoes', boots: 'shoes-boots', shoes: 'shoes',
            sandals: 'shoes', platform: 'shoes-boots' },
 };
@@ -455,6 +455,10 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       }
       addDawnRim(p, 0xffc9a3, 0.025, 3.5);
     }
+    if (mat.userData.orysaCollection) {
+      p.roughness = mat.roughness; p.metalness = mat.metalness;
+      if (p.metalness > 0.2) { p.sheen = 0; p.normalMap = mat.normalMap || null; p.roughnessMap = mat.roughnessMap || null; }
+    }
     return p;
   }
 
@@ -542,8 +546,13 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (!hex || !mats) return;
     const want = new THREE.Color(hex);
     for (const mat of mats) {
-      if (renderer.cpu) mat.userData.previewColor = want;
       const baseColor = mat.userData.baseColor;
+      if (mat.userData.orysaFixedAccent && baseColor) {
+        mat.color.copy(baseColor);
+        if (renderer.cpu) mat.userData.previewColor = baseColor.clone();
+        continue;
+      }
+      if (renderer.cpu) mat.userData.previewColor = want;
       if (!baseColor) continue;
       const def = mat.userData.tint?.default
         ? new THREE.Color(mat.userData.tint.default) : null;
@@ -671,7 +680,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     // Ease the tee above verified high waistbands. Keep other top styles
     // untouched until their own clearance is measured.
     const easeTee = current.top?.userData.file === 'top-tshirt' &&
-      ['bottoms-jeans', 'bottoms-shorts', 'bottoms-skirt'].includes(current.bottoms?.userData.file) &&
+      ['bottoms-jeans', 'bottoms-shorts', 'bottoms-skirt', 'bottoms-orysa-axis'].includes(current.bottoms?.userData.file) &&
       cfg.bottoms !== 'cargo';
     if (build === 1 && !easeTee) return;
     const point = (x, y, z, hem = false) => {
@@ -739,7 +748,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     if (current.top !== fittedTop) {
       tint(slotMats.top, cfg.top_color);
       for (const mat of slotMats.top || []) {
-        setGarmentPrint(mat, cfg.top || 'tshirt');
+        if (!mat.userData.orysaCollection) setGarmentPrint(mat, cfg.top || 'tshirt');
         mat.userData.initialFinish ??= [mat.roughness,mat.clearcoat];
         const finish = {sofia_biker:[.39,.23],sofia_lilac:[.52,.14],
           sofia_trench:[.96,0],sofia_bomber:[.66,.08]}[cfg.top] || mat.userData.initialFinish;
@@ -841,7 +850,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     }
     tint(slotMats.bottoms, cfg.bottom_color);
     tint(slotMats.shoes, cfg.shoe_color);
-    for (const mat of slotMats.bottoms || []) setGarmentPrint(mat, cfg.bottoms || 'jeans');
+    for (const mat of slotMats.bottoms || []) if (!mat.userData.orysaCollection) setGarmentPrint(mat, cfg.bottoms || 'jeans');
     for (const mat of slotMats.shoes || []) setGarmentPrint(mat, cfg.shoes || 'sneakers');
     const female = cfg.body === 'female';
     for (const [slot, part] of Object.entries(current)) {
@@ -867,7 +876,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
 
   const wantedFile = slot => {
     if (slot === 'inner')
-      return FILES.top[cfg.top] === 'top-jacket' ? FILES.top.tshirt : null;
+      return ['top-jacket', 'top-orysa-meridian'].includes(FILES.top[cfg.top]) ? FILES.top.tshirt : null;
     if (slot === 'body') return FILES.body[cfg.body] || FILES.body.male;
     if (slot === 'hair')
       return cfg.hair_style === 'bald' ? null
@@ -1546,7 +1555,7 @@ export async function mountItem3D(canvas, opts = {}) {
   // those same details instead of painting every catalogue item a flat color.
   // Only opt-in wardrobe previews use this path; model-studio and other
   // marketplace assets keep their existing rendering behaviour.
-  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans', 'shorts', 'skirt', 'sneakers', 'boots'].includes(opts.garment);
+  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans', 'shorts', 'skirt', 'sneakers', 'boots', 'orysa_meridian', 'orysa_axis'].includes(opts.garment);
   const wardrobeTextures = new Set(), originalMaterials = new Set();
   let meshIndex = 0;
   model.traverse((obj) => {
@@ -1566,7 +1575,9 @@ export async function mountItem3D(canvas, opts = {}) {
       const vertexColors = !!opts.useModelColors && obj.geometry.hasAttribute('color');
       if (vertexColors) color.set(0xffffff);
       const original = obj.material;
-      if (wardrobe && original?.userData.tint?.default) {
+      if (wardrobe && original?.userData.orysaFixedAccent) {
+        color.copy(original.color);
+      } else if (wardrobe && original?.userData.tint?.default) {
         const base = original.color;
         const dye = new THREE.Color(original.userData.tint.default);
         color.setRGB(
@@ -1589,7 +1600,8 @@ export async function mountItem3D(canvas, opts = {}) {
         } : {}),
         vertexColors,
         side: opts.finish === 'fabric' ? obj.material.side : THREE.FrontSide,
-        color, roughness: finish.rough, metalness: finish.metal,
+        color, roughness: wardrobe && original.userData.orysaCollection ? original.roughness : finish.rough,
+        metalness: wardrobe && original.userData.orysaCollection ? original.metalness : finish.metal,
         roughnessMap: wardrobe && original.roughnessMap || detailRough,
         clearcoat: finish.coat, clearcoatRoughness: 0.5,
         // Sheen тонується власним кольором деталі (people-clothing P0),
@@ -1599,7 +1611,7 @@ export async function mountItem3D(canvas, opts = {}) {
         emissive: new THREE.Color(opts.rim || 0x8b6ff0),
         emissiveIntensity: 0.04 });
       if (opts.finish === 'fabric') shadeFabric(obj.material);
-      if (wardrobe) setGarmentPrint(obj.material, opts.garment);
+      if (wardrobe && !original.userData.orysaCollection) setGarmentPrint(obj.material, opts.garment);
     }
   });
   originalMaterials.forEach(material => material.dispose());

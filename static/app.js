@@ -1051,7 +1051,7 @@ function buildAvatar(cfg, time) {
   // Торс (верхній одяг)
   g.cylinder(0.5, 0.43, 0.98, top, { y: 1.94, sz: 0.74 });
   g.sphere(0.5, top, { y: 2.4, sy: 0.55, sz: 0.74 }); // плечі
-  if (cfg.top === "jacket" || cfg.top?.startsWith("sofia_")) {
+  if (cfg.top === "jacket" || cfg.top === "orysa_meridian" || cfg.top?.startsWith("sofia_")) {
     g.box(0.22, 0.9, 0.06, [0.96, 0.96, 0.96], { y: 1.94, z: 0.35 }); // футболка під курткою
     g.box(0.05, 0.9, 0.03, topDark, { x: -0.13, y: 1.94, z: 0.38 });
     g.box(0.05, 0.9, 0.03, topDark, { x: 0.13, y: 1.94, z: 0.38 });
@@ -2233,6 +2233,8 @@ const stylePieces = [
   ["orysa_loop","Футболка Orysa Loop","Orysa Loop T-shirt"],
   ["orysa_pulse","Худі Orysa Pulse","Orysa Pulse hoodie"],
   ["orysa_grid","Сорочка Orysa Grid","Orysa Grid shirt"],
+  ["orysa_meridian","Куртка Orysa Meridian","Orysa Meridian jacket"],
+  ["orysa_axis","Штани Orysa Axis","Orysa Axis trousers"],
   ...studioCoats
 ];
 // All product cutouts are rendered from the same meshes and prints as the
@@ -2243,11 +2245,20 @@ const garmentKeys = [
   'orysa_loop','orysa_pulse','orysa_grid',...studioCoats.map(c=>c[0])
 ];
 function addGarmentPicture(parent, key, look, field) {
+  const customCutout = {orysa_meridian: "/static/orysa-meridian.webp", orysa_axis: "/static/orysa-axis.webp"}[key];
   const index = garmentKeys.indexOf(key);
-  if (index < 0) return;
+  if (index < 0 && !customCutout) return;
   const picture = document.createElement("span");
   picture.className = "garment-photo";
   picture.setAttribute("aria-hidden", "true");
+  if (customCutout) {
+    picture.style.backgroundImage = "url(" + versioned(customCutout) + ")";
+    picture.style.backgroundSize = "contain";
+    picture.style.backgroundPosition = "center";
+    picture.style.backgroundRepeat = "no-repeat";
+    parent.prepend(picture);
+    return;
+  }
   const slot = ["top", "bottoms", "shoes"].indexOf(field);
   if (slot >= 0 && /^[1-6]$/.test(look)) {
     // Same three columns and six rows as the runway and its receipt.
