@@ -18,6 +18,8 @@ on:
       - static/clear-chat.css
       - static/clear-chat.js
       - e2e/chat_flow.py
+      - e2e/chat_events.py
+      - realtime.py
       - static/chat-sky.svg
       - e2e/direct_call.py
       - e2e/direct_pair.py
@@ -47,7 +49,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install playwright==1.55.0
+      - run: python -m pip install playwright==1.55.0 websockets==16.0
       - run: google-chrome --version
       - run: python scripts/decode_assets.py
       - name: Verify voice-driven motion on both avatar models
@@ -68,6 +70,7 @@ jobs:
         run: python e2e/chat_editor.py
       - name: Check chat navigation, voice recording and playback
         run: python e2e/chat_flow.py
+      - run: python e2e/chat_events.py
       - name: Check camera effects in posts
         run: python e2e/camera_posts.py
       - name: Check lost live offers, missing ICE routes and cancellation

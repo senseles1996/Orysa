@@ -558,6 +558,17 @@
       }
     }
   }
+  var signalWake = null;
+  window.addEventListener("orysa:signal", function () {
+    if (!pc || signalWake || document.hidden) return;
+    var mine = generation;
+    signalWake = setTimeout(function () {
+      signalWake = null;
+      if (mine !== generation || !pc || document.hidden) return;
+      nextSignalCheck = 0;
+      pollSignals();
+    }, 35);
+  });
   function pollSignals() {
     // Повільна мережа не має складати паралельні полінги один на одного.
     if (pollInFlight || !pc) return;
@@ -782,7 +793,9 @@
     }
     window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
+    window.addEventListener("orysa:call", checkStatus);
     stopWatching = function () {
+      window.removeEventListener("orysa:call", checkStatus);
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
       if (inFlight) inFlight.abort();

@@ -10,7 +10,7 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
-python3.12 -m pip download --only-binary=:all: -d "$work" playwright==1.55.0
+python3.12 -m pip download --only-binary=:all: -d "$work" playwright==1.55.0 websockets==16.0
 # Only retry a failed base pull. A failing build or media check must still fail CI.
 base=python:3.12-slim-bookworm
 if ! docker pull "$base"; then
