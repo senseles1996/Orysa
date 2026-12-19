@@ -76,6 +76,7 @@ def camera(seq, label, location, aim, start, stop, cuts):
     obj = spawn(ue.CineCameraActor, label, location, rot)
     comp = obj.get_cine_camera_component()
     comp.set_editor_property("current_focal_length", 40.0)
+    comp.set_editor_property("constrain_aspect_ratio", False)
     focus = ue.CameraFocusSettings()
     focus.set_editor_property("focus_method", ue.CameraFocusMethod.DISABLE)
     comp.set_editor_property("focus_settings", focus)
@@ -105,6 +106,17 @@ def build():
         actor = spawn(ue.SkeletalMeshActor, name, (0,y,0))
         comp = actor.get_component_by_class(ue.SkeletalMeshComponent)
         comp.set_skeletal_mesh_asset(mesh)
+        if PERSONAL:
+            actor.set_editor_property("tags", [ue.Name("OrysaInteractive")])
+            comp.set_mobility(ue.ComponentMobility.MOVABLE)
+            comp.set_animation_mode(ue.AnimationMode.ANIMATION_SINGLE_NODE)
+            # Keep a serialized reference for Play In Editor outside Sequencer.
+            anim=comp.get_editor_property("animation_data")
+            anim.set_editor_property("anim_to_play",idle)
+            anim.set_editor_property("saved_looping",True)
+            anim.set_editor_property("saved_playing",True)
+            anim.set_editor_property("saved_play_rate",1.0)
+            comp.set_editor_property("animation_data",anim)
         origin, extent = actor.get_actor_bounds(False)
         if extent.z < 1:
             raise RuntimeError(f"Invalid bounds for {name}")

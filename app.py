@@ -6719,6 +6719,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             ".webp": "image/webp",
             ".svg": "image/svg+xml",
             ".glb": "model/gltf-binary",
+            ".txt": "text/plain; charset=utf-8",
             ".wasm": "application/wasm",
             ".woff2": "font/woff2",
         }.get(target.suffix, "application/octet-stream")
@@ -9704,7 +9705,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         tab = self.query.get("tab", [""])[0]
         fragment = {"studio": "#studio", "world": "#world-room"}.get(tab, "")
         look = self.query.get("look", [""])[0]
-        if tab == "studio" and look in {str(n) for n in range(1,8)}:
+        if tab == "studio" and look in {str(n) for n in range(1,model_studio.RANGES['model'][1]+1)}:
             fragment = "?look=" + look + fragment
         self._redirect("/profile/" + quote(user["username"]) + fragment)
 
@@ -9714,7 +9715,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             settings, revision = (model_studio.load(conn, viewer["id"]) if viewer
                                   else (model_studio.DEFAULT.copy(), 0))
             if viewer and not revision:
-                settings = model_studio.initial(avatar_config_of(viewer))
+                current_avatar = avatar_config_of(viewer)
+                if current_avatar != DEFAULT_AVATAR:
+                    settings = model_studio.initial(current_avatar)
         uk = self._language(viewer) == "uk"
         title = "3D-студія" if uk else "3D Studio"
         back = "/profile/" + quote(viewer["username"]) if viewer else "/"
@@ -9830,7 +9833,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         avatar_cfg = avatar_config_of(profile)
         studio_data = ""
         if is_own:
-            draft = portrait if portrait_revision else model_studio.initial(avatar_cfg)
+            draft = (portrait if portrait_revision or avatar_cfg == DEFAULT_AVATAR
+                     else model_studio.initial(avatar_cfg))
             scan = viewer["id"] if viewer["age_band"]=="18+" and not viewer["is_ai"] else ""
             studio_data = (f'data-scan="{scan}" data-studio="{esc(json.dumps(draft))}" '
                            f'data-revision="{portrait_revision}"')
@@ -9868,7 +9872,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a class="chip" href="#world-posts">{self._p('Дописи')}</a>
         </nav>
         <section class="card profile-head" id="world-room" {studio_data}
-                 data-preview-model="{'3' if preview else ''}"
+                 data-preview-model="{draft['model'] if preview else ''}"
                  data-portrait="{esc(json.dumps(portrait)) if portrait["active"] else ''}"
                  data-cover-options="{' '.join(cover_ids) if is_own else ''}"
                  data-cover-id="{cover['id'] if cover else ''}" data-world-title="{world_title}">

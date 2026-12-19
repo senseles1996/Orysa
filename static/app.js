@@ -2417,7 +2417,7 @@ const initAvatarCanvas = (canvas) => {
         bindWardrobeEditor();
       }
       // A saved 3D cover has its own rig. Avoid a second hidden WebGL renderer.
-      if (!canvas.closest('#world-room[data-portrait]:not([data-portrait=""]), #world-room[data-preview-model="3"]')) {
+      if (!canvas.closest('#world-room[data-portrait]:not([data-portrait=""]), #world-room[data-preview-model]:not([data-preview-model=""])')) {
         initHeroAvatar(canvas, cfg);
       }
       return;

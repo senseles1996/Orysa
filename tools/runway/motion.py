@@ -102,6 +102,12 @@ def skeleton_weights(pos, parts, uv, look, image_size):
     ref=np.array(REF[look-1])[:,:2]*.1
     span=np.linalg.norm(ref[33]-ref[263])
     face=(parts==0)&(z>.008)
+    if look>=8:
+        # Derive the face weights from position across *both* sides of UV
+        # seams. A duplicated vertex must never tear away from the jaw.
+        center=np.median(x[(pixels[:,1]>2048)&(y>.9)]-
+                         (pixels[(pixels[:,1]>2048)&(y>.9),0]-256.5)/2960)
+        pixels=np.c_[256.5+(x-center)*2960,2264.5+(.93-y)*2910]
     for name,landmark,rx,ry,strength in [
         ('Jaw',152,.47,.29,.88),('Brow_R',105,.22,.084,.86),('Brow_L',334,.22,.084,.86),
         ('Lid_R',159,.142,.046,.93),('Lid_L',386,.142,.046,.93),
@@ -252,7 +258,7 @@ def pose(look, phase, walk):
     return local, np.array(quats)
 
 
-def build(path, profiles):
+def build(path, profiles, scanned=None):
     raw = path.read_bytes()
     size = struct.unpack_from('<I',raw,12)[0]
     doc = json.loads(raw[20:20+size])
@@ -296,21 +302,27 @@ def build(path, profiles):
         num = int(node['name'][4:])
         p = doc['meshes'][node['mesh']]['primitives'][0]
         attrs=p['attributes']
-        pos=read(attrs['POSITION']).reshape(-1,3)
-        triangles=read(p['indices']).reshape(-1,3)
-        uv=read(attrs['TEXCOORD_0']).reshape(-1,2)
         material=doc['materials'][p['material']]['pbrMetallicRoughness']
         texture=doc['textures'][material['baseColorTexture']['index']]
         image=doc['images'][texture['source']]
         ib=doc['bufferViews'][image['bufferView']]
         i0=ib.get('byteOffset',0)
         image_bytes=binary[i0:i0+ib['byteLength']]
-        pos,uv,triangles,parts=tailor(num,pos,uv,triangles,originals.get(image['bufferView'],image_bytes))
+        if scanned is None:
+            pos=read(attrs['POSITION']).reshape(-1,3)
+            triangles=read(p['indices']).reshape(-1,3)
+            uv=read(attrs['TEXCOORD_0']).reshape(-1,2)
+            size=(1024,2304) if num in (1,3) else (1024,2048) if num==7 else (1536,1536)
+            pos,uv,triangles,parts=tailor(num,pos,uv,triangles,originals.get(image['bufferView'],image_bytes))
+        else:
+            pos,uv,triangles,parts,size,anchors=scanned
         attrs['POSITION']=store(pos,'VEC3',limits=True)
         attrs['TEXCOORD_0']=store(uv,'VEC2')
         p['indices']=store(triangles.ravel(),'SCALAR',5123 if len(pos)<65536 else 5125)
-        size=(1024,2304) if num in (1,3) else (1024,2048) if num==7 else (1536,1536)
         joints,weights=skeleton_weights(pos,parts,uv,num,size)
+        if scanned is not None:
+            for key,anchor in anchors.items():
+                BIND[NAMES.index(key)]=anchor
         bind[:,3,:3]=-BIND
         matrices=store(bind,'MAT4')
         print(num,len(pos),len(BIND),len(np.unique(joints[weights>.01])),flush=True)
@@ -389,4 +401,5 @@ if __name__ == '__main__':
     for sheet in range(3):
         build(folder/f'runway-{sheet}.glb',profiles)
     atlas=HERE.parent/'face-atlas.json'
-    atlas.write_text(json.dumps(dict(refs=REF,triangles=SOURCE['triangles']),separators=(',',':'))+'\n')
+    scans=json.loads(Path(__file__).with_name('scan-landmarks.json').read_text())
+    atlas.write_text(json.dumps(dict(refs=REF+scans,triangles=SOURCE['triangles']),separators=(',',':'))+'\n')

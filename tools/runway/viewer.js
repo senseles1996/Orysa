@@ -2,18 +2,20 @@
 import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gestureRig, bakeGesture } from './gesture.js';
+import { dynamicsFor } from './dynamics.js';
 import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
 import { lights, material } from './material.js';
 
+const sheetFor=num=>num>7?num-5:Math.floor((num-1)/3);
 export function viewer(version, {preview=false,wide=false} = {}) {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden','true');
   const context = canvas.getContext('webgl2', { alpha:true, antialias:true });
   const cpu = context ? null : software(canvas,wide);
   const renderer = context && new WebGLRenderer({canvas, context, alpha:true, antialias:true});
-  const h = Math.min(preview?1152:1728, Math.max(900, Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3));
-  const aspect=wide?.54:1/3;
+  const h = Math.min(preview?1152:wide?1392:1728, Math.max(900, Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3));
+  let aspect=wide?.68:1/3;
   renderer?.setSize(Math.round(h*aspect),h,false);
   if(wide)canvas.classList.add('studio-action');
   const camera = new PerspectiveCamera(18.8, aspect, .02, 8);
@@ -23,7 +25,43 @@ export function viewer(version, {preview=false,wide=false} = {}) {
   let active, target, sequence=0, handle=0, last=0, shown=true, disposed=false;
   let clock=0, mode='idle', preset=0, tilt=0, desired=0, walkWeight=0, manual=false;
   let suspended = false;
-  let flutter=0,velocity=0;
+  let zoom=1, zoomFrom=1, zoomTarget=1, zoomStart=0, zoomHandle=0;
+  function frame(id) {
+    if(!wide)return;
+    const to=[1,1.94,preview?3.9:3.56][id]||1;
+    if(to===zoomTarget)return;
+    cancelAnimationFrame(zoomHandle);
+    zoomFrom=zoom;zoomTarget=to;zoomStart=performance.now();
+    const animate=now=>{
+      const f=reduced.matches||!visible()||!target?.classList.contains('live')?1:
+        Math.min(1,Math.max(0,(now-zoomStart)/610));
+      zoom=zoomFrom+(zoomTarget-zoomFrom)*(1-(1-f)**4);
+      // The lens zooms into the face before rasterization. The headroom
+      // remains stable and the field of view stays independent of screen width.
+      camera.zoom=zoom;
+      camera.position.y=.5+.516*(1-1/zoom);
+      camera.updateProjectionMatrix();
+      if(f===1||!handle)render();
+      zoomHandle=f<1?requestAnimationFrame(animate):0;
+    };
+    animate(zoomStart);
+  }
+  function resize() {
+    if(!wide || !target || !target.offsetHeight || disposed)return;
+    const plane=target.parentElement;
+    const next=Math.min(1.64,Math.max(.62,plane.clientWidth/target.offsetHeight+.015));
+    if(Math.abs(next-aspect)<.003 && canvas.style.width)return;
+    aspect=next;
+    camera.aspect=aspect;
+    camera.updateProjectionMatrix();
+    renderer?.setSize(Math.round(h*aspect),h,false);
+    cpu?.resize(aspect);
+    canvas.style.width=(300*aspect)+'%';
+    canvas.style.left=(50-150*aspect)+'%';
+    render();
+  }
+  const observer=new ResizeObserver(resize);
+  renderer?.setClearColor(0x000000,0);
   function skin(actor,patch) {
     if(actor.patch===patch)return;
     const material=actor.mesh.material;
@@ -53,12 +91,6 @@ export function viewer(version, {preview=false,wide=false} = {}) {
     const {root, mesh, idle, stride, mixer, rig} = active;
     if (dt) {
       clock += dt;
-      // A damped torsion spring drives secondary motion after a drag.
-      for(let remaining=dt;remaining>0;remaining-=1/100) {
-        const step=Math.min(remaining,1/100);
-        velocity+=(-93*flutter-9*velocity)*step;
-        flutter+=velocity*step;
-      }
       tilt += (desired-tilt)*(1-Math.exp(-6*dt));
       walkWeight += ((mode==='walk'?1:0)-walkWeight)*(1-Math.exp(-5*dt));
     }
@@ -80,13 +112,11 @@ export function viewer(version, {preview=false,wide=false} = {}) {
     // The eye acquires a new target just before the head follows.
     const focus = .48*Math.tanh(6*Math.sin(clock*.91)) + .19*Math.tanh(7*Math.sin(clock*2.3));
     un.glance.value = Math.max(-1, Math.min(1, focus + 5.3*desired - 2.6*tilt + gaze));
-    un.inertia.value=canAnimate()?Math.max(-1,Math.min(1,flutter)):0;
-    un.stride.value=walkWeight;
-    un.wind.value += dt*(1.45+walkWeight*3.4);
+    active.dynamics.apply(dt,clock,walkWeight,canAnimate());
     if (cpu) {
       root.updateMatrixWorld(true);
       mesh.skeleton.update();
-      cpu(mesh,lighting);
+      cpu(mesh,lighting,zoom,camera.position.y);
     } else renderer.render(scene,camera);
     target.classList.add('live');
   }
@@ -117,6 +147,19 @@ export function viewer(version, {preview=false,wide=false} = {}) {
   document.addEventListener('visibilitychange',sync);
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();target?.classList.remove('live');sync();});
   canvas.addEventListener('webglcontextrestored',()=>{render();sync();});
+  function release(job) {
+    job.then(models=>{
+        for (const {mesh,mixer,root,original} of models.values()) {
+          if(mesh.material.map!==original)original.dispose();
+          mixer.stopAllAction();
+          mixer.uncacheRoot(root);
+          mesh.skeleton.dispose();
+          mesh.geometry.dispose();
+          mesh.material.map.dispose();
+          mesh.material.dispose();
+        }
+      }).catch(()=>{});
+  }
   function load(sheet) {
     if (!cache.has(sheet)) {
       const url='/static/models/runway-'+sheet+'.glb?v='+version;
@@ -138,7 +181,8 @@ export function viewer(version, {preview=false,wide=false} = {}) {
           const clip=key=>mixer.clipAction(animations.find(c=>c.name===key+num)).play();
           const idle=clip('Idle'), stride=clip('Stride');
           const rig=gestureRig(root,num);
-          looks.set(num,{root,mesh,mixer,idle,stride,rig,original:map,patch:null});
+          const dynamics=dynamicsFor(mesh,num);
+          looks.set(num,{root,mesh,dynamics,mixer,idle,stride,rig,original:map,patch:null});
         }
         return looks;
       }).catch(e=>{cache.delete(sheet);throw e;});
@@ -150,48 +194,56 @@ export function viewer(version, {preview=false,wide=false} = {}) {
     async select(button,index) {
       const token=++sequence;
       observe.disconnect();
+      observer.disconnect();
       target?.classList.remove('live');
       if (active) {
         scene.remove(active.root);
-        // Keep a single personal atlas in GPU memory across all seven outfits.
+        // Keep a single personal atlas in GPU memory across outfits.
         if(active.patch)skin(active,null);
       }
       active=null;
       sync();
       canvas.remove();
       target=button;
-      const objects=await load(Math.floor(index/3));
+      const objects=await load(sheetFor(index+1));
       if (token!==sequence || disposed) return;
+      // Bound the number of decoded atlases in memory on mobile.
+      const current=sheetFor(index+1);
+      const job=cache.get(current);
+      cache.delete(current);
+      cache.set(current,job);
+      while(cache.size>2){
+        const first=cache.keys().next().value;
+        release(cache.get(first));
+        cache.delete(first);
+      }
       active=objects.get(index+1);
       const {root,mesh}=active;
       root.rotation.y=0;
-      flutter=velocity=0;
       mesh.geometry.attributes.position.array.set(mesh.userData.base);
       mesh.geometry.attributes.position.needsUpdate=true;
+      active.dynamics.capture(true);
       scene.add(root);
       button.append(canvas);
+      if(wide){
+        observer.observe(button.parentElement);
+        resize();
+      }
       observe.observe(button);
       render();
       sync();
     },
+    frame,
     dispose() {
       disposed=true;
+      observer.disconnect();
+      cancelAnimationFrame(zoomHandle);
       sequence++;
       sync();
       observe.disconnect();
       document.removeEventListener('visibilitychange',sync);
       reduced.removeEventListener('change',sync);
-      for (const job of cache.values()) job.then(models=>{
-        for (const {mesh,mixer,root,original} of models.values()) {
-          if(mesh.material.map!==original)original.dispose();
-          mixer.stopAllAction();
-          mixer.uncacheRoot(root);
-          mesh.skeleton.dispose();
-          mesh.geometry.dispose();
-          mesh.material.map.dispose();
-          mesh.material.dispose();
-        }
-      }).catch(()=>{});
+      for (const job of cache.values()) release(job);
       cache.clear();
       target=active=null;
       renderer?.dispose();
@@ -199,7 +251,7 @@ export function viewer(version, {preview=false,wide=false} = {}) {
     },
     turn(angle) {
       if (!active || !Number.isFinite(angle) || angle===active.root.rotation.y) return;
-      if(canAnimate())velocity-=Math.sin(angle-active.root.rotation.y)*10;
+      if(canAnimate())active.dynamics.turn(angle-active.root.rotation.y);
       active.root.rotation.y=angle;
       render();
     },
@@ -231,9 +283,9 @@ export function viewer(version, {preview=false,wide=false} = {}) {
           colors[i*3+k]=Math.round(255*Math.max(0,Math.min(1,tint)));
         }
       }
-      return {number,positions:attrs.position.array.slice(),colors,animation:bakeGesture(active,number),
+      return {number,positions:active.dynamics.rest.slice(),colors,animation:bakeGesture(active,number),
               atlas:active.patch?mesh.material.map.image:null,
-              sheet:'/static/models/runway-'+Math.floor((number-1)/3)+'.glb?v='+version};
+              sheet:'/static/models/runway-'+sheetFor(number)+'.glb?v='+version};
     },
     portrait(settings,patch=null) {
       if (!active) return;
@@ -243,6 +295,7 @@ export function viewer(version, {preview=false,wide=false} = {}) {
       active.rig.select(reduced.matches?0:settings.motion||0,settings.gesture,active.emotes);
       skin(active,patch?.num===settings.model?patch:null);
       sculpt(active.mesh,settings);
+      active.dynamics.capture();
       render();
     },
     fit(sizes) {
@@ -256,10 +309,12 @@ export function viewer(version, {preview=false,wide=false} = {}) {
         const y=base[3*k+1];
         const hem=blend(y,.5), ankle=blend(y,.09);
         const gain=sizes[0]*hem*(1-blend(y,.84))+sizes[1]*(ankle-hem)+sizes[2]*(1-ankle);
+        attr.setY(k,y);
         attr.setX(k,base[3*k]*(1+gain));
         attr.setZ(k,base[3*k+2]*(1+gain));
       }
       attr.needsUpdate=true;
+      active.dynamics.capture();
       render();
     }
   };

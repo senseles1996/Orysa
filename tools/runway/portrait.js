@@ -28,6 +28,7 @@ function jacket(u,v) {
   return ramp(213,226,v)*(1-ramp(edge-5,edge+4,v))*
     (1-ramp(left-3,left+4,u)*ramp(right+4,right-3,u));
 }
+const centers=[0,0,0,0,0,0,0,0,.002,.008,.002,.005,.041];
 export function zones(mesh,num) {
   const xyz=mesh.userData.base;
   const weights=new Float32Array(xyz.length/3*2);
@@ -37,6 +38,21 @@ export function zones(mesh,num) {
     if(y<.518&&y>.375&&x>.103&&mesh.geometry.attributes.skinWeight.getX(j/2)>0){
       const bone=mesh.skeleton.bones[mesh.geometry.attributes.skinIndex.getX(j/2)].name;
       if(/Wrist|Thumb|Index|Middle|Ring|Pinky/.test(bone))continue;
+    }
+    if(num>7) {
+      const k=num-8, axis=Math.abs(xyz[i]-centers[num]);
+      const nape=ramp([-.012,-.02,0,-.015,-.01][k],[-.043,-.048,-.015,-.041,-.039][k],z);
+      const tip=[.776,.707,.89,.60,.793][k];
+      const back=nape*ramp(tip-.016,tip+.046,y)*(1-ramp(.068,.107,axis));
+      const side=ramp(.039,.058,axis)*ramp(.8,.863,y)*(1-ramp(.064,.10,axis));
+      const fringe=num===11?1-ramp(.889,.923,y):1;
+      const locks=num===10?0:fringe*Math.max(side,back,ramp(.947,.976,y));
+      weights[j+1]=locks;
+      const end=[.636,.582,.534,.379,.536][k];
+      const sleeve=ramp(.08,.119,x)*ramp(num===12?.654:num===8?.472:.493,num===12?.68:num===8?.493:.53,y);
+      const collar=1-ramp(.789,.848,y)*(1-ramp(.022,.060,axis));
+      weights[j]=(1-locks)*Math.max(ramp(end-.014,end+.017,y),sleeve)*collar*(1-ramp(.806,.848,y));
+      continue;
     }
     if(num===7) {
       const uv=mesh.geometry.attributes.uv, u=uv.getX(j/2)*1024, v=uv.getY(j/2)*2048;
@@ -74,8 +90,8 @@ export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0,features}) {
     if(features && y>.835) {
       const [length,cheek,eyes,lip,nose,bridge,chin,lowerLip]=features;
       const num=mesh.material.uniforms.modelID.value;
-      const cy=[0,.921,.949,.939,.943,.941,.944,.943][num];
-      const center=0;
+      const cy=[0,.921,.949,.939,.943,.941,.944,.943,.928,.933,.916,.925,.906][num];
+      const center=centers[num];
       const axis=x-center;
       const spot=(px,py,sx,sy)=>Math.exp(-(((Math.abs(axis)-px)/sx)**2+((y-cy-py)/sy)**2));
       const mask=ramp(.006,.039,z);
@@ -88,5 +104,5 @@ export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0,features}) {
     pos.setXYZ(v,x*(1+width)+dx,y+dy,z*(1+body*.011*torso+jaw*.004*lower)+dz);
   }
   pos.needsUpdate=true;
-  mesh.userData.fitted=Boolean(body || jaw || face);
+  mesh.userData.fitted=Boolean(body || jaw || face || features);
 }

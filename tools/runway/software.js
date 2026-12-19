@@ -5,13 +5,13 @@ export function software(canvas,wide) {
   if (!ctx) throw Error('Canvas 2D unavailable');
   const base = Math.min(390, Math.max(258, Math.ceil(innerHeight*.44)));
   const h = canvas.height = base*3;
-  const w = canvas.width = wide?Math.round(h*.54):base;
-  const depth = new Float32Array(w*h);
-  const image = ctx.createImageData(w,h);
-  const pixels = new Uint32Array(image.data.buffer);
+  let w = canvas.width = wide?Math.round(h*.54):base;
+  let depth = new Float32Array(w*h);
+  let image = ctx.createImageData(w,h);
+  let pixels = new Uint32Array(image.data.buffer);
   let source, texture, projected = new Float32Array(0);
 
-  return (mesh, light) => {
+  function draw(mesh, light,zoom,cameraY) {
     const map = mesh.material.map.image;
     if (map !== source) {
       const sheet = document.createElement('canvas');
@@ -49,9 +49,9 @@ export function software(canvas,wide) {
         dy+=t*(nx*matrices[m+1]+ny*matrices[m+5]+nz*matrices[m+9]);
         dz+=t*(nx*matrices[m+2]+ny*matrices[m+6]+nz*matrices[m+10]);
       }
-      const focal = h*3.020/(3.19-pz);
+      const focal = zoom*h*3.020/(3.19-pz);
       p[i] = w/2 + focal*px - .5;
-      p[i+1] = h/2 + (.5-py)*focal - .5;
+      p[i+1] = h/2 + (cameraY-py)*focal - .5;
       p[i+2] = pz;
       p[g+v] = .73 + Math.max(0,Math.min(1,lx*dx+ly*dy+lz*dz+.16))*.38;
       const edge = Math.max(0, .85*dx+.35*dy-.32*dz);
@@ -86,8 +86,8 @@ export function software(canvas,wide) {
           const offset=row*w+col, distance=z+bz*r+dz*t;
           if (distance<=depth[offset]) continue;
           depth[offset]=distance;
-          const tx=Math.floor((u+bu*r+du*t)*map.width);
-          const ty=Math.floor((v+bv*r+dv*t)*map.height);
+          const tx=Math.max(0,Math.min(map.width-1,Math.floor((u+bu*r+du*t)*map.width)));
+          const ty=Math.max(0,Math.min(map.height-1,Math.floor((v+bv*r+dv*t)*map.height)));
           const sampled=texture[ty*map.width+tx];
           const value=gain+gb*r+gd*t, shine=rim+rb*r+rd*t;
           const tc=ca+cb*r+cd*t, th=ha+hb*r+hd*t;
@@ -99,5 +99,14 @@ export function software(canvas,wide) {
       }
     }
     ctx.putImageData(image,0,0);
+  }
+  draw.resize=aspect=>{
+    const width=Math.round(h*aspect);
+    if(width===w)return;
+    w=canvas.width=width;
+    depth=new Float32Array(w*h);
+    image=ctx.createImageData(w,h);
+    pixels=new Uint32Array(image.data.buffer);
   };
+  return draw;
 }

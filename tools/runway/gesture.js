@@ -48,10 +48,13 @@ export function gestureRig(root,id) {
       chest.rotateY(.18*follow);
       chest.rotateZ(shoulder*.74);
       chest.rotateX(nod*.023);
-      neck.rotateY(.32*turn);
+      // Split the motion across the thorax and neck on narrow collar rigs.
+      const share=id<=7?.25:.07;
+      chest.rotateY(share*turn);
+      neck.rotateY((.32-share*.5)*turn);
       neck.rotateX(.31*pitch);
       neck.rotateZ(.28*roll-.2*shoulder);
-      head.rotateY(.68*turn-.12*follow);
+      head.rotateY((.68-share*.5)*turn-.12*follow);
       head.rotateX(.69*pitch);
       head.rotateZ(.72*roll-.54*shoulder);
       // Recorded coefficients are independent of the head pose and stay in

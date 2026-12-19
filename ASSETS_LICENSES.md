@@ -73,3 +73,7 @@ SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
 
 Copyright (c) 2020 Microsoft — MIT License.
 https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md
+
+### Iris, May, Dan, Lina, Amara
+
+Adapted from Digital Reality Lab, [HSRD-100](https://huggingface.co/datasets/digitalrealitylab/HSRD-100), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Original scan identifiers, adaptations and attribution are listed in [the notice distributed with the studio](static/scans-LICENSE.txt). The names in the UI are fictional. The horizon studio background was generated for Orysa.

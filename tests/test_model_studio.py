@@ -104,10 +104,18 @@ class ProfileModelTest(unittest.TestCase):
             draft = dict(model_studio.DEFAULT, **extras)
             self.assertEqual(owner.post_json("/model/save",{"settings":draft,"revision":0})[0],403)
 
+    def test_scan_profiles_and_deep_links(self):
+        user=self.account("studio_models")
+        for revision,number in enumerate(range(8,13)):
+            draft=dict(model_studio.DEFAULT,model=number,active=1)
+            self.assertEqual(user.post_json("/model/save",{"settings":draft,"revision":revision})[0],200)
+            self.assertIn(f'&quot;model&quot;: {number}', user.request("GET","/model")[2])
+            self.assertEqual(user.request("GET",f"/me?tab=studio&look={number}")[0],303)
+
     def test_untrusted_input(self):
         user = self.account("portrait_input")
         for key,value in (("file","bad"),("angle",181),("active",True),
-                          ("model","1"),("jaw",-11),("model",8),("hair",1.5)):
+                          ("model","1"),("jaw",-11),("model",13),("hair",1.5)):
             settings=dict(model_studio.DEFAULT, **{key:value})
             self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":0})[0],400)
 

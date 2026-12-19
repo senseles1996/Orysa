@@ -11,22 +11,23 @@ COATS = (
 # Explicit integer ranges prevent URLs, face images and arbitrary user strings
 # from entering public profile markup. Dyes and scenes are local assets.
 RANGES = {
-    "model": (1, 7), "light": (0, 2), "motion": (0, 7),
+    "model": (1, 12), "light": (0, 2), "motion": (0, 7),
     "scene": (0, 2), "frame": (0, 2), "angle": (-180, 180),
     "body": (-10, 10), "jaw": (-10, 10), "face": (-10, 10),
     "tone": (0, 6), "hair": (0, 4), "active": (0, 1),
 }
 DEFAULT = dict.fromkeys(RANGES, 0)
-DEFAULT.update(model=7, light=1, frame=1)
+DEFAULT.update(model=8, light=1, frame=0)
 
 
 def initial(cfg):
     """A first draft comes from the owner's avatar, never a campaign bookmark."""
-    draft = dict(DEFAULT, model=7 if cfg["body"] == "female" else 3)
+    draft = dict(DEFAULT, model=8 if cfg["body"] == "female" else 10)
     for key, field, scale in (("face","face_width",60),("jaw","jaw_width",60),("body","build",100)):
         draft[key] = min(10, max(-10, round((cfg[field]-1) * scale)))
     for index, (item, *_) in enumerate(COATS, 1):
         if cfg["top"] == item:
+            draft["model"] = 7
             draft["tone"] = index
             break
     return draft

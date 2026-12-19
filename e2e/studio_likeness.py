@@ -34,7 +34,8 @@ def check(port):
             if folder:page.screenshot(path=str(Path(folder)/(name+'.png')))
         def ready():
             expect(page.locator('#portrait-editor .pm-figure.live canvas:visible')).to_be_visible(timeout=30000)
-        def export(name):
+        target=int(os.getenv("SCAN_LOOK","11"))
+        def export(name,index=3):
             page.locator('.pm-tabs [data-tab=style]').click()
             with page.expect_download() as dl:
                 page.locator('.pm-glb').click()
@@ -42,8 +43,9 @@ def check(port):
             model=json.loads(raw[20:20+struct.unpack_from('<I',raw,12)[0]])
             assert len(model["skins"][0]["joints"])==60
             assert len([n for n in model["nodes"] if any(k in n['name'] for k in ('Thumb','Index','Middle','Ring','Pinky'))])==30
-            assert model['animations'][-1]['name']==name+'3'
-            if folder:dl.value.save_as(Path(folder)/(name+'3.glb'))
+            assert model['animations'][-1]['name']==name+str(index)
+            if index>7:assert 'CC BY 4.0' in model['asset']['copyright']
+            if folder:dl.value.save_as(Path(folder)/(name+str(index)+'.glb'))
         def scan(file):
             page.locator('.pm-scan').click()
             modal=page.locator('dialog.pm-scanner')
@@ -100,9 +102,10 @@ def check(port):
         assert not writes
         export('Gesture')
         assert not writes
-        page.locator('.pm-outfits [data-value="7"]').click()
+        page.locator(f'.pm-outfits [data-value="{target}"]').click()
         ready()
         expect(page.locator('#portrait-editor')).to_have_attribute('data-local-face','true')
+        export('Gesture',target)
         shot('wardrobe')
         page.locator('[data-key=frame][data-value="2"]').click()
         page.wait_for_timeout(1000)
@@ -112,7 +115,7 @@ def check(port):
         expect(page.locator('.pm-figure.live canvas:visible')).to_be_visible(timeout=35000)
         assert len(writes)==1 and writes[0].url==url+'/model/save'
         cfg=writes[0].post_data_json['settings']
-        assert cfg['model']==7 and max(cfg['gesture'])>10
+        assert cfg['model']==target and max(cfg['gesture'])>10
         assert len(cfg['features'])==8 and len(cfg['gesture'])==96 and len(cfg['emotes'])==144
         assert max(cfg['emotes'])>10 and len(writes[0].post_data)<2300
         assert not external,external

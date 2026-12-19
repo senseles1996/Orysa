@@ -58,6 +58,7 @@
         el.tabIndex=active?0:-1;
       }
       if(selected && !mounted) { mounted=true;mount(panel,null); }
+      else if(changed && selected)panel.dispatchEvent(new Event('studioshown'));
       if(changed && (selected || !location.hash)) window.scrollTo(0,0);
       if(!selected && mounted) panel.dispatchEvent(new Event('studiohidden'));
     }
@@ -92,8 +93,8 @@
   }
   function mount(editor,profile) {
     const inline=!!profile;
-  const preview=profile?.dataset.previewModel==='3';
-  const saved=preview ? {model:3,light:1,scene:0,frame:1,motion:0,angle:0} :
+  const preview=Number(profile?.dataset.previewModel);
+  const saved=preview ? {model:preview,light:1,scene:0,frame:1,motion:0,angle:0} :
     JSON.parse(editor?.dataset.settings || profile?.dataset.portrait || 'null');
   const owner=profile?.querySelector('.loft-owner');
   const active=!!saved?.active;
@@ -149,15 +150,17 @@
   const auth=!!document.querySelector('meta[name="csrf-token"]');
   const params=new URLSearchParams(location.search);
   const look=Number(params.get('look'));
-  if (editor && Number.isInteger(look) && look>0 && look<8) {
+  if (editor && Number.isInteger(look) && look>0 && look<=12) {
     draft.model=look;
+    if(look===8) draft.frame=0;
     draft.tone=0;
     draft.hair=0;
   }
   const coatKeys=studioCoats.map(c=>c[0]);
   const palette=['','#27242e','#565666','#b59ae1','#f5e5ce','#ab4b45','#438e95'];
   const hair=['','#281e25','#915037','#dbb880','#805593'];
-  const models=['','Mila','Noah','Leo','Kai','Zoe','Eli',t('Софія','Sofia')];
+  const roster=[8,9,10,11,12,7,1,3,5,4,6,2];
+  const models=['','Mila','Noah','Leo','Kai','Zoe','Eli',t('Софія','Sofia'),'Iris','May','Dan','Lina','Amara'];
   const tones=t(['Оригінал','Чорний','Графіт','Лаванда','Айворі','Гранат','Бірюза'],
                 ['Original','Black','Graphite','Lavender','Ivory','Garnet','Turquoise']);
   const hairLabels=t(['Оригінал','Темний','Мідний','Золотий','Сливовий'],
@@ -174,6 +177,13 @@
        aria-valuemin="-180" aria-valuemax="180"></div>
     <button class="pm-play" type="button"></button>
     <output class="pm-state" role="status"></output>`;
+  const credit=document.createElement('a');
+  credit.href='/static/scans-LICENSE.txt';
+  credit.className='pm-credit';
+  credit.textContent='3D · Digital Reality Lab';
+  credit.target='_blank';
+  credit.rel='noopener';
+  wrap.append(credit);
   if(inline) {
     if (preview) {
       profile.classList.add('pm-preview');
@@ -181,7 +191,8 @@
       badge.className='pm-badge';
       badge.textContent=t('Лише ви','Only you');
       wrap.append(badge);
-    } else profile.classList.add('pm-active');
+    }
+    profile.classList.add('pm-active');
     profile.querySelector('.loft-hero').prepend(wrap);
     if (owner) {
       const closer=owner.querySelector('[data-cover-select]');
@@ -197,6 +208,7 @@
       <header><a class="pm-back" aria-label="${t('Назад','Back')}">${icon('M15 5 8 12l7 7')}</a>
         <h1>${title}</h1><button class="pm-reset" type="button" aria-label="${t('Скинути зміни','Reset changes')}">${icon('M4 4v6h6M4 10a8.4 8.4 0 1 1 .8 6')}</button>
       </header>
+      <button class="pm-expand" type="button" aria-pressed="false"></button>
       <div class="pm-camera">${frames.map((f,i)=>`<button data-key="frame" data-value="${i}">${f}</button>`).join('')}</div>
     </div>
     <section class="pm-panel">
@@ -213,6 +225,31 @@
       </div></section>`;
     editor.querySelector('.pm-back').href=editor.dataset.back;
     editor.querySelector('.pm-view').prepend(wrap);
+    const glass=editor.querySelector('.pm-panel');
+    const expand=editor.querySelector('.pm-expand');
+    function focusView(value) {
+      glass.inert=value;
+      editor.classList.toggle('pm-focused',value);
+      expand.setAttribute('aria-pressed',String(value));
+      expand.setAttribute('aria-label',value?t('Показати налаштування','Show controls'):t('На весь екран','Full screen view'));
+      expand.title=expand.getAttribute('aria-label');
+      expand.innerHTML=icon(value?
+        'M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4':'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5');
+    }
+    focusView(params.get('view')==='focus');
+    expand.onclick=()=>focusView(!editor.classList.contains('pm-focused'));
+    window.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!editor.hidden&&editor.classList.contains('pm-focused')&&!document.querySelector('dialog[open]')){
+        e.stopImmediatePropagation();focusView(false);expand.focus({preventScroll:true});
+      }
+    },true);
+    const measure=()=>{
+      if(!editor.hidden && glass.offsetHeight)editor.style.setProperty('--sheet-h',glass.offsetHeight+'px');
+    };
+    const observer=new ResizeObserver(measure);
+    observer.observe(glass);
+    editor.addEventListener('studioshown',measure);
+    measure();
   }
   const find=s=>wrap.querySelector(s);
   const fig=find('.pm-figure'), touch=find('.pm-touch'), state=find('.pm-state'), play=find('.pm-play');
@@ -234,7 +271,9 @@
   function turn(angle) {
     draft.angle=Math.round(angle);
     if(draft.angle>180||draft.angle< -180) draft.angle=((draft.angle+540)%360+360)%360-180;
-    viewer?.turn(draft.angle*Math.PI/180);
+    const radians=draft.angle*Math.PI/180;
+    if(!reduced.matches)wrap.style.setProperty('--parallax',(-1.9*Math.sin(radians)).toFixed(3)+'%');
+    viewer?.turn(radians);
     touch.setAttribute('aria-valuenow',draft.angle);
     touch.setAttribute('aria-valuetext',draft.angle+'°');
   }
@@ -258,9 +297,11 @@
     if(angle!==undefined) { e.preventDefault();turn(angle); }
   };
   function compose() {
+    credit.hidden=draft.model<=7;
     wrap.dataset.frame=draft.frame;
     wrap.dataset.scene=draft.scene;
     wrap.dataset.light=draft.light;
+    viewer?.frame(draft.frame);
     viewer?.light(draft.light);
     viewer?.portrait(draft,fittedPatch);
     turn(draft.angle);
@@ -309,8 +350,9 @@
     editor.querySelector('h2').textContent=models[draft.model];
     const link=editor.querySelector('.pm-source');
     const piece=coatKeys[draft.tone-1];
-    link.href=draft.model===7?'/shop?'+(piece?'piece='+piece:'collection=sofia'):'/shop/runway?look='+draft.model;
-    link.textContent=t('Речі образу','Shop look');
+    editor.querySelector('.pm-ident small').textContent=draft.model>7?t('3D-СКАН','3D SCAN'):t('3D-ОБКЛАДИНКА','3D COVER');
+    link.href=draft.model>7?'/shop':draft.model===7?'/shop?'+(piece?'piece='+piece:'collection=sofia'):'/shop/runway?look='+draft.model;
+    link.textContent=draft.model>7?t('Магазин','Shop'):t('Речі образу','Shop look');
     const scan=editor.querySelector('.pm-scan');
     link.hidden=!!scan&&tab!=='style';
     if(scan) {
@@ -334,14 +376,8 @@
       if(profile.dataset.studio && location.hash==='#studio')return;
       const inside=document.body.classList.contains('in-loft');
       wrap.dataset.frame=inside?0:saved.frame;
-      if(preview && inside && !profile.dataset.classicReady) {
-        const canvas=profile.querySelector('canvas[data-avatar-hero]');
-        if(canvas) {
-          profile.dataset.classicReady='true';
-          initHeroAvatar(canvas,JSON.parse(canvas.getAttribute('data-avatar-3d')));
-        }
-      }
-      if(!started && !(preview && inside)) {
+      viewer?.frame(inside?0:saved.frame);
+      if(!started) {
         started=true;
         load().then(update);
       }
@@ -351,21 +387,23 @@
     return;
   }
   const options=editor.querySelector('.pm-options');
+  editor.addEventListener('studioshown',animate);
   editor.querySelector('.pm-scan')?.addEventListener('click',openScanner);
   const buttons=(key,labels,colors)=>`<div class="pm-choices">${labels.map((label,i)=>
     `<button type="button" data-key="${key}" data-value="${i}" title="${label}" aria-label="${label}">${colors?`<i data-color="${colors[i]}"></i>`:label}</button>`).join('')}</div>`;
   const slider=(key,label)=>`<label class="pm-range">${label}<input type="range" min="-10" max="10" data-range="${key}" value="${draft[key]}"><output>${draft[key]}</output></label>`;
   function build() {
+    editor.dataset.tool=tab;
     if(tab==='cast') {
-      options.innerHTML=`<div class="pm-roster">${[7,1,3,5,4,6,2].map(i=>
-        `<button data-key="model" data-value="${i}"><span><img src="/static/runway-${i}.webp" alt="" loading="lazy"></span>${models[i]}</button>`).join('')}</div>
+      options.innerHTML=`<div class="pm-roster">${roster.map(i=>
+        `<button data-key="model" data-value="${i}"><span><img src="/static/runway-${i}.webp" alt="" loading="${i>=8?'eager':'lazy'}"></span>${models[i]}</button>`).join('')}</div>
         <p>${t('Поверніть модель пальцем. Подвійний дотик повертає її в центр.','Drag to rotate. Double tap to face forward.')}</p>`;
     } else if(tab==='shape') {
       options.innerHTML=slider('face',t('Обличчя','Face'))+slider('jaw',t('Щелепа','Jaw'))+slider('body',t('Статура','Build'));
     } else if(tab==='style') {
       const caption=t('Змінити весь образ разом з основою','Switch full look and base');
       options.innerHTML=`<div class="pm-outfits" role="group" aria-label="${caption}">
-      ${[7,1,3,5,4,6,2].map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="/static/runway-${i}.webp" alt=""></button>`).join('')}
+      ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="/static/runway-${i}.webp" alt=""></button>`).join('')}
       </div><div class="pm-line">${t('Одяг','Clothes')}${buttons('tone',tones,palette)}</div>
       <div class="pm-line">${t('Волосся','Hair')}${buttons('hair',hairLabels,hair)}</div>
       <div class="pm-links"><button class="pm-glb" type="button" title="Blender · Unreal Engine">${t('Завантажити GLB','Download GLB')}</button>
@@ -379,7 +417,11 @@
       <button type="button" class="pm-garments" data-wardrobe>${t('Відкрити гардероб','Open wardrobe')}</button>`;
     }
     syncButtons();
-    options.querySelector('.pm-roster [aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    const current=options.querySelector(':is(.pm-roster,.pm-outfits) [aria-pressed="true"]');
+    if(current) {
+      const rail=current.parentElement;
+      rail.scrollLeft=current.offsetLeft-rail.offsetLeft-(rail.clientWidth-current.offsetWidth)/2;
+    }
   }
   function motionControls() {
     const names=motions.concat(t(['Кивок','Погляд'],['Nod','Glance']));
@@ -444,6 +486,7 @@
     if(tab==='motion')build();else syncButtons();
   }
   editor.addEventListener('studiohidden',()=>{
+    viewer?.suspend(true);
     document.querySelector('dialog.pm-scanner[open]')?.close();
     stopCapture();
   });
@@ -577,7 +620,15 @@
     if(!b || b.matches('.pm-import, .pm-scan')) return;
     if(capture && b.closest('.pm-panel, .pm-reset'))stopCapture();
     if(b.classList.contains('pm-glb'))return downloadModel();
-    if(b.dataset.tab||b.hasAttribute('data-wardrobe')){tab=b.dataset.tab||'style';build();return;}
+    if(b.dataset.tab||b.hasAttribute('data-wardrobe')){
+      const prev=tab;
+      tab=b.dataset.tab||'style';
+      if(prev!==tab && !reduced.matches) {
+        options.animate([{opacity:.22,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:240,easing:'ease-out'});
+      }
+      build();
+      return;
+    }
     if(b.classList.contains('pm-reset')){
       const change=draft.model!==saved.model;
       draft={...saved};paused=false;
@@ -590,6 +641,7 @@
     draft[key]=+b.dataset.value;
     if (key==='model') {
       draft.angle=0;
+      if(draft.model===8 && tab==='cast')draft.frame=0;
       if(tab==='style')draft.frame=0;
       load();
     }
@@ -649,7 +701,7 @@
       if(raw && location.hash==='#draft'){
         const pending=JSON.parse(raw);
         const keys=Object.keys(saved).filter(k=>k!=='gesture');
-        if(keys.every(k=>Number.isInteger(pending[k]))&&pending.model>0&&pending.model<8) {
+        if(keys.every(k=>Number.isInteger(pending[k]))&&pending.model>0&&pending.model<=12) {
           for (const k of keys) draft[k]=pending[k];
           if(pending.motion===5 && Array.isArray(pending.gesture) && pending.gesture.length===96 &&
              pending.gesture.every(v=>Number.isInteger(v)&&Math.abs(v)<=100))draft.gesture=pending.gesture;
