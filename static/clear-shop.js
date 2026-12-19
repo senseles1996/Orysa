@@ -12,6 +12,74 @@
     if (text) node.textContent = text;
     return node;
   };
+  // Only show dedicated mesh previews for known, distinct catalogue assets.
+  // Other items retain their existing photo/wardrobe paths until reviewed.
+  const previewMeshes = new Map([
+    ["tshirt", ["top-tshirt", "#ffffff"]],
+    ["hoodie", ["top-hoodie", "#d2b89c"]]
+  ]);
+  function addMeshPreview(entry, name) {
+    const {card, looks} = entry;
+    const mesh = card.dataset.slot === "top" && previewMeshes.get(card.dataset.piece);
+    if (!mesh || typeof HTMLDialogElement === "undefined") return;
+    const trigger = make("button", "btn btn-secondary shop-mesh-preview", label("Огляд 3D", "3D view"));
+    trigger.type = "button";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-label", trigger.textContent + " · " + name);
+    card.append(trigger);
+    trigger.addEventListener("click", async () => {
+      if (document.querySelector(".shop-mesh-dialog[open]")) return;
+      const dialog = make("dialog", "item-viewer shop-mesh-dialog");
+      dialog.setAttribute("aria-label", name);
+      const title = make("strong", "", name);
+      const close = make("button", "btn btn-secondary", label("Закрити", "Close"));
+      close.type = "button";
+      const frame = make("div", "item-viewer-frame");
+      const canvas = make("canvas", "shop-mesh-canvas");
+      canvas.tabIndex = 0;
+      canvas.setAttribute("aria-label", label("Оберніть річ пальцем або стрілками", "Rotate item with a swipe or arrow keys"));
+      const status = make("p", "", label("Завантажуємо 3D…", "Loading 3D…"));
+      status.setAttribute("role", "status");
+      frame.append(canvas);
+      dialog.append(title, close, frame, status);
+      let viewer, closed = false;
+      const cleanup = () => {
+        closed = true;
+        viewer?.stop();
+        window.removeEventListener("pagehide", dismiss);
+        dialog.remove();
+        if (trigger.isConnected && !card.hidden) trigger.focus({preventScroll:true});
+      };
+      const dismiss = () => { if (dialog.open) dialog.close(); else cleanup(); };
+      close.addEventListener("click", dismiss);
+      dialog.addEventListener("close", cleanup, {once:true});
+      dialog.addEventListener("cancel", event => { event.preventDefault(); dismiss(); });
+      window.addEventListener("pagehide", dismiss, {once:true});
+      document.body.append(dialog);
+      dialog.showModal();
+      canvas.setAttribute("aria-busy", "true");
+      try {
+        await loadAvatarChunks();
+        if (closed) return;
+        const selected = card.dataset.colors?.split(",")[looks.indexOf(entry.look)];
+        const color = /^#[a-f\\d]{6}$/i.test(selected || "") ? selected : mesh[1];
+        const model = await window.OrysaAvatar3D.mountItem3D(canvas, {
+          src: versioned("/static/models/" + mesh[0] + ".glb"),
+          color, finish:"fabric"
+        });
+        if (closed) { model.stop(); return; }
+        viewer = model;
+        status.textContent = label("Поверніть річ, щоб оглянути її з усіх боків.", "Rotate the item to inspect every side.");
+      } catch {
+        if (!closed) {
+          frame.hidden = true;
+          status.textContent = label("3D недоступне. Закрийте вікно та спробуйте ще раз.", "3D unavailable. Close and try again.");
+        }
+      } finally {
+        canvas.removeAttribute("aria-busy");
+      }
+    });
+  }
   const market = main.querySelector(".market-tabs");
   const params = new URLSearchParams(location.search);
   const nav = make("nav","store-tabs");
@@ -283,6 +351,7 @@
       const terms = [original,name,piece,...(description||[]),collection];
       const entry={card,owned,collection,terms:terms.join(" ").toLocaleLowerCase(),looks,go};
       catalogue.push(entry);
+      addMeshPreview(entry, name);
       const tag=card.querySelector(".owned-tag");
       if(tag)tag.lastChild.textContent=owned?label(" У колекції"," In collection"):label("Безкоштовно","Free");
       if (price && canBuy) {
