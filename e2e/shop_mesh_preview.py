@@ -10,12 +10,14 @@ from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = {"tshirt": "Футболка", "hoodie": "Худі", "shirt": "Сорочка",
-         "jeans": "Джинси", "blazer": "Піджак", "cargo": "Карго"}
+         "jeans": "Джинси", "shorts": "Шорти", "skirt": "Спідниця", "blazer": "Піджак", "cargo": "Карго"}
 PIECES = (
     ("top", "tshirt", "top-tshirt", "#ffffff"),
     ("top", "hoodie", "top-hoodie", "#d2b89c"),
     ("top", "shirt", "top-shirt", "#7894b9"),
     ("bottoms", "jeans", "bottoms-jeans", "#2e4a7a"),
+    ("bottoms", "shorts", "bottoms-shorts", "#c2a878"),
+    ("bottoms", "skirt", "bottoms-skirt", "#cd958d"),
 )
 HTML = """<!doctype html><html lang="uk"><head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
