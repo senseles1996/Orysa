@@ -18747,38 +18747,26 @@ class SocialHandler(BaseHTTPRequestHandler):
             number = runway.look_for(value, data.get("runway"))
             if number:
                 destination += "&look=" + str(number)
-        if self._idem_seen(conn, user["id"], data):
-            conn.close()
-            if self._wants_json():
-                return self._send_json({"ok": True, "replay": True})
-            return self._redirect(destination)
         rarity = ITEM_RARITY.get(field, {}).get(value)
         if rarity not in SHOP_PRICES:
             conn.close()
             return self._error("Цю річ не продають у магазині.",
                                HTTPStatus.BAD_REQUEST)
-        if (field, value) in owned_items(conn, user["id"]):
-            conn.close()
-            return self._error("Ця річ уже у вашій колекції.",
-                               HTTPStatus.BAD_REQUEST)
         price = SHOP_PRICES[rarity]
         if "total" in data and str(data["total"]) != str(price):
             conn.close()
             return self._error("Ціна змінилася. Оновіть сторінку.", HTTPStatus.CONFLICT)
-        balance = coin_balance(conn, user["id"])
-        if balance < price:
-            conn.close()
-            return self._error(
-                f"Не вистачає монет: треба {price}, у вас {balance}. "
-                "Заробляйте активністю та місіями.",
-                HTTPStatus.BAD_REQUEST)
         if field not in ITEM_FIELDS:
             conn.close()
             return self._error("Цієї речі немає у каталозі.", HTTPStatus.BAD_REQUEST)
         label = dict(AVATAR_OPTIONS[field])[value]
+        receipt = json.dumps({"field": field, "value": value, "price": price})
+        replay = False
         try:
             with immediate(conn):
-                self._idem_claim(conn, user["id"], data)
+                self._idem_claim(conn, user["id"], data, receipt=receipt)
+                if (field, value) in owned_items(conn, user["id"]):
+                    raise _RaceLost
                 cursor = conn.execute(
                     "UPDATE wallets SET balance = balance - ?"
                     " WHERE user_id = ? AND balance >= ?",
@@ -18793,20 +18781,33 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "INSERT INTO coin_transactions (user_id, amount, reason,"
                     " created_at) VALUES (?, ?, 'shop', ?)",
                     (user["id"], -price, now_iso()))
+        except _IdemConflict:
+            conn.close()
+            return self._error("Перевірте попередню покупку й оновіть кошик.",
+                               HTTPStatus.CONFLICT)
         except _IdemReplay:
-            conn.close()
-            if self._wants_json():
-                return self._send_json({"ok": True, "replay": True})
-            return self._redirect(destination)
+            # A receipt for a subsequently gifted item cannot unlock it again.
+            if (field, value) not in owned_items(conn, user["id"]):
+                conn.close()
+                return self._error("Річ уже передано. Оновіть гардероб.", HTTPStatus.CONFLICT)
+            replay = True
         except (_RaceLost, sqlite3.IntegrityError):
+            already_owned = (field, value) in owned_items(conn, user["id"])
+            balance = coin_balance(conn, user["id"])
             conn.close()
-            return self._error("Не вистачає монет або річ уже куплено.",
-                               HTTPStatus.BAD_REQUEST)
+            if already_owned:
+                return self._error("Ця річ уже у вашій колекції.", HTTPStatus.BAD_REQUEST)
+            if balance < price:
+                return self._error(
+                    f"Не вистачає монет: треба {price}, у вас {balance}. "
+                    "Заробляйте активністю та місіями.",
+                    HTTPStatus.BAD_REQUEST)
+            return self._error("Оновіть гардероб і повторіть спробу.", HTTPStatus.CONFLICT)
         new_balance = coin_balance(conn, user["id"])
         conn.close()
         if self._wants_json():
             self._send_json({"ok": True, "item": label, "price": price,
-                             "balance": new_balance})
+                             "balance": new_balance, "replay": replay})
         else:
             self._redirect(destination)
 

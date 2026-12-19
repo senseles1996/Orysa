@@ -1767,6 +1767,44 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertNotIn('data-avatar-value="sweater" aria-pressed="true"',
                          user.request("GET", "/avatar")[2])
 
+    def test_shop_concurrent_retries_and_transferred_item(self):
+        from concurrent.futures import ThreadPoolExecutor
+        buyer, _ = self.register("retryshop", "Buyer")
+        self.register("retryreceiver", "Recipient")
+        self._seed_coins("retryshop")
+        order = dict(field="top", value="sweater", total=100, idem="sweater-retry")
+        with social_app.connect(self.db_path) as conn:
+            uid = conn.execute("SELECT id FROM users WHERE username='retryshop'").fetchone()[0]
+            before = social_app.coin_balance(conn, uid)
+        token = buyer.csrf()
+        barrier = threading.Barrier(20)
+
+        def buy(_):
+            client = Client(self.port)
+            client.cookies = buyer.cookies.copy()
+            barrier.wait(timeout=10)
+            return client.post_json("/shop/buy", dict(order, csrf_token=token), csrf=False)
+
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            replies = list(pool.map(buy, range(20)))
+        self.assertEqual([status for status, _, _ in replies], [200] * 20)
+        receipts = [json.loads(body) for _, _, body in replies]
+        self.assertEqual(sum(bool(r.get("replay")) for r in receipts), 19)
+        for result in receipts:
+            self.assertEqual(result["balance"], before - 100)
+            self.assertEqual(result["price"], 100)
+        self.assertEqual(buyer.post_json("/shop/buy", dict(order, value="hoodie"))[0], 409)
+        self.assertEqual(buyer.post_json("/shop/buy", dict(order, total=99))[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM coin_transactions"
+                                          " WHERE user_id=? AND reason='shop'", (uid,)).fetchone()[0], 1)
+        self.assertEqual(buyer.post_json("/gifts", dict(field="top", value="sweater",
+                                                       username="retryreceiver"))[0], 200)
+        self.assertEqual(buyer.post_json("/shop/buy", order)[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), before - 100)
+            self.assertNotIn(("top", "sweater"), social_app.owned_items(conn, uid))
+
     def test_shop_earned_currency(self):
         user, _ = self.register("shop_user", "Покупець")
         other, _ = self.register("shop_other", "Інший")

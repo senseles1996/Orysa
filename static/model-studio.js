@@ -802,6 +802,18 @@
       state.textContent=t('Мої 3D недоступні. Перевірте сховище браузера.','My 3D unavailable. Check browser storage.');
     } finally {mine.disabled=false;}
   }
+  async function startMine() {
+    if(disposed)return;
+    await openMine();
+    if(privateMode||disposed)return;
+    // The profile tab may have hidden the editor during the IndexedDB read.
+    // Re-read the selection on return, since the wardrobe can change it.
+    if(editor.hidden) {
+      editor.addEventListener('studioshown',startMine,{once:true});
+      return;
+    }
+    load();
+  }
   if(mine)mine.onclick=openMine;
   function centerChoice() {
     const current=options.querySelector(':is(.pm-roster,.pm-outfits) [aria-pressed="true"]');
@@ -1254,9 +1266,7 @@
     try { sessionStorage.setItem(stash,JSON.stringify(guestLook(draft))); } catch {}
   };
   build();compose();
-  if(mine && (location.hash==='#mine' || (collection?.active && !look && location.hash!=='#draft')))openMine().then(()=>{
-    if(!privateMode&&!disposed)load();
-  });
+  if(mine && (location.hash==='#mine' || (collection?.active && !look && location.hash!=='#draft')))startMine();
   else load();
   }
   const profile=document.getElementById('world-room');
