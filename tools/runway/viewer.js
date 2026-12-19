@@ -3,6 +3,7 @@ import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer,
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gestureRig, bakeGesture } from './gesture.js';
 import { dynamicsFor } from './dynamics.js';
+import { fitCollar } from '../../static/runway-collar.js';
 import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
 import { lights, material } from './material.js';
@@ -175,6 +176,7 @@ export function viewer(version, {preview=false,wide=false} = {}) {
           mesh.material.dispose();
           mesh.material=material(map,num);
           mesh.frustumCulled=false;
+          fitCollar(mesh,num);
           mesh.userData.base=mesh.geometry.attributes.position.array.slice();
           zones(mesh,num);
           const mixer=new AnimationMixer(root);
