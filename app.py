@@ -3467,6 +3467,35 @@ def clawback_coins(conn: sqlite3.Connection, user_id: int, reason: str,
     return amount
 
 
+def reconcile_resale(conn: sqlite3.Connection, sale) -> None:
+    """Reconcile the seller's wearable rights inside the ownership transfer."""
+    uid, field, value = sale["seller_id"], sale["field"], sale["value"]
+    if conn.execute(
+            "SELECT 1 FROM edition_items i JOIN limited_editions e ON e.id = i.edition_id"
+            " WHERE i.owner_id = ? AND e.field = ? AND e.value = ? LIMIT 1",
+            (uid, field, value)).fetchone():
+        return
+    # grant_items uses INSERT OR IGNORE. An older shop, gift or starter
+    # entitlement for this design survives the sale of its numbered copy.
+    removed = conn.execute(
+        "DELETE FROM inventory WHERE user_id = ? AND field = ? AND value = ?"
+        " AND source IN ('limited_edition', 'marketplace', 'phygital')",
+        (uid, field, value))
+    if not removed.rowcount or field not in ITEM_FIELDS:
+        return
+    reset_equipped_item(conn, uid, field, value)
+
+
+def reset_equipped_item(conn: sqlite3.Connection, uid: int, field: str, value: str) -> None:
+    """Use the latest outfit, not the snapshot from before the write lock."""
+    row = conn.execute("SELECT avatar_config FROM users WHERE id = ?", (uid,)).fetchone()
+    config = avatar_config_of(row)
+    if config.get(field) == value:
+        config[field] = DEFAULT_AVATAR[field]
+        conn.execute("UPDATE users SET avatar_config = ? WHERE id = ?",
+                     (json.dumps(config), uid))
+
+
 def owned_items(conn: sqlite3.Connection, user_id: int) -> set[tuple[str, str]]:
     rows = conn.execute(
         "SELECT field, value FROM inventory WHERE user_id = ?", (user_id,)
@@ -3908,6 +3937,10 @@ class _TooLarge(Exception):
 
 class _RaceLost(Exception):
     """Паралельний запит встиг першим; операцію треба відхилити."""
+
+
+class _IdemConflict(Exception):
+    """A checkout key was already used for a different or unknown basket."""
 
 
 class _IdemReplay(Exception):
@@ -14726,19 +14759,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         if config is None:
             conn.close()
             return self._error("Недозволені значення аватара.", HTTPStatus.BAD_REQUEST)
-        owned = owned_items(conn, user["id"])
-        locked = [(f, config[f]) for f in ITEM_FIELDS
-                  if (f, config[f]) not in owned]
-        if locked:
-            conn.close()
-            names = ", ".join(
-                dict(AVATAR_OPTIONS[f])[v] for f, v in locked)
-            return self._error(
-                f"Цих речей ще немає у вашій колекції: {names}. "
-                "Знайдіть їх у магазині або отримайте за активність.",
-                HTTPStatus.FORBIDDEN)
         try:
             with immediate(conn):
+                owned = owned_items(conn, user["id"])
+                locked = [(f, config[f]) for f in ITEM_FIELDS
+                          if (f, config[f]) not in owned]
+                if locked:
+                    names = ", ".join(
+                        dict(AVATAR_OPTIONS[f])[v] for f, v in locked)
+                    return self._error(
+                        f"Цих речей ще немає у вашій колекції: {names}. "
+                        "Знайдіть їх у магазині або отримайте за активність.",
+                        HTTPStatus.FORBIDDEN)
                 if "previous" in data:
                     fresh = conn.execute("SELECT avatar_config FROM users WHERE id = ?", (user["id"],)).fetchone()
                     if data["previous"] != avatar_config_of(fresh):
@@ -15514,7 +15546,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     # -- API v1 далі (№16): дописи, коментарі, підписки, сповіщення, пошук --
 
-    def _idem_claim(self, conn, user_id: int, data) -> None:
+    def _idem_claim(self, conn, user_id: int, data, *, receipt: str = "{}") -> None:
         """Claim ключа форми/заголовка у тій самій транзакції, що й гроші.
 
         Повтор того самого POST (даблклік, втрачена відповідь) піднімає
@@ -15527,9 +15559,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         key = urlparse(self.path).path + "\n" + raw
         cursor = conn.execute(
             "INSERT OR IGNORE INTO idempotency_keys"
-            " (user_id, key, response, created_at) VALUES (?, ?, '{}', ?)",
-            (user_id, key, now_iso()))
+            " (user_id, key, response, created_at) VALUES (?, ?, ?, ?)",
+            (user_id, key, receipt, now_iso()))
         if cursor.rowcount != 1:
+            if receipt != "{}":
+                prior = conn.execute(
+                    "SELECT response FROM idempotency_keys WHERE user_id = ? AND key = ?",
+                    (user_id, key)).fetchone()
+                if not prior or prior[0] != receipt:
+                    raise _IdemConflict
             raise _IdemReplay
 
     def _idem_seen(self, conn, user_id: int, data) -> bool:
@@ -18070,15 +18108,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["id"], recipient["id"], field, value, message,
                      now_iso()))
                 # Якщо річ була вдягнена — повертаємо базовий варіант.
-                config = avatar_config_of(user)
-                if config.get(field) == value:
-                    fallback = next(
-                        v for v, r in ITEM_RARITY[field].items()
-                        if r == "common")
-                    config[field] = fallback
-                    conn.execute(
-                        "UPDATE users SET avatar_config = ? WHERE id = ?",
-                        (json.dumps(config), user["id"]))
+                reset_equipped_item(conn, user["id"], field, value)
                 self._notify(conn, recipient["id"], user["id"], "gift")
         except (_RaceLost, sqlite3.IntegrityError):
             conn.close()
@@ -18191,14 +18221,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (user["id"], _token_hash(token), field, value, message,
                      now_iso(), expires))
-                config = avatar_config_of(user)
-                if config.get(field) == value:
-                    config[field] = next(
-                        v for v, r in ITEM_RARITY[field].items()
-                        if r == "common")
-                    conn.execute(
-                        "UPDATE users SET avatar_config = ? WHERE id = ?",
-                        (json.dumps(config), user["id"]))
+                reset_equipped_item(conn, user["id"], field, value)
         except (_RaceLost, sqlite3.IntegrityError):
             conn.close()
             return self._error("Цієї речі немає у вашій колекції.",
@@ -18585,7 +18608,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             replay = False
             try:
                 with immediate(conn):
-                    self._idem_claim(conn, uid, data)
+                    receipt = json.dumps({"items": sorted(items), "total": total})
+                    self._idem_claim(conn, uid, data, receipt=receipt)
                     if owned_items(conn, uid) & items:
                         raise _RaceLost
                     debit = conn.execute(
@@ -18604,6 +18628,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                         " created_at) VALUES (?, ?, 'shop', ?)", (uid, -total, stamp))
             except _IdemReplay:
                 replay = True
+            except _IdemConflict:
+                return self._error("Перевірте попередню покупку й оновіть кошик.",
+                                   HTTPStatus.CONFLICT)
             except (_RaceLost, sqlite3.IntegrityError):
                 return self._error("Не вистачає монет або річ уже куплено.",
                                    HTTPStatus.CONFLICT)
@@ -22811,19 +22838,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 grant_items(conn, user["id"],
                             [(listing["field"], listing["value"])],
                             "marketplace")
-                still_owns = conn.execute(
-                    "SELECT COUNT(*) FROM edition_items i"
-                    " JOIN limited_editions e ON e.id = i.edition_id"
-                    " WHERE i.owner_id = ? AND e.field = ?"
-                    " AND e.value = ?",
-                    (listing["seller_id"], listing["field"],
-                     listing["value"])).fetchone()[0]
-                if not still_owns:
-                    conn.execute(
-                        "DELETE FROM inventory WHERE user_id = ?"
-                        " AND field = ? AND value = ?",
-                        (listing["seller_id"], listing["field"],
-                         listing["value"]))
+                reconcile_resale(conn, listing)
         except _RaceLost:
             conn.close()
             return self._error("Лістинг уже продано або не вистачає монет.",
@@ -23165,18 +23180,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 grant_items(conn, offer["buyer_id"],
                             [(offer["field"], offer["value"])],
                             "marketplace")
-                still_owns = conn.execute(
-                    "SELECT COUNT(*) FROM edition_items i"
-                    " JOIN limited_editions e ON e.id = i.edition_id"
-                    " WHERE i.owner_id = ? AND e.field = ? AND e.value = ?",
-                    (offer["seller_id"], offer["field"],
-                     offer["value"])).fetchone()[0]
-                if not still_owns:
-                    conn.execute(
-                        "DELETE FROM inventory WHERE user_id = ?"
-                        " AND field = ? AND value = ?",
-                        (offer["seller_id"], offer["field"],
-                         offer["value"]))
+                reconcile_resale(conn, offer)
                 self._notify(
                     conn,
                     offer["buyer_id"] if is_seller else offer["seller_id"],
