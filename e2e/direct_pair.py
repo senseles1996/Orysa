@@ -15,8 +15,9 @@ from relay_peer import install_peer, assert_relay, block_remote_playback, check_
 def check_video(base, caller, receiver, relay, mobile=None):
     """Use synthetic devices and real media. Only the handoff event is simulated."""
     receiver.goto(base + "/messages/alice_test")
-    caller.goto(base + "/calls/bob_test")
-    caller.locator('[data-call-mode="video"]').click()
+    # Кнопка відео в чаті веде сюди з ?mode=video — дзвінок стартує
+    # одразу при завантаженні, без проміжної сторінки.
+    caller.goto(base + "/calls/bob_test?mode=video")
     receiver.locator(".incoming-call a").click(timeout=15000)
     receiver.get_by_role("button", name="Прийняти").click()
 
@@ -202,10 +203,15 @@ def check(port, expect_turn=False, *, relay=False, mobile=None):
                 break
             receiver.wait_for_timeout(100)
         assert receiver.evaluate("stalled.length === 2")
-        caller.locator(".chat-call").click()
-        caller.wait_for_url(base + "/calls/bob_test")
+        # Кнопка дзвінка в чаті веде на сторінку дзвінка; перехід робимо
+        # goto, щоб не плодити зайвий автостарт голосового по дорозі.
+        expect(caller.locator(".chat-call")).to_have_attribute(
+            "href", "/calls/bob_test")
         # The browser can briefly fail before there is any SDP to resend.
-        caller.evaluate("""() => {
+        # Автостарт не лишає часу на evaluate після goto, тому патч
+        # першої спроби createOffer ставимо init-скриптом до переходу
+        # на сторінку аватар-дзвінка.
+        caller.add_init_script("""
           const prototype = RTCPeerConnection.prototype;
           const create = prototype.createOffer;
           window.startAttempts = 0;
@@ -217,8 +223,8 @@ def check(port, expect_turn=False, *, relay=False, mobile=None):
             prototype.createOffer = create;
             return create.call(this, options);
           };
-        }""")
-        caller.locator('[data-call-mode="avatar"]').click()
+        """)
+        caller.goto(base + "/calls/bob_test?mode=avatar")
         expect(caller.locator("#call-status")).to_contain_text("Дзвонимо")
         receiver.evaluate("window.dispatchEvent(new Event('online'))")
         expect(receiver.locator(".incoming-call a")).to_be_visible(timeout=3500)
@@ -406,7 +412,7 @@ def check(port, expect_turn=False, *, relay=False, mobile=None):
           });
         }""")
         with caller.expect_response(lambda r: r.url == base + "/calls" and r.ok):
-            caller.locator('[data-call-mode="audio"]').click()
+            caller.locator("#call-start").click()
         receiver.goto(base + "/messages")
         receiver.locator(".incoming-call a").click(timeout=12000)
         with receiver.expect_response(lambda r: r.url.endswith("/decline") and r.ok):
@@ -419,7 +425,7 @@ def check(port, expect_turn=False, *, relay=False, mobile=None):
         # close only this call, even if the microphone is granted after resume.
         caller.evaluate("() => { window.grantLater = null; window.localMedia = null; }")
         with caller.expect_response(lambda r: r.url == base + "/calls" and r.ok) as created:
-            caller.locator('[data-call-mode="audio"]').click()
+            caller.locator("#call-start").click()
         pending_url = base + "/calls/" + str(created.value.json()["id"])
         caller.wait_for_function("!!window.grantLater")
         ends = []
@@ -436,7 +442,7 @@ def check(port, expect_turn=False, *, relay=False, mobile=None):
         caller.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
         caller.evaluate("window.grantLater()")
         caller.wait_for_function("localMedia && localMedia.getTracks().every(t => t.readyState === 'ended')")
-        expect(caller.locator('[data-call-mode="audio"]')).to_be_enabled()
+        expect(caller.locator("#call-start")).to_be_visible()
         assert ends == [pending_url + "/end"] * 2
         assert json.loads(bob.request("GET", pending_url[len(base):])[2])["status"] == "ended"
 
@@ -485,7 +491,7 @@ def check(port, expect_turn=False, *, relay=False, mobile=None):
         assert not caller.evaluate("navigator.onLine")
         expect(caller.locator("#call-status")).to_contain_text("завершено", timeout=6500)
         expect(caller.get_by_role("button", name="Прийняти")).to_have_count(0)
-        expect(caller.locator('[data-call-mode="audio"]')).to_be_visible()
+        expect(caller.locator("#call-start")).to_be_visible()
         assert caller.evaluate("!window.localMedia")
 
         pending = ring()
