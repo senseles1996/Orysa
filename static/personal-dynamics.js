@@ -85,7 +85,7 @@ export function dynamicsFor(model) {
     const impulse=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),.72);
     for(let i=0;i<5;i++)speed[i]=clamp(speed[i]-impulse*(i===4?3.6:2.4+i*1.65),9);
   }
-  function apply(dt,time,mode,tilt=0,gesture,emotes,matrices) {
+  function apply(dt,time,mode,tilt=0,gesture,emotes,matrices,life) {
     if(mode===2){
       if(seeded)for(const {part,rest} of fields)part.xyz.set(rest);
       angle.fill(0);speed.fill(0);accum=0;seeded=false;
@@ -112,16 +112,16 @@ export function dynamicsFor(model) {
       const n=matrices&&k>=0?(3-matrices[k]-matrices[k+5]-matrices[k+10])*.25:0;
       force[j]=Math.min(1,Math.sqrt(Math.max(0,n))*(j<2?1.15:2.15));
     }
-    force[6]=.57*Math.sin(1.57*time)+.115*Math.sin(3.14*time-.4);
+    force[6]=life?.breath??(.57*Math.sin(1.57*time)+.115*Math.sin(3.14*time-.4));
     const wave=Math.sin(time*2.24),swell=Math.cos(time*2.24);
     const phase=time%(mode===5?4.35:6.8);
-    const smile=(mode===7||mode===6)?beat(phase,.15,1.08,3.45):0;
+    const smile=(mode===7||mode===6)?beat(phase,.15,1.08,3.45):(life?.smile||0);
     const value=k=>mode===5?sample(emotes,phase,k):0;
     const jaw=value(0),left=clamp(smile+value(1)),right=clamp(.89*smile+value(2));
-    const brow=clamp(value(3)+smile*.67+(mode===3?.49*beat(phase,.28,.59,.93):0));
+    const brow=clamp(value(3)+smile*.67+(life?.brow||0)+(mode===3?.49*beat(phase,.28,.59,.93):0));
     const blinkTime=time%11.7;
     const blink=at=>beat(blinkTime-at,0,.078,.215);
-    const close=Math.max(blink(2.17),blink(6.08),blink(6.43),blink(10.18));
+    const close=life?.blink??Math.max(blink(2.17),blink(6.08),blink(6.43),blink(10.18));
     const lidL=clamp(close+value(4)),lidR=clamp(close+value(5));
     for(const {part,rest,flex,hems,hair,face} of fields){
       const a=part.xyz;

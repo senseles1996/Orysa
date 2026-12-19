@@ -137,7 +137,6 @@ dialog.profile-wardrobe {
 @media (min-width:750px), (min-aspect-ratio:9/10) {
   .profile-wardrobe .wc-bottom {left:auto;right:4%;width:44%;bottom:6%}
   .wc-stage {right:38%;mask-image:linear-gradient(90deg,black 79%,transparent)}
-  .profile-wardrobe .wc-stage .piece-pin {top:clamp(42cqh,67cqw,70cqh);left:31%}
   .wc-stage.zoom-piece .wc-camera {transform-origin:44% 64%}
   .wc-stage::after {background:linear-gradient(#240f2459,transparent 15% 74%,#21112544)}
   .wc-photos {width:max(100cqw,70cqh);mask-image:none;translate:-52% -2%}
@@ -190,14 +189,65 @@ dialog.profile-wardrobe {
 .wc-buttons:not(:has(> :not([hidden]))) {display:none}
 .profile-wardrobe .wc-buttons button {font-size:clamp(12px,3.55vw,15px);padding:9px 14px;border-radius:26px;min-height:40px;background-color:#241a32aa}
 .wc-stage:not([data-mode=coats]) .wc-camera {display:none}
-.profile-wardrobe .wc-stage:not([data-mode=coats]) .piece-pin {
-  left:42%;top:36%;transition:top .55s var(--ease),left .55s var(--ease)
+/* One focus control for photos, cutouts and the live actor. Only the
+   button intercepts touch. Labels leave the model draggable. */
+.profile-wardrobe .wc-stage .piece-pin {
+  --label-limit:min(49cqw,228px);
+  left:calc(50% - min(7cqh,9cqw));top:33%;
+  width:48px;height:48px;isolation:isolate;
+  transition:top .58s var(--ease),left .58s var(--ease),scale .2s
 }
-.profile-wardrobe .wc-stage[data-zone=bottoms] .piece-pin {top:65%}
-.profile-wardrobe .wc-stage[data-zone=shoes] .piece-pin {top:91%;left:42%}
-.profile-wardrobe .wc-stage[data-zone=face] .piece-pin {top:16%;left:46%}
-.profile-wardrobe .wc-stage.zoom-piece:not([data-mode=coats]) .piece-pin {left:31%;top:48%}
-.profile-wardrobe .piece-pin span {width:max-content;max-width: min(55cqw,230px);white-space:normal;text-align:start;overflow-wrap:break-word}
+.profile-wardrobe .piece-pin::before,
+.profile-wardrobe .piece-pin::after {
+  width:26px;height:26px;border:1px solid #fff;pointer-events:none;
+  transition:background-color .4s,box-shadow .4s
+}
+.profile-wardrobe .piece-pin::before {
+  background:radial-gradient(circle,#fff 0 21%,#fff7 24%,#f5ddff36 54%,#fff2 75%),#36223738;
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+  box-shadow:inset 0 0 8px #fff4,0 0 0 3px #fff3,0 0 15px 2px #d2a0ffa6,0 1px 5px #260d3159
+}
+.profile-wardrobe .piece-pin::after {
+  box-shadow:0 0 9px #f4dbffaa;animation:wc-beacon 2.8s ease-out infinite
+}
+.profile-wardrobe .piece-pin[aria-pressed=true]::before {
+  background-color:#8654937d;
+  box-shadow:0 0 0 3px #fffc,0 0 18px 3px #e6b2ffcc,0 1px 4px #27193173
+}
+.profile-wardrobe .piece-pin[aria-pressed=true]::after {animation:none;scale:1.23;opacity:.62}
+.profile-wardrobe .wc-stage .piece-pin span {
+  pointer-events:none;left:calc(50% + 23px);width:max-content;max-width:var(--label-limit);white-space:normal;
+  padding:8px 13px;text-align:start;overflow-wrap:anywhere;
+  background:linear-gradient(120deg,#644e65aa,#372739b8),#21152d66;
+  text-shadow:0 1px 5px #22172e69;box-shadow:0 3px 13px #241e362e;
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+  transition:opacity .23s,transform .46s var(--ease)
+}
+.profile-wardrobe .wc-stage.zoom-piece .piece-pin {left:29%;top:51%}
+.profile-wardrobe .wc-stage[data-mode=coats] .piece-pin {left:27%}
+@media (width < 750px) and (aspect-ratio < 9/10) {
+  .profile-wardrobe .wc-stage[data-mode=coats] .piece-pin {
+    top:min(43cqh,calc(100cqh - var(--foot) - var(--wc-tray,36cqh) - 38px))
+  }
+}
+@media (min-width:750px), (min-aspect-ratio:9/10) {
+  .profile-wardrobe .wc-stage:not(.zoom-piece) .piece-pin {left:calc(45% - min(6cqh,8cqw))}
+  .profile-wardrobe .wc-stage .piece-pin {--label-limit:min(44cqw,228px)}
+  .profile-wardrobe .wc-stage[data-mode=coats] .piece-pin {left:27%;top:57%}
+}
+.profile-wardrobe .wc-stage[data-mode=personal].zoom-piece .piece-pin span {
+  max-width:var(--label-limit)
+}
+@keyframes wc-beacon {
+  from {transform:scale(.94);opacity:.85}
+  78%,to {transform:scale(1.78);opacity:0}
+}
+@media(prefers-reduced-motion:reduce){
+  .profile-wardrobe .piece-pin::after{animation:none;opacity:.45;scale:1.24}
+}
+@media(forced-colors:active){
+  .profile-wardrobe .piece-pin::before {border:4px solid ButtonText;background:Canvas}
+}
 .profile-wardrobe .wc-rack[data-mode=portrait] i {
   width:50px;max-height:65%;aspect-ratio:1;border-radius:50%;background-image:linear-gradient(140deg,#fff4,#fff0);
   box-shadow:inset 0 0 0 1px #fff7,0 4px 10px #150e2126
@@ -225,18 +275,38 @@ dialog.profile-wardrobe {
   display:block;margin:0;height:calc(100% - 27px);width:auto;max-width:100%;aspect-ratio:1;
   filter:drop-shadow(0 9px 10px #23172d66)
 }
-.wc-layout [data-item] span:last-child,.wc-layout .wc-detail {
+.wc-layout [data-item] > span:last-child {
   background:#2b19358a;border:1px solid #fff5;color:#fff;border-radius:26px;
   font:500 clamp(12px,3.5vw,15px)/1.3 system-ui;padding:4px 12px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:96%;
   backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)
 }
-.wc-layout .wc-detail {
-  position:absolute;top:4%;left:50%;transform:translateX(-50%);z-index:2;padding:8px 16px;background:#2b1935bd
+/* The preview, selected option and room all use the same scene key. */
+.wc-stage[data-detail] .wc-layout {grid-template-columns:1fr;grid-template-rows:1fr}
+.wc-stage[data-detail] .wc-layout button[data-item] {grid-area:1/1;gap:10px}
+.wc-symbol,.wc-scene {
+  flex:none;position:relative;display:grid;place-items:center;
+  border-radius:50%;width:min(55cqw,66cqh);aspect-ratio:1;overflow:hidden;
+  background:linear-gradient(140deg,#f4e4fc5e,#4c344da6),#462b5066;
+  border:1px solid #fffb;box-shadow:inset 0 1px 5px #fffa,0 5px 14px #22123238
 }
+.wc-symbol svg {width:57%;height:57%;filter:drop-shadow(0 2px 5px #23152f54)}
+.wc-scene {width:min(75cqw,67cqh);border-radius:18%}
+.wc-rack :is(.wc-symbol,.wc-scene) {
+  width:min(6.6dvh,60%);margin-bottom:3px;transition:transform .45s var(--ease),box-shadow .4s
+}
+.wc-rack button[aria-pressed=true] :is(.wc-symbol,.wc-scene) {
+  box-shadow:0 0 0 2px #fffc,0 0 18px #dfacffbb;transform:translateY(-2px)
+}
+.wc-stage[data-mode=looks] .wc-display img,.wc-stage[data-mode=models] .wc-display :is(img,canvas) {
+  transform-origin:50% 24%;transition:transform .62s var(--ease)
+}
+.wc-stage[data-mode=looks].zoom-piece .wc-display img {transform:scale(2.7)}
+.wc-stage[data-mode=models].zoom-piece .wc-display :is(img,canvas) {transform:scale(1.65);transform-origin:50% 48%}
+.wc-stage[data-mode=models] .wc-display {overflow:hidden}
 .wc-stage.zoom-piece .wc-layout button:first-child {transform:translateY(26%) scale(1.55)}
 .wc-stage.zoom-piece .wc-layout button:not(:first-child),
-.wc-stage.zoom-piece .wc-layout [data-item] span:last-child {opacity:0;pointer-events:none}
+.wc-stage.zoom-piece .wc-layout [data-item] > span:last-child {opacity:0;pointer-events:none}
 .profile-wardrobe .wc-stage[data-mode=collection]:not(.zoom-piece) .piece-pin {top:34%;left:40%}
 .profile-wardrobe .wc-stage[data-mode=collection].zoom-piece .piece-pin {left:25%;top:53%}
 .wc-stage[data-mode=collection] .wc-display {overflow:hidden}
@@ -277,7 +347,7 @@ dialog.profile-wardrobe {
 }
 @media (max-height:710px) {
   .wc-layout button[data-item] {gap:1px}
-  .wc-layout [data-item] span:last-child {font-size:12px;padding:2px 9px}
+  .wc-layout [data-item] > span:last-child {font-size:12px;padding:2px 9px}
   .wc-layout .garment-photo {height:calc(100% - 22px)}
 }
 .wc-message {z-index:4}
@@ -286,4 +356,38 @@ dialog.profile-wardrobe {
   .wc-actions .wc-save {font-size:13px;padding-inline:10px}
   .wc-actions .wc-shop {font-size:12px}
   .wc-actions {padding-inline:2%}
+}
+
+.wc-stage[data-detail].zoom-piece .wc-layout button[data-item] {transform:scale(1.27) translateY(18px)}
+.profile-wardrobe .wc-stage[data-detail][data-mode=collection]:not(.zoom-piece) .piece-pin {
+  top:45%;left:calc(50% - min(19cqw,24cqh))
+}
+.profile-wardrobe .wc-stage[data-mode=models]:not(.zoom-piece) .piece-pin {top:47%}
+@media (min-width:750px), (min-aspect-ratio:9/10) {
+  .profile-wardrobe .wc-stage[data-detail][data-mode=collection]:not(.zoom-piece) .piece-pin {
+    left:calc(45% - min(17cqw,19cqh))
+  }
+}
+
+/* Place the live actor in the selected room, behind all controls. */
+.profile-wardrobe .wc-location {position:absolute;inset:0;pointer-events:none}
+.profile-wardrobe .wc-location::after {
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(#24142880,transparent 26%,#24112815 58%,#2a152b80)
+}
+.profile-wardrobe .wc-stage[data-mode=room] .piece-pin {left:18%;top:65%}
+.profile-wardrobe .wc-stage[data-mode=room].zoom-piece .piece-pin {left:24%;top:61%}
+dialog.profile-wardrobe:has(.wc-location) {background:linear-gradient(150deg,#635065,#2c1c31 68%,#211724)}
+@media (width < 750px) and (aspect-ratio < 9/10) {
+  .profile-wardrobe .wc-location {
+    bottom:calc(var(--wc-tray,40dvh) + var(--foot) - 10dvh);
+    mask-image:linear-gradient(black calc(100% - 12dvh),transparent);
+  }
+}
+@media (min-width:750px), (min-aspect-ratio:9/10) {
+  .profile-wardrobe .wc-location {right:36%;mask-image:linear-gradient(90deg,black 76%,transparent)}
+}
+.profile-wardrobe .wc-stage[data-mode=room] .pm-set[data-frame="0"] .pm-plane::before {
+  content:"";position:absolute;left:50%;translate:-50%;bottom:0;
+  width:min(60%,48cqh);height:6%;background:radial-gradient(ellipse,#1d0e25a8,transparent 70%);filter:blur(2px)
 }

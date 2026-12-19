@@ -235,7 +235,7 @@ body.pm-own .loft-menu button[data-edit-profile] svg {width:20px;color:var(--lof
     radial-gradient(ellipse 18% 17% at 77% 59%,#ffc8ab93,transparent)}
 .pm-clouds {background:url(/static/sky-clouds.svg) center/100% 100% no-repeat;opacity:.47;filter:none}
 .pm-haze {top:30%;opacity:.38;transform:scaleX(-1)}
-.pm-set[data-scene="1"] :is(.pm-haze,.pm-clouds) {display:none}
+.pm-set:is([data-scene="1"],[data-scene="3"]) :is(.pm-haze,.pm-clouds) {display:none}
 .pm-sheen {inset:0;background:linear-gradient(113deg,transparent 36%,#ffd4a719 46%,#f7edff16 48%,transparent 52%);background-size:330% 150%}
 @media(prefers-reduced-motion:no-preference) {
   .pm-set:not(.pm-static) .pm-clouds {animation:orysa-sky 22s ease-in-out infinite alternate}
@@ -298,7 +298,7 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
 #portrait-editor .pm-view {position:absolute;inset:0}
 .pm-set .pm-land {
   inset:-3%;background-position:center 49%;background-size:cover;
-  transform:translateX(var(--parallax,0%));transition:transform .36s ease,filter .6s,background-image .55s,scale .64s;
+  transform:translateX(var(--parallax,0%));transition:transform .36s ease,filter .6s,scale .64s;
 }
 .pm-set:not([data-frame="0"]) .pm-land {scale:1.08;filter:blur(2px) brightness(.93)}
 .pm-set:not([data-frame="0"])[data-light="0"] .pm-land {filter:blur(2px) brightness(1.15) saturate(.54) hue-rotate(17deg)}
@@ -493,11 +493,11 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
   #portrait-editor:not(.pm-focused) .pm-set[data-frame="0"] .pm-land {
     bottom:calc(var(--dock) - 48px);background-position:center bottom;
     mask-image:linear-gradient(#000 calc(100% - 45px),transparent);
-    transition:bottom .55s var(--ease),transform .4s,background-image .55s;
+    transition:bottom .55s var(--ease),transform .4s,filter .55s,scale .64s;
   }
   #portrait-editor .pm-view,.pm-set {background:transparent}
   #portrait-editor .pm-set::before {content:"";position:absolute;inset:0;z-index:-3;background:linear-gradient(130deg,#866070,#af817d,#795663)}
-  #portrait-editor .pm-set .pm-land {bottom:-3%;transition:bottom .55s var(--ease),transform .4s,background-image .55s}
+  #portrait-editor .pm-set .pm-land {bottom:-3%;transition:bottom .55s var(--ease),transform .4s,filter .55s,scale .64s}
   #portrait-editor .pm-camera {max-width:calc(100% - 2 * var(--gutter))}
 }
 @media(min-width:560px) and (orientation:portrait) {
@@ -781,3 +781,112 @@ body.loft-ready.in-loft #world-room.pm-active .pm-person .pm-plane:has(.pm-duo) 
 .wc-display.wc-studio-host .pm-set a.pm-credit {inset:auto auto 12px 12px;font-size:10px}
 .wc-display.wc-studio-host .pm-set .pm-badge {top:8px}
 .wc-display.wc-studio-host .pm-set .pm-figure:after {display:none}
+
+/* Keep room and fitting tools separate even when they share the same GLB. */
+.pm-place {position:absolute;inset:0}
+.pm-place:not([data-scene]) {display:none}
+.pm-set .pm-land.pm-fading {transition:none!important;pointer-events:none}
+.pm-set .pm-guides {
+  position:absolute;inset:calc(71px + env(safe-area-inset-top)) 0 18px;
+  z-index:4;pointer-events:none;container-type:size;
+}
+.pm-set.pm-empty .pm-guides,.wc-studio-host .pm-set .pm-guides,
+.pm-set .pm-guides button[hidden],#portrait-editor .pm-guides button[hidden] {display:none}
+#portrait-editor .pm-guides {
+  inset:calc(var(--top) + 48px) var(--panel-w) calc(var(--dock) + 52px) 0;
+  transition:inset .56s var(--ease)
+}
+.in-loft .pm-set .pm-guides {
+  inset:calc(112px + env(safe-area-inset-top)) 0 calc(135px + env(safe-area-inset-bottom))
+}
+.pm-announcement {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#portrait-editor .pm-guides button,.pm-set .pm-guides button {
+  position:absolute;width:46px;height:46px;min-width:0;min-height:0;padding:0;
+  translate:-50% -50%;border-radius:50%;pointer-events:auto;touch-action:manipulation;
+  background:transparent;color:#fff;overflow:visible;
+}
+.pm-guides button::before,.pm-guides button::after {
+  content:"";position:absolute;inset:10px;
+  border:1px solid #fff9;border-radius:50%;
+  background:#44273638;box-shadow:0 1px 5px #2a142b54,inset 0 0 4px #fff7,0 0 9px #fff5;
+  transition:scale .4s,background .4s;
+}
+.pm-guides button::after {
+  inset:19px;border:0;background:#fff;
+  box-shadow:0 0 5px white,0 0 11px #ffedff,0 0 22px #fbbfff;
+}
+.pm-guides [data-guide=light] {left:max(23px,calc(50% - min(33cqw,29cqh + 22px)));top:max(24px,18%)}
+.pm-guides [data-guide=frame] {left:min(100% - 28px,calc(50% + min(23cqw,12cqh + 18px)));top:39%}
+.pm-guides [data-guide=scene] {left:max(24px,calc(50% - min(28cqw,22cqh + 18px)));top:min(100% - 28px,75%)}
+.pm-guides button span {
+  position:absolute;left:calc(100% - 5px);top:50%;translate:0 -50%;padding:8px 13px;
+  color:#fff;white-space:nowrap;line-height:1.1;font-size:14px;font-weight:510;
+  background:#302337a6;border-radius:30px;border:1px solid #f9e0ff45;
+  backdrop-filter:blur(13px);-webkit-backdrop-filter:blur(13px);
+  box-shadow:0 3px 14px #2613291c;opacity:0;transform:translateY(4px);pointer-events:none;
+  transition:opacity .27s,transform .4s var(--ease)
+}
+.pm-guides [data-guide=frame] span {left:auto;right:calc(100% - 5px)}
+.pm-guides button:is(:focus-visible,.pm-lit) span,
+body:not(.in-loft) #world-room .pm-guides [data-guide=frame] span {opacity:1;transform:none}
+body:not(.in-loft) #world-room .pm-guides [data-guide=frame] {
+  left:max(30px,calc(50% - min(34cqw,23cqh + 22px)));top:72%
+}
+body:not(.in-loft) #world-room .pm-guides [data-guide=frame] span {left:calc(100% - 5px);right:auto}
+.pm-guides button.pm-lit::before {background:#d68bce77;scale:1.13}
+@media(hover:hover){
+  .pm-guides button:hover span {opacity:1;transform:none}
+  .pm-guides button:hover::before {scale:1.11}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .pm-set:not(.pm-static) .pm-guides button:not(.pm-lit)::before {animation:pm-pulse 3.4s ease-in-out infinite}
+  .pm-set .pm-guides [data-guide=light]::before {animation-delay:-1s!important}
+  .pm-set .pm-guides [data-guide=scene]::before {animation-delay:-2.1s!important}
+}
+@keyframes pm-pulse {0%,100%{scale:.9;opacity:.76}50%{scale:1.07;opacity:1}}
+@container (height < 230px) {
+  .pm-guides [data-guide=scene] {left:31%;top:62%}
+  .pm-guides [data-guide=light] {left:21%;top:20%}
+  .pm-guides [data-guide=frame] {left:69%;top:32%}
+  .pm-guides button span {font-size:12px;padding:6px 8px}
+}
+@media(max-height:460px) and (orientation:landscape) {
+  .in-loft .pm-set .pm-guides {top:calc(85px + env(safe-area-inset-top));bottom:calc(96px + env(safe-area-inset-bottom))}
+}
+
+.pm-guides button.pm-picker span {opacity:1;transform:none}
+@media(prefers-reduced-motion:no-preference) {
+  .pm-set:has(.pm-figure.live):not(.pm-static) :is(.pm-room-guides,#portrait-editor .pm-guides) button:not(.pm-lit,.pm-picker,:hover,:focus-visible) span {
+    animation:pm-introduce 2.8s var(--ease) both
+  }
+}
+@keyframes pm-introduce {
+  0%,100%{opacity:0;transform:translateY(4px)}
+  18%,81%{opacity:1;transform:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .pm-set[data-scene="3"]:not(.pm-static) .pm-place::after {
+    content:"";position:absolute;inset:-10%;pointer-events:none;
+    background:radial-gradient(ellipse at 23% 28%,#fff0cc33,transparent 57%);
+    mix-blend-mode:screen;animation:pm-daylight 10s ease-in-out alternate infinite;
+  }
+}
+@keyframes pm-daylight {from{translate:-8%;opacity:.22}to{translate:13%;opacity:.81}}
+
+/* Leave faces clear when a close-up or a pair fills the upper half. */
+#portrait-editor .pm-guides button,.pm-set .pm-guides button {transition:top .55s var(--ease),left .55s var(--ease),transform .25s}
+.pm-set:has(.pm-duo) .pm-guides [data-guide=light] {top:27%;left:12%}
+.pm-set:has(.pm-duo)[data-frame="1"] .pm-guides [data-guide=light] {top:43%}
+.pm-set:has(.pm-duo)[data-frame="1"] .pm-guides [data-guide=frame] {top:54%}
+.pm-set[data-frame="2"] .pm-guides [data-guide=light] {top:54%;left:14%}
+.pm-set[data-frame="2"] .pm-guides [data-guide=frame] {top:66%;left:75%}
+.pm-set[data-frame="2"] .pm-guides [data-guide=scene] {top:min(100% - 24px,84%);left:26%}
+@container (height < 250px) {
+  .pm-set[data-frame="2"] .pm-guides [data-guide=frame] {left:68%;top:52%}
+  .pm-set[data-frame="2"] .pm-guides [data-guide=scene] {left:33%;top:74%}
+  .pm-set[data-frame="2"] .pm-guides [data-guide=light] {left:19%;top:33%}
+}
+@media(forced-colors:active) {
+  .pm-guides button::before {background:Canvas;border:2px solid ButtonText}
+  .pm-guides button::after {border:4px solid ButtonText}
+}

@@ -142,7 +142,8 @@
   main.classList.add("clear-shop");
   const guest = !!document.querySelector(".bottom-nav[data-guest]");
   const wardrobe = make("a","shop-closet",label("Гардероб","Wardrobe"));
-  wardrobe.href=guest?"/login#wardrobe":"/me?tab=wardrobe";
+  const defaultWardrobe=guest?"/login#wardrobe":"/me?tab=wardrobe";
+  wardrobe.href=defaultWardrobe;
   head.querySelector("h1").after(wardrobe);
   // Replace the automatic index (including a dead link to collapsed history)
   // with filters that do not require horizontal swiping.
@@ -242,7 +243,11 @@
       const piece = card.dataset.piece;
       if (!stage || !title || !go || !piece) continue;
       rail.append(card);
-      if (typeof addGarmentPicture === "function") addGarmentPicture(stage, piece);
+      if (card.dataset.slot==="scene") {
+        const room=make("span","room-art");
+        room.dataset.scene=piece;
+        stage.append(room);
+      } else if (typeof addGarmentPicture === "function") addGarmentPicture(stage, piece);
       const original=title.textContent;
       const description=stylePieces.find(([key]) => key===piece);
       if (!uk) title.textContent=description?.[2]||piece.replaceAll("_"," ").replace(/^./,c=>c.toUpperCase());
@@ -348,6 +353,7 @@
   function filter(save = false) {
     const text = query.value.trim().toLocaleLowerCase();
     main.classList.toggle("shop-focus",!!target);
+    wardrobe.href=defaultWardrobe;
     reset.textContent=target?label("Усі речі","All items"):label("Скинути","Reset");
     let count = 0;
     for (const tab of collections.children) {
@@ -361,6 +367,8 @@
       if(!card.hidden) {
         count++;
         if(entry.looks.length)styleLook(entry);
+        // Both entry points should open the same room when viewing its details.
+        if(target && card.dataset.slot==="scene") wardrobe.href=entry.href;
       }
     }
     for (const rail of rails) {

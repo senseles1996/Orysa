@@ -184,6 +184,8 @@
   const hairLabels=t(['Оригінал','Темний','Мідний','Золотий','Сливовий'],
                      ['Original','Dark','Copper','Gold','Plum']);
   const frames=t(['На весь зріст','До пояса','Портрет'],['Full length','Waist up','Portrait']);
+  const lights=t(['День','Захід','Неон'],['Day','Sunset','Neon']);
+  const places=t(['Лофт','Зала','Місто'],['Loft','Hall','City']);
   const motions=t(['Дихання','Хода','Без руху'],['Breathing','Walk','Still']);
   const names={cast:t('Образ','Look'),shape:t('Риси','Shape'),style:t('Стиль','Style'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
   const icon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
@@ -193,6 +195,10 @@
     <div class="pm-lens"><div class="pm-figure"><img alt="" draggable="false"></div></div></div>
     <div class="pm-touch" role="slider" aria-label="${t('Обертання моделі','Rotate model')}" tabindex="0"
        aria-valuemin="-180" aria-valuemax="180"></div>
+    <div class="pm-guides" role="group" aria-label="${t('Керування сценою','Scene controls')}">
+      ${['light','frame','scene'].map(key=>`<button type="button" data-guide="${key}"><span aria-hidden="true"></span></button>`).join('')}
+      <span class="pm-announcement" role="status"></span>
+    </div>
     <button class="pm-play" type="button"></button>
     <output class="pm-state" role="status"></output>`;
   const credit=document.createElement('a');
@@ -277,15 +283,19 @@
   }
   const find=s=>wrap.querySelector(s);
   const fig=find('.pm-figure'), touch=find('.pm-touch'), state=find('.pm-state'), play=find('.pm-play');
+  const inFitting=()=>!!wrap.closest('.wc-studio-host');
+  const inRoom=()=>inline && document.body.classList.contains('in-loft') && !inFitting();
   function animate() {
-    const stopped=paused||draft.motion===2 ||reduced.matches;
-    viewer?.suspend(stopped);
+    const stopped=paused||draft.motion===2||reduced.matches;
+    const behind=inline ? document.body.classList.contains('pm-editing') ||
+      (!inFitting() && !!document.querySelector('.profile-wardrobe[open]')) : editor.hidden;
+    viewer?.suspend(stopped||behind||!loaded);
     if(privateMode)viewer?.pose(draft.motion,draft.gesture,draft.emotes);
-    else viewer?.pose(draft.motion===1?'walk':stopped?'still':'idle');
+    else viewer?.pose(draft.motion===1?'walk':draft.motion===2?'still':'idle');
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
     play.hidden=reduced.matches || (inline && draft.motion===2) || (privateMode && (!loaded||!viewer?.animated));
     play.innerHTML=icon(stopped?'M7 4l12 8-12 8Z':'M9 5v14M15 5v14');
-    wrap.classList.toggle('pm-static',stopped);
+    wrap.classList.toggle('pm-static',stopped||behind);
   }
   play.onclick=()=>{
     if(draft.motion===2) { draft.motion=0;paused=false; }
@@ -293,11 +303,81 @@
     animate();syncButtons();
   };
   reduced.addEventListener('change',animate);
-  // The room always shows the whole figure, including on the first load or a retry.
-  // Keep the user's chosen framing for the cover when leaving the room.
-  function cameraFrame() {
-    return inline && document.body.classList.contains('in-loft') ? 0 : draft.frame;
+  // The cover, room and fitting camera have independent lifetimes. Only the
+  // editor writes to a saveable draft. Keep room choices across a fitting.
+  const guides=find('.pm-guides'), pins=[...guides.querySelectorAll('[data-guide]')];
+  const land=find('.pm-land');
+  const backdrop=document.createElement('span');
+  backdrop.className='pm-place room-art';
+  land.prepend(backdrop);
+  const namedRoom=()=>profile?.querySelector('.world-room')?.dataset.scene;
+  const opensScenes=()=>!!owner && inRoom() && !!namedRoom();
+  const nextValue=key=>{
+    const n=current()[key]+1;
+    if(key!=='scene' || !room?.place)return n%3;
+    // The city backdrop and the stock studio room use the same image.
+    return n===2 && room.place==='studio' ? 3 : n%4;
+  };
+  let room=null, tipTimer, fading;
+  function cameraFrame() { return inRoom() && room ? room.frame : draft.frame; }
+  function current() { return inRoom() && room ? room : draft; }
+  const labels={frame:frames,light:lights,scene:[...places,t('Кімната','Room')]};
+  const group={frame:t('Камера','Camera'),light:t('Світло','Light'),scene:t('Сцена','Scene')};
+  function syncGuides(activePin) {
+    clearTimeout(tipTimer);
+    const entry=inline && !inRoom();
+    for(const b of pins) {
+      const key=b.dataset.guide;
+      const next=nextValue(key);
+      const picker=key==='scene' && opensScenes();
+      const title=entry?t('У кімнату','Enter room'):picker?t('Обрати сцену','Choose scene'):group[key]+' · '+labels[key][next];
+      b.hidden=entry && key!=='frame';
+      b.setAttribute('aria-label',title);
+      b.classList.toggle('pm-lit',b===activePin);
+      b.classList.toggle('pm-picker',picker);
+      b.firstElementChild.textContent=entry?title:picker?t('Сцени ›','Scenes ›'):b===activePin?labels[key][current()[key]]:group[key];
+    }
+    if(activePin) {
+      const key=activePin.dataset.guide;
+      find('.pm-announcement').textContent=group[key]+' · '+labels[key][current()[key]];
+      tipTimer=setTimeout(()=>syncGuides(),1900);
+    }
   }
+  function environment() {
+    const {scene,light}=current();
+    const place=scene===3 ? room.place : '';
+    if(!reduced.matches && wrap.hasAttribute('data-scene') && !inFitting() &&
+       (wrap.dataset.scene!==String(scene) || (backdrop.dataset.scene||'')!==place)) {
+      // Crossfade just the previous painted backdrop, never the actor/canvas.
+      fading?.remove();
+      const old=land.cloneNode(true);
+      old.classList.add('pm-fading');
+      old.style.backgroundImage=getComputedStyle(land).backgroundImage;
+      old.style.filter=getComputedStyle(land).filter;
+      land.after(old);
+      fading=old;
+      const fade=old.animate([{opacity:1},{opacity:0}],{duration:480,easing:'ease-out'});
+      fade.onfinish=()=>{old.remove();if(fading===old)fading=null;};
+    }
+    if(place)backdrop.dataset.scene=place;
+    else delete backdrop.dataset.scene;
+    wrap.dataset.scene=scene;
+    wrap.dataset.light=light;
+    viewer?.light(light);
+  }
+  guides.onclick=e=>{
+    const b=e.target.closest('[data-guide]');
+    if(!b || busy || capture || inFitting())return;
+    e.stopPropagation();
+    if(inline && !inRoom()) {location.hash='world-room';return;}
+    const key=b.dataset.guide, config=current();
+    if(key==='scene' && opensScenes()) {location.hash='piece='+namedRoom();return;}
+    config[key]=nextValue(key);
+    if(key==='frame')frameScene();
+    else environment();
+    syncButtons();
+    syncGuides(b);
+  };
   // The scanned heads are not all on the body's axis. Project the offsets
   // from runway/portrait.js through the lens in viewer.js onto a 1:3 figure.
   const headX={8:.002,9:.008,10:.002,11:.005,12:.041};
@@ -353,9 +433,8 @@
     wrap.classList.toggle('pm-person',privateMode);
     wrap.classList.toggle('pm-empty',privateMode&&!draft.id);
     frameScene();
-    wrap.dataset.scene=draft.scene;
-    wrap.dataset.light=draft.light;
-    viewer?.light(draft.light);
+    environment();
+    syncGuides();
     if(loaded&&privateMode)viewer?.wear?.(draft.look,draft.partnerLook);
     applyPortrait();
     turn(draft.angle);
@@ -386,7 +465,7 @@
         if(draft.id) {
           const ids=draft.partner?[draft.id,draft.partner]:[draft.id];
           const [module,buffers]=await Promise.all([
-            import('./personal-viewer.js?v=3'),
+            import(versioned('/static/personal-viewer.js')),
             localStore().then(store=>Promise.all(ids.map(id=>store.readAvatar(ownerKey,id))))
           ]);
           if(token!==epoch)return;
@@ -452,7 +531,7 @@
       state.replaceChildren(retry);
     } finally {
       pending?.image.close();
-      if(inline && profile.studioWardrobe && token===epoch)
+      if(inline && profile.roomActor && token===epoch)
         profile.dispatchEvent(new Event('studio-wardrobe-ready'));
     }
   }
@@ -525,41 +604,32 @@
   if (inline) {
     let started=false;
     const update=()=>{
-      if(profile.dataset.studio && location.hash==='#studio')return;
+      if(profile.dataset.studio && location.hash==='#studio') {animate();return;}
+      if(inRoom()) {
+        const place=namedRoom();
+        if(!room)room={frame:0,scene:draft.scene,light:draft.light};
+        if(room.place!==place)Object.assign(room,{place,scene:place?3:draft.scene});
+      } else if(!document.querySelector('.profile-wardrobe[open]'))room=null;
       frameScene();
+      environment();
+      syncGuides();
+      animate();
+      guides.classList.toggle('pm-room-guides',inRoom());
       if(!started) {
         started=true;
         load();
       }
     };
-    if(owner && cover) {
-      profile.addEventListener('personal-saved',({detail:next})=>{
-        if(!next || next.id!==draft.id || (next.partner||'')!==(draft.partner||''))return;
-        const changes=new Map();
-        if(next.look!==draft.look)changes.set(next.id,next.look);
-        if(next.partner && next.partnerLook!==draft.partnerLook)changes.set(next.partner,next.partnerLook);
-        collection.active={...next};
-        draft.look=next.look;
-        if(next.partner)draft.partnerLook=next.partnerLook;
-        compose();
-        document.getElementById('portrait-editor')?.dispatchEvent(
-          new CustomEvent('studio-outfits',{detail:{active:next,changes}}));
-      });
-    } else if(owner && saved) {
+    let host, prior;
+    if(owner) {
       // Reparent the live actor. A second viewer would lose the local face
       // and duplicate the atlas, physics and WebGL context on small devices.
       const home=wrap.parentElement;
-      let host, prior;
-      const validTone=value=>Number.isInteger(value) && value>=0 && value<tones.length;
-      profile.studioWardrobe={
-        tones,palette,model:saved.model,canSave:active && !preview,
-        get ready(){return loaded && !disposed && fig.classList.contains('live');},
-        get failed(){return !loaded && !!state.querySelector('button') && !fig.hasAttribute('aria-busy');},
-        get tone(){return saved.tone||0;},
+      profile.roomActor={
         mount(display) {
           if(!host) {
             prior={draft,paused};
-            draft={...draft,frame:0,angle:0};
+            draft={...draft,frame:0,angle:0,light:room?.light??draft.light};
           }
           host?.classList.remove('wc-studio-host');
           host=display;
@@ -580,7 +650,30 @@
           if(!host)return;
           draft.frame=close?1:0;
           frameScene();
-        },
+        }
+      };
+    }
+    if(owner && cover) {
+      profile.addEventListener('personal-saved',({detail:next})=>{
+        if(!next || next.id!==draft.id || (next.partner||'')!==(draft.partner||''))return;
+        const changes=new Map();
+        if(next.look!==draft.look)changes.set(next.id,next.look);
+        if(next.partner && next.partnerLook!==draft.partnerLook)changes.set(next.partner,next.partnerLook);
+        collection.active={...next};
+        draft.look=next.look;
+        if(next.partner)draft.partnerLook=next.partnerLook;
+        compose();
+        document.getElementById('portrait-editor')?.dispatchEvent(
+          new CustomEvent('studio-outfits',{detail:{active:next,changes}}));
+      });
+    } else if(owner && saved) {
+      const validTone=value=>Number.isInteger(value) && value>=0 && value<tones.length;
+      profile.studioWardrobe={
+        tones,palette,model:saved.model,canSave:active && !preview,
+        get ready(){return loaded && !disposed && fig.classList.contains('live');},
+        get failed(){return !loaded && !!state.querySelector('button') && !fig.hasAttribute('aria-busy');},
+        get tone(){return saved.tone||0;},
+        ...profile.roomActor,
         preview(tone) {
           if(!host || !validTone(tone))return;
           draft.tone=tone;
@@ -742,8 +835,8 @@
     } else if(tab==='motion') {
       motionControls();
     } else {
-      options.innerHTML=`<div class="pm-line">${t('Світло','Light')}${buttons('light',t(['День','Захід','Неон'],['Day','Sunset','Neon']))}</div>
-      <div class="pm-line">${t('Місце','Place')}${buttons('scene',t(['Лофт','Зала','Місто'],['Loft','Hall','City']))}</div>
+      options.innerHTML=`<div class="pm-line">${t('Світло','Light')}${buttons('light',lights)}</div>
+      <div class="pm-line">${t('Місце','Place')}${buttons('scene',places)}</div>
       <button type="button" class="pm-scene-reset">${t('Відновити фон і світло','Restore backdrop and light')}</button>`;
     }
     syncButtons();
@@ -986,7 +1079,7 @@
   editor.addEventListener('click',e=>{
     if(busy) return;
     const b=e.target.closest('button');
-    if(!b || b.matches('.pm-import, .pm-scan')) return;
+    if(!b || b.matches('.pm-import, .pm-scan, [data-guide]')) return;
     if(capture && b.closest('.pm-panel, .pm-reset'))stopCapture();
     if(privateMode) {
       if(b.classList.contains('pm-reset')){

@@ -282,3 +282,9 @@ body.loft-ready.in-loft #world-room .loft-hero:not(:has(.pm-set)) .loft-room-clo
   .in-loft .loft-identity span{display:none}
   .in-loft .loft-identity .loft-choose{align-self:flex-start;margin-left:var(--loft-pad)}
 }
+
+.loft-identity .loft-choose {display:flex;gap:10px}
+.loft-identity .loft-choose::before {
+  content:"";width:7px;height:7px;border-radius:50%;background:white;
+  box-shadow:0 0 6px #fff,0 0 14px #ffcaff,0 0 0 6px #ffffff20,0 0 0 7px #fff9
+}

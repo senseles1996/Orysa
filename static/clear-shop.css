@@ -37,7 +37,8 @@ main.clear-shop .item-rail > .item-card {
 }
 .clear-shop .item-rail[hidden], .clear-shop .item-rail .item-card[hidden],
 .clear-shop .item-card > .muted, .clear-shop .item-stage .rarity-tag,
-.clear-shop .item-stage:has(.garment-photo) .item-icon { display:none; }
+.clear-shop .item-stage:has(.garment-photo,.room-art) .item-icon { display:none; }
+.clear-shop .item-stage > .room-art { position:absolute; inset:0; overflow:hidden; }
 .clear-shop .shop-open { display:block; border-radius:14px; color:var(--text); }
 .clear-shop .shop-open strong {
   display:flex; gap:.4rem; align-items:center; justify-content:space-between; padding-top:.5rem;

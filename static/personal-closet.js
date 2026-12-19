@@ -1,9 +1,8 @@
 // Owner-only fitting. Only look and partnerLook change on this screen.
 // The two saved GLBs, their thumbnails and the fit stay in the browser.
 import {readAvatar,setActive} from './personal-store.js?v=3';
-import {viewer,duoViewer} from './personal-viewer.js?v=3';
 
-export function personalCloset({modal,owner,shelf,notice,saved}) {
+export function personalCloset({modal,owner,shelf,notice,renderer,saved}) {
   const $=selector=>modal.querySelector(selector);
   const stage=$('.wc-stage'), display=$('.wc-display'), pin=$('.piece-pin');
   const rack=$('.wc-rack'), commit=$('.wc-save'), shop=$('.wc-shop');
@@ -16,7 +15,7 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
   const names=ids.map(id=>shelf.items.find(item=>item.id===id)?.name||'');
   const keys=ids.map((_,i)=>i?'partnerLook':'look');
   const looks=keys.map(key=>current[key]??0);
-  const model=(current.partner?duoViewer:viewer)({preview:true});
+  const model=(current.partner?renderer.duoViewer:renderer.viewer)({preview:true});
   const people=document.createElement('div');
   people.className='pc-people';
   people.setAttribute('role','group');
@@ -25,7 +24,7 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
   lock.textContent=t('Лише я','Only me');
   const cards=ids.map(()=>[]);
   const supported=[];
-  let active=0,ready=false,busy=false,disposed=false,renderJob=0,angle=0,drag;
+  let active=0,ready=false,busy=false,disposed=false,renderJob=0,angle=(current.angle||0)*Math.PI/180,drag;
   const controller=new AbortController();
   const listen=(event,fn)=>display.addEventListener(event,fn,{signal:controller.signal});
   const resize=new ResizeObserver(()=>requestAnimationFrame(place));
@@ -63,8 +62,9 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
       b.setAttribute('aria-pressed',String(looks[active]===i));
       b.disabled=busy;
     }
-    pin.firstElementChild.textContent=detail[looks[active]];
-    pin.setAttribute('aria-label',names[active]+' · '+detail[looks[active]]);
+    const label=supported[active]?detail[looks[active]]:t('Власний одяг','Original outfit');
+    pin.firstElementChild.textContent=label;
+    pin.setAttribute('aria-label',names[active]+' · '+label);
   }
   function choose(value) {
     if(!ready||busy||!supported[active]||value===looks[active])return;
@@ -90,7 +90,7 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
     cancelAnimationFrame(renderJob);
     [...people.querySelectorAll('button')].forEach((b,i)=>b.setAttribute('aria-pressed',String(index===i)));
     rack.replaceChildren();
-    pin.hidden=!supported[index];
+    pin.hidden=false;
     if(supported[index]) {
       labels.forEach((label,value)=>{
         const button=document.createElement('button');
@@ -144,7 +144,14 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
     display.setPointerCapture(e.pointerId);
   });
   listen('pointermove',e=>{
-    if(!drag||!e.isPrimary)return;
+    if(!e.isPrimary||!ready)return;
+    if(!drag) {
+      if(e.pointerType==='mouse'&&!reduced.matches) {
+        const rect=stage.getBoundingClientRect();
+        model.gaze((e.clientX-rect.left)/rect.width*2-1);
+      }
+      return;
+    }
     angle=drag.angle+(e.clientX-drag.x)*.014;
     model.turn(angle);
   });
@@ -153,6 +160,8 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
     drag=null;
   });
   listen('lostpointercapture',()=>{drag=null;});
+  listen('pointerleave',()=>model.gaze(0));
+  listen('dblclick',()=>{angle=0;model.turn(0);});
   async function load() {
     try {
       const bytes=await Promise.all(ids.map(id=>readAvatar(owner,id)));
@@ -162,6 +171,7 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
       model.pose(current.motion,current.gesture,current.emotes);
       await model.select(display,...bytes,...looks);
       if(disposed)return;
+      model.turn(angle);
       ids.forEach((_,i)=>supported.push(model.canDress(i)));
       ready=true;
       resize.observe(display);

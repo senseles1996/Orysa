@@ -103,6 +103,33 @@ function sample(clip,t,k,stride=4) {
   return min(1,max(-1,v))*smooth(t/.25)*smooth((3.46-t)/.59);
 }
 
+// One clock drives the rib cage, shirt and facial controls. Sample it by
+// time rather than frame number so even the slower software path stays in
+// sync. In a pair, +1 is the person on the left, looking right at a partner.
+export function presenceAt(t,mode=0,side=0,attention=0) {
+  const offset=side<0?1.93:0;
+  const rhythm=t*(side<0?1.45:1.58)+offset+.19*sin(.71*t+offset)+.24*sin(.33*t);
+  const breath=.58*sin(rhythm)+.105*sin(2*rhythm-.45);
+  const clock=(t+.28*sin(.59*t)+offset)%16.6;
+  const blink=max(pulse(clock,2.2,2.277,2.42),pulse(clock,5.43,5.51,5.66),
+    pulse(clock,9.8,9.88,10.02),pulse(clock,10.1,10.17,10.32),pulse(clock,14.28,14.36,14.5));
+  // Keep scripted and recorded expressions on their original timeline.
+  if(mode!==0)return {breath,blink,yaw:0,pitch:0,lean:0,smile:0,brow:0};
+  const idle=t+.38*sin(.34*t), rest=idle%16.6;
+  const check=pulse(rest,1.41,2.12,3.52);
+  const reply=pulse(rest,1.97,2.67,4.03);
+  const look=side<0?reply:check;
+  const aside=pulse(clock,6.91,7.68,8.65);
+  const returnLook=side<0?pulse(rest,11.6,12.41,13.57):pulse(rest,12.23,13.05,14.14);
+  const drift=.012*sin(.93*t+offset)+.007*sin(1.71*t+2*offset);
+  // Direct manipulation takes precedence over a spontaneous glance.
+  const free=1-smooth(Math.abs(attention)/.086);
+  const yaw=(side||1)*free*((side ? .184 : .106)*look-.079*aside+.116*returnLook);
+  const pitch=free*(.031*aside-.014*look+.025*pulse(clock,3.25,3.61,4.12));
+  const smile=.26*pulse(clock,3.8,4.71,6.83)+.19*returnLook;
+  return {breath,blink,yaw,pitch,lean:drift,brow:.16*look+.09*aside,smile};
+}
+
 export function motionFor(model) {
   const {parents,translations,rotations,inverse,tracks,duration,names=[]}=model.rig;
   const q=rotations.slice(),local=new Float32Array(16),result=new Float32Array(inverse.length);
@@ -133,46 +160,50 @@ export function motionFor(model) {
     q[i+3]=e*w-a*x-c*y-d*z;
   }
 
-  function layer(t,mode,tilt,clip,stride,emotes) {
+  function layer(t,mode,tilt,clip,stride,emotes,life) {
     const phase=t%(mode===5?4.35:6.8), rec=mode===5?clip:null;
     const nod=mode===3?pulse(phase,.28,.59,.93)-.21*pulse(phase,.81,1,1.29)+.52*pulse(phase,1.14,1.32,1.7):0;
     const glance=mode===4?.38*pulse(phase,.32,1.18,2.92)-.26*pulse(phase,3.07,4.04,5.3):0;
-    const yaw=tilt+glance+sample(rec,phase,0)*.43+.008*sin(t*2.1)+.006*sin(t*3.21);
-    const pitch=nod*.206+sample(rec,phase,1)*.237+.012*sin(t*1.71);
+    const yaw=tilt+life.yaw+glance+sample(rec,phase,0)*.43+.008*sin(t*2.1)+.006*sin(t*3.21);
+    const pitch=life.pitch+nod*.206+sample(rec,phase,1)*.237+.012*sin(t*1.71);
     const roll=sample(rec,phase,2)*.27-yaw*.099,shoulder=sample(rec,phase-.082,3)*.112;
     const walking=mode===1, step=walking?cos(2*PI*stride):0;
-    const sway=walking?sin(2*PI*stride)*.025:.008*sin(t*1.08);
-    const smile=mode===7||mode===6?pulse(phase,.15,1.08,3.45):0;
+    const sway=walking?sin(2*PI*stride)*.025:life.lean+.008*sin(t*1.08);
+    const smile=mode===7||mode===6?pulse(phase,.15,1.08,3.45):life.smile;
     const wave=mode===6?smooth((phase-.2)/.83)*(1-smooth((phase-2.52)/.89)):0;
     rotate('pelvis',1,-step*.072);
     rotate('spine_01',1,step*.094);
     rotate('spine_01',2,sway);
     rotate('spine_02',2,-sway*.58);
-    rotate('spine_02',0,walking?.04:-smile*.01);
+    // Keep weight changes above the pelvis. Counter the small thoracic
+    // extension at the neck; the head should not tip back on every breath.
+    const inhale=mode===0?life.breath:0;
+    rotate('spine_02',0,walking?.04:-smile*.01-inhale*.014);
+    rotate('spine_03',0,-.009*inhale);
     rotate('spine_03',1,.21*yaw+.079*step);
     rotate('spine_03',2,shoulder*.74);
     rotate('neck_01',1,.29*yaw);
-    rotate('neck_01',0,.31*pitch);
+    rotate('neck_01',0,.31*pitch+.016*inhale);
     rotate('neck_01',2,.28*roll-.2*shoulder);
     rotate('head',1,.5*yaw);
     rotate('head',0,.69*pitch-smile*.037);
     rotate('head',2,.72*roll-.54*shoulder);
     if(map.Jaw) {
       const expr=k=>mode===5?sample(emotes,phase,k,6):0;
-      const blink=pulse(t%5.7,1.92,2.01,2.15)+pulse(t%5.7,4.69,4.77,4.88);
+      const blink=life.blink;
       rotate('Jaw',0,expr(0)*.08+smile*.018);
       for(const [i,side] of ['L','R'].entries()) {
         const amount=min(1,smile*(i?.89:1)+expr(1+i));
         rotate('Lip_'+side,0,-.208*amount);
         rotate('Lip_'+side,1,(i?-1:1)*.078*amount);
-        rotate('Brow_'+side,0,-.11*(expr(3)+nod*.49+smile*.67));
+        rotate('Brow_'+side,0,-.11*(expr(3)+nod*.49+smile*.67+life.brow));
         rotate('Lid_'+side,0,.18*min(1,expr(4+i)+blink+smile*.08));
       }
     }
     for(const side of [1,-1]) {
       const suffix=side>0?'_l':'_r',raise=side>0?wave:0;
       const swing=side*step, bend=walking?.27+.09*swing:.034;
-      rotate('clavicle'+suffix,2,.065*raise);
+      rotate('clavicle'+suffix,2,.065*raise+side*.019*inhale);
       rotate('upperarm'+suffix,2,.09*raise-(walking?.124:.066)*side);
       rotate('upperarm'+suffix,0,.35*swing+.38*bend-.57*raise);
       // Flex toward the camera before rotating the palm out. Spread the
@@ -191,7 +222,7 @@ export function motionFor(model) {
       for(const digit of ['thumb','index','middle','ring','pinky']) {
         for(let i=1;i<=3;i++) {
           const key=digit+'_0'+i+suffix;
-          const flex=(walking?.135:.045)+.012*d+.015*sin(2.8*t-.24*d-.31*i);
+          const flex=(walking?.135:.045)+.012*d+.015*sin(2.8*t-.24*d-.31*i+side*.87);
           rotate(key,0,-flex*(1-raise*.76));
           rotate(key,2,raise*(.027*sin(8*phase-.32*d-.41*i)+(i===1?(2-d)*.018:0)));
         }
@@ -199,9 +230,10 @@ export function motionFor(model) {
       }
     }
   }
-  return (elapsed,mode=0,tilt=0,gesture,emotes)=>{
+  return (elapsed,mode=0,tilt=0,gesture,emotes,life)=>{
     q.set(rotations);
-    const t=duration ? (mode===2?0:elapsed%duration) : 0;
+    const delay=valid&&mode===0&&model.partnerSide<0 ? .37*duration : 0;
+    const t=duration&&mode!==2 ? (elapsed+delay)%duration : 0;
     for(const {joint,times,rotations:r} of tracks) {
       let end=1;
       while(end<times.length-1&&times[end]<t)end++;
@@ -212,7 +244,8 @@ export function motionFor(model) {
     }
     const stride=elapsed/1.18%1;
     const walking=mode===1&&legs.length===2&&legs.every(Boolean);
-    if(valid&&mode!==2)layer(elapsed,mode===1&&!walking?0:mode,tilt,gesture,stride,emotes);
+    if(valid&&mode!==2)layer(elapsed,mode===1&&!walking?0:mode,tilt,gesture,stride,emotes,
+      life||presenceAt(elapsed,mode,model.partnerSide,tilt));
     for(let i=0;i<bones.length;i++) {
       const {parent,world,bind,out}=bones[i],k=i*4;
       const x=q[k],y=q[k+1],z=q[k+2],w=q[k+3],s=2/(x*x+y*y+z*z+w*w);

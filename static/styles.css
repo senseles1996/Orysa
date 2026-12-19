@@ -7782,3 +7782,59 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 .piece-pin[aria-pressed=true] span {opacity:1;transform:none}
 @keyframes piece-pulse {0% {scale:.9;opacity:.9} 78%,100% {scale:1.8;opacity:0}}
 @media (prefers-reduced-motion:reduce) {.piece-pin::after {animation:none}}
+
+/* One room key for the rack, the shop, the room itself and the live actor.
+   Cover-crop each square separately, with a bleed to hide neighbouring tiles. */
+:is(#world-room .world-room,.room-art)[data-scene] {
+  container-type:size; overflow:hidden;
+  --room-image:url(/static/world-loft.webp);
+  --room-focus:50% 55%;
+  --room-filter:none;
+}
+#world-room .world-room[data-scene] > .world-skyline {display:none}
+:is(#world-room .world-room,.room-art)[data-scene]::before {
+  all:unset;content:"";position:absolute;display:block;pointer-events:none;
+  inset:0;background:var(--room-image) var(--room-focus)/cover no-repeat;
+  filter:var(--room-filter);
+}
+:is(#world-room .world-room,.room-art):is(
+  [data-scene="forest"],[data-scene="cafe"],[data-scene="library"],[data-scene="roof_garden"],
+  [data-scene="beach_dawn"],[data-scene="mountain_terrace"],[data-scene="ukrainian_house"],[data-scene="japanese_garden"],
+  [data-scene="aurora_room"],[data-scene="desert_oasis"],[data-scene="space_station"],[data-scene="neon_tokyo"],
+  [data-scene="castle_dawn"],[data-scene="underwater_dome"],[data-scene="tournament_stage"],[data-scene="dawn_ring"],
+  [data-scene="space"]
+)::before {
+  inset:calc(85% - 35cqmax) auto auto 50%;transform:translate(-50%,-50%);
+  width:calc(100cqmax + 3px);height:calc(100cqmax + 3px);
+  background:url(/static/room-places.webp) var(--room-tile)/400% 400% no-repeat;
+}
+[data-scene="forest"]            {--room-tile:0% 0%}
+[data-scene="cafe"]              {--room-tile:33.33333% 0%}
+[data-scene="library"]           {--room-tile:66.66667% 0%}
+[data-scene="roof_garden"]       {--room-tile:100% 0%}
+[data-scene="beach_dawn"]        {--room-tile:0% 33.33333%}
+[data-scene="mountain_terrace"]  {--room-tile:33.33333% 33.33333%}
+[data-scene="ukrainian_house"]   {--room-tile:66.66667% 33.33333%}
+[data-scene="japanese_garden"]   {--room-tile:100% 33.33333%}
+[data-scene="aurora_room"]       {--room-tile:0% 66.66667%}
+[data-scene="desert_oasis"]      {--room-tile:33.33333% 66.66667%}
+[data-scene="space_station"]     {--room-tile:66.66667% 66.66667%}
+[data-scene="neon_tokyo"]        {--room-tile:100% 66.66667%}
+[data-scene="castle_dawn"]       {--room-tile:0% 100%}
+[data-scene="underwater_dome"]   {--room-tile:33.33333% 100%}
+[data-scene="tournament_stage"]  {--room-tile:66.66667% 100%}
+[data-scene="dawn_ring"]         {--room-tile:100% 100%}
+:is(#world-room .world-room,.room-art)[data-scene="space"] {
+  --room-tile:66.66667% 66.66667%;--room-filter:hue-rotate(32deg) saturate(1.6) brightness(.68)
+}
+:is(#world-room .world-room,.room-art)[data-scene="sunset"] {--room-image:url(/static/sofia-loft.webp)}
+:is(#world-room .world-room,.room-art)[data-scene="neon"] {--room-filter:hue-rotate(-44deg) saturate(1.9) brightness(.77)}
+:is(#world-room .world-room,.room-art)[data-scene="dawn_studio"] {--room-image:url(/static/studio-horizon.webp)}
+:is(#world-room .world-room,.room-art)[data-scene="warm_paper"] {
+  --room-image:radial-gradient(ellipse 66% 18% at 50% 85%,#d3bda566,transparent),linear-gradient(145deg,#fffdf7,#f1e6da 69%,#fff8ee)
+}
+:is(#world-room .world-room,.room-art)[data-scene="plum_night"] {
+  --room-image:radial-gradient(ellipse 62% 13% at 50% 86%,#edbbffbd,#b46ddc50 42%,transparent 65%),radial-gradient(ellipse at 40% 37%,#6c4579,#28182e 70%,#130f22)
+}
+:is(#world-room .world-room,.room-art)[data-scene="wardrobe_room"] {--room-focus:100% 64%;--room-filter:sepia(.22)}
+:is(#world-room .world-room,.room-art)[data-scene="balcony"] {--room-image:url(/static/studio-horizon.webp);--room-focus:5% 84%;--room-filter:brightness(1.12) saturate(.68)}

@@ -372,44 +372,84 @@ dialog.onclick = e => {
     dialog.close();
 };
 
-// Stage coordinates are fractions of model height from the head.
-const points = [[-.065,.292],[.054,.648],[-.060,.937]];
+// The renderer projects the moving joints in model-height units. Posters
+// (including WebGL fallback) use the same coordinate system in their rest pose.
+const points = [[-.052,.29],[.05,.62],[-.06,.94]];
+const layer = $('.pins');
 const close = $('#focus .close');
+let landmarks, markerFrame, shot = 0;
+function onLandmarks(coords, id) {
+  if (id!==current+1) return;
+  landmarks = coords;
+  queueMarkers();
+}
+function queueMarkers() {
+  if (!markerFrame) markerFrame=requestAnimationFrame(placeMarkers);
+}
+function placeMarkers() {
+  markerFrame=0;
+  const figure = inStudio ? $('.studio-figure') : figures[current];
+  const frame = layer.getBoundingClientRect();
+  const box = figure.getBoundingClientRect();
+  if (!frame.height || !box.height) return;
+  const coords = figure.classList.contains('live') && landmarks || points;
+  const center = box.left + box.width/2 - frame.left;
+  const top = box.top - frame.top;
+  // Read the interpolated transform as well as the final pose. Never scale
+  // the touch targets with the camera or leave a second, stationary dot.
+  pins.forEach((pin,k)=>{
+    if (pin.hidden) return;
+    const [u,v] = coords[k];
+    const x = center + u*box.height;
+    const y = top + v*box.height;
+    const pos = 'translate('+x.toFixed(2)+'px,'+y.toFixed(2)+'px)';
+    pin.style.transform = pos+' translate(-50%,-50%)';
+    if (k!==selected) return;
+    const right = frame.width-x-(inStudio && mobile.matches && shot!==3 ? 76 : 12);
+    const left = x-(detail ? 76 : 12);
+    // Leave the rotation tools clear. Prefer one side until there is no room.
+    const wasBefore=pieceLink.classList.contains('before');
+    const before=wasBefore ? left>=133 || left>right : right<133 && left>right;
+    pieceLink.classList.toggle('before',before);
+    pieceLink.style.maxWidth = Math.floor((before?left:right)-24)+'px';
+    pieceLink.style.transform = pos+(before?' translate(-100%,-50%)':' translateY(-50%)');
+  });
+  if (figure.getAnimations().some(a=>a.transitionProperty)) queueMarkers();
+}
+function markers(chosen) {
+  pins.forEach((pin,k)=>{
+    pin.classList.toggle('active',selected===k);
+    pin.hidden = selected>=0 ? selected!==k : (shot===1 && k!==0 || shot===2 && k===2);
+    pin.setAttribute('aria-pressed',selected===k);
+    label(pin,item(current,k).title);
+  });
+  pieceLink.hidden=!chosen;
+  if(chosen) {
+    pieceLink.href=outfitUrl(current,chosen.id);
+    pieceLink.textContent=mobile.matches ? baseNames[chosen.id] : chosen.title;
+    label(pieceLink,t('Відкрити в гардеробі · ','Open in wardrobe · ')+chosen.title);
+  }
+  queueMarkers();
+}
 function camera() {
+  if(inStudio)return;
   const stageH = stage.clientHeight;
   stage.classList.toggle('zoom',selected!==-1);
   const modelH = stageH * .76;
-  const zoom = selected<0 ? 1 : mobile.matches ? 2 : 2.3;
-  const [x,y] = points[selected] || [0,.5];
-  const dx = -x * modelH * zoom;
-  const dy = selected<0 ? 0 : stageH*((selected===2 ? .80 : .5)-.535) - (y-.5)*modelH*zoom;
+  const zoom = selected<0 ? 1 : Math.min(mobile.matches ? 2 : 2.3, stage.clientWidth/modelH*2.9);
+  const [,y] = points[selected] || [0,.5];
+  const dy = selected<0 ? 0 : stageH*((selected===2 ? .68 : .5)-.535) - (y-.5)*modelH*zoom;
   const figure = figures[current];
   figure.style.setProperty('--zoom',zoom);
-  figure.style.setProperty('--dx',dx+'px');
   figure.style.setProperty('--dy',dy+'px');
-  if(inStudio)return;
   const chosen=selected<0 ? null : item(current,selected);
   previewEntry.href=previewUrl(current,chosen?.id);
   wear.href=draftUrl(current);
   label(wear,t('У 3D-студію · ','Open in 3D studio · ')+cast[current]+' · '+looks[current].name);
   outfit.href=outfitUrl(current,chosen?.id);
   label(outfit,t('Гардероб · ','Wardrobe · ')+(chosen?baseNames[chosen.id]:looks[current].name));
-  if(chosen) {
-    pieceLink.href=outfit.href;
-    pieceLink.textContent=chosen.title;
-    label(pieceLink,t('Відкрити в гардеробі · ','Open in wardrobe · ')+chosen.title);
-    pieceLink.style.top=(selected===2?'69%':'50%');
-  }
-  pieceLink.hidden=!chosen;
+  markers(chosen);
   catalogue.href=shopUrl(chosen?.id);
-  pins.forEach((pin,k) => {
-    pin.classList.toggle('active',selected===k);
-    pin.hidden = selected!==-1 && selected!==k;
-    pin.setAttribute('aria-pressed',selected===k);
-    pin.style.left = (points[k][0]*300)+'%';
-    pin.style.top = (points[k][1]*100)+'%';
-    label(pin,trio()[k].title);
-  });
   const url=new URL(location.href);
   if(!returning) {
     const next=runwayUrl(current,chosen?.id);
@@ -451,16 +491,17 @@ for (let k=0;k<3;k++) {
   const pin = node('button','pin');
   pin.append(node('b'));
   pin.onclick = () => focusPiece(selected===k ? -1 : k);
-  $('.pins').append(pin);
+  layer.append(pin);
   pins.push(pin);
 }
+let drawRevision=0;
 async function draw() {
-  const index = current;
+  const index=current, request=++drawRevision;
   $('#rotate').disabled = true;
   if (!viewer) return;
   try {
     await viewer.select(figures[index],index);
-    if (current!==index) return;
+    if (request!==drawRevision) return;
     applySizes();
     viewer.turn(angle);
     if (figures[index].classList.contains('live')) {
@@ -471,7 +512,7 @@ async function draw() {
     }
   } catch {
     // Keep the local Blender poster interactive even if GLB or WebGL fails.
-    if(index===current)stage.classList.add('poster');
+    if(request===drawRevision)stage.classList.add('poster');
   }
 }
 function show(i,manual=true) {
@@ -481,6 +522,7 @@ function show(i,manual=true) {
   if (history.state?.runwayLook !== current) {
     history.replaceState({...history.state,runwayLook:current},'');
   }
+  landmarks=null;
   angle = 0;
   expanded = selected = -1;
   const look = looks[current];
@@ -642,7 +684,7 @@ if (returning) {
 }
 if (inStudio) openStudio();
 else import('/static/runway-3d.js?v='+version).then(module=>{
-  viewer = module.viewer(version,{wide:true,preview:mobile.matches});
+  viewer = module.viewer(version,{wide:true,preview:mobile.matches,onLandmarks});
   motionTools(stage,()=>viewer,0);
   if (!viewer) stage.classList.add('poster');
   draw();
@@ -665,9 +707,9 @@ async function openStudio() {
   looks.forEach(({name},i)=>switcher.add(new Option(cast[i]+' · '+name,i)));
   switcher.setAttribute('aria-label',t('Модель','Model'));
   let index = current, revision = 0;
-  let phi = 0, motion, cameraIndex = 0, object, nextFrame;
-  const syncMotion=motionTools(area,()=>object,1);
+  let phi = 0, motion, object, nextFrame;
   const pause = makeSpinner($('#spin'), delta => turn(phi+delta));
+  const syncMotion=motionTools(area,()=>object,1,pause);
   function turn(next) {
     phi = Math.atan2(Math.sin(next), Math.cos(next));
     const deg = Math.round(phi * 180 / Math.PI);
@@ -678,23 +720,40 @@ async function openStudio() {
       object?.turn(phi);
     });
   }
-  function frame(n) {
-    cameraIndex=n;
-    const [scale,y] = index===2
-      ? [[1,.5],[4.1,.888],[1.96,.561],[3.3,.129]][n]
-      : [[1,.5],[3.65,.88],[1.94,.565],[3.2,.129]][n];
-    const width = panel.clientWidth;
-    const height = Math.min(panel.clientHeight*.94,width*3);
-    model.style.height = height+'px';
-    const zoom = Math.min(scale, width / height * [2.3,6.6,2.8,4.2][n]);
-    const drift = n ? (y-.5)*height*zoom : 0;
-    model.style.transform = 'translate(-50%,-50%) translateY('+drift+'px) scale('+zoom+')';
+  function frame(n,slot=n===3?2:-1) {
+    shot=n;
+    area.classList.toggle('shoes',n===3);
+    selected=slot;
+    const width=panel.clientWidth;
+    const height=Math.min(panel.clientHeight*.94,panel.clientHeight-28,width*3);
+    model.style.height=height+'px';
+    // Keep the top dot on the garment just below the face in portrait.
+    const scale=[1,2.85,1.94,3.2][n];
+    const zoom=Math.min(scale,width/height*(n===1?5:2.95));
+    const y=selected>=0 ? points[selected][1] : [ .5, .154, .44 ][n];
+    const drift=(.5-y)*height*zoom + (n===3 ? .1*height : 0);
+    model.style.transform='translate(-50%,-50%) translateY('+drift+'px) scale('+zoom+')';
     frames.forEach((btn,i)=>btn.setAttribute('aria-pressed',n===i));
+    const chosen=selected<0 ? null : item(index,selected);
+    markers(chosen);
+    $('.studio-me').href=outfitUrl(index,chosen?.id);
+    exit.href=$('.studio-exit').href=runwayUrl(index,chosen?.id);
+    entry.href=previewUrl(index,chosen?.id);
+    catalogue.href=shopUrl(chosen?.id);
+    if (entry.pathname+entry.search!==location.pathname+location.search) {
+      history.replaceState({...history.state,runwayLook:index},'',entry.href);
+    }
   }
+  panel.append(layer,pieceLink);
+  pins.forEach((pin,k)=>pin.onclick=()=>{
+    pause();
+    if (selected===k) frame(0);
+    else frame(k===2?3:2,k);
+  });
   frames.forEach((btn,i)=>btn.onclick=()=>frame(i));
   function stepCamera(dir) {
-    const n = Math.max(0, Math.min(frames.length-1, cameraIndex+dir));
-    if (n !== cameraIndex) frame(n);
+    const n = Math.max(0, Math.min(frames.length-1, shot+dir));
+    if (n !== shot) frame(n);
   }
   let wheelAt = 0;
   panel.addEventListener('wheel',e=>{
@@ -706,11 +765,12 @@ async function openStudio() {
       wheelAt = performance.now()+540;
     }
   },{passive:false});
-  frame(0);
-  new ResizeObserver(()=>frame(cameraIndex)).observe(panel);
+  selected=looks[index].items.indexOf(piece);
+  shot=selected===2?3:selected<0?0:2;
+  new ResizeObserver(()=>frame(shot,selected)).observe(panel);
   reset.onclick = ()=>{ pause(); turn(0); frame(0); };
   panel.addEventListener('pointerdown',e=>{
-    if (e.button || !e.isPrimary || !object) return;
+    if (e.button || !e.isPrimary || !object || e.target.closest('a,button')) return;
     pause();
     motion={id:e.pointerId,x:e.clientX,origin:phi};
     panel.setPointerCapture(e.pointerId);
@@ -737,15 +797,12 @@ async function openStudio() {
   async function changeModel(next) {
     const request = ++revision;
     current=index=next;
-    const activePiece = index===requested && looks[index].items.includes(piece) ? piece : null;
-    $('.studio-me').href=outfitUrl(index,activePiece);
+    landmarks=null;
     // A full cast member opens an editable draft of the exact model. Only
     // an explicit studio save may replace an existing profile portrait.
     const draft=$('.studio-draft');
     draft.href=draftUrl(index);
     label(draft,t('Відкрити в 3D-студії · ','Edit in 3D studio · ')+cast[index]);
-    entry.href=previewUrl(index,activePiece);
-    catalogue.href=shopUrl(activePiece);
     pause();
     slider.disabled = spin.disabled = true;
     switcher.value=index;
@@ -754,13 +811,12 @@ async function openStudio() {
     const image = model.querySelector('img');
     image.src='/static/runway-'+(index+1)+'.webp?v='+version;
     image.alt=cast[index]+' · '+looks[index].name;
-    exit.href=$('.studio-exit').href=runwayUrl(index,activePiece);
-    frame(cameraIndex);
+    frame(shot,selected);
     status.textContent=t('Завантажуємо 3D…','Loading 3D…');
     try {
       const mod = await import('/static/runway-3d.js?v='+version);
       if (revision!==request) return;
-      object ||= mod.viewer(version,{wide:true,preview:mobile.matches});
+      object ||= mod.viewer(version,{wide:true,preview:mobile.matches,onLandmarks});
       await object.select(model,index);
       if (revision!==request) return;
       applySizes(object);
@@ -782,18 +838,24 @@ async function openStudio() {
   switcher.onchange=()=>{
     const next=Number(switcher.value);
     if(next===index||!looks[next])return;
-    history.replaceState({...history.state,runwayLook:next},'',previewUrl(next,next===requested&&looks[next].items.includes(piece)?piece:null));
     changeModel(next);
   };
   await changeModel(index);
 }
 
 // Shared controls for the active skinned model, independent of camera rotation.
-function motionTools(area, get, preset) {
+function motionTools(area, get, preset, stopSpin=stop) {
   const group = node('div','motion-tools');
   group.setAttribute('role','group');
   group.setAttribute('aria-label',t('Рух і світло','Motion and lighting'));
-  let walk=false, paused=matchMedia('(prefers-reduced-motion:reduce)').matches, manual=false;
+  const reduced=matchMedia('(prefers-reduced-motion:reduce)');
+  let walk=false, paused=reduced.matches, manual=false;
+  reduced.addEventListener('change',()=>{
+    paused=reduced.matches;
+    manual=true;
+    if(paused)stopSpin();
+    sync();
+  });
   function tool(id,title,paths,handler) {
     const btn=node('button');
     btn.id=id;
@@ -811,30 +873,38 @@ function motionTools(area, get, preset) {
     preset=(preset+1)%3;sync();
   });
   const pause=tool('still','','<path d="M9 6v12m6-12v12"/><path d="M7 4 19 12 7 20Z"/>',()=>{
-    manual=true;paused=!paused;sync();
+    manual=true;paused=!paused;
+    if(paused)stopSpin();
+    sync();
   });
   function sync() {
     const view=get();
     area.dataset.lighting=preset;
+    area.classList.toggle('paused',paused);
     group.hidden=!view;
     if (!view) return;
     view.light(preset);
-    if (manual) view.pose(paused?'still':walk?'walk':'idle');
-    view.suspend(dialog.open);
+    if (manual&&!paused) view.pose(walk?'walk':'idle');
+    suspend();
     gait.setAttribute('aria-pressed',String(walk && !paused));
     pause.setAttribute('aria-pressed',String(paused));
     label(pause,paused?t('Відновити рух','Resume motion'):t('Зупинити рух','Pause motion'));
     label(light,t('Змінити освітлення','Change lighting')+' · '+[t('День','Day'),t('Вечір','Evening'),t('Сутінки','Dusk')][preset]);
   }
-  if (area===stage) group.classList.add('intro');
-  if(area===stage && detail)group.inert=true;
   area.append(group);
   area.addEventListener('pointermove',e=>{
     const r=area.getBoundingClientRect();
     get()?.gaze((e.clientX-r.left)*2/r.width-1);
   });
   area.addEventListener('pointerleave',()=>get()?.gaze(0));
-  new MutationObserver(()=>get()?.suspend(dialog.open)).observe(dialog,{attributes:true,attributeFilter:['open']});
+  function suspend() {
+    const locked=dialog.open || credits.matches(':popover-open');
+    if(locked)stopSpin();
+    area.classList.toggle('obscured',locked);
+    get()?.suspend(locked||paused);
+  }
+  credits.addEventListener('toggle',suspend);
+  new MutationObserver(suspend).observe(dialog,{attributes:true,attributeFilter:['open']});
   sync();
   return sync;
 }

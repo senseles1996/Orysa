@@ -35,7 +35,9 @@
     <a href="/search">${svg('search')}${t('Пошук','Search')}</a>
     <a href="/messages">${svg('chat')}${t('Чати','Chats')}</a>
     <a href="${user?.pathname||'/login'}" >${svg('profile')}${t('Профіль','Profile')}</a></nav>`;
-  const pin=(id,label)=>`<button data-do="${id}" aria-label="${label}" title="${label}" class="ow-pin ow-${id}"><i></i></button>`;
+  const pin=(id,label)=>`<button data-do="${id}" class="ow-pin ow-${id==='style'?'tag':id}"><i></i><span>${label}</span></button>`;
+  const lightNames=[t('Світанок','Dawn'),t('Захід сонця','Sunset'),t('Сутінки','Dusk')];
+  const back=label=>`<button data-do="back" class="ow-back" aria-label="${label}">${svg('next')}</button>`;
   const pauseText=t('Зупинити рух','Pause motion'),playText=t('Увімкнути рух','Resume motion');
   const root=document.createElement('section');
   root.id='orysa-world';
@@ -68,17 +70,17 @@
       <div class="ow-actor" tabindex="0" role="slider" aria-label="${t('Обертати Софію','Turn Sofia')}" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0">
         <img src="/static/runway-7.webp" draggable="false" alt="${sofia}">
       </div>
-      ${head}<h2>${room}</h2>
-      <button data-do="style" class="ow-tag ow-glass" title="${wardrobeLabel}">${wardrobe}${svg('next')}<i></i></button>
-      ${pin('light',t('Змінити світло','Change lighting'))}
-      ${pin('walk',t('Змінити ходу','Toggle walk'))}
+      ${head}${back(feed)}<h2>${room}</h2>
+      ${pin('style',wardrobe)}
+      ${pin('light',t('Світло','Light'))}
+      ${pin('walk',t('Хода','Walk'))}
       ${pin('shop',runway)}
       ${dock(1)}
     </section>
     <section class="ow-pane ow-style" aria-label="${wardrobeLabel}">
       <div class="ow-portraits"><img class="ow-scene" draggable="false" alt="${names[coat]}" src="/static/sofia-${coat}.webp"></div>
       <div class="ow-flare"></div>
-      ${head}
+      ${head}${back(room)}
       <button class="piece-pin" data-do="inspect" aria-pressed="false"><span></span></button>
       <div class="ow-tray ow-glass">
         <div><h2>${wardrobe}</h2><a class="ow-open-piece">${t('У магазин','Shop')} ${svg('next')}</a><button data-do="save"></button></div>
@@ -122,8 +124,7 @@
   let film;
   function syncFilm() {
     const url=data.dataset.feed;
-    if (!url || navigator.connection?.saveData) return;
-    if (paused || !onscreen || document.hidden || (!wide.matches && index!==0)) {
+    if (!url || navigator.connection?.saveData || !moving() || !shown(0)) {
       film?.pause();
       return;
     }
@@ -132,11 +133,16 @@
       film.className='ow-scene';
       film.setAttribute('aria-hidden','true');
       film.muted=film.loop=film.playsInline=true;
-      film.addEventListener('playing',()=>panes[0].classList.add('ow-filming'));
+      film.addEventListener('playing',()=>{
+        if(!moving() || !shown(0)){film.pause();return;}
+        panes[0].classList.add('ow-filming');
+        weather();
+      });
       film.addEventListener('error',()=>{
         panes[0].classList.remove('ow-filming');
         delete data.dataset.feed;
         film.remove();
+        weather();
       });
       film.src=url;
       $('.ow-summit').append(film);
@@ -144,11 +150,23 @@
     if(film.paused) film.play().catch(()=>panes[0].classList.remove('ow-filming'));
   }
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
-  const wide=matchMedia('(min-width:900px) and (min-aspect-ratio: 21/20)');
+  const wide=matchMedia('(min-width:900px) and (min-height:481px) and (min-aspect-ratio: 21/20)');
   let paused=reduced.matches, walking=false, lighting=1, angle=0;
   let index=0, viewer, loading=false, timer, onscreen=true;
   const routes=['home','room','style'];
+  const shown=n=>wide.matches || n===index;
+  let away=false;
+  const moving=()=>!paused && !away && onscreen && !document.hidden && !dlg.open;
+  let badgeTimer, saving=false;
+  function illuminate(pin) {
+    clearTimeout(badgeTimer);
+    $('.ow-pin.lit')?.classList.remove('lit');
+    if(!pin)return;
+    pin.classList.add('lit');
+    badgeTimer=setTimeout(()=>pin.classList.remove('lit'),1900);
+  }
   function notice(msg,n=index) {
+    if(!shown(n) || away)return;
     const text=$('.ow-notice');
     text.textContent=msg;
     text.style.left=wide.matches ? (n+.5)*100/3+'%' : '50%';
@@ -156,34 +174,68 @@
     clearTimeout(timer);
     timer=setTimeout(()=>text.classList.remove('ow-show'),2100);
   }
+  function roomState() {
+    const walk=$('.ow-walk'), light=$('.ow-light');
+    const stepping=walking && !paused;
+    walk.setAttribute('aria-pressed',String(stepping));
+    walk.querySelector('span').textContent=stepping?t('Поза','Pose'):t('Хода','Walk');
+    walk.setAttribute('aria-label',stepping?t('Зупинити ходу','Stop walking'):t('Увімкнути ходу','Start walking'));
+    root.classList.toggle('ow-stride',stepping && !!viewer);
+    panes[1].dataset.light=String(lighting);
+    light.setAttribute('aria-label',t('Змінити світло','Change lighting')+' · '+lightNames[lighting]);
+    light.querySelector('span').textContent=lightNames[lighting];
+  }
   async function loadActor() {
-    if (loading || viewer || (!wide.matches && index!==1)) return;
+    if (loading || viewer || !shown(1) || away || !onscreen || document.hidden) return;
     loading=true;
+    actor.setAttribute('aria-busy','true');
+    let instance;
     try {
       const mod=await import(versioned('/static/runway-3d.js'));
-      viewer=mod.viewer(assetV,{preview:true});
-      viewer.suspend(paused || !onscreen);
-      viewer.light(lighting);
-      await viewer.select(actor,6);
-      viewer.portrait({tone:coat+1});
-      viewer.turn(angle);
-      if (walking) viewer.pose('walk');
+      if(away || !shown(1))return;
+      instance=mod.viewer(assetV,{preview:true});
+      instance.suspend(true);
+      await instance.select(actor,6);
+      if(away){instance.dispose();return;}
+      instance.portrait({model:7,tone:coat+1});
+      instance.light(lighting);
+      instance.turn(angle);
+      if (walking) instance.pose('walk');
+      viewer=instance;
+      displayedCoat=coat;
     } catch {
-      viewer?.dispose();
-      viewer=null;
+      instance?.dispose();
+      actor.classList.remove('live');
+      walking=false;
       notice(t('3D недоступне. Торкніться моделі для повтору','3D unavailable. Tap the model to retry'),1);
-    } finally { loading=false; }
+    } finally {
+      loading=false;
+      actor.removeAttribute('aria-busy');
+      sync();
+    }
   }
   function sync() {
-    root.classList.toggle('ow-static',paused || !onscreen);
-    viewer?.suspend(paused || !onscreen || (!wide.matches && index!==1));
+    const run=moving();
+    root.classList.toggle('ow-static',!run);
+    viewer?.suspend(!run || !shown(1));
+    if(!run || !shown(1)){
+      cancelAnimationFrame(coast);
+      viewer?.gaze(0);
+    }
     $('[data-do="motion"]').textContent=paused?playText:pauseText;
-    syncFilm();weather();blink();
+    roomState();syncFilm();weather();blink();
+  }
+  function inspect(zoom) {
+    panes[2].classList.toggle('zoom-piece',zoom);
+    $('.piece-pin').setAttribute('aria-pressed',String(zoom));
   }
   function show(n, push=true) {
     const previous=index;
+    clearTimeout(timer);
+    illuminate(null);
     $('.ow-notice').classList.remove('ow-show');
     index=Math.min(2,Math.max(0,n));
+    if(!shown(2))inspect(false);
     panes.forEach((pane,i)=>{
       pane.inert=!wide.matches && i!==index;
       pane.dataset.place=String(Math.sign(i-index));
@@ -191,16 +243,23 @@
     if (push && routes[index]!==location.hash.slice(1)) {
       history.pushState(history.state,'','#'+routes[index]);
     }
-    if (push && !paused && wide.matches) {
+    if (push && moving() && wide.matches) {
       const target=index===1?actor:index===2?$('.ow-tray'):$('.ow-story');
       target.animate([{scale:1},{scale:1.045,offset:.36},{scale:1}],{duration:720,easing:'ease-out'});
     }
     if (!wide.matches && previous!==index && panes[previous].contains(document.activeElement))
-      panes[index].querySelector('button').focus({preventScroll:true});
+      [$('.ow-story'),$('.ow-tag'),$('.piece-pin')][index].focus({preventScroll:true});
     sync();
     loadActor();
   }
-  function fromHash() { show(routes.indexOf(location.hash.slice(1)),false); }
+  function fromHash() {
+    const number=routes.indexOf(location.hash.slice(1));
+    show(number,false);
+    if(number===2) {
+      const value=new URL(location.href).searchParams.get('coat');
+      if(/^[0-3]$/.test(value))fit(Number(value));
+    }
+  }
   window.addEventListener('hashchange',fromHash);
   wide.addEventListener('change',()=>show(index,false));
   reduced.addEventListener('change',()=>{paused=reduced.matches;sync();});
@@ -212,15 +271,23 @@
     shop.href='/shop?piece='+studioCoats[coat][0];
     $('.ow-try-on').href='/me?tab=wardrobe&piece='+studioCoats[coat][0];
     shop.setAttribute('aria-label',names[coat]+t(' у магазині',' in shop'));
-    viewer?.portrait({tone:coat+1});
+    // Updating social buttons must not restart the actor's rig.
+    if (viewer && displayedCoat!==coat) {
+      viewer.portrait({model:7,tone:coat+1});
+      displayedCoat=coat;
+    }
     for (const item of ['like','bookmark']) $('[data-do="'+item+'"]').setAttribute('aria-pressed',String(choices[item]===1));
     $$('.ow-coats button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===coat)));
     $('[data-do="save"]').textContent=choices.coat===coat?t('Збережено','Saved'):t('Зберегти','Save');
-    $('[data-do="save"]').disabled=choices.coat===coat;
+    $('[data-do="save"]').disabled=saving || requested!==coat || choices.coat===coat;
+    $('.ow-coats').setAttribute('aria-busy',String(requested!==coat));
   }
-  let requested=coat;
+  let requested=coat, displayedCoat, selection=0;
   async function fit(n) {
+    if(!valid(n))return;
+    const turn=++selection;
     requested=n;
+    update();
     if(n===coat)return;
     const photo=new Image();
     photo.className='ow-scene';
@@ -228,11 +295,18 @@
     photo.alt=names[n];
     photo.src='/static/sofia-'+n+'.webp';
     try { await photo.decode(); }
-    catch { if(requested===n)notice(t('Спробуйте ще раз','Try again'),2);return; }
-    if (requested!==n || n===coat) return;
-    revealCoat($('.ow-portraits'),photo,n<coat,paused);
+    catch {
+      if(turn===selection){
+        requested=coat; update();
+        notice(t('Спробуйте ще раз','Try again'),2);
+      }
+      return;
+    }
+    if (turn!==selection || n===coat) return;
+    revealCoat($('.ow-portraits'),photo,n<coat,!moving() || !shown(2));
+    $('.ow-portraits').append($('.ow-portraits .ow-eyes'));
     coat=n;
-    if(coatParam!==null){
+    if(location.hash==='#style' || coatParam!==null){
       const next=new URL(location.href);
       next.searchParams.set('coat',String(n));
       history.replaceState(history.state,'',next);
@@ -244,7 +318,9 @@
     for (const name of ['menu','note','link']) $('.ow-'+name).hidden=name!==view;
     dlg.style.setProperty('--panel',wide.matches?(n+.5)*100/3+'%':'50%');
     dlg.showModal();
+    sync();
   }
+  dlg.addEventListener('close',sync);
   dlg.addEventListener('click',e=>{
     if (e.target!==dlg) return;
     const r=dlg.getBoundingClientRect();
@@ -269,6 +345,8 @@
     }
   }
   async function persist(button,item) {
+    if(button.disabled)return;
+    if(item==='coat')saving=true;
     button.disabled=true;
     const value=item==='coat'?coat:1-(choices[item]||0);
     try {
@@ -276,16 +354,15 @@
       if (item==='coat') notice(user?t('Вибране фото колекції збережено','Collection photo saved'):t('Вибране фото збережено на пристрої','Collection photo saved locally'),2);
       if (item==='bookmark') notice(value?t('Історію збережено','Story saved'):t('Прибрано зі збережених','Bookmark removed'),0);
     } catch { notice(t('Не вдалося зберегти','Unable to save'),item==='coat'?2:0); }
-    finally { button.disabled=false; update(); }
+    finally { if(item==='coat')saving=false; button.disabled=false; update(); }
   }
   function toggleWalk() {
-    if (!viewer) return loadActor();
-    walking=!walking;
-    if (walking) paused=false;
-    viewer.pose(walking?'walk':'idle');
-    root.classList.toggle('ow-stride',walking);
+    walking=paused || !walking;
+    if(walking)paused=false;
+    viewer?.pose(walking?'walk':'idle');
+    illuminate($('.ow-walk'));
     sync();
-    notice(walking?t('Хода','Walk'):t('Поза','Pose'),1);
+    loadActor();
   }
   root.addEventListener('click',e=>{
     const btn=e.target.closest('button');
@@ -295,8 +372,9 @@
     const n=panes.indexOf(btn.closest('.ow-pane'));
     if (dlg.open) dlg.close();
     switch(action) {
+      case 'back': return show(n-1);
       case 'home':
-        if (user) return location.assign('/');
+        if (user && (n===0 || btn.closest('.ow-dock'))) return location.assign('/');
         if (n===0 && btn.closest('.ow-dock')) return document.querySelector('header.topbar').scrollIntoView({behavior:paused?'instant':'smooth'});
         return show(0);
       case 'for-you': location.assign('/?feed=foryou');return;
@@ -305,19 +383,18 @@
       case 'menu': return openDialog('menu',n);
       case 'like': case 'bookmark': return persist(btn,action);
       case 'inspect':
-        btn.setAttribute('aria-pressed',String($('.ow-style').classList.toggle('zoom-piece')));
-        return;
+        return inspect(!panes[2].classList.contains('zoom-piece'));
       case 'save': return persist(btn,'coat');
       case 'note': $('textarea').value=read('note','');openDialog('note',0);$('textarea').focus();return;
       case 'share': return share();
-      case 'shop': location.assign('/shop?collection=sofia');return;
+      case 'shop': location.assign('/shop/runway');return;
       case 'motion': paused=!paused;sync();if(!paused) viewer?.pose(walking?'walk':'idle');return;
       case 'walk': return toggleWalk();
       case 'light':
         lighting=(lighting+1)%3;
-        panes[1].dataset.light=lighting;
-        viewer?.light(lighting);
-        return notice([t('Світанок','Dawn'),t('Захід сонця','Sunset'),t('Сутінки','Dusk')][lighting],1);
+        roomState();
+        illuminate(btn);
+        return viewer?.light(lighting);
     }
   });
   $('.ow-feed').addEventListener('dblclick',e=>{
@@ -332,10 +409,10 @@
   let drag, coast=0;
   function release(velocity) {
     // Exponential damping integrates to a finite angle even at low frame rates.
-    if (paused || Math.abs(velocity)<.15) return;
+    if (!moving() || Math.abs(velocity)<.15) return;
     let last=performance.now();
     function step(now) {
-      if (paused || !onscreen || document.hidden || (!wide.matches && index!==1)) return;
+      if (!moving() || !shown(1)) return;
       const elapsed=Math.min(.09,Math.max(0,(now-last)/1000));
       last=now;
       const k=Math.exp(-5.6*elapsed);
@@ -354,8 +431,10 @@
     pane.setPointerCapture(e.pointerId);
   });
   root.addEventListener('pointermove',e=>{
-    const box=panes[1].getBoundingClientRect();
-    if(e.clientX>=box.left && e.clientX<=box.right) viewer?.gaze((e.clientX-box.left)/box.width*2-1);
+    if(viewer && moving() && shown(1)) {
+      const box=panes[1].getBoundingClientRect();
+      if(e.clientX>=box.left && e.clientX<=box.right) viewer.gaze((e.clientX-box.left)/box.width*2-1);
+    }
     if (drag?.id!==e.pointerId) return;
     const dx=e.clientX-drag.x;
     if (drag.spin) {
@@ -377,12 +456,13 @@
       if (Math.hypot(dx,dy)<7) toggleWalk();
       else if (e.timeStamp-time<100) release(speed);
     } else if (Math.abs(dx)>Math.max(38,Math.abs(dy))) {
-      if (!wide.matches) show(index+(dx<0?1:-1));
-      else if (pane===panes[2]) fit((coat+(dx<0?1:3))%4);
+      if (pane===panes[2]) fit((requested+(dx<0?1:3))%4);
+      else if (!wide.matches) show(index+(dx<0?1:-1));
     }
   });
   root.addEventListener('keydown',e=>{
     if(dlg.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    if(e.key==='Escape' && panes[2].classList.contains('zoom-piece'))return inspect(false);
     if(e.key==='Escape' && index) return show(index-1);
     if (e.target===actor) cancelAnimationFrame(coast);
     if (e.target===actor && e.key==='Home') { e.preventDefault();turn(0);return; }
@@ -405,7 +485,7 @@
   }));
   let raf=0,last=0,wind=0;
   function weather() {
-    const run=ctx && !paused && onscreen && !document.hidden && (index===0 || wide.matches);
+    const run=ctx && moving() && shown(0) && !panes[0].classList.contains('ow-filming');
     if(run && !raf) raf=requestAnimationFrame(frame);
     if(!run) { cancelAnimationFrame(raf);raf=last=0; }
   }
@@ -466,7 +546,7 @@
     clearTimeout(blinkTimer);
     cancelAnimationFrame(blinkFrame);
     eyes[0](0);eyes[2](0);
-    if(paused || !onscreen || document.hidden || (index===1 && !wide.matches)) return;
+    if(!moving() || (index===1 && !wide.matches)) return;
     const n=wide.matches ? (cycle%2 ? 0:2) : index;
     blinkTimer=setTimeout(()=>{
       const start=performance.now();
@@ -480,11 +560,16 @@
     },[2270,1850,2390,1970,1530,2630][cycle%6]*(wide.matches?1:1.82));
   }
 
-  document.addEventListener('visibilitychange',sync);
-  window.addEventListener('pageshow',e=>{ if(e.persisted) sync(); });
-  new IntersectionObserver(([entry])=>{
-    onscreen=entry.isIntersecting;
-    sync();
+  const resume=()=>{ sync(); loadActor(); };
+  document.addEventListener('visibilitychange',resume);
+  window.addEventListener('pagehide',e=>{
+    away=true; drag=null; clearTimeout(timer); illuminate(null); sync();
+    if(!e.persisted){ viewer?.dispose(); viewer=null; }
+  });
+  window.addEventListener('pageshow',e=>{ if(e.persisted){away=false;resume();} });
+  new IntersectionObserver(entries=>{
+    onscreen=entries[entries.length-1].isIntersecting;
+    resume();
   }).observe(root);
   const chrome=()=>document.body.classList.toggle('ow-full',root.getBoundingClientRect().bottom>innerHeight*.42);
   addEventListener('scroll',chrome,{passive:true});

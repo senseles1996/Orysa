@@ -3,7 +3,7 @@ body.ow-full > :is(.bottom-nav,.back-to-top) { visibility:hidden!important;point
 body:has(#orysa-world) { padding-top:0!important }
 #orysa-world {
   --curve:cubic-bezier(.2,.78,.18,1); position:relative; isolation:isolate; overflow:hidden;
-  width:100%; height:100vh; height:100dvh; min-height:480px; color:#fff;
+  width:100%; height:100vh; height:100dvh; min-height:320px; color:#fff;
   background:#221b29 url(/static/sofia-loft.webp) center 52%/cover;
   line-height:1.2; font:400 16px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
   text-shadow:0 1px 6px #14092369; -webkit-tap-highlight-color:transparent;
@@ -33,7 +33,7 @@ body:has(#orysa-world) { padding-top:0!important }
 }
 .ow-pane[data-place="-1"] {transform:translateX(-100%);visibility:hidden}
 .ow-pane[data-place="1"] {transform:translateX(100%);visibility:hidden}
-@media(min-width:900px) and (min-aspect-ratio:21/20) {
+@media(min-width:900px) and (min-height:481px) and (min-aspect-ratio:21/20) {
   #orysa-world .ow-reel {width:100%;display:grid; grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:#221827}
   #orysa-world .ow-pane {position:relative; inset:auto; transform:none; visibility:visible}
 }
@@ -48,6 +48,9 @@ body:has(#orysa-world) { padding-top:0!important }
 .ow-room>.ow-scene {object-position:50% 45%;transition:filter 1s; animation:ow-camera 24s ease-in-out infinite alternate-reverse}
 .ow-room[data-light="2"]>.ow-scene {filter:hue-rotate(-39deg) saturate(1.2) brightness(.67)}
 .ow-room[data-light="0"]>.ow-scene {filter:hue-rotate(19deg) saturate(.64) brightness(1.2)}
+.ow-room .ow-flare {transition:filter 1s}
+.ow-room[data-light="0"] .ow-flare {filter:hue-rotate(182deg)}
+.ow-room[data-light="2"] .ow-flare {filter:hue-rotate(-88deg)}
 .ow-style {background:linear-gradient(#76647799,#422e41b0),url(/static/sofia-loft.webp) 60% 70%/170% auto}
 #orysa-world svg.ow-eyes {position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;filter:blur(.58px)}
 .ow-portraits {width:max(100cqw,54cqh);height:auto;aspect-ratio:2/3;inset:0 auto auto 52%;translate:-52% 0;mask-image:linear-gradient(black 90%,transparent);animation:ow-camera 18s -8s ease-in-out alternate infinite}
@@ -98,8 +101,8 @@ body:has(#orysa-world) { padding-top:0!important }
 .ow-story b {font-size:calc(22 * var(--u));font-weight:500;line-height:1.65}
 #orysa-world .ow-story i {display:grid;place-items:center;width:calc(38 * var(--u));height:calc(38 * var(--u));background:#563b4329;backdrop-filter:blur(7px);border-radius:50%}
 #orysa-world .ow-story svg {width:calc(22 * var(--u));height:calc(22 * var(--u))}
-#orysa-world .ow-room h2 {position:absolute;left:6%;top:calc(var(--top) + max(43px,5.35cqh));font-size:calc(36 * var(--u))}
-.ow-floor,.ow-actor {position:absolute;left:54%;translate:-50% 0}
+#orysa-world .ow-room h2 {position:absolute;left:6%;top:calc(var(--top) + 47px);font-size:clamp(20px,calc(32 * var(--u)),36px)}
+.ow-floor,.ow-actor {position:absolute;left:50%;translate:-50% 0}
 .ow-floor {bottom:18.4%;width:min(58%,32cqh);height:8.4%;border:1px solid #ffe9ff99;border-top-color:#ffe9ff42;border-bottom-color:#ffc7ff;border-radius:50%;background:radial-gradient(ellipse,#2d1a24a6,transparent 65%);box-shadow:0 5px 9px -3px #bc62ff99,inset 0 -4px 11px -3px #cb67ff77}
 .ow-floor b {position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(white 0 .65deg,transparent .65deg 5deg);mask:radial-gradient(ellipse 50% 50%,transparent 86%,#000b 88%,#0005 96%,transparent 96%);animation:ow-dial 10s ease-in-out infinite alternate}
 .ow-floor i {position:absolute;bottom:-3px;left:49%;background:white;box-shadow:0 0 9px 4px #e996ff;width:2px;height:10px;border-radius:48px;animation:ow-glow 1.75s infinite alternate}
@@ -109,17 +112,43 @@ body:has(#orysa-world) { padding-top:0!important }
 .ow-actor.live img {display:none}
 .ow-actor::before {position:absolute;inset:95% -20% -.5%;content:"";background:radial-gradient(ellipse,#20131ec9,transparent 69%);filter:blur(2px)}
 .ow-stride .ow-actor::before {animation:ow-step 1.36s linear infinite}
-#orysa-world .ow-tag {position:absolute;right:2.6%;top:24%;border-radius:99px;font-size:calc(15 * var(--u));min-height:calc(32 * var(--u));gap:.15em;padding:0 .52em; background-color:#563e4c70}
-#orysa-world .ow-tag svg {width:1em;height:1em}
-.ow-tag::before {content:"";position:absolute;top:100%;left:48%;height:5.3cqh;width:1px;background:#fffb;transform:rotate(-34deg);transform-origin:top}
-#orysa-world .ow-pin {position:absolute; width:44px; height:44px;translate:-50% -50%; border-radius:50%}
-.ow-light {left:24%;top:53%}
-.ow-walk {left:21.5%;top:63.5%}
-.ow-shop {left:86.5%;top:68%}
-.ow-pin i,.ow-tag i {border-radius:50%;width:calc(24 * var(--u));aspect-ratio:1;background:radial-gradient(circle,#fff 0 18%,#fff3 22%);border:1px solid #fffc;box-shadow:0 2px 8px #28121d33;backdrop-filter:blur(4px);animation:ow-pulse 3s ease-out infinite}
-.ow-walk i {animation-delay:-1s}
-.ow-shop i {animation-delay:-2s}
-.ow-tag i {position:absolute;top:calc(100% + 4.4cqh);left:calc(48% + 3cqh);translate:-50% -50%;width:calc(16 * var(--u))}
+/* Keep the centre lane free for the body, including the arm swing. */
+#orysa-world .ow-back {position:absolute;left:2%;top:var(--top);width:44px;height:44px;border-radius:50%}
+#orysa-world .ow-back svg {transform:rotate(180deg)}
+#orysa-world :is(.ow-room,.ow-style) .ow-head {left:calc(2% + 44px)}
+#orysa-world .ow-pin {position:absolute;min-height:46px;gap:5px;translate:0 -50%;border-radius:48px;max-width:31%}
+.ow-light,.ow-walk {left:2.8%;flex-direction:row-reverse}
+.ow-light {top:39%}
+.ow-walk {top:62%}
+.ow-tag,.ow-shop {right:2.8%}
+.ow-tag {top:28%}
+.ow-shop {top:66%}
+.ow-pin span {
+  font:500 clamp(12px,3.2cqw,15px)/1.16 system-ui,sans-serif;
+  background:#32263b82;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid #fff5;border-radius:24px;text-align:center;
+  padding:7px clamp(7px,2cqw,13px);transition:background-color .32s,box-shadow .38s
+}
+.ow-pin i,#orysa-world .piece-pin::before {
+  border-radius:50%;flex:none;width:clamp(22px,6cqw,28px);aspect-ratio:1;height:auto;
+  background:radial-gradient(circle,#fff 0 19%,#ffffff3d 24%,#ebd6ff38 55%,#fff6 100%);
+  border:1px solid #fff;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+  box-shadow:0 0 5px #fff8,inset 0 0 9px #ffe8fc80,0 0 14px #c397ffa6,0 1px 5px #2c10376e
+}
+.ow-pin i {position:relative}
+.ow-pin i::after {
+  content:"";position:absolute;inset:-1px;border-radius:inherit;border:1px solid white;
+  animation:piece-pulse 3.4s ease-out infinite;pointer-events:none
+}
+.ow-tag i::after {animation-delay:-.8s}
+.ow-walk i::after {animation-delay:-1.6s}
+.ow-shop i::after {animation-delay:-2.4s}
+.ow-pin:is(.lit,:hover,:focus-visible,[aria-pressed=true]) span {
+  background-color:#49325dbc;box-shadow:0 0 14px #e1affc66,inset 0 0 10px #eedbff44
+}
+#orysa-world .piece-pin span {max-width:62cqw;white-space:normal;background:#2a1b33a6}
+#orysa-world .ow-actor[aria-busy=true]::before {box-shadow:0 0 14px #e7baff55;border-radius:50%}
+#orysa-world .ow-pane[inert] *,#orysa-world .ow-pane[inert] *::after {animation-play-state:paused}
 #orysa-world .ow-tray {position:absolute;bottom:var(--base);left:1.8%;width:96.4%;border-radius:calc(38 * var(--u));height:24.5cqh;display:grid;grid-template-rows:32% 68%;padding:1.1cqh 1.5% 1.9cqh;background:linear-gradient(125deg,#f4cad23b,#5044583b 52%,#a07e9a26),#3d31495e;backdrop-filter:blur(22px) saturate(.95)}
 #orysa-world .ow-tray>div {display:flex;align-items:center;justify-content:space-between}
 #orysa-world .ow-tray>div:first-child {padding-inline:4.5% 2%}
@@ -153,7 +182,7 @@ body:has(#orysa-world) { padding-top:0!important }
   #orysa-world :is(.ow-reactions,.ow-dock,.ow-menu,.ow-head) :is(a,button):hover {scale:1.06}
   .ow-story:hover::before {scale:1.07}
   .ow-coats button:hover span {transform:translateY(-5%) scale(1.09)}
-  #orysa-world .ow-pin:hover {background:#fff3;scale:1.1}
+  #orysa-world .ow-pin:hover {scale:1.04}
 }
 @media(max-height:620px) {
   .ow-pane {--u:min(.23cqw,.144cqh);--bottom:max(9px,env(safe-area-inset-bottom));--base:calc(var(--bottom) + var(--bar) + 10px)}
@@ -171,7 +200,7 @@ body:has(#orysa-world) { padding-top:0!important }
 @keyframes ow-orbit {to {filter:drop-shadow(0 0 6px #d699ff) hue-rotate(27deg) brightness(1.16)}}
 @keyframes ow-pop {50% {scale:1.4}}
 @keyframes ow-open {from {translate:-50% 18%;opacity:0}}
-@keyframes ow-pulse {0% {box-shadow:0 0 0 0 #fffb} 66%,100% {box-shadow:0 0 0 10px #fff0}}
+
 @keyframes ow-glow {0% {opacity:.7;scale:.78 1} 100% {opacity:1;scale:1.08 1.2}}
 #orysa-world.ow-static *,#orysa-world.ow-static *::after {animation-play-state:paused!important;transition-duration:0s!important}
 @media(prefers-reduced-motion:reduce) {
@@ -190,3 +219,31 @@ body:has(#orysa-world) { padding-top:0!important }
 .ow-style .ow-portraits :is(img,.ow-eyes) {transition:transform .8s var(--curve);transform-origin:44% 56%}
 .ow-style.zoom-piece .ow-portraits :is(img,.ow-eyes) {transform:scale(1.66) translateY(-3%)}
 .ow-static .ow-style .ow-portraits :is(img,.ow-eyes) {transition:none}
+
+@container (max-width:360px) {
+  .ow-pin span {font-size:11px;padding-inline:6px}
+  #orysa-world .ow-pin {gap:4px}
+  #orysa-world .ow-tray h2 {font-size:18px}
+  #orysa-world .ow-tray [data-do=save] {padding-inline:10px;font-size:13px}
+}
+@media(min-width:900px) and (min-height:481px) and (min-aspect-ratio:21/20) {
+  #orysa-world .ow-back {display:none}
+  #orysa-world :is(.ow-room,.ow-style) .ow-head {left:5.25%}
+}
+@media(max-height:480px) {
+  #orysa-world .ow-reel {width:min(100%,112dvh)}
+  .ow-pane {--u:min(.23cqw,.19cqh);--bar:48px;--bottom:max(4px,env(safe-area-inset-bottom));--base:calc(var(--bottom) + var(--bar) + 6px);--top:max(3px,env(safe-area-inset-top))}
+  #orysa-world .ow-room h2 {font-size:17px;top:calc(var(--top) + 41px);left:4%}
+  .ow-actor {bottom:calc(var(--base) + 10px);height:calc(100% - var(--base) - 68px)}
+  .ow-floor {bottom:var(--base)}
+  .ow-tag {top:34%}
+  #orysa-world .ow-reactions {right:2%;bottom:calc(var(--base) + 12cqh)}
+  #orysa-world .ow-reactions button {height:36px;width:38px}
+  #orysa-world .ow-tabs {height:31px;top:calc(var(--top) + 43px);left:16%}
+  #orysa-world .ow-tray {height:29cqh;padding:5px 1.5%}
+  #orysa-world .ow-tray h2 {font-size:17px}
+  #orysa-world .ow-tray [data-do=save],#orysa-world .ow-tray .ow-open-piece {font-size:12px;min-height:30px;padding:4px 9px}
+  #orysa-world .ow-coats span {max-width:15cqh}
+  .ow-portraits {width:max(100cqw,54cqh);top:-4%}
+  #orysa-world .ow-style .piece-pin {top:36%;left:22%}
+}

@@ -58,3 +58,43 @@ class RunwayCollarTests(unittest.TestCase):
               assert.deepEqual(other.data,replacement);
             }
         """], check=True, timeout=12, cwd=Path(__file__).resolve().parents[1])
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_sofia_atlas_is_guarded_and_does_not_move_vertices(self):
+        subprocess.run(["node", "--input-type=module", "-e", """
+            import assert from 'node:assert/strict';
+            import fs from 'node:fs';
+            const src = fs.readFileSync('static/runway-collar.js');
+            const {fitCollar} = await import('data:text/javascript;base64,'+src.toString('base64'));
+            function attribute() {
+              const count=38836, a=new Float32Array(3*count);
+              return {count,a,getX:i=>a[i*3],getY:i=>a[i*3+1],getZ:i=>a[i*3+2],
+                setX:(i,x)=>a[i*3]=x,setY:(i,y)=>a[i*3+1]=y,
+                setXYZ:(i,x,y,z)=>a.set([x,y,z],i*3)};
+            }
+            const position=attribute(),normal=attribute(),uv=attribute();
+            const mesh={geometry:{attributes:{position,normal,uv}},userData:{}};
+            for(const [i,y,x,v] of [[48,1,512,1558],[13725,.853199,512,1988],
+                                    [13790,.865199,302,233],[13856,.86129,303.796,238.056]]) {
+              position.setXYZ(i,0,y,.03);
+              normal.setXYZ(i,0,0,1);
+              uv.setXYZ(i,x/1024,v/2048,0);
+            }
+            const before=position.a.slice(),original=uv.a.slice();
+            uv.setX(48,0);
+            fitCollar(mesh,7);
+            assert.equal(mesh.userData.collarFitted,undefined);
+            uv.setX(48,.5);
+            assert.deepEqual(uv.a,original);
+            fitCollar(mesh,7);
+            assert.equal(mesh.userData.collarFitted,true);
+            assert.deepEqual(position.a,before);
+            assert.deepEqual(uv.a.slice(0,110*97*3),original.slice(0,110*97*3));
+            assert.notEqual(uv.getY(13725),original[13725*3+1]);
+            for(const i of [13725,13790,13856]) {
+              assert(Math.abs(Math.hypot(normal.getX(i),normal.getY(i),normal.getZ(i))-1)<1e-5);
+            }
+            const once=uv.a.slice();
+            fitCollar(mesh,7);
+            assert.deepEqual(uv.a,once);
+        """], check=True, timeout=12, cwd=Path(__file__).resolve().parents[1])

@@ -1,8 +1,8 @@
 // Orthographic preview for a self-contained studio GLB. No network assets.
 import { decodeAvatar } from './personal-format.js?v=2';
 import { extendRig } from './personal-rig.js';
-import { motionFor } from './personal-motion.js';
-import { dynamicsFor } from './personal-dynamics.js';
+import { motionFor, presenceAt } from './personal-motion.js?v=2';
+import { dynamicsFor } from './personal-dynamics.js?v=2';
 import { dress } from './personal-fashion.js';
 import { footwear } from './personal-shoes.js';
 
@@ -266,7 +266,21 @@ function actor({preview=false,onFallback}={},read) {
   let canvas=surface(), target, model, renderer, disposed=false, epoch=0;
   let original,pose,physics,mode=0,look=0,gesture,emotes,tilt=0,goal=0;
   let shown=true, paused=false, time=0, last=0, handle=0, dirty=false;
-  let angle=0, frame=0, tint=lights[1], zoom=1, detail=false;
+  let lag=0;
+  let angle=0, frame=0, tint=lights[1], detail=false;
+  const lens=[1,0,0];
+  let transition=null, ready=false;
+  const closeZoom=preview?3.9:3.5;
+  function updateLens(now) {
+    if(!transition)return;
+    const f=min(1,max(0,(now-transition.start)/580)), tail=(1-f)**3;
+    for(let i=0;i<3;i++)lens[i]=transition.from[i]*tail+(i===frame?1-tail:0);
+    if(f>=1)transition=null;
+  }
+  function snapLens() {
+    transition=null;
+    for(let i=0;i<3;i++)lens[i]=i===frame?1:0;
+  }
   const interval=1000/(preview?20:30);
   const visible=()=>target && shown && !document.hidden && !disposed;
   const playing=()=>renderer?.animated && mode!==2 && !paused && !reduced.matches;
@@ -279,19 +293,26 @@ function actor({preview=false,onFallback}={},read) {
     const size=model.height;
     const fit=model.sharedFit||model;
     const full=min(.92*h/fit.height,.91*w/max(fit.width,.32*fit.height));
-    const near=min(.96*h*zoom/size,.94*w/(.187*size));
-    const blend=min(1,max(0,(zoom-1)/2.4));
-    const pixels=frame?near:full;
+    // Mix the anchors in screen space so the hairline never flies out of
+    // frame between two differently scaled shots. Refit on every resize.
+    const cap=.94*w/(.187*size);
+    const waist=lens[1]*min(.96*h*1.94/size,cap);
+    const face=lens[2]*min(.96*h*closeZoom/size,cap);
+    const pixels=lens[0]*full+waist+face;
+    const blend=(waist*.94/2.4+face*min(1,(closeZoom-1)/2.4))/pixels;
     const center=[
       model.center[0]+(model.head[0]-model.center[0])*blend,
-      frame?model.hi[1]-.46*h/pixels:model.lo[1]+.46*h/pixels,
+      (model.lo[1]*full*lens[0]+model.hi[1]*(waist+face)+(2*lens[0]-1)*.46*h)/pixels,
       model.center[1]+(model.head[1]-model.center[1])*blend
     ];
-    if(!frame)target.style.setProperty('--footprint',(.39*size*pixels/ratio).toFixed(1)+'px');
-    tilt+=(goal-tilt)*(1-Math.exp(-6*dt));
+    if(!frame)target.style.setProperty('--footprint',(.39*size*full/ratio).toFixed(1)+'px');
+    // A short inertial head lag during a drag settles back to the pointer.
+    lag*=Math.exp(-4.5*dt);
+    tilt+=(goal+lag-tilt)*(1-Math.exp(-9*dt));
     const motion=reduced.matches?2:mode;
-    const matrices=pose(time,motion,tilt,gesture,emotes);
-    physics.apply(dt,time,motion,tilt,gesture,emotes,matrices);
+    const life=presenceAt(time,motion,model.partnerSide,tilt);
+    const matrices=pose(time,motion,tilt,gesture,emotes,life);
+    physics.apply(dt,time,motion,tilt,gesture,emotes,matrices,life);
     renderer.draw(center,pixels,cos(angle),sin(angle),tint,matrices,physics.changed);
     target.classList.add('live');
   }
@@ -304,19 +325,31 @@ function actor({preview=false,onFallback}={},read) {
       if(run)time+=dt;
       last=now;
       dirty=false;
+      ready=true;
+      updateLens(now);
       draw(run?dt:0);
     }
-    if(run)handle=requestAnimationFrame(tick);
+    if(run||transition)handle=requestAnimationFrame(tick);
     else last=0;
   }
   function update() {
     dirty=true;
     if(visible()&&renderer&&!handle)handle=requestAnimationFrame(tick);
   }
+  function resumeClock() {
+    last=0;
+    if(!visible() || reduced.matches)snapLens();
+    if(!visible() || reduced.matches || paused) {
+      cancelAnimationFrame(handle);
+      handle=0;
+      lag=0;
+    }
+    update();
+  }
   const resize=new ResizeObserver(update);
   const observer=new IntersectionObserver(entries=>{
     shown=entries.at(-1).isIntersecting;
-    update();
+    resumeClock();
   });
   function fallback() {
     renderer?.dispose();
@@ -334,11 +367,13 @@ function actor({preview=false,onFallback}={},read) {
     update();
   }
   canvas.addEventListener('webglcontextlost',lost);
-  document.addEventListener('visibilitychange',update);
-  reduced.addEventListener('change',update);
+  document.addEventListener('visibilitychange',resumeClock);
+  reduced.addEventListener('change',resumeClock);
   function reset() {
     cancelAnimationFrame(handle);
-    time=handle=last=0;
+    time=handle=last=tilt=goal=lag=0;
+    ready=false;
+    snapLens();
     resize.disconnect();
     observer.disconnect();
     target?.classList.remove('live');
@@ -377,7 +412,14 @@ function actor({preview=false,onFallback}={},read) {
       draw();
       update();
     },
-    frame(value){frame=value;zoom=[1,1.94,preview?3.9:3.5][frame]||1;update();},
+    frame(value){
+      if(disposed||frame===value||![0,1,2].includes(value))return;
+      frame=value;
+      if(ready&&visible()&&!reduced.matches)
+        transition={from:lens.slice(),start:performance.now()};
+      else snapLens();
+      update();
+    },
     wear(value=0){if(original&&look!==value)fit(value);},
     detail(value){detail=value;update();},
     thumbnail(canvas,value) {
@@ -390,25 +432,29 @@ function actor({preview=false,onFallback}={},read) {
         footwear(original,1).length===2;
     },
     turn(radians){
-      if(playing())physics.turn(radians-angle);
+      if(playing() && visible() && last) {
+        const delta=radians-angle;
+        physics.turn(delta);
+        if(mode===0)lag=max(-.096,min(.096,lag-.27*Math.atan2(sin(delta),cos(delta))));
+      }
       angle=radians;update();
     },
     light(value){tint=lights[value]||lights[1];update();},
     pose(value,frames,expression) {
       const next=Number.isInteger(value)?value:value==='still'?2:value==='walk'?1:0;
-      if(next!==mode||gesture!==frames)time=last=0;
+      if(next!==mode||gesture!==frames)time=last=lag=0;
       mode=next;gesture=frames;emotes=expression;
       update();
     },
-    suspend(value){paused=value;update();},
+    suspend(value){if(paused!==value){paused=value;resumeClock();}},
     gaze(x){goal=max(-1,min(1,x))*.105;update();},
     dispose() {
       if(disposed)return;
       disposed=true;
       epoch++;
       reset();
-      document.removeEventListener('visibilitychange',update);
-      reduced.removeEventListener('change',update);
+      document.removeEventListener('visibilitychange',resumeClock);
+      reduced.removeEventListener('change',resumeClock);
       canvas.removeEventListener('webglcontextlost',lost);
       canvas.width=canvas.height=1;
     }
@@ -453,7 +499,7 @@ export function duoViewer(options) {
         target=fig;
         fig.classList.add('pm-duo');
         fig.append(slots[0].el,slots[1].el);
-        await Promise.all(slots.map(({el,view},i)=>view.select(el,{...models[i],sharedFit},i?second:first)));
+        await Promise.all(slots.map(({el,view},i)=>view.select(el,{...models[i],sharedFit,partnerSide:i?-1:1},i?second:first)));
         if(token===epoch)fig.classList.add('live');
       } catch(error) {
         if(token!==epoch)return;

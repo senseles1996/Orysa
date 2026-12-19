@@ -3,13 +3,14 @@ import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer,
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gestureRig, bakeGesture } from './gesture.js';
 import { dynamicsFor } from './dynamics.js';
+import { presenceFor } from '../../static/runway-presence.js';
 import { fitCollar } from '../../static/runway-collar.js';
 import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
 import { lights, material } from './material.js';
 
 const sheetFor=num=>num>7?num-5:Math.floor((num-1)/3);
-export function viewer(version, {preview=false,wide=false} = {}) {
+export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden','true');
   const context = canvas.getContext('webgl2', { alpha:true, antialias:true });
@@ -100,7 +101,8 @@ export function viewer(version, {preview=false,wide=false} = {}) {
     // Start every frame from the clip, including pointer redraws at dt = 0.
     rig.before();
     mixer.update(dt);
-    const gaze=rig.pose(dt,clock,tilt);
+    const gaze=rig.pose(dt,clock,tilt)+active.presence.pose(dt,clock,walkWeight,zoom,
+      !reduced.matches && mode!=='still' && !active.motion);
     const un = mesh.material.uniforms;
     const lighting = lights[preset];
     un.key.value.fromArray(lighting.key);
@@ -119,6 +121,7 @@ export function viewer(version, {preview=false,wide=false} = {}) {
       mesh.skeleton.update();
       cpu(mesh,lighting,zoom,camera.position.y);
     } else renderer.render(scene,camera);
+    active.presence.landmarks?.(camera);
     target.classList.add('live');
   }
   function tick(now) {
@@ -184,7 +187,8 @@ export function viewer(version, {preview=false,wide=false} = {}) {
           const idle=clip('Idle'), stride=clip('Stride');
           const rig=gestureRig(root,num);
           const dynamics=dynamicsFor(mesh,num);
-          looks.set(num,{root,mesh,dynamics,mixer,idle,stride,rig,original:map,patch:null});
+          const presence=presenceFor(root,num,onLandmarks);
+          looks.set(num,{root,mesh,dynamics,mixer,idle,stride,rig,presence,original:map,patch:null});
         }
         return looks;
       }).catch(e=>{cache.delete(sheet);throw e;});

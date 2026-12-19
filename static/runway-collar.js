@@ -14,6 +14,7 @@ function section(q,curly) {
   return [1-(curly ? .156 : .078)*cheek+.282*throat,1+.095*throat];
 }
 export function fitCollar(mesh,id) {
+  if(id===7)return fitSofia(mesh);
   if(![2,4,6].includes(id)||mesh.userData.collarFitted)return;
   const {position:p,normal:n,uv}=mesh.geometry.attributes;
   if(!p||!n||!uv||p.count<rows*stride)return;
@@ -52,5 +53,42 @@ export function fitCollar(mesh,id) {
     }
   }
   p.needsUpdate=n.needsUpdate=uv.needsUpdate=true;
+  mesh.userData.collarFitted=true;
+}
+// Look7 has a separate 1024x2048 atlas. Its torso clips the neck at
+// latitude 129, hiding the brighter skin strip baked into row 141.
+function fitSofia(mesh) {
+  if(mesh.userData.collarFitted)return;
+  const {position:p,normal:n,uv}=mesh.geometry.attributes;
+  if(!p||!n||!uv||p.count!==38836||n.count!==p.count||uv.count!==p.count)return;
+  // Check both UV islands and the topology before touching either.
+  const matches=(i,y,x,v)=>Math.abs(p.getY(i)-y)<1e-5 &&
+    Math.abs(uv.getX(i)*1024-x)<.02 && Math.abs(uv.getY(i)*2048-v)<.02;
+  if(!matches(48,1,512,1558)||!matches(13725,.853199,512,1988)||
+     !matches(13790,.865199,302,233)||!matches(13856,.86129,303.796,238.056))return;
+  function soften(i,q) {
+    // Ease normals from the two surfaces toward a shared throat contour.
+    const nx=n.getX(i)*(1-q)+q*p.getX(i)/.040;
+    const ny=n.getY(i)*(1-q)+q*.4, nz=n.getZ(i)*(1-q)+q*.90;
+    const len=Math.hypot(nx,ny,nz)||1;
+    n.setXYZ(i,nx/len,ny/len,nz/len);
+  }
+  for(let i=110*stride;i<rows*stride;i++){
+    const q=smooth(110,129,Math.floor(i/stride))*smooth(0,.020,p.getZ(i));
+    if(!q)continue;
+    soften(i,q);
+    const u=uv.getX(i);
+    uv.setY(i,Math.min(2009/2048,uv.getY(i)+q*60/2048));
+    uv.setX(i,u+q*(.490-.81*u));
+  }
+  // Only the front halves of the first two rings of the torso.
+  for(let r=0;r<2;r++)for(let col=0;col<33;col++){
+    const i=rows*stride+r*66+col;
+    const q=(r ? .45 : 1)*smooth(.009,.024,p.getZ(i));
+    if(!q)continue;
+    soften(i,q);
+    uv.setX(i,uv.getX(i)+q*(.302-uv.getX(i))*.42);
+  }
+  n.needsUpdate=uv.needsUpdate=true;
   mesh.userData.collarFitted=true;
 }

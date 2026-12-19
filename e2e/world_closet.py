@@ -329,6 +329,31 @@ def check(port, db_path):
         dialog.locator(".wc-close").click()
         expect(page.locator("#world-room .pm-set")).to_be_visible()
 
+        # The room uses the existing actor. A preview of an unowned
+        # background never writes to the profile, purchases or cover camera.
+        actor = page.locator("#world-room .pm-set")
+        before_writes, before_orders = len(writes), len(orders)
+        actor.locator('[data-guide="frame"]').click()
+        expect(page).to_have_url(url + path + "#world-room")
+        expect(actor).to_have_attribute("data-frame", "0")
+        actor.locator('[data-guide="frame"]').click()
+        actor.locator('[data-guide="light"]').click()
+        expect(actor).to_have_attribute("data-frame", "1")
+        expect(actor).to_have_attribute("data-light", "2")
+        actor.evaluate("el=>{window.testActor=el}")
+        actor.locator('[data-guide="scene"]').click()
+        expect(dialog.locator('.wc-rack[data-mode="scene"]')).to_be_visible()
+        dialog.locator('[data-piece="forest"]').click()
+        expect(dialog.locator('.wc-location[data-scene="forest"]')).to_be_visible()
+        assert dialog.locator('.wc-studio-host .pm-set').evaluate("el=>el===window.testActor")
+        expect(dialog.locator('.pm-guides')).to_be_hidden()
+        expect(save).to_be_disabled()
+        dialog.locator(".wc-close").click()
+        expect(actor).to_have_attribute("data-frame", "1")
+        expect(actor).to_have_attribute("data-light", "2")
+        expect(actor.locator(".pm-land:not(.pm-fading) .pm-place")).to_have_attribute("data-scene", runway["scene"])
+        assert len(writes) == before_writes and len(orders) == before_orders and current() == runway
+
         # A local synthetic rig takes precedence only in this device's shelf.
         page.evaluate("async () => {" + AVATAR_JS + """
             const api = await import('/static/personal-store.js?v=3');
