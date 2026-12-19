@@ -1128,4 +1128,176 @@
       endCall(false);
     }
   });
+  // Keep the peer connection and media elements mounted while chatting.
+  function setupConversation() {
+    const stage = card.querySelector(".call-stage");
+    const mic = card.querySelector("#call-audio");
+    if (!stage || !mic || !hangup || !window.HTMLDialogElement) return;
+    const path = "/messages/" + encodeURIComponent(target);
+    const preview = stage.querySelector("#call-local");
+    if (preview && window.ResizeObserver) {
+      const points = new Map();
+      const clamp = (n,max)=>Math.max(0,Math.min(n,max));
+      function place(x,y) {
+        preview.style.left=clamp(x,stage.clientWidth-preview.offsetWidth)+"px";
+        preview.style.top=clamp(y,stage.clientHeight-preview.offsetHeight)+"px";
+      }
+      function distance() {
+        const [a,b]=points.values();
+        return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+      }
+      preview.onpointerdown=e=>{
+        if (points.size>=2) return;
+        preview.setPointerCapture(e.pointerId);
+        points.set(e.pointerId,e);
+      };
+      preview.onlostpointercapture=e=>points.delete(e.pointerId);
+      preview.onpointermove=e=>{
+        const old=points.get(e.pointerId);
+        if (!old) return;
+        const previous=points.size===2 && distance();
+        points.set(e.pointerId,e);
+        if (previous) {
+          const width=Math.min(stage.clientWidth*.6,Math.max(68,preview.offsetWidth*distance()/previous));
+          preview.style.width=width+"px";
+          place(preview.offsetLeft,preview.offsetTop);
+        } else {
+          place(preview.offsetLeft+e.clientX-old.clientX,preview.offsetTop+e.clientY-old.clientY);
+        }
+      };
+      new ResizeObserver(()=>{
+        if (preview.offsetWidth && preview.style.left) place(preview.offsetLeft,preview.offsetTop);
+      }).observe(stage);
+    }
+    function add(parent, tag, name, text) {
+      const el = document.createElement(tag);
+      el.className = name;
+      if (text) el.textContent = text;
+      parent.append(el);
+      return el;
+    }
+    const open = add(card, "button", "call-chat-open", uk ? "⌄  До чату" : "⌄  Chat");
+    card.prepend(open);
+    const panel = add(document.body, "dialog", "call-thread");
+    panel.setAttribute("aria-label", uk ? "Чат під час дзвінка" : "In-call chat");
+    add(panel,"strong","",document.querySelector("main h1")?.textContent.trim() || target);
+    const bar = add(panel,"div","call-strip");
+    const wave = add(bar,"span","call-wave");
+    for (let i=0;i<5;i++) add(wave,"i","");
+    const time = add(bar,"span","", "00:00");
+    const back = add(bar,"button","", "↗");
+    back.setAttribute("aria-label",uk ? "Розгорнути дзвінок" : "Expand call");
+    const mute = add(bar,"button","mini-mic");
+    const stop = add(bar,"button","mini-end");
+    stop.setAttribute("aria-label",hangup.textContent);
+    stop.append(hangup.querySelector("svg")?.cloneNode(true) || hangup.textContent);
+    const list = add(panel,"div","call-lines");
+    list.setAttribute("role","log");
+    const note = add(panel,"span","");
+    note.setAttribute("role","status");
+    const form = add(panel,"form","call-write");
+    const input = add(form,"input","");
+    input.placeholder = uk ? "Повідомлення…" : "Message…";
+    input.setAttribute("aria-label",input.placeholder);
+    input.maxLength = 1000;
+    const send = add(form,"button","","↑");
+    send.setAttribute("aria-label",uk ? "Надіслати" : "Send");
+    let cursor = null, timer, request, sending = false;
+    function line(body, mine) {
+      add(list,"p",mine ? "own" : "",body || (uk ? "Вкладення" : "Attachment")).dir="auto";
+      if (list.childElementCount>100) list.firstElementChild.remove();
+    }
+    async function refresh() {
+      if (!panel.open || request || document.hidden) return;
+      const controller = request = new AbortController();
+      const options = {signal:controller.signal,cache:"no-store"};
+      const timeout = setTimeout(()=>controller.abort(),10000);
+      try {
+        const bottom = list.scrollHeight-list.clientHeight-list.scrollTop < 60;
+        if (cursor===null) {
+          const response = await fetch(path,options);
+          const doc = new DOMParser().parseFromString(await response.text(),"text/html");
+          const box = doc.querySelector(".conversation[data-poll-user]");
+          if (request!==controller) return;
+          if (!response.ok || box?.dataset.pollUser!==target) throw Error();
+          list.replaceChildren();
+          box.querySelectorAll(".bubble-row").forEach(row =>
+            line(row.querySelector(".bubble > p")?.textContent,row.classList.contains("mine")));
+          cursor = Number(box.dataset.lastId);
+        } else {
+          const data = await (await fetch(path+"/poll?after="+cursor,options)).json();
+          if (request!==controller) return;
+          if (!data.ok) throw Error();
+          for (const msg of data.messages) {
+            if (msg.id<=cursor) continue;
+            line(msg.body,msg.mine);
+            cursor=msg.id;
+          }
+        }
+        if (bottom) list.scrollTop=list.scrollHeight;
+        if (note.dataset.retry) { note.textContent=""; delete note.dataset.retry; }
+      } catch {
+        if (request===controller) {
+          note.dataset.retry="1";
+          note.textContent=uk ? "Відновлюємо чат…" : "Retrying chat…";
+        }
+      } finally {
+        clearTimeout(timeout);
+        if (request===controller) request=null;
+      }
+    }
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const body=input.value.trim();
+      if (!body || sending) return;
+      sending=send.disabled=input.readOnly=true;
+      note.textContent="";
+      delete note.dataset.retry;
+      try {
+        const response=await fetch(path,{method:"POST",headers:{Accept:"application/json"},
+          body:new URLSearchParams({csrf_token:csrf,body}),signal:AbortSignal.timeout(15000)});
+        if (!response.ok || !(await response.json()).ok) throw Error();
+        input.value="";
+        list.scrollTop=list.scrollHeight;
+        refresh();
+      } catch {
+        note.textContent=uk ? "Надсилання не підтверджено" : "Delivery unconfirmed";
+      } finally { sending=send.disabled=input.readOnly=false; }
+    };
+    function sync() {
+      if (!busy || clock?.hidden || !clock) { if (panel.open) panel.close(); return; }
+      if (!panel.open) return;
+      time.textContent=clock.textContent;
+      mute.disabled=mic.disabled || mic.hidden;
+      mute.dataset.state=mic.dataset.state;
+      mute.setAttribute("aria-label",mic.getAttribute("aria-label") || mic.textContent);
+      mute.replaceChildren(mic.querySelector("svg")?.cloneNode(true) || mic.textContent);
+    }
+    new MutationObserver(sync).observe(card,{childList:true,subtree:true,attributes:true,
+      attributeFilter:["data-busy","hidden","disabled","data-state"]});
+    open.onclick=()=>{
+      if (!busy || !clock || clock.hidden) return;
+      panel.showModal();
+      sync();
+      refresh();
+      clearInterval(timer);
+      timer=setInterval(refresh,2500);
+    };
+    panel.onclose=()=>{
+      if (panel.open) return;
+      clearInterval(timer);
+      request?.abort();
+      request=null;
+      if (!busy) { list.replaceChildren(); cursor=null; }
+    };
+    back.onclick=()=>panel.close();
+    mute.onclick=()=>mic.click();
+    stop.onclick=()=>hangup.click();
+    window.addEventListener("orysa:speaking",event=>{
+      const level=Math.min(1,Math.max(0,Number(event.detail)||0));
+      stage.style.setProperty("--voice",level);
+      if(panel.open) wave.style.setProperty("--voice",level);
+    });
+  }
+  setupConversation();
 })();

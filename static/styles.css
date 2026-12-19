@@ -7815,3 +7815,72 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 }
 :is(#world-room .world-room,.room-art)[data-scene="wardrobe_room"] {--room-focus:100% 64%;--room-filter:sepia(.22)}
 :is(#world-room .world-room,.room-art)[data-scene="balcony"] {--room-image:url(/static/studio-horizon.webp);--room-focus:5% 84%;--room-filter:brightness(1.12) saturate(.68)}
+
+/* Personal call controls and in-call conversation */
+.call-card[data-busy] {
+  background:radial-gradient(ellipse at top,#282842,#10111f 75%) !important;
+  color:#fafaff; border-radius:24px; padding:14px !important;
+}
+.call-card[data-busy] #call-status {color:#e3e2ff}
+.call-card .call-stage canvas {
+  border-radius:24%; transition:box-shadow 140ms linear;
+  box-shadow:-9px 0 30px #ffb16d35,8px 4px calc(18px + 32px * var(--voice,0)) #9987ff66;
+}
+.call-card[data-remote-video] #call-remote { width:100%; border-radius:24px; background:#0c0c15 }
+.call-card #call-local {top:10px;bottom:auto;border:1px solid #ffffff55;border-radius:18px;touch-action:none}
+.call-card .call-actions {justify-content:center;align-items:center}
+.call-card .call-actions :is(.btn.call-device.btn-secondary,#call-hangup):not([hidden]) {
+  display:flex;align-items:center;justify-content:flex-start;position:relative;
+  background:transparent;color:white;box-shadow:none;border:0;gap:6px;
+  flex:1 1 68px;max-width:110px;font-size:12px;line-height:1.25;
+}
+.call-card .call-actions :is(.call-device,#call-hangup) svg,
+.call-strip button,.call-write button {
+  box-sizing:border-box;width:54px;height:54px;padding:14px;flex:none;
+  border:1px solid #ffffff42;border-radius:50%;color:white;
+  background:linear-gradient(150deg,#ffffff28,#ffffff0a),#262636bb;
+  box-shadow:inset 0 1px 2px #ffffff14,0 5px 14px #0002;
+  transition:scale .16s ease-out,background-color .18s;
+}
+.call-card .call-actions #call-hangup svg,.call-strip .mini-end {background:#ee635d;color:white}
+.call-card .call-actions #call-video[data-state=on] svg,.call-write button {background:#bcb6ff;color:#121336}
+.call-card .call-actions .call-device:is([data-state=paused],[data-state=lost])::after,
+.call-strip .mini-mic:is([data-state=paused],[data-state=lost])::after {
+  content:"";position:absolute;top:32px;left:calc(50% - 14px);width:28px;height:2px;
+  background:white;box-shadow:0 1px #222;transform:rotate(-45deg);
+}
+.call-card .call-chat-open {display:none}
+.call-card[data-busy]:has(.call-elapsed:not([hidden])) .call-chat-open {
+  display:block;background:transparent;border:0;color:white;min-height:44px;font-size:16px;
+}
+.call-card .call-elapsed {font-variant-numeric:tabular-nums;color:#c2baff}
+dialog.call-thread[open] {
+  position:fixed;inset:0;margin:auto;width:min(100%,540px);height:100dvh;max-height:100dvh;max-width:100%;
+  box-sizing:border-box;border:none;color:white;background:linear-gradient(#19192f,#0e0f1b);
+  padding:max(14px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;gap:10px;overflow:hidden;
+}
+.call-thread::backdrop {background:#080811df}
+.call-strip,.call-write {display:flex;align-items:center;gap:6px;background:#ffffff0c;padding:5px;border-radius:24px}
+.call-strip {font-variant-numeric:tabular-nums;color:#d6d2ff}
+.call-strip button,.call-write button {display:grid;place-items:center;position:relative;width:44px;height:44px;padding:0;font-size:21px}
+.call-strip button:first-of-type {margin-left:auto}
+.call-strip svg {width:21px;height:21px}
+.call-strip .mini-mic:is([data-state=paused],[data-state=lost])::after {top:21px}
+.call-wave {display:flex;align-items:center;gap:3px;margin:0 6px}
+.call-wave i {width:3px;border-radius:3px;background:#b9b5ff;height:calc(6px + 18px * var(--voice,0));transition:height .1s}
+.call-wave i:nth-child(even){height:calc(12px + 16px * var(--voice,0))}
+.call-lines {flex:1;overflow:auto;overscroll-behavior:contain}
+.call-lines p {width:fit-content;max-width:84%;white-space:pre-wrap;overflow-wrap:anywhere;background:#303044;border-radius:20px;padding:10px 15px;margin:7px 0;color:white}
+.call-lines .own {margin-left:auto;background:#4057cc}
+.call-write input {flex:1;min-width:0;font-size:16px;background:transparent;border:0;color:white;padding:10px}
+@media(prefers-reduced-motion:no-preference){
+  .call-card .call-actions button:active svg,.call-strip button:active,.call-write button:active {scale:.91}
+  .call-thread[open],.call-card[data-remote-video] #call-remote {animation:call-in .2s ease-out}
+  .call-card .call-device[data-state=paused]::after,.call-strip .mini-mic[data-state=paused]::after {animation:call-slash .16s ease-out}
+}
+@keyframes call-in {from{opacity:0;translate:0 8px}}
+@keyframes call-slash {from{scale:0 1}}
+@media(prefers-reduced-motion:reduce){
+  .call-card .call-stage canvas,.call-wave i {transition:none}
+}
