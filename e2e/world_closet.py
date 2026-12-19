@@ -116,7 +116,7 @@ def check(port):
         expect(dialog).to_be_visible()
         dialog.locator(".wc-close").click()
         expect(page).to_have_url(url+path+"#studio")
-        expect(page.locator('[data-tab="style"]')).to_have_attribute("aria-pressed","true")
+        expect(page.locator('[data-tab="style"]')).to_have_attribute("aria-selected","true")
         page.goto(url+path+"#world-room")
         page.locator(".loft-room-closet").click()
         expect(dialog).to_be_visible()
@@ -143,6 +143,23 @@ def check(port):
         dialog.locator('[data-piece="orysa_loop"]').click()
         expect(dialog.locator(".wc-save")).to_be_enabled()
         expect(dialog.locator(".wc-person")).to_be_visible()
+        # A runway outfit or a read-only item must not replace a pending shirt.
+        dialog.locator('[data-slot="looks"]').click()
+        expect(dialog.locator(".wc-display.wc-runway")).to_be_visible()
+        for w,h in [(390,844),(568,320),(844,390)]:
+            page.set_viewport_size({"width":w,"height":h})
+            box=dialog.locator(".wc-runway").bounding_box()
+            panel=dialog.locator(".wc-bottom").bounding_box()
+            assert box["y"]>=-1 and box["y"]+box["height"]<=h+1, box
+            assert box["x"]+box["width"]<=panel["x"]+1 or box["y"]+box["height"]<=panel["y"]+1, (box,panel)
+        page.set_viewport_size({"width":390,"height":844})
+        dialog.locator('[data-slot="models"]').click()
+        expect(dialog.locator('[data-piece="dress"]')).to_have_attribute("aria-pressed","true")
+        dialog.locator('[data-slot="coats"]').click()
+        expect(dialog.locator('[data-piece="sofia_bomber"]')).to_have_attribute("aria-pressed","true")
+        dialog.locator('[data-slot="top"]').click()
+        expect(dialog.locator('[data-piece="orysa_loop"]')).to_have_attribute("aria-pressed","true")
+        expect(save).to_be_enabled()
         dialog.locator(".wc-close").click()
         assert current() == changed
         assert not errors, errors

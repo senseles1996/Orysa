@@ -17,18 +17,20 @@ body.portrait-page #main {max-width:none;width:100%;padding:0;margin:0;display:b
 .pm-set[data-light="0"] .pm-land {filter:brightness(1.15) saturate(.54) hue-rotate(17deg)}
 .pm-set[data-light="2"] .pm-land {filter:brightness(.76) saturate(1.32) hue-rotate(-42deg)}
 .pm-land:after {content:"";background:linear-gradient(#19112088,transparent 32%,transparent 74%,#120d1caa),radial-gradient(ellipse,#fff0 30%,#261c3440)}
-.pm-plane {inset:max(59px,8%) 0 55px;z-index:-1}
-.pm-figure {position:absolute;top:0;height:100%;aspect-ratio:1/3;left:50%;translate:-50% 0;transform-origin:center top;transition:transform .72s var(--ease)}
+.pm-plane {inset:max(59px,8%) 0 55px;z-index:-1;container-type:size}
+.pm-lens {position:absolute;inset:0 var(--overscan,0px)}
+.pm-figure {position:absolute;top:0;height:100%;aspect-ratio:1/3;left:50%;translate:calc(-50% + var(--face-shift,0%)) 0;transform-origin:center top;transition:transform .61s var(--ease),translate .61s cubic-bezier(.165,.84,.44,1)}
 .pm-figure :is(canvas,img) {position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:fill;filter:drop-shadow(3px 4px 4px #160b171c)}
 .pm-figure.live img {display:none}
 .pm-figure:before {content:"";position:absolute;inset:94% -15% -1%;filter:blur(2px);background:radial-gradient(ellipse,#210f1ce3,transparent 70%)}
 .pm-figure:after {content:"";position:absolute;inset:92% -29% -2%;border-radius:50%;border:1.3px solid #f9deff94;box-shadow:0 4px 12px -2px #c996ff, inset 0 -4px 12px -5px #f8c9ff}
-.pm-set[data-frame="1"] .pm-figure {transform:scale(1.92)}
-.pm-set[data-frame="2"] .pm-figure {transform:scale(min(4.3,4.3))}
+.pm-set[data-frame="1"] .pm-figure {transform:scale(1.94)}
+.pm-set[data-frame="2"] .pm-figure {transform:scale(3.9)}
 .pm-set:not([data-frame="0"]) .pm-land {scale:1.12;filter:blur(1.65px) brightness(.82)}
 .pm-set:not([data-frame="0"])[data-light="2"] .pm-land {filter:blur(1.9px) hue-rotate(-44deg) brightness(.67)}
 .pm-touch {cursor:grab;touch-action:pan-y pinch-zoom;inset:54px 0 0}
 .pm-touch:active {cursor:grabbing}
+.pm-set:has(.pm-touch:active) .pm-figure {transition:none}
 #portrait-editor .pm-view header {position:absolute;inset:calc(10px + env(safe-area-inset-top)) 14px auto;display:flex;justify-content:space-between;align-items:center;gap:8px;z-index:2}
 #portrait-editor h1 {font-size:1.14rem;font-weight:580;margin:0;color:white;text-shadow:0 2px 14px #1009238a;letter-spacing:-.025em}
 #portrait-editor .pm-view header :is(button,a),.pm-set .pm-play,#portrait-editor .pm-play {display:flex;height:42px;width:42px;border-radius:50%;background:#251a2e63;border:1px solid var(--line);backdrop-filter:blur(20px);color:white}
@@ -38,20 +40,19 @@ body.portrait-page #main {max-width:none;width:100%;padding:0;margin:0;display:b
 .pm-state:not(:empty) {position:absolute;top:57%;left:50%;translate:-50% 0;background:#17111fd4;backdrop-filter:blur(22px);width:max-content;max-width:80%;color:white;z-index:5;padding:10px 16px;border-radius:19px;font-size:.88rem}
 #portrait-editor .pm-camera {position:absolute;bottom:6px;left:50%;translate:-50% 0;background:#1d152960;border-radius:24px;backdrop-filter:blur(24px);border:1px solid var(--line);display:flex;padding:3px;max-width:96%}
 #portrait-editor .pm-camera button {height:35px;padding:0 15px;border-radius:22px;font-size:.82rem;white-space:nowrap}
-#portrait-editor .pm-camera [aria-pressed=true] {color:#241929;background:#fffdf5e8}
+#portrait-editor .pm-camera button[aria-pressed=true] {color:#241929;background:#fffdf5e8}
 .pm-panel {position:relative;z-index:1;padding:12px clamp(14px,4vw,29px) calc(13px + env(safe-area-inset-bottom));background:linear-gradient(150deg,#342d3b,#19151e 75%);border-top:1px solid var(--line);min-width:0}
-.pm-brand {display:none}
 .pm-ident {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .pm-ident small {font-size:10px;letter-spacing:.16em;font-weight:600;color:var(--orchid)}
 #portrait-editor .pm-ident h2 {font-size:1.65rem;font-weight:500;line-height:1.15;color:white;letter-spacing:-.04em;margin:1px 0 0;font-family:Georgia,serif}
 #portrait-editor .pm-source,#portrait-editor .pm-garments {font-size:.82rem;min-height:36px;gap:8px;color:#e8d6fc}
 .pm-tabs {display:flex;border-bottom:1px solid #ffffff1c;margin-bottom:8px}
 #portrait-editor .pm-tabs button {height:42px;flex:1;color:#c5baca;font-size:.88rem;position:relative;border-radius:0}
-#portrait-editor .pm-tabs button[aria-pressed=true] {color:white;font-weight:620}
-.pm-tabs button[aria-pressed=true]:after {position:absolute;bottom:-1px;content:"";width:68%;height:2px;background:#edc9ff;box-shadow:0 -2px 12px #d39cfe;border-radius:10px}
+#portrait-editor .pm-tabs button[aria-selected=true] {color:white;font-weight:620}
+.pm-tabs button[aria-selected=true]:after {position:absolute;bottom:-1px;content:"";width:68%;height:2px;background:#edc9ff;box-shadow:0 -2px 12px #d39cfe;border-radius:10px}
 .pm-options {min-height:137px;display:flex;flex-direction:column;justify-content:center;gap:3px;margin:3px 0 7px}
 .pm-roster {display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#dfb0fe44 transparent;scroll-snap-type:x proximity;padding:3px 1px 6px}
-#portrait-editor .pm-roster button {flex:none;flex-direction:column;gap:6px;font-size:.77rem;color:#d5c8dc;scroll-snap-align:start;border-radius:15px}
+#portrait-editor .pm-roster button {flex:none;flex-direction:column;gap:6px;font-size:.77rem;color:#d5c8dc;scroll-snap-align:center;border-radius:15px}
 .pm-roster button span {width:clamp(62px,17vw,77px);height:74px;display:block;position:relative;isolation:isolate;border:1px solid #ffffff15;background:linear-gradient(135deg,#6f6679,#302d3d);border-radius:16px;overflow:hidden}
 .pm-roster img {position:absolute;top:4px;left:50%;translate:-50% 0;width:136%;max-width:none;height:auto}
 .pm-roster [aria-pressed=true] span {box-shadow:0 0 0 1px #ead1ff;background:linear-gradient(#c099dd,#645772);border-color:#fff}
@@ -83,8 +84,6 @@ body.portrait-page #main {max-width:none;width:100%;padding:0;margin:0;display:b
 @media(min-width:850px) {
   #portrait-editor {grid-template-columns:1fr clamp(390px,35vw,530px);grid-template-rows:100%;height:max(650px,100dvh)}
   .pm-panel {display:flex;flex-direction:column;justify-content:center;gap:20px;border:0;border-left:1px solid var(--line);padding-inline:clamp(28px,3vw,55px)}
-  .pm-brand {display:flex;align-items:center;gap:10px;font-size:24px;font-weight:540;position:absolute;top:30px}
-  .pm-brand img {width:54px}
   #portrait-editor .pm-ident h2 {font-size:2.55rem}
   .pm-options {min-height:200px;gap:15px}
   #portrait-editor .pm-camera {bottom:22px}
@@ -117,7 +116,7 @@ body.loft-ready:not(.in-loft) #world-room .loft-hero {border-radius:0 0 27px 27p
 
 .pm-source:after,.pm-garments:after {content:"";display:inline-block;width:8px;height:8px;border-top:1.6px solid currentColor;border-right:1.6px solid currentColor;transform:rotate(45deg);margin-right:6px}
 #portrait-editor .pm-camera button {padding-inline:clamp(8px,2.4vw,16px)}
-#portrait-editor .pm-set[data-frame="2"] .pm-figure {transform:scale(3.55)}
+#portrait-editor .pm-set[data-frame="2"] .pm-figure {transform:scale(3.56)}
 #portrait-editor .pm-options p {font-size:.74rem}
 #portrait-editor .pm-roster button span img {width:123%}
 @media(max-width:360px){#portrait-editor .pm-line {font-size:.76rem}}
@@ -222,7 +221,9 @@ body.pm-own .loft-menu button[data-edit-profile] svg {width:20px;color:var(--lof
 .pm-scanner button {min-height:44px;cursor:pointer;background:none;color:inherit;border:0}
 .pm-scanner .scan-close button {display:grid;place-items:center;border-radius:50%;width:44px;background:#fff1}
 .pm-scanner svg {width:21px;height:21px}
-.pm-scanner .pm-pick {width:100%;margin-top:12px;border-radius:26px;background:linear-gradient(110deg,#fff2e7,#e8d1ff);color:#211424;font-weight:600;font-size:.97rem;min-height:48px}
+.pm-scanner .scan-new[hidden],.pm-scanner .scan-current[hidden] {display:none}
+.pm-scanner .pm-replace {width:100%;border-radius:26px;margin-top:10px;border:1px solid #ffffff45}
+.pm-scanner :is(.pm-pick,.pm-done) {width:100%;margin-top:12px;border-radius:26px;background:linear-gradient(110deg,#fff2e7,#e8d1ff);color:#211424;font-weight:600;font-size:.97rem;min-height:48px}
 .pm-scanner button:disabled {opacity:.43;cursor:default}
 .pm-scanner .pm-forget {width:100%;margin-top:5px;color:#f4caca}
 .pm-clouds,.pm-haze,.pm-sheen {position:absolute;pointer-events:none}
@@ -240,7 +241,7 @@ body.pm-own .loft-menu button[data-edit-profile] svg {width:20px;color:var(--lof
   .pm-set:not(.pm-static) .pm-clouds {animation:orysa-sky 22s ease-in-out infinite alternate}
   .pm-set:not(.pm-static) .pm-haze {animation:orysa-sky 34s ease-in-out -18s infinite alternate-reverse}
   .pm-set:not(.pm-static) .pm-sheen {animation:orysa-reflect 16s ease-in-out infinite}
-  .pm-brand img,.pm-scanner .scan-close img,body.pm-own .topbar a.logo:before {animation:orysa-gem 6s ease-in-out infinite}
+  .pm-scanner .scan-close img,body.pm-own .topbar a.logo:before {animation:orysa-gem 6s ease-in-out infinite}
   .pm-scanner[open] {animation:pm-appear .24s ease-out}
   .pm-options .pm-roster span {transition:translate .3s,box-shadow .3s}
   .pm-options .pm-roster button:hover span {translate:0 -2px}
@@ -257,23 +258,23 @@ body.pm-own .loft-menu button[data-edit-profile] svg {width:20px;color:var(--lof
 
 
 #portrait-editor .pm-outfits {display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#dfb0fe44 transparent;gap:6px;padding:5px 2px}
-#portrait-editor .pm-outfits button {flex:0 0 clamp(44px,14%,58px);scroll-snap-align:start;position:relative;overflow:hidden;display:block;border:1px solid #ffffff24;
+#portrait-editor .pm-outfits button {flex:0 0 clamp(44px,14%,58px);scroll-snap-align:center;position:relative;overflow:hidden;display:block;border:1px solid #ffffff24;
   background:linear-gradient(150deg,#6a6273,#373342);border-radius:12px;height:clamp(40px,6.2dvh,64px)}
 #portrait-editor .pm-outfits button[aria-pressed=true] {border-color:#ffeaff;background:linear-gradient(140deg,#e2b5fc,#716081);box-shadow:0 0 0 1px #cfb2dd}
 #portrait-editor .pm-outfits img {position:absolute;top:-59%;left:50%;translate:-50% 0;height:330%;width:auto;max-width:none;transition:transform .4s var(--ease)}
 @media(hover:hover) and (prefers-reduced-motion:no-preference) {
   #portrait-editor .pm-outfits button:hover img {transform:translateY(-4px) scale(1.08)}
 }
-@media(max-height:680px) {
-  #portrait-editor .pm-options:has(.pm-outfits) .pm-line {min-height:32px}
-  #portrait-editor .pm-options:has(.pm-outfits) {gap:0}
-}
+
 
 /* Keep the photographic set behind every pixel of the transparent viewport. */
 .pm-set .pm-figure :is(img,canvas) {background:transparent;border:0;outline:none;box-shadow:none;padding:0;margin:0;border-radius:0}
 .pm-set .pm-land {inset:-3px; background-repeat:no-repeat;background-size:cover}
 .pm-set .pm-figure:not(.live) canvas {visibility:hidden}
 .pm-set .pm-figure.live canvas {visibility:visible}
+/* An outgoing animation can mark its canvas live again during a refit. */
+.pm-set .pm-figure[aria-busy="true"] canvas {visibility:hidden}
+.pm-set .pm-figure[aria-busy="true"] img {display:block}
 .pm-set a.pm-credit,#portrait-editor a.pm-credit {position:absolute;z-index:4;bottom:63px;left:14px;padding:6px 8px;line-height:1.15;font-size:10px;background:#24162d70;border-radius:16px;backdrop-filter:blur(14px);color:#fff;text-decoration:none}
 .pm-set a.pm-credit[hidden],#portrait-editor a.pm-credit[hidden]{display:none}
 .loft-ready #world-room .pm-set a.pm-credit {bottom:14px;left:auto;right:14px}
@@ -310,7 +311,8 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
   inset:calc(var(--top) + 46px) var(--panel-w) calc(var(--dock) + 52px) 0;
   transition:inset .56s var(--ease)
 }
-#portrait-editor .pm-set:not([data-frame="0"]) .pm-plane {bottom:calc(var(--dock) - 50px)}
+.pm-set:not([data-frame="0"]) .pm-plane {mask-image:linear-gradient(#000 calc(100% - 34px),transparent)}
+#portrait-editor .pm-touch {right:var(--panel-w);bottom:var(--dock)}
 .pm-set .pm-figure.live,#portrait-editor .pm-set .pm-figure.live {transform:none}
 .pm-set:not([data-frame="0"]) .pm-figure:before,.pm-set:not([data-frame="0"]) .pm-figure:after {display:none}
 .pm-set .pm-figure:after {inset:92% -17% -3%;border:1px solid #fce6ffb8;box-shadow:0 1px 10px #deacffcf,inset 0 -3px 10px #e383ff7d}
@@ -324,7 +326,7 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
   background:#311d2d61;backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost);
   transition:bottom .52s var(--ease),left .52s var(--ease);box-shadow:0 4px 20px #30172d21}
 #portrait-editor .pm-camera button {padding-inline:clamp(8px,2.7vw,17px)}
-#portrait-editor .pm-camera [aria-pressed=true] {background:#fff9f6;color:#382935;box-shadow:0 2px 8px #1b0e1c18}
+#portrait-editor .pm-camera button[aria-pressed=true] {background:#fff9f6;color:#382935;box-shadow:0 2px 8px #1b0e1c18}
 #portrait-editor .pm-expand,#portrait-editor .pm-play {
   position:absolute;z-index:2;right:calc(var(--panel-w) + var(--right));bottom:calc(var(--dock) + 58px);
   width:42px;height:42px;border-radius:50%;background:#32213357;border:1px solid #fff5;
@@ -337,8 +339,8 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
 #portrait-editor a.pm-credit {left:var(--left);bottom:calc(var(--dock) + 56px);font-size:10px;transition:bottom .52s var(--ease)}
 #portrait-editor .pm-panel {
   position:absolute;inset:auto var(--right) var(--floor) var(--left);display:flex;flex-direction:column;
-  gap:0;justify-content:start;max-height:calc(100dvh - var(--top) - var(--floor) - 220px);overflow:auto;
-  overscroll-behavior:contain;padding:14px 16px 15px;border:1px solid #fff4;border-radius:30px;
+  height:clamp(304px,36dvh,312px);gap:0;justify-content:start;max-height:calc(100dvh - var(--top) - var(--floor) - 220px);overflow:auto;
+  overscroll-behavior:contain;padding:10px 15px 12px;border:1px solid #fff4;border-radius:30px;
   background:linear-gradient(124deg,#34263db8,#2a1d32ab 68%,#462d4b99);
   box-shadow:0 13px 36px #1e102c38,inset 0 1px #ffffff16;
   backdrop-filter:var(--frost);-webkit-backdrop-filter:var(--frost);scrollbar-width:none;
@@ -346,72 +348,135 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
 }
 #portrait-editor.pm-focused .pm-panel {visibility:hidden;opacity:0;transform:translateY(calc(100% + 70px));pointer-events:none}
 #portrait-editor .pm-panel>* {flex:none;min-width:0}
+#portrait-editor .pm-panel .pm-options {
+  flex:1 1 auto;min-height:98px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  justify-content:safe center;gap:2px;margin:0 0 6px;
+}
+#portrait-editor .pm-options>* {flex:none}
+#portrait-editor .pm-options .pm-line {min-height:36px}
+#portrait-editor .pm-scene-reset {min-height:36px;font-size:.82rem;color:#eddaff}
+#portrait-editor .pm-look-row {white-space:nowrap;font-size:.77rem}
+#portrait-editor .pm-look-row .pm-outfits {min-width:0;width:74%;padding-block:3px}
+#portrait-editor .pm-look-row button {height:40px}
+#portrait-editor .pm-roster [data-value="12"] img {left:36%}
+#portrait-editor .pm-panel .pm-options:has(.pm-outfits) {gap:0}
+#portrait-editor .pm-options .pm-links {margin-top:0}
+#portrait-editor .pm-options .pm-links :is(a,button) {min-height:34px;text-decoration:none}
+#portrait-editor .pm-line .pm-choices {min-width:0}
+#portrait-editor .pm-line .pm-choices button {min-width:0}
+#portrait-editor .pm-tabs button {min-width:0}
 #portrait-editor .pm-panel .pm-ident {padding-inline:2px}
-#portrait-editor .pm-ident small {color:#e9ccff;letter-spacing:.19em;font-size:9px}
-#portrait-editor .pm-ident h2 {font-family:Georgia,serif;font-weight:400;line-height:1.12;font-size:1.82rem;letter-spacing:-.035em}
+@media (min-height:741px) and (min-width:376px) {
+  #portrait-editor .pm-panel .pm-ident {min-height:41px}
+  #portrait-editor .pm-options .pm-look-row button {height:35px}
+}
+#portrait-editor .pm-ident:has(.pm-audience:not([hidden])) {gap:6px;flex-wrap:wrap}
+#portrait-editor .pm-audience {display:flex;gap:2px;padding:2px;border-radius:24px;
+  background:#18101f69;box-shadow:inset 0 0 0 1px #ffffff2a}
+#portrait-editor .pm-refit-note {font-size:.8rem;color:#ffe4cb;margin:4px 2px 0}
+#portrait-editor .pm-audience button {min-height:40px;min-width:44px;padding:0 clamp(8px,2.3vw,14px);
+  border-radius:22px;font-size:.82rem;white-space:nowrap;color:#f5eafc;font-weight:550}
+#portrait-editor .pm-audience button[aria-pressed=true] {background:#fff9f6;color:#382935}
+#portrait-editor .pm-audience button:focus-visible {outline:2px solid #cb86ff;outline-offset:1px}
+@media(max-width:375px) {
+  #portrait-editor .pm-audience button {font-size:.73rem;padding-inline:6px}
+  #portrait-editor .pm-ident:has(.pm-audience:not([hidden])) .pm-scan {gap:4px;padding-inline:8px}
+}
+#portrait-editor .pm-ident small {display:none;color:#e9ccff;letter-spacing:.16em;font-size:9px}
+#portrait-editor .pm-ident h2 {font-family:Georgia,serif;font-weight:400;line-height:1.12;font-size:1.52rem;letter-spacing:-.035em}
 #portrait-editor .pm-source,#portrait-editor .pm-garments {color:#fff0fc}
-#portrait-editor .pm-tabs {margin:3px 0 7px;border-color:#ffffff28;overflow:auto;scrollbar-width:none}
+#portrait-editor .pm-tabs {margin:1px 0 5px;border-color:#ffffff28;overflow:auto;scrollbar-width:none}
 #portrait-editor .pm-tabs button {height:37px;color:#e4dbe9;font-size:clamp(.73rem,3.33vw,.92rem);flex:auto}
-#portrait-editor .pm-tabs button[aria-pressed=true] {color:white}
-#portrait-editor .pm-tabs button[aria-pressed=true]:after {bottom:0}
-#portrait-editor .pm-options {min-height:126px;gap:3px;margin:1px 0 9px}
+#portrait-editor .pm-tabs button[aria-selected=true] {color:white}
+#portrait-editor .pm-tabs button[aria-selected=true]:after {bottom:0}
 #portrait-editor .pm-roster {position:relative;scrollbar-width:none;gap:9px;padding:3px 2px 4px}
 #portrait-editor .pm-roster button {color:#fff4fa;font-size:.74rem}
 #portrait-editor .pm-roster button span {width:clamp(58px,16vw,82px);height:clamp(64px,8.5dvh,90px);background:linear-gradient(140deg,#e8cede5e,#82738f44)}
 #portrait-editor .pm-roster [aria-pressed=true] span {background:linear-gradient(140deg,#e4c9f5,#7f6487b3);box-shadow:0 0 0 1.5px #fff,0 0 14px #eeceff51}
 #portrait-editor .pm-options p {font-size:.72rem;color:#f0e5f6}
 #portrait-editor .pm-save {border-radius:25px;color:#302236;background:linear-gradient(100deg,#fffbf7,#f6e3ff);min-height:45px}
-#portrait-editor .pm-commit {gap:2px}
+#portrait-editor .pm-commit {grid-template-columns:minmax(0,1fr) auto;gap:0;align-items:center}
+#portrait-editor .pm-commit:has(.pm-remove) {column-gap:10px}
+#portrait-editor .pm-commit .pm-remove {min-height:40px;padding:0 9px;border:1px solid #ffffff40;border-radius:24px}
+#portrait-editor .pm-commit .pm-save {font-size:.9rem;min-height:42px}
 #portrait-editor .pm-remove {min-height:29px;font-size:.75rem}
 #portrait-editor .pm-outfits {position:relative;scrollbar-width:none}
 #portrait-editor .pm-choices button:has(i) {width:clamp(26px,8.1vw,39px)}
 @media (max-width:375px),(max-height:740px) {
-  #portrait-editor .pm-panel {padding:10px 12px 12px;border-radius:22px}
+  #portrait-editor .pm-panel {border-radius:22px}
   #portrait-editor .pm-ident h2 {font-size:1.39rem}
   #portrait-editor .pm-options p,#portrait-editor .pm-ident small {display:none}
-  #portrait-editor .pm-options {min-height:94px;margin:0 0 6px;gap:0}
+  #portrait-editor .pm-panel .pm-options {gap:0;margin-bottom:4px}
+  #portrait-editor .pm-options .pm-choices button {min-height:30px;padding-block:4px}
+  #portrait-editor .pm-options .pm-links :is(a,button) {min-height:31px;padding:4px;font-size:.75rem}
+  #portrait-editor .pm-look-row button {height:34px}
+  #portrait-editor .pm-look-row .pm-outfits {padding-block:2px}
+  #portrait-editor .pm-options .pm-line,#portrait-editor .pm-line .pm-choices button {min-height:30px}
+  #portrait-editor .pm-range input {height:32px}
+  #portrait-editor .pm-look-row {font-size:.72rem}
+  #portrait-editor .pm-panel {height:268px;padding:8px 11px 9px}
+  #portrait-editor .pm-panel .pm-ident .pm-scan {height:36px}
+  #portrait-editor .pm-commit .pm-save {min-height:40px;font-size:.82rem}
+  #portrait-editor .pm-commit .pm-remove {padding:0 8px}
+  #portrait-editor .pm-panel .pm-audience button {min-height:34px}
   #portrait-editor .pm-roster button span {height:54px}
   #portrait-editor .pm-tabs {margin:0 0 3px}
   #portrait-editor .pm-tabs button {height:34px}
   #portrait-editor .pm-line,#portrait-editor .pm-range {min-height:32px}
+  #portrait-editor .pm-options .pm-range {padding:0;line-height:1.15}
   #portrait-editor .pm-choices i {width:19px;height:19px}
   #portrait-editor .pm-save {min-height:40px}
   #portrait-editor .pm-camera button {font-size:.75rem}
-  #portrait-editor .pm-links :is(a,button) {font-size:.76rem;padding-inline:6px}
-  #portrait-editor .pm-brand {display:none}
   #portrait-editor .pm-expand,#portrait-editor .pm-play {width:36px;height:36px}
   #portrait-editor .pm-expand {bottom:calc(var(--dock) + 100px)}
   #portrait-editor a.pm-credit {font-size:9px;padding:5px}
 }
-@media (min-width:850px),(orientation:landscape) and (min-width:560px) {
-  #portrait-editor {--tray:clamp(360px,34vw,455px);--gutter:clamp(18px,3vw,52px);--panel-w:calc(var(--tray) + var(--right));--dock:max(25px,var(--floor));--top:max(24px,env(safe-area-inset-top))}
-  #portrait-editor .pm-panel {inset:50% var(--right) auto auto;width:var(--tray);max-height:calc(100dvh - 148px);
-    translate:0 -50%;border-radius:34px;gap:16px;padding:28px 26px}
+@media (min-width:850px),(orientation:landscape) and (min-width:520px) {
+  #portrait-editor {--tray:clamp(330px,31vw,386px);--gutter:clamp(16px,2.5vw,38px);--panel-w:calc(var(--tray) + var(--right));--dock:max(25px,var(--floor));--top:max(24px,env(safe-area-inset-top))}
+  #portrait-editor .pm-panel {inset:50% var(--right) auto auto;width:var(--tray);height:386px;max-height:calc(100dvh - 148px);
+    translate:0 -50%;border-radius:28px;gap:6px;padding:20px}
   #portrait-editor.pm-focused .pm-panel {transform:translateX(calc(100% + var(--right) + 12px))}
-  #portrait-editor .pm-panel .pm-brand {position:static;display:flex;align-items:center;gap:9px;font-size:21px;letter-spacing:-.045em;color:white}
-  #portrait-editor .pm-brand img {width:49px}
-  #portrait-editor .pm-ident h2 {font-size:2.6rem}
-  #portrait-editor .pm-ident small {font-size:10px}
-  #portrait-editor .pm-options {min-height:164px;gap:9px}
+  #portrait-editor .pm-ident h2 {font-size:2rem}
+  #portrait-editor .pm-ident small {display:block;font-size:10px}
+  #portrait-editor .pm-panel .pm-options {gap:6px}
+  #portrait-editor .pm-panel .pm-options:has(.pm-outfits) {gap:3px}
+  #portrait-editor .pm-options .pm-look-row button {height:50px}
   #portrait-editor .pm-roster button span {height:89px;width:73px}
   #portrait-editor .pm-roster {gap:10px}
   #portrait-editor .pm-roster button {gap:8px;font-size:.83rem}
   #portrait-editor .pm-expand,#portrait-editor .pm-play {right:auto;left:var(--left)}
   #portrait-editor a.pm-credit {bottom:var(--dock)}
-  #portrait-editor .pm-set:not([data-frame="0"]) .pm-plane {bottom:0}
   #portrait-editor .pm-camera button {height:39px}
   body.pm-editing .pm-switch {left:50%;top:max(24px,env(safe-area-inset-top))}
 }
-@media (orientation:landscape) and (max-height:680px) {
-  #portrait-editor {--tray:clamp(274px,40vw,345px);--gutter:12px;--top:max(9px,env(safe-area-inset-top));--dock:max(9px,env(safe-area-inset-bottom))}
-  #portrait-editor .pm-panel {padding:12px;top:calc(50% + 24px);max-height:calc(100dvh - 78px - var(--floor));gap:0;border-radius:24px}
-  #portrait-editor .pm-panel .pm-brand,#portrait-editor .pm-panel .pm-ident small {display:none}
+/* Keep the attribution clear of the camera controls on a narrow side layout. */
+@media (min-width:850px) and (max-width:1024px),(orientation:landscape) and (min-width:520px) and (max-width:849px) {
+  #portrait-editor a.pm-credit {bottom:calc(var(--dock) + 54px);left:auto;right:calc(var(--right) + var(--panel-w))}
+}
+@media (orientation:landscape) and (min-width:520px) and (max-height:680px) {
+  #portrait-editor {--tray:clamp(262px,43vw,338px);--gutter:12px;--top:max(9px,env(safe-area-inset-top));--dock:max(9px,env(safe-area-inset-bottom))}
+  #portrait-editor .pm-panel {padding:7px 10px;top:calc(50% + (var(--top) + 48px - var(--floor))/2);height:270px;max-height:calc(100dvh - var(--top) - 50px - var(--floor));gap:0;border-radius:20px}
+  #portrait-editor .pm-panel .pm-ident small {display:none}
   #portrait-editor .pm-roster button span {height:52px;width:54px}
   #portrait-editor .pm-ident h2 {font-size:1.38rem}
   #portrait-editor .pm-tabs button {font-size:.73rem}
-  #portrait-editor .pm-options {min-height:94px;gap:1px}
-  #portrait-editor .pm-camera button {font-size:.73rem;padding-inline:8px;height:32px}
-  #portrait-editor a.pm-credit {bottom:calc(var(--dock) + 52px);left:auto;right:calc(var(--right) + var(--panel-w))}
+  #portrait-editor .pm-panel .pm-options,#portrait-editor .pm-panel .pm-options:has(.pm-outfits) {gap:0;min-height:76px}
+  #portrait-editor .pm-panel .pm-tabs button {font-size:.72rem}
+  #portrait-editor .pm-panel .pm-look-row .pm-outfits {width:69%}
+  #portrait-editor .pm-options p {display:none}
+  #portrait-editor .pm-line,#portrait-editor .pm-range {font-size:.75rem}
+  #portrait-editor .pm-line .pm-choices button {font-size:.72rem;padding-inline:6px}
+  #portrait-editor .pm-line .pm-choices button:has(i) {padding-inline:0;width:clamp(25px,4.5vw,34px)}
+  #portrait-editor .pm-line .pm-choices i {width:17px;height:17px}
+  #portrait-editor .pm-commit:has(.pm-remove) {column-gap:5px}
+  #portrait-editor .pm-commit .pm-save {font-size:.78rem}
+  #portrait-editor .pm-commit .pm-remove {font-size:.7rem}
+  #portrait-editor .pm-panel .pm-ident .pm-scan {font-size:.76rem;padding:4px 8px}
+  #portrait-editor .pm-audience button {font-size:.72rem;padding-inline:5px}
+  #portrait-editor .pm-options .pm-look-row button {height:32px}
+  #portrait-editor .pm-set .pm-plane {bottom:calc(var(--dock) + 44px)}
+  #portrait-editor .pm-camera button {font-size:.72rem;padding-inline:6px;height:32px}
+  #portrait-editor a.pm-credit {bottom:calc(var(--dock) + 50px);left:auto;right:calc(var(--right) + var(--panel-w));font-size:8px}
   body.pm-editing .pm-switch {top:var(--top,9px)}
 }
 @media(prefers-reduced-motion:reduce){.pm-set * {transition:none!important}}
@@ -431,7 +496,6 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
   #portrait-editor .pm-view,.pm-set {background:transparent}
   #portrait-editor .pm-set::before {content:"";position:absolute;inset:0;z-index:-3;background:linear-gradient(130deg,#866070,#af817d,#795663)}
   #portrait-editor .pm-set .pm-land {bottom:-3%;transition:bottom .55s var(--ease),transform .4s,background-image .55s}
-  #portrait-editor .pm-set:not([data-frame="0"]) .pm-plane {mask-image:linear-gradient(#000 calc(100% - 76px),transparent calc(100% - 12px))}
   #portrait-editor .pm-camera {max-width:calc(100% - 2 * var(--gutter))}
 }
 @media(min-width:560px) and (orientation:portrait) {
@@ -443,14 +507,16 @@ body.portrait-page #main,body.loft-ready.pm-editing #main {width:100%;max-width:
 }
 @media(max-height:620px) and (orientation:portrait) {
   #portrait-editor .pm-camera button {height:30px}
-  #portrait-editor .pm-set .pm-plane {bottom:calc(var(--dock) + 39px)}
+  #portrait-editor .pm-set .pm-plane {bottom:calc(var(--dock) + 44px)}
   #portrait-editor .pm-panel {max-height:calc(100dvh - var(--top) - var(--floor) - 215px)}
 }
-@media(max-width:849px) {
-  #portrait-editor .pm-options .pm-links :is(a,button) {min-height:34px}
-  #portrait-editor .pm-panel:has(.pm-outfits) {padding-block:10px}
-  #portrait-editor .pm-panel:has(.pm-outfits) .pm-options {margin:0 0 6px}
-  #portrait-editor .pm-links {margin-top:0}
+@media (orientation:landscape) and (min-width:520px) and (max-height:350px) {
+  #portrait-editor .pm-panel .pm-tabs button {height:30px}
+  #portrait-editor .pm-panel .pm-options {margin-bottom:1px}
+  #portrait-editor .pm-panel .pm-ident .pm-scan,#portrait-editor .pm-panel .pm-source {min-height:32px;height:32px}
+  #portrait-editor .pm-line .pm-choices button,#portrait-editor .pm-options .pm-line {min-height:29px}
+  #portrait-editor .pm-options .pm-links :is(a,button) {min-height:30px;font-size:.71rem}
+  #portrait-editor .pm-commit .pm-save,#portrait-editor .pm-commit .pm-remove {min-height:36px}
 }
 
 /* Keep posts readable while the cover and room extend to both screen edges. */
@@ -465,10 +531,22 @@ body.loft-ready:not(.pm-editing) #main > :is(.card:not(#world-room),.people-back
 body.loft-ready.world-profile:not(.pm-editing):has(#world-room) header.topbar {max-width:none;padding-inline-start:max(14px,env(safe-area-inset-left));padding-inline-end:max(10px,env(safe-area-inset-right))}
 body.loft-ready:not(.in-loft) #world-room:is(.pm-active,.pm-preview) .loft-hero {
   border-radius:0;min-height:clamp(410px,61dvh,780px);
+  grid-template-rows:minmax(290px,1fr) auto;
+}
+/* Let the actual name and bio reserve their own row, including wrapped lines. */
+body.loft-ready:not(.in-loft) #world-room.pm-active .pm-set {
+  grid-row:1/2;grid-column:1;align-self:stretch;
+}
+body.loft-ready:not(.in-loft) #world-room.pm-active .pm-plane {
+  inset:calc(58px + env(safe-area-inset-top)) 0 12px;
+}
+body.loft-ready:not(.in-loft) #world-room.pm-active .pm-set:after {
+  content:"";position:absolute;inset:auto 0 0;height:48px;pointer-events:none;background:linear-gradient(transparent,#201827);
+
 }
 body.loft-ready:not(.in-loft) #world-room:is(.pm-active,.pm-preview) .profile-meta {
-  padding:100px max(var(--loft-pad),calc((100% - var(--loft-width))/2 + 22px)) 12px;
-  background:linear-gradient(transparent,#23152954 39%,#22152fc2 77%,#201827)
+  grid-row:2;grid-column:1;padding:6px max(var(--loft-pad),calc((100% - var(--loft-width))/2 + 22px)) 12px;
+  background:#201827
 }
 body.loft-ready:not(.pm-editing):has(#world-room:is(.pm-active,.pm-preview)) {
   --loft-link:#ebc8ff;--loft-ink:#fff;--loft-sub:#dbccdf;
@@ -489,11 +567,16 @@ body.loft-ready #world-room:is(.pm-preview,.pm-active) .pm-play {top:calc(65px +
 body.loft-ready.in-loft #world-room.pm-active .loft-hero {height:100vh;height:100dvh}
 body.loft-ready.in-loft:has(#world-room.pm-active) {padding-bottom:0}
 body.loft-ready.in-loft #world-room.pm-active .pm-plane {inset:calc(67px + env(safe-area-inset-top)) 0 calc(95px + env(safe-area-inset-bottom))}
-body.loft-ready.in-loft #world-room.pm-active a.pm-credit {bottom:calc(91px + env(safe-area-inset-bottom));right:12px}
+body.loft-ready.in-loft #world-room.pm-active a.pm-credit {bottom:calc(91px + env(safe-area-inset-bottom));left:12px;right:auto}
+body.loft-ready.in-loft #world-room.pm-active .loft-room-closet {bottom:calc(88px + env(safe-area-inset-bottom));right:12px}
+@media (max-width:560px) {
+  body.loft-ready.in-loft #world-room.pm-active .loft-room-closet {top:calc(62px + env(safe-area-inset-top));bottom:auto}
+  body.loft-ready.in-loft #world-room.pm-active .pm-play {top:auto;bottom:calc(88px + env(safe-area-inset-bottom))}
+  body.loft-ready.in-loft #world-room.pm-active .pm-plane {top:calc(108px + env(safe-area-inset-top))}
+}
 body.loft-ready #world-room .pm-badge {top:calc(72px + env(safe-area-inset-top))}
 @media(min-width:850px) {
   body.loft-ready {--loft-width:740px}
   body.loft-ready:not(.in-loft) #world-room:is(.pm-active,.pm-preview) .loft-hero{min-height:clamp(470px,68dvh,850px)}
-  body.loft-ready:not(.in-loft) #world-room:is(.pm-active,.pm-preview) .pm-plane {inset:9% 0 4%}
   body.loft-ready:not(.in-loft) .pm-switch {top:max(16px,env(safe-area-inset-top))}
 }

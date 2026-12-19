@@ -75,7 +75,7 @@
     select(pending);
   };
   let saved = JSON.parse(canvas.getAttribute('data-avatar-3d'));
-  let draft, slot, choices, selected, pending, busy = false, loading = false;
+  let draft, outfitDraft, previews, slot, choices, selected, pending, busy = false, loading = false;
   let token = 0, timer, back = '', viewer, runway, angle;
   let preferred = favorite ?? Math.max(0,coats.findIndex(([key]) => key === saved.top));
 
@@ -155,7 +155,7 @@
       if (id !== token) return;
       runway = mod.viewer(assetV,{preview:true});
       await runway.select(display,Number(key)-1);
-    } else if (!onAvatar && ['models','top','bottoms','shoes'].includes(slot)) {
+    } else if (slot === 'models' || (!onAvatar && ['top','bottoms','shoes'].includes(slot))) {
       stop();
       const poster = document.createElement('div');
       display.append(poster);
@@ -244,6 +244,7 @@
       if (id !== token) return;
     }
     selected = index;
+    if (['coats','looks','models'].includes(slot)) previews[slot] = key;
     person.hidden = !['top','bottoms','shoes'].includes(slot);
     person.setAttribute('aria-pressed',String(onAvatar));
     person.textContent = onAvatar ? t('Тільки річ','Item only') : t('На моєму аватарі','On my avatar');
@@ -255,9 +256,11 @@
 
   function show(next,key) {
     if (busy) return;
-    if (['looks','coats','models'].includes(slot) || ['coats','models'].includes(next)) draft = {...saved};
+    // A campaign or runway preset saves on its own. Browsing either, or the
+    // read-only 3D shelf, must not replace the outfit being assembled.
+    draft = next === 'coats' || next === 'looks' ? {...saved} : outfitDraft;
+    key ??= previews[next] ?? (next === 'coats' ? coats[preferred][0] : draft[next]);
     slot = next;
-    if (['coats','models','looks'].includes(slot)) onAvatar = false;
     person.hidden = true;
     stage.dataset.mode = slot;
     rack.dataset.mode = slot;
@@ -283,7 +286,12 @@
         img.alt = '';
         b.append(img);
       } else addGarmentPicture(b,value);
-      if (slot !== 'coats') b.append((owned === false ? '◇ ' : '')+label);
+      if (slot !== 'coats') {
+        const caption = document.createElement('span');
+        caption.className = 'wc-caption';
+        caption.textContent = (owned === false ? '◇ ' : '')+label;
+        b.append(caption);
+      }
       b.onclick = () => { if (selected !== i || loading) select(i); };
       rack.append(b);
     });
@@ -296,7 +304,7 @@
     b.dataset.slot = key;
     b.textContent = label;
     b.onclick = () => {
-      if (slot !== key) show(key,key === 'coats' ? coats[preferred][0] : draft[key]);
+      if (slot !== key) show(key);
     };
     tabs.append(b);
   }
@@ -309,6 +317,7 @@
       const data = await postJson('/avatar/save',{avatar:draft,previous:saved});
       if (!data.ok || !data.avatar) throw Error();
       saved = data.avatar;
+      draft = outfitDraft = {...saved};
       if (slot === 'coats') preferred = selected;
       previewCoat();
       canvas.setAttribute('data-avatar-3d',JSON.stringify(saved));
@@ -324,7 +333,10 @@
         }
         root.dispatchEvent(new CustomEvent('coat-saved',{detail:preferred+1}));
       }
-      notice(t('Образ збережено','Look saved'));
+      notice(root.dataset.portrait
+        ? t('Гардероб збережено. Обкладинку можна змінити в 3D-студії.',
+            'Wardrobe saved. Edit your cover in the 3D studio.')
+        : t('Образ збережено','Look saved'));
     } catch (e) {
       if (e.status === 409) notice(t('Образ змінився в іншій вкладці. Оновіть сторінку.','Your look changed in another tab. Reload the page.'));
       else notice(e.rejected ? e.message : t('Не вдалося зберегти. Спробуйте ще.','Could not save. Try again.'));
@@ -390,7 +402,8 @@
       if (routePattern.test(back)) back = '';
       modal.showModal();
     }
-    draft = {...saved};
+    outfitDraft = {...saved};
+    previews = {};
     const key = match[1], outfit = match[2];
     const piece = items.find(row => row[1] === key);
     const group = outfit ? 'looks' : key === 'dress' ? 'models' : !piece || coats.some(([item]) => item === key) ? 'coats' : piece[0];

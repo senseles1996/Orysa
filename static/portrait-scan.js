@@ -49,40 +49,116 @@ const openings=[[33,246,161,160,159,158,157,173,133,155,154,153,145,144,163,7],
 
 // Transfer the facial region between corresponding triangles. UV islands and
 // their feathered borders are defined in each outfit's own rest coordinates.
+// Reuse only the public, versioned layout. Do not share pending requests:
+// cancelling one editor must not cancel a different viewer's load.
+let layout;
 async function atlas(url,signal) {
+  signal?.throwIfAborted();
+  if(layout?.url===url)return layout.data;
   const res=await fetch(url,{signal});
   if(!res.ok)throw Error('atlas');
-  return res.json();
+  const data=await res.json();
+  signal?.throwIfAborted();
+  if(!Array.isArray(data.refs)||data.refs.length<12||data.refs.some(r=>r?.length!==468)||
+     !Array.isArray(data.triangles)||!data.triangles.length)throw Error('atlas');
+  layout={url,data};
+  return data;
+}
+
+// createImageBitmap cannot be cancelled. Release the editor immediately on
+// timeout or Reset, then close any image that arrives after cancellation.
+function copyFit(out,signal) {
+  if(!signal)return createImageBitmap(out);
+  signal.throwIfAborted();
+  return new Promise((resolve,reject)=>{
+    const abort=()=>reject(signal.reason);
+    signal.addEventListener('abort',abort,{once:true});
+    createImageBitmap(out).then(image=>{
+      if(signal.aborted)image.close();
+      else resolve(image);
+    },reject).finally(()=>signal.removeEventListener('abort',abort));
+  });
 }
 
 // Refit from the original UV patch, never a previously resampled outfit.
-export async function retarget(patch,num,versioned) {
-  const data=await atlas(versioned('/static/face-atlas.json'));
+export async function retarget(patch,num,versioned,signal) {
+  const data=await atlas(versioned('/static/face-atlas.json'),signal);
+  signal?.throwIfAborted();
   const frame=canvas(patch.image.width,patch.image.height);
-  frame.getContext('2d').drawImage(patch.image,0,0);
-  const scale=512/Math.max(patch.w,patch.h);
-  const source=data.refs[patch.num-1].map(([x,y])=>[(x*.1-patch.x)*scale,(y*.1-patch.y)*scale]);
-  return openPatch(await texture(frame,source,num,data));
+  try {
+    frame.getContext('2d').drawImage(patch.image,0,0);
+    const scale=512/Math.max(patch.w,patch.h);
+    const source=data.refs[patch.num-1].map(([x,y])=>[(x*.1-patch.x)*scale,(y*.1-patch.y)*scale]);
+    // A fitted image is transient. Only the original scan needs PNG storage.
+    const {out,...fit}=project(frame,source,num,data);
+    try {
+      const image=await copyFit(out,signal);
+      if(signal?.aborted){image.close();signal.throwIfAborted();}
+      return {...fit,image};
+    } finally {out.width=out.height=0;}
+  } finally {frame.width=frame.height=0;}
 }
-async function texture(frame,source,num,{refs,triangles}) {
-  const ref=refs[num-1].map(([x,y])=>[x*.1,y*.1]);
-  const box=axis=>[Math.floor(Math.min(...ref.map(v=>v[axis])))-2,Math.ceil(Math.max(...ref.map(v=>v[axis])))+2];
-  const [x,right]=box(0),[y,bottom]=box(1),w=right-x,h=bottom-y;
-  const scale=512/Math.max(w,h);
-  const dst=ref.map(([u,v])=>[(u-x)*scale,(v-y)*scale]);
-  const out=canvas(Math.ceil(w*scale),Math.ceil(h*scale));
-  const ctx=out.getContext('2d',{willReadFrequently:true});
-  const pixels=ctx.createImageData(out.width,out.height);
-  const input=frame.getContext('2d').getImageData(0,0,frame.width,frame.height).data;
+// MediaPipe returns 468 mesh landmarks plus, on some models, ten iris
+// landmarks. The extra vertices are not part of the atlas topology. Reserve
+// the same indices on both sides before filling each eye and the inner mouth.
+export function faceTriangles(points,uv,triangles) {
+  if(points.length < uv.length) throw Error('missing');
+  const source=points.slice(0,uv.length), dst=uv.slice(), faces=triangles.slice();
+  const depth=uv.map(point=>point[2]??0);
   for(const open of openings) {
-    // The canonical topology leaves mouth and eyes open. Fill these with
-    // corresponding pixels from the same frame, including iris and teeth.
     const center=pts=>[0,1].map(k=>open.reduce((n,i)=>n+pts[i][k],0)/open.length);
     const extra=dst.length;
-    dst.push(center(dst));source.push(center(source));
-    open.forEach((a,i)=>triangles.push([extra,a,open[(i+1)%open.length]]));
+    depth.push(open.reduce((n,i)=>n+depth[i],0)/open.length);
+    dst.push(center(dst));
+    source.push(center(source));
+    open.forEach((a,i)=>faces.push([extra,a,open[(i+1)%open.length]]));
   }
-  for(const [a,b,c] of triangles) {
+  return {source,dst,faces,depth};
+}
+
+// Work in patch pixels. The fade widens below the eyes towards the jaw.
+// Only rasterized face triangles carry nonzero alpha, so each contour
+// segment only needs to visit its immediate neighbourhood.
+function featherFace({data,width,height},dst) {
+  const side=Math.min(54,width*.14);
+  const jaw=Math.min(68,height*.14);
+  // Outer eye corners and lower lip, including the off-centre 12th face.
+  const anchors=[33,263,61,146,91,181,84,17,314,405,321,375,291].map(i=>dst[i]);
+  for(let n=0;n<oval.length;n++) {
+    const [ax,ay]=dst[oval[n]],[bx,by]=dst[oval[(n+1)%oval.length]];
+    const dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy;
+    if(!len2)continue;
+    const distance2=(x,y)=>{
+      const u=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/len2));
+      return (x-ax-u*dx)**2+(y-ay-u*dy)**2;
+    };
+    const lower=Math.max(0,Math.min(1,((ay+by)/2/height-.45)/.4));
+    const radius=Math.min(side+(jaw-side)*lower,
+      ...anchors.map(([x,y])=>Math.sqrt(distance2(x,y))-2));
+    if(radius<=2)continue;
+    const left=Math.max(0,Math.floor(Math.min(ax,bx)-radius));
+    const right=Math.min(width-1,Math.ceil(Math.max(ax,bx)+radius));
+    const top=Math.max(0,Math.floor(Math.min(ay,by)-radius));
+    const bottom=Math.min(height-1,Math.ceil(Math.max(ay,by)+radius));
+    for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++) {
+      const alpha=4*(y*width+x)+3;
+      if(!data[alpha])continue;
+      const d2=distance2(x,y);
+      if(d2>=radius*radius)continue;
+      const t=Math.max(0,(Math.sqrt(d2)-2)/(radius-2));
+      // A retargeted PNG already has a soft edge. Never multiply it twice.
+      data[alpha]=Math.min(data[alpha],255*t*t*(3-2*t));
+    }
+  }
+}
+
+// Keep the image transfer independent of Canvas filters and PNG encoding.
+export function transferFace(pixels,frame,{source,dst,faces,depth}) {
+  // A turned cheek can project over a lip in the UV plane. Use the atlas
+  // depth (smaller is nearer) so triangle order cannot cover the lip.
+  const nearest=new Float32Array(pixels.width*pixels.height).fill(Infinity);
+  const input=frame.data;
+  for(const [a,b,c] of faces) {
     const [ax,ay]=dst[a],[bx,by]=dst[b],[cx,cy]=dst[c];
     const dx=bx-ax,dy=by-ay,ex=cx-ax,ey=cy-ay;
     const area=dx*ey-dy*ex;
@@ -92,26 +168,63 @@ async function texture(frame,source,num,{refs,triangles}) {
     for(let j=t;j<=d;j++)for(let i=l;i<=r;i++) {
       const u=((i-ax)*ey-(j-ay)*ex)/area,v=((j-ay)*dx-(i-ax)*dy)/area;
       if(u<-.001||v<-.001||u+v>1.001)continue;
-      const pos=k=>(1-u-v)*source[a][k]+u*source[b][k]+v*source[c][k];
-      const ix=Math.round(pos(0)),iy=Math.round(pos(1));
-      if(ix<0||ix>=frame.width||iy<0||iy>=frame.height)continue;
-      const idx=(iy*frame.width+ix)*4,at=(j*out.width+i)*4;
-      pixels.data[at]=input[idx];pixels.data[at+1]=input[idx+1];
-      pixels.data[at+2]=input[idx+2];pixels.data[at+3]=input[idx+3];
+      const pixel=j*pixels.width+i;
+      const z=(1-u-v)*depth[a]+u*depth[b]+v*depth[c];
+      if(z>nearest[pixel])continue;
+      const sx=(1-u-v)*source[a][0]+u*source[b][0]+v*source[c][0];
+      const sy=(1-u-v)*source[a][1]+u*source[b][1]+v*source[c][1];
+      if(sx<0||sy<0||sx>=frame.width||sy>=frame.height)continue;
+      // Interpolate neighbouring texels instead of snapping fine details
+      // (eyelashes, lips) to a single pixel on each outfit.
+      const ix=Math.floor(sx), iy=Math.floor(sy), fx=sx-ix, fy=sy-iy;
+      const tl=(iy*frame.width+ix)*4, tr=tl+(ix+1<frame.width?4:0);
+      const row=iy+1<frame.height?frame.width*4:0;
+      nearest[pixel]=z;
+      const at=pixel*4;
+      // Interpolate premultiplied colour so transparent neighbours in a
+      // saved portrait cannot leave a dark fringe on the next outfit.
+      const a00=input[tl+3]*(1-fx)*(1-fy), a10=input[tr+3]*fx*(1-fy);
+      const a01=input[tl+row+3]*(1-fx)*fy, a11=input[tr+row+3]*fx*fy;
+      const alpha=a00+a10+a01+a11;
+      pixels.data[at+3]=alpha;
+      if(!alpha)continue;
+      for(let k=0;k<3;k++) {
+        pixels.data[at+k]=(input[tl+k]*a00+input[tr+k]*a10+
+          input[tl+row+k]*a01+input[tr+row+k]*a11)/alpha;
+      }
     }
   }
+  featherFace(pixels,dst);
+}
+
+export function faceLayout(landmarks) {
+  const ref=landmarks.map(([x,y,z])=>[x*.1,y*.1,z]);
+  const box=axis=>[Math.floor(Math.min(...ref.map(v=>v[axis])))-2,Math.ceil(Math.max(...ref.map(v=>v[axis])))+2];
+  const [x,right]=box(0),[y,bottom]=box(1),w=right-x,h=bottom-y;
+  const scale=512/Math.max(w,h);
+  const uv=ref.map(([u,v,z])=>[(u-x)*scale,(v-y)*scale,z]);
+  return {x,y,w,h,uv,width:Math.ceil(w*scale),height:Math.ceil(h*scale)};
+}
+
+function project(frame,points,num,{refs,triangles}) {
+  const {x,y,w,h,uv,width,height}=faceLayout(refs[num-1]);
+  const mesh=faceTriangles(points,uv,triangles);
+  const out=canvas(width,height);
+  const ctx=out.getContext('2d',{willReadFrequently:true});
+  const pixels=ctx.createImageData(out.width,out.height);
+  const input=frame.getContext('2d').getImageData(0,0,frame.width,frame.height);
+  transferFace(pixels,input,mesh);
   ctx.putImageData(pixels,0,0);
-  const mask=canvas(out.width,out.height),m=mask.getContext('2d');
-  const cx=out.width/2,cy=out.height/2;
-  m.beginPath();
-  for(const n of oval)m.lineTo(cx+.83*(dst[n][0]-cx),cy+.89*(dst[n][1]-cy));
-  m.closePath();m.fill();
-  ctx.globalCompositeOperation='destination-in';
-  ctx.filter='blur(15px)';
-  ctx.drawImage(mask,0,0);
-  const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
-  if(!blob)throw Error('decode');
-  return {num,x,y,w,h,blob};
+  return {num,x,y,w,h,out};
+}
+
+async function texture(frame,points,num,data) {
+  const {out,...patch}=project(frame,points,num,data);
+  try {
+    const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
+    if(!blob)throw Error('decode');
+    return {...patch,blob};
+  } finally {out.width=out.height=0;}
 }
 
 export async function scan(file,num,versioned,signal,progress) {
@@ -181,29 +294,50 @@ export async function scan(file,num,versioned,signal,progress) {
 
 // One optional, cropped UV patch per signed-in owner, tied to the saved
 // revision. Only the current browser can restore it. No original frames.
-async function access(owner,write,record) {
+async function access(owner,change) {
   if(!owner)return;
   const db=await new Promise((ok,fail)=>{
-    const req=indexedDB.open('orysa-portraits',1);
-    req.onupgradeneeded=()=>req.result.createObjectStore('faces');
+    const req=indexedDB.open('orysa-portraits',2);
+    let blocked=false;
+    req.onupgradeneeded=e=>{
+      if(!e.oldVersion)req.result.createObjectStore('faces');
+      // Keep only revision numbers after a deletion. A delayed tab must
+      // never be able to put the erased image back on the device.
+      req.result.createObjectStore('revisions');
+    };
+    req.onblocked=()=>{blocked=true;fail(Error('storage blocked'));};
     req.onerror=()=>fail(req.error);
-    req.onsuccess=()=>ok(req.result);
+    req.onsuccess=()=>{if(blocked)req.result.close();else ok(req.result);};
   });
   try {
     return await new Promise((ok,fail)=>{
-      const tx=db.transaction('faces',write?'readwrite':'readonly');
-      const table=tx.objectStore('faces');
-      const req=!write?table.get(owner):record?table.put(record,owner):table.delete(owner);
-      tx.oncomplete=()=>ok(req.result);tx.onabort=()=>fail(tx.error);
+      const tx=change?db.transaction(['faces','revisions'],'readwrite'):db.transaction('faces');
+      const faces=tx.objectStore('faces');
+      const current=faces.get(owner);
+      tx.onabort=()=>fail(tx.error);
+      tx.oncomplete=()=>ok(change?undefined:current.result);
+      if(!change)return;
+      const revisions=tx.objectStore('revisions');
+      // Requests in a transaction complete in order. Read the v1 row too,
+      // since it may predate the separate revision store.
+      const last=revisions.get(owner);
+      last.onsuccess=()=>{
+        const {revision,patch,preserve}=change, row=current.result;
+        if(revision<=Math.max(last.result??0,row?.revision??0))return;
+        const next=preserve&&row?.revision===revision-1?row.patch:patch;
+        if(next)faces.put({revision,patch:next},owner);
+        else faces.delete(owner);
+        revisions.put(revision,owner);
+      };
     });
   } finally {db.close();}
 }
 export async function loadFace(owner,revision) {
-  const row=await access(owner,false);
+  const row=await access(owner);
   return row?.revision===revision?row.patch:null;
 }
-export function saveFace(owner,revision,patch) {
-  return access(owner,true,patch?{revision,patch}:null);
+export function saveFace(owner,revision,patch,{preserve=false}={}) {
+  return access(owner,{revision,patch,preserve});
 }
 export async function openPatch(patch) {
   return patch?{...patch,image:await createImageBitmap(patch.blob)}:null;
