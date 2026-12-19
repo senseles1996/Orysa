@@ -1448,7 +1448,36 @@ async function drainPosterQueue() {
   }
   posterBusy = false;
 }
+// A person's card uses their published studio portrait or their initials.
+// Never render the wardrobe mannequin or its cached image as their identity.
+function paintIdentity(canvas) {
+  paintPosterFallback(canvas);
+  canvas.classList.add("poster-ready");
+  const number = Number(canvas.dataset.studioPreview);
+  if (!Number.isInteger(number) || number < 1 || number > 12) return;
+  const image = new Image();
+  image.onload = () => {
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !canvas.isConnected) return;
+    const w = canvas.width, h = canvas.height;
+    const glow = ctx.createRadialGradient(w/2, h*.25, 0, w/2, h*.3, h*.76);
+    glow.addColorStop(0, "#b99d9e");
+    glow.addColorStop(1, "#35253b");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+    const width = w*.9;
+    ctx.drawImage(image, (w-width)/2, h*.025, width, width*image.height/image.width);
+  };
+  image.src = versioned("/static/runway-" + number + ".webp");
+}
 function initPosters(root = document) {
+  root.querySelectorAll("canvas[data-studio-preview], canvas[data-avatar-mini][data-initials]").forEach(canvas => {
+    if (canvas.dataset.posterInit) return;
+    canvas.dataset.posterInit = "1";
+    if (canvas.closest('.hero-person-photo[href="/profile/orysa_assistant"]') &&
+        canvas.parentElement.querySelector(".badge-ai")) return;
+    paintIdentity(canvas);
+  });
   const groups = new Map();
   const collect = (selector, framing) => {
     root.querySelectorAll(selector).forEach((canvas) => {
@@ -1457,15 +1486,6 @@ function initPosters(root = document) {
       let cfg;
       try { cfg = JSON.parse(canvas.dataset.avatarMini
         || canvas.dataset.avatarPoster); } catch (e) { return; }
-      if (framing === "cover" && canvas.closest('.hero-person-photo[href="/profile/orysa_assistant"]')
-          && canvas.parentElement.querySelector(".badge-ai")) return;
-      // Profile posts and welcome suggestions must never start a second
-      // renderer for the old avatar, even when its poster is cached.
-      if (document.body.classList.contains("world-profile") || document.querySelector(".welcome-progress")) {
-        if (canvas.closest(".post-look")) canvas.closest(".post-look").remove();
-        else paintPosterFallback(canvas);
-        return;
-      }
       paintPosterFallback(canvas);
       const sig = posterSig(cfg, framing);
       if (!groups.has(sig)) groups.set(sig, { cfg, framing, sig, canvases: [] });

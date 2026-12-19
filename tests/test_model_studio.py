@@ -106,6 +106,36 @@ class ProfileModelTest(unittest.TestCase):
             else:
                 self.assertIsNone(collection)
 
+    def test_starter_pictures_seed_only_the_owners_private_draft(self):
+        guest = Client(self.port)
+        for old_key, (number, _) in social_app.STARTER_MODELS.items():
+            html = guest.request("GET", "/register?starter_look=" + old_key)[2]
+            self.assertNotIn("/static/starter-", html)
+            options = html.split('class="starter-looks"', 1)[1].split('</fieldset>', 1)[0]
+            checked = [option for option in options.split("</label>") if " checked" in option]
+            self.assertEqual(len(checked), 1)
+            self.assertIn(f'value="model-{number}"', checked[0])
+            self.assertIn(f'/static/runway-{number}.webp', checked[0])
+            owner = Client(self.port)
+            name = "starterdraft_" + old_key
+            status, _, _ = owner.request("POST", "/register", data={
+                "username": name, "display_name": name, "starter_look": f"model-{number}",
+                "password": "testing-orysa-local", "date_of_birth": "1990-03-12", "rules_accepted": "1"})
+            self.assertEqual(status, 303)
+            path = "/profile/" + name
+            profile = owner.request("GET", path)[2]
+            self.assertIn(f'&quot;model&quot;: {number}', profile.split('data-studio="')[1].split('"')[0])
+            self.assertIn('data-revision="1"', profile)
+            self.assertIn('data-portrait=""', guest.request("GET", path)[2])
+            self.assertNotIn('data-studio=', guest.request("GET", path)[2])
+            self.assertIn('data-studio-preview="0"', guest.request("GET", "/people?q=" + name)[2])
+            draft = dict(model_studio.DEFAULT, model=number, active=1)
+            self.assertEqual(owner.post_json("/model/save", {"settings":draft, "revision":1})[0], 200)
+            self.assertIn(f'data-studio-preview="{number}"', guest.request("GET", "/people?q=" + name)[2])
+            draft.update(features=[0]*8)
+            self.assertEqual(owner.post_json("/model/save", {"settings":draft, "revision":2})[0], 200)
+            self.assertIn('data-studio-preview="0"', guest.request("GET", "/people?q=" + name)[2])
+
     def test_motion_settings_and_visibility(self):
         owner = self.account("motion_owner")
         visitor = Client(self.port)

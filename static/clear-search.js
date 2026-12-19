@@ -67,25 +67,3 @@
   new MutationObserver(sync).observe(matches, {attributes:true, attributeFilter:["hidden"]});
   sync();
 })();
-
-// The original starter art is local. While WebGL is warming up, show it
-// only for an exact match, never for a modified face or body.
-(() => {
-  if (navigator.connection?.saveData || typeof starterPortraitKey !== "function") return;
-  for (const canvas of document.querySelectorAll(".find-view canvas[data-avatar-poster]")) {
-    if (canvas.classList.contains("poster-ready")) continue;
-    let cfg;
-    try { cfg = JSON.parse(canvas.dataset.avatarPoster); } catch { continue; }
-    const key = cfg && starterPortraitKey(cfg);
-    if (!key) continue;
-    const photo = new Image();
-    photo.onload = () => {
-      if (canvas.classList.contains("poster-ready") || !canvas.isConnected) return;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.clearRect(0,0,canvas.width,canvas.height);
-      ctx.drawImage(photo,0,0,canvas.width,canvas.height);
-    };
-    photo.src = versioned("/static/starter-" + key + ".webp");
-  }
-})();

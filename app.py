@@ -1005,9 +1005,11 @@ STARTER_LOOKS = {
              "bottoms": "trousers", "bottom_color": "#c2a878"},
 }
 
-STARTER_LOOK_NAMES = {
-    "iris": "Ірис · фіолетова сорочка", "ocean": "Океан · синя футболка",
-    "coral": "Корал · рожева футболка", "onyx": "Онікс · чорна сорочка",
+# New sign-ups seed a private draft in the same catalogue as the studio.
+# Old invitation URLs and older clients can still send one of the outfit keys.
+STARTER_MODELS = {
+    "iris": (8, "Iris"), "ocean": (2, "Noah"),
+    "coral": (9, "May"), "onyx": (10, "Dan"),
 }
 
 # Реферальні набори (dir-growth P0-2): фіксований прозорий набір обом
@@ -5442,9 +5444,32 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<span class="{cls}" data-hue="{hue}" aria-hidden="true">'
                 f"{esc(initials(display_name, username))}</span>")
 
+    @staticmethod
+    def _public_portraits(conn, people):
+        """Only return catalogue numbers for already visible public profiles.
+        A private draft, custom face or local GLB is never a discovery image.
+        """
+        if not people:
+            return {}
+        names = {p["username"] for p in people}
+        marks = ",".join("?" for _ in names)
+        rows = conn.execute(
+            f"SELECT u.username, m.settings FROM profile_models m JOIN users u ON u.id=m.user_id "
+            f"WHERE u.is_private=0 AND u.age_band='18+' AND u.username IN ({marks})",
+            tuple(names))
+        portraits = {}
+        for row in rows:
+            try:
+                settings = json.loads(row["settings"])
+            except (TypeError, ValueError):
+                continue
+            if (model_studio.is_model(settings) and settings["active"]
+                    and "features" not in settings and not settings["tone"]):
+                portraits[row["username"]] = settings["model"]
+        return portraits
+
     def _mini_avatar(self, row: object, size: str = "") -> str:
-        """Постер реальної людини для стрічки: клієнт рендерить той самий
-        3D-образ, що в профілі (кеш), фолбек — кільце з ініціалами."""
+        """Show initials. Outfit data is used only by the wardrobe search filter."""
         config = avatar_config_of(row)
         cls = f"avatar-mini {size}".strip()
         try:
@@ -5695,7 +5720,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           {f'<p class="post-body" dir="auto">{linkify_hashtags(post["body"])}</p>' if post["body"] else ""}
           {self._transcript_block(post)}
           {self._repost_embed(post)}
-          {self._group_media_login(post, viewer) or self._duet_pair(post) or ("" if post["repost_of_id"] else self._post_look(post))}
+          {self._group_media_login(post, viewer) or self._duet_pair(post)}
           {self._poll_block(viewer, post)}
           <div class="post-actions">{like_button}
             <a class="like-btn" href="/posts/{post["id"]}/comments"
@@ -5721,16 +5746,6 @@ class SocialHandler(BaseHTTPRequestHandler):
           </div>
           {comment_form}
         </article>"""
-
-    def _post_look(self, post: sqlite3.Row) -> str:
-        """Текстовий допис — не голий текст: велика сцена образу автора
-        4:5 (постер тієї самої 3D-людини), як медіа-картка референсу."""
-        cfg = esc(json.dumps(avatar_config_of(post)))
-        return (f'<div class="post-look"><canvas class="avatar-3d post-look-canvas" '
-                f'width="720" height="900" data-avatar-poster="{cfg}" '
-                f'data-initials="{esc(initials(post["display_name"], post["username"]))}" '
-                f'role="img" aria-label="Образ: {esc(post["display_name"])}">'
-                f'</canvas></div>')
 
     def _poll_block(self, viewer: sqlite3.Row | None,
                     post: sqlite3.Row) -> str:
@@ -7064,10 +7079,10 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _starter_looks(self, lang: str, selected: str, *, preview: bool = False) -> str:
         """Вибір без WebGL і JS. Великі портрети й мініатюри мають однаковий URL."""
         options = []
-        for key in STARTER_LOOKS:
-            src = f"/static/starter-{key}.webp?v={static_version()}"
-            name = esc(i18n.phrase(STARTER_LOOK_NAMES[key], lang))
-            checked = " checked" if key == selected else ""
+        for legacy, (number, name) in STARTER_MODELS.items():
+            key = f"model-{number}"
+            src = f"/static/runway-{number}.webp?v={static_version()}"
+            checked = " checked" if selected in (key, legacy) else ""
             portrait = (f'<img class="hero-poster" src="{src}" alt="" '
                         'width="432" height="540">' if preview else "")
             options.append(
@@ -7143,6 +7158,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     ORDER BY follower_count DESC, u.id DESC
                     LIMIT 8
                     """, (_vid, _vid, *vis_params)).fetchall()
+            portraits = self._public_portraits(conn, hero_people)
             rails = self._home_rails(conn, viewer) if page == 1 else ""
         has_next = len(posts) > per_page
         posts = posts[:per_page]
@@ -7300,7 +7316,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f' href="/profile/{quote(p["username"])}"'
                     f' aria-label="{esc(p["display_name"])}">'
                     f'<canvas width="432" height="540"'
-                    f' data-avatar-poster="{esc(json.dumps(avatar_config_of(p)))}"'
+                    f' data-studio-preview="{portraits.get(p["username"], 0)}"'
                     f' data-initials="{esc(initials(p["display_name"], p["username"]))}"'
                     f' aria-hidden="true"></canvas>'
                     f'<span class="person-overlay">'
@@ -7607,7 +7623,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 if not media:
                     backdrop = (f'<div class="slide-avatar"><canvas class="avatar-3d slide-3d" '
                                 f'width="432" height="504" '
-                                f'data-avatar-poster="{esc(json.dumps(avatar_config_of(post)))}" '
+                                f'data-studio-preview="0" '
                                 f'data-initials="{esc(initials(post["display_name"], post["username"]))}" '
                                 f'role="img" aria-label="{name}"></canvas></div>')
             playback = ""
@@ -8177,6 +8193,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "  OR (b.blocker_id = u.id AND b.blocked_id = ?))"
                         " ORDER BY u.id DESC LIMIT 20",
                         (*vis_params, like, like, viewer_id, viewer_id)).fetchall()
+            portraits = self._public_portraits(conn, discovery)
         cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
         sections = []
         lang = self._language(viewer)
@@ -8184,7 +8201,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             faces = "".join(
                 f'<a href="/profile/{quote(person["username"])}">'
                 f'<span class="hero-person-photo"><canvas width="240" height="300" '
-                f'data-avatar-poster="{esc(json.dumps(avatar_config_of(person)))}" '
+                f'data-studio-preview="{portraits.get(person["username"], 0)}" '
                 f'data-initials="{esc(initials(person["display_name"], person["username"]))}" '
                 f'aria-hidden="true"></canvas></span>'
                 f'<bdi>{esc(person["display_name"])}</bdi>'
@@ -8416,17 +8433,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (viewer_id, query_text, like, like, viewer_id, viewer_id,
                  query_text, viewer_id, *vis_params),
             ).fetchall()
+            portraits = self._public_portraits(conn, people)
         items = []
         lang = self._language(viewer)
         for person in people:
             followers = person["follower_count"]
-            config = avatar_config_of(person)
             items.append(f"""
             <article class="person-card">
               <a class="person-photo hue-{sum(person["username"].encode()) % 6}" href="/profile/{quote(person["username"])}"
                  aria-label="{esc(person["display_name"])}">
                 <canvas width="432" height="540"
-                        data-avatar-poster="{esc(json.dumps(config))}"
+                        data-studio-preview="{portraits.get(person["username"], 0)}"
                         data-initials="{esc(initials(person["display_name"], person["username"]))}"
                         aria-hidden="true"></canvas>
                 <span class="person-overlay">
@@ -16740,6 +16757,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                         return fail("Код запрошення вже вичерпаний.")
                 new_user_id = cursor.lastrowid
                 grant_items(conn, new_user_id, STARTER_ITEMS, "starter")
+                for legacy, (number, _) in STARTER_MODELS.items():
+                    if starter == f"model-{number}":
+                        model_studio.save(conn, new_user_id, 0,
+                                          dict(model_studio.DEFAULT, model=number, active=0))
+                        starter = legacy
+                        break
                 if starter in STARTER_LOOKS:
                     look = STARTER_LOOKS[starter]
                     if all((key, look[key]) in STARTER_ITEMS for key in ITEM_FIELDS):
@@ -19348,6 +19371,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "SELECT * FROM live_sessions WHERE host_id = ?"
                     " AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
                     (viewer["id"],)).fetchone()
+            portraits = self._public_portraits(conn, lives)
         ring_row = "".join(
             f'<a class="live-ring" href="/live/{quote(live["username"])}">'
             f'<span class="ring ring-live">{self._mini_avatar(live)}</span>'
@@ -19358,7 +19382,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<a class="person-photo" href="/live/{quote(live["username"])}" '
             f'aria-label="{esc(live["title"] or live["display_name"])}">'
             f'<canvas width="432" height="540" '
-            f'data-avatar-poster="{esc(json.dumps(avatar_config_of(live)))}" '
+            f'data-studio-preview="{portraits.get(live["username"], 0)}" '
             f'data-initials="{esc(initials(live["display_name"], live["username"]))}" '
             f'aria-hidden="true"></canvas>'
             f'<span class="live-badge">LIVE</span>'
