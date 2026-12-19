@@ -255,7 +255,7 @@
   const fig=find('.pm-figure'), touch=find('.pm-touch'), state=find('.pm-state'), play=find('.pm-play');
   function animate() {
     const stopped=paused||draft.motion===2 ||reduced.matches;
-    viewer?.suspend(stopped);
+    viewer?.suspend(stopped || (inline ? !profileSceneVisible(profile) : editor.hidden));
     viewer?.pose(draft.motion===1?'walk':stopped?'still':'idle');
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
     play.hidden=reduced.matches || (inline && draft.motion===2);
@@ -373,16 +373,21 @@
   if (inline) {
     let started=false;
     const update=()=>{
-      if(profile.dataset.studio && location.hash==='#studio')return;
+      if (!profileSceneVisible(profile)) {
+        viewer?.suspend(true);
+        return;
+      }
       const inside=document.body.classList.contains('in-loft');
       wrap.dataset.frame=inside?0:saved.frame;
       viewer?.frame(inside?0:saved.frame);
       if(!started) {
         started=true;
         load().then(update);
-      }
+      } else if (loaded) animate();
     };
     window.addEventListener('hashchange',update);
+    document.addEventListener('visibilitychange',update);
+    profile.addEventListener('cover-unavailable',update);
     compose();update();
     return;
   }

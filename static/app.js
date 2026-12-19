@@ -2406,6 +2406,31 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
       retry.removeAttribute("aria-disabled");
     });
 };
+// The owner can enter directly into the wardrobe or studio. The scene
+// underneath those views, or behind a pinned photo, costs a separate rig.
+function profileSceneVisible(root) {
+  if (document.hidden || document.querySelector('.profile-wardrobe[open]') ||
+      document.body.classList.contains('pm-editing')) return false;
+  return document.body.classList.contains('in-loft') ||
+    (!root.querySelector('.wc-cover') && (!root.querySelector('.loft-hero.has-image') ||
+      root.classList.contains('pm-active')));
+}
+
+function mountRoomWhenVisible(canvas, root) {
+  const events = new AbortController();
+  const check = () => {
+    if (!profileSceneVisible(root)) return;
+    events.abort();
+    // A wardrobe save may have changed the outfit since DOMContentLoaded.
+    initHeroAvatar(canvas, JSON.parse(canvas.getAttribute('data-avatar-3d')));
+  };
+  const options = {signal: events.signal};
+  window.addEventListener('hashchange', check, options);
+  document.addEventListener('visibilitychange', check, options);
+  root.addEventListener('cover-unavailable', check, options);
+  check();
+}
+
 const initAvatarCanvas = (canvas) => {
   try {
     const cfg = JSON.parse(canvas.getAttribute("data-avatar-3d"));
@@ -2418,8 +2443,12 @@ const initAvatarCanvas = (canvas) => {
         bindWardrobeEditor();
       }
       // A saved 3D cover has its own rig. Avoid a second hidden WebGL renderer.
-      if (!canvas.closest('#world-room[data-portrait]:not([data-portrait=""]), #world-room[data-preview-model]:not([data-preview-model=""])')) {
-        initHeroAvatar(canvas, cfg);
+      const root = canvas.closest('#world-room');
+      if (!root) initHeroAvatar(canvas, cfg);
+      else if (!root.dataset.portrait && !root.dataset.previewModel) {
+        // Defer until the profile scripts have resolved the initial view.
+        if (document.readyState === 'complete') mountRoomWhenVisible(canvas,root);
+        else document.addEventListener('DOMContentLoaded', () => mountRoomWhenVisible(canvas,root), {once:true});
       }
       return;
     }
