@@ -290,9 +290,12 @@
     button.className = "btn btn-secondary call-device";
     button.id = "call-" + kind;
     button.hidden = true;
-    var icon = card.querySelector('[data-call-mode="' + kind + '"] svg').cloneNode(true);
+    // Іконка — декоративна: її відсутність не має права вбивати модуль
+    // дзвінків (сигналізація й вхідні важливіші за картинку кнопки).
+    var iconEl = card.querySelector('[data-call-mode="' + kind + '"] svg');
     var label = document.createElement("span");
-    button.append(icon, label);
+    if (iconEl) button.append(iconEl.cloneNode(true), label);
+    else button.append(label);
     hangup.before(button);
     var sender, paused, pending, replacement;
     var attempt = 0, permissionTimer = null;
@@ -562,6 +565,17 @@
       }
     }
   }
+  var signalWake = null;
+  window.addEventListener("orysa:signal", function () {
+    if (!pc || signalWake || document.hidden) return;
+    var mine = generation;
+    signalWake = setTimeout(function () {
+      signalWake = null;
+      if (mine !== generation || !pc || document.hidden) return;
+      nextSignalCheck = 0;
+      pollSignals();
+    }, 35);
+  });
   function pollSignals() {
     // Повільна мережа не має складати паралельні полінги один на одного.
     if (pollInFlight || !pc) return;
@@ -832,7 +846,9 @@
     }
     window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
+    window.addEventListener("orysa:call", checkStatus);
     stopWatching = function () {
+      window.removeEventListener("orysa:call", checkStatus);
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
       if (inFlight) inFlight.abort();

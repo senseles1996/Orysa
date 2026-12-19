@@ -77,9 +77,12 @@ class CallFullscreenPageTest(unittest.TestCase):
         anna = self.mutual_pair("fs2_anna", "fs2_boris")
         status, _, body = anna.request("GET", "/calls/fs2_boris?mode=video")
         self.assertEqual(status, 200)
-        # Точка входу з чату обрала відео: головна кнопка — відео,
-        # окремої альтернативи «Відео» вже не треба.
-        self.assertEqual(body.count("data-call-mode="), 2)
+        # Точка входу з чату обрала відео: головна кнопка — відео.
+        # Усі три режими лишаються в DOM (тиха альтернатива «Голосовий»
+        # замість «Відео»): calls.js бере іконки кнопок режимів для
+        # кнопок пристроїв, і відсутня кнопка ламала вхідні дзвінки.
+        self.assertEqual(body.count("data-call-mode="), 3)
+        self.assertIn('data-call-mode="audio"', body)
         self.assertIn('data-mode="video"', body)
         self.assertIn('class="btn btn-primary call-start" '
                       'data-call-mode="video"', body)

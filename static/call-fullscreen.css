@@ -11,7 +11,11 @@ body.call-page .skip-link { display: none !important; }
 body.call-page main.container {
   max-width: none; width: 100%; margin: 0; padding: 0; min-height: 100dvh;
 }
-body.call-page .call-card {
+/* Селектори тут навмисно важчі за базові правила styles.css/clear-chat.css
+   (зокрема @media (forced-colors) main .card.call-card[data-call-target]
+   із padding:0 і background:none): інакше повноекранна картка лишається
+   без відступів і фону, а ряд кнопок упирається в край вікна. */
+body.call-page main .card.call-card[data-call-target] {
   position: relative; display: flex; flex-direction: column;
   min-height: 100dvh; margin: 0; box-sizing: border-box;
   padding: calc(14px + env(safe-area-inset-top)) 18px
@@ -79,15 +83,15 @@ body.call-page .call-card .call-actions {
   justify-content: center; align-items: center; gap: 10px;
   margin-top: 4px; transition: opacity .25s ease;
 }
-body.call-page .call-card .call-actions .btn {
+body.call-page main .call-card .call-actions .btn {
   flex: 0 1 auto; min-height: 52px; padding: 10px 20px;
   border-radius: 999px; white-space: nowrap;
 }
-body.call-page .call-card .call-actions .call-start {
+body.call-page main .call-card .call-actions .btn.call-start[data-call-mode] {
   flex: 1 1 100%; flex-direction: row; justify-content: center;
   min-height: 56px; font-size: 1.05rem;
 }
-body.call-page .call-card .call-actions .call-alt {
+body.call-page main .call-card .call-actions .btn.call-alt[data-call-mode] {
   flex: 0 1 auto; flex-direction: row; min-height: 44px; padding: 8px 16px;
   background: transparent; color: #cfc8e8;
   border: 1px solid #ffffff40; font-size: .92rem;

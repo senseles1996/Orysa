@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import base64
+import realtime
 import gzip
 import hashlib
 import hmac
@@ -4211,6 +4212,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/live/signal": self.api_live_signal_poll,
             "/calls/incoming": self.api_calls_incoming,
             "/api/poll": self.api_poll,
+            "/api/events": self.api_events,
             "/calls/signal": self.api_call_signal_poll,
             "/offline": self.page_offline,
             "/forgot-password": self.page_forgot_password,
@@ -5335,6 +5337,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             nav = (f'<a href="/notifications" aria-label="{notif_label}">'
                    f'{icon("bell")}{notif_badge}</a>')
             csrf_meta = f'<meta name="csrf-token" content="{esc(user["csrf_token"])}">'
+            if self.server.wakeups.enabled:
+                csrf_meta += '<meta name="orysa-events" content="/api/events">'
             if reminder:
                 csrf_meta += (f'<meta name="time-reminder" '
                               f'content="{reminder}">')
@@ -14174,6 +14178,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             raise
         message_id = cursor.lastrowid
         conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
         if self._wants_json():
             self._send_json({"ok": True, "id": message_id},
                             HTTPStatus.CREATED)
@@ -14214,6 +14219,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ((datetime.now(timezone.utc)
                   - timedelta(minutes=5)).isoformat(timespec="seconds"),))
         conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
         self._send_json({"ok": True})
 
     def api_message_poll(self, username: str) -> None:
@@ -14468,6 +14474,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                      "reply_to_id": reply_to, "world": share_world,
                                      "created_at": created}
         conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
         if self._wants_json():
             self._send_json(result, HTTPStatus.CREATED)
         else:
@@ -19810,6 +19817,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (user["id"], callee["id"], mode, now_iso()))
             call_id = cur.lastrowid
         conn.close()
+        self.server.wakeups.notify(callee["id"], b"r")
         self._send_json({"ok": True, "id": call_id, "mode": mode,
                          "status": "ringing"}, HTTPStatus.CREATED)
 
@@ -19841,6 +19849,40 @@ class SocialHandler(BaseHTTPRequestHandler):
     @staticmethod
     def _ring_cutoff() -> str:
         return (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat(timespec="seconds")
+
+    def api_events(self):
+        hub = self.server.wakeups
+        if not hub.enabled:
+            return self.send_error(503)
+        origin = self.headers.get("Origin")
+        if (self.command != "GET" or self.headers.get("Upgrade", "").lower() != "websocket"
+                or origin not in self._allowed_origins() or len(self.headers.get_all("Origin", [])) != 1
+                or (os.getenv("COOKIE_SECURE") == "1" and not origin.startswith("https://"))):
+            return self.send_error(403)
+        token = self._session_cookie_value()
+        if not token:
+            return self.send_error(401)
+        digest = _token_hash(token)
+
+        def session_user():
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=SESSION_IDLE_DAYS)).isoformat(timespec="seconds")
+            with connect(self.db_path) as conn:
+                row = conn.execute(
+                    "SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?"
+                    " AND (last_seen_at = '' OR last_seen_at > ?)",
+                    (digest, now_iso(), cutoff)).fetchone()
+                return row[0] if row else None
+
+        user_id = session_user()
+        if user_id is None:
+            return self.send_error(401)
+        with hub.listen(user_id) as reader:
+            if reader is None:
+                return self.send_error(503)
+            try:
+                realtime.serve(self, reader, origin, lambda: session_user() == user_id)
+            except (OSError, sqlite3.Error):
+                self.close_connection = True
 
     def api_poll(self) -> None:
         """Об'єднаний поллінг масштабу: бейджі + вхідні дзвінки одним
@@ -19962,6 +20004,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                      now_iso()))
                 signal_id = cur.lastrowid
             conn.close()
+            self.server.wakeups.notify(other_id, b"s")
             return self._send_json({"ok": True, "id": signal_id},
                                    HTTPStatus.CREATED)
         if action in ("accept", "decline") and (
@@ -19988,6 +20031,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (now_iso(), call_id))
                 status = "ended"
         conn.close()
+        self.server.wakeups.notify(other_id, b"c")
         self._send_json({"ok": True, "id": call_id, "status": status})
 
     def api_call_signal_poll(self) -> None:
@@ -20114,6 +20158,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         alt_video = "" if primary_mode == "video" else f"""
             <button class="btn btn-secondary call-alt" data-call-mode="video"
               type="button">{icon('video')} {self._p('Відео')}</button>"""
+        # Кнопки всіх режимів мусять бути в DOM завжди: calls.js бере з них
+        # іконки для кнопок пристроїв (#call-audio/#call-video), і відсутня
+        # кнопка ламала весь модуль дзвінків на вході ?mode=video.
+        alt_audio = "" if primary_mode == "audio" else f"""
+            <button class="btn btn-secondary call-alt" data-call-mode="audio"
+              type="button">{icon('mic')} {self._p('Голосовий')}</button>"""
         content = f"""
         <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}" data-mode="{primary_mode}">
           <h1 class="call-name">{icon('phone')} {esc(target["display_name"])}</h1>
@@ -20131,7 +20181,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           лише після початку дзвінка.</p>
           <div class="call-actions">
             <button class="btn btn-primary call-start" data-call-mode="{primary_mode}"
-              type="button">{icon(primary_icon)} {self._p(primary_label)}</button>{alt_video}
+              type="button">{icon(primary_icon)} {self._p(primary_label)}</button>{alt_video}{alt_audio}
             <button class="btn btn-secondary call-alt" data-call-mode="avatar"
               type="button">{icon('person')} {self._p('Аватар-режим')}</button>
             <button class="btn btn-secondary" id="call-hangup"
@@ -25378,6 +25428,8 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, *args, max_connections: int = 64, **kwargs):
         self.request_slots = threading.BoundedSemaphore(max_connections)
+        self.wakeups = realtime.Wakeups()
+        self._worker = threading.local()
         self._chat_visits = {}
         self._chat_lock = threading.Lock()
         super().__init__(*args, **kwargs)
@@ -25409,11 +25461,18 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
             return
         super().process_request(request, client_address)
 
+    def transfer_slot(self):
+        # The upgraded connection already occupies a bounded wakeup slot.
+        self._worker.upgraded = True
+        self.request_slots.release()
+
     def process_request_thread(self, request, client_address):
+        self._worker.upgraded = False
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self.request_slots.release()
+            if not self._worker.upgraded:
+                self.request_slots.release()
 
 
 def backfill_media_dimensions(db_path: str, upload_dir: str,

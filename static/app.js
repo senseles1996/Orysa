@@ -6151,7 +6151,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   }
   // Backoff: офлайн або помилки сервера не мають бити запитами кожні
   // 5 с — інтервал росте до хвилини й скидається після успіху.
-  let pollDelay = 5000, pollTimer = null, pollInFlight = null;
+  let pendingCall = false, pollDelay = 5000, pollTimer = null, pollInFlight = null;
   const schedule = () => {
     clearTimeout(pollTimer);
     pollTimer = setTimeout(poll, pollDelay);
@@ -6187,13 +6187,17 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         clearTimeout(deadline);
         if (request !== pollInFlight) return;
         pollInFlight = null;
-        schedule();
+        const repeat = pendingCall && pollDelay === 5000;
+        pendingCall = false;
+        if (repeat) poll();
+        else schedule();
       });
   };
   function resume(event) {
     clearTimeout(pollTimer);
     pollInFlight?.abort();
     pollInFlight = null;
+    pendingCall = false;
     pollDelay = 5000;
     if (!document.hidden && event?.type !== "offline") poll();
     else {
@@ -6205,6 +6209,55 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   addEventListener("online", resume);
   addEventListener("offline", resume);
   addEventListener("pageshow", e => { if (e.persisted) resume(); });
+  // Wakeups only. Existing authenticated reads remain authoritative.
+  const endpoint = document.querySelector('meta[name="orysa-events"]')?.content;
+  if (endpoint && window.WebSocket) {
+    let socket, retry, deadline, backoff = 1000;
+    function stop() {
+      clearTimeout(retry);
+      clearTimeout(deadline);
+      const old = socket;
+      socket = null;
+      old?.close();
+    }
+    function connect() {
+      if (socket || document.hidden || !navigator.onLine) return;
+      clearTimeout(retry);
+      const url = new URL(endpoint, location.origin);
+      url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      let ws;
+      try { ws = socket = new WebSocket(url); }
+      catch { return; }
+      deadline = setTimeout(() => ws.close(), 7000);
+      ws.onopen = () => {
+        if (ws !== socket) return;
+        clearTimeout(deadline);
+        backoff = 1000;
+      };
+      ws.onmessage = ({data}) => {
+        if (ws !== socket || document.hidden) return;
+        if (data === "ring" || data === "call") {
+          if (pollInFlight) pendingCall = true;
+          else if (pollDelay === 5000) poll();
+        }
+        if (["message", "signal", "call"].includes(data))
+          window.dispatchEvent(new Event("orysa:" + data));
+      };
+      ws.onclose = ({code}) => {
+        if (ws !== socket) return;
+        stop();
+        if (code === 1008) return;
+        retry = setTimeout(connect, backoff + Math.random() * 800);
+        backoff = Math.min(60000, backoff * 2);
+      };
+    }
+    document.addEventListener("visibilitychange", () => document.hidden ? stop() : connect());
+    addEventListener("pagehide", stop);
+    addEventListener("offline", stop);
+    addEventListener("pageshow", connect);
+    addEventListener("online", connect);
+    connect();
+  }
   poll();
 })();
 
@@ -8517,6 +8570,11 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     if (status.textContent === offline) status.textContent = live ? recovering : "";
     // Only refresh history. Sending still requires an explicit user action.
     schedule(0);
+  });
+  window.addEventListener("orysa:message", () => {
+    if (!live || !reachable || document.hidden || delay > 4000) return;
+    if (polling) again = true;
+    else schedule(25);
   });
   document.addEventListener("visibilitychange", reconnect);
   window.addEventListener("pageshow", e => { if (e.persisted) reconnect(); });
