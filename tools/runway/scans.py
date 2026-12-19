@@ -13,13 +13,14 @@ from io import BytesIO
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import map_coordinates, distance_transform_edt
+from scipy.ndimage import map_coordinates
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra, connected_components
 from scipy.spatial import Delaunay
 
 import motion
 from tailor import HAND, hand, WRIST
+from scan_atlas import pad_face
 
 ROOT=Path(__file__).resolve().parents[2]
 SOURCES=['HSR0015-Body-032','HSR0028-Body-058','HSR0042-Body-011','HSR0081-Body-004','HSR0102-Body-042']
@@ -348,7 +349,7 @@ def scanned(work,i):
     # fingers independent of the user-specific portrait.
     atlas=Image.new('RGB',(SIZE,SIZE+512))
     atlas.paste(Image.fromarray(img).resize((SIZE,SIZE),Image.Resampling.LANCZOS))
-    atlas.paste(Image.fromarray(rgb),(0,SIZE))
+    atlas.paste(Image.fromarray(pad_face(rgb,depth)),(0,SIZE))
     refs=np.array(motion.REF[i+7])*.1
     px,py=np.round(refs[205,:2]).astype(int)-[0,SIZE]
     swatch=rgb[py-11:py+11,px-11:px+11]
