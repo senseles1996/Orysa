@@ -3,7 +3,7 @@
 import {readAvatar,setActive} from './personal-store.js?v=4';
 import {costume} from './personal-fit.js?v=1';
 
-export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[],fitting,personIndex=0,rotation,onActor,light}) {
+export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[],fitting,personIndex=0,rotation,onActor,light,walking,paused=false}) {
   const $=selector=>modal.querySelector(selector);
   const stage=$('.wc-stage'), display=$('.wc-display'), pin=$('.piece-pin');
   const rack=$('.wc-rack'), commit=$('.wc-save'), shop=$('.wc-shop');
@@ -28,7 +28,12 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
   const supported=[];
   let active=0,ready=false,busy=false,disposed=false,renderJob=0,drag;
   let angle=Number.isFinite(rotation)?rotation:(current.angle||0)*Math.PI/180;
-  let walking=current.motion===1;
+  walking??=!paused&&current.motion===1;
+  // Use the fitting state before the first render and after every tab change.
+  function applyMotion() {
+    const mode=walking?1:(paused||current.motion===1)?2:current.motion;
+    model.pose(mode,current.gesture,current.emotes);
+  }
   let field=fitting?null:'top';
   const preset=()=>typeof looks[active]==='number'?looks[active]:looks[active].look;
   const controller=new AbortController();
@@ -251,7 +256,7 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
       if(disposed)return false;
       if(bytes.some(b=>!b))throw Error('Removed');
       model.light(light??current.light);
-      model.pose(current.motion,current.gesture,current.emotes);
+      applyMotion();
       await model.select(display,...bytes,...looks);
       if(disposed)return false;
       model.turn(angle);
@@ -303,7 +308,7 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
       if(walking!==walk&&field==='shoes'&&layout?.close&&camera)
         transition={from:camera,start:performance.now(),move:false};
       walking=walk;
-      model.pose(walk?1:current.motion===1?2:current.motion,current.gesture,current.emotes);
+      applyMotion();
       return true;
     },
     // Enter fitting in place. Keep the decoded avatars and live canvases,

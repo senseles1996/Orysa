@@ -427,3 +427,17 @@ body:not(.watch-page) .feed-tabs a.chip[aria-current]::after {background:current
   .collection-frame .collection-actor.live {animation:tile-arrive .45s ease-out}
   @keyframes tile-arrive {from {opacity:.75;translate:-48% -50%}}
 }
+
+/* Shared interaction feedback, including keyboard-only navigation. */
+:root { --orysa-action:#4055bd; --orysa-danger:#b52640; }
+@media (forced-colors:none) {
+  main :is(a,button,summary,input,textarea,select):focus-visible,
+  .bottom-nav a:focus-visible, .topbar a:focus-visible {
+    outline:2px solid var(--focus); outline-offset:3px;
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :is(.bottom-nav,.topbar,main .screen-head,.call-actions,.message-form) :is(button,a):not(:disabled):active {
+    scale:.97;
+  }
+}

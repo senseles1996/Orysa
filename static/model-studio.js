@@ -637,6 +637,9 @@
       const home=wrap.parentElement;
       profile.roomActor={
         // Keep the owner's room lens separate from the garment close-up.
+        isPaused(id) {
+          return !!cover && cover.id===id && (prior?.paused??paused);
+        },
         framing() {
           if(cover && room)return {frame:room.frame,light:room.light,angle:(prior?.draft||draft).angle};
         },
@@ -648,7 +651,7 @@
         mount(display) {
           if(!host) {
             prior={draft,paused};
-            draft={...draft,frame:0,angle:0,light:room?.light??draft.light};
+            draft={...draft,frame:0,light:room?.light??draft.light};
           }
           host?.classList.remove('wc-studio-host');
           host=display;
@@ -801,6 +804,18 @@
     } catch {
       state.textContent=t('Мої 3D недоступні. Перевірте сховище браузера.','My 3D unavailable. Check browser storage.');
     } finally {mine.disabled=false;}
+  }
+  async function startMine() {
+    if(disposed)return;
+    await openMine();
+    if(privateMode||disposed)return;
+    // The profile tab may have hidden the editor during the IndexedDB read.
+    // Re-read the selection on return, since the wardrobe can change it.
+    if(editor.hidden) {
+      editor.addEventListener('studioshown',startMine,{once:true});
+      return;
+    }
+    load();
   }
   if(mine)mine.onclick=openMine;
   function centerChoice() {
@@ -1254,9 +1269,7 @@
     try { sessionStorage.setItem(stash,JSON.stringify(guestLook(draft))); } catch {}
   };
   build();compose();
-  if(mine && (location.hash==='#mine' || (collection?.active && !look && location.hash!=='#draft')))openMine().then(()=>{
-    if(!privateMode&&!disposed)load();
-  });
+  if(mine && (location.hash==='#mine' || (collection?.active && !look && location.hash!=='#draft')))startMine();
   else load();
   }
   const profile=document.getElementById('world-room');
@@ -1286,10 +1299,23 @@
     wardrobeItems=profile?JSON.parse(profile.dataset.collection||'{}').items||[]:
       JSON.parse(standalone.dataset.wardrobe||'[]');
     profile?.addEventListener('wardrobe-purchase',e=>{wardrobeItems=e.detail;});
+    // A direct runway link can finish fitting before the cover mounts.
+    // Keep only committed local changes during the initial shelf read.
+    let committed;
+    const rememberOutfit=event=>{committed=event.detail;};
+    profile?.addEventListener('personal-saved',rememberOutfit);
     // Local storage may be blocked or slow. The public profile must still work.
     Promise.race([
       localStore().then(store=>store.listAvatars(key)),
       new Promise(resolve=>setTimeout(()=>resolve(null),5000))
-    ]).then(data=>{collection=data;},()=>{}).then(start);
+    ]).catch(()=>null).then(data=>{
+      profile?.removeEventListener('personal-saved',rememberOutfit);
+      collection=data;
+      if(committed && data?.active?.id===committed.id &&
+         (data.active.partner||'')===(committed.partner||'')) {
+        collection={...data,active:{...committed}};
+      }
+      start();
+    });
   } else start();
 })();

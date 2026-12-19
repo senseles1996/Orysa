@@ -1752,6 +1752,11 @@ class SocialNetworkTest(unittest.TestCase):
             self.assertEqual(result["balance"], 730)
             self.assertEqual(result["replay"], replay)
             self.assertCountEqual(result["owned"], order["items"])
+        # Order is immaterial, substituting a second cart is not a retry.
+        reordered = dict(order, items=list(reversed(order["items"])))
+        self.assertEqual(user.post_json(path, reordered)[0], 200)
+        other = dict(order, items=["hoodie"], total=100)
+        self.assertEqual(user.post_json(path, other)[0], 409)
         mixed = {"items": ["cargo", "hoodie", "boots"], "total": 450}
         self.assertEqual(user.post_json(path, mixed)[0], 409)
         with social_app.connect(self.db_path) as conn:
@@ -1761,6 +1766,44 @@ class SocialNetworkTest(unittest.TestCase):
                       user.request("GET", "/avatar?runway=1")[2])
         self.assertNotIn('data-avatar-value="sweater" aria-pressed="true"',
                          user.request("GET", "/avatar")[2])
+
+    def test_shop_concurrent_retries_and_transferred_item(self):
+        from concurrent.futures import ThreadPoolExecutor
+        buyer, _ = self.register("retryshop", "Buyer")
+        self.register("retryreceiver", "Recipient")
+        self._seed_coins("retryshop")
+        order = dict(field="top", value="sweater", total=100, idem="sweater-retry")
+        with social_app.connect(self.db_path) as conn:
+            uid = conn.execute("SELECT id FROM users WHERE username='retryshop'").fetchone()[0]
+            before = social_app.coin_balance(conn, uid)
+        token = buyer.csrf()
+        barrier = threading.Barrier(20)
+
+        def buy(_):
+            client = Client(self.port)
+            client.cookies = buyer.cookies.copy()
+            barrier.wait(timeout=10)
+            return client.post_json("/shop/buy", dict(order, csrf_token=token), csrf=False)
+
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            replies = list(pool.map(buy, range(20)))
+        self.assertEqual([status for status, _, _ in replies], [200] * 20)
+        receipts = [json.loads(body) for _, _, body in replies]
+        self.assertEqual(sum(bool(r.get("replay")) for r in receipts), 19)
+        for result in receipts:
+            self.assertEqual(result["balance"], before - 100)
+            self.assertEqual(result["price"], 100)
+        self.assertEqual(buyer.post_json("/shop/buy", dict(order, value="hoodie"))[0], 409)
+        self.assertEqual(buyer.post_json("/shop/buy", dict(order, total=99))[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM coin_transactions"
+                                          " WHERE user_id=? AND reason='shop'", (uid,)).fetchone()[0], 1)
+        self.assertEqual(buyer.post_json("/gifts", dict(field="top", value="sweater",
+                                                       username="retryreceiver"))[0], 200)
+        self.assertEqual(buyer.post_json("/shop/buy", order)[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), before - 100)
+            self.assertNotIn(("top", "sweater"), social_app.owned_items(conn, uid))
 
     def test_shop_earned_currency(self):
         user, _ = self.register("shop_user", "Покупець")
@@ -3190,7 +3233,7 @@ class SocialNetworkTest(unittest.TestCase):
         for u in ("sec2_creator", "sec2_seller", "sec2_buyer"):
             self._seed_coins(u)
         _, _, body = creator.post_json("/marketplace/editions", {
-            "field": "shoes", "value": "sneakers", "title": "Кросівки",
+            "field": "shoes", "value": "boots", "title": "Черевики",
             "edition_size": 5, "price_coins": 100})
         edition_id = json.loads(body)["id"]
         _, _, body = seller.post_json(
@@ -3210,14 +3253,65 @@ class SocialNetworkTest(unittest.TestCase):
             seller_inv = conn.execute(
                 "SELECT COUNT(*) FROM inventory i JOIN users u"
                 " ON u.id=i.user_id WHERE u.username='sec2_seller'"
-                " AND i.field='shoes' AND i.value='sneakers'"
+                " AND i.field='shoes' AND i.value='boots'"
             ).fetchone()[0]
             buyer_inv = conn.execute(
                 "SELECT COUNT(*) FROM inventory i JOIN users u"
                 " ON u.id=i.user_id WHERE u.username='sec2_buyer'"
-                " AND i.field='shoes' AND i.value='sneakers'"
+                " AND i.field='shoes' AND i.value='boots'"
             ).fetchone()[0]
         self.assertEqual((seller_inv, buyer_inv), (0, 1))
+
+    def test_resale_keeps_independent_rights_and_updates_equipped_items(self):
+        for index, (value, source, via_offer) in enumerate((
+                ("sneakers", "starter", False), ("boots", "shop", True),
+                ("boots", None, False), ("boots", None, True))):
+            with self.subTest(value=value, source=source, via_offer=via_offer):
+                names = [f"resale{index}_{role}" for role in ("creator", "seller", "buyer")]
+                creator, seller, buyer = [self.register(name, name)[0] for name in names]
+                for name in names:
+                    self._seed_coins(name)
+                with social_app.connect(self.db_path) as conn:
+                    uid = conn.execute("SELECT id FROM users WHERE username=?", (names[1],)).fetchone()[0]
+                    if source == "shop":
+                        social_app.grant_items(conn, uid, [("shoes", value)], source)
+                status, _, body = creator.post_json("/marketplace/editions", {
+                    "field": "shoes", "value": value, "title": "Взуття",
+                    "edition_size": 5, "price_coins": 100})
+                self.assertEqual(status, 201, body)
+                edition_id = json.loads(body)["id"]
+                _, _, body = seller.post_json(f"/marketplace/editions/{edition_id}/buy")
+                item_id = json.loads(body)["item_id"]
+                look = dict(social_app.DEFAULT_AVATAR, shoes=value, pose="wave")
+                self.assertEqual(seller.post_json("/avatar/save", {"avatar": look})[0], 200)
+                with sqlite3.connect(self.db_path) as conn:
+                    conn.execute("UPDATE edition_items SET acquired_at="
+                                 "'2020-01-01T00:00:00+00:00' WHERE id=?", (item_id,))
+                status, _, body = seller.post_json(
+                    f"/marketplace/items/{item_id}/list", {"price_coins": 200})
+                self.assertEqual(status, 201, body)
+                listing_id = json.loads(body)["id"]
+                route = f"/marketplace/listings/{listing_id}"
+                if via_offer:
+                    status, _, body = buyer.post_json(route + "/offer", {"price_coins": 150})
+                    self.assertEqual(status, 201, body)
+                    offer_id = json.loads(body)["id"]
+                    status, _, body = seller.post_json(f"/marketplace/offers/{offer_id}/accept")
+                else:
+                    status, _, body = buyer.post_json(route + "/buy")
+                self.assertEqual(status, 200, body)
+                with social_app.connect(self.db_path) as conn:
+                    owner = conn.execute("SELECT username FROM users u JOIN edition_items i"
+                                         " ON i.owner_id=u.id WHERE i.id=?", (item_id,)).fetchone()[0]
+                    self.assertEqual(owner, names[2])
+                    buyer_id = conn.execute("SELECT id FROM users WHERE username=?", (names[2],)).fetchone()[0]
+                    self.assertIn(("shoes", value), social_app.owned_items(conn, buyer_id))
+                    self.assertEqual(("shoes", value) in social_app.owned_items(conn, uid), bool(source))
+                    row = conn.execute("SELECT avatar_config FROM users WHERE id=?", (uid,)).fetchone()
+                    expected = look if source else dict(look, shoes="sneakers")
+                    self.assertEqual(social_app.avatar_config_of(row), expected)
+                self.assertEqual(seller.post_json("/avatar/save", {"avatar": look})[0],
+                                 200 if source else 403)
 
     def test_search_by_style(self):
         owner, _ = self.register("style_owner", "Стильний")
@@ -3694,6 +3788,62 @@ console.log(JSON.stringify({est, soft}));
             {"csrf_token": other.csrf(), "template_id": template_id})
         self.assertEqual(status, 404)
 
+
+    def test_saved_look_preview_purchase_and_stale_confirmation(self):
+        author, _ = self.register("lookdesign", "Design")
+        buyer, _ = self.register("lookclient", "Client")
+        uid = self._seed_coins("lookclient", 500)
+        with social_app.connect(self.db_path) as conn:
+            aid = conn.execute("SELECT id FROM users WHERE username='lookdesign'").fetchone()[0]
+            social_app.grant_items(conn, aid, [("top", "hoodie"), ("bottoms", "cargo")], "test")
+        style = dict(social_app.DEFAULT_AVATAR, top="hoodie", bottoms="cargo", pose="wave")
+        self.assertEqual(author.post_json("/avatar/save", {"avatar": style})[0], 200)
+        look = json.loads(author.post_json("/looks/save", {"name": "Two pieces"})[2])["id"]
+        url = f"/looks/{look}"
+        author.post_json(url + "/publish")
+
+        def current():
+            return json.loads(buyer.request("GET", "/api/avatar/lookclient")[2])["avatar"]
+
+        def quote():
+            doc = buyer.request("GET", url)[2]
+            return re.search(r'name="look_quote" value="([^"]+)"', doc)[1]
+
+        before = current()
+        preview = json.loads(buyer.post_json(url + "/apply")[2])
+        self.assertEqual(preview["avatar"]["pose"], "wave")
+        self.assertEqual(current(), before)
+        self.assertIn("180 OC", buyer.request("GET", url)[2])
+        self.assertEqual((preview["subtotal"], preview["total"]), (200, 180))
+        self.assertEqual(quote().split(".")[1], preview["look_quote"].split(".")[1])
+        old = preview["look_quote"]
+        self.assertEqual(buyer.post_json(url + "/buy", {})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            social_app.grant_items(conn, uid, [("top", "hoodie")], "gift")
+        self.assertEqual(buyer.post_json(url + "/buy", {"look_quote": old})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), 500)
+        fresh = quote()
+        status, _, body = buyer.post_json(url + "/buy", {"look_quote": fresh})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["balance"], 400)
+        self.assertEqual(current(), before)
+        self.assertNotEqual(buyer.post_json(url + "/buy", {"look_quote": fresh})[0], 200)
+        status, _, html = buyer.request("POST", url + "/apply", data={"csrf_token":buyer.csrf()})
+        self.assertEqual(status, 200)
+        self.assertIn('data-avatar-value="hoodie" aria-pressed="true"', html)
+        self.assertIn('data-avatar-previous=', html)
+        self.assertEqual(current(), before)
+        buyer.post_json("/avatar/save", {"avatar":dict(before, build=1.04)})
+        self.assertEqual(buyer.post_json("/avatar/save", {"avatar":style, "previous":before})[0], 409)
+        self.assertEqual(current()["build"], 1.04)
+        self.register("lookrecipient", "Friend")
+        gift = {"username": "lookrecipient", "field": "bottoms", "value": "cargo"}
+        self.assertEqual(buyer.post_json("/gifts", gift)[0], 200)
+        self.assertEqual(buyer.post_json(url + "/buy", {"look_quote": fresh})[0], 409)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), 400)
+            self.assertNotIn(("bottoms", "cargo"), social_app.owned_items(conn, uid))
 
     def test_look_studio_save_publish_try(self):
         author, _ = self.register("look_author", "Стиліст")
