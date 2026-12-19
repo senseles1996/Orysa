@@ -9,6 +9,82 @@ from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
 
+# Автостарт дзвінка при завантаженні сторінки не лишає часу встановити
+# патчі після goto, тому створення дзвінка притримуємо гейтом: init-скрипт
+# зависає на POST /calls, тест ставить патч і відпускає відповідь {id: 12}.
+CREATE_GATE = """
+  window.__holdCreate = true;
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (url, opts) => {
+    if (window.__holdCreate && url === '/calls' && opts?.method === 'POST')
+      return new Promise(resolve => {
+        window.__releaseCreate = () => resolve(Response.json({id: 12}));
+      });
+    return realFetch(url, opts);
+  };
+"""
+RELEASE_CREATE = "() => { window.__holdCreate = false; window.__releaseCreate(); }"
+
+
+
+def check_idle_video_controls(browser):
+    """Real fullscreen styles: idle must not strand the hangup or sound retry."""
+    root = Path(__file__).resolve().parents[1]
+    for width, height in ((320, 568), (390, 844)):
+        page = browser.new_page(viewport={"width": width, "height": height},
+                                reduced_motion="reduce", locale="uk-UA")
+        try:
+            page.set_content("""<!doctype html>
+            <html lang="uk"><body class="call-page"><main class="container">
+            <section class="card call-card" data-call-target="peer"
+                     data-mode="video" data-remote-video data-busy>
+              <h1 class="call-name">Абонент</h1>
+              <div class="call-stage"><video id="call-remote"></video></div>
+              <p id="call-status">На зв'язку</p>
+              <div class="call-actions">
+                <button class="btn btn-secondary call-device" id="call-audio">Мікрофон</button>
+                <button class="btn btn-secondary call-playback">Увімкнути звук</button>
+                <button class="btn btn-secondary" id="call-hangup">Завершити</button>
+              </div>
+            </section></main><nav class="bottom-nav"></nav></body></html>""")
+            for name in ("styles.css", "clear-nav.css", "clear-chat.css",
+                         "call-fullscreen.css"):
+                page.add_style_tag(path=root / "static" / name)
+            page.add_script_tag(path=root / "static" / "call-fullscreen.js")
+            page.wait_for_function("""() => document.querySelector('.call-card')
+                .classList.contains('controls-idle')""", timeout=6000)
+            mic = page.locator("#call-audio")
+            hangup = page.locator("#call-hangup")
+            playback = page.locator(".call-playback")
+            for control in (hangup, playback):
+                expect(control).to_be_in_viewport(ratio=.99)
+                # Sample before mouse movement: merely clicking could wake
+                # the layer and mask the regression.
+                assert control.evaluate("""b => {
+                    const r = b.getBoundingClientRect();
+                    return getComputedStyle(b).opacity === '1'
+                      && b.contains(document.elementFromPoint(
+                        r.left + r.width / 2, r.top + r.height / 2));
+                }"""), "Critical action is obscured in idle video"
+            assert mic.evaluate("""b => getComputedStyle(b).opacity === '0'
+                && getComputedStyle(b).pointerEvents === 'none'""")
+            # Keyboard users can reveal and operate the secondary controls.
+            page.keyboard.press("Tab")
+            expect(mic).to_be_focused()
+            assert mic.evaluate("""b => getComputedStyle(b).opacity === '1'
+                && getComputedStyle(b).pointerEvents !== 'none'""")
+            mic.evaluate("b => b.blur()")
+            page.evaluate("""() => {
+                window.hangupClicks = 0;
+                document.querySelector('#call-hangup').addEventListener(
+                    'click', () => window.hangupClicks++);
+            }""")
+            hangup.click(timeout=2000)
+            assert page.evaluate("window.hangupClicks === 1")
+            expect(mic).to_have_css("opacity", "1")
+        finally:
+            page.close()
+
 
 def check(port):
     a, b = register(port, "caller_demo"), register(port, "friend_demo")
@@ -19,6 +95,7 @@ def check(port):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"), args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
+        check_idle_video_controls(browser)
         page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 568},
                                 reduced_motion="reduce", service_workers="block")
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in a.cookies.items()])
@@ -41,40 +118,69 @@ def check(port):
           };
         """)
         page.goto(path)
-        video = page.locator('[data-call-mode="video"]')
+        start = page.locator("#call-start")
         hangup = page.locator("#call-hangup")
         local = page.locator("#call-local")
+        # Проміжної сторінки немає: завантаження /calls/<user> одразу
+        # починає дзвінок у режимі точки входу (тут — голосовий).
+        expect(hangup).to_be_visible()
+        expect(start).to_be_hidden()
         expect(local).to_be_hidden()
         expect(page.locator("#call-remote")).to_be_hidden()
-        assert page.evaluate("streams.length === 0")
+        assert page.evaluate("streams.length === 1")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        # Losing service on the mode picker must not originate a call,
-        # including when the app poll recovers before navigator.onLine.
+        hangup.click()
+        expect(start).to_be_visible()
+        # Втрата мережі до дзвінка не породжує виклик: завантаження без
+        # мережі чекає (autoStartPending) і стартує, щойно вона
+        # повернеться. Справжній офлайн не дав би завантажити й саму
+        # сторінку, тому «немає мережі» моделюємо так: притримуємо
+        # calls.js маршрутом, виставляємо navigator.onLine=false до
+        # його ініціалізації й лише тоді відпускаємо скрипт.
+        # Опитування застосунку глушимо, щоб воно не оголосило
+        # досяжність раніше часу.
         starts = []
         page.on("request", lambda req: starts.append(req.url)
                 if req.method == "POST" and req.url == base + "/calls" else None)
-        choices = page.locator("[data-call-mode]")
         note = page.locator(".call-offline")
-        page.context.set_offline(True)
+        page.route(base + "/api/poll", lambda r: r.abort())
+        held_scripts = []
+        page.route("**/static/calls.js*",
+                   lambda r: held_scripts.append(r))
+        page.goto(path, wait_until="commit")
+        page.wait_for_selector("#call-start", state="attached")
+        page.evaluate("""() => {
+          Object.defineProperty(navigator, 'onLine',
+            {value:false, configurable:true});
+        }""")
+        held_scripts[0].fulfill(response=held_scripts[0].fetch())
+        page.unroute("**/static/calls.js*")
         expect(note).to_be_visible()
-        expect(choices).to_have_count(3)
-        for choice in choices.all():
-            expect(choice).to_be_disabled()
-            choice.dispatch_event("click")
-        page.context.set_offline(False)
-        expect(video).to_be_enabled()
+        expect(start).to_be_disabled()
+        assert not starts and page.evaluate("streams.length === 0")
+        page.evaluate("""() => {
+          delete navigator.onLine;
+          window.dispatchEvent(new Event('online'));
+        }""")
+        expect(hangup).to_be_visible()
         expect(note).to_be_hidden()
+        assert len(starts) == 1
+        page.unroute(base + "/api/poll")
+        hangup.click()
+        expect(start).to_be_visible()
+        # У простої втрата досяжності ховає дію старту, а опитування
+        # застосунку (orysa:reachable) повертає її навіть тоді, коли
+        # браузер досі каже «офлайн».
         page.evaluate("""() => {
           Object.defineProperty(navigator, 'onLine', {value:false, configurable:true});
           window.dispatchEvent(new Event('offline'));
         }""")
-        expect(video).to_be_disabled()
+        expect(start).to_be_disabled()
         page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
-        for choice in choices.all():
-            expect(choice).to_be_enabled()
+        expect(start).to_be_enabled()
         expect(note).to_be_hidden()
         page.evaluate("delete navigator.onLine")
-        assert not starts and page.evaluate("streams.length === 0")
+        ended_streams = page.evaluate("streams.length")
         # A successful create response can surface after an offline/online
         # cycle. Never reactivate the camera for that stale invitation.
         page.evaluate("""() => {
@@ -96,58 +202,62 @@ def check(port):
           };
           window.restoreStart = () => { window.fetch = real; };
         }""")
-        video.click()
+        start.click()
         expect(page.locator("body")).to_have_attribute("data-create-count", "1")
         page.context.set_offline(True)
         expect(hangup).to_be_hidden()
         expect(page.locator("#call-status")).to_contain_text("скасовано")
         page.context.set_offline(False)
-        expect(video).to_be_enabled()
+        expect(start).to_be_visible()
         page.evaluate("releaseStart()")
         expect(page.locator("body")).to_have_attribute("data-end-count", "1")
         page.evaluate("window.dispatchEvent(new Event('orysa:reachable'))")
-        assert page.evaluate("lateEnds.length === 1 && streams.length === 0")
+        assert page.evaluate(
+            f"lateEnds.length === 1 && streams.length === {ended_streams}")
         # A stalled POST can outlive the UI deadline without any offline
         # event. Closing its late ID must not cancel a newer attempt.
-        video.click()
+        start.click()
         expect(page.locator("body")).to_have_attribute("data-create-count", "2")
         page.evaluate("() => { window.releaseOld = releaseStart; }")
-        expect(video).to_be_enabled(timeout=12500)
+        expect(start).to_be_visible(timeout=12500)
         expect(hangup).to_be_hidden()
         expect(page.locator("#call-status")).to_contain_text("Час очікування")
-        assert page.evaluate("creates === 2 && !streams.length")
-        video.click()
+        assert page.evaluate(f"creates === 2 && streams.length === {ended_streams}")
+        start.click()
         expect(page.locator("body")).to_have_attribute("data-create-count", "3")
         page.evaluate("releaseOld()")
         expect(page.locator("body")).to_have_attribute("data-end-count", "2")
         expect(hangup).to_be_visible()
-        assert page.evaluate("lateEnds[1] === '/calls/72/end' && !streams.length")
+        assert page.evaluate(
+            f"lateEnds[1] === '/calls/72/end' && streams.length === {ended_streams}")
         hangup.click()
         page.evaluate("releaseStart()")
         expect(page.locator("body")).to_have_attribute("data-end-count", "3")
-        assert page.evaluate("lateEnds[2] === '/calls/73/end' && !streams.length")
+        assert page.evaluate(
+            f"lateEnds[2] === '/calls/73/end' && streams.length === {ended_streams}")
         page.evaluate("restoreStart()")
         # A truncated success response is not permission to start media.
         page.route(base + "/calls", lambda r: r.fulfill(status=201, body="{"), times=1)
-        video.click()
+        start.click()
         expect(page.locator("#call-status")).to_contain_text("Помилка дзвінка")
-        expect(video).to_be_enabled()
-        assert page.evaluate("streams.length === 0")
+        expect(start).to_be_visible()
+        assert page.evaluate(f"streams.length === {ended_streams}")
         for width in (320, 390, 768):
             page.set_viewport_size({"width":width, "height":568})
-            for button in page.locator("[data-call-mode]").all():
-                expect(button).to_be_in_viewport(ratio=.99)
-                assert button.evaluate("""b => {
-                  const r = b.getBoundingClientRect();
-                  const nav = document.querySelector('.bottom-nav').getBoundingClientRect();
-                  return (r.bottom <= nav.top || r.top >= nav.bottom) &&
-                         r.left >= 0 && r.right <= innerWidth;
-                }""")
+            expect(start).to_be_in_viewport(ratio=.99)
+            assert start.evaluate("""b => {
+              const r = b.getBoundingClientRect();
+              const nav = document.querySelector('.bottom-nav');
+              const navR = nav ? nav.getBoundingClientRect()
+                               : {top: innerHeight, bottom: innerHeight};
+              return (r.bottom <= navR.top || r.top >= navR.bottom) &&
+                     r.left >= 0 && r.right <= innerWidth;
+            }""")
         page.set_viewport_size({"width":320, "height":568})
-        video.click()
+        page.goto(path + "?mode=video")
         expect(local).to_be_visible()
         expect(hangup).to_be_in_viewport()
-        expect(video).to_be_hidden()
+        expect(start).to_be_hidden()
         mic = page.locator("#call-audio")
         camera = page.locator("#call-video")
         for btn in (mic, camera, hangup):
@@ -243,11 +353,10 @@ def check(port):
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         assert local.evaluate("el => !el.srcObject")
-        expect(video).to_be_enabled()
+        expect(start).to_be_visible()
         expect(mic).to_be_hidden()
         expect(camera).to_be_hidden()
-        page.goto(path)
-        page.locator('[data-call-mode="avatar"]').click()
+        page.goto(path + "?mode=avatar")
         expect(mic).to_be_visible()
         expect(camera).to_be_hidden()
         page.evaluate("""() => {
@@ -274,7 +383,7 @@ def check(port):
         assert page.evaluate("streams.length === 0")
         page.goto(path + "?incoming=12&mode=audio")
         expect(page.locator("#call-status")).to_contain_text("Відео")
-        expect(video).to_be_hidden()
+        expect(start).to_be_hidden()
         # After a phone resumes, headers can arrive while the response body
         # stalls. Another device already answered. Only repeat the status GET.
         page.evaluate("""() => {
@@ -435,7 +544,7 @@ def check(port):
         page.wait_for_function("() => actions.length === 2")
         assert page.evaluate("!asks && actions.join() === '/calls/12/accept,/calls/12/end'")
         expect(page.locator("#call-status")).to_contain_text("скасовано")
-        expect(video).to_be_enabled()
+        expect(start).to_be_visible()
         page.goto(path + "?incoming=12&mode=audio")
         expect(page.locator("#call-status")).to_contain_text("Відео")
         page.evaluate("""() => {
@@ -453,7 +562,8 @@ def check(port):
         page.evaluate("window.fail()")
         assert page.evaluate("asks === 1")
         expect(hangup).to_be_hidden()
-        expect(video).to_be_visible()
+        expect(start).to_be_visible()
+        page.add_init_script(CREATE_GATE)
         page.goto(path)
         # The selected pair is authoritative even when another succeeded last.
         page.evaluate("""() => {
@@ -482,7 +592,7 @@ def check(port):
             return schedule(fn, ms, ...rest);
           };
         }""")
-        page.locator('[data-call-mode="audio"]').click()
+        page.evaluate(RELEASE_CREATE)
         expect(mic).to_be_visible()
         page.evaluate("""() => {
           Object.assign(testPeer,{state:'connected',rx:120,tx:150,lost:30});
@@ -498,8 +608,13 @@ def check(port):
         expect(stats).to_contain_text("2.0%")
         expect(stats).not_to_contain_text("private.invalid")
         expect(hangup).to_be_in_viewport(ratio=.99)
-        assert stats.evaluate("""el=>el.getBoundingClientRect().bottom <=
-            document.querySelector(".bottom-nav").getBoundingClientRect().top + 1""")
+        # Межа низу: верх нижньої навігації, а на повноекранному екрані
+        # дзвінка (навігація схована) — низ видимого вікна.
+        assert stats.evaluate("""el => {
+          const nav = document.querySelector(".bottom-nav").getBoundingClientRect();
+          const limit = nav.height > 0 ? nav.top : window.innerHeight;
+          return el.getBoundingClientRect().bottom <= limit + 1;
+        }""")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         for protocol in ("udp", "tcp", "tls", "private.invalid", None):
             page.evaluate("""protocol => {
@@ -540,7 +655,7 @@ def check(port):
             get connectionState() { return this.state || 'new'; }
           };
         }""")
-        page.locator('[data-call-mode="audio"]').click()
+        page.evaluate(RELEASE_CREATE)
         expect(mic).to_be_visible()
         page.evaluate("""() => {
           for (const state of ['connected', 'disconnected', 'failed']) {
@@ -574,16 +689,15 @@ def check(port):
                 return route.fulfill(status=503 if len(offers) == 1 else 403, json={})
             route.fulfill(json={"ok":True})
         page.route(base + "/calls/12/signal", reject_signal)
-        audio = page.locator('[data-call-mode="audio"]')
-        audio.click()
+        page.evaluate(RELEASE_CREATE)
         for _ in range(100):
             if page.evaluate("!!window.held"):
                 break
             page.wait_for_timeout(100)
         assert page.evaluate("!!window.held")
         hangup.click()
-        expect(audio).to_be_enabled()
-        audio.click()
+        expect(start).to_be_visible()
+        start.click()
         expect(mic).to_be_visible()
         page.evaluate("() => { const late = held; window.held = null; late(); }")
         page.wait_for_timeout(2600)
@@ -625,7 +739,7 @@ def check(port):
           Date.now = () => now() + window.jump;
         }"""
         page.evaluate(stalled_setup)
-        audio.click()
+        page.evaluate(RELEASE_CREATE)
         def wait_answer(expected):
             for _ in range(100):
                 if page.evaluate("window.answers") == expected:
@@ -647,7 +761,7 @@ def check(port):
         page.goto(path)
         # Explicit initial ICE failure must not hang up before the one retry.
         page.evaluate(stalled_setup)
-        audio.click()
+        page.evaluate(RELEASE_CREATE)
         wait_answer(1)
         page.evaluate("""() => {
           Object.defineProperty(stalledPeer, 'connectionState', {value:'failed'});
@@ -678,7 +792,7 @@ def check(port):
           };
         }""")
         with page.expect_request("**/calls/12/end", timeout=10000):
-            page.locator('[data-call-mode="audio"]').click()
+            page.evaluate(RELEASE_CREATE)
         expect(page.locator("#call-status")).to_contain_text("Медіаз’єднання не встановлено")
         expect(hangup).to_be_hidden()
         assert page.evaluate("streams[0].getTracks().every(t => t.readyState === 'ended')")
@@ -692,10 +806,10 @@ def check(port):
             route.fulfill(status=503, json={"ok":False})
 
         page.route(base + "/calls/12/end", unavailable)
-        page.goto(path)
+        page.goto(path + "?mode=avatar")
         page.evaluate("() => { window.RTCPeerConnection = class { constructor() { throw Error('offline'); } }; }")
         with page.expect_request("**/calls/12/end"):
-            page.locator('[data-call-mode="avatar"]').click()
+            page.evaluate(RELEASE_CREATE)
         expect(hangup).to_be_hidden()
         assert page.evaluate("streams[0].getVideoTracks().length === 0 && streams[0].getAudioTracks()[0].readyState === 'ended'")
         page.wait_for_timeout(1400)

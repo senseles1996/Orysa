@@ -15,7 +15,10 @@
   var caller = false, wasConnected = false, restartAt = 0, nextSignalCheck = 0;
   var makingRestart = false, restartRetried = false;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
-  var minimized = false;
+  var upgradeBtn = null, upgrading = false;
+  var startBtn = document.getElementById("call-start");
+  var entryMode = "audio", autoStartPending = false;
+  var floating = false, floatBtn = null;
   var pollInFlight = false, pendingIce = [];
   var uk = document.documentElement.lang === "uk";
   var T = uk ? {
@@ -28,8 +31,8 @@
     accept: "📞 Прийняти", decline: "Відхилити",
     declinedDone: "Дзвінок відхилено.",
     reconnecting: "Зв'язок перервався, відновлюємо…",
-    pip: "🗔 Мінімізувати відео",
-    pipFallback: "Картинка-в-картинці недоступна в цьому браузері — відео зменшено на сторінці.",
+    pip: "⤓ Згорнути відео",
+    pipFallback: "Відео згорнуто у плаваюче вікно: перетягуйте його по екрану — воно лишається поверх чату.",
     pipRestored: "Відео повернуто на сторінку.",
     qGood: "добра", qOk: "середня",
     qPoor: "слабка", qMs: " мс", qLoss: "втрати пакетів "
@@ -43,8 +46,8 @@
     accept: "📞 Accept", decline: "Decline",
     declinedDone: "Call declined.",
     reconnecting: "Connection interrupted, reconnecting…",
-    pip: "🗔 Minimize video",
-    pipFallback: "Picture-in-picture is unavailable in this browser — the video was shrunk on the page instead.",
+    pip: "⤓ Minimize video",
+    pipFallback: "Video minimized to a floating window: drag it around the screen — it stays on top of the chat.",
     pipRestored: "Video restored on the page.",
     qGood: "good", qOk: "fair",
     qPoor: "poor", qMs: " ms", qLoss: "packet loss "
@@ -84,22 +87,11 @@
   function say(text) { if (statusEl && statusEl.textContent !== text) statusEl.textContent = text; }
   var labels = uk ? {audio:"Голос", video:"Відео", avatar:"Аватар"}
                   : {audio:"Voice", video:"Video", avatar:"Avatar"};
-  card.querySelectorAll("[data-call-mode]").forEach(function (button) {
-    var choice = button.dataset.callMode;
-    var icon = button.querySelector("svg");
-    if (!icon || !labels[choice]) return;
-    button.replaceChildren(icon, labels[choice]);
-  });
   if (hangup) {
     hangup.textContent = uk ? "Завершити" : "Hang up";
     var phone = document.querySelector("main h1 svg");
     if (phone) hangup.prepend(phone.cloneNode(true));
   }
-  var hint = card.querySelector(".call-actions + p.muted");
-  if (hint) hint.textContent = uk ? "Аватар — голос і 3D-образ без камери." :
-    "Avatar uses your voice and 3D look without the camera.";
-  say(uk ? "Камера й мікрофон вмикаються лише після вибору режиму." :
-    "Camera and microphone are only requested after you choose a mode.");
   function api(path, body, requestSignal) {
     return fetch(path, {
       method: "POST", signal: requestSignal,
@@ -135,9 +127,13 @@
   card.querySelector(".call-actions").after(offlineNote);
   function updateChoices() {
     offlineNote.hidden = reachable || busy || ringing;
-    card.querySelectorAll("[data-call-mode]").forEach(function (btn) {
-      btn.disabled = busy || !reachable;
-    });
+    // Кнопка старту — лише запасний шлях (браузер не дав медіа без
+    // дотику, або дзвінок уже завершився): у звичайному флоу виклик
+    // стартує сам, і кнопка лишається схованою.
+    if (startBtn) {
+      startBtn.hidden = busy || ringing;
+      startBtn.disabled = !reachable;
+    }
   }
   // A late create response may arrive after a newer call has ended.
   // Keep distinct IDs in this page only, never in persistent storage.
@@ -175,6 +171,12 @@
     if (reachable) {
       pendingEnds.forEach(function (retried, id) { notifyEnd(id, retried); });
       pendingEnds.clear();
+      // Сторінка відкрилася без мережі: автостарт не спалюємо, а
+      // запускаємо виклик, щойно зв'язок повернувся.
+      if (autoStartPending && !busy && !ringing) {
+        autoStartPending = false;
+        startCall(entryMode);
+      }
     }
     updateChoices();
   }
@@ -212,11 +214,59 @@
         throw err;
       });
   }
-  // --- Мінімізація відео: PiP, де браузер уміє; чесний фолбек — ---
-  // --- зменшення відео прямо на сторінці, без удавання PiP.     ---
+  // --- Згортання відео. Спершу нативний PiP: лише він тримає відео
+  // поверх інших застосунків, коли людина виходить із вкладки Orysa.
+  // Де PiP немає (напр. Firefox) — плаваюче віконце всередині
+  // застосунку: перетягується по екрану й лишається поверх відкритого
+  // чату під час дзвінка, як на концепті власника. Плаваюче вікно живе
+  // на сторінці дзвінка: повний перехід на іншу сторінку застосунку
+  // дзвінок завершує (це багаторінкова архітектура, не SPA).
+  var stageEl = card.querySelector(".call-stage");
+  function restoreStage() {
+    if (!stageEl) return;
+    stageEl.style.left = stageEl.style.top = "";
+    stageEl.style.right = stageEl.style.bottom = "";
+    if (stageEl.parentNode !== card && statusEl) {
+      // Серверне місце сцени в картці — перед статусом дзвінка.
+      card.insertBefore(stageEl, statusEl);
+    }
+  }
+  function watchThreadPanel(panel) {
+    if (!panel || panel.dataset.floatWatched) return;
+    panel.dataset.floatWatched = "1";
+    panel.addEventListener("close", function () {
+      // Чат закрили, а дзвінок згорнутий: вікно повертається на екран
+      // дзвінка й лишається плаваючим, а не зникає разом із діалогом.
+      if (floating && stageEl && stageEl.parentNode === panel) restoreStage();
+    });
+  }
+  function setFloating(on) {
+    if (!stageEl) return;
+    var panel = document.querySelector("dialog.call-thread");
+    if (on) {
+      floating = true;
+      card.setAttribute("data-floating", "");
+      if (floatBtn) floatBtn.hidden = false;
+      if (panel) {
+        watchThreadPanel(panel);
+        if (panel.open) { panel.appendChild(stageEl); say(T.pipFallback); return; }
+      }
+      say(T.pipFallback);
+      // Як на концепті: під згорнутим відео одразу відкривається чат.
+      var openBtn = card.querySelector(".call-chat-open");
+      if (openBtn && busy && clock && !clock.hidden) openBtn.click();
+    } else {
+      floating = false;
+      card.removeAttribute("data-floating");
+      if (floatBtn) floatBtn.hidden = true;
+      restoreStage();
+      say(T.pipRestored);
+    }
+  }
   function toggleMinimize() {
     var remote = document.getElementById("call-remote");
     if (!remote) return;
+    if (floating) { setFloating(false); return; }
     if (document.pictureInPictureElement) {
       document.exitPictureInPicture().catch(function () {});
       return;
@@ -224,7 +274,7 @@
     if (remote.requestPictureInPicture &&
         document.pictureInPictureEnabled && !remote.disablePictureInPicture) {
       remote.requestPictureInPicture().catch(function () {
-        shrinkFallback(remote);
+        setFloating(true);
       });
     } else if (remote.webkitSetPresentationMode &&
                remote.webkitSupportsPresentationMode &&
@@ -234,14 +284,45 @@
         remote.webkitPresentationMode === "picture-in-picture"
           ? "inline" : "picture-in-picture");
     } else {
-      shrinkFallback(remote);
+      setFloating(true);
     }
   }
-  function shrinkFallback(remote) {
-    minimized = !minimized;
-    remote.style.width = minimized ? "180px" : "";
-    remote.style.maxWidth = minimized ? "60vw" : "";
-    say(minimized ? T.pipFallback : T.pipRestored);
+  // Перетягування плаваючого вікна по екрану (лише у floating-режимі).
+  if (stageEl) {
+    var floatDrag = null;
+    stageEl.addEventListener("pointerdown", function (e) {
+      if (!floating || (e.target.closest && e.target.closest("#call-expand"))) return;
+      var r = stageEl.getBoundingClientRect();
+      floatDrag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+      if (stageEl.setPointerCapture) {
+        try { stageEl.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+    });
+    stageEl.addEventListener("pointermove", function (e) {
+      if (!floatDrag || e.pointerId !== floatDrag.id) return;
+      var w = stageEl.offsetWidth, h = stageEl.offsetHeight;
+      var x = Math.max(0, Math.min(window.innerWidth - w, e.clientX - floatDrag.dx));
+      var y = Math.max(0, Math.min(window.innerHeight - h, e.clientY - floatDrag.dy));
+      stageEl.style.left = x + "px";
+      stageEl.style.top = y + "px";
+      stageEl.style.right = "auto";
+      stageEl.style.bottom = "auto";
+    });
+    ["pointerup", "pointercancel"].forEach(function (type) {
+      stageEl.addEventListener(type, function () { floatDrag = null; });
+    });
+    // Чат відкрили, коли вікно вже плаває на екрані дзвінка: сцена
+    // переїжджає в діалог, щоб лишитися поверх нього.
+    card.addEventListener("click", function (e) {
+      if (!floating || !e.target.closest || !e.target.closest(".call-chat-open")) return;
+      setTimeout(function () {
+        var panel = document.querySelector("dialog.call-thread");
+        if (floating && panel && panel.open && stageEl.parentNode !== panel) {
+          watchThreadPanel(panel);
+          panel.appendChild(stageEl);
+        }
+      }, 0);
+    });
   }
   function pollQuality() {
     window.orysaCallStats?.update(qualityEl, pc, T, mode === "video");
@@ -289,9 +370,12 @@
     button.className = "btn btn-secondary call-device";
     button.id = "call-" + kind;
     button.hidden = true;
-    var icon = card.querySelector('[data-call-mode="' + kind + '"] svg').cloneNode(true);
+    // Іконка — декоративна: її відсутність не має права вбивати модуль
+    // дзвінків (сигналізація й вхідні важливіші за картинку кнопки).
+    var iconEl = card.querySelector('[data-call-icon="' + kind + '"] svg');
     var label = document.createElement("span");
-    button.append(icon, label);
+    if (iconEl) button.append(iconEl.cloneNode(true), label);
+    else button.append(label);
     hangup.before(button);
     var sender, paused, pending, replacement;
     var attempt = 0, permissionTimer = null;
@@ -449,6 +533,9 @@
     pc = window.orysaCallPeer ? window.orysaCallPeer(turn) :
       new RTCPeerConnection({iceServers: [{ urls: "stun:stun.l.google.com:19302" }]});
     stream.getTracks().forEach(function (track) { devices[track.kind](pc.addTrack(track, stream)); });
+    // Голосовий/аватар-дзвінок можна перевести на відео однією кнопкою,
+    // не кладучи слухавку: кнопка ховається лише у відеорежимі.
+    if (upgradeBtn) upgradeBtn.hidden = mode === "video";
     closeRunway = window.attachRunway?.(pc, caller, card);
     pc.ontrack = function (event) {
       var remote = document.getElementById("call-remote");
@@ -663,14 +750,11 @@
     pollTimer = waitTimer = null;
     stopQuality();
     if (pipBtn) pipBtn.hidden = true;
+    if (upgradeBtn) upgradeBtn.hidden = true;
     if (document.pictureInPictureElement) {
       document.exitPictureInPicture().catch(function () {});
     }
-    if (minimized) {
-      minimized = false;
-      var remote = document.getElementById("call-remote");
-      if (remote) { remote.style.width = ""; remote.style.maxWidth = ""; }
-    }
+    if (floating) setFloating(false); // сцена повертається в картку
     pendingIce = [];
     devices.audio(null);
     devices.video(null);
@@ -710,6 +794,24 @@
       pipBtn.hidden = true;
       pipBtn.addEventListener("click", toggleMinimize);
       actions.appendChild(pipBtn);
+      upgradeBtn = document.createElement("button");
+      upgradeBtn.type = "button";
+      upgradeBtn.className = "btn btn-secondary call-upgrade";
+      upgradeBtn.textContent = uk ? "📹 Увімкнути відео" : "📹 Enable video";
+      upgradeBtn.hidden = true;
+      actions.appendChild(upgradeBtn);
+    }
+    if (stageEl) {
+      floatBtn = document.createElement("button");
+      floatBtn.type = "button";
+      floatBtn.id = "call-expand";
+      floatBtn.className = "call-expand";
+      floatBtn.textContent = "⤢";
+      floatBtn.setAttribute("aria-label",
+        uk ? "Розгорнути відео" : "Expand video");
+      floatBtn.hidden = true;
+      floatBtn.addEventListener("click", function () { setFloating(false); });
+      stageEl.appendChild(floatBtn);
     }
     if (statusEl && statusEl.parentNode) {
       qualityEl = document.createElement("details");
@@ -721,6 +823,45 @@
       (actions || statusEl).after(qualityEl);
     }
   })();
+
+  // Перехід голос/аватар → відео під час розмови: додаємо відеотрек до
+  // наявного з'єднання й перепогоджуємо offer через той самий сигнальний
+  // канал. Дзвінок, статус і лічильник при цьому не скидаються.
+  if (upgradeBtn) upgradeBtn.addEventListener("click", function () {
+    if (!pc || !stream || upgrading || mode === "video") return;
+    upgrading = true;
+    upgradeBtn.disabled = true;
+    var mine = generation, connection = pc;
+    navigator.mediaDevices.getUserMedia(
+      { audio: false, video: { facingMode: "user" } })
+      .then(function (fresh) {
+        if (mine !== generation || connection !== pc) {
+          fresh.getTracks().forEach(function (t) { t.stop(); });
+          return;
+        }
+        var track = fresh.getVideoTracks()[0];
+        if (!track) throw new Error(T.error);
+        stream.addTrack(track);
+        devices.video(connection.addTrack(track, stream));
+        mode = "video";
+        card.setAttribute("data-mode", "video");
+        upgradeBtn.hidden = true;
+        return connection.createOffer()
+          .then(function (offer) {
+            if (connection === pc) return connection.setLocalDescription(offer);
+          })
+          .then(function () {
+            if (connection === pc) {
+              signal("offer", connection.localDescription.toJSON());
+            }
+          });
+      })
+      .catch(function () { if (mine === generation) say(T.noAccess); })
+      .finally(function () {
+        upgrading = false;
+        if (upgradeBtn) upgradeBtn.disabled = false;
+      });
+  });
 
   // Track the server call even while a permission prompt or ICE is pending.
   // A remote hangup can arrive before any peer connection exists.
@@ -837,17 +978,19 @@
     });
   }
 
-  document.querySelectorAll("[data-call-mode]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      if (!reachable) return;
-      if (busy) return; // подвійний дотик не створює два дзвінки/потоки
-      setBusy(true);
-      generation += 1;
-      var mine = generation;
-      if (hangup) hangup.hidden = false;
-      mode = btn.getAttribute("data-call-mode");
-      if (["audio", "video", "avatar"].indexOf(mode) < 0) mode = "audio";
-      say(uk ? "Створюємо виклик…" : "Starting call…");
+  // Єдиний шлях старту вихідного дзвінка: автостарт при завантаженні
+  // сторінки (режим — із точки входу) і запасна кнопка #call-start.
+  function startCall(chosenMode) {
+    if (!reachable) return;
+    if (busy) return; // подвійний старт не створює два дзвінки/потоки
+    setBusy(true);
+    generation += 1;
+    var mine = generation;
+    if (hangup) hangup.hidden = false;
+    mode = chosenMode;
+    if (["audio", "video", "avatar"].indexOf(mode) < 0) mode = "audio";
+    card.setAttribute("data-mode", mode);
+    say(uk ? "Створюємо виклик…" : "Starting call…");
       // Release the controls without replaying creation. A late ID still
       // lets us close the invitation during its 60-second ringing window.
       var request = new AbortController();
@@ -879,16 +1022,18 @@
           endCall(false);
           say(err.message);
         });
-    });
+  }
+  if (startBtn) startBtn.addEventListener("click", function () {
+    startCall(entryMode);
   });
 
-  // A chat shortcut selects a mode. Media capture still requires the user's click.
+  // Режим задає точка входу: ?mode=video|avatar із чату, інакше голос.
+  // Проміжного екрана немає — нижче на цій сторінці виклик стартує сам.
   var callParams = new URLSearchParams(location.search);
-  if (!callParams.has("incoming")) {
-    var preferredMode = callParams.get("mode") === "video" ? "video" : "audio";
-    var preferredButton = card.querySelector('[data-call-mode="' + preferredMode + '"]');
-    preferredButton?.classList.add("preferred-mode");
-  }
+  entryMode = callParams.get("mode");
+  if (["audio", "video", "avatar"].indexOf(entryMode) < 0) entryMode = "audio";
+  mode = entryMode;
+  card.setAttribute("data-mode", mode);
 
   // An incoming link is a reference, not ownership of a call. Another tab
   // or device may answer while this screen is open.
@@ -959,6 +1104,7 @@
     }, request, foreground ? 3500 : undefined).then(function (data) {
       if (request !== ringRequest) return;
       mode = data.mode;
+      card.setAttribute("data-mode", mode);
       if (data.id !== callId || data.caller !== target ||
           ["audio", "video", "avatar"].indexOf(mode) < 0) {
         finishIncoming(T.ended);
@@ -1245,4 +1391,16 @@
     });
   }
   setupConversation();
+  // Автостарт вихідного дзвінка: натискання кнопки в чаті — це і є
+  // дія користувача, тож жодного проміжного екрана чи другого
+  // натискання. Вхідні (?incoming=) автостарту не мають — там людина
+  // сама тисне «Прийняти». Без мережі чекаємо на її повернення
+  // (autoStartPending у syncNetwork). Якщо браузер не віддасть
+  // камеру/мікрофон без дотику до цієї сторінки, begin чесно впаде в
+  // помилку доступу — і updateChoices покаже кнопку #call-start для
+  // одного дотику, а не мовчазний мертвий екран.
+  if (!incoming) {
+    if (reachable) startCall(entryMode);
+    else autoStartPending = true;
+  }
 })();

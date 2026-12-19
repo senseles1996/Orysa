@@ -496,6 +496,7 @@ LABELS_EN: dict[str, str] = {
     "Груповий дзвінок каналу": "Channel group call",
     "Голос": "Voice",
     "Відео": "Video",
+    "Відеодзвінок": "Video call",
     "Аватар": "Avatar",
     "Вимкнути мікрофон": "Mute microphone",
     "Вийти": "Leave",
@@ -564,4 +565,5 @@ LABELS_EN: dict[str, str] = {
     'Створити ключ': 'Create key',
     'Ключів ще немає.': 'No keys yet.',
     'До кабінету бренду': 'To the brand cabinet',
+    "З'єднуємо…": 'Connecting…',
 }

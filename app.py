@@ -5423,7 +5423,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 '<meta name="theme-color" media="(prefers-color-scheme: light)"'
                 ' content="#FAF6F0">')
         assets = {"world-profile": ("world-profile", "world-closet", "model-studio"),
-                  "watch-page": ("world-feed",)}.get(body_class, ())
+                  "watch-page": ("world-feed",),
+                  "call-page": ("call-fullscreen",)}.get(body_class, ())
         module = "clear-feed" if current_path == "/" and user is not None else _TAB_MODULES.get(section)
         assets = ("clear-nav", *assets) + ((module,) if module else ())
         query = getattr(self, "query", {})
@@ -20146,36 +20147,46 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p><a href="/profile/{quote(target["username"])}">
             Профіль {esc(target["display_name"])}</a></p></section>"""
             return self._send_html(self._page("Дзвінок", content, viewer))
+        # Проміжної сторінки вибору режиму більше немає: точка входу
+        # (кнопка дзвінка в чаті, профілі чи історії) одразу визначає
+        # режим через ?mode=, а calls.js автостартує виклик при
+        # завантаженні — натискання в чаті і є початком дзвінка.
+        query = getattr(self, "query", {})
+        entry_mode = (query.get("mode") or [""])[0]
+        if entry_mode not in ("audio", "video", "avatar"):
+            entry_mode = "audio"
+        start_icon = {"video": "video", "avatar": "person"}.get(
+            entry_mode, "mic")
+        start_label = {"video": "Відеодзвінок",
+                       "avatar": "Аватар-дзвінок"}.get(
+                           entry_mode, "Голосовий")
         content = f"""
-        <h1>{icon('phone')} {esc(target["display_name"])}</h1>
-        <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}">
+        <section class="card call-card" data-version="{static_version()}" data-call-target="{esc(target["username"])}" data-mode="{entry_mode}">
+          <h1 class="call-name">{icon('phone')} {esc(target["display_name"])}</h1>
           <div class="call-stage">
             <video id="call-remote" autoplay playsinline
                    aria-label="{self._p('Відео співрозмовника')}"></video>
             <video id="call-local" autoplay playsinline muted
                    aria-label="{self._p('Ваше відео')}"></video>
+            <div class="call-portrait">{self._avatar(target["display_name"], target["username"], "avatar-lg")}</div>
             <canvas class="avatar-3d" width="300" height="360"
               data-avatar-3d="{esc(json.dumps(avatar_config_of(target)))}" data-avatar-hero="1"
               role="img" aria-label="Аватар співрозмовника"></canvas>
           </div>
-          <p id="call-status" role="status">Оберіть режим дзвінка.
-          Камера й мікрофон вмикаються лише після вашого дотику.</p>
+          <p id="call-status" role="status">З'єднуємо…</p>
           <div class="call-actions">
-            <button class="btn btn-primary" data-call-mode="audio"
-              type="button">{icon('mic')} {self._p('Голосовий')}</button>
-            <button class="btn btn-primary" data-call-mode="video"
-              type="button">{icon('video')} {self._p('Відео')}</button>
-            <button class="btn btn-secondary" data-call-mode="avatar"
-              type="button">{icon('person')} {self._p('Аватар-режим')}</button>
+            <button class="btn btn-primary call-start" id="call-start"
+              type="button" hidden>{icon(start_icon)} {self._p(start_label)}</button>
             <button class="btn btn-secondary" id="call-hangup"
               type="button" hidden>Завершити</button>
           </div>
-          <p class="muted">Аватар-режим: голос + ваш 3D-образ замість
-          камери. Групові дзвінки спільнот — наступний етап.</p>
+          <span hidden data-call-icon="audio">{icon('mic')}</span>
+          <span hidden data-call-icon="video">{icon('video')}</span>
         </section>
         <script src="/static/call-runway.js?v={static_version()}" defer></script>
         <script src="/static/calls.js?v={static_version()}" defer></script>"""
-        self._send_html(self._page("Дзвінок", content, viewer))
+        self._send_html(self._page("Дзвінок", content, viewer,
+                                   body_class="call-page"))
 
     # -- групові дзвінки спільнот ---------------------------------------
     # Кімната прив'язана до каналу. Зараз транспорт — WebRTC mesh до 8
