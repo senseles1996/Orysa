@@ -2,6 +2,7 @@
 from urllib.parse import urlencode
 from pathlib import Path
 from shutil import which
+import os
 import sys
 import tempfile
 import threading
@@ -13,7 +14,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_app import Client, social_app
 
 
-def check_style(port):
+def check_style(port, db_path):
     owner = Client(port)
     assert owner.request("POST", "/register", data={
         "username": "line_art", "display_name": "Орися",
@@ -84,18 +85,36 @@ def check_style(port):
             "username":"blue_art", "display_name":"Марта", "password":"temporary456",
             "date_of_birth":"1990-01-01", "rules_accepted":"1"})[0] == 303
         assert second.post_json("/avatar/save", {"avatar":{"top":"shirt"}})[0] == 200
+        # Newer T-shirts used to crowd both actual shirts out of the first 20 rows.
+        now = social_app.now_iso()
+        db = social_app.connect(db_path)
+        try:
+            with db:
+                for n in range(24):
+                    user = db.execute(
+                        "INSERT INTO users(username,display_name,password_hash,age_band,created_at) "
+                        "VALUES(?, 'Test', '!', '18+', ?)", (f"tee_{n}", now))
+                    db.execute("INSERT INTO inventory(user_id,field,value,acquired_at) "
+                               "VALUES(?, 'top', 'tshirt', ?)", (user.lastrowid, now))
+                db.execute("UPDATE users SET is_private=1 WHERE username='tee_0'")
+                db.execute("INSERT INTO inventory(user_id,field,value,acquired_at) "
+                           "SELECT id,'top','shirt',? FROM users WHERE username='tee_0'", (now,))
+        finally:
+            db.close()
         page.context.clear_cookies()
         page.set_viewport_size({"width":320,"height":640})
         page.goto(url + "/search?q=shirt&tab=style&piece=shirt")
         visible = page.locator(".style-person:visible")
+        if os.getenv("STYLE_SHOTS"):
+            page.screenshot(path=str(Path(os.environ["STYLE_SHOTS"]) / "style.png"))
         expect(visible).to_have_count(2)
         expect(page.locator("main h1")).to_have_text("Пошук")
         expect(page.locator(".style-results h2")).to_have_text("Образи за стилем")
         expect(page.locator(".search-form button")).to_have_text("Знайти")
         expect(style).to_have_text("Стиль")
-        expect(all_items).to_have_text("У гардеробі · 2")
+        expect(all_items).to_have_text("У колекції · 2")
         expect(worn).to_have_text("На аватарі · 1")
-        expect(result.last).to_contain_text("У гардеробі · Сорочка")
+        expect(result.last).to_contain_text("У колекції · Сорочка")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         worn.tap()
         expect(visible).to_have_count(1)
@@ -117,7 +136,7 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            check_style(server.server_port)
+            check_style(server.server_port, str(Path(tmp) / "test.db"))
         finally:
             server.shutdown()
             server.server_close()

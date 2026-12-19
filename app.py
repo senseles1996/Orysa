@@ -838,6 +838,12 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
     ],
 }
 
+# Exact catalogue links use the same values as the avatar editor.
+STYLE_FIELDS = {
+    value: field for field in ("top", "bottoms", "shoes", "accessory")
+    for value, _ in AVATAR_OPTIONS[field] if value != "none"
+}
+
 AVATAR_LABELS = {
     "body": "Тіло",
     "skin_tone": "Тон шкіри",
@@ -2196,6 +2202,7 @@ CREATE INDEX IF NOT EXISTS idx_posts_quality
 CREATE INDEX IF NOT EXISTS idx_likes_post ON likes(post_id);
 CREATE INDEX IF NOT EXISTS idx_follows_following ON follows(following_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(user_id);
+CREATE INDEX IF NOT EXISTS idx_inventory_style ON inventory(field, value, user_id DESC);
 CREATE INDEX IF NOT EXISTS idx_stories_expires ON stories(expires_at);
 CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
@@ -8150,19 +8157,28 @@ class SocialHandler(BaseHTTPRequestHandler):
                         " ORDER BY e.id DESC LIMIT 10",
                         (like, like)).fetchall()
                 if tab == "style":
+                    # A shirt must not lose its place to twenty newer T-shirts.
+                    # Keep free-text search for unselected and unknown terms.
+                    piece = self.query.get("piece", [""])[0]
+                    if piece in STYLE_FIELDS and piece == query_text.lower():
+                        item_sql = "i.field = ? AND i.value = ?"
+                        item_args = (STYLE_FIELDS[piece], piece)
+                    else:
+                        item_sql = ("(ulower(i.value) LIKE ulower(?) ESCAPE '\\'"
+                                    " OR ulower(i.field) LIKE ulower(?) ESCAPE '\\')")
+                        item_args = (like, like)
                     style_people = conn.execute(
                         "SELECT DISTINCT u.username, u.display_name,"
                         " u.avatar_config, i.field, i.value FROM inventory i"
                         " JOIN users u ON u.id = i.user_id"
                         " WHERE u.is_private = 0"
                         f" AND {vis_sql}"
-                        " AND (ulower(i.value) LIKE ulower(?) ESCAPE '\\'"
-                        " OR ulower(i.field) LIKE ulower(?) ESCAPE '\\')"
+                        f" AND {item_sql}"
                         " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
                         "  (b.blocker_id = ? AND b.blocked_id = u.id)"
                         "  OR (b.blocker_id = u.id AND b.blocked_id = ?))"
                         " ORDER BY u.id DESC LIMIT 20",
-                        (*vis_params, like, like, viewer_id, viewer_id)).fetchall()
+                        (*vis_params, *item_args, viewer_id, viewer_id)).fetchall()
         cards = "".join(self._post_card(p, comments[p["id"]], viewer) for p in posts)
         sections = []
         lang = self._language(viewer)
