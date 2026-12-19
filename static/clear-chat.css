@@ -703,3 +703,65 @@ body.direct-chat .conversation .bubble:has(.note-play) :is(.chat-answer,.chat-op
 
 /* Long threads have their own jump control. Keep voice controls tappable. */
 body:is(.direct-chat,.group-chat) .to-top { display: none; }
+
+/* Keep the portrait and controls on one visual axis at phone and desktop sizes. */
+body:has(main .call-card[data-call-target]) {
+  --bg: light-dark(#f1f3fc, #101122);
+  --text: light-dark(#191933, #fafaff);
+  --muted: light-dark(#525370, #c1c3dd);
+  background: var(--bg);
+}
+main:has(> .call-card[data-call-target]) > h1 {
+  justify-content: center; font-size: clamp(1.2rem, 4.8vw, 1.6rem);
+  overflow-wrap: anywhere; margin: 10px auto 16px; max-width: 32ch;
+}
+main:has(> .call-card[data-call-target]) > h1 svg { display:none; }
+main .call-card[data-call-target] {
+  width: 100%; max-width: 510px; margin-inline: auto;
+}
+main .call-card[data-remote-video] { max-width: 760px; }
+main .call-card[data-call-target] .call-stage {
+  overflow: hidden; border-radius: 28px; gap: 0;
+  background:
+    radial-gradient(ellipse at 46% 77%,#9082e390,transparent 64%),
+    radial-gradient(ellipse at 90% 0%,#ba759e57,transparent 54%),
+    linear-gradient(145deg,#252b63,#241e40);
+  box-shadow: inset 0 0 0 1px #ffffff15;
+}
+main .call-card[data-call-target] .avatar-stage { width: 100%; }
+main .call-card[data-call-target] .call-stage .avatar-3d {
+  width: 100%; height: min(40svh,390px); max-width: none; aspect-ratio: auto;
+  background: transparent; border: 0; border-radius: 0;
+}
+main .call-card[data-remote-video] .avatar-stage { display:none; }
+main .call-card[data-call-target] .call-actions { gap: 8px; }
+main .call-card[data-call-target] .call-actions .btn[data-call-mode]:not([hidden]) {
+  flex: 1 1 0; gap: 7px; min-height: 74px; font-weight: 600;
+  background: light-dark(#fff,#27283e); color: var(--text);
+  box-shadow: inset 0 0 0 1px light-dark(#24244819,#ffffff0d);
+}
+main .call-card[data-call-target] .call-actions .btn[data-call-mode].preferred-mode:not([hidden]) {
+  background: linear-gradient(165deg,#506aff,#3447eb); color: white;
+  box-shadow: 0 5px 20px #293bca30;
+}
+main .call-card .call-actions .btn[data-call-mode] svg { width: 22px; height: 22px; }
+main .call-card .call-actions .btn[data-call-mode]:not(.preferred-mode) svg {color:light-dark(#3b4aca,#b6bcff)}
+main .call-card .call-actions .btn[data-call-mode].preferred-mode svg { color: white; }
+main .call-card[data-call-target] #call-status {
+  font-size: .9375rem; margin: 16px auto; max-width: 40ch; line-height: 1.4;
+}
+main .call-card .call-return-chat {
+  width: fit-content; margin: 8px auto 0; padding-inline: 14px;
+  color: light-dark(#3641b0,#c8ceff);
+}
+main .call-card[data-call-target] > p.muted:last-child {
+  text-align: center; margin: 0 auto; font-size: .86rem; text-wrap: balance;
+}
+@media (max-height:680px) {
+  main:has(> .call-card[data-call-target]) > h1 { margin-block: 5px 9px; }
+  main .call-card[data-call-target] #call-status { margin-block: 8px; font-size: .875rem; }
+  main .call-card[data-call-target] .call-actions .btn[data-call-mode]:not([hidden]) {
+    min-height: 60px; padding: 7px 2px; gap: 3px;
+  }
+  main .call-card .call-return-chat { margin-top: 0; }
+}

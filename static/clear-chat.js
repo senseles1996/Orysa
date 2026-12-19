@@ -245,6 +245,7 @@
     }
   }
   enhance();
+  box.addEventListener("chatack", () => enhance());
   box.addEventListener("chatupdate", ({detail}) => {
     setOnline(detail.online === true);
     enhance(detail.read_through);

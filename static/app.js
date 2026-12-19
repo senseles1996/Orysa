@@ -2393,6 +2393,7 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
           .catch(() => { /* старий образ лишається, сторінка робоча */ });
       }
       if (canvas.closest(".live-room")) viewer.setZoom?.(2);
+      if (canvas.closest(".call-stage")) viewer.setZoom?.(3);
       if (room) {
         viewer.camera.zoom = 0.9;
         viewer.camera.updateProjectionMatrix();
@@ -6074,6 +6075,15 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
 (() => {
   if (!document.querySelector('meta[name="csrf-token"]')) return;
   let banner = null, expiry = null;
+  // Chat supplies a hint only. Confirm via the existing authenticated call
+  // endpoint before showing a banner, including after cancellation.
+  let lastHint = 0;
+  document.addEventListener("orysa:ring", ({detail}) => {
+    if (document.hidden || !Number.isSafeInteger(detail) || detail <= lastHint ||
+        pollInFlight || banner?.dataset.callId === String(detail)) return;
+    lastHint = detail;
+    poll();
+  });
   function clearBanner() {
     clearTimeout(expiry);
     banner?.remove();
@@ -8461,7 +8471,10 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       const data = await response.json();
       if (request !== polling) return;
       if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
-      if (!document.hidden) receive(data);
+      if (!document.hidden) {
+        receive(data);
+        if (data.ringing) document.dispatchEvent(new CustomEvent("orysa:ring", {detail:data.ringing}));
+      }
       fastRetryUsed = false;
       if (data.messages?.length || data.typing) activeChat();
       delay = data.messages?.length === 50 ? 0 :
@@ -8678,7 +8691,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     try {
       const target = reply?.value;
       const original = target && messageRow(Number(target));
-      const result = await postJson(path, {body, reply_to: target}, outgoing.signal);
+      const result = await postJson(path, {body, reply_to: target, after: live ? last : undefined}, outgoing.signal);
       if (!result.ok || !result.id) throw new Error(T.requestError);
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
@@ -8702,6 +8715,18 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       if (!live) {
         location.assign(path);
         return;
+      }
+      if (result.message?.id === result.id && result.message.mine && result.id > last) {
+        // An acknowledgement isn't a presence or typing update.
+        const batch = document.createDocumentFragment();
+        const row = makeRow(result.message, batch);
+        batch.append(row);
+        localizeRow(row, row.querySelector(".bubble-time"));
+        box.querySelector(":scope > p.muted:only-child")?.remove();
+        box.insertBefore(batch, box.querySelector(".typing"));
+        last = result.id;
+        box.dataset.lastId = String(last);
+        box.dispatchEvent(new Event("chatack"));
       }
       refreshSent(result.id);
     } catch (error) {

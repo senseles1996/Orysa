@@ -456,7 +456,7 @@
         if (window.orysaCallPlayback) window.orysaCallPlayback.attach(remote, event.streams[0], card);
         else remote.srcObject = event.streams[0];
       }
-      if (event.streams[0]) lipSync(event.streams[0]);
+      if (event.track?.kind === "audio" && event.streams[0] && !event.streams[0].getVideoTracks().length) lipSync(event.streams[0]);
       if (event.track && event.track.kind === "video") {
         // Кнопка мінімізації — лише коли є справжнє відео співрозмовника;
         // у голосі/аватарі мінімізувати нічого.
@@ -875,7 +875,6 @@
     var preferredMode = callParams.get("mode") === "video" ? "video" : "audio";
     var preferredButton = card.querySelector('[data-call-mode="' + preferredMode + '"]');
     preferredButton?.classList.add("preferred-mode");
-    if (preferredMode === "video") preferredButton?.focus({preventScroll:true});
   }
 
   // An incoming link is a reference, not ownership of a call. Another tab

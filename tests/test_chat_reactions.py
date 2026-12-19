@@ -43,6 +43,28 @@ class ChatReactionsTest(unittest.TestCase):
         self.assertEqual(status, 303, body)
         return client
 
+    def test_fast_confirmation_preserves_order_and_incoming_calls(self):
+        a, b = self.register("quickfox"), self.register("quickowl")
+        for client, peer in [(a, "quickowl"), (b, "quickfox")]:
+            self.assertEqual(client.post_json(f"/users/{peer}/follow", {})[0], 200)
+        path = "/messages/quickowl"
+        def send(text, after):
+            status, _, raw = a.post_json(path, {"body": text, "after": after})
+            self.assertEqual(status, 201)
+            return json.loads(raw)
+        first = send(" hi ", 0)
+        self.assertEqual(first["message"]["body"], "hi")
+        self.assertEqual(first["message"]["id"], first["id"])
+        self.assertTrue(first["message"]["mine"])
+        b.post_json("/messages/quickfox", {"body": "incoming"})
+        second = send("reply", first["id"])
+        self.assertNotIn("message", second)
+        self.assertEqual(b.post_json("/calls", {"to":"quickfox", "mode":"audio"})[0], 201)
+        poll = json.loads(a.request("GET", path + "/poll?after=" + str(first["id"]))[2])
+        self.assertEqual([m["body"] for m in poll["messages"]], ["incoming", "reply"])
+        self.assertTrue(poll["ringing"])
+        self.assertIsNone(json.loads(b.request("GET", "/messages/quickfox/poll")[2])["ringing"])
+
     def test_live_presence_and_room_card_are_scoped_to_the_chat(self):
         sender = self.register("worldanna")
         reader = self.register("worldivan")

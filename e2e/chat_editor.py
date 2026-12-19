@@ -135,11 +135,18 @@ def check(port):
         expect(text).to_have_value("Перший\nДругий✨")
         expect(text).to_be_focused()
         assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # A confirmed text must render without a second round trip, even
+        # when history temporarily fails. Reloading must not duplicate it.
+        phone.route(direct + "/poll?*", lambda route: route.fulfill(status=503, json={}))
         send.tap()
         expect(text).to_have_value("")
         sent_text = phone.locator(".bubble-mine > p:not(:has(.world-invite))")
         expect(sent_text).to_have_count(2)
         assert sent_text.last.text_content() == "Перший\nДругий✨"
+        phone.unroute(direct + "/poll?*")
+        phone.reload()
+        expect(sent_text).to_have_count(2)
+        phone.evaluate("document.documentElement.dataset.theme = 'light'")
         short_width = text.bounding_box()["width"]
         text.fill("Я" * 999)
         assert text.bounding_box()["width"] > short_width + 60

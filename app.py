@@ -127,7 +127,12 @@ APP_NAME = os.environ.get("APP_NAME", "Orysa")
 # — ручне перевизначення для інших хостингів.
 BUILD_COMMIT_SHA = (os.environ.get("APP_COMMIT_SHA")
                     or os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "unknown")
+# GitHub Actions stamps the monotonically increasing build number in the image.
+_build_file = BASE_DIR / "static" / "build-number.txt"
+_build = _build_file.read_text(encoding="ascii").strip() if _build_file.is_file() else "0"
+APP_VERSION = "1.1." + (_build if _build.isdecimal() else "0")
 BUILD_INFO = {
+    "version": APP_VERSION,
     "commit": BUILD_COMMIT_SHA,
     "commit_short": BUILD_COMMIT_SHA[:7],
     "branch": os.environ.get("RAILWAY_GIT_BRANCH", "unknown"),
@@ -11562,7 +11567,8 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p class="muted">Режим «Для вас» можна будь-коли замінити на
              «Найновіші» або «За підписками» вкладками над стрічкою.
              Авторів, яких ви попросили показувати менше: {less_count}.</p>
-        </section>"""
+        </section>
+        <p class="muted app-version">Orysa {APP_VERSION}{' · ' + esc(BUILD_COMMIT_SHA[:7]) if BUILD_COMMIT_SHA != "unknown" else ""}</p>"""
         self._send_html(self._page("Налаштування", content, viewer))
 
     def _theme(self) -> str:
@@ -14236,17 +14242,26 @@ class SocialHandler(BaseHTTPRequestHandler):
                 """,
                 (after, viewer["id"], partner["id"],
                  partner["id"], viewer["id"])).fetchall()
-            with conn:
-                conn.execute(
-                    "UPDATE messages SET read_at = ? WHERE sender_id = ?"
-                    " AND recipient_id = ? AND read_at IS NULL",
-                    (now_iso(), partner["id"], viewer["id"]))
+            # An idle poll should neither take a write lock nor mark a later
+            # page (or a concurrent arrival) as read.
+            incoming = [r["id"] for r in rows if r["sender_id"] == partner["id"]]
+            if incoming:
+                with conn:
+                    conn.execute(
+                        "UPDATE messages SET read_at = ? WHERE sender_id = ?"
+                        " AND recipient_id = ? AND id > ? AND id <= ? AND read_at IS NULL",
+                        (now_iso(), partner["id"], viewer["id"], after, incoming[-1]))
             read_through = conn.execute(
                 "SELECT MAX(id) FROM messages WHERE sender_id = ? AND recipient_id = ?"
                 " AND read_at IS NOT NULL", (viewer["id"], partner["id"])).fetchone()[0]
             online = False
+            ringing = None
             if not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"]):
                 online = self.server.chat_presence(viewer["id"], partner["id"])
+                ringing = conn.execute(
+                    "SELECT id FROM calls WHERE callee_id = ? AND caller_id = ?"
+                    " AND status = 'ringing' AND created_at >= ? ORDER BY id DESC LIMIT 1",
+                    (viewer["id"], partner["id"], self._ring_cutoff())).fetchone()
             typing_row = conn.execute(
                 "SELECT updated_at FROM typing_state"
                 " WHERE user_id = ? AND partner_id = ?",
@@ -14255,6 +14270,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             datetime.now(timezone.utc) - timedelta(seconds=12)
         ).isoformat(timespec="seconds")
         self._send_json({"ok": True, "typing": typing, "online": online,
+                         "ringing": ringing["id"] if ringing else None,
                          "read_through": read_through, "messages": [
             {"id": r["id"], "mine": r["sender_id"] == viewer["id"],
              "body": r["body"], "voice": bool(r["voice_name"]),
@@ -14424,19 +14440,35 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (candidate, user["id"], partner["id"],
                  partner["id"], user["id"])).fetchone()
             reply_to = row["id"] if row else None
+        created = now_iso()
         with conn:
             cursor = conn.execute(
                 "INSERT INTO messages (sender_id, recipient_id, body,"
                 " reply_to_id, created_at, world_share) VALUES (?, ?, ?, ?, ?, ?)",
-                (user["id"], partner["id"], body, reply_to, now_iso(), int(share_world)))
+                (user["id"], partner["id"], body, reply_to, created, int(share_world)))
             conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
                          (user["id"], partner["id"]))
             self._notify(conn, partner["id"], user["id"], "message",
                          message_id=cursor.lastrowid)
         message_id = cursor.lastrowid
+        result = {"ok": True, "id": message_id}
+        after = data.get("after")
+        # Only advance the client cursor when this is the next row for this
+        # pair. IDs from unrelated chats are interleaved and need no refresh.
+        if type(after) is int and 0 <= after < message_id:
+            gap = conn.execute(
+                "SELECT 1 FROM messages WHERE id > ? AND id < ?"
+                " AND ((sender_id = ? AND recipient_id = ?)"
+                " OR (sender_id = ? AND recipient_id = ?)) LIMIT 1",
+                (after, message_id, user["id"], partner["id"],
+                 partner["id"], user["id"])).fetchone()
+            if not gap:
+                result["message"] = {"id": message_id, "mine": True, "body": body,
+                                     "reply_to_id": reply_to, "world": share_world,
+                                     "created_at": created}
         conn.close()
         if self._wants_json():
-            self._send_json({"ok": True, "id": message_id}, HTTPStatus.CREATED)
+            self._send_json(result, HTTPStatus.CREATED)
         else:
             self._redirect(f"/messages/{quote(partner['username'])}")
 
@@ -19805,6 +19837,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                          "caller": call["caller_username"],
                          "callee": call["callee_username"]})
 
+    @staticmethod
+    def _ring_cutoff() -> str:
+        return (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat(timespec="seconds")
+
     def api_poll(self) -> None:
         """Об'єднаний поллінг масштабу: бейджі + вхідні дзвінки одним
         запитом і одним з'єднанням замість кількох поллерів."""
@@ -19812,8 +19848,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             user = self._require_user(conn)
             if user is None:
                 return
-            stale = (datetime.now(timezone.utc)
-                     - timedelta(seconds=60)).isoformat(timespec="seconds")
+            stale = self._ring_cutoff()
             if conn.execute(
                     "SELECT 1 FROM calls WHERE callee_id = ?"
                     " AND status = 'ringing' AND created_at < ?"
@@ -19856,8 +19891,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if user is None:
                 return
             # Пропущені: дзвінки старші за 60 с без відповіді.
-            stale = (datetime.now(timezone.utc)
-                     - timedelta(seconds=60)).isoformat(timespec="seconds")
+            stale = self._ring_cutoff()
             # Sweep лише своїх прострочених (індекс callee), полінг не
             # пише глобально кожні 5 с.
             if conn.execute(

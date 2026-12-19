@@ -2,6 +2,7 @@
 // Лінивий чанк лише на геройських екранах. Частини тіла/одягу міняються
 // наживо через setConfig; моделі кешуються, кадр не блокується.
 import { eyeLandmarks, fitHeadwear, makeHeadwear } from './headwear.js';
+import { speechMorph, spring } from './speech-motion.js';
 import { rigPuppy } from './companion.js';
 import { fitPockets } from './cargo-pockets.js';
 import { setGarmentPrint } from './garment-print.js';
@@ -87,6 +88,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   const posterMode = !!opts.poster;
   const renderer = makeRenderer(canvas);
   const reduced = renderer.cpu || posterMode || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const talking = !reduced && !!canvas.closest('.call-stage');
   const smallScreen = Math.min(innerWidth, innerHeight) < 760
     || navigator.connection?.saveData;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -460,6 +462,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     const mats = [];
     part.traverse(o => {
       if (o.userData.pocket) return;
+      if (talking && slot === 'body' && o.isSkinnedMesh) speechMorph(o, cfg.body);
       if (slot === 'bottoms' && o.isSkinnedMesh && !o.geometry.userData.hipEase) {
         // Leave room for the hips at the waist seam on fitted models.
         const pos = o.geometry.attributes.position;
@@ -811,11 +814,13 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
   }
   // Погляд за курсором/дотиком: людина дивиться на глядача, а не повз.
   let gazeX = 0, gazeY = 0, gazeTX = 0, gazeTY = 0, gazePointerAt = -1e9;
-  let speaking = 0, speakingTarget = 0;
+  const jawMotion = spring(48), nodMotion = spring(13);
+  let speakingTarget = 0, sampleAt = -Infinity;
   const onSpeaking = e => {
+    sampleAt = performance.now();
     speakingTarget = Math.max(0, Math.min(1, Number(e.detail) || 0));
   };
-  addEventListener('orysa:speaking', onSpeaking, sig);
+  if (talking) addEventListener('orysa:speaking', onSpeaking, sig);
   canvas.addEventListener('pointermove', e => {
     const r = canvas.getBoundingClientRect();
     gazeTX = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
@@ -919,6 +924,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     now = now || performance.now();
     if (!visible || document.hidden || contextLost) {
       lastFrameAt = now;
+      frames = fpsT = goodWindows = 0;
       return;
     }
     if (renderer.cpu) {
@@ -946,7 +952,9 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     }
     if (transition) updateZoom(THREE.MathUtils.clamp((now - transition.start) / 360, 0, 1));
     lastRenderAt = now;
-    const dt = THREE.MathUtils.clamp((now - lastFrameAt) / 1000, 0, 0.05);
+    // Keep simulation steps bounded, but measure throughput in real time.
+    const elapsed = Math.max(0, (now - lastFrameAt) / 1000);
+    const dt = Math.min(elapsed, 0.05);
     lastFrameAt = now;
     animT += dt;
     const t = animT;
@@ -1010,8 +1018,13 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       gazeY += (gazeTY - gazeY) * Math.min(1, dt * gazeSpeed);
       // Lip-sync (talking-avatar ідея, власна реалізація): рівень
       // голосу з дзвінка рухає щелепу/голову, без запису аудіо.
-      speaking += (speakingTarget - speaking) * Math.min(1, dt * 18);
-      speakingTarget *= Math.pow(0.02, dt);
+      const target = now - sampleAt < 140 ? speakingTarget : 0;
+      const speaking = talking ? jawMotion(target, dt) : 0;
+      const nod = talking ? nodMotion(target, dt) : 0;
+      if (talking) for (const mesh of blinkMeshes) {
+        const index = mesh.morphTargetDictionary.jawOpen;
+        if (index !== undefined) mesh.morphTargetInfluences[index] = speaking;
+      }
       (bones.jaw || []).forEach((b, i) => {
         if (baseRot.jaw?.[i]) b.rotation.x = baseRot.jaw[i].x + speaking * 0.22;
       });
@@ -1019,7 +1032,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
         if (!baseRot.head[i]) return;
         b.rotation.y = baseRot.head[i].y + Math.sin(t * 0.45) * 0.04 + gazeX * 0.14;
         b.rotation.x = baseRot.head[i].x + Math.sin(t * 0.8) * 0.01
-          + gazeY * 0.07 + microNod + speaking * 0.035;
+          + gazeY * 0.07 + microNod + nod * 0.035;
         // Нахил цікавості: голова ледь хилиться у бік погляду.
         b.rotation.z = (baseRot.head[i].z || 0) + Math.sin(t * 0.27) * 0.012
           + gazeX * 0.025;
@@ -1155,7 +1168,11 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       || cfg.pose === 'jump' || cfg.pose === 'dance'
       || shadowTick % 4 === 0;
     renderer.render(scene, camera);
-    frames++; fpsT += dt;
+    if (elapsed > 1 || renderer.cpu) {
+      frames = fpsT = goodWindows = 0;
+      return;
+    }
+    frames++; fpsT += elapsed;
     if (fpsT >= 2) {
       const fps = Math.round(frames / fpsT);
       canvas.dataset.fps = String(fps);
@@ -1167,10 +1184,11 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       // не слабкий GPU: роздільність за ними не знижуємо.
       const dpr = renderer.getPixelRatio();
       if (reduced || saveData) goodWindows = 0;
+      else if (lowBattery) goodWindows = 0;
       else if (fps < 24 && dpr > 1) {
         goodWindows = 0;
         currentDpr = Math.max(1, dpr - 0.5); resize();
-      } else if (fps > 50 && dpr < Math.min(devicePixelRatio || 1, 2)) {
+      } else if (fps >= (turning || spinMs || transition ? 51 : 28) && dpr < Math.min(devicePixelRatio || 1, 2)) {
         if (++goodWindows >= 3) {
           goodWindows = 0;
           currentDpr = Math.min(devicePixelRatio || 1, 2, dpr + 0.5);

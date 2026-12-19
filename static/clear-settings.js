@@ -111,4 +111,6 @@
   }
   window.addEventListener("hashchange", reveal);
   reveal();
+  const version = main.querySelector(".app-version");
+  if (version) main.append(version);
 })();
