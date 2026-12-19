@@ -48,7 +48,8 @@ window.fitSnapshot = () => {
       name:mesh.name
     };
   }
-  return items;
+  // Garment swaps change scene child order, not the fitted geometry.
+  return Object.fromEntries(Object.entries(items).sort(([a],[b])=>a.localeCompare(b)));
 };
 </script></body></html>"""
 
@@ -80,8 +81,9 @@ def main():
             page.evaluate("async () => { await mount(); }")
             print("Mounted", flush=True)
             for body in ("male","female"):
-                for top in ("tshirt","shirt","hoodie"):
-                    page.evaluate("async args => { await view.setConfig(args) }", {"body":body,"top":top,"build":1})
+                for top, bottoms in (("tshirt","jeans"),("shirt","jeans"),("hoodie","jeans"),
+                                     ("tshirt","shorts"),("tshirt","skirt")):
+                    page.evaluate("async args => { await view.setConfig(args) }", {"body":body,"top":top,"bottoms":bottoms,"build":1})
                     page.evaluate("window.base = fitSnapshot()")
                     previous_frame = None
                     for build in (.9,1.1):
@@ -100,20 +102,20 @@ def main():
                           }
                           return results;
                         }""")
-                        assert len(result) == 3 and all(result.values()), (body,top,build,result)
-                        assert page.evaluate("fitBounds()"), (body,top,build,"invalid skinned bounds")
+                        assert len(result) == 3 and all(result.values()), (body,top,bottoms,build,result)
+                        assert page.evaluate("fitBounds()"), (body,top,bottoms,build,"invalid skinned bounds")
                         page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
                         page.wait_for_timeout(160)
                         frame = page.locator("canvas").screenshot(timeout=15000)
                         if previous_frame is not None:
-                            assert frame != previous_frame, (body,top,"render did not change")
+                            assert frame != previous_frame, (body,top,bottoms,"render did not change")
                         previous_frame = frame
                         if environ.get("ORYSA_SCREENSHOTS"):
                             path = Path(environ["ORYSA_SCREENSHOTS"]);path.mkdir(parents=True,exist_ok=True)
-                            (path / f"{body}-{top}-{build}.png").write_bytes(frame)
-                        print(body, top, build, "PASS", flush=True)
+                            (path / f"{body}-{top}-{bottoms}-{build}.png").write_bytes(frame)
+                        print(body, top, bottoms, build, "PASS", flush=True)
                     page.evaluate("async () => { await view.setConfig({build:1}) }")
-                    assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(base)"), (body,top,"not reversible")
+                    assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(base)"), (body,top,bottoms,"not reversible")
                 # Same mesh with a branded print / trousers alias, then a
                 # different top and back, must not accumulate hem deformation.
                 page.evaluate("async () => { await view.setConfig({top:'tshirt',bottoms:'jeans',build:1}); window.hemBase=fitSnapshot(); }")
@@ -121,6 +123,12 @@ def main():
                 assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(hemBase)"), (body,"alias fit changed")
                 page.evaluate("async () => { await view.setConfig({top:'hoodie'}); await view.setConfig({top:'tshirt',bottoms:'jeans',top_color:'#ffffff'}); }")
                 assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(hemBase)"), (body,"hem accumulated on outfit change")
+                for bottoms in ("shorts","skirt"):
+                    page.evaluate("async bottoms => { await view.setConfig({bottoms}); window.newBottomBase=fitSnapshot(); }", bottoms)
+                    page.evaluate("async () => { await view.setConfig({bottoms:'jeans'}); }")
+                    assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(hemBase)"), (body,bottoms,"denim return changed")
+                    page.evaluate("async bottoms => { await view.setConfig({bottoms}); }", bottoms)
+                    assert page.evaluate("JSON.stringify(fitSnapshot()) === JSON.stringify(newBottomBase)"), (body,bottoms,"new bottoms return changed")
                 print(body, "hem aliases and outfit roundtrip PASS", flush=True)
             page.evaluate("view.stop()")
             assert not errors, errors
