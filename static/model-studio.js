@@ -178,8 +178,7 @@
   const coatKeys=studioCoats.map(c=>c[0]);
   const palette=['','#27242e','#565666','#b59ae1','#f5e5ce','#ab4b45','#438e95'];
   const hair=['','#281e25','#915037','#dbb880','#805593'];
-  const roster=[8,9,10,11,12,7,1,3,5,4,6,2];
-  const models=['','Mila','Noah','Leo','Kai','Zoe','Eli',t('Софія','Sofia'),'Iris','May','Dan','Lina','Amara'];
+  const roster=studioRoster, models=studioNames;
   const tones=t(['Оригінал','Чорний','Графіт','Лаванда','Айворі','Гранат','Бірюза'],
                 ['Original','Black','Graphite','Lavender','Ivory','Garnet','Turquoise']);
   const hairLabels=t(['Оригінал','Темний','Мідний','Золотий','Сливовий'],

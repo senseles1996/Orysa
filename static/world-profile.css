@@ -249,3 +249,36 @@ body.loft-ready.in-loft .topbar .loft-menu { display:none; }
   .loft-ready .loft-filters > :is(button,a) { font-size:.78rem; gap:4px; }
   .loft-ready #world-room .loft-visitor > :is(.btn,a) { padding-inline:6px; }
 }
+
+/* A room without a saved actor represents its owner, even while the local
+   wardrobe index is opening. Pinned covers and active portraits take priority. */
+.loft-ready #world-room .loft-identity {
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:14px;color:#fff;
+  background:linear-gradient(#1e112344,transparent 55%,#190e212e)
+}
+.loft-identity span,.loft-identity .loft-choose {
+  display:grid;place-items:center;border:1px solid #fff7;color:white;
+  background:linear-gradient(135deg,#e0adcb45,#38264ab3);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:0 8px 38px #27183333,inset 0 1px 2px #fff6;text-shadow:0 1px 5px #22142666
+}
+.loft-identity span {
+  width:clamp(80px,22vw,114px);aspect-ratio:1;border-radius:50%;
+  font:400 clamp(36px,10vw,48px)/1 Georgia,serif
+}
+.loft-identity .loft-choose {
+  padding:0 21px;min-height:44px;border-radius:44px;
+  font-size:15px;font-weight:550;text-decoration:none;background-color:#1d142980
+}
+body.loft-ready:not(.in-loft) #world-room .loft-identity {padding:0 0 28px}
+body.loft-ready:not(.in-loft) #world-room:not(.pm-active) .loft-hero:not(.has-image) {
+  min-height:clamp(390px,58svh,600px)
+}
+body.loft-ready.in-loft #world-room .loft-hero:not(:has(.pm-set)) .loft-room-closet {
+  bottom:calc(84px + env(safe-area-inset-bottom))
+}
+@media(max-height:460px){
+  .in-loft .loft-identity span{display:none}
+  .in-loft .loft-identity .loft-choose{align-self:flex-start;margin-left:var(--loft-pad)}
+}

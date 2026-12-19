@@ -1459,6 +1459,13 @@ function initPosters(root = document) {
         || canvas.dataset.avatarPoster); } catch (e) { return; }
       if (framing === "cover" && canvas.closest('.hero-person-photo[href="/profile/orysa_assistant"]')
           && canvas.parentElement.querySelector(".badge-ai")) return;
+      // Profile posts and welcome suggestions must never start a second
+      // renderer for the old avatar, even when its poster is cached.
+      if (document.body.classList.contains("world-profile") || document.querySelector(".welcome-progress")) {
+        if (canvas.closest(".post-look")) canvas.closest(".post-look").remove();
+        else paintPosterFallback(canvas);
+        return;
+      }
       paintPosterFallback(canvas);
       const sig = posterSig(cfg, framing);
       if (!groups.has(sig)) groups.set(sig, { cfg, framing, sig, canvases: [] });
@@ -2180,6 +2187,10 @@ initPosters();
    (window.OrysaApplyFaceShape), підвантажується разом із 3D-чанком. */
 
 /* 3D-переглядачі (профіль) та редактор гардероба */
+// The chooser and the studio open the same numbered portrait assets.
+const studioRoster=[8,9,10,11,12,7,1,3,5,4,6,2];
+const studioNames=['','Mila','Noah','Leo','Kai','Zoe','Eli',
+  document.documentElement.lang==='uk'?'Софія':'Sofia','Iris','May','Dan','Lina','Amara'];
 // The first sixteen entries follow the wardrobe sprite's row order.
 const studioCoats = [
   ["sofia_biker","Шкіряна косуха","Biker jacket","#22252a"],

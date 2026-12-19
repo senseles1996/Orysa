@@ -1,9 +1,11 @@
-"""Verify starter portraits and retry after a failed 3D load on a temporary server."""
+"""Starter profiles avoid the mannequin. A saved studio portrait can retry in place."""
+import json
 from pathlib import Path
 from shutil import which
 import sys
 import tempfile
 import threading
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -14,108 +16,133 @@ from test_app import Client, social_app
 
 def member(port, key):
     client = Client(port)
-    name = "poster_" + (key or "custom")
+    name = "poster_" + key
     assert client.request("POST", "/register", data={
         "username": name, "display_name": name, "starter_look": key,
         "password": "temporary123", "date_of_birth": "1990-01-01",
         "rules_accepted": "1"})[0] == 303
+    # Populated profiles used to mount an offscreen 3D model for text posts.
+    assert client.post_json("/posts", {"body": "A first post"})[0] == 201
     return client, name
 
 
 def check(port):
     base = f"http://127.0.0.1:{port}"
-    errors, writes = [], []
+    errors, writes, classic = [], [], []
 
-    def signed_in(browser, client, locale="uk-UA"):
-        page = browser.new_page(locale=locale, viewport={"width": 390, "height": 844},
+    def observe(request):
+        path = urlsplit(request.url).path
+        if request.method == "POST":
+            writes.append(path)
+        if path in ("/static/avatar3d.js", "/static/face-morphs.js") or path.startswith(
+                ("/static/models/body-", "/static/models/top-", "/static/models/hair-",
+                 "/static/models/bottoms-", "/static/models/shoes", "/static/starter-")):
+            classic.append(path)
+
+    def visit(browser, client=None):
+        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
                                 service_workers="block", reduced_motion="reduce")
-        page.context.add_cookies([{"name": k, "value": v, "url": base}
-                                  for k, v in client.cookies.items()])
+        if client:
+            page.context.add_cookies([{"name": k, "value": v, "url": base}
+                                      for k, v in client.cookies.items()])
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
-        page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
+        page.on("request", observe)
         return page
 
+    def check_room(page, owner):
+        room = page.locator("#world-room")
+        expect(room.locator(".loft-identity span")).to_be_visible()
+        expect(room.locator(".world-skyline")).to_be_visible()
+        expect(page.locator("[data-avatar-hero], .hero-preview, .post-look")).to_have_count(0)
+        expect(room.locator(".loft-choose")).to_have_count(int(owner))
+        if owner:
+            expect(room.locator(".loft-choose")).to_be_visible()
+        else:
+            expect(page.locator("[data-collection], .profile-wardrobe")).to_have_count(0)
+
     with sync_playwright() as pw:
-        offline = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
         for key in social_app.STARTER_LOOKS:
             client, name = member(port, key)
-            page = signed_in(offline, client)
-            # The software renderer still works without WebGL. Simulate a missing model.
-            page.route("**/static/models/body-*.glb*", lambda route: route.abort())
-            for path in ("/welcome", f"/profile/{name}#world-room"):
-                page.goto(base + path)
-                poster = page.locator(".hero-preview")
-                image = poster.locator(".hero-still")
-                expect(image).to_be_visible()
-                assert f"/static/starter-{key}.webp" in image.get_attribute("src")
-                expect(image).to_have_js_property("naturalWidth", 432)
-                expect(poster.get_by_role("status")).to_have_text("3D недоступне")
-                retry = poster.get_by_role("button", name="Повторити 3D")
-                expect(retry).to_be_visible()
-                for width, height in ((320, 568), (390, 844)):
-                    page.set_viewport_size({"width": width, "height": height})
-                    retry.scroll_into_view_if_needed()
-                    assert retry.evaluate("""b => {
-                        const r = b.getBoundingClientRect();
-                        return document.documentElement.scrollWidth <= innerWidth &&
-                            r.height >= 44 && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2) === b;
-                    }""")
-                retry.click()
-                expect(retry).to_be_enabled()
-                expect(poster.get_by_role("status")).to_have_text("3D недоступне")
-                expect(poster.locator("button")).to_have_count(1)
-                expect(image).to_be_visible()
-                if path != "/welcome":
-                    expect(page.locator("#world-room .world-skyline")).to_have_count(1)
-                    expect(page.locator("#world-room .avatar-hint")).to_be_hidden()
+            page = visit(browser, client)
+            page.goto(base + "/welcome")
+            start = page.locator('#welcome-panel-0 a[href="/me?tab=wardrobe"]')
+            expect(start).to_be_visible()
+            expect(page.locator("[data-avatar-hero], .hero-preview")).to_have_count(0)
+            page.locator("#welcome-tab-1").click()
+            expect(page.locator("#welcome-panel-1")).to_be_visible()
+            page.goto(base + f"/profile/{name}")
+            check_room(page, True)
+            page.locator('.loft-actions a[href="#world-room"]').click()
+            expect(page.locator("body.in-loft")).to_be_visible()
+            page.set_viewport_size({"width": 320, "height": 568})
+            check_room(page, True)
+            page.locator(".loft-choose").click()
+            expect(page.locator(".profile-wardrobe")).to_be_visible()
+            expect(page.locator(".wc-logo")).to_contain_text("@" + name)
+            expect(page.locator(".wc-create")).to_be_visible(timeout=10000)
+            chosen = page.locator(".wc-rack [data-model][aria-pressed=true]").get_attribute("data-model")
+            preview = page.locator(".wc-chooser img")
+            expect(preview).to_be_visible()
+            assert urlsplit(preview.get_attribute("src")).path == f"/static/runway-{chosen}.webp"
+            expect(page.locator(".wc-create")).to_have_attribute("href", f"/me?tab=studio&look={chosen}")
+            expect(page.locator(".wc-display canvas[data-avatar-editor]")).to_have_count(0)
             page.close()
+            visitor = visit(browser)
+            visitor.goto(base + f"/profile/{name}#world-room")
+            check_room(visitor, False)
+            visitor.close()
+        browser.close()
+        assert not classic, classic
 
-        # Even a one-field difference must not show an unrelated portrait.
-        custom, _ = member(port, "")
-        cfg = dict(social_app.STARTER_LOOKS["ocean"], eye_color="#3b2314")
-        assert custom.post_json("/avatar/save", {"avatar": cfg})[0] == 200
-        page = signed_in(offline, custom, "en-US")
-        page.route("**/static/models/body-*.glb*", lambda route: route.abort())
-        page.goto(base + "/welcome")
-        expect(page.locator(".hero-preview button")).to_have_text("Retry 3D")
-        expect(page.locator(".hero-preview img")).to_have_count(0)
-        page.close()
-        offline.close()
-
+        # Model 5 belongs to the second three-model sheet. Fail only the mesh,
+        # preserving the corresponding photo and the user's saved camera.
+        settings = dict(social_app.model_studio.DEFAULT, active=1, model=5, frame=2, angle=-17)
+        assert client.post_json("/model/save", {"settings": settings, "revision": 0})[0] == 200
         browser = pw.chromium.launch(executable_path=which("chromium"),
                                      args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
-        page = signed_in(browser, client)
-        for path in ("/welcome", f"/profile/{name}#world-room"):
-            attempts = []
+        page = visit(browser, client)
+        attempts = []
 
-            def pause(route):
-                attempts.append(route)
-                if len(attempts) == 1:
-                    route.abort()
+        def pause(route):
+            attempts.append(route)
+            if len(attempts) == 1:
+                route.abort()
 
-            page.route("**/avatar3d.js*", pause)
-            page.goto(base + path, wait_until="domcontentloaded")
-            retry = page.locator(".hero-preview button")
-            expect(retry).to_be_visible()
-            with page.expect_request("**/avatar3d.js*"):
-                retry.press("Enter")
-            expect(retry).to_be_disabled()
+        sheet = "**/static/models/runway-1.glb*"
+        page.route(sheet, pause)
+        page.goto(base + f"/profile/{name}#world-room", wait_until="domcontentloaded")
+        room = page.locator("#world-room.pm-active")
+        figure = room.locator(".pm-figure")
+        image = figure.locator("img")
+        retry = room.locator(".pm-state button")
+        expect(retry).to_be_visible(timeout=20000)
+        expect(room.locator(".loft-identity")).to_be_hidden()
+        expect(room.locator(".pm-set")).to_have_attribute("data-frame", "0")
+        expect(image).to_be_visible()
+        image.evaluate("img => img.decode()")
+        picture = image.get_attribute("src")
+        assert urlsplit(picture).path == "/static/runway-5.webp"
+        with page.expect_request(sheet):
             retry.press("Enter")
-            assert len(attempts) == 2
-            attempts[-1].continue_()
-            canvas = page.locator(".avatar-stage canvas[data-avatar-hero]")
-            expect(canvas).to_have_attribute("data-avatar3d-ready", "1", timeout=60000)
-            expect(retry).to_be_hidden()
-            expect(canvas).to_be_focused()
-            expect(page.locator(".avatar-stage .hero-preview")).to_have_count(1)
-            if path != "/welcome":
-                expect(page.locator("#world-room .world-skyline")).to_have_count(1)
-                expect(page.locator("#world-room .wardrobe-camera")).to_have_count(1)
-            page.unroute("**/avatar3d.js*", pause)
+        expect(figure).to_have_attribute("aria-busy", "true")
+        expect(retry).to_have_count(0)
+        expect(image).to_be_visible()
+        expect(image).to_have_attribute("src", picture)
+        assert len(attempts) == 2
+        attempts[1].continue_()
+        expect(room.locator(".pm-figure.live canvas")).to_be_visible(timeout=60000)
+        expect(image).to_be_hidden()
+        expect(room.locator(".pm-set")).to_have_attribute("data-frame", "0")
+        page.locator("[data-loft-back]").click()
+        expect(room.locator(".pm-set")).to_have_attribute("data-frame", "2")
+        expect(room.locator(".pm-touch")).to_have_attribute("aria-valuenow", "-17")
+        assert json.loads(room.get_attribute("data-portrait")) == settings
+        assert len(attempts) == 2
+        browser.close()
         assert not errors, errors
         assert not writes, writes
-        browser.close()
+        assert not classic, classic
 
 
 if __name__ == "__main__":

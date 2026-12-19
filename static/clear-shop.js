@@ -210,8 +210,8 @@
   guide.href="/shop/runway";
   reset.before(guide);
   const scope=make("p","shop-scope",label(
-    "Речі лише для базового аватара.",
-    "Items fit the base avatar only."
+    "Речі за монети — лише для колекції образів. У 3D-моделей окремий гардероб.",
+    "Items bought with coins are for your outfit collection only. 3D models have their own wardrobe."
   ));
   if(!guest && !canBuy) {
     scope.append(" ",label("Покупки доступні з 18 років.","Purchases are for ages 18+."));
@@ -251,7 +251,6 @@
       const name = title.textContent.trim();
       const owned = !guest && (card.dataset.owned === "1" ||
         (card.dataset.owned === undefined && !!card.querySelector(".owned-tag")));
-      const worn = owned && card.dataset.worn==="1";
       const cost = Number(card.dataset.price ?? (price || buy)?.textContent.trim());
       const looks = (card.dataset.looks || card.dataset.look || "").split(",").filter(n=>/^[1-6]$/.test(n));
       const collection = piece.startsWith("sofia_") ? "sofia" : piece.startsWith("orysa_") ? "orysa" : looks.length ? "ss27" : "";
@@ -259,10 +258,7 @@
       const entry={card,owned,collection,terms:terms.join(" ").toLocaleLowerCase(),looks,go};
       catalogue.push(entry);
       const tag=card.querySelector(".owned-tag");
-      if(tag) {
-        if(worn)tag.textContent=label("На базовому аватарі","On base avatar");
-        else if(!uk)tag.lastChild.textContent=owned?" In collection":"Free";
-      }
+      if(tag)tag.lastChild.textContent=owned?label(" У колекції"," In collection"):label("Безкоштовно","Free");
       if (price && canBuy) {
         if(Number.isFinite(coins)&&Number.isFinite(cost)&&coins<cost) {
           const need=make("a","shop-need",label("Бракує ","Need ")+(cost-coins)+" OC");
@@ -276,20 +272,19 @@
         buy.prepend(document.createTextNode(label("Купити ", "Buy ")));
         if(buy.form?.dataset.confirm && Number.isFinite(coins) && Number.isFinite(cost) && coins>=cost) {
           buy.form.dataset.confirm=label(
-            "Додати «"+name+"» до гардероба базового аватара за "+cost+" OC? Залишиться "+(coins-cost)+" OC.",
-            "Add “"+name+"” to your base avatar’s wardrobe for "+cost+" OC? Remaining balance will be "+(coins-cost)+" OC."
+            "Додати «"+name+"» до колекції образів за "+cost+" OC? Одяг 3D-моделей не зміниться. Залишиться "+(coins-cost)+" OC.",
+            "Add “"+name+"” to your outfit collection for "+cost+" OC? This won’t change any 3D model’s clothing. You’ll have "+(coins-cost)+" OC left."
           );
         }
       }
       entry.href=(guest ? "/login#piece=" : "/me?tab=wardrobe&piece=") + encodeURIComponent(piece);
       go.href=entry.href;
       go.className = "shop-open";
-      const setting=card.dataset.slot==="scene"||card.dataset.slot==="hair_style";
-      const tryLabel=guest ? label("Увійти","Sign in") : worn ? label("Переглянути","View") :
-        owned ? (setting ? label("Вибрати","Choose") : label("Вдягнути","Wear")) :
-        setting ? label("Огляд","Preview") : label("Приміряти","Try on");
-      go.setAttribute("aria-label", tryLabel+" · "+name+" · "+label("Базовий аватар","Base avatar"));
-      stage.append(make("span","shop-fit",tryLabel));
+      const garment=["top","bottoms","shoes"].includes(card.dataset.slot);
+      const openLabel=guest ? label("Увійти","Sign in") :
+        owned && garment ? label("Скласти образ","Build a look") : label("Переглянути","Preview");
+      go.setAttribute("aria-label", openLabel+" · "+name+" · "+label("Гардероб","Wardrobe"));
+      stage.append(make("span","shop-fit",openLabel));
       go.replaceChildren(stage, title);
       card.prepend(go);
       const coat=studioCoats.findIndex(c=>c[0]===piece);
@@ -326,7 +321,7 @@
   let collection=!target&&collectionsById.has(initial)?initial:"";
   if(!target && [...choose.options].some(o=>o.value===group)) choose.value=group;
   // A shared entitlement (e.g. cargo) has different colours in different
-  // outfits. Keep the real avatar mesh, fitting link and purchase route together.
+  // outfits. Keep the image, outfit builder link and purchase route together.
   function styleLook(entry) {
     const {looks,card,context,href,go}=entry;
     const look=target && looks.includes(requestedLook)?requestedLook:collection==="ss27"?looks[0]:"";
@@ -375,7 +370,7 @@
     guide.hidden=collection!=="ss27"||count===0;
     result.hidden=!guide.hidden;
     feedback.hidden = !text && !choose.value && !target && !collection;
-    result.textContent = target ? label("Базовий аватар","Base avatar") :
+    result.textContent = target ? label("Деталі речі","Item details") :
       count ? label("Знайдено · ","Results · ") + count
       : label("Таких речей немає","No matching items");
     if (save) updateUrl({shopCategory:choose.value},query.value.trim(),choose.value,collection);

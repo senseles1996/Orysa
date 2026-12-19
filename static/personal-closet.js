@@ -8,7 +8,7 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
   const stage=$('.wc-stage'), display=$('.wc-display'), pin=$('.piece-pin');
   const rack=$('.wc-rack'), commit=$('.wc-save'), shop=$('.wc-shop');
   const t=(uk,en)=>document.documentElement.lang==='uk'?uk:en;
-  const labels=t(['База','Стріт','Денім','Спорт'],['Base','Street','Denim','Sport']);
+  const labels=t(['Футболка','Стріт','Денім','Спорт'],['T-shirt','Street','Denim','Sport']);
   const detail=t(['Чорна футболка','Вітрівка','Кремова футболка','Спортивний топ'],
                  ['Black tee','Windbreaker','Ivory tee','Sport top']);
   let current=shelf.active;
@@ -41,7 +41,7 @@ export function personalCloset({modal,owner,shelf,notice,saved}) {
   pin.hidden=true;
   shop.hidden=false;
   shop.href='/shop';
-  shop.setAttribute('aria-label',t('Магазин звичайного аватара','Classic avatar shop'));
+  shop.setAttribute('aria-label',t('Магазин колекцій','Collection shop'));
   commit.hidden=false;
   commit.disabled=true;
   commit.textContent=t('Зачекайте…','Loading…');

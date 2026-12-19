@@ -78,7 +78,8 @@ def check(port, db):
         with page.expect_navigation():
             page.locator(".loft-remove").click()
         expect(photo).to_have_count(0)
-        expect(page.locator(".hero-preview .hero-still")).to_be_visible()
+        expect(page.locator(".loft-identity .loft-choose")).to_be_visible()
+        expect(page.locator("[data-avatar-hero]")).to_have_count(0)
         # Keep the close-friends photo outside the visitor's total, even over the page limit.
         with social_app.connect(db) as conn:
             conn.executemany("INSERT INTO posts(author_id,body,created_at) "
@@ -90,6 +91,7 @@ def check(port, db):
         visitor.on("pageerror",lambda err:errors.append(str(err)))
         visitor.context.add_cookies([{"name":k, "value":v, "url":base} for k,v in bob.cookies.items()])
         visitor.goto(base + "/profile/alice")
+        expect(visitor.locator(".loft-choose, [data-avatar-hero]")).to_have_count(0)
         expect(visitor.locator(".loft-count strong")).to_have_text("51")
         expect(visitor.locator("#gallery .loft-tile")).to_have_count(50)
         expect(visitor.locator("[data-account]")).to_have_count(0)

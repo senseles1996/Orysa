@@ -3,8 +3,7 @@
 (() => {
   const root = document.querySelector('#world-room[data-collection]');
   if (!root) return;
-  const canvas = root.querySelector('[data-avatar-hero]');
-  const {items, looks, models, handle, colors, prices, lookNames, canPurchase, balance} = JSON.parse(root.dataset.collection);
+  const {items, looks, models, handle, colors, prices, lookNames, canPurchase, balance, outfit:initial} = JSON.parse(root.dataset.collection);
   const uk = document.documentElement.lang === 'uk';
   const t = (ua,en) => uk ? ua : en;
   const title = t('Гардероб','Wardrobe');
@@ -45,6 +44,7 @@
     </div>
     <div class="wc-bottom">
       <div class="wc-buttons">
+        <a class="wc-mine wc-glass" href="/model#mine" hidden>${t('Мої 3D','My 3D')}${icon('next')}</a>
         <button class="wc-person wc-glass" hidden aria-pressed="false"></button>
         <button class="wc-buy wc-glass" hidden></button>
       </div>
@@ -53,6 +53,7 @@
         <div class="wc-actions">
           <h2 id="closet-heading"><button class="wc-sections" aria-expanded="false" aria-controls="wc-tabs">${title}${icon('next')}</button></h2>
           <a class="wc-shop">${t('У магазин','Shop')}${icon('next')}</a>
+          <a class="wc-create" hidden>${t('У студію','Studio')}${icon('next')}</a>
           <button class="wc-save"></button>
         </div>
         <div id="wc-tabs" hidden></div>
@@ -73,16 +74,18 @@
   const person = $('.wc-person');
   const buy=$('.wc-buy'), account=$('.wc-logo span'), sections=$('.wc-sections');
   const owner=root.dataset.scan;
+  const create=$('.wc-create'),mine=$('.wc-mine');
+  const cast=studioRoster.map(id=>[String(id),studioNames[id]]);
+  const starter=JSON.parse(root.dataset.studio);
   const fields={top:'top_color',bottoms:'bottom_color',shoes:'shoe_color'};
   const coatIndex=key=>coats.findIndex(([v])=>key===v);
   const avatarGroup=key=>coatIndex(key)>=0?'coats':'top';
-  let saved=JSON.parse(canvas.dataset.avatar3d || canvas.getAttribute('data-avatar-3d'));
+  let saved=initial;
   let wallet=balance, draft, outfit, slot, choices, pending, selected, variant, variantLook, studioTone;
   let busy=false, loading=false, failed=false, editorial=false, back='', timer;
-  let token=0, visit=0, viewer, rendering=Promise.resolve(), personal, shelf, studio;
+  let token=0, visit=0, viewer, personal, shelf, studio;
   const tabsByKey=new Map();
   const locked=()=>items.filter(([field,key,,owned])=>!owned&&draft[field]===key);
-  const activeCover=()=>shelf?.active||root.dataset.portrait;
   const guarded=()=>busy||personal?.busy;
   function notice(text) {
     clearTimeout(timer);
@@ -106,7 +109,9 @@
     pin.style.removeProperty('top');pin.style.removeProperty('left');
     stage.classList.remove('zoom-piece');
     pin.setAttribute('aria-pressed','false');
-    pin.hidden=person.hidden=buy.hidden=true;
+    pin.hidden=person.hidden=buy.hidden=create.hidden=mine.hidden=true;
+    create.removeAttribute('href');
+    shop.removeAttribute('aria-label');
     save.hidden=false;
     shop.hidden=false;
     shop.firstChild.nodeValue=t('У магазин','Shop');
@@ -118,10 +123,7 @@
     stage.classList.toggle('zoom-piece',active);
     pin.setAttribute('aria-pressed',String(active));
     if(studio)studio.zoom(active);
-    else if(!editorial&&viewer?.setZoom) {
-      const zone=stage.dataset.zone;
-      viewer.setZoom(!active?1:zone==='shoes'?'shoes':zone==='face'?3:zone==='bottoms'?1:2);
-    }
+
   }
   function expand(active) {
     tabs.hidden=!active;
@@ -137,7 +139,7 @@
   }
   function sync() {
     if(personal)return;
-    const preview=slot==='models'||editorial;
+    const preview=slot==='models'||slot==='choose'||editorial;
     const unavailable=studio&&!studio.ready&&!studio.failed;
     const blocked=failed||studio?.failed;
     const unchanged=studio?studioTone===studio.tone:Object.keys(saved).every(k=>draft[k]===saved[k]);
@@ -146,9 +148,9 @@
     save.hidden=preview;
     save.disabled=!!(waiting||blocked||need.length||unchanged||studio&&!studio.canSave);
     save.textContent=busy?t('Зачекайте','Wait'):blocked?t('Недоступно','Unavailable'):
-      waiting?'…':need.length?t('Закрито','Locked'):unchanged?t('Збережено','Saved'):t('Вдягнути','Wear');
-    if(!waiting&&!blocked&&!need.length&&!unchanged&&(studio||['scene','hair_style'].includes(slot)))
-      save.textContent=t('Зберегти','Save');
+      waiting?'…':need.length?t('Закрито','Locked'):unchanged?t('Збережено','Saved'):t('Зберегти','Save');
+    create.hidden=slot!=='choose'||waiting||failed;
+    mine.hidden=!owner||slot!=='choose';
     buy.hidden=!!(waiting||failed||!need.length||!total||!canPurchase);
     buy.textContent=total>wallet?t('Бракує ','Need ')+(total-wallet)+' OC':
       t('Купити','Buy')+(need.length>1?' × '+need.length:'')+' · '+total+' OC';
@@ -160,28 +162,63 @@
     modal.setAttribute('aria-busy',String(!!waiting));
   }
 
-  // Serialize setConfig calls. A previous geometry load finishing late must
-  // not put its outfit on the avatar after the next selection has settled.
-  async function renderOwner(id,config) {
+  // Inventory pieces do not share a rig with studio scans or imported GLBs.
+  // Keep the set editable as individual cutouts. Never instantiate a second
+  // character or write a garment selection to a portrait or private record.
+  function layout(key) {
+    const board=document.createElement('div');
+    board.className='wc-layout';
+    board.dataset.config=JSON.stringify(draft);
+    const field=slot==='looks'||slot==='coats'?'top':slot;
+    const main=field in fields?field:'top';
+    const order=[main,...Object.keys(fields).filter(k=>k!==main)];
+    for(const [index,k] of order.entries()) {
+      const value=draft[k],row=items.find(([f,v])=>f===k&&v===value);
+      const card=document.createElement('button');
+      card.type='button';
+      card.dataset.item=value;
+      card.dataset.field=k;
+      const label=row?nameOf(row):value;
+      card.setAttribute('aria-label',label);
+      // Shared SKUs can have several dyes. Match both the item and colour,
+      // including after switching tabs or opening a previously saved set.
+      const matches=look=>look?.[k]===value && look[fields[k]]===draft[fields[k]];
+      let number=slot==='looks'?Number(key):variant;
+      if(!matches(looks[number-1]))number=looks.findIndex(matches)+1;
+      addGarmentPicture(card,value,number||null,k);
+      const caption=document.createElement('span');
+      caption.textContent=label;
+      card.append(caption);
+      card.onclick=()=>{
+        if(guarded()||loading)return;
+        if(!index&&field===main)zoom(!zoomed());
+        else show(k==='top'?avatarGroup(value):k,value,number||null);
+      };
+      board.append(card);
+    }
+    if(!(field in fields)) {
+      const detail=document.createElement('span');
+      detail.className='wc-detail wc-glass';
+      detail.dataset.item=key;
+      detail.textContent=slots[field]+' · '+choices[pending][1];
+      board.append(detail);
+    }
+    display.replaceChildren(board);
+  }
+
+  async function chooseModel(id,key,label) {
+    identify(t('Вибір 3D-моделі','Choose a 3D model'));
+    const image=new Image();
+    image.alt=label;
+    image.draggable=false;
+    image.src=versioned('/static/runway-'+key+'.webp');
+    display.classList.add('wc-chooser');
+    await image.decode();
     if(id!==token)return;
-    if(!viewer) {
-      await loadAvatarChunks();
-      if(id!==token)return;
-      const target=document.createElement('canvas');
-      target.dataset.avatarEditor='';
-      target.setAttribute('aria-label',t('Завантажуємо аватар','Loading avatar'));
-      target.setAttribute('role','img');
-      display.replaceChildren(target);
-      const instance=await window.OrysaAvatar3D.mountAvatar3D(target,{...config});
-      if(id!==token){instance.stop();target.remove();return;}
-      viewer=instance;
-    } else await viewer.setConfig({...config});
-    if(id!==token)return;
-    window.OrysaApplyFaceShape(viewer,config);
-    viewer.setViewAngle?.(slot==='accessory'&&config.accessory==='backpack'?180:0);
-    const target=display.querySelector('canvas');
-    target.dataset.avatarConfig=JSON.stringify(config);
-    target.setAttribute('aria-label','@'+handle+' · '+choices[pending][1]);
+    display.replaceChildren(image);
+    create.href='/me?tab=studio&look='+key;
+    create.setAttribute('aria-label',t('У 3D-студію · ','Open 3D studio · ')+label);
+    shop.href='/shop';
   }
 
   async function displayOnly(id,key,label) {
@@ -204,10 +241,8 @@
   function mark(key,label) {
     pin.firstElementChild.textContent=label;
     pin.setAttribute('aria-label',t('Деталі · ','Details · ')+label);
-    const zone=slot==='hair_style'||['cap','headphones','glasses','sunglasses'].includes(key)?'face':
-      slot==='accessory'&&key==='watch'?'bottoms':slot;
-    stage.dataset.zone=zone;
-    pin.hidden=!!(studio&&!studio.ready)||slot==='models'||key==='none'||key==='bald'||slot==='scene'||(editorial&&slot==='looks');
+    stage.dataset.zone=slot==='choose'?'face':slot;
+    pin.hidden=!!(studio&&!studio.ready)||slot==='models'||['hair_style','accessory','scene'].includes(slot)||(editorial&&slot==='looks');
     if(pin.hidden&&zoomed())zoom(false);
     if(stage.dataset.mode==='coats'||pin.hidden)return;
     if(zoomed())zoom(true);
@@ -222,9 +257,10 @@
     notice('');
     loading=true;failed=false;pin.hidden=true;
     sync();
-    const classic=t('Базовий аватар','Base avatar');
     try {
-      if(studio) {
+      if(slot==='choose') {
+        await chooseModel(id,key,label);
+      } else if(studio) {
         studioTone=index;
         studio.preview(index);
         identify(t('Мій 3D-образ','My 3D look'));
@@ -246,8 +282,7 @@
           draft[field]=key;
         }
         shop.href=look?'/shop/runway?look='+key:'/shop?piece='+encodeURIComponent(key)+(variant?'&look='+variant:'');
-        stage.dataset.mode=editorial&&coat?'coats':slot;
-        if(!editorial&&coat)stage.dataset.mode='owner-coat';
+        stage.dataset.mode=editorial?(coat?'coats':'looks'):'collection';
         if(editorial) {
           identify(coat?t('Фото на Софії','Sofia · campaign'):t('Модель подіуму','Runway model'));
           const image=new Image();
@@ -258,10 +293,8 @@
           if(coat)revealCoat(photos,image,index<selected,reduced.matches||index===selected);
           else {display.classList.add('wc-runway');display.replaceChildren(image);}
         } else {
-          identify(look||variant?classic+' · SS27':classic);
-          const config={...draft};
-          rendering=rendering.catch(()=>{}).then(()=>renderOwner(id,config));
-          await rendering;
+          identify(look||variant?'SS27 · '+lookNames[Number(look?key:variant)-1]:t('Мій комплект','My outfit'));
+          layout(key);
         }
       }
       if(id!==token)return;
@@ -271,10 +304,9 @@
     } catch {
       if(id!==token)return;
       failed=true;
-      if(!editorial&&!studio&&slot!=='models') {
-        viewer?.stop();viewer=null;
+      if(!studio&&slot!=='models') {
         display.replaceChildren();
-        addGarmentPicture(display,key);
+        if(!editorial&&slot!=='choose')addGarmentPicture(display,key);
       }
       notice(t('Не вдалося показати образ. Торкніться речі ще раз.','Preview unavailable. Tap the item to retry.'));
     }
@@ -282,7 +314,7 @@
     loading=false;selected=index;
     person.hidden=!['coats','looks'].includes(slot);
     person.setAttribute('aria-pressed',String(editorial));
-    person.textContent=editorial?t('На моєму аватарі','On my avatar'):
+    person.textContent=editorial?t('До комплекту','Back to outfit'):
       slot==='coats'?t('Фото на Софії','Photo on Sofia'):t('Фото образу','Runway photo');
     shop.setAttribute('aria-label',label+t(' · Магазин',' · Shop'));
     sync();
@@ -338,7 +370,10 @@
     }
     draft=next==='looks'||next==='coats'?{...saved}:outfit;
 
-    if(slot==='portrait') {
+    if(slot==='choose') {
+      choices=cast;
+      key=seen.choose??String(starter.model);
+    } else if(slot==='portrait') {
       studio=root.studioWardrobe;
       studio.mount(display);
       choices=studio.tones.map((name,i)=>[String(i),name]);
@@ -352,16 +387,17 @@
     key??=slot==='looks'||slot==='models'?seen[slot]:slot==='coats'?(seen.coats??draft.top):draft[slot];
     choices.forEach(([value,label,owned],i)=>{
       const b=document.createElement('button');
-      b.dataset.piece=value;
+      if(slot==='choose')b.dataset.model=value;
+      else b.dataset.piece=value;
       b.setAttribute('aria-label',label);
       b.title=label;
       if(studio) {
         const swatch=document.createElement('i');
         swatch.style.backgroundColor=studio.palette[i];
         b.append(swatch);
-      } else if(slot==='looks'||slot==='models') {
+      } else if(['choose','looks','models'].includes(slot)) {
         const img=new Image();
-        img.src=versioned(slot==='looks'?'/static/runway-'+value+'.webp':'/static/item-'+value+'.png');
+        img.src=versioned(slot==='models'?'/static/item-'+value+'.png':'/static/runway-'+value+'.webp');
         img.alt='';
         b.append(img);
       } else {
@@ -391,17 +427,22 @@
     tabs.append(button);
   }
   addTab('personal',t('Мої 3D','My 3D'));
+  addTab('choose',t('3D-моделі','3D models'));
   addTab('portrait',t('Мій образ','My look'));
   for(const [k,v] of Object.entries({...slots,looks:t('Подіум','Runway'),models:t('3D-вітрина','3D display')}))addTab(k,v);
   function refreshTabs() {
     tabsByKey.get('personal').hidden=!shelf?.active;
-    tabsByKey.get('portrait').hidden=!root.studioWardrobe;
+    tabsByKey.get('portrait').hidden=!root.studioWardrobe||!!shelf?.active;
+    tabsByKey.get('choose').hidden=!!(shelf?.active||root.studioWardrobe);
     if(studio){
       sync();
       pin.hidden=!studio.ready;
     }
   }
-  root.addEventListener('studio-wardrobe-ready',refreshTabs);
+  root.addEventListener('studio-wardrobe-ready',()=>{
+    refreshTabs();
+    if(modal.open&&!sections.disabled&&slot==='choose'&&root.studioWardrobe&&!shelf?.active)show('portrait');
+  });
 
   // Only buy the selected piece, or the missing pieces of this specific set.
   // A user can inspect locked pieces without a charge or a profile write.
@@ -417,7 +458,7 @@
     const list=need.map(nameOf).join(', ');
     busy=true;sync();
     try {
-      const prompt=t('Додати до гардероба базового аватара','Add to the base avatar wardrobe')+' · '+list+
+      const prompt=t('Одяг 3D-моделі не зміниться. Додати до колекції','Your 3D outfit stays the same. Add to collection')+' · '+list+
         (need.length===3?t(' зі знижкою 10%',' at 10% off'):'')+'? '+wallet+' − '+total+' = '+(wallet-total)+' OC';
       if(!await confirmSheet(prompt,t('Купити за ','Buy for ')+total+' OC')||!modal.open)return;
       const keys=need.map(row=>row[1]);
@@ -452,12 +493,8 @@
         const data=await postJson('/avatar/save',{avatar:draft,previous:saved});
         if(!data.ok||!data.avatar)throw Error();
         saved=data.avatar;draft=outfit={...saved};
-        canvas.setAttribute('data-avatar-3d',JSON.stringify(saved));
-        canvas.closest('.world-room').dataset.scene=saved.scene;
-        canvas.orysaViewer?.setConfig({...saved});
-        canvas.dispatchEvent(new CustomEvent('orysa-saved',{detail:saved}));
-        notice(activeCover()?t('Вдягнуто на базовий аватар. 3D-образ залишився окремо.','Base avatar dressed. Your 3D look is unchanged.'):
-          t('Образ збережено','Look saved'));
+        root.querySelector('.world-room').dataset.scene=saved.scene;
+        notice(t('Комплект збережено','Outfit saved'));
       }
     } catch(e) {
       notice(e.status===409?t('Образ змінився в іншій вкладці. Оновіть сторінку.','Your look changed in another tab. Reload the page.'):
@@ -515,6 +552,7 @@
     stop();notice('');
     // Other controls must not open an old slot while the owner is resolved.
     sections.disabled=$('.wc-inventory').disabled=true;
+    save.hidden=shop.hidden=true;
     save.disabled=true;choices=null;
     tabs.hidden=true;rack.replaceChildren();
     identify(t('Гардероб','Wardrobe'));
@@ -528,7 +566,7 @@
             new Promise(resolve=>{deadline=setTimeout(resolve,5000);})
           ]);
         } finally {clearTimeout(deadline);}
-      } catch { /* Standard inventory remains usable without IndexedDB. */ }
+      } catch { /* Studio and collection remain usable without IndexedDB. */ }
     }
     // A direct wardrobe link may arrive before the profile has mounted.
     if(!match[1]&&!match[3]&&!collection?.active&&root.dataset.portrait&&!root.studioWardrobe) {
@@ -554,9 +592,9 @@
     else if(key==='dress')show('models',key);
     else if(shelf?.active)show('personal');
     else if(root.studioWardrobe)show('portrait');
-    else show(avatarGroup(saved.top),saved.top);
+    else show('choose');
     if(key&&!item&&key!=='dress')notice(t('Річ недоступна','Item unavailable'));
-    expand(!['personal','portrait','coats'].includes(slot));
+    expand(!['personal','portrait','coats','choose'].includes(slot));
   }
   function close(hash) {
     if(guarded())return;

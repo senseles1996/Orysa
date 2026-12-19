@@ -5,11 +5,12 @@ const t = (ua,en) => uk ? ua : en;
 if (uk) document.querySelectorAll('[data-uk]').forEach(el => el.textContent = el.dataset.uk);
 const previewOnly = !!uid && !canPurchase;
 const cast = ['Mila','Noah','Leo','Kai','Zoe','Eli'];
-// An entitlement can style several looks. Carry the variant when fitting
-// a single item without changing any other part of the owner's wardrobe.
-function fittingUrl(index, key) {
+// A colour variant goes to the outfit builder. The runway model opens
+// separately as a 3D draft and never depends on an OC purchase.
+function outfitUrl(index, key) {
   return '/me?tab=wardrobe&'+(key?'piece='+encodeURIComponent(key)+'&':'')+'runway='+(index+1);
 }
+const draftUrl = i=>(uid?'/me?tab=studio&look=':'/model?look=')+(i+1);
 const previewUrl = (i,key)=>'/shop/runway?studio=1&model='+(i+1)+(key?'&piece='+encodeURIComponent(key):'');
 const runwayUrl = (i,key)=>'/shop/runway?look='+(i+1)+(key?'&piece='+encodeURIComponent(key):'');
 const shopUrl = key=>key?'/shop?piece='+encodeURIComponent(key)+'&look='+(current+1):'/shop?collection=ss27';
@@ -17,6 +18,7 @@ const previewEntry = $('nav a[href*="studio"]');
 const runwayEntry = $('nav a[href="/shop/runway"]');
 const catalogue = $('nav a[href="/shop"]');
 const pieceLink = $('.pin-link');
+const outfit = $('#outfit');
 const wear = $('#wear');
 const baseNames = {
   sweater:t('Светр','Sweater'),hoodie:t('Худі','Hoodie'),blazer:t('Піджак','Blazer'),jacket:t('Куртка','Jacket'),
@@ -127,9 +129,6 @@ function about(p) {
     node('span','cost',inventory.has(p.id)?t('У колекції','Owned'):coin(p.price)));
   return copy;
 }
-function tryOnLook() {
-  location.assign(fittingUrl(current));
-}
 function add(p) {
   stop();
   if (!cart.has(p.id) && !inventory.has(p.id)) cart.set(p.id,p);
@@ -139,7 +138,6 @@ function add(p) {
 }
 function products() {
   const list = $('.products');
-  wear.textContent=t('Приміряти','Try on');
   list.replaceChildren();
   list.scrollTop = 0;
   trio().forEach(p => {
@@ -153,7 +151,7 @@ function products() {
     const plus = node('button','plus');
     const picker = node('div','choices');
     picker.hidden = true;
-    picker.append(node('small',null,t('Розмір для примірки','Preview size')));
+    picker.append(node('small',null,t('Розмір лише для подіуму','Runway preview size only')));
     for (const option of choices[p.slot]) {
       const button = node('button','size',option);
       button.setAttribute('aria-pressed',size(p)===option);
@@ -169,7 +167,7 @@ function products() {
     addButton.onclick = () => add(p);
     picker.append(addButton);
     plus.onclick = () => {
-      if (previewOnly || inventory.has(p.id)) location.assign(fittingUrl(p.look,p.id));
+      if (previewOnly || inventory.has(p.id)) location.assign(outfitUrl(p.look,p.id));
       else if (cart.has(p.id)) openBag();
       else {
         stop();
@@ -191,12 +189,12 @@ function update() {
   goods.forEach((p,k) => {
     const section = $('.products').children[k], toggle = section.querySelector('.plus');
     section.querySelector('.row').setAttribute('aria-pressed',selected===k);
-    const tryOn = previewOnly || inventory.has(p.id);
-    const taken = tryOn || cart.has(p.id);
+    const canOpen = previewOnly || inventory.has(p.id);
+    const taken = canOpen || cart.has(p.id);
     const show = !taken && expanded===k;
     section.querySelector('.choices').hidden = !show;
     toggle.classList.toggle('done',taken);
-    toggle.textContent = tryOn?t('Приміряти','Try on'):cart.has(p.id)?t('У кошику','In bag'):'';
+    toggle.textContent = canOpen?t('Відкрити','Open'):cart.has(p.id)?t('У кошику','In bag'):'';
     const verb = toggle.textContent||t('Розмір','Size');
     label(toggle,verb+' · '+baseNames[p.id]);
     if (!taken) toggle.setAttribute('aria-expanded', show);
@@ -218,7 +216,6 @@ function update() {
   const mixed=[...cart.keys()].some(id=>!goods.some(p=>p.id===id));
   const price = $('.price');
   price.replaceChildren();
-  wear.hidden=preview;
   if (!preview && discount) price.append(node('s',null,coin(due+discount)));
   if (!preview) price.append(node('strong',null,coin(due)));
   $('.summary small').textContent =
@@ -226,15 +223,15 @@ function update() {
     previewOnly ? t('Покупки для особистих акаунтів 18+','Purchases for personal accounts aged 18+') :
     mixed ? t('Увесь кошик із цим образом','Bag total including this look') :
     full ? t('Усі 3 речі зі знижкою 10%','Bundle all 3 and save 10%') : t('Лише відсутні речі','Only missing pieces');
-  action($('#bundle'),preview?t('Приміряти образ','Try on look'):
+  action($('#bundle'),preview?t('Відкрити образ у гардеробі','Open look in wardrobe'):
     available.every(p=>cart.has(p.id))?t('Відкрити кошик','View bag'):
-    full?t('Додати весь образ','Add full look to bag'):t('Доповнити образ','Complete the look'));
+    full?t('Весь комплект у кошик','Add set to bag'):t('Додати відсутні речі','Add missing pieces'));
   bagButton.hidden=previewOnly;
   $('#bag span').textContent = cart.size;
   label(bagButton,t('Кошик','Bag')+' · '+cart.size);
 }
 $('#bundle').onclick = () => {
-  if (previewOnly || trio().every(p=>inventory.has(p.id))) return tryOnLook();
+  if (previewOnly || trio().every(p=>inventory.has(p.id))) return location.assign(outfitUrl(current));
   for (const p of trio()) if (!inventory.has(p.id) && !cart.has(p.id)) cart.set(p.id,p);
   remember();
   update();
@@ -262,6 +259,7 @@ function bill(order=cart) {
 }
 function openBag() {
   stop();
+  $('#bagTitle').textContent=t('Кошик','Shopping bag');
   if (!dialog.open) dialog.showModal();
   dialog.classList.remove('receipt');
   const lines = $('.lines'), summary = $('.bill'), status = $('dialog p');
@@ -280,11 +278,11 @@ function openBag() {
       update();
       openBag();
     };
-    const tryItem=node('a','bag-item');
-    tryItem.href=fittingUrl(p.look,p.id);
-    label(tryItem,t('Приміряти · ','Try on · ')+baseNames[p.id]);
-    tryItem.append(thumb(p),copy);
-    line.append(tryItem,remove);
+    const itemLink=node('a','bag-item');
+    itemLink.href=outfitUrl(p.look,p.id);
+    label(itemLink,t('Відкрити в гардеробі · ','Open in wardrobe · ')+baseNames[p.id]);
+    itemLink.append(thumb(p),copy);
+    line.append(itemLink,remove);
     lines.append(line);
   }
   const {discount,due} = bill();
@@ -314,29 +312,30 @@ function openBag() {
     action(checkout,t('До місій','Earn coins'));
     checkout.onclick = () => location.assign('/missions');
   } else {
-    status.textContent = t('Купуєте базові речі за монети Orysa. Спільна річ для кількох образів оплачується раз. Розмір діє лише на подіумі. Крій на аватарі може відрізнятися.',
-      'Orysa coins unlock each base piece once across looks. Sizes are for runway preview. The cut may differ on your avatar.');
+    status.textContent = t('Ви купуєте речі для колекції. Їх не можна одягнути на 3D-модель. За спільну річ у кількох образах платите один раз.',
+      'These pieces are for your collection only. They can’t be worn by 3D models. You pay once for a piece shared across looks.');
     action(checkout,t('Купити за ','Buy for ')+coin(due));
     checkout.onclick = purchase;
   }
 }
 function receipt(order) {
   dialog.classList.add('receipt');
+  $('#bagTitle').textContent=t('Покупку завершено','Purchase complete');
   const lines=$('.lines');
   lines.replaceChildren();
   for(const p of order) {
     const link=node('a','line');
-    link.href=fittingUrl(p.look,p.id);
-    link.append(thumb(p),about(p),node('span','wear-line',t('Приміряти','Try on')));
+    link.href=outfitUrl(p.look,p.id);
+    link.append(thumb(p),about(p),node('span','wear-line',t('Відкрити','Open')));
     lines.append(link);
   }
   const looksBought=new Set(order.map(p=>p.look));
   const first=order[0];
   const complete=looksBought.size===1 && looks[first.look].items.every(id=>inventory.has(id));
-  $('dialog p').textContent=t('Покупку завершено. Оберіть річ для примірки.','Purchase complete. Pick any piece to try it on.');
+  $('dialog p').textContent=t('Виберіть річ, щоб відкрити її в гардеробі.','Select a piece to open it in your wardrobe.');
   const one=order.length===1;
-  const destination=one?fittingUrl(first.look,first.id):complete?fittingUrl(first.look):'/shop?collection=owned';
-  action(checkout,one?t('Приміряти річ','Try on piece'):complete?t('Приміряти образ','Try on look'):t('Моя колекція','My collection'));
+  const destination=one?outfitUrl(first.look,first.id):complete?outfitUrl(first.look):'/shop?collection=owned';
+  action(checkout,one?t('Відкрити річ','Open item'):complete?t('Відкрити образ','Open look'):t('Моя колекція','My collection'));
   checkout.onclick=()=>location.assign(destination);
 }
 async function purchase() {
@@ -391,12 +390,14 @@ function camera() {
   if(inStudio)return;
   const chosen=selected<0 ? null : item(current,selected);
   previewEntry.href=previewUrl(current,chosen?.id);
-  wear.href=fittingUrl(current,chosen?.id);
-  label(wear,t('Приміряти · ','Try on · ')+(chosen?.title||looks[current].name));
+  wear.href=draftUrl(current);
+  label(wear,t('У 3D-студію · ','Open in 3D studio · ')+cast[current]+' · '+looks[current].name);
+  outfit.href=outfitUrl(current,chosen?.id);
+  label(outfit,t('Гардероб · ','Wardrobe · ')+(chosen?baseNames[chosen.id]:looks[current].name));
   if(chosen) {
-    pieceLink.href=fittingUrl(current,chosen.id);
+    pieceLink.href=outfit.href;
     pieceLink.textContent=chosen.title;
-    label(pieceLink,t('Приміряти · ','Try on · ')+chosen.title);
+    label(pieceLink,t('Відкрити в гардеробі · ','Open in wardrobe · ')+chosen.title);
     pieceLink.style.top=(selected===2?'69%':'50%');
   }
   pieceLink.hidden=!chosen;
@@ -737,11 +738,11 @@ async function openStudio() {
     const request = ++revision;
     current=index=next;
     const activePiece = index===requested && looks[index].items.includes(piece) ? piece : null;
-    $('.studio-me').href=fittingUrl(index,activePiece);
+    $('.studio-me').href=outfitUrl(index,activePiece);
     // A full cast member opens an editable draft of the exact model. Only
     // an explicit studio save may replace an existing profile portrait.
     const draft=$('.studio-draft');
-    draft.href=(uid?'/me?tab=studio&look=':'/model?look=')+(index+1);
+    draft.href=draftUrl(index);
     label(draft,t('Відкрити в 3D-студії · ','Edit in 3D studio · ')+cast[index]);
     entry.href=previewUrl(index,activePiece);
     catalogue.href=shopUrl(activePiece);

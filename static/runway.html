@@ -60,10 +60,11 @@
     </section>
     <aside>
       <div class="list-head">
-        <h2 data-uk="Для аватара">For your avatar</h2>
-        <a id="wear"></a>
-        <button class="credits-open" aria-haspopup="dialog" type="button" data-uk="Про 3D">3D Info</button>
+        <h2><a id="outfit" data-uk="Гардероб ›">Wardrobe ›</a></h2>
+        <a id="wear" data-uk="У 3D-студію">3D studio</a>
+        <button class="credits-open" aria-haspopup="dialog" type="button" data-uk="Деталі">Details</button>
       </div>
+      <small class="collection-note" data-uk="Речі за OC лише для колекції. У 3D-моделей свій одяг.">OC items are for your collection only. 3D models have their own outfits.</small>
       <div class="products"></div>
       <footer>
         <div class="summary"><div><div data-uk="Повний образ">Complete the look</div><small></small></div>
@@ -84,14 +85,15 @@
   <div popover id="credits" role="dialog" aria-labelledby="credits-title">
     <div class="dialog-head"><h2 id="credits-title" data-uk="Моделі Orysa">Orysa models</h2>
       <button class="close" type="button" title="Close"></button></div>
-    <p data-uk="Перетягніть модель, щоб повернути її. Торкніться крапки, щоб наблизити річ, а потім назви, щоб приміряти її.">Drag to rotate the model. Tap a dot to zoom in, then its label to try on the item.</p>
-    <p data-uk="У різних образах може бути та сама річ. Вона відкривається за одну покупку. На вашому аватарі крій може відрізнятися.">One purchase unlocks a piece across looks. The cut can differ on your avatar.</p>
+    <p data-uk="Торкніться крапки, щоб наблизити річ, а потім назви, щоб відкрити її в гардеробі. Там можна поєднувати речі й зберігати образи.">Tap a dot to zoom in, then the label to open the item in your wardrobe. Combine pieces there and save your looks.</p>
+    <p data-uk="За OC ви отримуєте річ із картки в усіх її варіантах. Покупки не змінюють одяг 3D-моделей.">OC unlocks the item shown on the card across all its variants. Purchases don’t change the clothes on 3D models.</p>
+    <p data-uk="Щоб відкрити модель у вбранні з подіуму, виберіть «У 3D-студію». Купувати речі для цього не потрібно.">Choose 3D studio to open the model in its runway outfit. No purchase is needed.</p>
     <a class="primary" href="/shop/runway?studio=1&amp;model=1" data-uk="Огляд 360°">360° preview</a>
   </div>
   <section id="studio" hidden aria-labelledby="studio-name">
     <div class="studio-copy">
       <h1 id="studio-name" data-uk="Огляд 360°">360° preview</h1>
-      <a class="studio-me" href="/me?tab=wardrobe" data-uk="Приміряти">Try on</a>
+      <a class="studio-me" href="/me?tab=wardrobe" data-uk="Гардероб">Wardrobe</a>
       <p data-uk="Обертайте модель пальцем або мишею. Для наближення оберіть ракурс.">Drag to turn the model. Pick a view to zoom in.</p>
       <div class="studio-switch">
         <div class="studio-picker"><select aria-label="Model"></select></div>

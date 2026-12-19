@@ -1,4 +1,4 @@
-"""Profile wardrobe navigation, draft isolation, accessibility and concurrent saves."""
+"""Profile model selection, garment layouts, paid sets and concurrent saves."""
 import json
 import os
 from pathlib import Path
@@ -13,9 +13,10 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from test_app import Client, social_app
+from test_personal_format import AVATAR_JS
 
 
-def check(port):
+def check(port, db_path):
     url = f"http://127.0.0.1:{port}"
     path = "/profile/loft_owner"
     owner = Client(port)
@@ -23,6 +24,12 @@ def check(port):
         "username": "loft_owner", "display_name": "Орися", "starter_look": "onyx",
         "password": "temporary123", "date_of_birth": "1990-01-01",
         "rules_accepted": "1"})[0] == 303
+
+    # Test currency in the disposable local database only.
+    with social_app.connect(db_path) as conn:
+        uid = conn.execute("SELECT id FROM users WHERE username='loft_owner'").fetchone()[0]
+        conn.execute("INSERT OR REPLACE INTO wallets(user_id,balance) VALUES (?,1000)", (uid,))
+        conn.commit()
 
     def current():
         status, _, body = owner.request("GET", "/api/avatar/loft_owner")
@@ -32,7 +39,7 @@ def check(port):
     # Check that committing a shirt preserves previously customized features.
     initial = dict(current(), face_width=1.03, build=0.97)
     assert owner.post_json("/avatar/save", {"avatar": initial})[0] == 200
-    errors, writes = [], []
+    errors, writes, orders = [], [], []
 
     def owner_page(browser, locale):
         page = browser.new_page(locale=locale, viewport={"width": 390, "height": 844},
@@ -42,6 +49,8 @@ def check(port):
         page.on("pageerror", lambda err: errors.append(str(err)))
         page.on("request", lambda req: writes.append(req.post_data_json)
                 if req.method == "POST" and req.url.endswith("/avatar/save") else None)
+        page.on("request", lambda req: orders.append(req.post_data_json)
+                if req.method == "POST" and req.url.endswith(("/shop/checkout", "/shop/buy")) else None)
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         page.set_default_timeout(8500)
         page.goto(url + path, wait_until="domcontentloaded")
@@ -56,6 +65,7 @@ def check(port):
         guest = browser.new_page(service_workers="block")
         guest.goto(url + path + "#wardrobe", wait_until="domcontentloaded")
         expect(guest.locator("[data-collection], .loft-closet, .profile-wardrobe")).to_have_count(0)
+        expect(guest.locator("#world-room [data-avatar-hero]")).to_have_count(0)
         guest.close()
         page = owner_page(browser, "uk-UA")
         page.wait_for_timeout(300)
@@ -68,41 +78,79 @@ def check(port):
         save = dialog.locator(".wc-save")
         compare = dialog.locator(".wc-person")
         photo = dialog.locator(".wc-photos img")
-        avatar = dialog.locator(".wc-display canvas[data-avatar-config]")
+        buy = dialog.locator(".wc-buy")
+        pin = dialog.locator(".piece-pin")
+        layout = dialog.locator(".wc-layout")
+        models = dialog.locator('.wc-rack[data-mode="choose"] button[data-model]')
 
-        def expect_owner(config):
-            expect(dialog).to_have_attribute("aria-busy", "false", timeout=15000)
+        def expect_profile():
             expect(dialog.locator(".wc-logo")).to_contain_text("@loft_owner")
+            expect(page.locator("#world-room [data-avatar-hero]")).to_have_count(0)
+            expect(dialog.locator("[data-avatar-editor]")).to_have_count(0)
             expect(photo).to_have_count(0)
-            expect(avatar).to_be_visible()
-            assert json.loads(avatar.get_attribute("data-avatar-config")) == config
+
+        def expect_chooser():
+            expect(models).to_have_count(12, timeout=15000)
+            assert sorted(models.evaluate_all("bs => bs.map(b => Number(b.dataset.model))")) == list(range(1,13))
+            expect(dialog.locator(".wc-display img")).to_be_visible()
+            expect(dialog.locator(".wc-create")).to_be_visible()
+            expect(compare).to_be_hidden()
+            expect(layout).to_have_count(0)
+            expect_profile()
+
+        def expect_layout(*items, config=None):
+            expect(layout).to_be_visible()
+            for key in items:
+                expect(layout.locator(f'[data-item="{key}"]')).to_be_visible()
+            if config is not None:
+                assert json.loads(layout.get_attribute("data-config")) == config
+            expect_profile()
+
+        def slot(name):
+            if not dialog.locator("#wc-tabs").is_visible():
+                dialog.locator(".wc-inventory").click()
+            dialog.locator(f'#wc-tabs [data-slot="{name}"]').click()
 
         def compare_coats():
-            dialog.locator('[data-slot="coats"]').click()
+            slot("coats")
             expect(rack).to_have_count(4)
             expect(compare).to_have_attribute("aria-pressed", "false")
-            expect(avatar).to_be_visible()
-            expect(photo).to_have_count(0)
-            dialog.locator(".wc-inventory").click()
+            expect_layout(dialog.locator('.wc-rack [aria-pressed="true"]').get_attribute("data-piece"))
+            if dialog.locator("#wc-tabs").is_visible():
+                dialog.locator(".wc-inventory").click()
             compare.click()
             expect(compare).to_have_attribute("aria-pressed", "true")
             expect(photo).to_be_visible()
             expect(save).to_be_hidden()
 
-        # Opening from the profile must keep the owner's existing clothes and
-        # face. A campaign photo is a separate, explicitly requested comparison.
+        # With no pinned model, choosing a preview must never publish one.
         expect(page).to_have_url(url + path + "#wardrobe")
+        expect_chooser()
+        capture(page, "phone")
+        choice = dialog.locator('.wc-rack [data-model="12"]')
+        choice.click()
+        expect(choice).to_have_attribute("aria-pressed", "true")
+        expect(dialog.locator(".wc-create")).to_have_attribute("href", "/me?tab=studio&look=12")
+        assert urlsplit(dialog.locator(".wc-display img").get_attribute("src")).path == "/static/runway-12.webp"
+        dialog.locator(".wc-create").click()
+        expect(page.locator("#portrait-editor")).to_be_visible()
+        expect(page.locator('[data-key="model"][data-value="12"]')).to_have_attribute("aria-pressed", "true")
+        assert not writes and current() == initial
+        page.goto(url + path + "#wardrobe")
+        expect_chooser()
+        slot("top")
         expect(dialog.locator('[data-piece="shirt"]')).to_have_attribute("aria-pressed", "true")
-        expect_owner(initial)
+        expect_layout("shirt", config=initial)
         expect(compare).to_be_hidden()
         expect(save).to_be_disabled()
-        expect(save).to_have_text("Збережено")
-        capture(page, "phone")
-        dialog.locator(".piece-pin").click()
-        expect(dialog.locator(".piece-pin")).to_have_attribute("aria-pressed", "true")
+        capture(page, "garments")
+        pin.click()
+        expect(pin).to_have_attribute("aria-pressed", "true")
         page.keyboard.press("Escape")
-        expect(dialog.locator(".piece-pin")).to_have_attribute("aria-pressed", "false")
-        expect_owner(initial)
+        expect(pin).to_have_attribute("aria-pressed", "false")
+        expect_layout("shirt")
+        slot("shoes")
+        expect_layout(initial["shoes"], config=initial)
         compare_coats()
         expect(rack.first).to_have_attribute("aria-pressed", "true")
         capture(page, "campaign")
@@ -122,7 +170,7 @@ def check(port):
         expect(dialog).to_be_hidden()
         assert not writes and current() == initial
         page.locator(".loft-wardrobe").click()
-        expect_owner(initial)
+        expect_chooser()
         compare_coats()
         page.evaluate("""() => {
           const list=document.querySelectorAll('.wc-rack button');
@@ -140,7 +188,7 @@ def check(port):
         compare.click()
         expect(compare).to_have_attribute("aria-pressed", "false")
         lilac = dict(initial, top="sofia_lilac", top_color="#aa93cd")
-        expect_owner(lilac)
+        expect_layout("sofia_lilac", config=lilac)
         expect(save).to_be_enabled()
         assert not writes and current() == initial
         page.route("**/avatar/save",lambda r:r.abort(), times=1)
@@ -148,28 +196,33 @@ def check(port):
         expect(save).to_be_enabled()
         expect(dialog.locator(".wc-message")).to_contain_text("Спробуйте")
         save.click()
-        expect(save).to_have_text("Збережено")
+        expect(dialog).to_have_attribute("aria-busy", "false")
+        expect(save).to_be_disabled()
         assert current() == lilac
         page.goto(url + "/me?tab=wardrobe")
+        expect_chooser()
+        assert page.locator("#world-room").evaluate("e=>JSON.parse(e.dataset.collection).outfit") == lilac
+        slot("coats")
         expect(rack.nth(2)).to_have_attribute("aria-pressed","true")
-        expect_owner(lilac)
+        expect_layout("sofia_lilac")
         expect(compare).to_have_attribute("aria-pressed", "false")
         expect(save).to_be_disabled()
         dialog.locator(".wc-close").click()
         expect(page.locator(".wc-cover img")).to_have_count(0)
-        hero = page.locator("#world-room [data-avatar-hero]")
-        assert json.loads(hero.get_attribute("data-avatar-3d")) == lilac
+        expect(page.locator("#world-room [data-avatar-hero]")).to_have_count(0)
         capture(page, "saved")
         page.locator("#pm-studio-tab").click()
         page.locator('[data-tab="style"]').click()
         page.locator("a.pm-garments").click()
-        expect(dialog).to_be_visible()
+        expect_chooser()
         dialog.locator(".wc-close").click()
         expect(page).to_have_url(url+path+"#studio")
         expect(page.locator('[data-tab="style"]')).to_have_attribute("aria-selected","true")
         page.goto(url+path+"#world-room")
         page.locator(".loft-room-closet").click()
-        expect(dialog).to_be_visible()
+        expect_chooser()
+        slot("coats")
+        expect_layout("sofia_lilac")
         changed = dict(current(), face_width=1.01)
         assert owner.post_json("/avatar/save", {"avatar":changed})[0] == 200
         rack.last.click()
@@ -180,33 +233,34 @@ def check(port):
         expect(page).to_have_url(url+path+"#piece=sofia_bomber")
         expect(rack.nth(1)).to_have_attribute("aria-pressed","true")
         expect(compare).to_have_attribute("aria-pressed", "false")
-        expect_owner(dict(changed, top="sofia_bomber", top_color="#444550"))
-        dialog.locator(".wc-inventory").click()
-        dialog.locator('[data-slot="models"]').click()
+        expect_layout("sofia_bomber", config=dict(changed, top="sofia_bomber", top_color="#444550"))
+        slot("models")
         dialog.locator('[data-piece="dress"]').click()
         expect(dialog.locator('[data-piece="dress"]')).to_have_attribute("aria-pressed","true")
         expect(dialog.locator(".wc-save")).to_be_hidden()
         expect(dialog.locator(".wc-shop")).to_have_attribute("href","/marketplace?cat=items")
-        dialog.locator('[data-slot="top"]').click()
+        slot("top")
         dialog.locator('[data-piece="hoodie"]').click()
         expect(dialog.locator('[data-piece="hoodie"]')).to_have_attribute("aria-pressed","true")
         expect(dialog.locator(".wc-save")).to_be_disabled()
         expect(dialog.locator(".wc-buy")).to_be_visible()
-        expect_owner(dict(changed, top="hoodie", top_color="#d2b89c"))
+        expect_layout("hoodie", config=dict(changed, top="hoodie", top_color="#d2b89c"))
         capture(page,"item")
         # Browsing a different slot must not put a paid hoodie in the cart.
-        dialog.locator('[data-slot="bottoms"]').click()
-        expect_owner(changed)
+        slot("bottoms")
+        expect_layout(changed["bottoms"], config=changed)
+        expect(layout.locator('[data-item="hoodie"]')).to_have_count(0)
         expect(dialog.locator(".wc-buy")).to_be_hidden()
-        dialog.locator('[data-slot="top"]').click()
+        slot("top")
         dialog.locator('[data-piece="orysa_loop"]').click()
         expect(dialog.locator(".wc-save")).to_be_enabled()
         expect(compare).to_be_hidden()
         pending = dict(changed, top="orysa_loop", top_color="#ffffff")
-        expect_owner(pending)
+        expect_layout("orysa_loop", config=pending)
         # A runway outfit or a read-only item must not replace a pending shirt.
-        dialog.locator('[data-slot="looks"]').click()
-        expect_owner(dict(changed, **social_app.runway.outfit(0)))
+        slot("looks")
+        runway = dict(changed, **social_app.runway.outfit(0))
+        expect_layout("sweater", "cargo", "shoes", config=runway)
         expect(save).to_be_disabled()
         expect(compare).to_have_attribute("aria-pressed", "false")
         compare.click()
@@ -220,35 +274,86 @@ def check(port):
             assert box["y"]>=-1 and box["y"]+box["height"]<=h+1, box
             assert box["x"]+box["width"]<=panel["x"]+1 or box["y"]+box["height"]<=panel["y"]+1, (box,panel)
         page.set_viewport_size({"width":390,"height":844})
-        dialog.locator('[data-slot="models"]').click()
+        slot("models")
         expect(dialog.locator('[data-piece="dress"]')).to_have_attribute("aria-pressed","true")
-        dialog.locator('[data-slot="coats"]').click()
+        slot("coats")
         expect(dialog.locator('[data-piece="sofia_bomber"]')).to_have_attribute("aria-pressed","true")
-        dialog.locator('[data-slot="top"]').click()
+        slot("top")
         expect(dialog.locator('[data-piece="orysa_loop"]')).to_have_attribute("aria-pressed","true")
         expect(save).to_be_enabled()
-        expect_owner(pending)
+        expect_layout("orysa_loop", config=pending)
         dialog.locator(".wc-close").click()
         # A single piece from a runway set keeps its runway colour and does
         # not silently preview or purchase the rest of that set.
         page.goto(url + "/me?tab=wardrobe&piece=sweater&runway=1")
         expect(page).to_have_url(url + path + "#piece=sweater&runway=1")
-        expect_owner(dict(changed, top="sweater", top_color="#22252a"))
+        expect_layout("sweater", config=dict(changed, top="sweater", top_color="#22252a"))
         expect(dialog.locator(".wc-shop")).to_have_attribute("href", "/shop?piece=sweater&look=1")
         expect(save).to_be_disabled()
         dialog.locator(".wc-close").click()
         assert current() == changed
+        assert not orders
+
+        # A paid trio has one discounted charge. Confirmation unlocks the set
+        # and a separate save applies its colours without affecting the model.
+        page.goto(url + "/me?tab=wardrobe&runway=1")
+        expect(page).to_have_url(url + path + "#outfit=1")
+        expect_layout("sweater", "cargo", "shoes", config=runway)
+        expect(buy).to_contain_text("270 OC")
+        buy.click()
+        page.locator(".confirm-sheet .btn-secondary").click()
+        expect(buy).to_be_enabled()
+        assert not orders and current() == changed
+        buy.click()
+        with page.expect_response("**/shop/checkout") as purchase:
+            page.locator(".confirm-sheet .btn-primary").click()
+        assert purchase.value.ok and purchase.value.json()["balance"] == 730
+        assert len(orders) == 1 and orders[0]["total"] == 270
+        assert set(orders[0]["items"]) == {"sweater", "cargo", "shoes"}
+        expect(buy).to_be_hidden()
+        expect(save).to_be_enabled()
+        assert current() == changed
+        with page.expect_response("**/avatar/save") as applied:
+            save.click()
+        assert applied.value.ok and current() == runway
+
+        # A public studio portrait supersedes the chooser. Its actual mounted
+        # actor returns to the profile when the wardrobe closes.
+        portrait = dict(social_app.model_studio.DEFAULT, active=1, model=12, tone=3)
+        assert owner.post_json("/model/save", {"settings": portrait, "revision": 0})[0] == 200
+        page.goto(url + "/me?tab=wardrobe")
+        expect(dialog.locator('.wc-rack[data-mode="portrait"] button')).to_have_count(7, timeout=15000)
+        expect(dialog.locator(".wc-studio-host .pm-set")).to_be_visible()
+        expect(rack.nth(3)).to_have_attribute("aria-pressed", "true")
+        expect_profile()
+        dialog.locator(".wc-close").click()
+        expect(page.locator("#world-room .pm-set")).to_be_visible()
+
+        # A local synthetic rig takes precedence only in this device's shelf.
+        page.evaluate("async () => {" + AVATAR_JS + """
+            const api = await import('/static/personal-store.js?v=3');
+            const owner = document.querySelector('#world-room').dataset.scan;
+            const [id] = await api.addAvatars(owner, [{name:'Local',buffer:avatar('Local')}]);
+            await api.setActive(owner, {id,frame:0,angle:0,scene:0,light:1,motion:0});
+        }""")
+        page.goto(url + "/me?tab=wardrobe")
+        expect(dialog.locator('.wc-rack[data-mode="personal"]')).to_have_count(1, timeout=15000)
+        expect(dialog.locator(".pc-people button")).to_have_text("Local")
+        expect(models).to_have_count(0)
+        expect_profile()
+        assert current() == runway
         assert not errors, errors
         browser.close()
-        print("Profile, campaign coats, direct links, gestures, draft, retry and conflict passed")
+        print("Model chooser, profile, private model, garment layouts, checkout, retry and conflict passed")
 
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        db_path = str(Path(tmp) / "test.db")
+        server = social_app.make_server("127.0.0.1", 0, db_path)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            check(server.server_port)
+            check(server.server_port, db_path)
         finally:
             server.shutdown()
             server.server_close()

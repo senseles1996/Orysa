@@ -9826,6 +9826,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 inventory = owned_items(conn, viewer["id"])
                 closet = {
                     "handle": profile["username"],
+                    "outfit": avatar_config_of(profile),
                     "colors": GARMENT_COLORS,
                     "balance": coin_balance(conn, viewer["id"]),
                     "canPurchase": viewer["age_band"] == "18+" and not viewer["is_ai"],
@@ -9881,7 +9882,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             scan = viewer["id"] if viewer["age_band"]=="18+" and not viewer["is_ai"] else ""
             studio_data = (f'data-collection="{esc(json.dumps(closet))}" data-scan="{scan}" data-studio="{esc(json.dumps(draft))}" '
                            f'data-revision="{portrait_revision}"')
-        avatar_config_json = esc(json.dumps(avatar_cfg))
+        # The public room never falls back to the outfit editor's mannequin.
+        # Pinned media or the chosen portrait can cover this initial state.
+        choose_model = ('<a class="loft-choose" href="#wardrobe">'
+                        + ("Обрати 3D-модель" if uk else "Choose a 3D model")
+                        + '</a>') if is_own and not portrait["active"] else ""
         scene_label = dict(AVATAR_OPTIONS["scene"]).get(
             avatar_cfg.get("scene", "studio"), "Студія")
         customize_link = ('<p><a class="btn btn-primary world-customize" href="#wardrobe">'
@@ -9915,11 +9920,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-cover-options="{' '.join(cover_ids) if is_own else ''}"
                  data-cover-id="{cover['id'] if cover else ''}" data-world-title="{world_title}">
           {cover_html}
-          <div class="profile-avatar world-room">
-            <canvas class="avatar-3d" width="432" height="540"
-                    data-avatar-3d="{avatar_config_json}" data-avatar-hero="1"
-                    role="img" aria-label="3D-аватар користувача {esc(profile["display_name"])}"></canvas>
-            <p class="muted avatar-hint">Перетягніть, щоб обернути аватар</p>
+          <div class="profile-avatar world-room" data-scene="{esc(avatar_cfg["scene"])}">
+            <img class="world-skyline" src="/static/world-loft.webp" alt="" draggable="false">
+            <div class="loft-identity">
+              <span aria-hidden="true">{esc(initials(profile["display_name"], profile["username"]))}</span>
+              {choose_model}
+            </div>
             {customize_link}
           </div>
           {'<section class="loft-closet" hidden></section>' if is_own else ''}
@@ -10994,7 +11000,6 @@ class SocialHandler(BaseHTTPRequestHandler):
             ).fetchall()
             groups = self._suggested_groups(conn, viewer, 8)
         lang = self._language(viewer)
-        config_json = esc(json.dumps(avatar_config_of(viewer)))
         people = "".join(
             f'<div class="person">{self._mini_avatar(person)}'
             f'<div class="person-meta"><a class="author-name" '
@@ -11024,9 +11029,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         <p class="muted">Твоє життя. Твій образ. Твої люди. Три кроки — і ви вдома.</p>
         <section class="card welcome-step">
           <h2>{self._p('1. Створіть свій образ')}</h2>
-          <canvas class="avatar-3d" width="300" height="350"
-                  data-avatar-3d="{config_json}" data-avatar-hero="1" role="img" aria-label="Ваш 3D-аватар"></canvas>
-          <p><a class="btn btn-primary" href="/me?tab=wardrobe">{self._p('Приміряти образ')}</a></p>
+          <p><a class="btn btn-primary" href="/me?tab=wardrobe">{"Відкрити 3D-гардероб" if lang == "uk" else "Open 3D wardrobe"}</a></p>
           <p class="muted">Стартовий набір уже ваш. Рідкісніші речі
              відкриваються з ящиків за активність.</p>
         </section>
@@ -18611,7 +18614,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     elif can_purchase and balance >= price:
                         action = f"""
                         <form method="post" action="/shop/buy"
-                              data-confirm="Купити «{esc(label)}» за {price} монет?">
+                              data-confirm="Додати «{esc(label)}» до колекції за {price} монет? Одяг 3D-моделі не зміниться.">
                           <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
                           <input type="hidden" name="field" value="{esc(field)}">
                           <input type="hidden" name="value" value="{esc(value)}">
@@ -18640,7 +18643,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                       <strong>{esc(label)}</strong>
                       <span class="muted">{esc(AVATAR_LABELS[field])}</span>
                       <div class="item-actions">
-                        <a class="btn btn-secondary btn-try" href="{try_url}">{self._p('Приміряти' if viewer else 'Увійти')}</a>
+                        <a class="btn btn-secondary btn-try" href="{try_url}">{self._p('Переглянути' if viewer else 'Увійти')}</a>
                         {action}
                       </div>
                     </div>""")

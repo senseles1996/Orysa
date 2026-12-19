@@ -133,7 +133,7 @@ dialog::backdrop { background:#151b2380; backdrop-filter:blur(5px) }
 .line { padding:14px 0; gap:15px }
 .lines { max-height:48dvh }
 .line .thumb { width:20% }
-.line button { margin-left:auto; width:40px; height:44px; text-decoration:underline; font-size:.85em }
+.line button { margin-left:auto; min-width:44px; flex:none; height:44px; text-decoration:underline; font-size:.85em }
 .bill { margin-top:20px }
 .bill div { justify-content:space-between; padding:3px 0 }
 dialog p { line-height:1.55 }
@@ -479,8 +479,11 @@ header .brand img {width:2em;filter:drop-shadow(0 0 5px #b38bdd88)}
 
 .thumb .wearable {width:100%;aspect-ratio:1;background-size:300% 600%;filter:drop-shadow(0 3px 4px #402c4428)}
 .thumb {overflow:hidden; background:linear-gradient(135deg,#e9e6e9,#d8d4db);border-radius:12px;border:none}
-.list-head {gap:14px}
+.list-head {gap:14px;border:0;padding-bottom:4px}
 .list-head h2 {margin-right:auto}
+#outfit {display:flex;align-items:center;min-height:44px}
+#outfit:hover {text-decoration:underline}
+.collection-note {margin:0 var(--edge) 8px;font-size:12px;line-height:1.35;text-wrap:balance}
 #wear,.wear-line,.plus.done {
   color:#623475;background:#efdef9;font-weight:620;border-radius:20px;
   display:grid;place-items:center;min-height:36px;padding:4px 13px;font-size:.86em
@@ -522,7 +525,7 @@ dialog p {font-size:13px}
 .studio-switch option {color:#201a24;background:white}
 @media(max-width:860px) {
   :root { --head:56px; --edge:4.5vw }
-  .stage {height:clamp(410px,calc(100svh - 398px - env(safe-area-inset-bottom)),700px)}
+  .stage {height:clamp(410px,calc(100svh - 422px - env(safe-area-inset-bottom)),700px)}
   .stage:not(.explore) {--model-height:68%;--model-floor:16%;--model-left:50%}
   .copy {top:3.5%;left:5%}
   .copy>span {font-size:10px}

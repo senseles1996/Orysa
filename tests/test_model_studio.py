@@ -81,6 +81,31 @@ class ProfileModelTest(unittest.TestCase):
             self.assertNotIn('data-studio="',html)
             self.assertNotIn('&quot;angle&quot;: -51',html)
 
+    def test_garment_save_keeps_profile_model_and_owner_controls_private(self):
+        owner = self.account("closet_identity")
+        guest = Client(self.port)
+        path = "/profile/closet_identity"
+        html = owner.request("GET", path)[2]
+        self.assertIn('class="loft-choose"', html)
+        self.assertNotIn('data-avatar-hero', html)
+        self.assertNotIn('class="loft-choose"', guest.request("GET", path)[2])
+        settings = dict(model_studio.DEFAULT, model=8, active=1)
+        self.assertEqual(owner.post_json("/model/save", {"settings":settings, "revision":0})[0], 200)
+        avatar = json.loads(owner.request("GET", "/api/avatar/closet_identity")[2])["avatar"]
+        new_top = "shirt" if avatar["top"] != "shirt" else "tshirt"
+        self.assertEqual(owner.post_json("/avatar/save", {"avatar":dict(avatar, top=new_top)})[0], 200)
+        for client in (owner, guest):
+            html = client.request("GET", path)[2]
+            self.assertNotIn("data-avatar-hero", html)
+            self.assertNotIn('class="loft-choose"', html)
+            portrait = html.split('data-portrait="', 1)[1].split('"', 1)[0]
+            self.assertIn('&quot;model&quot;: 8', portrait)
+            collection = WardrobePage(html).collection
+            if client is owner:
+                self.assertEqual(collection["outfit"]["top"], new_top)
+            else:
+                self.assertIsNone(collection)
+
     def test_motion_settings_and_visibility(self):
         owner = self.account("motion_owner")
         visitor = Client(self.port)

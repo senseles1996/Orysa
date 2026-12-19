@@ -263,7 +263,10 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("Андрій", body)
         self.assertIn("Гарний початок!", body)
-        self.assertIn("data-avatar-3d", body)
+        self.assertIn('class="loft-identity"', body)
+        self.assertNotIn("data-avatar-hero", body)
+        self.assertNotIn('class="loft-choose"', body)
+        self.assertNotIn("data-collection=", body)
         self.assertIn("1", body)
 
         # Сторінка людей і пошук
@@ -435,10 +438,15 @@ class SocialNetworkTest(unittest.TestCase):
         # Завантаження збереженого образу
         status, _, body = Client(self.port).request("GET", "/api/avatar/avatar_user")
         self.assertEqual(json.loads(body)["avatar"], new_look)
-        # І він вбудований у сторінку профілю для 3D-переглядача
+        # The outfit belongs to the owner's collection. Guests do not get
+        # a second avatar or a copy of the editable wardrobe on the page.
         status, _, body = Client(self.port).request("GET", "/profile/avatar_user")
         self.assertEqual(status, 200)
-        self.assertIn("hoodie", body)
+        self.assertNotIn("data-collection=", body)
+        self.assertNotIn("data-avatar-hero", body)
+        status, _, body = client.request("GET", "/profile/avatar_user")
+        self.assertEqual(status, 200)
+        self.assertIn('&quot;top&quot;: &quot;hoodie&quot;', body)
 
         # Недозволені значення відхиляються і нічого не змінюють
         for bad in ({"top": "spacesuit"}, {"skin_tone": "red"},
@@ -1207,6 +1215,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("Клуб новачків", body)
         self.assertIn('href="/me?tab=wardrobe"', body)
         self.assertNotIn('href="/avatar"', body)
+        self.assertNotIn('data-avatar-hero', body)
         # Підписка з онбордингу працює
         status, _, body = client.post_json("/users/welcome_veteran/follow")
         self.assertTrue(json.loads(body)["following"])
