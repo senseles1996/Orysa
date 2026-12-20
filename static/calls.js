@@ -28,7 +28,7 @@
     declined: "Абонент відхилив дзвінок.", connecting: "З'єднуємо…",
     noAccess: "Немає доступу до мікрофона/камери. Перевірте дозволи браузера.",
     incoming: "Вхідний дзвінок (", acceptQ: "). Прийняти?",
-    accept: "📞 Прийняти", decline: "Відхилити",
+    accept: "Прийняти", decline: "Відхилити",
     declinedDone: "Дзвінок відхилено.",
     reconnecting: "Зв'язок перервався, відновлюємо…",
     pip: "⤓ Згорнути відео",
@@ -43,7 +43,7 @@
     declined: "The person declined the call.", connecting: "Connecting…",
     noAccess: "No access to the microphone/camera. Check browser permissions.",
     incoming: "Incoming call (", acceptQ: "). Accept?",
-    accept: "📞 Accept", decline: "Decline",
+    accept: "Accept", decline: "Decline",
     declinedDone: "Call declined.",
     reconnecting: "Connection interrupted, reconnecting…",
     pip: "⤓ Minimize video",
@@ -797,7 +797,10 @@
       upgradeBtn = document.createElement("button");
       upgradeBtn.type = "button";
       upgradeBtn.className = "btn btn-secondary call-upgrade";
-      upgradeBtn.textContent = uk ? "📹 Увімкнути відео" : "📹 Enable video";
+      upgradeBtn.textContent = labels.video;
+      upgradeBtn.setAttribute("aria-label", uk ? "Увімкнути відео" : "Enable video");
+      const videoIcon = card.querySelector('[data-call-icon="video"] svg');
+      if (videoIcon) upgradeBtn.prepend(videoIcon.cloneNode(true));
       upgradeBtn.hidden = true;
       actions.appendChild(upgradeBtn);
     }
