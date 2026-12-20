@@ -25,6 +25,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
   const scene = new Scene(), cache = new Map(), loader = new GLTFLoader();
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
   let active, target, sequence=0, handle=0, last=0, shown=true, disposed=false;
+  let moves=null;
   let clock=0, mode='idle', preset=0, tilt=0, desired=0, walkWeight=0, manual=false;
   let suspended = false;
   let zoom=1, zoomFrom=1, zoomTarget=1, zoomStart=0, zoomHandle=0;
@@ -116,12 +117,14 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     const focus = .48*Math.tanh(6*Math.sin(clock*.91)) + .19*Math.tanh(7*Math.sin(clock*2.3));
     un.glance.value = Math.max(-1, Math.min(1, focus + 5.3*desired - 2.6*tilt + gaze));
     active.dynamics.apply(dt,clock,walkWeight,canAnimate());
+    moves?.apply(active,dt);
     if (cpu) {
       root.updateMatrixWorld(true);
       mesh.skeleton.update();
       cpu(mesh,lighting,zoom,camera.position.y);
     } else renderer.render(scene,camera);
     active.presence.landmarks?.(camera);
+    moves?.restore();
     target.classList.add('live');
   }
   function tick(now) {
@@ -262,7 +265,8 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
       render();
     },
     gaze(value) { desired=Math.max(-1,Math.min(1,value))*.105; },
-    pose(next) {
+    pose(next,layer=null) {
+      moves=layer;
       mode=next;
       if (mode==='still') {
         walkWeight=0;

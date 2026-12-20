@@ -517,7 +517,7 @@ function back() {
 close.onclick = back;
 for (const btn of document.querySelectorAll('.close')) label(btn,t('Закрити','Close'));
 stage.addEventListener('click',e=>{
-  if (!detail || e.target.closest('button,a')) return;
+  if (!detail || e.target.closest('button,a,.motion-tools')) return;
   if (selected!==-1) focusPiece();
   else back();
 });
@@ -902,8 +902,50 @@ function motionTools(area, get, preset, stopSpin=stop) {
     group.append(btn);
     return btn;
   }
+  const choices=[
+    ['Idle',t('Спокій','Idle')],['Walking-InPlace',t('Хода','Walk')],
+    ['Waving',t('Помах','Wave')],['Waving-Gesture',t('Привітання','Greeting')],
+    ['HipHop',t('Хіп-хоп','Hip-hop')],['Salsa',t('Сальса','Salsa')]
+  ];
+  const picker=node('label','move-picker');
+  const caption=node('span','',t('Рухи','Moves'));
+  const menu=node('select');
+  menu.setAttribute('aria-label',t('Рухи аватара','Avatar moves'));
+  choices.forEach(([id,title])=>menu.add(new Option(title,id)));
+  picker.append(caption,menu);
+  group.prepend(picker);
+  let layer,request=0,chosen='';
+  menu.onkeydown=menu.onclick=e=>e.stopPropagation();
+  async function choose(id) {
+    const rev=++request;
+    manual=true; paused=false;
+    stopSpin();
+    menu.value=id;
+    caption.textContent='…';
+    try {
+      if (!layer) {
+        const mod=await import('./runway-moves.js?v='+version);
+        if(rev!==request)return;
+        layer=mod.movement();
+      }
+      layer.select(id);
+      chosen=id;
+      walk=id==='Walking-InPlace';
+      caption.textContent=menu.selectedOptions[0].text;
+      picker.title=caption.textContent;
+    } catch {
+      if(chosen)menu.value=chosen;else menu.selectedIndex=-1;
+      caption.textContent=t('Повторити','Retry');
+      picker.title=t('Рухи не завантажились','Moves unavailable');
+      return;
+    }
+    sync();
+  }
+  menu.onchange=()=>choose(menu.value);
+  menu.selectedIndex=-1;
+  if(!reduced.matches && choices.some(([key])=>key===params.get('move')))choose(params.get('move'));
   const gait=tool('gait',t('Хода','Walk'),'<circle cx="13.5" cy="4" r="2"/><path d="m5 13 2.5-4L12 8l-2.1 6 4.7 2.4L16 22M12 8l4 4 3 .4M9.6 16.5l-1.5 3-3.6 2"/>',()=>{
-    manual=true;walk=!walk;paused=false;sync();
+    choose(walk?'Idle':'Walking-InPlace');
   });
   const light=tool('light',t('Змінити освітлення','Change lighting'),'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',()=>{
     preset=(preset+1)%3;sync();
@@ -920,7 +962,7 @@ function motionTools(area, get, preset, stopSpin=stop) {
     group.hidden=!view;
     if (!view) return;
     view.light(preset);
-    if (manual&&!paused) view.pose(walk?'walk':'idle');
+    if (manual&&!paused) view.pose(layer?'idle':walk?'walk':'idle',layer);
     suspend();
     gait.setAttribute('aria-pressed',String(walk && !paused));
     pause.setAttribute('aria-pressed',String(paused));
