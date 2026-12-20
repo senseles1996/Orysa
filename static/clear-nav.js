@@ -110,7 +110,11 @@
   const section = document.createElement("section");
   section.className = "collection-preview";
   section.setAttribute("aria-label", t("Колекція SS27","SS27 collection"));
+  // SS27 links point to collections, the posters and WebGL viewer to actors.
   const names = ["Never Basic", "After Hours", "Raw Edge", "City Drift", "Soft Focus", "Off Grid"];
+  const entries = Object.entries(studioRunwayCast).map(([look,model])=>({
+    look:Number(look), model, name:names[look-1]
+  }));
   const arrow = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>';
   section.innerHTML = `
     <div class="collection-frame">
@@ -136,19 +140,19 @@
   const rtl = document.documentElement.dir === "rtl";
   let current = 0;
   function select(n, changed = true) {
-    current = (n + names.length) % names.length;
-    const on = current + 1;
-    section.querySelector("h2").textContent = names[current];
-    copy.textContent = "0" + on + " / 06   " + t("3D-подіум","3D Runway");
-    open.href = model.href = "/shop/runway?look=" + on;
-    open.setAttribute("aria-label", t("Оглянути образ ","View look ") + names[current]);
+    current = (n + entries.length) % entries.length;
+    const {name,look} = entries[current];
+    section.querySelector("h2").textContent = name;
+    copy.textContent = "0" + (current+1) + " / 0" + entries.length + "   " + t("3D-подіум","3D Runway");
+    open.href = model.href = "/shop/runway?look=" + look;
+    open.setAttribute("aria-label", t("Оглянути образ ","View look ") + name);
     for (const [i,img] of [...model.children].entries()) {
-      const index = (current + (i === 2 ? 0 : i ? 1 : -1) + names.length) % names.length;
-      img.src = versioned("/static/runway-" + (index+1) + ".webp");
+      const index = (current + (i === 2 ? 0 : i ? 1 : -1) + entries.length) % entries.length;
+      img.src = versioned("/static/runway-" + entries[index].model + ".webp");
     }
     if (!changed) return;
     renderTile();
-    try { history.replaceState({...history.state,[key]:current},""); } catch {}
+    try { history.replaceState({...history.state,[key]:look-1},""); } catch {}
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       model.lastElementChild.animate([{opacity:.52,transform:"translateX(9px)"},{opacity:1,transform:"none"}],{duration:215});
     }
@@ -181,7 +185,7 @@
       subject ||= api.viewer(assetV,{preview:true});
       subject.suspend(false);
       place();
-      await subject.select(layer,current);
+      await subject.select(layer,entries[current].model-1);
     } catch {
       if (token===sequence) {subject?.dispose();subject=null;layer.classList.remove('live');}
     }
@@ -195,8 +199,9 @@
     const r=model.getBoundingClientRect();
     subject?.gaze((e.clientX-r.left)*2/r.width-1);
   });
-  const saved = history.state?.[key];
-  select(Number.isInteger(saved) && saved>=0 && saved<names.length ? saved : auth ? 2 : 0,false);
+  // Preserve earlier history entries, stored as zero-based collection IDs.
+  const saved = entries.findIndex(entry=>entry.look-1===history.state?.[key]);
+  select(saved>=0 ? saved : auth ? 1 : 0,false);
   controls[0].onclick = () => select(current-1);
   controls[1].onclick = () => select(current+1);
   section.addEventListener("keydown", e => {

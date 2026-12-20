@@ -1,6 +1,10 @@
 // Optional two-party showroom. Each peer renders locally. Never transmit
 // screen pixels, user identifiers, bag contents, balances or arbitrary URLs.
 window.attachRunway = function (pc, caller, card) {
+  // Call pages can attach a channel before app.js has initialized.
+  // Keep the wire values as zero-based SS27 look numbers for older peers.
+  const cast=typeof studioRunwayCast==='undefined'?{2:8,3:10,4:13,6:14}:studioRunwayCast;
+  const visible=Object.keys(cast).map(n=>Number(n)-1);
   const uk = document.documentElement.lang === 'uk';
   const text = (ua,en) => uk ? ua : en;
   const toggle = document.createElement('button');
@@ -31,7 +35,10 @@ window.attachRunway = function (pc, caller, card) {
     button.className = 'btn btn-secondary';
     button.ariaLabel = direction<0 ? text('Назад','Previous') : text('Далі','Next');
     button.textContent = direction<0 ? '←' : '→';
-    button.onclick = () => { change((index+direction+6)%6,0); sendView(); };
+    button.onclick = () => {
+      change(visible[(visible.indexOf(index)+direction+visible.length)%visible.length],0);
+      sendView();
+    };
     return button;
   }
   panel.append(note,arrow(-1),figure,arrow(1),choose,link);
@@ -41,23 +48,24 @@ window.attachRunway = function (pc, caller, card) {
   let index = -1, angle = 0, frame = 0;
   const version = card.dataset.version;
   async function change(next, rotation) {
+    if(!visible.includes(next))return;
     const switched = next !== index;
     index = next;
     angle = rotation;
     choose.value = String(angle);
     if (switched) {
-      const n = index+1;
-      link.textContent = text('Відкрити образ 0','Open look 0')+n;
+      const n = index+1, actor=cast[n], ordinal=visible.indexOf(index)+1;
+      link.textContent = text('Відкрити образ 0','Open look 0')+ordinal;
       link.href = '/shop/runway?look='+n;
-      poster.src = '/static/runway-'+n+'.webp?v='+version;
-      poster.alt = 'SS27 / 0'+n;
+      poster.src = '/static/runway-'+actor+'.webp?v='+version;
+      poster.alt = 'SS27 / 0'+ordinal;
       try {
         if (!viewer) {
           const mod = await import('/static/runway-3d.js?v='+version);
           if (disposed || index!==next) return;
           viewer ||= mod.viewer(version);
         }
-        await viewer?.select(figure,index);
+        await viewer?.select(figure,actor-1);
       } catch { if (index===next) figure.classList.remove('live'); }
       if (disposed || index!==next) return;
       choose.hidden = !figure.classList.contains('live');
@@ -84,7 +92,7 @@ window.attachRunway = function (pc, caller, card) {
   }
   toggle.onclick = () => {
     joined = !joined;
-    if (joined && index<0) change(0,0);
+    if (joined && index<0) change(visible[0],0);
     tell(joined?'join':'leave');
     sync();
   };

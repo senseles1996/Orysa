@@ -8,10 +8,16 @@ COATS = (
     ("sofia_trench", "Молочний тренч", "Ivory trench", "#e7dac6"),
 )
 
+# IDs are never reused. Old covers keep their controls and revision, with a
+# replacement portrait resolved in memory only. New writes use the live cast.
+ACTIVE_MODELS = (8, 10, 13, 14, 9)
+FITTED_MODELS = (8, 10, 13, 14)
+RETIRED_MODELS = {1: 8, 2: 14, 3: 10, 4: 10, 5: 8, 6: 10, 7: 8, 11: 8, 12: 8}
+
 # Explicit integer ranges prevent URLs, face images and arbitrary user strings
 # from entering public profile markup. Dyes and scenes are local assets.
 RANGES = {
-    "model": (1, 12), "light": (0, 2), "motion": (0, 11),
+    "model": (1, max(ACTIVE_MODELS)), "light": (0, 2), "motion": (0, 11),
     "scene": (0, 2), "frame": (0, 2), "angle": (-180, 180),
     "body": (-10, 10), "jaw": (-10, 10), "face": (-10, 10),
     "tone": (0, 6), "hair": (0, 4), "active": (0, 1),
@@ -34,12 +40,12 @@ def initial(cfg):
 
 
 def is_model(value):
-    if not isinstance(value, dict):
+    if not isinstance(value, dict) or value.get("model") not in ACTIVE_MODELS:
         return False
     # Only bounded, editable parameters may appear in profile markup.
     # Never accept a photo, personal texture or landmark array.
     for name, maximum in (("upper",3), ("lower",3), ("vest",2), ("base",1)):
-        if name in value and (value.get("model") not in (8, 10) or
+        if name in value and (value.get("model") not in FITTED_MODELS or
                               type(value[name]) is not int or not 0 <= value[name] <= maximum):
             return False
     value = {k:v for k,v in value.items() if k not in ("upper","lower","vest","base")}
@@ -62,26 +68,29 @@ def is_model(value):
                     for k, (lo, hi) in RANGES.items()))
 
 
+def read_settings(raw):
+    """Resolve stored IDs consistently on profile pages and discovery cards."""
+    try:
+        settings = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(settings, dict) and type(settings.get("model")) is int:
+        number = settings["model"]
+        settings["model"] = RETIRED_MODELS.get(number, number)
+    return settings if is_model(settings) else None
+
+
 def load(conn, user_id):
     row = conn.execute("SELECT settings, revision FROM profile_models WHERE user_id=?",
                        (user_id,)).fetchone()
     if not row:
         return DEFAULT.copy(), 0
-    try:
-        settings = json.loads(row["settings"])
-    except (TypeError, ValueError):
-        settings = None
-    if not is_model(settings):
-        settings = DEFAULT.copy()
-    elif settings["model"] in {1, 5, 7, 11, 12}:
-        # Existing saves keep their controls and revision without a database rewrite.
-        settings["model"] = 8
-    return settings, row["revision"]
+    return read_settings(row["settings"]) or DEFAULT.copy(), row["revision"]
 
 
 def save(conn, user_id, revision, settings):
     """Called in an immediate transaction. Reject a save from an older tab."""
-    if load(conn, user_id)[1] != revision:
+    if not is_model(settings) or load(conn, user_id)[1] != revision:
         return False
     conn.execute(
         "INSERT INTO profile_models(user_id, settings, revision) VALUES (?, ?, ?) "

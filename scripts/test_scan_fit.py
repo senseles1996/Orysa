@@ -17,7 +17,7 @@ class ScanTest(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         db.row_factory = sqlite3.Row
         db.execute("CREATE TABLE profile_models(user_id INTEGER PRIMARY KEY,settings TEXT,revision INTEGER)")
-        for model in (8,10):
+        for model in (8,10,13,14):
             for revision in range(96):
                 data = dict(studio.DEFAULT, active=1, model=model, upper=revision//4%4, lower=revision%4, vest=revision//16%3, base=revision//48)
                 self.assertTrue(studio.is_model(data))
@@ -36,7 +36,7 @@ class ScanTest(unittest.TestCase):
         db.close()
 
     def test_profile_clips(self):
-        for n in (8,10):
+        for n in (8,10,13,14):
             for move in range(8,12):
                 data = dict(studio.DEFAULT, model=n, motion=move, upper=2, lower=3, active=1)
                 self.assertTrue(studio.is_model(data))
@@ -45,7 +45,7 @@ class ScanTest(unittest.TestCase):
             self.assertFalse(studio.is_model(dict(studio.DEFAULT, motion=move)))
 
     def test_bind(self):
-        for number in (8,10):
+        for number in (8,10,13,14):
             path = ROOT / f"static/models/runway-{number-5}.glb"
             raw = path.read_bytes()
             header = struct.unpack_from("<I",raw,12)[0]
@@ -83,12 +83,22 @@ class ScanTest(unittest.TestCase):
             # Rotate each arm outward by ~115 degrees. Check every edge
             # around the underarm, including edges crossing a UV island.
             vertices = list(rows("POSITION","<3f"))
+            if number in (13,14):
+                # Walking captures must have two planted soles in bind pose.
+                for side in (-1,1):
+                    boot = [pt for pt in vertices if pt[0]*side>0 and pt[1]<.04]
+                    self.assertLess(min(pt[1] for pt in boot),.001)
+                    self.assertGreater(max(pt[2] for pt in boot),.09)
+                self.assertGreater(min(abs(x) for x,y,z in vertices if .15<y<.32),.005)
             weights = list(zip(rows("JOINTS_0","<4B"),rows("WEIGHTS_0","<4f")))
             pivots = list(rows("BIND","<16f"))
             attrs["INDEX"] = doc["meshes"][0]["primitives"][0]["indices"]
             triangles = iter(i for i, in rows("INDEX","<I"))
             edges = set()
             for a,b,c in zip(triangles,triangles,triangles):
+                if number in (13,14) and max(vertices[j][1] for j in (a,b,c)) < .32:
+                    # No triangle may stretch between the two legs.
+                    self.assertEqual(len({vertices[j][0]>0 for j in (a,b,c)}),1)
                 for i,j in ((a,b),(b,c),(c,a)):
                     if .65<vertices[i][1]<.815:
                         edges.add((min(i,j),max(i,j)))

@@ -8,12 +8,26 @@ export const lights = [
   {key:[-.82,.24,.44], fill:[.66,.43,1], edge:[.95,.27,.75]}
 ];
 
+// Each projected eye is [pixel x, pixel y, vertical radius, eyelid slope].
+// These are local to the 512px face inset of the 2048 x 2560 texture.
+const runwaySockets={
+  8:[[215,223,9.8,-.29],[318,226,9.8,.23]],
+  9:[[210,211,9.8,0],[319,202,9.8,0]],
+  10:[[213,258,8.1,0],[327,262,8.1,0]],
+  11:[[187,228,9.8,0],[292,230,9.8,0]],
+  12:[[190,288,9.8,0],[306,277,9.8,0]],
+  13:[[198,234.5,9.7,-.21],[311,238,9.1,.05]],
+  14:[[203,244.7,9.3,-.08],[310,242.8,8.7,.20]]
+};
 export function material(map, number) {
+  const eyes=runwaySockets[number]||runwaySockets[8];
+
   const shader = new ShaderMaterial({
     side: DoubleSide,
     uniforms: {
       atlas:{value:map}, key:{value:new Vector3()}, tint:{value:new Vector3()},
       edge:{value:new Vector3()}, blink:{value:0}, modelID:{value:number},
+      leftSocket:{value:eyes[0]},rightSocket:{value:eyes[1]},
       dye:{value:new Vector3(1,1,1)}, hairDye:{value:new Vector3(1,1,1)},
       glance:{value:0}
     },
@@ -41,6 +55,7 @@ export function material(map, number) {
       uniform sampler2D atlas;
       uniform vec3 key, tint, edge, dye, hairDye;
       uniform float blink, modelID, glance;
+      uniform vec4 leftSocket, rightSocket;
       varying vec2 vUV, vZones;
       varying vec3 vN, vEye, bindPoint;
       void main(){
@@ -72,10 +87,9 @@ export function material(map, number) {
           eye.y += eye.x*.15;
           if (modelID>7.) {
             vec2 pixel = vUV*vec2(2048.,2560.)-vec2(0.,2048.);
-            vec4 sockets = modelID==8.?vec4(215.,223.,318.,226.):modelID==9.?vec4(210.,211.,319.,202.):
-              modelID==10.?vec4(213.,258.,327.,262.):modelID==11.?vec4(187.,228.,292.,230.):vec4(190.,288.,306.,277.);
-            eye=(pixel-(pixel.x<256.?sockets.xy:sockets.zw))/vec2(24.,modelID==10.?8.1:9.8);
-            if(modelID==8.)eye.y+=eye.x*(pixel.x<256.?-.29:.23);
+            vec4 socket = pixel.x<256.?leftSocket:rightSocket;
+            eye=(pixel-socket.xy)/vec2(24.,socket.z);
+            eye.y+=eye.x*socket.w;
           } else if (rawEdge) {
             // Anchor each eyelid to the portrait atlas, including its tilt.
             vec2 px = vUV*vec2(1024.,2304.);

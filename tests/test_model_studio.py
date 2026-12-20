@@ -74,7 +74,7 @@ class ProfileModelTest(unittest.TestCase):
         other = self.account("portrait_other")
         visitor = Client(self.port)
         path = "/profile/portrait_owner"
-        config = dict(model_studio.DEFAULT, active=1, model=4, hair=2, angle=-51)
+        config = dict(model_studio.DEFAULT, active=1, model=13, hair=2, angle=-51)
         payload = {"settings":config, "revision":0}
         self.assertEqual(visitor.post_json("/model/save",payload)[0],401)
         self.assertEqual(owner.post_json("/model/save",payload,csrf=False)[0],403)
@@ -199,16 +199,41 @@ class ProfileModelTest(unittest.TestCase):
 
     def test_scan_profiles_and_deep_links(self):
         user=self.account("studio_models")
-        for revision,number in enumerate(range(8,13)):
+        for revision,number in enumerate((8,10,13,14,9)):
             draft=dict(model_studio.DEFAULT,model=number,active=1)
+            if number in (13,14):
+                draft.update(base=1,upper=2,lower=3,vest=1,motion=9)
             self.assertEqual(user.post_json("/model/save",{"settings":draft,"revision":revision})[0],200)
             self.assertIn(f'&quot;model&quot;: {number}', user.request("GET","/model")[2])
-            self.assertEqual(user.request("GET",f"/me?tab=studio&look={number}")[0],303)
+            status, headers, _ = user.request("GET",f"/me?tab=studio&look={number}")
+            self.assertEqual(status,303)
+            self.assertEqual(headers["location"],[f"/profile/studio_models?look={number}#studio"])
+        self.check_retired_portraits(user)
+
+    def check_retired_portraits(self, user):
+        guest = Client(self.port)
+        with social_app.connect(self.db) as conn:
+            uid = conn.execute("SELECT id FROM users WHERE username='studio_models'").fetchone()[0]
+            for old, current in ((1,8), (2,14), (3,10), (4,10), (5,8), (6,10), (7,8), (11,8), (12,8)):
+                settings = dict(model_studio.DEFAULT, model=old, active=1, motion=5,
+                                gesture=[1]*96, emotes=[2]*144, angle=29, body=-3)
+                raw = json.dumps(settings)
+                conn.execute("INSERT OR REPLACE INTO profile_models(user_id,settings,revision)"
+                             " VALUES (?,?,7)", (uid,raw))
+                conn.commit()
+                self.assertEqual(model_studio.load(conn,uid), (dict(settings,model=current),7))
+                self.assertIn(f'&quot;model&quot;: {current}', guest.request("GET","/profile/studio_models")[2])
+                self.assertIn(f'data-studio-preview="{current}"', guest.request("GET","/people?q=studio_models")[2])
+                headers = user.request("GET",f"/me?tab=studio&look={old}")[1]
+                self.assertEqual(headers["location"],[f"/profile/studio_models?look={current}#studio"])
+                self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":7})[0],400)
+                self.assertEqual(conn.execute("SELECT settings FROM profile_models WHERE user_id=?",
+                                              (uid,)).fetchone()[0], raw)
 
     def test_untrusted_input(self):
         user = self.account("portrait_input")
         for key,value in (("file","bad"),("angle",181),("active",True),
-                          ("model","1"),("jaw",-11),("model",13),("hair",1.5)):
+                          ("model","1"),("jaw",-11),("model",15),("model",[]),("hair",1.5)):
             settings=dict(model_studio.DEFAULT, **{key:value})
             self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":0})[0],400)
 

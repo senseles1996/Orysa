@@ -103,6 +103,7 @@
   const preview=Number(profile?.dataset.previewModel);
   const saved=preview ? {model:preview,light:1,scene:0,frame:1,motion:0,angle:0} :
     JSON.parse(editor?.dataset.settings || profile?.dataset.portrait || 'null');
+  if(saved)saved.model=studioModelId(saved.model);
   if(saved && !studioRoster.includes(saved.model))saved.model=8;
   const owner=profile?.querySelector('.loft-owner');
   const active=!!saved?.active;
@@ -170,7 +171,7 @@
   let draft={...(cover||saved)}, viewer, epoch=0, busy=false, loaded=false, paused=false, tab='cast';
   const auth=!!document.querySelector('meta[name="csrf-token"]');
   const params=new URLSearchParams(location.search);
-  const look=Number(params.get('look'));
+  const look=studioModelId(Number(params.get('look')));
   if (editor && studioRoster.includes(look)) {
     draft.model=look;
     draft.frame=0;
@@ -185,7 +186,7 @@
     tab='motion';
   }
   function syncLayers() {
-    if(draft.model===8||draft.model===10){
+    if([8,10,13,14].includes(draft.model)){
       draft.base??=0;
       draft.upper??=0;
       draft.lower??=0;
@@ -202,13 +203,13 @@
     }
   }
   if(editor)syncLayers();
-  if(editor && [8,10].includes(look) && ['1','2'].includes(params.get('vest'))){
+  if(editor && [8,10,13,14].includes(look) && ['1','2'].includes(params.get('vest'))){
     draft.vest=Number(params.get('vest'));
     draft.upper=2;
     draft.lower=2;
     tab='style';
   }
-  if(editor && [8,10].includes(look) && params.get('base')==='1'){
+  if(editor && [8,10,13,14].includes(look) && params.get('base')==='1'){
     const choice=(key,max,fallback)=>{
       const n=Number(params.get(key));
       return Number.isInteger(n)&&n>=1&&n<=max?n:fallback;
@@ -453,7 +454,7 @@
   };
   // The scanned heads are not all on the body's axis. Project the offsets
   // from runway/portrait.js through the lens in viewer.js onto a 1:3 figure.
-  const headX={8:.002,9:.008,10:.002,11:.005,12:.041};
+  const headX={8:.002,9:.008,10:.002,11:.005,12:.041,13:.004,14:-.011};
   let axisOffset=0;
   function frameScene() {
     const frame=cameraFrame();
@@ -652,7 +653,7 @@
     // Dan's scan has no hair material to dye. Preserve the choice for the next look.
     const fitting=editor.querySelector('[data-scan-layers]');
     if(fitting){
-      fitting.hidden=![8,10].includes(draft.model);
+      fitting.hidden=![8,10,13,14].includes(draft.model);
       for(const scan of fitting.querySelectorAll('[data-key=upper][data-value="0"],[data-key=lower][data-value="0"]')){
         scan.hidden=!!draft.base;
       }
@@ -1346,7 +1347,7 @@
   // Sign-in can return to an account that already has its own scan. Carry
   // only editable guest controls. Never read face data or consent from storage.
   const stash='orysa:pending-portrait';
-  const ranges={model:[1,12],light:[0,2],motion:[0,11],scene:[0,2],frame:[0,2],
+  const ranges={model:[1,14],light:[0,2],motion:[0,11],scene:[0,2],frame:[0,2],
     angle:[-180,180],body:[-10,10],jaw:[-10,10],face:[-10,10],tone:[0,6],hair:[0,4]};
   function guestLook(value) {
     const look={};
@@ -1355,8 +1356,9 @@
       if(!Number.isInteger(n)||n<low||n>high)return null;
       look[key]=n;
     }
+    look.model=studioModelId(look.model);
     if(!studioRoster.includes(look.model))return null;
-    if([8,10].includes(look.model))for(const field of ['upper','lower','vest','base']){
+    if([8,10,13,14].includes(look.model))for(const field of ['upper','lower','vest','base']){
       const id=value[field];
       look[field]=Number.isInteger(id)&&id>=0&&id<=(field==='base'?1:field==='vest'?2:3)?id:0;
     }

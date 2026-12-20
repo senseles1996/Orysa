@@ -2,6 +2,10 @@
 // Leave the pelvis, legs and both foot contacts under clip control.
 const smooth=x=>x<=0?0:x>=1?1:x*x*x*(10+x*(-15+6*x));
 const pulse=(t,start,peak,end)=>smooth((t-start)/(peak-start))*smooth((end-t)/(end-peak));
+const hold=(t,start,inEnd,outStart,end)=>smooth((t-start)/(inEnd-start))*smooth((end-t)/(end-outStart));
+// Close quickly, hold for a frame, then ease open. A continuous envelope
+// also gives the low-frame-rate renderer a chance to sample full closure.
+const blinkAt=(t,at,width)=>hold((t-at)/width,-.08,0,.022,.174);
 
 export function presenceFor(root,id,notify) {
   const joint=name=>root.getObjectByName('L'+id+'_'+name);
@@ -23,15 +27,17 @@ export function presenceFor(root,id,notify) {
   const period=9.4+(id*1.59)%5.1;
   const offset=(id*3.75)%period;
   let focus=0, approach=3, near=false, applied=false, age=0;
+  let elapsed=0, blink=0;
   function before(){
     if(!applied)return;
     for(const {bone,base} of extra)bone.quaternion.copy(base);
     applied=false;
   }
   function pose(dt,clock,walk,zoom,enabled,motion=0) {
-    if(!enabled){age=0;return 0;}
+    if(!enabled){age=elapsed=blink=0;return 0;}
     // Time never advances on a resize, a pause or a pointer redraw.
     if(dt>0){
+      elapsed+=dt;
       if(zoom>1.5&&!near){near=true;approach=0;}
       if(zoom<1.2)near=false;
       approach+=dt;
@@ -40,11 +46,21 @@ export function presenceFor(root,id,notify) {
       // the moment of selection must still match the last visible pose.
       age=motion>1 ? Math.max(0,age-dt/.38) : Math.min(1,age+dt/.58);
     }
+    const t=(elapsed+offset)%period;
+    // A blink often accompanies a shift of attention. Vary the third
+    // interval between turns, without random jumps on pause or redraw.
+    const cycle=Math.floor((elapsed+offset)/period);
+    const timing=Math.sin(id+cycle*2.41);
+    const last=(period+6.97)*.5+.48*timing;
+    blink=Math.max(blinkAt(t,1.84+.07*timing,.94),
+      blinkAt(t,5.13-.09*timing,1.02+.1*timing),
+      blinkAt(t,last,1.08),
+      (cycle+id)%4===0?.79*blinkAt(t,last+.36,.88):0);
+    if(elapsed<.6)blink*=smooth((elapsed-.3)/.3);
     const weight=smooth(age);
     if(weight===0)return 0;
     for(const {bone,base} of extra)base.copy(bone.quaternion);
     applied=true;
-    const t=(clock+offset)%period;
     // A shorter inhale, a soft release, and small cadence variations.
     const phase=clock*(1.39+.054*(id%5))+offset+.16*Math.sin(clock*.73+id);
     const breath=(Math.sin(phase)-.13*Math.sin(2*phase))*(1-.47*walk);
@@ -55,11 +71,16 @@ export function presenceFor(root,id,notify) {
     const support=Math.tanh((pelvis?.position.x||0)*66);
     const lean=weight*support*(.021-.011*walk);
     const attention=direction*(1-.85*focus)*(1-.60*walk);
-    const eyes=attention*(pulse(t,.66,.98,2.36)-.77*pulse(t,5.08,5.42,6.93));
-    const look=attention*(pulse(t,.82,1.53,2.95)-.77*pulse(t,5.23,5.92,7.39));
+    // Acquire a target, hold it steady as the head catches up, then
+    // return the gaze before the neck unwinds. Small corrective glances
+    // leave the face mostly still between turns, especially in close-up.
+    const eyes=attention*(hold(t,.66,.82,1.8,1.99)-.77*hold(t,5.08,5.26,6.49,6.68));
+    const look=attention*(hold(t,.82,1.53,1.87,2.95)-.77*hold(t,5.23,5.92,6.44,7.39));
+    const adjust=direction*(.097*hold(t,3.34,3.49,3.94,4.14)-.074*hold(t,7.53,7.67,8.18,8.39));
     const nod=pulse(approach,.14,.52,1.11)-.19*pulse(approach,.54,.98,1.6);
     const smile=pulse(approach,.02,.76,2.53);
-    const lift=weight*(pulse(t,6.38,6.84,7.62)+smile);
+    const lift=weight*Math.min(1,pulse(t,6.38,6.84,7.62)+smile);
+    const soften=.24*idle*(1-smile)*pulse(t,6.76,7.39,8.89);
     // Soften the mechanical sweep of the base idle and let the eyes
     // find the target a fraction of a second before each turn.
     const scan=idle*(neck.quaternion.y+head.quaternion.y);
@@ -77,8 +98,8 @@ export function presenceFor(root,id,notify) {
     head.rotateZ(.24*lean+weight*(-.016*look+.011*direction*smile));
     browL?.rotateX(-.058*lift);
     browR?.rotateX(-.044*lift);
-    lipL?.rotateX(-.081*weight*smile);
-    lipR?.rotateX(-.066*weight*smile);
+    lipL?.rotateX(-.081*weight*(smile+soften));
+    lipR?.rotateX(-.066*weight*(smile+soften));
     for(const a of arms){
       const {sign,collar,shoulder,elbow,forearm,wrist}=a;
       // Follow the actual arm swing, including a partial walk blend.
@@ -102,9 +123,10 @@ export function presenceFor(root,id,notify) {
       wrist.rotateX(weight*(.013*trailing+.025*settle+.36*lag));
       wrist.rotateZ(-sign*weight*(.007*breath+.022*settle));
     }
-    return weight*(.34*eyes-.20*look);
+    return weight*(.46*eyes-.30*look+adjust);
   }
-  if(!notify)return {pose,before};
+  const layer={pose,before,get blink(){return blink;}};
+  if(!notify)return layer;
   const hip=joint('Hip_L'), knee=joint('Knee_L');
   const foot=joint('Foot_R'), toe=joint('Toe_R');
   const points=[[0,0],[0,0],[0,0]];
@@ -131,5 +153,6 @@ export function presenceFor(root,id,notify) {
     sample(points[2],camera,foot,toe||foot,.41);
     notify(points,id);
   }
-  return {pose,before,landmarks};
+  layer.landmarks=landmarks;
+  return layer;
 }

@@ -64,7 +64,7 @@ function sample(out,clip,frame) {
 }
 // Fit contact probes to the actual shoe outlines once per outfit. Sample both
 // ends and sides of each sole, retaining skin weights where the toes bend.
-function soles({root,mesh},base) {
+function soles({root,mesh},base,joints) {
   const {position,skinWeight,skinIndex}=mesh.geometry.attributes;
   const {bones,boneInverses}=mesh.skeleton;
   const picks=new Map();
@@ -89,20 +89,26 @@ function soles({root,mesh},base) {
       const local=base.clone().fromBufferAttribute(position,i).applyMatrix4(boneInverses[joint]);
       links.push({weight,local,bone:bones[joint]});
     }
-    return {links,point:base.clone(),prev:base.clone()};
+    return {links,side:position.getX(i)>0?0:1,point:base.clone(),prev:base.clone()};
   });
   const inverse=root.matrixWorld.clone(),sample=base.clone(),drift=base.clone().setScalar(0);
   const delta=base.clone(),target=drift.clone();
   let previous=Infinity;
-  return (hip,dt,strength)=>{
+  // Track order in the source bank is independent of GLB bone indices.
+  const chains=[bank.joints.indexOf('Hip_L'),bank.joints.indexOf('Hip_R')];
+  const legs=new Set(chains.flatMap(i=>joints.slice(i,i+4)));
+  const canPlant=bones.length===71&&probes.some(p=>p.side===0)&&probes.some(p=>p.side===1)&&
+    probes.every(p=>p.links.every(link=>legs.has(link.bone)));
+  const knees=canPlant?chains.map(j=>reachLeg(joints[j],joints[j+1],joints[j+2])):null;
+  function place(hip,dt,strength,transfer){
     if(strength===0){
       drift.setScalar(0);target.setScalar(0);previous=Infinity;return;
     }
     if(!probes.length)return;
     root.updateMatrixWorld(true);
     inverse.copy(root.matrixWorld).invert();
-    let floor=Infinity;
-    for(const {point,prev,links} of probes){
+    let left=Infinity,right=Infinity;
+    for(const {point,prev,links,side} of probes){
       prev.copy(point);
       point.setScalar(0);
       for(const link of links){
@@ -110,10 +116,24 @@ function soles({root,mesh},base) {
         point.addScaledVector(sample,link.weight);
       }
       point.applyMatrix4(inverse);
-      floor=Math.min(floor,point.y);
+      if(side)right=Math.min(right,point.y);else left=Math.min(left,point.y);
     }
     // Resolve after the cross-fade. Interpolating two grounded hip positions
     // can still push a shoe underground while the knees straighten.
+    const floor=Math.min(left,right);
+    if(transfer){
+      // Ease the load across both shoes instead of snapping between two
+      // hard minima. Keep the supporting sole planted by flexing each knee
+      // just enough to absorb the pelvis' shared vertical displacement.
+      const pad=.014,rise=.5*pad*transfer;
+      const soft=.5*rise*Math.max(0,1-Math.abs(left-right)/pad)**2;
+      hip.position.y-=rise-soft;
+      for(let side=0;side<2;side++){
+        const k=chains[side],lowest=side===0?left<=right:right<=left;
+        knees[side](hip.quaternion,joints[k].quaternion,joints[k+1].quaternion,
+          joints[k+2].quaternion,lowest?rise-soft:soft);
+      }
+    }
     hip.position.y-=floor*Math.min(1,4*strength);
     if(previous!==Infinity&&dt>0){
       delta.setScalar(0);
@@ -129,13 +149,123 @@ function soles({root,mesh},base) {
       }
       delta.y=0;
       // Keep the original stage framing even across many loops.
-      target.multiplyScalar(Math.exp(-dt*2));
-      if(total)target.add(delta.divideScalar(total).clampLength(0,.48*dt));
-      target.clampLength(0,.045);
-      drift.lerp(target,1-Math.exp(-dt*42));
+      target.multiplyScalar(Math.exp(-dt*(2-.8*transfer)));
+      if(total)target.add(delta.divideScalar(total).clampLength(0,(.48+.07*transfer)*dt));
+      target.clampLength(0,.045+.01*transfer);
+      drift.lerp(target,1-Math.exp(-dt*(42-18*transfer)));
     }
     previous=floor;
     hip.position.addScaledVector(drift,strength);
+  }
+  return {place,swing:canPlant?danceContacts(joints,probes,chains,knees):null};
+}
+
+// Lift the swinging shoe by bending the knee, never stretching the bones.
+// Preserve the original ankle orientation and the leg's bending plane.
+function reachLeg(hipBone,kneeBone,ankleBone) {
+  const hipLink=kneeBone.position,shinLink=ankleBone.position;
+  const upper=hipBone.quaternion.clone(),lower=upper.clone(),foot=upper.clone(),rot=upper.clone();
+  const u=hipBone.position.clone(),v=u.clone(),end=u.clone(),axis=u.clone(),pole=u.clone();
+  return (pelvis,hip,knee,ankle,amount)=>{
+    if(amount<1e-7)return;
+    upper.multiplyQuaternions(pelvis,hip);
+    lower.multiplyQuaternions(upper,knee);
+    foot.multiplyQuaternions(lower,ankle);
+    u.copy(hipLink).applyQuaternion(upper);
+    v.copy(shinLink).applyQuaternion(lower);
+    end.addVectors(u,v);end.y+=amount;
+    const distance=end.length();
+    if(distance<.05)return;
+    axis.copy(end).multiplyScalar(1/distance);
+    const along=(u.lengthSq()-v.lengthSq()+distance*distance)/(2*distance);
+    const bend=Math.sqrt(Math.max(0,u.lengthSq()-along*along));
+    pole.copy(u).addScaledVector(axis,-u.dot(axis));
+    // In near extension, choose the forward side before the projected
+    // pole vanishes. This also bounds the bend during interrupted fades.
+    if(pole.lengthSq()<.00025){
+      pole.set(0,0,1).applyQuaternion(upper);
+      pole.addScaledVector(axis,-pole.dot(axis));
+    }
+    pole.setLength(bend).addScaledVector(axis,along);
+    end.sub(pole);
+    upper.premultiply(rot.setFromUnitVectors(u.normalize(),pole.normalize()));
+    lower.premultiply(rot.setFromUnitVectors(v.normalize(),end.normalize()));
+    hip.copy(pelvis).invert().multiply(upper);
+    knee.copy(upper).invert().multiply(lower);
+    ankle.copy(lower).invert().multiply(foot);
+  };
+}
+// A fast shoe can be lower than the planted shoe after retargeting a spin.
+// Analyse a single cycle on this rig, then interpolate the swing clearances
+// at playback rate. The plan is local to the avatar and has no wall clock.
+function danceContacts(joints,probes,chains,knees) {
+  const cache=new Map();
+  const pose={p:joints[0].position.clone(),q:joints.map(j=>j.quaternion.clone())};
+  const world=joints.map(j=>({p:j.position.clone(),q:j.quaternion.clone()}));
+  const point=pose.p.clone(),local=pose.p.clone();
+  const links=new Map(joints.map((bone,j)=>[bone,world[j]]));
+  const tracks=probes.map(p=>p.links.map(link=>({...link,pose:links.get(link.bone)})));
+  function plan(clip){
+    const n=clip.period, count=probes.length;
+    const samples=new Float32Array(n*count*3),bottom=new Float32Array(n*2).fill(Infinity);
+    const height=new Float32Array(2*n),speed=new Float32Array(2*n);
+    for(let f=0;f<n;f++){
+      sample(pose,clip,f);
+      world[0].p.copy(pose.p);world[0].q.copy(pose.q[0]);
+      for(const chain of chains)for(let j=chain;j<chain+4;j++){
+        const prev=world[j===chain?0:j-1];
+        world[j].p.copy(joints[j].position).applyQuaternion(prev.q).add(prev.p);
+        world[j].q.multiplyQuaternions(prev.q,pose.q[j]);
+      }
+      for(let i=0;i<count;i++){
+        const probe=probes[i];
+        point.setScalar(0);
+        for(const link of tracks[i]){
+          const b=link.pose;
+          point.addScaledVector(local.copy(link.local).applyQuaternion(b.q).add(b.p),link.weight);
+        }
+        point.toArray(samples,3*(f*count+i));
+        const k=2*f+probe.side;
+        bottom[k]=Math.min(bottom[k],point.y);
+      }
+    }
+    for(let f=0;f<n;f++)for(let side=0;side<2;side++){
+      const before=(f+n-1)%n,after=(f+1)%n,k=f*2+side;
+      let dx=0,dz=0,total=0;
+      for(let i=0;i<count;i++)if(probes[i].side===side){
+        const w=Math.max(0,1-(samples[3*(f*count+i)+1]-bottom[k])/.008);
+        const a=3*(before*count+i),b=3*(after*count+i);
+        dx+=w*(samples[b]-samples[a]);dz+=w*(samples[b+2]-samples[a+2]);total+=w;
+      }
+      // Two adjacent samples span 2/30 seconds. Compare velocities
+      // around the loaded edge rather than at the rotating ankle.
+      speed[k]=15*Math.hypot(dx,dz)/total;
+    }
+    for(let i=0;i<n*2;i++){
+      const other=i^1;
+      const excess=speed[i]-speed[other];
+      const weight=smooth(Math.min(1,Math.max(0,(excess-.22)/.4)));
+      height[i]=weight*Math.min(.037,Math.max(0,bottom[other]-bottom[i]+.016));
+    }
+    // Smooth across the wrap before taking cubic samples, including
+    // the transition from toe-off to heel strike at the cycle seam.
+    const lifts=new Float32Array(n*2);
+    for(let i=0;i<lifts.length;i++)for(let j=-2;j<=2;j++){
+      const weight=j===0?6:Math.abs(j)===1?4:1;
+      lifts[i]+=weight*height[(i+2*j+height.length)%height.length]/16;
+    }
+    cache.set(clip,lifts);
+    return lifts;
+  }
+  return (q,clip,frame)=>{
+    const heights=cache.get(clip)||plan(clip),n=clip.period;
+    const f=Math.floor(frame),t=frame-f,s=1-t;
+    for(let j=0;j<2;j++){
+      const k=chains[j];
+      const amount=(s*s*s*heights[2*((f+n-1)%n)+j]+(4-6*t*t+3*t*t*t)*heights[2*f+j]+
+        (4-6*s*s+3*s*s*s)*heights[2*((f+1)%n)+j]+t*t*t*heights[2*((f+2)%n)+j])/6;
+      knees[j](q[0],q[k],q[k+1],q[k+2],amount);
+    }
   };
 }
 // The source clips stop at the wrists. Curl each finger toward its own
@@ -195,11 +325,11 @@ export function movement() {
     joints=bank.joints.map(name=>next.root.getObjectByName('L'+next.mesh.material.uniforms.modelID.value+'_'+name));
     if(joints.some(j=>!j)){joints=null;return;}
     base=joints[0].position.clone();
-    ground=soles(next,base);
+    ground=soles(next,base,joints);
     hands=fingertips(next.mesh.skeleton.bones);
     saved=joints.map(j=>j.quaternion.clone());
     temp=saved[0].clone();
-    const buffer=()=>({q:saved.map(q=>q.clone()),p:base.clone(),contact:0});
+    const buffer=()=>({q:saved.map(q=>q.clone()),p:base.clone(),contact:0,transfer:0});
     from=buffer();output=buffer();work=buffer();previous=buffer();delta=buffer();
     fade=step=0;
     turn=temp.clone().identity();arc=temp.clone();
@@ -207,6 +337,7 @@ export function movement() {
   function copy(to,src){
     to.p.copy(src.p);
     to.contact=src.contact;
+    to.transfer=src.transfer;
     for(let i=0;i<joints.length;i++)to.q[i].copy(src.q[i]);
   }
   // Carry a little of the outgoing velocity through an interrupted switch.
@@ -228,7 +359,7 @@ export function movement() {
     }
   }
   function idle(out){
-    out.p.copy(base);out.contact=0;
+    out.p.copy(base);out.contact=0;out.transfer=0;
     for(let i=0;i<joints.length;i++)out.q[i].copy(saved[i]);
   }
   function dance(next) {
@@ -240,6 +371,8 @@ export function movement() {
     const speed=wave?24:greet?27:30;
     const frame=(clock-.19*(1-Math.exp(-clock/.19)))*speed;
     sample(work,clip,frame%clip.period);
+    work.transfer=ground.swing&&(clip.name==='Salsa'||clip.name==='HipHop')?1:0;
+    if(work.transfer)ground.swing(work.q,clip,frame%clip.period);
     if(next.mesh.skeleton.bones.length===71){
       const q=work.q;
       q[3].slerp(temp.identity(),.18);
@@ -298,6 +431,7 @@ export function movement() {
       else {
         const x=smooth(fade),carry=1-Math.exp(-fade*8);
         output.contact=from.contact+(work.contact-from.contact)*x;
+        output.transfer=from.transfer+(work.transfer-from.transfer)*x;
         output.p.copy(from.p).addScaledVector(delta.p,carry).lerp(work.p,x);
         for(let i=0;i<joints.length;i++){
           temp.identity().slerp(delta.q[i],carry);
@@ -319,7 +453,7 @@ export function movement() {
       hip.position.copy(output.p);
       joints.forEach((j,i)=>j.quaternion.copy(output.q[i]));
       hands?.pose(output.contact);
-      ground(hip,dt,output.contact);
+      ground.place(hip,dt,output.contact,output.transfer);
       if(returning&&fade===1){clip=null;returning=false;output.ready=false;}
     },
     restore() {

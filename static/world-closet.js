@@ -446,7 +446,8 @@
         studioTone=index;
         studio.preview(index);
         identify(t('Мій 3D-образ','My 3D look'));
-        shop.href=studio.model<=6?'/shop/runway?look='+studio.model:'/shop';
+        const look=Object.keys(studioRunwayCast).find(n=>studioRunwayCast[n]===studio.model);
+        shop.href=look?'/shop/runway?look='+look:'/shop';
       } else if(slot==='models') {
         identify(t('3D-вітрина · лише огляд','3D display · view only'));
         shop.href='/marketplace?cat=items';
@@ -471,7 +472,7 @@
         if(editorial) {
           identify(coat?t('Фото колекції','Collection photo'):t('Модель подіуму','Runway model'));
           const image=new Image();
-          image.src=versioned('/static/'+(coat?'sofia-'+index:'runway-'+key)+'.webp');
+          image.src=versioned('/static/'+(coat?'sofia-'+index:'runway-'+studioRunwayCast[key])+'.webp');
           image.alt=label;image.draggable=false;
           await image.decode();
           if(id!==token)return;
@@ -610,7 +611,7 @@
       for(const [key,product] of Object.entries(models))
         if(product.textured)choices.push([key,product.label||key]);
     } else if(slot==='looks') {
-      choices=looks.flatMap((_,i)=>studioRoster.includes(i+1)?[[String(i+1),lookNames[i]]]:[]);
+      choices=looks.flatMap((_,i)=>studioRunwayCast[i+1]?[[String(i+1),lookNames[i]]]:[]);
       if(!choices.some(([id])=>id===key))key='3';
     } else if(slot==='coats')choices=coats;
     else choices=items.filter(([field,value])=>field===slot&&coatIndex(value)<0).map(row=>[row[1],nameOf(row),row[3]]);
@@ -635,7 +636,8 @@
         b.append(swatch);
       } else if(['choose','looks','models'].includes(slot)) {
         const img=new Image();
-        img.src=versioned(slot==='models'?'/static/item-'+value+'.png':'/static/runway-'+value+'.webp');
+        const number=slot==='looks'?studioRunwayCast[value]:value;
+        img.src=versioned(slot==='models'?'/static/item-'+value+'.png':'/static/runway-'+number+'.webp');
         img.alt='';
         b.append(img);
       } else if(['accessory','hair_style','scene'].includes(slot)) {

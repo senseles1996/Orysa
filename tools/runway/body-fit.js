@@ -3,7 +3,8 @@
 // Section measurements are in thousandths of the standing height.
 export function fitBody(mesh){
   const base=mesh.userData.base, out=base.slice();
-  const male=mesh.material.uniforms.modelID.value===10;
+  const id=mesh.material.uniforms.modelID.value;
+  const male=id===10||id===14;
   const {skinIndex,skinWeight,portraitZones}=mesh.geometry.attributes;
   const ids=mesh.geometry.index.array, count=base.length/3;
   const mix=(a,b,t)=>a+(b-a)*t;
@@ -50,7 +51,12 @@ export function fitBody(mesh){
   relax(9);
   // h, source centre X/Z, target half width/depth, fitted centre X/Z.
   // Follow each joint chain, smoothing through the cuff, knee and hip.
-  const sleeve=male?[
+  const sleeve=id===13?[
+    [480,146,27,13,15,146,27],[520,144,23,15,18,144,23],
+    [580,133,10,20,22,133,10],[630,122,2,21,23,122,2],
+    [690,114,-5,23,27,114,-5],[750,118,4,26,34,118,4],
+    [815,115,4,23,29,115,4]
+  ]:male?[
     [480,163,27,14,16,163,27],[520,166,21,17,20,163,24],
     [576,167,7,24,26,165,13],[620,166,3,24,25,165,4],
     [696,152,1,30,33,149,-1],[765,137,1,34,38,135,-3],
@@ -61,7 +67,12 @@ export function fitBody(mesh){
     [702,108,-12,21,25,108,-10],[765,103,-14,24,31,103,-13],
     [815,101,-12,21,26,101,-12]
   ];
-  const leg=male?[
+  const leg=id===13?[
+    [80,58,-5,24,30,58,-5],[140,64,-7,22,26,63,-7],
+    [195,62,-3,28,33,61,-3],[246,58,2,32,36,58,2],
+    [282,56,9,31,35,56,9],[340,55,16,37,42,55,15],
+    [409,55,16,44,49,53,14],[470,54,6,47,51,52,6]
+  ]:male?[
     [80,57,-10,23,29,57,-10],[140,61,-14,23,28,60,-12],
     [206,61,-12,32,35,60,-12],[257,62,-3,32,35,61,-3],
     [298,61,14,31,34,60,12],[351,66,20,41,45,61,17],
@@ -72,7 +83,19 @@ export function fitBody(mesh){
     [282,58,2,30,33,58,3],[340,52,0,35,39,52,0],
     [409,47,-11,40,45,47,-10],[470,45,-8,43,46,45,-8]
   ];
-  const core=male?[
+  // Keep the fitted waist centered while following each scan's chest depth.
+  const core=id===13?[
+    [367,0,7,95,56,0,7],[446,0,5,98,63,0,5],
+    [517,0,9,94,69,0,8],[578,0,28,83,64,0,15],
+    [635,0,38,76,58,0,20],[688,0,40,82,67,0,24],
+    [728,0,36,88,73,0,24],[770,0,12,91,62,0,9],
+    [831,0,-6,89,53,0,-6]
+  ]:id===14?[
+    [367,0,6,100,56,0,6],[453,0,5,103,76,0,5],
+    [509,0,5,100,80,0,5],[583,0,5,94,76,0,5],
+    [644,0,14,99,80,0,11],[718,0,6,109,81,0,5],
+    [778,0,-6,115,73,0,-6],[838,0,8,96,60,0,8]
+  ]:male?[
     [367,0,19,102,56,0,14],[453,0,8,105,76,0,5],
     [509,0,-5,101,80,0,0],[583,0,12,94,76,0,9],
     [644,0,10,99,80,0,8],[718,0,6,111,87,0,5],
@@ -114,7 +137,7 @@ export function fitBody(mesh){
     const sign=Math.sign(out[k]), x=Math.abs(out[k])*1000,y=out[k+1]*1000,z=out[k+2]*1000;
     const armPart=ease(.13,.87,arm+hand),torso=ease(355,459,y);
     // Suppress the cropped knit hem and the denim folds over the knees.
-    const hem=male?1-ease(14,67,Math.abs(y-548)):1-ease(24,63,Math.abs(y-628));
+    const hem=id===13?1-ease(17,57,Math.abs(y-486)):male?1-ease(14,67,Math.abs(y-548)):1-ease(24,63,Math.abs(y-628));
     const trunk=fit(core,x,y,z,mix(male?.89:.79,.995,hem)*(1-ease(700,786,y)*ease(64,115,x)));
     const thigh=fit(leg,x,y,z,mix(.989,male?.76:.61,ease(315,394,y)));
     const wrist=fit(sleeve,x,y,z,(male?.98:.74)*(1-.45*ease(688,778,y)));

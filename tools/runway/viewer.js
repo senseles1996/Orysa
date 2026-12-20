@@ -10,11 +10,11 @@ import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
 import { lights, material } from './material.js';
 
-// The two scans have uniformly spaced loops: six keys/sec at rest and
+// The fitted scans have uniformly spaced loops: six keys/sec at rest and
 // 36 per stride. Resample periodically before the mixer, once per load.
 // This keeps rendering and gesture baking on the same curve.
 function smoothRunwayLoop(clip,id){
-  if(id!==8&&id!==10)return clip;
+  if(![8,10,13,14].includes(id))return clip;
   const factor=clip.name.startsWith('Idle')?10:3;
   for(const track of clip.tracks){
     const n=track.times.length-1, size=track.getValueSize(), source=track.values;
@@ -175,12 +175,8 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     un.key.value.x += .19*Math.sin(clock*.72);
     un.tint.value.fromArray(lighting.fill);
     un.edge.value.fromArray(lighting.edge);
-    const phase = (clock + un.modelID.value*.54)%11.7;
-    const lid = t=> t<0 || t>.215 ? 0 : t<.078 ? t/.078 : Math.pow(1-(t-.078)/.137,1.45);
-    un.blink.value = Math.max(lid(phase-2.17),lid(phase-6.08),lid(phase-6.43),lid(phase-10.18));
-    // The eye acquires a new target just before the head follows.
-    const focus = .48*Math.tanh(6*Math.sin(clock*.91)) + .19*Math.tanh(7*Math.sin(clock*2.3));
-    un.glance.value = Math.max(-1, Math.min(1, focus + 5.3*desired - 2.6*tilt + gaze));
+    un.blink.value = active.presence.blink ?? 0;
+    un.glance.value = Math.max(-1, Math.min(1, 5.3*desired - 2.6*tilt + gaze));
     moves?.apply(active,dt);
     const moving=canAnimate();
     faceFollow(active,clock,un.blink.value,moving);

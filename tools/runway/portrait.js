@@ -28,7 +28,7 @@ function jacket(u,v) {
   return ramp(213,226,v)*(1-ramp(edge-5,edge+4,v))*
     (1-ramp(left-3,left+4,u)*ramp(right+4,right-3,u));
 }
-const centers=[0,0,0,0,0,0,0,0,.002,.008,.002,.005,.041];
+const centers=[0,0,0,0,0,0,0,0,.002,.008,.002,.005,.041,.0033,-.0105];
 export function zones(mesh,num) {
   const xyz=mesh.userData.base;
   const weights=new Float32Array(xyz.length/3*2);
@@ -38,6 +38,23 @@ export function zones(mesh,num) {
     if(y<.518&&y>.375&&x>.103&&mesh.geometry.attributes.skinWeight.getX(j/2)>0){
       const bone=mesh.skeleton.bones[mesh.geometry.attributes.skinIndex.getX(j/2)].name;
       if(/Wrist|Thumb|Index|Middle|Ring|Pinky/.test(bone))continue;
+    }
+    if(num===13||num===14) {
+      const axis=Math.abs(xyz[i]-centers[num]), short=num===14;
+      const nape=short?ramp(.014,-.021,z)*ramp(.895,.917,y):ramp(.004,-.028,z)*ramp(.778,.81,y)*(1-ramp(.067,.091,axis));
+      const side=short?ramp(.039,.05,axis)*ramp(.923,.945,y):
+        ramp(.038,.053,axis)*ramp(.792,.843,y)*(1-ramp(.066,.093,axis));
+      const crown=short?ramp(.953,.967,y):ramp(.936,.949,y);
+      const locks=Math.max(crown,side,nape);
+      weights[j+1]=locks;
+      const sleeve=short?ramp(.489,.52,y):ramp(.684,.717,y);
+      const seam=ramp(short?.496:.468,short?.523:.5,y);
+      const joint=mesh.geometry.attributes.skinIndex.getX(j/2);
+      const arm=joint===5||joint===6||joint===11||joint===12||joint===18||joint===36;
+      const top=arm?sleeve:seam;
+      const neck=1-ramp(short?.818:.794,short?.847:.831,y)*(1-ramp(.027,.064,axis));
+      weights[j]=top*(1-locks)*neck*(1-ramp(.815,.85,y));
+      continue;
     }
     if(num>7) {
       const k=num-8, axis=Math.abs(xyz[i]-centers[num]);
@@ -90,10 +107,10 @@ export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0,features}) {
     if(features && y>.835) {
       const [length,cheek,eyes,lip,nose,bridge,chin,lowerLip]=features;
       const num=mesh.material.uniforms.modelID.value;
-      const cy=[0,.921,.949,.939,.943,.941,.944,.943,.928,.933,.916,.925,.906][num];
+      const cy=[0,.921,.949,.939,.943,.941,.944,.943,.928,.933,.916,.925,.906,.923,.921][num];
       const center=centers[num];
       const axis=x-center;
-      const spot=(px,py,sx,sy)=>Math.exp(-(((Math.abs(axis)-px)/sx)**2+((y-cy-py)/sy)**2));
+      const spot=(px,py,sx,sy)=>Math.exp(-(((Math.abs(axis)-px)/sx)**2+((y-cy-py*(num>=13?1.27:1))/sy)**2));
       const mask=ramp(.006,.039,z);
       dx=mask*axis*(cheek*.011*spot(.031,-.019,.023,.023)+eyes*.016*spot(.016,0,.012,.009)+
          lip*.024*spot(.015,-.033,.012,.012)+nose*.027*spot(.005,-.018,.008,.008));
