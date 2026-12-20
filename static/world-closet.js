@@ -469,7 +469,7 @@
         shop.href=look?'/shop/runway?look='+key:'/shop?piece='+encodeURIComponent(key)+(variant?'&look='+variant:'');
         stage.dataset.mode=editorial?(coat?'coats':'looks'):'collection';
         if(editorial) {
-          identify(coat?t('Фото на Софії','Sofia · campaign'):t('Модель подіуму','Runway model'));
+          identify(coat?t('Фото колекції','Collection photo'):t('Модель подіуму','Runway model'));
           const image=new Image();
           image.src=versioned('/static/'+(coat?'sofia-'+index:'runway-'+key)+'.webp');
           image.alt=label;image.draggable=false;
@@ -514,7 +514,7 @@
     person.hidden=!['coats','looks'].includes(slot);
     person.setAttribute('aria-pressed',String(editorial));
     person.textContent=editorial?t('До комплекту','Back to outfit'):
-      slot==='coats'?t('Фото на Софії','Photo on Sofia'):t('Фото образу','Runway photo');
+      slot==='coats'?t('Фото колекції','Collection photo'):t('Фото образу','Runway photo');
     shop.setAttribute('aria-label',label+t(' · Магазин',' · Shop'));
     sync();
   }
@@ -610,7 +610,8 @@
       for(const [key,product] of Object.entries(models))
         if(product.textured)choices.push([key,product.label||key]);
     } else if(slot==='looks') {
-      choices=looks.map((_,i)=>[String(i+1),lookNames[i]]);
+      choices=looks.flatMap((_,i)=>studioRoster.includes(i+1)?[[String(i+1),lookNames[i]]]:[]);
+      if(!choices.some(([id])=>id===key))key='3';
     } else if(slot==='coats')choices=coats;
     else choices=items.filter(([field,value])=>field===slot&&coatIndex(value)<0).map(row=>[row[1],nameOf(row),row[3]]);
     if(key==null&&fitEligible()&&slot!=='looks') {

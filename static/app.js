@@ -1483,7 +1483,8 @@ async function drainPosterQueue() {
 function paintIdentity(canvas) {
   paintPosterFallback(canvas);
   canvas.classList.add("poster-ready");
-  const number = Number(canvas.dataset.studioPreview);
+  let number = Number(canvas.dataset.studioPreview);
+  if ([1,5,7,11,12].includes(number)) number=8;
   if (!Number.isInteger(number) || number < 1 || number > 12) return;
   const image = new Image();
   image.onload = () => {
@@ -2238,9 +2239,8 @@ initPosters();
 
 /* 3D-переглядачі (профіль) та редактор гардероба */
 // The chooser and the studio open the same numbered portrait assets.
-const studioRoster=[8,9,10,11,12,7,1,3,5,4,6,2];
-const studioNames=['','Mila','Noah','Leo','Kai','Zoe','Eli',
-  document.documentElement.lang==='uk'?'Софія':'Sofia','Iris','May','Dan','Lina','Amara'];
+const studioRoster=[3,2,4,6,8,9,10];
+const studioNames={2:'Noah',3:document.documentElement.lang==='uk'?'Марко':'Marko',4:'Kai',6:'Eli',8:'Iris',9:'May',10:'Dan'};
 // The first sixteen entries follow the wardrobe sprite's row order.
 const studioCoats = [
   ["sofia_biker","Шкіряна косуха","Biker jacket","#22252a"],

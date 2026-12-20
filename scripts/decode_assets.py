@@ -21,3 +21,31 @@ if src.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
         blob = b"".join(c.read_bytes() for c in sorted(chunks))
         out.write_bytes(base64.b64decode(blob))
+
+
+# Replace the third SS27 portrait without duplicating the entire rig.
+import json,struct
+
+def bind(file,texture):
+    raw=file.read_bytes()
+    n=struct.unpack_from('<I',raw,12)[0]
+    doc=json.loads(raw[20:20+n])
+    buf=raw[28+n:]
+    image=doc['images'][2]
+    view=doc['bufferViews'][image['bufferView']]
+    start=view['byteOffset']
+    assert (start+view['byteLength']+3)//4==len(buf)//4
+    buf=buf[:start]+texture
+    view['byteLength']=len(texture)
+    image['name']='Marko UV'
+    doc['buffers'][0]['byteLength']=len(buf)
+    buf+=bytes(-len(buf)%4)
+    meta=json.dumps(doc,separators=(',',':')).encode()
+    meta+=b' '*(-len(meta)%4)
+    file.write_bytes(struct.pack('<4sIII4s',b'glTF',2,28+len(meta)+len(buf),len(meta),b'JSON')+meta+struct.pack('<I4s',len(buf),b'BIN\0')+buf)
+
+atlas = root / "marko-atlas.jpg"
+if atlas.is_file():
+    bind(root / "static/models/runway-0.glb", atlas.read_bytes())
+    (root / "marko-poster.webp").replace(root / "static/runway-3.webp")
+    atlas.unlink()

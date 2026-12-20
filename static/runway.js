@@ -15,7 +15,11 @@ if (previewOnly) {
   const [before,after]=info.textContent.split(mine.textContent);
   info.replaceChildren(before,mine,after);
 }
-const cast = ['Mila','Noah','Leo','Kai','Zoe','Eli'];
+// Keep catalogue IDs stable for purchases and shared links.
+const cast = {1:'Noah',2:t('Марко','Marko'),3:'Kai',5:'Eli'};
+const visible = Object.keys(cast).map(Number);
+const step = dir=>visible[(visible.indexOf(current)+dir+visible.length)%visible.length];
+const ordinal = index=>visible.indexOf(index)+1;
 // A colour variant goes to the outfit builder. The runway model opens
 // separately as a 3D draft and never depends on an OC purchase.
 function outfitUrl(index, key) {
@@ -552,7 +556,7 @@ async function draw() {
 function show(i,manual=true) {
   if (manual) stop();
   if (detail) back();
-  current = (i+looks.length)%looks.length;
+  current = visible.includes(i)?i:2;
   if (history.state?.runwayLook !== current) {
     history.replaceState({...history.state,runwayLook:current},'');
   }
@@ -562,7 +566,7 @@ function show(i,manual=true) {
   const look = looks[current];
   $('h1').textContent = look.name;
   figures.forEach((fig,j)=>{
-    const offset = (j-current+looks.length+2)%looks.length-2;
+    const offset = (ordinal(j)-ordinal(current)+visible.length+2)%visible.length-2;
     fig.dataset.pos = offset;
     fig.tabIndex = offset===0?0:-1;
     fig.setAttribute('aria-hidden',offset!==0);
@@ -570,15 +574,16 @@ function show(i,manual=true) {
     else ticks[j].removeAttribute('aria-current');
   });
   $('#name').textContent = $('.caption strong').textContent = look.name;
-  $('.caption span').textContent = t('Образ ','Look ')+num(current+1);
+  $('.caption span').textContent = t('Образ ','Look ')+num(ordinal(current));
   $('.sr').textContent = look.name;
   $('#fit').textContent = look.fit;
-  $('#index').textContent = num(current+1);
+  $('#index').textContent = num(ordinal(current));
   camera();
   products();
   draw();
 }
-for (const [i,look] of looks.entries()) {
+for (const i of visible) {
+  const look=looks[i];
   const fig = node('button','figure');
   const img = node('img');
   img.draggable = false;
@@ -594,13 +599,13 @@ for (const [i,look] of looks.entries()) {
     else back();
   };
   $('#cast').append(fig);
-  figures.push(fig);
-  const tick = node('button',null,num(i+1));
+  figures[i]=fig;
+  const tick = node('button',null,num(ordinal(i)));
   tick.append(node('span',null,look.name));
-  label(tick,num(i+1)+' '+look.name);
+  label(tick,num(ordinal(i))+' '+look.name);
   tick.onclick = () => show(i);
   $('.ticks').append(tick);
-  ticks.push(tick);
+  ticks[i]=tick;
 }
 stage.addEventListener('pointerdown',e=>{
   drag = null;
@@ -626,7 +631,7 @@ stage.addEventListener('pointerup',e=>{
   if (drag?.id!==e.pointerId) return;
   drag.id = null;
   const dx = e.clientX-drag.x;
-  if (!detail && !drag.rotate && drag.moved && Math.abs(dx)>42) show(current-Math.sign(dx));
+  if (!detail && !drag.rotate && drag.moved && Math.abs(dx)>42) show(step(-Math.sign(dx)));
 });
 stage.addEventListener('pointercancel',()=>{ drag=null; });
 stage.addEventListener('click',e=>{
@@ -641,7 +646,7 @@ stage.addEventListener('wheel',e=>{
   e.preventDefault();
   if (performance.now()>nextScroll) {
     nextScroll=performance.now()+680;
-    show(current+Math.sign(change));
+    show(step(Math.sign(change)));
   }
 },{passive:false});
 const play = $('#play');
@@ -680,14 +685,14 @@ function stop() {
 play.onclick = () => {
   if (autoplay) return stop();
   toggleSpin();
-  autoplay = setInterval(()=>show(current+1,false),4500);
+  autoplay = setInterval(()=>show(step(1),false),4500);
   play.setAttribute('aria-pressed','true');
   label(play,t('Пауза','Pause'));
 };
 document.addEventListener('visibilitychange',()=>{if(document.hidden) stop();});
 for (const [selector,direction,text] of [['#prev',-1,t('Попередній образ','Previous look')],['#next',1,t('Наступний образ','Next look')]]) {
   label($(selector),text);
-  $(selector).onclick=()=>show(current+direction);
+  $(selector).onclick=()=>show(step(direction));
 }
 document.addEventListener('keydown',e=>{
   if (inStudio || credits.matches(":popover-open") || dialog.open || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -696,7 +701,7 @@ document.addEventListener('keydown',e=>{
     e.preventDefault();
     const dir = e.key==='ArrowRight'?1:-1;
     if (detail && viewer) viewer.turn(angle+=dir*Math.PI/8);
-    else show(current+dir);
+    else show(step(dir));
   }
 });
 new ResizeObserver(camera).observe(stage);
@@ -705,7 +710,7 @@ window.addEventListener('pageshow',event=>{ if(event.persisted) location.reload(
 const requested = Number(params.get(inStudio?'model':'look'))-1;
 const piece = params.get('piece');
 show(returning && Number.isInteger(guest.current) && looks[guest.current] ? guest.current :
-  looks[requested] ? requested : looks[history.state?.runwayLook] ? history.state.runwayLook : 0);
+  looks[requested] ? requested : looks[history.state?.runwayLook] ? history.state.runwayLook : 2);
 if(!inStudio&&!returning&&piece){
   const index=looks[current].items.indexOf(piece);
   if(index>=0)focusPiece(index);
@@ -740,7 +745,7 @@ async function openStudio() {
   label(slider,t('Кут повороту','Rotation angle'));
   $('.frames').setAttribute('aria-label', t('Ракурс','Framing'));
   const switcher = $('.studio-switch select');
-  looks.forEach(({name},i)=>switcher.add(new Option(cast[i]+' · '+name,i)));
+  visible.forEach(i=>switcher.add(new Option(cast[i]+' · '+looks[i].name,i)));
   switcher.setAttribute('aria-label',t('Модель','Model'));
   let index = current, revision = 0;
   let phi = 0, motion, object, nextFrame;
@@ -873,7 +878,7 @@ async function openStudio() {
   }
   switcher.onchange=()=>{
     const next=Number(switcher.value);
-    if(next===index||!looks[next])return;
+    if(next===index||!visible.includes(next))return;
     changeModel(next);
   };
   await changeModel(index);
