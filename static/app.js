@@ -607,6 +607,24 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
     });
     picker.after(camera);
   }
+  if (window.Worker && window.DataTransfer && window.HTMLDialogElement && window.VideoEncoder) {
+    const edit = document.createElement("button");
+    const uk = document.documentElement.lang === "uk";
+    edit.type = "button";
+    edit.className = "btn btn-secondary";
+    edit.dataset.testid = "video-edit";
+    edit.textContent = uk ? "Монтаж відео" : "Edit video";
+    picker.after(edit);
+    edit.addEventListener("click", async () => {
+      edit.disabled = true;
+      try {
+        const {editVideo} = await import(versioned("/static/local-video.js"));
+        editVideo(input, uk, versioned("/static/local-video-worker.js"));
+      } catch {
+        edit.textContent = uk ? "Повторити запуск монтажу" : "Retry video editor";
+      } finally { edit.disabled = false; }
+    });
+  }
   const box = document.createElement("div");
   box.className = "attachment-preview";
   box.hidden = true;
