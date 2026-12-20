@@ -52,6 +52,17 @@ class ScanTest(unittest.TestCase):
                 start = 28+header+view.get("byteOffset",0)+acc.get("byteOffset",0)
                 return struct.iter_unpack(fmt,raw[start:start+acc["count"]*struct.calcsize(fmt)])
 
+            # A pivot change must not move the face in bind pose.
+            parents = {c:n for n,node in enumerate(doc["nodes"]) for c in node.get("children",[])}
+            joint_ids = skin["joints"]
+            attrs["BIND"] = skin["inverseBindMatrices"]
+            for i,matrix in zip(joint_ids,rows("BIND","<16f")):
+                axis = list(matrix[12:15])
+                while i is not None:
+                    node = doc["nodes"][i]
+                    axis = [a+b for a,b in zip(axis,node.get("translation",[0,0,0]))]
+                    i = parents.get(i)
+                self.assertLess(max(map(abs,axis)),.00001)
             self.assertGreater(len(set(rows("POSITION","<3f"))),30000)
             used = set()
             for indices,weights in zip(rows("JOINTS_0","<4B"),rows("WEIGHTS_0","<4f")):
