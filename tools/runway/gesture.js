@@ -20,13 +20,26 @@ export function gestureRig(root,id) {
   const joints=Object.fromEntries([...trunk,...faceKeys,...waveKeys].map(k=>[k,root.getObjectByName('L'+id+'_'+k)]));
   const bones=Object.values(joints).filter(Boolean);
   const base=bones.map(b=>b.quaternion.clone());
+  // Hold a local offset from the moving idle pose instead of a world-space
+  // snapshot. Interrupting a raised hand must not teleport it back to rest.
+  const offsets=base.map(q=>q.clone().identity());
+  const outgoing=offsets.map(q=>q.clone());
+  let release=1, gaze=0, previousGaze=0;
   let clip=null, expression=null, time=0, mode=0, strength=0;
   return {
     before() {bones.forEach((b,i)=>b.quaternion.copy(base[i]));},
     select(next,frames,emotes) {
       expression=next===5?emotes:null;
       const nextClip=next===5?frames:null;
-      if(next!==mode||clip!==nextClip){time=0;strength=0;}
+      if(next!==mode||clip!==nextClip){
+        if(next===2)release=1;
+        else if((mode>=3&&mode<=7)||release<1){
+          offsets.forEach((q,i)=>outgoing[i].copy(q));
+          previousGaze=gaze;
+          release=0;
+        }
+        time=0;strength=0;
+      }
       mode=next;
       clip=nextClip;
     },
@@ -75,22 +88,42 @@ export function gestureRig(root,id) {
         }
       }
       if(lift && joints.Wrist_L) {
-        const oscillate=Math.sin(phase*8.4)*beat(phase,.74,1.52,2.98);
-        joints.Collar_L.rotateZ(.105*lift);
-        joints.Shoulder_L.rotateZ(.17*lift);
-        joints.Shoulder_L.rotateX(-.38*lift);
-        joints.Elbow_L.rotateX(-2.23*lift);
-        joints.Forearm_L.rotateY(-1.14*lift);
-        joints.Wrist_L.rotateY(-.36*lift);
-        joints.Wrist_L.rotateX((.11+.35*oscillate)*lift);
+        // The collar initiates the reach. The elbow follows, and the hand
+        // drops last. Each sweep has a softer, slightly shorter return.
+        const raise=(delay)=>smooth((phase-.2-delay)/.76)*smooth((3.4-phase)/(.91-delay));
+        const lead=raise(0),arm=raise(.065),bend=raise(.133),palm=raise(.187);
+        const sweep=t=>Math.sin(8.1*t+.19*Math.sin(3*t))*beat(t,.78,1.54,2.92);
+        chest.rotateY(-.057*lead);
+        neck.rotateY(.022*lead);
+        head.rotateZ(-.045*arm);
+        joints.Collar_L.rotateZ(.106*lead);
+        joints.Shoulder_L.rotateZ(.17*arm);
+        joints.Shoulder_L.rotateX(-.38*arm);
+        joints.Elbow_L.rotateX(-2.21*bend);
+        joints.Forearm_L.rotateY((-1.12+.12*sweep(phase+.055))*bend);
+        joints.Wrist_L.rotateY(-.36*palm);
+        joints.Wrist_L.rotateX((.11+.33*sweep(phase))*palm);
         for(let i=0;i<15;i++) {
           const digit=Math.floor(i/3), k=i%3;
           const joint=joints[waveKeys[5+i]];
-          joint.rotateZ(lift*(.046+.017*digit+.03*Math.sin(8*phase-.32*digit-.41*k)));
-          if(!k)joint.rotateX((digit-2)*.129*lift);
+          joint.rotateZ(palm*(.046+.017*digit+.03*Math.sin(8*phase-.32*digit-.41*k)));
+          if(!k)joint.rotateX((digit-2)*.129*palm);
         }
       }
-      return 2.1*(yaw(phase+.116)-yaw(phase))+.47*turn;
+      release=Math.min(1,release+dt/.49);
+      const blend=smooth(release),target=2.1*(yaw(phase+.116)-yaw(phase))+.47*turn;
+      gaze=previousGaze+(target-previousGaze)*blend;
+      if(release<1||(mode>=3&&mode<=7)){
+        for(let i=0;i<bones.length;i++){
+          const q=bones[i].quaternion;
+          const offset=offsets[i].copy(base[i]).invert().multiply(q);
+          if(release<1){
+            offset.slerp(outgoing[i],1-blend);
+            q.copy(base[i]).multiply(offset);
+          }
+        }
+      }
+      return gaze;
     }
   };
 }

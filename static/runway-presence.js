@@ -1,54 +1,110 @@
-// A small layer on top of Idle. gestureRig.before() restores these joints
-// before every mixer update, including redraws caused by a camera change.
-// Leave the hip and both leg chains entirely to the authored animation.
-const smooth=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+// Add breathing and a relaxed arm chain over the authored weight transfer.
+// Leave the pelvis, legs and both foot contacts under clip control.
+const smooth=x=>x<=0?0:x>=1?1:x*x*x*(10+x*(-15+6*x));
 const pulse=(t,start,peak,end)=>smooth((t-start)/(peak-start))*smooth((end-t)/(end-peak));
 
 export function presenceFor(root,id,notify) {
   const joint=name=>root.getObjectByName('L'+id+'_'+name);
-  const chest=joint('Chest'), neck=joint('Neck'), head=joint('Head');
+  const pelvis=joint('Pelvis'), spine=joint('Spine'), chest=joint('Chest');
+  const neck=joint('Neck'), head=joint('Head');
   const browL=joint('Brow_L'), browR=joint('Brow_R');
   const lipL=joint('Lip_L'), lipR=joint('Lip_R');
-  const direction=id%2?1:-1;
+  const arms=['R','L'].map((side,i)=>({
+    sign:i?1:-1, collar:joint('Collar_'+side), shoulder:joint('Shoulder_'+side),
+    elbow:joint('Elbow_'+side), forearm:joint('Forearm_'+side), wrist:joint('Wrist_'+side),
+    swing:0, tip:0
+  })).filter(a=>a.shoulder&&a.elbow&&a.wrist);
+  // The gesture rig already restores the face, neck, chest and left arm.
+  // Three's mixer may skip writing a static track on dt=0 redraws.
+  const right=arms.find(a=>a.sign<0);
+  const extra=[spine,right?.collar,right?.shoulder,right?.elbow,right?.forearm,right?.wrist]
+    .filter(Boolean).map(bone=>({bone,base:bone.quaternion.clone()}));
+  const direction=id%3===1?1:-1;
   const period=9.4+(id*1.59)%5.1;
   const offset=(id*3.75)%period;
-  let focus=0, approach=3, near=false;
-  function pose(dt,clock,walk,zoom,enabled) {
-    if(!enabled)return 0;
-    // Greet a close camera just once. Rotating, resizing or repainting a
-    // paused frame must never retrigger or advance a facial expression.
-    if(dt>0) {
-      if(zoom>1.5&&!near) { near=true; approach=0; }
+  let focus=0, approach=3, near=false, applied=false, age=0;
+  function before(){
+    if(!applied)return;
+    for(const {bone,base} of extra)bone.quaternion.copy(base);
+    applied=false;
+  }
+  function pose(dt,clock,walk,zoom,enabled,motion=0) {
+    if(!enabled){age=0;return 0;}
+    // Time never advances on a resize, a pause or a pointer redraw.
+    if(dt>0){
+      if(zoom>1.5&&!near){near=true;approach=0;}
       if(zoom<1.2)near=false;
       approach+=dt;
       focus+=((near?1:0)-focus)*(1-Math.exp(-dt*4));
+      // Yield to an authored gesture over its cross-fade. A redraw at
+      // the moment of selection must still match the last visible pose.
+      age=motion>1 ? Math.max(0,age-dt/.38) : Math.min(1,age+dt/.58);
     }
-    const weight=(1-walk)*smooth(clock/.45);
-    if(weight<.001)return 0;
+    const weight=smooth(age);
+    if(weight===0)return 0;
+    for(const {bone,base} of extra)base.copy(bone.quaternion);
+    applied=true;
     const t=(clock+offset)%period;
-    // A slow exhale and a glance that leads the neck. Each character has a
-    // different resting cadence independent of the repeating base clip.
-    const breath=weight*pulse(t,.1,1.65,4.15);
-    const glance=direction*weight*(1-.8*focus);
-    const yaw=glance*pulse(t,3.9,4.68,6.85);
-    const eyes=glance*pulse(t,3.76,4.1,6.26);
-    const nod=weight*(pulse(approach,.14,.45,.94)-.22*pulse(approach,.46,.90,1.42));
-    const smile=weight*pulse(approach,.02,.68,2.53);
-    const lift=weight*pulse(t,6.38,6.74,7.44)+smile;
-    chest.rotateX(-.010*breath+.008*nod);
-    chest.rotateY(.010*yaw);
-    neck.rotateX(.008*breath+.020*nod);
-    neck.rotateY(.027*yaw);
-    head.rotateX(.042*nod);
-    head.rotateY(.05*yaw);
-    head.rotateZ(-.019*yaw+.013*direction*smile);
+    // A shorter inhale, a soft release, and small cadence variations.
+    const phase=clock*(1.39+.054*(id%5))+offset+.16*Math.sin(clock*.73+id);
+    const breath=(Math.sin(phase)-.13*Math.sin(2*phase))*(1-.47*walk);
+    const trailing=Math.sin(phase-.32)*(1-.47*walk);
+    const idle=1-walk;
+    // Keep the head over the supporting foot and let the ribcage settle
+    // against the transfer already keyed into the pelvis.
+    const support=Math.tanh((pelvis?.position.x||0)*66);
+    const lean=weight*support*(.021-.011*walk);
+    const attention=direction*(1-.85*focus)*(1-.60*walk);
+    const eyes=attention*(pulse(t,.66,.98,2.36)-.77*pulse(t,5.08,5.42,6.93));
+    const look=attention*(pulse(t,.82,1.53,2.95)-.77*pulse(t,5.23,5.92,7.39));
+    const nod=pulse(approach,.14,.52,1.11)-.19*pulse(approach,.54,.98,1.6);
+    const smile=pulse(approach,.02,.76,2.53);
+    const lift=weight*(pulse(t,6.38,6.84,7.62)+smile);
+    // Soften the mechanical sweep of the base idle and let the eyes
+    // find the target a fraction of a second before each turn.
+    const scan=idle*(neck.quaternion.y+head.quaternion.y);
+    const yaw=weight*(.093*look-(.67+.76*focus)*scan);
+    spine?.rotateZ(-lean);
+    spine?.rotateX(-.006*weight*breath);
+    chest.rotateX(weight*(-.013*breath+.006*nod));
+    chest.rotateZ(.44*lean);
+    chest.rotateY(.012*weight*look);
+    neck.rotateX(weight*(.008*trailing+.016*nod));
+    neck.rotateZ(.29*lean);
+    neck.rotateY(.34*yaw);
+    head.rotateX(weight*(.009*trailing+.039*nod-.012*look));
+    head.rotateY(.66*yaw);
+    head.rotateZ(.24*lean+weight*(-.016*look+.011*direction*smile));
     browL?.rotateX(-.058*lift);
     browR?.rotateX(-.044*lift);
-    lipL?.rotateX(-.081*smile);
-    lipR?.rotateX(-.066*smile);
-    return .32*eyes-.19*yaw;
+    lipL?.rotateX(-.081*weight*smile);
+    lipR?.rotateX(-.066*weight*smile);
+    for(const a of arms){
+      const {sign,collar,shoulder,elbow,forearm,wrist}=a;
+      // Follow the actual arm swing, including a partial walk blend.
+      // Elbow and hand arrive in order, independent of display rate.
+      const drive=2*shoulder.quaternion.x;
+      if(dt>0){
+        a.swing+=(drive-a.swing)*(1-Math.exp(-dt*12));
+        a.tip+=(a.swing-a.tip)*(1-Math.exp(-dt*9));
+      }
+      const lag=a.tip-drive;
+      const settle=idle*(sign===direction?pulse(t,1.25,2.66,4.95):pulse(t,5.5,6.95,8.94));
+      const rise=weight*(.015*breath+.004*sign*trailing+.017*settle);
+      collar?.rotateZ(sign*rise);
+      collar?.rotateY(sign*weight*(.011*breath+.068*drive));
+      shoulder.rotateZ(-sign*.69*rise+.48*lean);
+      shoulder.rotateX(weight*(.022+.014*trailing+.022*settle));
+      // Let the resting arm hang with a soft bend without locking
+      // straight through the back of the elbow.
+      elbow.rotateX(weight*(-.074-.036*walk-.058*settle+.29*a.swing+.11*lag));
+      forearm?.rotateY(sign*weight*(.019*trailing+.043*settle+.18*lag));
+      wrist.rotateX(weight*(.013*trailing+.025*settle+.36*lag));
+      wrist.rotateZ(-sign*weight*(.007*breath+.022*settle));
+    }
+    return weight*(.34*eyes-.20*look);
   }
-  if(!notify)return {pose};
+  if(!notify)return {pose,before};
   const hip=joint('Hip_L'), knee=joint('Knee_L');
   const foot=joint('Foot_R'), toe=joint('Toe_R');
   const points=[[0,0],[0,0],[0,0]];
@@ -75,5 +131,5 @@ export function presenceFor(root,id,notify) {
     sample(points[2],camera,foot,toe||foot,.41);
     notify(points,id);
   }
-  return {pose,landmarks};
+  return {pose,before,landmarks};
 }
