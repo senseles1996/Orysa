@@ -72,9 +72,10 @@ export function material(map, number) {
           eye.y += eye.x*.15;
           if (modelID>7.) {
             vec2 pixel = vUV*vec2(2048.,2560.)-vec2(0.,2048.);
-            vec4 sockets = modelID==8.?vec4(215.,222.,317.,224.):modelID==9.?vec4(210.,211.,319.,202.):
-              modelID==10.?vec4(212.,257.,327.,259.):modelID==11.?vec4(187.,228.,292.,230.):vec4(190.,288.,306.,277.);
-            eye=(pixel-(pixel.x<256.?sockets.xy:sockets.zw))/vec2(24.,9.8);
+            vec4 sockets = modelID==8.?vec4(215.,223.,318.,226.):modelID==9.?vec4(210.,211.,319.,202.):
+              modelID==10.?vec4(213.,258.,327.,262.):modelID==11.?vec4(187.,228.,292.,230.):vec4(190.,288.,306.,277.);
+            eye=(pixel-(pixel.x<256.?sockets.xy:sockets.zw))/vec2(24.,modelID==10.?8.1:9.8);
+            if(modelID==8.)eye.y+=eye.x*(pixel.x<256.?-.29:.23);
           } else if (rawEdge) {
             // Anchor each eyelid to the portrait atlas, including its tilt.
             vec2 px = vUV*vec2(1024.,2304.);
