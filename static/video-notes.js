@@ -40,14 +40,48 @@
     const duration = document.createElement("span");
     duration.className = "note-duration";
     duration.textContent = video.getAttribute("aria-label").split(" · ")[1] || "";
-    wrap.append(action, duration);
+    const controls = document.createElement("span");
+    controls.className = "note-controls";
+    const seek = document.createElement("input");
+    seek.type = "range";
+    seek.min = "0";
+    seek.max = "1000";
+    seek.value = "0";
+    seek.setAttribute("aria-label", t("Позиція відео", "Video position"));
+    const rate = button("note-rate", "1×");
+    controls.append(duration,seek,rate);
+    wrap.append(action, controls);
+    function updateRate() {
+      rate.textContent = video.playbackRate + "×";
+      rate.setAttribute("aria-label",t("Змінити швидкість, зараз ", "Change speed, currently ") + rate.textContent);
+    }
+    updateRate();
+    rate.onclick = () => {
+      video.defaultPlaybackRate = video.playbackRate = [1.25,1.5,2].find(n => n > video.playbackRate) || 1;
+      updateRate();
+    };
+    video.addEventListener("ratechange", updateRate);
+    seek.oninput = () => {
+      if (Number.isFinite(video.duration)) video.currentTime = video.duration * seek.valueAsNumber / 1000;
+      sync();
+    };
+    video.addEventListener("play", () => wrap.classList.add("note-active"));
+    video.addEventListener("ended", () => {
+      if (controls.contains(document.activeElement)) action.focus({preventScroll:true});
+      wrap.classList.remove("note-active");
+    });
     function sync() {
       const label = video.paused ? playLabel : pauseLabel;
       action.setAttribute("aria-label", label + " · " + video.getAttribute("aria-label"));
       action.classList.toggle("playing", !video.paused);
-      if (Number.isFinite(video.duration)) {
-        duration.textContent = clock(Math.ceil(video.ended ? video.duration : video.duration - video.currentTime));
-        wrap.style.setProperty("--progress", video.ended ? "0turn" : (video.currentTime / video.duration || 0) + "turn");
+      seek.disabled = !Number.isFinite(video.duration) || video.duration <= 0;
+      if (!seek.disabled) {
+        const fraction = video.ended ? 0 : video.currentTime / video.duration;
+        duration.textContent = clock(Math.ceil(Math.max(0,video.duration * (1-fraction))));
+        seek.value = String(Math.round(1000 * fraction));
+        seek.setAttribute("aria-valuetext",clock(Math.floor(video.currentTime)) + " / " + clock(Math.ceil(video.duration)));
+        wrap.style.setProperty("--progress", fraction + "turn");
+        wrap.style.setProperty("--played", fraction * 100 + "%");
       }
     }
     for (const event of ["timeupdate","play","pause","ended","loadedmetadata"]) video.addEventListener(event,sync);
@@ -127,17 +161,32 @@
     phase = next;
     sheet.dataset.phase = next;
     status.textContent = hint;
+    if (next === "preview") {
+      previewHint = hint;
+      syncConnection();
+    }
+    if (["error","unsupported","preview"].includes(next)) endHold(sheet);
     close.disabled = next === "sending";
     flip.hidden = next !== "ready";
     cancel.hidden = next !== "recording";
     redo.hidden = replay.hidden = next !== "preview";
-    primary.disabled = !["ready","recording","preview","error"].includes(next);
+    if (next !== "preview") primary.disabled = !["ready","recording","error"].includes(next);
     primary.hidden = ["request","finishing","unsupported"].includes(next);
     primary.textContent = ({
       ready:t("Записати","Record"), recording:t("Зупинити","Stop"), error:retry,
       preview:t("Надіслати","Send"), sending:t("Надсилання…","Sending…")
     })[next] || "";
   }
+  let previewHint = "", stopHint = "";
+  function syncConnection() {
+    if (phase !== "preview") return;
+    primary.disabled = !navigator.onLine;
+    status.textContent = navigator.onLine ? previewHint :
+      t("Без мережі. Не закривайте вікно. Надішліть запис після підключення.",
+        "Offline. Keep this window open and send the clip when reconnected.");
+  }
+  window.addEventListener("offline", syncConnection);
+  window.addEventListener("online", syncConnection);
   function release() {
     clearInterval(timer);
     clearTimeout(deadline);
@@ -188,7 +237,10 @@
       lens.muted = true;
       lens.srcObject = stream;
       for (const track of media.getTracks()) track.onended = () => {
-        if (token === generation && media === stream) error(unavailable);
+        if (token !== generation || media !== stream) return;
+        if (phase === "recording") finish(false, t("Запис перервано. Перегляньте відео перед надсиланням.",
+          "Recording interrupted. Review before sending."));
+        else error(unavailable);
       };
       await lens.play();
       if (token === generation) state("ready", t("До 60 секунд зі звуком", "Up to 60 seconds with sound"));
@@ -201,9 +253,11 @@
     $("time").textContent = clock(Math.floor(elapsed));
     $(".note-lens").style.setProperty("--progress", elapsed / 60 + "turn");
   }
-  function finish(submit = false) {
+  function finish(submit = false, hint = "") {
     if (phase !== "recording") return;
+    stopHint = hint;
     autoSend = submit === true;
+    endHold(sheet);
     tick();
     state("finishing",t("Готуємо перегляд…","Preparing preview…"));
     if (recorder.state === "recording") recorder.stop();
@@ -224,7 +278,7 @@
         if (token !== generation || !data.size) return;
         chunks.push(data);
         bytes += data.size;
-        if (bytes > limit * .9) finish();
+        if (bytes > limit * .9) finish(false, t("Досягнуто ліміту розміру. Перегляньте запис.", "Size limit reached. Review your clip."));
       };
       rec.onstop = () => {
         if (token !== generation) return;
@@ -241,7 +295,7 @@
         lens.muted = false;
         lens.src = url = URL.createObjectURL(clip);
         $(".note-lens").style.setProperty("--progress","0turn");
-        state("preview", t("Перегляньте перед надсиланням", "Review before sending"));
+        state("preview", stopHint || t("Перегляньте перед надсиланням", "Review before sending"));
         syncReplay();
         const submit = autoSend;
         autoSend = false;
@@ -252,10 +306,11 @@
       // produce individual movie headers when asked for timed MP4 chunks.
       if (mimeType?.includes("mp4")) rec.start();
       else rec.start(1000);
+      stopHint = "";
       started = performance.now();
       state("recording", t("Запис зі звуком","Recording with sound"));
       timer = setInterval(tick,100);
-      deadline = setTimeout(finish,60000);
+      deadline = setTimeout(() => finish(false, t("Минуло 60 секунд. Перегляньте запис.", "60 seconds reached. Review your clip.")),60000);
     } catch { error(failed); }
   }
   function syncReplay() {
@@ -267,10 +322,7 @@
   async function send() {
     if (phase !== "preview" || !clip) return;
     const token = generation;
-    if (!navigator.onLine) {
-      status.textContent = t("Без мережі. Повторіть після підключення.", "Offline. Retry after reconnecting.");
-      return;
-    }
+    if (!navigator.onLine) return syncConnection();
     lens.pause();
     state("sending");
     const body = new FormData();
@@ -279,7 +331,9 @@
     body.append("client_message_id",receipt);
     body.append("file",clip);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 60000);
+    const abort = () => controller.abort();
+    window.addEventListener("offline",abort);
+    const timeout = setTimeout(abort, 60000);
     try {
       const response = await fetch(menu.dataset.action, {
         method:"POST",body,credentials:"same-origin",redirect:"error",headers:{Accept:"application/json"},signal:controller.signal
@@ -294,7 +348,10 @@
       chat.dispatchEvent(new CustomEvent("chatattachment",{detail:result.id}));
     } catch {
       if (token === generation) state("preview",t("Надсилання не підтверджено. Можна повторити.", "Delivery unconfirmed. You can retry."));
-    } finally { clearTimeout(timeout); }
+    } finally {
+      window.removeEventListener("offline",abort);
+      clearTimeout(timeout);
+    }
   }
   // Short taps keep the review workflow. Only an intentional pointer release
   // after capture started can request an automatic upload.
@@ -326,6 +383,13 @@
     session.hint?.remove();
     session.guide?.remove();
     session.dialog?.removeAttribute("data-holding");
+  }
+  // When a limit or device interruption stops capture before release,
+  // keep the preview and consume the original gesture's synthetic click.
+  function endHold(dialog) {
+    if (!press || press.dialog !== dialog) return;
+    swallow = press.target;
+    stopTracking(press);
   }
   function abortPress() {
     const session = press;
@@ -365,15 +429,22 @@
     }
   }
   voiceFile?.addEventListener("recordstart", () => {
+    sendVoice = false;
     if (press?.dialog === voiceSheet) live(press);
   });
+  voiceFile?.addEventListener("recorderror", () => {
+    sendVoice = false;
+    endHold(voiceSheet);
+  });
   voiceFile?.addEventListener("recordready", () => {
+    endHold(voiceSheet);
     const requested = sendVoice;
     sendVoice = false;
-    if (requested && voiceSheet.open && !document.hidden && voiceFile.files[0]?.size) {
+    const clipToSend = voiceFile.files[0];
+    if (requested && voiceSheet.open && !document.hidden && clipToSend?.size) {
       // Let the recorder finish its own stop callback before reset on submit.
       queueMicrotask(() => {
-        if (voiceSheet.open && !document.hidden && voiceFile.files.length) voice.requestSubmit();
+        if (voiceSheet.open && !document.hidden && voiceFile.files[0] === clipToSend) voice.requestSubmit();
       });
     }
   });

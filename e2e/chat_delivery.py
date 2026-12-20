@@ -99,11 +99,11 @@ def check_voice_privacy(page):
     page.evaluate("loseAck()")
     expect(notice).to_contain_text("не підтверджено")
     expect(preview).to_have_attribute("src", original)
-    submit.click()
-    page.locator(".confirm-sheet[open] .btn-secondary").click()
-    expect(submit).to_be_enabled()
-    assert len(uploads) == 1
-    page.keyboard.press("Escape")
+    expect(submit).to_have_text("Повторити")
+    with page.expect_response(lambda r: r.url.endswith("/voice")) as retried:
+        submit.click()
+    assert retried.value.status == 200 and retried.value.json()["replayed"]
+    expect(preview).to_be_hidden()
     expect(page.locator(".mine audio")).to_have_count(1, timeout=10000)
 
     # Both discard paths must release capture and leave the text draft alone.
@@ -133,7 +133,7 @@ def check_voice_privacy(page):
         expect(discard).to_be_hidden()
         expect(page.locator(".voice-form input[type=file]")).to_have_value("")
         expect(page.locator("#voice-seconds")).to_have_value("0")
-    assert len(uploads) == 1 and page.evaluate("voicePosts") == 1
+    assert len(uploads) == 2 and page.evaluate("voicePosts") == 2
     page.keyboard.press("Escape")
 
 

@@ -29,6 +29,11 @@ def check(port):
         page.evaluate("""() => {
             const dev = navigator.mediaDevices, get = dev.getUserMedia.bind(dev);
             window.streams = [];
+            const timer = window.setTimeout;
+            window.setTimeout = (fn,ms,...rest) => {
+                if (ms === window.testLimit) window.hitLimit = fn;
+                return timer(fn,ms,...rest);
+            };
             dev.getUserMedia = async opts => {
                 const stream = await get(opts);
                 streams.push(stream);
@@ -67,7 +72,8 @@ def check(port):
             page.evaluate("window.pending=false; allow()")
             released()
             expect(page.locator("dialog[open]")).to_have_count(0)
-            for gesture in ("left","cancel","lock","send"):
+            for gesture in ("left","cancel","lock","interrupted","timeout","offline","send"):
+                page.evaluate("ms => {window.testLimit = ms; window.hitLimit = null}", 60000 if selector == video else 120000)
                 x,y = begin(selector)
                 expect(page.locator(live)).to_have_count(1)
                 expect(page.locator(".hold-instruction")).to_contain_text("надіслати")
@@ -79,6 +85,26 @@ def check(port):
                     point("End")
                 elif gesture == "cancel":
                     point("Cancel")
+                elif gesture in ("interrupted","timeout","offline"):
+                    if gesture == "offline":
+                        page.context.set_offline(True)
+                        point("End")
+                    elif gesture == "timeout":
+                        page.evaluate("hitLimit()")
+                    else:
+                        page.evaluate("streams.at(-1).getAudioTracks()[0].dispatchEvent(new Event('ended'))")
+                    preview = page.locator(".note-studio[data-phase=preview]" if selector == video else ".voice-form audio")
+                    send = page.locator(".note-primary" if selector == video else ".voice-form [type=submit]")
+                    expect(preview).to_be_visible()
+                    expect(page.locator("dialog[data-holding]")).to_have_count(0)
+                    if gesture == "offline":
+                        expect(send).to_be_disabled()
+                        page.context.set_offline(False)
+                    else:
+                        point("End")
+                    expect(send).to_be_enabled()
+                    expect(preview).to_be_visible()
+                    page.keyboard.press("Escape")
                 elif gesture == "lock":
                     point("Move",x,y-110)
                     point("End")

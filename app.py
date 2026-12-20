@@ -14865,16 +14865,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             seconds = max(0, min(600, int(str(data.get("seconds") or 0))))
         except ValueError:
             seconds = 0
+        scope = f"voice:{partner['id']}"
+        if "client_message_id" in data:
+            fingerprint = f"{seconds}:{hashlib.sha256(payload).hexdigest()}"
+            conn.execute("BEGIN IMMEDIATE")
+            if not self._claim_message(conn, user["id"], scope, data, fingerprint):
+                return
         guard = self._media_guard(conn, user, len(payload))
         if guard:
             conn.close()
             return self._error(guard, HTTPStatus.INSUFFICIENT_STORAGE)
         voice_name = f"{secrets.token_hex(16)}.{extension}"
         upload_dir = Path(self.upload_dir)
-        upload_dir.mkdir(parents=True, exist_ok=True)
-        (upload_dir / voice_name).write_bytes(
-            strip_media_metadata(payload, extension))
         try:
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            (upload_dir / voice_name).write_bytes(strip_media_metadata(payload, extension))
             with conn:
                 cursor = conn.execute(
                     "INSERT INTO messages (sender_id, recipient_id, body,"
@@ -14882,11 +14887,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " VALUES (?, ?, '', ?, ?, ?)",
                     (user["id"], partner["id"], voice_name, seconds,
                      now_iso()))
+                self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
                 conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
                              (user["id"], partner["id"]))
                 self._notify(conn, partner["id"], user["id"], "message",
                              message_id=cursor.lastrowid)
         except Exception:
+            conn.close()
             (upload_dir / voice_name).unlink(missing_ok=True)
             raise
         message_id = cursor.lastrowid

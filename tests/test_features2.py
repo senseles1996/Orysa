@@ -3,6 +3,7 @@
 Запуск із кореня проєкту:  python3 -m unittest discover -s tests -v
 """
 
+import json
 import os
 import re
 import sqlite3
@@ -589,6 +590,26 @@ class Features2Test(unittest.TestCase):
         # SW має push-обробник
         _, _, sw = Client(self.port).request("GET", "/sw.js")
         self.assertIn("addEventListener(\"push\"", sw)
+
+    def test_voice_retry_receipt(self):
+        sender = self.register("note_sender")
+        self.register("note_partner")
+        def send(key, data=b"audio"):
+            return sender.post_multipart(
+                "/messages/note_partner/voice",
+                fields={"seconds": "2", "client_message_id": key}, file_field="voice",
+                filename="voice.webm", file_type="audio/webm",
+                file_bytes=bytes.fromhex("1a45dfa3") + data * 20)
+        status, _, body = send("record-1")
+        self.assertEqual(status, 201, body)
+        status, _, retry = send("record-1")
+        self.assertEqual(status, 200, retry)
+        self.assertTrue(json.loads(retry)["replayed"])
+        self.assertEqual(json.loads(retry)["id"], json.loads(body)["id"])
+        self.assertEqual(send("record-1", b"other")[0], 409)
+        self.assertEqual(send("record-2")[0], 201)
+        self.assertEqual(len(self.db("SELECT id FROM messages WHERE sender_id = ?",
+                                     (self.user_id("note_sender"),))), 2)
 
     def test_voice_messages(self):
         sender = self.register("voice_sender")

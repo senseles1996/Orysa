@@ -85,10 +85,15 @@ def check(port):
         sheet.locator(".note-playback").tap()
         a.wait_for_function("() => document.querySelector('.note-lens video').currentTime > 0")
         assert not uploads
+        original = sheet.locator("video").get_attribute("src")
         a.context.set_offline(True)
-        primary.tap()
+        expect(primary).to_be_disabled()
         expect(sheet.locator("small")).to_contain_text("Без мережі")
         a.context.set_offline(False)
+        expect(primary).to_be_enabled()
+        expect(sheet.locator("small")).not_to_contain_text("Без мережі")
+        expect(sheet.locator("video")).to_have_attribute("src",original)
+        assert not uploads
         a.evaluate("""() => {
           const send = window.fetch;
           let lost = false;
@@ -115,6 +120,17 @@ def check(port):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         b.locator(".note-disc .note-playback").tap()
         b.wait_for_function("() => document.querySelector('.chat-circle-video').currentTime > 0")
+        b.locator(".note-disc .note-playback").tap()
+        rate = b.locator(".note-rate")
+        seek = b.locator(".note-controls input")
+        clip = b.locator(".chat-circle-video")
+        expect(clip).to_have_js_property("paused",True)
+        for speed in [1.25,1.5,2,1]:
+            rate.tap()
+            expect(clip).to_have_js_property("playbackRate",speed)
+        seek.tap()
+        assert clip.evaluate("v => .4 < v.currentTime/v.duration && v.currentTime/v.duration < .6")
+        expect(clip).to_have_js_property("paused",True)
         b.reload()
         expect(b.locator(".note-disc")).to_have_count(1)
         expect(b.locator(".note-disc .note-playback")).to_be_visible()

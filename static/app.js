@@ -4353,13 +4353,21 @@ if ("serviceWorker" in navigator) {
         stopping = false;
         button.dataset.failed = "1";
         button.textContent = T.voiceNoMic;
+        fileInput.dispatchEvent(new Event("recorderror"));
       };
       rec.onstop = function () {
         if (mine !== attempt) return;
         recordingTime(false);
         clearTimeout(maxTimer); maxTimer = null;
         stream.getTracks().forEach(function (track) { track.stop(); });
-        var blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+        var blob = new Blob(chunks, { type: rec.mimeType || chunks[0]?.type || "audio/webm" });
+        if (!blob.size) {
+          resetRecording();
+          button.dataset.failed = "1";
+          button.textContent = T.voiceNoMic;
+          fileInput.dispatchEvent(new Event("recorderror"));
+          return;
+        }
         var ext = blob.type.indexOf("ogg") >= 0 ? "ogg"
           : blob.type.indexOf("mp4") >= 0 ? "m4a" : "webm";
         var file = new File([blob], "voice." + ext, { type: blob.type });
@@ -4374,6 +4382,11 @@ if ("serviceWorker" in navigator) {
         if (recorder === rec) recorder = null;
         stopping = false;
       };
+      for (const track of stream.getAudioTracks()) {
+        track.addEventListener("ended", () => {
+          if (mine === attempt && !stopping) finishRecording();
+        }, {once:true});
+      }
       rec.start();
       fileInput.value = "";
       fileInput.dispatchEvent(new Event("recordstart"));
@@ -4389,6 +4402,7 @@ if ("serviceWorker" in navigator) {
       resetRecording();
       button.dataset.failed = "1";
       button.textContent = T.voiceNoMic;
+      fileInput.dispatchEvent(new Event("recorderror"));
     });
   });
   // Закриття/перехід зі сторінки не лишає мікрофон увімкненим.
@@ -8113,18 +8127,24 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     discard.textContent = ready ? T.removeFile : (uk ? "Скасувати" : "Cancel");
   }
   new MutationObserver(voiceControls).observe(record, {attributes:true,attributeFilter:["data-recording"]});
-  let busy = false, uncertain = false, failure = "";
+  let busy = false, uncertain = false, failure = "", voiceId;
+  const sendLabel = submit.textContent;
+  const closeVoice = audio.dialog.querySelector(".sheet-head button");
+  audio.dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
   function syncVoiceSend() {
     voiceControls();
     const offline = navigator.onLine === false;
     submit.disabled = busy || offline || !file.files.length;
-    record.disabled = busy;
+    record.disabled = closeVoice.disabled = busy;
+    submit.textContent = busy ? (uk ? "Надсилання…" : "Sending…") :
+      uncertain ? (uk ? "Повторити" : "Retry") : sendLabel;
     let message = failure;
-    if (busy) message = uk ? "Надсилання…" : "Sending…";
+    if (busy) message = "";
     else if (offline) message = uk
       ? "Без мережі. Залиште вікно відкритим і надішліть запис після підключення."
       : "Offline. Keep this window open and send the recording when you reconnect.";
-    else if (uncertain) message = T.chatUnconfirmed;
+    else if (uncertain) message = uk ? "Надсилання не підтверджено. Можна повторити без дублювання."
+      : "Delivery unconfirmed. You can retry without sending a duplicate.";
     notice.hidden = !message || !file.files.length;
     notice.textContent = notice.hidden ? "" : message;
   }
@@ -8143,22 +8163,28 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     const cancel = () => request.abort();
     let deadline;
     try {
-      if (uncertain && !await confirmSheet(T.chatResend, T.itemRetry)) return;
       if (!navigator.onLine || selected !== file.files[0]) return;
+      player.pause();
+      const body = new FormData(voice);
+      body.set("client_message_id", voiceId);
       // Cancel a pending microphone grant before uploading the current preview.
       voice.dispatchEvent(new Event("cancelrecording"));
       deadline = setTimeout(cancel, 60000);
       window.addEventListener("offline", cancel);
       const response = await fetch(voice.action, {
         method: "POST", credentials: "same-origin", redirect: "error",
-        headers: {Accept: "application/json"}, body: new FormData(voice), signal: request.signal
+        headers: {Accept: "application/json"}, body, signal: request.signal
       });
       const result = await response.json();
       if (isWriteRefusal(response, result)) {
-        if (selected === file.files[0]) failure = result.error;
+        if (selected === file.files[0]) {
+          failure = result.error;
+          uncertain = false;
+        }
         return;
       }
-      if (response.status !== 201 || result.ok !== true ||
+      const replayed = response.status === 200 && result.replayed === true;
+      if ((!replayed && response.status !== 201) || result.ok !== true ||
           !Number.isSafeInteger(result.id) || result.id <= 0) throw new Error(T.chatUnconfirmed);
       if (selected === file.files[0]) {
         file.value = "";
@@ -8180,6 +8206,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     if (player.src) URL.revokeObjectURL(player.src);
     player.removeAttribute("src");
     const selected = file.files[0];
+    voiceId = selected ? newMessageId() : null;
     player.hidden = submit.hidden = !selected;
     syncVoiceSend();
     if (selected) {
