@@ -3070,6 +3070,35 @@ def init_db(db_path: str) -> None:
         # хто першим займе ім'я власника, отримав би модерацію). Імена зі
         # змінної лише резервуються від реєстрації; права видає й
         # відкликає оператор сервера: scripts/admin.py grant|revoke.
+        # Бутстрап власника: акаунт, зареєстрований до ввімкнення
+        # invite-режиму, не пройшов bootstrap-шлях реєстрації й лишився
+        # без is_admin — у базі тоді немає жодного оператора, тож нікому
+        # створити перший інвайт і бета фактично замкнена. Вихід — лише
+        # за явним рішенням оператора сервера (як ALLOW_OPEN_BOOTSTRAP
+        # у реєстрації): ORYSA_BOOTSTRAP_OWNER=1 в середовищі + старт.
+        # Тоді, якщо адміна немає взагалі, права дістає найперший
+        # реальний акаунт (власник інсталяції, найменший id). Без змінної
+        # або за наявного адміна тут нічого не відбувається; подальші
+        # grant/revoke — лише scripts/admin.py.
+        if os.environ.get("ORYSA_BOOTSTRAP_OWNER") == "1" and not (
+                conn.execute(
+                    "SELECT 1 FROM users WHERE is_admin = 1").fetchone()):
+            owner_row = conn.execute(
+                "SELECT id FROM users WHERE is_assistant = 0"
+                " ORDER BY id LIMIT 1").fetchone()
+            if owner_row is not None:
+                conn.execute(
+                    "UPDATE users SET is_admin = 1, beta_tester = 1"
+                    " WHERE id = ?", (owner_row["id"],))
+                try:
+                    conn.execute(
+                        "INSERT INTO audit_log (user_id, action, detail,"
+                        " created_at) VALUES (?, 'admin_grant', ?, ?)",
+                        (owner_row["id"], "operator:bootstrap-no-admin",
+                         now_iso()))
+                except sqlite3.Error:
+                    pass
+        conn.commit()
         for post in conn.execute(
                 "SELECT id, body FROM posts WHERE id NOT IN"
                 " (SELECT post_id FROM post_tags)").fetchall():
