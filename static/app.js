@@ -6770,6 +6770,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
           if (document.getElementById(card.id)) return;
           var node = document.importNode(card, true);
           if (watchFeed && !card.classList.contains("slide")) return;
+          if (!watchFeed && location.pathname === "/") node.dataset.feedPage = url.searchParams.get("page") || "1";
           batch.appendChild(node);
           added += 1;
         });

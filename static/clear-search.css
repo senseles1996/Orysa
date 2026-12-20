@@ -109,3 +109,28 @@ main.find-view .people-list > .person:hover { background-color: var(--surface); 
 .find-view :is(.find-back,.search-form button,.search-faces a,.feed-tabs a):focus-visible {
   outline: 2px solid var(--focus); outline-offset: -2px;
 }
+
+/* Keep the active category readable while moving between result sets. */
+main.find-view > .feed-tabs {scrollbar-width:none;overscroll-behavior-inline:contain}
+main.find-view > .feed-tabs .chip[aria-current] {font-weight:700}
+main.find-view > .feed-tabs .chip[aria-current]::after {
+  content:"";position:absolute;inset:auto 12px 0;height:3px;border-radius:6px;
+}
+main.find-view .find-undo:not([hidden]),main.find-view .find-everywhere {
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:8px 15px;background:var(--surface-2);border:none;border-radius:22px;
+  color:var(--text);font:600 .9rem/1.35 system-ui;text-decoration:none;cursor:pointer
+}
+main.find-view > .find-reset:not([hidden]) {display:inline-flex;padding-inline:12px}
+main.find-view > section.card.empty:not([hidden]):has(.find-everywhere) {
+  display:flex;flex-direction:column;align-items:center;gap:12px;
+  text-align:center;padding:24px 10px;border-radius:20px;background:var(--fluid-tint)
+}
+main.find-view .find-everywhere {background:var(--fluid-orbit);color:#261632}
+main.find-view .empty:has(.find-everywhere) p {order:-1;margin:0;font-weight:600}
+main.find-view.find-editing > section.card.empty:has(.find-everywhere) {display:none}
+@media(prefers-reduced-motion:no-preference) {
+  main.find-view > :is(.people-list,.style-results,.card.empty,.search-matches):not([hidden]) {
+    animation:fluid-arrive 200ms var(--fluid-ease)
+  }
+}

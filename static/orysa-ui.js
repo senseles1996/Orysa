@@ -371,3 +371,87 @@
     }
   });
 })();
+
+// Resume only an explicit dock return. Direct links and browser history keep
+// their native scroll behavior. Store no content, file names or search text.
+(() => {
+  const dock = document.querySelector('body > nav.bottom-nav:not([data-guest])');
+  const owner = dock?.querySelector('a[href^="/profile/"]')?.getAttribute('href');
+  const home = dock?.querySelector('a[href="/"]');
+  if (!owner || !home) return;
+  const key = 'orysa:reading';
+  const read = () => {
+    try {
+      const entry = JSON.parse(sessionStorage.getItem(key));
+      if (entry?.owner === owner && Date.now() - entry.time < 1800000 &&
+          ['all','foryou','following'].includes(entry.mode) &&
+          Number.isSafeInteger(entry.page) && entry.page >= 1) return entry;
+    } catch {}
+  };
+  const write = entry => {
+    try {
+      if (entry) sessionStorage.setItem(key, JSON.stringify(entry));
+      else sessionStorage.removeItem(key);
+    } catch {}
+  };
+  const plain = e => !e.defaultPrevented && !e.button && !e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey;
+  const tabs = document.querySelector('main > .feed-tabs.home-filters');
+  if (location.pathname !== '/') {
+    home.addEventListener('click', e => {
+      if (!plain(e)) return;
+      const entry = read();
+      if (!entry) return;
+      const url = new URL('/', location.origin);
+      if (entry.mode !== 'all' || entry.page > 1) url.searchParams.set('feed', entry.mode);
+      if (entry.page > 1) url.searchParams.set('page', entry.page);
+      write({...entry, pending:url.pathname + url.search, requested:Date.now()});
+      if (url.search) {
+        e.preventDefault();
+        location.assign(url.href);
+      }
+    });
+    return;
+  }
+  if (!tabs) return;
+  const selected = tabs.querySelector('a[aria-current]');
+  if (!selected) return;
+  const mode = new URL(selected.href).searchParams.get('feed');
+  const entry = read();
+  write(null);
+  if (!location.hash && entry?.pending === location.pathname + location.search &&
+      entry.mode === mode && Date.now() - entry.requested < 15000 &&
+      /^post-\d+$/.test(entry.post) && Number.isFinite(entry.offset)) {
+    const post = document.getElementById(entry.post);
+    if (post?.matches('article.post')) {
+      const offset = Math.min(innerHeight / 2, Math.max(64 - post.offsetHeight, entry.offset));
+      // Use layout coordinates, independent of the card entrance animation.
+      const align = () => scrollBy({top:offsetInView(post) - offset, behavior:'instant'});
+      align();
+      if (window.ResizeObserver) {
+        const observer = new ResizeObserver(align);
+        observer.observe(tabs.parentElement);
+        const stop = new AbortController();
+        const release = () => { observer.disconnect(); stop.abort(); };
+        for (const type of ['pointerdown','wheel','touchstart','keydown','pagehide']) {
+          window.addEventListener(type, release, {capture:true, passive:true, signal:stop.signal});
+        }
+        setTimeout(release, 650);
+      }
+    }
+  }
+  home.addEventListener('click', e => {
+    if (!plain(e) || !scrollY || location.hash || home.href === location.href) return;
+    e.preventDefault();
+    scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  });
+  window.addEventListener('pagehide', () => {
+    const post = scrollY > 96 && Array.from(document.querySelectorAll('main article.post[id]'))
+      .find(node => {
+        const r = node.getBoundingClientRect();
+        return r.bottom > 90 && r.top < innerHeight - 60;
+      });
+    const page = Number(post?.dataset?.feedPage || new URLSearchParams(location.search).get('page')) || 1;
+    if (!post && mode === 'all' && page === 1) return write(null);
+    write({owner, mode, page, time:Date.now(), post:post?.id, offset:post ? offsetInView(post) : 0});
+  });
+})();
