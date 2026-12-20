@@ -648,7 +648,7 @@ body.loft-ready.in-loft #world-room .pm-credit:not([hidden]) ~ .pm-badge {bottom
   #portrait-editor .pm-ident:has(.pm-audience:not([hidden])) .pm-mine span,
   #portrait-editor .pm-ident:has(.pm-audience:not([hidden])) .pm-scan svg {display:none}
 }
-@media(max-height:730px) {
+@media(max-height:740px),(max-width:375px) {
   #portrait-editor .pm-panel .pm-personal {gap:3px}
   #portrait-editor .pm-personal button {min-height:32px;font-size:.78rem}
   #portrait-editor .pm-personal .pm-local-actions button {min-height:36px;font-size:.77rem}
@@ -708,19 +708,25 @@ body.loft-ready.in-loft #world-room.pm-active .pm-person .pm-plane:has(.pm-duo) 
 }
 #portrait-editor .pm-personal [data-pane=move] button {font-size:.78rem;padding:0;min-height:34px}
 #portrait-editor .pm-personal [data-pane=move] .pm-movie {border:1px dashed #ecd6f5ad}
-#portrait-editor .pm-personal [data-pane=move]:has([data-value="5"]:not([hidden])) {
+#portrait-editor .pm-personal [data-pane=move]:is(.has-clips,:has([data-value="5"]:not([hidden]))) {
   grid-template-columns:repeat(5,minmax(0,1fr))
 }
-#portrait-editor .pm-personal [data-pane=move]:has([data-value="5"]:not([hidden])) button {font-size:.7rem}
-#portrait-editor .pm-personal [data-pane=move]:has([data-value="5"]:not([hidden])) .pm-movie {grid-column:span 2}
+#portrait-editor .pm-personal [data-pane=move]:is(.has-clips,:has([data-value="5"]:not([hidden]))) button {
+  font-size:clamp(.65rem,3.5cqw,.79rem);min-width:0;line-height:1.1
+}
+#portrait-editor .pm-personal [data-pane=move].has-clips button {min-height:32px}
+#portrait-editor .pm-panel .pm-personal:has([data-pane=move].has-clips:not([hidden])) {gap:2px}
+#portrait-editor .pm-personal [data-pane=move].has-clips:has([data-value="5"][hidden]) .pm-movie,
+#portrait-editor .pm-personal [data-pane=move]:not(.has-clips):has([data-value="5"]:not([hidden])) .pm-movie {grid-column:span 2}
 #portrait-editor .pm-personal .pm-local-hint {font-size:.72rem}
-@media(max-height:730px),(max-width:360px) {
+@media(max-height:740px),(max-width:375px) {
   #portrait-editor .pm-panel .pm-personal {gap:2px}
   #portrait-editor .pm-personal .pm-local-hint {font-size:.68rem}
   #portrait-editor .pm-personal .pm-local-list button {padding-inline:9px}
   #portrait-editor .pm-personal .pm-local-tabs button {min-height:29px}
   #portrait-editor .pm-personal .pm-local-row button,
   #portrait-editor .pm-personal [data-pane=move] button {min-height:30px;font-size:.71rem}
+  #portrait-editor .pm-personal [data-pane=move].has-clips button {min-height:28px}
   .pm-local-controls [data-pane] {min-height:62px}
 }
 

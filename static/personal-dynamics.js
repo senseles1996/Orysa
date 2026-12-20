@@ -45,18 +45,69 @@ function portrait(part) {
 // A scan has the iris and both eyelids on one continuous surface.
 // Compress the eye opening around its rig pivot while the upper lid
 // descends. Keep the brow, temples and back of the head out of this mask.
+function pivot(rig,name) {
+  const i=rig.names.indexOf(name)*16,b=rig.inverse.subarray(i,i+16);
+  return [0,4,8].map(k=>-(b[k]*b[12]+b[k+1]*b[13]+b[k+2]*b[14]));
+}
 function eyeFields(rig,h){
-  const pivot=name=>{
-    const i=rig.names.indexOf(name)*16,b=rig.inverse.subarray(i,i+16);
-    return [0,4,8].map(k=>-(b[k]*b[12]+b[k+1]*b[13]+b[k+2]*b[14]));
-  };
-  const eyes=['Lid_L','Lid_R'].map(pivot);
+  const eyes=['Lid_L','Lid_R'].map(key=>pivot(rig,key));
   const span=Math.abs(eyes[0][0]-eyes[1][0]);
   if(span<h*.021||span>h*.057)return [];
   return eyes.map(([x,y,z],side)=>({x,y,z,span,side,midY:(eyes[0][1]+eyes[1][1])*.5}));
 }
 
-function prepare(part,h,floor,hasFaceRig,eyes) {
+// Fitted portrait equivalents of the 11 scan correctives. Work in units
+// of eye separation: a larger portrait should not keep a smaller smile.
+// Unlike another set of skin joints, these fields can overlap without
+// displacing the four existing weights on a cheek or lip vertex.
+function expressionFields(rig,eyes,part) {
+  if(part.tag!=='Portrait'||eyes.length!==2||rig.names.includes('Cheek_L'))return null;
+  const [l,r]=eyes,span=l.span;
+  const mouth=['Lip_L','Lip_R'].map(key=>pivot(rig,key));
+  const x0=(mouth[0][0]+mouth[1][0])*.5;
+  const base=(mouth[0][1]+mouth[1][1])*.5;
+  const dist=(l.midY-base)/span;
+  if(l.x<=r.x||dist<.66||dist>1.55||Math.abs(x0-.5*(l.x+r.x))>span*.22)return null;
+  const z0=(l.z+r.z)/2;
+  const {xyz}=part,rows=[];
+  for(let k=0;k<xyz.length;k+=3) {
+    const x=(xyz[k]-x0)/span,u=Math.abs(x),v=(l.midY-xyz[k+1])/span;
+    const front=smooth((xyz[k+2]-z0+.25*span)/(.45*span));
+    if(!front||u>1.13||v<-.34||v>dist+1)continue;
+    const m=(xyz[k+1]-base)/span;
+    const cheek=bell((u-.59)/.47)*bell((v-.60*dist)/.52);
+    const squint=bell((u-.47)/.32)*bell((v-.155)/.19);
+    const temple=bell((u-.81)/.32)*bell((v+.055)/.34);
+    const nose=bell((u-.187)/.158)*bell((v-.706*dist)/.21);
+    const upper=bell(x/.34)*bell((m-.066)/.18);
+    const lower=bell(x/.35)*bell((m+.11)/.19);
+    const chin=bell(x/.57)*bell((m+.60)/.44);
+    if(cheek+squint+temple+nose+upper+lower+chin>0) {
+      rows.push(k,x>=0?1:-1,front*span,cheek,squint,temple,nose,upper,lower,chin);
+    }
+  }
+  return rows.length?new Float32Array(rows):null;
+}
+
+// Follow each lip corner independently, tying squint to the lower lid,
+// temple to brow and chin and lower lip to the jaw. Blend at the midline.
+function express(a,rows,left,right,lidL,lidR,brow,jaw) {
+  const smile=(left+right)*.5;
+  for(let j=0;j<rows.length;j+=10){
+    const k=rows[j],side=rows[j+1],gain=rows[j+2];
+    const lift=side>0?left:right,blink=side>0?lidL:lidR;
+    const cheek=rows[j+3]*lift, squint=rows[j+4]*clamp(.69*lift*(1-blink)+.35*blink);
+    const temple=rows[j+5]*brow,nose=rows[j+6]*lift;
+    const upper=rows[j+7]*smile,lower=rows[j+8],chin=rows[j+9];
+    a[k]+=side*gain*(cheek*.018+temple*.003+nose*.007);
+    a[k+1]+=gain*(cheek*.031+squint*.019+temple*.014+nose*.011+
+      upper*.034+lower*(.019*smile-.021*jaw)-chin*.009*jaw);
+    a[k+2]+=gain*(cheek*.018+squint*.011+upper*.005+lower*.009*smile-chin*.012*jaw);
+  }
+}
+
+function prepare(part,h,floor,hasFaceRig,eyes,rig) {
+  const expression=expressionFields(rig,eyes,part);
   const {tag,xyz:a}=part;
   const lids=[],hair=[],fabric=[],flex=[],face=tag==='Portrait'&&!hasFaceRig?portrait(part):[];
   const arm=/^Arm\.[LR]$/.test(tag), leg=/^Leg\.[LR]$/.test(tag);
@@ -66,13 +117,19 @@ function prepare(part,h,floor,hasFaceRig,eyes) {
     const x=a[k]/h,y=(a[k+1]-floor)/h,z=a[k+2]/h;
     const left=x>0?1:0, sign=left?1:-1;
     if(tag==='Portrait'||tag==='Model')for(const eye of eyes){
-      const dx=(a[k]-eye.x)/eye.span,
-        dy=(a[k+1]-(tag==='Model'?eye.midY:eye.y-.04*eye.span))/eye.span;
+      // Fitted portraits use a shared horizontal eye line. The scan
+      // pivots sit slightly outside the iris centres.
+      const dx=(a[k]-eye.x)/eye.span+(expression ? .057 : 0);
+      const dy=expression?(a[k+1]-eye.midY)/eye.span+.043:
+        (a[k+1]-(tag==='Model'?eye.midY:eye.y-.04*eye.span))/eye.span;
       if(Math.abs(dx)>.32||Math.abs(dy)>.20)continue;
       const w=smooth((a[k+2]-eye.z)/(.16*eye.span));
       const lid=w*smooth((.32-Math.abs(dx))/.2)*smooth((.20-Math.abs(dy))/.099);
-      if(lid)lids.push(k,eye.side,-lid*clamp(dy,.096)*eye.span*.805,
-        w*eye.span*.032*bell(dx/.22)*bell(dy/.169),lid*eye.span*.008);
+      if(lid){
+        const arch=expression ? .014-.14*dx*dx : 0;
+        lids.push(k,eye.side,-lid*clamp(dy+arch,.096)*eye.span*(expression ? .63 : .805),
+          w*eye.span*(expression ? .044 : .032)*bell(dx/.22)*bell(dy/.169),lid*eye.span*.008);
+      }
     }
     if(arm){
       const mid=bell((y-.697)/.081), delt=bell((y-.762)/.054), fore=bell((y-.586)/.062);
@@ -96,7 +153,7 @@ function prepare(part,h,floor,hasFaceRig,eyes) {
       if(t)hair.push(k,t*(tag==='Bun'?1:.35),Math.sin(46*x+23*z),Math.min(2,Math.floor(t*3)));
     }
   }
-  return {part,rest:a.slice(),lids:new Float32Array(lids),hair:new Float32Array(hair),hems:new Float32Array(fabric),
+  return {part,expression,rest:a.slice(),lids:new Float32Array(lids),hair:new Float32Array(hair),hems:new Float32Array(fabric),
           flex:new Float32Array(flex),face:new Float32Array(face)};
 }
 
@@ -105,12 +162,13 @@ export function dynamicsFor(model) {
   const hasFaceRig=['Jaw','Brow_L','Brow_R','Lid_L','Lid_R','Lip_L','Lip_R'].every(k=>names.includes(k));
   const eyes=hasFaceRig&&model.rig.inverse?eyeFields(model.rig,h):[];
   const fields=model.parts.filter(p=>(eyes.length&&p.tag==='Model')||/^(Tee|Portrait|Bun|Arm\.[LR]|Leg\.[LR])$/.test(p.tag)||(p.tag==='Skirt'&&p.uv))
-    .map(p=>prepare(p,h,model.lo[1],hasFaceRig,eyes));
+    .map(p=>prepare(p,h,model.lo[1],hasFaceRig,eyes,model.rig));
   const changed=new Set(fields.map(f=>f.part));
   const joints=['lowerarm_r','lowerarm_l','calf_r','calf_l','upperarm_r','upperarm_l','head'].map(k=>16*names.indexOf(k));
   const hasSkirt=fields.some(f=>f.part.tag==='Skirt');
   const pelvis=16*names.indexOf('pelvis'),leftThigh=16*names.indexOf('thigh_l'),rightThigh=16*names.indexOf('thigh_r');
   const force=new Float32Array(7),angle=new Float64Array(5),speed=new Float64Array(5);
+  let previous=null,from=null;
   let prev=0,accum=0,seeded=false,prevHips=0,hemAngle=0,hemSpeed=0;
   function turn(delta,headOnly=false){
     const impulse=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),.72);
@@ -120,6 +178,7 @@ export function dynamicsFor(model) {
   function apply(dt,time,mode,tilt=0,gesture,emotes,matrices,life) {
     if(mode===2){
       if(seeded)for(const {part,rest} of fields)part.xyz.set(rest);
+      previous=from=null;
       angle.fill(0);speed.fill(0);accum=hemAngle=hemSpeed=0;seeded=false;
       return;
     }
@@ -162,14 +221,23 @@ export function dynamicsFor(model) {
     const phase=time%(mode===5?4.35:6.8);
     const smile=(mode===7||mode===6)?beat(phase,.15,1.08,3.45):(life?.smile||0);
     const value=k=>mode===5?sample(emotes,phase,k):0;
-    const jaw=value(0),left=clamp(smile+value(1)),right=clamp(.89*smile+value(2));
-    const brow=clamp(value(3)+smile*.67+(life?.brow||0)+(mode===3?.49*beat(phase,.28,.59,.93):0));
+    const lipL=clamp(smile+value(1)),lipR=clamp(.89*smile+value(2));
+    const lift=clamp(value(3)+smile*.67+(life?.brow||0)+(mode===3?.49*beat(phase,.28,.59,.93):0));
     const blinkTime=time%11.7;
     const blink=at=>beat(blinkTime-at,0,.078,.215);
     const close=life?.blink??Math.max(blink(2.17),blink(6.08),blink(6.43),blink(10.18));
-    const lidL=clamp(close+value(4)),lidR=clamp(close+value(5));
-    const gaze=clamp(life?.gaze||0);
-    for(const {part,rest,flex,hems,hair,face,lids} of fields){
+    // Crossfade the surface corrections with the animated skeleton.
+    // A rapid reversal starts from the last rendered expression.
+    if(!life||time>=.46)from=null;
+    else if(previous&&time===0&&(mode!==previous.mode||previous.time>0))from=previous.values;
+    const values=[value(0),lipL,lipR,lift,clamp(close+value(4)),clamp(close+value(5)),clamp(life?.gaze||0)];
+    if(from){
+      const fade=smooth(time/.46);
+      for(let i=0;i<values.length;i++)values[i]=from[i]+(values[i]-from[i])*fade;
+    }
+    previous={mode,time,values};
+    const [jaw,left,right,brow,lidL,lidR,gaze]=values;
+    for(const {part,rest,flex,hems,hair,face,lids,expression} of fields){
       const a=part.xyz;
       a.set(rest);
       for(let j=0;j<flex.length;j+=6){
@@ -206,6 +274,7 @@ export function dynamicsFor(model) {
         a[k]+=lids[j+3]*gaze*(1-lid);
         a[k+1]+=lids[j+2]*lid+lids[j+4]*(side?right:left);
       }
+      if(expression)express(a,expression,left,right,lidL,lidR,brow,jaw);
       for(let j=0;j<face.length;j+=7){
         const k=face[j],side=face[j+1],lift=side?right:left,lid=side?lidR:lidL;
         a[k]+=face[j+5]*lift;

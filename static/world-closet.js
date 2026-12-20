@@ -848,7 +848,7 @@
         let deadline;
         try {
           collection=await Promise.race([
-            import('./personal-account.js?v=1').then(store=>store.listAvatars(owner)),
+            import('./personal-account.js?v=2').then(store=>store.listAvatars(owner)),
             new Promise(resolve=>{deadline=setTimeout(resolve,5000);})
           ]);
         } finally {clearTimeout(deadline);}
@@ -873,7 +873,7 @@
     if(shelf?.active) {
       let nav;
       try {
-        [store,fitApi,nav]=await Promise.all([import('./personal-account.js?v=1'),import('./personal-fit.js?v=1'),
+        [store,fitApi,nav]=await Promise.all([import('./personal-account.js?v=2'),import('./personal-fit.js?v=1'),
           import(versioned('/static/personal-session.js')).catch(()=>null)]);
       } catch {unsupported=true;}
       if(id!==visit||!modal.open)return;

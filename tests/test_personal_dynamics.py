@@ -95,3 +95,41 @@ class PersonalDynamicsTests(unittest.TestCase):
             tick();
             assert.deepEqual(skirt.xyz,rest);
         """],check=True,timeout=15,cwd=Path(__file__).resolve().parents[1])
+
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js")
+    def test_fitted_portrait_correctives(self):
+        subprocess.run(["node", "--input-type=module", "-e", """
+            import assert from 'node:assert/strict';
+            import fs from 'node:fs';
+            const code=fs.readFileSync('static/personal-dynamics.js').toString('base64');
+            const {dynamicsFor}=await import('data:text/javascript;base64,'+code);
+            const names=['Jaw','Brow_L','Brow_R','Lid_L','Lid_R','Lip_L','Lip_R'];
+            const inverse=new Float32Array(16*names.length);
+            for(const [i,x,y] of [[3,.035,1.68],[4,-.035,1.68],[5,.025,1.606],[6,-.025,1.606]]){
+              const k=i*16;
+              inverse[k]=inverse[k+5]=inverse[k+10]=inverse[k+15]=1;
+              inverse[k+12]=-x;inverse[k+13]=-y;inverse[k+14]=-.09;
+            }
+            const rest=Float32Array.of(.041,1.636,.118,-.041,1.636,.118,
+              .056,1.685,.095,.013,1.628,.128,0,1.61,.13,0,1.598,.129,0,1.564,.121,
+              .032,1.669,.116,.032,1.684,.116, .041,1.636,-.08, .38,.85,.05);
+            const part={tag:'Portrait',xyz:rest.slice()};
+            const sim=dynamicsFor({height:1.8,lo:[0,0,0],parts:[part],rig:{names,inverse}});
+            const life={blink:0,breath:0};
+            function record(...channels) {
+              const clip=Array.from({length:144},(_,i)=>channels[i%6]||0);
+              sim.apply(1/30,1,5,0,null,clip,null,life);
+              return part.xyz.slice();
+            }
+            const l=record(0,100),r=record(0,0,100),jaw=record(100),brow=record(0,0,0,100);
+            assert.ok(l[1]>rest[1]&&l[4]===rest[4]&&r[4]>rest[4]&&r[1]===rest[1]);
+            assert.ok(brow[7]>rest[7]&&l[10]>rest[10]&&l[13]>rest[13]);
+            assert.ok(jaw[16]<rest[16]&&jaw[19]<rest[19]);
+            const blink=record(0,0,0,0,100);
+            assert.ok(blink[22]>rest[22]&&blink[25]<rest[25]);
+            for(const a of [l,r,jaw,brow,blink])assert.deepEqual(a.slice(27),rest.slice(27));
+            sim.apply(0,0,0,0,null,null,null,life);
+            assert.deepEqual(part.xyz,blink);
+            sim.apply(0,0,2);
+            assert.deepEqual(part.xyz,rest);
+        """],check=True,timeout=15,cwd=Path(__file__).resolve().parents[1])

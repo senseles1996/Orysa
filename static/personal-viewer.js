@@ -1,13 +1,55 @@
-// Orthographic preview for a self-contained studio GLB. No network assets.
+// Portrait camera for a self-contained studio GLB. No network assets.
 import { decodeAvatar } from './personal-format.js?v=2';
 import { extendRig } from './personal-rig.js';
-import { motionFor, presenceAt } from './personal-motion.js?v=3';
-import { dynamicsFor } from './personal-dynamics.js?v=4';
+import { motionFor, presenceAt } from './personal-motion.js?v=4';
+import { dynamicsFor } from './personal-dynamics.js?v=5';
+import { clothFor } from './personal-cloth.js?v=1';
+import { clipSampler } from './runway-moves.js?v=atelier1';
 import { dress } from './personal-fashion.js?v=4';
 import { footwear } from './personal-shoes.js?v=3';
 
 const { min, max, cos, sin } = Math;
-const lights = [[1.025,1.03,1.045], [1.045,.998,.961], [.98,.93,1.095]];
+const lights = [[1.005,1.01,1.03], [1.03,.994,.964], [.98,.93,1.095]];
+
+// Keep the scanned colour, with less gloss on fabric than on leather.
+function sheen(tag) {
+  if(/^(Foot|Boot|Loafer)\./.test(tag))return .085;
+  return (tag==='Portrait'||tag==='Neck') ? .033 : .012;
+}
+
+// Project rig landmarks with the same lens as the mesh. Perspective is
+// relative to body height, so the framing is independent of import units.
+function project(x,y,z,height,full) {
+  const zoom=1/max(.25,1-.40*z/height);
+  return [x*zoom,(y-full*(.036*y+.094*z))*zoom];
+}
+
+// Fade contact under each shoe as it lifts. Two samples per pad follow
+// the toes and heels independently through turns and walking transitions.
+function contacts({pads,rig,lo,height}) {
+  if(!pads||!rig)return null;
+  const samples=[];
+  pads.forEach(([x,z,width,length],side)=>{
+    if(!(width>0&&length>0&&width<.18*height&&length<.3*height))return;
+    for(const toe of [false,true]) {
+      const joint=rig.names.indexOf((toe?'ball_':'foot_')+(side?'l':'r'));
+      if(joint>=0)samples.push({joint:joint*16,x,z:z+(toe?.27:-.25)*length,width,length});
+    }
+  });
+  if(!samples.length)return null;
+  const y=lo[1];
+  return (m,center,c,s,scale,w,h,full)=>samples.map(({joint:i,x,z,width,length})=>{
+    const px=m[i]*x+m[i+4]*y+m[i+8]*z+m[i+12]-center[0];
+    const pz=m[i+2]*x+m[i+6]*y+m[i+10]*z+m[i+14]-center[2];
+    const lift=max(0,m[i+1]*x+m[i+5]*y+m[i+9]*z+m[i+13]-y)/height;
+    const [dx,dy]=project(c*px+s*pz,y-center[1],c*pz-s*px,height,full);
+    const u=Math.round(w*.5+dx*scale),v=Math.round(h*.5-dy*scale);
+    const rx=max(1,Math.round(scale*(width*.84+length*.24*Math.abs(s)+lift*height)));
+    const ry=max(1,Math.round(scale*height*(.013+lift*.44)));
+    const opacity=(.73*full/(1+38*lift)).toFixed(2);
+    return `radial-gradient(${rx}px ${ry}px at ${u}px ${v}px,rgba(20,10,18,${opacity}) 12%,transparent)`;
+  }).join(',');
+}
 
 // Keep the original positions intact across outfit changes. New clothing
 // and shoes share the character's skin and are animated before rasterizing.
@@ -42,29 +84,44 @@ function gpu(canvas,gl,model) {
     uniform mat4 bones[62];
     uniform vec3 pivot,scale;
     uniform vec2 turn;
+    uniform float full;
     out vec2 st;
-    out vec3 paint;
+    out vec3 paint,worldNormal;
     vec3 rotateY(vec3 p) {
       return vec3(turn.x*p.x+turn.y*p.z,p.y,turn.x*p.z-turn.y*p.x);
     }
     void main() {
       mat4 skin = weights.x * bones[int(joints.x)] + weights.y * bones[int(joints.y)] +
                   weights.z * bones[int(joints.z)] + weights.w * bones[int(joints.w)];
-      gl_Position=vec4(rotateY((skin*vec4(position,1.)).xyz-pivot)*scale,1.);
-      vec3 n=rotateY(mat3(skin)*normal);
-      float light=.973+.058*dot(n,vec3(-.32,.55,.77))+.016*n.y-.015*abs(n.z);
-      paint=light*color;
+      vec3 p=rotateY((skin*vec4(position,1.)).xyz-pivot);
+      // Lower the viewing angle on close-ups. Account for the depth of
+      // the toe box at full length, with room below the floor for steps.
+      p.y-=full*(.036*p.y+.094*p.z);
+      vec3 clip=p*scale;
+      gl_Position=vec4(clip,max(.25,1.+.40*clip.z));
+      worldNormal=rotateY(mat3(skin)*normal);
+      paint=color;
       st=uv;
     }`);
   shader(gl.FRAGMENT_SHADER,`#version 300 es
     precision highp float;
     in vec2 st;
-    in vec3 paint;
+    in vec3 paint,worldNormal;
     uniform vec3 tint;
+    uniform float gloss;
     uniform sampler2D tex;
     out vec4 frag;
     void main() {
-      frag=vec4(texture(tex,st,-.81).rgb*paint*tint,1.);
+      vec3 albedo=texture(tex,st,-.47).rgb*paint;
+      vec3 n=worldNormal*inversesqrt(max(.0001,dot(worldNormal,worldNormal)));
+      float key=clamp(.33+dot(n,vec3(-.46,.36,.49)),0.,1.);
+      float light=.687+.391*key+.057*n.y;
+      float edge=max(0.,dot(n,vec3(-.91,.30,-.28)));
+      float shine=max(0.,dot(n,vec3(-.346,.27,.898)));
+      vec3 reflection=edge*edge*edge*(vec3(.074,.056,.038)+.25*albedo);
+      reflection+=gloss*pow(shine,28.)*vec3(1.,.91,.80);
+      vec3 bounce=vec3(.011,.016,.031)*(1.-key);
+      frag=vec4((albedo*light+reflection+bounce)*tint,1.);
     }`);
   gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)) {
@@ -76,6 +133,7 @@ function gpu(canvas,gl,model) {
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);
   const loc=name=>gl.getUniformLocation(program,name);
   const turn=loc('turn'),scale=loc('scale'),pivot=loc('pivot'),tint=loc('tint'),bones=loc('bones[0]');
+  const full=loc('full'),gloss=loc('gloss');
 
   function bind(target,data,dynamic=false) {
     const buffer=gl.createBuffer();
@@ -105,12 +163,12 @@ function gpu(canvas,gl,model) {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
-    return {vao,map,count:index.length,part,position};
+    return {vao,map,count:index.length,part,position,finish:sheen(part.tag)};
   }
   try {
     const parts=model.parts.map(prepare);
     if(gl.getError()!==gl.NO_ERROR)throw Error('3D resources');
-    function draw(center,pixels,c,s,light,matrices,changed) {
+    function draw(center,pixels,c,s,light,matrices,changed,framing) {
       const {width,height}=canvas;
       gl.viewport(0,0,width,height);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -118,13 +176,15 @@ function gpu(canvas,gl,model) {
       gl.uniform2f(turn,c,s);
       gl.uniform3f(scale,2*pixels/width,2*pixels/height,-1/model.height);
       gl.uniform3fv(tint,light);
+      gl.uniform1f(full,framing);
       gl.uniformMatrix4fv(bones,false,matrices);
-      for(const {vao,map,count,part,position} of parts) {
+      for(const {vao,map,count,part,position,finish} of parts) {
         if(changed.has(part)) {
           gl.bindBuffer(gl.ARRAY_BUFFER,position);
           gl.bufferSubData(gl.ARRAY_BUFFER,0,part.xyz);
         }
         gl.bindVertexArray(vao);
+        gl.uniform1f(gloss,finish);
         gl.vertexAttrib3f(3,1,1,1);
         gl.bindTexture(gl.TEXTURE_2D,map);
         gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0);
@@ -152,9 +212,10 @@ function software(canvas,model,limit=Infinity) {
     a.width=a.height=1;
     return out;
   }
-  const parts=model.parts.map(p=>({...p,pixels:sample(p.image),points:new Float32Array(p.xyz.length*2)}));
+  const parts=model.parts.map(p=>({...p,pixels:sample(p.image),finish:sheen(p.tag),
+    points:new Float32Array(p.xyz.length*2),reflection:new Float32Array(p.xyz.length)}));
   let target,depth;
-  function draw(center,scale,c,s,tint,matrices) {
+  function draw(center,scale,c,s,tint,matrices,changed,framing=0) {
     const {width:w,height:h}=canvas;
     if(target?.width!==w||target.height!==h) {
       target=ctx.createImageData(w,h);
@@ -163,10 +224,12 @@ function software(canvas,model,limit=Infinity) {
     const out=target.data;
     out.fill(0);depth.fill(-Infinity);
     let budget=24*w*h;
-    for(const {xyz,index,norm,uv,colors,joints,weights,pixels,points:f} of parts) {
+    for(const {xyz,index,norm,uv,colors,joints,weights,pixels,points:f,finish,reflection} of parts) {
       const {width:W,height:H,data:src}=pixels,X=W-1,Y=H-1;
       for(let i=0;i<xyz.length;i+=3) {
         const k=i*2,base=i/3*4,X0=xyz[i],Y0=xyz[i+1],Z0=xyz[i+2];
+        const Xn=norm[i],Yn=norm[i+1],Zn=norm[i+2];
+        let ax=0,ay=0,az=0;
         let x=-center[0],y=-center[1],z=-center[2];
         for(let j=base;j<base+4;j++) {
           const w=weights[j],p=joints[j]*16;
@@ -174,11 +237,26 @@ function software(canvas,model,limit=Infinity) {
           x+=w*(matrices[p]*X0+matrices[p+4]*Y0+matrices[p+8]*Z0+matrices[p+12]);
           y+=w*(matrices[p+1]*X0+matrices[p+5]*Y0+matrices[p+9]*Z0+matrices[p+13]);
           z+=w*(matrices[p+2]*X0+matrices[p+6]*Y0+matrices[p+10]*Z0+matrices[p+14]);
+          ax+=w*(matrices[p]*Xn+matrices[p+4]*Yn+matrices[p+8]*Zn);
+          ay+=w*(matrices[p+1]*Xn+matrices[p+5]*Yn+matrices[p+9]*Zn);
+          az+=w*(matrices[p+2]*Xn+matrices[p+6]*Yn+matrices[p+10]*Zn);
         }
-        f[k]=scale*(c*x+s*z)+w*.5;f[k+1]=h*.5-scale*y;f[k+2]=c*z-s*x;
+        const dz=c*z-s*x,zoom=1/max(.25,1-.40*dz/model.height);
+        f[k]=scale*(c*x+s*z)*zoom+w*.5;
+        f[k+1]=h*.5-scale*(y-framing*(.036*y+.094*dz))*zoom;f[k+2]=dz*zoom;
         f[k+3]=uv?uv[2*i/3]*W-.5:0;f[k+4]=uv?uv[2*i/3+1]*H-.5:0;
-        const nx=c*norm[i]+s*norm[i+2],ny=norm[i+1],nz=c*norm[i+2]-s*norm[i];
-        f[k+5]=.973+.058*(-.32*nx+.55*ny+.77*nz)+.016*ny-.015*Math.abs(nz);
+        // Evaluate the studio lights once per vertex on the CPU.
+        const len=1/Math.sqrt(max(.0001,ax*ax+ay*ay+az*az));
+        const nx=(c*ax+s*az)*len,ny=ay*len,nz=(c*az-s*ax)*len;
+        const key=min(1,max(0,.33-.46*nx+.36*ny+.49*nz));
+        const edge=max(0,-.91*nx+.30*ny-.28*nz)**3;
+        const shine=finish*max(0,-.346*nx+.27*ny+.898*nz)**28;
+        const bounce=1-key;
+        f[k+5]=.687+.391*key+.057*ny;
+        reflection[i]=255*(.074*edge+shine+.011*bounce);
+        reflection[i+1]=255*(.056*edge+.91*shine+.016*bounce);
+        reflection[i+2]=255*(.038*edge+.8*shine+.031*bounce);
+        f[k+5]+=.25*edge;
       }
       for(let j=0;j<index.length;j+=3) {
         const a=index[j]*6,b=index[j+1]*6,d=index[j+2]*6;
@@ -204,7 +282,8 @@ function software(canvas,model,limit=Infinity) {
             for(let k=0;k<3;k++) {
               const top=(1-fx)*src[s0+k]+fx*src[s1+k],bottom=(1-fx)*src[s2+k]+fx*src[s3+k];
               const paint=colors?u*colors[a/2+k]+v*colors[b/2+k]+q*colors[d/2+k]:1;
-              out[key*4+k]=((1-fy)*top+fy*bottom)*tint[k]*light*paint;
+              const shine=u*reflection[a/2+k]+v*reflection[b/2+k]+q*reflection[d/2+k];
+              out[key*4+k]=(((1-fy)*top+fy*bottom)*light*paint+shine)*tint[k];
             }
             out[key*4+3]=255;depth[key]=z;
           }
@@ -292,7 +371,7 @@ function garmentAnchor(model,field) {
   // Read the live cloth positions and skin them with the very same pose
   // used for this frame, in both WebGL and the software renderer.
   return (bones,center,c,s)=>{
-    let x=0,y=0,edge=Infinity;
+    let x=0,y=0,z=0,edge=Infinity;
     for(const k of samples) {
       const a=xyz[k],b=xyz[k+1],d=xyz[k+2],base=k/3*4;
       let px=0,pz=0;
@@ -304,18 +383,19 @@ function garmentAnchor(model,field) {
         pz+=w*(bones[p+2]*a+bones[p+6]*b+bones[p+10]*d+bones[p+14]);
       }
       const u=c*(px-center[0])+s*(pz-center[2]);
-      edge=min(edge,u);x+=u;
+      edge=min(edge,u);x+=u;z+=c*(pz-center[2])-s*(px-center[0]);
     }
     // Leave the centre print on tees visible.
     x/=samples.length;
-    return [mesh.tag==='Tee'?(x+edge)/2:x,y/samples.length-center[1]];
+    return [mesh.tag==='Tee'?(x+edge)/2:x,y/samples.length-center[1],z/samples.length];
   };
 }
 
 function actor({preview=false,onFallback}={},read) {
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
   let canvas=surface(), target, model, renderer, disposed=false, epoch=0;
-  let original,pose,physics,mode=0,look=0,gesture,emotes,tilt=0,goal=0;
+  let original,pose,physics,cloth,shadow,mode=0,look=0,gesture,emotes,tilt=0,goal=0;
+  let previousShadow='',headJoint=-1,room=0;
   let shown=true, paused=false, time=0, last=0, handle=0, dirty=false;
   let lag=0;
   let angle=0, frame=0, tint=lights[1], detail=false;
@@ -339,12 +419,19 @@ function actor({preview=false,onFallback}={},read) {
   function draw(dt=0) {
     const width=target.clientWidth,height=target.clientHeight;
     if(!width||!height)return;
-    const ratio=min(detail?3.5:min(devicePixelRatio||1,2),Math.sqrt((renderer.software?(model.sharedFit?180000:340000):model.sharedFit?1050000:2000000)/(width*height)));
+    const density=max(height<560?1.45:1,devicePixelRatio||1);
+    const ratio=min(detail?3.5:min(density,2.25),Math.sqrt((renderer.software?(model.sharedFit?180000:340000):model.sharedFit?1050000:2000000)/(width*height)));
     const w=max(1,Math.round(width*ratio)), h=max(1,Math.round(height*ratio));
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     const size=model.height;
     const fit=model.sharedFit||model;
-    const full=min(.92*h/fit.height,.91*w/max(fit.width,.32*fit.height));
+    // Make space for the travelling foot and the extended hand. Ease
+    // alongside the pose instead of abruptly resizing on clip selection.
+    const action=!reduced.matches&&pose.canPerform?mode:0;
+    const wide=action===8||action===9?1:action===10||action===11?.72:action>=12?.38:0;
+    if(!time&&!dt&&!last||paused||reduced.matches)room=wide;
+    else if(dt)room+=(wide-room)*(1-Math.exp(-10*dt));
+    const full=min((.92-.10*room)*h/fit.height,.91*w/max(fit.width,(.32+.45*room)*fit.height));
     // Mix the anchors in screen space so the hairline never flies out of
     // frame between two differently scaled shots. Refit on every resize.
     const cap=.94*w/(.187*size);
@@ -354,7 +441,7 @@ function actor({preview=false,onFallback}={},read) {
     const blend=(waist*.94/2.4+face*min(1,(closeZoom-1)/2.4))/pixels;
     const center=[
       model.center[0]+(model.head[0]-model.center[0])*blend,
-      (model.lo[1]*full*lens[0]+model.hi[1]*(waist+face)+(2*lens[0]-1)*.46*h)/pixels,
+      (model.lo[1]*full*lens[0]+model.hi[1]*(waist+face)+((2*lens[0]-1)*.46-lens[0]*room*.061)*h)/pixels,
       model.center[1]+(model.head[1]-model.center[1])*blend
     ];
     if(!frame)target.style.setProperty('--footprint',(.39*size*full/ratio).toFixed(1)+'px');
@@ -365,11 +452,24 @@ function actor({preview=false,onFallback}={},read) {
     const life=presenceAt(time,motion,model.partnerSide,tilt);
     const matrices=pose(time,motion,tilt,gesture,emotes,life);
     physics.apply(dt,time,motion,tilt,gesture,emotes,matrices,life);
+    cloth(dt,time,motion,tilt,gesture,emotes,matrices,life);
+    if(headJoint>=0&&blend) {
+      const j=headJoint,x=model.head[0],y=model.hi[1]-.067*size,z=model.head[1];
+      const delta=d=>matrices[j+d]*x+matrices[j+4+d]*y+matrices[j+8+d]*z+matrices[j+12+d];
+      const follow=blend**2*.82;
+      center[0]+=follow*(delta(0)-x);
+      center[1]+=follow*(delta(1)-y);
+      center[2]+=follow*(delta(2)-z);
+    }
     const c=cos(angle),s=sin(angle);
-    renderer.draw(center,pixels,c,s,tint,matrices,physics.changed);
+    renderer.draw(center,pixels,c,s,tint,matrices,physics.changed,lens[0]);
+    if(shadow) {
+      const image=lens[0]>.1?shadow(matrices,center,c,s,pixels/ratio,width,height,lens[0]):'';
+      if(previousShadow!==image)canvas.style.backgroundImage=previousShadow=image;
+    }
     if(follow) {
       // A custom GLB without studio tags can only point to the torso.
-      const [x,y]=anchor?anchor(matrices,center,c,s):[0,model.lo[1]+size*.704-center[1]];
+      const [x,y]=anchor?project(...anchor(matrices,center,c,s),size,lens[0]):[0,model.lo[1]+size*.704-center[1]];
       point={x:width*(.5+x*pixels/w),y:height*(.5-y*pixels/h),height:size*pixels*height/h,
         floor:height*(.5-(model.lo[1]-center[1])*pixels/h)};
     }
@@ -421,6 +521,7 @@ function actor({preview=false,onFallback}={},read) {
     const fresh=surface();
     canvas.replaceWith(fresh);
     canvas=fresh;
+    previousShadow='';
     renderer=software(canvas,model);
   }
   function lost(event) {
@@ -435,7 +536,7 @@ function actor({preview=false,onFallback}={},read) {
   reduced.addEventListener('change',resumeClock);
   function reset() {
     cancelAnimationFrame(handle);
-    time=handle=last=tilt=goal=lag=0;
+    time=handle=last=tilt=goal=lag=room=0;
     ready=false;
     snapLens();
     resize.disconnect();
@@ -444,16 +545,20 @@ function actor({preview=false,onFallback}={},read) {
     target?.style.removeProperty('--footprint');
     canvas.remove();
     renderer?.dispose();
-    renderer=target=model=original=physics=pose=null;
+    renderer=target=model=original=physics=pose=shadow=cloth=null;
+    previousShadow=canvas.style.backgroundImage='';
     tracked=anchor=point=follow=null;
     settling=false;
   }
   function fit(value) {
     const next=wardrobe(original,value);
-    const nextPose=motionFor(next), nextPhysics=dynamicsFor(next);
+    const nextPose=motionFor(next,clipSampler()),nextPhysics=dynamicsFor(next);
+    cloth=clothFor(next,original);
+    headJoint=(next.rig?.names.indexOf('head')??-1)*16;
     renderer?.dispose();
     renderer=null;
     model=next;look=value;
+    shadow=contacts(model);
     anchor=garmentAnchor(model,tracked);
     pose=nextPose;physics=nextPhysics;
     try {
@@ -465,6 +570,7 @@ function actor({preview=false,onFallback}={},read) {
   }
   return {
     get animated(){return !!renderer?.animated;},
+    canPerform(){return !!pose?.canPerform;},
     async select(fig,input,outfit=0) {
       if(disposed)return;
       const token=++epoch;
@@ -588,6 +694,7 @@ export function duoViewer(options) {
     track(field,listener,index){slots.forEach(({view},i)=>view.track(i===index?field:null,i===index?listener:null));},
     thumbnail(canvas,value,index=0){slots[index].view.thumbnail(canvas,value);},
     canDress(index=0){return slots[index].view.canDress();},
+    canPerform(){return slots.every(({view})=>view.canPerform());},
     frame:both('frame'),turn:both('turn'),light:both('light'),
     pose:both('pose'),suspend:both('suspend'),gaze:both('gaze'),dispose
   };

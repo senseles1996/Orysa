@@ -465,3 +465,30 @@ export function movement() {
     }
   };
 }
+
+// The personal rig uses the same filtered keys and cubic interpolation as
+// the catalogue. Keep a small reusable pose without requiring a Three scene.
+export function clipSampler() {
+  const names=['HipHop','Salsa','Waving','Waving-Gesture','Idle','Walking-InPlace'];
+  const pose={
+    p:{set(x,y,z){this.x=x;this.y=y;this.z=z;}},
+    q:bank.joints.map(()=>({
+      set(x,y,z,w){this.x=x;this.y=y;this.z=z;this.w=w;return this;},
+      normalize(){
+        const length=Math.hypot(this.x,this.y,this.z,this.w)||1;
+        this.x/=length;this.y/=length;this.z/=length;this.w/=length;
+      }
+    }))
+  };
+  return (mode,time)=>{
+    const name=names[mode-8];
+    if(!name)return null;
+    const clip=decode(name),wave=mode===10,greet=mode===11;
+    const clock=wave?time%6.8:greet?time%6.1:time;
+    const frame=(clock-.19*(1-Math.exp(-clock/.19)))*(wave?24:greet?27:30);
+    sample(pose,clip,frame%clip.period);
+    if(wave||greet)pose.contact=smooth(Math.min(1,clock/(wave?.62:.46)))*
+      smooth(Math.min(1,Math.max(0,((wave?2.88:2.06)-clock)/(wave?.74:.52))));
+    return pose;
+  };
+}

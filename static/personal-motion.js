@@ -17,6 +17,26 @@ function point(m,v) {
 function place(m,p,d) {
   for(let i=0;i<3;i++)m[i+12]=d[i]-m[i]*p[0]-m[i+4]*p[1]-m[i+8]*p[2];
 }
+// Interpolate a rotation, not the three axes independently. Opposing
+// directions otherwise collapse halfway through a cancelled salsa turn.
+function orientation(m) {
+  const d=m[0]+m[5]+m[10];
+  if(d>0){
+    const s=2*sqrt(1+d);
+    return [(m[6]-m[9])/s,(m[8]-m[2])/s,(m[1]-m[4])/s,s/4];
+  }
+  const i=m[0]>m[5]?(m[0]>m[10]?0:2):(m[5]>m[10]?1:2);
+  const j=(i+1)%3,k=(i+2)%3,s=2*sqrt(1+m[i*5]-m[j*5]-m[k*5]),q=[];
+  q[i]=s/4;q[j]=(m[4*i+j]+m[4*j+i])/s;q[k]=(m[4*i+k]+m[4*k+i])/s;
+  q[3]=(m[4*j+k]-m[4*k+j])/s;
+  return q;
+}
+function rotateMatrix(m,x,y,z,w) {
+  const s=2/(x*x+y*y+z*z+w*w);
+  m[0]=1-s*(y*y+z*z);m[1]=s*(x*y+z*w);m[2]=s*(x*z-y*w);
+  m[4]=s*(x*y-z*w);m[5]=1-s*(x*x+z*z);m[6]=s*(y*z+x*w);
+  m[8]=s*(x*z+y*w);m[9]=s*(y*z-x*w);m[10]=1-s*(x*x+y*y);
+}
 // Shortest rotation from the bind axis to an IK segment. Neither leg
 // segment is allowed to reverse, so the half-angle denominator stays positive.
 function aim(bone,end,a,b) {
@@ -27,9 +47,11 @@ function aim(bone,end,a,b) {
   m[8]=k*x*z+y; m[9]=k*y*z-x; m[10]=1-k*(x*x+y*y);
   place(m,bone.origin,a);
 }
-function roll(m,pitch,origin,target) {
-  m[0]=1;m[1]=m[2]=m[4]=m[8]=0;
-  m[5]=m[10]=cos(pitch);m[6]=sin(pitch);m[9]=-m[6];
+function roll(m,pitch,origin,target,yaw) {
+  const c=cos(pitch),s=sin(pitch),a=cos(yaw),b=sin(yaw);
+  m[0]=a;m[1]=0;m[2]=-b;
+  m[4]=b*s;m[5]=c;m[6]=a*s;
+  m[8]=b*c;m[9]=-s;m[10]=a*c;
   place(m,origin,target);
 }
 
@@ -53,38 +75,51 @@ function legFor(parts,bones,side,height,ground) {
   }
   if(!sole.length)return null;
   const contact=new Float32Array(sole);
-  let target,pitch,bend;
+  // Start with one foot slightly forward and the other turned out.
+  // Both targets stay fixed while the hips move above them.
+  const rest=[ankle[0]-height*(side>0?.002:-.011),ankle[1],ankle[2]-side*height*.016];
+  let target,pitch,bend,yaw;
+  function drop(pelvis) {
+    const [dx,dy,dz]=sub(point(pelvis,hip),target);
+    return dy-sqrt(max(0,(upper+lower-.002)**2-dx*dx-dz*dz));
+  }
   return {
-    snapshot(){return [thigh,calf,foot,ball].map(b=>b.out.slice());},
+    snapshot(){return [thigh,calf,foot,ball].map(b=>({origin:orientation(b.out)}));},
+    // Pick the lowest skinned point of this shoe, including toe roll.
+    support() {
+      const a=foot.out,b=ball.out;
+      let lowest=Infinity;
+      for(let i=0;i<contact.length;i+=4){
+        const y=contact[i],z=contact[i+1],w=contact[i+2],x=contact[i+3];
+        const heel=x*a[1]+y*a[5]+z*a[9]+a[13];
+        const tip=x*b[1]+y*b[5]+z*b[9]+b[13];
+        lowest=min(lowest,heel+w*(tip-heel));
+      }
+      return lowest;
+    },
     // IK bypasses the local quaternion path. Blend each direction and
     // re-anchor the next segment at its parent's transformed joint so
     // switching in mid-stride cannot disconnect a knee or shorten a shin.
     blend(start,f,pelvis){
       let parent=pelvis;
       for(const [i,b] of [thigh,calf,foot,ball].entries()){
-        const m=b.out,old=start[i];
-        const axis=k=>unit([0,1,2].map(j=>old[k+j]*(1-f)+m[k+j]*f));
-        const x=axis(0),z=unit(cross(x,axis(4))),y=cross(z,x);
-        m.set(x,0);m.set(y,4);m.set(z,8);
+        const m=b.out,track=start[i],q=orientation(m);
+        const ref=track.last||track.origin;
+        if(q.reduce((dot,x,j)=>dot+x*ref[j],0)<0)for(let j=0;j<4;j++)q[j]*=-1;
+        track.last=q;
+        rotateMatrix(m,...q.map((x,j)=>track.origin[j]*(1-f)+x*f));
         place(m,b.origin,point(parent,b.origin));
         parent=m;
       }
       // The straightened leg can extend past the planted foot during
       // a crossfade. Return the actual sole penetration for both legs
       // to share one vertical correction.
-      let lift=0;
-      const a=foot.out,b=ball.out;
-      for(let i=0;i<contact.length;i+=4){
-        const y=contact[i],z=contact[i+1],w=contact[i+2],x=contact[i+3];
-        const heel=x*a[1]+y*a[5]+z*a[9]+a[13];
-        const toe=x*b[1]+y*b[5]+z*b[9]+b[13];
-        lift=max(lift,ground-heel-w*(toe-heel));
-      }
-      return lift;
+      return max(0,ground-this.support());
     },
     // Linear stance relative to a moving ground. Hermite swing matches its
     // velocity at both ends. Roll onto the heel, then pivot over the ball.
     plant(phase,pelvis) {
+      yaw=0;
       const u=max(0,(phase-.6)/.4), stride=(.27-phase+smooth(u))*.40*height;
       pitch=.44*smooth((phase-.36)/.29)-.62*smooth((phase-.67)/.295)
         -.18*(1-smooth(phase/.14));
@@ -102,19 +137,24 @@ function legFor(parts,bones,side,height,ground) {
       target=[ankle[0]-side*height*.033,ground+lift-lowest,ankle[2]+stride];
 
       // Limit the shared pelvis height by the reach of either leg.
-      const [dx,dy,dz]=sub(point(pelvis,hip),target);
-      return dy-sqrt(max(0,(upper+lower-.002)**2-dx*dx-dz*dz));
+      return drop(pelvis);
+    },
+    stand(pelvis) {
+      pitch=bend=0;
+      yaw=side>0?.158:.038;
+      target=rest;
+      return drop(pelvis);
     },
     solve(pelvis) {
       const a=point(pelvis,hip),v=sub(target,a),r=max(.0001,length(v)),dir=unit(v);
       const along=(r*r+upper*upper-lower*lower)/(2*r);
       const ahead=sqrt(max(0,upper*upper-along*along));
-      const forward=unit(cross(cross(dir,[.105*side,0,1]),dir));
+      const forward=unit(cross(cross(dir,[(target===rest?.36:.105)*side,0,1]),dir));
       const b=a.map((x,i)=>x+dir[i]*along+forward[i]*ahead);
       aim(thigh,knee,a,b);
       aim(calf,ankle,b,target);
-      roll(foot.out,pitch,ankle,target);
-      roll(ball.out,pitch+bend,toe,point(foot.out,toe));
+      roll(foot.out,pitch,ankle,target,yaw);
+      roll(ball.out,pitch+bend,toe,point(foot.out,toe),yaw);
     }
   };
 }
@@ -148,6 +188,10 @@ export function presenceAt(t,mode=0,side=0,attention=0) {
   const fix=lookAt(clock,.79,1.35)-.81*lookAt(clock,4.2,4.78)+.86*lookAt(clock,8.8,9.6)
     -.84*lookAt(clock,11.1,11.53)+.72*lookAt(clock,15.06,16.23);
   const gaze=mode===5||mode===2?0:min(1,max(-1,follow+.28*fix+attention*6));
+  if(mode>=8&&mode<=11) {
+    const smile=mode<10?.56*(.5-.5*cos(t*1.85+offset))**2:.68*pulse(t%(mode===10?6.8:6.1),.18,.76,2.72);
+    return {breath,blink,gaze,yaw:0,pitch:0,lean:0,smile,brow:.34*smile};
+  }
   // Keep scripted and recorded expressions on their original timeline.
   if(mode!==0)return {breath,blink,gaze,yaw:0,pitch:0,lean:0,smile:0,brow:0};
   const idle=t+.38*sin(.34*t), rest=idle%16.6;
@@ -168,7 +212,7 @@ export function presenceAt(t,mode=0,side=0,attention=0) {
     gaze:min(1,max(-1,gaze+(side||1)*free*.82*lead))};
 }
 
-export function motionFor(model) {
+export function motionFor(model,readClip) {
   const {parents,translations,rotations,inverse,tracks,duration,names=[]}=model.rig;
   const q=rotations.slice(),local=new Float32Array(16),result=new Float32Array(inverse.length);
   const bones=Array.from(parents,(parent,index)=>{
@@ -182,6 +226,13 @@ export function motionFor(model) {
       ...['thigh','calf','foot','ball','clavicle','upperarm','lowerarm','hand'].flatMap(k=>[k+'_l',k+'_r'])]
       .every(key=>Object.hasOwn(map,key));
   const legs=valid?[1,-1].map(side=>legFor(model.parts,map,side,model.height,model.lo[1])):[];
+  // Only lower arms on studio bodies authored with a wide A-pose. A
+  // relaxed import or a user-supplied idle may already rest on the hips.
+  const relaxed=valid&&legs.every(Boolean)&&['l','r'].every((s,i)=>{
+    const [x,y]=sub(map['hand_'+s].origin,map['upperarm_'+s].origin);
+    return map['Forearm_'+s.toUpperCase()]&&y<-.2*model.height&&
+      x*(i?-1:1)>model.height*.09&&Math.abs(x)<model.height*.135;
+  });
   local[15]=1;
 
   // Express a rotation around the avatar's bind-space X, Y or Z axis in
@@ -198,7 +249,46 @@ export function motionFor(model) {
     q[i+3]=e*w-a*x-c*y-d*z;
   }
 
-  function layer(t,mode,tilt,clip,stride,emotes,life) {
+  // The catalogue has one fewer spine link. Map tracks by anatomy, never
+  // by the order of the GLB joints. Correct the A-pose on both sides of
+  // the elbow so the hand follows the forearm instead of splaying out.
+  const tracksByName=['pelvis','spine_01','spine_03','neck_01','head',
+    ...['_l','_r'].flatMap(s=>['clavicle','upperarm','lowerarm','hand','thigh','calf','foot','ball'].map(k=>k+s))];
+  const basePose=q.slice();
+  function perform(clip) {
+    const amount=clip.contact;
+    if(!amount)return;
+    basePose.set(q);
+    for(let i=0;i<tracksByName.length;i++) {
+      const name=tracksByName[i],bone=map[name],k=bone.index*4,b=bone.bind;
+      const arm=i===6||i===14,elbow=i===7||i===15,wrist=i===8||i===16;
+      const side=i<13?1:-1;
+      const src=clip.q[i];
+      const gain=i===3||i===4?.82:arm?.88:elbow?.94:wrist?.84:i===5||i===13?.8:1;
+      const scalar=src.w+(src.w<0?-1:1)*(1/gain-1);
+      const inv=1/(hypot(src.x,src.y,src.z,scalar)||1);
+      const x=src.x*inv,y=src.y*inv,z=src.z*inv,w=scalar*inv;
+      const u=b[0]*x+b[4]*y+b[8]*z,v=b[1]*x+b[5]*y+b[9]*z,r=b[2]*x+b[6]*y+b[10]*z;
+      for(let j=0;j<4;j++)q[k+j]=rotations[k+j];
+      if(relaxed&&elbow)rotate(name,2,side*.15);
+      if(relaxed&&wrist)rotate(name,2,side*.33);
+      const A=q[k],B=q[k+1],C=q[k+2],D=q[k+3];
+      q[k]=A*w+D*u+B*r-C*v;
+      q[k+1]=B*w+D*v+C*u-A*r;
+      q[k+2]=C*w+D*r+A*v-B*u;
+      q[k+3]=D*w-A*u-B*v-C*r;
+      if(relaxed&&arm)rotate(name,2,-side*.15);
+      if(relaxed&&elbow)rotate(name,2,-side*.33);
+      if(relaxed&&wrist)rotate(name,2,-side*.14);
+      if(amount<1){
+        const dot=q[k]*basePose[k]+q[k+1]*basePose[k+1]+q[k+2]*basePose[k+2]+q[k+3]*basePose[k+3];
+        const alpha=dot<0?-amount:amount;
+        for(let j=k;j<k+4;j++)q[j]=basePose[j]*(1-amount)+alpha*q[j];
+      }
+    }
+  }
+
+  function layer(t,mode,tilt,clip,stride,emotes,life,weight) {
     const phase=t%(mode===5?4.35:6.8), rec=mode===5?clip:null;
     const nod=mode===3?pulse(phase,.28,.59,.93)-.21*pulse(phase,.81,1,1.29)+.52*pulse(phase,1.14,1.32,1.7):0;
     const turn=u=>mode===4?.38*pulse(u,.32,1.18,2.92)-.26*pulse(u,3.07,4.04,5.3):0;
@@ -211,11 +301,17 @@ export function motionFor(model) {
     const smile=mode===7||mode===6?pulse(phase,.15,1.08,3.45):life.smile;
     const wave=mode===6?smooth((phase-.2)/.83)*(1-smooth((phase-2.52)/.89)):0;
     rotate('pelvis',1,-step*.072);
+    // The supporting hip rises slightly. Counter-rotate the rib cage so
+    // the head stays above the feet as the other knee softens.
+    rotate('pelvis',2,.046*weight);
+    rotate('spine_01',2,-.094*weight);
+    rotate('neck_01',2,(mode===5?.048:-.021)*weight);
+    rotate('head',2,mode===0?-.039*weight:0);
     rotate('spine_01',1,step*.094);
     rotate('spine_01',2,sway);
     rotate('spine_02',2,-sway*.58);
-    // Keep weight changes above the pelvis. Counter the small thoracic
-    // extension at the neck; the head should not tip back on every breath.
+    // Counter the small thoracic extension at the neck so the head does
+    // not tip back on every breath.
     const inhale=life.breath*(mode===0?1:walking?.27:mode===5?0:.58);
     rotate('spine_02',0,walking?.04:-smile*.01-inhale*.014);
     rotate('spine_03',0,-.009*inhale);
@@ -247,29 +343,35 @@ export function motionFor(model) {
     for(const side of [1,-1]) {
       const suffix=side>0?'_l':'_r',raise=side>0?wave:0;
       const settle=mode===0?.024*sin(1.14*t+.58*side)+.011*sin(.57*t+side):0;
-      const swing=side*step, bend=walking?.27+.09*swing:.047+settle;
+      const ease=relaxed?1-raise:0;
+      const swing=side*step, bend=walking?.27+.09*swing:.047+settle+ease*(.21-.036*side);
       rotate('clavicle'+suffix,0,-.22*settle);
       rotate('clavicle'+suffix,2,.065*raise+side*.019*inhale);
-      rotate('upperarm'+suffix,2,.09*raise-(walking?.124:.066)*side);
-      rotate('upperarm'+suffix,0,.35*swing+.38*bend-.57*raise);
+      rotate('upperarm'+suffix,2,.168*raise-(walking?.124:.066+.081*ease)*side);
+      rotate('upperarm'+suffix,0,.35*swing+.38*bend-.441*raise);
       // Flex toward the camera before rotating the palm out. Spread the
       // rotation over the arm to prevent wrist collapse under linear skinning.
-      rotate('lowerarm'+suffix,0,-bend-2.38*raise);
-      rotate('lowerarm'+suffix,1,-2.48*raise);
-      rotate('lowerarm'+suffix,2,-.59*raise);
-      const twist=-side*(walking?.78:.22)*(1-raise)-.55*raise;
+      rotate('lowerarm'+suffix,0,-bend-1.393*raise);
+      rotate('lowerarm'+suffix,1,-1.015*raise);
+      const tuck=ease*side*(walking?.075:.17-.012*side+.28*settle);
+      rotate('lowerarm'+suffix,2,.569*raise-tuck);
+      const twist=-side*(walking?(relaxed?.46:.78):.22)*(1-raise)-.16*raise;
       const forearm=side>0?'Forearm_L':'Forearm_R';
       rotate(forearm,1,.58*twist);
       rotate(forearm,0,-.19*twist*side);
       rotate('hand'+suffix,1,twist);
-      rotate('hand'+suffix,0,.25*raise+.6*settle);
-      rotate('hand'+suffix,2,raise*(-.065+.24*sin(8.4*phase)*pulse(phase,.74,1.52,3)));
+      rotate('hand'+suffix,0,raise*(.04+.29*sin(8.4*phase)*pulse(phase,.74,1.52,3))+.6*settle);
+      rotate('hand'+suffix,2,tuck+.055*ease*side+.684*raise);
       let d=0;
       for(const digit of ['thumb','index','middle','ring','pinky']) {
         for(let i=1;i<=3;i++) {
           const key=digit+'_0'+i+suffix;
           const flex=(walking?.135:.045)+.012*d+.015*sin(2.8*t-.24*d-.31*i+side*.87);
-          rotate(key,0,-flex*(1-raise*.76));
+          // In the studio bind pose the palm faces the thigh. Flex the
+          // digits across the palm with a progressively deeper ulnar curl.
+          const curl=d===0?.067:(.15+.038*d+.034*sin(t*1.82+side-.19*d))*(i===2?1.35:i===3?.65:1);
+          rotate(key,0,-flex*(1-raise*.76)*(1-.8*ease)+ease*(i===1?.094*(2.4-d):0));
+          rotate(key,2,-side*ease*curl);
           rotate(key,2,raise*(.027*sin(8*phase-.32*d-.41*i)+(i===1?(2-d)*.018:0)));
         }
         d++;
@@ -279,16 +381,19 @@ export function motionFor(model) {
   // The viewer resets the clip clock on a mode change. Blend the actual
   // rendered quaternions, so reversing a transition doesn't jump back to
   // either clip. Offline samplers without a live clock stay stateless.
-  let previousMode,previousTime=0,from,walkingLast=false,shiftX=0,shiftY=0;
-  return (elapsed,mode=0,tilt=0,gesture,emotes,life)=>{
+  const canPerform=!!readClip&&valid&&legs.every(Boolean);
+  let previousMode,previousTime=0,from,walkingLast=false,shiftX=0,shiftY=0,shiftZ=0;
+  function pose(elapsed,mode=0,tilt=0,gesture,emotes,life) {
+    const clip=canPerform&&mode>=8?readClip(mode,elapsed):null;
     if(!valid||!life||mode===2||elapsed>=.46)from=null;
     else if(previousMode!==undefined&&elapsed===0&&(mode!==previousMode||previousTime>0)){
-      from={q:q.slice(),x:shiftX,y:shiftY,limbs:[]};
-      if(legs.every(Boolean)&&(walkingLast||mode===1))from.limbs=legs.map(leg=>leg.snapshot());
+      from={q:q.slice(),last:q.slice(),x:shiftX,y:shiftY,z:shiftZ,limbs:[]};
+      if(legs.every(Boolean)&&(walkingLast||mode===1||clip||(relaxed&&previousMode===2)))
+        from.limbs=legs.map(leg=>leg.snapshot());
     }
     previousMode=mode;previousTime=elapsed;
     const fade=from?smooth(elapsed/.46):1;
-    shiftX=shiftY=0;
+    shiftX=shiftY=shiftZ=0;
     q.set(rotations);
     const delay=valid&&mode===0&&model.partnerSide<0 ? .37*duration : 0;
     const t=duration&&mode!==2 ? (elapsed+delay)%duration : 0;
@@ -302,39 +407,51 @@ export function motionFor(model) {
     }
     const stride=elapsed/1.18%1;
     const walking=mode===1&&legs.length===2&&legs.every(Boolean);
+    const standing=relaxed&&!walking&&mode!==2&&!clip;
+    const weight=standing?.14+.71*cos(elapsed*.52+(model.partnerSide<0?2.4:.36))+.074*sin(elapsed*1.17):0;
     if(valid&&mode!==2)layer(elapsed,mode===1&&!walking?0:mode,tilt,gesture,stride,emotes,
-      life||presenceAt(elapsed,mode,model.partnerSide,tilt));
+      life||presenceAt(elapsed,mode,model.partnerSide,tilt),weight);
+    if(clip)perform(clip);
     for(let i=0;i<bones.length;i++) {
       const {parent,world,bind,out}=bones[i],k=i*4;
       if(from){
-        const a=from.q;
+        const a=from.last;
         const dot=q[k]*a[k]+q[k+1]*a[k+1]+q[k+2]*a[k+2]+q[k+3]*a[k+3];
-        const f=dot<0?-fade:fade;
-        for(let j=k;j<k+4;j++)q[j]=a[j]*(1-fade)+q[j]*f;
+        for(let j=k;j<k+4;j++){
+          a[j]=dot<0?-q[j]:q[j];
+          q[j]=from.q[j]*(1-fade)+a[j]*fade;
+        }
       }
-      const x=q[k],y=q[k+1],z=q[k+2],w=q[k+3],s=2/(x*x+y*y+z*z+w*w);
-      local[0]=1-s*(y*y+z*z); local[1]=s*(x*y+z*w); local[2]=s*(x*z-y*w);
-      local[4]=s*(x*y-z*w); local[5]=1-s*(x*x+z*z); local[6]=s*(y*z+x*w);
-      local[8]=s*(x*z+y*w); local[9]=s*(y*z-x*w); local[10]=1-s*(x*x+y*y);
+      rotateMatrix(local,q[k],q[k+1],q[k+2],q[k+3]);
       local[12]=translations[3*i];local[13]=translations[3*i+1];local[14]=translations[3*i+2];
       if(parent<0)world.set(local);
       else multiply(world,bones[parent].world,local);
       multiply(out,world,bind);
-      if((walking||from)&&bones[i]===map.pelvis) {
-        shiftX=(walking?fade*model.height*.013*sin(stride*2*PI):0)+(from?from.x*(1-fade):0);
+      if((walking||from||standing||clip)&&bones[i]===map.pelvis) {
+        shiftX=fade*model.height*(clip?clip.p.x:walking?.013*sin(stride*2*PI):.022*weight)+(from?from.x*(1-fade):0);
+        shiftZ=fade*model.height*(clip?clip.p.z:0)+(from?from.z*(1-fade):0);
         out[12]+=shiftX;world[12]+=shiftX;
+        out[14]+=shiftZ;world[14]+=shiftZ;
+        const lower=standing?max(legs[0].stand(out),legs[1].stand(out)):0;
         shiftY=(walking?-fade*max(legs[0].plant(stride,out),legs[1].plant((stride+.5)%1,out),
-          model.height*(.011+.006*cos(stride*4*PI))):0)+(from?from.y*(1-fade):0);
+          model.height*(.011+.006*cos(stride*4*PI))):-fade*lower)+(from?from.y*(1-fade):0);
         out[13]+=shiftY;world[13]+=shiftY;
       }
     }
-    if(walking)for(const leg of legs)leg.solve(map.pelvis.out);
-    walkingLast=walking||!!from?.limbs.length;
+    if(walking||standing)for(const leg of legs)leg.solve(map.pelvis.out);
+    walkingLast=walking||!!clip||!!from?.limbs.length;
     if(from?.limbs.length){
       const lift=max(...legs.map((leg,i)=>leg.blend(from.limbs[i],fade,map.pelvis.out)));
       shiftY+=lift;
       for(const b of bones)if(b.parent>=0)b.out[13]+=lift;
     }
+    if(clip) {
+      const correction=model.lo[1]-min(legs[0].support(),legs[1].support());
+      shiftY+=correction;
+      for(const b of bones)if(b.parent>=0)b.out[13]+=correction;
+    }
     return result;
-  };
+  }
+  pose.canPerform=canPerform;
+  return pose;
 }
