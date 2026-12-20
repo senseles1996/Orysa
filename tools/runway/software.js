@@ -1,3 +1,4 @@
+import {scanPixel} from './scan-layers.js';
 // Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
 // Evaluate diffuse and rim lighting per vertex to keep the CPU path usable.
 export function software(canvas,wide) {
@@ -88,7 +89,7 @@ export function software(canvas,wide) {
           depth[offset]=distance;
           const tx=Math.max(0,Math.min(map.width-1,Math.floor((u+bu*r+du*t)*map.width)));
           const ty=Math.max(0,Math.min(map.height-1,Math.floor((v+bv*r+dv*t)*map.height)));
-          const sampled=texture[ty*map.width+tx];
+          const sampled=scanPixel(attributes.scanCloth,texture[ty*map.width+tx],a,b,d,r,t);
           const value=gain+gb*r+gd*t, shine=rim+rb*r+rd*t;
           const tc=ca+cb*r+cd*t, th=ha+hb*r+hd*t;
           const rr=Math.min(255,(sampled&255)*value*(1+(cloth.x-1)*tc+(hair.x-1)*th)+red*shine);

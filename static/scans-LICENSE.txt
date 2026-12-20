@@ -23,3 +23,8 @@ https://github.com/makehumancommunity/mpfb2
 No endorsement by the source creators or participants is implied.
 Keep the credit, source and licence links when sharing adaptations.
 The licence does not grant rights to other people's personal face textures.
+
+Orysa · Iris / Dan · 2026-12-20
+Додано по 11 мімічних кісток, адаптовано ваги та форму одягу.
+Added 11 facial joints per scan, adjusted skin weights and fitted clothing.
+The fitted base approximates the silhouette under the original clothing.

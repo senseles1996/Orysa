@@ -49,3 +49,12 @@ if atlas.is_file():
     bind(root / "static/models/runway-0.glb", atlas.read_bytes())
     (root / "marko-poster.webp").replace(root / "static/runway-3.webp")
     atlas.unlink()
+
+# HSRD portraits keep the same IDs, base animations and scan atlas.
+if (root / "static/face-atlas.json").exists():
+    from scan_rig import extend_scan
+    refs = json.loads((root / "static/face-atlas.json").read_text())["refs"]
+    for number in (8,10):
+        path = root / f"static/models/runway-{number-5}.glb"
+        if path.is_file():
+            extend_scan(path, number, refs[number-1])

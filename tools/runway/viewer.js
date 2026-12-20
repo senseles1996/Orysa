@@ -1,3 +1,4 @@
+import {dressScan,faceFollow} from './scan-layers.js';
 // Bundle as ESM with Three.js and GLTFLoader, see README.md.
 import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -104,6 +105,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     mixer.update(dt);
     const gaze=rig.pose(dt,clock,tilt)+active.presence.pose(dt,clock,walkWeight,zoom,
       !reduced.matches && mode!=='still' && !active.motion);
+    faceFollow(active);
     const un = mesh.material.uniforms;
     const lighting = lights[preset];
     un.key.value.fromArray(lighting.key);
@@ -305,6 +307,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
       active.rig.select(reduced.matches?0:settings.motion||0,settings.gesture,active.emotes);
       skin(active,patch?.num===settings.model?patch:null);
       sculpt(active.mesh,settings);
+      dressScan(active.mesh,settings);
       active.dynamics.capture();
       render();
     },

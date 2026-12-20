@@ -209,6 +209,22 @@ export function faceLayout(landmarks) {
 function project(frame,points,num,{refs,triangles}) {
   const {x,y,w,h,uv,width,height}=faceLayout(refs[num-1]);
   const mesh=faceTriangles(points,uv,triangles);
+  // The 468-point topology has no pupil vertex. Only direct camera
+  // measurements provide the ten additional iris points. Keep retargeting
+  // on the original topology, and never use an outlying gaze as a UV pivot.
+  if((num===8||num===10)&&points.length>=478){
+    for(let eye=0;eye<2;eye++){
+      const i=468+5*eye;
+      const rim=points.slice(i+1,i+5);
+      const pivot=mesh.source[uv.length+eye];
+      const [a,b]=eye?[362,263]:[33,133];
+      const span=Math.hypot(points[a][0]-points[b][0],points[a][1]-points[b][1]);
+      const center=[0,1].map(k=>.5*points[i][k]+.125*rim.reduce((sum,q)=>sum+q[k],0));
+      if(span>8 && Math.hypot(center[0]-pivot[0],center[1]-pivot[1])<span*.13){
+        mesh.source[uv.length+eye]=pivot.map((v,k)=>v+.55*(center[k]-v));
+      }
+    }
+  }
   const out=canvas(width,height);
   const ctx=out.getContext('2d',{willReadFrequently:true});
   const pixels=ctx.createImageData(out.width,out.height);

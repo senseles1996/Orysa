@@ -898,3 +898,7 @@ body:not(.in-loft) #world-room .pm-guides [data-guide=frame] span {left:calc(100
   .pm-guides button::before {background:Canvas;border:2px solid ButtonText}
   .pm-guides button::after {border:4px solid ButtonText}
 }
+
+#portrait-editor [data-scan-layers][hidden], #portrait-editor .pm-glb[hidden]{display:none!important}
+#portrait-editor [data-scan-layers] .pm-choices {display:flex;overflow-x:auto;gap:4px}
+#portrait-editor [data-scan-layers] button {flex:1 0 auto;min-width:43px;padding:7px 8px;font-size:12px;white-space:nowrap}
