@@ -269,6 +269,55 @@ function fillGaps(samples) {
   });
 }
 
+// A clip contains only 24 samples. Filter symmetrically so the mouth and
+// head stay in sync. Estimate each side's resting offset independently from
+// measured frames. Cap the offset so a held smile or wink survives.
+function recordedMotion(samples) {
+  const observed=samples.filter(Boolean);
+  const rest=[.04,.07,.07,.09,.22,.22].map((cap,k)=>{
+    const values=observed.map(s=>s.shape[k]).sort((a,b)=>a-b);
+    return Math.min(cap,values[Math.floor(values.length*.15)]+.018);
+  });
+  const scale=[235,550,-340,0];
+  // Reject isolated jumps before filling gaps, so an outlier cannot
+  // propagate through missing frames or bias the whole clip at the start.
+  let index=0;
+  const seq=fillGaps(samples.map(s=>{
+    if(!s)return null;
+    const i=index++,last=observed.length-1;
+    const angles=s.angles.map((v,k)=>{
+      const a=observed[i===0?2:i-1].angles[k]*scale[k];
+      const b=v*scale[k],c=observed[i===last?last-2:i+1].angles[k]*scale[k];
+      const mid=Math.min(Math.max(a,c),Math.max(Math.min(a,c),b));
+      return Math.abs(a-c)<18 && Math.abs(b-mid)>42?mid:b;
+    });
+    return {angles,shape:s.shape};
+  }));
+  const start=seq[0].angles.map((v,k)=>.8*v+.2*seq[1].angles[k]);
+  const gesture=[],emotes=[];
+  for(let i=0;i<seq.length;i++) {
+    const left=Math.max(0,i-1),right=Math.min(seq.length-1,i+1);
+    seq[i].angles.forEach((v,k)=>{
+      const turn=.6*v+.2*(seq[left].angles[k]+seq[right].angles[k]);
+      const delta=turn-start[k];
+      gesture.push(Math.abs(delta)<1.5?0:clamp(delta,100));
+    });
+    seq[i].shape.forEach((v,k)=>{
+      const a=seq[left].shape[k], b=seq[right].shape[k];
+      const blink=k>=4;
+      // Preserve single-frame eyelid closures and fast speech. During
+      // tracking loss, avoid stretching one blink across the whole gap.
+      const steady=Math.max(Math.abs(a-v),Math.abs(b-v))<.1;
+      const weight=steady ? .23 : blink ? 0 : k===0 ? .06 : .12;
+      let value=v+weight*(a+b-2*v);
+      if(blink&&!samples[i])value=samples[left]&&samples[right]?Math.min(a,b):0;
+      const peak=blink ? .92 : 1;
+      emotes.push(clamp(100*Math.max(0,value-rest[k])/(peak-rest[k]),100));
+    });
+  }
+  return {motion:5,gesture,emotes};
+}
+
 export async function scan(file,num,versioned,signal,progress) {
   const movie=file.type.startsWith('video/');
   if(!movie&&!['image/jpeg','image/png','image/webp','image/heic','image/heif','image/avif'].includes(file.type))throw Error('decode');
@@ -309,10 +358,14 @@ export async function scan(file,num,versioned,signal,progress) {
         throw err;
       }
       const f=found.channels;
-      const shape=[f.jawOpen,f.mouthSmileLeft,f.mouthSmileRight,f.browInnerUp,f.eyeBlinkLeft,f.eyeBlinkRight];
-      const score=Math.abs(result.yaw)+.36*Math.abs(result.roll)+.35*(shape[4]+shape[5])+.19*shape[0];
+      const shape=[f.jawOpen,f.mouthSmileLeft,f.mouthSmileRight,f.browInnerUp,f.eyeBlinkLeft,f.eyeBlinkRight]
+        .map(v=>Number.isFinite(v)?Math.max(0,Math.min(1,v)):0);
+      // Avoid baking a strong expression into the base texture and then
+      // applying the same expression again as motion.
+      const score=Math.abs(result.yaw)+.36*Math.abs(result.roll)+.35*(shape[4]+shape[5])
+        +.25*shape[0]+.06*(shape[1]+shape[2])+.04*shape[3];
       if(score<bestScore) {
-        const copy=canvas(frame.width,frame.height);
+        const copy=best?.frame??canvas(frame.width,frame.height);
         copy.getContext('2d').drawImage(frame,0,0);
         best={...result,score,frame:copy};bestScore=score;
       }
@@ -324,13 +377,7 @@ export async function scan(file,num,versioned,signal,progress) {
     const {face,jaw,features}=movie?stableShape(samples,best):best;
     const patch=await texture(best.frame,best.p,num,await atlas(versioned('/static/face-atlas.json'),signal));
     const settings={face,jaw,features};
-    if(movie) {
-      const origin=samples.find(Boolean);
-      const seq=fillGaps(samples);
-      settings.motion=5;
-      settings.gesture=seq.flatMap(({angles})=>angles.map((a,i)=>clamp((a-origin.angles[i])*[235,550,-340,0][i],100)));
-      settings.emotes=seq.flatMap(({shape})=>shape.map(v=>clamp(100*v,100)));
-    }
+    if(movie)Object.assign(settings,recordedMotion(samples));
     return {patch,settings};
   } finally {
     media.removeAttribute('src');if(movie)media.load();
