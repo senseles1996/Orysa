@@ -41,6 +41,15 @@ def extend_scan(path, number, refs):
     matrices = doc["accessors"][skin["inverseBindMatrices"]]
     start = offset(skin["inverseBindMatrices"],"<16f")
     block = buf[start:start+64*60]
+    if number == 10:
+        # This scan leans forward. Align neck and skull pivots with its
+        # centreline without moving the face joints in bind space.
+        for index,dz in ((3,.017),(4,.037)):
+            node = doc["nodes"][skin["joints"][index]]
+            node["translation"][2] += dz
+            for child in node["children"]:
+                doc["nodes"][child]["translation"][2] -= dz
+            struct.pack_into("<f",block,index*64+56,-(.002+dz if index==4 else dz))
     candidates = {}
     for i in range(count):
         xyz = struct.unpack_from("<3f",buf,pos+12*i)
@@ -62,6 +71,76 @@ def extend_scan(path, number, refs):
     def ease(a,b,x):
         t = min(1,max(0,(x-a)/(b-a)))
         return t*t*(3-2*t)
+
+    # Diffuse the arm/torso boundary along the surface, never across
+    # empty space. Join matching positions on different UV islands.
+    coords = [struct.unpack_from("<3f",buf,pos+12*i) for i in range(count)]
+    weld = {}
+    rep = [weld.setdefault(xyz,i) for i,xyz in enumerate(coords)]
+    neighbours = {}
+    for i,(x,y,z) in enumerate(coords):
+        if rep[i]==i and .487<y<.848 and abs(x)>.038:
+            neighbours[i] = set()
+    index = doc["meshes"][0]["primitives"][0]["indices"]
+    first = offset(index,"<I")
+    for k in range(0,doc["accessors"][index]["count"],3):
+        a,b,c = (rep[t] for t in struct.unpack_from("<3I",buf,first+4*k))
+        for v,l,r in ((a,b,c),(b,c,a),(c,a,b)):
+            if v in neighbours:
+                neighbours[v].update((l,r))
+    def skin_at(i):
+        js = struct.unpack_from("<4B",buf,ids+4*i)
+        ws = struct.unpack_from("<4f",buf,weights+16*i)
+        return {j:v for j,v in zip(js,ws) if v>0}
+    source = {v:skin_at(v) for v in set(rep)}
+    field = source.copy()
+    active = {}
+    for v,near in neighbours.items():
+        x,y,z = coords[v]
+        if not near or any(j>=37 or 20<=j<35 for j in source[v]):
+            continue
+        fade = ease(.487,.541,y)*(1-ease(.792,.843,y))*ease(.038,.075,abs(x))
+        # Larger patches at the shoulder, shorter ones around the cuff.
+        links = []
+        for other in sorted(near):
+            dist2 = sum((b-a)**2 for a,b in zip(coords[v],coords[other]))
+            links.append((other,1/(.000004+dist2)))
+        total = sum(t for _,t in links)
+        active[v] = ([(i,t/total) for i,t in links],fade, .65 if y<.60 else 1.)
+    for _ in range(52):
+        updated = {}
+        for v,(near,fade,rate) in active.items():
+            blended = {j:t*(1-rate) for j,t in source[v].items()}
+            for other,weight in near:
+                scale = rate*weight
+                for j,t in field[other].items():
+                    blended[j] = blended.get(j,0)+scale*t
+            updated[v] = {j:t for j,t in blended.items() if t>.0002}
+        field.update(updated)
+    for i,v in enumerate(rep):
+        x,y,z = coords[i]
+        if v in active:
+            amount = active[v][1]
+            vals = {j:t*(1-amount) for j,t in source[v].items()}
+            for j,t in field[v].items():
+                vals[j] = vals.get(j,0)+amount*t
+        elif .79<y<.91 and abs(x)<.09:
+            # The chin projects well in front of Dan's neck. Keep the jaw
+            # attached to the head; feather the nape down toward the chest.
+            vals = source[v].copy()
+            chin = ease(.048,.094,z) if number==10 else ease(.021,.053,z)
+            gain = chin*ease(.804,.846,y)*(1-ease(.04,.079,abs(x)))
+            for j in (2,3):
+                delta = gain*vals.get(j,0)
+                vals[j] = vals.get(j,0)-delta
+                vals[4] = vals.get(4,0)+delta
+        else:
+            continue
+        keep = sorted(((t,j) for j,t in vals.items() if t>0),reverse=True)[:4]
+        total = sum(t for t,_ in keep)
+        keep += [(0,0)]*(4-len(keep))
+        struct.pack_into("<4f",buf,weights+16*i,*(v/total for v,_ in keep))
+        struct.pack_into("<4B",buf,ids+4*i,*(j for _,j in keep))
 
     # Evaluate in rest space, including both copies of a UV boundary.
     used = set()

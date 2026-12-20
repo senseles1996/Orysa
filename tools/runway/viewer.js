@@ -1,4 +1,4 @@
-import {dressScan,faceFollow} from './scan-layers.js';
+import {dressScan,faceFollow,followFabric} from './scan-layers.js';
 // Bundle as ESM with Three.js and GLTFLoader, see README.md.
 import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -105,7 +105,6 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     mixer.update(dt);
     const gaze=rig.pose(dt,clock,tilt)+active.presence.pose(dt,clock,walkWeight,zoom,
       !reduced.matches && mode!=='still' && !active.motion);
-    faceFollow(active);
     const un = mesh.material.uniforms;
     const lighting = lights[preset];
     un.key.value.fromArray(lighting.key);
@@ -118,8 +117,11 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     // The eye acquires a new target just before the head follows.
     const focus = .48*Math.tanh(6*Math.sin(clock*.91)) + .19*Math.tanh(7*Math.sin(clock*2.3));
     un.glance.value = Math.max(-1, Math.min(1, focus + 5.3*desired - 2.6*tilt + gaze));
-    active.dynamics.apply(dt,clock,walkWeight,canAnimate());
     moves?.apply(active,dt);
+    const moving=canAnimate();
+    faceFollow(active,clock,un.blink.value,moving);
+    active.dynamics.apply(dt,clock,walkWeight,moving);
+    followFabric(active,dt,moving);
     if (cpu) {
       root.updateMatrixWorld(true);
       mesh.skeleton.update();

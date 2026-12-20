@@ -64,7 +64,14 @@ function prepare(mesh){
     }
     float wet =`);
   m.uniforms.scanCut={value:0};
-  m.fragmentShader='uniform float scanCut;\n'+m.fragmentShader;
+  m.uniforms.scanLids={value:new Float32Array([-1,-1])};
+  // One closure per eye on a captured smile or wink. A negative value
+  // falls back to the shared idle blink for an unrecorded portrait.
+  m.fragmentShader='uniform float scanCut; uniform vec2 scanLids;\n'+m.fragmentShader
+    .replace('float curve =', 'float recorded = vUV.x < .125 ? scanLids.x : scanLids.y; float closure = recorded < 0. ? blink : recorded; float curve =')
+    .replaceAll('curve,blink)', 'curve,closure)')
+    .replace('.28,blink)', '.28,closure)')
+    .replace('aperture*(1.-blink)', 'aperture*(1.-closure)');
   m.needsUpdate=true;
   const fingers=mesh.skeleton.bones.map(b=>/Wrist|Thumb|Index|Middle|Ring|Pinky/.test(b.name));
   const arm=mesh.skeleton.bones.map(b=>/Shoulder|Elbow|Forearm/.test(b.name));
@@ -152,17 +159,93 @@ export function scanPixel(buffer,sample,a,b,c,r,t){
   return out;
 }
 
-// Extra joints are children of the head and jaw. Derive their local motion
-// from the live rig after the mixer, always relative to the bind rotation.
-export function faceFollow(actor){
+// Damped motion in bind space. Read the final pose (including the
+// movement layer) and integrate only once per simulation step.
+function sleeveSolver(mesh){
+  const {position,skinWeight,skinIndex,normal}=mesh.geometry.attributes;
+  const bones=mesh.skeleton.bones;
+  const list=[];
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),y=position.getY(i);
+    if(y<.48||y>.805||Math.abs(x)<.067)continue;
+    const left=x>0, shoulder=left?11:5, forearm=left?36:18;
+    let sleeve=0;
+    for(let k=i*4;k<i*4+4;k++){
+      const id=skinIndex.array[k];
+      if(id===shoulder||id===shoulder+1||id===forearm)sleeve+=skinWeight.array[k];
+    }
+    if(sleeve<.01)continue;
+    const cubic=t=>Math.max(0,1-t*t)**2;
+    list.push(i*3,left?1:0,sleeve*cubic((y-.608)/.122),
+      sleeve*cubic((y-.706)/.092),Math.sin(y*265+x*23+position.getZ(i)*41));
+  }
+  const rows=new Float32Array(list);
+  const springs=[5,11].map(index=>({
+    index,prev:bones[index].quaternion.clone(),delta:bones[index].quaternion.clone(),
+    last:0,lag:0,speed:0,bend:0
+  }));
+  let seeded=false;
+  return (dt,running)=>{
+    if(!running){seeded=false;return;}
+    for(const s of springs){
+      const upper=bones[s.index].quaternion, elbow=bones[s.index+1].quaternion;
+      const bend=1-Math.abs(elbow.w);
+      if(!seeded){
+        s.prev.copy(upper);s.last=bend;s.speed=s.lag=0;
+      }
+      if(dt>0){
+        s.delta.copy(s.prev).invert().multiply(upper);
+        const impulse=(s.delta.x+.6*s.delta.z)*Math.sign(s.delta.w)+.65*(bend-s.last);
+        s.speed-=Math.max(-2.5,Math.min(2.5,impulse*8));
+        const steps=Math.ceil(Math.min(.12,dt)*120),h=Math.min(.12,dt)/steps;
+        for(let n=0;n<steps;n++){
+          s.speed-=h*(324*s.lag+24*s.speed);
+          s.lag=Math.max(-.14,Math.min(.14,s.lag+h*s.speed));
+        }
+        s.prev.copy(upper);s.last=bend;
+      }
+      s.bend=bend;
+    }
+    seeded=true;
+    const a=position.array,n=normal.array;
+    for(let i=0;i<rows.length;i+=5){
+      const k=rows[i],s=springs[rows[i+1]],cuff=rows[i+2],arm=rows[i+3];
+      const fold=rows[i+4]*cuff*(.003*s.bend+.006*Math.abs(s.lag));
+      a[k]+=n[k]*fold;
+      a[k+1]+=n[k+1]*fold+.009*cuff*s.lag;
+      a[k+2]+=n[k+2]*fold+.018*(cuff+.47*arm)*s.lag;
+    }
+    position.needsUpdate=true;
+  };
+}
+
+export function followFabric(actor,dt,running){
+  if(actor.mesh.skeleton.bones.length!==71)return;
+  actor.sleeves??=sleeveSolver(actor.mesh);
+  actor.sleeves(dt,running);
+}
+
+export function faceFollow(actor,time,blink,moving){
   const bones=actor.mesh.skeleton.bones;
   if(bones.length!==71)return;
+  // Keep the user's recorded expressions independent of idle motion.
+  const natural=moving&&!actor.emotes;
+  const dance=actor.motion===8||actor.motion===9;
+  const phase=time*(dance?1.85:1.02)+actor.mesh.material.uniforms.modelID.value;
+  const smile=natural?(dance?.56:.18)*(.5-.5*Math.cos(phase))**2:0;
+  const lift=natural?.022*Math.max(0,Math.sin(phase*.73))**4:0;
   for(let i=0;i<2;i++){
+    // gestureRig.before resets these base joints for each rendered frame.
+    bones[58+i].rotateX(-smile*(i?.156:.139));
+    bones[54+i].rotateX(-lift*(i?.9:1));
+    if(natural)bones[56+i].rotateX(.077*blink);
     const lip=bones[58+i].quaternion.x,brow=bones[54+i].quaternion.x,lid=bones[56+i].quaternion.x;
-    bones[60+i].rotation.x=lip*.94;
-    bones[62+i].rotation.x=lip*.26-lid*.51;
-    bones[64+i].rotation.x=brow*1.25;
-    bones[66+i].rotation.y=(i?1:-1)*lip*.39;
+    const lids=actor.mesh.material.uniforms.scanLids;
+    if(lids)lids.value[i]=actor.emotes?Math.min(1,Math.max(0,lid*10.47)):-1;
+    bones[60+i].rotation.x=lip*1.1;
+    bones[62+i].rotation.x=lip*.35-lid*.55;
+    bones[64+i].rotation.x=brow*1.19;
+    bones[66+i].rotation.y=(i?1:-1)*lip*.32;
   }
   const jaw=bones[53].quaternion.x;
   bones[68].rotation.x=(bones[58].quaternion.x+bones[59].quaternion.x)*.29;

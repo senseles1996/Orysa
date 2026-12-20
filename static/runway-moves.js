@@ -88,6 +88,25 @@ export function movement() {
         sample(other,time-end+overlap);
         blend(work,work,other,smooth((time-end+overlap)/overlap));
       }
+      // The scan rigs have wide, dropped shoulders and high collars.
+      // Share elevation with the clavicle and attenuate extreme arm twist.
+      if(next.mesh.skeleton.bones.length===71){
+        const identity=temp.identity();
+        const q=work.q;
+        q[3].slerp(identity,.18);
+        q[4].slerp(identity,.18);
+        for(const i of [6,14]){
+          const amount=Math.min(1,Math.hypot(q[i].x,q[i].y,q[i].z)*1.35);
+          q[i-1].slerp(identity,.23);
+          // Elevate each collar in its local plane as the upper arm lifts.
+          const swing=Math.max(0,(i===6?1:-1)*q[i].z*Math.sign(q[i].w));
+          temp.set(0,0,(i===6?1:-1)*.11*swing,1).normalize();
+          q[i-1].multiply(temp);
+          q[i].slerp(temp.identity(),.14*amount);
+          q[i+1].slerp(identity,.075*amount);
+          q[i+2].slerp(identity,.18*amount);
+        }
+      }
       joints.forEach((j,i)=>j.quaternion.copy(work.q[i]));
       hip.position.copy(work.p);
       // Measure the two feet in model space, independent of camera and zoom.

@@ -64,7 +64,14 @@ function prepare(mesh){
     }
     float wet =`);
   m.uniforms.scanCut={value:0};
-  m.fragmentShader='uniform float scanCut;\n'+m.fragmentShader;
+  m.uniforms.scanLids={value:new Float32Array([-1,-1])};
+  // One closure per eye on a captured smile or wink. A negative value
+  // falls back to the shared idle blink for an unrecorded portrait.
+  m.fragmentShader='uniform float scanCut; uniform vec2 scanLids;\n'+m.fragmentShader
+    .replace('float curve =', 'float recorded = vUV.x < .125 ? scanLids.x : scanLids.y; float closure = recorded < 0. ? blink : recorded; float curve =')
+    .replaceAll('curve,blink)', 'curve,closure)')
+    .replace('.28,blink)', '.28,closure)')
+    .replace('aperture*(1.-blink)', 'aperture*(1.-closure)');
   m.needsUpdate=true;
   const fingers=mesh.skeleton.bones.map(b=>/Wrist|Thumb|Index|Middle|Ring|Pinky/.test(b.name));
   const arm=mesh.skeleton.bones.map(b=>/Shoulder|Elbow|Forearm/.test(b.name));
@@ -152,17 +159,93 @@ function scanPixel(buffer,sample,a,b,c,r,t){
   return out;
 }
 
-// Extra joints are children of the head and jaw. Derive their local motion
-// from the live rig after the mixer, always relative to the bind rotation.
-function faceFollow(actor){
+// Damped motion in bind space. Read the final pose (including the
+// movement layer) and integrate only once per simulation step.
+function sleeveSolver(mesh){
+  const {position,skinWeight,skinIndex,normal}=mesh.geometry.attributes;
+  const bones=mesh.skeleton.bones;
+  const list=[];
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),y=position.getY(i);
+    if(y<.48||y>.805||Math.abs(x)<.067)continue;
+    const left=x>0, shoulder=left?11:5, forearm=left?36:18;
+    let sleeve=0;
+    for(let k=i*4;k<i*4+4;k++){
+      const id=skinIndex.array[k];
+      if(id===shoulder||id===shoulder+1||id===forearm)sleeve+=skinWeight.array[k];
+    }
+    if(sleeve<.01)continue;
+    const cubic=t=>Math.max(0,1-t*t)**2;
+    list.push(i*3,left?1:0,sleeve*cubic((y-.608)/.122),
+      sleeve*cubic((y-.706)/.092),Math.sin(y*265+x*23+position.getZ(i)*41));
+  }
+  const rows=new Float32Array(list);
+  const springs=[5,11].map(index=>({
+    index,prev:bones[index].quaternion.clone(),delta:bones[index].quaternion.clone(),
+    last:0,lag:0,speed:0,bend:0
+  }));
+  let seeded=false;
+  return (dt,running)=>{
+    if(!running){seeded=false;return;}
+    for(const s of springs){
+      const upper=bones[s.index].quaternion, elbow=bones[s.index+1].quaternion;
+      const bend=1-Math.abs(elbow.w);
+      if(!seeded){
+        s.prev.copy(upper);s.last=bend;s.speed=s.lag=0;
+      }
+      if(dt>0){
+        s.delta.copy(s.prev).invert().multiply(upper);
+        const impulse=(s.delta.x+.6*s.delta.z)*Math.sign(s.delta.w)+.65*(bend-s.last);
+        s.speed-=Math.max(-2.5,Math.min(2.5,impulse*8));
+        const steps=Math.ceil(Math.min(.12,dt)*120),h=Math.min(.12,dt)/steps;
+        for(let n=0;n<steps;n++){
+          s.speed-=h*(324*s.lag+24*s.speed);
+          s.lag=Math.max(-.14,Math.min(.14,s.lag+h*s.speed));
+        }
+        s.prev.copy(upper);s.last=bend;
+      }
+      s.bend=bend;
+    }
+    seeded=true;
+    const a=position.array,n=normal.array;
+    for(let i=0;i<rows.length;i+=5){
+      const k=rows[i],s=springs[rows[i+1]],cuff=rows[i+2],arm=rows[i+3];
+      const fold=rows[i+4]*cuff*(.003*s.bend+.006*Math.abs(s.lag));
+      a[k]+=n[k]*fold;
+      a[k+1]+=n[k+1]*fold+.009*cuff*s.lag;
+      a[k+2]+=n[k+2]*fold+.018*(cuff+.47*arm)*s.lag;
+    }
+    position.needsUpdate=true;
+  };
+}
+
+function followFabric(actor,dt,running){
+  if(actor.mesh.skeleton.bones.length!==71)return;
+  actor.sleeves??=sleeveSolver(actor.mesh);
+  actor.sleeves(dt,running);
+}
+
+function faceFollow(actor,time,blink,moving){
   const bones=actor.mesh.skeleton.bones;
   if(bones.length!==71)return;
+  // Keep the user's recorded expressions independent of idle motion.
+  const natural=moving&&!actor.emotes;
+  const dance=actor.motion===8||actor.motion===9;
+  const phase=time*(dance?1.85:1.02)+actor.mesh.material.uniforms.modelID.value;
+  const smile=natural?(dance?.56:.18)*(.5-.5*Math.cos(phase))**2:0;
+  const lift=natural?.022*Math.max(0,Math.sin(phase*.73))**4:0;
   for(let i=0;i<2;i++){
+    // gestureRig.before resets these base joints for each rendered frame.
+    bones[58+i].rotateX(-smile*(i?.156:.139));
+    bones[54+i].rotateX(-lift*(i?.9:1));
+    if(natural)bones[56+i].rotateX(.077*blink);
     const lip=bones[58+i].quaternion.x,brow=bones[54+i].quaternion.x,lid=bones[56+i].quaternion.x;
-    bones[60+i].rotation.x=lip*.94;
-    bones[62+i].rotation.x=lip*.26-lid*.51;
-    bones[64+i].rotation.x=brow*1.25;
-    bones[66+i].rotation.y=(i?1:-1)*lip*.39;
+    const lids=actor.mesh.material.uniforms.scanLids;
+    if(lids)lids.value[i]=actor.emotes?Math.min(1,Math.max(0,lid*10.47)):-1;
+    bones[60+i].rotation.x=lip*1.1;
+    bones[62+i].rotation.x=lip*.35-lid*.55;
+    bones[64+i].rotation.x=brow*1.19;
+    bones[66+i].rotation.y=(i?1:-1)*lip*.32;
   }
   const jaw=bones[53].quaternion.x;
   bones[68].rotation.x=(bones[58].quaternion.x+bones[59].quaternion.x)*.29;
@@ -4127,7 +4210,7 @@ void main() {
         col *= .78+.22*smoothstep(0.,.065,bindPoint.y);
         gl_FragColor = vec4(col,1.);
         #include <colorspace_fragment>
-      }`});return t.map=s,t}var ml=s=>s>7?s-5:Math.floor((s-1)/3);function Zy(s,{preview:e=!1,wide:t=!1,onLandmarks}={}){let runwayMoves=null;let n=document.createElement("canvas");n.setAttribute("aria-hidden","true");let i=n.getContext("webgl2",{alpha:!0,antialias:!0}),r=i?null:ku(n,t),o=i&&new ca({canvas:n,context:i,alpha:!0,antialias:!0}),a=Math.min(e?1152:t?1392:1728,Math.max(900,Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3)),c=t?.68:1/3;o?.setSize(Math.round(a*c),a,!1),t&&n.classList.add("studio-action");let l=new _t(18.8,c,.02,8);l.position.set(0,.5,3.19);let h=new zs,u=new Map,d=new ha,p=matchMedia("(prefers-reduced-motion:reduce)"),g,_,m=0,f=0,b=0,T=!0,M=!1,R=0,w="idle",C=0,N=0,v=0,S=0,I=!1,F=!1,G=1,z=1,H=1,B=0,K=0;function V(q){if(!t)return;let ue=[1,1.94,e?3.9:3.56][q]||1;if(ue===H)return;cancelAnimationFrame(K),z=G,H=ue,B=performance.now();let Ne=A=>{let Re=p.matches||!Ae()||!_?.classList.contains("live")?1:Math.min(1,Math.max(0,(A-B)/610));G=z+(H-z)*(1-(1-Re)**4),l.zoom=G,l.position.y=.5+.516*(1-1/G),l.updateProjectionMatrix(),(Re===1||!f)&&ve(),K=Re<1?requestAnimationFrame(Ne):0};Ne(B)}function ne(){if(!t||!_||!_.offsetHeight||M)return;let q=_.parentElement,ue=Math.min(1.64,Math.max(.62,q.clientWidth/_.offsetHeight+.015));Math.abs(ue-c)<.003&&n.style.width||(c=ue,l.aspect=c,l.updateProjectionMatrix(),o?.setSize(Math.round(a*c),a,!1),r?.resize(c),n.style.width=300*c+"%",n.style.left=50-150*c+"%",ve())}let ce=new ResizeObserver(ne);o?.setClearColor(0,0);function Me(q,ue){if(q.patch===ue)return;let Ne=q.mesh.material;q.patch&&Ne.map.dispose();let A=q.original;if(ue){let{width:Re,height:de}=A.image,fe=Math.min(2,Math.floor(3072/Math.max(Re,de))),ie=document.createElement("canvas");ie.width=Re*fe,ie.height=de*fe;let be=ie.getContext("2d");be.scale(fe,fe),be.drawImage(A.image,0,0),be.drawImage(ue.image,ue.x,ue.y,ue.w,ue.h);let oe=new Ys(ie);oe.flipY=!1,oe.colorSpace=pt,oe.anisotropy=A.anisotropy,A=oe}Ne.map=Ne.uniforms.atlas.value=A,q.patch=ue}let ee=()=>w!=="still"&&(I||!p.matches)&&!F,Ae=()=>T&&!document.hidden&&!i?.isContextLost();function ve(q=0){if(!g||M||i?.isContextLost())return;let{root:ue,mesh:Ne,idle:A,stride:Re,mixer:de,rig:fe}=g;q&&(R+=q,N+=(v-N)*(1-Math.exp(-6*q)),S+=((w==="walk"?1:0)-S)*(1-Math.exp(-5*q))),A.setEffectiveWeight(1-S),Re.setEffectiveWeight(S),fe.before(),de.update(q);let ie=fe.pose(q,R,N)+g.presence.pose(q,R,S,G,!p.matches&&w!=="still"&&!g.motion),be=Ne.material.uniforms,oe=pl[C];faceFollow(g),be.key.value.fromArray(oe.key),be.key.value.x+=.19*Math.sin(R*.72),be.tint.value.fromArray(oe.fill),be.edge.value.fromArray(oe.edge);let De=(R+be.modelID.value*.54)%11.7,$e=E=>E<0||E>.215?0:E<.078?E/.078:Math.pow(1-(E-.078)/.137,1.45);be.blink.value=Math.max($e(De-2.17),$e(De-6.08),$e(De-6.43),$e(De-10.18));let Oe=.48*Math.tanh(6*Math.sin(R*.91))+.19*Math.tanh(7*Math.sin(R*2.3));be.glance.value=Math.max(-1,Math.min(1,Oe+5.3*v-2.6*N+ie)),g.dynamics.apply(q,R,S,ee()),runwayMoves?.apply(g,q),r?(ue.updateMatrixWorld(!0),Ne.skeleton.update(),r(Ne,oe,G,l.position.y)):o.render(h,l),g.presence.landmarks?.(l),runwayMoves?.restore(),_.classList.add("live")}function he(q){if(f=0,!g||!Ae()||!ee()||M){b=0;return}let ue=q-b;(!b||ue>=1e3/(r?e?10:18:e?24:45)-1)&&(ve(b?Math.min(.12,ue*.001):.016),b=q),f=requestAnimationFrame(he)}function k(){g&&Ae()&&ee()&&!M?f||(f=requestAnimationFrame(he)):(cancelAnimationFrame(f),f=b=0)}let Z=new IntersectionObserver(q=>{T=q.at(-1).isIntersecting,k()});p.addEventListener("change",k),document.addEventListener("visibilitychange",k),n.addEventListener("webglcontextlost",q=>{q.preventDefault(),_?.classList.remove("live"),k()}),n.addEventListener("webglcontextrestored",()=>{ve(),k()});function pe(q){q.then(ue=>{for(let{mesh:Ne,mixer:A,root:Re,original:de}of ue.values())Ne.material.map!==de&&de.dispose(),A.stopAllAction(),A.uncacheRoot(Re),Ne.skeleton.dispose(),Ne.geometry.dispose(),Ne.material.map.dispose(),Ne.material.dispose()}).catch(()=>{})}function Pe(q){if(!u.has(q)){let ue="/static/models/runway-"+q+".glb?v="+s,Ne=d.loadAsync(ue).then(({scene:A,animations:Re})=>{let de=new Map;for(let fe of A.children.slice()){let ie=Number(fe.name.slice(4)),be=fe.getObjectByName("Look"+ie);if(!be?.isSkinnedMesh)throw Error("Missing skeleton");let oe=be.material.map;oe.colorSpace=pt,o&&(oe.anisotropy=Math.min(4,o.capabilities.getMaxAnisotropy())),be.material.dispose(),be.material=Vu(oe,ie),be.frustumCulled=!1,fitCollar(be,ie),be.userData.base=be.geometry.attributes.position.array.slice(),Bu(be,ie);let De=new rr(fe),$e=J=>De.clipAction(Re.find(j=>j.name===J+ie)).play(),Oe=$e("Idle"),E=$e("Stride"),x=dl(fe,ie),O=Nu(be,ie);de.set(ie,{root:fe,mesh:be,dynamics:O,mixer:De,idle:Oe,stride:E,rig:x,presence:presenceFor(fe,ie,onLandmarks),original:oe,patch:null})}return de}).catch(A=>{throw u.delete(q),A});u.set(q,Ne)}return u.get(q)}return{async select(q,ue){let Ne=++m;Z.disconnect(),ce.disconnect(),_?.classList.remove("live"),g&&(h.remove(g.root),g.patch&&Me(g,null)),g=null,k(),n.remove(),_=q;let A=await Pe(ml(ue+1));if(Ne!==m||M)return;let Re=ml(ue+1),de=u.get(Re);for(u.delete(Re),u.set(Re,de);u.size>2;){let be=u.keys().next().value;pe(u.get(be)),u.delete(be)}g=A.get(ue+1);let{root:fe,mesh:ie}=g;fe.rotation.y=0,ie.geometry.attributes.position.array.set(ie.userData.base),ie.geometry.attributes.position.needsUpdate=!0,g.dynamics.capture(!0),h.add(fe),q.append(n),t&&(ce.observe(q.parentElement),ne()),Z.observe(q),ve(),k()},frame:V,dispose(){M=!0,ce.disconnect(),cancelAnimationFrame(K),m++,k(),Z.disconnect(),document.removeEventListener("visibilitychange",k),p.removeEventListener("change",k);for(let q of u.values())pe(q);u.clear(),_=g=null,o?.dispose(),n.remove()},turn(q){!g||!Number.isFinite(q)||q===g.root.rotation.y||(ee()&&g.dynamics.turn(q-g.root.rotation.y),g.root.rotation.y=q,ve())},gaze(q){v=Math.max(-1,Math.min(1,q))*.105},pose(q,layer=null){runwayMoves=layer,w=q,w==="still"&&(S=0,ve()),I=!0,k()},suspend(q){F=q,k()},light(q){C=pl[q]?q:0,ve()},snapshot(){if(!g)throw Error("Select a model");let{mesh:q}=g,ue=q.material.uniforms,Ne=ue.modelID.value,A=q.geometry.attributes,Re=A.portraitZones,de=new Uint8Array(Re.count*3),fe=ue.dye.value.toArray(),ie=ue.hairDye.value.toArray();for(let be=0;be<Re.count;be++)for(let oe=0;oe<3;oe++){let De=(1+(fe[oe]**2-1)*Re.getX(be))*(1+(ie[oe]**2-1)*Re.getY(be));de[be*3+oe]=Math.round(255*Math.max(0,Math.min(1,De)))}return{number:Ne,positions:g.dynamics.rest.slice(),colors:de,animation:Du(g,Ne),atlas:g.patch?q.material.map.image:null,sheet:"/static/models/runway-"+ml(Ne)+".glb?v="+s}},portrait(q,ue=null){g&&(g.motion=q.motion,g.frames=q.motion===5?q.gesture:null,g.emotes=q.motion===5?q.emotes:null,g.rig.select(p.matches?0:q.motion||0,q.gesture,g.emotes),Me(g,ue?.num===q.model?ue:null),zu(g.mesh,q),dressScan(g.mesh,q),g.dynamics.capture(),ve())},fit(q){if(!g)return;let{mesh:ue}=g,Ne=ue.geometry.attributes.position,A=ue.userData.base;if(!ue.userData.fitted&&q.every(de=>!de))return;ue.userData.fitted=q.some(de=>de!==0);let Re=(de,fe)=>Math.min(1,Math.max(0,(de-fe)*18+.5));for(let de=0;de<Ne.count;de++){let fe=A[3*de+1],ie=Re(fe,.5),be=Re(fe,.09),oe=q[0]*ie*(1-Re(fe,.84))+q[1]*(be-ie)+q[2]*(1-be);Ne.setY(de,fe),Ne.setX(de,A[3*de]*(1+oe)),Ne.setZ(de,A[3*de+2]*(1+oe))}Ne.needsUpdate=!0,g.dynamics.capture(),ve()}}}export{Zy as viewer};
+      }`});return t.map=s,t}var ml=s=>s>7?s-5:Math.floor((s-1)/3);function Zy(s,{preview:e=!1,wide:t=!1,onLandmarks}={}){let runwayMoves=null;let n=document.createElement("canvas");n.setAttribute("aria-hidden","true");let i=n.getContext("webgl2",{alpha:!0,antialias:!0}),r=i?null:ku(n,t),o=i&&new ca({canvas:n,context:i,alpha:!0,antialias:!0}),a=Math.min(e?1152:t?1392:1728,Math.max(900,Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3)),c=t?.68:1/3;o?.setSize(Math.round(a*c),a,!1),t&&n.classList.add("studio-action");let l=new _t(18.8,c,.02,8);l.position.set(0,.5,3.19);let h=new zs,u=new Map,d=new ha,p=matchMedia("(prefers-reduced-motion:reduce)"),g,_,m=0,f=0,b=0,T=!0,M=!1,R=0,w="idle",C=0,N=0,v=0,S=0,I=!1,F=!1,G=1,z=1,H=1,B=0,K=0;function V(q){if(!t)return;let ue=[1,1.94,e?3.9:3.56][q]||1;if(ue===H)return;cancelAnimationFrame(K),z=G,H=ue,B=performance.now();let Ne=A=>{let Re=p.matches||!Ae()||!_?.classList.contains("live")?1:Math.min(1,Math.max(0,(A-B)/610));G=z+(H-z)*(1-(1-Re)**4),l.zoom=G,l.position.y=.5+.516*(1-1/G),l.updateProjectionMatrix(),(Re===1||!f)&&ve(),K=Re<1?requestAnimationFrame(Ne):0};Ne(B)}function ne(){if(!t||!_||!_.offsetHeight||M)return;let q=_.parentElement,ue=Math.min(1.64,Math.max(.62,q.clientWidth/_.offsetHeight+.015));Math.abs(ue-c)<.003&&n.style.width||(c=ue,l.aspect=c,l.updateProjectionMatrix(),o?.setSize(Math.round(a*c),a,!1),r?.resize(c),n.style.width=300*c+"%",n.style.left=50-150*c+"%",ve())}let ce=new ResizeObserver(ne);o?.setClearColor(0,0);function Me(q,ue){if(q.patch===ue)return;let Ne=q.mesh.material;q.patch&&Ne.map.dispose();let A=q.original;if(ue){let{width:Re,height:de}=A.image,fe=Math.min(2,Math.floor(3072/Math.max(Re,de))),ie=document.createElement("canvas");ie.width=Re*fe,ie.height=de*fe;let be=ie.getContext("2d");be.scale(fe,fe),be.drawImage(A.image,0,0),be.drawImage(ue.image,ue.x,ue.y,ue.w,ue.h);let oe=new Ys(ie);oe.flipY=!1,oe.colorSpace=pt,oe.anisotropy=A.anisotropy,A=oe}Ne.map=Ne.uniforms.atlas.value=A,q.patch=ue}let ee=()=>w!=="still"&&(I||!p.matches)&&!F,Ae=()=>T&&!document.hidden&&!i?.isContextLost();function ve(q=0){if(!g||M||i?.isContextLost())return;let{root:ue,mesh:Ne,idle:A,stride:Re,mixer:de,rig:fe}=g;q&&(R+=q,N+=(v-N)*(1-Math.exp(-6*q)),S+=((w==="walk"?1:0)-S)*(1-Math.exp(-5*q))),A.setEffectiveWeight(1-S),Re.setEffectiveWeight(S),fe.before(),de.update(q);let ie=fe.pose(q,R,N)+g.presence.pose(q,R,S,G,!p.matches&&w!=="still"&&!g.motion),be=Ne.material.uniforms,oe=pl[C];be.key.value.fromArray(oe.key),be.key.value.x+=.19*Math.sin(R*.72),be.tint.value.fromArray(oe.fill),be.edge.value.fromArray(oe.edge);let De=(R+be.modelID.value*.54)%11.7,$e=E=>E<0||E>.215?0:E<.078?E/.078:Math.pow(1-(E-.078)/.137,1.45);be.blink.value=Math.max($e(De-2.17),$e(De-6.08),$e(De-6.43),$e(De-10.18));let Oe=.48*Math.tanh(6*Math.sin(R*.91))+.19*Math.tanh(7*Math.sin(R*2.3));be.glance.value=Math.max(-1,Math.min(1,Oe+5.3*v-2.6*N+ie)),runwayMoves?.apply(g,q),faceFollow(g,R,be.blink.value,ee()),g.dynamics.apply(q,R,S,ee()),followFabric(g,q,ee()),r?(ue.updateMatrixWorld(!0),Ne.skeleton.update(),r(Ne,oe,G,l.position.y)):o.render(h,l),g.presence.landmarks?.(l),runwayMoves?.restore(),_.classList.add("live")}function he(q){if(f=0,!g||!Ae()||!ee()||M){b=0;return}let ue=q-b;(!b||ue>=1e3/(r?e?10:18:e?24:45)-1)&&(ve(b?Math.min(.12,ue*.001):.016),b=q),f=requestAnimationFrame(he)}function k(){g&&Ae()&&ee()&&!M?f||(f=requestAnimationFrame(he)):(cancelAnimationFrame(f),f=b=0)}let Z=new IntersectionObserver(q=>{T=q.at(-1).isIntersecting,k()});p.addEventListener("change",k),document.addEventListener("visibilitychange",k),n.addEventListener("webglcontextlost",q=>{q.preventDefault(),_?.classList.remove("live"),k()}),n.addEventListener("webglcontextrestored",()=>{ve(),k()});function pe(q){q.then(ue=>{for(let{mesh:Ne,mixer:A,root:Re,original:de}of ue.values())Ne.material.map!==de&&de.dispose(),A.stopAllAction(),A.uncacheRoot(Re),Ne.skeleton.dispose(),Ne.geometry.dispose(),Ne.material.map.dispose(),Ne.material.dispose()}).catch(()=>{})}function Pe(q){if(!u.has(q)){let ue="/static/models/runway-"+q+".glb?v="+s,Ne=d.loadAsync(ue).then(({scene:A,animations:Re})=>{let de=new Map;for(let fe of A.children.slice()){let ie=Number(fe.name.slice(4)),be=fe.getObjectByName("Look"+ie);if(!be?.isSkinnedMesh)throw Error("Missing skeleton");let oe=be.material.map;oe.colorSpace=pt,o&&(oe.anisotropy=Math.min(4,o.capabilities.getMaxAnisotropy())),be.material.dispose(),be.material=Vu(oe,ie),be.frustumCulled=!1,fitCollar(be,ie),be.userData.base=be.geometry.attributes.position.array.slice(),Bu(be,ie);let De=new rr(fe),$e=J=>De.clipAction(Re.find(j=>j.name===J+ie)).play(),Oe=$e("Idle"),E=$e("Stride"),x=dl(fe,ie),O=Nu(be,ie);de.set(ie,{root:fe,mesh:be,dynamics:O,mixer:De,idle:Oe,stride:E,rig:x,presence:presenceFor(fe,ie,onLandmarks),original:oe,patch:null})}return de}).catch(A=>{throw u.delete(q),A});u.set(q,Ne)}return u.get(q)}return{async select(q,ue){let Ne=++m;Z.disconnect(),ce.disconnect(),_?.classList.remove("live"),g&&(h.remove(g.root),g.patch&&Me(g,null)),g=null,k(),n.remove(),_=q;let A=await Pe(ml(ue+1));if(Ne!==m||M)return;let Re=ml(ue+1),de=u.get(Re);for(u.delete(Re),u.set(Re,de);u.size>2;){let be=u.keys().next().value;pe(u.get(be)),u.delete(be)}g=A.get(ue+1);let{root:fe,mesh:ie}=g;fe.rotation.y=0,ie.geometry.attributes.position.array.set(ie.userData.base),ie.geometry.attributes.position.needsUpdate=!0,g.dynamics.capture(!0),h.add(fe),q.append(n),t&&(ce.observe(q.parentElement),ne()),Z.observe(q),ve(),k()},frame:V,dispose(){M=!0,ce.disconnect(),cancelAnimationFrame(K),m++,k(),Z.disconnect(),document.removeEventListener("visibilitychange",k),p.removeEventListener("change",k);for(let q of u.values())pe(q);u.clear(),_=g=null,o?.dispose(),n.remove()},turn(q){!g||!Number.isFinite(q)||q===g.root.rotation.y||(ee()&&g.dynamics.turn(q-g.root.rotation.y),g.root.rotation.y=q,ve())},gaze(q){v=Math.max(-1,Math.min(1,q))*.105},pose(q,layer=null){runwayMoves=layer,w=q,w==="still"&&(S=0,ve()),I=!0,k()},suspend(q){F=q,k()},light(q){C=pl[q]?q:0,ve()},snapshot(){if(!g)throw Error("Select a model");let{mesh:q}=g,ue=q.material.uniforms,Ne=ue.modelID.value,A=q.geometry.attributes,Re=A.portraitZones,de=new Uint8Array(Re.count*3),fe=ue.dye.value.toArray(),ie=ue.hairDye.value.toArray();for(let be=0;be<Re.count;be++)for(let oe=0;oe<3;oe++){let De=(1+(fe[oe]**2-1)*Re.getX(be))*(1+(ie[oe]**2-1)*Re.getY(be));de[be*3+oe]=Math.round(255*Math.max(0,Math.min(1,De)))}return{number:Ne,positions:g.dynamics.rest.slice(),colors:de,animation:Du(g,Ne),atlas:g.patch?q.material.map.image:null,sheet:"/static/models/runway-"+ml(Ne)+".glb?v="+s}},portrait(q,ue=null){g&&(g.motion=q.motion,g.frames=q.motion===5?q.gesture:null,g.emotes=q.motion===5?q.emotes:null,g.rig.select(p.matches?0:q.motion||0,q.gesture,g.emotes),Me(g,ue?.num===q.model?ue:null),zu(g.mesh,q),dressScan(g.mesh,q),g.dynamics.capture(),ve())},fit(q){if(!g)return;let{mesh:ue}=g,Ne=ue.geometry.attributes.position,A=ue.userData.base;if(!ue.userData.fitted&&q.every(de=>!de))return;ue.userData.fitted=q.some(de=>de!==0);let Re=(de,fe)=>Math.min(1,Math.max(0,(de-fe)*18+.5));for(let de=0;de<Ne.count;de++){let fe=A[3*de+1],ie=Re(fe,.5),be=Re(fe,.09),oe=q[0]*ie*(1-Re(fe,.84))+q[1]*(be-ie)+q[2]*(1-be);Ne.setY(de,fe),Ne.setX(de,A[3*de]*(1+oe)),Ne.setZ(de,A[3*de+2]*(1+oe))}Ne.needsUpdate=!0,g.dynamics.capture(),ve()}}}export{Zy as viewer};
 /*! Bundled license information:
 
 three/build/three.core.js:
