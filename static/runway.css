@@ -616,3 +616,14 @@ dialog p {font-size:13px}
   .about .title {font-size:12px}
   .about .tone,.about .cost {font-size:10px}
 }
+
+.motion-tools .move-picker {
+  position:relative;display:grid;place-content:center;justify-items:center;
+  width:44px;min-height:44px;gap:2px;color:white;cursor:pointer;
+  background:linear-gradient(140deg,#ffcefc40,#8775ff38);border-radius:22px;
+}
+.move-picker::before {content:'♫';font:18px/1 system-ui}
+.move-picker span {max-width:43px;font:600 9px/1.2 system-ui;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.move-picker select {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:16px}
+.move-picker:focus-within {outline:2px solid white;outline-offset:2px}
+.motion-tools {align-items:center}
