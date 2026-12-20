@@ -1,0 +1,84 @@
+/* The camera lives outside the scrollable composer so the keyboard can retract. */
+body.direct-chat .attach-options {max-height:65dvh;overflow-y:auto;overscroll-behavior:contain}
+body.direct-chat .attach-option.note-open {width:100%;border:0;background:var(--fluid-tint);border-radius:16px;font-weight:600}
+.note-open .attach-ic {background:linear-gradient(145deg,#9351ef,#d64583)}
+dialog.note-studio {
+  margin:auto;box-sizing:border-box;width:min(94vw,420px);max-height:94dvh;overflow:auto;
+  padding:14px 16px 18px;border:1px solid #ffffff20;border-radius:30px;
+  color:#faf7ff;background:radial-gradient(ellipse at 45% 24%,#463655,#1c192d 66%,#141322);
+  box-shadow:0 20px 80px #0503167a;text-align:center;overscroll-behavior:contain
+}
+.note-studio::backdrop {background:#09052185;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.note-studio :is(header,footer) {display:flex;align-items:center;gap:8px;justify-content:space-between;background:none;position:static;padding:0;border:0}
+.note-studio header {padding-left:6px;margin-bottom:14px}
+.note-studio button {border:0;color:inherit;font:inherit;background:#ffffff13;border-radius:24px;cursor:pointer}
+.note-studio button:disabled {opacity:.65}
+.note-studio [hidden] {display:none}
+.note-studio .note-close {width:44px;height:44px;font-size:24px;line-height:1}
+.note-studio .note-lens,.conversation span.note-disc {
+  position:relative;isolation:isolate;box-sizing:border-box;aspect-ratio:1;
+  border-radius:50%;padding:4px;background:conic-gradient(#ffb28f,#e88fc9 var(--progress,0turn),#ffffff26 0);
+  overflow:hidden
+}
+.note-studio .note-lens {margin-inline:auto;width:min(100%,48dvh,340px);box-shadow:0 6px 28px #0b021d66}
+.note-studio .note-lens video,.conversation span.note-disc video {
+  display:block;margin:0;object-fit:cover;aspect-ratio:1;width:100%;height:100%;border-radius:50%;background:#100f1d
+}
+.note-lens video.mirror {transform:scaleX(-1)}
+.note-studio .note-meter {font-variant-numeric:tabular-nums;margin-top:14px;font-size:.94rem;color:#d6d0e7}
+.note-studio .note-meter time {color:white;font-weight:700}
+.note-studio[data-phase=recording] time::before {content:"";display:inline-block;width:9px;height:9px;margin-right:7px;background:#ff587b;border-radius:50%}
+.note-studio small {display:block;color:#e6dff8;min-height:1.5em;font-size:.87rem;margin:4px 0 14px}
+.note-studio footer button {flex:1 1 0;min-height:48px;padding:8px 6px;font-size:.89rem;font-weight:600}
+.note-studio footer .note-primary {background:var(--fluid-orbit);color:#20122e}
+.note-studio[data-phase=recording] .note-primary {background:#bb244b;color:white}
+.note-studio[data-phase=ready] .note-primary::before,.note-studio[data-phase=recording] .note-primary::before {
+  content:"";display:inline-block;width:12px;height:12px;background:#ae1c49;border-radius:50%;margin-right:6px
+}
+.note-studio[data-phase=recording] .note-primary::before {border-radius:3px;background:white}
+body.direct-chat main .conversation .bubble:has(> p .note-disc video) {
+  background:none;box-shadow:none;border:0;color:var(--text);padding:3px;overflow:visible
+}
+body.direct-chat main .conversation span.note-disc {display:block;width:min(57vw,232px);margin:0 0 5px}
+body.direct-chat main .conversation .bubble:has(> p .note-disc video) .bubble-time {color:inherit;opacity:.86}
+.note-studio .note-lens .note-playback,body.direct-chat .conversation .note-disc .note-playback {
+  position:absolute;inset:0;width:100%;height:100%;display:grid;place-items:center;border:0;border-radius:50%;
+  padding:0;background:none;cursor:pointer
+}
+.note-playback::before {content:"";width:50px;height:50px;border-radius:50%;background:#11092788;backdrop-filter:blur(5px)}
+.note-playback::after {content:"";position:absolute;border:10px solid transparent;border-left:16px solid white;translate:8px 0}
+.note-playback.playing::after {border:0;border-inline:5px solid white;width:6px;height:18px;box-sizing:content-box;translate:0}
+.note-playback.playing:not(:hover,:focus-visible)::before,.note-playback.playing:not(:hover,:focus-visible)::after {opacity:0}
+.note-duration {
+  position:absolute;bottom:8%;left:50%;line-height:1.25;translate:-50% 0;color:white;background:#130e2a9e;
+  padding:3px 9px;border-radius:20px;font-size:.8rem;font-variant-numeric:tabular-nums;pointer-events:none
+}
+@media (max-height:480px) {
+  dialog.note-studio[open] {width:min(96vw,650px);display:grid;grid-template-columns:44% 1fr;column-gap:14px;align-items:center}
+  .note-studio .note-lens {grid-column:1;grid-row:1/5;width:min(100%,72dvh)}
+  .note-studio header {margin:0}
+}
+@media (prefers-reduced-motion:no-preference) {
+  dialog.note-studio[open] {animation:note-pop .24s var(--fluid-ease)}
+  .note-playback::before,.note-playback::after {transition:opacity .2s}
+}
+@keyframes note-pop {from{opacity:0;transform:translateY(10px) scale(.96)}}
+body.direct-chat main .conversation[data-poll-user] .bubble:has(span.note-disc video) > .bubble-time {float:none;display:inline-flex;align-items:center;margin:0 46px 0 0;min-height:36px;padding-inline:10px}
+body.direct-chat main .conversation .bubble:has(.note-disc) .chat-options:not([open]) summary {font-size:.85rem;color:var(--text)}
+body.direct-chat .conversation .bubble:has(.note-disc) .receipt {color:inherit}
+body.direct-chat .message-form #reply-box::placeholder {white-space:nowrap;text-overflow:ellipsis}
+@media (hover:none) {
+  .note-playback.playing::before,.note-playback.playing::after {opacity:0}
+}
+
+body.direct-chat .chat-circle-trigger::before {display:none}
+body.direct-chat main .message-form .chat-circle-trigger {background:var(--dm-glass);border-radius:50%}
+body.direct-chat main .message-form.has-text .chat-circle-trigger {display:none}
+body.direct-chat main .conversation .bubble:has(.note-disc) > p {margin:0;display:block;line-height:0}
+@media (max-width:600px) {
+  body.direct-chat main .message-form.chat-long:has(#reply-box) {border-radius:23px;padding:6px 8px;gap:4px}
+  body.direct-chat main .message-form.chat-long textarea#reply-box {
+    padding:9px 12px;margin:0;min-height:44px;border-radius:17px;background:var(--dm-glass)
+  }
+  body.direct-chat main .message-form.chat-long textarea#reply-box:focus {outline:2px solid var(--dm-accent);outline-offset:-2px;box-shadow:none}
+}

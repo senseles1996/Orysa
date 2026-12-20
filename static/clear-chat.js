@@ -759,7 +759,7 @@
 
 
   function textNode(row) {
-    return row.querySelector(".bubble > p:not(:has(a.world-invite,a.chat-file,audio,img,.note-play))");
+    return row.querySelector(".bubble > p:not(:has(a.world-invite,a.chat-file,audio,video,img,.note-play))");
   }
   function syncPin() {
     const pinned = box.querySelector('.bubble-row[data-pinned="1"]');
@@ -773,6 +773,72 @@
     const link = element("a","",chatExcerpt(textNode(pinned)).slice(0,120) || t("Вкладення", "Attachment"));
     link.href = "#" + pinned.id;
     banner.replaceChildren(icon("pin"),link);
+  }
+  const emojis = ["❤️","🔥","😂","😮","😢","👏"];
+  const meanings = uk ? ["Люблю","Вогонь","Смішно","Вау","Сумно","Браво"] :
+    ["Love","Fire","Funny","Wow","Sad","Bravo"];
+  const changing = new WeakSet();
+  function describe(button, emoji, chosen) {
+    button.dataset.emoji = emoji;
+    button.setAttribute("aria-pressed", String(chosen));
+    button.title = (chosen ? t("Прибрати реакцію","Remove reaction") : t("Реакція","React")) +
+      " · " + meanings[emojis.indexOf(emoji)];
+    button.setAttribute("aria-label", button.title + " " + button.textContent);
+  }
+  function paintReactions(row, entries, mine) {
+    row.dataset.dmReaction = mine || "";
+    for (const button of row.querySelectorAll(".dm-reactions [data-emoji]")) {
+      describe(button, button.dataset.emoji, button.dataset.emoji === mine);
+    }
+    const old = row.querySelector(".bubble-reactions");
+    if (!entries?.length) {
+      if (old?.contains(document.activeElement)) row.querySelector(".chat-options summary")?.focus({preventScroll:true});
+      return old?.remove();
+    }
+    const key = [mine,...entries].join("|");
+    if (old?.dataset.key === key) return;
+    const bar = element("span","bubble-reactions");
+    bar.dataset.key = key;
+    for (const item of entries) {
+      const emoji = item.split(" ")[0];
+      if (!emojis.includes(emoji)) continue;
+      const chip = element("button","reaction-chip",item);
+      chip.type = "button";
+      describe(chip, emoji, mine === emoji);
+      chip.onclick = () => {
+        if (selectBar) return;
+        react(row, emoji).catch(() => showToast(T.requestError,"error"));
+      };
+      bar.append(chip);
+    }
+    const focus = old?.contains(document.activeElement);
+    if (old) old.replaceWith(bar);
+    else row.querySelector(".bubble-time")?.after(bar);
+    if (focus) (bar.querySelector('[aria-pressed="true"]') || bar.firstElementChild)?.focus({preventScroll:true});
+  }
+  async function react(row, emoji, quick = false) {
+    if (!row.isConnected || changing.has(row)) return;
+    changing.add(row);
+    try {
+      const result = await postJson(path + "/" + Number(row.id.slice(4)) + "/react",
+        quick ? {emoji,active:true} : {emoji});
+      if (!result.ok) throw new Error();
+      if (!row.isConnected) return;
+      paintReactions(row, result.reactions, result.my_reaction);
+      row.querySelector(".dm-sheet[open]")?.close();
+      if (quick && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const heart = element("span","quick-heart",emoji);
+        heart.setAttribute("aria-hidden","true");
+        row.querySelector(".bubble").append(heart);
+        setTimeout(() => heart.remove(),650);
+      }
+      box.dispatchEvent(new Event("chatrefresh"));
+    } finally { changing.delete(row); }
+  }
+  for (const bar of box.querySelectorAll(".bubble-reactions")) {
+    if (group) break;
+    const row = bar.closest(".bubble-row");
+    paintReactions(row, bar.textContent.match(/\S+ \d+/gu), row.dataset.dmReaction);
   }
   function update(m) {
     const row = document.getElementById("msg-" + m.id);
@@ -796,9 +862,12 @@
         if (!row.querySelector(".msg-edited")) content.after(element("span","msg-edited",t("змінено","edited")));
       }
       row.dataset.pinned = m.pinned ? "1" : "0";
-      row.querySelector(".bubble-reactions")?.remove();
-      if (m.reactions?.length) row.querySelector(".bubble-time").after(
-        element("span","bubble-reactions",m.reactions.join("  ")));
+      if (!group) paintReactions(row, m.reactions, m.my_reaction);
+      else {
+        row.querySelector(".bubble-reactions")?.remove();
+        if (m.reactions?.length) row.querySelector(".bubble-time").after(
+          element("span","bubble-reactions",m.reactions.join("  ")));
+      }
     }
     if (m.deleted || m.edited) box.dispatchEvent(new CustomEvent("messagechange", {detail:m}));
   }
@@ -844,7 +913,7 @@
     const close = makeButton("","close");
     close.setAttribute("aria-label", T.cancel);
     close.onclick = () => dialog.close();
-    const title = element("strong","",visible || t("Повідомлення","Message"));
+    const title = element("strong","",visible || row.querySelector(".chat-circle-video")?.getAttribute("aria-label") || t("Повідомлення","Message"));
     head.append(title, close);
     const list = element("div","bubble-actions");
     const error = element("div","dm-error");
@@ -899,9 +968,10 @@
       control.focus();
     }
     const reactions = element("div","dm-reactions");
-    for (const emoji of ["❤️","🔥","😂","😮","😢","👏"]) {
+    for (const emoji of emojis) {
       const button = makeButton(emoji);
-      button.onclick = () => run(() => change("react", {emoji}));
+      if (!group) describe(button, emoji, row.dataset.dmReaction === emoji);
+      button.onclick = () => run(() => group ? change("react", {emoji}) : react(row, emoji));
       reactions.append(button);
     }
     const reply = element("a","dm-item",T.chatReply);
@@ -1162,6 +1232,16 @@
     syncSelectBar();
   });
 
+  // Only delay a direct message tap. Keyboard, menu buttons and right click stay immediate.
+  let pendingTap;
+  function clearTap() {
+    clearTimeout(pendingTap?.timer);
+    pendingTap = null;
+  }
+  window.addEventListener("pagehide", clearTap);
+  document.addEventListener("pointerdown", event => {
+    if (pendingTap && !pendingTap.row.contains(event.target)) clearTap();
+  },true);
   function activate(event) {
     if (selectBar) {
       const row = event.target.closest(".bubble-row");
@@ -1171,11 +1251,25 @@
       }
       return;
     }
-    if (event.defaultPrevented || event.target.closest("a,button,form,dialog,select,audio,input,img,.voice-note")) return;
+    const first = pendingTap;
+    clearTap();
+    if (event.defaultPrevented || event.target.closest("a,button,form,dialog,select,audio,video,input,img,.voice-note")) return;
     const row = event.target.closest(".bubble")?.closest(".bubble-row");
-    if (!row || ((row.dataset.swiped || window.getSelection()?.toString()) && !event.target.closest("summary"))) return;
+    if (!row || row.dataset.swiped) return;
+    const directTap = !group && event.type === "click" && event.detail > 0 && !event.target.closest("summary");
+    if (directTap && first?.row === row && Math.hypot(event.clientX-first.x,event.clientY-first.y) < 35) {
+      event.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      react(row,"❤️",true).catch(() => showToast(T.requestError,"error"));
+      return;
+    }
+    if (window.getSelection()?.toString() && !event.target.closest("summary")) return;
     event.preventDefault();
-    openCommands(row);
+    if (!directTap) return openCommands(row);
+    pendingTap = {row, x:event.clientX, y:event.clientY, timer:setTimeout(() => {
+      clearTap();
+      if (row.isConnected && !selectBar && !document.querySelector("dialog[open]")) openCommands(row);
+    },260)};
   }
   box.addEventListener("click",activate);
   box.addEventListener("contextmenu",activate);

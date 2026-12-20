@@ -6,6 +6,8 @@ import base64
 import json
 import os
 import sys
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -71,10 +73,18 @@ class ChatCirclesTest(unittest.TestCase):
             file_field="file", filename=filename, file_bytes=payload,
             file_type=file_type)
 
+    def clip(self, fmt):
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            self.skipTest("requires FFmpeg")
+        options = (["-c:v", "libvpx", "-c:a", "libopus"] if fmt=="webm" else
+                   ["-c:v", "libx264", "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov"])
+        return subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+            "color=s=320x240:d=1", "-f", "lavfi", "-i", "sine=d=1", *options, "-f", fmt, "pipe:1"])
+
     def test_webm_circle_flow(self):
         anna, boris = self.pair("circ_anna", "circ_boris")
         status, _, body = self.send_circle(
-            anna, "circ_boris", "circle.webm", WEBM_BYTES, "video/webm")
+            anna, "circ_boris", "circle.webm", self.clip("webm"), "video/webm")
         self.assertEqual(status, 201, body)
         message_id = json.loads(body)["id"]
         # Кругла розмітка в розмові в обох учасників.
@@ -87,7 +97,7 @@ class ChatCirclesTest(unittest.TestCase):
         # Віддача — inline-відео лише учасникам, без завантаження.
         status, headers, _raw = boris.request("GET", f"/attach/{message_id}")
         self.assertEqual(status, 200)
-        self.assertEqual(headers["content-type"][0], "video/webm")
+        self.assertEqual(headers["content-type"][0], "video/mp4")  # normalized for playback
         self.assertNotIn("attachment",
                          headers.get("content-disposition", [""])[0])
         stranger = self.register("circ_stranger")
@@ -105,7 +115,7 @@ class ChatCirclesTest(unittest.TestCase):
     def test_mp4_circle(self):
         anna, boris = self.pair("circ2_anna", "circ2_boris")
         status, _, body = self.send_circle(
-            anna, "circ2_boris", "circle.mp4", MP4_BYTES, "video/mp4")
+            anna, "circ2_boris", "circle.mp4", self.clip("mp4"), "video/mp4")
         self.assertEqual(status, 201, body)
         message_id = json.loads(body)["id"]
         status, headers, _ = boris.request("GET", f"/attach/{message_id}")
@@ -123,6 +133,9 @@ class ChatCirclesTest(unittest.TestCase):
             anna, "circ3_boris", "circle.mp4", b"not a video at all",
             "video/mp4")
         self.assertEqual(status, 400)
+        for ext, invalid in (("webm", WEBM_BYTES), ("mp4", MP4_BYTES)):
+            status, _, _ = self.send_circle(anna, "circ3_boris", f"circle.{ext}", invalid, f"video/{ext}")
+            self.assertEqual(status, 400)
         # Без прапорця те саме відео не проходить як звичайний файл:
         # відеофайл і кружечок не плутаються.
         status, _, _ = anna.post_multipart(

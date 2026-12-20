@@ -73,7 +73,7 @@ class MessengerTest(unittest.TestCase):
         poll = f"/messages/alice/poll?after={mid}&revision=0"
         changed = json.loads(b.request("GET", poll)[2])
         self.assertEqual(changed["changes"], [{"id": mid, "body": "Новий текст", "edited": True,
-                                              "pinned": True, "deleted": False, "reactions": ["🔥 1"]}])
+                                              "pinned": True, "deleted": False, "my_reaction": "🔥", "reactions": ["🔥 1"]}])
         self.assertEqual(json.loads(c.request("GET", poll)[2])["changes"], [])
         b.post_json("/messages/alice", {"body": "Цитата", "reply_to": mid})
         self.assertEqual(a.post_json(own + "/delete")[0], 200)

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import realtime
+import round_video
 import gzip
 import hashlib
 import hmac
@@ -86,7 +87,7 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "app.js", "avatar3d.js", "face-morphs.js",
+    for name in ("styles.css", "app.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
                  "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
@@ -5776,6 +5777,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     clips += f' data-{scene}="/static/{file}?rev={clip.stat().st_mtime_ns}"'
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
+        if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
+            assets += ("video-notes",)
         assets += ("orysa-ui",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
@@ -11344,7 +11347,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if report["target_type"] == "story" and content_row:
             extra_media.append(content_row["image_name"])
         if report["target_type"] == "message" and content_row:
-            extra_media.append(content_row["voice_name"])
+            extra_media.append(content_row["attach_name"] if content_row["attach_kind"] == "circle"
+                               else content_row["voice_name"])
         now = datetime.now(timezone.utc)
         with conn:
             if action == "delete-post" and content_row is not None \
@@ -14464,6 +14468,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         (*pair, *reversed(pair),
                          first_id)).fetchone() is not None
             reactions = {}
+            my_reactions = {}
             saved_ids = set()
             if rows:
                 ph = ",".join("?" * len(rows))
@@ -14471,10 +14476,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f"SELECT message_id FROM message_saves WHERE user_id=? AND message_id IN ({ph})",
                     [viewer["id"], *(m["id"] for m in rows)])}
                 for r in conn.execute(
-                        f"SELECT message_id, emoji, COUNT(*) AS n"
+                        f"SELECT message_id, emoji, COUNT(*) AS n, MAX(user_id=?) AS chosen"
                         f" FROM message_reactions WHERE message_id IN ({ph})"
                         f" GROUP BY message_id, emoji",
-                        [m["id"] for m in rows]):
+                        [viewer["id"], *(m["id"] for m in rows)]):
+                    if r["chosen"]:
+                        my_reactions[r["message_id"]] = r["emoji"]
                     reactions.setdefault(r["message_id"], []).append(
                         f'{r["emoji"]} {r["n"]}')
             typing_row = conn.execute(
@@ -14527,20 +14534,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             if message["attach_name"]:
                 attach_label = message["attach_label"] or "Файл"
                 if message["attach_kind"] == "circle":
-                    # Відеокружечок: кругле відео просто в бульбашці;
-                    # тап вмикає/вимикає відтворення в колі (app.js),
-                    # тривалість підставляє клієнт із метаданих.
                     attach_html = (
-                        f'<p><span class="chat-circle">'
-                        f'<video class="chat-circle-video"'
-                        f' src="/attach/{message["id"]}"'
-                        f' preload="metadata" playsinline'
-                        f' aria-label="{self._p("Відеокружечок")}"></video>'
-                        f'<span class="chat-circle-play"'
-                        f' aria-hidden="true">▶</span>'
-                        f'<span class="chat-circle-time"'
-                        f' aria-hidden="true"></span>'
-                        f'</span></p>')
+                        f'<p><span class="chat-circle"><video class="chat-circle-video" controls playsinline preload="none"'
+                        f' aria-label="{esc(attach_label)}" src="/attach/{message["id"]}"></video></span></p>')
                 elif message["attach_kind"] == "image":
                     attach_html = (
                         f'<p><a class="chat-photo-link" href="/attach/{message["id"]}">'
@@ -14576,7 +14572,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 text_html = (f'<p><a href="{destination}" class="world-invite">'
                              f'{self._p("Мій світ")}</a></p>')
             bubbles.append(f"""
-            <div class="bubble-row{' mine' if mine else ''}{' grouped' if grouped else ''}" id="msg-{message["id"]}" data-pinned="{message["pinned"]}" data-saved="{int(message["id"] in saved_ids)}">
+            <div class="bubble-row{' mine' if mine else ''}{' grouped' if grouped else ''}" id="msg-{message["id"]}" data-pinned="{message["pinned"]}" data-dm-reaction="{esc(my_reactions.get(message["id"], ''))}" data-saved="{int(message["id"] in saved_ids)}">
               <div class="bubble{' bubble-mine' if mine else ''}">
                 {quote_html}
                 {voice_html}
@@ -14713,22 +14709,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-secondary">{self._p('Надіслати')}</button>
           </form>
         </noscript>"""
-        # Відеокружечок: кнопка біля голосових; запис, круглий прев'ю-
-        # індикатор і відправка живуть у app.js (MediaRecorder), блок
-        # лишається прихованим, доки JS не підтвердить підтримку камери.
         circle_block = "" if is_assistant_chat else f"""
         <div class="circle-recorder" data-action="{attach_url}"
              data-csrf="{esc(viewer["csrf_token"])}" hidden>
           <button type="button" class="btn btn-secondary btn-circle"
                   id="circle-record">
             {icon("video")} {self._p('Кружечок')}</button>
-          <span class="circle-preview" hidden>
-            <video class="circle-preview-video" muted playsinline
-                   aria-label="{self._p('Відеокружечок')}"></video>
-            <span class="circle-clock" role="timer"></span>
-            <button type="button" class="btn btn-secondary circle-cancel">{self._p('Скасувати')}</button>
-            <button type="button" class="btn btn-primary circle-send" hidden>{self._p('Надіслати кружечок')}</button>
-          </span>
+          <video class="circle-preview-video" muted playsinline
+                 aria-label="{self._p('Відеокружечок')}"></video>
         </div>"""
         content = f"""
         <p class="back-link"><a href="/messages">← {self._p('Усі повідомлення')}</a></p>
@@ -14956,7 +14944,6 @@ class SocialHandler(BaseHTTPRequestHandler):
         }.get(ext, "application/octet-stream")
         if row["attach_kind"] in ("image", "circle"):
             # Keep authorization above all range requests, including seeks.
-            # Кружечок — теж inline (грає просто в чаті), не завантаження.
             return self._serve_range(target, content_type,
                                      "private, no-store")
         label = row["attach_label"] or f"file.{ext}"
@@ -15039,19 +15026,33 @@ class SocialHandler(BaseHTTPRequestHandler):
                                HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         ext = Path(original_name or "").suffix.lstrip(".").lower()
         if str(data.get("circle") or "") in ("1", "true", "on"):
-            # Відеокружечок (як у Telegram): окремий прапорець у запиті,
-            # щоб звичайний відеофайл не плутався з кружечком. Вміст
-            # мусить бути відео за сигнатурою (WebM/MP4) — назва файла
-            # клієнта нічого не вирішує; ліміт той самий, що й у решти
-            # вкладень (перевірка вище), зберігання — у ті самі колонки.
             video = inspect_video(payload)
-            if video is None:
+            try:
+                encoded = (round_video.encode(payload, ext, MAX_ATTACH_BYTES)
+                           if video and video[0] == ext else None)
+            except OSError:
                 conn.close()
-                return self._error(
-                    "Кружечок має бути відео WebM або MP4.",
-                    HTTPStatus.BAD_REQUEST)
-            kind, extension = "circle", video[0]
-            stored = payload
+                return self._error("Не вдалося обробити відео. Повторіть надсилання трохи пізніше.",
+                                   HTTPStatus.SERVICE_UNAVAILABLE)
+            if not encoded:
+                conn.close()
+                return self._error("Потрібне відео зі звуком у форматі MP4 або WebM.",
+                                   HTTPStatus.BAD_REQUEST)
+            stored, seconds = encoded
+            kind, extension = "circle", "mp4"
+            # Check access again after encoding, before reserving the receipt.
+            conn.execute("BEGIN IMMEDIATE")
+            sender = conn.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+            current = self._dm_partner(conn, sender, username) if sender else None
+            if (current is None or current["id"] != partner["id"] or current["is_ai"]
+                    or sender["is_ai"] or self._is_restricted(sender)
+                    or ("13-15" in {sender["age_band"], current["age_band"]}
+                        and sender["age_band"] != current["age_band"])):
+                conn.close()
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            scope = f"circle:{partner['id']}"
+            if not self._claim_message(conn, user["id"], scope, data, hashlib.sha256(payload).hexdigest()):
+                return
         elif ext in ATTACH_IMAGE_EXTS:
             # Розширення картинки зобов'язує: вміст мусить бути фото,
             # інакше «fake.pdf» з PNG усередині став би «картинкою».
@@ -15082,6 +15083,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                         if ch.isprintable() and ch not in '"\\')[:120]
         if not label:
             label = f"file.{extension}"
+        if kind == "circle":
+            label = f"Відеокружечок · {seconds // 60}:{seconds % 60:02d}"
         guard = self._media_guard(conn, user, len(stored))
         if guard:
             conn.close()
@@ -15089,8 +15092,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         attach_name = f"{secrets.token_hex(16)}.{extension}"
         upload_dir = Path(self.upload_dir)
         upload_dir.mkdir(parents=True, exist_ok=True)
-        (upload_dir / attach_name).write_bytes(stored)
         try:
+            (upload_dir / attach_name).write_bytes(stored)
             with conn:
                 cursor = conn.execute(
                     "INSERT INTO messages (sender_id, recipient_id, body,"
@@ -15098,11 +15101,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " created_at) VALUES (?, ?, '', ?, ?, ?, ?, ?)",
                     (user["id"], partner["id"], attach_name, kind, label,
                      len(stored), now_iso()))
+                if kind == "circle":
+                    self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
                 conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
                              (user["id"], partner["id"]))
                 self._notify(conn, partner["id"], user["id"], "message",
                              message_id=cursor.lastrowid)
         except Exception:
+            conn.close()
             (upload_dir / attach_name).unlink(missing_ok=True)
             raise
         message_id = cursor.lastrowid
@@ -15242,6 +15248,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn.execute("UPDATE message_requests SET fingerprint=NULL"
                      " WHERE sender_id=? AND scope=? AND scheduled=0 AND message_id=?",
                      (uid, f"dm:{pid}", mid))
+        if msg["attach_kind"] == "circle":
+            conn.execute("UPDATE message_requests SET fingerprint=NULL WHERE sender_id=? AND scope=? AND message_id=?",
+                         (uid, f"circle:{pid}", mid))
         cls._note_change(conn, uid, pid, mid)
 
     def action_change_message(self, username: str, message_id: int, operation: str) -> None:
@@ -15292,6 +15301,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                              (body, now_iso(), message_id))
                 self._note_change(conn, uid, pid, message_id)
         conn.close()
+        if operation == "delete" and msg["attach_kind"] == "circle":
+            self._remove_media_file(msg["attach_name"])
         self.server.wakeups.notify(pid, b"m")
         self._send_json({"ok": True, "id": message_id})
 
@@ -15307,15 +15318,19 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not changes:
             return revision, []
         reactions = {}
+        selected = {}
         ids = [r["message_id"] for r in changes]
         for r in conn.execute(
-                "SELECT message_id, emoji, COUNT(*) FROM message_reactions"
+                "SELECT message_id, emoji, COUNT(*), MAX(user_id=?) FROM message_reactions"
                 f" WHERE message_id IN ({','.join('?' * len(ids))}) GROUP BY message_id, emoji",
-                ids):
+                [uid, *ids]):
+            if r[3]:
+                selected[r[0]] = r[1]
             reactions.setdefault(r[0], []).append(f"{r[1]} {r[2]}")
         return changes[-1]["revision"], [
             {"id": r["message_id"], "body": r["body"], "edited": bool(r["edited_at"]),
              "deleted": r["body"] is None, "pinned": bool(r["pinned"]),
+             "my_reaction": selected.get(r["message_id"], ""),
              "reactions": reactions.get(r["message_id"], [])} for r in changes]
 
     def api_message_poll(self, username: str) -> None:
@@ -15344,6 +15359,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                        m.attach_name, m.attach_kind, m.attach_label, m.attach_size,
                        m.created_at, m.edited_at, m.pinned, q.id AS reply_to_id,
                        CASE WHEN q.id IS NOT NULL THEN m.quote_text END AS quote_text,
+                       (SELECT emoji FROM message_reactions WHERE message_id=m.id AND user_id=?) AS my_reaction,
                        (SELECT group_concat(t.emoji || ' ' || t.n, ',') FROM
                           (SELECT emoji, COUNT(*) AS n FROM message_reactions
                            WHERE message_id=m.id GROUP BY emoji) t) AS reactions
@@ -15355,7 +15371,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                  OR (m.sender_id = ? AND m.recipient_id = ?))
                 ORDER BY m.id ASC LIMIT 50
                 """,
-                (after, viewer["id"], partner["id"],
+                (viewer["id"], after, viewer["id"], partner["id"],
                  partner["id"], viewer["id"])).fetchall()
             # An idle poll should neither take a write lock nor mark a later
             # page (or a concurrent arrival) as read.
@@ -15388,6 +15404,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             {"id": r["id"], "mine": r["sender_id"] == viewer["id"],
              "body": r["body"], "voice": bool(r["voice_name"]),
              "edited": bool(r["edited_at"]), "pinned": bool(r["pinned"]),
+             "my_reaction": r["my_reaction"] or "",
              "reactions": r["reactions"].split(",") if r["reactions"] else [],
              "reply_to_id": r["reply_to_id"], "quote_text": r["quote_text"], "world": bool(r["world_share"]),
              "seconds": int(r["voice_seconds"] or 0),
@@ -15467,7 +15484,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "DELETE FROM message_reactions"
                 " WHERE message_id = ? AND user_id = ? AND emoji = ?",
                 (message_id, user["id"], emoji))
-            if cur.rowcount == 0:
+            active = not cur.rowcount or data.get("active") is True
+            if active:
                 conn.execute(
                     "INSERT INTO message_reactions"
                     " (message_id, user_id, emoji, created_at)"
@@ -15476,10 +15494,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " DO UPDATE SET emoji = excluded.emoji",
                     (message_id, user["id"], emoji, now_iso()))
             self._note_change(conn, user["id"], partner["id"], message_id)
+            counts = [f"{r[0]} {r[1]}" for r in conn.execute(
+                "SELECT emoji, COUNT(*) FROM message_reactions WHERE message_id=? GROUP BY emoji",
+                (message_id,))]
         conn.close()
         self.server.wakeups.notify(partner["id"], b"m")
         if self._wants_json():
-            self._send_json({"ok": True})
+            self._send_json({"ok": True, "reactions": counts, "my_reaction": emoji if active else ""})
         else:
             self._back(f"/messages/{quote(username)}")
 
@@ -18897,6 +18918,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         image_names += [row[0] for row in conn.execute(
             "SELECT voice_name FROM messages WHERE sender_id = ?"
             " AND voice_name IS NOT NULL", (user["id"],)).fetchall()]
+        image_names += [row[0] for row in conn.execute(
+            "SELECT attach_name FROM messages WHERE attach_kind='circle' AND (sender_id=? OR recipient_id=?)",
+            (user["id"], user["id"]))]
         for (photos_json,) in conn.execute(
                 "SELECT photos_json FROM product_submissions"
                 " WHERE brand_id = ?", (user["id"],)).fetchall():

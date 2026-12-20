@@ -35,7 +35,7 @@ CLIENT_FILES = (
     "world-profile.css", "world-profile.js", "world-closet.css",
     "world-closet.js", "world-feed.css", "world-feed.js", "world-loft.webp",
     "clear-nav.css", "clear-nav.js", "clear-feed.css", "clear-feed.js",
-    "call-fullscreen.css", "call-fullscreen.js",
+    "call-fullscreen.css", "call-fullscreen.js", "video-notes.css", "video-notes.js",
     "clear-search.css", "clear-search.js", "clear-chat.css", "clear-chat.js",
     "clear-studio.css", "clear-studio.js", "clear-settings.css", "clear-settings.js",
     "clear-shop.css", "clear-shop.js", "orysa-ui.css", "orysa-ui.js", "sealed.css", "sealed.js",

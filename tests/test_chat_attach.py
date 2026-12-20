@@ -3,6 +3,8 @@
 учасникам розмови."""
 
 import base64
+import shutil
+import subprocess
 import json
 import os
 import sys
@@ -68,6 +70,62 @@ class ChatAttachTest(unittest.TestCase):
         return client.post_multipart(
             f"/messages/{partner}/attach", file_field="file",
             filename=filename, file_bytes=payload, file_type=file_type)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_private_video_note(self):
+        sender, recipient = self.pair("note_from", "note_to")
+        outsider = self.register("note_other")
+        clip = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x240:d=1",
+            "-f", "lavfi", "-i", "sine=d=1", "-c:v", "libvpx", "-c:a", "libopus",
+            "-f", "webm", "pipe:1"])
+        def send(payload):
+            return sender.post_multipart("/messages/note_to/attach",
+                fields={"circle":"1", "client_message_id":"note-1"}, file_field="file",
+                filename="camera.webm", file_bytes=payload, file_type="video/webm")
+        self.assertEqual(send(clip[:70])[0], 400)
+        status, _, result = send(clip)
+        self.assertEqual(status, 201, result)
+        mid = json.loads(result)["id"]
+        self.assertTrue(json.loads(send(clip)[2])["replayed"])
+        path = f"/attach/{mid}"
+        for user in (sender, recipient):
+            status, headers, _ = user.request("GET", path, headers={"Range":"bytes=0-80"})
+            self.assertEqual(status, 206)
+            self.assertIn("video/mp4", headers["content-type"])
+            self.assertIn("private, no-store", headers["cache-control"])
+        self.assertEqual(outsider.request("GET", path, headers={"Range":"bytes=0-80"})[0], 404)
+        page = recipient.request("GET", "/messages/note_from")[2]
+        self.assertIn('class="chat-circle-video"', page)
+        self.assertIn('video-notes.js', page)
+        with social_app.connect(self.server.RequestHandlerClass.db_path) as db:
+            name = db.execute("SELECT attach_name FROM messages WHERE id=?", (mid,)).fetchone()[0]
+        self.assertEqual(sender.request("GET", "/media/" + name)[0], 404)
+        target = Path(self.server.RequestHandlerClass.upload_dir) / name
+        frame = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(target), "-frames:v", "1",
+                                         "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+        self.assertEqual(len(frame), 480 * 480 * 3)
+        self.assertLess(max(frame[:3]), 15)
+        self.assertGreater(frame[(480*240+240)*3], 200)
+        self.assertEqual(sender.post_json(f"/messages/note_to/{mid}/delete", {})[0], 200)
+        self.assertFalse(target.exists())
+        self.assertEqual(recipient.request("GET", path)[0], 404)
+        self.assertEqual(send(clip)[0], 409)
+
+    def test_my_reaction_matches_history_and_updates(self):
+        a, b = self.pair("react_from", "react_to")
+        mid = json.loads(a.post_json("/messages/react_to", {"body":"test"})[2])["id"]
+        path = f"/messages/react_from/{mid}/react"
+        for _ in range(2):
+            result = json.loads(b.post_json(path, {"emoji":"❤️", "active":True})[2])
+            self.assertEqual(result["reactions"], ["❤️ 1"])
+        for user, target, chosen in [(a, "react_to", ""), (b, "react_from", "❤️")]:
+            data = json.loads(user.request("GET", f"/messages/{target}/poll?after=0&revision=0")[2])
+            self.assertEqual(data["messages"][0]["my_reaction"], chosen)
+            self.assertEqual(data["changes"][0]["my_reaction"], chosen)
+            self.assertIn(f'data-dm-reaction="{chosen}"', user.request("GET", f"/messages/{target}")[2])
+        self.assertEqual(json.loads(b.post_json(path, {"emoji":"🔥"})[2])["reactions"], ["🔥 1"])
+        self.assertEqual(json.loads(b.post_json(path, {"emoji":"🔥"})[2])["reactions"], [])
 
     def test_photo_attachment_flow(self):
         anna, boris = self.pair("att_anna", "att_boris")
