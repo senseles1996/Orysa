@@ -78,13 +78,27 @@ function legFor(parts,bones,side,height,ground) {
   // Start with one foot slightly forward and the other turned out.
   // Both targets stay fixed while the hips move above them.
   const rest=[ankle[0]-height*(side>0?.002:-.011),ankle[1],ankle[2]-side*height*.016];
+  const chain=[thigh,calf,foot,ball],local=new Float32Array(16);
+  local[15]=1;
+  // A knee must follow its thigh even when the two world rotations
+  // straddle 180 degrees. Sample the rotation relative to each parent.
+  function angles(pelvis) {
+    return chain.map(({out},i)=>{
+      const parent=i?chain[i-1].out:pelvis;
+      for(let j=0;j<12;j+=4)for(let k=0;k<3;k++){
+        const p=k*4;
+        local[j+k]=parent[p]*out[j]+parent[p+1]*out[j+1]+parent[p+2]*out[j+2];
+      }
+      return orientation(local);
+    });
+  }
   let target,pitch,bend,yaw;
   function drop(pelvis) {
     const [dx,dy,dz]=sub(point(pelvis,hip),target);
     return dy-sqrt(max(0,(upper+lower-.002)**2-dx*dx-dz*dz));
   }
   return {
-    snapshot(){return [thigh,calf,foot,ball].map(b=>({origin:orientation(b.out)}));},
+    snapshot(){return angles(bones.pelvis.out).map(origin=>({origin}));},
     // Pick the lowest skinned point of this shoe, including toe roll.
     support() {
       const a=foot.out,b=ball.out;
@@ -100,21 +114,19 @@ function legFor(parts,bones,side,height,ground) {
     // IK bypasses the local quaternion path. Blend each direction and
     // re-anchor the next segment at its parent's transformed joint so
     // switching in mid-stride cannot disconnect a knee or shorten a shin.
-    blend(start,f,pelvis){
+    blend(start,f,pelvis,goal){
       let parent=pelvis;
-      for(const [i,b] of [thigh,calf,foot,ball].entries()){
-        const m=b.out,track=start[i],q=orientation(m);
+      const targets=angles(goal);
+      for(const [i,b] of chain.entries()){
+        const m=b.out,track=start[i],q=targets[i];
         const ref=track.last||track.origin;
         if(q.reduce((dot,x,j)=>dot+x*ref[j],0)<0)for(let j=0;j<4;j++)q[j]*=-1;
         track.last=q;
-        rotateMatrix(m,...q.map((x,j)=>track.origin[j]*(1-f)+x*f));
+        rotateMatrix(local,...q.map((x,j)=>track.origin[j]*(1-f)+x*f));
+        multiply(m,parent,local);
         place(m,b.origin,point(parent,b.origin));
         parent=m;
       }
-      // The straightened leg can extend past the planted foot during
-      // a crossfade. Return the actual sole penetration for both legs
-      // to share one vertical correction.
-      return max(0,ground-this.support());
     },
     // Linear stance relative to a moving ground. Hermite swing matches its
     // velocity at both ends. Roll onto the heel, then pivot over the ball.
@@ -382,6 +394,7 @@ export function motionFor(model,readClip) {
   // rendered quaternions, so reversing a transition doesn't jump back to
   // either clip. Offline samplers without a live clock stay stateless.
   const canPerform=!!readClip&&valid&&legs.every(Boolean);
+  const goalWorld=new Float32Array(16),goalPelvis=new Float32Array(16);
   let previousMode,previousTime=0,from,walkingLast=false,shiftX=0,shiftY=0,shiftZ=0;
   function pose(elapsed,mode=0,tilt=0,gesture,emotes,life) {
     const clip=canPerform&&mode>=8?readClip(mode,elapsed):null;
@@ -412,8 +425,18 @@ export function motionFor(model,readClip) {
     if(valid&&mode!==2)layer(elapsed,mode===1&&!walking?0:mode,tilt,gesture,stride,emotes,
       life||presenceAt(elapsed,mode,model.partnerSide,tilt),weight);
     if(clip)perform(clip);
+    const solveGoal=from?.limbs.length&&(walking||standing);
     for(let i=0;i<bones.length;i++) {
       const {parent,world,bind,out}=bones[i],k=i*4;
+      local[12]=translations[3*i];local[13]=translations[3*i+1];local[14]=translations[3*i+2];
+      // Solve the destination stance before blending it. A turning hip
+      // cannot reach the forward-facing ankle targets halfway through.
+      if(solveGoal&&bones[i]===map.pelvis) {
+        rotateMatrix(local,q[k],q[k+1],q[k+2],q[k+3]);
+        if(parent<0)goalWorld.set(local);
+        else multiply(goalWorld,bones[parent].world,local);
+        multiply(goalPelvis,goalWorld,bind);
+      }
       if(from){
         const a=from.last;
         const dot=q[k]*a[k]+q[k+1]*a[k+1]+q[k+2]*a[k+2]+q[k+3]*a[k+3];
@@ -423,29 +446,32 @@ export function motionFor(model,readClip) {
         }
       }
       rotateMatrix(local,q[k],q[k+1],q[k+2],q[k+3]);
-      local[12]=translations[3*i];local[13]=translations[3*i+1];local[14]=translations[3*i+2];
       if(parent<0)world.set(local);
       else multiply(world,bones[parent].world,local);
       multiply(out,world,bind);
       if((walking||from||standing||clip)&&bones[i]===map.pelvis) {
-        shiftX=fade*model.height*(clip?clip.p.x:walking?.013*sin(stride*2*PI):.022*weight)+(from?from.x*(1-fade):0);
+        const x=model.height*(clip?clip.p.x:walking?.013*sin(stride*2*PI):.022*weight);
+        shiftX=fade*x+(from?from.x*(1-fade):0);
         shiftZ=fade*model.height*(clip?clip.p.z:0)+(from?from.z*(1-fade):0);
         out[12]+=shiftX;world[12]+=shiftX;
         out[14]+=shiftZ;world[14]+=shiftZ;
-        const lower=standing?max(legs[0].stand(out),legs[1].stand(out)):0;
-        shiftY=(walking?-fade*max(legs[0].plant(stride,out),legs[1].plant((stride+.5)%1,out),
-          model.height*(.011+.006*cos(stride*4*PI))):-fade*lower)+(from?from.y*(1-fade):0);
+        const goal=solveGoal?goalPelvis:out;
+        if(solveGoal)goal[12]+=x;
+        const lower=walking?max(legs[0].plant(stride,goal),legs[1].plant((stride+.5)%1,goal),
+          model.height*(.011+.006*cos(stride*4*PI))):standing?max(legs[0].stand(goal),legs[1].stand(goal)):0;
+        if(solveGoal)goal[13]-=lower;
+        shiftY=-fade*lower+(from?from.y*(1-fade):0);
         out[13]+=shiftY;world[13]+=shiftY;
       }
     }
-    if(walking||standing)for(const leg of legs)leg.solve(map.pelvis.out);
+    const goal=solveGoal?goalPelvis:map.pelvis?.out;
+    if(walking||standing)for(const leg of legs)leg.solve(goal);
     walkingLast=walking||!!clip||!!from?.limbs.length;
-    if(from?.limbs.length){
-      const lift=max(...legs.map((leg,i)=>leg.blend(from.limbs[i],fade,map.pelvis.out)));
-      shiftY+=lift;
-      for(const b of bones)if(b.parent>=0)b.out[13]+=lift;
-    }
-    if(clip) {
+    if(from?.limbs.length)
+      legs.forEach((leg,i)=>leg.blend(from.limbs[i],fade,map.pelvis.out,goal));
+    // The blended ankles can put both soles above the floor, especially
+    // when cancelling a turn. Apply one signed offset after the final pose.
+    if(clip||from?.limbs.length) {
       const correction=model.lo[1]-min(legs[0].support(),legs[1].support());
       shiftY+=correction;
       for(const b of bones)if(b.parent>=0)b.out[13]+=correction;

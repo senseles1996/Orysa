@@ -115,31 +115,44 @@ class PersonalMotionTests(unittest.TestCase):
             const dance=build(names,0,clipSampler());
             assert.equal(dance.canPerform,true);
             const run=(mode,t)=>dance(t,mode,0,null,null,presenceAt(t,mode)).slice();
+            function checkFloor(m,mode) {
+              const ys=weights.filter((_,j)=>j%4===0).map((_,i)=>{
+                const p=xyz.slice(i*3,i*3+3);
+                return [4*i,4*i+1].reduce((v,j)=>v+weights[j]*point(m,joints[j],p)[1],0);
+              });
+              assert.ok(Math.abs(Math.min(...ys))<1e-5,'ground contact on '+mode);
+            }
             for(const mode of [8,9,10,11,12,13]){
               const start=run(mode,0);
               let peak=0;
               for(let i=1;i<80;i++){
                 const m=run(mode,i/30);
                 assert.ok(m.every(Number.isFinite));
-                const ys=weights.filter((_,j)=>j%4===0).map((_,i)=>{
-                  const p=xyz.slice(i*3,i*3+3);
-                  return [4*i,4*i+1].reduce((v,j)=>v+weights[j]*point(m,joints[j],p)[1],0);
-                });
-                assert.ok(Math.abs(Math.min(...ys))<1e-5,'ground contact on '+mode);
+                checkFloor(m,mode);
                 peak=Math.max(peak,...m.map((x,j)=>Math.abs(start[j]-x)));
               }
               assert.ok(peak>.01,'catalogue clip '+mode);
+              run(mode,mode===8?13.15:1.15);
+              for(let i=0;i<=30;i++)checkFloor(run(0,i/60),'exit from '+mode);
             }
             // Interrupt a half-turn where the old and new ankle axes oppose.
-            let last=run(9,1.674);
-            for(let i=0;i<32;i++) {
-              const m=run(0,i/60);
-              if(!i)assert.ok(m.every((x,k)=>Math.abs(x-last[k])<1e-5));
-              for(const j of soles) {
-                const prev=point(last,j,positions[j]),next=point(m,j,positions[j]);
-                assert.ok(Math.hypot(...next.map((x,k)=>x-prev[k]))<.18,'smooth exit from spin');
+            for(const interrupt of [1.674,1.70,1.75]) {
+              let last=run(9,interrupt);
+              for(let i=0;i<32;i++) {
+                const m=run(0,i/60);
+                checkFloor(m,'interrupted turn');
+                for(const side of ['l','r']) {
+                  const a=16*names.indexOf('thigh_'+side),b=16*names.indexOf('calf_'+side);
+                  const alignment=m[a]*m[b]+m[a+1]*m[b+1]+m[a+2]*m[b+2];
+                  assert.ok(alignment>.5,'shin follows thigh through a cancelled turn');
+                }
+                if(!i)assert.ok(m.every((x,k)=>Math.abs(x-last[k])<1e-5));
+                for(const j of soles) {
+                  const prev=point(last,j,positions[j]),next=point(m,j,positions[j]);
+                  assert.ok(Math.hypot(...next.map((x,k)=>x-prev[k]))<.18,'smooth exit from spin');
+                }
+                last=m;
               }
-              last=m;
             }
             const head=16*names.indexOf('head');
             for(const side of [1,-1]) {
@@ -240,4 +253,27 @@ class PersonalMotionTests(unittest.TestCase):
             view.dispose();
             doc.dispatchEvent(new Event('visibilitychange'));
             assert.equal(pending.size,0);
+            // The floor recedes during a dance. A fixed-size shadow under
+            // the figure must not remain behind when both shoes move.
+            let footprint,canvas;
+            fig.style.setProperty=(k,v)=>{if(k==='--footprint')footprint=v;};
+            fig.append=c=>{canvas=c;};
+            const feet=new Float32Array(64);
+            for(let i=0;i<16;i+=5)
+              for(let k=0;k<64;k+=16)feet[k+i]=1;
+            ctx.motionFor=()=>Object.assign(()=>feet,{canPerform:true});
+            const dancer=ctx.viewer();
+            await dancer.select(fig,model);
+            assert.ok(parseFloat(footprint)>0,'keep fallback for unmarked imports');
+            await dancer.select(fig,{...model,rig:{names:['foot_r','ball_r','foot_l','ball_l']},
+              pads:[[-.15,0,.1,.27],[.15,0,.1,.27]]});
+            assert.equal(footprint,'0px','no duplicate shadow');
+            const centers=()=>[...canvas.style.backgroundImage.matchAll(/at ([0-9]+)px ([0-9]+)px/g)]
+              .map(([,x,y])=>[Number(x),Number(y)]);
+            const before=centers();
+            assert.equal(before.length,5);
+            for(let k=0;k<64;k+=16){feet[k+12]=.18;feet[k+14]=-.33;}
+            dancer.pose(9);tick(50);tick(50);
+            assert.ok(centers().every(([x,y],i)=>x>before[i][0]&&y<before[i][1]));
+            dancer.dispose();
         """],cwd=Path(__file__).resolve().parents[1],check=True,timeout=15)

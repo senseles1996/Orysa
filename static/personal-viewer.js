@@ -1,7 +1,7 @@
 // Portrait camera for a self-contained studio GLB. No network assets.
 import { decodeAvatar } from './personal-format.js?v=2';
 import { extendRig } from './personal-rig.js';
-import { motionFor, presenceAt } from './personal-motion.js?v=4';
+import { motionFor, presenceAt } from './personal-motion.js?v=5';
 import { dynamicsFor } from './personal-dynamics.js?v=5';
 import { clothFor } from './personal-cloth.js?v=1';
 import { clipSampler } from './runway-moves.js?v=atelier1';
@@ -38,17 +38,28 @@ function contacts({pads,rig,lo,height}) {
   });
   if(!samples.length)return null;
   const y=lo[1];
-  return (m,center,c,s,scale,w,h,full)=>samples.map(({joint:i,x,z,width,length})=>{
-    const px=m[i]*x+m[i+4]*y+m[i+8]*z+m[i+12]-center[0];
-    const pz=m[i+2]*x+m[i+6]*y+m[i+10]*z+m[i+14]-center[2];
-    const lift=max(0,m[i+1]*x+m[i+5]*y+m[i+9]*z+m[i+13]-y)/height;
-    const [dx,dy]=project(c*px+s*pz,y-center[1],c*pz-s*px,height,full);
-    const u=Math.round(w*.5+dx*scale),v=Math.round(h*.5-dy*scale);
-    const rx=max(1,Math.round(scale*(width*.84+length*.24*Math.abs(s)+lift*height)));
-    const ry=max(1,Math.round(scale*height*(.013+lift*.44)));
-    const opacity=(.73*full/(1+38*lift)).toFixed(2);
-    return `radial-gradient(${rx}px ${ry}px at ${u}px ${v}px,rgba(20,10,18,${opacity}) 12%,transparent)`;
-  }).join(',');
+  return (m,center,c,s,scale,w,h,full)=>{
+    let sum=0,cx=0,cy=0;
+    const layers=[];
+    for(const {joint:i,x,z,width,length} of samples) {
+      const px=m[i]*x+m[i+4]*y+m[i+8]*z+m[i+12]-center[0];
+      const pz=m[i+2]*x+m[i+6]*y+m[i+10]*z+m[i+14]-center[2];
+      const lift=max(0,m[i+1]*x+m[i+5]*y+m[i+9]*z+m[i+13]-y)/height;
+      const [dx,dy]=project(c*px+s*pz,y-center[1],c*pz-s*px,height,full);
+      const u=Math.round(w*.5+dx*scale),v=Math.round(h*.5-dy*scale);
+      const rx=max(1,Math.round(scale*(width*.84+length*.24*Math.abs(s)+lift*height)));
+      const ry=max(1,Math.round(scale*height*(.013+lift*.44)));
+      const weight=1/(1+38*lift);
+      sum+=weight;cx+=u*weight;cy+=v*weight;
+      const opacity=(.73*full*weight).toFixed(2);
+      layers.push(`radial-gradient(${rx}px ${ry}px at ${u}px ${v}px,rgba(20,10,18,${opacity}) 12%,transparent)`);
+    }
+    // The softer shadow follows the weight-bearing foot through depth
+    // changes and turns. Screen-space percentages drift when the lens widens.
+    const r=scale*height;
+    layers.push(`radial-gradient(${.21*r}px ${.039*r}px at ${Math.round(cx/sum)}px ${Math.round(cy/sum)}px,rgba(32,14,27,${(.48*full).toFixed(2)}),transparent)`);
+    return layers.join(',');
+  };
 }
 
 // Keep the original positions intact across outfit changes. New clothing
@@ -444,7 +455,8 @@ function actor({preview=false,onFallback}={},read) {
       (model.lo[1]*full*lens[0]+model.hi[1]*(waist+face)+((2*lens[0]-1)*.46-lens[0]*room*.061)*h)/pixels,
       model.center[1]+(model.head[1]-model.center[1])*blend
     ];
-    if(!frame)target.style.setProperty('--footprint',(.39*size*full/ratio).toFixed(1)+'px');
+    // Reserve the fixed CSS shadow for imports without usable sole markers.
+    if(!frame)target.style.setProperty('--footprint',shadow?'0px':(.39*size*full/ratio).toFixed(1)+'px');
     // A short inertial head lag during a drag settles back to the pointer.
     lag*=Math.exp(-4.5*dt);
     tilt+=(goal+lag-tilt)*(1-Math.exp(-9*dt));
