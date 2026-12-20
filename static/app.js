@@ -8273,15 +8273,19 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   function sync() {
     if (!pending) return;
     cancel.disabled = busy;
-    send.disabled = busy || !navigator.onLine || !!pending.invalid;
+    dialog.classList.toggle("preparing-photo",pending.preparing);
+    send.disabled = busy || pending.preparing || !navigator.onLine || !!pending.invalid;
     send.textContent = busy ? t("Надсилання…","Sending…") :
       pending.retry ? t("Повторити","Retry") : t("Надіслати","Send");
-    status.textContent = pending.invalid || (!navigator.onLine ?
+    status.textContent = pending.preparing ?
+      t("Готуємо фото на пристрої…","Preparing photo on this device…") :
+      pending.invalid || (!navigator.onLine ?
       t("Без мережі. Залиште вікно відкритим і повторіть після підключення.",
         "Offline. Keep this window open and retry when connected.") : pending.notice);
     status.hidden = !status.textContent;
   }
   function discard() {
+    pending?.source?.removeAttribute("src");
     if (pending?.url) URL.revokeObjectURL(pending.url);
     pending = null;
     image.removeAttribute("src");
@@ -8295,32 +8299,155 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   dialog.addEventListener("cancel", e => { if (busy) e.preventDefault(); });
   cancel.onclick = () => dialog.close();
   for (const type of ["online","offline","pageshow"]) window.addEventListener(type,sync);
+  // Server limits apply to the final upload, not the camera original.
+  const maxPhoto = Number(menu.dataset.photoBytes) || 5 * 1048576;
+  const maxEdge = Number(menu.dataset.photoEdge) || 8000;
+  const maxPixels = Number(menu.dataset.photoPixels) || 25000000;
+  const maxFile = Number(menu.dataset.fileBytes) || 10 * 1048576;
+  const sizeLabel = dialog.querySelector("small");
+  function formatBytes(bytes) {
+    const mb = bytes >= 1048576;
+    return new Intl.NumberFormat(uk ? "uk-UA":"en", {
+      style:"unit", unit:mb ? "megabyte":"kilobyte", maximumFractionDigits:2
+    }).format(bytes / (mb ? 1048576 : 1024));
+  }
+
+  // Canvas exports a single frame. Check the container before converting.
+  async function animated(attempt) {
+    const file = attempt.file;
+    const header = new Uint8Array(await file.slice(0,32).arrayBuffer());
+    const tag = (offset,length) => String.fromCharCode(...header.slice(offset,offset+length));
+    if (tag(0,3) === "GIF") return true;
+    if (tag(8,4) === "WEBP") return tag(12,4) === "VP8X" && !!(header[20] & 2);
+    if (tag(1,3) !== "PNG") return false;
+    // acTL must precede the first IDAT. Skip metadata without reading its payload.
+    let offset = 8;
+    while (pending === attempt && offset + 8 <= file.size) {
+      const chunk = new DataView(await file.slice(offset,offset+8).arrayBuffer());
+      const type = chunk.getUint32(4);
+      if (type === 0x6163544c) return true; // acTL
+      if (type === 0x49444154) break; // IDAT
+      offset += chunk.getUint32(0) + 12;
+    }
+    return false;
+  }
+
+  function hasTransparency(ctx, width, height) {
+    // Only needed when WebP export falls back to PNG. Bound the scratch buffer.
+    for (let y=0; y<height; y+=64) {
+      const bytes = ctx.getImageData(0,y,width,Math.min(64,height-y)).data;
+      for (let a=3; a<bytes.length; a+=4) if (bytes[a] !== 255) return true;
+    }
+    return false;
+  }
+
+  async function fitPhoto(attempt, source) {
+    const {naturalWidth:w, naturalHeight:h} = source;
+    const canvas = document.createElement("canvas");
+    // Bound canvas memory on phones and draw from the original on each pass.
+    let scale = Math.min(1, Math.min(4096,maxEdge)/Math.max(w,h),
+      Math.sqrt(Math.min(12500000,maxPixels)/(w*h)));
+    let type = /\.jpe?g$/i.test(attempt.file.name) ? "image/jpeg" : "image/webp";
+    const encode = quality => new Promise(resolve => canvas.toBlob(resolve,type,quality));
+    try {
+      for (let pass=0; pass<5 && pending === attempt; pass++) {
+        canvas.width = Math.max(1,Math.floor(w*scale));
+        canvas.height = Math.max(1,Math.floor(h*scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) break;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(source,0,0,canvas.width,canvas.height);
+        let result = await encode(.94);
+        if (pending !== attempt) return;
+        if (type === "image/webp" && (!result || result.type !== type)) {
+          type = hasTransparency(ctx,canvas.width,canvas.height) ? "image/png" : "image/jpeg";
+          if (result?.type !== type) result = await encode(.94);
+        }
+        if (result?.size > maxPhoto && type !== "image/png" && pending === attempt) {
+          result = await encode(.85);
+        }
+        if (result?.size && result.size <= maxPhoto) {
+          const ext = {"image/webp":"webp","image/png":"png","image/jpeg":"jpg"}[result.type];
+          if (!ext) break;
+          const name = attempt.file.name.replace(/\.[^.]+$/,"") || "photo";
+          return {file:new File([result],name + "." + ext,{type:result.type}),
+                  width:canvas.width, height:canvas.height};
+        }
+        scale *= result?.size ? Math.min(.82,.93*Math.sqrt(maxPhoto/result.size)) : .65;
+      }
+    } finally {
+      canvas.width = canvas.height = 0;
+    }
+  }
+
+  async function preparePhoto(attempt) {
+    const original = attempt.file;
+    const convert = /\.hei[cf]$/i.test(original.name);
+    const source = new Image();
+    attempt.source = source;
+    try {
+      source.src = attempt.url = URL.createObjectURL(original);
+      await source.decode();
+      if (pending !== attempt || !dialog.open) return;
+      const w = source.naturalWidth, h = source.naturalHeight;
+      if (!w || !h) throw new Error("Empty image");
+      if (convert || original.size > maxPhoto || Math.max(w,h) > maxEdge || w*h > maxPixels) {
+        if (await animated(attempt)) {
+          URL.revokeObjectURL(attempt.url);
+          attempt.url = null;
+          attempt.invalid = t("Анімація завелика. Виберіть меншу, щоб зберегти всі кадри.",
+                              "Animation too large. Choose a smaller one to keep all frames.");
+          return;
+        }
+        const copy = await fitPhoto(attempt,source);
+        if (pending !== attempt || !dialog.open) return;
+        if (!copy) throw new Error("Photo encoding failed");
+        URL.revokeObjectURL(attempt.url);
+        attempt.file = copy.file;
+        attempt.url = URL.createObjectURL(copy.file);
+        dialog.querySelector("strong").textContent = copy.file.name;
+        sizeLabel.textContent = formatBytes(original.size) + " → " + formatBytes(copy.file.size) +
+          " · " + copy.width + " × " + copy.height;
+      }
+      image.src = attempt.url;
+      image.hidden = false;
+    } catch {
+      if (attempt.url) URL.revokeObjectURL(attempt.url);
+      attempt.url = null;
+      attempt.invalid = convert ?
+        t("Браузер не зміг відкрити це фото. Виберіть JPEG або PNG.",
+          "This browser could not open the photo. Choose JPEG or PNG.") :
+        t("Не вдалося підготувати фото. Спробуйте інше зображення або меншу копію.",
+          "Could not prepare this photo. Try another image or a smaller copy.");
+    } finally {
+      source.removeAttribute("src");
+      attempt.source = null;
+      attempt.preparing = false;
+      if (pending === attempt) sync();
+    }
+  }
+
   function preview(input) {
     const file = input.files?.[0];
     input.value = "";
     if (!file || pending) return;
     menu.open = false;
-    const photo = /\.(png|jpe?g|webp|gif)$/i.test(file.name);
-    const max = photo ? 5 : 10;
+    const photo = /\.(png|jpe?g|webp|gif|hei[cf])$/i.test(file.name);
     const invalid = !file.size ? t("Файл порожній.","Empty file.") :
-      file.size > max * 1048576 ? t("Завеликий файл. Ліміт — " + max + " МБ.", "File too large. Limit is " + max + " MB.") : "";
-    pending = {file, id:newMessageId(), invalid, notice:""};
+      !photo && file.size > maxFile ? t("Ліміт для файлів — ","File limit is ") + formatBytes(maxFile) + "." :
+      /\.gif$/i.test(file.name) && file.size > maxPhoto ?
+        t("Виберіть GIF до ","Choose a GIF up to ") + formatBytes(maxPhoto) + "." : "";
+    pending = {file, id:newMessageId(), invalid, notice:"", preparing:photo && !invalid};
     const who = document.querySelector(".conversation-head .author-name")?.textContent;
     dialog.querySelector("h2").textContent = who ? t("Кому — ","To ") + who : t("Вкладення","Attachment");
     dialog.querySelector("strong").textContent = file.name;
-    dialog.querySelector("small").textContent = new Intl.NumberFormat(uk ? "uk-UA":"en",{
-      style:"unit", unit:file.size < 1048576 ? "kilobyte":"megabyte", maximumFractionDigits:2
-    }).format(file.size / (file.size < 1048576 ? 1024 : 1048576));
-    if (photo && !invalid) {
-      image.hidden = false;
-      image.onerror = () => { image.hidden = true; };
-      image.src = pending.url = URL.createObjectURL(file);
-    }
+    sizeLabel.textContent = formatBytes(file.size);
     sync();
     dialog.showModal();
+    if (pending.preparing) preparePhoto(pending);
   }
   send.onclick = async () => {
-    if (!pending || busy || !navigator.onLine || pending.invalid) return;
+    if (!pending || busy || pending.preparing || !navigator.onLine || pending.invalid) return;
     const attempt = pending;
     busy = true;
     attempt.notice = "";

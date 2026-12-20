@@ -14684,6 +14684,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               </label>"""
         attach_menu = "" if is_assistant_chat else f"""
         <details class="attach-menu" data-action="{attach_url}"
+                 data-photo-bytes="{MAX_IMAGE_BYTES}" data-photo-edge="{MAX_IMAGE_DIMENSION}"
+                 data-photo-pixels="{MAX_IMAGE_PIXELS}" data-file-bytes="{MAX_ATTACH_BYTES}"
                  data-csrf="{esc(viewer["csrf_token"])}">
           <summary class="attach-plus"
                    aria-label="{self._p('Додати вкладення')}"><svg
@@ -14693,14 +14695,14 @@ class SocialHandler(BaseHTTPRequestHandler):
               d="M12 5v14M5 12h14"/></svg></summary>
           <div class="attach-options">
             {attach_option("photo", self._p('Фото'),
-                           "image/png,image/jpeg,image/gif,image/webp")}
+                           "image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif,.heic,.heif")}
             {attach_option("doc", self._p('Документ'),
                            ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
                            ".odt,.ods,.odp,.rtf")}
             {attach_option("file", self._p('Файл'),
                            ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
                            ".odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,"
-                           "image/png,image/jpeg,image/gif,image/webp")}
+                           "image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif,.heic,.heif")}
           </div>
         </details>
         <noscript><style>.attach-menu{{display:none}}</style></noscript>"""
