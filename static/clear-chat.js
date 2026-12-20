@@ -453,7 +453,18 @@
   saved.href = thread + "?saved=1" + (topic ? "&topic=" + topic : "");
   const menu = document.querySelector(".topic-picker");
   if (menu) {
-    document.querySelector(".topic-toggle").onclick = () => menu.showModal();
+    document.querySelector(".topic-toggle").onclick = () => {
+      const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+      for (const link of menu.querySelectorAll(".topic-links a")) {
+        link.querySelector(".topic-draft")?.remove();
+        try {
+          if (viewer && sessionStorage.getItem("orysa-draft:" + viewer + ":" + path + link.search + ":")?.trim()) {
+            link.append(element("small","topic-draft",t("Чернетка","Draft")));
+          }
+        } catch {}
+      }
+      menu.showModal();
+    };
     menu.addEventListener("close", () => {
       menu.querySelector(".bot-token")?.remove();
     });
@@ -891,6 +902,88 @@
   }
   enhanceRows();
   syncPin();
+  const query = (new URLSearchParams(location.search).get("q") || "").trim().slice(0,100);
+  if (query) {
+    const field = tools?.querySelector('.chat-search input[name=q]');
+    if (field) field.value = query;
+    const results = Array.from(box.querySelectorAll(":scope > .bubble-row"));
+    // Match literal text only. Do not reveal spoiler contents or change raw quotes.
+    const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"giu");
+    for (const row of results) {
+      const content = textNode(row);
+      if (!content) continue;
+      const walker = document.createTreeWalker(content,NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) if (!walker.currentNode.parentElement.closest("button")) nodes.push(walker.currentNode);
+      for (const node of nodes) {
+        const text = node.data;
+        const parts = document.createDocumentFragment();
+        let start = 0;
+        for (const match of text.matchAll(pattern)) {
+          parts.append(text.slice(start,match.index),element("mark","chat-match",match[0]));
+          start = match.index + match[0].length;
+        }
+        if (start) {
+          parts.append(text.slice(start));
+          node.replaceWith(parts);
+        }
+      }
+    }
+    const bar = element("div","chat-results");
+    const find = element("button","chat-term",query);
+    find.type = "button";
+    find.setAttribute("aria-label",t("Змінити пошук","Edit search") + " · " + query);
+    find.onclick = () => {
+      if (!field) return;
+      field.value = query;
+      tools.showModal();
+      field.focus();
+      field.select();
+    };
+    const count = element("span","chat-position");
+    count.setAttribute("role","status");
+    const exit = element("a","chat-results-close","×");
+    exit.href = thread + (topic ? "?topic="+topic : "");
+    exit.setAttribute("aria-label",t("Закрити пошук","Close search"));
+    let current = results.length - 1;
+    function step(delta, label, arrow) {
+      const button = element("button","chat-step",arrow);
+      button.type = "button";
+      button.setAttribute("aria-label",label);
+      button.onclick = () => choose(current+delta,true);
+      return button;
+    }
+    const previous = step(-1,t("Попередній збіг","Previous match"),"↑");
+    const next = step(1,t("Наступний збіг","Next match"),"↓");
+    function choose(index, scroll) {
+      results[current]?.classList.remove("match-current");
+      current = index;
+      const row = results[current];
+      row?.classList.add("match-current");
+      count.textContent = row ? (current+1)+" / "+results.length : t("Збігів немає","No matches");
+      previous.disabled = current <= 0;
+      next.disabled = current >= results.length-1;
+      if (scroll && row) {
+        const target = row.querySelector("mark") || row;
+        const top = document.querySelector(".conversation-head").getBoundingClientRect().bottom;
+        const bottom = bar.getBoundingClientRect().top;
+        const rect = target.getBoundingClientRect();
+        window.scrollBy({top:rect.top + Math.min(44,rect.height)/2 - (top+bottom)/2,behavior:"instant"});
+      }
+    }
+    bar.append(find,count,previous,next,exit);
+    editor.form.prepend(bar);
+    const summary = box.parentElement.querySelector(":scope > p.muted[role=status]");
+    if (summary) summary.hidden = true;
+    const fromHash = results.findIndex(row => "#"+row.id === location.hash);
+    choose(fromHash >= 0 ? fromHash : current,false);
+    window.addEventListener("pageshow", e => {
+      if (!e.persisted && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
+        requestAnimationFrame(() => choose(current,true));
+      }
+    },{once:true});
+  }
+
   box.addEventListener("chatack", () => {
     enhanceRows();
   });
@@ -1101,7 +1194,8 @@
     const rows = selectedRows();
     selectBar.querySelector(".msg-select-count").textContent =
       t("Вибрано: ", "Selected: ") + rows.length;
-    const hasTexts = selectTexts(rows).length > 0;
+    // Never silently omit photos or voice notes from a mixed selection.
+    const hasTexts = rows.length > 0 && selectTexts(rows).length === rows.length;
     selectBar.querySelector('[data-act="copy"]').disabled = !hasTexts;
     selectBar.querySelector('[data-act="forward"]').disabled = !hasTexts;
     selectBar.querySelector('[data-act="delete"]').disabled =
@@ -1118,7 +1212,9 @@
       if (!row.querySelector(".msg-check")) row.append(element("span", "msg-check", "✓"));
     }
     selectBar = element("div", "msg-select-bar");
-    selectBar.append(element("span", "msg-select-count"));
+    const count = element("span", "msg-select-count");
+    count.setAttribute("role","status");
+    selectBar.append(count);
     for (const [act, label] of [
       ["copy", t("Копіювати", "Copy")],
       ["forward", t("Переслати", "Forward")],
@@ -1128,6 +1224,9 @@
       const button = element("button", "btn btn-secondary", label);
       button.type = "button";
       button.dataset.act = act;
+      button.title = label;
+      button.setAttribute("aria-label",label);
+      button.replaceChildren(icon(act === "cancel" ? "close" : act));
       button.addEventListener("click", () => selectAction(act));
       selectBar.append(button);
     }
@@ -1135,6 +1234,9 @@
     (form || box).before(selectBar);
     toggleSelect(firstRow);
   }
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && selectBar && !document.querySelector("dialog[open]")) exitSelect();
+  });
   async function selectAction(act) {
     const rows = selectedRows();
     if (act === "cancel") return exitSelect();
@@ -1167,7 +1269,13 @@
     }
     if (act === "forward") {
       if (!texts.length) return;
-      const joined = texts.join("\n");
+      const joined = Array.from(texts.join("\n"));
+      const limit = editor.maxLength > 0 ? editor.maxLength : joined.length;
+      const parts = [];
+      for (let at=0; at<joined.length; at+=limit) {
+        const part = joined.slice(at,at+limit).join("").trim();
+        if (part) parts.push(part);
+      }
       const dialog = element("dialog", "dm-sheet");
       dialog.setAttribute("aria-label", t("Переслати", "Forward"));
       const head = element("div", "dm-sheet-head");
@@ -1177,41 +1285,55 @@
       close.onclick = () => dialog.close();
       head.append(title, close);
       const roster = element("div", "dm-roster");
-      dialog.append(head, roster);
+      const feedback = element("div","dm-error");
+      feedback.setAttribute("role","status");
+      dialog.append(head,feedback,roster);
       document.body.append(dialog);
       dialog.addEventListener("click", event => {
-        if (event.target === dialog) dialog.close();
+        if (event.target === dialog && !dialog.hasAttribute("aria-busy")) dialog.close();
       });
       dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      dialog.addEventListener("cancel", e => { if (dialog.hasAttribute("aria-busy")) e.preventDefault(); });
       let destinations = [];
       try {
         destinations = (await inbox()).filter(a => a.pathname !== thread && a.dataset.reader !== "1");
       } catch {
         showToast(T.requestError, "error");
-        return dialog.close();
+        return dialog.remove();
       }
       const field = filterPeople(roster);
       for (const source of destinations) {
         const button = contact(source);
+        // Reuse the same receipt for each chunk after a partial upload.
+        const keys = [];
+        let done = 0;
         button.onclick = async () => {
+          if (dialog.hasAttribute("aria-busy")) return;
           if (!await confirmSheet(t("Переслати вибрані до чату з ", "Forward selected to ") +
               source.querySelector(".author-name").textContent.trim() + "?",
               t("Переслати", "Forward"))) return;
           const target = source.pathname + (source.pathname.startsWith("/chats/") ? "/messages" : "");
+          dialog.setAttribute("aria-busy","true");
+          close.disabled = true;
           try {
-            // Довгий вибір надсилаємо частинами у межах ліміту повідомлення.
-            const limit = editor?.maxLength > 0 ? editor.maxLength : joined.length;
-            for (let at = 0; at < joined.length; at += limit) {
-              const result = await postJson(target, {
-                body: joined.slice(at, at + limit),
-                client_message_id: newMessageId(),
-              });
+            for (; done < parts.length; done++) {
+              if (rows.some((row,i) => !row.isConnected || textNode(row)?.dataset.rawBody !== texts[i])) throw new Error();
+              feedback.textContent = t("Надсилання… ", "Sending… ") + (done+1) + " / " + parts.length;
+              keys[done] ??= newMessageId();
+              const result = await postJson(target, {body:parts[done],client_message_id:keys[done]},AbortSignal.timeout(30000));
               if (!result.ok || !result.id) throw new Error();
             }
             dialog.close();
             exitSelect();
             showToast(t("Переслано", "Forwarded"));
-          } catch { showToast(T.requestError, "error"); }
+          } catch (error) {
+            feedback.textContent = error.rejected ? error.message :
+              t("Не вдалося підтвердити пересилання. Виберіть той самий чат, щоб повторити.",
+                "Forwarding unconfirmed. Select the same chat to retry.");
+          } finally {
+            dialog.removeAttribute("aria-busy");
+            close.disabled = false;
+          }
         };
         roster.append(button);
       }
@@ -1268,9 +1390,11 @@
     activate(event);
   });
   function activate(event) {
+    // The command opening selection bubbles through the row after the dialog closes.
+    if (event.target.closest("dialog")) return;
     if (selectBar) {
       const row = event.target.closest(".bubble-row");
-      if (row && box.contains(row) && event.target.closest(".bubble")) {
+      if (row && box.contains(row)) {
         event.preventDefault();
         toggleSelect(row);
       }

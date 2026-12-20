@@ -57,6 +57,12 @@ def check(port):
         field.press("Enter")
         expect(b.locator(".bubble > p")).to_have_count(2, timeout=12000)
         shot(b, "channel")
+        b.goto(b.url + "?q=книжковий")
+        expect(b.locator(".chat-results")).to_be_visible()
+        expect(b.locator(".chat-match")).to_have_count(1)
+        expect(b.locator(".message-form textarea")).to_be_hidden()
+        b.locator(".chat-results-close").click()
+        expect(b.locator(".reader-notice")).to_be_visible()
         import json
         group = json.loads(anna.post_json("/chats", {"title":"Книжковий клуб", "usernames":"leo"})[2])["id"]
         url = base + f"/chats/{group}"
@@ -68,6 +74,7 @@ def check(port):
         expect(a.locator(".topic-toggle")).to_contain_text("Зустрічі")
         expect(field).to_have_value("")
         a.locator(".topic-toggle").click()
+        expect(a.locator(".topic-links a").first.locator(".topic-draft")).to_have_text("Чернетка")
         a.locator(".bot-setup summary").click()
         for name, value in [("label","Організатор"),("command","/place"),("response","Чекаємо на терасі біля книгарні ☕")]:
             a.locator(f".bot-setup [name={name}]").fill(value)

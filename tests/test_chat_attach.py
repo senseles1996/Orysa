@@ -158,6 +158,24 @@ class ChatAttachTest(unittest.TestCase):
         self.assertEqual(mine[0]["attach"]["kind"], "image")
         self.assertEqual(mine[0]["attach"]["label"], "sunset.png")
 
+    def test_attachment_receipt_and_inbox(self):
+        anna, bob = self.pair("retry_ann", "retry_bob")
+
+        def upload(name, data):
+            return anna.post_multipart(
+                "/messages/retry_bob/attach", fields={"client_message_id":"picture_1"},
+                file_field="file", filename=name, file_bytes=data, file_type="image/png")
+
+        status, _, result = upload("lake.png", PNG_1PX)
+        self.assertEqual(status, 201)
+        status, _, replay = upload("lake.png", PNG_1PX)
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(replay)["replayed"])
+        self.assertEqual(json.loads(replay)["id"], json.loads(result)["id"])
+        self.assertEqual(upload("other.png", PNG_1PX)[0], 409)
+        self.assertEqual(upload("notes.pdf", PDF_BYTES)[0], 409)
+        self.assertIn('dialog-preview">Фото</span>', bob.request("GET", "/messages")[2])
+
     def test_document_and_file_cards(self):
         anna, boris = self.pair("att2_anna", "att2_boris")
         status, _, body = self.send(anna, "att2_boris", "Звіт.pdf",

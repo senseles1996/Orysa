@@ -1021,7 +1021,7 @@ main.chat-inbox .saved-shortcut {display:flex;gap:10px;padding:8px 12px;align-it
 .bubble-row:target .bubble {outline:2px solid var(--dm-accent);outline-offset:2px;}
 
 /* Group topics and announcement channels. */
-main.chat-inbox .inbox-filters.has-channels {display:flex;overflow:auto;scrollbar-width:thin;}
+main.chat-inbox .inbox-filters.has-channels {display:flex;flex-wrap:nowrap;overflow:auto;scrollbar-width:thin;}
 main.chat-inbox .inbox-filters.has-channels button {flex:auto;min-width:max-content;}
 main.chat-inbox .dialog .channel-symbol {background:var(--dm-tint);color:var(--dm-accent);}
 .chat-picker .chat-kind select {width:100%;min-height:46px;border-radius:14px;padding:8px 12px;font:inherit;}
@@ -1033,8 +1033,9 @@ body.group-chat .conversation-head .topic-toggle,.channel-label {
   font-size:.84rem;font-weight:600;line-height:1.3;min-height:24px;
 }
 .topic-toggle {cursor:pointer;}
-body.group-chat main > form.message-form.reader-mode > :not(.reader-notice) {display:none!important;}
+body.group-chat main > form.message-form.reader-mode > :not(.reader-notice,.chat-results) {display:none!important;}
 body.group-chat main > form.message-form.reader-mode {pointer-events:none;display:flex;align-items:center;justify-content:center;}
+body.group-chat main > form.message-form.reader-mode:has(.chat-results) .reader-notice {display:none}
 .reader-notice {color:var(--muted);padding:10px;font-size:.9rem;text-align:center;}
 body.group-chat .topic-picker {
   color:var(--text);background:var(--surface-solid);border:1px solid var(--border);border-radius:24px;
@@ -1084,7 +1085,7 @@ body main:is(.chat-inbox,.calls-log) .inbox-filters {
   padding:4px;border-radius:22px
 }
 body main:is(.chat-inbox,.calls-log) .inbox-filters button {
-  border-radius:19px;min-height:40px;box-shadow:none;border:0
+  border-radius:21px;min-height:44px;box-shadow:none;border:0
 }
 body main:is(.chat-inbox,.calls-log) .inbox-filters button[aria-pressed=true] {
   background:var(--surface-solid);box-shadow:0 2px 7px #10091f1f,inset 0 0 0 1px var(--fluid-edge)
@@ -1175,4 +1176,65 @@ body.direct-chat .conversation .quick-heart {
 @media (prefers-reduced-motion:no-preference) {
   .direct-chat .reaction-chip {transition:scale .16s var(--fluid-spring)}
   .direct-chat .reaction-chip:active {scale:.92}
+}
+
+body.direct-chat .attachment-review {
+  width:min(calc(100vw - 28px),390px);max-height:90dvh;overflow:auto;box-sizing:border-box;
+  margin:auto;padding:20px;border:1px solid #ffffff20;border-radius:26px;
+  background:var(--bg);color:var(--text);box-shadow:0 16px 56px #08041666;text-align:center;
+}
+.attachment-review::backdrop {background:#09052180;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.attachment-review h2 {font-size:1rem;margin:0 0 14px;overflow-wrap:anywhere}
+.attachment-review img:not([hidden]) {display:block;width:100%;max-height:45dvh;object-fit:contain;border-radius:14px}
+.attachment-review strong {display:block;font-size:.94rem;overflow-wrap:anywhere;margin:12px 0 4px}
+.attachment-review small {opacity:.8}
+.attachment-review p {font-size:.88rem;line-height:1.4;margin:12px 0 0}
+body.direct-chat .attachment-review footer {display:flex;gap:8px;margin-top:16px;background:none;border:0;padding:0;position:static}
+.attachment-review button {flex:1 1 0;min-height:46px;min-width:0;font:600 .91rem/1.2 system-ui;color:inherit;
+  background:color-mix(in srgb,currentColor 9%,transparent);padding:8px 4px;border:0;border-radius:24px;cursor:pointer}
+.attachment-review button:last-child {background:var(--fluid-orbit);color:#241532}
+.attachment-review button:disabled {opacity:.55}
+main.chat-inbox .inbox-draft {font-weight:650;color:light-dark(#973044,#ffa9b7)}
+main.chat-inbox .inbox-filters:has([data-filter=drafts]) {display:flex;overflow-x:auto;scrollbar-width:none;scroll-padding-inline:6px}
+main.chat-inbox .inbox-filters:has([data-filter=drafts]) button {min-height:44px;flex:auto;min-width:max-content}
+
+body:is(.direct-chat,.group-chat) .message-form .chat-results {
+  display:flex;flex:0 0 100%;order:-5;min-width:0;max-width:100%;align-items:center;
+  border-bottom:1px solid var(--border);pointer-events:auto;color:var(--text)
+}
+body:is(.direct-chat,.group-chat) .chat-results :is(button,a) {
+  display:block;box-sizing:border-box;flex:0 0 44px;min-width:0;height:44px;line-height:44px;
+  padding:0;margin:0;border:0;background:none;color:inherit;text-align:center;cursor:pointer;
+  text-decoration:none;border-radius:14px;font-size:1.28rem
+}
+body:is(.direct-chat,.group-chat) .chat-results button.chat-term {
+  flex:1 1 0;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;text-align:start;
+  padding-inline:8px;font-size:.92rem;font-weight:650;color:var(--ink-iris)
+}
+.chat-results button:disabled {opacity:.32}
+.chat-position {font-size:.8rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bubble mark.chat-match {color:#302244;background:#ffdfa0;border-radius:4px}
+.match-current .bubble {outline:2px solid var(--ink-iris);outline-offset:2px}
+.match-current .bubble mark.chat-match {background:#ffba77;color:#231523}
+
+/* Replace the composer while selecting, keeping the controls above the safe area. */
+body:is(.direct-chat,.group-chat) .msg-select-bar + .message-form {display:none}
+body:is(.direct-chat,.group-chat) main .msg-select-bar {
+  display:flex;flex-wrap:nowrap;gap:2px;padding:5px 6px 5px 12px;
+  border-radius:26px;margin-block:10px;bottom:max(8px,env(safe-area-inset-bottom));
+  background:var(--chat-paper);color:var(--text);box-shadow:0 6px 24px #0c092633;
+}
+.msg-select-bar .msg-select-count {font-size:.82rem;line-height:1.25}
+body:is(.direct-chat,.group-chat) .msg-select-bar button {
+  height:44px;flex:0 0 44px;min-width:0;padding:0;display:grid;place-items:center;
+  border-radius:50%;border:0;background:transparent;color:inherit
+}
+.msg-select-bar button svg {width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+body:is(.direct-chat,.group-chat) .msg-select-bar button[data-act=delete] {color:light-dark(#ad1940,#ff94a5)}
+body:is(.direct-chat,.group-chat) .msg-select-bar button[data-act=cancel] {background:var(--fluid-tint)}
+.conversation.msg-selecting .bubble-row .bubble {pointer-events:none;max-width:calc(100% - 32px)}
+.conversation.msg-selecting .bubble-row:not(.mine) .bubble {margin-inline-start:30px}
+.conversation.msg-selecting .bubble-row .msg-check {top:50%;translate:0 -50%}
+@media(max-width:400px) {
+  body main.chat-inbox .inbox-filters.has-channels button {font-size:.8rem;padding-inline:5px;min-height:44px;min-width:44px;flex:none}
 }

@@ -14196,7 +14196,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     WHERE m.sender_id = :uid OR m.recipient_id = :uid
                 )
                 SELECT r.body AS last_body, r.created_at AS last_at,
-                       r.sender_id AS last_sender_id,
+                       r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
+                       r.attach_kind, r.sender_id AS last_sender_id,
                        u.username, u.display_name, u.avatar_config,
                        (SELECT COUNT(*) FROM messages x
                         WHERE x.sender_id = u.id AND x.recipient_id = :uid
@@ -14207,13 +14208,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                 """,
                 {"uid": viewer["id"]},
             ).fetchall()
+        media_labels = {"image": self._p("Фото"), "circle": self._p("Відеокружечок"),
+                        "file": self._p("Файл")}
+        def preview(row):
+            if row["is_voice"]:
+                return self._p("Голосове повідомлення")
+            return media_labels.get(row["attach_kind"]) or chat_preview(row["last_body"])
+
         dialog_q = (self.query.get("q", [""])[0] or "").strip()[:100]
         if dialog_q:
             needle = dialog_q.lower()
             dialogs = [d for d in dialogs
                        if needle in d["display_name"].lower()
                        or needle in d["username"].lower()
-                       or needle in (d["last_body"] or "").lower()]
+                       or needle in preview(d).lower()]
         def unread_badge(row):
             return f'<span class="badge">{row["unread"]}</span>' if row["unread"] else ""
 
@@ -14225,7 +14233,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               {self._mini_avatar(dialog)}
               <span class="person-meta">
                 <span class="author-name">{esc(dialog["display_name"])}</span>
-                <span class="muted dialog-preview">{esc(prefix + chat_preview(dialog["last_body"]))}</span>
+                <span class="muted dialog-preview">{esc(prefix + preview(dialog))}</span>
               </span>
               <span class="dialog-side"><span class="muted">{esc(relative_time(dialog["last_at"]))}</span>{unread_badge(dialog)}</span>
             </a>""")
@@ -15091,14 +15099,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             label = f"file.{extension}"
         if kind == "circle":
             label = f"Відеокружечок · {seconds // 60}:{seconds % 60:02d}"
+        else:
+            scope = f"attach:{partner['id']}"
+            if "client_message_id" in data:
+                fingerprint = json.dumps([kind, label, hashlib.sha256(payload).hexdigest()])
+                conn.execute("BEGIN IMMEDIATE")
+                if not self._claim_message(conn, user["id"], scope, data, fingerprint):
+                    return
         guard = self._media_guard(conn, user, len(stored))
         if guard:
             conn.close()
             return self._error(guard, HTTPStatus.INSUFFICIENT_STORAGE)
         attach_name = f"{secrets.token_hex(16)}.{extension}"
         upload_dir = Path(self.upload_dir)
-        upload_dir.mkdir(parents=True, exist_ok=True)
         try:
+            upload_dir.mkdir(parents=True, exist_ok=True)
             (upload_dir / attach_name).write_bytes(stored)
             with conn:
                 cursor = conn.execute(
@@ -15107,8 +15122,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " created_at) VALUES (?, ?, '', ?, ?, ?, ?, ?)",
                     (user["id"], partner["id"], attach_name, kind, label,
                      len(stored), now_iso()))
-                if kind == "circle":
-                    self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
+                self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
                 conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
                              (user["id"], partner["id"]))
                 self._notify(conn, partner["id"], user["id"], "message",

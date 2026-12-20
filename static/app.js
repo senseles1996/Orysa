@@ -7535,12 +7535,26 @@ window.orysaCallPeer = function (turn) {
   }
   prepareLists();
   const normalize = s => s.trim().toLowerCase();
+  // Show only the presence of an unsent draft. Never index or display its text.
   function indexRows() {
+    const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
     return Array.from(main.querySelectorAll("a.dialog"), link => {
+      link.querySelector(".inbox-draft")?.remove();
       const group = link.pathname.startsWith("/chats/");
       const name = link.querySelector(".author-name").textContent;
       const preview = link.querySelector(".dialog-preview")?.textContent || "";
-      return {link, group, unread: !!link.querySelector(".badge:not(.badge-ai)"),
+      let draft = false;
+      const key = "orysa-draft:" + viewer + ":" + link.pathname + (group ? "/messages" : "") + ":";
+      if (viewer && link.dataset.reader !== "1") {
+        try { draft = !!sessionStorage.getItem(key)?.trim(); } catch {}
+      }
+      if (draft) {
+        const marker = document.createElement("span");
+        marker.className = "inbox-draft";
+        marker.textContent = uk ? "Чернетка · " : "Draft · ";
+        link.querySelector(".person-meta > .muted")?.prepend(marker);
+      }
+      return {link, group, draft, unread: !!link.querySelector(".badge:not(.badge-ai)"),
         text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
     });
   }
@@ -7591,6 +7605,11 @@ window.orysaCallPeer = function (turn) {
     filters.classList.remove("has-channels");
     filter("all", uk ? "Усі" : "All");
     filter("unread", unreadLabel());
+    const drafts = rows.filter(row => row.draft).length;
+    if (drafts) {
+      filters.classList.add("has-channels");
+      filter("drafts", (uk ? "Чернетки · " : "Drafts · ") + drafts);
+    }
     if (rows.some(row => row.link.dataset.kind === "group")) filter("groups", uk ? "Групи" : "Groups");
     if (rows.some(row => row.link.dataset.kind === "channel")) {
       filters.classList.add("has-channels");
@@ -7599,6 +7618,12 @@ window.orysaCallPeer = function (turn) {
     if (!filters.querySelector('[data-filter="' + mode + '"]')) mode = "all";
   }
   rebuildFilters();
+  window.addEventListener("pageshow", e => {
+    if (!e.persisted) return;
+    rows = indexRows();
+    rebuildFilters();
+    render();
+  });
   // Refresh only the conversation lists. Keep the open composer, keyboard
   // focus, scroll position and local filter intact. Never cross sessions.
   let version = form.dataset.snapshot, refreshing = false;
@@ -7648,7 +7673,7 @@ window.orysaCallPeer = function (turn) {
     const query = normalize(input.value);
     let found = 0, matches = 0;
     for (const row of rows) {
-      const inScope = mode === "all" || (mode === "groups" && row.link.dataset.kind === "group") ||
+      const inScope = mode === "all" || (mode === "drafts" && row.draft) || (mode === "groups" && row.link.dataset.kind === "group") ||
         (mode === "channels" && row.link.dataset.kind === "channel") || (mode === "unread" && row.unread);
       const match = row.text.includes(query);
       if (match) matches++;
@@ -8080,7 +8105,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   const more = panel(uk ? "Дії в чаті" : "Chat options", "chat-more");
   reply.before(more.trigger);
   more.dialog.classList.add("chat-tools");
-  if (!new URLSearchParams(location.search).get("q")) more.dialog.append(search);
+  more.dialog.append(search);
   if (block) more.dialog.append(block);
   const audio = panel(T.voiceNote, "chat-audio");
   const record = voice.querySelector("#voice-record");
@@ -8226,46 +8251,118 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   });
 })();
 
-// Меню «+» вкладень: один плюс у композері відкриває шит, а вибір
-// файла надсилає його одразу — FormData збираємо вручну, бо шит
-// живе всередині форми повідомлення й своїх форм не має. Успіх —
-// подія chatattachment, і poll показує повідомлення без
-// перезавантаження сторінки.
+// Keep the local file and its receipt together until confirmed or discarded.
+// Never persist private media in the browser's draft storage.
 (() => {
   const menu = document.querySelector(".attach-menu");
   if (!menu) return;
   const uk = document.documentElement.lang === "uk";
+  const t = (ua,en) => uk ? ua : en;
   const box = document.querySelector(".conversation[data-poll-user]");
-  let sending = false;
-  async function send(input) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "attachment-review";
+  dialog.setAttribute("aria-labelledby","attachment-title");
+  dialog.innerHTML = '<h2 id="attachment-title"></h2><img alt="" hidden><strong dir="auto"></strong>' +
+    '<small></small><p role="status"></p><footer><button type="button"></button><button type="button"></button></footer>';
+  const image = dialog.querySelector("img");
+  const [cancel,send] = dialog.querySelectorAll("button");
+  const status = dialog.querySelector("p");
+  cancel.textContent = t("Скасувати","Cancel");
+  document.body.append(dialog);
+  let pending, busy = false;
+  function sync() {
+    if (!pending) return;
+    cancel.disabled = busy;
+    send.disabled = busy || !navigator.onLine || !!pending.invalid;
+    send.textContent = busy ? t("Надсилання…","Sending…") :
+      pending.retry ? t("Повторити","Retry") : t("Надіслати","Send");
+    status.textContent = pending.invalid || (!navigator.onLine ?
+      t("Без мережі. Залиште вікно відкритим і повторіть після підключення.",
+        "Offline. Keep this window open and retry when connected.") : pending.notice);
+    status.hidden = !status.textContent;
+  }
+  function discard() {
+    if (pending?.url) URL.revokeObjectURL(pending.url);
+    pending = null;
+    image.removeAttribute("src");
+    image.hidden = true;
+    dialog.querySelector("strong").textContent = "";
+  }
+  dialog.addEventListener("close", () => {
+    discard();
+    menu.querySelector("summary")?.focus({preventScroll:true});
+  });
+  dialog.addEventListener("cancel", e => { if (busy) e.preventDefault(); });
+  cancel.onclick = () => dialog.close();
+  for (const type of ["online","offline","pageshow"]) window.addEventListener(type,sync);
+  function preview(input) {
     const file = input.files?.[0];
-    if (!file || sending) return;
-    sending = true;
+    input.value = "";
+    if (!file || pending) return;
+    menu.open = false;
+    const photo = /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+    const max = photo ? 5 : 10;
+    const invalid = !file.size ? t("Файл порожній.","Empty file.") :
+      file.size > max * 1048576 ? t("Завеликий файл. Ліміт — " + max + " МБ.", "File too large. Limit is " + max + " MB.") : "";
+    pending = {file, id:newMessageId(), invalid, notice:""};
+    const who = document.querySelector(".conversation-head .author-name")?.textContent;
+    dialog.querySelector("h2").textContent = who ? t("Кому — ","To ") + who : t("Вкладення","Attachment");
+    dialog.querySelector("strong").textContent = file.name;
+    dialog.querySelector("small").textContent = new Intl.NumberFormat(uk ? "uk-UA":"en",{
+      style:"unit", unit:file.size < 1048576 ? "kilobyte":"megabyte", maximumFractionDigits:2
+    }).format(file.size / (file.size < 1048576 ? 1024 : 1048576));
+    if (photo && !invalid) {
+      image.hidden = false;
+      image.onerror = () => { image.hidden = true; };
+      image.src = pending.url = URL.createObjectURL(file);
+    }
+    sync();
+    dialog.showModal();
+  }
+  send.onclick = async () => {
+    if (!pending || busy || !navigator.onLine || pending.invalid) return;
+    const attempt = pending;
+    busy = true;
+    attempt.notice = "";
+    sync();
+    const request = new AbortController();
+    const abort = () => request.abort();
+    const timeout = setTimeout(abort,60000);
+    window.addEventListener("offline",abort);
     try {
       const body = new FormData();
       body.append("csrf_token", menu.dataset.csrf || "");
-      body.append("file", file);
+      body.append("client_message_id",attempt.id);
+      body.append("file",attempt.file);
       const response = await fetch(menu.dataset.action, {
-        method: "POST", credentials: "same-origin", redirect: "error",
-        headers: {Accept: "application/json"}, body
+        method:"POST", credentials:"same-origin", redirect:"error", signal:request.signal,
+        headers:{Accept:"application/json"}, body
       });
-      const result = await response.json().catch(() => ({}));
-      if (response.status !== 201 || result.ok !== true ||
-          !Number.isSafeInteger(result.id)) {
-        throw new Error(result.error || "attach");
+      const result = await response.json();
+      if (pending !== attempt) return;
+      if (!response.ok && result.error) {
+        attempt.notice = result.error;
+        attempt.retry = true;
+        return;
       }
-      input.value = "";
-      menu.removeAttribute("open");
-      if (box) box.dispatchEvent(new CustomEvent("chatattachment",
-        {detail: result.id}));
+      if (!(response.status === 201 || (response.status === 200 && result.replayed === true)) ||
+          result.ok !== true || !Number.isSafeInteger(result.id) || result.id <= 0) throw new Error();
+      dialog.close();
+      if (box) box.dispatchEvent(new CustomEvent("chatattachment",{detail:result.id}));
       else location.reload();
     } catch {
-      showToast(uk ? "Вкладення не надіслано" :
-        "Attachment was not sent", "error");
-    } finally { sending = false; }
-  }
+      attempt.retry = true;
+      attempt.notice = t("Надсилання не підтверджено. Можна повторити без дублювання.",
+        "Delivery unconfirmed. You can retry without sending a duplicate.");
+    } finally {
+      busy = false;
+      window.removeEventListener("offline",abort);
+      clearTimeout(timeout);
+      sync();
+    }
+  };
   menu.querySelectorAll(".attach-input").forEach(input => {
-    input.addEventListener("change", () => send(input));
+    input.addEventListener("change", () => preview(input));
   });
   // Закриття шита: дотик поза ним, Escape або свайп униз.
   document.addEventListener("pointerdown", event => {
@@ -9165,8 +9262,14 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       const freshMenu = page.querySelector(".topic-picker");
       if (menu && freshMenu && !menu.open) menu.replaceChildren(...freshMenu.childNodes);
       const follow = sent || nearLatest();
-      const appended = messages.length && Number(messages[messages.length-1].id.slice(4)) >
-        Number(current[current.length-1]?.id.slice(4) || 0);
+      const previousLast = Number(current[current.length-1]?.id.slice(4) || 0);
+      const appended = [...messages].filter(row => Number(row.id.slice(4)) > previousLast);
+      const selected = new Set([...current].filter(row => row.classList.contains("msg-selected")).map(row => row.id));
+      // Preserve the visible reading position even if edits or deletions above it change the height.
+      const top = head?.getBoundingClientRect().bottom || 0;
+      const anchor = !follow && scrollY > 0 && [...current].find(row =>
+        row.getBoundingClientRect().bottom > top && row.getBoundingClientRect().top < innerHeight && next.querySelector("#" + row.id));
+      const offset = anchor && anchor.getBoundingClientRect().top;
       // Reconstruct only trusted elements. Never inject fetched message HTML.
       const fresh = document.createDocumentFragment();
       for (const row of messages) {
@@ -9175,6 +9278,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         const item = document.createElement("div");
         item.id = row.id;
         item.className = mine ? "bubble-row mine" : "bubble-row";
+        if (selected.has(row.id)) item.classList.add("msg-selected");
         item.dataset.pinned = row.dataset.pinned;
         item.dataset.saved = row.dataset.saved;
         const bubble = document.createElement("div");
@@ -9211,12 +9315,18 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         selectReply(original ? reply.value : "", false, part);
       }
       box.dispatchEvent(new CustomEvent("chatupdate", {detail:{group:true}}));
-      if (!appended && !sent) return;
+      if (anchor) {
+        const delta = messageRow(Number(anchor.id.slice(4)))?.getBoundingClientRect().top - offset;
+        if (delta) window.scrollBy({top:delta,behavior:"instant"});
+      }
+      if (!appended.length && !sent) return;
       if (follow) showLatest();
       else {
-        unseen = 1;
-        jump.textContent = "↓ " + T.newMessages;
-        jump.hidden = false;
+        unseen += appended.filter(row => !row.classList.contains("mine")).length;
+        if (unseen) {
+          jump.textContent = "↓ " + T.newMessages + " · " + unseen;
+          jump.hidden = false;
+        }
       }
     }
     function pause() {
@@ -9243,6 +9353,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         const html = await response.text();
         if (request !== pending || document.hidden) return;
         allowRetry = false;
+        if (background && (document.querySelector("dialog[open]") || window.getSelection()?.toString())) return;
         render(html, sent);
         if (status.textContent === T.chatRefreshFailed) status.textContent = "";
       } catch {
