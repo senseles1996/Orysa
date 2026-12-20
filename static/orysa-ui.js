@@ -249,3 +249,125 @@
     choose.focus({preventScroll:true});
   }
 })();
+
+// Keep the current post or video mounted. Reuse the same permissions,
+// reply forms, reporting controls and submission path as the permalink.
+(() => {
+  const account=document.querySelector('.bottom-nav a[href^="/profile/"]');
+  if(!account||!window.HTMLDialogElement||!HTMLDialogElement.prototype.showModal||
+    !window.AbortController||!window.fetch)return;
+  const uk=document.documentElement.lang==='uk';
+  const t=(ua,en)=>uk?ua:en;
+  const drafts=new Map();
+  document.addEventListener('click',async event=>{
+    const link=event.target.closest('.post-actions a[href],.slide-rail a[href],article.post > .comments a[href]');
+    if(!link||event.defaultPrevented||event.button||event.metaKey||event.ctrlKey||event.shiftKey||
+      event.altKey||link.origin!==location.origin||link.closest('dialog')||link.matches('.watch-share'))return;
+    const match=/^\/posts\/(\d+)\/comments$/.exec(link.pathname);
+    const host=link.closest('article.post,.slide');
+    if(!match||!host||document.querySelector('dialog[open]'))return;
+    event.preventDefault();
+    const count=host.querySelector('[data-comment-count]');
+    const inline=host.querySelector(':scope > form.comment-form input[name=body]');
+    const id=match[1];
+    const panel=document.createElement('dialog');
+    panel.className='fluid-thread';
+    panel.setAttribute('aria-labelledby','thread-title');
+    panel.innerHTML='<header><button type="button" class="thread-grip" aria-label="'+
+      t('Змінити висоту','Change height')+'"><i></i></button><h2 id="thread-title">'+
+      t('Коментарі','Comments')+' <small></small></h2><button type="button" class="thread-exit" aria-label="'+
+      t('Закрити','Close')+'">×</button></header><p role="status">'+t('Завантажуємо…','Loading…')+'</p>';
+    const number=panel.querySelector('small');
+    number.textContent=count?.textContent||'';
+    const grip=panel.querySelector('.thread-grip');
+    const stop=new AbortController();
+    const sizes=[35,65,96];
+    let size=1,start=null,card;
+    const resize=index=>{
+      size=index;
+      document.body.style.setProperty('--thread-height',sizes[size]+'dvh');
+      grip.setAttribute('aria-label',t('Змінити висоту','Change height')+' · '+sizes[size]+'%');
+    };
+    resize(1);
+    const close=()=>panel.close();
+    panel.querySelector('.thread-exit').onclick=close;
+    grip.onpointerdown=e=>{
+      if(e.isPrimary&&e.button===0){start=e.clientY;grip.setPointerCapture(e.pointerId);}
+    };
+    grip.onpointercancel=()=>{start=null;};
+    grip.onpointerup=e=>{
+      if(start===null)return;
+      const dy=e.clientY-start;start=null;
+      if(Math.abs(dy)<16)return;
+      if(size===0&&dy>48)close();
+      else resize(Math.min(2,Math.max(0,size+(dy>0?-1:1))));
+      grip.dataset.dragged='1';
+    };
+    grip.onclick=e=>{
+      if(!e.detail||!grip.dataset.dragged)resize((size+1)%3);
+      delete grip.dataset.dragged;
+    };
+    grip.onkeydown=e=>{
+      if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+      e.preventDefault();resize(Math.max(0,Math.min(2,size+(e.key==='ArrowUp'?1:-1))));
+    };
+    panel.onclick=e=>{if(e.target===panel&&e.clientY<panel.getBoundingClientRect().top)close();};
+    const save=()=>{
+      for(const form of panel.querySelectorAll('form.comment-form')){
+        const key=id+':'+(form.elements.parent_id?.value||'');
+        const body=form.elements.body.value;
+        if(body)drafts.set(key,body);else drafts.delete(key);
+        if(!form.elements.parent_id&&inline)inline.value=body;
+      }
+    };
+    const hide=()=>{if(panel.open)close();};
+    panel.onclose=()=>{
+      stop.abort();save();
+      window.removeEventListener('pagehide',hide);
+      document.body.style.removeProperty('--thread-height');
+      host.classList.remove('thread-host');
+      panel.remove();
+    };
+    window.addEventListener('pagehide',hide);
+    document.body.append(panel);
+    host.classList.add('thread-host');
+    panel.showModal();
+    try{
+      const res=await fetch(link.pathname,{signal:stop.signal,cache:'no-store',redirect:'error'});
+      if(!res.ok)throw Error();
+      const view=new DOMParser().parseFromString(await res.text(),'text/html');
+      if(!panel.open)return;
+      card=view.querySelector('main > .thread-card');
+      if(!card||card.dataset.thread!==id||
+        view.querySelector('.bottom-nav a[href^="/profile/"]')?.getAttribute('href')!==account.getAttribute('href'))throw Error();
+      for(const form of card.querySelectorAll('form.comment-form')){
+        const parent=form.elements.parent_id?.value;
+        form.elements.body.value=(!parent&&inline)?inline.value:drafts.get(id+':'+(parent||''))||'';
+        if(parent&&form.elements.body.value)form.closest('details').open=true;
+      }
+      card.addEventListener('thread-sent',e=>{
+        const {count:total,submitted,parent}=e.detail;
+        if(Number.isInteger(total)){
+          number.textContent=total;
+          if(count)count.textContent=total;
+        }
+        if(panel.open)return save();
+        const key=id+':'+(parent||'');
+        if(drafts.get(key)===submitted)drafts.delete(key);
+        if(!parent&&inline?.value===submitted)inline.value='';
+      });
+      panel.querySelector('[role=status]').replaceWith(card);
+      const list=card.querySelector('.comments');
+      list.scrollTop=list.scrollHeight;
+      card.addEventListener('focusin',e=>{
+        if(e.target.matches('input,textarea')&&size<2)resize(2);
+      });
+    }catch{
+      if(!panel.open)return;
+      const fallback=document.createElement('a');
+      fallback.textContent=t('Відкрити коментарі на сторінці допису','Open comments on the post page');
+      fallback.href=link.pathname;
+      panel.querySelector('[role=status]').replaceChildren(fallback);
+    }
+  });
+})();

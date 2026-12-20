@@ -319,15 +319,22 @@ async function guarded(button, fn) {
       text.textContent = data.body || body;
       wrap.append(author, meta, text);
       node.appendChild(wrap);
-      list.appendChild(node);
-      node.scrollIntoView({block: "nearest", behavior:
+      const thread = form.closest(".thread-card");
+      const origin = parent && form.closest(".comment");
+      if (origin && thread) {
+        let tail = origin;
+        while (tail.nextElementSibling?.dataset.depth === "1") tail = tail.nextElementSibling;
+        tail.after(node);
+      } else list.appendChild(node);
+      if (thread) thread.dispatchEvent(new CustomEvent("thread-sent", {detail:{count:data.comment_count,submitted,parent:parent?.value}}));
+      if (node.isConnected) node.scrollIntoView({block: "nearest", behavior:
         window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
     })
     .catch((e) => showToast(e.message, "error"))
     .finally(() => {
       delete form.dataset.busy;
       if (button) button.removeAttribute("aria-disabled");
-      input.focus();
+      if (input.isConnected && (!form.closest(".thread-card") || form.contains(document.activeElement))) input.focus();
     });
 });
 
@@ -9736,8 +9743,18 @@ function bindPostPhotos(root) {
       close.addEventListener("click", dismiss);
       viewer.addEventListener("click", e => { if (e.target === viewer) dismiss(); });
       if (!reduced.matches && image.animate) {
-        image.animate([{opacity: 0, scale: ".96"}, {opacity: 1, scale: "1"}],
-          {duration: 220, easing: "ease-out"});
+        const reveal = () => {
+          if (closing || !viewer.open || reduced.matches) return;
+          const a = photo.getBoundingClientRect(), b = image.getBoundingClientRect();
+          if (!a.width || !b.width || !b.height) return;
+          const x = a.left - b.left + (a.width - b.width) / 2;
+          const y = a.top - b.top + (a.height - b.height) / 2;
+          const scale = Math.min(a.width / b.width, a.height / b.height);
+          image.animate([{opacity: .6, transform: `translate(${x}px,${y}px) scale(${scale})`},
+            {opacity: 1, transform: "none"}], {duration: 360, easing: "cubic-bezier(.2,.78,.22,1)"});
+        };
+        if (image.complete) reveal();
+        else image.addEventListener("load", reveal, {once:true});
       }
 
       // Leave pinch zoom to the browser. Never dismiss a magnified view.

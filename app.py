@@ -5961,10 +5961,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                 comment_html(reply, 1)
                 for reply in replies.get(root["id"], []))
             for root in roots)
+        compose = ""
+        if viewer is not None:
+            compose = f"""
+            <form method="post" action="/posts/{post_id}/comments" class="comment-form thread-entry">
+              <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+              <input type="text" name="body" required maxlength="{LIMITS["comment"]}"
+                     placeholder="{self._tr("write_comment", viewer)}" aria-label="{self._tr("comment_text", viewer)}">
+              <button type="submit" class="btn btn-send" aria-label="{self._tr("send", viewer)}">{icon("send")}</button>
+            </form>"""
         content = (f"<h1>{self._p('Коментарі')}</h1>"
-                   f'<section class="card"><div class="comments">'
-                   f'{items or "<p class=\"muted\">Коментарів ще немає.</p>"}'
-                   f"</div></section>"
+                   f'<section class="card thread-card" data-thread="{post_id}"><div class="comments">'
+                   f'{items or "<p class=muted>Коментарів ще немає.</p>"}'
+                   f"</div>{compose}</section>"
                    f'<p><a href="/">{self._p('← До стрічки')}</a></p>')
         self._send_html(self._page("Коментарі", content, viewer))
 
