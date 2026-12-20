@@ -1,0 +1,25 @@
+.ui-dialog svg {
+  fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;
+  stroke-width:1.8;width:21px;height:21px;flex:none;
+}
+.ui-links {display:grid;gap:3px;}
+.ui-route:not([hidden]) {
+  display:flex;align-items:center;min-height:48px;padding:10px 14px;gap:13px;border-radius:15px;
+  color:var(--text);font-size:.95rem;font-weight:540;text-decoration:none;line-height:1.32;
+}
+.ui-route svg {color:var(--muted);}
+.ui-route:hover {background:var(--surface-2);}
+.ui-route[aria-current],.ui-route[aria-current] svg {color:var(--link);font-weight:650;}
+.ui-route[aria-current] {background:var(--surface-2);}
+.ui-dialog {
+  position:fixed;inset:0;margin:auto;width:min(415px,calc(100% - 24px));max-height:90dvh;
+  background:var(--surface-solid);border:1px solid var(--border);border-radius:24px;overflow:auto;
+  padding:16px;color:var(--text);box-shadow:0 20px 80px #06082440;overscroll-behavior:contain;
+}
+.ui-dialog::backdrop {background:#080a216e;backdrop-filter:blur(6px);}
+.ui-dialog-head {display:flex;align-items:center;justify-content:space-between;padding-inline-start:8px;}
+.ui-dialog-head h2 {margin:0;font-size:1.2rem;letter-spacing:-.02em;}
+.ui-dialog input.ui-filter {display:block;width:100%;min-height:46px;margin:10px 0;padding-inline:15px;border-radius:15px;color:var(--text);background:var(--surface-2);border:1px solid transparent;font:inherit;}
+.ui-dialog .ui-route svg {color:var(--link);}
+body:has(.ui-dialog[open]) {overflow:hidden;}
+.ui-dialog .ui-menu {display:grid;place-items:center;width:44px;height:44px;border:0;background:none;color:inherit;cursor:pointer;}

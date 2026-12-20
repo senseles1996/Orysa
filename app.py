@@ -34,9 +34,11 @@ from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 
 import catalogs
+import chat_spaces
+import sealed_chat
 import experiments
 import migrations
 import help_articles
@@ -70,7 +72,7 @@ _TAB_MODULES = {
     "settings": "clear-settings",
 }
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav", "orysa-world")
+                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav", "orysa-world", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
 
@@ -1717,9 +1719,45 @@ CREATE TABLE IF NOT EXISTS messages (
     world_share INTEGER NOT NULL DEFAULT 0,
     reply_to_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
     pinned INTEGER NOT NULL DEFAULT 0,
+    edited_at TEXT,
     created_at TEXT NOT NULL,
     read_at TEXT,
     CHECK (sender_id <> recipient_id)
+);
+-- A receipt survives deleting a message, so an old retry cannot restore it.
+CREATE TABLE IF NOT EXISTS message_requests (
+    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    fingerprint TEXT,
+    scheduled INTEGER NOT NULL DEFAULT 0,
+    message_id INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (sender_id, scope, client_id)
+);
+-- Keep only the last revision per changed message. No old text is retained.
+CREATE TABLE IF NOT EXISTS dm_changes (
+    revision INTEGER PRIMARY KEY AUTOINCREMENT,
+    low_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    high_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_dm_changes_pair ON dm_changes(low_id, high_id, revision);
+CREATE TABLE IF NOT EXISTS scheduled_dms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    reply_to_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    silent INTEGER NOT NULL,
+    send_at TEXT NOT NULL,
+    failed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_dm_due ON scheduled_dms(failed,send_at);
+CREATE INDEX IF NOT EXISTS idx_dm_sender ON scheduled_dms(sender_id,recipient_id,send_at);
+CREATE TABLE IF NOT EXISTS message_saves (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    PRIMARY KEY(user_id, message_id)
 );
 CREATE TABLE IF NOT EXISTS message_reactions (
     message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
@@ -1736,6 +1774,10 @@ CREATE TABLE IF NOT EXISTS typing_state (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_pair
     ON messages(sender_id, recipient_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_inbox_received ON messages(recipient_id,id);
+CREATE INDEX IF NOT EXISTS idx_messages_inbox_sent ON messages(sender_id,id);
+CREATE INDEX IF NOT EXISTS idx_changes_low ON dm_changes(low_id,revision);
+CREATE INDEX IF NOT EXISTS idx_changes_high ON dm_changes(high_id,revision);
 CREATE INDEX IF NOT EXISTS idx_messages_unread
     ON messages(recipient_id, read_at);
 CREATE TABLE IF NOT EXISTS chat_groups (
@@ -1759,6 +1801,74 @@ CREATE TABLE IF NOT EXISTS chat_group_messages (
     body TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sealed_rooms (
+    id TEXT PRIMARY KEY,
+    first_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    second_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    first_key TEXT, second_key TEXT, updated_at TEXT NOT NULL,
+    CHECK(first_id < second_id), UNIQUE(first_id,second_id)
+);
+CREATE INDEX IF NOT EXISTS sealed_peer ON sealed_rooms(second_id,first_id);
+CREATE TABLE IF NOT EXISTS sealed_packets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room TEXT NOT NULL REFERENCES sealed_rooms(id) ON DELETE CASCADE,
+    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    nonce TEXT NOT NULL, packet TEXT NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE(room,sender_id,nonce)
+);
+CREATE INDEX IF NOT EXISTS sealed_stream ON sealed_packets(room,id);
+CREATE TABLE IF NOT EXISTS sealed_reads (
+    room TEXT NOT NULL REFERENCES sealed_rooms(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seen INTEGER NOT NULL,
+    PRIMARY KEY(room,user_id)
+);
+CREATE TABLE IF NOT EXISTS chat_topics (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    closed INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(chat_id,title)
+);
+CREATE TABLE IF NOT EXISTS topic_reads (
+    topic_id INTEGER NOT NULL REFERENCES chat_topics(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seen INTEGER NOT NULL,
+    PRIMARY KEY(topic_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS chat_commands (
+    chat_id INTEGER NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+    command TEXT NOT NULL,
+    label TEXT NOT NULL,
+    response TEXT NOT NULL,
+    PRIMARY KEY(chat_id,command)
+);
+CREATE TABLE IF NOT EXISTS chat_bot_keys (
+    digest TEXT PRIMARY KEY,
+    chat_id INTEGER NOT NULL,
+    command TEXT NOT NULL,
+    UNIQUE(chat_id, command),
+    FOREIGN KEY(chat_id,command) REFERENCES chat_commands(chat_id,command) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS chat_bot_events (
+    ticket TEXT PRIMARY KEY,
+    digest TEXT NOT NULL REFERENCES chat_bot_keys(digest) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL UNIQUE REFERENCES chat_group_messages(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS bot_pending ON chat_bot_events(digest,message_id);
+CREATE TABLE IF NOT EXISTS group_reactions (
+    message_id INTEGER NOT NULL REFERENCES chat_group_messages(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL,
+    PRIMARY KEY (message_id,user_id)
+);
+CREATE TABLE IF NOT EXISTS group_saves (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES chat_group_messages(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id,message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_sealed_reads_owner ON sealed_reads(user_id,seen);
+CREATE INDEX IF NOT EXISTS idx_topic_reads_owner ON topic_reads(user_id,seen);
 CREATE INDEX IF NOT EXISTS idx_chat_group_messages_chat
     ON chat_group_messages(chat_id, id);
 CREATE INDEX IF NOT EXISTS idx_chat_group_members_user
@@ -2911,10 +3021,31 @@ def init_db(db_path: str) -> None:
         conn.commit()
         message_columns = {row["name"] for row in conn.execute(
             "PRAGMA table_info(messages)")}
+        for table, additions in {
+            "messages": {"quote_text": "TEXT"},
+            "scheduled_dms": {"quote_text": "TEXT"},
+            "chat_groups": {"revision": "INTEGER NOT NULL DEFAULT 0", "kind": "TEXT NOT NULL DEFAULT 'group'"},
+            "chat_group_messages": {
+                "topic_id": "INTEGER NOT NULL DEFAULT 0", "bot_label": "TEXT",
+                "reply_to_id": "INTEGER REFERENCES chat_group_messages(id) ON DELETE SET NULL",
+                "quote_text": "TEXT", "edited_at": "TEXT", "pinned": "INTEGER NOT NULL DEFAULT 0"},
+        }.items():
+            existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            for name, kind in additions.items():
+                if name not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_topic_messages ON chat_group_messages(chat_id,topic_id,id)")
+        conn.commit()
+        if message_columns and "edited_at" not in message_columns:
+            conn.execute("ALTER TABLE messages ADD COLUMN edited_at TEXT")
+            conn.commit()
         if message_columns and "reply_to_id" not in message_columns:
             conn.execute(
                 "ALTER TABLE messages ADD COLUMN reply_to_id INTEGER")
             conn.commit()
+        for table in ("messages", "scheduled_dms", "chat_group_messages"):
+            conn.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_quote ON {table}(reply_to_id)"
+                         " WHERE reply_to_id IS NOT NULL")
         if message_columns and "world_share" not in message_columns:
             conn.execute("ALTER TABLE messages ADD COLUMN world_share INTEGER NOT NULL DEFAULT 0")
             conn.commit()
@@ -3884,6 +4015,41 @@ def find_auth_token(conn: sqlite3.Connection, token: str,
 # Допоміжні функції відображення
 # --------------------------------------------------------------------------
 
+COUNTS = f"""
+    SELECT (SELECT count(*) FROM messages m JOIN users u ON u.id=m.sender_id
+              WHERE m.recipient_id=:uid AND m.read_at IS NULL AND {chat_spaces.CONTACT})
+           + coalesce((SELECT sum({chat_spaces.GROUP_UNREAD}) FROM chat_group_members me WHERE me.user_id=:uid),0)
+           + CASE WHEN :secrets THEN coalesce((SELECT sum({chat_spaces.SECRET_UNREAD}) {chat_spaces.SECRET_CONTACTS}),0) ELSE 0 END AS m,
+           (SELECT count(*) FROM notifications n WHERE n.user_id=:uid AND n.read_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+                (b.blocker_id=:uid AND b.blocked_id=n.actor_id) OR
+                (b.blocker_id=n.actor_id AND b.blocked_id=:uid))) AS n,
+           (SELECT count(*) FROM notifications n JOIN messages m ON m.id=n.message_id
+              JOIN users u ON u.id=m.sender_id
+              WHERE n.user_id=:uid AND n.read_at IS NULL AND n.kind='message'
+                AND m.recipient_id=:uid AND m.read_at IS NULL AND {chat_spaces.CONTACT}) AS duplicate,
+           coalesce((SELECT time_reminder_minutes FROM user_prefs WHERE user_id=:uid),0) AS reminder
+"""
+
+
+def chat_counts(conn, user):
+    secret = user["age_band"] == "18+" and "session_last_seen" in user.keys()
+    return conn.execute(COUNTS, {"uid": user["id"], "secrets": secret}).fetchone()
+
+
+def chat_preview(body: str) -> str:
+    """Never expose spoilers in the inbox, saved archive, pinned bar or a quote."""
+    visible = re.sub(r"\|\|(.+?)\|\|", "•••", body or "", flags=re.S)
+    return re.sub(r"(\*\*|__|\+\+|~~|\x60|>>)(.+?)\1", r"\2", visible, flags=re.S)
+
+
+def quoted_part(data, original):
+    text = str(data.get("quote_text") or "").strip()
+    if text and len(text) <= 240 and original and text in chat_preview(original["body"]):
+        return text
+    return None
+
+
 def esc(value: object) -> str:
     return html.escape("" if value is None else str(value), quote=True)
 
@@ -4365,6 +4531,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and path in routes_get:
             routes_get[path]()
             return
+        if (method, path) in (("GET", "/api/v1/bot/updates"), ("POST", "/api/v1/bot/reply")):
+            return self.group_bot_api(method == "POST")
         if method == "GET" and path == "/sw.js":
             self.serve_static("sw.js")
             return
@@ -4514,6 +4682,14 @@ class SocialHandler(BaseHTTPRequestHandler):
         if method == "GET" and m:
             self.page_group_chat(int(m.group(1)))
             return
+        m = re.fullmatch(r"/messages/([a-zA-Z0-9_]{3,30})/secret(/state)?", path)
+        if method == "GET" and m:
+            return self.secret_conversation(m[1].lower(), "state" if m[2] else "page")
+        if method == "GET" and path == "/messages/saved/all":
+            return self.page_saved_messages()
+        m = re.fullmatch(r"/messages/([^/]+)/scheduled", path)
+        if method == "GET" and m:
+            return self.scheduled_messages(unquote(m.group(1)).lower())
         m = re.fullmatch(r"/messages/([^/]+)/poll", path)
         if method == "GET" and m:
             self.api_message_poll(unquote(m.group(1)))
@@ -4848,8 +5024,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/comments/(\d+)/delete", path)
             if m:
                 return self.action_delete_comment(int(m.group(1)))
+            m = re.fullmatch(r"/messages/([a-zA-Z0-9_]{3,30})/secret", path)
+            if m:
+                return self.secret_conversation(m[1].lower(), "write")
             if path == "/chats":
                 return self.action_create_group_chat()
+            m = re.fullmatch(r"/chats/(\d{1,18})/(topics|status|commands|connect|disconnect)", path)
+            if m:
+                return self.configure_group(int(m[1]), m[2])
             m = re.fullmatch(r"/chats/(\d+)/messages", path)
             if m:
                 return self.action_send_group_message(int(m.group(1)))
@@ -4859,9 +5041,19 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/chats/(\d+)/leave", path)
             if m:
                 return self.action_leave_group_chat(int(m.group(1)))
+            m = re.fullmatch(r"/chats/(\d+)/messages/(\d+)/(edit|delete|save|pin|react)", path)
+            if m:
+                return self.change_group_message(int(m.group(1)), int(m.group(2)), m.group(3))
+            m = re.fullmatch(r"/messages/([^/]+)/scheduled/(\d+)/cancel", path)
+            if m:
+                return self.scheduled_messages(unquote(m.group(1)).lower(), int(m.group(2)))
             m = re.fullmatch(r"/messages/([^/]+)/typing", path)
             if m:
                 return self.action_typing(unquote(m.group(1)).lower())
+            m = re.fullmatch(r"/messages/([^/]+)/(\d+)/(edit|delete|save)", path)
+            if m:
+                return self.action_change_message(
+                    unquote(m.group(1)).lower(), int(m.group(2)), m.group(3))
             m = re.fullmatch(r"/messages/([^/]+)/(\d+)/pin", path)
             if m:
                 return self.action_pin_message(
@@ -5443,7 +5635,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         title = i18n.phrase(title, lang)
         t = lambda key: self._t(key, lang)  # noqa: E731
         if user is not None:
-            unread, unread_notif, reminder = self._header_state(user["id"])
+            unread, unread_notif, reminder = self._header_state(user)
             badge = (f' <span class="badge" aria-hidden="true">{unread}</span>'
                      if unread else "")
             notif_badge = (f' <span class="badge" aria-hidden="true">'
@@ -5562,6 +5754,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     clips += f' data-{scene}="/static/{file}?rev={clip.stat().st_mtime_ns}"'
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
+        assets += ("orysa-ui",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
         return f"""<!DOCTYPE html>
@@ -5581,6 +5774,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <meta name="apple-mobile-web-app-title" content="{esc(APP_NAME)}">
 <title>{esc(title)} · {esc(APP_NAME)}</title>
 {csrf_meta}
+<meta name="orysa-version" content="{APP_VERSION}">
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" type="image/png" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
@@ -8897,11 +9091,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " target_id IN (SELECT id FROM users u WHERE " + other + "))"
                 " OR (target_id = ? AND requester_id IN"
                 " (SELECT id FROM users u WHERE " + other + "))", (uid, uid))
-            conn.execute(
-                "DELETE FROM chat_group_members WHERE user_id = ? AND"
-                " chat_id IN (SELECT m2.chat_id FROM chat_group_members m2"
-                " JOIN users u ON u.id = m2.user_id WHERE m2.user_id != ?"
-                " AND " + other + ")", (uid, uid))
+            incompatible = conn.execute(
+                "SELECT DISTINCT me.chat_id FROM chat_group_members me"
+                " JOIN chat_group_members m ON m.chat_id=me.chat_id"
+                " JOIN users u ON u.id=m.user_id WHERE me.user_id=? AND m.user_id!=?"
+                " AND " + other, (uid, uid)).fetchall()
+            for chat in incompatible:
+                chat_spaces.leave(conn, chat["chat_id"], uid)
             conn.execute(
                 "DELETE FROM group_members WHERE (user_id = ? AND group_id IN"
                 " (SELECT g.id FROM groups g JOIN users u"
@@ -10467,6 +10663,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.execute(
                     "INSERT INTO blocks (blocker_id, blocked_id, created_at)"
                     " VALUES (?, ?, ?)", (user["id"], target["id"], now_iso()))
+                chat_spaces.cancel_pending(conn, user["id"], target["id"])
                 # Блокування також прибирає взаємні підписки.
                 conn.execute(
                     "DELETE FROM follows WHERE (follower_id = ? AND following_id = ?)"
@@ -11049,8 +11246,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                  (report["target_id"],))
                 elif report["target_type"] == "message":
                     snap_body = content_row["body"]
-                    conn.execute("DELETE FROM messages WHERE id = ?",
-                                 (report["target_id"],))
+                    self._remove_message(conn, content_row)
                 elif report["target_type"] == "story":
                     snap_body = content_row["body"]
                     conn.execute("DELETE FROM stories WHERE id = ?",
@@ -13611,18 +13807,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         </section>"""
         self._send_html(self._page("AR-примірка", content, viewer))
 
-    def _header_state(self, user_id: int) -> tuple[int, int, int]:
+    def _header_state(self, user: sqlite3.Row) -> tuple[int, int, int]:
         """Бейджі шапки й нагадування часу одним підключенням і запитом."""
         try:
             with connect(self.db_path) as conn:
-                row = conn.execute(
-                    "SELECT (SELECT COUNT(*) FROM messages"
-                    " WHERE recipient_id = ? AND read_at IS NULL) AS m,"
-                    " (SELECT COUNT(*) FROM notifications"
-                    " WHERE user_id = ? AND read_at IS NULL) AS n,"
-                    " COALESCE((SELECT time_reminder_minutes FROM user_prefs"
-                    " WHERE user_id = ?), 0) AS reminder",
-                    (user_id, user_id, user_id)).fetchone()
+                row = chat_counts(conn, user)
             return row["m"], row["n"], row["reminder"]
         except sqlite3.Error:
             return 0, 0, 0
@@ -13814,38 +14003,95 @@ class SocialHandler(BaseHTTPRequestHandler):
                    f'<section class="card people-list">{listing}</section>')
         self._send_html(self._page("Сповіщення", content, viewer))
 
+    def page_saved_messages(self) -> None:
+        """Only references, never copies. Re-check access on each archive request."""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if not viewer:
+                return self._redirect("/login")
+            uid = viewer["id"]
+            raw = self.query.get("page", ["1"])[0]
+            page = max(1, int(raw)) if raw.isdecimal() and len(raw) < 7 else 1
+            query = self.query.get("q", [""])[0].strip()[:120]
+            voice = i18n.phrase("Голосове повідомлення", self._language(viewer))
+            conn.create_function("chat_preview", 1, chat_preview, deterministic=True)
+            rows = conn.execute(f"""
+                SELECT * FROM (
+                SELECT m.id AS id, u.display_name AS title, u.username AS target, m.body AS body, m.created_at AS created_at,
+                       m.attach_label AS attachment, m.voice_name IS NOT NULL AS voice, 0 AS grouped, 0 AS topic
+                FROM message_saves s JOIN messages m ON s.message_id=m.id
+                JOIN users u ON u.id=CASE WHEN m.sender_id=s.user_id THEN m.recipient_id ELSE m.sender_id END
+                WHERE s.user_id=:uid AND s.user_id IN (m.sender_id,m.recipient_id)
+                  AND {chat_spaces.CONTACT}
+                UNION ALL
+                SELECT m.id, c.title, c.id, m.body, m.created_at, NULL, 0, 1, m.topic_id
+                FROM group_saves s JOIN chat_group_messages m ON m.id=s.message_id
+                JOIN chat_groups c ON c.id=m.chat_id
+                JOIN chat_group_members cm ON cm.chat_id=c.id AND cm.user_id=s.user_id
+                WHERE s.user_id=:uid
+                ) WHERE :query = '' OR instr(ulower(title), :needle) OR
+                    instr(ulower(CASE WHEN voice THEN :voice ELSE coalesce(attachment,chat_preview(body)) END), :needle)
+                ORDER BY created_at DESC, grouped, id DESC LIMIT 51 OFFSET :skip
+            """, {"uid":uid,"query":query,"needle":query.lower(),"voice":voice,"skip":(page-1)*50}).fetchall()
+        items = []
+        for row in rows[:50]:
+            target = "/chats/" + str(row["target"]) if row["grouped"] else "/messages/" + quote(row["target"])
+            suffix = f'&amp;topic={row["topic"]}' if row["topic"] else ""
+            preview = voice if row["voice"] else (
+                row["attachment"] or chat_preview(row["body"]))
+            items.append(
+                f'<a class="saved-entry" href="{target}?before={row["id"] + 1}{suffix}#msg-{row["id"]}">'
+                f'<strong>{esc(row["title"])}</strong><time>{esc(format_date(row["created_at"]))}</time>'
+                f'<span>{esc(preview)}</span></a>')
+        content = (f'<section class="saved-index"><a href="/messages">{self._p("← Усі повідомлення")}</a>'
+                   f'<h1>{self._p("Збережені")}</h1>'
+                   f'<form method="get"><input type="search" name="q" maxlength="120" value="{esc(query)}"'
+                   f' aria-label="{self._p("Пошук")}" placeholder="{self._p("Пошук")}">'
+                   f'<button type="submit" class="btn btn-primary">{self._p("Знайти")}</button></form>'
+                   '<div class="saved-results" aria-live="polite">'
+                   + ("".join(items) or f'<p>{self._p("Нічого не знайдено" if query else "Немає збережених повідомлень.")}</p>'))
+        suffix = "&amp;q=" + quote(query, safe="") if query else ""
+        if page > 1:
+            content += f'<a href="?page={page-1}{suffix}">← {page-1}</a> '
+        if len(rows) > 50:
+            content += f'<a href="?page={page+1}{suffix}">{page+1} →</a>'
+        self._send_html(self._page("Збережені", content + "</div></section>", viewer))
+
     def page_messages(self) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
+            snapshot = chat_spaces.inbox_stamp(conn, viewer["id"])
+            has_saved = conn.execute("""
+                SELECT EXISTS(SELECT 1 FROM message_saves WHERE user_id=:uid)
+                    OR EXISTS(SELECT 1 FROM group_saves WHERE user_id=:uid)
+                """, {"uid":viewer["id"]}).fetchone()[0]
             dialogs = conn.execute(
-                """
+                f"""
                 WITH ranked AS (
                     SELECT m.*,
-                           CASE WHEN m.sender_id = ? THEN m.recipient_id
+                           CASE WHEN m.sender_id = :uid THEN m.recipient_id
                                 ELSE m.sender_id END AS partner_id,
                            ROW_NUMBER() OVER (
-                               PARTITION BY CASE WHEN m.sender_id = ?
+                               PARTITION BY CASE WHEN m.sender_id = :uid
                                                  THEN m.recipient_id
                                                  ELSE m.sender_id END
                                ORDER BY m.id DESC) AS rn
                     FROM messages m
-                    WHERE m.sender_id = ? OR m.recipient_id = ?
+                    WHERE m.sender_id = :uid OR m.recipient_id = :uid
                 )
                 SELECT r.body AS last_body, r.created_at AS last_at,
                        r.sender_id AS last_sender_id,
                        u.username, u.display_name, u.avatar_config,
                        (SELECT COUNT(*) FROM messages x
-                        WHERE x.sender_id = u.id AND x.recipient_id = ?
+                        WHERE x.sender_id = u.id AND x.recipient_id = :uid
                           AND x.read_at IS NULL) AS unread
                 FROM ranked r JOIN users u ON u.id = r.partner_id
-                WHERE r.rn = 1
+                WHERE r.rn = 1 AND {chat_spaces.CONTACT}
                 ORDER BY r.id DESC
-                LIMIT 100
                 """,
-                (viewer["id"], viewer["id"], viewer["id"], viewer["id"],
-                 viewer["id"]),
+                {"uid": viewer["id"]},
             ).fetchall()
         dialog_q = (self.query.get("q", [""])[0] or "").strip()[:100]
         if dialog_q:
@@ -13854,19 +14100,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                        if needle in d["display_name"].lower()
                        or needle in d["username"].lower()
                        or needle in (d["last_body"] or "").lower()]
+        def unread_badge(row):
+            return f'<span class="badge">{row["unread"]}</span>' if row["unread"] else ""
+
         items = []
         for dialog in dialogs:
             prefix = "Ви: " if dialog["last_sender_id"] == viewer["id"] else ""
-            unread_badge = (f'<span class="badge">{dialog["unread"]}</span>'
-                            if dialog["unread"] else "")
             items.append(f"""
             <a class="person dialog" href="/messages/{quote(dialog["username"])}">
               {self._mini_avatar(dialog)}
               <span class="person-meta">
                 <span class="author-name">{esc(dialog["display_name"])}</span>
-                <span class="muted dialog-preview">{esc(prefix + dialog["last_body"])}</span>
+                <span class="muted dialog-preview">{esc(prefix + chat_preview(dialog["last_body"]))}</span>
               </span>
-              <span class="dialog-side"><span class="muted">{esc(relative_time(dialog["last_at"]))}</span>{unread_badge}</span>
+              <span class="dialog-side"><span class="muted">{esc(relative_time(dialog["last_at"]))}</span>{unread_badge(dialog)}</span>
             </a>""")
         listing = "".join(items) or (
             '<section class="empty empty-state">'
@@ -13876,23 +14123,34 @@ class SocialHandler(BaseHTTPRequestHandler):
             '<p><a class="btn btn-primary" href="/people">Знайти людей</a></p>'
             '</section>')
         with connect(self.db_path) as conn:
-            chats = conn.execute(
-                "SELECT c.id, c.title,"
-                " (SELECT COUNT(*) FROM chat_group_members m"
-                "  WHERE m.chat_id = c.id) AS members,"
-                " (SELECT COUNT(*) FROM chat_group_messages gm"
-                "  WHERE gm.chat_id = c.id AND gm.id > me.last_read_message_id"
-                "  AND gm.sender_id <> ?) AS unread"
-                " FROM chat_groups c"
-                " JOIN chat_group_members me ON me.chat_id = c.id"
-                " AND me.user_id = ? ORDER BY c.id DESC LIMIT 50",
-                (viewer["id"], viewer["id"])).fetchall()
+            chats = conn.execute(f"""
+                SELECT c.id, c.title, c.kind, c.owner_id,
+                       (SELECT COUNT(*) FROM chat_group_members m WHERE m.chat_id=c.id) AS members,
+                       ({chat_spaces.GROUP_UNREAD}) AS unread,
+                       coalesce((SELECT gm.created_at FROM chat_group_messages gm
+                                 WHERE gm.chat_id=c.id ORDER BY gm.id DESC LIMIT 1), c.created_at) AS activity
+                FROM chat_groups c JOIN chat_group_members me ON me.chat_id=c.id
+                WHERE me.user_id=? ORDER BY activity DESC, c.id DESC
+                """, (viewer["id"],)).fetchall()
+            secrets_list = conn.execute(f"""
+                SELECT u.username,u.display_name,r.first_key,r.second_key,
+                       {chat_spaces.SECRET_UNREAD} AS unread
+                {chat_spaces.SECRET_CONTACTS} ORDER BY r.updated_at DESC""",
+                {"uid":viewer["id"]}).fetchall() if (
+                    viewer["age_band"] == "18+" and "session_last_seen" in viewer.keys()) else []
+        secret_links = "".join(
+            f'<a class="sealed-link" href="/messages/{quote(row["username"])}/secret">'
+            f'{icon("lock")} <strong>{esc(row["display_name"])}</strong>'
+            f'<small>{self._p("Секретний чат" if row["first_key"] and row["second_key"] else "Запрошення")}</small>'
+            f'{unread_badge(row)}</a>'
+            for row in secrets_list)
         chat_items = "".join(
-            f'<a class="person dialog" href="/chats/{c["id"]}">'
+            f'<a class="person dialog" href="/chats/{c["id"]}" data-kind="{c["kind"]}" '
+            f'data-reader="{int(c["kind"]=="channel" and c["owner_id"]!=viewer["id"])}">'
             f'<span class="person-meta"><span class="author-name">'
             f'{esc(c["title"])}'
-            f'{" <span class=\"badge\">" + str(c["unread"]) + "</span>" if c["unread"] else ""}'
-            f'</span><span class="muted">Учасників: {c["members"]}</span>'
+            f'{unread_badge(c)}'
+            f'</span><span class="muted">{self._p("Канал") + " · " if c["kind"]=="channel" else "Учасників: "}{c["members"]}</span>'
             f'</span></a>' for c in chats)
         content = f"""
         <div class="screen-head">
@@ -13903,16 +14161,20 @@ class SocialHandler(BaseHTTPRequestHandler):
             <form method="post" action="/chats" class="form card new-chat-form">
               <input type="hidden" name="csrf_token"
                      value="{esc(viewer['csrf_token'])}">
-              <label>Назва <input type="text" name="title" maxlength="60"
+              <label class="chat-kind">{self._p("Формат")}
+                <select name="kind"><option value="group">{self._p("Група")}</option>
+                  <option value="channel">{self._p("Канал")}</option></select></label>
+              <small class="channel-note" hidden>{self._p("Публікує лише власник. Читачів можна додати пізніше.")}</small>
+              <label>{self._p("Назва")} <input type="text" name="title" maxlength="60"
                      required></label>
-              <label>Учасники (імена через кому)
+              <label>{self._p("Учасники (імена через кому)")}
                 <input type="text" name="usernames" maxlength="500"
                        placeholder="olena, petro"></label>
               <button type="submit" class="btn btn-primary">{self._p('Створити чат')}</button>
             </form>
           </details>
         </div>
-        <form method="get" class="search-form chat-search" role="search">
+        <form method="get" class="search-form chat-search" role="search" data-snapshot="{snapshot}" data-has-saved="{has_saved}">
           <input type="search" name="q" value="{esc(dialog_q)}"
                  enterkeyhint="search" maxlength="100"
                  placeholder="Пошук діалогів…"
@@ -13929,10 +14191,50 @@ class SocialHandler(BaseHTTPRequestHandler):
           </a>
         </section>
         <section class="card people-list">{listing}</section>
+        {f'<section class="secret-list"><h2>{self._p("Секретні чати")}</h2>{secret_links}</section>' if secret_links else ''}
         {f'<section class="card"><h2>{self._p("Групові чати")}</h2>'
           f'<div class="people-list">{chat_items}</div></section>'
          if chat_items else ''}"""
         self._send_html(self._page("Повідомлення", content, viewer))
+
+    def secret_conversation(self, username, mode):
+        if mode == "write":
+            ctx = self._authed_write()
+            if ctx is None:
+                return
+            conn, user, data = ctx
+            conn.execute("BEGIN IMMEDIATE")
+        else:
+            conn = connect(self.db_path)
+            user = self._require_user(conn)
+            if user is None:
+                conn.close()
+                return
+        try:
+            peer = self._dm_partner(conn, user, username)
+            if (not peer or "session_last_seen" not in user.keys() or user["is_ai"] or peer["is_ai"]
+                    or user["age_band"] != "18+" or peer["age_band"] != "18+"
+                    or not self._mutual_follow(conn, user["id"], peer["id"])):
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            if mode == "page":
+                return self._send_html(sealed_chat.markup(user, peer, static_version(), self._language(user)=="uk", self._theme()))
+            if mode == "write":
+                if data.get("action") != "close" and (self._is_restricted(user) or self._is_restricted(peer)):
+                    return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+                try:
+                    ok = sealed_chat.apply(conn, user["id"], peer["id"], data, now_iso())
+                except sealed_chat.InvalidEnvelope:
+                    return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+                if not ok:
+                    return self._error("Оновіть сторінку.", HTTPStatus.CONFLICT)
+                conn.commit()
+                return self._send_json({"ok": True})
+            before = chat_spaces.number(self.query.get("before", [""])[0])
+            conn.execute("BEGIN")
+            result = sealed_chat.view(conn, user["id"], peer["id"], before if before>0 else 2**63-1)
+            return self._send_json(result)
+        finally:
+            conn.close()
 
     def page_conversation(self, username: str) -> None:
         with connect(self.db_path) as conn:
@@ -13949,6 +14251,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return
             if partner["id"] == viewer["id"]:
                 return self._redirect("/messages")
+            if not self._dm_partner(conn, viewer, username):
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
             avatar = self._mini_avatar(partner)
             if self._profile_full_visible(conn, viewer, partner):
                 # Only a public, published photo pinned by its own author.
@@ -13963,8 +14267,23 @@ class SocialHandler(BaseHTTPRequestHandler):
                               f'src="/media/{esc(cover["image_name"])}">')
             search_q = (self.query.get("q", [""])[0] or "").strip()[:100]
             before_raw = self.query.get("before", [""])[0]
-            before_id = int(before_raw) if before_raw.isdigit() else None
-            if search_q:
+            before_id = int(before_raw) if before_raw.isdecimal() and len(before_raw) <= 18 else None
+            pair = sorted((viewer["id"], partner["id"]))
+            revision = conn.execute(
+                "SELECT COALESCE(MAX(revision), 0) FROM dm_changes WHERE low_id=? AND high_id=?",
+                pair).fetchone()[0]
+            can_wait = not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"])
+            saved_only = self.query.get("saved") == ["1"]
+            if saved_only:
+                rows = conn.execute(
+                    """SELECT * FROM (
+                       SELECT m.* FROM messages m JOIN message_saves s ON m.id=s.message_id
+                       WHERE s.user_id=? AND ((m.sender_id=? AND m.recipient_id=?)
+                         OR (m.sender_id=? AND m.recipient_id=?))
+                         AND (? IS NULL OR m.id < ?)
+                       ORDER BY m.id DESC LIMIT 100) ORDER BY id""",
+                    (viewer["id"], *pair, *reversed(pair), before_id, before_id)).fetchall()
+            elif search_q:
                 like = like_pattern(search_q)
                 rows = conn.execute(
                     """
@@ -13972,12 +14291,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                         SELECT * FROM messages
                         WHERE ((sender_id = ? AND recipient_id = ?)
                            OR (sender_id = ? AND recipient_id = ?))
+                          AND (? IS NULL OR id < ?)
                           AND ulower(body) LIKE ulower(?) ESCAPE '\\'
                         ORDER BY id DESC LIMIT 100
                     ) ORDER BY id ASC
                     """,
                     (viewer["id"], partner["id"], partner["id"],
-                     viewer["id"], like),
+                     viewer["id"], before_id, before_id, like),
                 ).fetchall()
             else:
                 rows = conn.execute(
@@ -13996,15 +14316,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             first_unread = next(
                 (m["id"] for m in rows
                  if m["sender_id"] == partner["id"] and not m["read_at"]),
-                None) if not search_q and before_id is None else None
-            with conn:
-                conn.execute(
-                    "UPDATE messages SET read_at = ?"
-                    " WHERE sender_id = ? AND recipient_id = ? AND read_at IS NULL",
-                    (now_iso(), partner["id"], viewer["id"]))
+                None) if not search_q and not saved_only and before_id is None else None
+            if rows and not search_q and not saved_only and before_id is None:
+                chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], 0, rows[-1]["id"], now_iso())
             reactions = {}
+            saved_ids = set()
             if rows:
                 ph = ",".join("?" * len(rows))
+                saved_ids = {r[0] for r in conn.execute(
+                    f"SELECT message_id FROM message_saves WHERE user_id=? AND message_id IN ({ph})",
+                    [viewer["id"], *(m["id"] for m in rows)])}
                 for r in conn.execute(
                         f"SELECT message_id, emoji, COUNT(*) AS n"
                         f" FROM message_reactions WHERE message_id IN ({ph})"
@@ -14019,11 +14340,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             is_typing = bool(typing_row) and typing_row["updated_at"] > (
                 datetime.now(timezone.utc) - timedelta(seconds=12)
             ).isoformat(timespec="seconds")
+        older_prefix = "saved=1&amp;" if saved_only else ("q=" + quote(search_q, safe="") + "&amp;" if search_q else "")
         pinned_row = next((m for m in rows if m["pinned"]), None)
         pinned_html = (
             f'<p class="pinned-banner" role="status">📌 '
             f'<a href="#msg-{pinned_row["id"]}">'
-            f'{esc((pinned_row["body"] or "Голосове повідомлення")[:120])}'
+            f'{esc(chat_preview(pinned_row["body"] or "Голосове повідомлення")[:120])}'
             f'</a></p>' if pinned_row is not None else "")
         by_id = {m["id"]: m for m in rows}
         bubbles = []
@@ -14080,7 +14402,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 excerpt = (self._p("Голосове повідомлення") if quoted["voice_name"]
                            else esc(quoted["attach_label"] or "Вкладення")
                            if quoted["attach_name"]
-                           else esc(quoted["body"][:120]))
+                           else esc(message["quote_text"] or chat_preview(quoted["body"])[:120]))
                 quote_html = (
                     f'<blockquote class="bubble-quote" data-reply-to="{quoted["id"]}">'
                     f'{excerpt}</blockquote>')
@@ -14095,12 +14417,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 text_html = (f'<p><a href="{destination}" class="world-invite">'
                              f'{self._p("Мій світ")}</a></p>')
             bubbles.append(f"""
-            <div class="bubble-row{' mine' if mine else ''}{' grouped' if grouped else ''}" id="msg-{message["id"]}">
+            <div class="bubble-row{' mine' if mine else ''}{' grouped' if grouped else ''}" id="msg-{message["id"]}" data-pinned="{message["pinned"]}" data-saved="{int(message["id"] in saved_ids)}">
               <div class="bubble{' bubble-mine' if mine else ''}">
                 {quote_html}
                 {voice_html}
                 {attach_html}
                 {text_html}
+                {f'<span class="msg-edited">{self._p("змінено")}</span>' if message["edited_at"] else ''}
                 <span class="bubble-time"><time datetime="{esc(message["created_at"])}">{esc(relative_time(message["created_at"]))}</time>{read_mark}</span>
                 {react_html}
                 <span class="bubble-actions">
@@ -14118,6 +14441,8 @@ class SocialHandler(BaseHTTPRequestHandler):
               </div>
             </div>""")
         history = "".join(bubbles) or (
+            f'<p class="muted">{self._p("У цьому чаті ще немає збережених повідомлень.")}</p>'
+            if saved_only else
             '<p class="muted">Це початок вашої розмови. Напишіть щось приємне!</p>')
         is_assistant_chat = bool(partner["is_ai"] and partner["is_assistant"])
         assistant_banner = ""
@@ -14242,6 +14567,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           </div>
         </section>
         {assistant_banner}
+        <template id="dm-report-options">{''.join(f'<option value="{key}">{self._p(value[0])}</option>' for key, value in REPORT_CATEGORIES.items())}</template>
         <form method="get" class="search-form chat-search" role="search">
           <input type="search" name="q" value="{esc(search_q)}"
                  enterkeyhint="search" maxlength="100"
@@ -14251,10 +14577,12 @@ class SocialHandler(BaseHTTPRequestHandler):
           {f'<a class="btn btn-secondary" href="/messages/{quote(partner["username"])}">Скинути</a>' if search_q else ''}
         </form>
         {pinned_html}
+        {f'<a class="saved-return" href="/messages/{quote(partner["username"])}">← {self._p("Усі повідомлення")} · {self._p("Збережені")} ({len(rows)})</a>' if saved_only else ''}
         {f'<p class="muted" role="status">Знайдено повідомлень: {len(rows)}</p>' if search_q else ''}
-        {f'<p class="older-link"><a class="btn btn-secondary" href="?before={rows[0]["id"]}">Раніші повідомлення</a></p>' if not search_q and len(rows) == 100 else ''}
+        {f'<p class="older-link"><a class="btn btn-secondary" href="?{older_prefix}before={rows[0]["id"]}">Раніші повідомлення</a></p>' if len(rows) == 100 else ''}
         <section class="conversation" aria-live="polite"
-                 data-poll-user="{quote(partner["username"])}"
+                 data-secret="{int(can_wait and viewer["age_band"] == partner["age_band"] == "18+" and "session_last_seen" in viewer.keys())}"
+                 data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-last-id="{rows[-1]["id"] if rows else 0}"
                  aria-label="Історія розмови">{history}</section>
         {assistant_chips}
@@ -14592,18 +14920,88 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect(f"/messages/{quote(partner['username'])}")
 
-    def _dm_partner(self, conn, user, username: str):
+    @classmethod
+    def _dm_partner(cls, conn, user, username: str):
         partner = conn.execute(
             "SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         if partner is None or partner["id"] == user["id"] \
-                or self._block_between(conn, user["id"], partner["id"]):
+                or cls._block_between(conn, user["id"], partner["id"]):
             return None
         if {partner["age_band"], user["age_band"]} == {"18+", "13-15"}:
             return None
         if (partner["age_band"] == "18+") != (user["age_band"] == "18+") \
-                and not self._mutual_follow(conn, user["id"], partner["id"]):
+                and not cls._mutual_follow(conn, user["id"], partner["id"]):
             return None
         return partner
+
+    def scheduled_messages(self, username: str, cancel_id: int | None = None) -> None:
+        # The sender must be able to cancel even after a block.
+        if cancel_id is not None:
+            ctx = self._authed_write()
+            if ctx is None:
+                return
+            conn, user, _ = ctx
+        else:
+            conn = connect(self.db_path)
+            user = self._require_user(conn)
+            if user is None:
+                conn.close()
+                return
+        with conn:
+            if cancel_id is not None:
+                cur = conn.execute(
+                    "DELETE FROM scheduled_dms WHERE id=? AND sender_id=?"
+                    " AND recipient_id=(SELECT id FROM users WHERE username=?)",
+                    (cancel_id, user["id"], username))
+                if cur.rowcount:
+                    conn.execute("UPDATE message_requests SET fingerprint=NULL"
+                                 " WHERE sender_id=? AND scheduled=1 AND message_id=?",
+                                 (user["id"], cancel_id))
+            rows = conn.execute(
+                "SELECT id, body, send_at, failed, silent FROM scheduled_dms WHERE sender_id=?"
+                " AND recipient_id=(SELECT id FROM users WHERE username=?) ORDER BY send_at,id",
+                (user["id"], username)).fetchall()
+        conn.close()
+        if cancel_id is not None and not cur.rowcount:
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        self._send_json({"ok": True, "scheduled": [dict(row) for row in rows]})
+
+    @classmethod
+    def deliver_scheduled(cls, conn, now, visit=None):
+        """A presence event is specific to an active mutual conversation."""
+        clause = ("s.send_at='online' AND s.sender_id=? AND s.recipient_id=?"
+                  if visit else "s.send_at<=?")
+        params = visit or (now,)
+        if not conn.execute(f"SELECT 1 FROM scheduled_dms s WHERE failed=0 AND {clause} LIMIT 1",
+                            params).fetchone():
+            return []
+        delivered = []
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute(
+                "SELECT s.*, u.username FROM scheduled_dms s JOIN users u ON u.id=s.recipient_id"
+                f" WHERE failed=0 AND {clause} ORDER BY send_at, s.id LIMIT 20", params).fetchall()
+            for row in rows:
+                uid, pid = row["sender_id"], row["recipient_id"]
+                user = conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+                partner = cls._dm_partner(conn, user, row["username"])
+                if (partner is None or user["is_ai"] or partner["is_ai"]
+                        or (visit and not cls._mutual_follow(conn, uid, pid))
+                        or cls._is_restricted(user) or (partner["banned_until"] or "") > now):
+                    # Do not retry automatically after a block or a restriction.
+                    conn.execute("UPDATE scheduled_dms SET failed=1 WHERE id=?", (row["id"],))
+                    continue
+                msg = conn.execute(
+                    "INSERT INTO messages (sender_id,recipient_id,body,reply_to_id,created_at,quote_text)"
+                    " VALUES(?,?,?,?,?,?)", (uid, pid, row["body"], row["reply_to_id"], now, row["quote_text"]))
+                if not row["silent"]:
+                    cls._notify(conn, pid, uid, "message", message_id=msg.lastrowid)
+                conn.execute("UPDATE message_requests SET scheduled=0,message_id=?"
+                             " WHERE scheduled=1 AND sender_id=? AND message_id=?",
+                             (msg.lastrowid, uid, row["id"]))
+                conn.execute("DELETE FROM scheduled_dms WHERE id=?", (row["id"],))
+                delivered.extend([uid, pid])
+        return delivered
 
     def action_typing(self, username: str) -> None:
         """«Друкує…»: ефемерний стан, без історії активності."""
@@ -14629,6 +15027,96 @@ class SocialHandler(BaseHTTPRequestHandler):
         self.server.wakeups.notify(partner["id"], b"m")
         self._send_json({"ok": True})
 
+    @staticmethod
+    def _note_change(conn, first, second, message_id):
+        conn.execute(
+            "INSERT OR REPLACE INTO dm_changes(low_id, high_id, message_id) VALUES(?,?,?)",
+            (*sorted((first, second)), message_id))
+
+    @staticmethod
+    def _clear_quotes(conn, mid):
+        for table in ("messages", "scheduled_dms"):
+            conn.execute(f"UPDATE {table} SET quote_text=NULL WHERE reply_to_id=? AND quote_text IS NOT NULL",
+                         (mid,))
+
+    @classmethod
+    def _remove_message(cls, conn, msg):
+        uid, pid, mid = msg["sender_id"], msg["recipient_id"], msg["id"]
+        cls._clear_quotes(conn, mid)
+        conn.execute("DELETE FROM messages WHERE id=?", (mid,))
+        # Drop the content fingerprint but prevent an old request from re-creating it.
+        conn.execute("UPDATE message_requests SET fingerprint=NULL"
+                     " WHERE sender_id=? AND scope=? AND scheduled=0 AND message_id=?",
+                     (uid, f"dm:{pid}", mid))
+        cls._note_change(conn, uid, pid, mid)
+
+    def action_change_message(self, username: str, message_id: int, operation: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        partner = self._dm_partner(conn, user, username)
+        if partner is None or (operation == "edit" and self._is_restricted(user)):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        body = str(data.get("body") or "").strip()
+        if operation == "edit" and not 1 <= len(body) <= LIMITS["message"]:
+            conn.close()
+            return self._error("Перевірте довжину повідомлення.", HTTPStatus.BAD_REQUEST)
+        uid, pid = user["id"], partner["id"]
+        conn.execute("BEGIN IMMEDIATE")
+        msg = conn.execute(
+            "SELECT * FROM messages WHERE id=? AND ((sender_id=? AND recipient_id=?)"
+            " OR (sender_id=? AND recipient_id=?))", (message_id, uid, pid, pid, uid)).fetchone()
+        if msg is None:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        if operation == "save":
+            saved = data.get("saved") is True
+            with conn:
+                conn.execute("INSERT OR IGNORE INTO message_saves(user_id,message_id) VALUES (?,?)"
+                             if saved else "DELETE FROM message_saves WHERE user_id=? AND message_id=?",
+                             (uid, message_id))
+            conn.close()
+            return self._send_json({"ok": True, "saved": saved})
+        if msg["sender_id"] != uid or msg["voice_name"] or msg["attach_name"] or msg["world_share"]:
+            conn.close()
+            return self._error("Можна змінювати лише власний текст.", HTTPStatus.FORBIDDEN)
+        with conn:
+            if operation == "delete":
+                self._remove_message(conn, msg)
+            else:
+                self._clear_quotes(conn, message_id)
+                conn.execute("UPDATE messages SET body=?, edited_at=? WHERE id=?",
+                             (body, now_iso(), message_id))
+                self._note_change(conn, uid, pid, message_id)
+        conn.close()
+        self.server.wakeups.notify(pid, b"m")
+        self._send_json({"ok": True, "id": message_id})
+
+    @staticmethod
+    def _changes_since(conn, uid, pid, revision):
+        """A separate cursor keeps edits to old messages independent of the send cursor."""
+        changes = conn.execute(
+            """SELECT c.revision, c.message_id, m.body, m.edited_at, m.pinned
+               FROM dm_changes c LEFT JOIN messages m ON m.id=c.message_id
+               WHERE c.low_id=? AND c.high_id=? AND c.revision>?
+               ORDER BY c.revision LIMIT 100""",
+            (*sorted((uid, pid)), revision)).fetchall()
+        if not changes:
+            return revision, []
+        reactions = {}
+        ids = [r["message_id"] for r in changes]
+        for r in conn.execute(
+                "SELECT message_id, emoji, COUNT(*) FROM message_reactions"
+                f" WHERE message_id IN ({','.join('?' * len(ids))}) GROUP BY message_id, emoji",
+                ids):
+            reactions.setdefault(r[0], []).append(f"{r[1]} {r[2]}")
+        return changes[-1]["revision"], [
+            {"id": r["message_id"], "body": r["body"], "edited": bool(r["edited_at"]),
+             "deleted": r["body"] is None, "pinned": bool(r["pinned"]),
+             "reactions": reactions.get(r["message_id"], [])} for r in changes]
+
     def api_message_poll(self, username: str) -> None:
         """Realtime-легкий poll: лише нові повідомлення пари + typing.
         Учасники лише; read_at оновлюється як на сторінці розмови."""
@@ -14639,14 +15127,25 @@ class SocialHandler(BaseHTTPRequestHandler):
             partner = self._dm_partner(conn, viewer, username)
             if partner is None:
                 return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            if self.deliver_scheduled(conn, now_iso(), (partner["id"], viewer["id"])):
+                self.server.wakeups.notify(partner["id"], b"m")
             after_raw = self.query.get("after", ["0"])[0]
-            after = int(after_raw) if after_raw.isdigit() else 0
+            after = int(after_raw) if after_raw.isdecimal() and len(after_raw) <= 18 else 0
+            revision_raw = self.query.get("revision", [""])[0]
+            revision, changes = None, []
+            if revision_raw.isdecimal() and len(revision_raw) <= 18:
+                revision, changes = self._changes_since(
+                    conn, viewer["id"], partner["id"], int(revision_raw))
             # Оригінал може бути старшим за курсор, але лише з цієї розмови.
             rows = conn.execute(
                 """
                 SELECT m.id, m.sender_id, m.body, m.voice_name, m.voice_seconds, m.world_share,
                        m.attach_name, m.attach_kind, m.attach_label, m.attach_size,
-                       m.created_at, q.id AS reply_to_id
+                       m.created_at, m.edited_at, m.pinned, q.id AS reply_to_id,
+                       CASE WHEN q.id IS NOT NULL THEN m.quote_text END AS quote_text,
+                       (SELECT group_concat(t.emoji || ' ' || t.n, ',') FROM
+                          (SELECT emoji, COUNT(*) AS n FROM message_reactions
+                           WHERE message_id=m.id GROUP BY emoji) t) AS reactions
                 FROM messages m
                 LEFT JOIN messages q ON q.id = m.reply_to_id AND q.id < m.id
                     AND ((q.sender_id = m.sender_id AND q.recipient_id = m.recipient_id)
@@ -14662,10 +15161,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             incoming = [r["id"] for r in rows if r["sender_id"] == partner["id"]]
             if incoming:
                 with conn:
-                    conn.execute(
-                        "UPDATE messages SET read_at = ? WHERE sender_id = ?"
-                        " AND recipient_id = ? AND id > ? AND id <= ? AND read_at IS NULL",
-                        (now_iso(), partner["id"], viewer["id"], after, incoming[-1]))
+                    chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], after, incoming[-1], now_iso())
             read_through = conn.execute(
                 "SELECT MAX(id) FROM messages WHERE sender_id = ? AND recipient_id = ?"
                 " AND read_at IS NOT NULL", (viewer["id"], partner["id"])).fetchone()[0]
@@ -14686,10 +15182,13 @@ class SocialHandler(BaseHTTPRequestHandler):
         ).isoformat(timespec="seconds")
         self._send_json({"ok": True, "typing": typing, "online": online,
                          "ringing": ringing["id"] if ringing else None,
+                         "revision": revision, "changes": changes,
                          "read_through": read_through, "messages": [
             {"id": r["id"], "mine": r["sender_id"] == viewer["id"],
              "body": r["body"], "voice": bool(r["voice_name"]),
-             "reply_to_id": r["reply_to_id"], "world": bool(r["world_share"]),
+             "edited": bool(r["edited_at"]), "pinned": bool(r["pinned"]),
+             "reactions": r["reactions"].split(",") if r["reactions"] else [],
+             "reply_to_id": r["reply_to_id"], "quote_text": r["quote_text"], "world": bool(r["world_share"]),
              "seconds": int(r["voice_seconds"] or 0),
              "attach": ({"kind": r["attach_kind"],
                          "label": r["attach_label"] or "Файл",
@@ -14707,6 +15206,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if partner is None:
             conn.close()
             return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        conn.execute("BEGIN IMMEDIATE")
         msg = conn.execute(
             "SELECT id, pinned FROM messages WHERE id = ? AND"
             " ((sender_id = ? AND recipient_id = ?)"
@@ -14718,16 +15218,23 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Повідомлення не знайдено.",
                                HTTPStatus.NOT_FOUND)
         with conn:
+            for old in conn.execute(
+                    "SELECT id FROM messages WHERE pinned=1 AND ((sender_id=? AND recipient_id=?)"
+                    " OR (sender_id=? AND recipient_id=?))",
+                    (user["id"], partner["id"], partner["id"], user["id"])):
+                self._note_change(conn, user["id"], partner["id"], old["id"])
+            self._note_change(conn, user["id"], partner["id"], message_id)
             conn.execute(
-                "UPDATE messages SET pinned = 0 WHERE"
+                "UPDATE messages SET pinned = 0 WHERE pinned = 1 AND ("
                 " (sender_id = ? AND recipient_id = ?)"
-                " OR (sender_id = ? AND recipient_id = ?)",
+                " OR (sender_id = ? AND recipient_id = ?))",
                 (user["id"], partner["id"], partner["id"], user["id"]))
             if not msg["pinned"]:
                 conn.execute(
                     "UPDATE messages SET pinned = 1 WHERE id = ?",
                     (message_id,))
         conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
         if self._wants_json():
             self._send_json({"ok": True, "pinned": not msg["pinned"]})
         else:
@@ -14743,6 +15250,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if partner is None or emoji not in REACTION_EMOJIS:
             conn.close()
             return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        conn.execute("BEGIN IMMEDIATE")
         msg = conn.execute(
             "SELECT id FROM messages WHERE id = ? AND"
             " ((sender_id = ? AND recipient_id = ?)"
@@ -14766,11 +15274,54 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " ON CONFLICT(message_id, user_id)"
                     " DO UPDATE SET emoji = excluded.emoji",
                     (message_id, user["id"], emoji, now_iso()))
+            self._note_change(conn, user["id"], partner["id"], message_id)
         conn.close()
+        self.server.wakeups.notify(partner["id"], b"m")
         if self._wants_json():
             self._send_json({"ok": True})
         else:
             self._back(f"/messages/{quote(username)}")
+
+    def _claim_message(self, conn, sender, scope, data, body) -> bool:
+        """Reserve in the same SQLite transaction as the message + notification."""
+        if "client_message_id" not in data:  # HTML forms and older clients
+            return True
+        key = data["client_message_id"]
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", key):
+            conn.close()
+            self._error("Некоректний ідентифікатор повідомлення.", HTTPStatus.BAD_REQUEST)
+            return False
+        payload = [body, str(data.get("reply_to") or ""), data.get("share_world") is True,
+                   data.get("silent") is True, data.get("send_at")]
+        # Keep prior receipts valid when retrying a send after an upgrade.
+        if data.get("quote_text"):
+            payload.append(data["quote_text"])
+        digest = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+        inserted = conn.execute(
+            "INSERT OR IGNORE INTO message_requests (sender_id, scope, client_id, fingerprint)"
+            " VALUES (?, ?, ?, ?)", (sender, scope, key, digest))
+        if inserted.rowcount:
+            return True
+        previous = conn.execute(
+            "SELECT message_id, fingerprint, scheduled FROM message_requests"
+            " WHERE sender_id = ? AND scope = ? AND client_id = ?",
+            (sender, scope, key)).fetchone()
+        conn.rollback()
+        conn.close()
+        if previous["fingerprint"] != digest:
+            self._error("Цей ідентифікатор уже використано.", HTTPStatus.CONFLICT)
+        else:
+            self._send_json({"ok": True, "id": previous["message_id"], "replayed": True,
+                             "scheduled": bool(previous["scheduled"])})
+        return False
+
+    @staticmethod
+    def _finish_message(conn, sender, scope, data, message_id, scheduled=False):
+        if "client_message_id" in data:
+            conn.execute(
+                "UPDATE message_requests SET message_id = ?, scheduled = ?"
+                " WHERE sender_id = ? AND scope = ? AND client_id = ?",
+                (message_id, int(scheduled), sender, scope, data["client_message_id"]))
 
     def action_send_message(self, username: str) -> None:
         ctx = self._authed_write()
@@ -14791,6 +15342,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error(
                 f"Повідомлення має містити від 1 до {LIMITS['message']} символів.",
                 HTTPStatus.BAD_REQUEST)
+        conn.execute("BEGIN IMMEDIATE")
         partner = conn.execute("SELECT * FROM users WHERE username = ?",
                                (username,)).fetchone()
         if partner is None:
@@ -14799,6 +15351,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if partner["id"] == user["id"]:
             conn.close()
             return self._error("Не можна писати самому собі.", HTTPStatus.BAD_REQUEST)
+        if data.get("send_at") is not None and (share_world or partner["is_ai"]):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.BAD_REQUEST)
         if share_world and partner["is_ai"]:
             conn.close()
             return self._error("Картку світу можна надіслати лише людині.", HTTPStatus.FORBIDDEN)
@@ -14807,6 +15362,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             # Офіційний ШІ-помічник: єдиний виняток із заборони DM для ШІ.
             # Відповідь локальна й миттєва, без сповіщень і без економіки;
             # дітям — лише довідкові теми (assistant_reply).
+            scope = f"dm:{partner['id']}"
+            if not self._claim_message(conn, user["id"], scope, data, body):
+                return
             reply = assistant_reply(body, user["age_band"])
             with conn:
                 conn.execute(
@@ -14817,6 +15375,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "INSERT INTO messages (sender_id, recipient_id, body,"
                     " created_at) VALUES (?, ?, ?, ?)",
                     (partner["id"], user["id"], reply, now_iso()))
+                self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
             message_id = cursor.lastrowid
             conn.close()
             if self._wants_json():
@@ -14846,29 +15405,75 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error(
                 "Дорослий і неповнолітній спілкуються лише за взаємної підписки.",
                 HTTPStatus.FORBIDDEN)
+        scope = f"dm:{partner['id']}"
+        if not self._claim_message(conn, user["id"], scope, data, body):
+            return
         reply_to = None
+        fragment = None
         try:
             candidate = int(data.get("reply_to") or 0)
         except (TypeError, ValueError):
             candidate = 0
-        if candidate:
+        if 0 < candidate < 2**63:
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
-                "SELECT id FROM messages WHERE id = ? AND"
+                "SELECT id, body FROM messages WHERE id = ? AND"
                 " ((sender_id = ? AND recipient_id = ?)"
                 "  OR (sender_id = ? AND recipient_id = ?))",
                 (candidate, user["id"], partner["id"],
                  partner["id"], user["id"])).fetchone()
             reply_to = row["id"] if row else None
+            fragment = quoted_part(data, row)
+        silent = data.get("silent") is True
+        on_visit = data.get("send_at") == "online"
+        if on_visit and not self._mutual_follow(conn, user["id"], partner["id"]):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        if on_visit and self.server.chat_presence(user["id"], partner["id"]):
+            on_visit = False  # Already present, send immediately.
+        if on_visit or data.get("send_at") not in (None, "online"):
+            send_at = "online"
+            if not on_visit:
+                try:
+                    due = datetime.fromisoformat(str(data["send_at"]))
+                    if due.tzinfo is None:
+                        raise ValueError
+                    due = due.astimezone(timezone.utc)
+                    now = datetime.now(timezone.utc)
+                    if not now < due <= now + timedelta(days=365):
+                        raise ValueError
+                except (ValueError, OverflowError):
+                    conn.close()
+                    return self._error("Виберіть майбутній час у межах року.", HTTPStatus.BAD_REQUEST)
+                send_at = due.isoformat(timespec="seconds")
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            if conn.execute("SELECT count(*) FROM scheduled_dms WHERE sender_id=?",
+                            (user["id"],)).fetchone()[0] >= 100:
+                conn.close()
+                return self._error("Черга повідомлень заповнена.", HTTPStatus.CONFLICT)
+            with conn:
+                scheduled = conn.execute(
+                    "INSERT INTO scheduled_dms(sender_id,recipient_id,body,reply_to_id,silent,send_at,quote_text)"
+                    " VALUES (?,?,?,?,?,?,?)", (user["id"], partner["id"], body, reply_to, int(silent),
+                                                send_at, fragment))
+                self._finish_message(conn, user["id"], scope, data, scheduled.lastrowid, scheduled=True)
+            conn.close()
+            return self._send_json({"ok": True, "id": scheduled.lastrowid, "scheduled": True},
+                                   HTTPStatus.CREATED)
         created = now_iso()
         with conn:
             cursor = conn.execute(
                 "INSERT INTO messages (sender_id, recipient_id, body,"
-                " reply_to_id, created_at, world_share) VALUES (?, ?, ?, ?, ?, ?)",
-                (user["id"], partner["id"], body, reply_to, created, int(share_world)))
+                " reply_to_id, created_at, world_share, quote_text) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (user["id"], partner["id"], body, reply_to, created, int(share_world), fragment))
+            self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
             conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
                          (user["id"], partner["id"]))
-            self._notify(conn, partner["id"], user["id"], "message",
-                         message_id=cursor.lastrowid)
+            if not silent:
+                self._notify(conn, partner["id"], user["id"], "message",
+                             message_id=cursor.lastrowid)
         message_id = cursor.lastrowid
         result = {"ok": True, "id": message_id}
         after = data.get("after")
@@ -14883,7 +15488,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  partner["id"], user["id"])).fetchone()
             if not gap:
                 result["message"] = {"id": message_id, "mine": True, "body": body,
-                                     "reply_to_id": reply_to, "world": share_world,
+                                     "reply_to_id": reply_to, "quote_text": fragment, "world": share_world,
                                      "created_at": created}
         conn.close()
         self.server.wakeups.notify(partner["id"], b"m")
@@ -14917,17 +15522,22 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
         conn, user, data = ctx
         title = str(data.get("title") or "").strip()[:60]
+        kind = data.get("kind", "group")
+        if kind not in ("group", "channel") or self._is_restricted(user):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
         raw = data.get("usernames")
         if isinstance(raw, list):
             names = [str(n).strip().lstrip("@") for n in raw if str(n).strip()]
         else:
             names = [n.strip().lstrip("@")
                      for n in str(raw or "").split(",") if n.strip()]
-        if not title or not names or len(names) > 49:
+        if not title or (not names and kind != "channel") or len(names) > 49:
             conn.close()
             return self._error(
                 "Назва й 1–49 учасників групового чату.",
                 HTTPStatus.BAD_REQUEST)
+        conn.execute("BEGIN IMMEDIATE")
         member_ids = []
         for name in names:
             row = conn.execute(
@@ -14949,6 +15559,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                                    HTTPStatus.FORBIDDEN)
             if row["id"] != user["id"] and row["id"] not in member_ids:
                 member_ids.append(row["id"])
+        if not member_ids and kind == "group":
+            conn.close()
+            return self._error("Назва й 1–49 учасників групового чату.", HTTPStatus.BAD_REQUEST)
         for i, a_id in enumerate(member_ids):
             a_row = conn.execute(
                 "SELECT id, age_band FROM users WHERE id = ?",
@@ -14965,8 +15578,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                         HTTPStatus.FORBIDDEN)
         with conn:
             cursor = conn.execute(
-                "INSERT INTO chat_groups (title, owner_id, created_at)"
-                " VALUES (?, ?, ?)", (title, user["id"], now_iso()))
+                "INSERT INTO chat_groups (title, owner_id, created_at, kind)"
+                " VALUES (?, ?, ?, ?)", (title, user["id"], now_iso(), kind))
             chat_id = cursor.lastrowid
             conn.execute(
                 "INSERT INTO chat_group_members"
@@ -14986,6 +15599,89 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect(f"/chats/{chat_id}")
 
+    def group_bot_api(self, replying):
+        # No session fallback. A key may only consume its own exact slash commands.
+        auth = re.fullmatch(r"Bearer (orb_[a-zA-Z0-9_-]{43})", self.headers.get("Authorization", ""))
+        if not auth:
+            return self._send_json({"ok": False}, 401)
+        digest = _token_hash(auth[1])
+        data = self._read_body() if replying else {}
+        conn = connect(self.db_path)
+        try:
+            conn.execute("BEGIN IMMEDIATE" if replying else "BEGIN")
+            binding = conn.execute("""
+                SELECT u.*, k.chat_id,k.command,c.label FROM chat_bot_keys k
+                JOIN chat_commands c ON c.chat_id=k.chat_id AND c.command=k.command
+                JOIN chat_groups g ON g.id=k.chat_id AND g.kind='group'
+                JOIN chat_group_members m ON m.chat_id=g.id AND m.user_id=g.owner_id
+                JOIN users u ON u.id=g.owner_id WHERE k.digest=?""", (digest,)).fetchone()
+            if not binding or self._is_restricted(binding):
+                return self._send_json({"ok": False}, 401)
+            if replying and self._rate_limited("write", "bot:" + str(binding["chat_id"])):
+                return
+            if not replying:
+                events = conn.execute("""
+                    SELECT e.ticket FROM chat_bot_events e JOIN chat_group_messages m ON m.id=e.message_id
+                    LEFT JOIN chat_topics t ON t.id=m.topic_id WHERE e.digest=? AND coalesce(t.closed,0)=0
+                    ORDER BY e.message_id LIMIT 30""", (digest,)).fetchall()
+                return self._send_json({"ok": True, "command": "/"+binding["command"],
+                                        "updates": [r["ticket"] for r in events]})
+            body = data.get("body")
+            if not isinstance(body, str) or not 1 <= len(body.strip()) <= 500:
+                return self._send_json({"ok": False}, 400)
+            target = conn.execute("""
+                SELECT m.id,m.topic_id FROM chat_bot_events e JOIN chat_group_messages m ON m.id=e.message_id
+                LEFT JOIN chat_topics t ON t.id=m.topic_id
+                WHERE e.digest=? AND e.ticket=? AND m.chat_id=? AND coalesce(t.closed,0)=0""",
+                (digest, str(data.get("ticket")), binding["chat_id"])).fetchone()
+            if not target:
+                return self._send_json({"ok": False}, 404)
+            conn.execute("""INSERT INTO chat_group_messages(chat_id,topic_id,sender_id,body,created_at,bot_label,reply_to_id)
+                            VALUES(?,?,?,?,?,?,?)""", (binding["chat_id"],target["topic_id"],binding["id"],
+                                                      body.strip(),now_iso(),binding["label"],target["id"]))
+            conn.execute("DELETE FROM chat_bot_events WHERE message_id=?", (target["id"],))
+            conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (binding["chat_id"],))
+            conn.commit()
+            return self._send_json({"ok": True}, 201)
+        finally:
+            conn.close()
+
+    def configure_group(self, chat_id, action):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            if self._is_restricted(user) or not conn.execute(
+                    "SELECT 1 FROM chat_groups c JOIN chat_group_members m ON m.chat_id=c.id AND m.user_id=c.owner_id"
+                    " WHERE c.id=? AND c.kind='group' AND c.owner_id=?", (chat_id, user["id"])).fetchone():
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            if action in ("connect", "disconnect"):
+                command = str(data.get("command", "")).removeprefix("/")
+                if (not self._wants_json() or "session_last_seen" not in user.keys() or
+                    user["age_band"] != "18+" or not conn.execute(
+                        "SELECT 1 FROM chat_commands WHERE chat_id=? AND command=?", (chat_id, command)).fetchone()):
+                    return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+                conn.execute("DELETE FROM chat_bot_keys WHERE chat_id=? AND command=?", (chat_id, command))
+                token = None
+                if action == "connect":
+                    token = "orb_" + secrets.token_urlsafe(32)
+                    conn.execute("INSERT INTO chat_bot_keys VALUES(?,?,?)", (_token_hash(token), chat_id, command))
+                conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (chat_id,))
+                conn.commit()
+                return self._send_json({"ok": True, "token": token})
+            try:
+                topic = chat_spaces.configure(conn, chat_id, data, action)
+            except ValueError:
+                return self._error("Перевірте назву, команду або ліміт.", HTTPStatus.BAD_REQUEST)
+            conn.commit()
+        finally:
+            conn.close()
+        if self._wants_json():
+            return self._send_json({"ok": True, "topic": topic}, 201 if action == "topics" else 200)
+        return self._redirect(f"/chats/{chat_id}" + (f"?topic={topic}" if topic else ""))
+
     def page_group_chat(self, chat_id: int) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -14998,37 +15694,85 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (viewer["id"], chat_id)).fetchone()
             if chat is None:
                 return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
+            topic = chat_spaces.number(self.query.get("topic", ["0"])[0])
+            active = conn.execute("SELECT closed FROM chat_topics WHERE chat_id=? AND id=?", (chat_id, topic)).fetchone()
+            if topic and not active:
+                return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
+            channel = chat["kind"] == "channel"
+            owner = chat["owner_id"] == viewer["id"]
+            readonly = (channel and not owner) or bool(active and active[0])
+            home = f"/chats/{chat_id}" + (f"?topic={topic}" if topic else "")
             members = conn.execute(
                 "SELECT u.username, u.display_name, m.role"
                 " FROM chat_group_members m JOIN users u ON u.id = m.user_id"
                 " WHERE m.chat_id = ? ORDER BY m.joined_at",
                 (chat_id,)).fetchall()
+            if self.query.get("revision") == [str(chat["revision"])]:
+                return self._send_html("", HTTPStatus.NO_CONTENT)
+            before = self.query.get("before", [""])[0]
+            limit_id = int(before) if before.isdecimal() and len(before) <= 18 else 2**63-1
+            saved = self.query.get("saved") == ["1"]
+            search = self.query.get("q", [""])[0].strip()[:100]
             rows = conn.execute(
-                "SELECT gm.*, u.username, u.display_name"
-                " FROM chat_group_messages gm"
-                " JOIN users u ON u.id = gm.sender_id"
-                " WHERE gm.chat_id = ? ORDER BY gm.id DESC LIMIT 100",
-                (chat_id,)).fetchall()[::-1]
+                """SELECT gm.*, u.username, u.display_name, q.body AS parent,
+                          s.message_id IS NOT NULL AS saved
+                   FROM chat_group_messages gm JOIN users u ON u.id=gm.sender_id
+                   LEFT JOIN group_saves s ON s.message_id=gm.id AND s.user_id=?
+                   LEFT JOIN chat_group_messages q ON gm.reply_to_id=q.id AND gm.chat_id=q.chat_id
+                   WHERE gm.chat_id=? AND gm.topic_id=? AND gm.id < ? AND (?=0 OR s.message_id IS NOT NULL)
+                     AND instr(ulower(gm.body),ulower(?)) > 0
+                   ORDER BY gm.id DESC LIMIT 100""",
+                (viewer["id"], chat_id, topic, limit_id, int(saved), search)).fetchall()[::-1]
+            reactions = {}
             if rows:
+                ids = [r["id"] for r in rows]
+                for reaction in conn.execute(
+                        "SELECT message_id, emoji, COUNT(*) FROM group_reactions"
+                        f" WHERE message_id IN ({','.join('?' * len(ids))}) GROUP BY message_id, emoji", ids):
+                    reactions.setdefault(reaction[0], []).append(f"{reaction[1]} {reaction[2]}")
+            if rows and not (saved or search or before):
                 with conn:
-                    conn.execute(
-                        "UPDATE chat_group_members"
-                        " SET last_read_message_id = ?"
-                        " WHERE chat_id = ? AND user_id = ?",
-                        (rows[-1]["id"], chat_id, viewer["id"]))
-        bubbles = "".join(f"""
-            <div class="bubble-row{' mine' if m['sender_id'] == viewer['id'] else ''}">
-              <div class="bubble{' bubble-mine' if m['sender_id'] == viewer['id'] else ''}">
-                <span class="muted">{esc(m['display_name'])} @{esc(m['username'])}</span>
-                <p>{esc(m['body'])}</p>
+                    chat_spaces.mark_read(conn, chat_id, topic, viewer["id"], rows[-1]["id"])
+            menu, topic_name = chat_spaces.directory(conn, chat, topic, viewer, self._language(viewer)=="uk")
+        rendered = []
+        for m in rows:
+            mid = m["id"]
+            mine = m["sender_id"] == viewer["id"] and not m["bot_label"]
+            author = f'{esc(m["display_name"])} @{esc(m["username"])}'
+            if channel:
+                author = esc(chat["title"])
+            if m["bot_label"]:
+                author = f'{self._p("Бот")} · {esc(m["bot_label"])}'
+            original = ""
+            if m["parent"] is not None:
+                original = (f'<blockquote class="bubble-quote" data-reply-to="{m["reply_to_id"]}">'
+                            f'{esc(m["quote_text"] or chat_preview(m["parent"])[:120])}</blockquote>')
+            reacts = "  ".join(reactions.get(mid, []))
+            edited = self._p("змінено") if m["edited_at"] else ""
+            rendered.append(f"""
+            <div id="msg-{mid}" class="bubble-row{' mine' if mine else ''}" data-saved="{m['saved']}" data-pinned="{m['pinned']}">
+              <div class="bubble{' bubble-mine' if mine else ''}">
+                <span class="muted">{author}</span>
+                {original}<p>{esc(m['body'])}</p>
+                <span class="msg-edited">{edited}</span>
                 <span class="bubble-time">{esc(format_datetime(m['created_at']))}</span>
+                <span class="bubble-reactions">{esc(reacts)}</span>
               </div>
-            </div>""" for m in rows)
+            </div>""")
+        bubbles = "".join(rendered)
+        history_nav = ""
+        if saved or search or before:
+            history_nav = f'<a class="saved-return" href="{home}">{self._p("← Усі повідомлення")}</a>'
+        if len(rows) == 100:
+            params = urlencode({"before": rows[0]["id"], "saved": int(saved), "q": search, "topic": topic})
+            history_nav += f'<a class="older-link" href="?{esc(params)}">{self._p("Раніші повідомлення")}</a>'
         member_list = ", ".join(
             f"{esc(m['display_name'])} (@{esc(m['username'])})"
             f"{' ' + icon('crown') if m['role'] == 'owner' else ''}" for m in members)
         add_form = ""
-        if chat["my_role"] == "owner":
+        if channel and not owner:
+            member_list = f'{self._p("Канал")} · {len(members)}'
+        if owner:
             add_form = f"""
             <form method="post" action="/chats/{chat_id}/members"
                   class="comment-form">
@@ -15039,21 +15783,33 @@ class SocialHandler(BaseHTTPRequestHandler):
                      aria-label="Імʼя нового учасника" autocapitalize="none" spellcheck="false">
               <button type="submit" class="btn btn-secondary">{self._p('Додати')}</button>
             </form>"""
+        topic_button = (f'<button type="button" class="topic-toggle" aria-haspopup="dialog">{topic_name} ▾</button>'
+                        if not channel else f'<span class="channel-label">{self._p("Канал")}</span>')
+        navigation = (f'<dialog class="topic-picker" aria-label="{self._p("Теми та боти")}">'
+                      f'<div><strong>{self._p("Теми та боти")}</strong>'
+                      f'<button type="button" aria-label="{self._p("Закрити")}">×</button></div>{menu}</dialog>' if menu else "")
+        notice = self._p("Публікує лише власник") if channel else self._p("Тему закрито")
         content = f"""
+        {navigation}
         <p><a href="/messages">{self._p('← Усі повідомлення')}</a></p>
         <section class="card conversation-head">
-          <div><strong>{icon("users")} {esc(chat['title'])}</strong>
+          <div><strong>{icon("users")} {esc(chat['title'])}</strong>{topic_button}
           <span class="muted">{member_list}</span></div>
         </section>
-        <section class="card conversation" aria-live="polite"
+        {history_nav}
+        <section class="card conversation" aria-live="polite" data-group="{chat_id}" data-topic="{topic}" data-reader="{int(readonly)}"
+                 data-owner="{int(chat['owner_id'] == viewer['id'])}" data-revision="{chat["revision"]}"
                  aria-label="Історія групового чату">
-          {bubbles or '<p class="muted">Це початок групового чату.</p>'}
+          {bubbles or f'<p class="muted">{self._p("Повідомлень ще немає")}</p>'}
         </section>
         <form method="post" action="/chats/{chat_id}/messages"
-              class="comment-form message-form">
+              class="comment-form message-form{' reader-mode' if readonly else ''}">
+          <input type="hidden" name="topic" value="{topic}">
+          {f'<span class="reader-notice">{notice}</span>' if readonly else ''}
           <input type="hidden" name="csrf_token"
                  value="{esc(viewer['csrf_token'])}">
-          <textarea name="body" rows="1" maxlength="{LIMITS['message']}" required
+          <input type="hidden" name="reply_to" value="">
+          <textarea name="body" rows="1" maxlength="{LIMITS['message']}" required {"disabled" if readonly else ""}
                     placeholder="Написати в чат…" aria-label="Текст повідомлення"
                     autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
                     dir="auto" spellcheck="true"></textarea>
@@ -15067,6 +15823,66 @@ class SocialHandler(BaseHTTPRequestHandler):
           <button type="submit" class="btn btn-secondary">{self._p('Покинути чат')}</button>
         </form>"""
         self._send_html(self._page(f"Чат {chat['title']}", content, viewer))
+
+    def change_group_message(self, chat_id, mid, operation):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        uid = user["id"]
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT gm.*, c.owner_id FROM chat_group_messages gm
+               JOIN chat_groups c ON c.id=gm.chat_id
+               JOIN chat_group_members me ON me.chat_id=c.id AND me.user_id=?
+               WHERE gm.chat_id=? AND gm.id=?""", (uid, chat_id, mid)).fetchone()
+        if row is None:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+        if ((operation == "pin" and row["owner_id"] != uid)
+                or (operation == "edit" and (row["sender_id"] != uid or row["bot_label"] or
+                    conn.execute("SELECT 1 FROM chat_topics WHERE id=? AND closed=1", (row["topic_id"],)).fetchone()))
+                or (operation == "delete" and uid not in (row["owner_id"], row["sender_id"]))
+                or (operation not in ("delete", "save") and self._is_restricted(user))):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        body = str(data.get("body") or "").strip()
+        emoji = str(data.get("emoji") or "")
+        if ((operation == "edit" and not 1 <= len(body) <= LIMITS["message"])
+                or (operation == "react" and emoji not in REACTION_EMOJIS)):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.BAD_REQUEST)
+        saved = data.get("saved") is True
+        with conn:
+            if operation == "save":
+                conn.execute("INSERT OR IGNORE INTO group_saves(user_id,message_id) VALUES (?,?)"
+                             if saved else "DELETE FROM group_saves WHERE user_id=? AND message_id=?",
+                             (uid, mid))
+            if operation == "pin":
+                conn.execute("UPDATE chat_group_messages SET pinned=0 WHERE chat_id=? AND topic_id=? AND pinned=1",
+                             (chat_id, row["topic_id"]))
+                if not row["pinned"]:
+                    conn.execute("UPDATE chat_group_messages SET pinned=1 WHERE id=?", (mid,))
+            if operation == "react":
+                deleted = conn.execute("DELETE FROM group_reactions WHERE message_id=? AND user_id=? AND emoji=?",
+                                       (mid, uid, emoji))
+                if not deleted.rowcount:
+                    conn.execute("INSERT OR REPLACE INTO group_reactions VALUES (?,?,?)", (mid, uid, emoji))
+            if operation in ("edit", "delete"):
+                conn.execute("UPDATE chat_group_messages SET quote_text=NULL WHERE reply_to_id=?", (mid,))
+                if operation == "edit":
+                    conn.execute("DELETE FROM chat_bot_events WHERE message_id=?", (mid,))
+                    conn.execute("UPDATE chat_group_messages SET body=?, edited_at=? WHERE id=?",
+                                 (body, now_iso(), mid))
+                else:
+                    conn.execute("DELETE FROM chat_group_messages WHERE id=?", (mid,))
+                    conn.execute("UPDATE message_requests SET fingerprint=NULL"
+                                 " WHERE sender_id=? AND scope=? AND message_id=?",
+                                 (row["sender_id"], chat_spaces.group_scope(chat_id, row["topic_id"]), mid))
+            if operation != "save":
+                conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (chat_id,))
+        conn.close()
+        self._send_json({"ok": True, "saved": saved})
 
     def action_send_group_message(self, chat_id: int) -> None:
         ctx = self._authed_write()
@@ -15082,39 +15898,56 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Повідомлення порожнє або завелике.",
                                HTTPStatus.BAD_REQUEST)
+        conn.execute("BEGIN IMMEDIATE")
         member = conn.execute(
-            "SELECT 1 FROM chat_group_members"
-            " WHERE chat_id = ? AND user_id = ?",
-            (chat_id, user["id"])).fetchone()
+            "SELECT c.* FROM chat_group_members m JOIN chat_groups c ON c.id=m.chat_id"
+            " WHERE m.chat_id=? AND m.user_id=?", (chat_id, user["id"])).fetchone()
         if member is None:
             conn.close()
             return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
+        topic = chat_spaces.number(data.get("topic", 0))
+        if (member["kind"] == "channel" and member["owner_id"] != user["id"]) or (topic and not conn.execute(
+                "SELECT 1 FROM chat_topics WHERE id=? AND chat_id=? AND closed=0", (topic, chat_id)).fetchone()):
+            conn.close()
+            return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+        scope = chat_spaces.group_scope(chat_id,topic)
+        if not self._claim_message(conn, user["id"], scope, data, body):
+            return
         with conn:
+            target = str(data.get("reply_to") or "")
+            original = None
+            if target.isdecimal() and len(target) <= 18:
+                original = conn.execute("SELECT id, body FROM chat_group_messages WHERE chat_id=? AND id=? AND topic_id=?",
+                                        (chat_id, int(target), topic)).fetchone()
             cursor = conn.execute(
                 "INSERT INTO chat_group_messages (chat_id, sender_id, body,"
-                " created_at) VALUES (?, ?, ?, ?)",
-                (chat_id, user["id"], body, now_iso()))
-            conn.execute(
-                "UPDATE chat_group_members SET last_read_message_id = ?"
-                " WHERE chat_id = ? AND user_id = ?",
-                (cursor.lastrowid, chat_id, user["id"]))
+                " created_at, reply_to_id, quote_text,topic_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (chat_id, user["id"], body, now_iso(), original["id"] if original else None,
+                 quoted_part(data, original), topic))
+            if member["kind"] == "group":
+                chat_spaces.bot_reply(conn, chat_id, topic, member["owner_id"], body, cursor.lastrowid, now_iso())
+            conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (chat_id,))
+            self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
+            chat_spaces.mark_read(conn, chat_id, topic, user["id"], cursor.lastrowid)
         message_id = cursor.lastrowid
         conn.close()
         if self._wants_json():
             self._send_json({"ok": True, "id": message_id},
                             HTTPStatus.CREATED)
         else:
-            self._redirect(f"/chats/{chat_id}")
+            self._redirect(f"/chats/{chat_id}" + (f"?topic={topic}" if topic else ""))
 
     def action_add_chat_member(self, chat_id: int) -> None:
         ctx = self._authed_write()
         if ctx is None:
             return
         conn, user, data = ctx
+        conn.execute("BEGIN IMMEDIATE")
         chat = conn.execute(
-            "SELECT owner_id FROM chat_groups WHERE id = ?",
-            (chat_id,)).fetchone()
-        if chat is None or chat["owner_id"] != user["id"]:
+            "SELECT c.owner_id FROM chat_groups c JOIN chat_group_members m ON m.chat_id=c.id"
+            " WHERE c.id=? AND m.user_id=? AND c.owner_id=m.user_id",
+            (chat_id, user["id"])).fetchone()
+        if chat is None or self._is_restricted(user):
             conn.close()
             return self._error("Додавати учасників може власник чату.",
                                HTTPStatus.FORBIDDEN)
@@ -15152,16 +15985,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         count = conn.execute(
             "SELECT COUNT(*) FROM chat_group_members WHERE chat_id = ?",
             (chat_id,)).fetchone()[0]
-        if count >= 50:
+        if count >= 50 and not conn.execute(
+                "SELECT 1 FROM chat_group_members WHERE chat_id=? AND user_id=?",
+                (chat_id, target["id"])).fetchone():
             conn.close()
             return self._error("У чаті максимум 50 учасників.",
                                HTTPStatus.BAD_REQUEST)
         with conn:
-            conn.execute(
+            inserted = conn.execute(
                 "INSERT OR IGNORE INTO chat_group_members"
                 " (chat_id, user_id, role, joined_at)"
                 " VALUES (?, ?, 'member', ?)",
                 (chat_id, target["id"], now_iso()))
+            if inserted.rowcount:
+                conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id=?", (chat_id,))
         conn.close()
         if self._wants_json():
             self._send_json({"ok": True})
@@ -15173,34 +16010,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         if ctx is None:
             return
         conn, user, _ = ctx
-        chat = conn.execute(
-            "SELECT owner_id FROM chat_groups WHERE id = ?",
-            (chat_id,)).fetchone()
-        if chat is None:
-            conn.close()
-            return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
-        with conn:
-            conn.execute(
-                "DELETE FROM chat_group_members"
-                " WHERE chat_id = ? AND user_id = ?",
-                (chat_id, user["id"]))
-            remaining = conn.execute(
-                "SELECT user_id FROM chat_group_members"
-                " WHERE chat_id = ? ORDER BY joined_at LIMIT 1",
-                (chat_id,)).fetchone()
-            if remaining is None:
-                conn.execute("DELETE FROM chat_groups WHERE id = ?",
-                             (chat_id,))
-            elif chat["owner_id"] == user["id"]:
-                # Власність переходить найдавнішому учаснику.
-                conn.execute(
-                    "UPDATE chat_groups SET owner_id = ? WHERE id = ?",
-                    (remaining["user_id"], chat_id))
-                conn.execute(
-                    "UPDATE chat_group_members SET role = 'owner'"
-                    " WHERE chat_id = ? AND user_id = ?",
-                    (chat_id, remaining["user_id"]))
+        with immediate(conn):
+            left = chat_spaces.leave(conn, chat_id, user["id"])
         conn.close()
+        if not left:
+            return self._error("Чат не знайдено.", HTTPStatus.NOT_FOUND)
         if self._wants_json():
             self._send_json({"ok": True, "left": True})
         else:
@@ -17926,6 +18740,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["email"],))
             # Каскад прибирає сесії, дописи, коментарі, повідомлення,
             # інвентар, власні спільноти тощо.
+            conn.execute("DELETE FROM message_requests WHERE scope=?", (f"dm:{user['id']}",))
+            conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id IN"
+                         " (SELECT chat_id FROM chat_group_members WHERE user_id=?)", (user["id"],))
             conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))
         conn.close()
         for image_name in image_names:
@@ -20314,12 +21131,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                         " WHERE callee_id = ? AND status = 'ringing'"
                         " AND created_at < ?",
                         (now_iso(), user["id"], stale))
-            row = conn.execute(
-                "SELECT (SELECT COUNT(*) FROM messages"
-                " WHERE recipient_id = ? AND read_at IS NULL) AS m,"
-                " (SELECT COUNT(*) FROM notifications"
-                " WHERE user_id = ? AND read_at IS NULL) AS n",
-                (user["id"], user["id"])).fetchone()
+            row = chat_counts(conn, user)
+            inbox = chat_spaces.inbox_stamp(conn, user["id"]) if self.headers.get("X-Orysa-Inbox") == "1" else None
             calls = conn.execute(
                 "SELECT c.id, c.mode, c.created_at,"
                 " u.username AS caller_username,"
@@ -20335,6 +21148,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_json({
             "unread_messages": row["m"],
             "unread_notifications": row["n"],
+            "unread_total": row["m"] + row["n"] - row["duplicate"],
+            "inbox": inbox,
+            "viewer": user["username"],
+            "version": APP_VERSION,
             "incoming": [
                 {"id": r["id"], "mode": r["mode"],
                  "from": r["caller_username"], "name": r["caller_name"]}
@@ -21885,16 +22702,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                 SELECT substr(u.created_at, 1, 10) AS cohort_day,
                        COUNT(DISTINCT u.id) AS users,
                        COUNT(DISTINCT CASE
-                           WHEN u.created_at <= datetime('now', '-7 days')
+                           WHEN datetime(u.created_at) <= datetime('now', '-8 days')
                            THEN u.id END) AS mature_users,
                        COUNT(DISTINCT CASE
-                           WHEN e.created_at >= datetime(u.created_at, '+7 days')
-                            AND e.created_at < datetime(u.created_at, '+8 days')
+                           WHEN datetime(u.created_at) <= datetime('now', '-8 days')
+                            AND datetime(e.created_at) >= datetime(u.created_at, '+7 days')
+                            AND datetime(e.created_at) < datetime(u.created_at, '+8 days')
                            THEN u.id END) AS active_d7
                 FROM users u
                 LEFT JOIN analytics_events e
                   ON e.user_id = u.id AND e.event = 'meaningful_action'
-                WHERE u.age_band = '18+' AND u.is_admin = 0
+                WHERE u.age_band = '18+' AND u.is_admin = 0 AND u.is_ai = 0
                 GROUP BY cohort_day ORDER BY cohort_day DESC LIMIT 14
                 """).fetchall()
             month_ago = (datetime.now(timezone.utc)
@@ -21904,16 +22722,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                 SELECT u.acquisition_source AS channel,
                        COUNT(DISTINCT u.id) AS registrations,
                        COUNT(DISTINCT CASE
-                           WHEN u.created_at <= datetime('now', '-7 days')
+                           WHEN datetime(u.created_at) <= datetime('now', '-8 days')
                            THEN u.id END) AS mature_users,
                        COUNT(DISTINCT CASE
-                           WHEN e.created_at >= datetime(u.created_at, '+7 days')
-                            AND e.created_at < datetime(u.created_at, '+8 days')
+                           WHEN datetime(u.created_at) <= datetime('now', '-8 days')
+                            AND datetime(e.created_at) >= datetime(u.created_at, '+7 days')
+                            AND datetime(e.created_at) < datetime(u.created_at, '+8 days')
                            THEN u.id END) AS active_d7
                 FROM users u
                 LEFT JOIN analytics_events e
                   ON e.user_id = u.id AND e.event = 'meaningful_action'
-                WHERE u.age_band = '18+' AND u.is_admin = 0
+                WHERE u.age_band = '18+' AND u.is_admin = 0 AND u.is_ai = 0
                   AND u.created_at >= ?
                 GROUP BY u.acquisition_source
                 """, (month_ago,)).fetchall()
@@ -21930,8 +22749,24 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " WHERE event = 'post_created' AND created_at >= ?",
                 (week_ago,)).fetchone()[0]
             feed_less_7d = conn.execute(
-                "SELECT COUNT(*) FROM analytics_events"
-                " WHERE event = 'feed_less' AND created_at >= ?",
+                """SELECT CASE WHEN COUNT(DISTINCT f.user_id) >= 5 THEN COUNT(*) END
+                   FROM feed_less f JOIN users u ON u.id = f.user_id
+                   WHERE f.created_at >= ? AND u.age_band = '18+'
+                     AND u.is_admin = 0 AND u.is_ai = 0""",
+                (week_ago,)).fetchone()[0]
+            # Active public threads, independent of the historical WMEU series.
+            conversations_7d = conn.execute(
+                """SELECT CASE WHEN COUNT(DISTINCT c.author_id) >= 5
+                               THEN COUNT(DISTINCT p.id) END
+                   FROM comments c JOIN posts p ON p.id = c.post_id
+                   JOIN users u ON u.id = c.author_id
+                   JOIN users a ON a.id = p.author_id
+                   WHERE c.created_at >= ? AND c.author_id <> p.author_id
+                     AND p.status = 'published' AND p.held = 0
+                     AND p.audience = 'public' AND p.group_id IS NULL
+                     AND u.age_band = '18+' AND a.age_band = '18+'
+                     AND u.is_admin = 0 AND u.is_ai = 0
+                     AND a.is_admin = 0 AND a.is_ai = 0""",
                 (week_ago,)).fetchone()[0]
             events_by_type = conn.execute(
                 "SELECT event, COUNT(*) AS c FROM analytics_events"
@@ -22000,13 +22835,17 @@ class SocialHandler(BaseHTTPRequestHandler):
           <p>Тижневі осмислено активні користувачі. WAU (за подіями): {wau},
              якість активності WMEU/WAU: {quality}%.
              NSM росте здорово, лише якщо частка не падає.</p>
+          <p>Публічні дописи з коментарями інших людей за 7 днів —
+             <strong>{conversations_7d if conversations_7d is not None else '— (k&lt;5)'}</strong>.
+             Кожен допис враховано один раз, окремо від WMEU.</p>
+          <p>D7 — частка людей з осмисленою дією на восьму добу після реєстрації. Враховуємо лише повні доби.</p>
         </section>
         <section class="card">
           <h2>{self._p('Анти-метрики (7 днів)')}</h2>
           <ul>
             <li>Скарг на 1000 дописів: {reports_per_1000}
                 (тривога: стійкий ріст)</li>
-            <li>«Показувати менше»: {feed_less_7d}
+            <li>«Показувати менше»: {feed_less_7d if feed_less_7d is not None else '— (k&lt;5)'}
                 (тривога: ріст частки)</li>
             <li>Час у застосунку не оптимізуємо вгору: фіча, що піднімає
                 час без осмислених дій, не викочується.</li>
@@ -25801,6 +26640,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if existing:
                 conn.execute("DELETE FROM follows WHERE follower_id = ? AND following_id = ?",
                              (user["id"], target["id"]))
+                chat_spaces.cancel_pending(conn, user["id"], target["id"], online_only=True)
                 following = False
             else:
                 conn.execute(
@@ -25857,6 +26697,29 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
         self._chat_visits = {}
         self._chat_lock = threading.Lock()
         super().__init__(*args, **kwargs)
+
+    _next_delivery = 0.0
+
+    def service_actions(self):
+        # Never wait on the SQLite writer on the HTTP accept loop. A busy
+        # database leaves the transaction intact for the next sweep.
+        if time.monotonic() < self._next_delivery or not hasattr(self.RequestHandlerClass, "db_path"):
+            return
+        self._next_delivery = time.monotonic() + 2
+        try:
+            conn = sqlite3.connect(self.RequestHandlerClass.db_path, timeout=0)
+            try:
+                conn.row_factory = sqlite3.Row
+                conn.execute("PRAGMA foreign_keys=ON")
+                delivered = SocialHandler.deliver_scheduled(conn, now_iso())
+            finally:
+                conn.close()
+        except sqlite3.Error as exc:
+            if getattr(exc, "sqlite_errorcode", None) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                print("Scheduled delivery failed:", getattr(exc, "sqlite_errorname", "SQLite error"))
+            return
+        for uid in set(delivered):
+            self.wakeups.notify(uid, b"m")
 
     def chat_presence(self, viewer_id: int, peer_id: int) -> bool:
         """Only show mutual followers active in this specific chat, never last-seen times."""

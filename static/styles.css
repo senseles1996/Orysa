@@ -1,7 +1,7 @@
 /* Orysa — «людина у світлі світанку»: сливова ніч, теплий папір,
    акцент-ірис і персик. Градієнт — лише як подія (кільце образу). */
 :root {
-  --bg: #12101A; --surface: #1C1928; --surface-2: #262136;
+  --bg: #12101A; --surface: #1C1928; --surface-2: #262136; --surface-3: #ffffff1a;
   --surface-solid: #1C1928; --text: #F7F3EE; --muted: #A79FB3;
   --border: rgba(247,243,238,.09);
   --accent: #8B6FF0; --accent-strong: #7555E8; --dawn: #FF9E7A;
@@ -842,6 +842,7 @@ label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){display:flex;
 #photo3d-preview { display:block; margin:0 auto; width:100%; height:auto; }
 
 /* Дзвінки 1-на-1 */
+.call-stage, .call-wave { --voice: 0; }
 .call-stage { position: relative; display: grid; gap: 12px; justify-items: center; }
 .call-stage video { max-width: 100%; border-radius: 16px; background: #12101a; }
 #call-remote { width: 100%; min-height: 180px; }

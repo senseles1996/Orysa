@@ -33,8 +33,9 @@
     buttons[(target + buttons.length) % buttons.length].focus();
   });
 
-  const empty = main.querySelector(".empty-state");
-  if (empty && !main.querySelector(".inbox-groups, a.dialog:not([href='/messages/orysa_assistant'])")) {
+  function restoreEmptyState() {
+    const empty = main.querySelector(".empty-state");
+    if (!empty || empty.hidden || main.querySelector(".secret-list, .inbox-groups, a.dialog:not([href='/messages/orysa_assistant'])")) return;
     // On first use move the original trigger into the empty state. This
     // keeps one action for starting a chat and one return-focus target.
     const title = empty.querySelector("p");
@@ -45,6 +46,16 @@
       title.textContent = uk ? "Перший чат" : "Your first chat";
       hint.textContent = uk ? "Знайдіть людину за ім’ям або створіть групу." :
         "Look up a name or create a group.";
+      const icon = compose.firstElementChild;
+      const label = compose.title;
+      main.addEventListener("orysa:leave-empty", () => {
+        compose.classList.add("btn-icon");
+        compose.replaceChildren(icon);
+        compose.title = label;
+        compose.setAttribute("aria-label",label);
+        head.append(compose);
+        main.classList.remove("inbox-first");
+      }, {once:true});
       compose.classList.remove("btn-icon");
       compose.textContent = uk ? "Почати розмову" : "Start a chat";
       compose.setAttribute("aria-label", compose.textContent);
@@ -54,6 +65,8 @@
       directory.before(compose);
     }
   }
+  main.addEventListener("orysa:lists-updated", restoreEmptyState);
+  restoreEmptyState();
 })();
 
 // Conversation controls are specific to personal chats. The history and
@@ -120,7 +133,7 @@
     share.className = "btn btn-primary share-world";
     const notice = document.createElement("span");
     notice.setAttribute("role", "status");
-    let uncertain = false;
+    let uncertain = false, shareId;
     function syncShare() {
       share.disabled = !navigator.onLine || share.hasAttribute("aria-busy");
       share.textContent = share.hasAttribute("aria-busy") ? text("Надсилання…", "Sending…") :
@@ -135,7 +148,8 @@
       syncShare();
       notice.textContent = "";
       try {
-        const result = await postJson(path, {share_world: true}, controller.signal);
+        if (!uncertain) shareId = newMessageId();
+        const result = await postJson(path, {share_world: true, client_message_id: shareId}, controller.signal);
         if (!result.ok || !Number.isSafeInteger(result.id)) throw new Error();
         uncertain = false;
         tools.close();
@@ -329,4 +343,673 @@
       node.querySelectorAll(selector).forEach(enhance);
     }
   }).observe(chat,{subtree:true,childList:true});
+})();
+
+// The archive uses the currently authenticated page only.
+(() => {
+  const archive = document.querySelector(".saved-index");
+  const filter = archive?.querySelector("input");
+  if (filter) {
+    const results = archive.querySelector(".saved-results");
+    let pending, timer;
+    filter.oninput = () => {
+      clearTimeout(timer);
+      pending?.abort();
+      results.setAttribute("aria-busy", "true");
+      const endpoint = new URL(location.pathname, location.origin);
+      if (filter.value.trim()) endpoint.searchParams.set("q", filter.value.trim());
+      timer = setTimeout(async () => {
+        pending = new AbortController();
+        const {signal} = pending;
+        try {
+          const response = await fetch(endpoint, {signal, cache:"no-store"});
+          if (!response.ok || response.redirected) throw new Error();
+          const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+          const found = doc.querySelector(".saved-results");
+          const viewer = '.bottom-nav a[href^="/profile/"]';
+          if (!found || doc.querySelector(viewer)?.pathname !== document.querySelector(viewer)?.pathname)
+            throw new Error();
+          if (signal.aborted) return;
+          results.replaceChildren(...found.childNodes);
+          history.replaceState(history.state, "", endpoint);
+        } catch {
+          if (!signal.aborted) results.textContent = document.documentElement.lang === "uk"
+            ? "Пошук недоступний. Натисніть «Знайти», щоб повторити."
+            : "Search unavailable. Submit to try again.";
+        } finally {
+          if (!signal.aborted) results.removeAttribute("aria-busy");
+        }
+      }, 280);
+    };
+  }
+  const tabs = document.querySelector(".chat-inbox .inbox-filters");
+  if (tabs) {
+    const link = document.createElement("a");
+    link.href = "/messages/saved/all";
+    link.className = "saved-shortcut";
+    link.textContent = document.documentElement.lang === "uk" ? "Збережені" : "Saved";
+    const main = tabs.closest("main");
+    function syncArchive() {
+      if (main.querySelector(".chat-search").dataset.hasSaved === "1") tabs.after(link);
+      else link.remove();
+    }
+    main.addEventListener("orysa:lists-updated", syncArchive);
+    syncArchive();
+  }
+})();
+
+// Message commands for both the first server page and new arrivals.
+(() => {
+  const box = document.querySelector(".direct-chat .conversation[data-poll-user], .group-chat .conversation[data-group]");
+  if (!box || !window.HTMLDialogElement) return;
+  const group = box.dataset.group;
+  const editor = document.querySelector(".message-form textarea[name=body]");
+  const uk = document.documentElement.lang === "uk";
+  const t = (ua, en) => uk ? ua : en;
+  const path = document.querySelector(".message-form").getAttribute("action");
+  const element = (tag, cls, label) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (label) node.textContent = label;
+    return node;
+  };
+  const icons = {
+    lock:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",
+    quote:"M4 5h6v7H6c0 4 1 5 3 6M14 5h6v7h-4c0 4 1 5 3 6",
+    reply:"M10 5 3 11l7 6v-4c6 0 9 1 11 6 0-8-4-10-11-10Z",
+    copy:"M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM16 5V3H3v13h1",
+    save:"M6 3h12v18l-6-4-6 4Z",
+    pin:"M8 3h8l-1 7 4 4v1H5v-1l4-4Zm4 12v6",
+    edit:"m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4",
+    forward:"m14 5 7 6-7 6v-4c-6 0-9 1-11 6 0-8 4-10 11-10Z",
+    delete:"M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    report:"M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0",
+    clock:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2",
+    search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
+    close:"m6 6 12 12M6 18 18 6"
+  };
+  function icon(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("aria-hidden","true");
+    const line = document.createElementNS(ns, "path");
+    line.setAttribute("d", icons[name]);
+    svg.append(line);
+    return svg;
+  }
+  function makeButton(label, name) {
+    const button = element("button", "dm-item", label);
+    button.type = "button";
+    if (name) button.prepend(icon(name));
+    return button;
+  }
+  const tools = document.querySelector(group ? ".group-options" : ".chat-tools");
+  const saved = element("a", "dm-item", t("Збережені в цьому чаті", "Saved in this chat"));
+  const thread = group ? "/chats/" + group : path;
+  const topic = Number(box.dataset.topic) || 0;
+  const readOnly = box.dataset.reader === "1";
+  saved.href = thread + "?saved=1" + (topic ? "&topic=" + topic : "");
+  const menu = document.querySelector(".topic-picker");
+  if (menu) {
+    document.querySelector(".topic-toggle").onclick = () => menu.showModal();
+    menu.addEventListener("close", () => {
+      menu.querySelector(".bot-token")?.remove();
+    });
+    menu.onclick = async event => {
+      const api = event.target.closest(".bot-api");
+      if (api) {
+        const enable = api.dataset.mode === "connect";
+        const explain = enable
+          ? t("Зовнішній бот замінить автоматичну відповідь. Він отримає назву команди й одноразовий запит без учасників і тексту чату. Під’єднати?", "Replace the automatic reply with a bot receiving only the command and a one-use ticket?")
+          : t("Відкликати ключ, очистити чергу й повернути автоматичні відповіді?", "Revoke the key, clear pending requests and restore automatic replies?");
+        if (!confirm(explain)) return;
+        api.disabled = true;
+        try {
+          const result = await postJson(thread + "/" + api.dataset.mode, {command:api.dataset.command});
+          if (!result.ok) throw new Error();
+          if (!enable) return location.reload();
+          menu.querySelector(".bot-token")?.remove();
+          const note = element("div","bot-token");
+          const output = element("input","");
+          output.readOnly = true;
+          output.value = result.token;
+          output.setAttribute("aria-label",t("Ключ бота","Bot key"));
+          output.onclick = () => output.select();
+          note.append(element("small","",t("Ключ видно один раз. Передайте його лише своєму сервісу.","Shown once. Give this key only to your service.")),
+            output,element("code","","GET /api/v1/bot/updates"),element("code","","POST /api/v1/bot/reply"));
+          api.after(note);
+          api.dataset.mode = "disconnect";
+          api.textContent = t("Від’єднати API","Disconnect API");
+          output.focus();
+          output.select();
+        } catch { showToast(T.requestError); }
+        finally { api.disabled = false; }
+        return;
+      }
+      if (event.target === menu || event.target.closest(".topic-picker > div:first-child > button")) menu.close();
+      const command = event.target.closest("[data-command-text]");
+      if (!command || readOnly) return;
+      menu.close();
+      editor.setRangeText(command.dataset.commandText,editor.selectionStart,editor.selectionEnd,"end");
+      editor.dispatchEvent(new Event("input",{bubbles:true}));
+      editor.focus();
+    };
+  }
+  saved.prepend(icon("save"));
+  if (tools) {
+    tools.querySelector(".sheet-head")?.after(saved);
+    if (group) {
+      const find = element("form", "chat-search");
+      find.action = thread;
+      if (topic) {
+        const current = element("input","");
+        current.type = "hidden";
+        current.name = "topic";
+        current.value = topic;
+        find.append(current);
+      }
+      const field = element("input","");
+      field.name = "q";
+      field.type = "search";
+      field.placeholder = t("Пошук у групі","Search group");
+      field.setAttribute("aria-label",field.placeholder);
+      field.maxLength = 100;
+      find.append(field, element("button","btn btn-secondary", t("Знайти","Search")));
+      saved.before(find);
+    } else if (!document.querySelector(".assistant-chips")) {
+      setupDelivery();
+      if (box.dataset.secret === "1") {
+        const secret = element("a","dm-item secret-launch",t("Секретний чат","Secret chat"));
+        secret.href = path + "/secret";
+        secret.prepend(icon("lock"));
+        saved.after(secret);
+      }
+    }
+  }
+
+  function setupDelivery() {
+    const composer = document.querySelector(".message-form");
+    const input = composer.querySelector("#reply-box");
+    const trigger = makeButton(t("Тихо або за розкладом", "Silent or scheduled send"),"clock");
+    saved.after(trigger);
+    const panel = element("dialog","dm-delivery chat-sheet broadcast-sheet");
+    const title = t("Параметри надсилання", "Send options");
+    panel.setAttribute("aria-label",title);
+    const head = element("div","sheet-head");
+    const close = makeButton("","close");
+    close.setAttribute("aria-label",T.cancel);
+    close.onclick = () => panel.close();
+    head.append(element("h2","",title),close);
+    const draft = element("div","dm-draft");
+    const form = element("form","dm-schedule");
+    const when = element("input","");
+    when.type = "datetime-local";
+    when.required = true;
+    when.setAttribute("aria-label", t("Місцевий час","Local time"));
+    const online = makeButton(t("Коли співрозмовник відкриє чат","When they open this chat"));
+    online.hidden = box.dataset.wait !== "1";
+    online.onclick = () => submit({send_at:"online"});
+    const scheduled = makeButton(t("Запланувати","Schedule"),"clock");
+    scheduled.type = "submit";
+    const quiet = makeButton(t("Надіслати без сповіщення","Send without notification"));
+    quiet.dataset.command = "silent";
+    const queue = element("div","dm-queue");
+    const label = element("h3","",t("Заплановані","Scheduled"));
+    const status = element("div","muted");
+    status.setAttribute("role","status");
+    form.append(quiet,online,element("label","",t("Місцевий час","Local time")),when,scheduled);
+    panel.append(head,draft,form,label,queue,status);
+    document.body.append(panel);
+    function render(items) {
+      queue.replaceChildren();
+      status.textContent = items.length ? "" : t("Немає запланованих повідомлень","No scheduled messages");
+      for (const item of items) {
+        const row = element("div","dm-queue-row");
+        const local = item.send_at === "online" ? t("Коли відкриє чат","When they open the chat") :
+          new Date(item.send_at).toLocaleString(uk ? "uk-UA" : "en",
+          {dateStyle:"medium",timeStyle:"short"});
+        const remove = makeButton(t("Скасувати","Cancel"));
+        row.append(element("strong","",item.failed ? t("Не надіслано","Not sent") : local),
+          element("span","",item.body),remove);
+        remove.onclick = async () => {
+          if (!await confirmSheet(t("Скасувати заплановане повідомлення?","Cancel scheduled message?"))) return;
+          try {
+            const result = await postJson(path + "/scheduled/" + item.id + "/cancel", {});
+            render(result.scheduled);
+          } catch (err) {status.textContent = err.message;}
+        };
+        queue.append(row);
+      }
+    }
+    async function open() {
+      if (tools.open) tools.close();
+      if (panel.open) return;
+      const next = new Date(Date.now() + 3600000);
+      when.value = new Date(next - next.getTimezoneOffset() * 60000).toISOString().slice(0,16);
+      when.setCustomValidity("");
+      form.hidden = !input.value.trim();
+      draft.textContent = input.value.trim() || t("Спершу введіть текст у чаті.","Enter a message in the chat first.");
+      status.textContent = "";
+      queue.replaceChildren();
+      panel.showModal();
+      try {
+        const result = await fetch(path + "/scheduled", {cache:"no-store"});
+        if (!result.ok) throw new Error();
+        render((await result.json()).scheduled);
+      } catch {status.textContent = T.requestError;}
+    }
+    function submit(detail) {
+      panel.close();
+      composer.dispatchEvent(new CustomEvent("sendoptions",{detail}));
+    }
+    quiet.onclick = () => submit({silent:true});
+    when.oninput = () => when.setCustomValidity("");
+    form.onsubmit = e => {
+      e.preventDefault();
+      const due = new Date(when.value);
+      if (!(due > new Date())) {
+        when.setCustomValidity(t("Оберіть майбутній час","Choose a future time"));
+        return when.reportValidity();
+      }
+      submit({send_at:due.toISOString()});
+    };
+    trigger.onclick = open;
+    const send = composer.querySelector("button[type=submit]");
+    send.addEventListener("contextmenu", e => { e.preventDefault(); open(); });
+  }
+  let loading;
+  function inbox() {
+    if (!loading) loading = (async () => {
+      const response = await fetch("/messages", {cache: "no-store", credentials:"same-origin"});
+      if (!response.ok || response.redirected) throw new Error(T.requestError);
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      if (page.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname !==
+          document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname) throw new Error(T.requestError);
+      return [...page.querySelectorAll('a.dialog[href^="/messages/"], a.dialog[href^="/chats/"]')]
+        .filter(a => (a.querySelector(".avatar-mini") || a.pathname.startsWith("/chats/")) && !a.querySelector(".badge-ai"));
+    })().catch(e => { loading = null; throw e; });
+    return loading;
+  }
+  function filterPeople(container) {
+    const field = element("input", "dm-filter");
+    field.type = "search";
+    field.placeholder = t("Пошук чатів", "Search chats");
+    field.setAttribute("aria-label", field.placeholder);
+    const empty = element("span", "muted", t("Збігів немає", "No matches"));
+    empty.hidden = true;
+    field.oninput = () => {
+      const query = field.value.trim().toLowerCase().replace(/^@/, "");
+      let matches = 0;
+      for (const entry of container.querySelectorAll(".dm-contact")) {
+        entry.hidden = !entry.dataset.match.includes(query);
+        if (!entry.hidden) matches++;
+      }
+      empty.hidden = matches > 0;
+    };
+    container.prepend(field, empty);
+    return field;
+  }
+  function contact(source) {
+    const entry = element("button", "dm-contact");
+    entry.type = "button";
+    const name = source.querySelector(".author-name").textContent.trim();
+    const handle = source.pathname.split("/").pop();
+    entry.dataset.match = (name + " " + handle).toLowerCase();
+    const meta = element("span", "dm-contact-meta");
+    meta.append(element("strong", "", name), element("span","muted", "@" + handle));
+    const sourceAvatar = source.querySelector(".avatar-mini");
+    const avatar = sourceAvatar ? document.importNode(sourceAvatar,true) :
+      element("span","avatar-mini group-symbol", name[0]);
+    if (avatar.matches("canvas")) paintIdentity(avatar);
+    entry.append(avatar, meta);
+    if (source.pathname === thread) entry.setAttribute("aria-current","page");
+    return entry;
+  }
+  // Inline markup is stored as text. No user text is interpreted as HTML.
+  const formats = [
+    ["**","strong","B",t("Жирний","Bold"),"b"],
+    ["__","em","I",t("Курсив","Italic"),"i"],
+    ["++","u","U",t("Підкреслений","Underline"),"u"],
+    ["~~","s","S",t("Закреслений","Strikethrough")],
+    ["`","code","<>",t("Моноширинний","Monospace")],
+    [">>","q","❞",t("Цитата","Quote")],
+    ["||","button","◉",t("Спойлер","Spoiler")]
+  ];
+  function formatBody(content) {
+    const body = content.textContent;
+    content.dataset.rawBody = body;
+    const nodes = document.createDocumentFragment();
+    function inline(text) {
+      const pattern = /(\*\*|__|\+\+|~~|\x60|>>)([\s\S]+?)\1/g;
+      let start = 0;
+      for (const match of text.matchAll(pattern)) {
+        nodes.append(text.slice(start,match.index));
+        const fmt = formats.find(f => f[0] === match[1]);
+        nodes.append(element(fmt[1],"msg-inline",match[2]));
+        start = match.index + match[0].length;
+      }
+      nodes.append(text.slice(start));
+    }
+    let start = 0;
+    for (const match of body.matchAll(/\|\|([\s\S]+?)\|\|/g)) {
+      inline(body.slice(start,match.index));
+      const spoiler = element("button","msg-spoiler","•••");
+      spoiler.type = "button";
+      function reveal(open) {
+        spoiler.setAttribute("aria-expanded",String(open));
+        spoiler.textContent = open ? match[1] : "•••";
+        spoiler.setAttribute("aria-label", open ? match[1] + " · " + t("Сховати","Hide") :
+          t("Відкрити спойлер","Reveal spoiler"));
+      }
+      reveal(false);
+      spoiler.onclick = () => reveal(spoiler.getAttribute("aria-expanded") !== "true");
+      nodes.append(spoiler);
+      start = match.index + match[0].length;
+    }
+    inline(body.slice(start));
+    content.replaceChildren(nodes);
+  }
+
+  function setupFormat(input) {
+    const bar = element("div","format-bar");
+    bar.setAttribute("role","group");
+    bar.setAttribute("aria-label", t("Форматування","Formatting"));
+    bar.hidden = true;
+    if (input === editor) input.form.prepend(bar);
+    else input.before(bar);
+    function wrap(marker) {
+      const {selectionStart:a,selectionEnd:b,value} = input;
+      if (b <= a) return;
+      const remove = value.slice(a - marker.length,a) === marker && value.slice(b,b+marker.length) === marker;
+      if (!remove && value.length + 2*marker.length > input.maxLength) {
+        showToast(t("Завеликий текст","Message too long"),"error");
+        return;
+      }
+      const part = value.slice(a,b);
+      input.focus({preventScroll:true});
+      if (remove) input.setRangeText(part,a-marker.length,b+marker.length,"end");
+      else input.setRangeText(marker+part+marker,a,b,"end");
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      bar.hidden = true;
+    }
+    for (const [marker,tag,label,title,key] of formats) {
+      const action = element("button","format-"+tag,label);
+      action.type = "button";
+      action.title = title;
+      action.setAttribute("aria-label",title);
+      action.onmousedown = e => e.preventDefault();
+      action.onclick = () => wrap(marker);
+      bar.append(action);
+      if (key) input.addEventListener("keydown", e => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === key && input.selectionEnd > input.selectionStart) {
+          e.preventDefault();
+          wrap(marker);
+        }
+      });
+    }
+    function sync() { bar.hidden = input.selectionStart === input.selectionEnd; }
+    for (const name of ["select","input","keyup","click","selectionchange"]) input.addEventListener(name,sync);
+    input.addEventListener("blur", e => {
+      if (!bar.contains(e.relatedTarget)) bar.hidden = true;
+    });
+  }
+  setupFormat(editor);
+
+
+  function textNode(row) {
+    return row.querySelector(".bubble > p:not(:has(a.world-invite,a.chat-file,audio,img,.note-play))");
+  }
+  function syncPin() {
+    const pinned = box.querySelector('.bubble-row[data-pinned="1"]');
+    let banner = document.querySelector(".pinned-banner");
+    if (!pinned) return banner?.remove();
+    if (!banner) {
+      banner = element("p", "pinned-banner");
+      banner.setAttribute("role","status");
+      box.before(banner);
+    }
+    const link = element("a","",chatExcerpt(textNode(pinned)).slice(0,120) || t("Вкладення", "Attachment"));
+    link.href = "#" + pinned.id;
+    banner.replaceChildren(icon("pin"),link);
+  }
+  function update(m) {
+    const row = document.getElementById("msg-" + m.id);
+    if (!row || !box.contains(row)) return;
+    const content = textNode(row);
+    if (m.deleted) {
+      row.querySelector("dialog[open]")?.close();
+      const previous = row.previousElementSibling;
+      const next = row.nextElementSibling;
+      row.remove();
+      if (!next?.matches(".bubble-row")) {
+        const day = previous?.matches(".chat-unread") ? previous.previousElementSibling : previous;
+        if (previous?.matches(".chat-unread")) previous.remove();
+        if (day?.matches(".chat-day")) day.remove();
+      }
+    } else {
+      if (m.edited && content) {
+        content.textContent = m.body;
+        delete content.dataset.rawBody;
+        formatBody(content);
+        if (!row.querySelector(".msg-edited")) content.after(element("span","msg-edited",t("змінено","edited")));
+      }
+      row.dataset.pinned = m.pinned ? "1" : "0";
+      row.querySelector(".bubble-reactions")?.remove();
+      if (m.reactions?.length) row.querySelector(".bubble-time").after(
+        element("span","bubble-reactions",m.reactions.join("  ")));
+    }
+    if (m.deleted || m.edited) box.dispatchEvent(new CustomEvent("messagechange", {detail:m}));
+  }
+  function enhanceRows() {
+    for (const row of box.querySelectorAll(".bubble-row")) {
+      const content = textNode(row);
+      if (content && content.dataset.rawBody === undefined) formatBody(content);
+      if (group && !row.querySelector(".chat-options")) row.querySelector(".bubble").append(element("span","chat-answer"));
+    }
+    for (const answer of box.querySelectorAll(".chat-answer")) {
+      const details = element("details","chat-options");
+      const summary = element("summary","","•••");
+      summary.setAttribute("aria-label",T.chatActions);
+      details.append(summary);
+      answer.replaceWith(details);
+    }
+    for (const toggle of box.querySelectorAll(".chat-options summary:not([aria-haspopup])")) {
+      toggle.setAttribute("aria-haspopup","dialog");
+      toggle.title = T.chatActions;
+    }
+  }
+  enhanceRows();
+  syncPin();
+  box.addEventListener("chatack", () => {
+    enhanceRows();
+  });
+  box.addEventListener("chatupdate", ({detail}) => {
+    enhanceRows();
+    for (const item of detail.messages || []) update(item);
+    for (const item of detail.changes || []) update(item);
+    if (detail.group || detail.messages?.length || detail.changes?.length) syncPin();
+  });
+
+  function openCommands(row) {
+    const options = row.querySelector(".chat-options");
+    if (!options || options.open) return;
+    const id = Number(row.id.slice(4)), mine = row.matches(".mine");
+    const original = textNode(row)?.dataset.rawBody;
+    const visible = chatExcerpt(textNode(row));
+    const dialog = element("dialog","dm-sheet");
+    dialog.setAttribute("aria-label", T.chatActions);
+    const head = element("div","dm-sheet-head");
+    const close = makeButton("","close");
+    close.setAttribute("aria-label", T.cancel);
+    close.onclick = () => dialog.close();
+    const title = element("strong","",visible || t("Повідомлення","Message"));
+    head.append(title, close);
+    const list = element("div","bubble-actions");
+    const error = element("div","dm-error");
+    error.setAttribute("role","alert");
+    dialog.append(head, list, error);
+    options.querySelector(".bubble-actions")?.remove();
+    options.append(dialog);
+    options.open = true;
+    dialog.addEventListener("close", () => {
+      options.open = false;
+      dialog.remove();
+    }, {once:true});
+    dialog.addEventListener("click", event => {
+      if (event.target === dialog) dialog.close();
+    });
+    async function run(action) {
+      if (dialog.hasAttribute("aria-busy")) return;
+      dialog.setAttribute("aria-busy","true");
+      error.textContent = "";
+      try { await action(); }
+      catch (err) {
+        if (dialog.open) error.textContent = err.rejected ? err.message : T.requestError;
+      } finally { dialog.removeAttribute("aria-busy"); }
+    }
+    async function change(action, data = {}) {
+      const result = await postJson(path + "/" + id + "/" + action, data);
+      if (!result.ok) throw new Error(T.requestError);
+      dialog.close();
+      if (action === "save") {
+        row.dataset.saved = result.saved ? "1" : "0";
+        if (!result.saved && document.querySelector(".saved-return")) return location.reload();
+        showToast(result.saved ? t("Збережено","Saved") : t("Прибрано зі збережених","Removed from saved"));
+      } else {
+        box.dispatchEvent(new Event("chatrefresh"));
+      }
+    }
+    function command(name, label, handler) {
+      const button = makeButton(label, name);
+      button.dataset.command = name;
+      button.onclick = () => run(handler);
+      list.append(button);
+    }
+    function formView(label, control, submit, ...fields) {
+      title.textContent = label;
+      const form = element("form","dm-action-form");
+      const done = makeButton(label);
+      done.type = "submit";
+      control.setAttribute("aria-label",label);
+      form.append(...fields,control,done);
+      form.onsubmit = event => { event.preventDefault(); run(submit); };
+      list.replaceChildren(form);
+      control.focus();
+    }
+    const reactions = element("div","dm-reactions");
+    for (const emoji of ["❤️","🔥","😂","😮","😢","👏"]) {
+      const button = makeButton(emoji);
+      button.onclick = () => run(() => change("react", {emoji}));
+      reactions.append(button);
+    }
+    const reply = element("a","dm-item",T.chatReply);
+    reply.prepend(icon("reply"));
+    reply.href = "?reply=" + id + "#reply-box";
+    reply.onclick = () => dialog.close();
+    list.append(reactions);
+    if (!readOnly) list.append(reply);
+    if (original) {
+      if (!readOnly) command("quote", t("Цитувати фрагмент","Quote part"), () => {
+        const field = element("textarea","quote-selection");
+        field.readOnly = true;
+        field.value = visible;
+        formView(t("Цитувати виділене","Quote selection"),field,() => {
+          const part = field.value.slice(field.selectionStart,field.selectionEnd).trim();
+          if (!part || part.length > 240) {
+            error.textContent = t("Виділіть від 1 до 240 символів.","Select 1–240 characters.");
+            return;
+          }
+          dialog.close();
+          box.dispatchEvent(new CustomEvent("chatquote",{detail:{id:String(id),part}}));
+        });
+        field.select();
+      });
+      command("copy", t("Копіювати","Copy"), async () => {
+        try {
+          await navigator.clipboard.writeText(original);
+          dialog.close();
+          showToast(t("Скопійовано","Copied"));
+        } catch {
+          const field = element("textarea","dm-manual-copy");
+          field.readOnly = true;
+          field.value = original;
+          title.textContent = t("Скопіюйте виділений текст","Copy the selected text");
+          list.replaceChildren(field);
+          field.focus();
+          field.select();
+        }
+      });
+      command("forward",t("Переслати","Forward"),async () => {
+        const roster = element("div","dm-roster");
+        const destinations = (await inbox()).filter(a => a.pathname !== thread && a.dataset.reader !== "1");
+        const field = filterPeople(roster);
+        title.textContent = t("Переслати текст","Forward text");
+        for (const source of destinations) {
+          const button = contact(source);
+          const key = newMessageId();
+          button.onclick = () => run(async () => {
+            if (!await confirmSheet(t("Переслати текст до чату з ","Forward text to ") +
+                source.querySelector(".author-name").textContent.trim() + "?", t("Переслати","Forward"))) return;
+            if (textNode(row)?.dataset.rawBody !== original || !row.isConnected) throw new Error();
+            const target = source.pathname + (source.pathname.startsWith("/chats/") ? "/messages" : "");
+            const result = await postJson(target, {body:original,client_message_id:key});
+            if (!result.ok || !result.id) throw new Error();
+            dialog.close();
+            showToast(t("Переслано","Forwarded"));
+          });
+          roster.append(button);
+        }
+        if (!destinations.length) roster.replaceChildren(element("span","muted",t("Немає інших чатів","No other chats")));
+        list.replaceChildren(roster);
+        field.focus();
+      });
+    }
+    const isSaved = row.dataset.saved === "1";
+    command("save",isSaved ? t("Прибрати зі збережених","Unsave") : t("Зберегти","Save"),
+      () => change("save",{saved:!isSaved}));
+    if (!group || box.dataset.owner === "1") command("pin",row.dataset.pinned === "1" ? t("Відкріпити","Unpin") : t("Закріпити","Pin"),
+      () => change("pin"));
+    if (mine && original && !readOnly) {
+      command("edit", t("Редагувати","Edit"), () => {
+        const edit = element("textarea","");
+        edit.value = original;
+        edit.required = true;
+        edit.maxLength = editor.maxLength;
+        formView(t("Зберегти зміни","Save changes"),edit,() => change("edit",{body:edit.value}));
+        setupFormat(edit);
+      });
+    }
+    if (original && (mine || box.dataset.owner === "1")) {
+      command("delete", group ? t("Видалити для всіх","Delete for everyone") : t("Видалити для обох","Delete for both"), async () => {
+        if (await confirmSheet(t("Видалити повідомлення для всіх учасників?","Delete this message for everyone?"),
+            t("Видалити","Delete"))) await change("delete");
+      });
+    }
+    if (!mine && !group) command("report",t("Поскаржитися","Report"),() => {
+      const reason = element("textarea","");
+      reason.placeholder = t("Причина скарги","Reason for reporting");
+      reason.maxLength = 300;
+      reason.required = true;
+      const category = element("select","");
+      category.setAttribute("aria-label",t("Категорія","Category"));
+      category.append(document.querySelector("#dm-report-options").content.cloneNode(true));
+      formView(t("Надіслати скаргу","Submit report"),reason,async () => {
+        const result = await postJson("/report/message/" + id,{category:category.value,reason:reason.value});
+        if (!result.ok) throw new Error();
+        dialog.close();
+        showToast(t("Скаргу надіслано","Report submitted"));
+      },category);
+    });
+    dialog.showModal();
+  }
+  function activate(event) {
+    if (event.defaultPrevented || event.target.closest("a,button,form,dialog,select,audio,input,img,.voice-note")) return;
+    const row = event.target.closest(".bubble")?.closest(".bubble-row");
+    if (!row || ((row.dataset.swiped || window.getSelection()?.toString()) && !event.target.closest("summary"))) return;
+    event.preventDefault();
+    openCommands(row);
+  }
+  box.addEventListener("click",activate);
+  box.addEventListener("contextmenu",activate);
 })();

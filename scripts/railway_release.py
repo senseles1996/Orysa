@@ -37,7 +37,7 @@ CLIENT_FILES = (
     "clear-nav.css", "clear-nav.js", "clear-feed.css", "clear-feed.js",
     "clear-search.css", "clear-search.js", "clear-chat.css", "clear-chat.js",
     "clear-studio.css", "clear-studio.js", "clear-settings.css", "clear-settings.js",
-    "clear-shop.css", "clear-shop.js",
+    "clear-shop.css", "clear-shop.js", "orysa-ui.css", "orysa-ui.js", "sealed.css", "sealed.js",
 )
 
 

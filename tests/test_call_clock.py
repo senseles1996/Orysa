@@ -34,7 +34,7 @@ class CallClockTests(unittest.TestCase):
           const answer=src.slice(src.indexOf('function answerIncoming('),
                                  src.indexOf('  if (incoming &&'));
           const hide=src.slice(src.lastIndexOf('window.addEventListener("pagehide"'),
-                               src.lastIndexOf('})();'));
+                               src.indexOf('function setupConversation()'));
           async function run(action,success,leave) {
             let resolve,events=[],pagehide;
             const ctx={ringing:true,accept:{},decline:{},generation:0,busy:false,

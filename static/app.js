@@ -185,6 +185,18 @@ function isWriteRefusal(response, data) {
     data?.ok === false && typeof data.error === "string" && !!data.error.trim();
 }
 
+function chatExcerpt(node) {
+  return (node?.dataset.rawBody ?? node?.textContent ?? "")
+    .replace(/\|\|[\s\S]+?\|\|/g, "•••")
+    .replace(/(\*\*|__|\+\+|~~|\x60|>>)([\s\S]+?)\1/g, "$2");
+}
+
+function newMessageId() {
+  // getRandomValues also works on non-HTTPS development origins.
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function postJson(url, body, signal) {
   const response = await fetch(url, {
     signal, method: "POST",
@@ -6174,6 +6186,21 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     clearTimeout(pollTimer);
     pollTimer = setTimeout(poll, pollDelay);
   };
+  function updateBadge(target, count) {
+    if (!target || !Number.isSafeInteger(count)) return;
+    const host = target.querySelector(".bn-icon") || target;
+    let badge = host.querySelector(".badge");
+    const label = (target.getAttribute("aria-label") || "").replace(/ \(\d+\)$/, "");
+    if (label) target.setAttribute("aria-label", label + (count ? " (" + count + ")" : ""));
+    if (!count) return badge?.remove();
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "badge";
+      badge.setAttribute("aria-hidden","true");
+      host.append(badge);
+    }
+    if (badge.textContent !== String(count)) badge.textContent = String(count);
+  }
   const poll = () => {
     // Прихована вкладка не поллить: економія батареї й навантаження;
     // при поверненні — миттєва перевірка нижче.
@@ -6181,7 +6208,9 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     if (document.hidden) return;
     const request = pollInFlight = new AbortController();
     const deadline = setTimeout(() => request.abort(), 8000);
-    fetch("/api/poll", { signal: request.signal, cache:"no-store", headers: { "Accept": "application/json" } })
+    const headers = {"Accept":"application/json"};
+    if (location.pathname === "/messages") headers["X-Orysa-Inbox"] = "1";
+    fetch("/api/poll", { signal: request.signal, cache:"no-store", headers })
       .then((r) => {
         if (!r.ok) throw new Error("poll");
         return r.json();
@@ -6191,9 +6220,13 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         pollDelay = 5000;
         // One successful read can resume chat even if the phone missed "online".
         window.dispatchEvent(new Event("orysa:reachable"));
+        const current = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+        if (data.viewer && current !== "/profile/" + data.viewer) return;
+        updateBadge(document.querySelector('.bottom-nav a[href="/messages"]'), data.unread_messages);
+        updateBadge(document.querySelector('header.topbar a[href="/notifications"]'), data.unread_notifications);
+        if (data.viewer) window.dispatchEvent(new CustomEvent("orysa:counts", {detail:data}));
         if (navigator.setAppBadge) {
-          const total = (data.unread_messages || 0) +
-            (data.unread_notifications || 0);
+          const total = data.unread_total ?? ((data.unread_messages || 0) + (data.unread_notifications || 0));
           if (total > 0) navigator.setAppBadge(total).catch(() => {});
           else if (navigator.clearAppBadge)
             navigator.clearAppBadge().catch(() => {});
@@ -7352,9 +7385,9 @@ window.orysaCallPeer = function (turn) {
   if (!form) return;
   const input = form.querySelector('input[name="q"]');
   const main = form.parentElement;
-  const helper = main.querySelector('a.dialog[href="/messages/orysa_assistant"] .badge-ai')?.closest("a");
-  const assistant = helper?.closest("section");
-  const direct = assistant?.nextElementSibling;
+  let helper = main.querySelector('a.dialog[href="/messages/orysa_assistant"] .badge-ai')?.closest("a");
+  let assistant = helper?.closest("section");
+  let direct = assistant?.nextElementSibling;
   if (!input || !direct?.matches("section.people-list")) return;
   const uk = document.documentElement.lang === "uk";
   if (new URLSearchParams(location.search).get("q")?.trim()) {
@@ -7365,41 +7398,56 @@ window.orysaCallPeer = function (turn) {
     form.after(reset);
     return;
   }
-  const groups = main.querySelector('a.dialog[href^="/chats/"]')?.closest("section");
-  if (groups) {
-    groups.classList.add("inbox-groups");
-    for (const link of groups.querySelectorAll("a.dialog")) {
-      const badge = link.querySelector(".badge");
-      if (badge) link.append(badge);
-      const icon = document.createElement("span");
-      icon.className = "group-symbol";
-      icon.setAttribute("aria-hidden", "true");
-      icon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5"/></svg>';
-      link.prepend(icon);
+  let secrets, groups;
+  function prepareLists() {
+    secrets = main.querySelector(".secret-list");
+    groups = main.querySelector('a.dialog[href^="/chats/"]')?.closest("section");
+    if (groups) {
+      groups.classList.add("inbox-groups");
+      for (const link of groups.querySelectorAll("a.dialog")) {
+        const badge = link.querySelector(".badge");
+        if (badge) link.append(badge);
+        const icon = document.createElement("span");
+        icon.className = "group-symbol";
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0M6 20a6 6 0 1 1 12 0M18 6q5 3 0 6m1 2q3 1 3 5M6 6q-5 3 0 6m-1 2q-3 1-3 5"/></svg>';
+        if (link.dataset.kind === "channel") {
+          icon.classList.add("channel-symbol");
+          icon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"><path d="M3 9h5l12-5v15L8 14H3zm5 5 2 6H6l-2-6M8 9v5"/></svg>';
+        }
+        link.prepend(icon);
+      }
+    }
+    const thread = direct.querySelector('a[href="/messages/orysa_assistant"]');
+    if (thread) {
+      thread.querySelector(".author-name").append(" ", helper.querySelector(".badge-ai"));
+      assistant.remove();
+    } else {
+      (groups || secrets || direct).after(assistant);
+      assistant.classList.add("inbox-helper");
+      const logo = document.createElement("span");
+      logo.className = "assistant-symbol";
+      logo.setAttribute("aria-hidden", "true");
+      helper.prepend(logo);
+      helper.querySelector(".dialog-preview").textContent = uk ? "Допомога з Orysa" : "Help with Orysa";
     }
   }
-  const thread = direct.querySelector('a[href="/messages/orysa_assistant"]');
-  if (thread) {
-    thread.querySelector(".author-name").append(" ", helper.querySelector(".badge-ai"));
-    assistant.remove();
-  } else {
-    (groups || direct).after(assistant);
-    assistant.classList.add("inbox-helper");
-    const logo = document.createElement("span");
-    logo.className = "assistant-symbol";
-    logo.setAttribute("aria-hidden", "true");
-    helper.prepend(logo);
-    helper.querySelector(".dialog-preview").textContent = uk ? "Допомога з Orysa" : "Help with Orysa";
-  }
+  prepareLists();
   const normalize = s => s.trim().toLowerCase();
-  const rows = Array.from(main.querySelectorAll("a.dialog"), link => {
-    const group = link.pathname.startsWith("/chats/");
-    const name = link.querySelector(".author-name").textContent;
-    const preview = link.querySelector(".dialog-preview")?.textContent || "";
-    return {link, group, unread: !!link.querySelector(".badge:not(.badge-ai)"),
-      text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
-  });
-  const unread = rows.filter(row => row.unread).length;
+  function indexRows() {
+    return Array.from(main.querySelectorAll("a.dialog"), link => {
+      const group = link.pathname.startsWith("/chats/");
+      const name = link.querySelector(".author-name").textContent;
+      const preview = link.querySelector(".dialog-preview")?.textContent || "";
+      return {link, group, unread: !!link.querySelector(".badge:not(.badge-ai)"),
+        text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
+    });
+  }
+  let rows = indexRows();
+  function unreadLabel() {
+    const count = rows.filter(row => row.unread).length + (secrets?.querySelectorAll(".sealed-link .badge").length || 0);
+    return (uk ? "Непрочитані" : "Unread") + (count ? " · " + count : "");
+  }
   const filters = document.createElement("div");
   filters.className = "inbox-filters";
   filters.setAttribute("role", "group");
@@ -7437,21 +7485,86 @@ window.orysaCallPeer = function (turn) {
     button.addEventListener("click", () => { mode = key; render(); });
     filters.append(button);
   }
-  filter("all", uk ? "Усі" : "All");
-  filter("unread", (uk ? "Непрочитані" : "Unread") + (unread ? " · " + unread : ""));
-  if (groups) filter("groups", uk ? "Групи" : "Groups");
+  function rebuildFilters() {
+    filters.replaceChildren();
+    filters.classList.remove("has-channels");
+    filter("all", uk ? "Усі" : "All");
+    filter("unread", unreadLabel());
+    if (rows.some(row => row.link.dataset.kind === "group")) filter("groups", uk ? "Групи" : "Groups");
+    if (rows.some(row => row.link.dataset.kind === "channel")) {
+      filters.classList.add("has-channels");
+      filter("channels", uk ? "Канали" : "Channels");
+    }
+    if (!filters.querySelector('[data-filter="' + mode + '"]')) mode = "all";
+  }
+  rebuildFilters();
+  // Refresh only the conversation lists. Keep the open composer, keyboard
+  // focus, scroll position and local filter intact. Never cross sessions.
+  let version = form.dataset.snapshot, refreshing = false;
+  window.addEventListener("orysa:counts", async ({detail}) => {
+    if (!detail.inbox || detail.inbox === version || refreshing || document.hidden ||
+        document.querySelector("dialog[open]")) return;
+    refreshing = true;
+    try {
+      const response = await fetch("/messages",{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+      if (!response.ok) return;
+      const next = new DOMParser().parseFromString(await response.text(),"text/html");
+      const account = '.bottom-nav a[href^="/profile/"]';
+      const nextForm = next.querySelector("main .chat-search");
+      const nextVersion = nextForm?.dataset.snapshot;
+      if (!nextVersion || nextVersion === version || !csrfToken() ||
+          next.querySelector('meta[name="csrf-token"]')?.content !== csrfToken() ||
+          next.querySelector(account)?.pathname !== document.querySelector(account)?.pathname ||
+          document.querySelector("dialog[open]")) return;
+      const nextHelper = next.querySelector('main a.dialog .badge-ai')?.closest("a");
+      const nextAssistant = nextHelper?.closest("section");
+      const nextDirect = nextAssistant?.nextElementSibling;
+      if (!nextDirect?.matches("section.people-list")) return;
+      const nextSecret = next.querySelector("main .secret-list");
+      const nextGroups = next.querySelector('main a.dialog[href^="/chats/"]')?.closest("section");
+      const active = document.activeElement;
+      const path = active?.matches("a.dialog,.sealed-link") && active.pathname;
+      const key = active?.dataset.filter;
+      main.dispatchEvent(new Event("orysa:leave-empty"));
+      for (const part of [assistant,secrets,groups]) part?.remove();
+      direct.replaceWith(nextAssistant,nextDirect,...[nextSecret,nextGroups].filter(Boolean));
+      helper = nextHelper;
+      assistant = nextAssistant;
+      direct = nextDirect;
+      prepareLists();
+      rows = indexRows();
+      rebuildFilters();
+      render();
+      form.dataset.hasSaved = nextForm.dataset.hasSaved;
+      main.dispatchEvent(new Event("orysa:lists-updated"));
+      if (key) filters.querySelector('[data-filter="'+key+'"]')?.focus({preventScroll:true});
+      if (path) Array.from(main.querySelectorAll("a.dialog,.sealed-link")).find(a=>a.pathname===path)?.focus({preventScroll:true});
+      version = nextVersion;
+    } catch { /* Retry on the next successful poll. */ }
+    finally { refreshing = false; }
+  });
   function render() {
     const query = normalize(input.value);
     let found = 0, matches = 0;
     for (const row of rows) {
-      const inScope = mode === "all" || (mode === "groups" ? row.group : row.unread);
+      const inScope = mode === "all" || (mode === "groups" && row.link.dataset.kind === "group") ||
+        (mode === "channels" && row.link.dataset.kind === "channel") || (mode === "unread" && row.unread);
       const match = row.text.includes(query);
       if (match) matches++;
       row.link.hidden = !inScope || !match;
       if (!row.link.hidden) found++;
     }
+    if (secrets) {
+      for (const entry of secrets.querySelectorAll(".sealed-link")) {
+        const match = normalize(entry.textContent + " @" + entry.pathname.split("/")[2]).includes(query);
+        if (match) matches++;
+        entry.hidden = !match || !(mode === "all" || (mode === "unread" && entry.querySelector(".badge")));
+        if (!entry.hidden) found++;
+      }
+      secrets.hidden = !secrets.querySelector(".sealed-link:not([hidden])");
+    }
     const welcome = direct.querySelector(".empty-state");
-    if (welcome) welcome.hidden = !!query || mode !== "all" || !!groups;
+    if (welcome) welcome.hidden = !!query || mode !== "all" || !!groups || !!secrets;
     for (const section of [direct, groups, assistant]) {
       if (section) section.hidden = !section.querySelector(".dialog:not([hidden]),.empty-state:not([hidden])");
     }
@@ -7695,6 +7808,13 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     results.className = "chat-people";
     direct.append(field, note, results);
     group.classList.remove("card");
+    const kind = group.querySelector('[name="kind"]');
+    kind.onchange = () => {
+      const channel = kind.value === "channel";
+      group.querySelector(".channel-note").hidden = !channel;
+      group.querySelector("[type=submit]").textContent = channel
+        ? (uk ? "Створити канал" : "Create channel") : (uk ? "Створити чат" : "Create chat");
+    };
     dialog.append(modes, direct, group);
 
     let timer, pending;
@@ -7764,7 +7884,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       if (!isGroup) searchPeople();
       (isGroup ? group.elements.namedItem("title") : field).focus();
     }
-    for (const [label, isGroup] of [[uk ? "Особистий" : "Direct", false], [uk ? "Група" : "Group", true]]) {
+    for (const [label, isGroup] of [[uk ? "Особистий" : "Direct", false], [uk ? "Група / канал" : "Group / channel", true]]) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = label;
@@ -8160,7 +8280,9 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     // Use the whole width on small screens for paragraphs and longer drafts.
     form.classList.toggle("chat-long", input.value.length > 48 || /\n[^\n]*\n/.test(input.value));
     input.style.height = "auto";
-    input.style.height = input.scrollHeight + "px";
+    // While a send is pending both action buttons may still occupy space.
+    // Do not measure a wrapped placeholder as a second line of input.
+    if (input.value) input.style.height = input.scrollHeight + "px";
     input.scrollTop = input.selectionEnd === input.value.length ? input.scrollHeight : scroll;
     if (form.offsetHeight !== height && follow && document.activeElement === input) showLatest(true);
   }
@@ -8191,39 +8313,47 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     details.append(toggle, actions);
   }
   const params = new URLSearchParams(location.search);
-  const live = !group && !params.get("q") && !params.get("before");
+  const filtered = !!params.get("q") || !!params.get("before") || params.get("saved") === "1";
+  const live = !group && !filtered;
   const path = form.getAttribute("action");
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const reply = form.elements.reply_to;
+  let fragment = "";
   // One draft follows the conversation when a quote is changed or cancelled.
-  const draftKey = "orysa-draft:" + account + ":" + path + ":";
-  // Keep one flag with the existing per-account draft. A reload while the
-  // POST is in flight must not turn it into a fresh, safe-to-send draft.
+  const topic = Number(box.dataset.topic) || 0;
+  const topicQuery = topic ? "?topic=" + topic : "";
+  const draftKey = "orysa-draft:" + account + ":" + path + topicQuery + ":";
+  // A receipt travels only with this account's matching draft and quote.
   const uncertainKey = draftKey + "unconfirmed";
-  let uncertain = "", confirming = false, draftRevision = 0, replyRevision = 0;
+  let receipt = null, uncertain = "", confirming = false, draftRevision = 0, replyRevision = 0;
   function matchesUnconfirmed() {
     return !!uncertain && input.value.trim() === uncertain;
   }
   function markUncertain(body) {
     uncertain = body.trim();
+    if (!uncertain) receipt = null;
     syncUncertainFlag();
   }
   // Keep the last attempt in memory until it is resolved or superseded.
-  // Only persist a flag when it describes the current draft, including undo.
+  // Persist no additional message text, even on reload or undo.
   function syncUncertainFlag() {
     if (!account) return;
     try {
-      if (matchesUnconfirmed()) sessionStorage.setItem(uncertainKey, "1");
+      if (matchesUnconfirmed()) sessionStorage.setItem(uncertainKey, receipt ? JSON.stringify(receipt) : "1");
       else sessionStorage.removeItem(uncertainKey);
     } catch {}
   }
   const replyKey = draftKey + "reply";
   function saveReply() {
-    if (!account || group) return;
+    if (!account) return;
     try {
       if (input.value.trim() && reply.value && messageRow(Number(reply.value))) {
         sessionStorage.setItem(replyKey, reply.value);
-      } else sessionStorage.removeItem(replyKey);
+        sessionStorage.setItem(replyKey + ":part", fragment);
+      } else {
+        sessionStorage.removeItem(replyKey);
+        sessionStorage.removeItem(replyKey + ":part");
+      }
     } catch {}
   }
   function saveDraft() {
@@ -8247,6 +8377,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   try {
     if (account && sessionStorage.getItem(uncertainKey)) {
       uncertain = input.value.trim();
+      const saved = JSON.parse(sessionStorage.getItem(uncertainKey));
+      if (typeof saved?.id === "string") receipt = saved;
       if (!uncertain) markUncertain("");
     }
   } catch {}
@@ -8280,6 +8412,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   const recovering = document.documentElement.lang === "uk"
     ? "Відновлюємо зв’язок…" : "Reconnecting…";
   form.addEventListener("submit", submitMessage);
+  if (!group) form.addEventListener("sendoptions", submitMessage);
   const jump = document.createElement("button");
   jump.className = "chat-jump";
   jump.type = "button";
@@ -8315,9 +8448,16 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     }
   }, {passive: true});
   setupChatSendButton(send);
+  const sendLabel = send.getAttribute("aria-label");
+  function deliveryLabel() {
+    const retry = matchesUnconfirmed() && (!receipt || receipt.target === (reply?.value || ""));
+    send.classList.toggle("chat-retry", retry);
+    if (!send.disabled) send.setAttribute("aria-label", retry ? T.itemRetry : sendLabel);
+  }
+  deliveryLabel();
+  input.addEventListener("input", deliveryLabel);
   const fitComposer = setupChatEditor(input, send, nearLatest, showLatest);
   const refreshGroup = group && setupGroupHistory();
-  if (group) return;
   const preview = document.createElement("div");
   preview.className = "chat-reply";
   const quote = document.createElement("span");
@@ -8360,7 +8500,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   const sentQuotes = new Map();
   function excerpt(row) {
     const content = row?.querySelector(".bubble > p");
-    return content?.querySelector("audio") ? T.voiceNote : content?.textContent.slice(0, 120);
+    return content?.querySelector("audio") ? T.voiceNote : chatExcerpt(content).slice(0, 120);
   }
   function messageRow(id, batch) {
     if (!Number.isSafeInteger(id) || id <= 0) return null;
@@ -8391,14 +8531,17 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const original = messageRow(Number(block.dataset.replyTo));
     if (original) linkQuote(block, original, block.textContent);
   }
-  function selectReply(id, focus = true) {
+  function selectReply(id, focus = true, part = "") {
+    if (box.dataset.reader === "1" && id) return;
     replyRevision++;
+    fragment = part;
     reply.value = id;
+    deliveryLabel();
     // Viewing a search or older page alone must not discard the live draft.
-    if (focus || live || id) saveReply();
+    if (focus || !filtered || id) saveReply();
     preview.hidden = !id;
     const original = messageRow(Number(id));
-    linkQuote(quote, original, id ? T.chatReply + " · " + (excerpt(original) || "#" + id) : "");
+    linkQuote(quote, original, id ? T.chatReply + " · " + (fragment || excerpt(original) || "#" + id) : "");
     const url = new URL(location.href);
     if (id) url.searchParams.set("reply", id);
     else url.searchParams.delete("reply");
@@ -8411,13 +8554,18 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   // Returning from a call opens the plain conversation URL. Restore only
   // the ID of a message still present in this account's loaded history.
   let selected = reply.value;
-  if (account && live && !params.has("reply") && input.value.trim()) {
+  if (account && !filtered && input.value.trim()) {
     try {
       const saved = sessionStorage.getItem(replyKey);
-      if (saved && messageRow(Number(saved))) selected = String(Number(saved));
+      if (saved && (!params.has("reply") || params.get("reply") === saved) && messageRow(Number(saved))) {
+        selected = String(Number(saved));
+        const part = sessionStorage.getItem(replyKey + ":part");
+        if (part && chatExcerpt(messageRow(Number(saved)).querySelector(".bubble > p")).includes(part)) fragment = part;
+      }
     } catch {}
   }
-  selectReply(selected, false);
+  selectReply(selected, false, fragment);
+  box.addEventListener("chatquote", ({detail}) => selectReply(detail.id, true, detail.part));
   cancel.addEventListener("click", () => selectReply(""));
   function answerRow(row) {
     const follow = nearLatest();
@@ -8465,17 +8613,22 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const row = drag.bubble.closest(".bubble-row");
     const activate = e.clientX - drag.x >= 68 && Math.abs(e.clientY - drag.y) < 45;
     resetDrag();
-    if (activate) answerRow(row);
+    if (activate) {
+      row.dataset.swiped = "1";
+      setTimeout(() => delete row.dataset.swiped, 350);
+      answerRow(row);
+    }
   });
-  function addQuote(row, id, replyId, batch) {
+  function addQuote(row, id, replyId, batch, part) {
     const target = sentQuotes.get(id) ?? replyId;
     sentQuotes.delete(id);
     if (!Number.isSafeInteger(target) || target >= id || row.querySelector(".bubble-quote")) return;
     const original = messageRow(target, batch);
-    const label = excerpt(original);
+    const label = part || excerpt(original);
     if (!label) return;
     const block = document.createElement("blockquote");
     block.className = "bubble-quote";
+    block.dataset.replyTo = String(target);
     linkQuote(block, original, label);
     row.querySelector(".bubble").prepend(block);
   }
@@ -8489,6 +8642,21 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     else if (box.getBoundingClientRect().bottom > innerHeight) showLatest(true);
   }
 
+  box.addEventListener("messagechange", event => {
+    const {id, deleted} = event.detail;
+    const original = messageRow(id);
+    for (const block of box.querySelectorAll('.bubble-quote[data-reply-to="' + id + '"]')) {
+      if (deleted) block.remove();
+      else if (original) linkQuote(block, original, excerpt(original));
+    }
+    if (Number(reply.value) === id) selectReply(deleted ? "" : String(id), false);
+  });
+  box.addEventListener("chatrefresh", () => {
+    if (live) tick();
+    else if (group && !filtered) refreshGroup();
+    else location.reload();
+  });
+  if (group) return;
   let last = Number(box.dataset.lastId) || 0;
   let pendingId = 0, delay = 4000, timer, polling = null, again = false;
   let fastRetryUsed = false;
@@ -8562,7 +8730,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     answer.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 6 6 6M3 10h10q8 0 8 10"/></svg>';
     bubble.append(p, time, answer);
     row.append(bubble);
-    addQuote(row, m.id, m.reply_to_id, batch);
+    addQuote(row, m.id, m.reply_to_id, batch, m.quote_text);
     return row;
   }
   function receive(data) {
@@ -8616,7 +8784,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const deadline = setTimeout(() => request.abort(), 8000);
     clearTimeout(timer);
     try {
-      const response = await fetch(path + "/poll?after=" + last, {
+      const response = await fetch(path + "/poll?after=" + last + "&revision=" + (box.dataset.revision || 0), {
         signal: request.signal, cache:"no-store", credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
       });
       if (!response.ok) throw new Error(response.status);
@@ -8625,11 +8793,12 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
       if (!document.hidden) {
         receive(data);
+        if (Number.isSafeInteger(data.revision)) box.dataset.revision = String(data.revision);
         if (data.ringing) document.dispatchEvent(new CustomEvent("orysa:ring", {detail:data.ringing}));
       }
       fastRetryUsed = false;
       if (data.messages?.length || data.typing) activeChat();
-      delay = data.messages?.length === 50 ? 0 :
+      delay = data.messages?.length === 50 || data.changes?.length === 100 ? 0 :
         performance.now() < activeUntil ? 750 : data.online ? 2000 : 4000;
     } catch {
       if (request !== polling) return;
@@ -8686,7 +8855,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   // Read it on recovery or user action only. Each GET marks the group as read.
   function setupGroupHistory() {
     group.classList.add("group-composer");
-    const url = path.slice(0, -"/messages".length);
+    const url = path.slice(0, -"/messages".length) + topicQuery;
     const refresh = document.createElement("button");
     refresh.type = "button";
     refresh.className = "chat-icon chat-refresh";
@@ -8706,46 +8875,69 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
           page.querySelector('meta[name="csrf-token"]')?.content !== csrfToken()) throw new Error();
       const messages = next.querySelectorAll(":scope > .bubble-row");
       const current = box.querySelectorAll(":scope > .bubble-row");
-      if (messages.length < current.length || (!messages.length && (sent || !next.querySelector(":scope > p.muted")))) {
-        throw new Error();
+      if (!next.dataset.revision || next.dataset.group !== box.dataset.group ||
+          (!messages.length && !next.querySelector(":scope > p.muted"))) throw new Error();
+      if (next.dataset.topic !== box.dataset.topic) throw new Error();
+      if (next.dataset.reader !== box.dataset.reader || next.dataset.owner !== box.dataset.owner) {
+        location.reload();
+        return;
       }
-      // Compare positions, not a set of texts. The same words may occur twice.
-      // Build text-only nodes and leave the composer and unchanged prefix intact.
+      const menu = document.querySelector(".topic-picker");
+      const members = document.querySelector(".group-options > .muted, .conversation-head .muted");
+      const roster = page.querySelector(".conversation-head .muted");
+      if (members && roster && members.textContent !== roster.textContent) {
+        members.replaceChildren(...roster.childNodes);
+      }
+      const freshMenu = page.querySelector(".topic-picker");
+      if (menu && freshMenu && !menu.open) menu.replaceChildren(...freshMenu.childNodes);
+      const follow = sent || nearLatest();
+      const appended = messages.length && Number(messages[messages.length-1].id.slice(4)) >
+        Number(current[current.length-1]?.id.slice(4) || 0);
+      // Reconstruct only trusted elements. Never inject fetched message HTML.
       const fresh = document.createDocumentFragment();
-      const fields = [["span", "muted"], ["p", ""], ["span", "bubble-time"]];
-      const parts = row => fields.map(([tag, cls]) =>
-        row.querySelector(".bubble > " + tag + (cls ? "." + cls : "")).textContent);
-      let keep = 0;
       for (const row of messages) {
+        if (!/^msg-\d+$/.test(row.id)) throw new Error();
         const mine = row.classList.contains("mine");
-        const values = parts(row);
-        const old = current[keep];
-        if (!fresh.childElementCount && old && old.classList.contains("mine") === mine &&
-            parts(old).every((value, i) => value === values[i])) {
-          keep++;
-          continue;
-        }
         const item = document.createElement("div");
+        item.id = row.id;
         item.className = mine ? "bubble-row mine" : "bubble-row";
+        item.dataset.pinned = row.dataset.pinned;
+        item.dataset.saved = row.dataset.saved;
         const bubble = document.createElement("div");
         bubble.className = mine ? "bubble bubble-mine" : "bubble";
         item.append(bubble);
-        fields.forEach(([tag, cls], i) => {
+        for (const selector of ["span.muted","blockquote.bubble-quote","p","span.msg-edited",
+                                 "span.bubble-time","span.bubble-reactions"]) {
+          const source = row.querySelector(".bubble > " + selector);
+          if (!source) continue;
+          const [tag, cls] = selector.split(".");
           const field = document.createElement(tag);
           if (cls) field.className = cls;
-          field.textContent = values[i];
+          if (tag === "blockquote") field.dataset.replyTo = source.dataset.replyTo;
+          field.textContent = source.textContent;
           bubble.append(field);
-        });
+        }
         fresh.append(item);
       }
-      if (!fresh.childElementCount) {
-        if (sent) showLatest();
-        return;
+      if (!messages.length) {
+        const empty = document.createElement("p");
+        empty.className = "muted";
+        empty.textContent = next.querySelector(":scope > p.muted").textContent;
+        fresh.append(empty);
       }
-      const follow = sent || nearLatest();
-      box.querySelector(":scope > p.muted")?.remove();
-      for (let i = keep; i < current.length; i++) current[i].remove();
-      box.append(fresh);
+      box.dataset.revision = next.dataset.revision;
+      box.dataset.owner = next.dataset.owner;
+      box.replaceChildren(fresh);
+      for (const block of box.querySelectorAll(".bubble-quote")) {
+        linkQuote(block, messageRow(Number(block.dataset.replyTo)), block.textContent);
+      }
+      if (reply.value) {
+        const original = messageRow(Number(reply.value));
+        const part = chatExcerpt(original?.querySelector(".bubble > p")).includes(fragment) ? fragment : "";
+        selectReply(original ? reply.value : "", false, part);
+      }
+      box.dispatchEvent(new CustomEvent("chatupdate", {detail:{group:true}}));
+      if (!appended && !sent) return;
       if (follow) showLatest();
       else {
         unseen = 1;
@@ -8758,17 +8950,18 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       pending = null;
       refresh.removeAttribute("aria-busy");
     }
-    async function read(sent = false, allowRetry = true) {
-      if (!reachable || document.hidden) return;
+    async function read(sent = false, allowRetry = true, background = false) {
+      if (!reachable || document.hidden || filtered) return;
       pause();
       retryOnRecovery = false;
       const request = pending = new AbortController();
       const timeout = setTimeout(() => request.abort(), 8000);
       refresh.setAttribute("aria-busy", "true");
       try {
-        const response = await fetch(url, {
+        const response = await fetch(background ? url + (topic ? "&revision=" : "?revision=") + box.dataset.revision : url, {
           cache:"no-store", redirect:"error", credentials:"same-origin", signal:request.signal
         });
+        if (response.status === 204) return;
         if (!response.ok) {
           allowRetry = allowRetry && response.status >= 500;
           throw new Error();
@@ -8801,7 +8994,12 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       // The first group GET can fail while a phone switches networks.
       else if (!pending && retryOnRecovery && event.type === "orysa:reachable") read(false, false);
     }
+    refresh.hidden = filtered;
     refresh.addEventListener("click", () => { if (!pending) read(); });
+    if (!filtered) setInterval(() => {
+      if (!pending && !document.querySelector("dialog[open]") && !send.disabled &&
+          !window.getSelection()?.toString()) read(false, true, true);
+    }, 4000);
     // A sticky composer is already in view even at the top of a long thread.
     // Scroll to the actual last row, respecting history and explicit anchors.
     if (!location.hash && performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
@@ -8827,28 +9025,41 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       if (status.textContent !== T.chatUnconfirmed) status.textContent = offline;
       return;
     }
-    const retrying = matchesUnconfirmed();
+    const target = reply?.value || "";
+    const options = event.type === "sendoptions" ? event.detail : null;
+    const retrying = matchesUnconfirmed() && (!receipt ||
+      (receipt.target === target && (receipt.part || "") === fragment));
     if (retrying) {
       const quoted = reply?.value;
       confirming = true;
       try {
-        if (!await confirmSheet(T.chatResend, T.itemRetry)) return;
+        const retryLabel = receipt?.send_at ? (document.documentElement.lang === "uk"
+          ? "Повторити початковий запит за розкладом?" : "Retry the original scheduled send?") : T.chatResend;
+        if (!await confirmSheet(retryLabel, T.itemRetry)) return;
       } finally { confirming = false; }
       if (!form.isConnected || input.value !== body || reply?.value !== quoted || !reachable) return;
     }
     const revision = draftRevision, sentReplyRevision = replyRevision;
     saveDraft();
+    if (!retrying || !receipt) receipt = {
+      id: newMessageId(), target, part:fragment, silent: options?.silent === true, send_at: options?.send_at
+    };
     markUncertain(body);
     delete status.dataset.refused;
     const outgoing = new AbortController();
     const timeout = setTimeout(() => outgoing.abort(), 15000);
     send.disabled = true;
+    send.classList.remove("chat-retry");
     send.setAttribute("aria-busy", "true");
+    const sending = document.documentElement.lang === "uk" ? "Надсилається…" : "Sending…";
+    send.setAttribute("aria-label", sending);
     status.textContent = "";
     try {
-      const target = reply?.value;
       const original = target && messageRow(Number(target));
-      const result = await postJson(path, {body, reply_to: target, after: live ? last : undefined}, outgoing.signal);
+      const result = await postJson(path, {
+        body, topic: group ? topic : undefined, reply_to: target, quote_text: receipt.part || "", client_message_id: receipt.id, after: live ? last : undefined,
+        silent: receipt.silent, send_at: receipt.send_at
+      }, outgoing.signal);
       if (!result.ok || !result.id) throw new Error(T.requestError);
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
@@ -8857,7 +9068,14 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         saveDraft();
       }
       if (group) {
+        if (target && replyRevision === sentReplyRevision) selectReply("", false);
+        if (filtered) return location.assign(path.slice(0, -"/messages".length) + topicQuery);
         refreshGroup(true);
+        return;
+      }
+      if (result.scheduled) {
+        if (target && replyRevision === sentReplyRevision) selectReply("", false);
+        showToast(document.documentElement.lang === "uk" ? "Повідомлення заплановано" : "Message scheduled");
         return;
       }
       if (target) {
@@ -8907,6 +9125,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       clearTimeout(timeout);
       send.disabled = false;
       send.removeAttribute("aria-busy");
+      deliveryLabel();
     }
   }
 })();

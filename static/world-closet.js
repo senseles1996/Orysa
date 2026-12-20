@@ -904,6 +904,11 @@
     else show('choose');
     if(key&&!item&&key!=='dress')notice(t('Річ недоступна','Item unavailable'));
     expand(!['personal','portrait','coats','choose'].includes(slot));
+    // Keep keyboard navigation anchored to the item from the shop or bookmark.
+    if (key && item) {
+      const linked = Array.from(rack.children).find(b => b.dataset.piece === key);
+      linked?.focus({preventScroll:true});
+    }
   }
   function close(hash) {
     if(guarded())return;

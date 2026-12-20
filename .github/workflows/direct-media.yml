@@ -14,6 +14,18 @@ on:
       - e2e/group_call.py
       - e2e/group_delivery.py
       - e2e/chat_delivery.py
+      - e2e/message_actions.py
+      - e2e/rich_chat.py
+      - e2e/forum_chat.py
+      - e2e/secret_chat.py
+      - e2e/inbox_sync.py
+      - chat_spaces.py
+      - sealed_chat.py
+      - static/sealed.css
+      - static/sealed.js
+      - e2e/workspace_navigation.py
+      - static/orysa-ui.css
+      - static/orysa-ui.js
       - e2e/chat_editor.py
       - static/clear-chat.css
       - static/clear-chat.js
@@ -66,6 +78,18 @@ jobs:
         run: python e2e/group_delivery.py
       - name: Check direct message retries and drafts after a lost acknowledgement
         run: python e2e/chat_delivery.py
+      - name: Verify text commands and message updates across two clients
+        run: python e2e/message_actions.py
+      - name: Verify group replies, formatting, spoilers and saved messages
+        run: python e2e/rich_chat.py
+      - name: Check private channels, topics and bot commands
+        run: python e2e/forum_chat.py
+      - name: Check encrypted text across browser profiles
+        run: python e2e/secret_chat.py
+      - name: Check live inbox, filters and read positions
+        run: python e2e/inbox_sync.py
+      - name: Check section links, themes and keyboard navigation
+        run: python e2e/workspace_navigation.py
       - name: Check multiline messages and mobile emoji insertion
         run: python e2e/chat_editor.py
       - name: Check chat navigation, voice recording and playback
