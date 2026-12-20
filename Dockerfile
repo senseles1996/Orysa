@@ -1,5 +1,5 @@
-# Docker Official Image mirrored on Amazon ECR Public.
-FROM public.ecr.aws/docker/library/python:3.12-slim
+# Use the official Python image directly to avoid the public mirror quota.
+FROM docker.io/library/python:3.12-slim
 LABEL org.opencontainers.image.source=https://github.com/senseles1996/Orysa
 
 WORKDIR /app
