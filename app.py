@@ -14319,6 +14319,40 @@ class SocialHandler(BaseHTTPRequestHandler):
                 None) if not search_q and not saved_only and before_id is None else None
             if rows and not search_q and not saved_only and before_id is None:
                 chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], 0, rows[-1]["id"], now_iso())
+            # Проба «є старіші»: кнопка історії показується лише коли за
+            # першим рядком сторінки справді є старіші повідомлення у тому
+            # самому режимі (звичайні / збережені / пошук), а не вгадується
+            # за розміром сторінки — при рівно 100 повідомленнях без
+            # старіших вона вела на порожній «початок розмови».
+            has_older = False
+            if rows:
+                first_id = rows[0]["id"]
+                if saved_only:
+                    has_older = conn.execute(
+                        "SELECT 1 FROM messages m JOIN message_saves s"
+                        " ON m.id = s.message_id WHERE s.user_id = ?"
+                        " AND ((m.sender_id = ? AND m.recipient_id = ?)"
+                        " OR (m.sender_id = ? AND m.recipient_id = ?))"
+                        " AND m.id < ? LIMIT 1",
+                        (viewer["id"], *pair, *reversed(pair),
+                         first_id)).fetchone() is not None
+                elif search_q:
+                    has_older = conn.execute(
+                        "SELECT 1 FROM messages"
+                        " WHERE ((sender_id = ? AND recipient_id = ?)"
+                        " OR (sender_id = ? AND recipient_id = ?))"
+                        " AND id < ?"
+                        " AND ulower(body) LIKE ulower(?) ESCAPE '\\' LIMIT 1",
+                        (*pair, *reversed(pair), first_id,
+                         like)).fetchone() is not None
+                else:
+                    has_older = conn.execute(
+                        "SELECT 1 FROM messages"
+                        " WHERE ((sender_id = ? AND recipient_id = ?)"
+                        " OR (sender_id = ? AND recipient_id = ?))"
+                        " AND id < ? LIMIT 1",
+                        (*pair, *reversed(pair),
+                         first_id)).fetchone() is not None
             reactions = {}
             saved_ids = set()
             if rows:
@@ -14384,7 +14418,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 attach_label = message["attach_label"] or "Файл"
                 if message["attach_kind"] == "image":
                     attach_html = (
-                        f'<p><a href="/attach/{message["id"]}">'
+                        f'<p><a class="chat-photo-link" href="/attach/{message["id"]}">'
                         f'<img class="chat-photo" src="/attach/{message["id"]}"'
                         f' alt="{esc(attach_label)}" loading="lazy"></a></p>')
                 else:
@@ -14579,7 +14613,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         {pinned_html}
         {f'<a class="saved-return" href="/messages/{quote(partner["username"])}">← {self._p("Усі повідомлення")} · {self._p("Збережені")} ({len(rows)})</a>' if saved_only else ''}
         {f'<p class="muted" role="status">Знайдено повідомлень: {len(rows)}</p>' if search_q else ''}
-        {f'<p class="older-link"><a class="btn btn-secondary" href="?{older_prefix}before={rows[0]["id"]}">Раніші повідомлення</a></p>' if len(rows) == 100 else ''}
+        {f'<p class="older-link"><a class="btn btn-secondary" href="?{older_prefix}before={rows[0]["id"]}">Раніші повідомлення</a></p>' if has_older else ''}
+        {f'<p class="newest-link"><a class="btn btn-secondary" href="?saved=1">Найновіші повідомлення ↓</a></p>' if before_id is not None and saved_only else ''}
+        {f'<p class="newest-link"><a class="btn btn-secondary" href="/messages/{quote(partner["username"])}">Найновіші повідомлення ↓</a></p>' if before_id is not None and not saved_only else ''}
         <section class="conversation" aria-live="polite"
                  data-secret="{int(can_wait and viewer["age_band"] == partner["age_band"] == "18+" and "session_last_seen" in viewer.keys())}"
                  data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
@@ -15079,7 +15115,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                              (uid, message_id))
             conn.close()
             return self._send_json({"ok": True, "saved": saved})
-        if msg["sender_id"] != uid or msg["voice_name"] or msg["attach_name"] or msg["world_share"]:
+        if operation == "delete":
+            # Видалення — для будь-якого власного повідомлення, включно з
+            # голосовими й вкладеннями: раніше спільна з редагуванням
+            # перевірка дозволяла видаляти лише власний голий текст.
+            if msg["sender_id"] != uid:
+                conn.close()
+                return self._error("Можна видаляти лише власні повідомлення.", HTTPStatus.FORBIDDEN)
+        elif msg["sender_id"] != uid or msg["voice_name"] or msg["attach_name"] or msg["world_share"]:
             conn.close()
             return self._error("Можна змінювати лише власний текст.", HTTPStatus.FORBIDDEN)
         with conn:
@@ -15763,7 +15806,17 @@ class SocialHandler(BaseHTTPRequestHandler):
         history_nav = ""
         if saved or search or before:
             history_nav = f'<a class="saved-return" href="{home}">{self._p("← Усі повідомлення")}</a>'
-        if len(rows) == 100:
+        # Як і в DM: проба замість len(rows) == 100 — кнопка лише коли
+        # старіші повідомлення у цьому режимі справді існують.
+        has_older = bool(rows) and conn.execute(
+            "SELECT 1 FROM chat_group_messages gm"
+            " LEFT JOIN group_saves s ON s.message_id = gm.id AND s.user_id = ?"
+            " WHERE gm.chat_id = ? AND gm.topic_id = ? AND gm.id < ?"
+            " AND (? = 0 OR s.message_id IS NOT NULL)"
+            " AND instr(ulower(gm.body), ulower(?)) > 0 LIMIT 1",
+            (viewer["id"], chat_id, topic, rows[0]["id"],
+             int(saved), search)).fetchone() is not None
+        if has_older:
             params = urlencode({"before": rows[0]["id"], "saved": int(saved), "q": search, "topic": topic})
             history_nav += f'<a class="older-link" href="?{esc(params)}">{self._p("Раніші повідомлення")}</a>'
         member_list = ", ".join(

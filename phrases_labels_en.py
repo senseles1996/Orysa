@@ -62,6 +62,7 @@ LABELS_EN: dict[str, str] = {
     "Зустрічна ціна, монет": "Counter price, coins",
     "Скинути": "Reset",
     "Раніші повідомлення": "Earlier messages",
+    "Найновіші повідомлення ↓": "Newest messages ↓",
     "Пропозиції ціни": "Price offers",
     "Запропонувати": "Make an offer",
     "Прийняти": "Accept",
