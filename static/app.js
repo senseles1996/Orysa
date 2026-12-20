@@ -8206,6 +8206,213 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   }, {passive: true});
 })();
 
+// Відеокружечки: запис із фронтальної камери просто в чаті
+// (getUserMedia + MediaRecorder), круглий живий прев'ю-індикатор,
+// ліміт 60 секунд з автозупинкою, скасування кнопкою або свайпом
+// убік; відправка — тим самим /attach-потоком із прапорцем circle=1,
+// успіх — подія chatattachment, і poll показує кружечок без
+// перезавантаження. Блок лишається прихованим без підтримки камери.
+(() => {
+  const root = document.querySelector(".circle-recorder");
+  if (!root) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return;
+  const uk = document.documentElement.lang === "uk";
+  const box = document.querySelector(".conversation[data-poll-user]");
+  // Як і голосова форма, рекордер не живе в потоці під композером:
+  // у потоці лишається лише компактна кнопка-тригер всередині форми,
+  // а сам рекордер переїжджає в dialog-шит. Інакше розкритий блок
+  // займає висоту під формою й зсуває її від низу в'юпорта.
+  const form = document.querySelector(".message-form");
+  const submit = form?.querySelector('button[type="submit"]');
+  const dialog = document.createElement("dialog");
+  dialog.className = "broadcast-sheet chat-sheet chat-circle-sheet";
+  dialog.setAttribute("aria-label", uk ? "Відеокружечок" : "Video message");
+  const sheetHead = document.createElement("div");
+  sheetHead.className = "sheet-head";
+  const sheetTitle = document.createElement("h2");
+  sheetTitle.textContent = uk ? "Відеокружечок" : "Video message";
+  const sheetClose = document.createElement("button");
+  sheetClose.type = "button";
+  sheetClose.className = "broadcast-icon";
+  sheetClose.setAttribute("aria-label", uk ? "Закрити" : "Close");
+  sheetClose.textContent = "×";
+  sheetClose.addEventListener("click", () => dialog.close());
+  sheetHead.append(sheetTitle, sheetClose);
+  dialog.append(sheetHead, root);
+  document.body.append(dialog);
+  root.hidden = false;
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "chat-icon chat-circle-trigger";
+  trigger.title = uk ? "Відеокружечок" : "Video message";
+  trigger.setAttribute("aria-label", trigger.title);
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/></svg>';
+  trigger.addEventListener("click", () => {
+    if (typeof dialog.showModal === "function") dialog.showModal();
+  });
+  if (submit) submit.before(trigger);
+  else form?.append(trigger);
+  const button = root.querySelector("#circle-record");
+  const preview = root.querySelector(".circle-preview");
+  const video = root.querySelector(".circle-preview-video");
+  const clock = root.querySelector(".circle-clock");
+  const cancelBtn = root.querySelector(".circle-cancel");
+  const sendBtn = root.querySelector(".circle-send");
+  const LIMIT = 60;
+  let stream = null, recorder = null, chunks = [], blob = null;
+  let timer = null, startedAt = 0, recording = false, discard = false;
+  let sending = false, swipeX = null;
+
+  function fmt(seconds) {
+    const total = Math.max(0, Math.min(LIMIT, Math.floor(seconds)));
+    return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+  }
+  function stopTracks() {
+    stream?.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+  function reset() {
+    clearInterval(timer);
+    timer = null;
+    recording = false;
+    discard = false;
+    chunks = [];
+    blob = null;
+    if (recorder && recorder.state === "recording") {
+      recorder.onstop = null;
+      recorder.stop();
+    }
+    recorder = null;
+    stopTracks();
+    if (video.src) URL.revokeObjectURL(video.src);
+    video.removeAttribute("src");
+    video.srcObject = null;
+    video.load();
+    preview.hidden = true;
+    sendBtn.hidden = true;
+    button.disabled = false;
+  }
+  function finish() {
+    if (!recording || !recorder) return;
+    recording = false;
+    clearInterval(timer);
+    timer = null;
+    if (recorder.state === "recording") recorder.stop();
+  }
+  async function start() {
+    if (recording) { finish(); return; }
+    if (sending) return;
+    reset();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {facingMode: "user"}, audio: true
+      });
+    } catch {
+      showToast(uk ? "Немає доступу до камери" : "No camera access", "error");
+      return;
+    }
+    const mime = ["video/mp4", "video/webm"]
+      .find(type => MediaRecorder.isTypeSupported(type)) || "";
+    try {
+      recorder = new MediaRecorder(stream, mime ? {mimeType: mime} : undefined);
+    } catch {
+      stopTracks();
+      return;
+    }
+    recorder.ondataavailable = event => {
+      if (event.data?.size) chunks.push(event.data);
+    };
+    recorder.onstop = () => {
+      stopTracks();
+      if (discard) { reset(); return; }
+      blob = new Blob(chunks, {type: recorder?.mimeType || mime || "video/webm"});
+      video.srcObject = null;
+      video.src = URL.createObjectURL(blob);
+      video.muted = false;
+      video.loop = true;
+      video.play().catch(() => {});
+      sendBtn.hidden = false;
+    };
+    video.srcObject = stream;
+    video.muted = true;
+    video.loop = false;
+    preview.hidden = false;
+    sendBtn.hidden = true;
+    clock.textContent = "0:00";
+    startedAt = Date.now();
+    recording = true;
+    timer = setInterval(() => {
+      const seconds = (Date.now() - startedAt) / 1000;
+      clock.textContent = fmt(seconds);
+      if (seconds >= LIMIT) finish();
+    }, 250);
+    recorder.start(250);
+  }
+  button.addEventListener("click", start);
+  cancelBtn.addEventListener("click", () => {
+    discard = true;
+    if (recording) finish();
+    else reset();
+    if (dialog.open) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    if (sending) return;
+    if (recording) {
+      discard = true;
+      finish();
+    } else if (blob || stream) reset();
+    trigger.focus({preventScroll: true});
+  });
+  // Свайп убік по прев'ю під час запису — скасування, як у Telegram.
+  preview.addEventListener("touchstart", event => {
+    swipeX = event.touches[0]?.clientX ?? null;
+  }, {passive: true});
+  preview.addEventListener("touchend", event => {
+    const endX = event.changedTouches[0]?.clientX;
+    if (swipeX !== null && endX !== undefined && Math.abs(endX - swipeX) > 64) {
+      discard = true;
+      if (recording) finish();
+      else reset();
+    }
+    swipeX = null;
+  }, {passive: true});
+  sendBtn.addEventListener("click", async () => {
+    if (!blob || sending) return;
+    sending = true;
+    button.disabled = true;
+    try {
+      const ext = (blob.type || "").includes("mp4") ? "mp4" : "webm";
+      const body = new FormData();
+      body.append("csrf_token", root.dataset.csrf || "");
+      body.append("circle", "1");
+      body.append("file", new File([blob], "circle." + ext, {type: blob.type}));
+      const response = await fetch(root.dataset.action, {
+        method: "POST", credentials: "same-origin", redirect: "error",
+        headers: {Accept: "application/json"}, body
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.status !== 201 || result.ok !== true ||
+          !Number.isSafeInteger(result.id)) {
+        throw new Error(result.error || "circle");
+      }
+      reset();
+      if (dialog.open) dialog.close();
+      if (box) box.dispatchEvent(new CustomEvent("chatattachment",
+        {detail: result.id}));
+      else location.reload();
+    } catch {
+      showToast(uk ? "Кружечок не надіслано" :
+        "Video message was not sent", "error");
+      button.disabled = false;
+    } finally { sending = false; }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && recording) finish();
+  });
+  window.addEventListener("pagehide", reset);
+})();
+
 function setupChatSendButton(send) {
   send.setAttribute("aria-label", send.textContent.trim());
   send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 9.8 14.2M21 3l-7 18-4.2-6.8L3 10Z"/></svg>';
@@ -8478,6 +8685,65 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       openChatPhoto(img);
     });
   }
+  // Відеокружечки: тап вмикає/вимикає відтворення просто в колі;
+  // одночасно грає лише один кружечок, бейдж показує тривалість,
+  // а під час відтворення — поточну позицію.
+  function circleBadge(video) {
+    return video.closest(".chat-circle")?.querySelector(".chat-circle-time");
+  }
+  function circleTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "";
+    const total = Math.round(seconds);
+    return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+  }
+  box.addEventListener("click", event => {
+    const wrap = event.target.closest?.(".chat-circle");
+    if (!wrap || !box.contains(wrap)) return;
+    // У режимі множинного вибору тап лише позначає повідомлення.
+    if (box.classList.contains("msg-selecting")) return;
+    const video = wrap.querySelector("video.chat-circle-video");
+    if (!video) return;
+    event.preventDefault();
+    if (video.paused || video.ended) {
+      box.querySelectorAll("video.chat-circle-video").forEach(other => {
+        if (other !== video) other.pause();
+      });
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  });
+  box.addEventListener("loadedmetadata", event => {
+    const video = event.target;
+    if (!video.classList?.contains("chat-circle-video")) return;
+    const badge = circleBadge(video);
+    if (badge) badge.textContent = circleTime(video.duration);
+  }, true);
+  box.addEventListener("play", event => {
+    const video = event.target;
+    if (!video.classList?.contains("chat-circle-video")) return;
+    video.closest(".chat-circle")?.classList.add("playing");
+  }, true);
+  box.addEventListener("pause", event => {
+    const video = event.target;
+    if (!video.classList?.contains("chat-circle-video")) return;
+    video.closest(".chat-circle")?.classList.remove("playing");
+    const badge = circleBadge(video);
+    if (badge) badge.textContent = circleTime(video.duration);
+  }, true);
+  box.addEventListener("timeupdate", event => {
+    const video = event.target;
+    if (!video.classList?.contains("chat-circle-video")) return;
+    const badge = circleBadge(video);
+    if (badge && !video.paused) badge.textContent = circleTime(video.currentTime);
+  }, true);
+  box.addEventListener("ended", event => {
+    const video = event.target;
+    if (!video.classList?.contains("chat-circle-video")) return;
+    video.closest(".chat-circle")?.classList.remove("playing");
+    const badge = circleBadge(video);
+    if (badge) badge.textContent = circleTime(video.duration);
+  }, true);
   const params = new URLSearchParams(location.search);
   const filtered = !!params.get("q") || !!params.get("before") || params.get("saved") === "1";
   const live = !group && !filtered;
@@ -8855,7 +9121,27 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const bubble = document.createElement("div");
     bubble.className = "bubble" + (m.mine ? " bubble-mine" : "");
     const p = document.createElement("p");
-    if (m.attach && m.attach.kind === "image") {
+    if (m.attach && m.attach.kind === "circle") {
+      // Та сама розмітка, що й серверний рендер: кругле відео,
+      // тап вмикає/вимикає відтворення просто в колі.
+      const wrap = document.createElement("span");
+      wrap.className = "chat-circle";
+      const video = document.createElement("video");
+      video.className = "chat-circle-video";
+      video.src = "/attach/" + m.id;
+      video.preload = "metadata";
+      video.playsInline = true;
+      video.setAttribute("aria-label", m.attach.label || "Video message");
+      const play = document.createElement("span");
+      play.className = "chat-circle-play";
+      play.setAttribute("aria-hidden", "true");
+      play.textContent = "▶";
+      const time = document.createElement("span");
+      time.className = "chat-circle-time";
+      time.setAttribute("aria-hidden", "true");
+      wrap.append(video, play, time);
+      p.append(wrap);
+    } else if (m.attach && m.attach.kind === "image") {
       // Той самий вигляд, що й серверний рендер: фото обгорнуте
       // посиланням на /attach/<id> (фолбек без JS і гачок переглядача).
       const link = document.createElement("a");

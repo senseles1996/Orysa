@@ -985,7 +985,7 @@
         setupFormat(edit);
       });
     }
-    const hasMedia = !!row.querySelector(".chat-photo, .chat-file, audio, .voice-note");
+    const hasMedia = !!row.querySelector(".chat-photo, .chat-file, audio, .voice-note, .chat-circle");
     if ((original || hasMedia) && (mine || box.dataset.owner === "1")) {
       command("delete", group ? t("Видалити для всіх","Delete for everyone") : t("Видалити для обох","Delete for both"), async () => {
         if (await confirmSheet(t("Видалити повідомлення для всіх учасників?","Delete this message for everyone?"),

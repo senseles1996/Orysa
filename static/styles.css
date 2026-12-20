@@ -2593,6 +2593,32 @@ main > .card > h1:first-child { margin-top: 0; }
   background: #15101fcc; color: #fff; font-size: .85rem; }
 .chat-photo-viewer :is(.viewer-nav, .viewer-counter)[hidden] {
   display: none; }
+/* Відеокружечки: кругле відео просто в бульбашці; тап вмикає/вимикає
+   відтворення в колі, ▶ і бейдж тривалості лежать поверх відео. */
+.bubble .chat-circle { position: relative; display: block;
+  width: min(220px, 58vw); aspect-ratio: 1; border-radius: 50%;
+  overflow: hidden; line-height: 0; background: #000;
+  -webkit-tap-highlight-color: transparent; }
+.bubble .chat-circle-video { width: 100%; height: 100%;
+  object-fit: cover; display: block; }
+.bubble .chat-circle-play { position: absolute; inset: 0;
+  display: grid; place-items: center; color: #fff; font-size: 34px;
+  text-shadow: 0 1px 8px #000a; pointer-events: none; }
+.bubble .chat-circle.playing .chat-circle-play { display: none; }
+.bubble .chat-circle-time { position: absolute; z-index: 1;
+  bottom: 10px; left: 50%; translate: -50% 0; padding: 2px 9px;
+  border-radius: 999px; background: #15101fcc; color: #fff;
+  font-size: .78rem; line-height: 1.35; pointer-events: none; }
+.bubble .chat-circle-time:empty { display: none; }
+/* Запис кружечка: круглий живий прев'ю-індикатор біля композера. */
+.circle-recorder { display: flex; flex-wrap: wrap; gap: 8px;
+  align-items: center; margin-top: 8px; }
+.circle-recorder[hidden] { display: none; }
+.circle-preview { display: inline-flex; gap: 8px; align-items: center; }
+.circle-preview[hidden] { display: none; }
+.circle-preview-video { width: 120px; height: 120px; border-radius: 50%;
+  object-fit: cover; background: #000; }
+.circle-clock { font-variant-numeric: tabular-nums; color: var(--muted); }
 /* Множинний вибір повідомлень: позначки на рядках і панель дій. */
 .conversation .bubble-row { position: relative; }
 .conversation.msg-selecting .bubble-row { cursor: pointer; }
@@ -7200,6 +7226,9 @@ main #photo3d-root:has(.photo-privacy) {
 .chat-sheet .voice-form .btn { flex:1 1 auto; justify-content:center; }
 .chat-sheet .voice-form :is(audio,button[type=submit]) { width:100%; }
 .chat-sheet .voice-form [hidden] { display:none; }
+.chat-sheet .circle-recorder { display:flex; min-width:0; flex-wrap:wrap; gap:8px; align-items:center; margin-top:0; }
+.chat-sheet .circle-recorder[hidden] { display:none; }
+.direct-chat .chat-circle-trigger .icon { width:22px; height:22px; }
 @media (max-width:760px) {
   body:is(.direct-chat,.group-chat) > .topbar.topbar { display:none; }
   body:is(.direct-chat,.group-chat) > nav.bottom-nav { display:none !important; }
