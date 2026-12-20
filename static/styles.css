@@ -7226,6 +7226,9 @@ main #photo3d-root:has(.photo-privacy) {
 .chat-sheet .voice-form .btn { flex:1 1 auto; justify-content:center; }
 .chat-sheet .voice-form :is(audio,button[type=submit]) { width:100%; }
 .chat-sheet .voice-form [hidden] { display:none; }
+.chat-sheet .circle-recorder { display:flex; min-width:0; flex-wrap:wrap; gap:8px; align-items:center; margin-top:0; }
+.chat-sheet .circle-recorder[hidden] { display:none; }
+.direct-chat .chat-circle-trigger .icon { width:22px; height:22px; }
 @media (max-width:760px) {
   body:is(.direct-chat,.group-chat) > .topbar.topbar { display:none; }
   body:is(.direct-chat,.group-chat) > nav.bottom-nav { display:none !important; }

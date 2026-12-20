@@ -8162,9 +8162,43 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   const root = document.querySelector(".circle-recorder");
   if (!root) return;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return;
-  root.hidden = false;
   const uk = document.documentElement.lang === "uk";
   const box = document.querySelector(".conversation[data-poll-user]");
+  // Як і голосова форма, рекордер не живе в потоці під композером:
+  // у потоці лишається лише компактна кнопка-тригер всередині форми,
+  // а сам рекордер переїжджає в dialog-шит. Інакше розкритий блок
+  // займає висоту під формою й зсуває її від низу в'юпорта.
+  const form = document.querySelector(".message-form");
+  const submit = form?.querySelector('button[type="submit"]');
+  const dialog = document.createElement("dialog");
+  dialog.className = "broadcast-sheet chat-sheet chat-circle-sheet";
+  dialog.setAttribute("aria-label", uk ? "Відеокружечок" : "Video message");
+  const sheetHead = document.createElement("div");
+  sheetHead.className = "sheet-head";
+  const sheetTitle = document.createElement("h2");
+  sheetTitle.textContent = uk ? "Відеокружечок" : "Video message";
+  const sheetClose = document.createElement("button");
+  sheetClose.type = "button";
+  sheetClose.className = "broadcast-icon";
+  sheetClose.setAttribute("aria-label", uk ? "Закрити" : "Close");
+  sheetClose.textContent = "×";
+  sheetClose.addEventListener("click", () => dialog.close());
+  sheetHead.append(sheetTitle, sheetClose);
+  dialog.append(sheetHead, root);
+  document.body.append(dialog);
+  root.hidden = false;
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "chat-icon chat-circle-trigger";
+  trigger.title = uk ? "Відеокружечок" : "Video message";
+  trigger.setAttribute("aria-label", trigger.title);
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.innerHTML = '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3"/></svg>';
+  trigger.addEventListener("click", () => {
+    if (typeof dialog.showModal === "function") dialog.showModal();
+  });
+  if (submit) submit.before(trigger);
+  else form?.append(trigger);
   const button = root.querySelector("#circle-record");
   const preview = root.querySelector(".circle-preview");
   const video = root.querySelector(".circle-preview-video");
@@ -8266,6 +8300,15 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     discard = true;
     if (recording) finish();
     else reset();
+    if (dialog.open) dialog.close();
+  });
+  dialog.addEventListener("close", () => {
+    if (sending) return;
+    if (recording) {
+      discard = true;
+      finish();
+    } else if (blob || stream) reset();
+    trigger.focus({preventScroll: true});
   });
   // Свайп убік по прев'ю під час запису — скасування, як у Telegram.
   preview.addEventListener("touchstart", event => {
@@ -8300,6 +8343,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
         throw new Error(result.error || "circle");
       }
       reset();
+      if (dialog.open) dialog.close();
       if (box) box.dispatchEvent(new CustomEvent("chatattachment",
         {detail: result.id}));
       else location.reload();
