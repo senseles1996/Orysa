@@ -43,7 +43,27 @@ function source(name){
 function make(spec){
  const {j,view,read}=source(spec.base),old=j.meshes[0].primitives[0],attrs=old.attributes;
  const pos=read(attrs.POSITION),normal=read(attrs.NORMAL),uv=read(attrs.TEXCOORD_0),joint=read(attrs.JOINTS_0),weight=read(attrs.WEIGHTS_0),morph=old.targets.map(t=>read(t.POSITION));
- const idx=read(old.indices).flat(),tris=[];for(let i=0;i<idx.length;i+=3)tris.push(idx.slice(i,i+3));
+ let idx=read(old.indices).flat(),tris=[];for(let i=0;i<idx.length;i+=3)tris.push(idx.slice(i,i+3));
+ // Subdivide only designs that sculpt new folds. Interpolate skin weights
+ // and all morph targets at the same barycentric locations before sculpting.
+ for(let iteration=0;iteration<(spec.subdivide??0);iteration++){
+   const mids=new Map(),next=[];
+   function midpoint(a,b){
+     const key=[a,b].sort((a,b)=>a-b).join(':');
+     if(mids.has(key))return mids.get(key);
+     const i=pos.length, influences=new Map();
+     for(const q of [a,b])for(let k=0;k<4;k++)influences.set(joint[q][k],(influences.get(joint[q][k])??0)+weight[q][k]*.5);
+     const pairs=[...influences].sort((x,y)=>y[1]-x[1]).slice(0,4);
+     while(pairs.length<4)pairs.push([0,0]);
+     const sum=pairs.reduce((n,p)=>n+p[1],0);
+     pos.push(mix(pos[a],pos[b],.5));normal.push(normalize(mix(normal[a],normal[b],.5)));
+     uv.push(mix(uv[a],uv[b],.5));joint.push(pairs.map(p=>p[0]));weight.push(pairs.map(p=>p[1]/sum));
+     for(const m of morph)m.push(mix(m[a],m[b],.5));
+     mids.set(key,i);return i;
+   }
+   for(const [a,b,c] of tris){const ab=midpoint(a,b),bc=midpoint(b,c),ca=midpoint(c,a);next.push([a,ab,ca],[ab,b,bc],[ca,bc,c],[ab,bc,ca]);}
+   tris=next;idx=tris.flat();
+ }
  const transform=spec.sculpt;
  const transformed=pos.map(p=>transform(p)),normals=pos.map(()=>[0,0,0]);
  for(const [a,b,c] of tris){let n=cross(sub(transformed[b],transformed[a]),sub(transformed[c],transformed[a]));for(const i of [a,b,c])normals[i]=add(normals[i],n);}
@@ -65,7 +85,7 @@ function make(spec){
      ...(textured?{baseColorTexture:originalMat.pbrMetallicRoughness.baseColorTexture}:{})},
    ...(textured?{}:{normalTexture:undefined})
  });
- j.materials=[material('Cloth_'+spec.id+'_base',baseTint,false,.76),material('Cloth_'+spec.id+'_panels',spec.palette[1],true,.62,0,false),material('Cloth_'+spec.id+'_piping',spec.palette[2],true,spec.trimRoughness??.34,spec.trimMetalness??.48,false)];
+ j.materials=[material('Cloth_'+spec.id+'_base',baseTint,false,spec.baseRoughness??.76),material('Cloth_'+spec.id+'_panels',spec.palette[1],true,spec.panelRoughness??.62,0,false),material('Cloth_'+spec.id+'_piping',spec.palette[2],true,spec.trimRoughness??.34,spec.trimMetalness??.48,false)];
  // Clip a designed panel contour against actual garment triangles. This makes
  // smooth continuous straight seams rather than jagged whole-triangle edges.
  meshParts.push({v:verts,indices:idx,mat:0});
@@ -195,4 +215,37 @@ make({id:'orysa_flux',base:'shoes',file:'shoes-orysa-flux',palette:['#313b42','#
    ...[-1,1].map(side=>[p=>side*p[0]-.162,p=>p[1]-.008,p=>.036+.025*(p[2]-.05)-p[1],p=>p[2]+.046,p=>.223-p[2]]),
    ...[-1,1].map(side=>[p=>side*p[0]-.19,p=>p[1]-.060-.25*(p[2]-.03),p=>.081-.25*(p[2]-.03)-p[1],p=>p[2]+.015,p=>.125-p[2]])
  ]
+});
+
+// Soft sculptural blouse, cut as a gently draped wrap from a compatible
+// skinned shirt. Folds are geometry, not a printed pattern.
+make({id:'orysa_luma',base:'top-shirt',file:'top-orysa-luma',palette:['#ab8d7b','#66534d','#d7bfa6'],subdivide:1,baseRoughness:.48,panelRoughness:.54,panelHeight:.006,trimWidth:.0015,
+ sculpt:([x,y,z])=>{
+   const t=(1-smooth(.20,.31,Math.abs(x)))*smooth(.87,.98,y)*(1-smooth(1.34,1.45,y));
+   const wrap=.5+.5*Math.cos(34*(y-.49*x));
+   const front=smooth(.055,.13,z);
+   const sleeve=smooth(.26,.36,Math.abs(x))*(1-smooth(.42,.48,Math.abs(x)));
+   const shoulder=smooth(.16,.26,Math.abs(x))*(1-smooth(.32,.43,Math.abs(x)))*smooth(1.20,1.37,y);
+   return [x*(1+.045*t)+Math.sign(x)*.010*sleeve,y+.014*shoulder,.025+(z-.025)*(1+.045*t+.09*sleeve)+.010*wrap*t*front];
+ },
+ contours:[
+   [p=>p[2]-.052,p=>p[0]+.215,p=>.215-p[0],p=>p[1]-1.006-.35*p[0],p=>1.075+.42*p[0]-p[1]],
+   ...[-1,1].map(side=>[p=>side*p[0]-.405,p=>.445-side*p[0]])
+ ],
+ lift:v=>Math.abs(v.p[0])>.36?v.n:normalize([.35*Math.sign(v.p[0]),.02,1])
+});
+// Pleated skirt with a gently asymmetric hem. Radial pleats are actual
+// surface deformation, tapering smoothly into the unchanged waist seam.
+make({id:'orysa_aura',base:'bottoms-skirt',file:'bottoms-orysa-aura',palette:['#333249','#746a91','#d1b7a1'],subdivide:2,baseRoughness:.63,panelRoughness:.58,panelHeight:.005,trimWidth:.0013,
+ sculpt:([x,y,z])=>{
+   const t=1-smooth(.56,.92,y),theta=Math.atan2(z-.023,x);
+   const wave=.5+.5*Math.cos(9*theta+.40*(1-t));
+   const f=1+.17*t+.22*t*wave;
+   const asym=.5+.5*Math.sin(theta+.4);
+   return [x*f,y-(.045+.036*asym)*t,.023+(z-.023)*f];
+ },
+ contours:[
+   [p=>p[1]-.891,p=>.932-p[1]]
+ ],
+ lift:v=>normalize([v.p[0],.005,(v.p[2]-.023)*1.30])
 });

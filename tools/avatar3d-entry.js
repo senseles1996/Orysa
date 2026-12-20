@@ -28,10 +28,10 @@ const FILES = {
          sofia_biker: 'top-jacket', sofia_bomber: 'top-jacket',
          sofia_lilac: 'top-jacket', sofia_trench: 'top-jacket',
          jacket: 'top-jacket', sweater: 'top-hoodie', blazer: 'top-jacket',
-         orysa_loop: 'top-tshirt', orysa_pulse: 'top-hoodie', orysa_grid: 'top-shirt', orysa_meridian: 'top-orysa-meridian', orysa_strata: 'top-orysa-strata' },
+         orysa_loop: 'top-tshirt', orysa_pulse: 'top-hoodie', orysa_grid: 'top-shirt', orysa_meridian: 'top-orysa-meridian', orysa_strata: 'top-orysa-strata', orysa_luma: 'top-orysa-luma' },
   bottoms: { jeans: 'bottoms-jeans', trousers: 'bottoms-jeans',
              shorts: 'bottoms-shorts', skirt: 'bottoms-skirt',
-             cargo: 'bottoms-jeans', orysa_axis: 'bottoms-orysa-axis' },
+             cargo: 'bottoms-jeans', orysa_axis: 'bottoms-orysa-axis', orysa_aura: 'bottoms-orysa-aura' },
   shoes: { sneakers: 'shoes', boots: 'shoes-boots', shoes: 'shoes',
            sandals: 'shoes', platform: 'shoes-boots', orysa_flux: 'shoes-orysa-flux' },
 };
@@ -680,7 +680,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     // Ease the tee above verified high waistbands. Keep other top styles
     // untouched until their own clearance is measured.
     const easeTee = current.top?.userData.file === 'top-tshirt' &&
-      ['bottoms-jeans', 'bottoms-shorts', 'bottoms-skirt', 'bottoms-orysa-axis'].includes(current.bottoms?.userData.file) &&
+      ['bottoms-jeans', 'bottoms-shorts', 'bottoms-skirt', 'bottoms-orysa-axis', 'bottoms-orysa-aura'].includes(current.bottoms?.userData.file) &&
       cfg.bottoms !== 'cargo';
     if (build === 1 && !easeTee) return;
     const point = (x, y, z, hem = false) => {
@@ -1555,7 +1555,7 @@ export async function mountItem3D(canvas, opts = {}) {
   // those same details instead of painting every catalogue item a flat color.
   // Only opt-in wardrobe previews use this path; model-studio and other
   // marketplace assets keep their existing rendering behaviour.
-  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans', 'shorts', 'skirt', 'sneakers', 'boots', 'orysa_meridian', 'orysa_axis', 'orysa_strata', 'orysa_flux'].includes(opts.garment);
+  const wardrobe = ['tshirt', 'hoodie', 'shirt', 'jeans', 'shorts', 'skirt', 'sneakers', 'boots', 'orysa_meridian', 'orysa_axis', 'orysa_strata', 'orysa_flux', 'orysa_luma', 'orysa_aura'].includes(opts.garment);
   const wardrobeTextures = new Set(), originalMaterials = new Set();
   let meshIndex = 0;
   model.traverse((obj) => {

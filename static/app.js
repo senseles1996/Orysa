@@ -1024,7 +1024,7 @@ function buildAvatar(cfg, time) {
     if (cfg.bottoms === "shorts") {
       g.cylinder(0.2, 0.21, 0.55, bottom, { x, y: 1.08 });
       g.cylinder(0.145, 0.125, 0.78, skin, { x, y: 0.55 });
-    } else if (cfg.bottoms === "skirt") {
+    } else if (["skirt", "orysa_aura"].includes(cfg.bottoms)) {
       g.cylinder(0.145, 0.125, 1.05, skin, { x, y: 0.68 });
     } else {
       g.cylinder(0.19, 0.155, 1.18, bottom, { x, y: 0.79 });
@@ -1033,7 +1033,7 @@ function buildAvatar(cfg, time) {
       }
     }
   }
-  if (cfg.bottoms === "skirt") {
+  if (["skirt", "orysa_aura"].includes(cfg.bottoms)) {
     g.cylinder(0.44, 0.7, 0.68, bottom, { y: 1.14, sz: 0.82 });
     g.cylinder(0.46, 0.46, 0.1, bottomDark, { y: 1.46, sz: 0.82 }); // пояс
   } else {
@@ -1068,7 +1068,7 @@ function buildAvatar(cfg, time) {
     g.sphere(0.34, topDark, { y: 2.52, z: -0.3, sy: 0.8, sz: 0.7 });  // капюшон ззаду
     g.cylinder(0.025, 0.025, 0.3, [0.95, 0.95, 0.95], { x: -0.1, y: 2.24, z: 0.38, rz: 0.12 });
     g.cylinder(0.025, 0.025, 0.3, [0.95, 0.95, 0.95], { x: 0.1, y: 2.24, z: 0.38, rz: -0.12 });
-  } else if (cfg.top === "shirt" || cfg.top === "orysa_grid") {
+  } else if (cfg.top === "shirt" || cfg.top === "orysa_grid" || cfg.top === "orysa_luma") {
     for (let i = 0; i < 4; i++) {
       g.sphere(0.035, [0.98, 0.98, 0.98], { y: 2.26 - i * 0.24, z: 0.38 });
     }
@@ -2237,6 +2237,8 @@ const stylePieces = [
   ["orysa_axis","Штани Orysa Axis","Orysa Axis trousers"],
   ["orysa_strata","Куртка Orysa Strata","Orysa Strata shell"],
   ["orysa_flux","Кросівки Orysa Flux","Orysa Flux sneakers"],
+  ["orysa_luma","Блуза Orysa Luma","Orysa Luma blouse"],
+  ["orysa_aura","Спідниця Orysa Aura","Orysa Aura skirt"],
   ...studioCoats
 ];
 // All product cutouts are rendered from the same meshes and prints as the
@@ -2247,7 +2249,7 @@ const garmentKeys = [
   'orysa_loop','orysa_pulse','orysa_grid',...studioCoats.map(c=>c[0])
 ];
 function addGarmentPicture(parent, key, look, field) {
-  const customCutout = {orysa_meridian: "/static/orysa-meridian.webp", orysa_axis: "/static/orysa-axis.webp", orysa_strata: "/static/orysa-strata.webp", orysa_flux: "/static/orysa-flux.webp"}[key];
+  const customCutout = {orysa_meridian: "/static/orysa-meridian.webp", orysa_axis: "/static/orysa-axis.webp", orysa_strata: "/static/orysa-strata.webp", orysa_flux: "/static/orysa-flux.webp", orysa_luma: "/static/orysa-luma.webp", orysa_aura: "/static/orysa-aura.webp"}[key];
   const index = garmentKeys.indexOf(key);
   if (index < 0 && !customCutout) return;
   const picture = document.createElement("span");

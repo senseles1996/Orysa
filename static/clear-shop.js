@@ -20,10 +20,12 @@
     ["top:shirt", ["top-shirt", "#7894b9"]],
     ["top:orysa_meridian", ["top-orysa-meridian", "#343b48"]],
     ["top:orysa_strata", ["top-orysa-strata", "#4a464b"]],
+    ["top:orysa_luma", ["top-orysa-luma", "#ab8d7b"]],
     ["bottoms:jeans", ["bottoms-jeans", "#2e4a7a"]],
     ["bottoms:shorts", ["bottoms-shorts", "#c2a878"]],
     ["bottoms:skirt", ["bottoms-skirt", "#cd958d"]],
     ["bottoms:orysa_axis", ["bottoms-orysa-axis", "#303d39"]],
+    ["bottoms:orysa_aura", ["bottoms-orysa-aura", "#333249"]],
     ["shoes:sneakers", ["shoes", "#ffffff"]],
     ["shoes:boots", ["shoes-boots", "#8a5a2b"]],
     ["shoes:orysa_flux", ["shoes-orysa-flux", "#313b42"]]

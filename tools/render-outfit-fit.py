@@ -4,11 +4,11 @@ from pathlib import Path
 root=Path(sys.argv[sys.argv.index('--')+1])
 extra=sys.argv[sys.argv.index('--')+2:]
 variant=extra[0] if extra else 'meridian-axis'
-assert variant in ['meridian-axis','strata-flux']
+assert variant in ['meridian-axis','strata-flux','luma-aura']
 def render(sex):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene=bpy.context.scene
-    names=['body-'+sex,'top-tshirt','top-orysa-meridian','bottoms-orysa-axis','shoes','hair-short'] if variant=='meridian-axis' else ['body-'+sex,'top-orysa-strata','bottoms-orysa-axis','shoes-orysa-flux','hair-short']
+    names=['body-'+sex,'top-tshirt','top-orysa-meridian','bottoms-orysa-axis','shoes','hair-short'] if variant=='meridian-axis' else (['body-'+sex,'top-orysa-strata','bottoms-orysa-axis','shoes-orysa-flux','hair-short'] if variant=='strata-flux' else ['body-'+sex,'top-orysa-luma','bottoms-orysa-aura','shoes-orysa-flux','hair-short'])
     for name in names:
         source=root/('static/models' if 'orysa-' in name else 'preview-models')/(name+'.glb')
         prev=set(scene.objects)
