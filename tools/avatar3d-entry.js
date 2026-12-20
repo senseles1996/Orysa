@@ -1349,7 +1349,10 @@ function createItemControls(turn) {
 
 // Вітрина 3D-речі (Hyper3D): обертання, плавання, світанкове світіння.
 // Моделі без текстур — колір дає матеріал і світло сцени, чесно й гарно.
+// Опція textured: модель несе власні текстури (речі марки Orysa) —
+// матеріали НЕ замінюємо процедурними, світло нейтральне, тон без зсуву.
 export async function mountItem3D(canvas, opts = {}) {
+  const textured = !!opts.textured;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     || navigator.connection?.saveData;
   // A failed model download must not allocate a WebGL context on each retry.
@@ -1363,15 +1366,15 @@ export async function mountItem3D(canvas, opts = {}) {
   }
   const renderer = makeRenderer(canvas);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.AgXToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMapping = textured ? THREE.NeutralToneMapping : THREE.AgXToneMapping;
+  renderer.toneMappingExposure = textured ? 1.0 : 1.15;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50);
-  const key = new THREE.DirectionalLight(opts.useModelColors ? 0xffffff : 0xffe3cf, 2.6);
+  const key = new THREE.DirectionalLight(opts.useModelColors || textured ? 0xffffff : 0xffe3cf, 2.6);
   key.position.set(2.5, 3.5, 3); scene.add(key);
-  const rim = new THREE.DirectionalLight(opts.rim || 0x8b6ff0, 2.2);
+  const rim = new THREE.DirectionalLight(opts.rim || 0x8b6ff0, textured ? 1.1 : 2.2);
   rim.position.set(-3, 1.5, -2.5); scene.add(rim);
-  scene.add(new THREE.HemisphereLight(opts.useModelColors ? 0xffffff : 0xffd9c4, 0x241d3a, 0.9));
+  scene.add(new THREE.HemisphereLight(opts.useModelColors || textured ? 0xffffff : 0xffd9c4, 0x241d3a, 0.9));
   const tint = new THREE.Color(opts.color || 0xd9d2e8);
   const accent = new THREE.Color(opts.accent || opts.color || 0xd9d2e8);
   // Фініш речі з каталогу: тканина/хутро матові, глянець — clearcoat.
@@ -1383,7 +1386,7 @@ export async function mountItem3D(canvas, opts = {}) {
   const detailRough = makeItemDetailRoughness();
   let meshIndex = 0;
   model.traverse((obj) => {
-    if (obj.isMesh) {
+    if (obj.isMesh && !textured) {
       // Двотонове фарбування (dir-3d): детермінований хеш імені меша —
       // частина деталей іде в акцент, решта коливається ±5% світлоти:
       // сіра форма читається зібраною річчю, а не одним пластиком.

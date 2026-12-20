@@ -1020,6 +1020,37 @@ BASIC_3D_FINISH = {
     "puppy": ("#8a5a2b", "fur"),
     "car": ("#22252a", "gloss"),
 }
+# 3D-речі марки Orysa (Hyper3D Rodin, рішення Андрія 2026-12-19):
+# текстуровані моделі, оптимізовані зі збереженням текстур (~2–7 МБ).
+# Переглядач НЕ замінює їхні матеріали процедурними — опція textured
+# у mountItem3D. Ключі з префіксом brand-, щоб не перетинатися з
+# базовими речами; окремий каталог, бо test_basic3d фіксує рівно 6
+# базових позицій із бюджетом <700 КБ.
+BRAND_3D_ITEMS = (
+    ("brand-bomber", "Зелений бомбер", "brand-bomber.glb"),
+    ("brand-cap", "Кепка з логотипом", "brand-cap.glb"),
+    ("brand-cargo", "Карго-штани", "brand-cargo.glb"),
+    ("brand-denim", "Джинсова куртка", "brand-denim.glb"),
+    ("brand-dress", "Фіолетова сукня", "brand-dress.glb"),
+    ("brand-leather", "Шкіряна куртка", "brand-leather.glb"),
+    ("brand-sneakers", "Білі кросівки", "brand-sneakers.glb"),
+    ("brand-sweater", "Кремовий светр", "brand-sweater.glb"),
+    ("brand-tshirt", "Біла футболка", "brand-tshirt.glb"),
+    ("brand-tracksuit", "Фіолетовий спортивний костюм", "brand-tracksuit.glb"),
+)
+# Цілісні 3D-фігури людей (Rodin, 2026-12-19): фігура й одяг — один меш,
+# без рігу. Чесно: лише огляд у 3D-вітрині, переодягання недоступне.
+BRAND_3D_FIGURES = (
+    ("person-woman", "3D-фігура · молода дівчина", "person-woman.glb"),
+    ("person-man", "3D-фігура · молодий хлопець", "person-man.glb"),
+)
+
+
+def brand_3d_payload() -> dict:
+    """Payload вітрини для текстурованих моделей марки й фігур."""
+    return {key: {"src": "/static/models/" + fname, "textured": True,
+                  "label": label, "thumb": "/static/item-" + key + ".png"}
+            for key, label, fname in BRAND_3D_ITEMS + BRAND_3D_FIGURES}
 def market_category(field: str, rarity: str = "") -> str:
     if field == "scene":
         return "rooms"
@@ -9998,9 +10029,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "items": [[key, value, label, (key, value) in inventory]
                               for key in ITEM_FIELDS for value, label in AVATAR_OPTIONS[key]],
                     "looks": [runway.outfit(i) for i in range(len(runway.LOOKS))],
-                    "models": {k: {"src": "/static/models/" + filename, "color": color,
+                    "models": {**{k: {"src": "/static/models/" + filename, "color": color,
                                    "rim": rim, "accent": BASIC_3D_FINISH[k][0], "finish": BASIC_3D_FINISH[k][1]}
                                for k, _, category, filename, color, rim in BASIC_3D_ITEMS if category == "items"},
+                               **brand_3d_payload()},
                     "favorite": dict(conn.execute("SELECT item,value FROM world_choices WHERE user_id=?",
                                                   (viewer["id"],))).get("coat"),
                 }
@@ -24918,6 +24950,24 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<h2>{self._p("Базові 3D-речі")}</h2>'
             f'<div class="item-grid basic3d-grid">{basic_cards}</div>'
             if basic_cards else "")
+        brand_cards = "".join(
+            f'<div class="item-card basic3d-card">'
+            f'<div class="item-stage basic3d-stage">'
+            f'<canvas class="basic3d-canvas" width="480" height="480" '
+            f'data-item-3d="{esc(json.dumps({"src": "/static/models/" + fname, "textured": True}))}" '
+            f'role="img" aria-label="{esc(self._p(label))} — 3D"></canvas>'
+            f'<span class="rarity-tag rarity-rare">'
+            f'{self._p("3D-форма · марка Orysa · справжні текстури")}</span></div>'
+            f'<strong>{esc(self._p(label))}</strong>'
+            f'<span class="muted market-meta">'
+            f'{self._p("Покрути пальцем · у гардеробі — 3D-вітрина")}'
+            f'</span></div>'
+            for _key, label, fname in BRAND_3D_ITEMS
+            if cat in ("all", "items"))
+        brand_section = (
+            f'<h2>{self._p("3D-речі марки Orysa")}</h2>'
+            f'<div class="item-grid basic3d-grid">{brand_cards}</div>'
+            if brand_cards else "")
         content = f"""
         <div class="screen-head"><h1>{self._p('Маркетплейс')}</h1></div>
         <p class="muted screen-sub">{self._p('Лімітовані речі брендів із номером екземпляра. Тираж і роялті прозорі.')}
@@ -24926,6 +24976,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           {''.join(f'<a class="chip{" chip-active" if key == cat else ""}"{" aria-current='page'" if key == cat else ""} href="/marketplace?cat={key}">{self._p(label)}</a>' for key, label in MARKET_CATEGORIES)}
         </nav>
         {basic_section}
+        {brand_section}
         {f'<h2>{self._p("Лімітовані видання")}</h2>'
           f'<div class="item-grid">{edition_cards}</div>'
          if edition_cards else empty_state}

@@ -360,6 +360,9 @@
     const instance=await window.OrysaAvatar3D.mountItem3D(target,{...product,src:versioned(product.src)});
     if(id!==token){instance.stop();return;}
     viewer=instance;img.remove();
+    if(key.startsWith('person-'))
+      notice(t('Цілісна 3D-фігура в своєму одязі: переодягання недоступне, лише огляд.',
+               'A full 3D figure in its own outfit: view only, no outfit changes.'));
   }
 
   function mark(label) {
@@ -602,6 +605,10 @@
       key=String(studio.tone);
     } else if(slot==='models') {
       choices=[['jacket',t('Куртка','Jacket')],['sneakers',t('Кросівки','Sneakers')],['dress',t('Сукня','Dress')]];
+      // Текстуровані моделі марки Orysa й цілісні фігури людей — той самий
+      // огляд без переодягання; підписи чесно кажуть, що це фігури.
+      for(const [key,product] of Object.entries(models))
+        if(product.textured)choices.push([key,product.label||key]);
     } else if(slot==='looks') {
       choices=looks.map((_,i)=>[String(i+1),lookNames[i]]);
     } else if(slot==='coats')choices=coats;

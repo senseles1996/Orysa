@@ -19,6 +19,21 @@ LABELS_EN: dict[str, str] = {
     "Запрошено друзів": "Friends invited",
     "Наборів видано": "Sets granted",
     "Базові 3D-речі": "Basic 3D items",
+    "3D-речі марки Orysa": "Orysa brand 3D items",
+    "3D-форма · марка Orysa · справжні текстури":
+        "3D shape · Orysa brand · real textures",
+    "Покрути пальцем · у гардеробі — 3D-вітрина":
+        "Spin with your finger · in the wardrobe — 3D display",
+    "Зелений бомбер": "Green bomber jacket",
+    "Кепка з логотипом": "Cap with a logo",
+    "Карго-штани": "Cargo pants",
+    "Джинсова куртка": "Denim jacket",
+    "Фіолетова сукня": "Purple dress",
+    "Шкіряна куртка": "Leather jacket",
+    "Білі кросівки": "White sneakers",
+    "Кремовий светр": "Cream sweater",
+    "Біла футболка": "White T-shirt",
+    "Фіолетовий спортивний костюм": "Purple tracksuit",
     "3D-форма · базова · для всіх": "3D shape · basic · for everyone",
     "Покрути пальцем · рідкісні версії — за активність":
         "Spin with your finger · rare versions for activity",
