@@ -166,6 +166,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
           mixer.uncacheRoot(root);
           mesh.skeleton.dispose();
           mesh.userData.vest?.geometry.dispose();
+          for(const garment of mesh.userData.clothes||[])garment.geometry.dispose();
           mesh.geometry.dispose();
           mesh.material.map.dispose();
           mesh.material.dispose();
