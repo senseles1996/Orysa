@@ -18,17 +18,21 @@ class ScanTest(unittest.TestCase):
         db.row_factory = sqlite3.Row
         db.execute("CREATE TABLE profile_models(user_id INTEGER PRIMARY KEY,settings TEXT,revision INTEGER)")
         for model in (8,10):
-            for revision in range(48):
-                data = dict(studio.DEFAULT, active=1, model=model, upper=revision//4%4, lower=revision%4, vest=revision//16)
+            for revision in range(96):
+                data = dict(studio.DEFAULT, active=1, model=model, upper=revision//4%4, lower=revision%4, vest=revision//16%3, base=revision//48)
                 self.assertTrue(studio.is_model(data))
                 self.assertTrue(studio.save(db, model, revision, data))
                 self.assertEqual(studio.load(db, model), (data,revision+1))
                 for invalid in (dict(data,upper=True), dict(data,lower=4), dict(data,model=3),
-                                dict(data,vest=True), dict(data,vest=3), dict(data,vest=-1)):
+                                dict(data,vest=True), dict(data,vest=3), dict(data,vest=-1),
+                                dict(data,base=True), dict(data,base=2), dict(data,base=-1)):
                     self.assertFalse(studio.is_model(invalid))
             self.assertTrue(studio.is_model(dict(studio.DEFAULT,model=model)))
             self.assertTrue(studio.is_model(dict(studio.DEFAULT,model=model,upper=1,lower=2)))
             self.assertFalse(studio.is_model(dict(studio.DEFAULT,model=3,vest=1)))
+            self.assertFalse(studio.is_model(dict(studio.DEFAULT,model=3,base=1)))
+            self.assertTrue(studio.is_model(dict(studio.DEFAULT,model=model,upper=2,lower=3,vest=1)))
+            self.assertFalse(studio.save(db,model,0,dict(studio.DEFAULT,model=model,base=1)))
         db.close()
 
     def test_profile_clips(self):

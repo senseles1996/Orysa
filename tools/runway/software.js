@@ -16,6 +16,7 @@ export function software(canvas,wide) {
     depth.fill(-Infinity);
     pixels.fill(0);
     raster(mesh,light,zoom,cameraY);
+    for(const garment of mesh.userData.clothes||[])raster(garment,light,zoom,cameraY);
     const vest=mesh.userData.vest;
     if(vest)raster(vest,light,zoom,cameraY);
     ctx.putImageData(image,0,0);
@@ -67,7 +68,8 @@ export function software(canvas,wide) {
       p[g+count+v] = 56*edge*edge + 36*(1-Math.abs(dz))**3;
     }
     const ids = index.array;
-    for (let i=0; i<ids.length; i+=3) {
+    const end=Math.min(ids.length,mesh.geometry.drawRange.count);
+    for (let i=0; i<end; i+=3) {
       const a=ids[i], b=ids[i+1], d=ids[i+2];
       const x=p[3*a], y=p[3*a+1], z=p[3*a+2];
       const bx=p[3*b]-x, by=p[3*b+1]-y, bz=p[3*b+2]-z;

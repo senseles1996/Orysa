@@ -910,3 +910,14 @@ body:not(.in-loft) #world-room .pm-guides [data-guide=frame] span {left:calc(100
 #portrait-editor [data-tool=motion] .pm-capture button,#portrait-editor[data-tool=motion] .pm-capture button {min-height:32px}
 #portrait-editor[data-tool=motion] .pm-options {scrollbar-width:thin;padding-bottom:6px}
 #portrait-editor[data-tool=motion] .pm-guides button:not(:focus-visible,.pm-picker,.pm-lit) span {opacity:0}
+
+#portrait-editor [data-scan-layers] .pm-choices button[hidden] {display:none}
+#portrait-editor [data-scan-layers] .pm-choices {width:76%;gap:3px}
+#portrait-editor [data-scan-layers] button {min-height:33px;padding:6px 7px}
+#portrait-editor [data-scan-layers] button[data-key=base][aria-pressed=true] {
+  background:#f4e6fb;color:#281b32;font-weight:600
+}
+#portrait-editor[data-tool=style] .pm-options {scrollbar-width:thin}
+@media(max-width:359px){
+  #portrait-editor [data-scan-layers] button {padding-inline:4px;min-width:35px;font-size:11px}
+}

@@ -186,13 +186,19 @@
   }
   function syncLayers() {
     if(draft.model===8||draft.model===10){
+      draft.base??=0;
       draft.upper??=0;
       draft.lower??=0;
       draft.vest??=0;
+      if(draft.base){
+        draft.upper ||= 1;
+        draft.lower ||= 1;
+      }
     } else {
       delete draft.upper;
       delete draft.lower;
       delete draft.vest;
+      delete draft.base;
     }
   }
   if(editor)syncLayers();
@@ -200,6 +206,17 @@
     draft.vest=Number(params.get('vest'));
     draft.upper=2;
     draft.lower=2;
+    tab='style';
+  }
+  if(editor && [8,10].includes(look) && params.get('base')==='1'){
+    const choice=(key,max,fallback)=>{
+      const n=Number(params.get(key));
+      return Number.isInteger(n)&&n>=1&&n<=max?n:fallback;
+    };
+    draft.base=1;
+    draft.upper=choice('upper',3,1);
+    draft.lower=choice('lower',3,1);
+    draft.vest=choice('vest',2,0);
     tab='style';
   }
   const coatKeys=studioCoats.map(c=>c[0]);
@@ -634,7 +651,12 @@
     });
     // Dan's scan has no hair material to dye. Preserve the choice for the next look.
     const fitting=editor.querySelector('[data-scan-layers]');
-    if(fitting)fitting.hidden=![8,10].includes(draft.model);
+    if(fitting){
+      fitting.hidden=![8,10].includes(draft.model);
+      for(const scan of fitting.querySelectorAll('[data-key=upper][data-value="0"],[data-key=lower][data-value="0"]')){
+        scan.hidden=!!draft.base;
+      }
+    }
     const dye=editor.querySelector('[data-hair-row]');
     if(dye)dye.hidden=draft.model===10;
     editor.querySelector('h2').textContent=models[draft.model];
@@ -672,7 +694,7 @@
     const download=editor.querySelector('.pm-glb');
     if(download) {
       download.disabled=!loaded||busy||exporting;
-      download.hidden=!!(draft.upper||draft.lower||draft.vest||clips[draft.motion]);
+      download.hidden=!!(draft.base||draft.upper||draft.lower||draft.vest||clips[draft.motion]);
       download.textContent=!patch?t('Експорт GLB','Export GLB'):
         guestView?t('GLB без фото','GLB without photo'):t('GLB з фото','GLB with photo');
     }
@@ -932,14 +954,16 @@
       options.innerHTML=slider('face',t('Обличчя','Face'))+slider('jaw',t('Щелепа','Jaw'))+slider('body',t('Статура','Build'));
     } else if(tab==='style') {
       const caption=t('Змінити весь образ разом з основою','Switch full look and base');
-      options.innerHTML=`<div class="pm-line pm-look-row">${t('Весь образ','Full look')}<div class="pm-outfits" role="group" aria-label="${caption}">
-      ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="${versioned('/static/runway-'+i+'.webp')}" alt=""></button>`).join('')}
-      </div></div>
-      <div data-scan-layers>
-      <div class="pm-line">${t('Жилет','Vest')}${buttons('vest',t(['Зняти','Графіт','Шавлія'],['None','Graphite','Sage']))}</div>
+      options.innerHTML=`<div data-scan-layers>
+      <div class="pm-line">${t('Основа','Body')}${buttons('base',t(['Оригінал','Спортивна'],['Original','Athletic']))}</div>
       <div class="pm-line">${t('Верх','Top')}${buttons('upper',t(['Скан','База','Світшот','Бомбер'],['Scan','Base','Sweater','Bomber']))}</div>
       <div class="pm-line">${t('Низ','Bottom')}${buttons('lower',t(['Скан','База','Джогери','Чиноси'],['Scan','Base','Joggers','Chinos']))}</div>
-      </div><div class="pm-line">${t('Колір','Dye')}${buttons('tone',tones,palette)}</div>
+      <div class="pm-line">${t('Жилет','Vest')}${buttons('vest',t(['Зняти','Графіт','Шавлія'],['None','Graphite','Sage']))}</div>
+      </div>
+      <div class="pm-line pm-look-row">${t('Весь образ','Full look')}<div class="pm-outfits" role="group" aria-label="${caption}">
+      ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="${versioned('/static/runway-'+i+'.webp')}" alt=""></button>`).join('')}
+      </div></div>
+      <div class="pm-line">${t('Колір','Dye')}${buttons('tone',tones,palette)}</div>
       <div class="pm-line" data-hair-row>${t('Волосся','Hair')}${buttons('hair',hairLabels,hair)}</div>
       <div class="pm-links"><button class="pm-glb" type="button" title="Blender · Unreal Engine">${t('Експорт GLB','Export GLB')}</button>
       <a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Мої речі','My items')}</a></div>`;
@@ -1252,6 +1276,19 @@
       if(!loaded && !fig.hasAttribute('aria-busy'))load();
       return;
     }
+    if(key==='base'){
+      if(draft.base===+b.dataset.value)return;
+      draft.base=+b.dataset.value;
+      if(draft.base){
+        draft.upper ||= 1;
+        draft.lower ||= 1;
+      } else {
+        if(draft.upper===1)draft.upper=0;
+        if(draft.lower===1)draft.lower=0;
+      }
+      compose();syncButtons();
+      return;
+    }
     draft[key]=+b.dataset.value;
     if (key==='model') {
       syncLayers();
@@ -1319,9 +1356,9 @@
       look[key]=n;
     }
     if(!studioRoster.includes(look.model))return null;
-    if([8,10].includes(look.model))for(const field of ['upper','lower','vest']){
+    if([8,10].includes(look.model))for(const field of ['upper','lower','vest','base']){
       const id=value[field];
-      look[field]=Number.isInteger(id)&&id>=0&&id<=(field==='vest'?2:3)?id:0;
+      look[field]=Number.isInteger(id)&&id>=0&&id<=(field==='base'?1:field==='vest'?2:3)?id:0;
     }
     if(look.motion===5) {
       const clip=value.gesture;

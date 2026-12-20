@@ -1,3 +1,4 @@
+import {fitBody} from './body-fit.js';
 // HSRD fitted layers share the original topology, so all four joint
 // influences, UV seams and captured body proportions follow every outfit.
 const ease=(a,b,x)=>{const v=Math.min(1,Math.max(0,(x-a)/(b-a)));return v*v*(3-2*v);};
@@ -117,12 +118,14 @@ function fitVest(mesh,style,state,male){
   }
   if(!style)return;
   const {geometry,material}=mesh, src=geometry.attributes;
-  const base=mesh.userData.base, index=geometry.index.array;
+  const base=mesh.userData.base,index=(mesh.userData.fullIndex||geometry.index).array;
+  const exterior=mesh.userData.exterior||src.position.array;
+  const covered=new Uint8Array(index.length/3);
   const bottom=style===1?.524:.566;
   const ids=new Int32Array(src.position.count).fill(-1),sources=[],triangles=[];
   const boundary=new Float32Array(ids.length);
   for(let i=0;i<ids.length;i++){
-    const k=3*i,h=src.position.getY(i),x=Math.abs(base[k]);
+    const k=3*i,h=exterior[k+1],x=Math.abs(base[k]);
     if(h<bottom-.04||h>.872){boundary[i]=-.04;continue;}
     const chest=ease(.683,.804,h);
     const width=male?.126:.095;
@@ -147,9 +150,34 @@ function fitVest(mesh,style,state,male){
     cuts.set(key,id);
     return id;
   }
+  // Mask the substrate only in the fully covered interior. Leave an
+  // overlapping band at the neckline, armholes, hem and clipped polygons.
+  // Collect the oriented perimeter so the lining can close the gap even
+  // when looking up a lifted hem or across an armhole during a dance.
+  // Ignore duplicate UV borders when finding the perimeter, preserving
+  // the original indices and exact joint weights on the actual rim.
+  const rim=new Map(),span=ids.length,weld=new Map();
+  const point=Uint32Array.from(sources,(v,i)=>{
+    const k=v*3;
+    const key=Math.round(base[k]*1e5)+Math.round(base[k+1]*1e5)*65536+
+      Math.round(base[k+2]*1e5)*8589934592;
+    if(!weld.has(key))weld.set(key,i);
+    return weld.get(key);
+  });
+  function edge(a,b){
+    const x=point[a],y=point[b];
+    if(!rim.delete(y*span+x))rim.set(x*span+y,a*span+b);
+  }
   for(let i=0;i<index.length;i+=3){
     const a=ids[index[i]],b=ids[index[i+1]],c=ids[index[i+2]];
-    if(a>=0&&b>=0&&c>=0){triangles.push(a,b,c);continue;}
+    if(a>=0&&b>=0&&c>=0){
+      triangles.push(a,b,c);
+      if(Math.min(boundary[sources[a]],boundary[sources[b]],boundary[sources[c]])>.007){
+        covered[i/3]=1;
+        edge(a,b);edge(b,c);edge(c,a);
+      }
+      continue;
+    }
     if(a<0&&b<0&&c<0)continue;
     const polygon=[];
     for(let k=0;k<3;k++){
@@ -158,6 +186,19 @@ function fitVest(mesh,style,state,male){
       if((ids[v]>=0)!==(ids[w]>=0))polygon.push(intersection(v,w));
     }
     for(let j=1;j<polygon.length-1;j++)triangles.push(polygon[0],polygon[j],polygon[j+1]);
+  }
+  const shellCount=sources.length,inner=new Map(),returns=[];
+  function liningPoint(i){
+    if(!inner.has(i)){
+      inner.set(i,sources.length);
+      sources.push(sources[i]);
+    }
+    return inner.get(i);
+  }
+  for(const key of rim.values()){
+    const a=Math.floor(key/span),b=key%span;
+    const pa=liningPoint(a),pb=liningPoint(b);
+    returns.push(b,a,pa,b,pa,pb);
   }
   const shell=new geometry.constructor();
   shell.setIndex(triangles);
@@ -186,11 +227,11 @@ function fitVest(mesh,style,state,male){
       skinIndex.array[4*i+k]=bone;
     });
   }
-  const read=(i,axis)=>mix(src.position.array[3*sources[i]+axis],
-    src.position.array[3*(neighbors[i]??sources[i])+axis],fraction[i]||0);
+  const read=(i,axis)=>mix(exterior[3*sources[i]+axis],
+    exterior[3*(neighbors[i]??sources[i])+axis],fraction[i]||0);
   const liningColor=style===1?[.124,.156,.227]:[.39,.51,.433];
   const grain=new Float32Array(sources.length*4);
-  for(let i=0;i<sources.length;i++){
+  for(let i=0;i<shellCount;i++){
     const v=sources[i],x=read(i,0),y=read(i,1),z=read(i,2);
     const edge=neighbors[i]==null?boundary[v]:0,taper=ease(0,.014,edge);
     uv.setXY(i,edge,y-bottom);
@@ -204,20 +245,33 @@ function fitVest(mesh,style,state,male){
     const color=liningColor.map(c=>c*bias);
     scanCloth.setXYZW(i,...color,2);
     // Use a radial normal to keep padding continuous across pocket folds.
-    const nx=x*(male?.8:.86),nz=z+(male?-.008:.009);
+    const shoulder=ease(.731,.831,y);
+    const nx=x*(male?.8:.86),nz=z+(male?-.008:.009+.012*shoulder);
     const len=Math.max(.025,Math.hypot(nx,nz));
-    const loft=(.0018+taper*(.0105+.0055*quilt+.002*zip))*(1-.58*ease(.765,.83,y));
+    const loft=.0024+taper*(.0105+.0055*quilt+.002*zip)*(1-.56*shoulder);
     // Bridge the captured cropped sweater seam instead of tracing its
     // inward-facing lip under the padding.
     const rise=male?0:1-ease(.008,.043,Math.abs(y-.632));
     const bridge=rise*Math.max(0,.067-len)*ease(.018,.04,len);
     const dx=nx/len*(loft+bridge),dz=nz/len*(loft+bridge);
-    grain.set([dx,dz,taper*(1-ease(bottom,bottom+.16,y)),loft],4*i);
-    position.setXYZ(i,x+dx,y,z+dz);
+    // Lift along the shoulder slope, not just away from the chest axis.
+    const dy=loft*shoulder*(.36+.43*ease(.038,.086,ax));
+    grain.set([dx,dy,dz,taper*(1-ease(bottom,bottom+.16,y))],4*i);
+    position.setXYZ(i,x+dx,y+dy,z+dz);
   }
+  // Return all the way to the substrate with its exact vertex weights.
+  // Exclude hidden lining faces from the outer shading normals.
   shell.computeVertexNormals();
+  for(const [i,j] of inner){
+    position.setXYZ(j,read(j,0),read(j,1),read(j,2));
+    shell.attributes.normal.copyAt(j,shell.attributes.normal,i);
+    uv.setXY(j,0,uv.getY(i));
+    scanCloth.setXYZW(j,.075,.087,.114,2);
+  }
+  if(returns.length)shell.setIndex(triangles.concat(returns));
   const jacket=new mesh.constructor(shell,material);
   jacket.name='OrysaVest';
+  jacket.userData.covered=covered;
   jacket.frustumCulled=false;
   jacket.bind(mesh.skeleton,mesh.bindMatrix);
   mesh.add(jacket);
@@ -226,8 +280,7 @@ function fitVest(mesh,style,state,male){
   const bridges=Array.from(cuts.values(),i=>[i*3,sources[i]*3,neighbors[i]*3,fraction[i]]);
   const chest=mesh.skeleton.bones[2],last=chest.quaternion.clone(),delta=last.clone();
   let lag=0,speed=0;
-  // Only the hem swings. Anchor to the moving underlayer and limit inward
-  // excursion to less than the padding at each vertex.
+  // Anchor to the current outer garment. Only the lower hem swings.
   jacket.userData.follow=(dt,running)=>{
     const q=chest.quaternion;
     if(!running){speed=lag=0;}
@@ -241,13 +294,16 @@ function fitVest(mesh,style,state,male){
       }
     }
     last.copy(q);
-    const p=src.position.array,out=position.array;
+    const p=mesh.userData.exterior||src.position.array,out=position.array;
     for(let i=0;i<source.length;i++){
       const a=source[i]*3,b=i*3,c=i*4;
-      const sway=grain[c+2]*lag*grain[c+3]*3;
-      out[b]=p[a]+grain[c]+sway;
-      out[b+1]=p[a+1];
-      out[b+2]=p[a+2]+grain[c+1];
+      // Resolve lateral inertia tangentially around the torso instead
+      // of subtracting loft on one side. Both sides keep their clearance.
+      const swing=grain[c+3]*lag*3;
+      const dx=grain[c],dz=grain[c+2];
+      out[b]=p[a]+dx+dz*swing;
+      out[b+1]=p[a+1]+grain[c+1];
+      out[b+2]=p[a+2]+dz-dx*swing;
     }
     for(const [b,a,d,t] of bridges){
       for(let j=0;j<3;j++)out[b+j]+=(p[d+j]-p[a+j])*t;
@@ -256,13 +312,265 @@ function fitVest(mesh,style,state,male){
   };
 }
 
+// Every covered triangle has exactly one visible owner. Preserve the full
+// topology for fitting and reuse the same GPU index allocation between cuts.
+function maskUnderlayers(mesh,owner){
+  const {geometry,userData}=mesh,index=geometry.index;
+  const all=userData.fullIndex.array,hidden=userData.vest?.userData.covered;
+  let count=0;
+  for(let t=0;t<all.length;t+=3){
+    if(hidden?.[t/3]||owner?.[t/3])continue;
+    index.array[count++]=all[t];
+    index.array[count++]=all[t+1];
+    index.array[count++]=all[t+2];
+  }
+  geometry.setDrawRange(0,count);
+  index.needsUpdate=true;
+}
+
+function clearClothes(mesh){
+  for(const layer of mesh.userData.clothes||[]){
+    mesh.remove(layer);
+    layer.geometry.dispose();
+  }
+  mesh.userData.clothes=[];
+  delete mesh.userData.exterior;
+  delete mesh.userData.fabric;
+}
+
+// Compact each garment into its own skinned mesh. Copying influences keeps
+// cuffs and hems coincident with the base, including during cross-fades.
+function makeLayer(mesh,name,faces,colors,exterior){
+  const {geometry,material}=mesh,src=geometry.attributes;
+  const ids=new Int32Array(src.position.count).fill(-1),verts=[];
+  for(let k=0;k<faces.length;k++){
+    const v=faces[k];
+    if(ids[v]===-1){ids[v]=verts.length;verts.push(v);}
+    faces[k]=ids[v];
+  }
+  const part=new geometry.constructor();
+  part.setIndex(faces);
+  for(const key of ['position','normal','skinIndex','skinWeight','uv','portraitZones','scanCloth']){
+    const attr=src[key],size=attr.itemSize;
+    const input=key==='position'?exterior:key==='scanCloth'?colors:attr.array;
+    const out=new attr.array.constructor(verts.length*size);
+    for(let i=0;i<verts.length;i++){
+      for(let j=0;j<size;j++)out[i*size+j]=input[verts[i]*size+j];
+    }
+    part.setAttribute(key,new attr.constructor(out,size,attr.normalized));
+  }
+  part.computeVertexNormals();
+  const layer=new mesh.constructor(part,material);
+  layer.name=name;
+  layer.frustumCulled=false;
+  layer.bind(mesh.skeleton,mesh.bindMatrix);
+  mesh.add(layer);
+  mesh.userData.clothes.push(layer);
+  layer.userData.sources=Uint32Array.from(verts);
+}
+
+function athleticBody(mesh,state,male,s){
+  const {position,normal}=mesh.geometry.attributes;
+  const {zones,cloth}=state;
+  const original=mesh.userData.base;
+  const rest=state.athletic??=fitBody(mesh);
+  // Add the neutral surface delta in the same scale as the build slider.
+  // The face sculpt, personal atlas and bone hierarchy are untouched.
+  const size=s.body||0;
+  for(let i=0;i<rest.length;i+=3){
+    const height=original[i+1];
+    const blend=ease(.06,.43,height)*(1-ease(.732,.857,height));
+    position.array[i]+=(rest[i]-original[i])*(1+size*.012*blend);
+    position.array[i+1]+=rest[i+1]-height;
+    position.array[i+2]+=(rest[i+2]-original[i+2])*(1+size*.011*blend);
+  }
+  position.needsUpdate=true;
+  if(state.built===size)return;
+  state.built=size;
+  mesh.geometry.computeVertexNormals();
+  const base=position.array;
+  for(let i=0;i<position.count;i++){
+    const k=3*i,x=Math.abs(base[k]),y=base[k+1],arm=zones[k];
+    let alpha=zones[k+1]*zones[k+2];
+    if(male&&y>.8)alpha=1-ease(.836,.861,y);
+    if(x>(male?.133:.113)&&y>.472&&y<.5)alpha=Math.max(alpha,ease(.472,.479,y));
+    for(let j=k;j<k+3;j++)normal.array[j]=mix(state.normals[j],normal.array[j],alpha);
+    if(!alpha)continue;
+    const top=Math.max(arm,ease(.526,.535,y));
+    const side=ease(.66,.88,x/(male?.117:.09))*(1-arm);
+    const panel=top*ease(.54,.73,y)*(1-ease(.762,.819,y))*(1-side);
+    const stripe=top*(1-ease(.003,.008,Math.abs(y-.726-.26*x)));
+    const band=1-ease(.006,.011,Math.abs(y-.526));
+    const trim=Math.max(stripe,.33*arm*(1-ease(.49,.519,y)));
+    const lit=(1-.38*band)*(.12+.065*top+.065*panel-.039*side);
+    cloth.setXYZW(i,lit+trim*.27,lit+.027+trim*.31,lit+.08+trim*.27,alpha);
+  }
+  cloth.needsUpdate=normal.needsUpdate=true;
+}
+
+function tailor(mesh,state,s,male){
+  const {geometry,userData}=mesh;
+  const src=geometry.attributes,base=src.position.array;
+  const {zones,cloth}=state,all=userData.fullIndex.array;
+  const {upper,lower}=s;
+  if(!(upper>1||lower>1))return;
+  const count=src.position.count,top=new Float32Array(count);
+  const owner=new Uint8Array(all.length/3),anchors=new Uint8Array(count);
+  const outer=base.slice(),clearance=new Float32Array(count);
+  const color=cloth.array.slice();
+  for(let i=0;i<count;i++){
+    const k=i*3;
+    top[i]=Math.max(zones[k],ease(.528,.54,base[k+1]));
+  }
+  for(let i=0;i<all.length;i+=3){
+    const a=all[i],b=all[i+1],c=all[i+2];
+    const isTop=top[a]+top[b]+top[c]>1.5;
+    if((isTop?upper:lower)>1 && cloth.getW(a)+cloth.getW(b)+cloth.getW(c)>2.3){
+      owner[i/3]=isTop?1:2;
+    }else anchors[a]=anchors[b]=anchors[c]=1;
+  }
+  // Offset along smooth shared normals. UV islands must never pull apart,
+  // so average coincident vertices and pin both copies of a boundary.
+  const normal=src.normal.array,axis=new Float32Array(base.length);
+  const weld=new Map(),rep=new Int32Array(count);
+  for(let i=0;i<count;i++){
+    const k=i*3;
+    const key=Math.round(base[k]*1e5)+Math.round(base[k+1]*1e5)*65536+
+              Math.round(base[k+2]*1e5)*8589934592;
+    if(!weld.has(key))weld.set(key,i);
+    const r=rep[i]=weld.get(key);
+    anchors[r]|=anchors[i];
+    for(let j=0;j<3;j++)axis[3*r+j]+=normal[k+j];
+  }
+  // Average directions across adjacent triangles to keep the garment
+  // from amplifying the scan's folds and noise when adding thickness.
+  const accum=new Float32Array(axis.length),density=new Float32Array(count);
+  for(let pass=0;pass<4;pass++){
+    accum.fill(0);density.fill(0);
+    for(let i=0;i<all.length;i++){
+      const a=rep[all[i]],b=rep[all[i%3===2?i-2:i+1]];
+      for(let j=0;j<3;j++)accum[3*a+j]+=axis[3*b+j];
+      density[a]++;
+    }
+    for(let i=0;i<count;i++)if(density[i]){
+      for(let j=i*3;j<i*3+3;j++)axis[j]=.35*axis[j]+.65*accum[j]/density[i];
+    }
+  }
+  const ink=[.084,.102,.16],cream=[.929,.891,.807],berry=[.48,.101,.177];
+  const denim=[.182,.229,.31],sand=[.592,.546,.473];
+  const active=[],knees=[];
+  for(let i=0;i<count;i++){
+    const k=3*i,r=rep[i],a=r*3;
+    const x=base[k],y=base[k+1],z=base[k+2],arm=zones[k];
+    if(cloth.getW(i)<.25)continue;
+    const waist=1-ease(.003,.036,Math.abs(y-.534)),cuff=arm*(1-ease(.489,.542,y));
+    const rib=Math.max(waist*(1-arm),cuff,1-ease(.11,.154,y));
+    const crease=Math.sin(140*y+18*x+27*z)*(.0012+.0014*rib);
+    const shade=top[i]>.5?(cuff>.6||y<.515?ink:upper===3?berry:cream):
+      (y<.113&&lower===2?ink:lower===3?sand:denim);
+    const edge=(1-arm)*(1-ease(.005,.014,Math.abs(y-.534)));
+    for(let j=0;j<3;j++)color[i*4+j]=mix(shade[j]*(1-.13*rib),ink[j],edge);
+    color[4*i+3]=1;
+    if(anchors[r])continue;
+    const width=mix(lower===3?.012:.008,upper===3?.019:.011,top[i]);
+    const spacing=(width+crease)*(1-.57*rib)*(1-.95*ease(.76,.819,y))*
+      (1-.6*(1-ease(.006,.032,Math.abs(x)))*(1-ease(.407,.47,y)));
+    const len=Math.hypot(axis[a],axis[a+1],axis[a+2]);
+    if(len<.0001)continue;
+    for(let j=0;j<3;j++)outer[k+j]+=spacing*axis[a+j]/len;
+    clearance[i]=spacing;
+    active.push(i);
+    if(y>.194&&y<.364){
+      const bend=1-((y-.279)/.085)**2;
+      knees.push(i,(x>0?1:0),bend*bend*(lower===2?.16:.105)*Math.sin(259*y+21*x+34*z));
+    }
+  }
+  userData.exterior=outer;
+  userData.fabric={owner,clearance,knees:new Float32Array(knees),vertices:Uint32Array.from(active),delta:outer.map((v,k)=>v-base[k])};
+  return color;
+}
+
+function mountClothes(mesh,colors){
+  const {fabric,fullIndex,vest,exterior}=mesh.userData;
+  const owner=fabric?.owner,all=fullIndex.array;
+  if(owner){
+    const covered=vest?.userData.covered,groups=[null,[],[]];
+    for(let i=0;i<owner.length;i++){
+      if(!owner[i]||covered?.[i])continue;
+      groups[owner[i]].push(all[3*i],all[3*i+1],all[3*i+2]);
+    }
+    if(groups[1].length)makeLayer(mesh,'OrysaTop',groups[1],colors,exterior);
+    if(groups[2].length)makeLayer(mesh,'OrysaTrousers',groups[2],colors,exterior);
+  }
+  maskUnderlayers(mesh,owner);
+}
+
+function settleClothes(mesh,dt,running,sleeves){
+  const {fabric,exterior,clothes}=mesh.userData;
+  const base=mesh.geometry.attributes.position.array;
+  const {vertices,clearance,delta}=fabric;
+  for(let k=0;k<base.length;k++)exterior[k]=base[k]+delta[k];
+  sleeves(dt,running,exterior);
+  // Bunch fabric locally as the knee bends. Use the mixed pose after
+  // foot stabilization, including on a paused frame or a camera redraw.
+  const bones=mesh.skeleton.bones,{knees}=fabric;
+  const right=Math.min(1,3*(1-Math.abs(bones[9].quaternion.w)));
+  const left=Math.min(1,3*(1-Math.abs(bones[15].quaternion.w)));
+  for(let j=0;j<knees.length;j+=3){
+    const k=knees[j]*3,fold=knees[j+2]*(knees[j+1]?left:right);
+    for(let q=k;q<k+3;q++)exterior[q]+=fold*delta[q];
+  }
+  // Project inward spring displacement back outside the body. Pins have
+  // zero clearance, so all pieces meet at exactly the same animated points.
+  for(let j=0;j<vertices.length;j++){
+    const i=vertices[j],k=3*i;
+    const space=clearance[i];
+    const projected=(exterior[k]-base[k])*delta[k]+(exterior[k+1]-base[k+1])*delta[k+1]+
+      (exterior[k+2]-base[k+2])*delta[k+2];
+    const correction=.72-projected/(space*space);
+    if(correction>0)for(let q=k;q<k+3;q++)exterior[q]+=correction*delta[q];
+  }
+  for(const layer of clothes){
+    const attr=layer.geometry.attributes.position,out=attr.array;
+    const refs=layer.userData.sources;
+    for(let i=0;i<refs.length;i++){
+      const k=refs[i]*3;
+      out[i*3]=exterior[k];out[i*3+1]=exterior[k+1];out[i*3+2]=exterior[k+2];
+    }
+    attr.needsUpdate=true;
+  }
+}
+
 export function dressScan(mesh,s){
   const id=mesh.material.uniforms.modelID.value;
   if(id!==8&&id!==10)return;
   const state=mesh.userData.layers??=prepare(mesh);
+  const data=mesh.userData,geo=mesh.geometry;
+  const cut=[s.base||0,s.vest||0,s.upper||0,s.lower||0,s.body||0].join('/');
+  const changed=state.cut!==cut;
+  if(changed){
+    data.fullIndex??=geo.index.clone();
+    geo.index.array.set(data.fullIndex.array);
+    geo.index.needsUpdate=true;
+    geo.setDrawRange(0,geo.index.count);
+    clearClothes(mesh);
+    data.athletic=s.base===1;
+  }
   const {zones,cloth,normals}=state;
   const {position:p,normal:n}=mesh.geometry.attributes;
   const upper=s.upper||0,lower=s.lower||0,male=id===10;
+  if(data.athletic){
+    mesh.material.uniforms.scanCut.value=upper||1;
+    athleticBody(mesh,state,male,s);
+    if(changed){
+      const colors=tailor(mesh,state,s,male);
+      fitVest(mesh,s.vest,state,male);
+      mountClothes(mesh,colors);
+      state.cut=cut;
+    }
+    return;
+  }
+  state.built=null;
   n.array.set(normals);
   cloth.array.fill(0);
   mesh.material.uniforms.scanCut.value=upper;
@@ -309,9 +617,9 @@ export function dressScan(mesh,s){
     }
   }
   n.needsUpdate=cloth.needsUpdate=true;
-  const cut=[s.vest||0,upper,lower,s.body||0].join('/');
-  if(state.cut!==cut){
+  if(changed){
     fitVest(mesh,s.vest,state,male);
+    maskUnderlayers(mesh,null);
     state.cut=cut;
   }
 }
@@ -368,7 +676,7 @@ function sleeveSolver(mesh){
     last:0,lag:0,speed:0,bend:0
   }));
   let seeded=false;
-  return (dt,running)=>{
+  return (dt,running,outer)=>{
     if(!running){seeded=false;return;}
     for(const s of springs){
       const upper=bones[s.index].quaternion, elbow=bones[s.index+1].quaternion;
@@ -390,9 +698,10 @@ function sleeveSolver(mesh){
       s.bend=bend;
     }
     seeded=true;
-    const a=position.array,n=normal.array;
+    const a=outer||position.array,n=normal.array;
     for(let i=0;i<rows.length;i+=5){
       const k=rows[i],s=springs[rows[i+1]],cuff=rows[i+2],arm=rows[i+3];
+      if(outer&&!mesh.userData.fabric.clearance[k/3])continue;
       const fold=rows[i+4]*cuff*(.003*s.bend+.006*Math.abs(s.lag));
       a[k]+=n[k]*fold;
       a[k+1]+=n[k+1]*fold+.009*cuff*s.lag;
@@ -405,7 +714,8 @@ function sleeveSolver(mesh){
 export function followFabric(actor,dt,running){
   if(actor.mesh.skeleton.bones.length!==71)return;
   actor.sleeves??=sleeveSolver(actor.mesh);
-  actor.sleeves(dt,running);
+  if(actor.mesh.userData.fabric)settleClothes(actor.mesh,dt,running,actor.sleeves);
+  else actor.sleeves(dt,running&&!actor.mesh.userData.athletic);
   actor.mesh.userData.vest?.userData.follow(dt,running);
 }
 

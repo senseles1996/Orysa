@@ -38,11 +38,11 @@ def is_model(value):
         return False
     # Only bounded, editable parameters may appear in profile markup.
     # Never accept a photo, personal texture or landmark array.
-    for name, maximum in (("upper",3), ("lower",3), ("vest",2)):
+    for name, maximum in (("upper",3), ("lower",3), ("vest",2), ("base",1)):
         if name in value and (value.get("model") not in (8, 10) or
                               type(value[name]) is not int or not 0 <= value[name] <= maximum):
             return False
-    value = {k:v for k,v in value.items() if k not in ("upper","lower","vest")}
+    value = {k:v for k,v in value.items() if k not in ("upper","lower","vest","base")}
     extra = {"features":8}
     if value.get("motion")==5:
         if "gesture" not in value:
