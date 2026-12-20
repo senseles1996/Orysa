@@ -205,7 +205,7 @@ export function presenceAt(t,mode=0,side=0,attention=0) {
     return {breath,blink,gaze,yaw:0,pitch:0,lean:0,smile,brow:.34*smile};
   }
   // Keep scripted and recorded expressions on their original timeline.
-  if(mode!==0)return {breath,blink,gaze,yaw:0,pitch:0,lean:0,smile:0,brow:0};
+  if(mode!==0&&mode!==14)return {breath,blink,gaze,yaw:0,pitch:0,lean:0,smile:0,brow:0};
   const idle=t+.38*sin(.34*t), rest=idle%16.6;
   const check=pulse(rest,1.41,2.12,3.52);
   const reply=pulse(rest,1.97,2.67,4.03);
@@ -300,7 +300,7 @@ export function motionFor(model,readClip) {
     }
   }
 
-  function layer(t,mode,tilt,clip,stride,emotes,life,weight) {
+  function layer(t,mode,tilt,clip,stride,emotes,life,weight,sit) {
     const phase=t%(mode===5?4.35:6.8), rec=mode===5?clip:null;
     const nod=mode===3?pulse(phase,.28,.59,.93)-.21*pulse(phase,.81,1,1.29)+.52*pulse(phase,1.14,1.32,1.7):0;
     const turn=u=>mode===4?.38*pulse(u,.32,1.18,2.92)-.26*pulse(u,3.07,4.04,5.3):0;
@@ -312,6 +312,11 @@ export function motionFor(model,readClip) {
     const sway=walking?sin(2*PI*stride)*.025:life.lean+.008*sin(t*1.08);
     const smile=mode===7||mode===6?pulse(phase,.15,1.08,3.45):life.smile;
     const wave=mode===6?smooth((phase-.2)/.83)*(1-smooth((phase-2.52)/.89)):0;
+    // Lean over the feet before the hips travel back, then settle upright.
+    const reach=mode===14?pulse(t,.12,.69,1.59):0;
+    rotate('spine_01',0,.31*reach+.052*sit);
+    rotate('spine_02',0,.16*reach);
+    rotate('neck_01',0,-.22*reach);
     rotate('pelvis',1,-step*.072);
     // The supporting hip rises slightly. Counter-rotate the rib cage so
     // the head stays above the feet as the other knee softens.
@@ -359,11 +364,11 @@ export function motionFor(model,readClip) {
       const swing=side*step, bend=walking?.27+.09*swing:.047+settle+ease*(.21-.036*side);
       rotate('clavicle'+suffix,0,-.22*settle);
       rotate('clavicle'+suffix,2,.065*raise+side*.019*inhale);
-      rotate('upperarm'+suffix,2,.168*raise-(walking?.124:.066+.081*ease)*side);
-      rotate('upperarm'+suffix,0,.35*swing+.38*bend-.441*raise);
+      rotate('upperarm'+suffix,2,.168*raise-.109*sit*side-(walking?.124:.066+.081*ease)*side);
+      rotate('upperarm'+suffix,0,-.49*reach-.28*sit+.35*swing+.38*bend-.441*raise);
       // Flex toward the camera before rotating the palm out. Spread the
       // rotation over the arm to prevent wrist collapse under linear skinning.
-      rotate('lowerarm'+suffix,0,-bend-1.393*raise);
+      rotate('lowerarm'+suffix,0,-.505*sit-bend-1.393*raise);
       rotate('lowerarm'+suffix,1,-1.015*raise);
       const tuck=ease*side*(walking?.075:.17-.012*side+.28*settle);
       rotate('lowerarm'+suffix,2,.569*raise-tuck);
@@ -372,7 +377,7 @@ export function motionFor(model,readClip) {
       rotate(forearm,1,.58*twist);
       rotate(forearm,0,-.19*twist*side);
       rotate('hand'+suffix,1,twist);
-      rotate('hand'+suffix,0,raise*(.04+.29*sin(8.4*phase)*pulse(phase,.74,1.52,3))+.6*settle);
+      rotate('hand'+suffix,0,.18*sit+raise*(.04+.29*sin(8.4*phase)*pulse(phase,.74,1.52,3))+.6*settle);
       rotate('hand'+suffix,2,tuck+.055*ease*side+.684*raise);
       let d=0;
       for(const digit of ['thumb','index','middle','ring','pinky']) {
@@ -396,16 +401,26 @@ export function motionFor(model,readClip) {
   const canPerform=!!readClip&&valid&&legs.every(Boolean);
   const goalWorld=new Float32Array(16),goalPelvis=new Float32Array(16);
   let previousMode,previousTime=0,from,walkingLast=false,shiftX=0,shiftY=0,shiftZ=0;
+  // Dimension the cushion and the seated hip target from this skeleton.
+  const h=model.height,depth=.211*h;
+  const seat=canPerform?{
+    x:map.pelvis.origin[0],z:map.pelvis.origin[2]-depth,
+    top:(map.calf_l.origin[1]+map.calf_r.origin[1])/2-.031*h,
+    floor:model.lo[1]
+  }:null;
   function pose(elapsed,mode=0,tilt=0,gesture,emotes,life) {
-    const clip=canPerform&&mode>=8?readClip(mode,elapsed):null;
-    if(!valid||!life||mode===2||elapsed>=.46)from=null;
+    const clip=canPerform&&mode>=8&&mode<=13?readClip(mode,elapsed):null;
+    const sitting=seat&&mode===14;
+    const sit=sitting?smooth((elapsed-.37)/1.06):0;
+    if(!valid||!life||mode===2||elapsed>=(from?.rising ? .92 : .46))from=null;
     else if(previousMode!==undefined&&elapsed===0&&(mode!==previousMode||previousTime>0)){
-      from={q:q.slice(),last:q.slice(),x:shiftX,y:shiftY,z:shiftZ,limbs:[]};
-      if(legs.every(Boolean)&&(walkingLast||mode===1||clip||(relaxed&&previousMode===2)))
+      from={rising:!!pose.seated,q:q.slice(),last:q.slice(),x:shiftX,y:shiftY,z:shiftZ,limbs:[]};
+      if(legs.every(Boolean)&&(walkingLast||sitting||mode===1||clip||(relaxed&&previousMode===2)))
         from.limbs=legs.map(leg=>leg.snapshot());
     }
     previousMode=mode;previousTime=elapsed;
-    const fade=from?smooth(elapsed/.46):1;
+    const fade=from?smooth(elapsed/(from.rising ? .92 : .46)):1;
+    pose.seated=!!sitting||!!from?.rising;
     shiftX=shiftY=shiftZ=0;
     q.set(rotations);
     const delay=valid&&mode===0&&model.partnerSide<0 ? .37*duration : 0;
@@ -420,10 +435,10 @@ export function motionFor(model,readClip) {
     }
     const stride=elapsed/1.18%1;
     const walking=mode===1&&legs.length===2&&legs.every(Boolean);
-    const standing=relaxed&&!walking&&mode!==2&&!clip;
-    const weight=standing?.14+.71*cos(elapsed*.52+(model.partnerSide<0?2.4:.36))+.074*sin(elapsed*1.17):0;
+    const standing=(sitting||relaxed)&&!walking&&mode!==2&&!clip;
+    const weight=standing&&!sitting ? .14+.71*cos(elapsed*.52+(model.partnerSide<0?2.4:.36))+.074*sin(elapsed*1.17):0;
     if(valid&&mode!==2)layer(elapsed,mode===1&&!walking?0:mode,tilt,gesture,stride,emotes,
-      life||presenceAt(elapsed,mode,model.partnerSide,tilt),weight);
+      life||presenceAt(elapsed,mode,model.partnerSide,tilt),weight,sit);
     if(clip)perform(clip);
     const solveGoal=from?.limbs.length&&(walking||standing);
     for(let i=0;i<bones.length;i++) {
@@ -452,13 +467,17 @@ export function motionFor(model,readClip) {
       if((walking||from||standing||clip)&&bones[i]===map.pelvis) {
         const x=model.height*(clip?clip.p.x:walking?.013*sin(stride*2*PI):.022*weight);
         shiftX=fade*x+(from?from.x*(1-fade):0);
-        shiftZ=fade*model.height*(clip?clip.p.z:0)+(from?from.z*(1-fade):0);
+        shiftZ=fade*(clip?h*clip.p.z:-depth*sit)+(from?from.z*(1-fade):0);
         out[12]+=shiftX;world[12]+=shiftX;
         out[14]+=shiftZ;world[14]+=shiftZ;
         const goal=solveGoal?goalPelvis:out;
-        if(solveGoal)goal[12]+=x;
+        if(solveGoal){
+          goal[12]+=x;
+          goal[14]-=depth*sit;
+        }
         const lower=walking?max(legs[0].plant(stride,goal),legs[1].plant((stride+.5)%1,goal),
-          model.height*(.011+.006*cos(stride*4*PI))):standing?max(legs[0].stand(goal),legs[1].stand(goal)):0;
+          model.height*(.011+.006*cos(stride*4*PI))):standing?max(legs[0].stand(goal),legs[1].stand(goal),
+            sitting?sit*(map.pelvis.origin[1]-seat.top-.057*h):-Infinity):0;
         if(solveGoal)goal[13]-=lower;
         shiftY=-fade*lower+(from?from.y*(1-fade):0);
         out[13]+=shiftY;world[13]+=shiftY;
@@ -478,6 +497,7 @@ export function motionFor(model,readClip) {
     }
     return result;
   }
+  pose.seat=seat;
   pose.canPerform=canPerform;
   return pose;
 }

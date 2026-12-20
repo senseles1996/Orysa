@@ -1,7 +1,7 @@
 // Portrait camera for a self-contained studio GLB. No network assets.
 import { decodeAvatar } from './personal-format.js?v=2';
 import { extendRig } from './personal-rig.js';
-import { motionFor, presenceAt } from './personal-motion.js?v=5';
+import { motionFor, presenceAt } from './personal-motion.js?v=6';
 import { dynamicsFor } from './personal-dynamics.js?v=5';
 import { clothFor } from './personal-cloth.js?v=1';
 import { clipSampler } from './runway-moves.js?v=atelier1';
@@ -73,6 +73,34 @@ function wardrobe(model,value) {
     parts.push(...shoes);
   }
   return {...model,parts};
+}
+
+// A lathed upholstered pouf in the same depth buffer as the actor.
+// Bind only to Root so the cushion stays planted as the hips descend.
+function pouf({x,z,top,floor},h,root,visible) {
+  const xyz=[],norm=[],colors=[],index=[],joints=[],weights=[];
+  const fabric=[.32,.405,.445],welt=[.18,.25,.28],brass=[.75,.57,.34];
+  const rings=[
+    [.118,floor,-.4,welt],[.12,floor+.012*h,0,welt],
+    [.135,floor+.016*h,-.6,brass],[.135,floor+.021*h,0,brass],
+    [.146,floor+.03*h,-.36,fabric],[.147,top-.066*h,0,fabric],
+    [.143,top-.058*h,.42,welt],[.149,top-.054*h,-.45,fabric],
+    [.152,top-.034*h,0,fabric],[.15,top-.016*h,.38,fabric],
+    [.14,top-.005*h,1.3,fabric],[.118,top,7,fabric],[0,top,100,welt]
+  ];
+  const n=40;
+  for(const [i,[r,y,slope,color]] of rings.entries())for(let j=0;j<n;j++){
+    const a=2*Math.PI*j/n,u=cos(a),v=sin(a),l=Math.hypot(1,slope);
+    xyz.push(x+h*r*u,y,z+h*r*v);
+    norm.push(u/l,slope/l,v/l);
+    colors.push(...color);
+    joints.push(root,0,0,0);weights.push(1,0,0,0);
+    const b=i*n+j,c=i*n+(j+1)%n;
+    if(i)index.push(b-n,b,c,c,c-n,b-n);
+  }
+  return {tag:'Seat',visible,xyz:new Float32Array(xyz),norm:new Float32Array(norm),
+    colors:new Float32Array(colors),index:new Uint16Array(index),
+    joints:new Uint8Array(joints),weights:new Float32Array(weights)};
 }
 
 function gpu(canvas,gl,model) {
@@ -190,6 +218,7 @@ function gpu(canvas,gl,model) {
       gl.uniform1f(full,framing);
       gl.uniformMatrix4fv(bones,false,matrices);
       for(const {vao,map,count,part,position,finish} of parts) {
+        if(part.visible&&!part.visible())continue;
         if(changed.has(part)) {
           gl.bindBuffer(gl.ARRAY_BUFFER,position);
           gl.bufferSubData(gl.ARRAY_BUFFER,0,part.xyz);
@@ -235,7 +264,8 @@ function software(canvas,model,limit=Infinity) {
     const out=target.data;
     out.fill(0);depth.fill(-Infinity);
     let budget=24*w*h;
-    for(const {xyz,index,norm,uv,colors,joints,weights,pixels,points:f,finish,reflection} of parts) {
+    for(const {xyz,index,norm,uv,colors,joints,weights,pixels,points:f,finish,reflection,visible} of parts) {
+      if(visible&&!visible())continue;
       const {width:W,height:H,data:src}=pixels,X=W-1,Y=H-1;
       for(let i=0;i<xyz.length;i+=3) {
         const k=i*2,base=i/3*4,X0=xyz[i],Y0=xyz[i+1],Z0=xyz[i+2];
@@ -439,8 +469,8 @@ function actor({preview=false,onFallback}={},read) {
     // Make space for the travelling foot and the extended hand. Ease
     // alongside the pose instead of abruptly resizing on clip selection.
     const action=!reduced.matches&&pose.canPerform?mode:0;
-    const wide=action===8||action===9?1:action===10||action===11?.72:action>=12?.38:0;
-    if(!time&&!dt&&!last||paused||reduced.matches)room=wide;
+    const wide=action===14||pose.seated?1:action===8||action===9?1:action===10||action===11?.72:action>=12?.38:0;
+    if(!ready||paused||reduced.matches)room=wide;
     else if(dt)room+=(wide-room)*(1-Math.exp(-10*dt));
     const full=min((.92-.10*room)*h/fit.height,.91*w/max(fit.width,(.32+.45*room)*fit.height));
     // Mix the anchors in screen space so the hairline never flies out of
@@ -573,6 +603,8 @@ function actor({preview=false,onFallback}={},read) {
     shadow=contacts(model);
     anchor=garmentAnchor(model,tracked);
     pose=nextPose;physics=nextPhysics;
+    if(pose.seat)model={...next,parts:[...next.parts,
+      pouf(pose.seat,next.height,next.rig.names.indexOf('Root'),()=>pose.seated)]};
     try {
       const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,depth:true});
       if(gl)renderer=gpu(canvas,gl,model);

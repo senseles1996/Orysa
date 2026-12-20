@@ -94,7 +94,7 @@
   // Only the server-rendered owner gets a local collection. Never populate a
   // guest draft, the public roster or a profile save payload from local bytes.
   let collection=null;
-  const localStore=()=>import('./personal-account.js?v=2');
+  const localStore=()=>import('./personal-account.js?v=3');
   // Server inventory shared by the owner profile and its studio.
   let wardrobeItems=[];
   function mount(editor,profile) {

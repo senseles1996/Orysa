@@ -1,5 +1,5 @@
 // An owner-only shelf. Nothing here calls the public profile save endpoint.
-import {listAvatars, addAvatars, removeAvatar, setActive, syncAvatar, clearAccount} from './personal-account.js?v=2';
+import {listAvatars, addAvatars, removeAvatar, setActive, syncAvatar, clearAccount} from './personal-account.js?v=3';
 import {readAvatars} from './personal-import.js?v=2';
 
 export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readClip}) {
@@ -13,9 +13,9 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   const outfits=t(['Оригінал','Стріт','Денім','Спорт'],['Original','Street','Denim','Sport']);
   const addTitle=t('Додати з файлу','Add from file');
   const moves=t(['Дихання','Хода','Спокій','Кивок','Погляд','Мій жест','Привіт','Усмішка',
-                 'Хіп-хоп','Сальса','Помах','Вітання','Стійка','Крок'],
+                 'Хіп-хоп','Сальса','Помах','Вітання','Стійка','Крок','Сісти'],
                 ['Breathe','Walk','Still','Nod','Glance','My move','Wave','Smile',
-                 'Hip-hop','Salsa','Wave hand','Greeting','Idle','Step']);
+                 'Hip-hop','Salsa','Wave hand','Greeting','Idle','Step','Sit down']);
   panel.innerHTML=`
     <div class="pm-local-head">
       <button type="button" class="pm-catalog">${icon('M15 5 8 12l7 7')}${t('Каталог','Catalog')}</button>

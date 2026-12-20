@@ -122,6 +122,20 @@ class PersonalMotionTests(unittest.TestCase):
               });
               assert.ok(Math.abs(Math.min(...ys))<1e-5,'ground contact on '+mode);
             }
+            run(0,1);
+            for(let frame=0;frame<=60;frame++){
+              const m=run(14,frame/30);
+              checkFloor(m,14);
+              const hip=point(m,1,positions[1]);
+              if(frame===60){
+                assert.ok(Math.abs(hip[2]-dance.seat.z)<1e-5);
+                assert.ok(Math.abs(hip[1]-dance.seat.top-.057*1.8)<1e-5);
+              }
+            }
+            for(const mode of [1,9,14,0]){
+              for(let frame=0;frame<=36;frame++)checkFloor(run(mode,frame/30),mode);
+            }
+            assert.equal(dance.seated,false);
             for(const mode of [8,9,10,11,12,13]){
               const start=run(mode,0);
               let peak=0;

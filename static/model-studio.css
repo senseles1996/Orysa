@@ -716,7 +716,6 @@ body.loft-ready.in-loft #world-room.pm-active .pm-person .pm-plane:has(.pm-duo) 
 }
 #portrait-editor .pm-personal [data-pane=move].has-clips button {min-height:32px}
 #portrait-editor .pm-panel .pm-personal:has([data-pane=move].has-clips:not([hidden])) {gap:2px}
-#portrait-editor .pm-personal [data-pane=move].has-clips:has([data-value="5"][hidden]) .pm-movie,
 #portrait-editor .pm-personal [data-pane=move]:not(.has-clips):has([data-value="5"]:not([hidden])) .pm-movie {grid-column:span 2}
 #portrait-editor .pm-personal .pm-local-hint {font-size:.72rem}
 @media(max-height:740px),(max-width:375px) {

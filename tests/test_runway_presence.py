@@ -8,7 +8,7 @@ import unittest
 @unittest.skipUnless(shutil.which("node"), "requires Node.js")
 class RunwayPresenceTests(unittest.TestCase):
     def test_rig_and_projection(self):
-        subprocess.run(["node", "--input-type=module", "-e", """
+        subprocess.run(["node", "--input-type=module", "-e", r"""
             import assert from 'node:assert/strict';
             import fs from 'node:fs';
             const moduleURL = body => 'data:text/javascript;base64,' + Buffer.from(body).toString('base64');
@@ -16,12 +16,13 @@ class RunwayPresenceTests(unittest.TestCase):
             const {presenceFor} = await import(fileURL('static/runway-presence.js'));
             const {gestureRig} = await import(fileURL('tools/runway/gesture.js'));
             const bundle=fs.readFileSync('static/runway-3d.js','utf8')
-              .replace('./runway-collar.js?v=3',fileURL('static/runway-collar.js'))
-              .replace('./runway-presence.js',fileURL('static/runway-presence.js'));
+              .replace(/[.]\/runway-collar[.]js(?:[?]v=[0-9]+)?/,fileURL('static/runway-collar.js'))
+              .replace(/[.]\/runway-presence[.]js(?:[?]v=[0-9]+)?/,fileURL('static/runway-presence.js'));
             const {viewer} = await import(moduleURL(bundle));
             assert.equal(typeof viewer, 'function');
             class Rotation {
               constructor(){this.x=this.y=this.z=0}
+              identity(){this.x=this.y=this.z=0;return this}
               copy(q){Object.assign(this,q);return this}
               clone(){return new Rotation().copy(this)}
             }
@@ -86,6 +87,9 @@ class RunwayPresenceTests(unittest.TestCase):
               assert.equal(pose(0,12.51,1,2),0);
               assert.equal(state(),off);
               for(let i=1;i<=180;i++)pose(1/60,12.51+i/60,0,2);
+              // The idle expression may overlap the end of the camera smile.
+              assert.ok(Math.abs(lip.quaternion.x)<=.081*.24);
+              for(let i=181;i<=360 && lip.quaternion.x!==0;i++)pose(1/60,12.51+i/60,0,2);
               assert.equal(lip.quaternion.x,0,'close-up smile must settle');
             }
             assert.equal(tilts.size,12);

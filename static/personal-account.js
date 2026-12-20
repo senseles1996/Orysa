@@ -1,9 +1,9 @@
 // One owner-only account view, alongside the existing offline collection.
 // Remote bytes are lazy, shared by the live canvases for this page only.
 // Merely visiting a profile must never upload any local file or recording.
-import * as local from './personal-store.js?v=6';
+import * as local from './personal-store.js?v=7';
 import {inspectAvatar} from './personal-format.js?v=2';
-export {addAvatars,removeAvatar} from './personal-store.js?v=6';
+export {addAvatars,removeAvatar} from './personal-store.js?v=7';
 
 const sessions=new Map();
 const csrf=()=>globalThis.document?.querySelector('meta[name="csrf-token"]')?.content;

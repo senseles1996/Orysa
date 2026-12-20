@@ -11,7 +11,7 @@ from urllib.parse import unquote
 MAX_BYTES = 8 * 1024 * 1024
 DYES = {"top": "top_color", "bottoms": "bottom_color", "shoes": "shoe_color"}
 RANGES = {"frame": (0, 2), "angle": (-180, 180), "light": (0, 2),
-          "scene": (0, 2), "motion": (0, 13)}
+          "scene": (0, 2), "motion": (0, 14)}
 
 
 def _check(ok):

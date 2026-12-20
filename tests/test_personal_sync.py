@@ -166,7 +166,7 @@ class PrivateAvatarTests(unittest.TestCase):
     def test_catalog_motion_roundtrip(self):
         # The account stores the motion number, never the source animation.
         saved = self.request("POST")
-        for motion in range(8, 14):
+        for motion in range(8, 15):
             saved = self.request("POST", "/view", revision=saved["revision"],
                                  headers={"X-Avatar-Config": config(motion=motion)})
             self.assertEqual(self.request()["active"]["motion"], motion)
@@ -180,7 +180,7 @@ class PrivateAvatarTests(unittest.TestCase):
             self.request("POST", body=raw, headers={"X-Avatar-Config": config(raw)}, status=400)
         self.request("POST", headers={"X-Avatar-Config": config(id="0"*64)}, status=400)
         rev = self.request("POST")["revision"]
-        for bad in (config(motion=5), config(motion=14), config(motion="8"), config(motion=8.5),
+        for bad in (config(motion=5), config(motion=15), config(motion="8"), config(motion=8.5),
                     config(gesture=[]), config(emotes=[]), config(partner="0"*64),
                     config(angle=181), config(frame=False), config(look=8), config(fit={"top": "shirt"}),
                     config(fit={"top": "blazer", "top_color": "#abcdef"}), "%ff", "[]"):

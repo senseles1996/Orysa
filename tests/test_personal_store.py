@@ -105,14 +105,14 @@ class PersonalStoreTests(unittest.TestCase):
               {...pin,fit:{...fit,top:'boots'}},{...pin,fit:{...fit,top_color:'inherit'}},
               {...pin,partnerLook:0},{...duo,partnerLook:4},{...duo,partnerLook:1.5},
               {...pin,look:-1},{...pin,look:'2'},{...pin,look:null},
-              ...[-1,14,'1',.5,5].map(motion=>({...pin,motion})),
+              ...[-1,15,'1',.5,5].map(motion=>({...pin,motion})),
               ...[new Int8Array(96),Array(96),gesture.slice(1),[...gesture,0],
                   ...[-101,101,.5,'5'].map(n=>Array(96).fill(n))].map(gesture=>({...clip,gesture})),
               ...[null,Array(144),emotes.slice(1),[...emotes,0],Array(144).fill(-1),
                   Array(144).fill(101)].map(emotes=>({...clip,emotes}))
             ])await assert.rejects(setActive('1',bad),{code:'invalid'});
             assert.deepEqual((await listAvatars('1')).active,expected);
-            for(const motion of [0,1,2,3,4,6,7,8,9,10,11,12,13]) {
+            for(const motion of [0,1,2,3,4,6,7,8,9,10,11,12,13,14]) {
               const styled={...duo,motion,look:motion%4,partnerLook:3-motion%4};
               await setActive('1',{...styled,gesture,emotes});
               assert.deepEqual((await listAvatars('1')).active,styled);
@@ -140,7 +140,7 @@ class PersonalStoreTests(unittest.TestCase):
             // read nor a local pin may send the GLB or a personal motion track.
             let revision=0, cloud={owner:'1',revision:'',active:null}, uploads=0, files=0, edits=0;
             const accountCode=fs.readFileSync('static/personal-account.js','utf8')
-              .replaceAll('./personal-store.js?v=6',source(code))
+              .replaceAll('./personal-store.js?v=7',source(code))
               .replace('./personal-format.js?v=2',source(fs.readFileSync('static/personal-format.js')));
             const openDevice=tag=>import(source(accountCode)+'#'+tag);
             globalThis.document={querySelector:()=>({content:'token'})};

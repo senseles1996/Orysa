@@ -136,7 +136,7 @@ export function selection(config) {
     checkId(id);
     if(![frame,light,scene].every(n=>[0,1,2].includes(n))||
        !Number.isInteger(angle)||Math.abs(angle)>180||
-       !Number.isInteger(motion)||motion<0||motion>13)fail('invalid');
+       !Number.isInteger(motion)||motion<0||motion>14)fail('invalid');
     active={id,frame,angle,light,scene,motion};
     if(partner!=null&&partner!=='') {
       checkId(partner);
