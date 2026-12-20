@@ -46,13 +46,27 @@ export function material(map, number) {
       void main(){
         vec3 albedo = texture2D(atlas,vUV).rgb;
         albedo *= mix(vec3(1.),dye*dye,vZones.x)*mix(vec3(1.),hairDye*hairDye,vZones.y);
+        // Keep the split neck and jacket islands continuous in bind space.
+        if(modelID==3. && bindPoint.y>.838 && bindPoint.y<.89) {
+          float side=abs(bindPoint.x);
+          float fade=smoothstep(.838,.853,bindPoint.y)*(1.-smoothstep(.873,.89,bindPoint.y));
+          float neckline=.034-.009*smoothstep(.0,.032,bindPoint.z);
+          float throat=(1.-smoothstep(neckline-.002,neckline+.002,side))*smoothstep(-.027,.007,bindPoint.z);
+          throat=mix(throat,1.,smoothstep(.861,.876,bindPoint.y)*smoothstep(-.026,-.005,bindPoint.z));
+          vec2 neckUV=vec2(258.+bindPoint.x*1050.,218.+(.875-bindPoint.y)*1200.);
+          vec3 neck=texture2D(atlas,neckUV/vec2(1024.,2304.)).rgb;
+          vec2 lapel=vec2(768.+bindPoint.x*980.,235.+(.875-bindPoint.y)*1550.);
+          vec3 jacket=texture2D(atlas,lapel/vec2(1024.,2304.)).rgb*mix(vec3(1.),dye*dye,vZones.x);
+          float collar=1.-smoothstep(.873,.878,bindPoint.y);
+          albedo=mix(albedo,mix(jacket,neck,throat),fade*max(throat,collar));
+        }
         float wet = 0., sparkle = 0.;
         // The paired eyelid masks are in bind space. They remain locked to the
         // sockets when the head nods or turns. Sample skin above the lash line.
         if (bindPoint.y>.88 && (bindPoint.z>.025 || (modelID>7. && vUV.y>.8 && vUV.x<.25))) {
-          bool leo = modelID==3.;
-          vec2 pp = vec2(bindPoint.x,1.-bindPoint.y) * (leo?1497.:1509.);
-          pp -= leo ? vec2(3.,91.) : vec2(.5,121.);
+          bool rawEdge = modelID==3.;
+          vec2 pp = vec2(bindPoint.x,1.-bindPoint.y) * (rawEdge?1497.:1509.);
+          pp -= rawEdge ? vec2(3.,91.) : vec2(.5,121.);
 
           vec2 eye = vec2((abs(pp.x)-24.)/12.5,pp.y/6.);
           eye.y += eye.x*.15;
@@ -61,7 +75,13 @@ export function material(map, number) {
             vec4 sockets = modelID==8.?vec4(215.,222.,317.,224.):modelID==9.?vec4(210.,211.,319.,202.):
               modelID==10.?vec4(212.,257.,327.,259.):modelID==11.?vec4(187.,228.,292.,230.):vec4(190.,288.,306.,277.);
             eye=(pixel-(pixel.x<256.?sockets.xy:sockets.zw))/vec2(24.,9.8);
-          } else if (!leo && modelID!=1.) {
+          } else if (rawEdge) {
+            // Anchor each eyelid to the portrait atlas, including its tilt.
+            vec2 px = vUV*vec2(1024.,2304.);
+            bool leftEye = px.x<263.;
+            eye=(px-(leftEye?vec2(208.,1822.):vec2(319.,1825.)))/vec2(30.,12.);
+            eye.y += eye.x*(leftEye?.14:-.14);
+          } else if (modelID!=1.) {
             vec2 pixel = vUV * (modelID==7. ? vec2(1024.,2048.) : vec2(1536.,1536.));
             vec2 center = modelID==7.?vec2(512.,1718.):modelID==2.?vec2(768.,1175.):
               modelID==4.?vec2(256.,1198.):modelID==5.?vec2(768.,1213.):vec2(1280.,1184.);
@@ -69,13 +89,14 @@ export function material(map, number) {
           }
           float aperture = 1.-smoothstep(.80,1.12,length(eye));
           if (abs(eye.x)<1.15 && abs(eye.y)<1.3) {
-            vec3 iris = texture2D(atlas,vUV-vec2(glance*.0023,0.)).rgb;
+            vec3 iris = texture2D(atlas,vUV-vec2(glance*(rawEdge?.004:.0023),0.)).rgb;
             albedo = mix(albedo,iris,aperture);
             float curve = .28-.40*eye.x*eye.x;
             float line = mix(-1.17,curve,blink);
             float lower = mix(1.08,curve,blink);
             float lid = 1.-smoothstep(line-.11,line+.05,eye.y) + smoothstep(lower-.16,lower,eye.y);
             vec3 skin = texture2D(atlas,vUV-vec2(0.,(modelID==3.||modelID==1.?.011:.005)+eye.y*.002)).rgb;
+            if(rawEdge)skin=texture2D(atlas,vec2(vUV.x,(vUV.x<.257?1845.:1848.)/2304.+eye.y*.0015)).rgb;
             float lashes = 1.-smoothstep(.03,.265,abs(eye.y-line));
             albedo = mix(albedo,skin*mix(.98,.32,lashes),aperture*clamp(lid+lashes,0.,1.)*smoothstep(0.,.28,blink));
             wet = aperture*(1.-blink);

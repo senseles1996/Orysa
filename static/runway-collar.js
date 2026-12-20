@@ -14,6 +14,7 @@ function section(q,curly) {
   return [1-(curly ? .156 : .078)*cheek+.282*throat,1+.095*throat];
 }
 export function fitCollar(mesh,id) {
+  if(id===3)return fitRawEdge(mesh);
   if(id===7)return fitSofia(mesh);
   if(![2,4,6].includes(id)||mesh.userData.collarFitted)return;
   const {position:p,normal:n,uv}=mesh.geometry.attributes;
@@ -115,5 +116,47 @@ function fitSofia(mesh) {
     uv.setX(i,uv.getX(i)+q*(.302-uv.getX(i))*.42);
   }
   n.needsUpdate=uv.needsUpdate=true;
+  mesh.userData.collarFitted=true;
+}
+
+// Raw Edge has a split cylindrical head and two separate torso islands.
+// Keep filtering inside the fabric at the shoulders and blend lighting
+// across overlapping rings in rest space, before any animated pose.
+function fitRawEdge(mesh) {
+  if(mesh.userData.collarFitted)return;
+  const {position:p,normal:n,uv}=mesh.geometry.attributes;
+  if(p?.count!==33646||n?.count!==p.count||uv?.count!==p.count||
+     Math.abs(p.getY(8584)-.863)>.0001||Math.abs(uv.getX(7855)*1024-217)>1)return;
+  // The cap duplicates the top ring with independent UVs.
+  for(let i=15712;i<15776;i++){
+    p.setX(i,p.getX(i)*.65);
+    p.setZ(i,p.getZ(i)*.77);
+  }
+  for(let i=7693;i<9244;i++){
+    // Tuck the first jacket ring under the throat instead of leaving
+    // an exposed horizontal shelf where the torso begins.
+    if(i>=8584 && i<8782){
+      const t=(i-8584)/66|0;
+      const scale=[.65,.82,.93][t];
+      p.setX(i,p.getX(i)*scale);
+      p.setZ(i,p.getZ(i)*[.77,.90,.97][t]);
+    }
+    const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
+    if(y<.831||y>.8752)continue;
+    const px=uv.getX(i)*1024, py=uv.getY(i)*2304;
+    if(py<300) {
+      const front=px<512;
+      const center=front?258:768;
+      const radius=(front?40:39)+Math.max(0,py-209)*1.38;
+      uv.setX(i,(center+Math.max(-radius,Math.min(radius,px-center)))/1024);
+    }
+    const w=smooth(.841,.854,y)*(1-smooth(.866,.875,y));
+    if(!w)continue;
+    const nx=x*24,ny=.08+smooth(.027,.056,Math.abs(x))*.85,nz=(z-.002)*25;
+    const a=n.getX(i)*(1-w)+nx*w,b=n.getY(i)*(1-w)+ny*w,c=n.getZ(i)*(1-w)+nz*w;
+    const len=Math.hypot(a,b,c)||1;
+    n.setXYZ(i,a/len,b/len,c/len);
+  }
+  p.needsUpdate=n.needsUpdate=uv.needsUpdate=true;
   mesh.userData.collarFitted=true;
 }

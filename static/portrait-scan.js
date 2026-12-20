@@ -227,6 +227,32 @@ async function texture(frame,points,num,data) {
   } finally {out.width=out.height=0;}
 }
 
+// Keep the image from one frame. Estimate shape from up to five
+// near-frontal frames so one detection cannot distort a saved portrait.
+function stableShape(samples,best) {
+  const usable=samples.filter(s=>s && s.score<=best.score+.12 &&
+    Math.abs(s.angles[0])<.24 && Math.abs(s.angles[2])<.32)
+    .sort((a,b)=>a.score-b.score).slice(0,5);
+  if(usable.length<3)return best;
+  const median=get=>usable.map(get).sort((a,b)=>a-b)[Math.floor(usable.length/2)];
+  return {face:median(s=>s.face),jaw:median(s=>s.jaw),
+    features:best.features.map((_,i)=>median(s=>s.features[i]))};
+}
+
+// Interpolate between detections, holding only at the clip boundaries.
+function fillGaps(samples) {
+  return samples.map((s,i)=>{
+    if(s)return s;
+    let a=i-1,b=i+1;
+    while(a>=0&&!samples[a])a--;
+    while(b<samples.length&&!samples[b])b++;
+    if(a<0)return samples[b];
+    if(b===samples.length)return samples[a];
+    const mix=k=>samples[a][k].map((v,j)=>v+(samples[b][k][j]-v)*(i-a)/(b-a));
+    return {angles:mix('angles'),shape:mix('shape')};
+  });
+}
+
 export async function scan(file,num,versioned,signal,progress) {
   const movie=file.type.startsWith('video/');
   if(!movie&&!['image/jpeg','image/png','image/webp','image/heic','image/heif','image/avif'].includes(file.type))throw Error('decode');
@@ -260,26 +286,31 @@ export async function scan(file,num,versioned,signal,progress) {
         throw err;
       }
       signal.throwIfAborted();
-      const result=metrics(found.points,frame.width,frame.height);
+      let result;
+      try{result=metrics(found.points,frame.width,frame.height);}
+      catch(err){
+        if(movie&&err.message==='close'){samples.push(null);continue;}
+        throw err;
+      }
       const f=found.channels;
       const shape=[f.jawOpen,f.mouthSmileLeft,f.mouthSmileRight,f.browInnerUp,f.eyeBlinkLeft,f.eyeBlinkRight];
       const score=Math.abs(result.yaw)+.36*Math.abs(result.roll)+.35*(shape[4]+shape[5])+.19*shape[0];
       if(score<bestScore) {
         const copy=canvas(frame.width,frame.height);
         copy.getContext('2d').drawImage(frame,0,0);
-        best={...result,frame:copy};bestScore=score;
+        best={...result,score,frame:copy};bestScore=score;
       }
-      samples.push({angles:[result.yaw,result.pitch,result.roll,0],shape});
+      samples.push({score,face:result.face,jaw:result.jaw,features:result.features,
+        angles:[result.yaw,result.pitch,result.roll,0],shape});
     }
     if(!best||samples.filter(Boolean).length<total*.65)throw Error('missing');
     if(Math.abs(best.yaw)>.38||Math.abs(best.roll)>.58)throw Error('angle');
-    const {face,jaw,features}=best;
+    const {face,jaw,features}=movie?stableShape(samples,best):best;
     const patch=await texture(best.frame,best.p,num,await atlas(versioned('/static/face-atlas.json'),signal));
     const settings={face,jaw,features};
     if(movie) {
       const origin=samples.find(Boolean);
-      const seq=[];
-      for(const sample of samples)seq.push(sample||seq.at(-1)||origin);
+      const seq=fillGaps(samples);
       settings.motion=5;
       settings.gesture=seq.flatMap(({angles})=>angles.map((a,i)=>clamp((a-origin.angles[i])*[235,550,-340,0][i],100)));
       settings.emotes=seq.flatMap(({shape})=>shape.map(v=>clamp(100*v,100)));
