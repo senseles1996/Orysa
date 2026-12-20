@@ -25,19 +25,20 @@ def check(port):
         errors, writes = [], []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
-        page.goto(url + "/avatar#piece=hoodie")
-        item = page.locator('[data-avatar-value="hoodie"]')
-        expect(item).to_be_focused()
-        expect(item).to_have_attribute("aria-pressed", "false")
-        original = page.evaluate("JSON.stringify(editorConfig)")
-        for piece in ("boots", "glasses", "aurora_room", "shirt"):
+        original = None
+        for piece in ("hoodie", "boots", "glasses", "aurora_room", "shirt"):
             page.goto(url + "/avatar#piece=" + piece)
-            expect(page.locator(f'[data-avatar-value="{piece}"]')).to_be_focused()
-            assert page.evaluate("JSON.stringify(editorConfig)") == original
-        page.locator(".wardrobe-more").click()
+            expect(page).to_have_url(url + "/profile/studio_test#piece=" + piece)
+            item = page.locator(f'.wc-rack button[data-piece="{piece}"]')
+            expect(item).to_be_focused()
+            expect(item).to_have_attribute("aria-pressed", "true")
+            saved = page.locator("#world-room").get_attribute("data-collection")
+            if original is None:
+                original = saved
+            assert saved == original
         page.keyboard.press("Escape")
-        expect(page.locator(".wardrobe-more")).to_have_attribute("aria-expanded", "false")
-        page.locator('.studio-links [href="/photo3d"]').click()
+        expect(page.locator(".profile-wardrobe")).to_be_hidden()
+        page.goto(url + "/photo3d")
         expect(page.locator("#photo3d-file")).to_be_disabled()
         expect(page.locator("#photo3d-consent")).not_to_be_checked()
         expect(page.locator("#photo3d-own")).not_to_be_checked()
@@ -51,7 +52,7 @@ def check(port):
             label = page.locator("label:has(#photo3d-consent)")
             assert label.evaluate("l => getComputedStyle(l).flexDirection === 'row'")
         page.locator(".studio-return").click()
-        expect(page.locator("#avatar-save")).to_be_visible()
+        expect(page.locator("dialog.profile-wardrobe")).to_be_visible()
         assert not writes, writes
         assert not errors, errors
         browser.close()

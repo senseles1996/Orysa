@@ -9703,12 +9703,51 @@ function bindPostPhotos(root) {
       event.preventDefault();
       if (!event.repeat) photo.click();
     });
+    let tap;
     photo.addEventListener("click", event => {
       if (event.defaultPrevented) return; // Long press opened the share menu.
+      const like = photo.closest("article.post")?.querySelector(":scope > .post-actions button[data-like]");
       // A menu closing above the post may still be scrolling the document.
       // Stop that movement before opening the viewer and restore after focus.
       const origin = { left: window.scrollX, top: window.scrollY, behavior: "instant" };
       window.scrollTo(origin);
+      clearTimeout(tap?.timer);
+      if (like && event.pointerType === "touch" && !(window.visualViewport?.scale > 1)) {
+        const x = event.clientX, y = event.clientY;
+        if (tap && Math.hypot(x - tap.x, y - tap.y) < 38) {
+          tap = null;
+          const heart = () => {
+            if (!photo.isConnected || document.hidden || document.querySelector("dialog[open]")) return;
+            const mark = document.createElement("span");
+            mark.className = "fluid-photo-like";
+            mark.setAttribute("aria-hidden", "true");
+            mark.textContent = "♥";
+            mark.style.left = x + "px";
+            mark.style.top = y + "px";
+            document.body.append(mark);
+            setTimeout(() => mark.remove(), 670);
+          };
+          if (like.getAttribute("aria-pressed") === "true") return heart();
+          if (like.dataset.busy) return;
+          const observer = new MutationObserver(() => {
+            if (like.getAttribute("aria-pressed") === "true") heart();
+            observer.disconnect();
+          });
+          observer.observe(like, {attributes:true,attributeFilter:["aria-pressed"]});
+          setTimeout(() => observer.disconnect(), 2500);
+          like.click();
+          return;
+        }
+        tap = {x, y, timer:setTimeout(() => {
+          tap = null;
+          if (!document.hidden && Math.abs(scrollY-origin.top)<3 && document.elementFromPoint(x,y) === photo && !document.querySelector("dialog[open]")) openPhoto(origin);
+        }, 240)};
+        return;
+      }
+      tap = null;
+      openPhoto(origin);
+    });
+    function openPhoto(origin) {
       const viewer = document.createElement("dialog");
       viewer.className = "post-viewer";
       viewer.setAttribute("aria-label", T.photoPreview);
@@ -9787,7 +9826,7 @@ function bindPostPhotos(root) {
         else restore();
       });
       viewer.addEventListener("pointercancel", restore);
-    });
+    }
   });
 }
 bindPostPhotos(document);
