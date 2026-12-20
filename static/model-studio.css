@@ -962,3 +962,45 @@ body:not(.in-loft) #world-room .pm-person .pm-guides [data-guide=frame] {
   }
   body.loft-ready:not(.in-loft) #world-room.pm-active:has(.pm-person) .profile-stats {padding-block:3px 10px}
 }
+
+/* Temporary furniture controls live on the owner's room, outside the touch slider. */
+.pm-set .pm-seating,.pm-set .pm-seating button[hidden] {display:none}
+body.in-loft #world-room .pm-set .pm-seating:not([hidden]) {
+  position:absolute;z-index:3;bottom:calc(86px + env(safe-area-inset-bottom));left:14px;
+  display:flex;align-items:center;padding:3px;border-radius:26px;
+  background:#17141ac4;backdrop-filter:blur(18px);box-shadow:0 3px 16px #150d241f;
+}
+#world-room .pm-set .pm-seating button {
+  gap:5px;border-radius:24px;height:40px;padding:0 11px;font-size:.79rem;white-space:nowrap;
+  font-weight:550;color:#fff;
+}
+#world-room .pm-set .pm-seating button[aria-pressed=true] {background:#f9f4ef;color:#271d2a}
+#world-room .pm-set .pm-seating button[data-furniture=lamp][aria-pressed=true] {background:#ffdf9f}
+.pm-seating svg {width:17px;height:17px}
+body.in-loft #world-room .pm-set:has(.pm-seating:not([hidden])) .pm-badge {
+  top:calc(96px + env(safe-area-inset-top));bottom:auto;left:var(--loft-pad)
+}
+body.in-loft #world-room .pm-set:has(.pm-seating:not([hidden])) .pm-plane {
+  bottom:calc(134px + env(safe-area-inset-bottom))
+}
+@media(min-width:561px) {
+  body.in-loft #world-room .pm-set .pm-seating:not([hidden]) {left:calc(50% - 72px);translate:-50% 0}
+}
+@media(max-width:449px) {
+  #world-room .pm-set .pm-seating:has([data-furniture=stand]:not([hidden])) button svg {display:none}
+  #world-room .pm-set .pm-seating button {font-size:.74rem;padding:0 clamp(5px,2.2vw,10px)}
+}
+.in-loft .pm-set:has(.pm-seating:not([hidden]) [data-furniture=stand]:not([hidden])) .pm-guides [data-guide=frame] {
+  left:calc(100% - 30px);top:19%
+}
+.in-loft .pm-set:has(.pm-seating:not([hidden]) [data-furniture=stand]:not([hidden])) .pm-guides [data-guide=scene] {
+  left:28px;top:29%
+}
+@media(max-aspect-ratio:3/4) {
+  #world-room .pm-set:has(.pm-seating:not([hidden]) [data-furniture=stand]:not([hidden])) .pm-place[data-scene="studio"] {
+    --room-focus:58% 55%
+  }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #world-room .pm-set .pm-place[data-scene="studio"]::before {transition:background-position .7s var(--ease)}
+}

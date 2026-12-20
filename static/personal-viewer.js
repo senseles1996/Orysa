@@ -432,10 +432,13 @@ function garmentAnchor(model,field) {
   };
 }
 
-function actor({preview=false,onFallback}={},read) {
+function actor({preview=false,onFallback,furnishings}={},read) {
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
   let canvas=surface(), target, model, renderer, disposed=false, epoch=0;
   let original,pose,physics,cloth,shadow,mode=0,look=0,gesture,emotes,tilt=0,goal=0;
+  let furniture='',lastSeat='',lamp=false;
+  const displayed=()=>furniture||(pose?.seated&&mode!==14?lastSeat:'');
+  const choice=part=>part==='lamp'?!!displayed()&&lamp:displayed();
   let previousShadow='',headJoint=-1,room=0;
   let shown=true, paused=false, time=0, last=0, handle=0, dirty=false;
   let lag=0;
@@ -468,8 +471,11 @@ function actor({preview=false,onFallback}={},read) {
     const fit=model.sharedFit||model;
     // Make space for the travelling foot and the extended hand. Ease
     // alongside the pose instead of abruptly resizing on clip selection.
-    const action=!reduced.matches&&pose.canPerform?mode:0;
-    const wide=action===14||pose.seated?1:action===8||action===9?1:action===10||action===11?.72:action>=12?.38:0;
+    const seated=displayed();
+    const action=seated?14:!reduced.matches&&pose.canPerform?mode:0;
+    const wide=seated&&(lamp||seated==='sofa')?1.48:
+      action===14||pose.seated||action===8||action===9?1:
+      action===10||action===11?.72:action>=12?.38:0;
     if(!ready||paused||reduced.matches)room=wide;
     else if(dt)room+=(wide-room)*(1-Math.exp(-10*dt));
     const full=min((.92-.10*room)*h/fit.height,.91*w/max(fit.width,(.32+.45*room)*fit.height));
@@ -490,9 +496,9 @@ function actor({preview=false,onFallback}={},read) {
     // A short inertial head lag during a drag settles back to the pointer.
     lag*=Math.exp(-4.5*dt);
     tilt+=(goal+lag-tilt)*(1-Math.exp(-9*dt));
-    const motion=reduced.matches?2:mode;
+    const motion=reduced.matches?(furniture?14:2):mode;
     const life=presenceAt(time,motion,model.partnerSide,tilt);
-    const matrices=pose(time,motion,tilt,gesture,emotes,life);
+    const matrices=pose(reduced.matches&&furniture?2:time,motion,tilt,gesture,emotes,life);
     physics.apply(dt,time,motion,tilt,gesture,emotes,matrices,life);
     cloth(dt,time,motion,tilt,gesture,emotes,matrices,life);
     if(headJoint>=0&&blend) {
@@ -504,9 +510,37 @@ function actor({preview=false,onFallback}={},read) {
       center[2]+=follow*(delta(2)-z);
     }
     const c=cos(angle),s=sin(angle);
-    renderer.draw(center,pixels,c,s,tint,matrices,physics.changed,lens[0]);
+    // Follow the actual pelvis through the sit and rise. Orbit around the
+    // cushion instead of making the furniture swing out of a narrow frame.
+    if(seated&&pose.seat){
+      const joint=model.rig.names.indexOf('pelvis')*16;
+      const depth=matrices[joint+14];
+      center[2]+=depth*.83*lens[0];
+      center[1]-=min(.045*size,max(0,-depth*.21))*lens[0];
+    }
+    const lighting=choice('lamp')?[tint[0]*1.13,tint[1]*1.045,tint[2]*.92]:tint;
+    renderer.draw(center,pixels,c,s,lighting,matrices,physics.changed,lens[0]);
     if(shadow) {
-      const image=lens[0]>.1?shadow(matrices,center,c,s,pixels/ratio,width,height,lens[0]):'';
+      let image=lens[0]>.1?shadow(matrices,center,c,s,pixels/ratio,width,height,lens[0]):'';
+      if(image&&seated&&pose.seat){
+        const {x,z,floor}=pose.seat;
+        const dx=x-center[0],dz=z-center[2],scale=pixels/ratio;
+        const r=scale*size;
+        const glow=(a,b,y,rx,ry,color)=>{
+          const X=dx+a*size,Z=dz+b*size;
+          const [u,v]=project(c*X+s*Z,floor+y*size-center[1],c*Z-s*X,size,lens[0]);
+          image+=',radial-gradient('+r*rx+'px '+r*ry+'px at '+
+            (width/2+u*scale)+'px '+(height/2-v*scale)+'px,'+color+',transparent)';
+        };
+        const spread=seated==='sofa'?.58:.36;
+        glow(0,0,0,.31+(spread-.31)*c*c,.074,'rgba(22,12,20,.72)');
+        for(const a of [-1,1])for(const b of [-1,1])
+          glow(a*(seated==='sofa'?.356:.1955),.132*b-.021,0,.063,.016,'rgba(30,14,18,.66)');
+        if(lamp){
+          glow(-.32,-.315,0,.115,.024,'rgba(30,14,18,.56)');
+          glow(-.32,-.315,.675,.282,.282,'rgba(255,191,81,.62)');
+        }
+      }
       if(previousShadow!==image)canvas.style.backgroundImage=previousShadow=image;
     }
     if(follow) {
@@ -603,8 +637,12 @@ function actor({preview=false,onFallback}={},read) {
     shadow=contacts(model);
     anchor=garmentAnchor(model,tracked);
     pose=nextPose;physics=nextPhysics;
-    if(pose.seat)model={...next,parts:[...next.parts,
-      pouf(pose.seat,next.height,next.rig.names.indexOf('Root'),()=>pose.seated)]};
+    if(pose.seat){
+      const root=next.rig.names.indexOf('Root');
+      model={...next,parts:[...next.parts,
+        pouf(pose.seat,next.height,root,()=>pose.seated&&!displayed()),
+        ...(furnishings?.(pose.seat,next.height,root,choice)||[])]};
+    }
     try {
       const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,depth:true});
       if(gl)renderer=gpu(canvas,gl,model);
@@ -666,6 +704,13 @@ function actor({preview=false,onFallback}={},read) {
       angle=radians;update();
     },
     light(value){tint=lights[value]||lights[1];update();},
+    furnish(kind,lit){
+      if(!furnishings||!pose?.seat)return;
+      furniture=kind==='chair'||kind==='sofa'?kind:'';
+      if(furniture)lastSeat=furniture;
+      lamp=!!lit;
+      update();
+    },
     pose(value,frames,expression) {
       const next=Number.isInteger(value)?value:value==='still'?2:value==='walk'?1:0;
       if(next!==mode||gesture!==frames)time=last=lag=0;

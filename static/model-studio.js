@@ -358,21 +358,67 @@
       }).finally(()=>{loadingMoves=null;syncButtons();});
     }
   }
+  let seating;
+  function installSeating(){
+    seating=document.createElement('div');
+    seating.className='pm-seating';
+    seating.hidden=true;
+    seating.setAttribute('role','group');
+    seating.setAttribute('aria-label',t('Меблі','Furniture'));
+    for(const [key,label,path] of [
+      ['sofa',t('Диван','Sofa'),'M5 12V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v4M6 15h12v-2a2 2 0 0 1 4 0v5H2v-5a2 2 0 0 1 4 0v2M5 18v2m14-2v2'],
+      ['chair',t('Крісло','Chair'),'M6 12V7a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v5M8 15h8v-3a2 2 0 0 1 4 0v6H4v-6a2 2 0 0 1 4 0v3M7 18v3m10-3v3'],
+      ['lamp',t('Торшер','Lamp'),'M8 3h8l3 9H5zM12 12v9m-4 0h8m0-9v4'],
+      ['stand',t('Встати','Stand'),'M12 20V4m-6 6 6-6 6 6']
+    ]){
+      const b=document.createElement('button');
+      b.type='button';b.dataset.furniture=key;
+      b.innerHTML=icon(path);
+      b.append(label);
+      b.onclick=()=>{
+        if(!room||!inRoom()||!loaded)return;
+        if(key==='lamp')room.lamp=!room.lamp;
+        else {
+          room.seat=key==='stand'?'':key;
+          room.frame=0;
+          paused=false;
+          frameScene();syncGuides();
+        }
+        animate();
+      };
+      seating.append(b);
+    }
+    wrap.append(seating);
+  }
+  function roomMotion(){
+    if(!seating)return draft.motion;
+    const show=inRoom()&&room&&loaded&&viewer?.canPerform?.();
+    seating.hidden=!show;
+    const kind=show?room.seat:undefined;
+    viewer?.furnish?.(kind,show&&room.lamp);
+    for(const b of seating.children){
+      const key=b.dataset.furniture;
+      b.hidden=(key==='stand'||key==='lamp')&&!kind;
+      if(key!=='stand')b.setAttribute('aria-pressed',String(key==='lamp'?!!room?.lamp:key===kind));
+    }
+    return kind===undefined?draft.motion:kind?14:0;
+  }
   function animate() {
-    const stopped=paused||draft.motion===2||(reduced.matches&&!(manualPlay&&!privateMode&&clips[draft.motion]));
+    const motion=roomMotion();
+    const stopped=paused||motion===2||(reduced.matches&&!(manualPlay&&!privateMode&&clips[draft.motion]));
     const behind=inline ? document.body.classList.contains('pm-editing') ||
       (!inFitting() && !!document.querySelector('.profile-wardrobe[open]')) : editor.hidden;
     viewer?.suspend(stopped||behind||!loaded);
-    if(privateMode)viewer?.pose(draft.motion,draft.gesture,draft.emotes);
+    if(privateMode)viewer?.pose(motion,draft.gesture,draft.emotes);
     else playStudio(stopped,behind);
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
-    play.hidden=(reduced.matches && (privateMode||!clips[draft.motion])) || (inline && draft.motion===2) || (privateMode && (!loaded||!viewer?.animated));
+    play.hidden=(reduced.matches && (privateMode||!clips[draft.motion])) || (inline && motion===2) || (privateMode && (!loaded||!viewer?.animated));
     play.innerHTML=icon(stopped?'M7 4l12 8-12 8Z':'M9 5v14M15 5v14');
     wrap.classList.toggle('pm-static',stopped||behind);
   }
   play.onclick=()=>{
     if(reduced.matches && !manualPlay && clips[draft.motion]){manualPlay=true;paused=false;}
-    else if(draft.motion===2) { draft.motion=0;paused=false; }
+    else if(draft.motion===2 && !(inRoom()&&room?.seat!==undefined)) { draft.motion=0;paused=false; }
     else paused=!paused;
     animate();syncButtons();
   };
@@ -549,15 +595,17 @@
       if(privateMode) {
         if(draft.id) {
           const ids=draft.partner?[draft.id,draft.partner]:[draft.id];
-          const [module,buffers,clothes]=await Promise.all([
+          const [module,buffers,clothes,decor]=await Promise.all([
             import(versioned('/static/personal-viewer.js')),
             localStore().then(store=>Promise.all(ids.map(id=>store.readAvatar(ownerKey,id)))),
-            import('./personal-fit.js?v=1')
+            import('./personal-fit.js?v=1'),
+            inline&&owner&&type==='private'?import(versioned('/static/room-seating.js')).catch(()=>null):null
           ]);
           if(token!==epoch)return;
           if(buffers.some(b=>!b))throw Error('Missing avatar');
           const create=type==='duo'?module.duoViewer:module.viewer;
-          viewer ||= create({preview:inline,onFallback:animate});
+          viewer ||= create({preview:inline,onFallback:animate,furnishings:decor?.furnishings});
+          if(decor&&inline&&owner&&!seating)installSeating();
           costume=clothes.costume;
           await viewer.select(fig,...buffers,...costumes());
           if(token!==epoch)return;
