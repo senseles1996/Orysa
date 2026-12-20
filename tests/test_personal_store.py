@@ -135,4 +135,67 @@ class PersonalStoreTests(unittest.TestCase):
             assert.equal(await readAvatar('1',id),null);
             await assert.rejects(setActive('1',pin),{code:'missing'});
             assert.deepEqual(await readAvatar('2',id),one.buffer);
+
+            // Exercise the account adapter against ephemeral devices. Neither a
+            // read nor a local pin may send the GLB or a personal motion track.
+            let revision=0, cloud={owner:'1',revision:'',active:null}, uploads=0, files=0, edits=0;
+            const accountCode=fs.readFileSync('static/personal-account.js','utf8')
+              .replaceAll('./personal-store.js?v=5',source(code))
+              .replace('./personal-format.js?v=2',source(fs.readFileSync('static/personal-format.js')));
+            const openDevice=tag=>import(source(accountCode)+'#'+tag);
+            globalThis.document={querySelector:()=>({content:'token'})};
+            globalThis.fetch=async(path,{method,headers,body,cache,credentials})=>{
+              assert.equal(cache,'no-store');
+              assert.equal(credentials,'same-origin');
+              assert.equal(headers['X-Avatar-Owner'],'1');
+              if(method==='POST') {
+                assert.equal(headers['X-CSRF-Token'],'token');
+                if(headers['X-Avatar-Revision']!==(cloud.revision||'none'))return {ok:false,status:409};
+                if(path.endsWith('/clear'))cloud={owner:'1',revision:'',active:null};
+                else {
+                  if(path.endsWith('/view')){edits++;assert.equal(body,undefined);}
+                  else {uploads++;assert.deepEqual(body,one.buffer);}
+                  const payload=JSON.parse(decodeURIComponent(headers['X-Avatar-Config']));
+                  assert.equal('gesture' in payload.active,false);
+                  assert.equal('emotes' in payload.active,false);
+                  cloud={...payload,owner:'1',revision:String(++revision).padStart(32,'0')};
+                }
+              } else if(path.endsWith('/file')) {
+                files++;
+                return {ok:true,headers:{get:key=>key==='Content-Type'?'model/gltf-binary':null},
+                  arrayBuffer:async()=>one.buffer.slice(0)};
+              }
+              return {ok:true,json:async()=>structuredClone(cloud)};
+            };
+            const desktop=await openDevice('desktop');
+            await desktop.addAvatars('1',[one]);
+            assert.equal((await desktop.listAvatars('1')).active,null);
+            await desktop.setActive('1',pin,null);
+            assert.equal(uploads,0);
+            await assert.rejects(desktop.syncAvatar('1',clip,pin,''),{code:'invalid'});
+            await desktop.syncAvatar('1',pin,pin,'');
+            assert.equal(uploads,1);
+            const originalData=data;
+            data=new Map();
+            const phone=await openDevice('phone');
+            const synced=await phone.listAvatars('1');
+            assert.deepEqual(synced.active,pin);
+            assert.equal(files,0);
+            await Promise.all([phone.readAvatar('1',id),phone.readAvatar('1',id)]);
+            assert.equal(files,1);
+            assert.equal(await readAvatar('1',id),null);
+            assert.equal(await phone.setActive('1',{...pin,look:2},pin),true);
+            assert.equal(edits,1);
+            assert.equal(uploads,1);
+            await phone.setActive('1',null,{...pin,look:2});
+            assert.equal((await phone.listAvatars('1')).active,null);
+            assert.equal(cloud.active.look,2);
+            data=originalData;
+            await assert.rejects(desktop.setActive('1',{...pin,look:1},pin),{code:'stale'});
+            const fresh=await openDevice('reload');
+            const latest=await fresh.listAvatars('1');
+            assert.equal(latest.active.look,2);
+            await fresh.clearAccount('1',latest.account.revision);
+            assert.equal(cloud.active,null);
+            assert.deepEqual(await readAvatar('1',id),one.buffer);
         """], check=True, timeout=15, cwd=Path(__file__).resolve().parents[1])

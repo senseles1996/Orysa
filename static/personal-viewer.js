@@ -1,9 +1,9 @@
 // Orthographic preview for a self-contained studio GLB. No network assets.
 import { decodeAvatar } from './personal-format.js?v=2';
 import { extendRig } from './personal-rig.js';
-import { motionFor, presenceAt } from './personal-motion.js?v=2';
-import { dynamicsFor } from './personal-dynamics.js?v=3';
-import { dress } from './personal-fashion.js?v=3';
+import { motionFor, presenceAt } from './personal-motion.js?v=3';
+import { dynamicsFor } from './personal-dynamics.js?v=4';
+import { dress } from './personal-fashion.js?v=4';
 import { footwear } from './personal-shoes.js?v=3';
 
 const { min, max, cos, sin } = Math;

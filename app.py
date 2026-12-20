@@ -49,6 +49,7 @@ import pricing
 import reco
 import runway
 import model_studio
+import personal_avatar
 import webauthn
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -2040,6 +2041,16 @@ CREATE TABLE IF NOT EXISTS profile_models (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     settings TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK (revision > 0)
+);
+CREATE TABLE IF NOT EXISTS personal_avatars (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    revision TEXT NOT NULL,
+    settings TEXT NOT NULL
+);
+-- A wardrobe or camera edit never rewrites the entire model.
+CREATE TABLE IF NOT EXISTS personal_avatar_files (
+    user_id INTEGER PRIMARY KEY REFERENCES personal_avatars(user_id) ON DELETE CASCADE,
+    model BLOB NOT NULL CHECK (length(model) BETWEEN 29 AND 8388608)
 );
 CREATE TABLE IF NOT EXISTS world_choices (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -4286,6 +4297,8 @@ def default_rate_limits() -> dict[str, tuple[int, float]]:
         "login": (_env_int("RATE_LIMIT_LOGIN", 10), 300),        # на IP+username
         "login_ip": (_env_int("RATE_LIMIT_LOGIN_IP", 60), 300),  # на IP
         "register": (_env_int("RATE_LIMIT_REGISTER", 20), 3600),  # на IP
+        "portrait_save": (8, 60), "portrait_file": (24, 60),
+        "portrait_view": (60, 60), "portrait_info": (120, 60), "portrait_clear": (8, 60),
         "username_check": (60, 3600),  # на IP, жива перевірка імені
         "write": (_env_int("RATE_LIMIT_WRITE", 120), 60),        # на користувача
         "password_reset": (_env_int("RATE_LIMIT_PASSWORD_RESET", 5), 3600),  # на IP
@@ -4445,6 +4458,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     pass
 
     def _route(self, method: str, path: str) -> None:
+        portrait = {
+            ("GET", "/api/personal-avatar"): "info",
+            ("GET", "/api/personal-avatar/file"): "file",
+            ("POST", "/api/personal-avatar"): "save",
+            ("POST", "/api/personal-avatar/view"): "view",
+            ("POST", "/api/personal-avatar/clear"): "clear",
+        }.get((method, path))
+        if portrait:
+            return self.api_personal_avatar(portrait)
         routes_get = {
             "/": self.page_feed,
             "/login": self.page_login,
@@ -10141,6 +10163,86 @@ class SocialHandler(BaseHTTPRequestHandler):
         </section>"""
         self._send_html(self._page(title, content, viewer, "portrait-page"),
                         extra_headers=[("Cache-Control", "private, no-store")])
+
+    def api_personal_avatar(self, action: str) -> None:
+        """Owner-only 3D sync. A bearer token or partner key cannot read these files."""
+        write = action in ("save", "view", "clear")
+
+        def reject(status, reason):
+            # Never interpret an unread upload as another request on this socket.
+            self.close_connection = True
+            self._send_json({"error": reason}, status, [("Connection", "close")])
+
+        if self.headers.get("Authorization") or not self._session_cookie_value():
+            return reject(401, "session")
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+            if not user or not user["csrf_token"]:
+                return reject(401, "session")
+            uid = user["id"]
+            if (user["age_band"] != "18+" or user["is_ai"] or self._is_restricted(user)
+                    or self.headers.get("X-Avatar-Owner") != str(uid)
+                    or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+                return reject(403, "owner")
+            if write:
+                supplied = self.headers.get("X-CSRF-Token", "")
+                if not supplied.isascii() or not hmac.compare_digest(supplied, user["csrf_token"]):
+                    return reject(403, "csrf")
+            if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) > 1:
+                return reject(400, "length")
+            try:
+                length = self._content_length(personal_avatar.MAX_BYTES)
+            except _BadRequest:
+                return reject(400, "length")
+            except _TooLarge:
+                return reject(413, "size")
+            if (action == "save") != bool(length):
+                return reject(400, "length")
+            bucket = "portrait_" + action
+            if not self.rate_limiter.allow(f"{bucket}:{uid}", *self.rate_limits[bucket])[0]:
+                return reject(429, "rate")
+            expected = self.headers.get("X-Avatar-Revision", "")
+            if action == "info":
+                return self._send_json(personal_avatar.metadata(conn, uid))
+            if action == "file":
+                row = conn.execute(
+                    "SELECT model FROM personal_avatar_files JOIN personal_avatars USING(user_id)"
+                    " WHERE user_id = ? AND revision = ?", (uid, expected)).fetchone()
+                if not row:
+                    return reject(409, "stale")
+                # Bypass the static GLB gzip cache, even on a shared worker.
+                return self._send_bytes(row[0], "model/gltf-binary", extra_headers=[
+                    ("Cache-Control", "private, no-store"), ("Content-Encoding", "identity"),
+                    ("Content-Disposition", 'attachment; filename="avatar.glb"')])
+            if not expected:
+                return reject(409, "stale")
+            raw = config = None
+            try:
+                if action != "clear":
+                    config = personal_avatar.settings(
+                        self.headers.get("X-Avatar-Config", ""), owned_items(conn, uid))
+                if action == "save":
+                    if self.headers.get_content_type() != "model/gltf-binary":
+                        return reject(415, "type")
+                    if self._media_guard(conn, user, length):
+                        return reject(507, "quota")
+                    raw = self._read_exactly(length)
+                    personal_avatar.validate_file(raw, config["active"]["id"])
+            except (_BadRequest, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                return reject(400, "invalid")
+
+            # Do not take the writer lock while a phone is uploading. Re-check
+            # session revocation and revision under the lock before committing.
+            with immediate(conn):
+                valid = conn.execute(
+                    "SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?",
+                    (_token_hash(self._session_cookie_value()), uid, now_iso())).fetchone()
+                result = personal_avatar.save(conn, uid, expected, config, raw) if valid else None
+            if not valid:
+                return reject(401, "session")
+            if result is None:
+                return reject(409, "stale")
+            self._send_json(result)
 
     def action_model_save(self) -> None:
         ctx = self._authed_write()

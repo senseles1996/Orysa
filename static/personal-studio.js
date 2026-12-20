@@ -1,5 +1,5 @@
 // An owner-only shelf. Nothing here calls the public profile save endpoint.
-import {listAvatars, addAvatars, removeAvatar, setActive} from './personal-store.js?v=4';
+import {listAvatars, addAvatars, removeAvatar, setActive, syncAvatar, clearAccount} from './personal-account.js?v=1';
 import {readAvatars} from './personal-import.js?v=2';
 
 export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readClip}) {
@@ -10,7 +10,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   const buttons=(key,values)=>values.map((v,i)=>`<button type="button" data-key="${key}" data-value="${i}">${v}</button>`).join('');
   const group=(key,label,values)=>`<div class="pm-local-row"><span>${label}</span><div role="group" aria-label="${label}">${buttons(key,values)}</div></div>`;
   const del=t('Видалити модель із браузера','Delete from browser');
-  const outfits=t(['Футболка','Стріт','Денім','Спорт'],['T-shirt','Street','Denim','Sport']);
+  const outfits=t(['Оригінал','Стріт','Денім','Спорт'],['Original','Street','Denim','Sport']);
   const addTitle=t('Додати з файлу','Add from file');
   const moves=t(['Дихання','Хода','Спокій','Кивок','Погляд','Мій жест','Привіт','Усмішка'],
                 ['Breathe','Walk','Still','Nod','Glance','My move','Wave','Smile']);
@@ -23,7 +23,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     <div class="pm-local-files">
       <input type="file" multiple hidden accept=".glb,.zip,model/gltf-binary,application/zip">
       <button type="button" class="pm-add" aria-label="${addTitle}">${icon('M12 5v14M5 12h14')}<span>${addTitle}</span></button>
-      <div class="pm-local-list" role="group" aria-label="${t('Моделі з пристрою','Device models')}"></div>
+      <div class="pm-local-list" role="group" aria-label="${t('Мої моделі','My models')}"></div>
       <button type="button" class="pm-together">${t('Удвох','Duo')}</button>
     </div>
     <div class="pm-local-controls">
@@ -31,6 +31,14 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
         <button type="button" data-section="outfit">${t('Гардероб','Wardrobe')}</button>
         <button type="button" data-section="move">${t('Рух','Motion')}</button>
         <button type="button" data-section="scene">${t('Сцена','Scene')}</button>
+        <button type="button" data-section="devices">${t('Пристрої','Devices')}</button>
+      </div>
+      <div data-pane="devices" hidden>
+        <strong class="pm-sync-label"></strong>
+        <div class="pm-sync-actions">
+          <button type="button" class="pm-sync-upload">${icon('M12 16V4m-5 5 5-5 5 5M4 15v5h16v-5')}<span></span></button>
+          <button type="button" class="pm-sync-remove">${t('Видалити копію','Remove copy')}</button>
+        </div>
       </div>
       <div data-pane="outfit">${group('look','',outfits)}${group('partnerLook','',outfits)}</div>
       <div data-pane="move">${buttons('motion',moves)}
@@ -50,17 +58,55 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   const find=s=>panel.querySelector(s);
   const picker=find('input'),add=find('.pm-add'),list=find('.pm-local-list'),duo=find('.pm-together');
   const hint=find('output'),erase=find('.pm-erase'),pin=find('.pm-pin'),clear=find('.pm-unpin');
+  const upload=find('.pm-sync-upload'),remove=find('.pm-sync-remove'),status=find('.pm-sync-label');
   const movie=find('.pm-movie'),video=find('[accept="video/*"]');
-  let shelf,current='',partner='',config,writing=false,job,section='outfit';
-  const looks=new Map(),drafts=new Map();
-  const privacy=t('Моделі залишаються в цьому браузері.','Models stay in this browser.');
+  let shelf,current='',partner='',config,writing=false,job,section='outfit',receipt='';
+  const looks=new Map(),drafts=new Map(),canDress=new Map();
+  const privacy=t('За замовчуванням моделі зберігаються лише тут.','Models stay on this device by default.');
   const formats=t('Виберіть GLB від Orysa до 8 МіБ або ZIP до 64 МіБ.','Choose an Orysa GLB up to 8 MiB or ZIP up to 64 MiB.');
   const item=id=>shelf.items.find(a=>a.id===id);
   const key=(a,b)=>a+':'+(b||'');
+  const isSynced=()=>!!current && shelf.account?.active?.id===current;
+  function devices() {
+    const account=shelf.account;
+    if(section==='devices') {
+      pin.textContent=t('До профілю','Back to profile');
+      pin.disabled=false;
+    }
+    const same=isSynced(),busy=!account||!!partner||config?.motion===5;
+    status.textContent=!account?t('Немає зв’язку з акаунтом','Account unavailable'):
+      account.active?t('В акаунті · ','In account · ')+account.name:t('Лише на цьому пристрої','Only on this device');
+    remove.hidden=!account?.active;
+    upload.disabled=busy||!ready||!current;
+    upload.querySelector('span').textContent=same?t('Оновити на пристроях','Update on devices'):
+      account?.active?t('Замінити модель','Replace model'):t('Зберегти в акаунті','Save to account');
+    if(section!=='devices')return;
+    if(receipt){hint.textContent=receipt;return;}
+    hint.textContent=!account?t('Перевір з’єднання та онови сторінку.','Check your connection and reload.'):
+      partner?t('Для синхронізації вибери одну модель.','Select a single model to sync.'):
+      config?.motion===5?t('«Мій жест» залишається тут. Вибери інший рух.','My move stays here. Choose another motion.'):
+      t('Одна приватна модель з одягом і рухом на сервері Orysa. Видно лише тобі.','One private model with its outfit and motion on Orysa. Only you can see it.');
+  }
+  let ready=false;
+  function updatePin(draft) {
+    pin.disabled=!ready||!current;
+    const following=isSynced()&&!partner&&draft.motion!==5&&(shelf.following||!shelf.active);
+    pin.textContent=following?t('Зберегти на пристроях','Save on devices'):
+        shelf.active?.id===current&&(shelf.active.partner||'')===partner?t('Зберегти вигляд','Save view'):
+        t('Показати в моєму профілі','Show on my profile');
+    clear.textContent=shelf.following?t('Сховати тут','Hide here'):t('Прибрати з профілю','Hide on profile');
+  }
   function show(next) {
     section=next;
+    receipt='';
+    if(config)updatePin(config);
     for(const b of panel.querySelectorAll('[data-section]'))b.setAttribute('aria-pressed',String(b.dataset.section===next));
     for(const pane of panel.querySelectorAll('[data-pane]'))pane.hidden=pane.dataset.pane!==next;
+    if(next==='devices'){devices();return;}
+    if(current&&next==='outfit'&&!partner&&canDress.get(current)===false) {
+      hint.textContent=t('Ця модель має вбудований одяг.','This model has a fixed outfit.');
+      return;
+    }
     if(current&&next==='outfit'&&shelf.active?.id===current&&(shelf.active.partner||'')===partner) {
       const link=document.createElement('a');
       link.href=document.getElementById('world-room')?'#wardrobe':'/me?tab=wardrobe';
@@ -69,7 +115,8 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       return;
     }
     if(current)hint.textContent=next==='move'?t('Відео до 120 МБ · зчитуємо перші 3 с на пристрої.','Video up to 120 MiB · first 3 s on device.'):
-      partner?t('Щоб залишити одного, торкніться імені.','Tap a name to show one person.'):privacy;
+      partner?t('Щоб залишити одного, торкніться імені.','Tap a name to show one person.'):
+      isSynced()?t('Приватна копія в акаунті · Пристрої','Private account copy · Devices'):privacy;
   }
   // An outfit follows the person if they swap sides or leave a pair.
   function applyLooks(view,id,partner,source) {
@@ -92,7 +139,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     current=id;partner=other;
     const empty=!current;
     panel.classList.toggle('is-empty',empty);
-    erase.hidden=empty||!!partner;
+    erase.hidden=empty||!!partner||!!item(current)?.remote;
     find('.pm-local-controls').hidden=empty;
     find('.pm-local-actions').hidden=empty;
     hint.textContent=empty?formats+' '+privacy:privacy;
@@ -101,16 +148,16 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     duo.setAttribute('aria-pressed',String(!!partner));
     const active=shelf.active;
     const pinned=active?.id===id&&(active.partner||'')===other;
-    pin.textContent=pinned?t('Зберегти вигляд','Save view'):t('Показати в моєму профілі','Show on my profile');
     list.replaceChildren();
     for(const entry of shelf.items) {
       const button=document.createElement('button');
       button.type='button';
       button.textContent=entry.name;
       button.title=entry.name;
+      if(shelf.account?.active?.id===entry.id)button.classList.add('has-account');
       button.setAttribute('aria-pressed',String(entry.id===id||entry.id===partner));
       if(active?.id===entry.id||active?.partner===entry.id) {
-        button.className='is-pinned';
+        button.classList.add('is-pinned');
         button.setAttribute('aria-label',entry.name+t(' · у профілі',' · on profile'));
       }
       button.onclick=()=>{
@@ -147,7 +194,11 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     try {
       await action();
     } catch(e) {
-      hint.textContent=e.name==='QuotaExceededError'?t('Бракує вільного місця.','Not enough storage.'):
+      hint.textContent=e.code==='session'?t('Увійди знову й повтори.','Sign in again and retry.'):
+        e.code==='sync'?t('Не вдалося синхронізувати. Перевір з’єднання.','Could not sync. Check your connection.'):
+        e.code==='rate'?t('Спробуй за хвилину.','Try again in a minute.'):
+        e.code==='space'?t('На сервері бракує місця.','Server storage is full.'):
+        e.name==='QuotaExceededError'?t('Бракує вільного місця.','Not enough storage.'):
         e.code==='limit'?t('До 8 моделей. Видаліть зайву й повторіть.','Up to 8 models. Remove one and retry.'):
         e.code==='unsupported'?t('Розпакуйте ZIP та виберіть GLB з папки Mobile.','Unzip and select GLBs from Mobile.'):
         e.code==='size'?formats:
@@ -179,6 +230,26 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       display(ids[0],ids.length===2?ids[1]:'',true);
     });
   };
+  upload.onclick=()=>change(async()=>{
+    if(upload.disabled||!current||config?.id!==current||config.partner||!shelf.account)return;
+    if(shelf.account.active&&!isSynced()&&!window.confirm(t(
+      'Замінити приватну модель в акаунті на всіх пристроях? Локальні файли залишаться.',
+      'Replace the private account model on all devices? Local files will stay.')))return;
+    hint.textContent=t('Зберігаємо приватну копію…','Saving a private copy…');
+    await syncAvatar(owner,config,shelf.active,shelf.account.revision);
+    shelf=await listAvatars(owner);
+    display(current);
+    hint.textContent=receipt=t('Збережено. Відкрий свій профіль на іншому пристрої.','Saved. Open your profile on another device.');
+  });
+  remove.onclick=()=>change(async()=>{
+    if(!shelf.account?.active||!window.confirm(t(
+      'Видалити копію з акаунта Orysa? Моделі, додані з файлів, залишаться у своїх браузерах.',
+      'Delete the Orysa account copy? Imported models will remain in their browsers.')))return;
+    await clearAccount(owner,shelf.account.revision);
+    shelf=await listAvatars(owner);
+    display(shelf.active?.id||shelf.items[0]?.id||'',shelf.active?.partner);
+    hint.textContent=receipt=t('Копію з акаунта видалено.','Account copy deleted.');
+  });
   erase.onclick=()=>{
     const name=item(current)?.name;
     if(partner||!name||!window.confirm(t(`Видалити «${name}» з цього браузера?`,`Delete “${name}” from this browser?`)))return;
@@ -196,6 +267,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
     profile();
   });
   pin.onclick=()=>change(async()=>{
+    if(section==='devices'){profile();return;}
     if(!current||pin.disabled||config?.id!==current||config.partner!==partner)return;
     await setActive(owner,config,shelf.active);
     profile();
@@ -251,16 +323,31 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       else display(shelf.items[0]?.id||'');
       (list.querySelector('[aria-pressed=true]')||add).focus({preventScroll:true});
     },
-    sync(draft,loaded) {
+    sync(draft,loaded,dressable) {
       if(config!==draft)stop();
       config=draft;
       panel.querySelectorAll('[data-pane=outfit] .pm-local-row').forEach((row,i)=>{
         const custom=!!draft[i?'partnerFit':'fit'];
         row.classList.toggle('has-fit',custom);
+        if(loaded) {
+          const id=i?partner:current;
+          if(!id)return;
+          if(!canDress.has(id))canDress.set(id,dressable?.(i)!==false);
+          const supported=canDress.get(id);
+          for(const button of row.querySelectorAll('button')) {
+            button.disabled=!supported;
+            if(!supported)button.setAttribute('aria-pressed',String(button.dataset.value==='0'));
+          }
+          if(!i&&!supported&&!partner&&section==='outfit')hint.textContent=t(
+            'Ця модель має вбудований одяг. Для примірки вибери іншу модель.',
+            'This model has a fixed outfit. Select a different model to try on clothes.');
+        }
         const label=row.firstElementChild;
         label.title=label.textContent+(custom?t(' · Мій комплект',' · Custom outfit'):'');
       });
-      pin.disabled=!loaded||!current;
+      ready=loaded;
+      updatePin(draft);
+      devices();
       find('[data-key=motion][data-value="5"]').hidden=!draft.gesture;
     }
   };

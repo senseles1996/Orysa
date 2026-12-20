@@ -921,3 +921,39 @@ body:not(.in-loft) #world-room .pm-guides [data-guide=frame] span {left:calc(100
 @media(max-width:359px){
   #portrait-editor [data-scan-layers] button {padding-inline:4px;min-width:35px;font-size:11px}
 }
+
+/* Private account controls share the same compact row as the other panes. */
+#portrait-editor .pm-personal .pm-local-tabs button {min-width:0;font-size:clamp(.7rem,3.5cqw,.82rem)}
+#portrait-editor .pm-sync-label {
+  display:block;font:550 .77rem/1.45 system-ui;color:#ffedff;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;margin:0 2px 5px
+}
+.pm-sync-actions {display:flex;align-items:center;gap:6px}
+#portrait-editor .pm-sync-actions button {font-size:clamp(.7rem,3.5cqw,.82rem);min-height:36px;padding:4px 9px}
+#portrait-editor .pm-sync-upload {flex:1;background:#f1d9ff24;color:#fff;box-shadow:inset 0 0 0 1px #f1d9ff65}
+#portrait-editor .pm-sync-remove {color:#ffd8d9}
+#portrait-editor .pm-local-list .has-account:after {content:"";display:inline-block;margin-left:6px;
+  width:6px;height:6px;background:#a3eed8;border-radius:50%;vertical-align:middle}
+#portrait-editor .pm-personal [data-pane=outfit] button:disabled {opacity:.43}
+
+/* Keep the model's silhouette clear during the initial cue animation. */
+#portrait-editor.pm-personal-mode .pm-guides button:not(:focus-visible,.pm-lit,:hover) span {
+  animation:none;opacity:0
+}
+#portrait-editor.pm-personal-mode .pm-guides [data-guide=frame] {left:calc(100% - 34px);top:36%}
+#portrait-editor.pm-personal-mode .pm-guides [data-guide=light] {left:34px;top:21%}
+#portrait-editor.pm-personal-mode .pm-guides [data-guide=scene] {left:34px;top:70%}
+body:not(.in-loft) #world-room .pm-person .pm-guides [data-guide=frame] {
+  left:max(26px,calc(50% - 215px));top:78%
+}
+@media(max-width:380px) {
+  body:not(.in-loft) #world-room .pm-person .pm-guides [data-guide=frame] span {
+    padding:6px 8px;font-size:12px
+  }
+}
+@media(max-height:640px) and (max-width:540px) {
+  body.loft-ready:not(.in-loft) #world-room.pm-active .loft-hero:has(.pm-person) {
+    min-height:clamp(318px,62dvh,400px);grid-template-rows:minmax(238px,1fr) auto
+  }
+  body.loft-ready:not(.in-loft) #world-room.pm-active:has(.pm-person) .profile-stats {padding-block:3px 10px}
+}

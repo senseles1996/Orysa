@@ -1,6 +1,6 @@
 // Private presets and collection previews share the same local viewer.
 // In collection mode the caller owns the rack, purchases and save action.
-import {readAvatar,setActive} from './personal-store.js?v=4';
+import {readAvatar,setActive} from './personal-account.js?v=1';
 import {costume} from './personal-fit.js?v=1';
 
 export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[],fitting,personIndex=0,rotation,onActor,light,walking,paused=false}) {
@@ -8,9 +8,9 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
   const stage=$('.wc-stage'), display=$('.wc-display'), pin=$('.piece-pin');
   const rack=$('.wc-rack'), commit=$('.wc-save'), shop=$('.wc-shop');
   const t=(uk,en)=>document.documentElement.lang==='uk'?uk:en;
-  const labels=t(['Футболка','Стріт','Денім','Спорт'],['T-shirt','Street','Denim','Sport']);
-  const detail=t(['Чорна футболка','Вітрівка','Кремова футболка','Спортивний топ'],
-                 ['Black tee','Windbreaker','Ivory tee','Sport top']);
+  const labels=t(['Оригінал','Стріт','Денім','Спорт'],['Original','Street','Denim','Sport']);
+  const detail=t(['Оригінальний одяг','Вітрівка','Світлий верх','Спортивний топ'],
+                 ['Original outfit','Windbreaker','Light top','Sport top']);
   let current=shelf.active;
   const ids=current.partner?[current.id,current.partner]:[current.id];
   const names=ids.map(id=>shelf.items.find(item=>item.id===id)?.name||'');
@@ -285,19 +285,21 @@ export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[]
     });
     busy=true;
     sync();
+    let synced;
     try {
-      await setActive(owner,next,current);
+      synced=await setActive(owner,next,current);
       current=next;
       original=looks.slice();
     } catch(error) {
       if(!disposed)notice(['stale','missing'].includes(error.code)
         ?t('Вигляд змінився. Відкрийте гардероб знову.','Selection changed. Reopen the wardrobe.')
-        :t('Не вдалося зберегти образ у браузері.','Could not save in this browser.'));
+        :t('Не вдалося зберегти образ. Перевір з’єднання.','Could not save. Check your connection.'));
       return;
     } finally {busy=false;if(!disposed)sync();}
     saved(next);
     if(!disposed) {
-      notice(t('Образ збережено в цьому браузері','Outfit saved in this browser'));
+      notice(synced?t('Образ збережено на пристроях','Outfit saved on devices'):
+        t('Образ збережено в цьому браузері','Outfit saved in this browser'));
     }
   }
   return {
