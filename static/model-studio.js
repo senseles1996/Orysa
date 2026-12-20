@@ -178,6 +178,12 @@
     draft.tone=0;
     draft.hair=0;
   }
+  const clips={8:'HipHop',9:'Salsa',10:'Waving',11:'Waving-Gesture'};
+  const requested=Object.keys(clips).find(id=>clips[id]===params.get('move'));
+  if(editor && requested && studioRoster.includes(look)){
+    draft.motion=Number(requested);
+    tab='motion';
+  }
   function syncLayers() {
     if(draft.model===8||draft.model===10){
       draft.upper??=0;
@@ -298,24 +304,53 @@
   const fig=find('.pm-figure'), touch=find('.pm-touch'), state=find('.pm-state'), play=find('.pm-play');
   const inFitting=()=>!!wrap.closest('.wc-studio-host');
   const inRoom=()=>inline && document.body.classList.contains('in-loft') && !inFitting();
+  let layer,loadingMoves,manualPlay=false,motionError=false;
+  function playStudio(stopped,behind){
+    if(!viewer||!loaded)return;
+    const clip=clips[draft.motion];
+    const pose=draft.motion===1?'walk':draft.motion===2?'still':'idle';
+    if(!clip){
+      if(motionError){state.textContent='';motionError=false;}
+      if(pose==='still')layer=null;
+      layer?.select(null);
+      viewer.pose(pose,layer);
+      return;
+    }
+    if(layer){
+      layer.select(clip);
+      viewer.pose('idle',layer);
+    }else if(!stopped&&!behind&&!loadingMoves){
+      loadingMoves=import(versioned('/static/runway-moves.js')).then(mod=>{
+        if(disposed||privateMode||!clips[draft.motion])return;
+        layer=mod.movement();
+        if(motionError){state.textContent='';motionError=false;}
+        animate();
+      }).catch(()=>{
+        if(disposed||privateMode||!clips[draft.motion])return;
+        motionError=true;
+        state.textContent=t('Рух не завантажився. Виберіть його ще раз.','Could not load motion. Select it again.');
+      }).finally(()=>{loadingMoves=null;syncButtons();});
+    }
+  }
   function animate() {
-    const stopped=paused||draft.motion===2||reduced.matches;
+    const stopped=paused||draft.motion===2||(reduced.matches&&!(manualPlay&&!privateMode&&clips[draft.motion]));
     const behind=inline ? document.body.classList.contains('pm-editing') ||
       (!inFitting() && !!document.querySelector('.profile-wardrobe[open]')) : editor.hidden;
     viewer?.suspend(stopped||behind||!loaded);
     if(privateMode)viewer?.pose(draft.motion,draft.gesture,draft.emotes);
-    else viewer?.pose(draft.motion===1?'walk':draft.motion===2?'still':'idle');
+    else playStudio(stopped,behind);
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
-    play.hidden=reduced.matches || (inline && draft.motion===2) || (privateMode && (!loaded||!viewer?.animated));
+    play.hidden=(reduced.matches && (privateMode||!clips[draft.motion])) || (inline && draft.motion===2) || (privateMode && (!loaded||!viewer?.animated));
     play.innerHTML=icon(stopped?'M7 4l12 8-12 8Z':'M9 5v14M15 5v14');
     wrap.classList.toggle('pm-static',stopped||behind);
   }
   play.onclick=()=>{
-    if(draft.motion===2) { draft.motion=0;paused=false; }
+    if(reduced.matches && !manualPlay && clips[draft.motion]){manualPlay=true;paused=false;}
+    else if(draft.motion===2) { draft.motion=0;paused=false; }
     else paused=!paused;
     animate();syncButtons();
   };
-  reduced.addEventListener('change',animate);
+  reduced.addEventListener('change',()=>{manualPlay=false;animate();});
   // The cover, room and fitting camera have independent lifetimes. Only the
   // editor writes to a saveable draft. Keep room choices across a fitting.
   const guides=find('.pm-guides'), pins=[...guides.querySelectorAll('[data-guide]')];
@@ -456,6 +491,7 @@
     animate();
   }
   async function load() {
+    layer=null;manualPlay=false;
     const token=++epoch, model=draft.model;
     fitting?.abort();
     fitting=null;
@@ -614,13 +650,13 @@
     const submit=editor.querySelector('.pm-save');
     if(collection?.active)submit.textContent=t('Зберегти для інших','Save for visitors');
     if(submit.tagName==='A')submit.inert=!!capture;
-    else submit.disabled=!loaded||busy||!!capture;
+    else submit.disabled=!loaded||busy||!!capture||!!(clips[draft.motion]&&motionError);
     const reset=editor.querySelector('.pm-remove');
     if(reset)reset.disabled=!!capture;
     const download=editor.querySelector('.pm-glb');
     if(download) {
       download.disabled=!loaded||busy||exporting;
-      download.hidden=!!(draft.upper||draft.lower);
+      download.hidden=!!(draft.upper||draft.lower||clips[draft.motion]);
       download.textContent=!patch?t('Експорт GLB','Export GLB'):
         guestView?t('GLB без фото','GLB without photo'):t('GLB з фото','GLB with photo');
     }
@@ -912,7 +948,9 @@
         <output aria-live="polite"></output>
       </div>`;
     const grid=options.querySelector('.pm-moves .pm-choices');
-    for(const [idx,name] of [[6,t('Привіт','Wave')],[7,t('Усмішка','Smile')]]) {
+    for(const [idx,name] of [[6,t('Привіт','Wave')],[7,t('Усмішка','Smile')],
+      [10,t('Помах','Wave hand')],[11,t('Вітання','Greeting')],
+      [8,t('Хіп-хоп','Hip-hop')],[9,t('Сальса','Salsa')]]) {
       const button=document.createElement('button');
       button.type='button';button.textContent=name;button.dataset.key='motion';button.dataset.value=idx;
       grid.append(button);
@@ -924,7 +962,7 @@
                  'Choose your own clip. Face and shoulders, first 3 s. Video stays on this device.');
     const info=t('У профілі буде видно рух. Відео на сервер не передається.',
                  'The motion will appear on your profile. The video stays here.');
-    note.textContent=draft.motion===5?info:hint;
+    note.textContent=clips[draft.motion]?t('Збережіть рух для профілю.','Save the motion to your profile.'):draft.motion===5?info:hint;
     start.onclick=()=>{
       if(capture) {stopCapture();return;}
       input.click();
@@ -1189,7 +1227,10 @@
     }
     const key=b.dataset.key;
     if(!key) return;
-    if(key==='motion') paused=false;
+    if(key==='motion'){
+      paused=false;manualPlay=!!clips[b.dataset.value];
+      if(manualPlay)draft.frame=0;
+    }
     if(key==='model' && draft.model===+b.dataset.value) {
       if(!loaded && !fig.hasAttribute('aria-busy'))load();
       return;
@@ -1251,7 +1292,7 @@
   // Sign-in can return to an account that already has its own scan. Carry
   // only editable guest controls. Never read face data or consent from storage.
   const stash='orysa:pending-portrait';
-  const ranges={model:[1,12],light:[0,2],motion:[0,7],scene:[0,2],frame:[0,2],
+  const ranges={model:[1,12],light:[0,2],motion:[0,11],scene:[0,2],frame:[0,2],
     angle:[-180,180],body:[-10,10],jaw:[-10,10],face:[-10,10],tone:[0,6],hair:[0,4]};
   function guestLook(value) {
     const look={};

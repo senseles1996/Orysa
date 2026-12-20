@@ -902,3 +902,11 @@ body:not(.in-loft) #world-room .pm-guides [data-guide=frame] span {left:calc(100
 #portrait-editor [data-scan-layers][hidden], #portrait-editor .pm-glb[hidden]{display:none!important}
 #portrait-editor [data-scan-layers] .pm-choices {display:flex;overflow-x:auto;gap:4px}
 #portrait-editor [data-scan-layers] button {flex:1 0 auto;min-width:43px;padding:7px 8px;font-size:12px;white-space:nowrap}
+
+#portrait-editor .pm-moves .pm-choices {grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
+#portrait-editor .pm-moves .pm-choices button[data-key=motion] {grid-column:span 3;min-height:31px;padding:5px 2px}
+#portrait-editor .pm-moves .pm-choices:not(:has([data-value="5"])) button:nth-child(n+9) {grid-column:span 4}
+#portrait-editor .pm-moves button:is([data-value="8"],[data-value="9"]):not([aria-pressed=true]) {border-color:#dab9f955;background:#dab9f917}
+#portrait-editor [data-tool=motion] .pm-capture button,#portrait-editor[data-tool=motion] .pm-capture button {min-height:32px}
+#portrait-editor[data-tool=motion] .pm-options {scrollbar-width:thin;padding-bottom:6px}
+#portrait-editor[data-tool=motion] .pm-guides button:not(:focus-visible,.pm-picker,.pm-lit) span {opacity:0}

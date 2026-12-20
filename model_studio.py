@@ -11,7 +11,7 @@ COATS = (
 # Explicit integer ranges prevent URLs, face images and arbitrary user strings
 # from entering public profile markup. Dyes and scenes are local assets.
 RANGES = {
-    "model": (1, 12), "light": (0, 2), "motion": (0, 7),
+    "model": (1, 12), "light": (0, 2), "motion": (0, 11),
     "scene": (0, 2), "frame": (0, 2), "angle": (-180, 180),
     "body": (-10, 10), "jaw": (-10, 10), "face": (-10, 10),
     "tone": (0, 6), "hair": (0, 4), "active": (0, 1),

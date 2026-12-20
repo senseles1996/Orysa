@@ -35,19 +35,29 @@ export function movement() {
       out.q[k].fromArray(clip,a).normalize().slerp(temp.fromArray(clip,b).normalize(),m);
     }
   }
-  let temp;
+  let temp,returning=false,applied=false;
   function blend(out,a,b,x) {
     out.p.lerpVectors(a.p,b.p,x);
     for(let i=0;i<joints.length;i++)out.q[i].slerpQuaternions(a.q[i],b.q[i],x);
   }
   return {
     select(name) {
+      if(name===null){
+        if(clip && !returning){
+          returning=true;
+          changing=0;
+          if(output?.ready)blend(from,output,output,0);
+        }
+        return;
+      }
       const next=decode(name);
-      if(next===clip)return;
+      if(next===clip&&!returning)return;
+      returning=false;
       if(joints)blend(from,output,output,0);
       clip=next;time=changing=0;
     },
     apply(next,dt) {
+      applied=false;
       if(!clip)return;
       if(actor!==next){bind(next);if(joints)temp=saved[0].clone();}
       if(!joints)return;
@@ -58,6 +68,17 @@ export function movement() {
         // The first selection starts from the currently displayed outfit.
         from.p.copy(base);
         saved.forEach((q,i)=>from.q[i].copy(q));
+      }
+      applied=true;
+      if(returning){
+        changing=Math.min(1,changing+dt/.38);
+        work.p.copy(base);
+        saved.forEach((q,i)=>work.q[i].copy(q));
+        blend(output,from,work,smooth(changing));
+        hip.position.copy(output.p);
+        joints.forEach((j,i)=>j.quaternion.copy(output.q[i]));
+        if(changing===1){clip=null;returning=false;output.ready=false;}
+        return;
       }
       const end=clip.length/stride-1, overlap=Math.min(8,Math.floor(end*.24));
       time+=dt*30;
@@ -84,7 +105,8 @@ export function movement() {
       joints.forEach((j,i)=>j.quaternion.copy(output.q[i]));
     },
     restore() {
-      if(!joints)return;
+      if(!applied||!joints)return;
+      applied=false;
       joints[0].position.copy(base);
       joints.forEach((j,i)=>j.quaternion.copy(saved[i]));
     }
