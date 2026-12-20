@@ -165,12 +165,29 @@ class ChatAttachTest(unittest.TestCase):
         anna, _boris = self.pair("att4_anna", "att4_boris")
         status, _, page = anna.request("GET", "/messages/att4_boris")
         self.assertEqual(status, 200)
-        # Меню «+» з трьома пунктами на спільний /attach.
-        self.assertIn('class="attach-menu"', page)
-        self.assertIn("attach-plus", page)
-        self.assertEqual(page.count("/messages/att4_boris/attach"), 3)
-        self.assertIn("image/png,image/jpeg,image/gif,image/webp", page)
-        self.assertIn(".pdf,.doc,.docx", page)
+        # Один-єдиний плюс: меню вкладень живе всередині форми
+        # повідомлення, біля поля введення.
+        self.assertEqual(page.count('class="attach-menu"'), 1)
+        self.assertEqual(page.count("attach-plus"), 1)
+        form_at = page.index('class="comment-form message-form"')
+        menu_at = page.index('class="attach-menu"')
+        form_end = page.index("</form>", form_at)
+        self.assertTrue(form_at < menu_at < form_end)
+        # Шит: три пункти без кнопок «Надіслати» й без емодзі —
+        # вибраний файл надсилається одразу.
+        sheet = page[menu_at:page.index("</details>", menu_at)]
+        self.assertNotIn("attach-send", sheet)
+        self.assertNotIn("<button", sheet)
+        for emoji in ("🖼", "📄", "📎"):
+            self.assertNotIn(emoji, sheet)
+        self.assertEqual(sheet.count('class="attach-input"'), 3)
+        self.assertIn("image/png,image/jpeg,image/gif,image/webp", sheet)
+        self.assertIn(".pdf,.doc,.docx", sheet)
+        # Точка надсилання одна на все меню.
+        self.assertIn('data-action="/messages/att4_boris/attach"', page)
+        # Без JS — компактний фолбек із реальною формою на /attach.
+        self.assertIn('class="attach-fallback"', page)
+        self.assertIn('action="/messages/att4_boris/attach"', page)
 
     def test_attach_respects_dm_safety(self):
         # Ті самі правила пари, що й для голосових: дорослий не пише

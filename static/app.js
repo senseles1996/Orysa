@@ -7832,42 +7832,8 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   const back = document.querySelector('.back-link a[href="/messages"]');
   const search = document.querySelector(".chat-search");
   const voice = document.querySelector(".voice-form");
-  // Меню «+» вкладень: вибір файла одразу надсилає форму; успіх —
-  // подія chatattachment, і poll показує повідомлення без
-  // перезавантаження. Кнопка надсилання — фолбек без JS, ховаємо її.
-  document.querySelectorAll(".attach-form").forEach(form => {
-    const input = form.querySelector('input[type="file"]');
-    const send = form.querySelector(".attach-send");
-    if (send) send.hidden = true;
-    let sending = false;
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      const file = input.files?.[0];
-      if (!file || sending) return;
-      sending = true;
-      try {
-        const response = await fetch(form.action, {
-          method: "POST", credentials: "same-origin", redirect: "error",
-          headers: {Accept: "application/json"}, body: new FormData(form)
-        });
-        const result = await response.json().catch(() => ({}));
-        if (response.status !== 201 || result.ok !== true ||
-            !Number.isSafeInteger(result.id)) {
-          throw new Error(result.error || "attach");
-        }
-        input.value = "";
-        document.querySelector(".attach-menu")?.removeAttribute("open");
-        box.dispatchEvent(new CustomEvent("chatattachment",
-          {detail: result.id}));
-      } catch {
-        showToast(uk ? "Вкладення не надіслано" :
-          "Attachment was not sent", "error");
-      } finally { sending = false; }
-    });
-    input?.addEventListener("change", () => {
-      if (input.files?.length) form.requestSubmit();
-    });
-  });
+  // Меню «+» вкладень ініціалізується окремо нижче: шит живе
+  // всередині форми повідомлення й власних форм не має.
   const block = head.querySelector('a[href$="#block"]');
   if (!window.HTMLDialogElement || !reply || !back || !voice || !search) return;
   document.body.classList.add("direct-chat");
@@ -7976,6 +7942,72 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     voice.reset();
     showAudio();
   });
+})();
+
+// Меню «+» вкладень: один плюс у композері відкриває шит, а вибір
+// файла надсилає його одразу — FormData збираємо вручну, бо шит
+// живе всередині форми повідомлення й своїх форм не має. Успіх —
+// подія chatattachment, і poll показує повідомлення без
+// перезавантаження сторінки.
+(() => {
+  const menu = document.querySelector(".attach-menu");
+  if (!menu) return;
+  const uk = document.documentElement.lang === "uk";
+  const box = document.querySelector(".conversation[data-poll-user]");
+  let sending = false;
+  async function send(input) {
+    const file = input.files?.[0];
+    if (!file || sending) return;
+    sending = true;
+    try {
+      const body = new FormData();
+      body.append("csrf_token", menu.dataset.csrf || "");
+      body.append("file", file);
+      const response = await fetch(menu.dataset.action, {
+        method: "POST", credentials: "same-origin", redirect: "error",
+        headers: {Accept: "application/json"}, body
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.status !== 201 || result.ok !== true ||
+          !Number.isSafeInteger(result.id)) {
+        throw new Error(result.error || "attach");
+      }
+      input.value = "";
+      menu.removeAttribute("open");
+      if (box) box.dispatchEvent(new CustomEvent("chatattachment",
+        {detail: result.id}));
+      else location.reload();
+    } catch {
+      showToast(uk ? "Вкладення не надіслано" :
+        "Attachment was not sent", "error");
+    } finally { sending = false; }
+  }
+  menu.querySelectorAll(".attach-input").forEach(input => {
+    input.addEventListener("change", () => send(input));
+  });
+  // Закриття шита: дотик поза ним, Escape або свайп униз.
+  document.addEventListener("pointerdown", event => {
+    if (menu.open && !menu.contains(event.target)) {
+      menu.removeAttribute("open");
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && menu.open) {
+      menu.removeAttribute("open");
+    }
+  });
+  const sheet = menu.querySelector(".attach-options");
+  let touchY = null;
+  sheet?.addEventListener("touchstart", event => {
+    touchY = event.touches[0]?.clientY ?? null;
+  }, {passive: true});
+  sheet?.addEventListener("touchend", event => {
+    const endY = event.changedTouches[0]?.clientY;
+    if (touchY !== null && endY !== undefined && endY - touchY > 48) {
+      menu.removeAttribute("open");
+    }
+    touchY = null;
+  }, {passive: true});
 })();
 
 function setupChatSendButton(send) {

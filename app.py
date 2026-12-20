@@ -14092,40 +14092,82 @@ class SocialHandler(BaseHTTPRequestHandler):
           <input type="hidden" name="seconds" id="voice-seconds" value="0">
           <button type="submit" class="btn btn-secondary btn-voice">{self._p('Надіслати голосове')}</button>
         </form>"""
-        # Меню «+» біля поля введення: фото, документ або файл — кожен
-        # пункт окрема форма на спільний /attach; app.js надсилає форму
-        # одразу після вибору файла, без JS лишається кнопка надсилання.
+        # Меню «+» вкладень живе всередині композера, біля поля
+        # введення: один плюс відкриває шит «Фото / Документ / Файл».
+        # Рядок шита — label із файловим інпутом без власної форми
+        # (форми не можна вкладати у форму повідомлення): app.js
+        # надсилає вибраний файл одразу, окремих кнопок у шиті немає.
+        # Без JS шит ховає <noscript>-стиль, а після композера стоїть
+        # компактна форма-фолбек на той самий /attach.
         attach_url = f"/messages/{quote(partner['username'])}/attach"
-        attach_csrf = (f'<input type="hidden" name="csrf_token" '
-                       f'value="{esc(viewer["csrf_token"])}">')
+        attach_icons = {
+            "photo": (
+                '<svg width="20" height="20" viewBox="0 0 24 24" '
+                'fill="none" stroke="currentColor" stroke-width="1.9" '
+                'stroke-linecap="round" stroke-linejoin="round" '
+                'aria-hidden="true"><rect x="3" y="3" width="18" '
+                'height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/>'
+                '<path d="m21 15-5-5L5 21"/></svg>'),
+            "doc": (
+                '<svg width="20" height="20" viewBox="0 0 24 24" '
+                'fill="none" stroke="currentColor" stroke-width="1.9" '
+                'stroke-linecap="round" stroke-linejoin="round" '
+                'aria-hidden="true"><path d="M14 2.5H6a2 2 0 0 0-2 2v15'
+                'a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8.5z"/>'
+                '<path d="M14 2.5v6h6"/><path d="M9 13h6M9 17h6"/></svg>'),
+            "file": (
+                '<svg width="20" height="20" viewBox="0 0 24 24" '
+                'fill="none" stroke="currentColor" stroke-width="1.9" '
+                'stroke-linecap="round" stroke-linejoin="round" '
+                'aria-hidden="true"><path d="m21.4 11.05-9.19 9.19a6 6 '
+                '0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 '
+                '8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>'),
+        }
 
-        def attach_form(kind_label, accept):
+        def attach_option(kind, label, accept):
             return f"""
-            <form method="post" enctype="multipart/form-data"
-                  action="{attach_url}" class="attach-form">
-              {attach_csrf}
-              <label class="attach-option">{kind_label}
-                <input type="file" name="file" hidden accept="{accept}">
-              </label>
-              <button type="submit" class="btn btn-primary attach-send">
-                {self._p('Надіслати')}</button>
-            </form>"""
+              <label class="attach-option">
+                <span class="attach-ic attach-ic-{kind}"
+                      aria-hidden="true">{attach_icons[kind]}</span>
+                <span class="attach-label">{label}</span>
+                <input type="file" class="attach-input" hidden
+                       accept="{accept}">
+              </label>"""
         attach_menu = "" if is_assistant_chat else f"""
-        <details class="attach-menu">
-          <summary class="btn btn-secondary attach-plus"
-                   aria-label="{self._p('Додати вкладення')}">+</summary>
+        <details class="attach-menu" data-action="{attach_url}"
+                 data-csrf="{esc(viewer["csrf_token"])}">
+          <summary class="attach-plus"
+                   aria-label="{self._p('Додати вкладення')}"><svg
+              width="22" height="22" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" aria-hidden="true"><path
+              d="M12 5v14M5 12h14"/></svg></summary>
           <div class="attach-options">
-            {attach_form("🖼 " + self._p('Фото'),
-                         "image/png,image/jpeg,image/gif,image/webp")}
-            {attach_form("📄 " + self._p('Документ'),
-                         ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
-                         ".odt,.ods,.odp,.rtf")}
-            {attach_form("📎 " + self._p('Файл'),
-                         ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
-                         ".odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,"
-                         "image/png,image/jpeg,image/gif,image/webp")}
+            {attach_option("photo", self._p('Фото'),
+                           "image/png,image/jpeg,image/gif,image/webp")}
+            {attach_option("doc", self._p('Документ'),
+                           ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
+                           ".odt,.ods,.odp,.rtf")}
+            {attach_option("file", self._p('Файл'),
+                           ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
+                           ".odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip,"
+                           "image/png,image/jpeg,image/gif,image/webp")}
           </div>
-        </details>"""
+        </details>
+        <noscript><style>.attach-menu{{display:none}}</style></noscript>"""
+        attach_fallback = "" if is_assistant_chat else f"""
+        <noscript>
+          <form method="post" enctype="multipart/form-data"
+                action="{attach_url}" class="attach-fallback">
+            <input type="hidden" name="csrf_token"
+                   value="{esc(viewer["csrf_token"])}">
+            <label>{self._p('Додати вкладення')}
+              <input type="file" name="file" required
+                     accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.txt,.md,.csv,.zip">
+            </label>
+            <button type="submit" class="btn btn-secondary">{self._p('Надіслати')}</button>
+          </form>
+        </noscript>"""
         content = f"""
         <p class="back-link"><a href="/messages">← {self._p('Усі повідомлення')}</a></p>
         <section class="conversation-head">
@@ -14155,17 +14197,17 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-last-id="{rows[-1]["id"] if rows else 0}"
                  aria-label="Історія розмови">{history}</section>
         {assistant_chips}
-        {attach_menu}
         <form method="post" action="/messages/{quote(partner["username"])}"
               class="comment-form message-form">
           <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
           <input type="hidden" name="reply_to" value="{esc(self.query.get('reply', [''])[0][:12])}">
+          {attach_menu}
           <textarea name="body" id="reply-box" rows="1" maxlength="{LIMITS["message"]}" required
                     placeholder="Написати повідомлення…" aria-label="Текст повідомлення"
                     autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
                     dir="auto" spellcheck="true"></textarea>
           <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
-        </form>{voice_form}"""
+        </form>{attach_fallback}{voice_form}"""
         self._send_html(self._page(f"Розмова з {partner['display_name']}",
                                    content, viewer))
 
