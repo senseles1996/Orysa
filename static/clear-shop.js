@@ -19,12 +19,14 @@
     ["top:hoodie", ["top-hoodie", "#d2b89c"]],
     ["top:shirt", ["top-shirt", "#7894b9"]],
     ["top:orysa_meridian", ["top-orysa-meridian", "#343b48"]],
+    ["top:orysa_strata", ["top-orysa-strata", "#4a464b"]],
     ["bottoms:jeans", ["bottoms-jeans", "#2e4a7a"]],
     ["bottoms:shorts", ["bottoms-shorts", "#c2a878"]],
     ["bottoms:skirt", ["bottoms-skirt", "#cd958d"]],
     ["bottoms:orysa_axis", ["bottoms-orysa-axis", "#303d39"]],
     ["shoes:sneakers", ["shoes", "#ffffff"]],
-    ["shoes:boots", ["shoes-boots", "#8a5a2b"]]
+    ["shoes:boots", ["shoes-boots", "#8a5a2b"]],
+    ["shoes:orysa_flux", ["shoes-orysa-flux", "#313b42"]]
   ]);
   function addMeshPreview(entry, name) {
     const {card, looks} = entry;

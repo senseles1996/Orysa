@@ -2235,6 +2235,8 @@ const stylePieces = [
   ["orysa_grid","Сорочка Orysa Grid","Orysa Grid shirt"],
   ["orysa_meridian","Куртка Orysa Meridian","Orysa Meridian jacket"],
   ["orysa_axis","Штани Orysa Axis","Orysa Axis trousers"],
+  ["orysa_strata","Куртка Orysa Strata","Orysa Strata shell"],
+  ["orysa_flux","Кросівки Orysa Flux","Orysa Flux sneakers"],
   ...studioCoats
 ];
 // All product cutouts are rendered from the same meshes and prints as the
@@ -2245,7 +2247,7 @@ const garmentKeys = [
   'orysa_loop','orysa_pulse','orysa_grid',...studioCoats.map(c=>c[0])
 ];
 function addGarmentPicture(parent, key, look, field) {
-  const customCutout = {orysa_meridian: "/static/orysa-meridian.webp", orysa_axis: "/static/orysa-axis.webp"}[key];
+  const customCutout = {orysa_meridian: "/static/orysa-meridian.webp", orysa_axis: "/static/orysa-axis.webp", orysa_strata: "/static/orysa-strata.webp", orysa_flux: "/static/orysa-flux.webp"}[key];
   const index = garmentKeys.indexOf(key);
   if (index < 0 && !customCutout) return;
   const picture = document.createElement("span");

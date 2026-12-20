@@ -25,9 +25,10 @@ def render(name, output):
     area('Rim',(.7,2,2.8),230,(1,.89,.75),2.1)
     world=bpy.data.worlds.new('Studio');scene.world=world;world.use_nodes=True;world.node_tree.nodes['Background'].inputs['Color'].default_value=(.22,.24,.28,1);world.node_tree.nodes['Background'].inputs['Strength'].default_value=.65
     data=bpy.data.cameras.new('Product camera');cam=bpy.data.objects.new('Product camera',data);scene.collection.objects.link(cam)
-    cam.location=center+Vector((.65,-2.5,.25));cam.rotation_euler=(center-cam.location).to_track_quat('-Z','Y').to_euler()
+    cam.location=center+Vector((1.8,-2.5,.95) if name.startswith('shoes-') else (.65,-2.5,.25));cam.rotation_euler=(center-cam.location).to_track_quat('-Z','Y').to_euler()
     data.type='ORTHO';data.ortho_scale=max(size.x*1.26,size.z*1.17);scene.camera=cam
     scene.view_settings.view_transform='AgX';scene.view_settings.look='AgX - Medium High Contrast'
     scene.render.image_settings.file_format='PNG';scene.render.image_settings.color_mode='RGBA';scene.render.filepath=str(root/'renders'/output)
     bpy.ops.render.render(write_still=True)
-for name,output in [('top-orysa-meridian','meridian.png'),('bottoms-orysa-axis','axis.png')]:render(name,output)
+items=sys.argv[sys.argv.index('--')+2:] or ['top-orysa-meridian','bottoms-orysa-axis']
+for name in items:render(name,name.split('orysa-')[-1]+'.png')

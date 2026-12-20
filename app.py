@@ -797,6 +797,7 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("jacket", "Куртка"), ("sweater", "Светр"), ("blazer", "Піджак"),
         ("orysa_loop", "Футболка Orysa Loop"), ("orysa_pulse", "Худі Orysa Pulse"),
         ("orysa_grid", "Сорочка Orysa Grid"), ("orysa_meridian", "Куртка Orysa Meridian"),
+        ("orysa_strata", "Куртка Orysa Strata"),
         *((key, ua) for key, ua, _, _ in model_studio.COATS),
     ],
     "top_color": [
@@ -806,7 +807,7 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("#8a8f98", "Сірий"),
         ("#444550", "Графіт"), ("#aa93cd", "Лаванда"), ("#e7dac6", "Айворі"),
         ("#771e32", "Бордо"), ("#7894b9", "Блакитний"), ("#d2b89c", "Пісочний"),
-        ("#343b48", "Графіт Meridian"),
+        ("#343b48", "Графіт Meridian"), ("#4a464b", "Димчастий Strata"),
     ],
     "bottoms": [
         ("jeans", "Джинси"), ("trousers", "Штани"), ("shorts", "Шорти"),
@@ -820,12 +821,12 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
     ],
     "shoes": [
         ("sneakers", "Кросівки"), ("boots", "Черевики"), ("shoes", "Туфлі"),
-        ("sandals", "Сандалі"), ("platform", "Платформа"),
+        ("sandals", "Сандалі"), ("platform", "Платформа"), ("orysa_flux", "Кросівки Orysa Flux"),
     ],
     "shoe_color": [
         ("#ffffff", "Білий"), ("#22252a", "Чорний"), ("#d64545", "Червоний"),
         ("#3b6fd4", "Синій"), ("#8a5a2b", "Коричневий"), ("#f2c94c", "Жовтий"),
-        ("#b099bb", "Бузковий"),
+        ("#b099bb", "Бузковий"), ("#313b42", "Сланцевий Flux"),
     ],
     "accessory": [
         ("none", "Без аксесуара"), ("glasses", "Окуляри"), ("sunglasses", "Сонцезахисні окуляри"),
@@ -924,11 +925,11 @@ ITEM_FIELDS = ("hair_style", "top", "bottoms", "shoes", "accessory", "scene")
 GARMENT_COLORS = {
     "tshirt": "#ffffff", "hoodie": "#d2b89c", "shirt": "#7894b9", "jacket": "#22252a",
     "sweater": "#771e32", "blazer": "#444550", "orysa_loop": "#ffffff",
-    "orysa_pulse": "#22252a", "orysa_grid": "#7894b9", "orysa_meridian": "#343b48",
+    "orysa_pulse": "#22252a", "orysa_grid": "#7894b9", "orysa_meridian": "#343b48", "orysa_strata": "#4a464b",
     **{key: color for key, _, _, color in model_studio.COATS},
     "jeans": "#2e4a7a", "trousers": "#6b7280", "shorts": "#c2a878", "skirt": "#cd958d",
     "cargo": "#59583e", "orysa_axis": "#303d39", "sneakers": "#ffffff", "boots": "#8a5a2b", "shoes": "#22252a",
-    "sandals": "#8a5a2b", "platform": "#b099bb",
+    "sandals": "#8a5a2b", "platform": "#b099bb", "orysa_flux": "#313b42",
 }
 RARITY_LABELS = {
     "common": "Звичайна", "rare": "Рідкісна",
@@ -941,12 +942,12 @@ ITEM_RARITY: dict[str, dict[str, str]] = {
     "top": {"tshirt": "common", "shirt": "common", "hoodie": "rare",
             "sweater": "rare", "jacket": "epic", "blazer": "epic",
             "orysa_loop": "common", "orysa_pulse": "common", "orysa_grid": "common",
-            "orysa_meridian": "epic",
+            "orysa_meridian": "epic", "orysa_strata": "epic",
             **{key: "common" for key, *_ in model_studio.COATS}},
     "bottoms": {"jeans": "common", "trousers": "common", "shorts": "rare",
                 "skirt": "rare", "cargo": "rare", "orysa_axis": "epic"},
     "shoes": {"sneakers": "common", "sandals": "common", "shoes": "rare",
-              "boots": "epic", "platform": "legendary"},
+              "boots": "epic", "platform": "legendary", "orysa_flux": "epic"},
     "accessory": {"none": "common", "glasses": "rare", "cap": "rare",
                   "sunglasses": "epic", "headphones": "legendary",
                   "backpack": "epic", "watch": "rare"},

@@ -56,7 +56,7 @@ function make(spec){
    const sum=pairs.reduce((n,p)=>n+p[1],0),n=normalize(mix(a.n,b.n,t));
    return {p:add(mix(a.p,b.p,t),mul(n,offset)),n,uv:mix(a.uv,b.uv,t),j:pairs.map(p=>p[0]),w:pairs.map(p=>p[1]/sum),m:a.m.map((p,i)=>mix(p,b.m[i],t))};
  }
- const lifted=(v,h)=>({...v,p:add(v.p,[0,0,h])});
+ const lifted=(v,h)=>({...v,p:add(v.p,mul(spec.lift ? spec.lift(v) : [0,0,1],h))});
  const meshParts=[];
  const originalMat=j.materials[0],baseTint=spec.palette[0];
  const material=(name,color,fixed,rough,metal=0,textured=true)=>({
@@ -65,7 +65,7 @@ function make(spec){
      ...(textured?{baseColorTexture:originalMat.pbrMetallicRoughness.baseColorTexture}:{})},
    ...(textured?{}:{normalTexture:undefined})
  });
- j.materials=[material('Cloth_'+spec.id+'_base',baseTint,false,.76),material('Cloth_'+spec.id+'_panels',spec.palette[1],true,.62,0,false),material('Cloth_'+spec.id+'_piping',spec.palette[2],true,.34,.48,false)];
+ j.materials=[material('Cloth_'+spec.id+'_base',baseTint,false,.76),material('Cloth_'+spec.id+'_panels',spec.palette[1],true,.62,0,false),material('Cloth_'+spec.id+'_piping',spec.palette[2],true,spec.trimRoughness??.34,spec.trimMetalness??.48,false)];
  // Clip a designed panel contour against actual garment triangles. This makes
  // smooth continuous straight seams rather than jagged whole-triangle edges.
  meshParts.push({v:verts,indices:idx,mat:0});
@@ -100,7 +100,7 @@ function make(spec){
  for(const e of edges.values())if(e.count===1){
    const {a,b,c}=e,ha=lifted(a,spec.panelHeight),hb=lifted(b,spec.panelHeight);
    quad(panel,[a,b,hb,ha]);
-   const width=.0018,ta=Math.min(.35,width/Math.max(.002,length(sub(c.p,a.p)))),tb=Math.min(.35,width/Math.max(.002,length(sub(c.p,b.p))));
+   const width=spec.trimWidth??.0018,ta=Math.min(.35,width/Math.max(.002,length(sub(c.p,a.p)))),tb=Math.min(.35,width/Math.max(.002,length(sub(c.p,b.p))));
    const ac=lifted(blend(a,c,ta),spec.panelHeight+.0006),bc=lifted(blend(b,c,tb),spec.panelHeight+.0006);
    quad(piping,[lifted(a,spec.panelHeight+.0006),lifted(b,spec.panelHeight+.0006),bc,ac]);
  }
@@ -162,5 +162,37 @@ make({id:'orysa_axis',base:'bottoms-jeans',file:'bottoms-orysa-axis',palette:['#
  contours:[
    [p=>p[2]+.015,p=>p[0]-.098,p=>.245-p[0],p=>p[1]-.45-.35*(p[0]-.10),p=>.76-.5*(p[0]-.10)-p[1]],
    [p=>p[2]+.015,p=>-p[0]-.098,p=>p[0]+.245,p=>p[1]-.45-.35*(-p[0]-.10),p=>.76-.5*(-p[0]-.10)-p[1]]
+ ]
+});
+
+// Layered shell with three-dimensional shoulders and separate geometric
+// guard panels. The sculpt is propagated to all original fit morphs.
+make({id:'orysa_strata',base:'top-hoodie',file:'top-orysa-strata',palette:['#4a464b','#28292e','#c2a18a'],panelHeight:.009,trimWidth:.0025,
+ sculpt:([x,y,z])=>{
+   const torso=(1-smooth(.19,.36,Math.abs(x)))*smooth(.83,.99,y)*(1-smooth(1.31,1.46,y));
+   const shoulder=smooth(.15,.23,Math.abs(x))*(1-smooth(.32,.44,Math.abs(x)))*smooth(1.19,1.36,y);
+   const hem=(1-smooth(.85,1.0,y))*(1-smooth(.19,.33,Math.abs(x)));
+   return [x*(1+.045*torso)+Math.sign(x)*.012*shoulder,y+.015*shoulder-.013*hem,.027+(z-.027)*(1+.075*torso+.03*hem)];
+ },
+ lift:v=>normalize([.24*Math.sign(v.p[0]),.08,1]),
+ contours:[
+   ...[-1,1].map(side=>[p=>p[2]-.073,p=>side*p[0]-.017,p=>.143-side*p[0],p=>p[1]-1.001-.65*side*p[0],p=>1.172+.27*side*p[0]-p[1]]),
+   ...[-1,1].map(side=>[p=>p[2]-.023,p=>side*p[0]-.101,p=>.297-side*p[0],p=>p[1]-1.22-.18*(side*p[0]-.10),p=>1.365-p[1]]),
+   ...[-1,1].map(side=>[p=>p[2]-.035,p=>side*p[0]-.10,p=>.213-side*p[0],p=>p[1]-.89-.22*(side*p[0]-.1),p=>.965-.22*(side*p[0]-.1)-p[1]])
+ ]
+});
+// Widen the low outsole while preserving the ankle and upper fit. The
+// sidewall is a separate sculpted surface with directional rubber accents.
+make({id:'orysa_flux',base:'shoes',file:'shoes-orysa-flux',palette:['#313b42','#857f75','#e9b17b'],panelHeight:.003,trimWidth:.002,trimRoughness:.78,trimMetalness:0,
+ sculpt:([x,y,z])=>{
+   const center=Math.sign(x)*.165;
+   const sole=1-smooth(.035,.075,y),toe=smooth(.09,.19,z)*(1-smooth(.105,.16,y));
+   const waist=smooth(.015,.035,y)*(1-smooth(.045,.075,y));
+   return [center+(x-center)*(1+.32*sole-.075*waist+.08*toe),y+.009*sole*(smooth(.14,.21,z)),.065+(z-.065)*(1+.12*sole+.035*toe)];
+ },
+ lift:v=>normalize([v.p[0]-Math.sign(v.p[0])*.164,.008,(v.p[2]-.065)*.4]),
+ contours:[
+   ...[-1,1].map(side=>[p=>side*p[0]-.162,p=>p[1]-.008,p=>.036+.025*(p[2]-.05)-p[1],p=>p[2]+.046,p=>.223-p[2]]),
+   ...[-1,1].map(side=>[p=>side*p[0]-.19,p=>p[1]-.060-.25*(p[2]-.03),p=>.081-.25*(p[2]-.03)-p[1],p=>p[2]+.015,p=>.125-p[2]])
  ]
 });

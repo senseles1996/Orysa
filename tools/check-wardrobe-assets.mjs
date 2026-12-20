@@ -9,7 +9,7 @@ import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 await MeshoptDecoder.ready;
 const packagedRoot = new URL('../assets-b64/static/models/', import.meta.url);
 const decodedRoot = new URL('../static/models/', import.meta.url);
-const files=['body-male','body-female','top-tshirt','top-shirt','top-hoodie','bottoms-jeans','bottoms-shorts','bottoms-skirt','shoes','shoes-boots','top-jacket','top-orysa-meridian','bottoms-orysa-axis'];
+const files=['body-male','body-female','top-tshirt','top-shirt','top-hoodie','bottoms-jeans','bottoms-shorts','bottoms-skirt','shoes','shoes-boots','top-jacket','top-orysa-meridian','bottoms-orysa-axis','top-orysa-strata','shoes-orysa-flux'];
 const components={5120:[1,'getInt8',127],5121:[1,'getUint8',255],5122:[2,'getInt16',32767],5123:[2,'getUint16',65535],5125:[4,'getUint32',4294967295],5126:[4,'getFloat32',1]};
 const dims={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16};
 const hashes=new Set();
