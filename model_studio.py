@@ -66,7 +66,12 @@ def load(conn, user_id):
         settings = json.loads(row["settings"])
     except (TypeError, ValueError):
         settings = None
-    return (settings if is_model(settings) else DEFAULT.copy()), row["revision"]
+    if not is_model(settings):
+        settings = DEFAULT.copy()
+    elif settings["model"] in {1, 5, 7, 11, 12}:
+        # Existing saves keep their controls and revision without a database rewrite.
+        settings["model"] = 8
+    return settings, row["revision"]
 
 
 def save(conn, user_id, revision, settings):

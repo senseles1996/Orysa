@@ -6,6 +6,7 @@ CC0 — пріоритет для всього, що користувач мож
 
 | Асет | Файл | Автор/джерело | URL | Дата | Ліцензія | Експорт/перепродаж |
 |---|---|---|---|---|---|---|
+| Марко · обличчя та мініатюра | assets-b64/marko-* | OpenAI Image, проєкція на SS27 Raw Edge та рендер Orysa | — | 2026-12-20 | згенерований портрет, умови базової моделі без змін | окремий перепродаж моделі не передбачено |
 | SS27 рухи — Idle, Walking In Place, Waving, Waving Gesture, Hip Hop, Salsa | `static/runway-moves.js` | Adobe Mixamo, адаптація до суглобів Orysa | https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html | 2026-12-20 | Mixamo, у складі застосунку | Без експорту кліпів і перепродажу. Вихідні FBX та модель CC3+ не включено. |
 | SS27, Міла й Лео | `tools/runway/mila.png`, `tools/runway/leo.png`, `tools/runway/profiles.png`, `static/runway-1.webp`, `static/runway-3.webp`, `assets-b64/static/models/runway-0.glb.b64` | Вигадані дорослі моделі, вихідні ракурси створені в OpenAI ImageGen. Геометрія, UV і рендери створені у Blender | — | 2026-12-18 | Умови використання OpenAI для результатів генерації | Експорт GLB в інструментах розробника |
 | SS27, шість образів і каталог | `tools/runway/*.jpg`, `static/runway-*.webp`, `assets-b64/static/models/runway-*.glb.b64` | Ілюстрації створені в OpenAI ImageGen, сітки та рендери в Blender | — | 2026-12-18 | Умови використання OpenAI для результатів генерації | Вітрина Orysa, окремий перепродаж не передбачений |

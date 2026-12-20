@@ -103,6 +103,7 @@
   const preview=Number(profile?.dataset.previewModel);
   const saved=preview ? {model:preview,light:1,scene:0,frame:1,motion:0,angle:0} :
     JSON.parse(editor?.dataset.settings || profile?.dataset.portrait || 'null');
+  if(saved && !studioRoster.includes(saved.model))saved.model=8;
   const owner=profile?.querySelector('.loft-owner');
   const active=!!saved?.active;
   if (owner) {
@@ -170,7 +171,7 @@
   const auth=!!document.querySelector('meta[name="csrf-token"]');
   const params=new URLSearchParams(location.search);
   const look=Number(params.get('look'));
-  if (editor && Number.isInteger(look) && look>0 && look<=12) {
+  if (editor && studioRoster.includes(look)) {
     draft.model=look;
     draft.frame=0;
     draft.angle=0;
@@ -860,14 +861,14 @@
     options.setAttribute('aria-labelledby','pm-tab-'+tab);
     if(tab==='cast') {
       options.innerHTML=`<div class="pm-roster">${roster.map(i=>
-        `<button data-key="model" data-value="${i}"><span><img src="/static/runway-${i}.webp" alt="" loading="${i>=8?'eager':'lazy'}"></span>${models[i]}</button>`).join('')}</div>
+        `<button data-key="model" data-value="${i}"><span><img src="${versioned('/static/runway-'+i+'.webp')}" alt="" loading="${i>=8?'eager':'lazy'}"></span>${models[i]}</button>`).join('')}</div>
         <p>${t('Поверніть модель пальцем. Подвійний дотик повертає її в центр.','Drag to rotate. Double tap to face forward.')}</p>`;
     } else if(tab==='shape') {
       options.innerHTML=slider('face',t('Обличчя','Face'))+slider('jaw',t('Щелепа','Jaw'))+slider('body',t('Статура','Build'));
     } else if(tab==='style') {
       const caption=t('Змінити весь образ разом з основою','Switch full look and base');
       options.innerHTML=`<div class="pm-line pm-look-row">${t('Весь образ','Full look')}<div class="pm-outfits" role="group" aria-label="${caption}">
-      ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="/static/runway-${i}.webp" alt=""></button>`).join('')}
+      ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="${versioned('/static/runway-'+i+'.webp')}" alt=""></button>`).join('')}
       </div></div><div class="pm-line">${t('Одяг','Clothes')}${buttons('tone',tones,palette)}</div>
       <div class="pm-line" data-hair-row>${t('Волосся','Hair')}${buttons('hair',hairLabels,hair)}</div>
       <div class="pm-links"><button class="pm-glb" type="button" title="Blender · Unreal Engine">${t('Експорт GLB','Export GLB')}</button>
@@ -1241,6 +1242,7 @@
       if(!Number.isInteger(n)||n<low||n>high)return null;
       look[key]=n;
     }
+    if(!studioRoster.includes(look.model))return null;
     if(look.motion===5) {
       const clip=value.gesture;
       if(!Array.isArray(clip)||clip.length!==96||
