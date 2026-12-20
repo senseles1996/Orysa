@@ -14,6 +14,8 @@ self.onmessage=async({data:{file,fmt,start,end,rate}})=>{
  const w=await v.getDisplayWidth(),h=await v.getDisplayHeight();
  check(w>0&&h>0&&w*h<=3840*2160&&Math.max(w,h)<=3840,'Завеликий кадр');
  const duration=await v.computeDuration();end??=duration;
+ // Container duration may include trailing audio (e.g. Opus padding). Never extend the clip.
+ if(end>duration && end-duration<=0.08)end=duration;
  check(Number.isFinite(duration)&&start>=0&&end>start&&end<=duration+.001&&end-start<=60,'Перевірте межі кліпу');
  const scale=Math.min(1,(rate===0?1920:rate===800000?854:1280)/Math.max(w,h)),width=2*Math.round(w*scale/2),height=2*Math.round(h*scale/2);
  const codec=fmt==='webm'?'vp9':'avc';
