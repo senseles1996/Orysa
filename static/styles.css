@@ -1391,6 +1391,18 @@ body.watch-page .pager { position: fixed; bottom: 84px; right: var(--sp-3);
 .dialog-side .badge { min-width: 20px; height: 20px; padding: 0 6px;
   border-radius: 999px; background: var(--accent-strong); color: #fff;
   font-weight: 800; font-size: 12px; line-height: 20px; text-align: center; }
+.dialog-prefs { display: flex; flex-wrap: wrap; gap: 4px 10px;
+  padding: 0 12px 8px 64px; }
+.dialog-pref-form { margin: 0; }
+.dialog-pref-btn { background: none; border: none; padding: 2px 0;
+  color: var(--muted); font-size: var(--fs-caption); cursor: pointer;
+  text-decoration: underline dotted; }
+.chat-hashtag { color: var(--accent-strong); font-weight: 650; }
+.chat-media-grid { display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px; }
+.chat-media-photo img { width: 100%; height: 96px; object-fit: cover;
+  border-radius: 10px; display: block; }
 .new-chat { position: relative; }
 .new-chat > summary { list-style: none; }
 .new-chat > summary::-webkit-details-marker { display: none; }

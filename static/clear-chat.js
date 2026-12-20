@@ -681,16 +681,38 @@
     const body = content.textContent;
     content.dataset.rawBody = body;
     const nodes = document.createDocumentFragment();
-    function inline(text) {
-      const pattern = /(\*\*|__|\+\+|~~|\x60|>>)([\s\S]+?)\1/g;
+    // Plain runs: @mentions and #hashtags become links. Everything is
+    // built with DOM nodes and textContent, so user text is never
+    // parsed as HTML (same rule as the rest of formatBody).
+    function plain(text) {
+      const pattern = /(?<![\w@])@([A-Za-z0-9_]{3,30})|#([A-Za-zА-Яа-яЁёІіЇїЄєҐґ0-9_]{2,40})/g;
       let start = 0;
       for (const match of text.matchAll(pattern)) {
         nodes.append(text.slice(start,match.index));
-        const fmt = formats.find(f => f[0] === match[1]);
-        nodes.append(element(fmt[1],"msg-inline",match[2]));
+        if (match[1] !== undefined) {
+          const link = element("a","mention","@" + match[1]);
+          link.href = "/profile/" + match[1].toLowerCase();
+          nodes.append(link);
+        } else {
+          const link = element("a","chat-hashtag","#" + match[2]);
+          link.href = "?q=" + encodeURIComponent("#" + match[2]);
+          nodes.append(link);
+        }
         start = match.index + match[0].length;
       }
       nodes.append(text.slice(start));
+    }
+    function inline(text) {
+      const pattern = /(\*\*|\*|__|\+\+|~~|\x60|>>)([\s\S]+?)\1/g;
+      let start = 0;
+      for (const match of text.matchAll(pattern)) {
+        plain(text.slice(start,match.index));
+        const fmt = formats.find(f => f[0] === match[1])
+          || formats.find(f => f[0] === "__");
+        nodes.append(element(fmt[1],"msg-inline",match[2]));
+        start = match.index + match[0].length;
+      }
+      plain(text.slice(start));
     }
     let start = 0;
     for (const match of body.matchAll(/\|\|([\s\S]+?)\|\|/g)) {

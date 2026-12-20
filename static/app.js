@@ -7556,6 +7556,10 @@ window.orysaCallPeer = function (turn) {
       const match = row.text.includes(query);
       if (match) matches++;
       row.link.hidden = !inScope || !match;
+      // Кнопки налаштувань діалогу (chat_prefs) — сусідній елемент
+      // після посилання: ховаються й показуються разом із рядком.
+      const prefs = row.link.nextElementSibling;
+      if (prefs?.classList.contains("dialog-prefs")) prefs.hidden = row.link.hidden;
       if (!row.link.hidden) found++;
     }
     if (secrets) {

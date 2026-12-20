@@ -484,9 +484,11 @@ class SocialNetworkTest(unittest.TestCase):
         status, _, body = alice.post_json("/messages/bob_dm",
                                           {"body": "Привіт, Борисе!"})
         self.assertEqual(status, 201, body)
-        # Самому собі, порожнє й неіснуючому — не можна
+        # Самому собі — можна: це «Збережені повідомлення» (чат із
+        # собою, топ-5 розриву з Telegram). Порожнє й неіснуючому —
+        # не можна.
         status, _, _ = alice.post_json("/messages/alice_dm", {"body": "я"})
-        self.assertEqual(status, 400)
+        self.assertEqual(status, 201)
         status, _, _ = alice.post_json("/messages/bob_dm", {"body": "   "})
         self.assertEqual(status, 400)
         status, _, _ = alice.post_json("/messages/nobody_dm", {"body": "ау"})
