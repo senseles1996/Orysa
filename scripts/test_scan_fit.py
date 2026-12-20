@@ -26,6 +26,15 @@ class ScanTest(unittest.TestCase):
                     self.assertFalse(studio.is_model(invalid))
         db.close()
 
+    def test_profile_clips(self):
+        for n in (8,10):
+            for move in range(8,12):
+                data = dict(studio.DEFAULT, model=n, motion=move, upper=2, lower=3, active=1)
+                self.assertTrue(studio.is_model(data))
+                self.assertFalse(studio.is_model(dict(data, gesture=[0]*96)))
+        for move in (-1,12,True,"HipHop"):
+            self.assertFalse(studio.is_model(dict(studio.DEFAULT, motion=move)))
+
     def test_bind(self):
         for number in (8,10):
             path = ROOT / f"static/models/runway-{number-5}.glb"

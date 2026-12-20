@@ -59,10 +59,37 @@ def extend_scan(path, number, refs):
         targets.append((len(skin["joints"]),pivot,radius))
         skin["joints"].append(node)
         block.extend(struct.pack("<16f",1,0,0,0,0,1,0,0,0,0,1,0,*[-q for q in pivot],1))
+    def ease(a,b,x):
+        t = min(1,max(0,(x-a)/(b-a)))
+        return t*t*(3-2*t)
+
     # Evaluate in rest space, including both copies of a UV boundary.
     used = set()
     for i in range(count):
         x,y,z = struct.unpack_from("<3f",buf,pos+12*i)
+        # The scan joins both trouser legs in a low seam. Raise the
+        # inseam on Dan and share the centre between hips during wide steps.
+        if .24<y<.47 and abs(x)<.045:
+            if number==10:
+                lift = .067*ease(.24,.32,y)*(1-ease(.32,.47,y))
+                y += lift*(1-ease(.004,.045,abs(x)))
+                struct.pack_into("<f",buf,pos+12*i+4,y)
+            if y>.365 and abs(x)<.033:
+                pairs = list(zip(struct.unpack_from("<4f",buf,weights+16*i),
+                                 struct.unpack_from("<4B",buf,ids+4*i)))
+                leg = sum(v for v,k in pairs if k in (8,14))
+                if leg>0:
+                    fraction = ease(-.028,.028,x)
+                    share = ease(.365,.394,y)*(1-ease(.436,.47,y))
+                    left = sum(v for v,k in pairs if k==14)
+                    left += (leg*fraction-left)*share
+                    pairs = [(v,k) for v,k in pairs if k not in (8,14) and v>0]
+                    pairs.extend([(left,14),(leg-left,8)])
+                    ranked = sorted(pairs,reverse=True)[:4]
+                    total = sum(v for v,_ in ranked)
+                    ranked += [(0,0)]*(4-len(ranked))
+                    struct.pack_into("<4f",buf,weights+16*i,*(v/total for v,_ in ranked))
+                    struct.pack_into("<4B",buf,ids+4*i,*(k for _,k in ranked))
         if y<.83 or z<.01:
             continue
         gains = []
