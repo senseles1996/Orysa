@@ -10,6 +10,69 @@ import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
 import { lights, material } from './material.js';
 
+// The two scans have uniformly spaced loops: six keys/sec at rest and
+// 36 per stride. Resample periodically before the mixer, once per load.
+// This keeps rendering and gesture baking on the same curve.
+function smoothRunwayLoop(clip,id){
+  if(id!==8&&id!==10)return clip;
+  const factor=clip.name.startsWith('Idle')?10:3;
+  for(const track of clip.tracks){
+    const n=track.times.length-1, size=track.getValueSize(), source=track.values;
+    if(n<4||(size!==3&&size!==4))continue;
+    if(!track.times.every((v,i)=>Math.abs(v-i*clip.duration/n)<1e-5))continue;
+    // Limit this to closed, same-hemisphere tracks. Future authored clips
+    // with holds or a spinning root retain their original interpolant.
+    let continuous=true,constant=true;
+    for(let k=0;k<size;k++)if(Math.abs(source[k]-source[n*size+k])>1e-5)continuous=false;
+    for(let i=size;i<source.length;i+=size){
+      let dot=0;
+      for(let k=0;k<size;k++){
+        if(source[i+k]!==source[k])constant=false;
+        dot+=source[i+k]*source[i+k-size];
+      }
+      if(size===4&&dot<0)continuous=false;
+    }
+    if(!continuous||constant)continue;
+    const times=new Float32Array(n*factor+1),values=new Float32Array(times.length*size);
+    for(let j=0;j<n*factor;j++){
+      const i=Math.floor(j/factor),t=(j%factor)/factor,u=1-t;
+      const a=u*u*u/6,b=(4-6*t*t+3*t*t*t)/6,d=t*t*t/6,c=1-a-b-d;
+      const off=j*size;
+      times[j]=j*clip.duration/(n*factor);
+      for(let k=0;k<size;k++)values[off+k]=
+        a*source[((i+n-1)%n)*size+k]+b*source[i*size+k]+
+        c*source[((i+1)%n)*size+k]+d*source[((i+2)%n)*size+k];
+      if(size===4){
+        const norm=Math.hypot(values[off],values[off+1],values[off+2],values[off+3]);
+        for(let k=off;k<off+4;k++)values[k]/=norm;
+      }
+    }
+    times[n*factor]=clip.duration;
+    values.set(values.subarray(0,size),n*factor*size);
+    track.times=times;
+    track.values=values;
+  }
+  return clip;
+}
+
+// On 60 Hz displays a 45 Hz cutoff skips every second frame, while 24 Hz
+// only produces 20. Align full-size profiles and editors to the display.
+// Ease isolated stalls over a few frames, never advance a hidden tab.
+function runwayClock(cpu,thumbnail){
+  const interval=1000/(cpu?(thumbnail?15:30):thumbnail?30:60);
+  let debt=0;
+  return (now,last)=>{
+    if(!last){debt=0;return 1/60;}
+    const elapsed=now-last;
+    if(elapsed<interval-1)return 0;
+    const seconds=Math.min(.12,elapsed*.001);
+    const repay=Math.min(.2*seconds,debt);
+    const dt=Math.min(.058+.5*Math.max(0,seconds-.058),seconds+repay);
+    debt=Math.max(0,Math.min(.04,debt+seconds-dt));
+    return dt;
+  };
+}
+
 const sheetFor=num=>num>7?num-5:Math.floor((num-1)/3);
 export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
   const canvas = document.createElement('canvas');
@@ -101,10 +164,11 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     idle.setEffectiveWeight(1-walkWeight);
     stride.setEffectiveWeight(walkWeight);
     // Start every frame from the clip, including pointer redraws at dt = 0.
+    active.presence.before?.();
     rig.before();
     mixer.update(dt);
     const gaze=rig.pose(dt,clock,tilt)+active.presence.pose(dt,clock,walkWeight,zoom,
-      !reduced.matches && mode!=='still' && !active.motion);
+      !reduced.matches && mode!=='still',active.motion);
     const un = mesh.material.uniforms;
     const lighting = lights[preset];
     un.key.value.fromArray(lighting.key);
@@ -131,13 +195,13 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     moves?.restore();
     target.classList.add('live');
   }
+  const frameStep=runwayClock(cpu,preview&&!wide);
   function tick(now) {
     handle=0;
     if (!active || !visible() || !canAnimate() || disposed) { last=0; return; }
-    const elapsed = now-last;
-    const limit = cpu ? (preview?10:18) : preview ? 24 : 45;
-    if (!last || elapsed>=1000/limit-1) {
-      render(last ? Math.min(.12,elapsed*.001) : .016);
+    const dt=frameStep(now,last);
+    if(dt){
+      render(dt);
       last=now;
     }
     handle=requestAnimationFrame(tick);
@@ -192,7 +256,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
           mesh.userData.base=mesh.geometry.attributes.position.array.slice();
           zones(mesh,num);
           const mixer=new AnimationMixer(root);
-          const clip=key=>mixer.clipAction(animations.find(c=>c.name===key+num)).play();
+          const clip=key=>mixer.clipAction(smoothRunwayLoop(animations.find(c=>c.name===key+num),num)).play();
           const idle=clip('Idle'), stride=clip('Stride');
           const rig=gestureRig(root,num);
           const dynamics=dynamicsFor(mesh,num);
