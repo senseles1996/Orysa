@@ -143,3 +143,109 @@
     }
   });
 })();
+
+// The middle action opens a native dialog. Keep the four real page links,
+// their history entries, and any open composer draft intact.
+(() => {
+  const dock=document.querySelector('body > nav.bottom-nav:not([data-guest])');
+  const csrf=document.querySelector('meta[name="csrf-token"]')?.content;
+  if(!dock?.querySelector('a[href="/search"]')||!csrf||!window.HTMLDialogElement||!HTMLDialogElement.prototype.showModal||
+    document.body.matches('.call-page,.direct-chat,.group-chat,.broadcast,.watch-page,.portrait-page')||
+    !dock.querySelector('a[href^="/profile/"]'))return;
+  const uk=document.documentElement.lang==='uk';
+  const t=(ua,en)=>uk?ua:en;
+  const svg=d=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+d+'"/></svg>';
+  const trigger=document.createElement('button');
+  trigger.type='button';
+  trigger.className='fluid-plus';
+  trigger.setAttribute('aria-label',t('Створити','Create'));
+  trigger.setAttribute('aria-haspopup','dialog');
+  trigger.setAttribute('aria-controls','fluid-create');
+  trigger.setAttribute('aria-expanded','false');
+  trigger.innerHTML=svg('M12 5v14M5 12h14');
+  const sheet=document.createElement('dialog');
+  sheet.id='fluid-create';
+  sheet.setAttribute('aria-labelledby','fluid-title');
+  sheet.innerHTML='<header><h2 id="fluid-title">'+t('Створити','Create')+'</h2><button type="button" aria-label="'+
+    t('Закрити','Close')+'">'+svg('M6 6l12 12M6 18 18 6')+'</button></header>';
+  const close=()=>sheet.close();
+  sheet.querySelector('button').onclick=close;
+  const composer=document.querySelector('details.composer');
+  function compose(video){
+    if(!composer){
+      location.assign(video?'/#new-video':'/#compose');
+      return;
+    }
+    composer.open=true;
+    composer.scrollIntoView({block:'start',behavior:'instant'});
+    const input=composer.querySelector('input[type=file][name=image]');
+    if(video&&input&&!input.files.length){
+      const original=input.accept;
+      const restore=()=>{input.accept=original;input.removeEventListener('cancel',restore);input.removeEventListener('change',restore);};
+      input.addEventListener('change',restore);
+      input.addEventListener('cancel',restore);
+      input.accept='video/mp4,video/webm';
+      input.click();
+    } else composer.querySelector('textarea[name=body]')?.focus({preventScroll:true});
+  }
+  function story(){
+    let input=document.querySelector('input[data-autosubmit-form]');
+    if(!input){
+      const form=document.createElement('form');
+      form.method='post';form.action='/stories';form.enctype='multipart/form-data';
+      form.innerHTML='<input type="hidden" name="csrf_token"><input hidden type="file" required data-autosubmit-form name="image" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm">';
+      form.elements.csrf_token.value=csrf;
+      document.body.append(form);
+      input=form.elements.image;
+      bindStoryDraft(input);
+    }
+    input.click();
+  }
+  function live(){
+    const open=document.querySelector('.live-open');
+    if(open)open.click();
+    else location.assign('/live#new-live');
+  }
+  const actions=[
+    ['post',t('Допис','Post'),t('Текст, фото або опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',()=>compose(false)],
+    ['story',t('Історія','Story'),t('Фото чи відео на 24 години','Photo or video for 24 hours'),'M12 3a9 9 0 1 1-9 9M4 7l.2-.3M7 4l.3-.2M8 12h8m-4-4v8',story],
+    ['video',t('Відео','Video'),t('Завантажити відео у стрічку','Add a video to your feed'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>compose(true)],
+    ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
+    ['model',t('3D-студія','3D studio'),t('Створити образ персонажа','Style your avatar'),'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',()=>location.assign('/model')]
+  ];
+  for(const [key,title,sub,path,run] of actions){
+    const item=document.createElement('button');
+    item.type='button';item.dataset.create=key;
+    item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
+    item.onclick=()=>{close();run();};
+    sheet.append(item);
+  }
+  dock.querySelector('a[href="/search"]').after(trigger);
+  document.body.append(sheet);
+  trigger.onclick=()=>{sheet.showModal();trigger.setAttribute('aria-expanded','true');};
+  sheet.onclose=()=>trigger.setAttribute('aria-expanded','false');
+  sheet.onclick=e=>{
+    if(e.target!==sheet)return;
+    const r=sheet.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();
+  };
+  window.addEventListener('pagehide',()=>{if(sheet.open)close();});
+  if(location.pathname==='/live'&&location.hash==='#new-live'){
+    history.replaceState(history.state,'',location.pathname+location.search);
+    document.querySelector('.live-open')?.click();
+  }
+  if(composer&&location.hash==='#new-video'){
+    history.replaceState(history.state,'',location.pathname+location.search);
+    composer.open=true;
+    const label=composer.querySelector('.composer-media .file-btn');
+    const choose=document.createElement('button');
+    choose.type='button';choose.className='btn btn-primary fluid-video';
+    choose.textContent=t('Вибрати відео','Choose video');
+    choose.onclick=()=>compose(true);
+    label?.before(choose);
+    composer.querySelector('input[name=image]')?.addEventListener('change',()=>choose.remove(),{once:true});
+    composer.addEventListener('toggle',()=>{if(!composer.open)choose.remove();});
+    composer.scrollIntoView({block:'start',behavior:'instant'});
+    choose.focus({preventScroll:true});
+  }
+})();

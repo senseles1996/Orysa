@@ -720,7 +720,8 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
 });
 
 /* The picker only opens a local draft. Keep the original CSRF-protected form. */
-document.querySelectorAll("input[data-autosubmit-form]").forEach(input => {
+document.querySelectorAll("input[data-autosubmit-form]").forEach(bindStoryDraft);
+function bindStoryDraft(input) {
   const form = input.form;
   if (!form) return;
   const uk = document.documentElement.lang === "uk";
@@ -829,7 +830,7 @@ document.querySelectorAll("input[data-autosubmit-form]").forEach(input => {
     stage.append(media);
     send.disabled = false;
   });
-});
+}
 
 /* Виділення вмісту readonly-поля одним кліком (посилання-подарунок);
    inline onclick CSP теж блокує. */
@@ -6974,6 +6975,15 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     if (!other?.url) return;
     const url = new URL(other.url);
     if (url.origin !== location.origin) return;
+    // Only peer destinations slide across. Profiles of other users and
+    // individual conversations retain the shared portrait transition.
+    const tabs = Array.from(document.querySelectorAll("nav.bottom-nav:not([data-guest]) > a"), a => a.pathname);
+    const here = tabs.indexOf(location.pathname), there = tabs.indexOf(url.pathname);
+    if (here >= 0 && there >= 0 && here !== there) {
+      const delta = e.type === "pageswap" ? there - here : here - there;
+      vt.types?.add((delta > 0) !== (document.documentElement.dir === "rtl") ? "tab-next" : "tab-prev");
+      return;
+    }
     if (url.pathname === "/messages" || url.pathname.startsWith("/messages/")) {
       const avatar = url.pathname === "/messages"
         ? document.querySelector(".conversation-head .avatar-mini")

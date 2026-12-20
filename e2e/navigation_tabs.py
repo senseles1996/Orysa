@@ -82,12 +82,12 @@ def check_tabs(port):
             page.set_viewport_size({"width":width, "height":844})
             if width <= 390:
                 assert page.locator("article.post").first.bounding_box()["y"] < 410
-            look = page.locator("article.post .post-look-canvas").first
-            expect(look).to_be_hidden()
-            look.evaluate("c => c.classList.add('poster-ready')")
-            expect(look).to_be_visible()
-            assert look.evaluate("c => c.getBoundingClientRect().width === c.parentElement.getBoundingClientRect().width")
-            look.evaluate("c => c.classList.remove('poster-ready')")
+            # The fixture is a text post. Its body should be readable
+            # without a synthetic 3D poster occupying the feed.
+            post = page.locator("article.post").first
+            expect(post).to_contain_text("Весняний образ")
+            expect(post.locator(".post-look-canvas")).to_be_hidden()
+            assert post.evaluate("el => el.getBoundingClientRect().right <= innerWidth")
             assert page.evaluate("""[...document.querySelectorAll('.home-links a')].every(a => {
                 const r = a.getBoundingClientRect();
                 return r.width >= 44 && r.height >= 44 && r.bottom < innerHeight &&
@@ -131,13 +131,16 @@ def check_tabs(port):
         expect(clutter).to_have_count(0)
         expect(page.locator(".profile-stats span")).to_have_count(2)
         expect(page.locator(".profile-editors a")).to_have_count(2)
-        page.locator(".profile-edit summary").click()
+        page.locator("[data-account]").click()
+        page.locator("[data-edit-profile]").click()
         expect(page.locator('form[action="/profile/edit"]')).to_be_visible()
         page.locator(".profile-edit summary").click()
         page.locator(".profile-options:has(.more-grid) summary").click()
         expect(page.locator('.more-grid a[href="/settings"]')).to_be_visible()
-        page.locator('.profile-editors a[href="/avatar"]').click()
-        page.wait_for_url(base + "/avatar")
+        page.keyboard.press("Escape")
+        page.locator('#pm-studio-tab').click()
+        expect(page.locator('#portrait-editor')).to_be_visible()
+        page.goto(base + "/avatar")
         expect(current).to_have_attribute("href", "/profile/lilia_demo")
         page.goto(base + "/profile/maks_demo")
         expect(clutter).to_have_count(0)
