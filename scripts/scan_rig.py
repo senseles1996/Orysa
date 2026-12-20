@@ -1,4 +1,4 @@
-"""Extend two fitted HSRD scans, preserving skin order and existing animation tracks."""
+"""Extend fitted HSRD scans, preserving skin order and existing animation tracks."""
 import json
 import struct
 from heapq import heapify, heappop, heappush
@@ -63,7 +63,7 @@ def extend_scan(path, number, refs):
         move_joint(12,.004,-.030)
         move_joint(18,.005,.004)
         move_joint(36,.004,-.019)
-    else:
+    elif number == 8:
         move_joint(6,-.005,.007)
         move_joint(12,.014,-.012)
         move_joint(18,-.003,.006)
@@ -117,7 +117,7 @@ def extend_scan(path, number, refs):
         x,y,z = coords[v]
         if not near or any(j>=37 or 20<=j<35 for j in source[v]):
             continue
-        fade = ease(.487,.541,y)*(1-ease(.792,.843,y))*ease(.038,.075,abs(x))
+        fade = ease(.487,.541,y)*(1-ease(.824 if number in (13,14) else .792,.843,y))*ease(.038,.075,abs(x))
         # Larger patches at the shoulder, shorter ones around the cuff.
         links = []
         for other in sorted(near):
@@ -142,7 +142,7 @@ def extend_scan(path, number, refs):
     for joints in ((5,6,18),(11,12,36)):
         origin = struct.unpack_from("<3f",block,joints[0]*64+48)
         radii = {v:sum((b+a)**2 for a,b in zip(coords[v],origin))**.5 for v in active
-                 if .635<coords[v][1]<.81 and coords[v][0]*origin[0]<0}
+                 if .635<coords[v][1]<(.835 if number in (13,14) else .81) and coords[v][0]*origin[0]<0}
         links = {}
         influence = {}
         for v,radius in radii.items():
@@ -207,7 +207,7 @@ def extend_scan(path, number, refs):
                 delta = gain*vals.get(j,0)
                 vals[j] = vals.get(j,0)-delta
                 vals[4] = vals.get(4,0)+delta
-        if number==8 and .79<y<.91:
+        if number in (8,13) and .79<y<.91:
             # Spread the neck bend over the long hair on the back of the head.
             mix = ease(.005,-.03,z)*ease(.79,.816,y)*(1-ease(.886,.91,y))
             head = vals.get(4,0)

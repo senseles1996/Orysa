@@ -4,6 +4,7 @@
 !static/**
 !assets-b64/**
 !scripts/decode_assets.py
+!scripts/scan_rig.py
 !tests/test_app.py
 !e2e/*.py
 !deploy/turn_host.py

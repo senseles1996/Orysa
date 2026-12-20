@@ -1478,14 +1478,21 @@ async function drainPosterQueue() {
   }
   posterBusy = false;
 }
+// Share the same cast between profile cards, the studio and the wardrobe.
+const studioRoster = [8,10,13,14,9];
+const studioNames = {8:'Iris',10:'Dan',13:'Nika',14:'Alex',9:'May'};
+const retiredStudioModels = {1:8,2:14,3:10,4:10,5:8,6:10,7:8,11:8,12:8};
+const studioModelId = id => retiredStudioModels[id] ?? id;
+// SS27 numbers identify purchasable outfits, not the people showing them.
+const studioRunwayCast = Object.freeze({2:8,3:10,4:13,6:14});
+
 // A person's card uses their published studio portrait or their initials.
 // Never render the wardrobe mannequin or its cached image as their identity.
 function paintIdentity(canvas) {
   paintPosterFallback(canvas);
   canvas.classList.add("poster-ready");
-  let number = Number(canvas.dataset.studioPreview);
-  if ([1,5,7,11,12].includes(number)) number=8;
-  if (!Number.isInteger(number) || number < 1 || number > 12) return;
+  const number = studioModelId(Number(canvas.dataset.studioPreview));
+  if (!studioRoster.includes(number)) return;
   const image = new Image();
   image.onload = () => {
     const ctx = canvas.getContext("2d");
@@ -2238,9 +2245,6 @@ initPosters();
    (window.OrysaApplyFaceShape), підвантажується разом із 3D-чанком. */
 
 /* 3D-переглядачі (профіль) та редактор гардероба */
-// The chooser and the studio open the same numbered portrait assets.
-const studioRoster=[3,2,4,6,8,9,10];
-const studioNames={2:'Noah',3:document.documentElement.lang==='uk'?'Марко':'Marko',4:'Kai',6:'Eli',8:'Iris',9:'May',10:'Dan'};
 // The first sixteen entries follow the wardrobe sprite's row order.
 const studioCoats = [
   ["sofia_biker","Шкіряна косуха","Biker jacket","#22252a"],

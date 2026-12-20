@@ -102,7 +102,7 @@ export async function exportModel({sheet,number,positions,colors,animation,atlas
   } else image.bufferView=copyView(image.bufferView);
   tex.index=0;
   const sampler=source.samplers[texture.sampler];
-  const scale=[1.71,1.648,1.843,1.783,1.733][number-8] ?? (number===3?1.87:1.78);
+  const scale=[1.71,1.648,1.843,1.783,1.733,1.64,1.80][number-8] ?? (number===3?1.87:1.78);
   nodes[0].scale=[scale,scale,scale];
   const doc={asset:{...source.asset,generator:'Orysa Studio'},scene:0,scenes:[{nodes:[0]}],
     nodes,animations,accessors,bufferViews,buffers:[{byteLength:size}],

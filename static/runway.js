@@ -15,8 +15,12 @@ if (previewOnly) {
   const [before,after]=info.textContent.split(mine.textContent);
   info.replaceChildren(before,mine,after);
 }
-// Keep catalogue IDs stable for purchases and shared links.
-const cast = {1:'Noah',2:t('Марко','Marko'),3:'Kai',5:'Eli'};
+// Keys are zero-based SS27 collection indices. Only the renderer, posters
+// and studio drafts take actor IDs. Prices and saved bags use the collection.
+const cast = {
+  1:{model:8,name:'Iris'}, 2:{model:10,name:'Dan'},
+  3:{model:13,name:'Nika'}, 5:{model:14,name:'Alex'}
+};
 const visible = Object.keys(cast).map(Number);
 const step = dir=>visible[(visible.indexOf(current)+dir+visible.length)%visible.length];
 const ordinal = index=>visible.indexOf(index)+1;
@@ -25,8 +29,8 @@ const ordinal = index=>visible.indexOf(index)+1;
 function outfitUrl(index, key) {
   return '/me?tab=wardrobe&'+(key?'piece='+encodeURIComponent(key)+'&':'')+'runway='+(index+1);
 }
-const draftUrl = i=>(uid?'/me?tab=studio&look=':'/model?look=')+(i+1);
-const previewUrl = (i,key)=>'/shop/runway?studio=1&model='+(i+1)+(key?'&piece='+encodeURIComponent(key):'');
+const draftUrl = i=>(uid?'/me?tab=studio&look=':'/model?look=')+cast[i].model;
+const previewUrl = (i,key)=>'/shop/runway?studio=1&model='+cast[i].model+(key?'&piece='+encodeURIComponent(key):'');
 const runwayUrl = (i,key)=>'/shop/runway?look='+(i+1)+(key?'&piece='+encodeURIComponent(key):'');
 const shopUrl = key=>key?'/shop?piece='+encodeURIComponent(key)+'&look='+(current+1):'/shop?collection=ss27';
 const previewEntry = $('nav a[href*="studio"]');
@@ -63,7 +67,7 @@ const num = n => String(n).padStart(2,'0');
 const coin = n => n.toLocaleString(uk?'uk-UA':'en-US')+' OC';
 const stage = $('.stage'), dialog = $('dialog'), bagButton = $('#bag'), checkout = $('#checkout');
 const figures = [], ticks = [], pins = [];
-const posterUrl=i=>'/static/runway-'+(i+1)+'.webp?v='+version;
+const posterUrl=i=>'/static/runway-'+cast[i].model+'.webp?v='+version;
 const params = new URLSearchParams(location.search);
 const inStudio = params.get('studio')==='1' || location.pathname==='/avatar';
 const credits = $('#credits');
@@ -77,8 +81,7 @@ $('.credits-open').onclick = () => {
   model.querySelector('img').src=posterUrl(current);
   const list=$('.compare-pieces');
   list.replaceChildren();
-  // The show and the purchasable pieces use different meshes. Show the
-  // catalogue sprite used in the bag alongside this exact runway look.
+  // The scan is illustrative. Show the exact catalogue sprites used in the bag.
   for(const p of trio()) {
     const link=node('a');
     link.href=outfitUrl(p.look,p.id);
@@ -417,7 +420,7 @@ const layer = $('.pins');
 const close = $('#focus .close');
 let landmarks, markerFrame, shot = 0;
 function onLandmarks(coords, id) {
-  if (id!==current+1) return;
+  if (id!==cast[current]?.model) return;
   landmarks = coords;
   queueMarkers();
 }
@@ -483,7 +486,7 @@ function camera() {
   const chosen=selected<0 ? null : item(current,selected);
   previewEntry.href=previewUrl(current,chosen?.id);
   wear.href=draftUrl(current);
-  label(wear,t('У 3D-студію · ','Open in 3D studio · ')+cast[current]+' · '+looks[current].name);
+  label(wear,t('У 3D-студію · ','Open in 3D studio · ')+cast[current].name+' · '+looks[current].name);
   outfit.href=outfitUrl(current,chosen?.id);
   label(outfit,t('Гардероб · ','Wardrobe · ')+(chosen?baseNames[chosen.id]:looks[current].name));
   markers(chosen);
@@ -538,7 +541,7 @@ async function draw() {
   $('#rotate').disabled = true;
   if (!viewer) return;
   try {
-    await viewer.select(figures[index],index);
+    await viewer.select(figures[index],cast[index].model-1);
     if (request!==drawRevision) return;
     applySizes();
     viewer.turn(angle);
@@ -549,7 +552,7 @@ async function draw() {
         'Drag to rotate. Tap to explore the pieces.');
     }
   } catch {
-    // Keep the local Blender poster interactive even if GLB or WebGL fails.
+    // Retain the matching actor poster when 3D is unavailable.
     if(request===drawRevision)stage.classList.add('poster');
   }
 }
@@ -591,7 +594,7 @@ for (const i of visible) {
   if (inStudio) img.loading = 'lazy';
   img.src = posterUrl(i);
   fig.append(img);
-  label(fig,look.name+' · '+t('Розглянути образ','Explore look'));
+  label(fig,cast[i].name+' · '+look.name+' · '+t('Розглянути образ','Explore look'));
   fig.onclick = e => {
 
     if (i!==current) show(i);
@@ -707,7 +710,9 @@ document.addEventListener('keydown',e=>{
 new ResizeObserver(camera).observe(stage);
 // A trip to the wardrobe or another tab can change inventory.
 window.addEventListener('pageshow',event=>{ if(event.persisted) location.reload(); });
-const requested = Number(params.get(inStudio?'model':'look'))-1;
+// Older 360° links used the collection number in the model parameter.
+const requestedId = Number(params.get(inStudio?'model':'look'));
+const requested = inStudio ? visible.find(i=>cast[i].model===requestedId) ?? requestedId-1 : requestedId-1;
 const piece = params.get('piece');
 show(returning && Number.isInteger(guest.current) && looks[guest.current] ? guest.current :
   looks[requested] ? requested : looks[history.state?.runwayLook] ? history.state.runwayLook : 2);
@@ -745,7 +750,7 @@ async function openStudio() {
   label(slider,t('Кут повороту','Rotation angle'));
   $('.frames').setAttribute('aria-label', t('Ракурс','Framing'));
   const switcher = $('.studio-switch select');
-  visible.forEach(i=>switcher.add(new Option(cast[i]+' · '+looks[i].name,i)));
+  visible.forEach(i=>switcher.add(new Option(cast[i].name+' · '+looks[i].name,i)));
   switcher.setAttribute('aria-label',t('Модель','Model'));
   let index = current, revision = 0;
   let phi = 0, motion, object, nextFrame;
@@ -843,22 +848,22 @@ async function openStudio() {
     // an explicit studio save may replace an existing profile portrait.
     const draft=$('.studio-draft');
     draft.href=draftUrl(index);
-    label(draft,t('Відкрити в 3D-студії · ','Edit in 3D studio · ')+cast[index]);
+    label(draft,t('Відкрити в 3D-студії · ','Edit in 3D studio · ')+cast[index].name);
     pause();
     slider.disabled = spin.disabled = true;
     switcher.value=index;
 
     model.classList.remove('live');
     const image = model.querySelector('img');
-    image.src='/static/runway-'+(index+1)+'.webp?v='+version;
-    image.alt=cast[index]+' · '+looks[index].name;
+    image.src=posterUrl(index);
+    image.alt=cast[index].name+' · '+looks[index].name;
     frame(shot,selected);
     status.textContent=t('Завантажуємо 3D…','Loading 3D…');
     try {
       const mod = await import('/static/runway-3d.js?v='+version);
       if (revision!==request) return;
       object ||= mod.viewer(version,{wide:true,preview:mobile.matches,onLandmarks});
-      await object.select(model,index);
+      await object.select(model,cast[index].model-1);
       if (revision!==request) return;
       applySizes(object);
       syncMotion();

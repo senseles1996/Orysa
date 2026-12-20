@@ -54,7 +54,7 @@ if atlas.is_file():
 if (root / "static/face-atlas.json").exists():
     from scan_rig import extend_scan
     refs = json.loads((root / "static/face-atlas.json").read_text())["refs"]
-    for number in (8,10):
+    for number in (8,10,13,14):
         path = root / f"static/models/runway-{number-5}.glb"
         if path.is_file():
             extend_scan(path, number, refs[number-1])

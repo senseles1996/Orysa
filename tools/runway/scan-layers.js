@@ -91,6 +91,7 @@ function prepare(mesh){
   const fingers=mesh.skeleton.bones.map(b=>/Wrist|Thumb|Index|Middle|Ring|Pinky/.test(b.name));
   const arm=mesh.skeleton.bones.map(b=>/Shoulder|Elbow|Forearm/.test(b.name));
   const rest=mesh.userData.base;
+  const id=m.uniforms.modelID.value;
   const zones=new Float32Array(attrs.position.count*3);
   for(let i=0;i<attrs.position.count;i++){
     const h=rest[3*i+1],x=Math.abs(rest[3*i]);
@@ -102,9 +103,14 @@ function prepare(mesh){
     }
     zones[i*3]=Math.max(ease(.08,.88,sleeve),hand*ease(.46,.49,h));
     zones[i*3+1]=1-ease(.14,.6,hand)*(1-ease(.477,.483,h));
-    zones[i*3+2]=ease(.063,.085,h)*(1-ease(.826,.846,h))*(1-ease(.31,.88,attrs.portraitZones.getY(i)));
+    // Blend each collar along the actual neckline, keeping hair above the cloth.
+    const collar=id===13?.809+.022*ease(.02,.062,x):id===14?.836+.009*ease(.025,.06,x):.826;
+    zones[i*3+2]=ease(.063,.085,h)*(1-ease(collar,collar+.015,h))*(1-ease(.31,.88,attrs.portraitZones.getY(i)));
   }
-  return {cloth,zones,normals:attrs.normal.array.slice()};
+  // This capture has short sleeves. Preserve its original pigment boundary
+  // so switching back from a long-sleeved item restores bare forearms.
+  const sleeveDye=id===13?attrs.portraitZones.array.slice():null;
+  return {cloth,zones,sleeveDye,normals:attrs.normal.array.slice()};
 }
 
 // A separate skinned shell. Cut on the unposed torso and retain the source
@@ -128,7 +134,7 @@ function fitVest(mesh,style,state,male){
     const k=3*i,h=exterior[k+1],x=Math.abs(base[k]);
     if(h<bottom-.04||h>.872){boundary[i]=-.04;continue;}
     const chest=ease(.683,.804,h);
-    const width=male?.126:.095;
+    const width=male?.126:material.uniforms.modelID.value===13?.104:.095;
     const armhole=width-.017*Math.sin(Math.PI*chest)+.007*chest+.027*(1-ease(.675,.733,h));
     const neck=.808+.032*ease(.016,.072,x);
     const arm=state.zones[k];
@@ -543,7 +549,7 @@ function settleClothes(mesh,dt,running,sleeves){
 
 export function dressScan(mesh,s){
   const id=mesh.material.uniforms.modelID.value;
-  if(id!==8&&id!==10)return;
+  if(![8,10,13,14].includes(id))return;
   const state=mesh.userData.layers??=prepare(mesh);
   const data=mesh.userData,geo=mesh.geometry;
   const cut=[s.base||0,s.vest||0,s.upper||0,s.lower||0,s.body||0].join('/');
@@ -555,10 +561,22 @@ export function dressScan(mesh,s){
     geo.setDrawRange(0,geo.index.count);
     clearClothes(mesh);
     data.athletic=s.base===1;
+    if(state.sleeveDye){
+      const dye=geo.attributes.portraitZones;
+      dye.array.set(state.sleeveDye);
+      if(data.athletic||s.upper){
+        for(let i=0;i<dye.count;i++){
+          const k=i*3;
+          const cuff=ease(.477,.499,data.base[k+1]);
+          dye.array[2*i]=Math.max(dye.array[2*i],cuff*state.zones[k]*state.zones[k+2]);
+        }
+      }
+      dye.needsUpdate=true;
+    }
   }
   const {zones,cloth,normals}=state;
   const {position:p,normal:n}=mesh.geometry.attributes;
-  const upper=s.upper||0,lower=s.lower||0,male=id===10;
+  const upper=s.upper||0,lower=s.lower||0,male=id===10||id===14;
   if(data.athletic){
     mesh.material.uniforms.scanCut.value=upper||1;
     athleticBody(mesh,state,male,s);

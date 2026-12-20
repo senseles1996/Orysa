@@ -1,4 +1,4 @@
-"""Rig five licensed, fully clothed HSRD-100 LOD1 scans for the studio.
+"""Rig seven licensed, fully clothed HSRD-100 LOD1 scans for the studio.
 
 Source ZIPs from Digital Reality Lab, see static/scans-LICENSE.txt.
 Load OBJ and PNG data only. Reprojection islands are generated from the actual
@@ -23,7 +23,8 @@ from tailor import HAND, hand, WRIST
 from scan_atlas import pad_face
 
 ROOT=Path(__file__).resolve().parents[2]
-SOURCES=['HSR0015-Body-032','HSR0028-Body-058','HSR0042-Body-011','HSR0081-Body-004','HSR0102-Body-042']
+SOURCES=['HSR0015-Body-032','HSR0028-Body-058','HSR0042-Body-011','HSR0081-Body-004','HSR0102-Body-042',
+         'HSR0027-Body-053','HSR0040-Body-037']
 CREDIT='Digital Reality Lab, HSRD-100 (2025), https://huggingface.co/datasets/digitalrealitylab/HSRD-100 — CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ — Orysa mesh, texture and rig adaptation of '
 INITIAL=motion.BIND.copy()
 SIZE=2048
@@ -82,12 +83,12 @@ def render(pos,uv,faces,texture,width,height):
 def orient(i,p):
     # Stabilize the upper body about its spine. Keep asymmetric poses.
     x,y,z=p.T
-    yaw=[.21,.071,.156,-.17,-.08][i]
+    yaw=[.21,.071,.156,-.17,-.08,.39,.23][i]
     c,s=np.cos(yaw),np.sin(yaw)
     p[:,[0,2]]=np.c_[c*x+s*z,c*z-s*x]
     p[:,0]-=np.median(x[(y>.75)&(y<.79)])*.5
     # Bring a strongly angled head towards a three-quarter portrait.
-    a=[.0,.02,-.10,.155,.39][i]*motion.smooth((y-.804)/.094)
+    a=[.0,.02,-.10,.155,.39,-.46,-.22][i]*motion.smooth((y-.804)/.094)
     cx=np.median(x[y>.904])
     cz=np.median(z[y>.904])
     p[:,[0,2]]=np.c_[cx+(x-cx)*np.cos(a)+(z-cz)*np.sin(a),
@@ -119,13 +120,17 @@ ARMS=[
  [(-95,-25,-120,-16,-147,-30),(96,-15,111,9,115,50)],
  [(-128,-8,-173,-3,-187,6),(124,24,157,44,141,84)],
  [(-95,0,-125,29,-146,78),(105,0,104,-22,127,-25)],
- [(-67,0,-105,4,-114,20),(116,4,134,-5,134,15)]]
+ [(-67,0,-105,4,-114,20),(116,4,134,-5,134,15)],
+ [(-91,6,-123,5,-164,-20),(104,2,151,58,171,155)],
+ [(-112,-9,-153,-46,-196,-74),(112,-10,152,0,150,49)]]
 LEGS=[
  [(-53,-31,-21,-22),(59,-75,45,-196)],
  [(-34,-12,-23,-18),(52,-63,53,-129)],
  [(-57,-38,-80,-63),(69,21,81,22)],
  [(-81,-5,-59,-167),(42,32,19,35)],
- [(-12,19,-2,17),(75,-71,74,-174)]]
+ [(-12,19,-2,17),(75,-71,74,-174)],
+ [(-13,29,-2,6),(79,-38,52,-160)],
+ [(-60,38,-61,25),(35,-84,21,-159)]]
 S=motion.smooth
 
 
@@ -144,11 +149,11 @@ def segment(p,tri,i):
     a,b=edges.T
     graph=coo_matrix((np.linalg.norm(p[a]-p[b],axis=1),(a,b)),shape=(len(x),len(x))).tocsr()
     part=np.where(y>.833,0,1)
-    radius=.048 if i==2 else .031
+    radius=.048 if i==2 else .035 if i>=5 else .031
     for sign,r in zip([-1,1],picks):
         side=sign*x
         candidates=(y>.365)&(y<.83)&(side>.058)&(r<radius+.039)
-        sleeve=(side>[.105,.106,.142,.112,.087 if sign<0 else .121][i])&(r<radius+.018)
+        sleeve=(side>[.105,.106,.142,.112,.087 if sign<0 else .121,.117 if sign<0 else .134,.134][i])&(r<radius+.018)
         sleeve&=(y<.793)&(y>.402)
         torso=(side<.074)|(r>radius+.04)|(y<.382)
         arm=dijkstra(graph,indices=np.flatnonzero(sleeve),directed=False,min_only=True)
@@ -160,10 +165,11 @@ def segment(p,tri,i):
 def fit(i,p,tri,parts):
     x,y,z=p.T
     bind={}
+    original=p.copy()
     for side,sign,guide in zip(['R','L'],[-1,1],ARMS[i]):
         a,b,c,d,e,f=np.array(guide)*.001
         sleeve=parts==2*sign
-        wrist=np.array([sign*(.163 if i==2 else .146),.493,.027])
+        wrist=np.array([sign*(.163 if i in (2,6) else .146),.493,.027])
         # Straighten the forearm and slightly open the pose. The same local
         # wrist frame can now be used by all the phalanges of the MPFB hand.
         reach=S((.73-y[sleeve])/.218)
@@ -174,6 +180,30 @@ def fit(i,p,tri,parts):
         cuff=S((.536-y[sleeve])/.043)
         x[sleeve]+=cuff*(wrist[0]-x[sleeve])*.64
         z[sleeve]+=cuff*(wrist[2]-z[sleeve])*.62
+        if i>=5:
+            # The new walking scans have one hand reaching forward and one
+            # behind. Align both arm axes before calculating the twist joints.
+            target=.166 if i==6 else .124
+            level=[.49,.51,.565,.625,.70,.755,.79]
+            tx=sign*np.array([abs(wrist[0]),abs(wrist[0]),.165 if i==6 else .136,
+                              target,.148 if i==6 else .111,.130 if i==6 else .102,abs(a)])
+            tz=[.027,.025,.013,.003,-.004,-.007,b]
+            # Measured cross sections of the original sleeves, from cuff up.
+            ax,az={
+                (5,-1):([170,159,133,123,109,101,91],[-24,-17,-5,5,12,13,6]),
+                (5, 1):([171,171,164,151,137,120,104],[157,148,96,58,23,10,2]),
+                (6,-1):([200,191,168,153,134,122,112],[-76,-71,-59,-46,-20,-11,-9]),
+                (6, 1):([150,151,158,152,137,124,112],[54,44,18,0,-9,-10,-10])
+            }[i,sign]
+            h=y[sleeve]
+            dx=original[sleeve,0]-np.interp(h,level,ax)*.001*sign
+            dz=original[sleeve,2]-np.interp(h,level,az)*.001
+            cuff=S((.548-h)/.052)
+            taper=(1-.3*cuff)*(.84 if i==5 else .96)
+            blend=S((.795-h)/.096)
+            x[sleeve]=original[sleeve,0]+blend*(np.interp(h,level,tx)+dx*taper-original[sleeve,0])
+            z[sleeve]=original[sleeve,2]+blend*(np.interp(h,level,tz)+dz*taper-original[sleeve,2])
+            a,c,d=sign*(.129 if i==6 else .101),sign*target,.003
         if i==0:
             # Blend the trimmed surface into an elliptical arm and cuff.
             section=S((.714-y[sleeve])/.102)
@@ -186,6 +216,24 @@ def fit(i,p,tri,parts):
             pull=section*(radius/length-1)*.73
             x[sleeve]+=dx*pull
             z[sleeve]+=dz*pull
+        if i>=5:
+            # Keep the scanned wrist within the reconstructed palm.
+            near=sleeve&(y<.526)
+            radial=p[near][:,[0,2]]-wrist[[0,2]]
+            norm=np.linalg.norm(radial,axis=1)
+            f0=S((.526-y[near])/.032)*np.maximum(0,1-.014/np.maximum(norm,.0001))
+            x[near]-=radial[:,0]*f0
+            z[near]-=radial[:,1]*f0
+            # Remove surplus width from the rear of the scanned elbows.
+            arm=sleeve&(y<.72)&(y>.51)
+            hh=y[arm]
+            dx=x[arm]-np.interp(hh,level,tx)
+            dz=z[arm]-np.interp(hh,level,tz)
+            length=np.hypot(dx,dz)
+            limit=np.interp(hh,[.51,.56,.645,.72],[.016,.022,.027,.033])*(1.2 if i==6 else 1)
+            amt=S((.72-hh)/.055)*np.maximum(0,1-limit/np.maximum(.001,length))
+            x[arm]-=amt*dx
+            z[arm]-=amt*dz
         bind['Wrist_'+side]=wrist
         bind['Elbow_'+side]=[c,.622,d]
         bind['Shoulder_'+side]=[a,.787,b]
@@ -210,6 +258,8 @@ def fit(i,p,tri,parts):
         x[mask]+=blend*(sign*.06-cx[mask])
         z[mask]+=blend*(.005-cz[mask])
         y[mask]-=y[mask].min()*S((.185-y[mask])/.115)
+    if i>=5:
+        settle_stride(i,p,parts,original)
     if i==0:
         # Smooth only the contact edge. Preserve the photographed seam in front.
         x0=np.where(x<0,.099,.088)
@@ -236,6 +286,108 @@ def fit(i,p,tri,parts):
             x[mask]-=dx*pull
             z[mask]-=dz*pull
     return bind
+
+
+def settle_stride(i,p,parts,original):
+    # Register each leg in its own moving cross-section, with a shared
+    # rotation and translation at the hips to keep the inseam continuous.
+    x,y,z=p.T
+    lower=(y<.64)&(np.abs(parts)!=2)
+    ox,h,oz=original[lower].T
+    level=[.064,.125,.185,.22,.254,.31,.355,.41,.46,.52,.58,.64]
+    if i==5:
+        guides=[[-2,-8,-14,-16,-16,-24,-21,-32,-36,-34,-42,-45],
+                [ 6, 7, 14, 20, 29, 36, 40, 42, 41, 34, 31, 28],
+                [52,42,54,71,79,78,81,80,76,70,62,56],
+                [-160,-145,-94,-56,-38,-9,-10,-5,4,4,7,17]]
+    else:
+        guides=[[-61,-60,-60,-61,-60,-58,-56,-60,-59,-58,-58,-57],
+                [ 25, 28, 27, 29, 38, 41, 40, 34, 22, 17, 13, 10],
+                [ 21, 16, 21, 22, 35, 28, 35, 41, 44, 46, 48, 50],
+                [-159,-143,-123,-111,-84,-66,-45,-24,-12,-9,-6,-4]]
+    ax,az,bx,bz=[.001*np.interp(h,level,row) for row in guides]
+    theta=np.arctan2(bz-az,bx-ax)
+    c,s=np.cos(theta),np.sin(theta)
+    side=np.where((ox-(ax+bx)/2)*c+(oz-(az+bz)/2)*s<0,-1,1)
+    parts[lower]=np.where(h<.46,3*side,1)
+    cx=np.where(side==-1,ax,bx)
+    cz=np.where(side==-1,az,bz)
+    dx,dz=ox-cx,oz-cz
+    # Below the knee the planted shoe already faces the camera.
+    angle=theta*S((h-.18)/.15)-(.36 if i==5 else .10)*(1-S((h-.085)/.10))
+    target=np.interp(h,[.064,.255,.32,.38,.46,.64],[.060,.060,.056,.051,.052,.055])
+    step=S((.64-h)/.07)
+    tx=dx*np.cos(angle)+dz*np.sin(angle)+target*side
+    tz=dz*np.cos(angle)-dx*np.sin(angle)+np.interp(h,[.064,.13,.255,.37,.46],[-.004,-.008,.002,.012,.005])
+    x[lower]=ox+step*(tx-ox)
+    z[lower]=oz+step*(tz-oz)
+    # Keep the seam high, with continuous falloff into the inner thigh.
+    gap=.085 if i==5 else .025
+    fade=S((h-.23)/.095)*S((.466-h)/.124)
+    y[lower]=h+gap*fade*S((.055-abs(tx))/.047)
+    if i==5:
+        # Smooth out a flat scanning remnant above the crown.
+        cap=y>.97
+        y[cap]=.970+(y[cap]-.970)/(1+45*(y[cap]-.970))
+
+
+def pair_shoes(i,p,parts,f,t):
+    # One boot was captured in toe-off. Mirror the planted boot and
+    # stitch the two rings inside the denim, leaving all UV seams intact.
+    tri=f[:,:,0]
+    level=.184
+    low=p[tri,1].mean(1)<level
+    remove=low&(parts[tri[:,0]]==3)
+    source=f[low&(parts[tri[:,0]]==-3)]
+    other=f[~remove]
+    def edge_loop(rows):
+        e=np.concatenate([rows[:,[j,(j+1)%3]] for j in range(3)])
+        a,b=e[:,:,0].T
+        edge=e[~np.isin(b*len(p)+a,a*len(p)+b)]
+        edge=edge[(abs(p[edge[:,:,0],1]-level)<.02).all(1)]
+        ids=np.unique(edge[:,:,0])
+        x,y,z=p[ids].T
+        return ids[np.argsort(np.arctan2(z+.005,abs(x)-.06))]
+    first=edge_loop(f[remove])
+    foot=edge_loop(source)
+    ids,inv=np.unique(source[:,:,0],return_inverse=True)
+    reflected=p[ids]*[-1,1,1]
+    reflected[:,1]-=.002*S((reflected[:,1]-.14)/.04)
+    second=len(p)+np.searchsorted(ids,foot)
+    source=source.copy()
+    source[:,:,0]=len(p)+inv.reshape(-1,3)
+    source=source[:,::-1]
+    p=np.vstack([p,reflected])
+    parts=np.r_[parts,np.full(len(ids),3)]
+    # Match both rings to a smooth common cross section with a 2 mm cuff.
+    loops=[first,second]
+    for ix,ring in enumerate(loops):
+        x,y,z=p[ring].T
+        ang=np.arctan2(z+.005,x-.060)
+        p[ring]=np.c_[.060+.033*np.cos(ang),0*y+level-ix*.002,-.005+.036*np.sin(ang)]
+    # Match the radius either side of the join to avoid a ledge.
+    mid=(parts==3)&(abs(p[:,1]-level)<.065)
+    x,h,z=p[mid].T
+    theta=np.arctan2(z+.005,x-.060)
+    gain=S((.065-abs(h-level))/.057)
+    p[mid,0]=x+gain*(.060+.033*np.cos(theta)-x)
+    p[mid,2]=z+gain*(-.005+.036*np.sin(theta)-z)
+    def angles(ids):
+        a=np.arctan2(p[ids,2]+.005,p[ids,0]-.06)
+        return np.r_[a,a[0]+2*np.pi]
+    a,b=angles(first),angles(second)
+    m=n=0
+    seam=[]
+    while m<len(first) or n<len(second):
+        u,v=first[m%len(first)],second[n%len(second)]
+        if n==len(second) or (m<len(first) and a[m+1]<b[n+1]):
+            m+=1
+            seam.append([u,first[m%len(first)],v])
+        else:
+            n+=1
+            seam.append([u,second[n%len(second)],v])
+    stitch=np.stack([seam,np.full_like(seam,len(t))],axis=2)
+    return p,parts,np.vstack([other,source,stitch]),np.vstack([t,[900/SIZE,(SIZE+100)/SIZE]])
 
 
 def detach(p,parts,f,img,t):
@@ -324,6 +476,8 @@ def scanned(work,i):
     # Clip the thin stage markers and discard the leftover islands.
     foot=p[f[:,:,0],1].max(1)
     sides=np.where(p[f[:,:,0],0].mean(1)<0,0,1)
+    if i>=5:
+        sides=(p[f[:,:,0],2].mean(1)<-.055).astype(int)
     ankle=np.asarray(LEGS[i])[sides,2:]*.001
     delta=p[f[:,:,0],:][:,:,[0,2]].mean(1)-ankle
     f=f[(foot>.028)|((abs(delta[:,0])<.049)&(delta[:,1]>-.059)&(delta[:,1]<.146))]
@@ -333,8 +487,34 @@ def scanned(work,i):
         stripe=img[tuple(np.clip(t[f[sole,:,1],::-1]*len(img),0,len(img)-1).astype(int).transpose(2,0,1))]
         sole[sole]=stripe.max(axis=(1,2))>160
         f=f[~sole]
+    if i>=5:
+        # Crop remaining floor markers at the rear of the planted heel.
+        heel=p[f[:,:,0]].mean(1)
+        f=f[~((heel[:,1]<.012)&(heel[:,2]<(-.016 if i==6 else -.029)))]
     f,fills=detach(p,parts,f,img,t)
     anchors=fit(i,p,f[:,:,0],parts)
+    if i>=5:
+        p,parts,f,t=pair_shoes(i,p,parts,f,t)
+        flags=np.pad(flags,(0,len(p)-len(flags)))
+        # Relax short reconstruction spikes around the elbows and crotch.
+        tri=f[:,:,0]
+        u,v=tri.ravel(),np.roll(tri,1,axis=1).ravel()
+        g=coo_matrix((np.ones(len(u)),(u,v)),shape=(len(p),len(p))).tocsr()
+        g=g+g.T
+        degree=np.asarray(g.sum(axis=1)).ravel()
+        x,h,z=p.T
+        gain=np.maximum(S((h-.48)/.032)*S((.775-h)/.057),
+                        S((h-.28)/.05)*S((.49-h)/.045)*(abs(x)<.05))
+        gain[degree==0]=0
+        for _ in range(6):
+            p+=.53*gain[:,None]*(g@p/np.maximum(1,degree)[:,None]-p)
+        # A folded UV island next to the waist contains unrelated pattern
+        # samples. Reproject the occluded side with a small fabric swatch.
+        if i==5:
+            cx,h,cz=p[f[:,:,0]].mean(1).T
+            panel=(h>.51)&(h<.652)&(cz<.045)&(abs(parts[f[:,:,0]])!=2).all(1)
+            f[panel,:,1]=len(t)+np.clip(((p[f[panel,:,0],1]-.50)*600).astype(int),0,95)
+            t=np.vstack([t,np.c_[np.full(96,872.),SIZE+166+np.arange(96)]/SIZE])
     uv=t*SIZE
     # Duplicate seam vertices so the original atlas keeps the side and nape.
     island=flags[f[:,:,0]].all(axis=1)
@@ -355,6 +535,12 @@ def scanned(work,i):
     swatch=rgb[py-11:py+11,px-11:px+11]
     tone=tuple(int(v) for v in np.median(swatch,axis=(0,1)))
     atlas.paste(tone,(530,SIZE,SIZE,SIZE+512))
+    if i>=5:
+        atlas.paste((62,77,92),(884,SIZE+90,913,SIZE+114))
+        for row in range(100):
+            dye=[223,113,54] if row<73 else [65,51,49] if row<81 else [218,190,156]
+            color=tuple(round(v*(.98+.035*np.sin(.18*row))) for v in dye)
+            atlas.paste(color,(860,SIZE+165+row,884,SIZE+166+row))
     for k,(points,facets,colors) in enumerate(fills):
         # One small shaded fabric tile per patch in the unused atlas strip.
         tile=1000+(k%14)*72
@@ -362,7 +548,7 @@ def scanned(work,i):
         med=np.median(colors,axis=0)
         if not np.any(np.abs(parts[points])==2):
             # Mix fabric from the intact side into the occluded patch.
-            med=np.array([[83,111,141],[44,55,76],[30,52,43],[188,164,139],[96,73,134]][i])
+            med=np.array([[83,111,141],[44,55,76],[30,52,43],[188,164,139],[96,73,134],[203,106,53],[69,72,85]][i])
         elif i==3: med=np.array([189,168,146])
         if i==0:
             # Match the occluded sleeve to the fabric rather than the shadow.
@@ -381,7 +567,7 @@ def scanned(work,i):
         xyz=np.vstack([xyz,fingers])
         labels=np.r_[labels,np.full(len(fingers),sign*4)]
         tex=np.vstack([tex,np.tile([800,SIZE+256],(len(fingers),1))])
-    if i==0:
+    if i in (0,6):
         # Give the sweater a real, ribbed closed cuff so its cut edge is
         # inside the fabric in profile, during elbow bend and wrist rotation.
         rings=[(.532,.012),(.522,.0178),(.517,.0185),(.510,.0180),
@@ -392,7 +578,7 @@ def scanned(work,i):
             rows=[]
             for h,radius in rings:
                 r=radius+.00026*np.cos(32*theta)
-                rows.append(np.stack([.143*sign+r*np.cos(theta),np.full(count,h),
+                rows.append(np.stack([(.163 if i==6 else .143)*sign+r*np.cos(theta),np.full(count,h),
                                       .026+1.31*r*np.sin(theta)],axis=1))
             rows=np.vstack(rows)
             start=len(xyz)
@@ -402,7 +588,7 @@ def scanned(work,i):
             xyz=np.vstack([xyz,rows])
             labels=np.r_[labels,np.full(len(rows),sign*2)]
             tex=np.vstack([tex,np.tile([634,SIZE+196],(len(rows),1))])
-        atlas.paste((94,99,69),(603,SIZE+171,669,SIZE+230))
+        atlas.paste((44,51,65) if i==6 else (94,99,69),(603,SIZE+171,669,SIZE+230))
     stream=BytesIO()
     atlas.save(stream,format='JPEG',quality=91,subsampling=0)
     return (xyz,tex/atlas.size,faces,labels,atlas.size,anchors),stream.getvalue()
@@ -434,6 +620,6 @@ def compile_scan(work,i):
 if __name__=='__main__':
     work=Path(sys.argv[1]).resolve()
     motion.REF[7:]=json.loads(Path(__file__).with_name('scan-landmarks.json').read_text())
-    for index in (map(int,sys.argv[2:]) if len(sys.argv)>2 else range(5)):
+    for index in (map(int,sys.argv[2:]) if len(sys.argv)>2 else range(len(SOURCES))):
         compile_scan(work,index)
     (ROOT/'static/face-atlas.json').write_text(json.dumps(dict(refs=motion.REF,triangles=motion.SOURCE['triangles']),separators=(',',':'))+'\n')

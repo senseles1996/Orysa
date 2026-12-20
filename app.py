@@ -1085,7 +1085,7 @@ STARTER_LOOKS = {
 # New sign-ups seed a private draft in the same catalogue as the studio.
 # Old invitation URLs and older clients can still send one of the outfit keys.
 STARTER_MODELS = {
-    "iris": (8, "Iris"), "ocean": (2, "Noah"),
+    "iris": (8, "Iris"), "ocean": (14, "Alex"),
     "coral": (9, "May"), "onyx": (10, "Dan"),
 }
 
@@ -5821,11 +5821,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             tuple(names))
         portraits = {}
         for row in rows:
-            try:
-                settings = json.loads(row["settings"])
-            except (TypeError, ValueError):
-                continue
-            if (model_studio.is_model(settings) and settings["active"]
+            settings = model_studio.read_settings(row["settings"])
+            if (settings and settings["active"]
                     and "features" not in settings and not settings["tone"]):
                 portraits[row["username"]] = settings["model"]
         return portraits
@@ -10113,8 +10110,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not user:
             return self._redirect("/login" + (fragment if tab == "wardrobe" else ""))
         look = self.query.get("look", [""])[0]
-        if tab == "studio" and look in {str(n) for n in range(1,model_studio.RANGES['model'][1]+1)}:
-            fragment = "?look=" + look + fragment
+        if tab == "studio" and re.fullmatch(r"[1-9][0-9]?", look):
+            number = model_studio.RETIRED_MODELS.get(int(look), int(look))
+            if number in model_studio.ACTIVE_MODELS:
+                fragment = f"?look={number}" + fragment
         self._redirect("/profile/" + quote(user["username"]) + fragment)
 
     def page_model(self) -> None:

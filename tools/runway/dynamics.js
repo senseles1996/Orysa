@@ -11,9 +11,9 @@ export function dynamicsFor(mesh,id) {
   const head=at('Head'), neck=at('Neck');
   const muscles=['Elbow_R','Elbow_L','Knee_R','Knee_L','Shoulder_R','Shoulder_L'].map(at);
   const rest=position.array.slice(), a=position.array;
-  const tip=[.89,.89,.89,.90,.9,.895,.9,.848,.776,.707,.923,.60,.793][id];
+  const tip=[.89,.89,.89,.90,.9,.895,.9,.848,.776,.707,.923,.60,.793,.792,.914][id];
   const length=Math.min(1,(.966-tip)*3.8);
-  const hem=[0,.47,.5,.5,.52,.18,.46,.59,.64,.578,.54,.404,.55][id];
+  const hem=[0,.47,.5,.5,.52,.18,.46,.59,.64,.578,.54,.404,.55,.486,.52][id];
   const locks=[],fabric=[],shape=[];
   for(let i=0;i<position.count;i++){
     const k=3*i,x=a[k],y=a[k+1],z=a[k+2];

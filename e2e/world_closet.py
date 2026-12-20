@@ -90,8 +90,10 @@ def check(port, db_path):
             expect(photo).to_have_count(0)
 
         def expect_chooser():
-            expect(models).to_have_count(12, timeout=15000)
-            assert sorted(models.evaluate_all("bs => bs.map(b => Number(b.dataset.model))")) == list(range(1,13))
+            expect(models).to_have_count(5, timeout=15000)
+            expect(models).to_have_text(["Iris","Dan","Nika","Alex","May"])
+            for index, number in enumerate((8,10,13,14,9)):
+                expect(models.nth(index)).to_have_attribute("data-model", str(number))
             expect(dialog.locator(".wc-display img")).to_be_visible()
             expect(dialog.locator(".wc-create")).to_be_visible()
             expect(compare).to_be_hidden()
@@ -127,14 +129,14 @@ def check(port, db_path):
         expect(page).to_have_url(url + path + "#wardrobe")
         expect_chooser()
         capture(page, "phone")
-        choice = dialog.locator('.wc-rack [data-model="12"]')
+        choice = dialog.locator('.wc-rack [data-model="13"]')
         choice.click()
         expect(choice).to_have_attribute("aria-pressed", "true")
-        expect(dialog.locator(".wc-create")).to_have_attribute("href", "/me?tab=studio&look=12")
-        assert urlsplit(dialog.locator(".wc-display img").get_attribute("src")).path == "/static/runway-12.webp"
+        expect(dialog.locator(".wc-create")).to_have_attribute("href", "/me?tab=studio&look=13")
+        assert urlsplit(dialog.locator(".wc-display img").get_attribute("src")).path == "/static/runway-13.webp"
         dialog.locator(".wc-create").click()
         expect(page.locator("#portrait-editor")).to_be_visible()
-        expect(page.locator('[data-key="model"][data-value="12"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator('[data-key="model"][data-value="13"]')).to_have_attribute("aria-pressed", "true")
         assert not writes and current() == initial
         page.goto(url + path + "#wardrobe")
         expect_chooser()
@@ -157,7 +159,8 @@ def check(port, db_path):
         dialog.locator(".piece-pin").click()
         expect(dialog.locator(".piece-pin")).to_have_attribute("aria-pressed","true")
         capture(page, "zoom")
-        page.keyboard.press("Escape")
+        pin.click()
+        expect(pin).to_have_attribute("aria-pressed", "false")
         expect(dialog).to_be_visible()
         page.mouse.move(305, 230)
         page.mouse.down()
@@ -259,14 +262,19 @@ def check(port, db_path):
         expect_layout("orysa_loop", config=pending)
         # A runway outfit or a read-only item must not replace a pending shirt.
         slot("looks")
-        runway = dict(changed, **social_app.runway.outfit(0))
-        expect_layout("sweater", "cargo", "shoes", config=runway)
+        assert rack.evaluate_all("bs => bs.map(b => b.dataset.piece)") == ["2","3","4","6"]
+        assert rack.evaluate_all("bs => bs.map(b => new URL(b.querySelector('img').src).pathname)") == [
+            f"/static/runway-{number}.webp" for number in (8,10,13,14)]
+        dialog.locator('[data-piece="4"]').click()
+        runway = dict(changed, **social_app.runway.outfit(3))
+        expect_layout("jacket", "cargo", "boots", config=runway)
         expect(save).to_be_disabled()
         expect(compare).to_have_attribute("aria-pressed", "false")
         compare.click()
         expect(compare).to_have_attribute("aria-pressed", "true")
         expect(save).to_be_hidden()
         expect(dialog.locator(".wc-display.wc-runway")).to_be_visible()
+        assert urlsplit(dialog.locator(".wc-runway img").get_attribute("src")).path == "/static/runway-13.webp"
         for w,h in [(390,844),(568,320),(844,390)]:
             page.set_viewport_size({"width":w,"height":h})
             box=dialog.locator(".wc-runway").bounding_box()
@@ -296,10 +304,10 @@ def check(port, db_path):
 
         # A paid trio has one discounted charge. Confirmation unlocks the set
         # and a separate save applies its colours without affecting the model.
-        page.goto(url + "/me?tab=wardrobe&runway=1")
-        expect(page).to_have_url(url + path + "#outfit=1")
-        expect_layout("sweater", "cargo", "shoes", config=runway)
-        expect(buy).to_contain_text("270 OC")
+        page.goto(url + "/me?tab=wardrobe&runway=4")
+        expect(page).to_have_url(url + path + "#outfit=4")
+        expect_layout("jacket", "cargo", "boots", config=runway)
+        expect(buy).to_contain_text("630 OC")
         buy.click()
         page.locator(".confirm-sheet .btn-secondary").click()
         expect(buy).to_be_enabled()
@@ -307,9 +315,9 @@ def check(port, db_path):
         buy.click()
         with page.expect_response("**/shop/checkout") as purchase:
             page.locator(".confirm-sheet .btn-primary").click()
-        assert purchase.value.ok and purchase.value.json()["balance"] == 730
-        assert len(orders) == 1 and orders[0]["total"] == 270
-        assert set(orders[0]["items"]) == {"sweater", "cargo", "shoes"}
+        assert purchase.value.ok and purchase.value.json()["balance"] == 370
+        assert len(orders) == 1 and orders[0]["total"] == 630
+        assert set(orders[0]["items"]) == {"jacket", "cargo", "boots"}
         expect(buy).to_be_hidden()
         expect(save).to_be_enabled()
         assert current() == changed
@@ -319,11 +327,19 @@ def check(port, db_path):
 
         # A public studio portrait supersedes the chooser. Its actual mounted
         # actor returns to the profile when the wardrobe closes.
-        portrait = dict(social_app.model_studio.DEFAULT, active=1, model=12, tone=3)
-        assert owner.post_json("/model/save", {"settings": portrait, "revision": 0})[0] == 200
+        portrait = dict(social_app.model_studio.DEFAULT, active=1, model=14, tone=3)
+        assert owner.post_json("/model/save", {"settings": portrait, "revision": 1})[0] == 200
+        # Simulate a profile pinned before the cast changed. Browsing should
+        # show the replacement, preserving the user's tone, set and revision.
+        legacy = json.dumps(dict(portrait, model=2))
+        with social_app.connect(db_path) as conn:
+            conn.execute("UPDATE profile_models SET settings=? WHERE user_id=?", (legacy,uid))
+            conn.commit()
         page.goto(url + "/me?tab=wardrobe")
         expect(dialog.locator('.wc-rack[data-mode="portrait"] button')).to_have_count(7, timeout=15000)
         expect(dialog.locator(".wc-studio-host .pm-set")).to_be_visible()
+        assert page.locator("#world-room").evaluate("e=>JSON.parse(e.dataset.studio)") == portrait
+        expect(dialog.locator(".wc-shop")).to_have_attribute("href", "/shop/runway?look=6")
         expect(rack.nth(3)).to_have_attribute("aria-pressed", "true")
         expect_profile()
         dialog.locator(".wc-close").click()
@@ -353,6 +369,9 @@ def check(port, db_path):
         expect(actor).to_have_attribute("data-light", "2")
         expect(actor.locator(".pm-land:not(.pm-fading) .pm-place")).to_have_attribute("data-scene", runway["scene"])
         assert len(writes) == before_writes and len(orders) == before_orders and current() == runway
+        with social_app.connect(db_path) as conn:
+            row = conn.execute("SELECT settings,revision FROM profile_models WHERE user_id=?", (uid,)).fetchone()
+            assert (row["settings"],row["revision"]) == (legacy,2)
 
         # A local synthetic rig takes precedence only in this device's shelf.
         page.evaluate("async () => {" + AVATAR_JS + """

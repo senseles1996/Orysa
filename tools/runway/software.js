@@ -21,6 +21,34 @@ export function software(canvas,wide) {
     if(vest)raster(vest,light,zoom,cameraY);
     ctx.putImageData(image,0,0);
   }
+  // Apply the same eye projection as the shader, only to the face inset.
+  // Keep the source atlas immutable so gaze, blinks and recorded winks can overlap.
+  function eyePixel(x,y,uniforms,sample){
+    const left=x<256;
+    const socket=(left?uniforms.leftSocket:uniforms.rightSocket).value;
+    const u=(x+.5-socket[0])/24, v=(y+.5-2048-socket[1])/socket[2]+u*socket[3];
+    const r=u*u+v*v;
+    if(r>=1.25)return sample;
+    const aperture=Math.min(1,(1.25-r)/.61);
+    const lids=uniforms.scanLids?.value;
+    const recorded=lids?.[left?0:1];
+    const closure=recorded>=0?recorded:uniforms.blink.value;
+    const curve=.28-.4*u*u, upper=-1.17+closure*(curve+1.17);
+    const lower=1.08+closure*(curve-1.08);
+    let tint=1;
+    let color=texture[y*2048+x-Math.round(4.71*uniforms.glance.value)];
+    if(closure>.04&&(v<upper+.1||v>lower-.07)){
+      const skinRow=y-Math.round(12.8+v*5.12);
+      color=texture[skinRow*2048+x];
+      tint=1-.54*Math.max(0,1-Math.abs(v-upper)/.26)*Math.min(1,closure*3.6);
+    }
+    let result=0;
+    for(let shift=0;shift<=16;shift+=8){
+      const a=(sample>>shift)&255,b=(color>>shift)&255;
+      result|=Math.round(a+(tint*b-a)*aperture)<<shift;
+    }
+    return result;
+  }
   function raster(mesh,light,zoom,cameraY) {
     const map = mesh.material.map.image;
     if (map !== source) {
@@ -40,6 +68,7 @@ export function software(canvas,wide) {
     if (projected.length < count*5) projected = new Float32Array(count*5);
     const p = projected;
     const uniforms = mesh.material.uniforms;
+    const scan=uniforms.modelID.value>7 && map.width===2048 && map.height===2560;
     const zone=attributes.portraitZones.array;
     const cloth=uniforms.dye.value, hair=uniforms.hairDye.value;
     const {x:lx,y:ly,z:lz} = uniforms.key.value;
@@ -97,7 +126,8 @@ export function software(canvas,wide) {
           depth[offset]=distance;
           const tx=Math.max(0,Math.min(map.width-1,Math.floor((u+bu*r+du*t)*map.width)));
           const ty=Math.max(0,Math.min(map.height-1,Math.floor((v+bv*r+dv*t)*map.height)));
-          const sampled=scanPixel(attributes.scanCloth,texture[ty*map.width+tx],a,b,d,r,t,pos,uv,uniforms.scanCut?.value);
+          let sampled=scanPixel(attributes.scanCloth,texture[ty*map.width+tx],a,b,d,r,t,pos,uv,uniforms.scanCut?.value);
+          if(scan&&ty>2228&&ty<2358&&tx>152&&tx<360)sampled=eyePixel(tx,ty,uniforms,sampled);
           const value=gain+gb*r+gd*t, shine=rim+rb*r+rd*t;
           const tc=ca+cb*r+cd*t, th=ha+hb*r+hd*t;
           const rr=Math.min(255,(sampled&255)*value*(1+(cloth.x-1)*tc+(hair.x-1)*th)+red*shine);
