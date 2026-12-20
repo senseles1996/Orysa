@@ -160,7 +160,7 @@ MEDIA_NAME_RE = re.compile(
 MAX_ATTACH_BYTES = 10 * 1024 * 1024
 ATTACH_NAME_RE = re.compile(
     r"^[a-f0-9]{32}\.(png|jpg|gif|webp|pdf|txt|md|csv|rtf|doc|docx|xls|"
-    r"xlsx|ppt|pptx|odt|ods|odp|zip)$")
+    r"xlsx|ppt|pptx|odt|ods|odp|zip|mp4|webm)$")
 ATTACH_IMAGE_EXTS = {"png", "jpg", "jpeg", "gif", "webp"}
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,30}$")
@@ -14517,7 +14517,22 @@ class SocialHandler(BaseHTTPRequestHandler):
             attach_html = ""
             if message["attach_name"]:
                 attach_label = message["attach_label"] or "Файл"
-                if message["attach_kind"] == "image":
+                if message["attach_kind"] == "circle":
+                    # Відеокружечок: кругле відео просто в бульбашці;
+                    # тап вмикає/вимикає відтворення в колі (app.js),
+                    # тривалість підставляє клієнт із метаданих.
+                    attach_html = (
+                        f'<p><span class="chat-circle">'
+                        f'<video class="chat-circle-video"'
+                        f' src="/attach/{message["id"]}"'
+                        f' preload="metadata" playsinline'
+                        f' aria-label="{self._p("Відеокружечок")}"></video>'
+                        f'<span class="chat-circle-play"'
+                        f' aria-hidden="true">▶</span>'
+                        f'<span class="chat-circle-time"'
+                        f' aria-hidden="true"></span>'
+                        f'</span></p>')
+                elif message["attach_kind"] == "image":
                     attach_html = (
                         f'<p><a class="chat-photo-link" href="/attach/{message["id"]}">'
                         f'<img class="chat-photo" src="/attach/{message["id"]}"'
@@ -14689,6 +14704,23 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-secondary">{self._p('Надіслати')}</button>
           </form>
         </noscript>"""
+        # Відеокружечок: кнопка біля голосових; запис, круглий прев'ю-
+        # індикатор і відправка живуть у app.js (MediaRecorder), блок
+        # лишається прихованим, доки JS не підтвердить підтримку камери.
+        circle_block = "" if is_assistant_chat else f"""
+        <div class="circle-recorder" data-action="{attach_url}"
+             data-csrf="{esc(viewer["csrf_token"])}" hidden>
+          <button type="button" class="btn btn-secondary btn-circle"
+                  id="circle-record">
+            {icon("video")} {self._p('Кружечок')}</button>
+          <span class="circle-preview" hidden>
+            <video class="circle-preview-video" muted playsinline
+                   aria-label="{self._p('Відеокружечок')}"></video>
+            <span class="circle-clock" role="timer"></span>
+            <button type="button" class="btn btn-secondary circle-cancel">{self._p('Скасувати')}</button>
+            <button type="button" class="btn btn-primary circle-send" hidden>{self._p('Надіслати кружечок')}</button>
+          </span>
+        </div>"""
         content = f"""
         <p class="back-link"><a href="/messages">← {self._p('Усі повідомлення')}</a></p>
         <section class="conversation-head">
@@ -14733,7 +14765,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     autocapitalize="sentences" autocomplete="off" enterkeyhint="enter"
                     dir="auto" spellcheck="true"></textarea>
           <button type="submit" class="btn btn-primary">{self._p('Надіслати')}</button>
-        </form>{attach_fallback}{voice_form}"""
+        </form>{attach_fallback}{voice_form}{circle_block}"""
         self._send_html(self._page(f"Розмова з {partner['display_name']}",
                                    content, viewer))
 
@@ -14894,6 +14926,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content_type = {
             "png": "image/png", "jpg": "image/jpeg", "gif": "image/gif",
             "webp": "image/webp", "pdf": "application/pdf",
+            "mp4": "video/mp4", "webm": "video/webm",
             "txt": "text/plain; charset=utf-8",
             "md": "text/plain; charset=utf-8",
             "csv": "text/csv; charset=utf-8",
@@ -14912,8 +14945,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             "odp": "application/vnd.oasis.opendocument.presentation",
             "rtf": "application/rtf",
         }.get(ext, "application/octet-stream")
-        if row["attach_kind"] == "image":
+        if row["attach_kind"] in ("image", "circle"):
             # Keep authorization above all range requests, including seeks.
+            # Кружечок — теж inline (грає просто в чаті), не завантаження.
             return self._serve_range(target, content_type,
                                      "private, no-store")
         label = row["attach_label"] or f"file.{ext}"
@@ -14995,7 +15029,21 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Файл завеликий (максимум 10 МБ).",
                                HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         ext = Path(original_name or "").suffix.lstrip(".").lower()
-        if ext in ATTACH_IMAGE_EXTS:
+        if str(data.get("circle") or "") in ("1", "true", "on"):
+            # Відеокружечок (як у Telegram): окремий прапорець у запиті,
+            # щоб звичайний відеофайл не плутався з кружечком. Вміст
+            # мусить бути відео за сигнатурою (WebM/MP4) — назва файла
+            # клієнта нічого не вирішує; ліміт той самий, що й у решти
+            # вкладень (перевірка вище), зберігання — у ті самі колонки.
+            video = inspect_video(payload)
+            if video is None:
+                conn.close()
+                return self._error(
+                    "Кружечок має бути відео WebM або MP4.",
+                    HTTPStatus.BAD_REQUEST)
+            kind, extension = "circle", video[0]
+            stored = payload
+        elif ext in ATTACH_IMAGE_EXTS:
             # Розширення картинки зобов'язує: вміст мусить бути фото,
             # інакше «fake.pdf» з PNG усередині став би «картинкою».
             if len(payload) > MAX_IMAGE_BYTES:
