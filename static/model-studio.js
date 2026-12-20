@@ -94,7 +94,7 @@
   // Only the server-rendered owner gets a local collection. Never populate a
   // guest draft, the public roster or a profile save payload from local bytes.
   let collection=null;
-  const localStore=()=>import('./personal-account.js?v=1');
+  const localStore=()=>import('./personal-account.js?v=2');
   // Server inventory shared by the owner profile and its studio.
   let wardrobeItems=[];
   function mount(editor,profile) {
@@ -640,7 +640,7 @@
       b.setAttribute('aria-pressed',String(!custom&&draft[key]===+b.dataset.value));
     });
     if(privateMode) {
-      shelf?.sync(draft,loaded,index=>viewer?.canDress?.(index));
+      shelf?.sync(draft,loaded,index=>viewer?.canDress?.(index),loaded&&viewer?.canPerform?.());
       editor.querySelector('.pm-camera').hidden=!draft.id;
       editor.querySelector('.pm-expand').hidden=!draft.id;
       return;

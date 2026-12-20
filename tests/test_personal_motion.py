@@ -44,11 +44,11 @@ class PersonalMotionTests(unittest.TestCase):
                 xyz.push(x,0,z); weights.push(1-w,w,0,0); joints.push(foot,ball,0,0);
               }
             }
-            function build(labels,partnerSide=0) {
+            function build(labels,partnerSide=0,readClip) {
               return motionFor({partnerSide,height:1.8,lo:[-.5,0,-.1],parts:[{xyz,joints,weights}],
                 rig:{parents,names:labels,translations:new Float32Array(translations),
                   rotations:new Float32Array(rotations),inverse:new Float32Array(inverse),
-                  tracks:[],duration:0}});
+                  tracks:[],duration:0}},readClip);
             }
             function point(m,i,[x,y,z]) {
               return [0,1,2].map(k=>m[i*16+k]*x+m[i*16+k+4]*y+m[i*16+k+8]*z+m[i*16+k+12]);
@@ -85,12 +85,66 @@ class PersonalMotionTests(unittest.TestCase):
             for(const key of ['Jaw','Lip_L','Lip_R','Brow_L','Brow_R','Lid_L','Lid_R'])
               add(key,6,0,1.67,.07);
             checkMotion(build(names));
+            const standing=build(names);
+            const hand=names.indexOf('hand_l'),pelvis=names.indexOf('pelvis');
+            const hipX=m=>point(m,pelvis,positions[pelvis])[0];
+            const idle=standing(0).slice(),settled=standing(6).slice();
+            assert.ok(hipX(idle)-hipX(settled)>.04,'transfer support between planted feet');
+            const wrist=point(idle,hand,positions[hand]);
+            assert.ok(wrist[0]>.23&&wrist[0]<.32,'relaxed wrist beside thigh');
+            const ankleZ=key=>point(idle,names.indexOf(key),positions[names.indexOf(key)])[2];
+            assert.ok(ankleZ('foot_r')-ankleZ('foot_l')>.05,'staggered stance');
+            const pinky=names.indexOf('pinky_03_l');
+            assert.ok(point(idle,pinky,positions[pinky])[0]<wrist[0],'curl toward palm');
+            const wave=standing(1.35,6).slice();
+            assert.ok(wave[hand*16+2]<-.85,'open palm faces viewer');
+            const first=standing(0,0,0,null,null,presenceAt(0));
+            assert.ok(first.every((x,i)=>Math.abs(x-wave[i])<1e-5),'continuous return from wave');
+            let before=standing(1).slice();
+            for(const mode of [1,0,1,6]) {
+              const start=standing(0,mode,0,null,null,presenceAt(0,mode));
+              assert.ok(start.every((x,i)=>Math.abs(x-before[i])<1e-5),'no jump on fast reversal');
+              before=standing(.19,mode,0,null,null,presenceAt(.19,mode)).slice();
+            }
             // In a pair, the right actor responds a little later. Track
             // actual joint matrices through a full attention/idle cycle.
             const soles=['foot_l','ball_l','foot_r','ball_r'].map(key=>names.indexOf(key));
+            const {clipSampler}=await import('data:text/javascript;base64,'+
+              fs.readFileSync('static/runway-moves.js').toString('base64'));
+            assert.equal(build([],0,clipSampler()).canPerform,false);
+            const dance=build(names,0,clipSampler());
+            assert.equal(dance.canPerform,true);
+            const run=(mode,t)=>dance(t,mode,0,null,null,presenceAt(t,mode)).slice();
+            for(const mode of [8,9,10,11,12,13]){
+              const start=run(mode,0);
+              let peak=0;
+              for(let i=1;i<80;i++){
+                const m=run(mode,i/30);
+                assert.ok(m.every(Number.isFinite));
+                const ys=weights.filter((_,j)=>j%4===0).map((_,i)=>{
+                  const p=xyz.slice(i*3,i*3+3);
+                  return [4*i,4*i+1].reduce((v,j)=>v+weights[j]*point(m,joints[j],p)[1],0);
+                });
+                assert.ok(Math.abs(Math.min(...ys))<1e-5,'ground contact on '+mode);
+                peak=Math.max(peak,...m.map((x,j)=>Math.abs(start[j]-x)));
+              }
+              assert.ok(peak>.01,'catalogue clip '+mode);
+            }
+            // Interrupt a half-turn where the old and new ankle axes oppose.
+            let last=run(9,1.674);
+            for(let i=0;i<32;i++) {
+              const m=run(0,i/60);
+              if(!i)assert.ok(m.every((x,k)=>Math.abs(x-last[k])<1e-5));
+              for(const j of soles) {
+                const prev=point(last,j,positions[j]),next=point(m,j,positions[j]);
+                assert.ok(Math.hypot(...next.map((x,k)=>x-prev[k]))<.18,'smooth exit from spin');
+              }
+              last=m;
+            }
             const head=16*names.indexOf('head');
             for(const side of [1,-1]) {
               const pose=build(names,side);
+              const planted=pose(0).slice();
               let peak=0,previous=0;
               for(let frame=0;frame<600;frame++) {
                 const m=pose(frame/30);
@@ -98,8 +152,11 @@ class PersonalMotionTests(unittest.TestCase):
                 assert.ok(Math.abs(yaw-previous)<.03,'smooth head motion');
                 previous=yaw;
                 peak=Math.max(peak,side*yaw);
-                for(const joint of soles)for(let k=0;k<16;k++)
-                  assert.ok(Math.abs(m[joint*16+k]-(k%5===0?1:0))<1e-5,'planted foot');
+                for(const joint of soles) {
+                  assert.ok(Math.abs(m[joint*16+13])<1e-5,'foot stays on floor');
+                  for(let k=0;k<16;k++)
+                    assert.ok(Math.abs(m[joint*16+k]-planted[joint*16+k])<1e-5,'planted foot');
+                }
               }
               assert.ok(peak>.16&&peak<.21,'looks toward partner');
               assert.equal(Math.abs(presenceAt(2,0,side,.11).yaw),0,'pointer overrides glance');
@@ -133,10 +190,11 @@ class PersonalMotionTests(unittest.TestCase):
               cancelAnimationFrame:id=>pending.delete(id),
               ResizeObserver:Observer,IntersectionObserver:Observer,
               decodeAvatar:x=>x,extendRig:x=>x,dress:x=>x.parts,presenceAt:()=>({}),
-              dynamicsFor:()=>({apply(){}}),motionFor:()=>(t,m)=>{time=t;motion=m;}
+              dynamicsFor:()=>({apply(){}}),clothFor:()=>()=>{},clipSampler:()=>null,
+              motionFor:()=>(t,m)=>{time=t;motion=m;}
             };
             vm.runInNewContext(source,ctx);
-            ctx.surface=()=>Object.assign(new EventTarget(),{getContext:()=>({}),remove(){}});
+            ctx.surface=()=>Object.assign(new EventTarget(),{style:{},getContext:()=>({}),remove(){}});
             ctx.gpu=()=>({animated:true,dispose(){},draw(center,pixels){
               zoom=pixels;top=300-(2-center[1])*pixels;
             }});

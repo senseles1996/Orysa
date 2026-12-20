@@ -163,6 +163,15 @@ class PrivateAvatarTests(unittest.TestCase):
                 self.assertFalse(conn.execute(f"SELECT 1 FROM {table} WHERE user_id=?", (uid,)).fetchone())
         self.request(path="/file", status=401, revision=rev)
 
+    def test_catalog_motion_roundtrip(self):
+        # The account stores the motion number, never the source animation.
+        saved = self.request("POST")
+        for motion in range(8, 14):
+            saved = self.request("POST", "/view", revision=saved["revision"],
+                                 headers={"X-Avatar-Config": config(motion=motion)})
+            self.assertEqual(self.request()["active"]["motion"], motion)
+        self.assertEqual(self.request(path="/file", revision=saved["revision"]), RAW)
+
     def test_bounded_file_and_metadata(self):
         self.request("POST", status=413, body=b"", headers={"Content-Length": str(8388609)})
         self.request("POST", status=415, headers={"Content-Type": "text/plain"})
@@ -171,7 +180,8 @@ class PrivateAvatarTests(unittest.TestCase):
             self.request("POST", body=raw, headers={"X-Avatar-Config": config(raw)}, status=400)
         self.request("POST", headers={"X-Avatar-Config": config(id="0"*64)}, status=400)
         rev = self.request("POST")["revision"]
-        for bad in (config(motion=5), config(gesture=[]), config(emotes=[]), config(partner="0"*64),
+        for bad in (config(motion=5), config(motion=14), config(motion="8"), config(motion=8.5),
+                    config(gesture=[]), config(emotes=[]), config(partner="0"*64),
                     config(angle=181), config(frame=False), config(look=8), config(fit={"top": "shirt"}),
                     config(fit={"top": "blazer", "top_color": "#abcdef"}), "%ff", "[]"):
             self.request("POST", "/view", 400, revision=rev, headers={"X-Avatar-Config": bad})

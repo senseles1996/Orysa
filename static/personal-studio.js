@@ -1,5 +1,5 @@
 // An owner-only shelf. Nothing here calls the public profile save endpoint.
-import {listAvatars, addAvatars, removeAvatar, setActive, syncAvatar, clearAccount} from './personal-account.js?v=1';
+import {listAvatars, addAvatars, removeAvatar, setActive, syncAvatar, clearAccount} from './personal-account.js?v=2';
 import {readAvatars} from './personal-import.js?v=2';
 
 export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readClip}) {
@@ -12,8 +12,10 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   const del=t('Видалити модель із браузера','Delete from browser');
   const outfits=t(['Оригінал','Стріт','Денім','Спорт'],['Original','Street','Denim','Sport']);
   const addTitle=t('Додати з файлу','Add from file');
-  const moves=t(['Дихання','Хода','Спокій','Кивок','Погляд','Мій жест','Привіт','Усмішка'],
-                ['Breathe','Walk','Still','Nod','Glance','My move','Wave','Smile']);
+  const moves=t(['Дихання','Хода','Спокій','Кивок','Погляд','Мій жест','Привіт','Усмішка',
+                 'Хіп-хоп','Сальса','Помах','Вітання','Стійка','Крок'],
+                ['Breathe','Walk','Still','Nod','Glance','My move','Wave','Smile',
+                 'Hip-hop','Salsa','Wave hand','Greeting','Idle','Step']);
   panel.innerHTML=`
     <div class="pm-local-head">
       <button type="button" class="pm-catalog">${icon('M15 5 8 12l7 7')}${t('Каталог','Catalog')}</button>
@@ -60,6 +62,8 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
   const hint=find('output'),erase=find('.pm-erase'),pin=find('.pm-pin'),clear=find('.pm-unpin');
   const upload=find('.pm-sync-upload'),remove=find('.pm-sync-remove'),status=find('.pm-sync-label');
   const movie=find('.pm-movie'),video=find('[accept="video/*"]');
+  const motionPane=find('[data-pane=move]');
+  const clips=[...motionPane.querySelectorAll('[data-key=motion]')].slice(8);
   let shelf,current='',partner='',config,writing=false,job,section='outfit',receipt='';
   const looks=new Map(),drafts=new Map(),canDress=new Map();
   const privacy=t('За замовчуванням моделі зберігаються лише тут.','Models stay on this device by default.');
@@ -114,7 +118,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       hint.replaceChildren(link);
       return;
     }
-    if(current)hint.textContent=next==='move'?t('Відео до 120 МБ · зчитуємо перші 3 с на пристрої.','Video up to 120 MiB · first 3 s on device.'):
+    if(current)hint.textContent=next==='move'?t('Відео до 120 МБ · перші 3 с лише на пристрої','Video up to 120 MiB · first 3 s on device'):
       partner?t('Щоб залишити одного, торкніться імені.','Tap a name to show one person.'):
       isSynced()?t('Приватна копія в акаунті · Пристрої','Private account copy · Devices'):privacy;
   }
@@ -323,7 +327,7 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       else display(shelf.items[0]?.id||'');
       (list.querySelector('[aria-pressed=true]')||add).focus({preventScroll:true});
     },
-    sync(draft,loaded,dressable) {
+    sync(draft,loaded,dressable,canPerform=false) {
       if(config!==draft)stop();
       config=draft;
       panel.querySelectorAll('[data-pane=outfit] .pm-local-row').forEach((row,i)=>{
@@ -349,6 +353,8 @@ export function personalPanel({root,owner,t,icon,choose,exit,profile,edit,readCl
       updatePin(draft);
       devices();
       find('[data-key=motion][data-value="5"]').hidden=!draft.gesture;
+      motionPane.classList.toggle('has-clips',canPerform);
+      for(const button of clips)button.hidden=!canPerform;
     }
   };
 }

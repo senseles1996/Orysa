@@ -1,6 +1,6 @@
 // Private presets and collection previews share the same local viewer.
 // In collection mode the caller owns the rack, purchases and save action.
-import {readAvatar,setActive} from './personal-account.js?v=1';
+import {readAvatar,setActive} from './personal-account.js?v=2';
 import {costume} from './personal-fit.js?v=1';
 
 export function personalCloset({modal,owner,shelf,notice,renderer,saved,items=[],fitting,personIndex=0,rotation,onActor,light,walking,paused=false}) {
