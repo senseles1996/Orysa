@@ -380,6 +380,14 @@
   // The cover, room and fitting camera have independent lifetimes. Only the
   // editor writes to a saveable draft. Keep room choices across a fitting.
   const guides=find('.pm-guides'), pins=[...guides.querySelectorAll('[data-guide]')];
+  if(inline) {
+    const symbols={
+      light:'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+      frame:'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M12 8a2 2 0 1 0 0 4 2 2 0 1 0 0-4M8 17c0-4 8-4 8 0',
+      scene:'M4 4h16v16H4zM4 17l5-6 4 4 3-3 4 5M15 8h.01'
+    };
+    for(const b of pins)b.insertAdjacentHTML('beforeend',icon(symbols[b.dataset.guide]));
+  }
   const land=find('.pm-land');
   const backdrop=document.createElement('span');
   backdrop.className='pm-place room-art';
@@ -406,10 +414,13 @@
       const picker=key==='scene' && opensScenes();
       const title=entry?t('У кімнату','Enter room'):picker?t('Обрати сцену','Choose scene'):group[key]+' · '+labels[key][next];
       b.hidden=entry && key!=='frame';
-      b.setAttribute('aria-label',title);
+      const value=labels[key][current()[key]];
+      b.setAttribute('aria-label',inRoom()&&!picker ? group[key]+' · '+value+
+        t('. Далі — ','. Next — ')+labels[key][next] : title);
       b.classList.toggle('pm-lit',b===activePin);
       b.classList.toggle('pm-picker',picker);
-      b.firstElementChild.textContent=entry?title:picker?t('Сцени ›','Scenes ›'):b===activePin?labels[key][current()[key]]:group[key];
+      b.firstElementChild.textContent=entry?title:picker?t('Сцени','Scenes'):inRoom()?
+        (key==='frame'&&room.frame===0?t('Зріст','Full'):value):b===activePin?value:group[key];
     }
     if(activePin) {
       const key=activePin.dataset.guide;
@@ -706,9 +717,13 @@
       if(profile.dataset.studio && location.hash==='#studio') {animate();return;}
       if(inRoom()) {
         const place=namedRoom();
-        if(!room)room={frame:0,scene:draft.scene,light:draft.light};
+        if(!room)room={frame:0,scene:draft.scene,light:draft.light,originAngle:draft.angle};
         if(room.place!==place)Object.assign(room,{place,scene:place?3:draft.scene});
-      } else if(!document.querySelector('.profile-wardrobe[open]'))room=null;
+      } else if(room&&!document.querySelector('.profile-wardrobe[open]')) {
+        const angle=room.originAngle;
+        room=null;
+        if(draft.angle!==angle)turn(angle);
+      }
       frameScene();
       environment();
       syncGuides();
@@ -730,11 +745,11 @@
           return !!cover && cover.id===id && (prior?.paused??paused);
         },
         framing() {
-          if(cover && room)return {frame:room.frame,light:room.light,angle:(prior?.draft||draft).angle};
+          if(room)return {frame:room.frame,light:room.light,angle:(prior?.draft||draft).angle};
         },
         restoreFraming(value) {
           if(!cover||!value||room)return;
-          room={frame:value.frame,light:value.light,scene:draft.scene};
+          room={frame:value.frame,light:value.light,scene:draft.scene,originAngle:draft.angle};
           turn(value.angle);
         },
         mount(display) {

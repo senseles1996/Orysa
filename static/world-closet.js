@@ -602,6 +602,7 @@
     } else if(slot==='portrait') {
       studio=root.studioWardrobe;
       studio.mount(display);
+      if(roomView)fittingRoom();
       choices=studio.tones.map((name,i)=>[String(i),name]);
       key=String(studio.tone);
     } else if(slot==='models') {
@@ -821,11 +822,19 @@
        event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button)return;
     rememberTrip();
   });
+  let returnControl;
   async function route(event) {
     let match=pattern.exec(location.hash);
     if(!match) {
       visit++;
-      if(modal.open){stop();modal.close();}
+      if(modal.open) {
+        stop();modal.close();
+        const target=returnControl;
+        returnControl=null;
+        if(location.hash==='#world-room' && target)requestAnimationFrame(()=>{
+          if(!modal.open && location.hash==='#world-room' && target.isConnected)target.focus({preventScroll:true});
+        });
+      }
       return;
     }
     if(guarded())return;
@@ -833,6 +842,7 @@
     if(!modal.open) {
       back=event?.oldURL?new URL(event.oldURL).hash:'';
       if(pattern.test(back))back='';
+      if(back==='#world-room')returnControl=match[1]?root.querySelector('[data-guide="scene"]'):room;
       modal.showModal();
     }
     stop();notice('');
@@ -870,6 +880,11 @@
     shelf=collection;
     actor=0;unsupported=flat=false;rotation=roomView=undefined;walking=false;
     delete modal.dataset.roomLight;
+    // A catalogue actor borrows the same lighting as a device-only actor.
+    if(!shelf?.active && back==='#world-room') {
+      roomView=root.roomActor?.framing();
+      if(roomView)modal.dataset.roomLight=roomView.light;
+    }
     if(shelf?.active) {
       let nav;
       try {
