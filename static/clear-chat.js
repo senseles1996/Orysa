@@ -422,6 +422,7 @@
     pin:"M8 3h8l-1 7 4 4v1H5v-1l4-4Zm4 12v6",
     edit:"m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4",
     forward:"m14 5 7 6-7 6v-4c-6 0-9 1-11 6 0-8 4-10 11-10Z",
+    select:"M4 4h16v16H4zM8.5 12.5l2.5 2.5 5-6",
     delete:"M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
     report:"M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0",
     clock:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2",
@@ -970,6 +971,10 @@
       () => change("save",{saved:!isSaved}));
     if (!group || box.dataset.owner === "1") command("pin",row.dataset.pinned === "1" ? t("Відкріпити","Unpin") : t("Закріпити","Pin"),
       () => change("pin"));
+    if (!readOnly) command("select", t("Вибрати повідомлення","Select messages"), () => {
+      dialog.close();
+      enterSelect(row);
+    });
     if (mine && original && !readOnly) {
       command("edit", t("Редагувати","Edit"), () => {
         const edit = element("textarea","");
@@ -980,7 +985,8 @@
         setupFormat(edit);
       });
     }
-    if (original && (mine || box.dataset.owner === "1")) {
+    const hasMedia = !!row.querySelector(".chat-photo, .chat-file, audio, .voice-note");
+    if ((original || hasMedia) && (mine || box.dataset.owner === "1")) {
       command("delete", group ? t("Видалити для всіх","Delete for everyone") : t("Видалити для обох","Delete for both"), async () => {
         if (await confirmSheet(t("Видалити повідомлення для всіх учасників?","Delete this message for everyone?"),
             t("Видалити","Delete"))) await change("delete");
@@ -1003,7 +1009,168 @@
     });
     dialog.showModal();
   }
+  // Множинний вибір повідомлень: у цьому режимі тапи по бульбашках лише
+  // позначають рядки, а панель знизу діє на всі позначені одразу —
+  // копіювати тексти, переслати їх в інший чат або видалити власні.
+  let selectBar = null;
+  function selectedRows() {
+    return [...box.querySelectorAll(".bubble-row.msg-selected")];
+  }
+  function selectTexts(rows) {
+    return rows.map(row => textNode(row)?.dataset.rawBody).filter(Boolean);
+  }
+  function exitSelect() {
+    selectBar?.remove();
+    selectBar = null;
+    box.classList.remove("msg-selecting");
+    for (const row of selectedRows()) row.classList.remove("msg-selected");
+    box.querySelectorAll(".msg-check").forEach(mark => mark.remove());
+  }
+  function syncSelectBar() {
+    if (!selectBar) return;
+    const rows = selectedRows();
+    selectBar.querySelector(".msg-select-count").textContent =
+      t("Вибрано: ", "Selected: ") + rows.length;
+    const hasTexts = selectTexts(rows).length > 0;
+    selectBar.querySelector('[data-act="copy"]').disabled = !hasTexts;
+    selectBar.querySelector('[data-act="forward"]').disabled = !hasTexts;
+    selectBar.querySelector('[data-act="delete"]').disabled =
+      !rows.some(row => row.matches(".mine") || box.dataset.owner === "1");
+  }
+  function toggleSelect(row) {
+    row.classList.toggle("msg-selected");
+    syncSelectBar();
+  }
+  function enterSelect(firstRow) {
+    if (selectBar) return toggleSelect(firstRow);
+    box.classList.add("msg-selecting");
+    for (const row of box.querySelectorAll(".bubble-row")) {
+      if (!row.querySelector(".msg-check")) row.append(element("span", "msg-check", "✓"));
+    }
+    selectBar = element("div", "msg-select-bar");
+    selectBar.append(element("span", "msg-select-count"));
+    for (const [act, label] of [
+      ["copy", t("Копіювати", "Copy")],
+      ["forward", t("Переслати", "Forward")],
+      ["delete", t("Видалити", "Delete")],
+      ["cancel", t("Скасувати", "Cancel")],
+    ]) {
+      const button = element("button", "btn btn-secondary", label);
+      button.type = "button";
+      button.dataset.act = act;
+      button.addEventListener("click", () => selectAction(act));
+      selectBar.append(button);
+    }
+    const form = document.querySelector(".message-form");
+    (form || box).before(selectBar);
+    toggleSelect(firstRow);
+  }
+  async function selectAction(act) {
+    const rows = selectedRows();
+    if (act === "cancel") return exitSelect();
+    const texts = selectTexts(rows);
+    if (act === "copy") {
+      if (!texts.length) return;
+      try {
+        await navigator.clipboard.writeText(texts.join("\n"));
+        showToast(t("Скопійовано", "Copied"));
+        exitSelect();
+      } catch { showToast(T.requestError, "error"); }
+      return;
+    }
+    if (act === "delete") {
+      const own = rows.filter(row => row.matches(".mine") || box.dataset.owner === "1");
+      if (!own.length) return;
+      if (!await confirmSheet(t("Видалити вибрані повідомлення?", "Delete the selected messages?"),
+          t("Видалити", "Delete"))) return;
+      let failed = false;
+      for (const row of own) {
+        try {
+          const result = await postJson(path + "/" + Number(row.id.slice(4)) + "/delete", {});
+          if (!result.ok) failed = true;
+        } catch { failed = true; }
+      }
+      exitSelect();
+      box.dispatchEvent(new Event("chatrefresh"));
+      showToast(failed ? T.requestError : t("Видалено", "Deleted"), failed ? "error" : undefined);
+      return;
+    }
+    if (act === "forward") {
+      if (!texts.length) return;
+      const joined = texts.join("\n");
+      const dialog = element("dialog", "dm-sheet");
+      dialog.setAttribute("aria-label", t("Переслати", "Forward"));
+      const head = element("div", "dm-sheet-head");
+      const title = element("strong", "", t("Переслати вибрані", "Forward selected"));
+      const close = makeButton("", "close");
+      close.setAttribute("aria-label", T.cancel);
+      close.onclick = () => dialog.close();
+      head.append(title, close);
+      const roster = element("div", "dm-roster");
+      dialog.append(head, roster);
+      document.body.append(dialog);
+      dialog.addEventListener("click", event => {
+        if (event.target === dialog) dialog.close();
+      });
+      dialog.addEventListener("close", () => dialog.remove(), { once: true });
+      let destinations = [];
+      try {
+        destinations = (await inbox()).filter(a => a.pathname !== thread && a.dataset.reader !== "1");
+      } catch {
+        showToast(T.requestError, "error");
+        return dialog.close();
+      }
+      const field = filterPeople(roster);
+      for (const source of destinations) {
+        const button = contact(source);
+        button.onclick = async () => {
+          if (!await confirmSheet(t("Переслати вибрані до чату з ", "Forward selected to ") +
+              source.querySelector(".author-name").textContent.trim() + "?",
+              t("Переслати", "Forward"))) return;
+          const target = source.pathname + (source.pathname.startsWith("/chats/") ? "/messages" : "");
+          try {
+            // Довгий вибір надсилаємо частинами у межах ліміту повідомлення.
+            const limit = editor?.maxLength > 0 ? editor.maxLength : joined.length;
+            for (let at = 0; at < joined.length; at += limit) {
+              const result = await postJson(target, {
+                body: joined.slice(at, at + limit),
+                client_message_id: newMessageId(),
+              });
+              if (!result.ok || !result.id) throw new Error();
+            }
+            dialog.close();
+            exitSelect();
+            showToast(t("Переслано", "Forwarded"));
+          } catch { showToast(T.requestError, "error"); }
+        };
+        roster.append(button);
+      }
+      if (!destinations.length) {
+        roster.replaceChildren(element("span", "muted", t("Немає інших чатів", "No other chats")));
+      }
+      dialog.showModal();
+      field.focus();
+    }
+  }
+  box.addEventListener("chatupdate", () => {
+    if (!selectBar) return;
+    for (const row of box.querySelectorAll(".bubble-row")) {
+      if (row.isConnected && !row.querySelector(".msg-check")) {
+        row.append(element("span", "msg-check", "✓"));
+      }
+    }
+    syncSelectBar();
+  });
+
   function activate(event) {
+    if (selectBar) {
+      const row = event.target.closest(".bubble-row");
+      if (row && box.contains(row) && event.target.closest(".bubble")) {
+        event.preventDefault();
+        toggleSelect(row);
+      }
+      return;
+    }
     if (event.defaultPrevented || event.target.closest("a,button,form,dialog,select,audio,input,img,.voice-note")) return;
     const row = event.target.closest(".bubble")?.closest(".bubble-row");
     if (!row || ((row.dataset.swiped || window.getSelection()?.toString()) && !event.target.closest("summary"))) return;
