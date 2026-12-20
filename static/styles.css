@@ -2521,22 +2521,52 @@ main > .card > h1:first-child { margin-top: 0; }
   padding: var(--sp-2); box-shadow: var(--shadow); }
 @media (min-width: 900px) { .message-form { bottom: var(--sp-3); } }
 
-/* Меню «+» вкладень у чаті: кругла кнопка над композером, пункти —
-   спливний шит над нею (Фото / Документ / Файл). */
-.attach-menu { position: relative; display: inline-block; margin: 4px 0; }
+/* Меню «+» вкладень у чаті: один плюс у композері, біля поля
+   введення, відкриває шит знизу (Фото / Документ / Файл). Рядок —
+   іконка в кольоровому колі й підпис; вибраний файл надсилається
+   одразу, кнопок у шиті немає. */
+.attach-menu { position: relative; flex: none; }
 .attach-menu > summary { list-style: none; cursor: pointer;
   width: 44px; height: 44px; border-radius: 50%; display: grid;
-  place-items: center; font-size: 24px; line-height: 1; padding: 0; }
+  place-items: center; padding: 0; color: var(--text);
+  background: var(--surface-2, #ffffff10); }
 .attach-menu > summary::-webkit-details-marker { display: none; }
-.attach-options { position: absolute; bottom: calc(100% + 8px); left: 0;
-  z-index: 6; min-width: 220px; padding: 6px; border-radius: var(--r-l);
-  background: var(--surface); box-shadow: var(--shadow);
+.attach-menu > summary:hover { background: var(--surface-3, #ffffff1a); }
+.attach-menu[open] > summary { color: var(--iris, #7c5cff); }
+.attach-options { position: absolute; bottom: calc(100% + 10px);
+  inset-inline-start: 0; z-index: 30;
+  width: min(320px, calc(100vw - 24px));
+  padding: 15px 8px 8px; border-radius: 22px;
+  background: var(--surface-solid, var(--surface));
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 48px #00000059, var(--shadow);
   display: flex; flex-direction: column; gap: 2px; }
-.attach-option { display: block; padding: 10px 12px; border-radius: 12px;
-  cursor: pointer; font-size: 15px; }
+.attach-options::before { content: ""; position: absolute; top: 6px;
+  left: 50%; transform: translateX(-50%); width: 38px; height: 4px;
+  border-radius: 999px; background: var(--border); }
+@media (prefers-reduced-motion: no-preference) {
+  .attach-menu[open] .attach-options {
+    animation: attach-sheet-in .22s cubic-bezier(.32, .72, .24, 1); }
+}
+@keyframes attach-sheet-in {
+  from { opacity: 0; transform: translateY(10px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+.attach-option { display: flex; align-items: center; gap: 12px;
+  min-height: 52px; padding: 7px 10px; border-radius: 14px;
+  cursor: pointer; font-size: 16px; color: var(--text); }
 .attach-option:hover { background: var(--surface-2, #ffffff10); }
-.attach-form { margin: 0; }
-.attach-send { margin: 2px 6px 6px; }
+.attach-option:active { background: var(--surface-3, #ffffff1a); }
+.attach-ic { flex: none; width: 38px; height: 38px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; }
+.attach-ic-photo { background: linear-gradient(140deg, #8854f5, #6035cf); }
+.attach-ic-doc { background: linear-gradient(140deg, #3d9bff, #2470d8); }
+.attach-ic-file { background: linear-gradient(140deg, #2fbf9a, #1d8a6e); }
+/* Фолбек без JS: одна компактна форма вкладення після композера. */
+.attach-fallback { display: flex; flex-wrap: wrap; gap: 8px;
+  align-items: center; margin-top: 8px; font-size: 14px;
+  color: var(--muted); }
+.attach-fallback .btn { min-height: 36px; padding: .35rem .9rem; }
 /* Вкладення в бульбашках: фото — картинкою, файл — карткою. */
 .bubble .chat-photo { max-width: min(260px, 62vw); max-height: 320px;
   width: auto; height: auto; border-radius: 14px; display: block; }
