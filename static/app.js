@@ -8263,7 +8263,14 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     }
     viewport.addEventListener("resize", positionComposer);
     viewport.addEventListener("scroll", positionComposer);
-    form.addEventListener("focusin", positionComposer);
+    window.addEventListener("resize", positionComposer);
+    form.addEventListener("focusin", () => {
+      positionComposer();
+      // iOS повідомляє про клавіатуру із затримкою після фокуса:
+      // повторні перевірки не дають композеру лишитися під нею.
+      setTimeout(positionComposer, 60);
+      setTimeout(positionComposer, 300);
+    });
     form.addEventListener("focusout", event => {
       if (!form.contains(event.relatedTarget)) positionComposer();
     });
@@ -8311,6 +8318,107 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     toggle.setAttribute("aria-label", T.chatActions);
     actions.before(details);
     details.append(toggle, actions);
+  }
+  // Повноекранний переглядач фото розмови: тап по мініатюрі відкриває
+  // фото поверх чату замість переходу на сиру картинку /attach/<id>;
+  // гортання між фото розмови — кнопками, стрілками й свайпом, закриття
+  // повертає фокус на мініатюру. Посилання лишається фолбеком без JS.
+  if (window.HTMLDialogElement) {
+    const chatUk = document.documentElement.lang === "uk";
+    const chatPhotos = () => [...box.querySelectorAll("img.chat-photo")];
+    function markChatPhotos() {
+      for (const img of chatPhotos()) {
+        if (img.tabIndex < 0) {
+          img.tabIndex = 0;
+          img.setAttribute("role", "button");
+          img.setAttribute("aria-haspopup", "dialog");
+        }
+      }
+    }
+    markChatPhotos();
+    box.addEventListener("chatupdate", markChatPhotos);
+    box.addEventListener("chatack", markChatPhotos);
+    function openChatPhoto(startImg) {
+      let photos = chatPhotos();
+      let index = photos.indexOf(startImg);
+      if (index < 0) return;
+      const viewer = document.createElement("dialog");
+      viewer.className = "post-viewer chat-photo-viewer";
+      viewer.setAttribute("aria-label", chatUk ? "Фото з розмови" : "Conversation photo");
+      const image = document.createElement("img");
+      image.draggable = false;
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "viewer-close";
+      closeBtn.textContent = "×";
+      closeBtn.setAttribute("aria-label", T.close);
+      const prev = document.createElement("button");
+      prev.type = "button";
+      prev.className = "viewer-nav viewer-prev";
+      prev.textContent = "‹";
+      prev.setAttribute("aria-label", chatUk ? "Попереднє фото" : "Previous photo");
+      const next = document.createElement("button");
+      next.type = "button";
+      next.className = "viewer-nav viewer-next";
+      next.textContent = "›";
+      next.setAttribute("aria-label", chatUk ? "Наступне фото" : "Next photo");
+      const counter = document.createElement("span");
+      counter.className = "viewer-counter";
+      counter.setAttribute("role", "status");
+      viewer.append(closeBtn, prev, image, next, counter);
+      document.body.append(viewer);
+      function show(step) {
+        photos = chatPhotos();
+        if (!photos.length) return viewer.close();
+        index = (index + step + photos.length) % photos.length;
+        image.src = photos[index].currentSrc || photos[index].src;
+        image.alt = photos[index].alt || "";
+        counter.textContent = (index + 1) + " / " + photos.length;
+        prev.hidden = next.hidden = counter.hidden = photos.length < 2;
+      }
+      prev.addEventListener("click", () => show(-1));
+      next.addEventListener("click", () => show(1));
+      closeBtn.addEventListener("click", () => viewer.close());
+      viewer.addEventListener("click", event => {
+        if (event.target === viewer) viewer.close();
+      });
+      viewer.addEventListener("keydown", event => {
+        if (event.key === "ArrowLeft") { event.preventDefault(); show(-1); }
+        if (event.key === "ArrowRight") { event.preventDefault(); show(1); }
+      });
+      let touch = null;
+      viewer.addEventListener("pointerdown", event => {
+        if (event.target === image && event.isPrimary) {
+          touch = { x: event.clientX, y: event.clientY };
+        }
+      });
+      viewer.addEventListener("pointerup", event => {
+        if (!touch) return;
+        const dx = event.clientX - touch.x, dy = event.clientY - touch.y;
+        touch = null;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) show(dx < 0 ? 1 : -1);
+      });
+      viewer.addEventListener("close", () => {
+        viewer.remove();
+        if (startImg.isConnected) startImg.focus({ preventScroll: true });
+      });
+      show(0);
+      viewer.showModal();
+    }
+    box.addEventListener("click", event => {
+      const img = event.target.closest?.("img.chat-photo");
+      if (!img || !box.contains(img)) return;
+      // У режимі множинного вибору тап лише позначає повідомлення.
+      if (box.classList.contains("msg-selecting")) return;
+      event.preventDefault();
+      openChatPhoto(img);
+    });
+    box.addEventListener("keydown", event => {
+      const img = event.target.closest?.("img.chat-photo");
+      if (!img || (event.key !== "Enter" && event.key !== " ")) return;
+      event.preventDefault();
+      openChatPhoto(img);
+    });
   }
   const params = new URLSearchParams(location.search);
   const filtered = !!params.get("q") || !!params.get("before") || params.get("saved") === "1";
@@ -8690,12 +8798,18 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     bubble.className = "bubble" + (m.mine ? " bubble-mine" : "");
     const p = document.createElement("p");
     if (m.attach && m.attach.kind === "image") {
+      // Той самий вигляд, що й серверний рендер: фото обгорнуте
+      // посиланням на /attach/<id> (фолбек без JS і гачок переглядача).
+      const link = document.createElement("a");
+      link.className = "chat-photo-link";
+      link.href = "/attach/" + m.id;
       const img = document.createElement("img");
       img.className = "chat-photo";
       img.src = "/attach/" + m.id;
       img.alt = m.attach.label || "";
       img.loading = "lazy";
-      p.append(img);
+      link.append(img);
+      p.append(link);
     } else if (m.attach) {
       const link = document.createElement("a");
       link.className = "chat-file";

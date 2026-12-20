@@ -2571,6 +2571,47 @@ main > .card > h1:first-child { margin-top: 0; }
 /* Вкладення в бульбашках: фото — картинкою, файл — карткою. */
 .bubble .chat-photo { max-width: min(260px, 62vw); max-height: 320px;
   width: auto; height: auto; border-radius: 14px; display: block; }
+/* Фото — чиста мініатюра без стилю посилання: жодного синього фону,
+   рамки чи підкреслення від <a>; тап відкриває переглядач у застосунку. */
+.bubble .chat-photo-link { display: block; background: none; border: 0;
+  box-shadow: none; border-radius: 14px; line-height: 0;
+  -webkit-tap-highlight-color: transparent; }
+.bubble .chat-photo-link .chat-photo { border: 0; }
+.bubble .chat-photo-link:focus-visible,
+.bubble img.chat-photo:focus-visible { outline: 2px solid var(--accent);
+  outline-offset: 2px; }
+/* Переглядач фото розмови: навігація поверх затемненого фону. */
+.chat-photo-viewer .viewer-nav { top: 50%; translate: 0 -50%;
+  font-size: 34px; }
+.chat-photo-viewer .viewer-prev { right: auto;
+  left: calc(12px + env(safe-area-inset-left)); }
+.chat-photo-viewer .viewer-next {
+  right: calc(12px + env(safe-area-inset-right)); }
+.chat-photo-viewer .viewer-counter { position: absolute; z-index: 1;
+  bottom: calc(14px + env(safe-area-inset-bottom)); left: 50%;
+  translate: -50% 0; padding: 4px 12px; border-radius: 999px;
+  background: #15101fcc; color: #fff; font-size: .85rem; }
+.chat-photo-viewer :is(.viewer-nav, .viewer-counter)[hidden] {
+  display: none; }
+/* Множинний вибір повідомлень: позначки на рядках і панель дій. */
+.conversation .bubble-row { position: relative; }
+.conversation.msg-selecting .bubble-row { cursor: pointer; }
+.bubble-row .msg-check { position: absolute; z-index: 2; top: 4px;
+  inset-inline-start: 4px; width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid var(--accent); background: var(--surface, #fff);
+  color: transparent; font-size: 14px; line-height: 18px;
+  text-align: center; pointer-events: none; }
+.bubble-row.msg-selected .msg-check { background: var(--accent);
+  color: #fff; }
+.bubble-row.msg-selected .bubble { outline: 2px solid var(--accent);
+  outline-offset: 1px; }
+.msg-select-bar { position: sticky; z-index: 5;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 8px 0; padding: 8px 12px; border-radius: 16px;
+  background: var(--surface, #fff); box-shadow: var(--shadow); }
+.msg-select-bar .msg-select-count { font-weight: 600; margin-inline-end: auto; }
+.msg-select-bar button[disabled] { opacity: .45; }
 .bubble .chat-file { display: inline-flex; align-items: center; gap: 6px;
   max-width: 100%; overflow-wrap: anywhere; font-weight: 600; }
 
