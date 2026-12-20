@@ -42,15 +42,38 @@ function portrait(part) {
   return field;
 }
 
-function prepare(part,h,floor,hasFaceRig) {
+// A scan has the iris and both eyelids on one continuous surface.
+// Compress the eye opening around its rig pivot while the upper lid
+// descends. Keep the brow, temples and back of the head out of this mask.
+function eyeFields(rig,h){
+  const pivot=name=>{
+    const i=rig.names.indexOf(name)*16,b=rig.inverse.subarray(i,i+16);
+    return [0,4,8].map(k=>-(b[k]*b[12]+b[k+1]*b[13]+b[k+2]*b[14]));
+  };
+  const eyes=['Lid_L','Lid_R'].map(pivot);
+  const span=Math.abs(eyes[0][0]-eyes[1][0]);
+  if(span<h*.021||span>h*.057)return [];
+  return eyes.map(([x,y,z],side)=>({x,y,z,span,side,midY:(eyes[0][1]+eyes[1][1])*.5}));
+}
+
+function prepare(part,h,floor,hasFaceRig,eyes) {
   const {tag,xyz:a}=part;
-  const hair=[],fabric=[],flex=[],face=tag==='Portrait'&&!hasFaceRig?portrait(part):[];
+  const lids=[],hair=[],fabric=[],flex=[],face=tag==='Portrait'&&!hasFaceRig?portrait(part):[];
   const arm=/^Arm\.[LR]$/.test(tag), leg=/^Leg\.[LR]$/.test(tag);
   let hem=Infinity;
   if(tag==='Tee')for(let i=1;i<a.length;i+=3)hem=Math.min(hem,a[i]);
   for(let k=0;k<a.length;k+=3){
     const x=a[k]/h,y=(a[k+1]-floor)/h,z=a[k+2]/h;
     const left=x>0?1:0, sign=left?1:-1;
+    if(tag==='Portrait'||tag==='Model')for(const eye of eyes){
+      const dx=(a[k]-eye.x)/eye.span,
+        dy=(a[k+1]-(tag==='Model'?eye.midY:eye.y-.04*eye.span))/eye.span;
+      if(Math.abs(dx)>.32||Math.abs(dy)>.20)continue;
+      const w=smooth((a[k+2]-eye.z)/(.16*eye.span));
+      const lid=w*smooth((.32-Math.abs(dx))/.2)*smooth((.20-Math.abs(dy))/.099);
+      if(lid)lids.push(k,eye.side,-lid*clamp(dy,.096)*eye.span*.805,
+        w*eye.span*.032*bell(dx/.22)*bell(dy/.169),lid*eye.span*.008);
+    }
     if(arm){
       const mid=bell((y-.697)/.081), delt=bell((y-.762)/.054), fore=bell((y-.586)/.062);
       if(mid+delt+fore>0)flex.push(k,left,sign*h*(mid*.0019+fore*.0012),h*(mid*.0041+fore*.001),sign*h*delt*.0027,0);
@@ -73,15 +96,16 @@ function prepare(part,h,floor,hasFaceRig) {
       if(t)hair.push(k,t*(tag==='Bun'?1:.35),Math.sin(46*x+23*z),Math.min(2,Math.floor(t*3)));
     }
   }
-  return {part,rest:a.slice(),hair:new Float32Array(hair),hems:new Float32Array(fabric),
+  return {part,rest:a.slice(),lids:new Float32Array(lids),hair:new Float32Array(hair),hems:new Float32Array(fabric),
           flex:new Float32Array(flex),face:new Float32Array(face)};
 }
 
 export function dynamicsFor(model) {
   const h=model.height, names=model.rig.names||[];
   const hasFaceRig=['Jaw','Brow_L','Brow_R','Lid_L','Lid_R','Lip_L','Lip_R'].every(k=>names.includes(k));
-  const fields=model.parts.filter(p=>/^(Tee|Portrait|Bun|Arm\.[LR]|Leg\.[LR])$/.test(p.tag)||(p.tag==='Skirt'&&p.uv))
-    .map(p=>prepare(p,h,model.lo[1],hasFaceRig));
+  const eyes=hasFaceRig&&model.rig.inverse?eyeFields(model.rig,h):[];
+  const fields=model.parts.filter(p=>(eyes.length&&p.tag==='Model')||/^(Tee|Portrait|Bun|Arm\.[LR]|Leg\.[LR])$/.test(p.tag)||(p.tag==='Skirt'&&p.uv))
+    .map(p=>prepare(p,h,model.lo[1],hasFaceRig,eyes));
   const changed=new Set(fields.map(f=>f.part));
   const joints=['lowerarm_r','lowerarm_l','calf_r','calf_l','upperarm_r','upperarm_l','head'].map(k=>16*names.indexOf(k));
   const hasSkirt=fields.some(f=>f.part.tag==='Skirt');
@@ -144,7 +168,8 @@ export function dynamicsFor(model) {
     const blink=at=>beat(blinkTime-at,0,.078,.215);
     const close=life?.blink??Math.max(blink(2.17),blink(6.08),blink(6.43),blink(10.18));
     const lidL=clamp(close+value(4)),lidR=clamp(close+value(5));
-    for(const {part,rest,flex,hems,hair,face} of fields){
+    const gaze=clamp(life?.gaze||0);
+    for(const {part,rest,flex,hems,hair,face,lids} of fields){
       const a=part.xyz;
       a.set(rest);
       for(let j=0;j<flex.length;j+=6){
@@ -175,6 +200,11 @@ export function dynamicsFor(model) {
         a[k]+=drift;
         a[k+1]+=Math.abs(drift)*.16;
         a[k+2]+=w*swing*rest[k]*.13-Math.abs(drift)*.17;
+      }
+      for(let j=0;j<lids.length;j+=5){
+        const k=lids[j],side=lids[j+1],lid=side?lidR:lidL;
+        a[k]+=lids[j+3]*gaze*(1-lid);
+        a[k+1]+=lids[j+2]*lid+lids[j+4]*(side?right:left);
       }
       for(let j=0;j<face.length;j+=7){
         const k=face[j],side=face[j+1],lift=side?right:left,lid=side?lidR:lidL;

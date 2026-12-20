@@ -1,5 +1,5 @@
-// Private GLBs stay on this device. Owner IDs come only from the owner's
-// data-scan attribute. Loading the list never reads or decodes the GLBs.
+// Device storage only. The account adapter handles explicit sync separately.
+// Reading this shelf never reads or decodes model bytes.
 import { cleanFit } from './personal-fit.js?v=1';
 import { inspectAvatar } from './personal-format.js?v=2';
 
@@ -56,7 +56,7 @@ async function access(owner,write,run) {
           const shelf=current.result??{items:[],active:null};
           result=run(shelf,tx.objectStore('models'));
           if(write) {
-            if(shelf.items.length)shelves.put(shelf,owner);
+            if(shelf.items.length||shelf.preference)shelves.put(shelf,owner);
             else shelves.delete(owner);
           }
         } catch(e) {
@@ -126,11 +126,10 @@ function samples(track,count,low) {
 
 // A wardrobe fit is an edit of a specific saved person or pair. Compare
 // that snapshot in the same transaction as the write, even across tabs.
-const selectionKey=value=>value==null?'':JSON.stringify(value,(_key,v)=>
+export const selectionKey=value=>value==null?'':JSON.stringify(value,(_key,v)=>
   v && typeof v==='object' && !Array.isArray(v)
     ?Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
-export async function setActive(owner,config,previous) {
-  const expected=previous===undefined?undefined:selectionKey(previous);
+export function selection(config) {
   let active=null;
   if(config!==null) {
     const {id,partner,frame,angle,light,scene,motion,look,partnerLook}=config??{};
@@ -163,11 +162,23 @@ export async function setActive(owner,config,previous) {
       if(config.emotes!==undefined)active.emotes=samples(config.emotes,144,0);
     }
   }
+  return active;
+}
+
+// A device may hide its account view without deleting the account model.
+// Compare both the old pin and this preference inside the same transaction.
+export async function setActive(owner,config,previous,preference,before) {
+  const expected=previous===undefined?undefined:selectionKey(previous);
+  const active=selection(config);
+  if(preference!==undefined&&!['follow','hidden'].includes(preference))fail('invalid');
   return access(owner,true,shelf=>{
+    if(before!==undefined && before!==(shelf.preference||''))fail('stale');
     if(expected!==undefined && selectionKey(shelf.active)!==expected)fail('stale');
     const owns=id=>shelf.items.some(item=>item.id===id);
     if(active&&(!owns(active.id)||(active.partner&&!owns(active.partner))))fail('missing');
     shelf.active=active;
+    if(preference)shelf.preference=preference;
+    else delete shelf.preference;
   });
 }
 

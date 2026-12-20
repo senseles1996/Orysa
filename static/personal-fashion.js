@@ -13,6 +13,98 @@ const bump=(x,m,r)=>exp(-(((x-m)/r)**2));
 const navy='#243043', ink='#181f2d', ice='#aacbdd', white='#f2f1e8';
 const knit='#eee6d3', denim='#61819d', carbon='#272932', wine='#a12c3e', coral='#ff826a';
 
+// Some imported panels already include trousers and turned-up sleeves.
+// Detect a rolled hem from its inward and outward facing rings. An exposed
+// shin or a plain arm has only the outward surface, irrespective of skin tone.
+function rolled(part,start,end) {
+  const {uv,norm}=part;
+  if(!norm)return false;
+  let count=0,inside=0,outside=0;
+  for(let i=0,j=0;i<uv.length;i+=2,j+=3) {
+    if(uv[i+1]<start||uv[i+1]>end)continue;
+    const a=(uv[i]-.5)*2*PI,d=norm[j]*sin(a)+norm[j+2]*cos(a);
+    count++;
+    if(d<-.5)inside++;
+    if(d>.5)outside++;
+  }
+  return inside>=8&&inside>.11*count&&outside>.3*count;
+}
+
+// Shorts cannot reveal a bare calf when the source contains only trousers.
+// Make the layer below the shorts a close-fitting knit, with articulated
+// knees and a reflective outer seam. Do not sample the source trouser print.
+function tights(side,sport) {
+  const canvas=document.createElement('canvas');
+  canvas.width=320;canvas.height=512;
+  const g=canvas.getContext('2d');
+  g.scale(.32,.512);
+  if(side<0){g.translate(1000,0);g.scale(-1,1);}
+  const base=g.createLinearGradient(0,0,1000,0);
+  for(const [x,color] of [[0,'#191b23'],[.25,'#11131a'],[.46,'#353842'],[.75,'#20232c'],[1,'#191b23']])
+    base.addColorStop(x,color);
+  g.fillStyle=base;g.fillRect(0,0,1000,1000);
+  g.fillStyle='#0b0d165e';
+  g.fill(new Path2D('M0 420L309 512Q417 645 308 767L74 847H0ZM1000 420L766 512Q637 674 831 826L1000 847Z'));
+  g.lineWidth=6;g.strokeStyle='#7f879642';
+  g.stroke(new Path2D('M766 434Q722 509 718 585T801 807L788 950 M337 572Q518 503 694 572'));
+  g.strokeStyle=sport?coral:'#c7ced6';
+  g.stroke(new Path2D('M766 441Q731 503 721 548 M799 820L797 846'));
+  g.fillStyle='#10121a99';g.fillRect(0,951,1000,49);
+  return canvas;
+}
+
+// Take up the extra ease already built into a trouser leg. Anchor the
+// waistband and keep room for the shoe collar beneath the turned edge.
+function refitLeg(part,source,layer) {
+  const {xyz,uv}=part;
+  for(let k=0,i=0;k<xyz.length;k+=3,i+=2) {
+    const v=uv[i+1];
+    if(v<.39)continue;
+    if(layer) {
+      const a=uv[i]<.005||uv[i]>.995?PI:(uv[i]-.5)*2*PI;
+      const take=smooth(.44,.56,v)*(.009-.006*bump(v,.73,.082)+.003*bump(v,.9,.08)-.005*smooth(.94,1,v));
+      const front=smooth(.835,.938,v)*max(0,cos(a));
+      xyz[k]-=take*sin(a);xyz[k+2]+=(front*(take+.009)-take)*cos(a);
+    } else {
+      const take=.41*smooth(.39,.6,v)+.27*smooth(.74,.99,v);
+      for(let j=k;j<k+3;j++)xyz[j]+=take*(source[j]-xyz[j]);
+      const room=.009*smooth(.84,.94,v)*max(0,cos((uv[i]-.5)*2*PI));
+      if(room>0)xyz[k+2]=max(xyz[k+2],source[k+2]+room);
+    }
+  }
+}
+
+// Bring the jacket ribbing around the sides of a curved shirttail. Both
+// the material coordinate and the physical hem follow the new seam.
+function levelHem(part) {
+  const {xyz,uv}=part,edge=new Float32Array(48);
+  let low=Infinity,high=-Infinity;
+  for(let k=0,i=0;k<xyz.length;k+=3,i+=2) {
+    const n=Math.round(uv[i]*48)%48;
+    edge[n]=max(edge[n],uv[i+1]);
+    low=min(low,xyz[k+1]);high=max(high,xyz[k+1]);
+  }
+  if(min(...edge)<.8||min(...edge)>.96)return;
+  const next=part.uv=uv.slice();
+  for(let k=0,i=0;k<xyz.length;k+=3,i+=2) {
+    const t=uv[i]<.005||uv[i]>.995?0:uv[i]*48,n=Math.floor(t),v=uv[i+1];
+    const end=edge[n%48]+(t-n)*(edge[(n+1)%48]-edge[n%48]);
+    const depth=v/end;
+    next[i+1]=min(1,v+(depth-v)*smooth(.7,1,depth));
+    xyz[k+1]+=(high-low)*(v-.94*depth)*smooth(.68,1,depth);
+  }
+}
+
+function unroll({xyz,uv}) {
+  for(let k=0,i=0;k<xyz.length;k+=3,i+=2) {
+    const v=uv[i+1];
+    if(v<.18||v>.58)continue;
+    const a=uv[i]<.005||uv[i]>.995?PI:(uv[i]-.5)*2*PI;
+    const adjust=.002*bump(v,.412,.065)-.006*bump(v,.311,.054);
+    xyz[k]+=sin(a)*adjust;xyz[k+2]+=cos(a)*adjust;
+  }
+}
+
 function clothMap(part,look,body,arm,side,shortCut) {
   const canvas=document.createElement('canvas');
   canvas.width=body?896:384;
@@ -134,7 +226,12 @@ function clothMap(part,look,body,arm,side,shortCut) {
       }
       binding(0,34,ink);
       binding(978,22,'#141721');
-      patch(500,254,.7,white);
+      // Move the emblem off the opening of a deep V-neck.
+      let neck=1;
+      for(let i=0;i<part.uv.length;i+=2)
+        if(abs(part.uv[i]-.5)<.016)neck=min(neck,part.uv[i+1]);
+      if(neck>.19)patch(578,315,.7,white);
+      else patch(500,254,.7,white);
       zip(4,131);
     } else if(arm) {
       box(wine,0,0,1000,1000);
@@ -185,7 +282,7 @@ function garment(part,look,wide) {
   for(let j=0,i=0;j<xyz.length;j+=3,i+=2) {
     // Both sides of the UV seam are the same row of vertices. The
     // texture's half-texel inset must not split the back of the trousers.
-    const u=leg&&(uv[i]<.005||uv[i]>.995)?0:uv[i];
+    const u=uv[i]<.005||uv[i]>.995?0:uv[i];
     const a=(u-.5)*2*PI,v=uv[i+1],sn=sin(a),cs=cos(a);
     const cut=shortCut?shortCut(a):1;
     const mask=shortCut?smooth(cut+.008,cut-.01,v):1;
@@ -242,11 +339,25 @@ export function dress(model,look,fit={}) {
     left=min(left,xyz[i]);right=max(right,xyz[i]);
   }
   const wide=right-left>.225*model.height;
+  const tailored=(preset||fit.bottoms)&&panels.slice(3).every(p=>rolled(p,.965,1));
+  const folded=panels.slice(1,3).every(p=>rolled(p,.32,.388));
+  const ribbed=fit.top?['hoodie','orysa_pulse','sweater','jacket','sofia_lilac','sofia_bomber'].includes(fit.top):look===1||look===3;
+  const layer=fit.bottoms?fit.bottoms==='shorts'||fit.bottoms==='skirt':look===3;
   for(const part of panels) {
     if(part.tag.startsWith('Leg.')) {
-      if(fit.bottoms && bottoms(part,fit,wide,parts))continue;
-    } else if(fit.top && top(part,fit,wide,model.rig))continue;
-    if(preset)garment(part,look,wide);
+      const original=model.parts[parts.indexOf(part)];
+      if(tailored&&layer)part.image=tights(part.tag==='Leg.L'?1:-1,look===3&&!fit.bottoms);
+      const fitted=fit.bottoms&&bottoms(part,fit,wide,parts);
+      if(!fitted&&!preset) {part.image=original.image;continue;}
+      if(!fitted)garment(part,look,wide);
+      if(tailored)refitLeg(part,original.xyz,layer);
+      continue;
+    }
+    if(folded&&ribbed&&part.tag==='Tee')levelHem(part);
+    const fitted=fit.top&&top(part,fit,wide,model.rig);
+    if(!fitted&&preset)garment(part,look,wide);
+    const long=fitted ? !['orysa_loop','tshirt'].includes(fit.top) : look===1;
+    if(folded&&long&&part.tag!=='Tee')unroll(part);
   }
   return preset||fit.shoes ? parts.filter(part=>!/^Foot\.[LR]$/.test(part.tag)) : parts;
 }
