@@ -1,0 +1,145 @@
+"""Exercise real touch gestures on media, text and the reaction sheet."""
+from pathlib import Path
+from shutil import which
+import json
+import subprocess
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+from chat_flow import register, social_app
+
+
+def check(port):
+    base = f"http://127.0.0.1:{port}"
+    owner = register(port, "tap_owner")
+    peer = register(port, "tap_friend")
+    for user, name in [(owner,"tap_friend"), (peer,"tap_owner")]:
+        assert user.post_json(f"/users/{name}/follow", {})[0] == 200
+    dest = "/messages/tap_owner"
+    assert peer.post_json(dest, {"body":"Утримайте повідомлення"})[0] == 201
+    image = (Path(__file__).resolve().parents[1]/"static/icon-192.png").read_bytes()
+    assert peer.post_multipart(dest+"/attach",file_field="file",filename="test.png",
+                               file_type="image/png",file_bytes=image)[0] == 201
+    clip = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i","color=s=240x240:d=6",
+        "-f","lavfi","-i","sine=d=6","-c:v","libx264","-c:a","aac","-movflags","frag_keyframe+empty_moov",
+        "-f","mp4","pipe:1"])
+    assert peer.post_multipart(dest+"/attach",fields={"circle":"1"},file_field="file",
+                               filename="clip.mp4",file_type="video/mp4",file_bytes=clip)[0] == 201
+    gid = json.loads(peer.post_json("/chats", {"title":"Група", "usernames":"tap_owner"})[2])["id"]
+    assert peer.post_json(f"/chats/{gid}/messages",{"body":"Текст у групі"})[0] == 201
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),args=["--disable-webgl"])
+        page = browser.new_page(locale="uk-UA", is_mobile=True, has_touch=True, viewport={"width":390,"height":844},
+                                reduced_motion="reduce", service_workers="block")
+        page.set_default_timeout(7000)
+        page.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in owner.cookies.items()])
+        errors, posts = [], []
+        page.on("pageerror",lambda e: errors.append(str(e)))
+        page.on("request",lambda r: posts.append(r.url) if r.method=="POST" and r.url.endswith("/react") else None)
+        page.goto(base+"/messages/tap_friend")
+        touch = page.context.new_cdp_session(page)
+        def point(kind,x=None,y=None):
+            touch.send("Input.dispatchTouchEvent", {"type":"touch"+kind,"touchPoints":[] if x is None else [{"x":x,"y":y}]})
+        def start(node):
+            node.scroll_into_view_if_needed()
+            rect = node.bounding_box()
+            x,y = rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+            point("Start",x,y)
+            return x,y
+        sheet = page.locator(".dm-sheet[open]")
+        def hold(node):
+            start(node)
+            page.wait_for_timeout(650)
+            point("End")
+            expect(sheet).to_be_visible()
+            expect(sheet.locator(".dm-reactions button")).to_have_count(6)
+            assert not page.evaluate("getSelection().toString()")
+        video = page.locator(".note-disc video")
+        for selector in (".chat-photo", ".note-disc .note-playback", ".bubble > p"):
+            node = page.locator(selector).first
+            row = node.locator("xpath=ancestor::div[contains(@class,'bubble-row')]")
+            chip = row.locator(".reaction-chip")
+            before = len(posts)
+            node.tap()
+            page.wait_for_timeout(240)
+            node.tap()
+            expect(chip).to_have_text("❤️ 1")
+            page.wait_for_timeout(410)
+            assert len(posts) == before + 1
+            expect(page.locator("dialog[open]")).to_have_count(0)
+            assert video.evaluate("v => v.paused && v.currentTime === 0")
+            hold(node)
+            sheet.locator(".dm-reactions button").nth(1).tap()
+            expect(chip).to_have_text("🔥 1")
+            chip.tap()
+            expect(chip).to_have_count(0)
+        photo = page.locator(".chat-photo")
+        photo.tap()
+        expect(page.locator(".chat-photo-viewer")).to_be_visible()
+        page.keyboard.press("Escape")
+        playback = page.locator(".note-disc .note-playback")
+        playback.tap()
+        expect(video).to_have_js_property("paused",False)
+        playback.tap()
+        playback.tap()
+        expect(page.locator(".reaction-chip")).to_have_text("❤️ 1")
+        page.wait_for_timeout(420)
+        expect(video).to_have_js_property("paused",False)
+        playback.tap()
+        expect(video).to_have_js_property("paused",True)
+        page.locator(".bubble:has(.note-disc) summary").tap()
+        expect(sheet).to_be_visible()
+        page.keyboard.press("Escape")
+        before = len(posts)
+        start(photo)
+        point("Cancel")
+        page.wait_for_timeout(580)
+        expect(page.locator("dialog[open]")).to_have_count(0)
+        assert len(posts)==before
+        # Dragging across a message must not select text or trigger a reaction.
+        text = page.locator(".bubble > p").first
+        x,y = start(text)
+        point("Move",x+36,y)
+        page.wait_for_timeout(510)
+        point("End")
+        expect(sheet).to_have_count(0)
+        assert len(posts)==before
+        # A desktop pointer should reach the same actions without a native selection.
+        text.hover()
+        page.mouse.down()
+        page.wait_for_timeout(540)
+        page.mouse.up()
+        expect(sheet.get_by_text("Копіювати", exact=True)).to_be_visible()
+        assert not page.evaluate("getSelection().toString()")
+        page.keyboard.press("Escape")
+        photo.dblclick()
+        expect(page.locator(".bubble:has(.chat-photo) .reaction-chip")).to_have_text("❤️ 1")
+        expect(page.locator(".chat-photo-viewer")).to_have_count(0)
+        assert len(posts)==before+1
+        for selector in (".chat-photo",".note-disc"):
+            bubble = page.locator(".bubble:has("+selector+")")
+            assert bubble.evaluate("""b => {
+                const face = b.querySelector(".media-reactions").getBoundingClientRect();
+                return [...b.querySelectorAll(".bubble-time,.reaction-chip")].every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.right <= face.left || r.bottom <= face.top;
+                });
+            }""")
+        page.goto(base + f"/chats/{gid}")
+        hold(page.locator(".bubble > p").first)
+        sheet.locator(".dm-reactions button").nth(2).tap()
+        expect(page.locator(".bubble-reactions")).to_contain_text("😂")
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1",0,str(Path(tmp)/"gestures.db"))
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            check(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

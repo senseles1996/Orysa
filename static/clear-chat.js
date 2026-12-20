@@ -427,6 +427,7 @@
     report:"M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0",
     clock:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2",
     search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
+    smile:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 10v.6m6-.6v.6M8.5 14a4.2 4.2 0 0 0 7 0",
     close:"m6 6 12 12M6 18 18 6"
   };
   function icon(name) {
@@ -898,6 +899,12 @@
     for (const toggle of box.querySelectorAll(".chat-options summary:not([aria-haspopup])")) {
       toggle.setAttribute("aria-haspopup","dialog");
       toggle.title = T.chatActions;
+      if (toggle.closest(".bubble")?.querySelector(".chat-photo,.chat-circle-video")) {
+        toggle.classList.add("media-reactions");
+        toggle.replaceChildren(icon("smile"));
+        toggle.title = t("Реакції та дії", "Reactions and actions");
+        toggle.setAttribute("aria-label",toggle.title);
+      }
     }
   }
   enhanceRows();
@@ -1354,78 +1361,138 @@
     syncSelectBar();
   });
 
-  // Handle touch on pointerup, even when the browser omits click or reports
-  // detail=0. Ignore the follow-up compatibility click on the same bubble.
-  let pendingTap;
-  function clearTap() {
-    clearTimeout(pendingTap?.timer);
-    pendingTap = null;
+  // Resolve a gesture before opening the viewer or playing a clip. Keep
+  // native inputs, links, playback speed, scrubbing and the menu independent.
+  let first, press, handled;
+  function surface(target) {
+    const bubble = target.closest(".bubble");
+    if (!bubble || !box.contains(bubble) || target.closest("dialog")) return;
+    const row = bubble.closest(".bubble-row");
+    const media = target.closest("img.chat-photo,.note-disc .note-playback") ||
+      target.closest("a.chat-photo-link")?.querySelector("img.chat-photo");
+    if (!media && target.closest("a,button,form,dialog,select,audio,video,input,img,.voice-note,.note-controls")) return;
+    return {row,media,menu:target.closest("summary")};
   }
-  window.addEventListener("pagehide", clearTap);
-  let touch, handled;
-  const interactive = "a,button,form,dialog,select,audio,video,input,img,.voice-note";
+  function clearTap() {
+    clearTimeout(first?.timer);
+    first = null;
+  }
+  function reset() {
+    clearTimeout(press?.timer);
+    press = null;
+    clearTap();
+  }
+  function showMenu(row) {
+    if (!row.isConnected || selectBar || document.hidden || document.querySelector("dialog[open]")) return;
+    window.getSelection()?.removeAllRanges();
+    row.querySelector(".chat-circle-video")?.pause();
+    openCommands(row);
+  }
+  function hold(start) {
+    if (start !== press || start.moved || start.held) return;
+    start.held = true;
+    clearTap();
+    handled = start;
+    showMenu(start.row);
+  }
+  function tap(info, event) {
+    const {row,media,menu} = info;
+    const prior = first;
+    clearTap();
+    if (!row.isConnected || row.dataset.swiped || selectBar) return;
+    const x = event.clientX, y = event.clientY, at = performance.now();
+    if (prior?.row === row && prior.media === media && at-prior.at < 540 &&
+        Math.hypot(x-prior.x,y-prior.y) < 48) {
+      react(row,"❤️",true).catch(() => showToast(T.requestError,"error"));
+      return;
+    }
+    if (menu?.classList.contains("media-reactions")) return showMenu(row);
+    first = {row,media,x,y,at,timer:setTimeout(() => {
+      first = null;
+      if (!row.isConnected || selectBar || document.hidden || document.querySelector("dialog[open]")) return;
+      // Programmatic activation takes the same immediate path as the keyboard.
+      if (media) {
+        if (media.isConnected) media.click();
+      } else showMenu(row);
+    },340)};
+  }
+  window.addEventListener("pagehide",reset);
+  window.addEventListener("blur",reset);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) reset(); });
   document.addEventListener("pointerdown", event => {
-    handled = touch = null;
-    const row = event.target.closest(".bubble")?.closest(".bubble-row");
-    if (!event.isPrimary || event.button || !row || !box.contains(row) || event.target.closest(interactive)) {
-      clearTap();
-      return;
-    }
-    if (pendingTap?.row === row) {
-      clearTimeout(pendingTap.timer);
-      pendingTap.timer = setTimeout(clearTap,400);
+    handled = null;
+    const info = surface(event.target);
+    if (press || selectBar || !event.isPrimary || event.button || !info) return reset();
+    if (first?.row === info.row && first.media === info.media) {
+      clearTimeout(first.timer);
+      first.timer = setTimeout(clearTap,420);
     } else clearTap();
-    if (event.pointerType === "touch") touch = {id:event.pointerId, row, x:event.clientX, y:event.clientY, at:performance.now()};
+    const start = press = {...info,id:event.pointerId,x:event.clientX,y:event.clientY,at:performance.now()};
+    start.timer = setTimeout(() => hold(start),430);
   },true);
-  box.addEventListener("pointercancel", () => { touch = null; clearTap(); });
-  box.addEventListener("pointerup", event => {
-    const start = touch;
-    touch = null;
-    if (!start || selectBar || event.pointerId !== start.id) return;
-    handled = start.row;
-    if (Math.hypot(event.clientX-start.x,event.clientY-start.y)>15 || performance.now()-start.at>420) {
-      clearTap();
-      return;
+  document.addEventListener("pointermove", event => {
+    if (!press || press.id !== event.pointerId || press.held ||
+        Math.hypot(event.clientX-press.x,event.clientY-press.y) < 14) return;
+    press.moved = true;
+    clearTimeout(press.timer);
+    clearTap();
+  },true);
+  document.addEventListener("pointercancel", reset,true);
+  document.addEventListener("pointerup", event => {
+    const start = press;
+    if (!start || event.pointerId !== start.id) return;
+    clearTimeout(start.timer);
+    const cancelled = start.moved || Math.hypot(event.clientX-start.x,event.clientY-start.y) > 16;
+    if (!cancelled && performance.now()-start.at >= 430) hold(start);
+    press = null;
+    start.at = performance.now();
+    if (cancelled || start.held) {
+      handled = start;
+      return clearTap();
     }
-    activate(event);
-  });
-  function activate(event) {
-    // The command opening selection bubbles through the row after the dialog closes.
-    if (event.target.closest("dialog")) return;
+    if (event.pointerType === "mouse") return;
+    handled = start;
+    tap(start,event);
+  },true);
+  document.addEventListener("keydown", () => { handled = null; clearTap(); },true);
+  // A long press may put a reaction button directly under the finger.
+  // Consume the compatibility click, including iOS MouseEvents with no detail.
+  document.addEventListener("click", event => {
+    if (!handled || !event.isTrusted || performance.now()-handled.at > 800) return;
+    if (!handled.held && !handled.row.contains(event.target)) return;
+    handled = null;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  },true);
+  box.addEventListener("click", event => {
+    if (event.target.closest("dialog") || event.defaultPrevented) return;
     if (selectBar) {
       const row = event.target.closest(".bubble-row");
-      if (row && box.contains(row)) {
+      if (row) {
         event.preventDefault();
+        event.stopImmediatePropagation();
         toggleSelect(row);
       }
       return;
     }
-    if (event.defaultPrevented || event.target.closest(interactive)) return;
-    const row = event.target.closest(".bubble")?.closest(".bubble-row");
-    if (!row || row.dataset.swiped) return;
-    if (event.type === "click" && row === handled) {
-      handled = null;
-      event.preventDefault();
-      return;
-    }
-    const first = pendingTap;
-    clearTap();
-    const directTap = event.type === "pointerup" || (event.type === "click" && event.detail > 0 && !event.target.closest("summary"));
-    if (directTap && first?.row === row && performance.now()-first.at < 500 &&
-        Math.hypot(event.clientX-first.x,event.clientY-first.y) < 42) {
-      event.preventDefault();
-      window.getSelection()?.removeAllRanges();
-      react(row,"❤️",true).catch(() => showToast(T.requestError,"error"));
-      return;
-    }
-    if (window.getSelection()?.toString() && !event.target.closest("summary")) return;
+    const info = surface(event.target);
+    if (!info) return;
+    const pointer = event.detail > 0 || event.pointerType || event.clientX || event.clientY;
+    if (info.media && !pointer) return;
     event.preventDefault();
-    if (!directTap) return openCommands(row);
-    pendingTap = {row, at:performance.now(), x:event.clientX, y:event.clientY, timer:setTimeout(() => {
-      clearTap();
-      if (row.isConnected && !selectBar && !document.querySelector("dialog[open]")) openCommands(row);
-    },350)};
-  }
-  box.addEventListener("click",activate);
-  box.addEventListener("contextmenu",activate);
+    event.stopImmediatePropagation();
+    if (!pointer || info.menu) showMenu(info.row);
+    else tap(info,event);
+  },true);
+  box.addEventListener("contextmenu", event => {
+    const info = surface(event.target);
+    if (!info || selectBar) return;
+    event.preventDefault();
+    if (press) hold(press);
+    else { clearTap(); showMenu(info.row); }
+  });
+  box.addEventListener("dragstart", event => { if (surface(event.target)) event.preventDefault(); });
+  box.addEventListener("selectstart", event => {
+    if (event.target.closest?.(".bubble") && !event.target.closest("dialog,input,textarea")) event.preventDefault();
+  });
 })();

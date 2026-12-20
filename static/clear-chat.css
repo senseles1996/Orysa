@@ -1238,3 +1238,27 @@ body:is(.direct-chat,.group-chat) .msg-select-bar button[data-act=cancel] {backg
 @media(max-width:400px) {
   body main.chat-inbox .inbox-filters.has-channels button {font-size:.8rem;padding-inline:5px;min-height:44px;min-width:44px;flex:none}
 }
+
+/* Reserve a hold for message actions. Keep copying and editing in the sheet. */
+body:is(.direct-chat,.group-chat) .conversation .bubble,
+body:is(.direct-chat,.group-chat) .conversation .bubble > :is(p,.chat-circle,.bubble-time),
+body:is(.direct-chat,.group-chat) .conversation .bubble .chat-options > summary,
+body:is(.direct-chat,.group-chat) .conversation .bubble > p :is(img,a,video,button) {
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none
+}
+body:is(.direct-chat,.group-chat) .conversation .bubble dialog :is(input,textarea,[contenteditable]) {
+  -webkit-user-select:text;user-select:text;-webkit-touch-callout:default
+}
+body.direct-chat .conversation .bubble :is(img.chat-photo,.chat-photo-link,.note-disc .note-playback) {
+  -webkit-user-drag:none;touch-action:manipulation
+}
+body.direct-chat main .conversation .bubble:has(.chat-photo):has(.chat-options .media-reactions) > .bubble-time {
+  float:none;display:inline-flex;align-items:center;min-height:36px;margin:4px 42px 0 0
+}
+body.direct-chat .bubble .chat-options > summary.media-reactions {
+  color:inherit;width:44px;height:44px;touch-action:manipulation
+}
+.media-reactions svg {width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;pointer-events:none}
+body.direct-chat main .conversation .bubble:has(.media-reactions) .bubble-reactions:not(:empty) {
+  max-width:calc(100% - 44px)
+}

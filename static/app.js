@@ -9974,15 +9974,42 @@ function bindPostPhotos(root) {
       event.preventDefault();
       if (!event.repeat) photo.click();
     });
-    let tap;
+    let tap, down, touchAt = -Infinity;
+    function cancelPhotoTap() {
+      clearTimeout(tap?.timer);
+      tap = down = null;
+    }
     photo.addEventListener("pointerdown", event => {
-      if (tap && event.isPrimary) {
+      touchAt = -Infinity;
+      if (!event.isPrimary || event.button) return cancelPhotoTap();
+      if (tap) {
         clearTimeout(tap.timer);
-        tap.timer = setTimeout(() => { tap = null; },400);
+        tap.timer = setTimeout(cancelPhotoTap,420);
+      }
+      if (event.pointerType !== "mouse") {
+        down = {id:event.pointerId, x:event.clientX, y:event.clientY, time:performance.now()};
       }
     });
-    photo.addEventListener("pointercancel", () => { clearTimeout(tap?.timer); tap = null; });
+    photo.addEventListener("pointercancel", cancelPhotoTap);
+    photo.addEventListener("pointerup", event => {
+      if (down?.id !== event.pointerId) return;
+      const start = down;
+      down = null;
+      touchAt = performance.now();
+      if (touchAt - start.time > 420 || Math.hypot(event.clientX-start.x,event.clientY-start.y)>15) {
+        return cancelPhotoTap();
+      }
+      photoTap(event);
+    });
     photo.addEventListener("click", event => {
+      if (event.isTrusted && performance.now()-touchAt < 700) {
+        // A focus change during the compatibility click may restart a smooth scroll.
+        if (tap && !event.defaultPrevented) window.scrollTo(tap.origin);
+        return;
+      }
+      photoTap(event);
+    });
+    function photoTap(event) {
       clearTimeout(tap?.timer);
       const first = tap;
       tap = null;
@@ -9998,12 +10025,12 @@ function bindPostPhotos(root) {
         quickLike(like,x,y);
         return;
       }
-      tap = {x,y,time:performance.now(),timer:setTimeout(() => {
+      tap = {x,y,origin,time:performance.now(),timer:setTimeout(() => {
         tap = null;
         if (!document.hidden && Math.abs(scrollY-origin.top)<3 && document.elementFromPoint(x,y) === photo &&
             !document.querySelector("dialog[open]")) openPhoto(origin);
       },350)};
-    });
+    }
     function openPhoto(origin) {
       const viewer = document.createElement("dialog");
       viewer.className = "post-viewer";

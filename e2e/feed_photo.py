@@ -46,6 +46,18 @@ def check(tmp, port):
         like_photo.evaluate("b => b.click()")
         expect(like_photo).to_have_attribute("aria-pressed", "false")
         photo.evaluate("p=>p.scrollIntoView({block:'center',behavior:'instant'})")
+        # The second tap may have no synthesized click at all.
+        photo.evaluate("""el => {
+            const box = el.getBoundingClientRect();
+            for (let i=1;i<3;i++) for (const type of ["pointerdown","pointerup"]) {
+                el.dispatchEvent(new PointerEvent(type, {pointerType:"touch",pointerId:i,
+                    isPrimary:true,bubbles:true,button:0,clientX:box.left+58,clientY:box.top+68}));
+            }
+        }""")
+        expect(like_photo).to_have_attribute("aria-pressed", "true")
+        expect(viewer).to_have_count(0)
+        like_photo.evaluate("b => b.click()")
+        expect(like_photo).to_have_attribute("aria-pressed", "false")
         # Safari compatibility clicks can arrive as plain MouseEvents.
         photo.evaluate("""el => {
             const rect = el.getBoundingClientRect();

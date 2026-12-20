@@ -248,7 +248,7 @@ body :is(.ui-dialog,.chat-picker,.confirm-sheet,.loft-dialog)::backdrop {
   main :is([aria-current],[aria-pressed=true],[aria-selected=true]) {outline:2px solid Highlight;outline-offset:-2px}
   body:is(.direct-chat,.group-chat) main .conversation .bubble.bubble-mine {border:1px solid CanvasText}
 }
-article.post > img.post-image,article.post > .repost-embed > img.post-image {touch-action:manipulation}
+article.post > img.post-image,article.post > .repost-embed > img.post-image {touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
 .fluid-photo-like {
   position:fixed;z-index:100;pointer-events:none;translate:-50% -50%;color:#ff5591;
   font:700 70px/1 system-ui;text-shadow:0 2px 16px #10051c55;-webkit-text-stroke:2px white
