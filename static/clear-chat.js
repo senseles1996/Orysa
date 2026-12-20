@@ -114,14 +114,12 @@
     photo.src = "/static/chat-world.webp";
     photo.alt = "";
     photo.loading = "lazy";
-    const brand = document.createElement("span");
-    brand.textContent = "Orysa";
     const title = document.createElement("strong");
     title.textContent = text("Мій світ", "My world");
     const enter = document.createElement("span");
     enter.className = "world-enter";
     enter.textContent = text("Зайти", "Visit");
-    link.replaceChildren(photo, brand, title, enter);
+    link.replaceChildren(photo, title, enter);
   }
 
   if (profile && tools) {
@@ -130,14 +128,15 @@
     roomCard(preview);
     const share = document.createElement("button");
     share.type = "button";
-    share.className = "btn btn-primary share-world";
+    share.className = "btn share-world";
+    share.setAttribute("aria-label",text("Надіслати мій світ", "Send my world"));
     const notice = document.createElement("span");
     notice.setAttribute("role", "status");
     let uncertain = false, shareId;
     function syncShare() {
       share.disabled = !navigator.onLine || share.hasAttribute("aria-busy");
       share.textContent = share.hasAttribute("aria-busy") ? text("Надсилання…", "Sending…") :
-        text("Надіслати мій світ", "Send my world");
+        text("Надіслати", "Send");
     }
     share.addEventListener("click", async () => {
       if (share.disabled) return;
@@ -166,7 +165,11 @@
     window.addEventListener("online", syncShare);
     window.addEventListener("offline", syncShare);
     syncShare();
-    tools.querySelector(".sheet-head").after(preview, share, notice);
+    const strip = document.createElement("div");
+    strip.className = "world-strip";
+    preview.querySelector(".world-enter").remove();
+    strip.append(preview, share, notice);
+    tools.querySelector(".chat-search").after(strip);
   }
 
   // Keep preload=none. A voice file is requested only after pressing Play.
@@ -237,6 +240,17 @@
     sync();
   }
   window.addEventListener("pagehide", () => playing?.pause());
+
+  // Only bound the thumbnail ratio. The viewer always uses the original file.
+  function fitPhoto(image) {
+    if (!image.naturalWidth || !image.naturalHeight) return;
+    const ratio = image.naturalWidth / image.naturalHeight;
+    image.style.setProperty("--photo-ratio", Math.min(2.35,Math.max(.8,ratio)));
+  }
+  box.addEventListener("load", event => {
+    if (event.target.matches?.("img.chat-photo")) fitPhoto(event.target);
+  },true);
+  for (const image of box.querySelectorAll("img.chat-photo")) fitPhoto(image);
 
   function enhance(readThrough) {
     box.querySelectorAll(".world-invite:not(.ready)").forEach(roomCard);
@@ -427,6 +441,9 @@
     report:"M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0",
     clock:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2",
     search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6",
+    more:"M5 12h.2m6.7 0h.2m6.7 0h.2",
+    back:"M14.5 5 7.5 12l7 7",
+    block:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M6 6l12 12",
     smile:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 10v.6m6-.6v.6M8.5 14a4.2 4.2 0 0 0 7 0",
     close:"m6 6 12 12M6 18 18 6"
   };
@@ -541,10 +558,34 @@
     }
   }
 
+  if (!group && tools) {
+    const search = tools.querySelector(".chat-search");
+    const submit = search.querySelector("button");
+    submit.setAttribute("aria-label",submit.textContent);
+    submit.replaceChildren(icon("search"));
+    const shortcuts = element("div","dm-shortcuts");
+    saved.setAttribute("aria-label", saved.textContent);
+    saved.replaceChildren(icon("save"), t("Збережені","Saved"));
+    shortcuts.append(...tools.querySelectorAll(":scope > .dm-item"));
+    const block = tools.querySelector('a[href$="#block"]');
+    if (block) block.prepend(icon("block"));
+    search.before(shortcuts);
+    tools.addEventListener("click", e => {
+      if (e.target === tools && outsidePanel(tools,e)) tools.close();
+    });
+  }
+
+  function outsidePanel(panel, event) {
+    const r = panel.getBoundingClientRect();
+    return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom;
+  }
+
   function setupDelivery() {
     const composer = document.querySelector(".message-form");
     const input = composer.querySelector("#reply-box");
     const trigger = makeButton(t("Тихо або за розкладом", "Silent or scheduled send"),"clock");
+    trigger.setAttribute("aria-label",trigger.textContent);
+    trigger.replaceChildren(icon("clock"),t("За розкладом","Schedule"));
     saved.after(trigger);
     const panel = element("dialog","dm-delivery chat-sheet broadcast-sheet");
     const title = t("Параметри надсилання", "Send options");
@@ -1001,13 +1042,92 @@
     if (detail.group || detail.messages?.length || detail.changes?.length) syncPin();
   });
 
+  // Place the palette on whichever side of the bubble has enough visible room.
+  function anchorActions(dialog, bubble) {
+    const viewport = window.visualViewport;
+    function place() {
+      if (!dialog.open || !dialog.classList.contains("dm-popover")) return;
+      const rect = bubble.getBoundingClientRect();
+      const style = getComputedStyle(dialog);
+      const gap = side => 10 + (parseFloat(style.getPropertyValue("--dm-safe-" + side)) || 0);
+      const vx = viewport?.offsetLeft || 0, vy = viewport?.offsetTop || 0;
+      const left = vx + gap("left"), top = vy + gap("top");
+      const right = vx + (viewport?.width || innerWidth) - gap("right");
+      const bottom = vy + (viewport?.height || innerHeight) - gap("bottom");
+      dialog.style.maxHeight = Math.min(322,bottom-top) + "px";
+      dialog.style.maxWidth = (right-left) + "px";
+      const w = dialog.offsetWidth, h = dialog.offsetHeight;
+      const x = bubble.classList.contains("bubble-mine") ? rect.right-w : rect.left;
+      const above = rect.top-top >= h+8 || (bottom-rect.bottom < h+8 && rect.top-top > bottom-rect.bottom);
+      const y = above ? rect.top-h-8 : rect.bottom+8;
+      dialog.style.left = Math.max(left,Math.min(x,right-w)) + "px";
+      dialog.style.top = Math.max(top,Math.min(y,bottom-h)) + "px";
+      dialog.style.transformOrigin = (above ? "center bottom" : "center top");
+    }
+    const observer = window.ResizeObserver && new ResizeObserver(place);
+    observer?.observe(dialog);
+    observer?.observe(bubble);
+    window.addEventListener("resize",place);
+    viewport?.addEventListener("resize",place);
+    viewport?.addEventListener("scroll",place);
+    function release() {
+      observer?.disconnect();
+      window.removeEventListener("resize",place);
+      viewport?.removeEventListener("resize",place);
+      viewport?.removeEventListener("scroll",place);
+      dialog.classList.remove("dm-popover","dm-expanded");
+      dialog.removeAttribute("style");
+    }
+    dialog.addEventListener("close",release,{once:true});
+    place();
+    return release;
+  }
+
+  // A touch can slide across emoji before committing. Leaving the strip
+  // cancels the pick. Mouse and keyboard still use native button activation.
+  function glideReactions(strip, row) {
+    let pointer, hot;
+    function highlight(button) {
+      hot?.classList.remove("is-pointed");
+      hot = button;
+      hot?.classList.add("is-pointed");
+    }
+    function track(e) {
+      if (e.pointerId !== pointer) return;
+      const target = document.elementFromPoint(e.clientX,e.clientY)?.closest("button");
+      highlight(target?.parentElement === strip ? target : null);
+    }
+    function clear() {
+      pointer = null;
+      highlight(null);
+    }
+    strip.addEventListener("pointerdown", e => {
+      if (!e.isPrimary) return clear();
+      if (e.pointerType !== "touch" || !e.target.closest("button")) return;
+      pointer = e.pointerId;
+      strip.setPointerCapture(pointer);
+      track(e);
+    });
+    strip.addEventListener("pointermove",track);
+    strip.addEventListener("pointercancel",clear);
+    strip.addEventListener("lostpointercapture",clear);
+    strip.addEventListener("pointerup", e => {
+      if (pointer !== e.pointerId) return;
+      track(e);
+      const pick = hot;
+      clear();
+      handled = {row,held:true,at:performance.now()};
+      pick?.click();
+    });
+  }
+
   function openCommands(row) {
     const options = row.querySelector(".chat-options");
     if (!options || options.open) return;
     const id = Number(row.id.slice(4)), mine = row.matches(".mine");
     const original = textNode(row)?.dataset.rawBody;
     const visible = chatExcerpt(textNode(row));
-    const dialog = element("dialog","dm-sheet");
+    const dialog = element("dialog","dm-sheet dm-popover");
     dialog.setAttribute("aria-label", T.chatActions);
     const head = element("div","dm-sheet-head");
     const close = makeButton("","close");
@@ -1016,6 +1136,26 @@
     const title = element("strong","",visible || row.querySelector(".chat-circle-video")?.getAttribute("aria-label") || t("Повідомлення","Message"));
     head.append(title, close);
     const list = element("div","bubble-actions");
+    const quick = element("div","dm-quick");
+    const extra = element("div","dm-extra");
+    const more = makeButton(t("Ще","More"),"more");
+    more.classList.add("dm-more");
+    const back = makeButton("","back");
+    back.setAttribute("aria-label",t("Назад","Back"));
+    back.classList.add("dm-back");
+    head.prepend(back);
+    function expand(value) {
+      dialog.classList.toggle("dm-expanded",value);
+      dialog.scrollTop = 0;
+      (value ? back : more).focus({preventScroll:true});
+    }
+    more.onclick = () => expand(true);
+    back.onclick = () => expand(false);
+    dialog.addEventListener("cancel", e => {
+      if (!dialog.classList.contains("dm-expanded")) return;
+      e.preventDefault();
+      expand(false);
+    });
     const error = element("div","dm-error");
     error.setAttribute("role","alert");
     dialog.append(head, list, error);
@@ -1027,7 +1167,7 @@
       dialog.remove();
     }, {once:true});
     dialog.addEventListener("click", event => {
-      if (event.target === dialog) dialog.close();
+      if (event.target === dialog && outsidePanel(dialog,event)) dialog.close();
     });
     async function run(action) {
       if (dialog.hasAttribute("aria-busy")) return;
@@ -1054,9 +1194,11 @@
       const button = makeButton(label, name);
       button.dataset.command = name;
       button.onclick = () => run(handler);
-      list.append(button);
+      const primary = name === (original ? "copy" : "save");
+      (primary ? quick : extra).append(button);
     }
     function formView(label, control, submit, ...fields) {
+      release();
       title.textContent = label;
       const form = element("form","dm-action-form");
       const done = makeButton(label);
@@ -1068,9 +1210,11 @@
       control.focus();
     }
     const reactions = element("div","dm-reactions");
+    glideReactions(reactions,row);
     for (const emoji of emojis) {
       const button = makeButton(emoji);
       if (!group) describe(button, emoji, row.dataset.dmReaction === emoji);
+      else button.setAttribute("aria-label",meanings[emojis.indexOf(emoji)]);
       button.onclick = () => run(() => group ? change("react", {emoji}) : react(row, emoji));
       reactions.append(button);
     }
@@ -1078,8 +1222,8 @@
     reply.prepend(icon("reply"));
     reply.href = "?reply=" + id + "#reply-box";
     reply.onclick = () => dialog.close();
-    list.append(reactions);
-    if (!readOnly) list.append(reply);
+    list.append(reactions,quick,extra);
+    if (!readOnly) quick.append(reply);
     if (original) {
       if (!readOnly) command("quote", t("Цитувати фрагмент","Quote part"), () => {
         const field = element("textarea","quote-selection");
@@ -1106,6 +1250,7 @@
           field.readOnly = true;
           field.value = original;
           title.textContent = t("Скопіюйте виділений текст","Copy the selected text");
+          release();
           list.replaceChildren(field);
           field.focus();
           field.select();
@@ -1132,6 +1277,7 @@
           roster.append(button);
         }
         if (!destinations.length) roster.replaceChildren(element("span","muted",t("Немає інших чатів","No other chats")));
+        release();
         list.replaceChildren(roster);
         field.focus();
       });
@@ -1177,7 +1323,9 @@
         showToast(t("Скаргу надіслано","Report submitted"));
       },category);
     });
+    if (extra.childElementCount) quick.append(more);
     dialog.showModal();
+    const release = anchorActions(dialog,row.querySelector(".bubble"));
   }
   // Множинний вибір повідомлень: у цьому режимі тапи по бульбашках лише
   // позначають рядки, а панель знизу діє на всі позначені одразу —

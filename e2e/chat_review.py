@@ -64,6 +64,7 @@ def check(port):
             page.wait_for_url(base+dest)
             expect(field).to_have_value("Ранкова чернетка " + dest)
         page.locator(".bubble > p").last.tap()
+        page.locator('.dm-more').tap()
         page.locator('[data-command="select"]').tap()
         expect(page.locator(".msg-selected")).to_have_count(1)
         assert peer.post_json(group+"/messages", {"body":"Наступне повідомлення"})[0] == 201

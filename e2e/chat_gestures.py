@@ -55,6 +55,10 @@ def check(port):
             expect(sheet).to_be_visible()
             expect(sheet.locator(".dm-reactions button")).to_have_count(6)
             assert not page.evaluate("getSelection().toString()")
+            expect(sheet.locator(".dm-extra")).to_be_hidden()
+            expect(sheet).to_be_in_viewport(ratio=.99)
+            assert sheet.bounding_box()["height"] < 150
+            assert sheet.bounding_box()["width"] < 305
         video = page.locator(".note-disc video")
         for selector in (".chat-photo", ".note-disc .note-playback", ".bubble > p"):
             node = page.locator(selector).first
@@ -126,6 +130,54 @@ def check(port):
                     return r.right <= face.left || r.bottom <= face.top;
                 });
             }""")
+        # Move the finger from one emoji to another. Cancel outside the strip.
+        hold(photo)
+        buttons = sheet.locator(".dm-reactions button")
+        before = len(posts)
+        x,y = start(buttons.first)
+        point("Move",x,y+85)
+        point("End")
+        expect(sheet).to_be_visible()
+        assert len(posts) == before
+        x,y = start(buttons.first)
+        target = buttons.nth(2).bounding_box()
+        point("Move", target["x"]+target["width"]/2, y)
+        point("End")
+        expect(page.locator(".bubble:has(.chat-photo) .reaction-chip")).to_have_text("😂 1")
+        assert len(posts) == before+1
+        # A tall screenshot is cropped only in the thread, with no extra footer.
+        portrait = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i",
+            "color=s=320x720","-frames:v","1","-c:v","png","-threads","1","-f","image2pipe","pipe:1"])
+        assert owner.post_multipart("/messages/tap_friend/attach",file_field="file",filename="tall.png",
+                                    file_type="image/png",file_bytes=portrait)[0] == 201
+        page.reload()
+        thumb = page.locator(".mine .chat-photo")
+        touch.send("Emulation.setSafeAreaInsetsOverride", {"insets":{"top":44,"bottom":24}})
+        for width,height in ((320,568),(390,844),(844,390)):
+            page.set_viewport_size({"width":width,"height":height})
+            thumb.scroll_into_view_if_needed()
+            thumb.evaluate("el => el.decode()")
+            assert thumb.evaluate("""el => {
+                const bubble = el.closest('.bubble'), photo = el.getBoundingClientRect();
+                const bounds = bubble.getBoundingClientRect();
+                const time = bubble.querySelector('.bubble-time').getBoundingClientRect();
+                return photo.height <= 221 && Math.abs(photo.height-bounds.height)<2 &&
+                    Math.abs(photo.width-bounds.width)<2 && photo.width/photo.height >= .79 &&
+                    time.bottom <= photo.bottom+1 && time.left >= photo.left;
+            }"""), width
+            hold(thumb)
+            rect = sheet.bounding_box()
+            assert 53 <= rect["y"] and rect["y"] + rect["height"] <= height-33
+            sheet.locator(".dm-more").tap()
+            expect(sheet.locator(".dm-extra")).to_be_visible()
+            expect(sheet.locator(".dm-quick")).to_be_hidden()
+            sheet.locator(".dm-back").tap()
+            expect(buttons.first).to_be_visible()
+            page.keyboard.press("Escape")
+        thumb.tap()
+        expect(page.locator(".chat-photo-viewer img")).to_have_js_property("naturalHeight",720)
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width":390,"height":844})
         page.goto(base + f"/chats/{gid}")
         hold(page.locator(".bubble > p").first)
         sheet.locator(".dm-reactions button").nth(2).tap()

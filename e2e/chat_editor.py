@@ -84,6 +84,8 @@ def check(port):
         page.locator(".chat-more").click()
         expect(page.locator(".chat-tools .world-invite")).to_have_attribute(
             "href", "/profile/sky_demo#world-room")
+        assert page.locator(".chat-tools .world-strip").bounding_box()["height"] <= 66
+        assert page.locator(".chat-tools").bounding_box()["height"] <= 336
         page.locator(".share-world").click()
         card = page.locator(".conversation .world-invite")
         expect(card).to_have_attribute("href", "/profile/sky_demo#world-room")
@@ -91,6 +93,7 @@ def check(port):
         page.reload()
         expect(card).to_have_count(1)
         expect(card).to_be_visible()
+        assert card.bounding_box()["height"] <= 66
         card.locator(".world-enter").click()
         expect(page).to_have_url(base + "/profile/sky_demo#world-room")
         page.goto(direct)
