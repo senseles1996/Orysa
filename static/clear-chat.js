@@ -35,7 +35,7 @@
 
   function restoreEmptyState() {
     const empty = main.querySelector(".empty-state");
-    if (!empty || empty.hidden || main.querySelector(".secret-list, .inbox-groups, a.dialog:not([href='/messages/orysa_assistant'])")) return;
+    if (!empty || empty.hidden || main.querySelector(".secret-list, .inbox-groups, a.dialog:not([href='/messages/orysa_assistant']):not(.dialog-self)")) return;
     // On first use move the original trigger into the empty state. This
     // keeps one action for starting a chat and one return-focus target.
     const title = empty.querySelector("p");
