@@ -824,7 +824,7 @@
         quick ? {emoji,active:true} : {emoji});
       if (!result.ok) throw new Error();
       if (!row.isConnected) return;
-      paintReactions(row, result.reactions, result.my_reaction);
+      if (!group) paintReactions(row, result.reactions, result.my_reaction);
       row.querySelector(".dm-sheet[open]")?.close();
       if (quick && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const heart = element("span","quick-heart",emoji);
@@ -1232,16 +1232,41 @@
     syncSelectBar();
   });
 
-  // Only delay a direct message tap. Keyboard, menu buttons and right click stay immediate.
+  // Handle touch on pointerup, even when the browser omits click or reports
+  // detail=0. Ignore the follow-up compatibility click on the same bubble.
   let pendingTap;
   function clearTap() {
     clearTimeout(pendingTap?.timer);
     pendingTap = null;
   }
   window.addEventListener("pagehide", clearTap);
+  let touch, handled;
+  const interactive = "a,button,form,dialog,select,audio,video,input,img,.voice-note";
   document.addEventListener("pointerdown", event => {
-    if (pendingTap && !pendingTap.row.contains(event.target)) clearTap();
+    handled = touch = null;
+    const row = event.target.closest(".bubble")?.closest(".bubble-row");
+    if (!event.isPrimary || event.button || !row || !box.contains(row) || event.target.closest(interactive)) {
+      clearTap();
+      return;
+    }
+    if (pendingTap?.row === row) {
+      clearTimeout(pendingTap.timer);
+      pendingTap.timer = setTimeout(clearTap,400);
+    } else clearTap();
+    if (event.pointerType === "touch") touch = {id:event.pointerId, row, x:event.clientX, y:event.clientY, at:performance.now()};
   },true);
+  box.addEventListener("pointercancel", () => { touch = null; clearTap(); });
+  box.addEventListener("pointerup", event => {
+    const start = touch;
+    touch = null;
+    if (!start || selectBar || event.pointerId !== start.id) return;
+    handled = start.row;
+    if (Math.hypot(event.clientX-start.x,event.clientY-start.y)>15 || performance.now()-start.at>420) {
+      clearTap();
+      return;
+    }
+    activate(event);
+  });
   function activate(event) {
     if (selectBar) {
       const row = event.target.closest(".bubble-row");
@@ -1251,13 +1276,19 @@
       }
       return;
     }
-    const first = pendingTap;
-    clearTap();
-    if (event.defaultPrevented || event.target.closest("a,button,form,dialog,select,audio,video,input,img,.voice-note")) return;
+    if (event.defaultPrevented || event.target.closest(interactive)) return;
     const row = event.target.closest(".bubble")?.closest(".bubble-row");
     if (!row || row.dataset.swiped) return;
-    const directTap = !group && event.type === "click" && event.detail > 0 && !event.target.closest("summary");
-    if (directTap && first?.row === row && Math.hypot(event.clientX-first.x,event.clientY-first.y) < 35) {
+    if (event.type === "click" && row === handled) {
+      handled = null;
+      event.preventDefault();
+      return;
+    }
+    const first = pendingTap;
+    clearTap();
+    const directTap = event.type === "pointerup" || (event.type === "click" && event.detail > 0 && !event.target.closest("summary"));
+    if (directTap && first?.row === row && performance.now()-first.at < 500 &&
+        Math.hypot(event.clientX-first.x,event.clientY-first.y) < 42) {
       event.preventDefault();
       window.getSelection()?.removeAllRanges();
       react(row,"❤️",true).catch(() => showToast(T.requestError,"error"));
@@ -1266,10 +1297,10 @@
     if (window.getSelection()?.toString() && !event.target.closest("summary")) return;
     event.preventDefault();
     if (!directTap) return openCommands(row);
-    pendingTap = {row, x:event.clientX, y:event.clientY, timer:setTimeout(() => {
+    pendingTap = {row, at:performance.now(), x:event.clientX, y:event.clientY, timer:setTimeout(() => {
       clearTap();
       if (row.isConnected && !selectBar && !document.querySelector("dialog[open]")) openCommands(row);
-    },260)};
+    },350)};
   }
   box.addEventListener("click",activate);
   box.addEventListener("contextmenu",activate);

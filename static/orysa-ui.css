@@ -259,3 +259,4 @@ article.post > img.post-image,article.post > .repost-embed > img.post-image {tou
 @keyframes fluid-heart {
   from {scale:.65;opacity:.5} 35% {scale:1.15;opacity:1} 65% {scale:1;opacity:1} to {scale:.96;opacity:0}
 }
+article.post .post-body,article.post video.post-video,.group-chat .bubble,.watch-feed .slide {touch-action:manipulation}

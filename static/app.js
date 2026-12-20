@@ -342,10 +342,13 @@ async function guarded(button, fn) {
 
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("click", (event) => {
   const button = event.target.closest("[data-like]");
-  if (!button) return;
+  if (button) setPostLike(button);
+});
+
+function setPostLike(button, activeOnly = false, feedback) {
   guarded(button, async () => {
     try {
-      const data = await postJson(`/posts/${button.dataset.like}/like`);
+      const data = await postJson(`/posts/${button.dataset.like}/like`, activeOnly ? {active:true} : {});
       button.classList.toggle("liked", data.liked);
       button.setAttribute("aria-pressed", data.liked ? "true" : "false");
       if (data.liked && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -360,9 +363,58 @@ async function guarded(button, fn) {
         setTimeout(() => burst.remove(), 850);
       }
       button.querySelector("[data-like-count]").textContent = data.like_count;
+      if (data.liked) feedback?.();
     } catch (e) { showToast(e.message, "error"); }
   });
-});
+}
+
+function quickLike(button, x, y) {
+  if (!button) return;
+  const heart = () => {
+    if (!button.isConnected || document.hidden || document.querySelector("dialog[open]")) return;
+    const mark = document.createElement("span");
+    mark.className = "fluid-photo-like";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = "♥";
+    mark.style.left = x + "px";
+    mark.style.top = y + "px";
+    document.body.append(mark);
+    setTimeout(() => mark.remove(), 670);
+  };
+  if (button.getAttribute("aria-pressed") === "true") heart();
+  else setPostLike(button, true, heart);
+}
+
+// Touch browsers need not emit dblclick. Track actual taps, ignoring scroll,
+// pinch, long presses and controls. Keep mouse double-click support.
+function watchTapPair(root, targetFor, action) {
+  let down, first, lastTouch = -Infinity;
+  root.addEventListener("pointerdown", e => {
+    down = null;
+    if (!e.isPrimary || e.button || e.pointerType === "mouse") { first = null; return; }
+    const target = targetFor(e);
+    if (!target) { first = null; return; }
+    down = {target, id:e.pointerId, x:e.clientX, y:e.clientY, time:performance.now()};
+  },true);
+  root.addEventListener("pointercancel", () => { first = down = null; },true);
+  root.addEventListener("pointerup", e => {
+    const start = down;
+    down = null;
+    if (!start || start.id !== e.pointerId || start.target !== targetFor(e) ||
+        performance.now() - start.time > 380 || Math.hypot(e.clientX-start.x,e.clientY-start.y)>16) {
+      first = null;
+      return;
+    }
+    const previous = first;
+    first = start;
+    if (!previous || previous.target !== start.target || start.time - previous.time > 400 ||
+        Math.hypot(start.x-previous.x,start.y-previous.y)>42) return;
+    first = null;
+    lastTouch = performance.now();
+    action(e, start.target);
+  },true);
+  return () => performance.now() - lastTouch < 550;
+}
 
 (document.addEventListener ? document.addEventListener.bind(document) : () => {})("click", (event) => {
   const button = event.target.closest("[data-reaction]");
@@ -3091,10 +3143,14 @@ if (watchFeed) {
   watchFeed.addEventListener("scroll", endHold, {passive: true});
   window.addEventListener("blur", endHold);
   document.addEventListener("visibilitychange", endHold);
-  watchFeed.addEventListener("dblclick", (e) => {
-    if (e.target.closest("a, button, .slide-rail, .slide-info")) return;
-    const slide = e.target.closest(".slide");
-    if (!slide) return;
+  const slideAt = e => e.target.closest("a, button, input, .slide-rail, .slide-info") ? null : e.target.closest(".slide");
+  const recentPair = watchTapPair(watchFeed, slideAt, watchPair);
+  watchFeed.addEventListener("dblclick", e => {
+    const slide = slideAt(e);
+    if (slide && !recentPair()) watchPair(e, slide);
+  });
+  function watchPair(e, slide) {
+    slide.dispatchEvent(new Event("watchdoubletap"));
     const rect = slide.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const video = slide.querySelector("video");
@@ -3108,9 +3164,8 @@ if (watchFeed) {
       showFeedback(slide, (delta > 0 ? "+" : "") + delta + " " + T.secondsUnit, x < 0.3 ? "left" : "right");
       return;
     }
-    const like = slide.querySelector("[data-like]");
-    if (like && like.getAttribute("aria-pressed") !== "true") like.click();
-  });
+    quickLike(slide.querySelector("[data-like]"), e.clientX, e.clientY);
+  }
 }
 
 // Keep the page still while revealing a selected control in a horizontal row.
@@ -4198,6 +4253,7 @@ if ("serviceWorker" in navigator) {
   var recorder = null, attempt = 0;
   var micIcon = button.querySelector("svg");
   function showRecordButton() {
+    delete button.dataset.failed;
     button.textContent = T.voiceStart;
     if (micIcon) button.prepend(micIcon);
   }
@@ -4270,6 +4326,7 @@ if ("serviceWorker" in navigator) {
     }
     if (starting || stopping) return; // другий дотик — не другий мікрофон
     var mine = ++attempt;
+    delete button.dataset.failed;
     starting = true;
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
       if (mine === attempt && document.hidden) resetRecording();
@@ -4294,6 +4351,7 @@ if ("serviceWorker" in navigator) {
         stream.getTracks().forEach(function (track) { track.stop(); });
         if (recorder === rec) recorder = null;
         stopping = false;
+        button.dataset.failed = "1";
         button.textContent = T.voiceNoMic;
       };
       rec.onstop = function () {
@@ -4329,6 +4387,7 @@ if ("serviceWorker" in navigator) {
     }).catch(function () {
       if (mine !== attempt) return;
       resetRecording();
+      button.dataset.failed = "1";
       button.textContent = T.voiceNoMic;
     });
   });
@@ -9744,6 +9803,27 @@ function prepareFeedCards(root) {
 }
 prepareFeedCards(document);
 
+// Captions, text-only posts and video surfaces, including paged-in cards.
+(() => {
+  if (!document.addEventListener) return;
+  function surface(e) {
+    if (e.target.closest("a,button,summary,form,input,select,details,.slide")) return null;
+    const area = e.target.closest(".post-body,video.post-video");
+    if (!area?.closest("article.post")) return null;
+    if (area.controls && e.clientY > area.getBoundingClientRect().bottom - 54) return null;
+    return area;
+  }
+  function like(e,area) {
+    const button = area.closest("article.post").querySelector(".post-actions button[data-like]");
+    quickLike(button,e.clientX,e.clientY);
+  }
+  const recentPair = watchTapPair(document,surface,like);
+  document.addEventListener("dblclick",e => {
+    const area = surface(e);
+    if (area && !recentPair()) like(e,area);
+  });
+})();
+
 function bindPostPhotos(root) {
   if (typeof HTMLDialogElement === "undefined" || !HTMLDialogElement.prototype.showModal) return;
   root.querySelectorAll("article.post > img.post-image, article.post > .repost-embed > img.post-image").forEach(photo => {
@@ -9757,48 +9837,34 @@ function bindPostPhotos(root) {
       if (!event.repeat) photo.click();
     });
     let tap;
+    photo.addEventListener("pointerdown", event => {
+      if (tap && event.isPrimary) {
+        clearTimeout(tap.timer);
+        tap.timer = setTimeout(() => { tap = null; },400);
+      }
+    });
+    photo.addEventListener("pointercancel", () => { clearTimeout(tap?.timer); tap = null; });
     photo.addEventListener("click", event => {
+      clearTimeout(tap?.timer);
+      const first = tap;
+      tap = null;
       if (event.defaultPrevented) return; // Long press opened the share menu.
-      const like = photo.closest("article.post")?.querySelector(":scope > .post-actions button[data-like]");
-      // A menu closing above the post may still be scrolling the document.
-      // Stop that movement before opening the viewer and restore after focus.
+      const like = photo.closest("article.post")?.querySelector(".post-actions button[data-like]");
       const origin = { left: window.scrollX, top: window.scrollY, behavior: "instant" };
       window.scrollTo(origin);
-      clearTimeout(tap?.timer);
-      if (like && event.pointerType === "touch" && !(window.visualViewport?.scale > 1)) {
-        const x = event.clientX, y = event.clientY;
-        if (tap && Math.hypot(x - tap.x, y - tap.y) < 38) {
-          tap = null;
-          const heart = () => {
-            if (!photo.isConnected || document.hidden || document.querySelector("dialog[open]")) return;
-            const mark = document.createElement("span");
-            mark.className = "fluid-photo-like";
-            mark.setAttribute("aria-hidden", "true");
-            mark.textContent = "♥";
-            mark.style.left = x + "px";
-            mark.style.top = y + "px";
-            document.body.append(mark);
-            setTimeout(() => mark.remove(), 670);
-          };
-          if (like.getAttribute("aria-pressed") === "true") return heart();
-          if (like.dataset.busy) return;
-          const observer = new MutationObserver(() => {
-            if (like.getAttribute("aria-pressed") === "true") heart();
-            observer.disconnect();
-          });
-          observer.observe(like, {attributes:true,attributeFilter:["aria-pressed"]});
-          setTimeout(() => observer.disconnect(), 2500);
-          like.click();
-          return;
-        }
-        tap = {x, y, timer:setTimeout(() => {
-          tap = null;
-          if (!document.hidden && Math.abs(scrollY-origin.top)<3 && document.elementFromPoint(x,y) === photo && !document.querySelector("dialog[open]")) openPhoto(origin);
-        }, 240)};
+      const x = event.clientX, y = event.clientY;
+      // Safari can deliver a plain MouseEvent for the synthesized click.
+      // Keyboard and assistive activations still open the viewer immediately.
+      if (!like || !(event.detail || x || y) || window.visualViewport?.scale > 1) return openPhoto(origin);
+      if (first && Math.hypot(x-first.x,y-first.y)<42 && performance.now()-first.time < 500) {
+        quickLike(like,x,y);
         return;
       }
-      tap = null;
-      openPhoto(origin);
+      tap = {x,y,time:performance.now(),timer:setTimeout(() => {
+        tap = null;
+        if (!document.hidden && Math.abs(scrollY-origin.top)<3 && document.elementFromPoint(x,y) === photo &&
+            !document.querySelector("dialog[open]")) openPhoto(origin);
+      },350)};
     });
     function openPhoto(origin) {
       const viewer = document.createElement("dialog");

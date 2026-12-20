@@ -122,6 +122,23 @@ class ChatCirclesTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(headers["content-type"][0], "video/mp4")
 
+    def test_fragmented_camera_mp4_and_mislabeled_file(self):
+        sender, reader = self.pair("mobile_cam", "mobile_peer")
+        mp4 = self.clip("mp4")
+        self.assertIn(b"moof", mp4)
+        for brand in (b"iso6", b"qt  ", b"iso5"):
+            clip = mp4[:8] + brand + mp4[12:]
+            status, _, body = self.send_circle(sender, "mobile_peer", "note.webm", clip, "video/webm")
+            self.assertEqual(status, 201, body)
+            mid = json.loads(body)["id"]
+            status, headers, _ = reader.request("GET", f"/attach/{mid}", headers={"Range":"bytes=0-255"})
+            self.assertEqual(status, 206)
+            self.assertEqual(headers["content-type"][0], "video/mp4")
+        silent = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+            "color=s=160x240:d=1", "-c:v", "libx264", "-movflags", "frag_keyframe+empty_moov",
+            "-f", "mp4", "pipe:1"])
+        self.assertEqual(self.send_circle(sender, "mobile_peer", "note.mp4", silent, "video/mp4")[0], 400)
+
     def test_circle_rejects_non_video(self):
         anna, _boris = self.pair("circ3_anna", "circ3_boris")
         # Прапорець кружечка не рятує картинку: вміст мусить бути відео.

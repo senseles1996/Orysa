@@ -15026,10 +15026,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                                HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         ext = Path(original_name or "").suffix.lstrip(".").lower()
         if str(data.get("circle") or "") in ("1", "true", "on"):
-            video = inspect_video(payload)
+            container = round_video.container_for(payload)
             try:
-                encoded = (round_video.encode(payload, ext, MAX_ATTACH_BYTES)
-                           if video and video[0] == ext else None)
+                encoded = round_video.encode(payload, container, MAX_ATTACH_BYTES) if container else None
             except OSError:
                 conn.close()
                 return self._error("Не вдалося обробити відео. Повторіть надсилання трохи пізніше.",
@@ -16098,7 +16097,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if operation == "react":
                 deleted = conn.execute("DELETE FROM group_reactions WHERE message_id=? AND user_id=? AND emoji=?",
                                        (mid, uid, emoji))
-                if not deleted.rowcount:
+                if not deleted.rowcount or data.get("active") is True:
                     conn.execute("INSERT OR REPLACE INTO group_reactions VALUES (?,?,?)", (mid, uid, emoji))
             if operation in ("edit", "delete"):
                 conn.execute("UPDATE chat_group_messages SET quote_text=NULL WHERE reply_to_id=?", (mid,))
@@ -22878,7 +22877,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         ctx = self._authed_write()
         if ctx is None:
             return
-        conn, user, _ = ctx
+        conn, user, data = ctx
         post = self._post_visible(conn, user["id"], post_id)
         if post is None:
             conn.close()
@@ -22891,17 +22890,20 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Дія недоступна.", HTTPStatus.FORBIDDEN)
         with conn:
-            if existing:
+            if existing and data.get("active") is True:
+                liked = True
+            elif existing:
                 conn.execute("DELETE FROM likes WHERE user_id = ? AND post_id = ?",
                              (user["id"], post_id))
                 liked = False
             else:
-                conn.execute("INSERT OR IGNORE INTO likes (user_id, post_id, created_at) VALUES (?, ?, ?)",
+                inserted = conn.execute("INSERT OR IGNORE INTO likes (user_id, post_id, created_at) VALUES (?, ?, ?)",
                              (user["id"], post_id, now_iso()))
                 liked = True
-                self._learn_interests(conn, user["id"], post_id, 0.3)
-                self._notify(conn, post["author_id"], user["id"], "like",
-                             post_id=post_id)
+                if inserted.rowcount:
+                    self._learn_interests(conn, user["id"], post_id, 0.3)
+                    self._notify(conn, post["author_id"], user["id"], "like",
+                                 post_id=post_id)
         count = conn.execute("SELECT COUNT(*) AS c FROM likes WHERE post_id = ?",
                              (post_id,)).fetchone()["c"]
         conn.close()

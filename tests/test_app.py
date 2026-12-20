@@ -246,6 +246,12 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertTrue(data["liked"])
         self.assertEqual(data["like_count"], 1)
 
+        # A stale client retrying a double-tap must never unlike a post.
+        status, _, body = olena.post_json(f"/posts/{post_id}/like", {"active": True})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)["liked"])
+        self.assertEqual(json.loads(body)["like_count"], 1)
+
         # Повторний лайк знімає його (toggle)
         status, _, body = olena.post_json(f"/posts/{post_id}/like")
         data = json.loads(body)

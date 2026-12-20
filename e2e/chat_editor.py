@@ -113,8 +113,8 @@ def check(port):
         video.click()
         # Проміжної сторінки немає: відеодзвінок стартує одразу при
         # завантаженні й сам запитує камеру/мікрофон.
-        page.wait_for_function("window.captureCalls === 1")
         expect(page.locator("#call-hangup")).to_be_visible()
+        assert page.evaluate("window.captureCalls") == 1
         page.goto(direct)
         expect(field).to_have_value("До вечора!")
         field.fill("")

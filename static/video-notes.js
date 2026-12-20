@@ -145,7 +145,9 @@
     stream = null;
     lens.srcObject = null;
   }
+  let autoSend = false;
   function clear() {
+    autoSend = false;
     generation++;
     if (recorder?.state === "recording") recorder.stop();
     recorder = null;
@@ -199,8 +201,9 @@
     $("time").textContent = clock(Math.floor(elapsed));
     $(".note-lens").style.setProperty("--progress", elapsed / 60 + "turn");
   }
-  function finish() {
+  function finish(submit = false) {
     if (phase !== "recording") return;
+    autoSend = submit === true;
     tick();
     state("finishing",t("Готуємо перегляд…","Preparing preview…"));
     if (recorder.state === "recording") recorder.stop();
@@ -230,7 +233,8 @@
         if (!bytes || bytes > limit || performance.now()-started < 400) {
           return error(t("Запишіть відео від 1 до 60 секунд, до 10 МБ.", "Record 1–60 seconds, up to 10 MB."));
         }
-        const type = (rec.mimeType || chunks[0].type).split(";")[0];
+        const mime = (rec.mimeType || chunks[0].type || mimeType || "").split(";")[0].trim().toLowerCase();
+        const type = mime.includes("webm") ? "video/webm" : "video/mp4";
         clip = new File(chunks, type === "video/mp4" ? "note.mp4" : "note.webm", {type});
         receipt = newMessageId();
         lens.classList.remove("mirror");
@@ -239,9 +243,15 @@
         $(".note-lens").style.setProperty("--progress","0turn");
         state("preview", t("Перегляньте перед надсиланням", "Review before sending"));
         syncReplay();
-        replay.focus({preventScroll:true});
+        const submit = autoSend;
+        autoSend = false;
+        if (submit && sheet.open && !document.hidden) send();
+        else replay.focus({preventScroll:true});
       };
-      rec.start(1000);
+      // Keep fragmented MP4 in a single recording. Some mobile encoders
+      // produce individual movie headers when asked for timed MP4 chunks.
+      if (mimeType?.includes("mp4")) rec.start();
+      else rec.start(1000);
       started = performance.now();
       state("recording", t("Запис зі звуком","Recording with sound"));
       timer = setInterval(tick,100);
@@ -286,6 +296,172 @@
       if (token === generation) state("preview",t("Надсилання не підтверджено. Можна повторити.", "Delivery unconfirmed. You can retry."));
     } finally { clearTimeout(timeout); }
   }
+  // Short taps keep the review workflow. Only an intentional pointer release
+  // after capture started can request an automatic upload.
+  const mic = document.querySelector(".message-form .chat-audio");
+  const voice = document.querySelector(".voice-form");
+  const voiceSheet = voice?.closest("dialog");
+  const voiceButton = voice?.querySelector("#voice-record");
+  const voiceFile = voice?.querySelector("input[type=file]");
+  let press = null, swallow = null, sendVoice = false;
+  const instruction = t("Утримуйте для запису, відпустіть для надсилання", "Hold to record, release to send");
+  const startHint = t("Підготовка… Тримайте кнопку", "Getting ready… Keep holding");
+  function hint(session, mode) {
+    if (session.mode === mode) return;
+    session.mode = mode;
+    const label = session.hint;
+    label.dataset.mode = mode;
+    label.textContent = mode === "cancel" ? t("Відпустіть, щоб скасувати", "Release to cancel") :
+      mode === "lock" ? t("Відпустіть для запису без рук", "Release to record hands-free") :
+      mode === "waiting" ? startHint : t("Відпустіть, щоб надіслати", "Release to send");
+  }
+  function live(session) {
+    if (press !== session) return;
+    session.started = performance.now();
+    hint(session, "send");
+  }
+  function stopTracking(session) {
+    clearTimeout(session.timer);
+    press = null;
+    session.hint?.remove();
+    session.guide?.remove();
+    session.dialog?.removeAttribute("data-holding");
+  }
+  function abortPress() {
+    const session = press;
+    if (!session) return;
+    stopTracking(session);
+    if (!session.dialog) return;
+    if (session.video) clear();
+    else voice.dispatchEvent(new Event("cancelrecording"));
+    session.dialog.close();
+  }
+  async function begin(session) {
+    if (press !== session || document.hidden || document.querySelector("dialog[open]")) return;
+    const dialog = session.video ? sheet : voiceSheet;
+    pauseAll();
+    menu.open = false;
+    session.dialog = dialog;
+    session.hint = document.createElement("strong");
+    session.hint.className = "hold-instruction";
+    session.hint.setAttribute("role","status");
+    session.guide = document.createElement("div");
+    session.guide.className = "hold-guide";
+    session.guide.textContent = t("← Скасувати     ↑ Зафіксувати", "← Cancel     ↑ Lock");
+    hint(session,"waiting");
+    dialog.append(session.hint,session.guide);
+    dialog.setAttribute("data-holding","");
+    if (session.video) opener = shortcut;
+    dialog.showModal();
+    if (session.video) {
+      facing = "user";
+      await camera();
+      if (press === session && phase === "ready" && dialog.open && !document.hidden) {
+        record();
+        if (phase === "recording") live(session);
+      }
+    } else {
+      voiceButton.click();
+    }
+  }
+  voiceFile?.addEventListener("recordstart", () => {
+    if (press?.dialog === voiceSheet) live(press);
+  });
+  voiceFile?.addEventListener("recordready", () => {
+    const requested = sendVoice;
+    sendVoice = false;
+    if (requested && voiceSheet.open && !document.hidden && voiceFile.files[0]?.size) {
+      // Let the recorder finish its own stop callback before reset on submit.
+      queueMicrotask(() => {
+        if (voiceSheet.open && !document.hidden && voiceFile.files.length) voice.requestSubmit();
+      });
+    }
+  });
+  for (const target of [mic, shortcut]) {
+    if (!target || (target === mic && (!voiceSheet || voiceButton.hidden))) continue;
+    target.setAttribute("aria-description", instruction);
+    target.addEventListener("contextmenu", e => e.preventDefault());
+    target.addEventListener("pointerdown", e => {
+      if (press || !e.isPrimary || e.button || document.hidden || document.querySelector("dialog[open]")) return;
+      try { target.setPointerCapture(e.pointerId); } catch {}
+      const session = {target, video:target === shortcut, id:e.pointerId, x:e.clientX, y:e.clientY};
+      press = session;
+      session.timer = setTimeout(() => begin(session), 200);
+    });
+  }
+  function motion(session, e) {
+    const left = session.x - e.clientX, up = session.y - e.clientY;
+    if (left >= 64 && left >= up) return "cancel";
+    if (up >= 78) return "lock";
+    if (left <= -70 || up <= -80) return "cancel";
+    return session.started ? "send" : "waiting";
+  }
+  document.addEventListener("pointerdown", e => {
+    swallow = null;
+    if (press && press.id !== e.pointerId) abortPress();
+  }, true);
+  document.addEventListener("pointermove", e => {
+    if (press?.id !== e.pointerId) return;
+    if (!press.dialog) {
+      if (Math.hypot(e.clientX-press.x,e.clientY-press.y)>22) {
+        swallow = press.target;
+        stopTracking(press);
+      }
+      return;
+    }
+    hint(press, motion(press,e));
+  },true);
+  document.addEventListener("pointerup", e => {
+    const session = press;
+    if (!session || session.id !== e.pointerId) return;
+    if (!session.dialog) { stopTracking(session); return; }
+    swallow = session.target;
+    const mode = motion(session,e);
+    const ready = session.video ? phase === "recording" : voiceButton.hasAttribute("data-recording");
+    if (mode === "cancel" || document.hidden || !session.dialog.open) return abortPress();
+    if (!ready) {
+      // Permission prompt still open: a late device grant must never start capture.
+      const waiting = session.video ? phase === "request" : !session.started && !voiceButton.dataset.failed;
+      if (waiting) return abortPress();
+      stopTracking(session);
+      return;
+    }
+    if (mode === "lock") { stopTracking(session); return; }
+    if (!session.started || performance.now() - session.started < 420) {
+      abortPress();
+      showToast(t("Потримайте кнопку трохи довше", "Hold a little longer"));
+      return;
+    }
+    stopTracking(session);
+    if (session.video) finish(true);
+    else { sendVoice = true; voiceButton.click(); }
+  },true);
+  // Mobile browsers synthesize a click after releasing a long press. Never let
+  // that click reopen the dialog or hit a send button under the finger.
+  document.addEventListener("click", e => {
+    if (!swallow || !e.isTrusted || !(e.detail || e.pointerType)) return;
+    if (swallow.contains(e.target) || sheet.contains(e.target) || voiceSheet?.contains(e.target)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+    swallow = null;
+  },true);
+  document.addEventListener("pointercancel", e => {
+    if (press?.id === e.pointerId) abortPress();
+  },true);
+  for (const dialog of [sheet,voiceSheet]) dialog?.addEventListener("close", () => {
+    if (press?.dialog === dialog) stopTracking(press);
+    if (dialog === voiceSheet) sendVoice = false;
+  });
+  function interrupt() {
+    sendVoice = false;
+    autoSend = false;
+    abortPress();
+  }
+  window.addEventListener("blur", interrupt);
+  window.addEventListener("pagehide", interrupt);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) interrupt(); },true);
+
   let opener, startPoint;
   $(".note-lens").addEventListener("touchstart", event => {
     startPoint = phase === "recording" && event.touches.length === 1 ? event.touches[0] : null;

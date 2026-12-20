@@ -76,15 +76,23 @@
       if (!video.muted && video.paused) toggle();
     });
     // Let long press (2×), swiping and double taps (seek/like) keep priority.
-    let down;
-    video.addEventListener("pointerdown", () => { down = performance.now(); });
+    let down, suppressClick = false;
+    video.addEventListener("pointerdown", () => {
+      clearTimeout(tap);
+      suppressClick = false;
+      down = performance.now();
+    });
+    slide.addEventListener("watchdoubletap", () => {
+      clearTimeout(tap);
+      suppressClick = true;
+    });
     video.addEventListener("click", event => {
       clearTimeout(tap);
-      if (video.controls || event.detail > 1 || performance.now() - down > 420) return;
+      if (suppressClick || video.controls || event.detail > 1 || performance.now() - down > 420) return;
       tap = setTimeout(() => {
         const box = slide.getBoundingClientRect();
         if (!document.hidden && !video.controls && box.top <= innerHeight / 2 && box.bottom >= innerHeight / 2) toggle();
-      }, 300);
+      }, 410);
     });
     video.addEventListener("dblclick", () => clearTimeout(tap));
     for (const type of ["play", "pause", "volumechange", "error", "loadeddata"]) video.addEventListener(type, refresh);

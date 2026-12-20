@@ -33,7 +33,7 @@ def check(tmp, port):
     permalink = f"/posts/{json.loads(raw)['id']}/comments"
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
-        page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
+        page = browser.new_page(has_touch=True, locale="uk-UA", viewport={"width": 390, "height": 844},
                                 reduced_motion="reduce", service_workers="block")
         page.set_default_timeout(5500)
         page.context.add_cookies([{"name": k, "value": v, "url": url}
@@ -55,6 +55,7 @@ def check(tmp, port):
         expect(page.locator(".watch-identity")).to_contain_text("@clip_author")
         expect(page.locator(".rail-btn:has([data-comment-count])")).to_have_attribute("href", permalink)
         expect(page.locator('.bottom-nav a[href="/"]')).to_have_attribute("aria-current", "location")
+        page.evaluate("document.fonts.ready")
         for width, height in ((390, 844), (320, 640), (844, 390), (568, 320)):
             page.set_viewport_size({"width": width, "height": height})
             page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
@@ -69,6 +70,16 @@ def check(tmp, port):
             """)
             assert not blocked, (width, blocked)
         page.set_viewport_size({"width": 390, "height": 844})
+        # A double tap likes the paused clip without toggling playback.
+        like = page.locator(".slide-rail [data-like]")
+        for _ in range(2):
+            page.touchscreen.tap(180, 300)
+            page.wait_for_timeout(240)
+        expect(like).to_have_attribute("aria-pressed", "true")
+        page.wait_for_timeout(320)
+        expect(video).to_have_js_property("paused", True)
+        like.click()
+        expect(like).to_have_attribute("aria-pressed", "false")
         page.locator(".watch-play").click()
         expect(video).to_have_js_property("paused", False)
         page.locator(".watch-sound").click()

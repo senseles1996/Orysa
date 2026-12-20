@@ -82,3 +82,23 @@ body.direct-chat main .conversation .bubble:has(.note-disc) > p {margin:0;displa
   }
   body.direct-chat main .message-form.chat-long textarea#reply-box:focus {outline:2px solid var(--dm-accent);outline-offset:-2px;box-shadow:none}
 }
+
+body.direct-chat .message-form :is(.chat-audio,.chat-circle-trigger) {
+  touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none
+}
+body.direct-chat .message-form :is(.chat-audio,.chat-circle-trigger) > * {pointer-events:none}
+body.direct-chat dialog[data-holding] {touch-action:none;-webkit-user-select:none;user-select:none}
+body.direct-chat dialog[data-holding] .hold-instruction,
+body.direct-chat dialog[data-holding] .hold-guide {display:block;text-align:center;line-height:1.35;font-size:.92rem;padding:6px 4px}
+body.direct-chat dialog[data-holding] .hold-guide {white-space:pre;font-size:.86rem;opacity:.86}
+body.direct-chat dialog[data-holding] .hold-instruction {
+  border-radius:18px;margin:6px 0 3px;padding-block:10px;color:#241532;background:var(--fluid-orbit)
+}
+body.direct-chat dialog[data-holding] .hold-instruction[data-mode=cancel] {background:#b21f44;color:white}
+body.direct-chat dialog[data-holding] .hold-instruction[data-mode=lock] {background:#21635c;color:white}
+body.direct-chat dialog.note-studio[data-holding] :is(footer,small) {display:none}
+body.direct-chat dialog.chat-sheet[data-holding] .voice-form :is(.voice-discard,.btn-voice) {display:none}
+body.direct-chat dialog.chat-sheet[data-holding] .voice-clock {margin:auto}
+@media(max-height:480px) {
+  body.direct-chat dialog.note-studio[data-holding] .hold-guide {grid-column:2}
+}

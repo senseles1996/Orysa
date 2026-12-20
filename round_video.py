@@ -25,6 +25,21 @@ def _mask():
     return plane(_SIZE) + 2 * plane(_SIZE // 2)
 
 
+def container_for(payload):
+    """Select only the demuxer. Encoding and track checks decide acceptance.
+
+    Fragmented camera MP4 can use iso6, QuickTime or other ftyp brands.
+    The name and MIME type supplied by the device can disagree with the bytes.
+    """
+    if payload.startswith(b"\x1aE\xdf\xa3") and b"webm" in payload[:256]:
+        return "webm"
+    if len(payload) >= 16 and payload[4:8] == b"ftyp":
+        size = int.from_bytes(payload[:4], "big")
+        if 16 <= size <= len(payload):
+            return "mp4"
+    return None
+
+
 def encode(payload, container, limit):
     """Return only a newly encoded MP4 with one video and one audio track."""
     if not _slots.acquire(blocking=False):
@@ -36,7 +51,7 @@ def encode(payload, container, limit):
             mask.write_bytes(_mask())
             size = f"{_SIZE}x{_SIZE}"
             filters = (
-                f"[0:v:0]fps=24,crop=min(iw\\,ih):min(iw\\,ih),scale={_SIZE}:{_SIZE},"
+                f"[0:v:0]setpts=PTS-STARTPTS,fps=24,crop=min(iw\\,ih):min(iw\\,ih),scale={_SIZE}:{_SIZE},"
                 "setsar=1,format=yuv420p,split[frame][base];"
                 "[base]drawbox=color=black:t=fill[black];[frame][black][1:v]maskedmerge[v]"
             )
@@ -46,7 +61,7 @@ def encode(payload, container, limit):
                 "-f", "mov" if container == "mp4" else "matroska", "-threads", "2",
                 "-i", str(source), "-f", "rawvideo", "-pixel_format", "yuv420p",
                 "-video_size", size, "-i", str(mask), "-filter_complex", filters,
-                "-map", "[v]", "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1",
+                "-map", "[v]", "-map", "0:a:0", "-af", "asetpts=PTS-STARTPTS", "-map_metadata", "-1", "-map_chapters", "-1",
                 "-t", "60", "-threads", "2", "-c:v", "libx264", "-preset", "veryfast",
                 "-crf", "24", "-maxrate", "900k", "-bufsize", "1800k",
                 "-c:a", "aac", "-ac", "1", "-ar", "48000", "-b:a", "64k",

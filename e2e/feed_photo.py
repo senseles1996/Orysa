@@ -46,6 +46,25 @@ def check(tmp, port):
         like_photo.evaluate("b => b.click()")
         expect(like_photo).to_have_attribute("aria-pressed", "false")
         photo.evaluate("p=>p.scrollIntoView({block:'center',behavior:'instant'})")
+        # Safari compatibility clicks can arrive as plain MouseEvents.
+        photo.evaluate("""el => {
+            const rect = el.getBoundingClientRect();
+            for (let i=0; i<2; ++i) el.dispatchEvent(new MouseEvent("click", {
+                bubbles:true, detail:1, clientX:rect.left+60, clientY:rect.top+60
+            }));
+        }""")
+        expect(like_photo).to_have_attribute("aria-pressed", "true")
+        expect(viewer).to_have_count(0)
+        like_photo.evaluate("b => b.click()")
+        expect(like_photo).to_have_attribute("aria-pressed", "false")
+        caption = post.locator(".post-body")
+        caption.tap()
+        page.wait_for_timeout(260)
+        caption.tap()
+        expect(like_photo).to_have_attribute("aria-pressed", "true")
+        like_photo.evaluate("b => b.click()")
+        expect(like_photo).to_have_attribute("aria-pressed", "false")
+        photo.evaluate("p=>p.scrollIntoView({block:'center',behavior:'instant'})")
         before = page.evaluate("scrollY")
         photo.tap()
         expect(viewer.locator("img")).to_have_js_property("naturalWidth", 192)
@@ -152,7 +171,9 @@ def check(tmp, port):
                 frame.tap()
             expect(like).to_be_visible()
             expect(page.locator(".slide img.post-image").first).to_have_css("object-fit", "cover")
-        like.tap()
+        center = page.locator(".slide img.post-image").first
+        center.tap()
+        center.tap()
         expect(like).to_have_attribute("aria-pressed", "true")
         like.tap()
         expect(like).to_have_attribute("aria-pressed", "false")
