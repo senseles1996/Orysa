@@ -8,7 +8,117 @@ function decode(name) {
   return clips.get(name);
 }
 const smooth=t=>t*t*(3-2*t);
+// Fit contact probes to the actual shoe outlines once per outfit. Sample both
+// ends and sides of each sole, retaining skin weights where the toes bend.
+function soles({root,mesh},base) {
+  const {position,skinWeight,skinIndex}=mesh.geometry.attributes;
+  const {bones,boneInverses}=mesh.skeleton;
+  const picks=new Map();
+  for(let i=0;i<position.count;i++){
+    const y=position.getY(i);
+    if(y>.065)continue;
+    const x=position.getX(i),z=position.getZ(i);
+    // Group by first joint and longitudinal strip on our unit-height rig.
+    const region=skinIndex.getX(i)*16+Math.floor(z*40);
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
+      const key=region*9+(a+1)*3+b+1;
+      const height=y+(x*a+z*b)*.65;
+      if(!picks.has(key)||picks.get(key).height>height)picks.set(key,{height,i});
+    }
+  }
+  const probes=Array.from(new Set(Array.from(picks.values(),p=>p.i)),i=>{
+    const links=[];
+    for(let k=0;k<4;k++){
+      const weight=skinWeight.getComponent(i,k);
+      if(!weight)continue;
+      const joint=skinIndex.getComponent(i,k);
+      const local=base.clone().fromBufferAttribute(position,i).applyMatrix4(boneInverses[joint]);
+      links.push({weight,local,bone:bones[joint]});
+    }
+    return {links,point:base.clone(),prev:base.clone()};
+  });
+  const inverse=root.matrixWorld.clone(),sample=base.clone(),drift=base.clone().setScalar(0);
+  const delta=base.clone(),target=drift.clone();
+  let previous=Infinity;
+  return (hip,dt,strength)=>{
+    if(strength===0){
+      drift.setScalar(0);target.setScalar(0);previous=Infinity;return;
+    }
+    if(!probes.length)return;
+    root.updateMatrixWorld(true);
+    inverse.copy(root.matrixWorld).invert();
+    let floor=Infinity;
+    for(const {point,prev,links} of probes){
+      prev.copy(point);
+      point.setScalar(0);
+      for(const link of links){
+        sample.copy(link.local).applyMatrix4(link.bone.matrixWorld);
+        point.addScaledVector(sample,link.weight);
+      }
+      point.applyMatrix4(inverse);
+      floor=Math.min(floor,point.y);
+    }
+    // Resolve after the cross-fade. Interpolating two grounded hip positions
+    // can still push a shoe underground while the knees straighten.
+    hip.position.y-=floor*Math.min(1,4*strength);
+    if(previous!==Infinity&&dt>0){
+      delta.setScalar(0);
+      let total=0;
+      // Only use probes near the floor on both frames. A toe leaving
+      // the ground should not drag the whole body back into place.
+      for(const {point,prev} of probes){
+        const h=Math.max(point.y-floor,prev.y-previous);
+        const weight=Math.max(0,1-h/.01);
+        if(!weight)continue;
+        delta.addScaledVector(sample.subVectors(prev,point),weight);
+        total+=weight;
+      }
+      delta.y=0;
+      // Keep the original stage framing even across many loops.
+      target.multiplyScalar(Math.exp(-dt*2));
+      if(total)target.add(delta.divideScalar(total).clampLength(0,.48*dt));
+      target.clampLength(0,.045);
+      drift.lerp(target,1-Math.exp(-dt*42));
+    }
+    previous=floor;
+    hip.position.addScaledVector(drift,strength);
+  };
+}
+// The source clips stop at the wrists. Curl each finger toward its own
+// palm as the elbow flexes, and spread fingers when opening to wave.
+function fingertips(bones){
+  if(bones.length!==71)return null;
+  const digits=[];
+  for(const side of [-1,1]){
+    for(let i=0;i<15;i++){
+      const bone=bones[(side<0?20:38)+i];
+      digits.push({bone,rest:bone.quaternion.clone(),side,digit:Math.floor(i/3),joint:i%3});
+    }
+  }
+  return {
+    pose(amount){
+      const right=1-Math.abs(bones[6].quaternion.w);
+      const left=1-Math.abs(bones[12].quaternion.w);
+      for(const {bone,rest,side,digit,joint} of digits){
+        rest.copy(bone.quaternion);
+        const bend=side<0?right:left;
+        const curl=(.046+.21*bend)*amount;
+        const gain=joint===1?1:.65;
+        if(digit===0){
+          bone.rotateX(-.28*curl*gain);
+          continue;
+        }
+        bone.rotateZ(-side*curl*gain*(.68+.14*digit));
+        if(joint===0)bone.rotateX((digit-2.5)*(.042-.028*bend)*amount);
+      }
+    },
+    restore(){
+      for(const {bone,rest} of digits)bone.quaternion.copy(rest);
+    }
+  };
+}
 export function movement() {
+  let ground,hands;
   let clip, time=0, changing=0, actor, joints, origin, from, output, work, other, saved, base;
   function bind(next) {
     actor=next;
@@ -16,17 +126,20 @@ export function movement() {
     if(joints.some(j=>!j)){joints=null;return;}
     const hip=joints[0];
     base=hip.position.clone();
+    ground=soles(next,base);
+    hands=fingertips(next.mesh.skeleton.bones);
     origin=base.clone();
     // Keep the bind height and centre independent of the current idle frame.
     origin.set(0,.47,0);
     saved=joints.map(j=>j.quaternion.clone());
-    const buffer=()=>({q:saved.map(q=>q.clone()),p:base.clone()});
+    const buffer=()=>({q:saved.map(q=>q.clone()),p:base.clone(),contact:0});
     from=buffer();output=buffer();work=buffer();other=buffer();
     changing=0;
   }
   function sample(out,f) {
     const i=Math.floor(f)*stride,j=Math.min(clip.length-stride,i+stride);
     const m=f%1;
+    out.contact=1;
     out.p.copy(origin);
     out.p.x+=(clip[i]*(1-m)+clip[j]*m)/700;
     out.p.z+=(clip[i+2]*(1-m)+clip[j+2]*m)/730;
@@ -37,6 +150,7 @@ export function movement() {
   }
   let temp,returning=false,applied=false;
   function blend(out,a,b,x) {
+    out.contact=a.contact+(b.contact-a.contact)*x;
     out.p.lerpVectors(a.p,b.p,x);
     for(let i=0;i<joints.length;i++)out.q[i].slerpQuaternions(a.q[i],b.q[i],x);
   }
@@ -66,17 +180,21 @@ export function movement() {
       joints.forEach((j,i)=>saved[i].copy(j.quaternion));
       if(!output.ready) {
         // The first selection starts from the currently displayed outfit.
+        from.contact=0;
         from.p.copy(base);
         saved.forEach((q,i)=>from.q[i].copy(q));
       }
       applied=true;
       if(returning){
         changing=Math.min(1,changing+dt/.38);
+        work.contact=0;
         work.p.copy(base);
         saved.forEach((q,i)=>work.q[i].copy(q));
         blend(output,from,work,smooth(changing));
         hip.position.copy(output.p);
         joints.forEach((j,i)=>j.quaternion.copy(output.q[i]));
+        hands?.pose(output.contact);
+        ground(hip,dt,output.contact);
         if(changing===1){clip=null;returning=false;output.ready=false;}
         return;
       }
@@ -107,25 +225,18 @@ export function movement() {
           q[i+2].slerp(identity,.18*amount);
         }
       }
-      joints.forEach((j,i)=>j.quaternion.copy(work.q[i]));
-      hip.position.copy(work.p);
-      // Measure the two feet in model space, independent of camera and zoom.
-      next.root.updateMatrixWorld(true);
-      let ground=Infinity;
-      for(const i of [11,19]){
-        const foot=joints[i],toe=joints[i+1];
-        ground=Math.min(ground,foot.matrixWorld.elements[13]-.05,toe.matrixWorld.elements[13]-.024);
-      }
-      work.p.y-=ground-next.root.matrixWorld.elements[13];
       changing=Math.min(1,changing+dt/.38);
       blend(output,from,work,smooth(changing));
       output.ready=true;
       hip.position.copy(output.p);
       joints.forEach((j,i)=>j.quaternion.copy(output.q[i]));
+      hands?.pose(output.contact);
+      ground(hip,dt,output.contact);
     },
     restore() {
       if(!applied||!joints)return;
       applied=false;
+      hands?.restore();
       joints[0].position.copy(base);
       joints.forEach((j,i)=>j.quaternion.copy(saved[i]));
     }

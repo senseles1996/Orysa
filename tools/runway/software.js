@@ -13,6 +13,14 @@ export function software(canvas,wide) {
   let source, texture, projected = new Float32Array(0);
 
   function draw(mesh, light,zoom,cameraY) {
+    depth.fill(-Infinity);
+    pixels.fill(0);
+    raster(mesh,light,zoom,cameraY);
+    const vest=mesh.userData.vest;
+    if(vest)raster(vest,light,zoom,cameraY);
+    ctx.putImageData(image,0,0);
+  }
+  function raster(mesh,light,zoom,cameraY) {
     const map = mesh.material.map.image;
     if (map !== source) {
       const sheet = document.createElement('canvas');
@@ -58,8 +66,6 @@ export function software(canvas,wide) {
       const edge = Math.max(0, .85*dx+.35*dy-.32*dz);
       p[g+count+v] = 56*edge*edge + 36*(1-Math.abs(dz))**3;
     }
-    depth.fill(-Infinity);
-    pixels.fill(0);
     const ids = index.array;
     for (let i=0; i<ids.length; i+=3) {
       const a=ids[i], b=ids[i+1], d=ids[i+2];
@@ -89,7 +95,7 @@ export function software(canvas,wide) {
           depth[offset]=distance;
           const tx=Math.max(0,Math.min(map.width-1,Math.floor((u+bu*r+du*t)*map.width)));
           const ty=Math.max(0,Math.min(map.height-1,Math.floor((v+bv*r+dv*t)*map.height)));
-          const sampled=scanPixel(attributes.scanCloth,texture[ty*map.width+tx],a,b,d,r,t);
+          const sampled=scanPixel(attributes.scanCloth,texture[ty*map.width+tx],a,b,d,r,t,pos,uv,uniforms.scanCut?.value);
           const value=gain+gb*r+gd*t, shine=rim+rb*r+rd*t;
           const tc=ca+cb*r+cd*t, th=ha+hb*r+hd*t;
           const rr=Math.min(255,(sampled&255)*value*(1+(cloth.x-1)*tc+(hair.x-1)*th)+red*shine);
@@ -99,7 +105,6 @@ export function software(canvas,wide) {
         }
       }
     }
-    ctx.putImageData(image,0,0);
   }
   draw.resize=aspect=>{
     const width=Math.round(h*aspect);

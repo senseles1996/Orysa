@@ -188,12 +188,20 @@
     if(draft.model===8||draft.model===10){
       draft.upper??=0;
       draft.lower??=0;
+      draft.vest??=0;
     } else {
       delete draft.upper;
       delete draft.lower;
+      delete draft.vest;
     }
   }
   if(editor)syncLayers();
+  if(editor && [8,10].includes(look) && ['1','2'].includes(params.get('vest'))){
+    draft.vest=Number(params.get('vest'));
+    draft.upper=2;
+    draft.lower=2;
+    tab='style';
+  }
   const coatKeys=studioCoats.map(c=>c[0]);
   const palette=['','#27242e','#565666','#b59ae1','#f5e5ce','#ab4b45','#438e95'];
   const hair=['','#281e25','#915037','#dbb880','#805593'];
@@ -458,12 +466,20 @@
   touch.onpointerdown=e=>{
     if (!e.isPrimary||e.button ||busy) return;
     touch.setPointerCapture(e.pointerId);
-    finger={x:e.clientX,angle:draft.angle,id:e.pointerId};
+    finger={x:e.clientX,y:e.clientY,start:e.timeStamp,angle:draft.angle,id:e.pointerId};
   };
   touch.onpointermove=e=>{
     if(busy) return;
-    if(finger && finger.id===e.pointerId) turn(finger.angle+(e.clientX-finger.x)*.67);
+    if(finger && finger.id===e.pointerId){
+      if(Math.hypot(e.clientX-finger.x,e.clientY-finger.y)>5)finger.dragged=true;
+      if(finger.dragged)turn(finger.angle+(e.clientX-finger.x)*.67);
+    }
     else if(e.pointerType==='mouse') viewer?.gaze(e.offsetX/touch.clientWidth*2-1);
+  };
+  touch.onpointerup=e=>{
+    if(!finger||finger.id!==e.pointerId||finger.dragged||busy||paused||e.timeStamp-finger.start>360)return;
+    const box=touch.getBoundingClientRect();
+    viewer?.react?.(Math.max(-1,Math.min(1,2*(e.clientX-box.left)/box.width-1)));
   };
   touch.onpointerleave=()=>viewer?.gaze(0);
   touch.onlostpointercapture=()=>{finger=null;};
@@ -656,7 +672,7 @@
     const download=editor.querySelector('.pm-glb');
     if(download) {
       download.disabled=!loaded||busy||exporting;
-      download.hidden=!!(draft.upper||draft.lower||clips[draft.motion]);
+      download.hidden=!!(draft.upper||draft.lower||draft.vest||clips[draft.motion]);
       download.textContent=!patch?t('Експорт GLB','Export GLB'):
         guestView?t('GLB без фото','GLB without photo'):t('GLB з фото','GLB with photo');
     }
@@ -920,6 +936,7 @@
       ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="${versioned('/static/runway-'+i+'.webp')}" alt=""></button>`).join('')}
       </div></div>
       <div data-scan-layers>
+      <div class="pm-line">${t('Жилет','Vest')}${buttons('vest',t(['Зняти','Графіт','Шавлія'],['None','Graphite','Sage']))}</div>
       <div class="pm-line">${t('Верх','Top')}${buttons('upper',t(['Скан','База','Світшот','Бомбер'],['Scan','Base','Sweater','Bomber']))}</div>
       <div class="pm-line">${t('Низ','Bottom')}${buttons('lower',t(['Скан','База','Джогери','Чиноси'],['Scan','Base','Joggers','Chinos']))}</div>
       </div><div class="pm-line">${t('Колір','Dye')}${buttons('tone',tones,palette)}</div>
@@ -1302,9 +1319,9 @@
       look[key]=n;
     }
     if(!studioRoster.includes(look.model))return null;
-    if([8,10].includes(look.model))for(const field of ['upper','lower']){
+    if([8,10].includes(look.model))for(const field of ['upper','lower','vest']){
       const id=value[field];
-      look[field]=Number.isInteger(id)&&id>=0&&id<=3?id:0;
+      look[field]=Number.isInteger(id)&&id>=0&&id<=(field==='vest'?2:3)?id:0;
     }
     if(look.motion===5) {
       const clip=value.gesture;

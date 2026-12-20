@@ -1,6 +1,8 @@
 """Extend two fitted HSRD scans, preserving skin order and existing animation tracks."""
 import json
 import struct
+from heapq import heapify, heappop, heappush
+import math
 from math import exp
 
 # MediaPipe landmark, radius (normalized height), parent.
@@ -41,15 +43,31 @@ def extend_scan(path, number, refs):
     matrices = doc["accessors"][skin["inverseBindMatrices"]]
     start = offset(skin["inverseBindMatrices"],"<16f")
     block = buf[start:start+64*60]
-    if number == 10:
-        # This scan leans forward. Align neck and skull pivots with its
-        # centreline without moving the face joints in bind space.
-        for index,dz in ((3,.017),(4,.037)):
-            node = doc["nodes"][skin["joints"][index]]
-            node["translation"][2] += dz
+    # Re-centre each hinge inside the scan. Compensate child translations
+    # and the inverse bind matrices, keeping the wrist and face at rest.
+    def move_joint(index, dx, dz):
+        node = doc["nodes"][skin["joints"][index]]
+        for axis,delta in ((0,dx),(2,dz)):
+            node["translation"][axis] += delta
             for child in node["children"]:
-                doc["nodes"][child]["translation"][2] -= dz
-            struct.pack_into("<f",block,index*64+56,-(.002+dz if index==4 else dz))
+                doc["nodes"][child]["translation"][axis] -= delta
+            offset = index*64+48+axis*4
+            origin = struct.unpack_from("<f",block,offset)[0]
+            struct.pack_into("<f",block,offset,origin-delta)
+
+    if number == 10:
+        # Dan leans forward and his left elbow sat at the front of the sleeve.
+        move_joint(3,0,.017)
+        move_joint(4,0,.037)
+        move_joint(6,.006,.008)
+        move_joint(12,.004,-.030)
+        move_joint(18,.005,.004)
+        move_joint(36,.004,-.019)
+    else:
+        move_joint(6,-.005,.007)
+        move_joint(12,.014,-.012)
+        move_joint(18,-.003,.006)
+        move_joint(36,.008,-.010)
     candidates = {}
     for i in range(count):
         xyz = struct.unpack_from("<3f",buf,pos+12*i)
@@ -117,6 +135,58 @@ def extend_scan(path, number, refs):
                     blended[j] = blended.get(j,0)+scale*t
             updated[v] = {j:t for j,t in blended.items() if t>.0002}
         field.update(updated)
+
+    # Diffusion alone leaves a crease where each sleeve and the torso meet
+    # along a few short edges. Limit changes in arm influence per edge by
+    # the shoulder lever arm, capped so the fade ends above the elbow.
+    for joints in ((5,6,18),(11,12,36)):
+        origin = struct.unpack_from("<3f",block,joints[0]*64+48)
+        radii = {v:sum((b+a)**2 for a,b in zip(coords[v],origin))**.5 for v in active
+                 if .635<coords[v][1]<.81 and coords[v][0]*origin[0]<0}
+        links = {}
+        influence = {}
+        for v,radius in radii.items():
+            total = sum(field[v].values())
+            field[v] = {j:t/total for j,t in field[v].items()}
+            influence[v] = sum(field[v].get(j,0) for j in joints)
+            links[v] = []
+            for other,_ in active[v][0]:
+                if other not in radii:
+                    continue
+                length = math.dist(coords[v],coords[other])
+                lever = min(.093,max(.04,radius,radii[other]))
+                links[v].append((other,.90*length/lever))
+
+        # Shortest paths give the steepest admissible fields above and
+        # below the source. Their midpoint avoids favouring either side.
+        def envelope(sign):
+            bound = {v:sign*t for v,t in influence.items()}
+            queue = [(value,v) for v,value in bound.items()]
+            heapify(queue)
+            while queue:
+                value,v = heappop(queue)
+                if value>bound[v]:
+                    continue
+                for other,limit in links[v]:
+                    if value+limit<bound[other]:
+                        bound[other] = value+limit
+                        heappush(queue,(value+limit,other))
+            return bound
+
+        lower,negative_upper = envelope(1),envelope(-1)
+        for v,old in influence.items():
+            amount = (lower[v]-negative_upper[v])*.5
+            delta = amount-old
+            if abs(delta)<.00001:
+                continue
+            # Transfer weight to the proximal joint on the receiving side.
+            target = joints[0] if delta>0 else 2
+            scale = (1-amount)/(1-old) if delta>0 else amount/old
+            for j in field[v]:
+                if (j in joints)==(delta<0):
+                    field[v][j] *= scale
+            field[v][target] = field[v].get(target,0)+abs(delta)
+
     for i,v in enumerate(rep):
         x,y,z = coords[i]
         if v in active:
@@ -124,18 +194,26 @@ def extend_scan(path, number, refs):
             vals = {j:t*(1-amount) for j,t in source[v].items()}
             for j,t in field[v].items():
                 vals[j] = vals.get(j,0)+amount*t
-        elif .79<y<.91 and abs(x)<.09:
+        elif .79<y<.91:
+            vals = source[v].copy()
+        else:
+            continue
+        if .79<y<.91 and abs(x)<.09:
             # The chin projects well in front of Dan's neck. Keep the jaw
             # attached to the head; feather the nape down toward the chest.
-            vals = source[v].copy()
             chin = ease(.048,.094,z) if number==10 else ease(.021,.053,z)
             gain = chin*ease(.804,.846,y)*(1-ease(.04,.079,abs(x)))
             for j in (2,3):
                 delta = gain*vals.get(j,0)
                 vals[j] = vals.get(j,0)-delta
                 vals[4] = vals.get(4,0)+delta
-        else:
-            continue
+        if number==8 and .79<y<.91:
+            # Spread the neck bend over the long hair on the back of the head.
+            mix = ease(.005,-.03,z)*ease(.79,.816,y)*(1-ease(.886,.91,y))
+            head = vals.get(4,0)
+            neck = vals.get(3,0)
+            change = mix*((head+neck)*ease(.803,.898,y)-head)
+            vals[3],vals[4] = neck-change,head+change
         keep = sorted(((t,j) for j,t in vals.items() if t>0),reverse=True)[:4]
         total = sum(t for t,_ in keep)
         keep += [(0,0)]*(4-len(keep))

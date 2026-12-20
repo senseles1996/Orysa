@@ -165,6 +165,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
           mixer.stopAllAction();
           mixer.uncacheRoot(root);
           mesh.skeleton.dispose();
+          mesh.userData.vest?.geometry.dispose();
           mesh.geometry.dispose();
           mesh.material.map.dispose();
           mesh.material.dispose();
@@ -267,6 +268,11 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
       if(canAnimate())active.dynamics.turn(angle-active.root.rotation.y);
       active.root.rotation.y=angle;
       render();
+    },
+    react(direction) {
+      if(!active||reduced.matches||!canAnimate()||active.motion===5)return;
+      active.tapped=clock;
+      active.direction=direction;
     },
     gaze(value) { desired=Math.max(-1,Math.min(1,value))*.105; },
     pose(next,layer=null) {
