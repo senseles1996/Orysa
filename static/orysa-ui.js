@@ -143,3 +143,315 @@
     }
   });
 })();
+
+// The middle action opens a native dialog. Keep the four real page links,
+// their history entries, and any open composer draft intact.
+(() => {
+  const dock=document.querySelector('body > nav.bottom-nav:not([data-guest])');
+  const csrf=document.querySelector('meta[name="csrf-token"]')?.content;
+  if(!dock?.querySelector('a[href="/search"]')||!csrf||!window.HTMLDialogElement||!HTMLDialogElement.prototype.showModal||
+    document.body.matches('.call-page,.direct-chat,.group-chat,.broadcast,.watch-page,.portrait-page')||
+    !dock.querySelector('a[href^="/profile/"]'))return;
+  const uk=document.documentElement.lang==='uk';
+  const t=(ua,en)=>uk?ua:en;
+  const svg=d=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+d+'"/></svg>';
+  const trigger=document.createElement('button');
+  trigger.type='button';
+  trigger.className='fluid-plus';
+  trigger.setAttribute('aria-label',t('Створити','Create'));
+  trigger.setAttribute('aria-haspopup','dialog');
+  trigger.setAttribute('aria-controls','fluid-create');
+  trigger.setAttribute('aria-expanded','false');
+  trigger.innerHTML=svg('M12 5v14M5 12h14');
+  const sheet=document.createElement('dialog');
+  sheet.id='fluid-create';
+  sheet.setAttribute('aria-labelledby','fluid-title');
+  sheet.innerHTML='<header><h2 id="fluid-title">'+t('Створити','Create')+'</h2><button type="button" aria-label="'+
+    t('Закрити','Close')+'">'+svg('M6 6l12 12M6 18 18 6')+'</button></header>';
+  const close=()=>sheet.close();
+  sheet.querySelector('button').onclick=close;
+  const composer=document.querySelector('details.composer');
+  function compose(video){
+    if(!composer){
+      location.assign(video?'/#new-video':'/#compose');
+      return;
+    }
+    composer.open=true;
+    composer.scrollIntoView({block:'start',behavior:'instant'});
+    const input=composer.querySelector('input[type=file][name=image]');
+    if(video&&input&&!input.files.length){
+      const original=input.accept;
+      const restore=()=>{input.accept=original;input.removeEventListener('cancel',restore);input.removeEventListener('change',restore);};
+      input.addEventListener('change',restore);
+      input.addEventListener('cancel',restore);
+      input.accept='video/mp4,video/webm';
+      input.click();
+    } else composer.querySelector('textarea[name=body]')?.focus({preventScroll:true});
+  }
+  function story(){
+    let input=document.querySelector('input[data-autosubmit-form]');
+    if(!input){
+      const form=document.createElement('form');
+      form.method='post';form.action='/stories';form.enctype='multipart/form-data';
+      form.innerHTML='<input type="hidden" name="csrf_token"><input hidden type="file" required data-autosubmit-form name="image" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm">';
+      form.elements.csrf_token.value=csrf;
+      document.body.append(form);
+      input=form.elements.image;
+      bindStoryDraft(input);
+    }
+    input.click();
+  }
+  function live(){
+    const open=document.querySelector('.live-open');
+    if(open)open.click();
+    else location.assign('/live#new-live');
+  }
+  const actions=[
+    ['post',t('Допис','Post'),t('Текст, фото або опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',()=>compose(false)],
+    ['story',t('Історія','Story'),t('Фото чи відео на 24 години','Photo or video for 24 hours'),'M12 3a9 9 0 1 1-9 9M4 7l.2-.3M7 4l.3-.2M8 12h8m-4-4v8',story],
+    ['video',t('Відео','Video'),t('Завантажити відео у стрічку','Add a video to your feed'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>compose(true)],
+    ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
+    ['model',t('3D-студія','3D studio'),t('Створити образ персонажа','Style your avatar'),'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',()=>location.assign('/model')]
+  ];
+  for(const [key,title,sub,path,run] of actions){
+    const item=document.createElement('button');
+    item.type='button';item.dataset.create=key;
+    item.innerHTML='<i>'+svg(path)+'</i><span>'+title+'<small>'+sub+'</small></span>'+svg('M9 6l6 6-6 6');
+    item.onclick=()=>{close();run();};
+    sheet.append(item);
+  }
+  dock.querySelector('a[href="/search"]').after(trigger);
+  document.body.append(sheet);
+  trigger.onclick=()=>{sheet.showModal();trigger.setAttribute('aria-expanded','true');};
+  sheet.onclose=()=>trigger.setAttribute('aria-expanded','false');
+  sheet.onclick=e=>{
+    if(e.target!==sheet)return;
+    const r=sheet.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();
+  };
+  window.addEventListener('pagehide',()=>{if(sheet.open)close();});
+  if(location.pathname==='/live'&&location.hash==='#new-live'){
+    history.replaceState(history.state,'',location.pathname+location.search);
+    document.querySelector('.live-open')?.click();
+  }
+  if(composer&&location.hash==='#new-video'){
+    history.replaceState(history.state,'',location.pathname+location.search);
+    composer.open=true;
+    const label=composer.querySelector('.composer-media .file-btn');
+    const choose=document.createElement('button');
+    choose.type='button';choose.className='btn btn-primary fluid-video';
+    choose.textContent=t('Вибрати відео','Choose video');
+    choose.onclick=()=>compose(true);
+    label?.before(choose);
+    composer.querySelector('input[name=image]')?.addEventListener('change',()=>choose.remove(),{once:true});
+    composer.addEventListener('toggle',()=>{if(!composer.open)choose.remove();});
+    composer.scrollIntoView({block:'start',behavior:'instant'});
+    choose.focus({preventScroll:true});
+  }
+})();
+
+// Keep the current post or video mounted. Reuse the same permissions,
+// reply forms, reporting controls and submission path as the permalink.
+(() => {
+  const account=document.querySelector('.bottom-nav a[href^="/profile/"]');
+  if(!account||!window.HTMLDialogElement||!HTMLDialogElement.prototype.showModal||
+    !window.AbortController||!window.fetch)return;
+  const uk=document.documentElement.lang==='uk';
+  const t=(ua,en)=>uk?ua:en;
+  const drafts=new Map();
+  document.addEventListener('click',async event=>{
+    const link=event.target.closest('.post-actions a[href],.slide-rail a[href],article.post > .comments a[href]');
+    if(!link||event.defaultPrevented||event.button||event.metaKey||event.ctrlKey||event.shiftKey||
+      event.altKey||link.origin!==location.origin||link.closest('dialog')||link.matches('.watch-share'))return;
+    const match=/^\/posts\/(\d+)\/comments$/.exec(link.pathname);
+    const host=link.closest('article.post,.slide');
+    if(!match||!host||document.querySelector('dialog[open]'))return;
+    event.preventDefault();
+    const count=host.querySelector('[data-comment-count]');
+    const inline=host.querySelector(':scope > form.comment-form input[name=body]');
+    const id=match[1];
+    const panel=document.createElement('dialog');
+    panel.className='fluid-thread';
+    panel.setAttribute('aria-labelledby','thread-title');
+    panel.innerHTML='<header><button type="button" class="thread-grip" aria-label="'+
+      t('Змінити висоту','Change height')+'"><i></i></button><h2 id="thread-title">'+
+      t('Коментарі','Comments')+' <small></small></h2><button type="button" class="thread-exit" aria-label="'+
+      t('Закрити','Close')+'">×</button></header><p role="status">'+t('Завантажуємо…','Loading…')+'</p>';
+    const number=panel.querySelector('small');
+    number.textContent=count?.textContent||'';
+    const grip=panel.querySelector('.thread-grip');
+    const stop=new AbortController();
+    const sizes=[35,65,96];
+    let size=1,start=null,card;
+    const resize=index=>{
+      size=index;
+      document.body.style.setProperty('--thread-height',sizes[size]+'dvh');
+      grip.setAttribute('aria-label',t('Змінити висоту','Change height')+' · '+sizes[size]+'%');
+    };
+    resize(1);
+    const close=()=>panel.close();
+    panel.querySelector('.thread-exit').onclick=close;
+    grip.onpointerdown=e=>{
+      if(e.isPrimary&&e.button===0){start=e.clientY;grip.setPointerCapture(e.pointerId);}
+    };
+    grip.onpointercancel=()=>{start=null;};
+    grip.onpointerup=e=>{
+      if(start===null)return;
+      const dy=e.clientY-start;start=null;
+      if(Math.abs(dy)<16)return;
+      if(size===0&&dy>48)close();
+      else resize(Math.min(2,Math.max(0,size+(dy>0?-1:1))));
+      grip.dataset.dragged='1';
+    };
+    grip.onclick=e=>{
+      if(!e.detail||!grip.dataset.dragged)resize((size+1)%3);
+      delete grip.dataset.dragged;
+    };
+    grip.onkeydown=e=>{
+      if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+      e.preventDefault();resize(Math.max(0,Math.min(2,size+(e.key==='ArrowUp'?1:-1))));
+    };
+    panel.onclick=e=>{if(e.target===panel&&e.clientY<panel.getBoundingClientRect().top)close();};
+    const save=()=>{
+      for(const form of panel.querySelectorAll('form.comment-form')){
+        const key=id+':'+(form.elements.parent_id?.value||'');
+        const body=form.elements.body.value;
+        if(body)drafts.set(key,body);else drafts.delete(key);
+        if(!form.elements.parent_id&&inline)inline.value=body;
+      }
+    };
+    const hide=()=>{if(panel.open)close();};
+    panel.onclose=()=>{
+      stop.abort();save();
+      window.removeEventListener('pagehide',hide);
+      document.body.style.removeProperty('--thread-height');
+      host.classList.remove('thread-host');
+      panel.remove();
+    };
+    window.addEventListener('pagehide',hide);
+    document.body.append(panel);
+    host.classList.add('thread-host');
+    panel.showModal();
+    try{
+      const res=await fetch(link.pathname,{signal:stop.signal,cache:'no-store',redirect:'error'});
+      if(!res.ok)throw Error();
+      const view=new DOMParser().parseFromString(await res.text(),'text/html');
+      if(!panel.open)return;
+      card=view.querySelector('main > .thread-card');
+      if(!card||card.dataset.thread!==id||
+        view.querySelector('.bottom-nav a[href^="/profile/"]')?.getAttribute('href')!==account.getAttribute('href'))throw Error();
+      for(const form of card.querySelectorAll('form.comment-form')){
+        const parent=form.elements.parent_id?.value;
+        form.elements.body.value=(!parent&&inline)?inline.value:drafts.get(id+':'+(parent||''))||'';
+        if(parent&&form.elements.body.value)form.closest('details').open=true;
+      }
+      card.addEventListener('thread-sent',e=>{
+        const {count:total,submitted,parent}=e.detail;
+        if(Number.isInteger(total)){
+          number.textContent=total;
+          if(count)count.textContent=total;
+        }
+        if(panel.open)return save();
+        const key=id+':'+(parent||'');
+        if(drafts.get(key)===submitted)drafts.delete(key);
+        if(!parent&&inline?.value===submitted)inline.value='';
+      });
+      panel.querySelector('[role=status]').replaceWith(card);
+      const list=card.querySelector('.comments');
+      list.scrollTop=list.scrollHeight;
+      card.addEventListener('focusin',e=>{
+        if(e.target.matches('input,textarea')&&size<2)resize(2);
+      });
+    }catch{
+      if(!panel.open)return;
+      const fallback=document.createElement('a');
+      fallback.textContent=t('Відкрити коментарі на сторінці допису','Open comments on the post page');
+      fallback.href=link.pathname;
+      panel.querySelector('[role=status]').replaceChildren(fallback);
+    }
+  });
+})();
+
+// Resume only an explicit dock return. Direct links and browser history keep
+// their native scroll behavior. Store no content, file names or search text.
+(() => {
+  const dock = document.querySelector('body > nav.bottom-nav:not([data-guest])');
+  const owner = dock?.querySelector('a[href^="/profile/"]')?.getAttribute('href');
+  const home = dock?.querySelector('a[href="/"]');
+  if (!owner || !home) return;
+  const key = 'orysa:reading';
+  const read = () => {
+    try {
+      const entry = JSON.parse(sessionStorage.getItem(key));
+      if (entry?.owner === owner && Date.now() - entry.time < 1800000 &&
+          ['all','foryou','following'].includes(entry.mode) &&
+          Number.isSafeInteger(entry.page) && entry.page >= 1) return entry;
+    } catch {}
+  };
+  const write = entry => {
+    try {
+      if (entry) sessionStorage.setItem(key, JSON.stringify(entry));
+      else sessionStorage.removeItem(key);
+    } catch {}
+  };
+  const plain = e => !e.defaultPrevented && !e.button && !e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey;
+  const tabs = document.querySelector('main > .feed-tabs.home-filters');
+  if (location.pathname !== '/') {
+    home.addEventListener('click', e => {
+      if (!plain(e)) return;
+      const entry = read();
+      if (!entry) return;
+      const url = new URL('/', location.origin);
+      if (entry.mode !== 'all' || entry.page > 1) url.searchParams.set('feed', entry.mode);
+      if (entry.page > 1) url.searchParams.set('page', entry.page);
+      write({...entry, pending:url.pathname + url.search, requested:Date.now()});
+      if (url.search) {
+        e.preventDefault();
+        location.assign(url.href);
+      }
+    });
+    return;
+  }
+  if (!tabs) return;
+  const selected = tabs.querySelector('a[aria-current]');
+  if (!selected) return;
+  const mode = new URL(selected.href).searchParams.get('feed');
+  const entry = read();
+  write(null);
+  if (!location.hash && entry?.pending === location.pathname + location.search &&
+      entry.mode === mode && Date.now() - entry.requested < 15000 &&
+      /^post-\d+$/.test(entry.post) && Number.isFinite(entry.offset)) {
+    const post = document.getElementById(entry.post);
+    if (post?.matches('article.post')) {
+      const offset = Math.min(innerHeight / 2, Math.max(64 - post.offsetHeight, entry.offset));
+      // Use layout coordinates, independent of the card entrance animation.
+      const align = () => scrollBy({top:offsetInView(post) - offset, behavior:'instant'});
+      align();
+      if (window.ResizeObserver) {
+        const observer = new ResizeObserver(align);
+        observer.observe(tabs.parentElement);
+        const stop = new AbortController();
+        const release = () => { observer.disconnect(); stop.abort(); };
+        for (const type of ['pointerdown','wheel','touchstart','keydown','pagehide']) {
+          window.addEventListener(type, release, {capture:true, passive:true, signal:stop.signal});
+        }
+        setTimeout(release, 650);
+      }
+    }
+  }
+  home.addEventListener('click', e => {
+    if (!plain(e) || !scrollY || location.hash || home.href === location.href) return;
+    e.preventDefault();
+    scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  });
+  window.addEventListener('pagehide', () => {
+    const post = scrollY > 96 && Array.from(document.querySelectorAll('main article.post[id]'))
+      .find(node => {
+        const r = node.getBoundingClientRect();
+        return r.bottom > 90 && r.top < innerHeight - 60;
+      });
+    const page = Number(post?.dataset?.feedPage || new URLSearchParams(location.search).get('page')) || 1;
+    if (!post && mode === 'all' && page === 1) return write(null);
+    write({owner, mode, page, time:Date.now(), post:post?.id, offset:post ? offsetInView(post) : 0});
+  });
+})();

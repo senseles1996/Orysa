@@ -319,15 +319,22 @@ async function guarded(button, fn) {
       text.textContent = data.body || body;
       wrap.append(author, meta, text);
       node.appendChild(wrap);
-      list.appendChild(node);
-      node.scrollIntoView({block: "nearest", behavior:
+      const thread = form.closest(".thread-card");
+      const origin = parent && form.closest(".comment");
+      if (origin && thread) {
+        let tail = origin;
+        while (tail.nextElementSibling?.dataset.depth === "1") tail = tail.nextElementSibling;
+        tail.after(node);
+      } else list.appendChild(node);
+      if (thread) thread.dispatchEvent(new CustomEvent("thread-sent", {detail:{count:data.comment_count,submitted,parent:parent?.value}}));
+      if (node.isConnected) node.scrollIntoView({block: "nearest", behavior:
         window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
     })
     .catch((e) => showToast(e.message, "error"))
     .finally(() => {
       delete form.dataset.busy;
       if (button) button.removeAttribute("aria-disabled");
-      input.focus();
+      if (input.isConnected && (!form.closest(".thread-card") || form.contains(document.activeElement))) input.focus();
     });
 });
 
@@ -720,7 +727,8 @@ document.querySelectorAll('.composer-form input[type="file"][name="image"]').for
 });
 
 /* The picker only opens a local draft. Keep the original CSRF-protected form. */
-document.querySelectorAll("input[data-autosubmit-form]").forEach(input => {
+document.querySelectorAll("input[data-autosubmit-form]").forEach(bindStoryDraft);
+function bindStoryDraft(input) {
   const form = input.form;
   if (!form) return;
   const uk = document.documentElement.lang === "uk";
@@ -829,7 +837,7 @@ document.querySelectorAll("input[data-autosubmit-form]").forEach(input => {
     stage.append(media);
     send.disabled = false;
   });
-});
+}
 
 /* Виділення вмісту readonly-поля одним кліком (посилання-подарунок);
    inline onclick CSP теж блокує. */
@@ -6762,6 +6770,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
           if (document.getElementById(card.id)) return;
           var node = document.importNode(card, true);
           if (watchFeed && !card.classList.contains("slide")) return;
+          if (!watchFeed && location.pathname === "/") node.dataset.feedPage = url.searchParams.get("page") || "1";
           batch.appendChild(node);
           added += 1;
         });
@@ -6974,6 +6983,15 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
     if (!other?.url) return;
     const url = new URL(other.url);
     if (url.origin !== location.origin) return;
+    // Only peer destinations slide across. Profiles of other users and
+    // individual conversations retain the shared portrait transition.
+    const tabs = Array.from(document.querySelectorAll("nav.bottom-nav:not([data-guest]) > a"), a => a.pathname);
+    const here = tabs.indexOf(location.pathname), there = tabs.indexOf(url.pathname);
+    if (here >= 0 && there >= 0 && here !== there) {
+      const delta = e.type === "pageswap" ? there - here : here - there;
+      vt.types?.add((delta > 0) !== (document.documentElement.dir === "rtl") ? "tab-next" : "tab-prev");
+      return;
+    }
     if (url.pathname === "/messages" || url.pathname.startsWith("/messages/")) {
       const avatar = url.pathname === "/messages"
         ? document.querySelector(".conversation-head .avatar-mini")
@@ -9972,12 +9990,51 @@ function bindPostPhotos(root) {
       event.preventDefault();
       if (!event.repeat) photo.click();
     });
+    let tap;
     photo.addEventListener("click", event => {
       if (event.defaultPrevented) return; // Long press opened the share menu.
+      const like = photo.closest("article.post")?.querySelector(":scope > .post-actions button[data-like]");
       // A menu closing above the post may still be scrolling the document.
       // Stop that movement before opening the viewer and restore after focus.
       const origin = { left: window.scrollX, top: window.scrollY, behavior: "instant" };
       window.scrollTo(origin);
+      clearTimeout(tap?.timer);
+      if (like && event.pointerType === "touch" && !(window.visualViewport?.scale > 1)) {
+        const x = event.clientX, y = event.clientY;
+        if (tap && Math.hypot(x - tap.x, y - tap.y) < 38) {
+          tap = null;
+          const heart = () => {
+            if (!photo.isConnected || document.hidden || document.querySelector("dialog[open]")) return;
+            const mark = document.createElement("span");
+            mark.className = "fluid-photo-like";
+            mark.setAttribute("aria-hidden", "true");
+            mark.textContent = "♥";
+            mark.style.left = x + "px";
+            mark.style.top = y + "px";
+            document.body.append(mark);
+            setTimeout(() => mark.remove(), 670);
+          };
+          if (like.getAttribute("aria-pressed") === "true") return heart();
+          if (like.dataset.busy) return;
+          const observer = new MutationObserver(() => {
+            if (like.getAttribute("aria-pressed") === "true") heart();
+            observer.disconnect();
+          });
+          observer.observe(like, {attributes:true,attributeFilter:["aria-pressed"]});
+          setTimeout(() => observer.disconnect(), 2500);
+          like.click();
+          return;
+        }
+        tap = {x, y, timer:setTimeout(() => {
+          tap = null;
+          if (!document.hidden && Math.abs(scrollY-origin.top)<3 && document.elementFromPoint(x,y) === photo && !document.querySelector("dialog[open]")) openPhoto(origin);
+        }, 240)};
+        return;
+      }
+      tap = null;
+      openPhoto(origin);
+    });
+    function openPhoto(origin) {
       const viewer = document.createElement("dialog");
       viewer.className = "post-viewer";
       viewer.setAttribute("aria-label", T.photoPreview);
@@ -10012,8 +10069,18 @@ function bindPostPhotos(root) {
       close.addEventListener("click", dismiss);
       viewer.addEventListener("click", e => { if (e.target === viewer) dismiss(); });
       if (!reduced.matches && image.animate) {
-        image.animate([{opacity: 0, scale: ".96"}, {opacity: 1, scale: "1"}],
-          {duration: 220, easing: "ease-out"});
+        const reveal = () => {
+          if (closing || !viewer.open || reduced.matches) return;
+          const a = photo.getBoundingClientRect(), b = image.getBoundingClientRect();
+          if (!a.width || !b.width || !b.height) return;
+          const x = a.left - b.left + (a.width - b.width) / 2;
+          const y = a.top - b.top + (a.height - b.height) / 2;
+          const scale = Math.min(a.width / b.width, a.height / b.height);
+          image.animate([{opacity: .6, transform: `translate(${x}px,${y}px) scale(${scale})`},
+            {opacity: 1, transform: "none"}], {duration: 360, easing: "cubic-bezier(.2,.78,.22,1)"});
+        };
+        if (image.complete) reveal();
+        else image.addEventListener("load", reveal, {once:true});
       }
 
       // Leave pinch zoom to the browser. Never dismiss a magnified view.
@@ -10046,7 +10113,7 @@ function bindPostPhotos(root) {
         else restore();
       });
       viewer.addEventListener("pointercancel", restore);
-    });
+    }
   });
 }
 bindPostPhotos(document);

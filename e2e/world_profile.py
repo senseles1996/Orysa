@@ -68,10 +68,25 @@ def check(port, db):
         with page.expect_navigation():
             page.locator('dialog[open] .loft-tile:has(img[alt="public"])').click()
         expect(photo).to_have_attribute("src", public["image_url"])
+        page.evaluate("""() => {
+          window.depthRuns = 0;
+          const animate = Element.prototype.animate;
+          Element.prototype.animate = function(...args) {
+            if (this.matches('.loft-depth')) window.depthRuns++;
+            return animate.apply(this, args);
+          };
+        }""")
         page.locator('.loft-actions a[href="#world-room"]').click()
         expect(page.locator('.loft-title')).to_be_visible()
         page.keyboard.press("Escape")
         expect(photo).to_be_visible()
+        assert page.evaluate("depthRuns") == 2
+        page.emulate_media(reduced_motion="reduce")
+        page.locator('.loft-actions a[href="#world-room"]').click()
+        expect(page.locator('.loft-title')).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(photo).to_be_visible()
+        assert page.evaluate("depthRuns") == 2
         page.locator("[data-account]").click()
         page.locator("[data-edit-profile]").click()
         page.locator("[data-cover-select]").click()

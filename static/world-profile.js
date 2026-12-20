@@ -293,9 +293,29 @@
   main.querySelector("#world-posts + .empty")?.remove();
   main.querySelector("#world-posts")?.remove();
   function inside() { return location.hash === "#world-room"; }
+  // Keep the avatar, camera and clothing in place. Only the scenery moves.
+  const shade = make("div", "loft-depth");
+  shade.setAttribute("aria-hidden", "true");
+  hero.append(shade);
+  let previousRoom, motion = [];
   function route() {
     const open = inside();
     document.body.classList.toggle("in-loft", open);
+    if (previousRoom !== undefined && previousRoom !== open) {
+      motion.forEach(animation => animation.cancel());
+      motion = [];
+      if (shade.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const options = {duration:open ? 420 : 300, easing:"cubic-bezier(.23,.74,.26,1)"};
+        const scenery = hero.querySelector(".pm-land") || (!open && photo);
+        if (scenery && scenery.animate) motion.push(scenery.animate([
+          {transform:open ? "scale(1)" : "scale(1.085)"},
+          {transform:open ? "scale(1.055)" : "scale(1.015)", offset:.48},
+          {transform:"scale(1)"}
+        ], options));
+        motion.push(shade.animate([{opacity:0},{opacity:.68,offset:.33},{opacity:0}], options));
+      }
+    }
+    previousRoom = open;
     if (open) {
       menu.open = false;
       window.scrollTo(0,0);
