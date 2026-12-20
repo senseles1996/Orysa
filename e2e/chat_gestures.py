@@ -41,15 +41,16 @@ def check(port):
         touch = page.context.new_cdp_session(page)
         def point(kind,x=None,y=None):
             touch.send("Input.dispatchTouchEvent", {"type":"touch"+kind,"touchPoints":[] if x is None else [{"x":x,"y":y}]})
-        def start(node):
-            node.scroll_into_view_if_needed()
+        def start(node, reveal=True):
+            if reveal:
+                node.scroll_into_view_if_needed()
             rect = node.bounding_box()
             x,y = rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
             point("Start",x,y)
             return x,y
         sheet = page.locator(".dm-sheet[open]")
-        def hold(node):
-            start(node)
+        def hold(node, reveal=True):
+            start(node, reveal)
             page.wait_for_timeout(650)
             point("End")
             expect(sheet).to_be_visible()
@@ -58,7 +59,16 @@ def check(port):
             expect(sheet.locator(".dm-extra")).to_be_hidden()
             expect(sheet).to_be_in_viewport(ratio=.99)
             assert sheet.bounding_box()["height"] < 150
-            assert sheet.bounding_box()["width"] < 305
+            if node.evaluate("n => !!n.closest('.chat-photo-link,.note-disc')"):
+                assert sheet.evaluate("""d => {
+                    const r = d.querySelector('.dm-reactions').getBoundingClientRect();
+                    const q = d.querySelector('.dm-quick').getBoundingClientRect();
+                    return r.top >= q.bottom && innerHeight-r.bottom <= 48 &&
+                        r.width <= 355 && [...d.querySelectorAll('.dm-quick .dm-item')].every(
+                            b => b.scrollWidth <= b.clientWidth+1 && b.clientHeight <= 46);
+                }""")
+            else:
+                assert sheet.bounding_box()["width"] < 305
         video = page.locator(".note-disc video")
         for selector in (".chat-photo", ".note-disc .note-playback", ".bubble > p"):
             node = page.locator(selector).first
@@ -124,10 +134,12 @@ def check(port):
         for selector in (".chat-photo",".note-disc"):
             bubble = page.locator(".bubble:has("+selector+")")
             assert bubble.evaluate("""b => {
-                const face = b.querySelector(".media-reactions").getBoundingClientRect();
-                return [...b.querySelectorAll(".bubble-time,.reaction-chip")].every(el => {
+                const face = b.querySelector(".media-reactions svg").getBoundingClientRect();
+                const stamp = b.querySelector(".bubble-time");
+                const pad = parseFloat(getComputedStyle(stamp).paddingRight);
+                return [stamp,...b.querySelectorAll(".reaction-chip")].every(el => {
                     const r = el.getBoundingClientRect();
-                    return r.right <= face.left || r.bottom <= face.top;
+                    return r.right - (el === stamp ? pad : 0) <= face.left || r.bottom <= face.top;
                 });
             }""")
         # Move the finger from one emoji to another. Cancel outside the strip.
@@ -161,8 +173,9 @@ def check(port):
                 const bubble = el.closest('.bubble'), photo = el.getBoundingClientRect();
                 const bounds = bubble.getBoundingClientRect();
                 const time = bubble.querySelector('.bubble-time').getBoundingClientRect();
-                return photo.height <= 221 && Math.abs(photo.height-bounds.height)<2 &&
-                    Math.abs(photo.width-bounds.width)<2 && photo.width/photo.height >= .79 &&
+                const target = Math.min(420,Math.max(204,innerHeight*.4));
+                return Math.abs(photo.height-target)<2 && Math.abs(photo.height-bounds.height)<2 &&
+                    Math.abs(photo.width-bounds.width)<2 && photo.width/photo.height >= .56 &&
                     time.bottom <= photo.bottom+1 && time.left >= photo.left;
             }"""), width
             hold(thumb)
@@ -178,6 +191,37 @@ def check(port):
         expect(page.locator(".chat-photo-viewer img")).to_have_js_property("naturalHeight",720)
         page.keyboard.press("Escape")
         page.set_viewport_size({"width":390,"height":844})
+        # Consecutive 9:16 and 3:4 photos fill most of the thread. Both the
+        # upper and last photo open the same bottom tray without losing place.
+        # Leave the thread first so a read receipt cannot insert an unread
+        # divider between these two messages while the fixtures are created.
+        page.goto("about:blank")
+        for size in ("360x640","480x640"):
+            data = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i",
+                "color=s="+size,"-frames:v","1","-c:v","png","-threads","1","-f","image2pipe","pipe:1"])
+            assert peer.post_multipart(dest+"/attach",file_field="file",filename="portrait.png",
+                                       file_type="image/png",file_bytes=data)[0] == 201
+        page.goto(base+"/messages/tap_friend")
+        pair = page.locator(".bubble-row:not(.mine) .chat-photo")
+        expect(pair).to_have_count(3)
+        pair.last.scroll_into_view_if_needed()
+        for node in [pair.nth(1),pair.last]:
+            node.evaluate("img => img.decode()")
+        page.evaluate('scrollTo({top:document.body.scrollHeight,behavior:"instant"})')
+        top, bottom = pair.nth(1).bounding_box(), pair.last.bounding_box()
+        assert 1 <= bottom["y"]-top["y"]-top["height"] <= 5
+        assert 665 < top["height"] + bottom["height"] < 685
+        assert abs(top["width"]/top["height"] - 9/16) < .01
+        assert abs(bottom["width"]/bottom["height"] - .75) < .01
+        for node in [pair.nth(1),pair.last]:
+            before = page.evaluate("scrollY")
+            # Both centers are already visible. Avoid an automation scroll.
+            hold(node, reveal=False)
+            bounds = node.bounding_box()
+            assert bounds["y"]+bounds["height"] < sheet.bounding_box()["y"]
+            page.keyboard.press("Escape")
+            expect(sheet).to_have_count(0)
+            assert abs(page.evaluate("scrollY")-before) < 2
         page.goto(base + f"/chats/{gid}")
         hold(page.locator(".bubble > p").first)
         sheet.locator(".dm-reactions button").nth(2).tap()

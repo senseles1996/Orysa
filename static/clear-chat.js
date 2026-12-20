@@ -245,7 +245,7 @@
   function fitPhoto(image) {
     if (!image.naturalWidth || !image.naturalHeight) return;
     const ratio = image.naturalWidth / image.naturalHeight;
-    image.style.setProperty("--photo-ratio", Math.min(2.35,Math.max(.8,ratio)));
+    image.style.setProperty("--photo-ratio", Math.min(2.5,Math.max(9/16,ratio)));
   }
   box.addEventListener("load", event => {
     if (event.target.matches?.("img.chat-photo")) fitPhoto(event.target);
@@ -1042,9 +1042,12 @@
     if (detail.group || detail.messages?.length || detail.changes?.length) syncPin();
   });
 
-  // Place the palette on whichever side of the bubble has enough visible room.
+  // Text actions stay by the bubble. Media actions stay in thumb reach,
+  // even when the last photo would otherwise push the panel above it.
   function anchorActions(dialog, bubble) {
     const viewport = window.visualViewport;
+    const media = dialog.classList.contains("dm-media");
+    let lift = 0;
     function place() {
       if (!dialog.open || !dialog.classList.contains("dm-popover")) return;
       const rect = bubble.getBoundingClientRect();
@@ -1057,6 +1060,22 @@
       dialog.style.maxHeight = Math.min(322,bottom-top) + "px";
       dialog.style.maxWidth = (right-left) + "px";
       const w = dialog.offsetWidth, h = dialog.offsetHeight;
+      if (media) {
+        const y = Math.max(top,bottom-h);
+        const x = (left+right-w)/2;
+        dialog.style.left = x + "px";
+        dialog.style.top = y + "px";
+        dialog.style.transformOrigin = "center bottom";
+        // Move only the visible history, preserving the reading position.
+        // Recalculate from the unshifted bounds after rotation or resizing.
+        if (!dialog.classList.contains("dm-expanded")) {
+          const beside = rect.right <= x || rect.left >= x+w;
+          const overlap = beside ? 0 : rect.bottom + lift + 12 - y;
+          lift = Math.ceil(Math.max(0,Math.min(h+12,overlap)));
+          box.style.setProperty("--media-lift", -lift + "px");
+        }
+        return;
+      }
       const x = bubble.classList.contains("bubble-mine") ? rect.right-w : rect.left;
       const above = rect.top-top >= h+8 || (bottom-rect.bottom < h+8 && rect.top-top > bottom-rect.bottom);
       const y = above ? rect.top-h-8 : rect.bottom+8;
@@ -1075,7 +1094,8 @@
       window.removeEventListener("resize",place);
       viewport?.removeEventListener("resize",place);
       viewport?.removeEventListener("scroll",place);
-      dialog.classList.remove("dm-popover","dm-expanded");
+      if (media) box.style.removeProperty("--media-lift");
+      dialog.classList.remove("dm-popover","dm-expanded","dm-media");
       dialog.removeAttribute("style");
     }
     dialog.addEventListener("close",release,{once:true});
@@ -1128,12 +1148,15 @@
     const original = textNode(row)?.dataset.rawBody;
     const visible = chatExcerpt(textNode(row));
     const dialog = element("dialog","dm-sheet dm-popover");
+    const hasVisual = !!row.querySelector("img.chat-photo,video.chat-circle-video");
+    if (hasVisual) dialog.classList.add("dm-media");
     dialog.setAttribute("aria-label", T.chatActions);
     const head = element("div","dm-sheet-head");
     const close = makeButton("","close");
     close.setAttribute("aria-label", T.cancel);
     close.onclick = () => dialog.close();
-    const title = element("strong","",visible || row.querySelector(".chat-circle-video")?.getAttribute("aria-label") || t("Повідомлення","Message"));
+    const title = element("strong","",visible || row.querySelector(".chat-circle-video")?.getAttribute("aria-label") ||
+      (hasVisual ? t("Фото","Photo") : t("Повідомлення","Message")));
     head.append(title, close);
     const list = element("div","bubble-actions");
     const quick = element("div","dm-quick");
@@ -1194,6 +1217,10 @@
       const button = makeButton(label, name);
       button.dataset.command = name;
       button.onclick = () => run(handler);
+      if (hasVisual && name === "save" && row.dataset.saved === "1") {
+        button.setAttribute("aria-label",label);
+        button.replaceChildren(icon("save"), t("Збережено","Saved"));
+      }
       const primary = name === (original ? "copy" : "save");
       (primary ? quick : extra).append(button);
     }
@@ -1222,8 +1249,14 @@
     reply.prepend(icon("reply"));
     reply.href = "?reply=" + id + "#reply-box";
     reply.onclick = () => dialog.close();
-    list.append(reactions,quick,extra);
+    if (hasVisual) list.append(quick,reactions,extra);
+    else list.append(reactions,quick,extra);
     if (!readOnly) quick.append(reply);
+    if (hasVisual) {
+      more.title = more.textContent;
+      more.setAttribute("aria-label",more.title);
+      more.replaceChildren(icon("more"));
+    }
     if (original) {
       if (!readOnly) command("quote", t("Цитувати фрагмент","Quote part"), () => {
         const field = element("textarea","quote-selection");
