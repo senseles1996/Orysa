@@ -30,11 +30,16 @@ class ChatComposerTests(unittest.TestCase):
           field.value='';field.scrollHeight=44;events.composerresize();
           assert.equal(field.style.height,'44px');
           const clock=src.slice(src.indexOf('var voiceClock'),src.indexOf('function resetRecording'));
-          let tick,now=0,shown;
-          const ctx={button:{toggleAttribute(){},after(el){shown=el}},
+          let tick,now=0,shown,progress;
+          const ctx={form:{style:{setProperty(key,value){
+              assert.equal(key,'--voice-progress'); progress=value;
+            }}},button:{toggleAttribute(){},after(el){shown=el}},
             document:{createElement:()=>({setAttribute(){}})},startedAt:0,
             Date:{now:()=>now},setInterval(fn){tick=fn},clearInterval(){tick=null}};
           vm.runInNewContext(clock,ctx);
-          ctx.recordingTime(true);now=67000;tick();assert.equal(shown.textContent,'1:07');
+          ctx.recordingTime(true);assert.equal(progress,'0%');
+          now=60000;tick();assert.equal(progress,'50%');
+          now=67000;tick();assert.equal(shown.textContent,'1:07 / 2:00');
+          now=121000;tick();assert.equal(shown.textContent,'2:00 / 2:00');assert.equal(progress,'100%');
           ctx.recordingTime(false);assert(shown.hidden);assert.equal(tick,null);
         """], check=True)

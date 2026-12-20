@@ -93,6 +93,7 @@ def check_voice_privacy(page):
     page.wait_for_function("() => !!window.loseAck")
     assert page.evaluate("voiceStatus === 201")
     expect(submit).to_be_disabled()
+    expect(page.locator(".voice-discard")).to_be_disabled()
     submit.evaluate("button => button.form.requestSubmit()")
     assert page.evaluate("voicePosts === 1")
     page.evaluate("loseAck()")
@@ -104,6 +105,36 @@ def check_voice_privacy(page):
     assert len(uploads) == 1
     page.keyboard.press("Escape")
     expect(page.locator(".mine audio")).to_have_count(1, timeout=10000)
+
+    # Both discard paths must release capture and leave the text draft alone.
+    page.locator(".chat-audio").click()
+    discard = page.locator(".voice-discard")
+    progress = page.locator(".voice-progress")
+    for stop_first in (False, True):
+        record.click()
+        expect(progress).to_be_visible()
+        expect(page.locator(".voice-clock")).to_contain_text("/ 2:00")
+        expect(page.locator(".voice-form label")).to_be_hidden()
+        expect(submit).to_be_hidden()
+        if stop_first:
+            page.wait_for_timeout(600)
+            record.click()
+            expect(record).to_be_hidden()
+            expect(preview).to_be_visible()
+            expect(submit).to_be_in_viewport(ratio=.99)
+            expect(progress).to_be_hidden()
+        expect(discard).to_be_in_viewport(ratio=.99)
+        discard.click()
+        assert page.evaluate("streams.every(s => s.getTracks().every(t => t.readyState === 'ended'))")
+        expect(record).to_be_focused()
+        expect(record.locator("svg")).to_be_visible()
+        expect(submit).to_be_hidden()
+        expect(preview).to_be_hidden()
+        expect(discard).to_be_hidden()
+        expect(page.locator(".voice-form input[type=file]")).to_have_value("")
+        expect(page.locator("#voice-seconds")).to_have_value("0")
+    assert len(uploads) == 1 and page.evaluate("voicePosts") == 1
+    page.keyboard.press("Escape")
 
 
 def check(port):

@@ -127,6 +127,19 @@ def check(port):
         expect(start).to_be_hidden()
         expect(local).to_be_hidden()
         expect(page.locator("#call-remote")).to_be_hidden()
+        upgrade = page.locator(".call-upgrade")
+        expect(upgrade).to_have_accessible_name("Увімкнути відео")
+        for width in (320, 390, 768):
+            page.set_viewport_size({"width": width, "height": 568})
+            centers = []
+            for action in (page.locator("#call-audio"), hangup, upgrade):
+                icon = action.locator("svg")
+                expect(icon).to_be_in_viewport(ratio=.99)
+                rect = icon.bounding_box()
+                assert min(rect["width"], rect["height"]) >= 44, rect
+                centers.append(rect["y"] + rect["height"] / 2)
+            assert max(centers) - min(centers) < 3, (width, centers)
+        page.set_viewport_size({"width": 320, "height": 568})
         assert page.evaluate("streams.length === 1")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         hangup.click()

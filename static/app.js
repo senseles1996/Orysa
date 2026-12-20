@@ -54,8 +54,8 @@ const T = (document.documentElement &&
   close: "Закрити", cancel: "Скасувати", confirm: "Підтвердити",
   pushOff: "Вимкнути push", pushOn: "Увімкнути push",
   pushNotConfigured: "push не налаштовано на сервері",
-  voiceRecorded: "🎙 Записано — натисніть «Надіслати голосове»",
-  voiceStop: "⏹ Зупинити запис",
+  voiceStart: "Записати", voiceRecorded: "Запис готовий",
+  voiceStop: "Зупинити запис",
   voiceNoMic: "🎙 Немає доступу до мікрофона",
   cameraTracked: "Камера працює локально, обличчя відстежується на пристрої.",
   cameraManual: "Камера працює локально. Налаштуйте розмір і висоту вручну.",
@@ -121,8 +121,8 @@ const T = (document.documentElement &&
   close: "Close", cancel: "Cancel", confirm: "Confirm",
   pushOff: "Turn off push", pushOn: "Turn on push",
   pushNotConfigured: "push is not configured on the server",
-  voiceRecorded: "🎙 Recorded — tap “Send voice message”",
-  voiceStop: "⏹ Stop recording",
+  voiceStart: "Record", voiceRecorded: "Recording ready",
+  voiceStop: "Stop recording",
   voiceNoMic: "🎙 No microphone access",
   cameraTracked: "The camera works locally; your face is tracked on the device.",
   cameraManual: "The camera works locally. Adjust size and height manually.",
@@ -4196,7 +4196,12 @@ if ("serviceWorker" in navigator) {
   var fileInput = form.querySelector('input[type="file"][name="voice"]');
   var secondsInput = document.getElementById("voice-seconds");
   var recorder = null, attempt = 0;
-  var initial = button.textContent.trim();
+  var micIcon = button.querySelector("svg");
+  function showRecordButton() {
+    button.textContent = T.voiceStart;
+    if (micIcon) button.prepend(micIcon);
+  }
+  showRecordButton();
   var voiceClock, voiceTick;
   function recordingTime(active) {
     clearInterval(voiceTick);
@@ -4214,7 +4219,8 @@ if ("serviceWorker" in navigator) {
     voiceClock.hidden = false;
     function render() {
       const seconds = Math.min(120, Math.max(0, Math.floor((Date.now()-startedAt)/1000)));
-      voiceClock.textContent = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+      voiceClock.textContent = Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" / 2:00";
+      form.style.setProperty("--voice-progress", seconds / 120 * 100 + "%");
     }
     render();
     voiceTick = setInterval(render,1000);
@@ -4230,7 +4236,7 @@ if ("serviceWorker" in navigator) {
     recorder = null;
     starting = stopping = false;
     chunks = [];
-    button.textContent = initial;
+    showRecordButton();
   }
   form.addEventListener("cancelrecording", resetRecording);
   fileInput.addEventListener("change", function () {
@@ -8021,9 +8027,36 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   player.setAttribute("aria-label", T.voiceNote);
   const notice = document.createElement("small");
   notice.setAttribute("role", "status");
-  submit.before(player, notice);
+  const discard = document.createElement("button");
+  discard.type = "button";
+  discard.className = "voice-discard btn btn-secondary";
+  const canRecord = !record.hidden;
+  const progress = document.createElement("div");
+  progress.className = "voice-progress";
+  progress.setAttribute("aria-hidden", "true");
+  submit.before(progress, player, notice, discard);
+  discard.addEventListener("click", () => {
+    if (busy) return;
+    player.pause();
+    file.value = "";
+    // The existing change handler also revokes any pending recorder callbacks.
+    file.dispatchEvent(new Event("change"));
+    (canRecord ? record : pick).focus();
+  });
+  function voiceControls() {
+    const ready = !!file.files.length;
+    const live = record.hasAttribute("data-recording");
+    pick.hidden = ready || live;
+    record.hidden = ready || !canRecord;
+    progress.hidden = !live;
+    discard.hidden = !(ready || live);
+    discard.disabled = busy;
+    discard.textContent = ready ? T.removeFile : (uk ? "Скасувати" : "Cancel");
+  }
+  new MutationObserver(voiceControls).observe(record, {attributes:true,attributeFilter:["data-recording"]});
   let busy = false, uncertain = false, failure = "";
   function syncVoiceSend() {
+    voiceControls();
     const offline = navigator.onLine === false;
     submit.disabled = busy || offline || !file.files.length;
     record.disabled = busy;
@@ -8090,7 +8123,10 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     const selected = file.files[0];
     player.hidden = submit.hidden = !selected;
     syncVoiceSend();
-    if (selected) player.src = URL.createObjectURL(selected);
+    if (selected) {
+      player.src = URL.createObjectURL(selected);
+      if (audio.dialog.open) player.focus({preventScroll:true});
+    }
     else player.load();
   }
   showAudio();

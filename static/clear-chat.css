@@ -666,10 +666,10 @@ body.direct-chat .attach-options {
   background: var(--chat-paper, var(--surface-solid));
 }
 body.direct-chat main > .message-form:has(#reply-box) :is(.chat-audio,button.btn-primary[type=submit]) {
-  background: var(--dm-blue); color: white; box-shadow: none;
+  background:var(--fluid-orbit);color:#261632;box-shadow:inset 0 1px 1px #fff5,0 3px 12px #4116782b
 }
-body.direct-chat main > .message-form.has-text:has(#reply-box) .chat-audio {
-  background: var(--dm-glass); color: var(--text);
+body.direct-chat main > .message-form.has-text:has(#reply-box) button.chat-audio {
+  color:var(--text);background:var(--dm-glass);box-shadow:none
 }
 body.direct-chat main > .message-form:not(.has-text) button.btn-primary[type=submit]:not([aria-busy=true]) { display: none; }
 body.direct-chat main > .message-form .chat-status:not(:empty) {
@@ -1077,3 +1077,73 @@ body.group-chat:has(.reader-mode) .bot-row button[data-command-text] {pointer-ev
 .topic-picker .bot-api {font-size:.84rem;padding:6px 12px;border:0;color:var(--link);background:transparent;text-decoration:underline;text-underline-offset:4px;}
 .topic-picker .bot-token {display:grid;gap:8px;padding:14px;border:1px solid var(--border);border-radius:14px;overflow-wrap:anywhere;}
 .topic-picker .bot-token code {font-size:.78rem;}
+
+/* Shared touch surfaces in the inbox, conversation and voice recorder. */
+body main:is(.chat-inbox,.calls-log) .inbox-filters {
+  margin-block:9px 12px;gap:4px;border:0;background:var(--fluid-tint);
+  padding:4px;border-radius:22px
+}
+body main:is(.chat-inbox,.calls-log) .inbox-filters button {
+  border-radius:19px;min-height:40px;box-shadow:none;border:0
+}
+body main:is(.chat-inbox,.calls-log) .inbox-filters button[aria-pressed=true] {
+  background:var(--surface-solid);box-shadow:0 2px 7px #10091f1f,inset 0 0 0 1px var(--fluid-edge)
+}
+body.direct-chat main .conversation-head .chat-icon:is(.chat-call,.chat-video) {
+  width:44px;height:44px;flex:0 0 44px
+}
+body.direct-chat main .conversation-head .chat-video {margin-inline-start:5px}
+body.direct-chat main .conversation .bubble {border-radius:20px 20px 20px 7px;line-height:1.38}
+body:is(.direct-chat,.group-chat) main .conversation .bubble.bubble-mine {border-radius:20px 20px 7px 20px}
+body.direct-chat main .conversation .bubble-time {font-variant-numeric:tabular-nums;font-size:.71rem}
+body.direct-chat main .message-form:not(.chat-long) .chat-write:focus-within {
+  box-shadow:inset 0 0 0 1.5px var(--dm-accent),0 0 0 3px color-mix(in srgb,var(--dm-accent) 13%,transparent)
+}
+body.direct-chat main .message-form:not(.chat-long) .chat-write textarea#reply-box:focus {
+  outline:0;box-shadow:none
+}
+body:is(.direct-chat,.group-chat) .dm-sheet .dm-reactions {
+  background:var(--fluid-tint);padding:5px 3px;margin-block:6px 10px;border-radius:28px
+}
+body:is(.direct-chat,.group-chat) .dm-sheet .dm-reactions .dm-item:active {background:var(--fluid-edge)}
+body:is(.direct-chat,.group-chat) .conversation .bubble .bubble-reactions:not(:empty) {
+  font-size:.94rem;line-height:1.45;padding:4px 10px;box-shadow:inset 0 0 0 1px #ffffff21
+}
+body.direct-chat dialog.chat-sheet:has(.voice-form) {
+  border:1px solid var(--fluid-edge);border-radius:28px 28px 0 0;padding:14px 16px max(14px,env(safe-area-inset-bottom))
+}
+body.direct-chat dialog.chat-sheet:has(.voice-form)::backdrop {background:#08051a70;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+body.direct-chat .chat-sheet .voice-form {gap:10px;align-items:center}
+body.direct-chat .chat-sheet .voice-form .btn {border-radius:22px;min-height:46px;white-space:normal;text-align:center}
+body.direct-chat .chat-sheet .voice-form #voice-record:not([data-recording]),
+body.direct-chat .chat-sheet .voice-form button[type=submit] {
+  background:var(--fluid-orbit);color:#251531;border:none;font-weight:650
+}
+body.direct-chat .chat-sheet .voice-form #voice-record[data-recording]::before {
+  content:"";display:block;width:11px;height:11px;background:white;border-radius:3px
+}
+body.direct-chat .chat-sheet .voice-form .voice-clock {font-size:.89rem;font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 4px}
+body.direct-chat .voice-form .voice-progress {
+  height:5px;width:100%;background:var(--surface-2);border-radius:4px;overflow:hidden
+}
+body.direct-chat .voice-form .voice-progress::before {
+  content:"";display:block;height:100%;width:var(--voice-progress,0%);background:var(--fluid-orbit)
+}
+body.direct-chat .chat-sheet .voice-form :is(.voice-discard,button[type=submit]) {flex:1 1 142px;width:auto;font-size:.89rem;padding:8px}
+body.direct-chat .chat-sheet .voice-form .voice-discard {color:var(--text);background:var(--fluid-tint)}
+body.direct-chat .chat-sheet .voice-form .voice-discard:disabled {opacity:.6}
+body.direct-chat .chat-sheet .voice-form #voice-record svg {color:inherit;opacity:1}
+@media (prefers-reduced-motion:no-preference) {
+  body.direct-chat .voice-progress::before {transition:width 1s linear}
+  body:is(.direct-chat,.group-chat) main .dm-sheet[open],
+  body.direct-chat .chat-sheet[open]:has(.voice-form) {animation:chat-surface 220ms var(--fluid-ease)}
+  body:is(.direct-chat,.group-chat) .dm-reactions .dm-item {transition:scale .17s var(--fluid-spring)}
+  body:is(.direct-chat,.group-chat) .dm-reactions .dm-item:active {scale:1.21}
+  body.direct-chat .message-form.has-text button.btn-primary[type=submit] {animation:chat-confirm .2s var(--fluid-spring)}
+}
+@keyframes chat-surface {from {opacity:0;translate:0 14px}}
+@keyframes chat-confirm {from {opacity:0;scale:.76}}
+@media (forced-colors:active) {
+  body.direct-chat .message-form .chat-write:focus-within {outline:2px solid Highlight}
+  body main.chat-inbox .inbox-filters button[aria-pressed=true] {outline:2px solid Highlight}
+}
