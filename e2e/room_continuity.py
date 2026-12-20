@@ -75,6 +75,13 @@ def check(port):
         expect(actor).to_have_attribute("data-frame", "0")
         expect(actor).to_have_attribute("data-light", "1")
         expect(slider).to_have_attribute("aria-valuenow", "10")
+        # A direct URL composes the first frame before room state exists.
+        page.goto(url + "/me?tab=world")
+        page.reload()
+        expect(canvas).to_be_visible(timeout=30000)
+        expect(camera).to_have_text("Зріст")
+        expect(actor).to_have_attribute("data-frame", "0")
+        expect(entry).to_be_visible()
         assert not writes and not errors, (writes, errors)
         browser.close()
 

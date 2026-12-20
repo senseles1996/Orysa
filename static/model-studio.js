@@ -420,7 +420,7 @@
       b.classList.toggle('pm-lit',b===activePin);
       b.classList.toggle('pm-picker',picker);
       b.firstElementChild.textContent=entry?title:picker?t('Сцени','Scenes'):inRoom()?
-        (key==='frame'&&room.frame===0?t('Зріст','Full'):value):b===activePin?value:group[key];
+        (key==='frame'&&cameraFrame()===0?t('Зріст','Full'):value):b===activePin?value:group[key];
     }
     if(activePin) {
       const key=activePin.dataset.guide;
