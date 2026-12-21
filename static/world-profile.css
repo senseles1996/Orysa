@@ -508,3 +508,8 @@ body:not(.in-loft) .ph-enter,#world-room .ph-enter[hidden],.ph-editor:not([open]
   .ph-editor .ph-tools .ph-reset,.ph-editor .ph-tools .ph-toggle {width:38px}
   .ph-editor .ph-tools .ph-swatch {width:44px}
 }
+.ph-editor .ph-piece:focus {outline:none}
+.ph-editor .ph-piece:focus-visible::before {outline:2px solid white;outline-offset:2px}
+.ph-editor .ph-piece[data-object="2"]::before {aspect-ratio:3.3}
+.ph-floor .ph-piece canvas {filter:drop-shadow(2px 2px 2px #481e0c33)}
+.ph-floor .ph-lit canvas {filter:drop-shadow(0 0 9px #ffca8166)}

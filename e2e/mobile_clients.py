@@ -231,6 +231,7 @@ def verify_penthouse(page, base, name, writes, errors):
         if name.startswith("WebKit"):
             pic=base64.b64encode(page.screenshot(type="jpeg",quality=57,scale="css")).decode()
             for i in range(0,len(pic),4000):print("ROOMVIEW"+key+":"+pic[i:i+4000],flush=True)
+    expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=15000)
     see("room")
     enter.tap()
     expect(dialog).to_be_visible()
@@ -260,6 +261,7 @@ def verify_penthouse(page, base, name, writes, errors):
     page.mouse.move(x+65,y-13,steps=6)
     page.mouse.up()
     expect(ottoman).to_have_attribute("aria-pressed","true")
+    print("Penthouse:",name,"drag offset",ottoman.bounding_box()["x"] - box["x"],flush=True)
     assert ottoman.bounding_box()["x"] > box["x"]+45
     dialog.locator(".ph-swatch").last.tap()
     dialog.locator(".ph-visibility").tap()
@@ -271,6 +273,7 @@ def verify_penthouse(page, base, name, writes, errors):
     page.goto(base + "/me?tab=world&room=penthouse")
     enter.tap()
     expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
+    print("Penthouse:",name,"drag offset",ottoman.bounding_box()["x"] - box["x"],flush=True)
     assert ottoman.bounding_box()["x"] > box["x"]+45
     dialog.locator(".ph-reset").tap()
     expect(dialog.locator(".ph-swatch").nth(1)).to_have_attribute("aria-pressed","true")

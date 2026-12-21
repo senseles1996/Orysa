@@ -46,7 +46,7 @@ function paint(canvas,id,finish,lit) {
     // Intersect each column with the two edge circles. Adjacent spans
     // meet exactly at the silhouette, including the top of a flat slab.
     const radius=Math.max(r0,r1)*px;
-    for(let u=Math.ceil(w/2-radius);u<w/2+radius;u++) {
+    for(let u=Math.ceil(w/2-radius-.5);u<w/2+radius;u++) {
       const x=u+.5-w/2;
       if(Math.abs(x)>radius)continue;
       const z0=Math.sqrt(Math.max(0,(r0*px)**2-x*x));
@@ -100,9 +100,9 @@ function paint(canvas,id,finish,lit) {
 }
 
 const initial=()=>[
-  {x:.19,z:.57,finish:1,show:true},
-  {x:.8,z:.46,finish:0,show:true},
-  {x:.875,z:.06,finish:0,show:true}
+  {x:.205,z:.54,finish:1,show:true},
+  {x:.782,z:.55,finish:0,show:true},
+  {x:.871,z:.06,finish:0,show:true}
 ];
 function valid(items) {
   return Array.isArray(items)&&items.length===3&&items.every(item=>item&&
@@ -175,7 +175,12 @@ export function install(root,hero,stage,t) {
     b.onpointerdown=e=>{
       if(!dialog.open||!e.isPrimary||e.button!==0||drag)return;
       b.setPointerCapture(e.pointerId);
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:{...items[id]}};
+      // At an edge, start at the visible centre after clipping or a resize.
+      const rect=b.getBoundingClientRect();
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:{
+        x:(rect.left+rect.width/2-floor.getBoundingClientRect().left)/floor.clientWidth,
+        z:items[id].z
+      }};
       selected=id;
       sync();
     };
@@ -199,17 +204,20 @@ export function install(root,hero,stage,t) {
   });
 
   function scale(id,z) {
-    return Math.min(floor.clientWidth*.42,(field.clientHeight||hero.clientHeight)*.37)*(1+.50*z)*shapes[id].width;
+    return Math.min(floor.clientWidth*.325,(field.clientHeight||hero.clientHeight)*.276)*(1+.50*z)*shapes[id].width;
+  }
+  function free(id,x,z) {
+    return !items.some((p,k)=>k!==id&&p.show&&Math.hypot((p.x-x)*floor.clientWidth,
+      (p.z-z)*floor.clientHeight*2.6)<.45*(scale(id,z)+scale(k,p.z)));
   }
   function move(id,x,z) {
     const item=items[id];
     z=clamp(z);
-    const margin=scale(id,z)/floor.clientWidth/2+.012;
+    const margin=(scale(id,z)/2+4)/floor.clientWidth;
     x=clamp(x,margin,1-margin);
     // Keep centres apart in the projected floor plane. There is always
     // room to drag around another piece via the front or the back.
-    if(items.some((p,k)=>k!==id&&p.show&&Math.hypot((p.x-x)*floor.clientWidth,
-      (p.z-z)*floor.clientHeight*2.6)<.45*(scale(id,z)+scale(k,p.z))))return;
+    if(!free(id,x,z))return;
     item.x=x;
     item.z=z;
     layout();
@@ -254,7 +262,24 @@ export function install(root,hero,stage,t) {
     layout();
   }
   toggle.onclick=()=>{lit=!lit;sync();};
-  visibility.onclick=()=>{items[selected].show=!items[selected].show;sync();};
+  visibility.onclick=()=>{
+    const item=items[selected];
+    item.show=!item.show;
+    if(item.show) {
+      // Another piece may now occupy the old position.
+      let best=Infinity, position;
+      const check=(x,z)=>{
+        const margin=(scale(selected,z)/2+4)/floor.clientWidth;
+        x=clamp(x,margin,1-margin);
+        const distance=(x-item.x)**2+(z-item.z)**2;
+        if(distance<best&&free(selected,x,z)){best=distance;position={x,z};}
+      };
+      check(item.x,item.z);
+      if(best>0)for(let i=0;i<=20;i++)for(let j=0;j<=10;j++)check(i/20,j/10);
+      if(position)Object.assign(item,position);
+    }
+    sync();
+  };
   reset.onclick=()=>{items=initial();lit=true;sync();};
   const editing=()=>location.hash==='#world-room'&&!root.hidden&&
     (stage.dataset.preview||stage.dataset.scene)==='penthouse'&&
