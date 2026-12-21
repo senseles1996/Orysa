@@ -824,7 +824,11 @@
     if(shelf?.active)session?.remember(owner,shelf.active,actor,{back,walk:walking,hash,room:roomView,
       rotation:(personal||fitting)?.rotation??rotation});
     // Back should also open the last piece if the user browsed several tabs.
-    if(hash!==location.hash)history.replaceState(history.state,'',hash);
+    if(hash!==location.hash) {
+      const state={...history.state};
+      if(state.loftStep?.hash===location.hash)state.loftStep={...state.loftStep,hash};
+      history.replaceState(state,'',hash);
+    }
     return hash;
   }
   shop.addEventListener('click',event=>{
@@ -850,7 +854,8 @@
     if(guarded())return;
     const id=++visit;
     if(!modal.open) {
-      back=event?.oldURL?new URL(event.oldURL).hash:'';
+      const step=history.state?.loftStep;
+      back=step?.hash===location.hash?step.from:event?.oldURL?new URL(event.oldURL).hash:'';
       if(pattern.test(back))back='';
       if(back==='#world-room')returnControl=match[1]?root.querySelector('[data-guide="scene"]'):room;
       modal.showModal();
@@ -944,8 +949,7 @@
   function close(hash) {
     if(guarded())return;
     if(zoomed()){zoom(false);return;}
-    history.replaceState(history.state,'',location.pathname+location.search+hash);
-    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    root.closeLoftPanel(hash);
   }
   modal.oncancel=event=>{event.preventDefault();close(back);};
   $('.wc-close').onclick=()=>{zoom(false);close(back);};

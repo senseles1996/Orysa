@@ -467,9 +467,9 @@
     const b=e.target.closest('[data-guide]');
     if(!b || busy || capture || inFitting())return;
     e.stopPropagation();
-    if(inline && !inRoom()) {location.hash='world-room';return;}
+    if(inline && !inRoom()) {profile.openLoftPanel('#world-room');return;}
     const key=b.dataset.guide, config=current();
-    if(key==='scene' && opensScenes()) {location.hash='piece='+namedRoom();return;}
+    if(key==='scene' && opensScenes()) {profile.openLoftPanel('#piece='+namedRoom());return;}
     config[key]=nextValue(key);
     if(key==='frame')frameScene();
     else environment();

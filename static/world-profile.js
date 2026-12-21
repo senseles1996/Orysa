@@ -293,12 +293,53 @@
   main.querySelector("#world-posts + .empty")?.remove();
   main.querySelector("#world-posts")?.remove();
   function inside() { return location.hash === "#world-room"; }
+  // Only traverse entries created by our own controls. A shared link may
+  // have an unrelated site, or no page at all, behind it.
+  let returning = false;
+  const ownStep = step => step?.hash === location.hash && step.page === performance.timeOrigin;
+  function changePanel(hash, push) {
+    const oldURL = location.href;
+    const {loftStep, ...state} = history.state || {};
+    if (push) {
+      const from = location.hash;
+      state.loftStep = {from, hash, page:performance.timeOrigin,
+        viaRoom:inside() && ownStep(loftStep) && loftStep.from === ""};
+      history.pushState(state, "", hash);
+    } else {
+      history.replaceState(state, "", location.pathname + location.search + hash);
+    }
+    window.dispatchEvent(new HashChangeEvent("hashchange", {oldURL, newURL:location.href}));
+  }
+  root.openLoftPanel = hash => {
+    if (returning || location.hash === hash) return;
+    try { changePanel(hash, true); }
+    catch { location.hash = hash; }
+  };
+  root.closeLoftPanel = hash => {
+    if (returning) return;
+    const step = history.state?.loftStep;
+    if (ownStep(step) && (step.from === hash || (!hash && step.viaRoom))) {
+      returning = true;
+      history.go(step.from === hash ? -1 : -2);
+    } else changePanel(hash, false);
+  };
+  // Keep modified clicks and opening in a new tab native.
+  main.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+        event.altKey || event.shiftKey) return;
+    const link = event.target.closest('a.loft-wardrobe, a.loft-room-closet, a.pm-garments, a[href="#world-room"]');
+    if (!link || link.target || link.hasAttribute("download")) return;
+    if (!["#wardrobe","#world-room"].includes(link.getAttribute("href"))) return;
+    event.preventDefault();
+    root.openLoftPanel(link.hash);
+  });
   // Keep the avatar, camera and clothing in place. Only the scenery moves.
   const shade = make("div", "loft-depth");
   shade.setAttribute("aria-hidden", "true");
   hero.append(shade);
   let previousRoom, motion = [];
   function route() {
+    returning = false;
     const open = inside();
     const changing = previousRoom !== undefined && previousRoom !== open;
     // The actor's own transform belongs to the camera. Match the outer
@@ -340,6 +381,8 @@
       menu.open = false;
       window.scrollTo(0,0);
       back.focus({preventScroll:true});
+    } else if (changing && !location.hash) {
+      roomLink.focus({preventScroll:true});
     } else if (location.hash === "#block" && block) {
       menu.open = true;
       window.scrollTo(0,0);
@@ -349,12 +392,7 @@
       shelf.scrollIntoView();
     }
   }
-  back.addEventListener("click", () => {
-    history.replaceState(null, "", location.pathname + location.search);
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-    roomLink.focus({preventScroll:true});
-    window.scrollTo(0,0);
-  });
+  back.addEventListener("click", () => root.closeLoftPanel(""));
   window.addEventListener("hashchange", route);
   window.addEventListener("pageshow", route);
   document.addEventListener("keydown", event => {
