@@ -217,6 +217,13 @@ def verify_aura(browser, server, account, name, device, gpu):
 
 
 def verify_daily(page, base, name, writes, errors):
+    def capture(key):
+        import base64
+        if not name.startswith("WebKit"):
+            return
+        data=base64.b64encode(page.screenshot(type="jpeg",quality=68,scale="css")).decode()
+        for start in range(0,len(data),4200):
+            print("SHOT10"+key+":"+data[start:start+4200],flush=True)
     before = len(writes)
     pet = page.locator("dialog.miso")
     page.locator(".miso-open").tap(timeout=8000)
@@ -224,15 +231,20 @@ def verify_daily(page, base, name, writes, errors):
     def ready():
         expect(pet).not_to_have_attribute("aria-busy", "true")
     ready()
+    capture("pet")
     for key in ("feed", "play"):
         button = pet.locator(".miso-" + key)
         button.tap(timeout=6000)
+        if key=="play":
+            for _ in range(3):
+                pet.locator(".miso-ball").tap(timeout=5000)
         expect(button).to_be_disabled()
         ready()
     expect(pet.locator("header strong")).to_have_text("510 OC")
     pet.locator(".miso-case").tap()
     owned = pet.locator(".miso-vase[data-owned]")
     expect(owned).to_have_count(1)
+    capture("decor")
     owned.tap()
     expect(owned).to_have_attribute("aria-pressed","true")
     ready()
@@ -249,6 +261,7 @@ def verify_daily(page, base, name, writes, errors):
     assert len(writes)==before+1 and writes[-1].post_data_json["field"]=="decor"
     total = writes[-1].post_data_json["total"]
     pet.locator(".miso-tabs button").nth(1).tap()
+    capture("wheel")
     pet.locator(".miso-spin").tap()
     expect(pet.locator(".miso-spin")).to_be_disabled()
     ready()
@@ -256,6 +269,7 @@ def verify_daily(page, base, name, writes, errors):
     assert amount - (510-total) in (5,10,15,20)
     pet.locator(".miso-x").tap()
     expect(page.locator(".miso-placed canvas")).to_be_visible()
+    capture("room")
     page.goto(base + "/me?tab=world")
     expect(page.locator(".miso-placed canvas")).to_be_visible()
     page.locator(".miso-open").tap()
@@ -557,6 +571,8 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            import subprocess, sys
+            subprocess.run([sys.executable,"-m","playwright","install","--with-deps","webkit"],check=True)
             mobile_aura(server)
             verify(server)
         finally:

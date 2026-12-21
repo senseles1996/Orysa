@@ -535,7 +535,7 @@ dialog.miso:not([open]),dialog.miso [hidden] {display:none}
 }
 #world-room .miso-placed canvas {width:100%;display:block;position:relative}
 @media (orientation:landscape) and (max-height:539px) {
-  #world-room .miso-open {top:calc(7px + env(safe-area-inset-top));left:max(65px,calc(env(safe-area-inset-left) + 56px));width:44px;padding:0}
+  #world-room .miso-open {top:calc(61px + env(safe-area-inset-top));left:max(144px,calc(env(safe-area-inset-left) + 144px));width:44px;padding:0}
   #world-room .miso-open span {position:absolute;clip-path:inset(50%)}
   #world-room .miso-placed {left:27%;bottom:64px;width:54px}
 }
@@ -591,3 +591,21 @@ dialog.miso::backdrop {background:#1c12219c;backdrop-filter:blur(7px);-webkit-ba
 }
 @keyframes miso-blink {0%,47%,52%,100% {transform:scaleY(1)} 50% {transform:scaleY(.07)}}
 @keyframes miso-wag {to {transform:rotate(-15deg)}}
+
+body.in-loft #world-room .loft-hero:has(.miso-open) .loft-title {
+  clip-path:inset(50%);width:1px;height:1px;overflow:hidden
+}
+.miso .miso-field {position:relative}
+.miso button.miso-ball {
+  position:absolute;width:48px;height:48px;translate:-50% -50%;padding:5px;
+  background:transparent;touch-action:manipulation
+}
+.miso .miso-ball::before {
+  display:block;content:"";width:38px;height:38px;border-radius:50%;
+  background:radial-gradient(circle at 28% 23%,#ffffff85,transparent 33%,#27090c70 88%),
+    repeating-linear-gradient(55deg,#bf4b38 0 9px,#f7cc88 9px 14px);
+  box-shadow:0 4px 6px #2f150f4f,0 0 0 2px #fff
+}
+@media (prefers-reduced-motion:no-preference) {
+  .miso .miso-cat {transition:translate .24s ease-out}
+}

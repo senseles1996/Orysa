@@ -68,14 +68,43 @@ export function install(root,hero,t,paint) {
   const msg=node('p','miso-msg',dlg);
   msg.setAttribute('role','status');
   const note=node('small','miso-note',dlg);
-  const cat=node('div','miso-cat',home);
+  const field=node('div','miso-field',home);
+  const cat=node('div','miso-cat',field);
   cat.innerHTML=kitten;
   const mood=node('h2','',home);
   const care=node('div','miso-care',home);
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
   feed.onclick=()=>claim('feed');
-  play.onclick=()=>claim('play');
+  const ball=node('button','miso-ball',field);
+  let throws=0;
+  function stopGame() {
+    ball.hidden=true;
+    throws=0;
+    cat.style.translate='';
+  }
+  function toss() {
+    const left=[1,0,2][throws];
+    ball.style.left=['12%','88%','50%'][left];
+    ball.style.top=['72%','36%','88%'][left];
+    ball.setAttribute('aria-label',t('М’ячик','Ball')+' '+(throws+1)+'/3');
+    mood.textContent=t('Торкнись м’ячика · ','Tap the ball · ')+(throws+1)+'/3';
+  }
+  play.onclick=()=>{
+    if(busy)return;
+    ball.hidden=false;
+    toss();
+    ball.focus({preventScroll:true});
+  };
+  ball.onclick=()=>{
+    if(busy)return;
+    cat.style.translate=throws?'-13%':'13%';
+    if(++throws===3) {
+      stopGame();
+      claim('play');
+    } else toss();
+  };
+  stopGame();
   const progress=node('p','',home);
   const box=node('button','miso-case',home);
   box.onclick=()=>claim('case');
@@ -102,6 +131,7 @@ export function install(root,hero,t,paint) {
   const more=node('a','',shop,t('Одяг і речі →','Clothes and items →'));
   more.href='/shop';
   function select(active) {
+    if(!ball.hidden){stopGame();draw();}
     panes.forEach(({tab,panel},i)=>{
       tab.setAttribute('aria-pressed',String(active===i));
       panel.hidden=active!==i;
@@ -115,6 +145,7 @@ export function install(root,hero,t,paint) {
     const available=decor.filter(d=>!d[4]).length;
     balance.textContent=data.balance+' OC';
     mood.textContent=fed&&played?t('Місо муркоче','Miso is purring'):t('Привіт, я Місо','Hi, I’m Miso');
+    if(!ball.hidden)toss();
     feed.disabled=fed;
     play.disabled=played;
     feed.textContent=fed?t('Ситий ✓','Fed ✓'):t('Годувати','Feed')+' +'+care+' OC';
