@@ -82,73 +82,29 @@ export function install(root,hero,t,paint) {
     dlg.close();
     model.call(data.days);
   };
-  const looks=node('div','miso-looks',home);
-  looks.setAttribute('role','group');
-  looks.setAttribute('aria-label',t('Масть Місо','Miso’s coat'));
-  const coats=[t('Мейн-кун','Maine Coon'),t('Бурштин','Amber'),t('Срібло','Silver'),
-    'Aurora',t('Каштан','Chestnut'),t('Опал','Opal'),t('Лагуна','Lagoon'),t('Жар-птиця','Firebird'),t('Туманність','Nebula')];
-  const furKeys=['lagoon','ember','nebula'];
-  let activeFur=data.journey.equipped.fur;
-  const coatKey='orysa:coat:miso:v1:'+root.dataset.scan;
-  let chosen=0;
-  try {
-    const index=Number(localStorage.getItem(coatKey));
-    if(root.dataset.scan&&[1,2,4,5].includes(index))chosen=index;
-  }catch{}
-  let regularCoat=chosen;
-  if(activeFur)chosen=6+furKeys.indexOf(activeFur);
   const petId='miso';
   const closet=()=>data.wardrobes[petId];
   const wardrobeName=t('Гардероб Місо','Miso’s wardrobe');
   let wardrobe,opening=false;
-  const outfitColors={moon:2,lantern:9,aurora:3};
+  const outfitColors={moon:2,lantern:9,aurora:3,amber:1,silver:2,chestnut:4,opal:5,lagoon:6,ember:7,nebula:8};
   function outfit(id=closet().equipped){
-    const color=outfitColors[id]??(id==='natural'?chosen:0);
+    const color=outfitColors[id]??0;
     model?.coat(color,id);
     field.dataset.coat=String(color);
-    looks.hidden=id!=='natural';
     if(id!=='natural'){
       const look=closet().items.find(i=>i.id===id);
       clothes.title=t(look.ua,look.en);
     }else clothes.title=wardrobeName;
   }
-  const swatches=[0,1,2,4,5,3].map(i=>{
-    const name=coats[i];
-    const btn=node('button','miso-coat',looks);
-    btn.title=name;
-    btn.dataset.coat=String(i);
-    btn.setAttribute('aria-label',name);
-    btn.onclick=async()=>{
-      if(busy)return;
-      if(activeFur&&i!==3){
-        await equip('fur','');
-        if(activeFur)return;
-      }
-      changeCoat(i,true);
-    };
-    return btn;
-  });
-  const caption=node('span','miso-caption',looks);
-  function changeCoat(index,save=false) {
-    chosen=index;
-    swatches.forEach(btn=>btn.setAttribute('aria-pressed',String(Number(btn.dataset.coat)===index)));
-    field.dataset.coat=String(index);
-    caption.textContent=coats[index]+(index===3?t(' · примірка',' · preview'):'');
-    outfit();
-    if(save&&index!==3&&root.dataset.scan){
-      regularCoat=index;
-      try{localStorage.setItem(coatKey,String(index));}catch{}
-    }
-  }
-  changeCoat(chosen);
+  outfit();
 
   import(versioned('/static/miso-3d.js')).then(({mountMiso})=>{
     model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t});
-    changeCoat(chosen);
+    outfit();
     model.setSleep(!!data.pet.rest);
     invite.hidden=room.hidden||!!hero.querySelector('.pm-set:not([hidden],[data-frame="0"])');
   }).catch(()=>{
-    room.hidden=looks.hidden=invite.hidden=true;
+    room.hidden=invite.hidden=true;
     const photo=node('img','',portrait);
     photo.alt=t('Мейн-кун','Maine Coon');
     photo.src=versioned('/static/miso.webp');
@@ -202,7 +158,7 @@ export function install(root,hero,t,paint) {
     [2,t('Сяйво під ногами персонажа','Character glow')],
     [3,t('Щит на старті експреса','Start the express with a shield')],
     [5,t('Магніт на 7 с у «Світлячках»','7 s magnet in Fireflies')],
-    [7,t('Ще 5 ходів у бухті без втрати серця','5 extra moves in the bay at no cost')]
+    [7,t('Ширша мушля у «Рикошеті»','Wider catcher in Ricochet')]
   ];
   const levelName=t('Рівень ','Level ');
   const newColor=t('Новий колір сяйва','New glow color');
@@ -212,7 +168,7 @@ export function install(root,hero,t,paint) {
   function objective(game,goal){
     if(game==='express')return t('Збери '+goal+' рибок','Collect '+goal+' fish');
     if(game==='meadow')return t('Злови '+goal+' світлячків','Catch '+goal+' fireflies');
-    return t('Звільни '+goal+' перлин','Free '+goal+' pearls');
+    return t('Збери '+goal+' перлин','Free '+goal+' pearls');
   }
   function renderRoute(resting){
     const {level,xp,step,stages,routes}=data.journey;
@@ -251,15 +207,16 @@ export function install(root,hero,t,paint) {
       async commit(){
         let receipt=null;
         await run(async()=>{
-          const before=closet().items;
+          const before=data.journey.routes;
           const result=await postJson('/world/daily',payload);
           accept(result);
           const j=result.journey;
           const next=j.step<6&&adventures.get(j.stages[j.step%3].game);
           const unlocked=j.level>level&&perk(j.level);
           const prizes=j.awards.filter(a=>a.owned&&a.need>j.xp-result.gained);
-          const earnedLook=closet().items.find(item=>item.owned&&before.some(old=>old.id===item.id&&!old.owned));
-          if(earnedLook)prizes.push(earnedLook);
+          const available=closet().items.find(i=>!i.owned&&i.routes>before&&i.routes<=j.routes);
+          if(available)prizes.push({ua:'Можна купити «'+available.ua+'» · '+available.price+' OC',
+            en:available.en+' available to buy · '+available.price+' OC'});
           const gift=prizes.map(a=>t(a.ua,a.en)).join(' · ');
           const caption=levelName+j.level+'  ·  '+j.xp+' XP';
           const bonus=result.earned?'  ·  +'+result.earned+' OC':'';
@@ -269,7 +226,8 @@ export function install(root,hero,t,paint) {
             caption,awarded:!!result.gained,title:result.gained?title:t('Маршрут оновлено','Route updated'),
             text:result.gained?'+'+result.gained+' XP'+bonus+(gift?' · '+gift:unlocked?' · '+unlocked:''):
               result.expired?t('Почався новий день','A new day has started'):t('Збережений прогрес синхронізовано','Saved progress synced'),
-            prizes:earnedLook?()=>openWardrobe(earnedLook.id):gift?()=>select(3):null,
+            prizeLabel:available?t('Відкрити гардероб','Open wardrobe'):null,
+            prizes:available?()=>openWardrobe(available.id):gift?()=>select(3):null,
             button:next&&!result.pet.rest?t('Далі · ','Next · ')+next.name:t('До Місо','Back to Miso'),
             proceed:next&&!result.pet.rest?()=>next.btn.click():null
           };
@@ -282,7 +240,7 @@ export function install(root,hero,t,paint) {
   const adventures=new Map([
     ['express','express','pet-express',t('Неоновий експрес','Neon Express'),t('Рибок','Fish')],
     ['meadow','hunt','miso-night',t('Світлячки','Fireflies'),t('Вогників','Lights')],
-    ['bay','bay','pet-bay',t('Перлинна бухта','Pearl Bay'),t('Перлин','Pearls')]
+    ['bay','bay','pet-bay',t('Перлинний рикошет','Pearl Ricochet'),t('Перлин','Pearls')]
   ].map(([game,id,file,name,short])=>{
     const btn=node('button','miso-'+id,games);
     const num=node('span','pet-index',btn);
@@ -307,7 +265,6 @@ export function install(root,hero,t,paint) {
         ]);
         if(!dlg.open||home.hidden||!ball.hidden||busy||data.pet.rest)return;
         if(!model)throw Error();
-        if(chosen===3)changeCoat(activeFur?6+furKeys.indexOf(activeFur):regularCoat);
         inspect(false);
         msg.textContent='';
         endGame=playGame({dialog:dlg,node,t,account:root.dataset.scan,exit,
@@ -319,7 +276,7 @@ export function install(root,hero,t,paint) {
     };
     return [game,{name,btn,num,sub}];
   }));
-  home.append(bond,invite,looks);
+  home.append(bond,invite);
   field.after(mood);
   care.before(journey);
   const ball=node('button','miso-ball',field);
@@ -404,7 +361,6 @@ export function install(root,hero,t,paint) {
   }
   function miniature(el,key,slot){
     if(slot==='decor'){paint(node('canvas','',el),key);return;}
-    if(slot==='fur'){node('span','prize-fur',el);return;}
     const palette={surf:['#fbf3db','#145970','#64ecbf'],racer:['#e74220','#142444','#fff4e1'],dusk:['#392452','#191738','#eec671']}[key];
     const [body,base,trim]=palette;
     const pattern=key==='dusk'?'<circle cx="50" cy="42" r="12" fill="#764bae" stroke="'+trim+'" stroke-width="3"/>':
@@ -429,7 +385,7 @@ export function install(root,hero,t,paint) {
       btn.disabled=!item.owned;
       btn.setAttribute('aria-pressed',String(selected));
       status.textContent=!item.owned?item.need+' XP':selected?t('✓ Зняти','✓ Remove'):
-        slot==='decor'?t('Поставити','Display'):slot==='fur'?t('Для Місо','For Miso'):t('Вдягнути','Wear');
+        slot==='decor'?t('Поставити','Display'):t('Вдягнути','Wear');
     };
   });
   function drawAwards(){
@@ -439,10 +395,6 @@ export function install(root,hero,t,paint) {
     awardHint.textContent=xp+' XP  ·  '+(n===awards.length?t('Колекцію зібрано','Collection complete'):
       t('До наступної нагороди ','Next reward in ')+(awards[n].need-xp)+' XP');
     awards.forEach((a,i)=>awardCards[i](a));
-    if(equipped.fur!==activeFur){
-      activeFur=equipped.fur;
-      changeCoat(activeFur?6+furKeys.indexOf(activeFur):regularCoat);
-    }
     if(root.dataset.journeyWear!==equipped.wear){
       root.dataset.journeyWear=equipped.wear;
       root.dispatchEvent(new Event('journey-dress'));
@@ -482,8 +434,11 @@ export function install(root,hero,t,paint) {
           lantern:{sheet,corner:'0% 100%',video:versioned('/static/miso-lantern.mp4')},
           aurora:{sheet,corner:'100% 100%',video:versioned('/static/miso-aurora.mp4')}
         };
+        for(const i of closet().items){
+          if(i.kind==='coat')art[i.id]={sheet:'url("'+versioned('/static/miso-'+i.id+'.webp')+'")',corner:'50% 50%'};
+        }
         wardrobe=mountWardrobe({pet:petId,art,dialog:dlg,panel,portrait,t,node,
-          read:()=>data,customCoat:()=>chosen!==0,leave:leaveWardrobe,busy:()=>busy,apply:applyLook,
+          read:()=>data,leave:leaveWardrobe,busy:()=>busy,apply:applyLook,
           preview(live,id){
             if(!live){restore();return;}
             model?.fitting(true);
@@ -493,7 +448,6 @@ export function install(root,hero,t,paint) {
       }
       if(!dlg.open||busy||endGame)return;
       inspect(false);
-      if(chosen===3)changeCoat(activeFur?6+furKeys.indexOf(activeFur):regularCoat);
       for(const {panel} of panes)panel.hidden=true;
       tabs.hidden=note.hidden=true;
       dlg.classList.add('dressing');
@@ -529,7 +483,6 @@ export function install(root,hero,t,paint) {
         return;
       }
       const result=await postJson('/world/daily',{action:'wear_pet',day:data.day,pet:petId,value:item.id,revision:closet().revision});
-      if(!result.stale&&!result.expired&&result.ok)changeCoat(0,true);
       accept(result);
       status.textContent=result.stale||result.expired?t('Дані оновлено. Обери ще раз.','Updated. Choose again.'):
         t('Вдягнено · ','Wearing · ')+label;
@@ -546,7 +499,6 @@ export function install(root,hero,t,paint) {
   function select(active) {
     resetWardrobe();
     if(!ball.hidden){stopGame();draw();}
-    if(chosen===3)changeCoat(activeFur?6+furKeys.indexOf(activeFur):regularCoat);
     if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
     panes.forEach(({tab,panel},i)=>{
       tab.setAttribute('aria-pressed',String(active===i));
@@ -707,7 +659,6 @@ export function install(root,hero,t,paint) {
     endGame?.();
     endGame=null;
     if(!ball.hidden){stopGame();draw();}
-    if(chosen===3)changeCoat(activeFur?6+furKeys.indexOf(activeFur):regularCoat);
     if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
   });
   window.addEventListener('hashchange',()=>{if(location.hash!=='#world-room'&&dlg.open)dlg.close();});

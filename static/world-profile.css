@@ -665,16 +665,7 @@ body:not(.in-loft) #world-room.pm-active button.miso-floor {
 .miso .miso-bond progress {width:28%;height:7px;accent-color:#356351;border:0;border-radius:6px;overflow:hidden;background:#dfd6cc}
 .miso .miso-bond progress::-webkit-progress-bar {background:#dfd6cc}
 .miso .miso-bond progress::-webkit-progress-value {background:#356351}
-.miso .miso-looks {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;margin:3px auto 10px}
-.miso button.miso-coat {display:grid;place-items:center;flex:none;width:44px;min-height:44px;padding:0}
-.miso .miso-coat::after {content:"";width:26px;height:26px;border-radius:50%;background:linear-gradient(145deg,#bc8553,#38251c)}
-.miso .miso-coat:nth-child(2)::after {background:linear-gradient(145deg,#ffdc95,#b54513)}
-.miso .miso-coat:nth-child(3)::after {background:linear-gradient(145deg,#fcfaf8,#607494)}
-.miso .miso-coat[aria-pressed=true]::after {outline:2px solid #3a574c;outline-offset:3px}
-.miso .miso-caption {font:600 12px system-ui;color:#634331;flex-basis:100%}
 .miso button.miso-invite {margin:0 auto 2px;padding:6px 18px;background:#e2ede4;color:#235243}
-.miso-view[data-coat="1"] img {filter:sepia(.65) saturate(2.4) hue-rotate(-12deg)}
-.miso-view[data-coat="2"] img {filter:grayscale(1) brightness(1.25)}
 .miso-view[data-coat="3"] img {filter:hue-rotate(176deg) saturate(1.6) drop-shadow(0 0 4px #81ead6)}
 #world-room .miso-reply:not(:empty) {position:absolute;z-index:5;top:calc(115px + env(safe-area-inset-top));left:14px;
  padding:7px 12px;border-radius:16px;color:white;background:#251b22d9;pointer-events:none;font:600 12px system-ui}
@@ -685,7 +676,7 @@ body:not(.in-loft) .miso-reply {display:none}
 @media (max-height:730px) {
   .miso button.miso-cat {width:min(72%,23dvh)}
   .miso .miso-bond {margin:6px auto 2px}
-  .miso .miso-looks,.miso .miso-pane h2 {margin:1px auto 6px}
+  .miso .miso-pane h2 {margin:1px auto 6px}
   .miso p {margin:8px auto}
 }
 
@@ -706,8 +697,6 @@ body:not(.in-loft) .miso-reply {display:none}
 .miso .miso-stats progress::-moz-progress-bar {background:var(--tone)}
 .miso .miso-pane.tossing :is(.miso-zoom,.miso-nap,.miso-tip),
 .miso .miso-pane.tossing>:not(.miso-field,h2,.miso-stats) {display:none}
-.miso .miso-looks {gap:2px;margin:4px auto}
-.miso .miso-caption {flex-basis:auto;margin-left:6px}
 .miso .miso-bond {margin:10px auto 7px}
 .miso .miso-pane>p {margin:8px auto}
 @media (max-height:740px) {
@@ -715,11 +704,6 @@ body:not(.in-loft) .miso-reply {display:none}
 }
 
 /* Coat showcase and night meadow */
-.miso button.miso-coat[data-coat="4"]::after {background:linear-gradient(145deg,#dfb18d,#6e3e31 55%,#251e2a)}
-.miso button.miso-coat[data-coat="5"]::after {background:linear-gradient(135deg,#97fdeb,#9998ff 54%,#6c4992)}
-.miso button.miso-coat[data-coat="3"]::after {background:linear-gradient(125deg,#202259,#3affe3,#9736fb,#fa6190);background-size:170% 130%}
-.miso-view[data-coat="4"] img {filter:sepia(.5) brightness(.78) saturate(1.6)}
-.miso-view[data-coat="5"] img {filter:hue-rotate(205deg) saturate(1.3) brightness(1.17) drop-shadow(0 0 4px #9bc9ff)}
 .miso .miso-pane .miso-field button.miso-cat {width:var(--miso-size)}
 .miso .miso-pane .miso-field:has(.miso-zoom[aria-pressed=true]) button.miso-cat {width:min(95%,340px)}
 dialog.miso[open] {background:linear-gradient(168deg,#fffdfa 12%,#f7f1f5 64%,#eee7f2);padding:10px 14px 18px}
@@ -760,15 +744,10 @@ dialog.miso[open] {background:linear-gradient(168deg,#fffdfa 12%,#f7f1f5 64%,#ee
 .miso .pet-games button:disabled {opacity:.62}
 .miso .miso-care button:not(:disabled) {background:#423354}
 .miso button.miso-invite {color:#433058;background:#fffafcb8}
-.miso .miso-looks {margin:6px 0 0;gap:0}
-.miso .miso-caption {flex-basis:100%;margin:3px 0;color:#654d72}
-.miso .miso-coat[aria-pressed=true]::after {outline-color:#643e83}
 .miso button.miso-case:disabled {background:#ede6eb}
 @media (prefers-reduced-motion:no-preference) {
   .miso .miso-field:before,.miso .pet-games button:before {animation:miso-gleam 3s ease-in-out infinite alternate}
-  .miso button.miso-coat[data-coat="3"]::after {animation:miso-spectrum 3s infinite alternate}
   .miso .miso-view[data-coat="3"]:not(.live) img,#world-room .miso-view[data-coat="3"]:not(.live) img {animation:miso-colors 5s infinite alternate}
-  .miso button.miso-coat:active::after {transform:scale(.89)}
 }
 @keyframes miso-gleam {to {opacity:.35;translate:0 -6px}}
 @keyframes miso-spectrum {to {background-position:100% 50%}}
@@ -905,15 +884,8 @@ dialog.miso.hunting[open] {width:100vw;height:100dvh;max-height:none;padding:0;b
 .miso .prize-art {height:clamp(54px,10vh,85px);width:94%;display:grid;place-items:center;background:radial-gradient(ellipse,#ffefd3,transparent 72%)}
 .miso .prize-art :is(canvas,svg) {display:block;max-width:95%;height:clamp(53px,10vh,84px);object-fit:contain;filter:drop-shadow(0 4px 3px #2810482a)}
 .miso .prize-item:disabled .prize-art {opacity:.76}
-.miso .prize-fur {width:64%;max-width:62px;aspect-ratio:1;border-radius:50%;background:radial-gradient(ellipse at 28% 26%,#fff7,transparent 40%),repeating-radial-gradient(ellipse at 67% 90%,transparent 0 3px,#fff2 5px,#0002 8px),linear-gradient(125deg,var(--fur));box-shadow:inset -4px -6px 8px #2a073d73,0 4px 6px #44275633}
-.miso [data-item=lagoon] {--fur:#062535,#69ffda,#047584}
-.miso [data-item=ember] {--fur:#680b32,#ffb333,#e12b20}
-.miso [data-item=nebula] {--fur:#220543,#df6cff,#53fbfa}
 .miso button.award-room {width:100%;background:#432e57;color:white}
 .miso .prize-item b {font-weight:670}
-.miso-view[data-coat="6"] img {filter:hue-rotate(128deg) saturate(1.9) brightness(1.2)}
-.miso-view[data-coat="7"] img {filter:hue-rotate(-20deg) saturate(2.6)}
-.miso-view[data-coat="8"] img {filter:hue-rotate(228deg) saturate(2) drop-shadow(0 0 6px #d987ff)}
 .miso .night[data-state=milestone] .night-prizes {margin-top:7px;background:#ffdf981a;box-shadow:inset 0 0 0 1px #ffe8a566;color:#ffe7ac}
 @media(max-height:570px){.miso .night[data-state=milestone] .night-card {max-height:74%;overflow:auto}}
 @media(max-height:540px){
@@ -946,7 +918,7 @@ dialog.miso.dressing[open] {
 .miso .pet-dress[data-tier=epic] {--accent:#ffd278;--sky:#906132;--deep:#102d2d}
 .miso .pet-dress[data-tier=legendary] {--accent:#efbaff;--sky:#804db1;--deep:#100e32}
 .miso .pet-stage {
-  width:min(100%,43dvh);aspect-ratio:4/5;position:relative;margin:auto;isolation:isolate;
+  width:min(100%,40dvh);aspect-ratio:4/5;position:relative;margin:auto;isolation:isolate;
   background:radial-gradient(ellipse at 52% 84%,var(--sky),var(--deep) 72%);overflow:hidden;border-radius:19px
 }
 .miso .pet-cover,.miso .pet-loop,.miso .pet-finish {
@@ -1005,7 +977,7 @@ dialog.miso.dressing[open] {
 @keyframes pet-shine {0%,40%,100%{opacity:0}56%{opacity:1}}
 @keyframes pet-drift {0%{opacity:.2;transform:translate(-7px,7px)}40%{opacity:.98;transform:translate(11px,-9px)}100%{opacity:.45;transform:translate(-9px,-19px)}}
 @media (max-height:680px) and (orientation:portrait) {
-  .miso .pet-stage {width:min(100%,40dvh)}
+  .miso .pet-stage {width:min(100%,36dvh)}
   .miso .pet-identity {margin:0 auto 5px}
   .miso .pet-condition {padding:8px}
 }
@@ -1013,7 +985,7 @@ dialog.miso.dressing[open] {
   dialog.miso.dressing[open] {width:min(740px,calc(100vw - 16px))}
   .miso.dressing header {padding:2px 8px 0 16px}
   .miso .pet-dress {display:grid;grid-template-columns:44% 56%;align-items:center;padding:0 8px}
-  .miso .pet-stage {grid-row:1/6;width:min(100%,60dvh)}
+  .miso .pet-stage {grid-row:1/7;width:min(100%,60dvh)}
   .miso .pet-identity {margin:0 auto}
   .miso .pet-options {gap:12px}
   .miso button.pet-option {width:clamp(44px,9vw,53px)}
@@ -1026,4 +998,26 @@ dialog.miso.dressing[open] {
 .miso .pet-open,.miso .miso-x {transition:none}
 @media (orientation:landscape) and (max-height:350px) {
   .miso .pet-stage {width:min(100%,57dvh)}
+}
+
+.miso .pet-collections {display:flex;justify-content:center;gap:3px;margin:0 auto 9px;width:fit-content;
+  background:#ffffff0d;border-radius:24px;padding:3px}
+.miso .pet-collections button {flex:none;white-space:nowrap;background:transparent;color:#cbc4dd;padding:6px 18px;font:650 13px system-ui;min-height:34px}
+.miso .pet-collections button[aria-pressed=true] {background:#ffffff1c;color:var(--accent)}
+.miso .pet-dress[data-group=coat] .pet-cover,.miso .pet-dress[data-group=coat] .pet-option:before {
+  background-size:contain;background-repeat:no-repeat;background-color:transparent}
+.miso .pet-dress[data-group=coat] .pet-option:before {background-size:132%;background-position:40% 48%}
+.miso .pet-dress[data-group=coat] .pet-options {gap:10px;min-width:0;justify-content:safe center;flex-wrap:nowrap;
+  overflow-x:auto;scrollbar-width:none;padding:7px 9px}
+.miso .pet-dress[data-group=coat] .pet-option {width:clamp(40px,10.7vw,47px);background:radial-gradient(#af96be,#473852)}
+.miso .pet-dress[data-group=coat] .pet-stage {background:radial-gradient(ellipse at 48% 68%,var(--sky),var(--deep) 75%)}
+.miso .pet-dress[data-group=coat] .pet-cover {filter:drop-shadow(0 14px 10px #0c092a77)}
+@media(max-height:720px) {
+  .miso .pet-collections {margin-bottom:4px}
+  .miso .pet-identity h2 {font-size:23px;margin:4px auto}
+}
+.night[data-game=bay] .pet-player {--miso-size:min(40vw,21dvh,174px)}
+.night[data-game=bay] .night-hint {box-sizing:border-box;padding:0 12px}
+@media (orientation:landscape) {
+  .night[data-game=bay] .pet-player {--miso-size:min(28vw,49dvh)}
 }

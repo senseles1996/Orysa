@@ -91,7 +91,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
       canvas.getContext('2d').setTransform(ratio,0,0,ratio,0,0);
     }
     world.size=player.clientWidth;
-    game.layout(w,h);
+    game.layout(w,h,Math.max(0,parseFloat(getComputedStyle(hud).paddingTop)-9));
     if(paint)game.paint();
   }
   function stop(state){
@@ -134,6 +134,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
       complete=true;
       medal.hidden=!result.awarded;
       prizes.hidden=!result.prizes;
+      prizes.textContent=result.prizeLabel||t('Переглянути призи','View prizes');
       prizes.onclick=()=>{exit();result.prizes?.();};
       eyebrow.textContent=result.caption;
       title.textContent=result.title;
@@ -212,7 +213,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
     stage.dataset.game=game.id;
     stage.setAttribute('aria-label',game.title);
     field.setAttribute('aria-label',game.controls);
-    key='orysa:game:v1:'+game.id+':'+encodeURIComponent(pet.id)+':'+account;
+    key='orysa:game:v1:'+(game.recordId||game.id)+':'+encodeURIComponent(pet.id)+':'+account;
     try{
       const legacy=pet.legacyKeys?.[game.id];
       if(account)best=Number(localStorage.getItem(key)??(legacy&&localStorage.getItem(legacy+account)))||0;

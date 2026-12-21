@@ -3692,7 +3692,7 @@ class SocialNetworkTest(unittest.TestCase):
     def test_pet_outfits(self):
         owner, _ = self.register("pet_tailor", "Owner")
         other, _ = self.register("pet_viewer", "Viewer")
-        self._seed_coins("pet_tailor", 0)
+        uid = self._seed_coins("pet_tailor", 0)
         def act(action="state", status=200, client=owner, **kwargs):
             req = dict(action=action, day=social_app.now_iso()[:10], **kwargs)
             code, _, body = client.post_json("/world/daily", req)
@@ -3703,40 +3703,52 @@ class SocialNetworkTest(unittest.TestCase):
         def wear(key, rev, status=200, **kwargs):
             return act("wear_pet", status, value=key, revision=rev, pet="miso", **kwargs)
         state = act()
-        self.assertEqual([i["owned"] for i in closet(state)["items"]], [True, False, False, False])
-        wear("moon", 0, 400)
-        wear("aurora", 0, 400, owned=True)
+        self.assertEqual([i["owned"] for i in closet(state)["items"]], [True] + [False]*10)
+        for i in closet(state)["items"][1:]:
+            self.assertGreater(i["price"], 0)
+            wear(i["id"], 0, 400, owned=True)
         act("wear_pet", 400, value="natural", pet="dog", revision=0)
-        order = dict(field="pet_outfit", value="miso:aurora", total=360, idem="aurora-001")
+        order = dict(field="pet_outfit", value="miso:aurora", total=1800, idem="aurora-001")
         def pay(status, **params):
             code, _, body = owner.post_json("/shop/buy", dict(order, **params))
             self.assertEqual(code, status, body)
             return json.loads(body)
         pay(400)
-        pay(400, value="miso:moon")
+        pay(409, total=360)
         pay(400, value="dog:aurora")
         for step in range(6):
-            j = state["journey"]
-            goal = j["stages"][step%3]
+            goal = state["journey"]["stages"][step%3]
             state = act("journey", step=step, game=goal["game"], goal=goal["goal"],
                         revision=state["pet"]["revision"])
-            self.assertEqual([i["owned"] for i in closet(state)["items"]],
-                             [True, step>=2, step>=5, False])
-        self.assertEqual(closet(wear("moon", 0))["equipped"], "moon")
-        self.assertTrue(wear("lantern", 0)["stale"])
-        self.assertTrue(act("award", slot="fur", value="lagoon", revision=0)["stale"])
-        state = wear("lantern", 1)
-        self.assertEqual(closet(state)["equipped"], "lantern")
-        state = act("award", slot="fur", value="lagoon", revision=state["journey"]["equipped"]["revision"])
-        self.assertEqual(closet(state)["equipped"], "natural")
-        self._seed_coins("pet_tailor", 500)
+            self.assertEqual([i["owned"] for i in closet(state)["items"]], [True] + [False]*10)
+        self._seed_coins("pet_tailor", 5000)
+        # Old XP/swatches and pre-upgrade route unlocks no longer grant paid items.
+        with sqlite3.connect(self.db_path) as db:
+            db.execute("UPDATE world_journey SET xp=9000,routes=4 WHERE user_id=?", (uid,))
+            db.execute("INSERT INTO world_awards(user_id,fur) VALUES(?,'nebula')", (uid,))
+            db.execute("INSERT INTO world_pet_wear(user_id,pet,outfit,revision) VALUES(?,'miso','moon',1)", (uid,))
+        self.assertEqual(closet(act())["equipped"], "natural")
+        self.assertEqual(act()["journey"]["equipped"]["fur"], "")
+        act("award", 400, slot="fur", value="nebula", revision=0)
+        wear("moon", 1, 400)
+        lagoon = dict(value="miso:lagoon", total=500, idem="lagoon-001")
+        pay(400, **lagoon, routes=999)
+        pay(400, value="miso:ember", total=850)
+        pay(400, value="miso:nebula", total=1200)
+        self.assertEqual(act()["balance"], 5000)
+        with sqlite3.connect(self.db_path) as db:
+            db.execute("UPDATE world_journey SET routes=5 WHERE user_id=?", (uid,))
+        wear("lagoon", 1, 400)
+        pay(200, **lagoon)
+        self.assertEqual(closet(wear("lagoon", 1))["equipped"], "lagoon")
         pay(409, total=1)
         pay(400, idem="")
         self.assertFalse(pay(200)["replay"])
         self.assertTrue(pay(200)["replay"])
         pay(400, idem="aurora-002")
-        self.assertEqual(act()["balance"], 140)
-        self.assertEqual(wear("aurora", closet(state)["revision"])["journey"]["equipped"]["fur"], "")
+        self.assertEqual(act()["balance"], 2700)
+        self.assertTrue(wear("aurora", 1)["stale"])
+        self.assertEqual(closet(wear("aurora", 2))["equipped"], "aurora")
         self.assertEqual(closet(act())["equipped"], "aurora")
         self.assertEqual(closet(act(client=other))["equipped"], "natural")
         wear("aurora", 0, 400, client=other)
@@ -3838,7 +3850,7 @@ class SocialNetworkTest(unittest.TestCase):
             self.assertTrue(act("journey", **submit(state))["stale"])
             self.assertEqual(act("state")["journey"]["routes"], 2)
             self.assertEqual([a["key"] for a in state["journey"]["awards"] if a["owned"]],
-                             ["tide", "lagoon", "surf", "solar"])
+                             ["tide", "surf", "solar"])
             for slot, key in [("wear","ember"), ("wear","lagoon"), ("fur","surf"),
                               ("fur","nebula"), ("decor","solar"), ("fur",None)]:
                 self.assertIsNone(act("award", revision=0, slot=slot, value=key))
@@ -3847,8 +3859,9 @@ class SocialNetworkTest(unittest.TestCase):
             self.assertEqual(act("place", value="tide")["placed"], "tide")
             self.assertEqual(act("award", slot="wear", value="surf", revision=0)["balance"], 10)
             self.assertTrue(act("award", slot="wear", value="", revision=0)["stale"])
-            gear = act("award", slot="fur", value="lagoon", revision=1)["journey"]["equipped"]
-            self.assertEqual(gear, dict(wear="surf",fur="lagoon",revision=2))
+            self.assertIsNone(act("award", slot="fur", value="lagoon", revision=1))
+            gear = act("state")["journey"]["equipped"]
+            self.assertEqual(gear, dict(wear="surf",fur="",revision=1))
             state = act("case", opened=0)
             self.assertIn(state["prize"], social_app.WORLD_DECOR)
             self.assertEqual(state["placed"], "tide")
@@ -3858,7 +3871,7 @@ class SocialNetworkTest(unittest.TestCase):
             self.assertEqual(state["journey"]["step"], 0)
             self.assertEqual(state["journey"]["equipped"], gear)
             self.assertEqual(state["placed"], "tide")
-            self.assertEqual(act("award", slot="wear", value="", revision=2)["journey"]["equipped"]["wear"], "")
+            self.assertEqual(act("award", slot="wear", value="", revision=1)["journey"]["equipped"]["wear"], "")
             self.assertEqual(submit(state)["game"], "meadow")
             self.assertEqual(submit(state)["goal"], 6)
             state = act("journey", **submit(state))

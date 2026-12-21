@@ -1,6 +1,6 @@
 // A pet supplies its portrait, artwork and renderer. Prices, progress,
 // ownership and the saved selection always come from the account.
-export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,leave,preview,busy,customCoat}){
+export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,leave,preview,busy}){
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
   const tiers={
     common:t('Звичайний','Common'),rare:t('Рідкісний','Rare'),
@@ -17,6 +17,22 @@ export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,l
   const info=node('div','pet-identity',panel);
   const tier=node('small','',info);
   const name=node('h2','',info);
+  const catalog=()=>read().wardrobes[pet];
+  const tabs=node('div','pet-collections',panel);
+  const group=i=>i.kind||'outfit';
+  const groups=new Map();
+  for(const [kind,title] of [['outfit',t('Образи','Outfits')],['coat',t('Масті','Coats')]]){
+    const items=catalog().items.filter(i=>group(i)===kind);
+    if(!items.length)continue;
+    const btn=node('button','',tabs,title+' · '+items.length);
+    btn.onclick=()=>{
+      if(busy()||btn.getAttribute('aria-pressed')==='true')return;
+      const worn=items.find(i=>i.id===catalog().equipped);
+      choices.get((worn||items[0]).id).click();
+    };
+    groups.set(kind,btn);
+  }
+  tabs.hidden=groups.size<2;
   const rail=node('div','pet-options',panel);
   rail.setAttribute('role','group');
   rail.setAttribute('aria-label',t('Образи','Outfits'));
@@ -24,7 +40,6 @@ export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,l
   const action=node('button','pet-action',panel);
   const announcement=node('div','pet-announcement',panel);
   announcement.setAttribute('role','status');
-  const catalog=()=>read().wardrobes[pet];
   const label=i=>t(i.ua,i.en);
   let key=null,live=false;
   const choices=new Map();
@@ -66,33 +81,40 @@ export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,l
     const {items,equipped}=catalog();
     const item=items.find(i=>i.id===key);
     const state=read();
-    const current=key===equipped&&!(key==='natural'&&customCoat());
+    const current=key===equipped;
+    const kind=group(item);
+    for(const [k,btn] of groups)btn.setAttribute('aria-pressed',String(k===kind));
+    rail.setAttribute('aria-label',groups.get(kind).textContent);
+    panel.dataset.group=kind;
     panel.dataset.tier=item.tier;
     stage.dataset.look=key;
     stage.classList.toggle('in-3d',live);
     poster.style.setProperty('--sheet',art[key].sheet);
     poster.style.setProperty('--corner',art[key].corner);
-    mode.textContent=live?t('Анімація','Artwork'):'3D';
+    mode.textContent=live?(kind==='coat'?t('Фото','Photo'):t('Обкладинка','Artwork')):'3D';
     mode.setAttribute('aria-pressed',String(live));
     name.textContent=label(item);
     tier.textContent=tiers[item.tier];
     for(const i of items){
       const btn=choices.get(i.id);
+      btn.hidden=group(i)!==kind;
       btn.setAttribute('aria-label',label(i)+(i.owned?'':t(' · примірка',' · preview')));
       btn.setAttribute('aria-pressed',String(key===i.id));
       btn.toggleAttribute('data-locked',!i.owned);
-      btn.toggleAttribute('data-worn',equipped===i.id&&!(i.id==='natural'&&customCoat()));
+      btn.toggleAttribute('data-worn',equipped===i.id);
     }
     action.disabled=item.owned&&current;
     if(item.owned){
       hint.textContent=live?t('Проведи, щоб обернути','Swipe to rotate'):t('У твоїй колекції','In your collection');
       action.textContent=current?t('Вдягнено ✓','Wearing ✓'):t('Вдягнути','Wear');
-    }else if(item.price){
-      hint.textContent=t('Тестові OC · без реальної оплати','Test OC · no real payments');
-      action.textContent=t('Купити за ','Buy for ')+item.price+' OC';
-    }else{
-      hint.textContent=t('Пройдено кіл маршруту','Route laps completed')+'  '+state.journey.routes+' / '+item.routes;
+    }else if(item.routes>state.journey.routes){
+      hint.textContent=item.price+' OC  ·  '+t('Кіл маршруту ','Route laps ')+state.journey.routes+' / '+item.routes;
       action.textContent=t('Перейти до ігор','Go to games');
+    }else{
+      const gap=item.price-state.balance;
+      hint.textContent=gap>0?t('Бракує ','Need ')+gap+t(' OC · тестові монети',' OC · test coins'):
+        t('Тестові OC · без реальної оплати','Test OC · no real payments');
+      action.textContent=t('Купити за ','Buy for ')+item.price+' OC';
     }
     media();
     preview(live,key);
@@ -100,7 +122,7 @@ export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,l
   action.onclick=()=>{
     if(busy())return;
     const item=catalog().items.find(i=>i.id===key);
-    if(!item.owned&&!item.price){leave(true);return;}
+    if(!item.owned&&item.routes>read().journey.routes){leave(true);return;}
     apply(item,announcement);
   };
   mode.onclick=()=>{

@@ -187,7 +187,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     if(live.gear){
       for(const [k,{piece}] of live.gear)piece.visible=k===key;
       view.dataset.gear=live.gear.has(key)?key:'';
-    }else if(key!=='natural'&&!live.loading){
+    }else if(['moon','lantern','aurora'].includes(key)&&!live.loading){
       const actor=live;
       actor.loading=true;
       fitGear(actor.api,actor.cat,url).then(gear=>{
