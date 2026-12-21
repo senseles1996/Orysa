@@ -249,7 +249,7 @@ async function fitGear(api,cat,url,signal){
   return outfits;
 }
 
-export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) {
+export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,onPet}) {
   const lifetime=new AbortController();
   const {signal}=lifetime;
   let context;
@@ -271,6 +271,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   // The short reaction lives on the same clock as the mixer. Pausing an
   // arcade game freezes the pose, and repeated pickups do not restart it.
   let reaction=0,reactionAge=1,patTime=0;
+  let stroke=null,strokeTimer;
+  const hint=t('Затримай палець на голівці й проведи вбік','Hold Miso’s head, then stroke sideways');
   let moment=null;
   function express(kind){
     if(game||sleeping||playing||fitting||reduced.matches)return;
@@ -378,6 +380,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   }
   function pet() {
     if(!live||playing||sleeping)return;
+    stopStroke();
+    onPet?.();
     patTime=clock()+1.45;
     if(closeUp){render();return;}
     cuteTime=clock()+6.3;
@@ -393,22 +397,67 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     angle=yaw+sleepAngle();
     render();
   }
+  // Project the head once at contact. Its position depends on the lens,
+  // animation and turn angle. Avoid a mesh raycast on every touch move.
+  function headSpot(e) {
+    if(game||sleeping||fitting||!detail||feedTime>clock())return null;
+    const rect=canvas.getBoundingClientRect();
+    const {head,focus,camera}=live;
+    const point=head.getWorldPosition(focus);
+    const radius=Math.max(32,.15*rect.height*camera.projectionMatrix.elements[5]/(2*point.distanceTo(camera.position)));
+    point.project(camera);
+    const x=rect.left+(1+point.x)*rect.width/2;
+    const y=rect.top+(1-point.y)*rect.height/2;
+    return Math.hypot(e.clientX-x,e.clientY-y)<radius?{x,y,radius}:null;
+  }
+  function stopStroke(){
+    if(!stroke)return;
+    clearTimeout(strokeTimer);
+    stroke=null;
+    tip.removeAttribute('data-purring');
+    tip.textContent=hint;
+  }
+  function nuzzle(e,spot){
+    if(Math.hypot(e.clientX-spot.x,e.clientY-spot.y)>spot.radius*1.4)return;
+    const now=clock();
+    if(!stroke){
+      stroke={start:now,side:0};
+      tip.textContent=t('Мур-р-р…','Purr…');
+      tip.setAttribute('data-purring','');
+      patTime=0;
+    }
+    stroke.target=Math.max(-1,Math.min(1,(e.clientX-spot.x)/spot.radius));
+    stroke.last=now;
+    clearTimeout(strokeTimer);
+    strokeTimer=setTimeout(stopStroke,1200);
+  }
   portrait.onpointerdown=e=>{
-    if(!live||playing||!e.isPrimary||e.button!==0)return;
+    if(!live||playing||!e.isPrimary||e.button!==0||gesture)return;
     portrait.setPointerCapture(e.pointerId);
-    gesture={start:e.clientX,x:e.clientX,moved:false};
+    gesture={id:e.pointerId,start:e.clientX,x:e.clientX,y:e.clientY,time:e.timeStamp,spot:headSpot(e)};
   };
   portrait.onpointermove=e=>{
-    if(!gesture||!portrait.hasPointerCapture(e.pointerId))return;
-    if(Math.abs(gesture.start-e.clientX)>5)gesture.moved=true;
-    if(gesture.moved)turn((e.clientX-gesture.x)*5.4/portrait.clientWidth);
+    if(gesture?.id!==e.pointerId||!portrait.hasPointerCapture(e.pointerId))return;
+    // Lock the gesture at the first deliberate movement. A normal drag
+    // turns the coat, a vertical motion leaves scrolling to the browser.
+    if(!gesture.mode){
+      const dx=Math.abs(gesture.start-e.clientX),dy=Math.abs(gesture.y-e.clientY);
+      if(Math.max(dx,dy)<7)return;
+      gesture.mode=dy>dx?'scroll':gesture.spot&&e.timeStamp-gesture.time>=240?'stroke':'turn';
+    }
+    if(gesture.mode==='turn')turn((e.clientX-gesture.x)*5.4/portrait.clientWidth);
+    if(gesture.mode==='stroke')nuzzle(e,gesture.spot);
     gesture.x=e.clientX;
   };
   portrait.onpointerup=e=>{
-    if(gesture&&portrait.hasPointerCapture(e.pointerId)&&!gesture.moved)pet();
+    if(gesture?.id!==e.pointerId||!portrait.hasPointerCapture(e.pointerId))return;
+    if(!gesture.mode)pet();
     gesture=null;
   };
-  portrait.onlostpointercapture=()=>{gesture=null;};
+  portrait.oncontextmenu=e=>{if(gesture?.spot&&e.pointerType!=='mouse')e.preventDefault();};
+  portrait.onlostpointercapture=portrait.onpointercancel=e=>{
+    if(e.pointerId===gesture?.id)gesture=null;
+  };
   portrait.onkeydown=e=>{
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
       e.preventDefault();turn(e.key==='ArrowLeft'?-.4:.4);
@@ -423,6 +472,12 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const dt=Math.min(.09,Math.max(0,(now-last)/1000));
     last=now;
     const time=now/1000;
+    if(!detail||game||fitting||sleeping||playing||feedTime>time){
+      if(gesture?.spot)gesture=null;
+      stopStroke();
+    }
+    if(stroke)stroke.side+=(stroke.target-stroke.side)*(1-Math.exp(-11*dt));
+    const purr=stroke&&!reduced.matches?ease((time-stroke.start)/.26)*ease((stroke.last+1.15-time)/.84):0;
     if(moment&&(!detail||fitting||game||playing||sleeping||closeUp||reduced.matches||
        gesture||patTime>time||feedTime>time||time-moment.start>=2.85))moment=null;
     const age=moment?time-moment.start:0;
@@ -506,7 +561,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const blink=still?0:ease(cycle/.085)*ease((.235-cycle)/.135);
     const eyes=live.coat;
     const slowBlink=hello*ease((age-.49)/.34)*ease((1.43-age)/.49);
-    eyes.blink.value=Math.max(resting,blink*(1-attention),slowBlink,flinch*.86,touch*.91);
+    eyes.blink.value=Math.max(resting,blink*(1-attention),slowBlink,flinch*.86,touch*.91,.98*purr);
     eyes.alert.value=Math.max(reward,focus,lean,attention);
     if(!still&&!sleeping){
       for(const part of live.parts)part.rest.copy(part.bone.quaternion);
@@ -533,6 +588,16 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
         head.rotateX(idle*(-.045*Math.sin(time*1.02)-.11*touch));
         head.rotateZ(idle*(.038*Math.cos(time*1.26)+.14*touch+.055*focus)+hello*.21+gold*.13*Math.sin(4.7*age));
         neck.rotateX(idle*.016*Math.sin(time*2.79)+.15*slowBlink-.09*hello-.12*gold);
+        if(purr){
+          // Press the cheek into the hand. The ears ease out, then the
+          // tail tip curls back as the head settles and eyes open.
+          const side=stroke.side,phase=time-stroke.start;
+          head.rotateY(.25*side*purr);
+          head.rotateZ(-.27*side*purr);
+          neck.rotateX(-(.19+.025*Math.sin(phase*8))*purr);
+          tail.bone.rotateX(.31*purr);
+          tip.bone.rotateY(.46*Math.sin(phase*4.6-.45)*purr);
+        }
         if(moment){
           // On first gold the near forepaw reaches forward, curls once,
           // then settles back while the ears and tail finish the gesture.
@@ -547,7 +612,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
           }
         }
       }
-      const perk=.12*reward-.19*flinch-.14*touch+.14*gold-.085*hello;
+      const perk=.12*reward-.19*flinch-.14*touch+.14*gold-.085*hello-.24*purr;
       left.bone.rotateZ(.17*flick+perk);
       right.bone.rotateZ(-.10*flick-.065*Math.sin(time*2.1)*lean-perk);
       tail.bone.rotateY((.09+.08*lean)*Math.sin(2.35*time));
@@ -586,7 +651,11 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   function refresh() {
     if(signal.aborted)return;
     detail=dialog.open&&(!home.hidden||fitting);
-    if(!detail||document.hidden)moment=null;
+    if(!detail||document.hidden||game){
+      moment=null;
+      gesture=null;
+      stopStroke();
+    }
     if(!detail) {
       clearTimeout(resetPose);
       nap.disabled=false;
@@ -613,6 +682,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   }
   function fallback() {
     if(signal.aborted)return;
+    stopStroke();
+    gesture=null;
     stopCall();
     if(raf)cancelAnimationFrame(raf);
     live?.renderer.dispose();
@@ -658,7 +729,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     dress(outfit);
     canvas.addEventListener('webglcontextlost',fallback,{once:true,signal});
     portrait.disabled=false;
-    tip.textContent=t('Мейн-кун · проведи, щоб обернути','Maine Coon · swipe to rotate');
+    tip.textContent=hint;
+    portrait.title=t('Проведи, щоб обернути. ','Swipe to rotate. ')+hint;
     refresh();
     view.classList.add('live');
   }
@@ -681,10 +753,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     if(signal.aborted)return;
     lifetime.abort();
     sizing.disconnect();visibility.disconnect();modals.disconnect();
-    stopCall();clearTimeout(resetPose);cancelAnimationFrame(raf);
+    stopCall();stopStroke();clearTimeout(resetPose);cancelAnimationFrame(raf);
     visible=false;
-    portrait.onpointerdown=portrait.onpointermove=portrait.onpointerup=null;
-    portrait.onlostpointercapture=portrait.onkeydown=portrait.onclick=null;
+    portrait.onpointerdown=portrait.onpointermove=portrait.onpointerup=portrait.onpointercancel=null;
+    portrait.onlostpointercapture=portrait.onkeydown=portrait.onclick=portrait.oncontextmenu=null;
     live?.mixer.stopAllAction();
     live?.renderer.dispose();
     live=null;
@@ -723,6 +795,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       }
     },
     inspect(on){
+      stopStroke();
+      gesture=null;
       closeUp=on;
       if(on)cuteTime=0;
       yaw=on?-.12:-.65;

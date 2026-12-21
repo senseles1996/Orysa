@@ -91,7 +91,7 @@ def static_version() -> str:
         return _static_version_cache[1]
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
-                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "pearl-match.js", "pearl-match.css",
+                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
@@ -5101,6 +5101,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/messages/([^/]+)/scheduled", path)
         if method == "GET" and m:
             return self.scheduled_messages(unquote(m.group(1)).lower())
+        m = re.fullmatch(r"/messages/([^/]+)/media", path)
+        if method == "GET" and m:
+            return self.api_chat_media(unquote(m.group(1)).lower())
         m = re.fullmatch(r"/messages/([^/]+)/poll", path)
         if method == "GET" and m:
             self.api_message_poll(unquote(m.group(1)))
@@ -6191,7 +6194,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
         if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
-            assets += ("video-notes", "duel-chat")
+            assets += ("video-notes", "duel-chat", "chat-gallery")
         assets += ("orysa-ui",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         if body_class == "call-page":
@@ -15263,6 +15266,36 @@ class SocialHandler(BaseHTTPRequestHandler):
         </head><body class="apple-picker"><main data-token="{esc(token)}">
         <h1>Apple Music</h1><p role="status">…</p></main></body></html>""")
 
+    def api_chat_media(self, username: str) -> None:
+        """Only metadata for the two participants. Fetch bytes via the guarded media URLs."""
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+            if user is None:
+                return self._send_json({"ok": False}, HTTPStatus.UNAUTHORIZED)
+            peer = self._dm_partner(conn, user, username)
+            if not peer:
+                return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            kind = self.query.get("kind", [""])[0]
+            filters = {
+                "photos": "attach_name IS NOT NULL AND attach_kind='image'",
+                "video": "attach_name IS NOT NULL AND attach_kind='circle'",
+                "voice": "voice_name IS NOT NULL AND COALESCE(attach_kind,'')!='music'",
+                "files": "attach_name IS NOT NULL AND attach_kind NOT IN ('image','circle','music')",
+            }
+            before = chat_spaces.number(self.query["before"][0]) if "before" in self.query else 2**63-1
+            if kind not in filters or before < 1:
+                return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+            uid, pid = user["id"], peer["id"]
+            rows = conn.execute(f"""SELECT id, sender_id, created_at, attach_label, attach_size, voice_seconds
+                FROM messages WHERE id < ? AND {filters[kind]}
+                  AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
+                ORDER BY id DESC LIMIT 25""", (before, uid, pid, pid, uid)).fetchall()
+        items = [{"id": row["id"], "kind": kind, "mine": row["sender_id"] == uid,
+                  "created_at": row["created_at"], "name": row["attach_label"] or "",
+                  "bytes": row["attach_size"] or 0, "seconds": row["voice_seconds"] or 0}
+                 for row in rows[:24]]
+        self._send_json({"items": items, "next": items[-1]["id"] if len(rows) > 24 else None})
+
     def page_conversation(self, username: str) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -15301,7 +15334,24 @@ class SocialHandler(BaseHTTPRequestHandler):
                 pair).fetchone()[0]
             can_wait = not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"])
             saved_only = self.query.get("saved") == ["1"]
-            if saved_only:
+            around = None
+            earlier = later = None
+            if "around" in self.query:
+                around = chat_spaces.number(self.query["around"][0])
+                if around < 1 or search_q or saved_only or before_id is not None:
+                    return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+                # Keyset windows are bounded within this pair, even for sparse global IDs.
+                scope = "((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))"
+                left = conn.execute(f"SELECT * FROM messages WHERE {scope} AND id<=?"
+                                    " ORDER BY id DESC LIMIT 52", (*pair, *reversed(pair), around)).fetchall()
+                if not left or left[0]["id"] != around:
+                    return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+                right = conn.execute(f"SELECT * FROM messages WHERE {scope} AND id>?"
+                                     " ORDER BY id LIMIT 51", (*pair, *reversed(pair), around)).fetchall()
+                earlier = left[51]["id"] if len(left) > 51 else None
+                later = right[50]["id"] if len(right) > 50 else None
+                rows = list(reversed(left[:51])) + right[:50]
+            elif saved_only:
                 rows = conn.execute(
                     """SELECT * FROM (
                        SELECT m.* FROM messages m JOIN message_saves s ON m.id=s.message_id
@@ -15340,12 +15390,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (viewer["id"], partner["id"], partner["id"],
                      viewer["id"], before_id, before_id),
                 ).fetchall()
+            current = not search_q and not saved_only and before_id is None and around is None
             matches = pearl_duels.cards(conn, viewer["id"], partner["id"], [r["id"] for r in rows], int(time.time()))
             first_unread = next(
                 (m["id"] for m in rows
                  if m["sender_id"] == partner["id"] and not m["read_at"]),
-                None) if not search_q and not saved_only and before_id is None else None
-            if rows and not search_q and not saved_only and before_id is None:
+                None) if current else None
+            if rows and current:
                 chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], 0, rows[-1]["id"], now_iso())
             # Проба «є старіші»: кнопка історії показується лише коли за
             # першим рядком сторінки справді є старіші повідомлення у тому
@@ -15353,7 +15404,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             # за розміром сторінки — при рівно 100 повідомленнях без
             # старіших вона вела на порожній «початок розмови».
             has_older = False
-            if rows:
+            if rows and around is None:
                 first_id = rows[0]["id"]
                 if saved_only:
                     has_older = conn.execute(
@@ -15381,6 +15432,23 @@ class SocialHandler(BaseHTTPRequestHandler):
                         " AND id < ? LIMIT 1",
                         (*pair, *reversed(pair),
                          first_id)).fetchone() is not None
+            by_id = {m["id"]: m for m in rows}
+            missing = {m["reply_to_id"] for m in rows if m["reply_to_id"]} - by_id.keys()
+            if missing:
+                placeholders = ",".join("?" * len(missing))
+                for ref in conn.execute(
+                        f"SELECT id, body, voice_name, attach_name, attach_kind, attach_label FROM messages"
+                        f" WHERE id IN ({placeholders}) AND ((sender_id=? AND recipient_id=?)"
+                        " OR (sender_id=? AND recipient_id=?))", (*missing, *pair, *reversed(pair))):
+                    by_id[ref["id"]] = ref
+            pinned_row = next((m for m in rows if m["pinned"]), None)
+            external_pin = False
+            if not pinned_row and current:
+                pinned_row = conn.execute(
+                    "SELECT id,body,attach_label FROM messages WHERE pinned=1 AND ((sender_id=? AND recipient_id=?)"
+                    " OR (sender_id=? AND recipient_id=?)) ORDER BY id DESC LIMIT 1",
+                    (*pair, *reversed(pair))).fetchone()
+                external_pin = pinned_row is not None
             reactions = {}
             my_reactions = {}
             saved_ids = set()
@@ -15406,13 +15474,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 datetime.now(timezone.utc) - timedelta(seconds=5)
             ).isoformat(timespec="seconds")
         older_prefix = "saved=1&amp;" if saved_only else ("q=" + quote(search_q, safe="") + "&amp;" if search_q else "")
-        pinned_row = next((m for m in rows if m["pinned"]), None)
+        pin_prefix = f'?around={pinned_row["id"]}' if external_pin else ""
+        pin_data = f' data-external-pin="{pinned_row["id"]}"' if external_pin else ""
         pinned_html = (
-            f'<p class="pinned-banner" role="status">📌 '
-            f'<a href="#msg-{pinned_row["id"]}">'
-            f'{esc(chat_preview(pinned_row["body"] or "Голосове повідомлення")[:120])}'
+            f'<p class="pinned-banner" role="status"{pin_data}>📌 '
+            f'<a href="{pin_prefix}#msg-{pinned_row["id"]}">'
+            f'{esc(chat_preview(pinned_row["body"] or pinned_row["attach_label"] or "Вкладення")[:120])}'
             f'</a></p>' if pinned_row is not None else "")
-        by_id = {m["id"]: m for m in rows}
         bubbles = []
         prev_day = None
         prev_sender = None
@@ -15669,6 +15737,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         {f'<p class="newest-link"><a class="btn btn-secondary" href="/messages/{quote(partner["username"])}">Найновіші повідомлення ↓</a></p>' if before_id is not None and not saved_only else ''}
         <section class="conversation" aria-live="polite"
                  data-secret="{int(can_wait and viewer["age_band"] == partner["age_band"] == "18+" and "session_last_seen" in viewer.keys())}"
+                 data-around="{around or ''}" data-earlier="{earlier or ''}" data-later="{later or ''}"
                  data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-last-id="{rows[-1]["id"] if rows else 0}"
@@ -15688,19 +15757,26 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_html(self._page(f"Розмова з {partner['display_name']}",
                                    content, viewer))
 
+    def _private_message_media(self, conn, viewer, message_id):
+        """A known file URL is subject to current chat access, even for range requests."""
+        uid = viewer["id"]
+        row = conn.execute(
+            """SELECT m.voice_name, m.attach_kind, m.attach_label, m.attach_name, u.username
+                 FROM messages m JOIN users u
+                   ON u.id = CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END
+                WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?)""",
+            (uid, message_id, uid, uid)).fetchone()
+        if row and self._dm_partner(conn, viewer, row["username"]):
+            return row
+        return None
+
     def serve_voice(self, message_id: int) -> None:
         """Голосове слухають лише учасники розмови."""
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
-            row = conn.execute(
-                "SELECT voice_name, attach_kind, sender_id, recipient_id FROM messages WHERE id = ?"
-                " AND (sender_id = ? OR recipient_id = ?)",
-                (message_id, viewer["id"], viewer["id"])).fetchone()
-            if row and row["attach_kind"] == "music" and self._block_between(
-                    conn, row["sender_id"], row["recipient_id"]):
-                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+            row = self._private_message_media(conn, viewer, message_id)
         if row is None or not row["voice_name"]:
             return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         name = row["voice_name"]
@@ -15855,11 +15931,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
-            row = conn.execute(
-                "SELECT attach_name, attach_kind, attach_label"
-                " FROM messages WHERE id = ?"
-                " AND (sender_id = ? OR recipient_id = ?)",
-                (message_id, viewer["id"], viewer["id"])).fetchone()
+            row = self._private_message_media(conn, viewer, message_id)
         if row is None or not row["attach_name"]:
             return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         name = row["attach_name"]
@@ -16340,6 +16412,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             partner = self._dm_partner(conn, viewer, username)
             if partner is None:
                 return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            # A gallery or a history window only needs edits, deletions and access checks.
+            # Never advance the live cursor or acknowledge an unseen incoming message.
+            if self.query.get("changes_only") == ["1"]:
+                revision = chat_spaces.number(self.query.get("revision", [""])[0])
+                if revision < 0:
+                    return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+                revision, changes = self._changes_since(conn, viewer["id"], partner["id"], revision)
+                return self._send_json({"revision": revision, "changes": changes, "messages": []})
             if self.deliver_scheduled(conn, now_iso(), (partner["id"], viewer["id"])):
                 self.server.wakeups.notify(partner["id"], b"m")
             after_raw = self.query.get("after", ["0"])[0]
@@ -16356,6 +16436,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                        m.attach_name, m.attach_kind, m.attach_label, m.attach_size,
                        m.created_at, m.edited_at, m.pinned, q.id AS reply_to_id,
                        CASE WHEN q.id IS NOT NULL THEN m.quote_text END AS quote_text,
+                       q.body AS original_body, q.attach_label AS original_file, q.voice_name AS original_voice,
                        (SELECT emoji FROM message_reactions WHERE message_id=m.id AND user_id=?) AS my_reaction,
                        (SELECT group_concat(t.emoji || ' ' || t.n, ',') FROM
                           (SELECT emoji, COUNT(*) AS n FROM message_reactions
@@ -16411,6 +16492,8 @@ class SocialHandler(BaseHTTPRequestHandler):
              "my_reaction": r["my_reaction"] or "",
              "reactions": r["reactions"].split(",") if r["reactions"] else [],
              "reply_to_id": r["reply_to_id"], "quote_text": r["quote_text"], "world": bool(r["world_share"]),
+             "original": (r["original_file"] or ("Голосове повідомлення" if r["original_voice"]
+                          else chat_preview(r["original_body"] or "")[:120])) if r["reply_to_id"] else None,
              "music": r["attach_label"] if r["attach_kind"] == "music" else None,
              "seconds": int(r["voice_seconds"] or 0),
              "attach": ({"kind": r["attach_kind"],

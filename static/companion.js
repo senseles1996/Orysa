@@ -48,7 +48,7 @@ export function install(root,hero,t,paint) {
   room.onclick=()=>launch.click();
   const portrait=node('button','miso-cat',field);
   portrait.disabled=true;
-  portrait.setAttribute('aria-label',t('Місо. Стрілки обертають модель','Miso. Arrow keys rotate the model'));
+  portrait.setAttribute('aria-label',t('Погладити Місо. Стрілки обертають модель','Pet Miso. Arrow keys rotate the model'));
   const nap=node('button','miso-nap',field);
   nap.onclick=()=>claim(data.pet.rest?'wake':'sleep');
   const zoom=node('button','miso-zoom',field);
@@ -58,7 +58,7 @@ export function install(root,hero,t,paint) {
     model?.inspect(on);
   }
   zoom.onclick=()=>inspect(zoom.getAttribute('aria-pressed')!=='true');
-  const tip=node('small','miso-tip',home,t('Мейн-кун','Maine Coon'));
+  const tip=node('small','miso-tip',field,t('Мейн-кун','Maine Coon'));
   let model,restTimer;
   inspect(false);
   const stats=node('div','miso-stats',home);
@@ -102,7 +102,7 @@ export function install(root,hero,t,paint) {
   outfit();
 
   import(versioned('/static/miso-3d.js')).then(({mountMiso})=>{
-    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t});
+    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t,onPet});
     outfit();
     model.setSleep(!!data.pet.rest);
     invite.hidden=room.hidden||!!hero.querySelector('.pm-set:not([hidden],[data-frame="0"])');
@@ -175,7 +175,7 @@ export function install(root,hero,t,paint) {
   }
   // Cosmetic feedback belongs to the portrait only. It never writes a care
   // action or a reward, and moving the portrait to the fitting room stops it.
-  portrait.addEventListener('click',()=>{
+  function onPet(){
     if(home.hidden||portrait.parentNode!==field||data.pet.rest||busy||home.classList.contains('tossing'))return;
     if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
     const heart=node('span','miso-love',field,'♥');
@@ -183,7 +183,7 @@ export function install(root,hero,t,paint) {
     heart.animate([{opacity:0,transform:'translateY(8px) scale(.4)'},{opacity:1,offset:.23},
       {opacity:0,transform:'translateY(-46px) scale(1.17) rotate(12deg)'}],
       {duration:1150,easing:'ease-out'}).finished.then(()=>heart.remove(),()=>heart.remove());
-  });
+  }
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
   feed.onclick=()=>claim(data.fed?'snack':'feed');

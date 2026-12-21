@@ -553,7 +553,7 @@ function chatMusicExternal(link, label, cls) {
 function setupAppleCue(box,t,path) {
   if (!box.matches("[data-poll-user]") || !document.querySelector(".attach-menu")) return;
   const params = new URLSearchParams(location.search);
-  if (params.get("q") || params.get("before") || params.get("saved")==="1") return;
+  if (box.dataset.around || params.get("q") || params.get("before") || params.get("saved")==="1") return;
   let cue, current, start, expires, timer, request, switching = false, ignoreBefore = 0;
   const jump = document.createElement("button");
   jump.type = "button";
@@ -1217,17 +1217,26 @@ function chatMusicCard(content, link, t) {
   function textNode(row) {
     return row.querySelector(".bubble > p:not(:has(a.world-invite,a.chat-file,audio,video,img,.note-play))");
   }
-  function syncPin() {
+  function syncPin(changes = []) {
     const pinned = box.querySelector('.bubble-row[data-pinned="1"]');
     let banner = document.querySelector(".pinned-banner");
-    if (!pinned) return banner?.remove();
+    const external = Number(banner?.dataset.externalPin);
+    const previous = external && banner.querySelector("a")?.textContent;
+    const changed = [...changes].reverse().find(item => item.pinned && !item.deleted);
+    const lost = changes.some(item => item.id === external && (item.deleted || !item.pinned));
+    const other = !group && !box.dataset.around && !pinned &&
+      (external || !location.search) && (changed?.id || (!lost && external));
+    if (!pinned && !other) return banner?.remove();
     if (!banner) {
       banner = element("p", "pinned-banner");
       banner.setAttribute("role","status");
       box.before(banner);
     }
-    const link = element("a","",chatExcerpt(textNode(pinned)).slice(0,120) || t("Вкладення", "Attachment"));
-    link.href = "#" + pinned.id;
+    const preview = pinned ? chatExcerpt(textNode(pinned)) : changed?.body || (other === external && previous);
+    const link = element("a","",(preview || t("Вкладення", "Attachment")).slice(0,120));
+    if (other) banner.dataset.externalPin = other;
+    else delete banner.dataset.externalPin;
+    link.href = other ? thread + "?around=" + other + "#msg-" + other : "#" + pinned.id;
     banner.replaceChildren(icon("pin"),link);
   }
   const emojis = ["❤️","🔥","😂","😮","😢","👏"];
@@ -1298,7 +1307,10 @@ function chatMusicCard(content, link, t) {
   }
   function update(m) {
     const row = document.getElementById("msg-" + m.id);
-    if (!row || !box.contains(row)) return;
+    if (!row || !box.contains(row)) {
+      if (m.deleted || m.edited) box.dispatchEvent(new CustomEvent("messagechange", {detail:m}));
+      return;
+    }
     const content = textNode(row);
     if (m.deleted) {
       row.querySelector("dialog[open]")?.close();
@@ -1353,6 +1365,102 @@ function chatMusicCard(content, link, t) {
   }
   enhanceRows();
   syncPin();
+  // Preserve the return path in this tab without storing a search or message text.
+  if (!group) {
+    const around = Number(box.dataset.around);
+    const filters = new URLSearchParams(location.search);
+    const historyKey = "orysa:thread:" + thread;
+    const header = document.querySelector(".conversation-head");
+    const showPin = () => {
+      if (header) box.parentElement.style.setProperty("--pin-top", header.offsetHeight + "px");
+    };
+    if (header && window.ResizeObserver) new ResizeObserver(showPin).observe(header);
+    showPin();
+    const contextHref = id => thread + "?around=" + id + "#msg-" + id;
+    document.addEventListener("click", e => {
+      const link = e.target.closest("a[href]");
+      if (!link || link.origin !== location.origin || link.pathname !== thread ||
+          e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const id = Number(new URLSearchParams(link.search).get("around"));
+      if (Number.isSafeInteger(id) && id > 0) {
+        const source = link.classList.contains("gallery-item") ? "media" :
+          filters.get("q") ? "search" : filters.has("saved") ? "saved" : "reply";
+        try { sessionStorage.setItem(historyKey, JSON.stringify([id,source,Date.now()])); } catch {}
+      }
+    }, true);
+    if (!around && (filters.get("q") || filters.has("saved"))) {
+      for (const row of box.querySelectorAll(".bubble-row")) {
+        const link = element("a", "chat-context-link", t("До розмови","View in chat"));
+        link.href = contextHref(row.id.slice(4));
+        link.prepend(icon("reply"));
+        row.append(link);
+      }
+    }
+    if (around) {
+      const bar = element("nav","chat-results history-actions");
+      bar.setAttribute("aria-label",t("Історія чату","Chat history"));
+      let source = history.state?.fromChat;
+      try {
+        const [id,kind,time] = JSON.parse(sessionStorage.getItem(historyKey) || "[]");
+        sessionStorage.removeItem(historyKey);
+        if (id === around && Date.now()-time < 30000 && history.length > 1) {
+          source = kind;
+          history.replaceState({...history.state,fromChat:kind}, "");
+        }
+      } catch {}
+      const label = source === "media" ? t("До медіа","Media") :
+        source === "search" ? t("До пошуку","Search") :
+        source === "saved" ? t("До збережених","Saved") : t("Назад","Back");
+      const back = element("a","history-back", label);
+      back.prepend(icon("back"));
+      const latest = element("a","history-latest",t("До нових","Latest"));
+      latest.href = back.href = thread;
+      const headerBack = header?.querySelector(".chat-back");
+      if (headerBack) headerBack.href = thread;
+      if (source) {
+        for (const button of [back,headerBack]) button?.addEventListener("click", e => {
+          if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          history.back();
+        });
+      }
+      const jump = element("button","history-locate");
+      jump.type = "button";
+      jump.setAttribute("aria-label", t("Показати знайдене повідомлення","Locate selected message"));
+      jump.append(icon("search"));
+      bar.append(back,jump,latest);
+      editor.form.prepend(bar);
+      const selected = document.getElementById("msg-" + around);
+      function locate() {
+        if (!selected?.isConnected) return;
+        const top = Math.max(header?.getBoundingClientRect().bottom || 0,
+          document.querySelector(".pinned-banner")?.getBoundingClientRect().bottom || 0);
+        const bottom = Math.min(editor.form.getBoundingClientRect().top,innerHeight);
+        const rect = selected.getBoundingClientRect();
+        const room = Math.max(0,bottom-top-20);
+        window.scrollBy({top:rect.top-top-10-Math.max(0,room-rect.height)/2,behavior:"instant"});
+        selected.classList.add("history-focus");
+      }
+      jump.onclick = locate;
+      window.addEventListener("pageshow", e => {
+        if (e.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward") return;
+        requestAnimationFrame(locate);
+      }, {once:true});
+      box.addEventListener("messagechange", e => {
+        if (e.detail?.id === around && e.detail.deleted) {
+          jump.disabled = true;
+          showToast(t("Повідомлення видалено","Message deleted"));
+        }
+      });
+      for (const [key,title] of [["earlier",t("Раніше","Earlier")],["later",t("Пізніше","Later")]]) {
+        if (!box.dataset[key]) continue;
+        const step = element("a","history-step",title);
+        step.href = contextHref(box.dataset[key]);
+        if (key === "earlier") box.before(step);
+        else box.after(step);
+      }
+    }
+  }
   const query = (new URLSearchParams(location.search).get("q") || "").trim().slice(0,100);
   if (query) {
     const field = tools?.querySelector('.chat-search input[name=q]');
@@ -1442,7 +1550,7 @@ function chatMusicCard(content, link, t) {
     enhanceRows();
     for (const item of detail.messages || []) update(item);
     for (const item of detail.changes || []) update(item);
-    if (detail.group || detail.messages?.length || detail.changes?.length) syncPin();
+    if (detail.group || detail.messages?.length || detail.changes?.length) syncPin(detail.changes);
   });
 
   // Keep reactions next to the selected message, including photos and clips.
@@ -2064,7 +2172,7 @@ function chatMusicCard(content, link, t) {
   const voice = document.querySelector(".voice-form");
   if (!box || !menu || !voice) return;
   const query = new URLSearchParams(location.search);
-  if (query.get("q") || query.get("before") || query.get("saved") === "1") return;
+  if (box.dataset.around || query.get("q") || query.get("before") || query.get("saved") === "1") return;
   const path = menu.closest("form").getAttribute("action");
   const t = (ua,en) => document.documentElement.lang === "uk" ? ua : en;
   const together = t("Слухати разом","Listen together");

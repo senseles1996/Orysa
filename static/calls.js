@@ -372,7 +372,7 @@
   }
   const expandIcon = controlIcon("M14 4h6v6M20 4l-7 7M10 20H4v-6m0 6 7-7");
   // Only inspect available cameras after this call has a video track.
-  // Nothing is persisted. Keep the original track until replaceTrack succeeds.
+  // Keep the original camera available until the sender encodes the new feed.
   const flip = document.createElement("button");
   flip.id = "call-flip";
   flip.className = "btn btn-secondary";
@@ -422,7 +422,7 @@
       if (document.hidden) cancelPermission();
     });
     var preview = video && document.getElementById("call-local");
-    let alternate, switching, scan = 0;
+    let alternate, switching, failedCamera, scan = 0;
     async function findCamera() {
       const current = ++scan;
       const old = sender?.track;
@@ -437,10 +437,32 @@
         const ids = Array.from(new Set(all.filter(d => d.kind === "videoinput" && d.deviceId)
           .map(d => d.deviceId)));
         if (ids.length < 2 || !ids.includes(id)) return;
-        alternate = ids[(ids.indexOf(id) + 1) % ids.length];
+        const next = (ids.indexOf(id) + 1) % ids.length;
+        alternate = ids[next] === failedCamera && ids.length > 2 ? ids[(next + 1) % ids.length] : ids[next];
         flip.hidden = false;
         flip.disabled = !!switching || !!pending || paused;
       } catch { /* A single camera call still works if enumeration is restricted. */ }
+    }
+    // A live preview doesn't guarantee that a camera's format can be encoded.
+    // Inspect only this sender during a switch. Missing stats are inconclusive.
+    async function encodingStalled(op) {
+      if (!sender.getStats) return false;
+      const deadline = performance.now() + 3000;
+      let first;
+      try {
+        while (switching === op && !paused && !document.hidden && pc?.connectionState === "connected") {
+          const report = await Promise.race([sender.getStats(), new Promise(r => setTimeout(r, 500))]);
+          const video = report && [...report.values()].find(s =>
+            s.type === "outbound-rtp" && (s.kind || s.mediaType) === "video");
+          const count = video?.framesEncoded;
+          if (!Number.isFinite(count) || video.active === false) return false;
+          if (first === undefined || count < first) first = count;
+          if (count - first >= 3) return false;
+          if (performance.now() >= deadline) return pc?.connectionState === "connected";
+          await new Promise(r => setTimeout(r, 250));
+        }
+      } catch { /* Some browsers expose getStats without sender-level reports. */ }
+      return false;
     }
     if (video) {
       navigator.mediaDevices?.addEventListener?.("devicechange", findCamera);
@@ -459,7 +481,14 @@
           }
         };
         const timeout = setTimeout(cancel, 10000);
-        const hide = () => { if (document.hidden) cancel(); };
+        const hide = () => {
+          if (!document.hidden || !valid()) return;
+          paused = true;
+          old.enabled = false;
+          if (op.track) op.track.enabled = false;
+          cancel();
+          update();
+        };
         document.addEventListener("visibilitychange", hide);
         try {
           const capture = await navigator.mediaDevices.getUserMedia({
@@ -474,18 +503,42 @@
           next.enabled = false;
           await sender.replaceTrack(next);
           if (!valid()) { next.stop(); return; }
+          old.enabled = false;
+          next.enabled = !paused && !document.hidden;
+          update();
+          const stalled = await encodingStalled(op);
+          if (!valid()) return;
+          if (stalled || next.readyState !== "live" || (paused && old.readyState === "live")) {
+            throw new Error("Interrupted camera switch");
+          }
           stream.removeTrack(old);
           stream.addTrack(next);
           old.stop();
           watch(next);
-          // Pausing camera or leaving mid-switch must never resume capture.
-          if (document.hidden) paused = true;
-          next.enabled = !paused;
           notice(uk ? "Камеру перемкнено" : "Camera switched");
           findCamera();
         } catch {
+          if (!valid()) return;
+          const replaced = sender.track === op.track;
+          if (replaced) {
+            op.track.enabled = false;
+            try {
+              if (old.readyState === "live") await sender.replaceTrack(old);
+            } catch { /* Leave the retry control available if both cameras were lost. */ }
+            if (!valid()) return;
+          }
           op.track?.stop();
-          if (valid()) notice(uk ? "Не вдалося перемкнути камеру" : "Could not switch cameras");
+          const restored = sender.track === old && old.readyState === "live";
+          if (restored) old.enabled = !paused && !document.hidden;
+          else old.stop();
+          if (!paused) {
+            failedCamera = op.id;
+            if (!restored) notice(names.lost);
+            else if (replaced) notice(uk ? "Відео не передається. Повернули попередню камеру." :
+              "No video sent. Switched back to the previous camera.");
+            else notice(uk ? "Не вдалося перемкнути камеру" : "Could not switch cameras");
+          }
+          findCamera();
         } finally {
           clearTimeout(timeout);
           document.removeEventListener("visibilitychange", hide);
@@ -609,6 +662,7 @@
       if (video) {
         switching?.track?.stop();
         switching = null;
+        failedCamera = null;
         flip.removeAttribute("aria-busy");
         card.removeAttribute("data-rear-camera");
       }

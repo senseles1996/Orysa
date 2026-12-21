@@ -1803,3 +1803,41 @@ body.direct-chat main .message-form .chat-write:focus-within {
   body.direct-chat main .conversation-head.conversation-head {gap:1px}
   body.direct-chat main .conversation-head .avatar-mini {width:37px;height:37px}
 }
+
+/* The sheet follows the usable phone viewport above the soft keyboard. */
+body.direct-chat dialog.chat-tools {
+  bottom:calc(var(--tools-inset,0px) + max(8px,env(safe-area-inset-bottom)));
+  max-height:calc(var(--tools-height,100dvh) - 18px - env(safe-area-inset-bottom));
+  overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:10px;
+}
+body.direct-chat main .pinned-banner {
+  position:sticky;top:var(--pin-top,72px);z-index:4;min-width:0;
+  border-radius:14px;background:var(--dm-header);box-shadow:0 1px 0 var(--fluid-edge);
+}
+body.direct-chat .pinned-banner a {flex:1;line-height:1.4}
+body.direct-chat .bubble-row:has(> .chat-context-link) {
+  flex-wrap:wrap;row-gap:2px;flex-direction:column;align-items:flex-start;
+}
+body.direct-chat .bubble-row.mine:has(> .chat-context-link) {align-items:flex-end}
+body.direct-chat .chat-context-link, body.direct-chat main .history-step {
+  align-self:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  color:var(--ink-iris);font-weight:600;font-size:.83rem;
+  padding:4px 12px;min-height:38px;border-radius:22px;text-decoration:none;
+}
+body.direct-chat .chat-context-link:hover {background:var(--dm-glass)}
+body.direct-chat main .history-step {align-self:center;background:var(--dm-glass);min-height:44px;padding-inline:22px}
+body.direct-chat :is(.chat-context-link,.history-actions) svg {
+  width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;
+}
+body.direct-chat main form.message-form .history-actions :is(a,button) {
+  display:flex;align-items:center;justify-content:center;gap:4px;font-size:.88rem;
+  font-weight:600;line-height:1.1;color:var(--ink-iris);
+}
+body.direct-chat main form.message-form .history-actions a {flex:1 1 0}
+body.direct-chat main form.message-form .history-actions :is(a,button):active {background:var(--dm-glass)}
+body.direct-chat main .history-focus > .bubble {
+  outline:2px solid var(--ink-iris);outline-offset:3px;
+}
+body.direct-chat main .bubble-row:target:not(:focus-visible) {outline:0}
+body.direct-chat .bubble-row {scroll-margin-block:130px}

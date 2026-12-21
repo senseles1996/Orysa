@@ -1,0 +1,117 @@
+/* Shared media is an overlay on the current conversation, with a scroll
+   region independent of its sticky header, keyboard and composer. */
+body.direct-chat .chat-tools .dm-shortcuts:has(.gallery-open) > .dm-item {
+  overflow-wrap: anywhere; hyphens: auto; text-wrap: balance;
+}
+@media (max-width:355px) {
+  body.direct-chat .chat-tools .dm-shortcuts:has(.secret-launch):has(.gallery-open) > .dm-item {
+    font-size:.70rem; padding-inline:0;
+  }
+}
+html:has(.chat-gallery[open]) { overflow:hidden; }
+body.direct-chat dialog.chat-gallery {
+  position:fixed; inset:0; margin:auto; width:min(100vw,580px); height:100vh; height:100dvh;
+  max-width:none; max-height:none; box-sizing:border-box; padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background:var(--dm-base); color:var(--text); border:0; overflow:hidden;
+  letter-spacing:normal; line-height:1.3; text-align:start;
+}
+body.direct-chat dialog.chat-gallery[open] { display:flex; flex-direction:column; }
+body.direct-chat dialog.chat-gallery::backdrop { background:#0305189c; backdrop-filter:blur(8px); }
+@media(min-width:620px) and (min-height:540px) {
+  body.direct-chat dialog.chat-gallery {
+    height:min(850px,100dvh - 48px); border-radius:28px;
+    box-shadow:0 14px 68px #0005, inset 0 0 0 1px var(--fluid-edge);
+  }
+}
+.chat-gallery svg {
+  width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.75;
+  stroke-linejoin:round; stroke-linecap:round; flex:none;
+}
+body.direct-chat .chat-gallery button {
+  font:inherit; color:inherit; background:transparent; border:none; padding:0;
+  margin:0; border-radius:0; cursor:pointer; box-shadow:none; min-height:44px;
+  display:grid; place-items:center;
+}
+body.direct-chat .chat-gallery :is(a,button):focus-visible {outline:3px solid var(--dm-accent);outline-offset:-3px}
+body.direct-chat .chat-gallery [hidden] {display:none!important}
+.chat-gallery .gallery-heading {
+  display:flex; align-items:center; justify-content:space-between; flex:none; gap:14px;
+  padding:16px 14px 8px 20px;
+}
+.chat-gallery .gallery-labels {min-width:0}
+.chat-gallery .gallery-heading h2 {margin:0; font-size:1.28rem; letter-spacing:-.03em; line-height:1.25; font-weight:680}
+.chat-gallery .gallery-heading p {
+  margin:2px 0 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--dm-muted); font-size:.88rem;
+}
+body.direct-chat .chat-gallery .gallery-close {width:44px;flex:none;border-radius:50%;background:var(--fluid-tint)}
+.chat-gallery .gallery-tabs {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); flex:none; gap:0;
+  padding:0 5px; box-shadow:0 1px var(--fluid-edge); z-index:1;
+}
+body.direct-chat .chat-gallery .gallery-tab {
+  position:relative; font-size:clamp(.8rem,3.75vw,.92rem); font-weight:540; color:var(--dm-muted);
+}
+body.direct-chat .chat-gallery .gallery-tab[aria-selected=true] {color:var(--dm-accent);font-weight:670}
+.chat-gallery .gallery-tab[aria-selected=true]::after {
+  content:"";position:absolute; bottom:-1px; height:3px; width:72%; border-radius:3px;
+  background:var(--dm-accent);
+}
+.chat-gallery .gallery-panel {
+  overflow:auto; overscroll-behavior:contain; min-height:0; flex:1; padding:0 8px calc(18px + env(safe-area-inset-bottom));
+  overflow-anchor:none;
+}
+.chat-gallery .gallery-group {margin:0; padding:0; border:0; background:none}
+.chat-gallery .gallery-group h3 {
+  margin:0; padding:18px 10px 10px; font-size:.92rem; line-height:1.32; letter-spacing:-.015em; font-weight:640;
+}
+.chat-gallery .gallery-group h3::first-letter {text-transform:uppercase}
+.chat-gallery .gallery-item {
+  display:flex; align-items:center; gap:12px; min-width:0; padding:10px;
+  border-radius:14px; text-decoration:none; color:var(--text);
+}
+.chat-gallery .gallery-copy {min-width:0; flex:1}
+.chat-gallery .gallery-copy > * {display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:start}
+.chat-gallery .gallery-copy strong {font-size:.96rem; font-weight:550}
+.chat-gallery .gallery-copy small {margin-top:3px; color:var(--dm-muted); font-size:.8rem; letter-spacing:.005em}
+.chat-gallery .gallery-badge {
+  display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:15px;
+  background:color-mix(in srgb,var(--dm-accent) 13%,transparent); color:var(--dm-accent)
+}
+.chat-gallery [data-active=voice] .gallery-badge {border-radius:50%}
+.chat-gallery .gallery-item > svg {width:17px;height:17px;color:var(--dm-muted)}
+.chat-gallery [data-active=photos] .gallery-group {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px}
+.chat-gallery [data-active=photos] h3 {grid-column:1/-1;padding-bottom:7px}
+.chat-gallery [data-active=photos] .gallery-item {
+  display:grid; place-items:center; padding:0; background:var(--fluid-tint); aspect-ratio:1;
+  border-radius:8px; overflow:hidden;
+}
+.chat-gallery .gallery-item img {
+  display:block; width:100%; height:100%; min-height:0; min-width:0; object-fit:cover; user-select:none;
+}
+.chat-gallery .gallery-status:not(:empty) {
+  display:flex; justify-content:center; align-items:center; flex-direction:column;
+  gap:18px; color:var(--dm-muted); text-align:center; padding:24px 12px 8px; font-size:.94rem;
+}
+.chat-gallery .gallery-groups:empty + .gallery-status {min-height:55%}
+.chat-gallery .gallery-status span {max-width:28ch; text-wrap:balance}
+.chat-gallery .gallery-status svg {
+  width:72px; height:72px; padding:18px; color:var(--dm-accent); background:var(--fluid-tint);
+  box-sizing:border-box; border-radius:24px; stroke-width:1.5;
+}
+body.direct-chat .chat-gallery .gallery-more {
+  margin:16px auto 0; padding:0 22px; background:var(--fluid-tint);
+  border-radius:22px; color:var(--dm-accent); font-size:.92rem; font-weight:570;
+}
+body.direct-chat .chat-gallery .gallery-more:disabled {opacity:.5}
+@media (hover:hover) {
+  .chat-gallery .gallery-item:hover {background:var(--fluid-tint)}
+  .chat-gallery .gallery-item:hover img {filter:brightness(1.12)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .chat-gallery[open] {animation:gallery-arrive .19s ease-out}
+  @keyframes gallery-arrive {from {opacity:0; transform:translateY(14px)}}
+}
+@media (max-height:400px) {
+  .chat-gallery .gallery-heading {padding-block:4px 0}
+  .chat-gallery .gallery-heading p {display:none}
+}

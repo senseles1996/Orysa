@@ -8354,6 +8354,30 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   more.trigger.title = more.trigger.getAttribute("aria-label");
   more.dialog.classList.add("chat-tools");
   more.dialog.append(search);
+  // Keep the action sheet inside the part of the page above the keyboard.
+  if (window.visualViewport) {
+    const viewport = window.visualViewport;
+    const moveTools = () => {
+      if (!more.dialog.open) return;
+      const inset = Math.max(0, innerHeight - viewport.height - viewport.offsetTop);
+      more.dialog.style.setProperty("--tools-inset", inset + "px");
+      more.dialog.style.setProperty("--tools-height", viewport.height + "px");
+      if (search.contains(document.activeElement)) {
+        const field = search.getBoundingClientRect();
+        const bottom = Math.min(viewport.offsetTop + viewport.height, more.dialog.getBoundingClientRect().bottom);
+        if (field.bottom > bottom - 8) more.dialog.scrollTop += field.bottom - bottom + 8;
+      }
+    };
+    more.trigger.addEventListener("click", () => {
+      moveTools();
+      viewport.addEventListener("resize", moveTools);
+      viewport.addEventListener("scroll", moveTools);
+    });
+    more.dialog.addEventListener("close", () => {
+      viewport.removeEventListener("resize", moveTools);
+      viewport.removeEventListener("scroll", moveTools);
+    });
+  }
   if (block) more.dialog.append(block);
   const audio = panel(T.voiceNote, "chat-audio");
   const record = voice.querySelector("#voice-record");
@@ -9252,7 +9276,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     });
   }
   const params = new URLSearchParams(location.search);
-  const filtered = !!params.get("q") || !!params.get("before") || params.get("saved") === "1";
+  const filtered = !!params.get("q") || !!params.get("before") || params.get("saved") === "1" ||
+    (!group && !!box.dataset.around);
   const live = !group && !filtered;
   const path = form.getAttribute("action");
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
@@ -9519,7 +9544,14 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   }
   function linkQuote(container, original, label) {
     if (!original) {
-      container.textContent = label;
+      const id = Number(container.dataset.replyTo);
+      if (!group && Number.isSafeInteger(id) && id > 0) {
+        const link = document.createElement("a");
+        link.href = path + "?around=" + id + "#msg-" + id;
+        link.textContent = label;
+        link.setAttribute("aria-label", T.chatOriginal + " · " + label);
+        container.replaceChildren(link);
+      } else container.textContent = label;
       return;
     }
     const link = document.createElement("a");
@@ -9538,7 +9570,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   // Server-rendered history can opt in without matching ambiguous text.
   for (const block of box.querySelectorAll(".bubble-quote[data-reply-to]")) {
     const original = messageRow(Number(block.dataset.replyTo));
-    if (original) linkQuote(block, original, block.textContent);
+    linkQuote(block, original, block.textContent);
   }
   function selectReply(id, focus = true, part = "") {
     if (box.dataset.reader === "1" && id) return;
@@ -9639,12 +9671,12 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       answerRow(row);
     }
   });
-  function addQuote(row, id, replyId, batch, part) {
+  function addQuote(row, id, replyId, batch, part, remoteExcerpt) {
     const target = sentQuotes.get(id) ?? replyId;
     sentQuotes.delete(id);
     if (!Number.isSafeInteger(target) || target >= id || row.querySelector(".bubble-quote")) return;
     const original = messageRow(target, batch);
-    const label = part || excerpt(original);
+    const label = part || excerpt(original) || remoteExcerpt;
     if (!label) return;
     const block = document.createElement("blockquote");
     block.className = "bubble-quote";
@@ -9668,6 +9700,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     for (const block of box.querySelectorAll('.bubble-quote[data-reply-to="' + id + '"]')) {
       if (deleted) block.remove();
       else if (original) linkQuote(block, original, excerpt(original));
+      else if (event.detail.edited) linkQuote(block, null, (event.detail.body || T.chatOriginal).slice(0,120));
     }
     if (Number(reply.value) === id) selectReply(deleted ? "" : String(id), false);
   });
@@ -9690,7 +9723,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   });
   function schedule(ms) {
     clearTimeout(timer);
-    if (live && !document.hidden && reachable) timer = setTimeout(tick, ms);
+    if (!group && !document.hidden && reachable) timer = setTimeout(tick, ms);
   }
   function refreshSent(id) {
     activeChat();
@@ -9797,7 +9830,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     answer.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 6 6 6M3 10h10q8 0 8 10"/></svg>';
     bubble.append(p, time, answer);
     row.append(bubble);
-    addQuote(row, m.id, m.reply_to_id, batch, m.quote_text);
+    addQuote(row, m.id, m.reply_to_id, batch, m.quote_text, m.original);
     return row;
   }
   function receive(data) {
@@ -9827,14 +9860,16 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     else rememberIncoming(incoming);
   }
   async function tick() {
-    if (document.hidden || !live || !reachable) return;
+    if (document.hidden || group || !reachable) return;
     if (polling) { again = true; return; }
     const request = polling = new AbortController();
     const deadline = setTimeout(() => request.abort(), 8000);
     clearTimeout(timer);
     try {
       const pollStart = performance.now();
-      const response = await fetch(path + "/poll?after=" + last + "&revision=" + (box.dataset.revision || 0), {
+      const readOnly = !live || !!document.querySelector("dialog.chat-gallery[open]");
+      const cursor = readOnly ? "changes_only=1" : "after=" + last;
+      const response = await fetch(path + "/poll?" + cursor + "&revision=" + (box.dataset.revision || 0), {
         signal: request.signal, cache:"no-store", credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
       });
       if (response.status === 401 || response.status === 403) box.dispatchEvent(new Event("chatdenied"));
@@ -9844,14 +9879,15 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
       if (!document.hidden) {
         data.pollStart = pollStart;
-        receive(data);
+        if (!readOnly) receive(data);
+        else if (data.changes?.length) box.dispatchEvent(new CustomEvent("chatupdate", {detail:data}));
         if (Number.isSafeInteger(data.revision)) box.dataset.revision = String(data.revision);
         if (data.ringing) document.dispatchEvent(new CustomEvent("orysa:ring", {detail:data.ringing}));
       }
       fastRetryUsed = false;
       if (data.messages?.length || data.typing || data.listening || data.apple_cue) activeChat();
       delay = data.messages?.length === 50 || data.changes?.length === 100 ? 0 :
-        performance.now() < activeUntil ? 750 : data.online ? 2000 : 4000;
+        readOnly ? 4000 : performance.now() < activeUntil ? 750 : data.online ? 2000 : 4000;
     } catch {
       if (request !== polling) return;
       if (!navigator.onLine) reachable = false;
@@ -9892,9 +9928,18 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     schedule(0);
   });
   window.addEventListener("orysa:message", () => {
-    if (!live || !reachable || document.hidden || delay > 4000) return;
+    if (group || !reachable || document.hidden || delay > 4000) return;
     if (polling) again = true;
     else schedule(25);
+  });
+  box.addEventListener("galleryclosed", () => { if (live) schedule(0); });
+  box.addEventListener("chatdenied", () => {
+    for (const media of box.querySelectorAll("audio,video")) {
+      media.pause();
+      media.removeAttribute("src");
+      media.load();
+    }
+    for (const file of box.querySelectorAll(".chat-file")) file.removeAttribute("href");
   });
   document.addEventListener("visibilitychange", reconnect);
   window.addEventListener("pageshow", e => { if (e.persisted) reconnect(); });

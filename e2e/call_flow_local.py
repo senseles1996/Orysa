@@ -28,6 +28,14 @@ window.RTCPeerConnection = class extends RTCPeerConnection {
   }
 };
 const devices = navigator.mediaDevices;
+// Chromium's second fake camera is a depth sensor. It can draw a
+// monochrome preview but is unsuitable for a normal WebRTC video sender.
+// Expose the two native I420 webcams, preserving their real device IDs.
+const enumerate = devices.enumerateDevices.bind(devices);
+devices.enumerateDevices = async () => {
+  let index = 0;
+  return (await enumerate()).filter(d => d.kind !== 'videoinput' || [0, 3].includes(index++));
+};
 const request = devices.getUserMedia.bind(devices);
 devices.getUserMedia = async (...args) => {
   const stream = await request(...args);
@@ -40,7 +48,7 @@ window.tx = kind => peers[0].getSenders().find(s => s.track?.kind === kind).trac
 
 def connect_ui_only(page):
     # Wait for the real negotiated offer and answer. Simulate only connection
-    # state events in an isolated tab. No packets or media stats are invented.
+    # state events in an isolated tab. No RTP assertions in this mode.
     assert page.evaluate("""async () => {
         for (let i=0; i<120; i++) {
             const pc=peers[0];
@@ -71,10 +79,12 @@ def check_media(page, role, phase):
           const stats = [...(await pc.getStats()).values()];
           const received = kind => stats.find(x => x.type === 'inbound-rtp' && x.kind === kind);
           const a = received('audio'), v = received('video');
+          const sent = stats.find(x => x.type === 'outbound-rtp' && x.kind === 'video');
           const remote = document.querySelector('#call-remote');
           const count = type => stats.filter(x => x.type === type).length;
           const now = {packets:a?.packetsReceived || 0, bytes:a?.bytesReceived || 0,
-                       energy:a?.totalAudioEnergy || 0, frames:v?.framesDecoded || 0};
+                       energy:a?.totalAudioEnergy || 0, frames:v?.framesDecoded || 0,
+                       videoBytes:v?.bytesReceived || 0, encoded:sent?.framesEncoded || 0};
           if (!first || pc.connectionState !== 'connected') first = now;
           const fresh = Object.fromEntries(Object.keys(now).map(k => [k, now[k] - first[k]]));
           const playing = remote?.srcObject?.getAudioTracks().length === 1 &&
@@ -83,10 +93,11 @@ def check_media(page, role, phase):
           state = {connection:pc.connectionState, signaling:pc.signalingState,
                    gathering:pc.iceGatheringState, ice:pc.iceConnectionState,
                    localCandidates:count('local-candidate'), remoteCandidates:count('remote-candidate'),
-                   playing, fresh};
+                   playing, fresh, dropped:v?.framesDropped, limitation:sent?.qualityLimitationReason};
           if (pc.connectionState === 'closed') break;
           if (playing && fresh.packets > 5 && fresh.bytes > 0 && fresh.energy > 0 &&
-              fresh.frames >= 3 && pc.connectionState === 'connected' &&
+              fresh.frames >= 3 && fresh.videoBytes > 0 && fresh.encoded >= 3 &&
+              pc.connectionState === 'connected' &&
               peers.length === 1 && pc.getConfiguration().iceServers.length === 0) {
             return {...state, ok:true};
           }
@@ -97,7 +108,22 @@ def check_media(page, role, phase):
     }""")
     assert result.get("ok"), f"Missing fresh media for {role} {phase}: {result}"
     expect(page.locator(".call-elapsed")).to_be_visible()
-    print(f"WebRTC {role} {phase} received {result['fresh']}", flush=True)
+    print(f"WebRTC {role} {phase} media delta {result['fresh']}", flush=True)
+
+
+def check_switched_preview(page):
+    frames = page.evaluate("""async () => {
+        const preview = document.querySelector('#call-local');
+        let count = 0;
+        const frame = () => {
+            if (++count < 4) preview.requestVideoFrameCallback(frame);
+        };
+        preview.requestVideoFrameCallback(frame);
+        for (let i = 0; i < 80 && count < 4; i++)
+            await new Promise(resolve => setTimeout(resolve, 100));
+        return count;
+    }""")
+    assert frames == 4, f"Replacement camera preview stalled after {frames} frames"
 
 
 def wake(page):
@@ -150,6 +176,34 @@ def check_camera_interruptions(page):
     toggle(page, "video", False)
 
 
+def check_stalled_camera(page):
+    # Freeze only the sender-side counter for this one switch. The peer's
+    # genuine getStats() and the subsequent two-way media checks stay intact.
+    page.evaluate("""() => {
+        const sender = peers[0].getSenders().find(s => s.track === beforeFlip);
+        window.stall = {sender, polls:0};
+        sender.getStats = async () => {
+            stall.track = sender.track;
+            stall.polls++;
+            return new Map([['video', {kind:'video', type:'outbound-rtp', framesEncoded:42}]]);
+        };
+    }""")
+    try:
+        wake(page)
+        flip = page.locator("#call-flip")
+        flip.tap()
+        expect(page.locator(".call-notice")).to_contain_text("Повернули попередню камеру", timeout=9000)
+        expect(flip).to_be_enabled()
+        assert page.evaluate("""stall.polls > 1 && stall.track !== beforeFlip &&
+            stall.track.readyState === 'ended' && tx('video') === beforeFlip &&
+            beforeFlip.readyState === 'live' && beforeFlip.enabled && !tx('audio').enabled &&
+            document.querySelector('#call-local').srcObject.getVideoTracks()[0] === beforeFlip""")
+        check_switched_preview(page)
+        print("Frozen encoder restored the prior camera and retained mute.", flush=True)
+    finally:
+        page.evaluate("delete stall.sender.getStats")
+
+
 def toggle(page, kind, paused, mini=False):
     if not mini:
         wake(page)
@@ -187,7 +241,7 @@ def run(port, simulate):
         browser = pw.chromium.launch(
             executable_path=which("chromium") or which("google-chrome"),
             args=["--disable-webgl", "--allow-loopback-in-peer-connection",
-                  "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream=device-count=2"])
+                  "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream=device-count=4"])
 
         def participant(client, peer, width):
             page = browser.new_page(viewport={"width": width, "height": 780}, locale="uk-UA",
@@ -240,6 +294,11 @@ def run(port, simulate):
             window.cameraId = beforeFlip.getSettings().deviceId;
         }""")
         check_camera_interruptions(caller)
+        check_stalled_camera(caller)
+        if simulate:
+            # This test tab has no transport and cannot encode outgoing video.
+            # Exercise the no-stats fallback only in that explicitly selected mode.
+            caller.evaluate("stall.sender.getStats = undefined")
         wake(caller)
         flip = caller.locator("#call-flip")
         flip.tap()
@@ -247,6 +306,7 @@ def run(port, simulate):
         assert caller.evaluate("""beforeFlip.readyState === "ended" && !tx("audio").enabled &&
             cameraId && tx("video").getSettings().deviceId !== cameraId &&
             document.querySelector("#call-local").srcObject.getVideoTracks()[0] === tx("video")""")
+        check_switched_preview(caller)
         toggle(caller, "video", True)
         expect(flip).to_be_disabled()
         for page in (caller, callee):
@@ -291,15 +351,18 @@ def run(port, simulate):
         assert len(attempts) == 2 and attempts[0] == attempts[1]
         expect(callee.locator(".call-lines p")).to_have_text([body], timeout=9000)
         expect(caller.locator(".call-lines p.own")).to_have_text([body], timeout=9000)
-        callee.locator(".call-strip button").first.tap()
-        expect(callee.locator(".call-thread")).to_be_hidden()
+        for page, role in participants:
+            page.locator(".call-strip button").first.tap()
+            expect(page.locator(".call-thread")).to_be_hidden()
+            expect(page.locator("#call-remote")).to_be_visible()
         toggle(callee, "video", False)
         toggle(callee, "audio", False)
-        wake(callee)
-        callee.locator(".call-chat-open").tap()
         if not simulate:
             for page, role in participants:
                 check_media(page, role, "after camera switch and resume")
+        wake(callee)
+        callee.locator(".call-chat-open").tap()
+        expect(callee.locator(".call-thread")).to_be_visible()
         callee.locator(".mini-end").tap()
         for page in (caller, callee):
             check_stopped(page)

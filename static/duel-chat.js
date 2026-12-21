@@ -22,7 +22,7 @@
     return el;
   };
   const recent = new URLSearchParams(location.search);
-  const live = !recent.get('q') && !recent.get('before') && recent.get('saved') !== '1';
+  const live = !box.dataset.around && !recent.get('q') && !recent.get('before') && recent.get('saved') !== '1';
   const known = new Map();
   let playing = 0, pending = false, focused = null, generation = 0, expiresAt = 0;
   function updateArt(el) {
