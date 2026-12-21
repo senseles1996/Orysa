@@ -91,7 +91,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-3d.js", "miso-night.js", "pet-games.js", "pet-islands.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-3d.js", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
@@ -2089,6 +2089,11 @@ CREATE TABLE IF NOT EXISTS world_daily (
     care_days INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0,
     placed TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS world_awards (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    wear TEXT NOT NULL DEFAULT '', fur TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS world_journey (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     first_day TEXT NOT NULL, day TEXT NOT NULL,
@@ -3822,8 +3827,23 @@ WORLD_CARE = 5
 
 # Non-transferable character experience. Rounds run on the device, just
 # like ball play. The server owns the order, UTC reset and fixed daily cap.
-JOURNEY_GOALS = {"express": (8, 15), "meadow": (5, 10), "islands": (5, 9)}
+JOURNEY_GOALS = {"express": (8, 15), "meadow": (5, 10), "bay": (5, 9)}
 JOURNEY_XP = (20, 30, 50, 10, 15, 25)
+
+
+# These account-bound items are unlocked by cumulative XP, including XP
+# earned before the collection launched. No purchase, resale, or case pool.
+JOURNEY_AWARDS = (
+    ("tide", "decor", 20, "Сфера припливу", "Tide sphere"),
+    ("lagoon", "fur", 50, "Лагуна", "Lagoon"),
+    ("surf", "wear", 100, "Світшот «Прибій»", "Surf sweatshirt"),
+    ("solar", "decor", 150, "Сонячний лотос", "Solar lotus"),
+    ("ember", "fur", 200, "Жар-птиця", "Firebird"),
+    ("racer", "wear", 300, "Куртка «Апекс»", "Apex jacket"),
+    ("moon", "decor", 500, "Місячна орбіта", "Moon orbit"),
+    ("nebula", "fur", 700, "Туманність", "Nebula"),
+    ("dusk", "wear", 1000, "Куртка «Затемнення»", "Eclipse jacket"),
+)
 
 
 def journey_state(conn, uid, day):
@@ -3844,7 +3864,11 @@ def journey_state(conn, uid, day):
              (0, 1, 1), (2, 0, 1), (1, 2, 0))[elapsed % 7]
     stages = [dict(game=game, goal=JOURNEY_GOALS[game][lap]+extra[i], xp=JOURNEY_XP[3*lap+i])
               for i, game in enumerate(order)]
+    equipped = conn.execute("SELECT wear,fur,revision FROM world_awards WHERE user_id=?", (uid,)).fetchone()
+    items = [dict(key=k, slot=slot, need=target, ua=ua, en=en, owned=xp >= target)
+             for k, slot, target, ua, en in JOURNEY_AWARDS]
     return dict(step=step, xp=xp, level=1+xp//100, routes=row["routes"] if row else 0,
+                awards=items, equipped=dict(equipped) if equipped else dict(wear="", fur="", revision=0),
                 stages=stages)
 
 
@@ -3907,9 +3931,11 @@ def daily_state(conn, uid, day, stamp=None):
     opened = row["opened"] if row else 0
     owned = {r[0] for r in conn.execute(
         "SELECT value FROM inventory WHERE user_id=? AND field='decor'", (uid,))}
+    journey = journey_state(conn, uid, day)
+    owned.update(item["key"] for item in journey["awards"] if item["slot"] == "decor" and item["owned"])
     return {
         "day": day, "balance": coin_balance(conn, uid), "pet": miso_state(conn, uid, stamp),
-        "journey": journey_state(conn, uid, day),
+        "journey": journey,
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),
         "spin": row["spin"] if today else 0, "sectors": WORLD_SPIN, "care": WORLD_CARE,
         "days": days, "opened": opened, "cases": (days + 2) // 3 - opened,
@@ -3932,6 +3958,23 @@ def apply_daily(conn, uid, data):
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
     pet = state["pet"]
+    if action == "award":
+        current = state["journey"]["equipped"]
+        if type(data.get("revision")) is not int or current["revision"] != data["revision"]:
+            return dict(state, ok=True, stale=True)
+        slot, key = data.get("slot"), data.get("value")
+        if slot not in ("wear", "fur"):
+            return None
+        if key != "" and not any(item["owned"] and item["slot"] == slot and item["key"] == key
+                                  for item in state["journey"]["awards"]):
+            return None
+        current[slot] = key
+        current["revision"] += 1
+        conn.execute(
+            "INSERT INTO world_awards(user_id,wear,fur,revision) VALUES(?,?,?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET wear=excluded.wear,fur=excluded.fur,revision=excluded.revision",
+            (uid, current["wear"], current["fur"], current["revision"]))
+        return dict(state, ok=True)
     gained = 0
     if action == "journey":
         if (type(data.get("revision")) is not int or data["revision"] != pet["revision"]
@@ -3979,7 +4022,9 @@ def apply_daily(conn, uid, data):
         state["opened"] += 1
     elif action == "place":
         key = data.get("value")
-        if key != "" and not any(d[0] == key and d[-1] for d in state["decor"]):
+        trophy = any(item["slot"] == "decor" and item["key"] == key and item["owned"]
+                     for item in state["journey"]["awards"])
+        if key != "" and not trophy and not any(d[0] == key and d[-1] for d in state["decor"]):
             return None
         state["placed"] = key
     else:
@@ -10853,6 +10898,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn, viewer["id"] if viewer else None, author_id=profile["id"])
             badges = self._badges(conn, profile["id"])
             portrait, portrait_revision = model_studio.load(conn, profile["id"])
+            # Only the public garment goes to visitors, never private progress.
+            award = conn.execute("SELECT wear FROM world_awards WHERE user_id=?", (profile["id"],)).fetchone()
+            public_wear = award["wear"] if award else ""
             is_own = viewer is not None and viewer["id"] == profile["id"]
             if is_own:
                 # This payload is only present on the owner's own profile.
@@ -10953,7 +11001,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a class="chip" href="#world-wardrobe">{self._p('Гардероб')}</a>
           <a class="chip" href="#world-posts">{self._p('Дописи')}</a>
         </nav>
-        <section class="card profile-head" id="world-room" {studio_data}
+        <section class="card profile-head" id="world-room" {studio_data} data-journey-wear="{esc(public_wear)}"
                  data-portrait="{esc(json.dumps(portrait)) if portrait["active"] else ''}"
                  data-cover-options="{' '.join(cover_ids) if is_own else ''}"
                  data-cover-id="{cover['id'] if cover else ''}" data-world-title="{world_title}">

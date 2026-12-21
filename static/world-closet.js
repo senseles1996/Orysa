@@ -805,6 +805,15 @@
   addTab('choose',t('3D-моделі','3D models'));
   addTab('portrait',t('Мій образ','My look'));
   for(const [k,v] of Object.entries({...slots,looks:t('Подіум','Runway'),models:t('3D-вітрина','3D display')}))addTab(k,v);
+  if(inventory.daily){
+    const prizes=document.createElement('button');
+    prizes.type='button';prizes.className='wc-prizes';
+    prizes.textContent=t('Призи за ігри','Game rewards');
+    prizes.hidden=!root.showGameAwards;
+    root.addEventListener('journey-ready',()=>{prizes.hidden=false;});
+    prizes.onclick=()=>{if(!guarded())root.showGameAwards?.();};
+    tabs.append(prizes);
+  }
   function refreshTabs() {
     tabsByKey.get('personal').hidden=!shelf?.active;
     tabsByKey.get('portrait').hidden=!root.studioWardrobe||!!shelf?.active;

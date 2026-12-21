@@ -2386,3 +2386,90 @@ function chatMusicCard(content, link, t) {
     if (!busy && detail.pollStart >= ignoreBefore) apply(detail.listening,detail.pollStart);
   });
 })();
+
+// Store just the selected inbox category and scroll offset on this history
+// entry. No draft, message or search text goes into history or the URL.
+(() => {
+  const inbox = document.querySelector("main.chat-inbox");
+  const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  if (!inbox || !viewer) return;
+  inbox.addEventListener("click", event => {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!event.target.closest("a.dialog, a.saved-shortcut, a.sealed-link")) return;
+    const category = inbox.querySelector('.inbox-filters [aria-pressed=true]')?.dataset.filter;
+    if (!category) return;
+    try {
+      history.replaceState({...history.state, orysaInbox:{viewer,category,y:scrollY}}, "");
+    } catch {}
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) return;
+    const last = history.state?.orysaInbox;
+    if (!last || last.viewer !== viewer) return;
+    const choice = [...inbox.querySelectorAll(".inbox-filters [data-filter]")].find(b => b.dataset.filter === last.category);
+    if (!choice) return;
+    choice.click();
+    if (Number.isFinite(last.y) && !location.hash) requestAnimationFrame(() => window.scrollTo({top:last.y,behavior:"instant"}));
+  });
+})();
+
+// Jumping to a quoted message used to lose the reading position. Keep a
+// short, in-memory trail of the replies themselves, separate from drafts.
+(() => {
+  const historyBox = document.querySelector(".conversation");
+  const composer = document.querySelector("main > .message-form");
+  if (!historyBox || !composer) return;
+  const uk = document.documentElement.lang === "uk";
+  const trail = [];
+  const back = document.createElement("button");
+  back.type = "button";
+  back.hidden = true;
+  back.className = "quote-return";
+  back.textContent = uk ? "↩ До відповіді" : "↩ Back to reply";
+  composer.append(back);
+  let highlighted, timer;
+  function highlight(row) {
+    clearTimeout(timer);
+    highlighted?.classList.remove("quote-highlight");
+    highlighted = row;
+    row.classList.add("quote-highlight");
+    timer = setTimeout(() => row.classList.remove("quote-highlight"), 1900);
+  }
+  historyBox.addEventListener("click", event => {
+    if (event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const quote = event.target.closest(".bubble-quote a");
+    const row = quote?.closest(".bubble-row");
+    const target = quote?.hash && document.getElementById(quote.hash.slice(1));
+    if (!row || !target || !historyBox.contains(target) || !target.matches(".bubble-row")) return;
+    if (trail.at(-1)?.row !== row) {
+      trail.push({row,offset:row.getBoundingClientRect().top});
+      if (trail.length > 8) trail.shift();
+    }
+    highlight(target);
+    back.hidden = false;
+  }, true);
+  back.onclick = () => {
+    let item;
+    while (trail.length && !(item = trail.pop()).row.isConnected) item = null;
+    back.hidden = !trail.length;
+    if (!item) return;
+    const row = item.row;
+    const head = document.querySelector(".conversation-head")?.getBoundingClientRect().bottom || 0;
+    const bottom = Math.min(innerHeight, composer.getBoundingClientRect().top);
+    const top = Math.max(head + 8, Math.min(item.offset, bottom - Math.min(110, row.offsetHeight) - 14));
+    row.tabIndex = -1;
+    row.focus({preventScroll:true});
+    window.scrollBy({top:row.getBoundingClientRect().top-top,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
+    highlight(row);
+  };
+  function clear() {
+    trail.length = 0;
+    back.hidden = true;
+    highlighted?.classList.remove("quote-highlight");
+  }
+  composer.addEventListener("click", e => {if (e.target.closest(".chat-jump")) clear();});
+  composer.addEventListener("submit", clear);
+  historyBox.addEventListener("messagechange", () => {
+    if (!trail.some(item => item.row.isConnected)) clear();
+  });
+})();

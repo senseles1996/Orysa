@@ -33,6 +33,8 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
   const title=node('h2','',card);
   const text=node('p','',card);
   const next=node('button','night-next',card);
+  const prizes=node('button','night-prizes',card,t('Переглянути призи','View prizes'));
+  prizes.hidden=true;
   const go=node('button','night-go',card);
   const target=node('span','night-target',stage);
   next.hidden=target.hidden=true;
@@ -96,7 +98,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
     cancelAnimationFrame(raf);
     mode=stage.dataset.state=state;
     pointer=null;
-    medal.hidden=true;
+    medal.hidden=prizes.hidden=true;
     game.cancel();
     world.save();
     pause.hidden=true;card.hidden=false;next.hidden=true;
@@ -131,6 +133,8 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
     }else{
       complete=true;
       medal.hidden=!result.awarded;
+      prizes.hidden=!result.prizes;
+      prizes.onclick=()=>{exit();result.prizes?.();};
       eyebrow.textContent=result.caption;
       title.textContent=result.title;
       text.textContent=result.text;

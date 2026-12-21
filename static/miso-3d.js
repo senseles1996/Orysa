@@ -69,12 +69,22 @@ function coatMaterial(cat,renderer) {
           if(uCoat==2.) diffuseColor.rgb=fur*mix(vec3(.47,.62,.82),vec3(1.04,1.10,1.16),stripe);
           if(uCoat==4.) diffuseColor.rgb=fur*mix(vec3(.42,.23,.22),vec3(1.19,.81,.60),stripe);
           if(uCoat==5.) diffuseColor.rgb=fur*mix(vec3(.40,.24,.80),vec3(.74,1.18,1.22),stripe);
+          if(uCoat==6.) diffuseColor.rgb=fur*mix(vec3(.08,.43,.54),vec3(.77,1.31,1.14),stripe);
+          if(uCoat==7.) diffuseColor.rgb=fur*mix(vec3(.93,.10,.18),vec3(1.7,.64,.22),stripe);
+          if(uCoat==8.) diffuseColor.rgb=fur*mix(vec3(.23,.12,.58),vec3(.81,.56,1.36),stripe);
           if(uCoat==3.) diffuseColor.rgb=fur*vec3(.24,.21,.47);`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
           float edge=1.-abs(dot(normal,normalize(vViewPosition)));
           float silk=edge*edge*(.018+.115*fur);
           if(uCoat!=3.)totalEmissiveRadiance+=vec3(1.,.87,.72)*silk;
           if(uCoat==5.)totalEmissiveRadiance+=vec3(.39,.81,1.)*edge*edge*.15;
+          if(uCoat>=6.){
+            float arc=sin(vFur.y*14.+vFur.x*5.+vFur.z*8.-uWave*.76);
+            float glint=pow(.5+.5*arc,6.)*(.2+.8*stripe);
+            vec3 shine=uCoat==6.?vec3(.05,.98,.92):uCoat==7.?vec3(1.,.46,.04):vec3(.76,.24,1.);
+            totalEmissiveRadiance+=shine*(edge*edge*.17+glint*.12);
+            if(uCoat==8.)totalEmissiveRadiance+=vec3(.24,.78,.99)*pow(.5+.5*sin(51.*vFur.x+32.*vFur.y+uWave),22.)*stripe*.31;
+          }
           if(uCoat==3.){
             float flow=uWave+vFur.y*8.+vFur.z*4.+sin(6.*vFur.x-uWave*.66);
             float band=.5+.5*sin(flow);

@@ -24,13 +24,13 @@ export function install(root,hero,t,paint) {
   close.setAttribute('aria-label',t('Закрити','Close'));
   close.onclick=()=>dlg.close();
   const tabs=node('div','miso-tabs',dlg);
-  const panes=[t('Місо','Miso'),t('Колесо','Wheel'),t('Декор','Decor')].map((label,i)=>{
+  const panes=[t('Місо','Miso'),t('Колесо','Wheel'),t('Декор','Decor'),t('Призи','Prizes')].map((label,i)=>{
     const tab=node('button','',tabs,label);
     const panel=node('section','miso-pane',dlg);
     tab.onclick=()=>{if(!busy)select(i);};
     return {tab,panel};
   });
-  const [home,spin,shop]=panes.map(p=>p.panel);
+  const [home,spin,shop,prizes]=panes.map(p=>p.panel);
   const msg=node('p','miso-msg',dlg);
   msg.setAttribute('role','status');
   const note=node('small','miso-note',dlg);
@@ -82,20 +82,31 @@ export function install(root,hero,t,paint) {
   looks.setAttribute('role','group');
   looks.setAttribute('aria-label',t('Масть Місо','Miso’s coat'));
   const coats=[t('Мейн-кун','Maine Coon'),t('Бурштин','Amber'),t('Срібло','Silver'),
-    'Aurora',t('Каштан','Chestnut'),t('Опал','Opal')];
+    'Aurora',t('Каштан','Chestnut'),t('Опал','Opal'),t('Лагуна','Lagoon'),t('Жар-птиця','Firebird'),t('Туманність','Nebula')];
+  const furKeys=['lagoon','ember','nebula'];
+  let activeFur=data.journey.equipped.fur;
   const coatKey='orysa:coat:miso:v1:'+root.dataset.scan;
   let chosen=0;
   try {
     const index=Number(localStorage.getItem(coatKey));
     if(root.dataset.scan&&[1,2,4,5].includes(index))chosen=index;
   }catch{}
+  let regularCoat=chosen;
+  if(activeFur)chosen=6+furKeys.indexOf(activeFur);
   const swatches=[0,1,2,4,5,3].map(i=>{
     const name=coats[i];
     const btn=node('button','miso-coat',looks);
     btn.title=name;
     btn.dataset.coat=String(i);
     btn.setAttribute('aria-label',name);
-    btn.onclick=()=>changeCoat(i,true);
+    btn.onclick=async()=>{
+      if(busy)return;
+      if(activeFur&&i!==3){
+        await equip('fur','');
+        if(activeFur)return;
+      }
+      changeCoat(i,true);
+    };
     return btn;
   });
   const caption=node('span','miso-caption',looks);
@@ -106,6 +117,7 @@ export function install(root,hero,t,paint) {
     caption.textContent=coats[index]+(index===3?t(' · примірка',' · preview'):'');
     model?.coat(index);
     if(save&&index!==3&&root.dataset.scan){
+      regularCoat=index;
       try{localStorage.setItem(coatKey,String(index));}catch{}
     }
   }
@@ -171,7 +183,7 @@ export function install(root,hero,t,paint) {
     [2,t('Сяйво під ногами персонажа','Character glow')],
     [3,t('Щит на старті експреса','Start the express with a shield')],
     [5,t('Магніт на 7 с у «Світлячках»','7 s magnet in Fireflies')],
-    [7,t('Перший промах на островах без втрати серця','First miss on islands costs no heart')]
+    [7,t('Ще 5 ходів у бухті без втрати серця','5 extra moves in the bay at no cost')]
   ];
   const levelName=t('Рівень ','Level ');
   const newColor=t('Новий колір сяйва','New glow color');
@@ -181,7 +193,7 @@ export function install(root,hero,t,paint) {
   function objective(game,goal){
     if(game==='express')return t('Збери '+goal+' рибок','Collect '+goal+' fish');
     if(game==='meadow')return t('Злови '+goal+' світлячків','Catch '+goal+' fireflies');
-    return t('Зроби '+goal+' стрибків','Land '+goal+' jumps');
+    return t('Звільни '+goal+' перлин','Free '+goal+' pearls');
   }
   function renderRoute(resting){
     const {level,xp,step,stages,routes}=data.journey;
@@ -190,6 +202,8 @@ export function install(root,hero,t,paint) {
     count.textContent=xp%100+' / 100 XP';
     const unlock=perk(level+1)?level+1:level+2;
     preview.textContent=perk(unlock)?levelName+unlock+' · '+perk(unlock):t('Пройдено кіл · ','Laps completed · ')+routes;
+    const prize=data.journey.awards.find(a=>!a.owned);
+    if(prize)preview.textContent=t(prize.ua,prize.en)+'  ·  '+t('ще ','')+(prize.need-xp)+t(' XP',' XP left');
     info.textContent=t('Проходь ігри по черзі за 100 XP. Складніше золоте коло дає ще 50 XP. Новий маршрут о 00:00 UTC. Рівень і нагороди залишаються.',
       'Play in order for 100 XP. The harder gold lap adds 50 XP. New route at 00:00 UTC. Keep your level and rewards.');
     perks.replaceChildren();
@@ -223,14 +237,17 @@ export function install(root,hero,t,paint) {
           const j=result.journey;
           const next=j.step<6&&adventures.get(j.stages[j.step%3].game);
           const unlocked=j.level>level&&perk(j.level);
+          const prizes=j.awards.filter(a=>a.owned&&a.need>j.xp-result.gained);
+          const gift=prizes.map(a=>t(a.ua,a.en)).join(' · ');
           const caption=levelName+j.level+'  ·  '+j.xp+' XP';
           const bonus=result.earned?'  ·  +'+result.earned+' OC':'';
           const title=j.step===6?t('Обидва кола пройдено!','Both laps complete!'):
             j.step===3?t('Золоте коло відкрито!','Gold lap unlocked!'):t('Етап пройдено!','Stage cleared!');
           receipt={
             caption,awarded:!!result.gained,title:result.gained?title:t('Маршрут оновлено','Route updated'),
-            text:result.gained?'+'+result.gained+' XP'+bonus+(unlocked?' · '+unlocked:''):
+            text:result.gained?'+'+result.gained+' XP'+bonus+(gift?' · '+gift:unlocked?' · '+unlocked:''):
               result.expired?t('Почався новий день','A new day has started'):t('Збережений прогрес синхронізовано','Saved progress synced'),
+            prizes:gift?()=>{select(3);dlg.scrollTop=0;}:null,
             button:next&&!result.pet.rest?t('Далі · ','Next · ')+next.name:t('До Місо','Back to Miso'),
             proceed:next&&!result.pet.rest?()=>next.btn.click():null
           };
@@ -243,7 +260,7 @@ export function install(root,hero,t,paint) {
   const adventures=new Map([
     ['express','express','pet-express',t('Неоновий експрес','Neon Express'),t('Рибок','Fish')],
     ['meadow','hunt','miso-night',t('Світлячки','Fireflies'),t('Вогників','Lights')],
-    ['islands','islands','pet-islands',t('Зоряні острови','Star Islands'),t('Стрибків','Jumps')]
+    ['bay','bay','pet-bay',t('Перлинна бухта','Pearl Bay'),t('Перлин','Pearls')]
   ].map(([game,id,file,name,short])=>{
     const btn=node('button','miso-'+id,games);
     const num=node('span','pet-index',btn);
@@ -341,6 +358,73 @@ export function install(root,hero,t,paint) {
     return node('span','',button);
   });
   node('p','',shop,t('У кімнаті можна поставити одну вазу. Заміна безкоштовна.','Display one vase at a time. Swap for free.'));
+  const awardTitle=node('h2','',prizes);
+  const awardHint=node('p','award-hint',prizes);
+  const awardGrid=node('div','award-grid',prizes);
+  const wearNote=node('p','award-note',prizes,t('Одяг для Iris, Dan, Nika й Alex видно в кімнаті та профілі. Зніми його, щоб повернути звичайний образ.',
+    'Outfits appear in the room and profile on Iris, Dan, Nika and Alex. Remove one to restore your original look.'));
+  const showRoom=node('button','award-room',prizes,t('Подивитись у кімнаті','View in room'));
+  showRoom.onclick=()=>{
+    if(busy)return;
+    dlg.close();
+    const wardrobe=document.querySelector('.profile-wardrobe[open]');
+    if(wardrobe)root.closeLoftPanel('#world-room');
+    else if(location.hash!=='#world-room')location.hash='#world-room';
+  };
+  function equip(slot,value){
+    return run(async()=>{
+      const result=await postJson('/world/daily',{action:'award',slot,value,day:data.day,revision:data.journey.equipped.revision});
+      accept(result);
+      msg.textContent=result.stale||result.expired?t('Колекцію оновлено. Обери ще раз.','Collection updated. Choose again.'):
+        value?t('Нагороду застосовано','Reward equipped'):t('Знято','Removed');
+    });
+  }
+  function miniature(el,key,slot){
+    if(slot==='decor'){paint(node('canvas','',el),key);return;}
+    if(slot==='fur'){node('span','prize-fur',el);return;}
+    const palette={surf:['#fbf3db','#145970','#64ecbf'],racer:['#e74220','#142444','#fff4e1'],dusk:['#392452','#191738','#eec671']}[key];
+    const [body,base,trim]=palette;
+    const pattern=key==='dusk'?'<circle cx="50" cy="42" r="12" fill="#764bae" stroke="'+trim+'" stroke-width="3"/>':
+      '<path d="M25 34 '+(key==='surf'?'Q37 27 50 37T75 37':'L50 49 75 34')+'V79H25Z" fill="'+base+'" stroke="'+trim+'" stroke-width="4"/>';
+    el.innerHTML='<svg aria-hidden="true" viewBox="0 0 100 90"><path d="M35 9 16 18 3 65 18 71 27 39V81H73V39L82 71 97 65 84 18 65 9Q50 24 35 9Z" fill="'+body+'" stroke="'+base+'" stroke-width="2"/>'+pattern+'<path d="M35 9Q50 25 65 9M5 63 19 68M81 68 95 63M26 78H74" stroke="'+base+'" stroke-width="5" fill="none"/>'+(key!=='surf'?'<path d="M50 17V79" stroke="#f9ce70" stroke-width="1.6"/>':'')+'</svg>';
+  }
+  const awardCards=data.journey.awards.map(({slot,key,ua,en})=>{
+    const btn=node('button','prize-item',awardGrid);
+    btn.dataset.item=key;
+    const art=node('div','prize-art',btn);
+    miniature(art,key,slot);
+    node('b','',btn,t(ua,en));
+    const status=node('small','',btn);
+    btn.onclick=()=>{
+      if(busy)return;
+      const value=btn.getAttribute('aria-pressed')==='true'?'':key;
+      if(slot==='decor')claim('place',value);
+      else equip(slot,value);
+    };
+    return item=>{
+      const selected=(slot==='decor'?data.placed:data.journey.equipped[slot])===key;
+      btn.disabled=!item.owned;
+      btn.setAttribute('aria-pressed',String(selected));
+      status.textContent=!item.owned?item.need+' XP':selected?t('✓ Зняти','✓ Remove'):
+        slot==='decor'?t('Поставити','Display'):slot==='fur'?t('Для Місо','For Miso'):t('Вдягнути','Wear');
+    };
+  });
+  function drawAwards(){
+    const {awards,equipped,xp}=data.journey;
+    const n=awards.filter(a=>a.owned).length;
+    awardTitle.textContent=t('Мої нагороди','My rewards')+'  ·  '+n+' / '+awards.length;
+    awardHint.textContent=xp+' XP  ·  '+(n===awards.length?t('Колекцію зібрано','Collection complete'):
+      t('До наступної нагороди ','Next reward in ')+(awards[n].need-xp)+' XP');
+    awards.forEach((a,i)=>awardCards[i](a));
+    if(equipped.fur!==activeFur){
+      activeFur=equipped.fur;
+      changeCoat(activeFur?6+furKeys.indexOf(activeFur):regularCoat);
+    }
+    if(root.dataset.journeyWear!==equipped.wear){
+      root.dataset.journeyWear=equipped.wear;
+      root.dispatchEvent(new Event('journey-dress'));
+    }
+  }
   const more=node('a','',shop,t('Одяг і речі →','Clothes and items →'));
   more.href='/shop';
   function select(active) {
@@ -351,7 +435,9 @@ export function install(root,hero,t,paint) {
       panel.hidden=active!==i;
     });
     model?.refresh();
+    dlg.scrollTop=0;
     if(active===0)care.after(msg);
+    else if(active===3)awardHint.after(msg);
     else note.before(msg);
     msg.textContent='';
     note.textContent=active===2?t('Тестові OC · без реальних оплат','Test OC · no real payments'):
@@ -400,6 +486,7 @@ export function install(root,hero,t,paint) {
       label.parentNode.toggleAttribute('data-owned',owned);
       label.parentNode.setAttribute('aria-pressed',String(placed===key));
     });
+    drawAwards();
     roomPiece.hidden=!placed;
     if(placed&&vessel.dataset.key!==placed) {
       paint(vessel,placed);
@@ -457,7 +544,7 @@ export function install(root,hero,t,paint) {
       } else if(result.earned) {
         msg.textContent='+'+result.earned+' OC';
         if(action==='feed')model?.feed();
-      } else if(action==='place')msg.textContent=result.placed?t('Ваза в кімнаті','Vase displayed'):t('Вазу прибрано','Vase removed');
+      } else if(action==='place')msg.textContent=result.placed?t('Декор у кімнаті','Decor displayed'):t('Декор прибрано','Decor removed');
     });
   }
   function choose(i) {
@@ -477,6 +564,12 @@ export function install(root,hero,t,paint) {
       msg.textContent=t('У колекції · ','In collection · ')+t(ua,en);
     });
   }
+  root.showGameAwards=()=>{
+    if(busy||dlg.open)return;
+    select(3);dlg.showModal();dlg.scrollTop=0;
+    run(refresh);
+  };
+  root.dispatchEvent(new Event('journey-ready'));
   launch.onclick=()=>{
     if(busy)return;
     invite.hidden=!model||room.hidden||!room.clientWidth;

@@ -217,7 +217,33 @@ function prepare(mesh){
       vec3 fabric=vCloth.rgb*vCloth.rgb;
       float ax=abs(bindPoint.x),h=bindPoint.y;
       vec3 trim=vec3(.007,.012,.024);
-      if(scanCut==2.){
+      // Evaluate the print per fragment instead of interpolating a hard
+      // color boundary over a triangle at a time.
+      if(scanCut>=4. && h>.552){
+        vec3 ink=vec3(.052,.074,.146),ice=vec3(.97,.944,.846),gold=vec3(1.,.736,.327);
+        float sleeve=smoothstep(.117,.131,ax);
+        vec3 printColor;
+        if(scanCut==4.){
+          float wave=h-.664-.031*sin(18.*bindPoint.x+3.*bindPoint.z)-.008*sin(43.*bindPoint.x);
+          printColor=mix(ink,vec3(.027,.53,.57),smoothstep(-.02,-.018,wave));
+          printColor=mix(printColor,vec3(.192,.83,.76),smoothstep(.018,.02,wave));
+          printColor=mix(printColor,ice,smoothstep(.034,.036,wave));
+          vec3 band=mix(ice,vec3(.036,.27,.33),smoothstep(.017,.019,abs(h-.605)));
+          printColor=mix(printColor,band,sleeve);
+        }else if(scanCut==5.){
+          float speed=mix(h-.671-.47*ax,h-.66,sleeve);
+          printColor=mix(ink,vec3(.88,.158,.082),step(0.,speed));
+          printColor=mix(ice,printColor,smoothstep(.013,.015,abs(speed)));
+        }else{
+          float halo=length(vec2(bindPoint.x,(h-.704)*.83));
+          printColor=mix(vec3(.374,.235,.635),ink,smoothstep(.061,.063,halo));
+          printColor=mix(printColor,vec3(.21,.139,.37),smoothstep(.777,.78,h));
+          printColor=mix(gold,printColor,smoothstep(.006,.008,abs(halo-.069)));
+          printColor=mix(printColor,mix(gold,vec3(.17,.098,.306),smoothstep(.01,.012,abs(h-.566))),sleeve);
+        }
+        if(scanCut>4. && bindPoint.z>0.)printColor=mix(gold,printColor,smoothstep(.0012,.0024,ax));
+        fabric=printColor*printColor;
+      }else if(scanCut==2.){
         float stripe=1.-smoothstep(.012,.014,abs(h-.686-.18*ax));
         fabric=mix(fabric,trim,stripe);
       }else if(scanCut==3. && h>.565 && h<.812 && bindPoint.z>0.){
@@ -567,6 +593,34 @@ function athleticBody(mesh,state,male,s){
   cloth.needsUpdate=normal.needsUpdate=true;
 }
 
+// Pattern coordinates are in bind space, so the seams follow the garment
+// during motion and the same colors reach the software and WebGL paths.
+function prizeFabric(wear,x,y,z,arm){
+  const ax=Math.abs(x),sleeve=arm>.55;
+  const ink=[.052,.074,.146],gold=[1,.736,.327],ivory=[.97,.944,.846];
+  if(sleeve&&y<.508||!sleeve&&y<.555)return ink;
+  if(wear==='surf'){
+    const crest=.664+.031*Math.sin(18*x+3*z)+.008*Math.sin(43*x);
+    if(sleeve)return Math.abs(y-.605)<.018?ivory:[.036,.27,.33];
+    if(y>crest+.035)return ivory;
+    if(y>crest+.019)return [.192,.83,.76];
+    if(y>crest-.019)return [.027,.53,.57];
+    return ink;
+  }
+  if(ax<.0035&&z>0)return gold;
+  if(wear==='racer'){
+    if(sleeve)return Math.abs(y-.66)<.016?ivory:y>.69?[.88,.158,.082]:ink;
+    const race=y-.671-.47*ax;
+    if(Math.abs(race)<.014)return ivory;
+    return race<0?ink:[.84,.118,.054];
+  }
+  const r=Math.hypot(x,(y-.704)*.83);
+  if(sleeve)return Math.abs(y-.564)<.012?gold:[.17,.098,.306];
+  if(r<.076&&r>.062)return gold;
+  if(r<.062)return [.374,.235,.635];
+  return y>.778?[.21,.139,.37]:ink;
+}
+
 function tailor(mesh,state,s,male){
   const {geometry,userData}=mesh;
   const src=geometry.attributes,base=src.position.array;
@@ -625,7 +679,7 @@ function tailor(mesh,state,s,male){
     const waist=1-scanEase(.003,.036,Math.abs(y-.534)),cuff=arm*(1-scanEase(.489,.542,y));
     const rib=Math.max(waist*(1-arm),cuff,1-scanEase(.11,.154,y));
     const crease=Math.sin(140*y+18*x+27*z)*(.0012+.0014*rib);
-    const shade=top[i]>.5?(cuff>.6||y<.515?ink:upper===3?berry:cream):
+    const shade=top[i]>.5&&s.wear?prizeFabric(s.wear,x,y,z,arm):top[i]>.5?(cuff>.6||y<.515?ink:upper===3?berry:cream):
       (y<.113&&lower===2?ink:lower===3?sand:denim);
     const edge=(1-arm)*(1-scanEase(.005,.014,Math.abs(y-.534)));
     for(let j=0;j<3;j++)color[i*4+j]=scanMix(shade[j]*(1-.13*rib),ink[j],edge);
@@ -705,7 +759,7 @@ function dressScan(mesh,s){
   if(![8,10,13,14].includes(id))return;
   const state=mesh.userData.layers??=prepare(mesh);
   const data=mesh.userData,geo=mesh.geometry;
-  const cut=[s.base||0,s.vest||0,s.upper||0,s.lower||0,s.body||0].join('/');
+  const cut=[s.base||0,s.vest||0,s.upper||0,s.lower||0,s.body||0,s.wear||''].join('/');
   const changed=state.cut!==cut;
   if(changed){
     data.fullIndex??=geo.index.clone();
@@ -730,8 +784,9 @@ function dressScan(mesh,s){
   const {zones,cloth,normals}=state;
   const {position:p,normal:n}=mesh.geometry.attributes;
   const upper=s.upper||0,lower=s.lower||0,male=id===10||id===14;
+  const print=s.wear==='surf'?4:s.wear==='racer'?5:s.wear==='dusk'?6:0;
   if(data.athletic){
-    mesh.material.uniforms.scanCut.value=upper||1;
+    mesh.material.uniforms.scanCut.value=print||upper||1;
     athleticBody(mesh,state,male,s);
     if(changed){
       const colors=tailor(mesh,state,s,male);
@@ -744,14 +799,14 @@ function dressScan(mesh,s){
   state.built=null;
   n.array.set(normals);
   cloth.array.fill(0);
-  mesh.material.uniforms.scanCut.value=upper;
+  mesh.material.uniforms.scanCut.value=print||upper;
   const suit=[.21,.23,.29], slate=[.18,.225,.30], ivory=[.92,.887,.816], ink=[.085,.10,.15], wine=[.51,.115,.198];
   if(upper||lower)state.delta??=lining(mesh);
   if(upper||lower)for(let i=0;i<p.count;i++){
     const k=3*i,arm=zones[k],limit=zones[k+1]*zones[k+2];
     if(!limit)continue;
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i),ax=Math.abs(x);
-    const seam=.539+.004*Math.cos(24*x);
+    const seam=(s.wear&&id===13?.461:.539)+.004*Math.cos(24*x);
     const top=Math.max(scanEase(seam-.006,seam+.006,y),arm);
     const weight=limit*((upper?top:0)+(lower?1-top:0));
     if(!weight)continue;
@@ -772,6 +827,7 @@ function dressScan(mesh,s){
     if(top>.5){
       color=upper===2?ivory:upper===3?wine:suit;
       if(arm>.68&&y<.522)color=ink;
+      if(s.wear)color=prizeFabric(s.wear,x,y,z,arm);
     }else{
       color=lower===2?slate:lower===3?[.56,.52,.45]:suit;
       if(y<.103)color=ink;
@@ -813,6 +869,12 @@ function scanPixel(buffer,sample,a,b,c,r,t,position,uv,cut){
   }else if(cut&&coverage>.7){
     const x=Math.abs(position[3*a]*(1-r-t)+position[3*b]*r+position[3*c]*t);
     const y=position[3*a+1]*(1-r-t)+position[3*b+1]*r+position[3*c+1]*t;
+    if(cut>=4&&y>.552){
+      const px=position[3*a]*(1-r-t)+position[3*b]*r+position[3*c]*t;
+      const pz=position[3*a+2]*(1-r-t)+position[3*b+2]*r+position[3*c+2]*t;
+      const shade=prizeFabric(cut===4?'surf':cut===5?'racer':'dusk',px,y,pz,x>.124?1:0);
+      return Math.round(shade[0]*255)|(Math.round(shade[1]*255)<<8)|(Math.round(shade[2]*255)<<16);
+    }
     if(cut===2&&Math.abs(y-.686-.18*x)<.013)return 0x281c15;
     if(cut===3&&x<.0016&&y>.565&&y<.812&&position[3*a+2]>0)return 0xbfd1da;
   }

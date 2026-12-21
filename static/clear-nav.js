@@ -225,3 +225,21 @@
   model.addEventListener("click", e => { if (suppress) e.preventDefault(); suppress = false; });
   search.after(section);
 })();
+
+// Reuse the previous same-origin list when it is the actual parent of
+// a conversation or archive. A fresh link still has its ordinary href.
+document.addEventListener("click", event => {
+  if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+  const link = event.target.closest('a.chat-back[href="/messages"],.saved-index > a[href="/messages"]');
+  if (!link || link.target || link.hasAttribute("download")) return;
+  const nav = window.navigation;
+  if (!nav?.canGoBack) return;
+  const entry = nav.entries()[nav.currentEntry.index - 1];
+  if (!entry?.url) return;
+  const from = new URL(entry.url);
+  if (from.origin !== location.origin || from.pathname !== link.pathname) return;
+  event.preventDefault();
+  nav.back().finished.catch(() => {
+    if (document.visibilityState === "visible" && location.pathname !== link.pathname) location.assign(link.href);
+  });
+});

@@ -1595,3 +1595,17 @@ body.direct-chat .music-share .music-shortcuts .music-paste {padding:0 6px;color
   .apple-pair[data-phase=count] .music-mark {animation:apple-cue-beat 1s ease-in-out infinite}
 }
 @keyframes apple-cue-beat {50% {scale:1.09;box-shadow:0 0 14px #f3437799}}
+
+.message-form .quote-return {
+  position:absolute;bottom:calc(100% + 9px);inset-inline-start:50%;translate:-50% 0;
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:9px 17px;border-radius:24px;background:#302447;color:#fff;border:1px solid #ffffff35;
+  box-shadow:0 4px 14px #21123926;font:650 13px system-ui;white-space:nowrap;cursor:pointer
+}
+.message-form .quote-return[hidden] {display:none}
+.message-form:has(.chat-jump:not([hidden])) .quote-return {bottom:calc(100% + 61px)}
+.conversation .quote-highlight .bubble {outline:2px solid #9772f1;outline-offset:3px}
+@media(prefers-reduced-motion:no-preference) {
+  .conversation .quote-highlight .bubble {animation:quote-focus 1.9s ease-out}
+}
+@keyframes quote-focus {from {outline-color:#7c52ec} to {outline-color:transparent}}

@@ -3767,6 +3767,8 @@ class SocialNetworkTest(unittest.TestCase):
                 step = route["step"]
                 return dict(step=step, revision=state["pet"]["revision"], **route["stages"][step%3])
             state = act("feed")
+            self.assertIsNone(act("award", revision=0, slot="wear", value="surf"))
+            self.assertIsNone(act("place", value="tide"))
             first = submit(state)
             self.assertEqual(first["game"], "express")
             for change in (dict(step=True),dict(step=1),dict(game="islands"),dict(goal=0),dict(revision=0)):
@@ -3782,10 +3784,28 @@ class SocialNetworkTest(unittest.TestCase):
                 self.assertEqual((state["days"],state["balance"],state["cases"]), (1,10,1))
             self.assertTrue(act("journey", **submit(state))["stale"])
             self.assertEqual(act("state")["journey"]["routes"], 2)
+            self.assertEqual([a["key"] for a in state["journey"]["awards"] if a["owned"]],
+                             ["tide", "lagoon", "surf", "solar"])
+            for slot, key in [("wear","ember"), ("wear","lagoon"), ("fur","surf"),
+                              ("fur","nebula"), ("decor","solar"), ("fur",None)]:
+                self.assertIsNone(act("award", revision=0, slot=slot, value=key))
+            self.assertIsNone(act("place", value="moon"))
+            self.assertIsNone(act("place", value="surf"))
+            self.assertEqual(act("place", value="tide")["placed"], "tide")
+            self.assertEqual(act("award", slot="wear", value="surf", revision=0)["balance"], 10)
+            self.assertTrue(act("award", slot="wear", value="", revision=0)["stale"])
+            gear = act("award", slot="fur", value="lagoon", revision=1)["journey"]["equipped"]
+            self.assertEqual(gear, dict(wear="surf",fur="lagoon",revision=2))
+            state = act("case", opened=0)
+            self.assertIn(state["prize"], social_app.WORLD_DECOR)
+            self.assertEqual(state["placed"], "tide")
             day = "2031-05-02"
             self.assertTrue(act("journey", day="2031-05-01", **turn)["expired"])
             state = act("play")
             self.assertEqual(state["journey"]["step"], 0)
+            self.assertEqual(state["journey"]["equipped"], gear)
+            self.assertEqual(state["placed"], "tide")
+            self.assertEqual(act("award", slot="wear", value="", revision=2)["journey"]["equipped"]["wear"], "")
             self.assertEqual(submit(state)["game"], "meadow")
             self.assertEqual(submit(state)["goal"], 6)
             state = act("journey", **submit(state))
@@ -3796,7 +3816,7 @@ class SocialNetworkTest(unittest.TestCase):
             for n in range(1, 22):
                 plan = social_app.journey_state(conn, uid, f"2031-06-{n:02d}")
                 self.assertEqual(plan["step"], 0)
-                self.assertEqual({stage["game"] for stage in plan["stages"]}, {"express","islands","meadow"})
+                self.assertEqual({stage["game"] for stage in plan["stages"]}, {"express","bay","meadow"})
                 patterns.add(tuple((stage["game"],stage["goal"]) for stage in plan["stages"]))
             self.assertEqual(len(patterns), 21)
 

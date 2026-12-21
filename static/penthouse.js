@@ -46,7 +46,57 @@ const shapes=[
   ]}
 ];
 
+// A cut-glass orb on a fluted plinth, a gilt lotus, and an armillary sphere.
+// Render once at the same floor origin used by the other room pieces.
+function ornament(canvas,key){
+  canvas.width=256;canvas.height=330;
+  canvas.parentElement.style.setProperty('--base','8%');
+  const c=canvas.getContext('2d');
+  const gradient=(x,w,stops)=>{
+    const g=c.createLinearGradient(x,0,x+w,0);
+    stops.forEach((s,i)=>g.addColorStop(i/(stops.length-1),s));return g;
+  };
+  const gold=gradient(12,232,['#5f301c','#dfa254','#fff4b3','#986038','#efb958','#67371a']);
+  const enamel=gradient(47,162,['#16142c','#334164','#0c1625','#222a48','#151636']);
+  function ring(rx,ry,tilt=0,stroke=gold,width=6){
+    c.beginPath();c.ellipse(128,127,rx,ry,tilt,0,2*Math.PI);
+    c.strokeStyle=stroke;c.lineWidth=width;c.stroke();
+  }
+  function oval(x,y,w,h,fill,tilt=0){
+    c.beginPath();c.ellipse(x,y,w,h,tilt,0,2*Math.PI);c.fillStyle=fill;c.fill();
+  }
+  function stand(x,y,w,h,color){
+    c.fillStyle=color;c.fillRect(128-w,y,w*2,h);
+    oval(x,y+h,w,w*.16,color);oval(x,y,w,w*.16,color);
+  }
+  stand(128,276,86,13,gold);stand(128,248,77,29,enamel);
+  stand(128,249,75,2,gold);
+  stand(128,236,53,12,gold);stand(128,182,14,54,gold);
+  const solar=key==='solar',moon=key==='moon';
+  if(solar){
+    for(let j=0;j<2;j++)for(let i=-3;i<=3;i++){
+      const a=i*.37+j*.1;
+      c.save();c.translate(128,197+j*10);c.rotate(a);
+      const petal=gradient(-31,62,j?['#9a2c4e','#fc9370','#e56062']:['#ea8046','#fff8a2','#c55028']);
+      c.beginPath();c.moveTo(0,0);c.bezierCurveTo(-37,-52,-29,-107,0,-143+j*39);
+      c.bezierCurveTo(29,-107,37,-52,0,0);
+      c.fillStyle=petal;c.fill();c.lineWidth=3;c.strokeStyle='#ffde85';c.stroke();c.restore();
+    }
+    oval(128,200,40,10,gold);return;
+  }
+  ring(110,110,0,gold,8);
+  if(moon){ring(70,105,.68);ring(44,109,-.75);}
+  const r=moon?52:84;
+  const orb=c.createRadialGradient(102,88,4,128,127,r);
+  (moon?['#fffcee','#ffdea9','#b693df','#5d5198','#ffd69a']:['#f0ffff','#62f1e6','#047f9a','#073050','#50cec6'])
+    .forEach((s,i)=>orb.addColorStop(i/4,s));
+  oval(128,127,r,r,orb);oval(102,92,22,9,'#ffffff94',-.62);
+  ring(116,33,-.38,gold,5);
+  oval(221,75,13,13,gold);oval(217,71,4,4,'#fff5d2');
+}
+
 export function paintDecor(canvas,key) {
+  if(['tide','solar','moon'].includes(key))return ornament(canvas,key);
   const i=['alba','siena','jade'].indexOf(key);
   if(i>=0)paint(canvas,i+3,i,false);
 }

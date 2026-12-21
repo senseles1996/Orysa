@@ -550,7 +550,15 @@
     if(angle!==undefined) { e.preventDefault();turn(angle); }
   };
   function applyPortrait() {
-    if(loaded&&!privateMode)viewer.portrait(draft,guestView?null:fittedPatch);
+    if(!loaded||privateMode)return;
+    // A prize is an equipped overlay. Keep the original saved outfit and the
+    // wardrobe preview intact so unequipping works across reloads and devices.
+    const wear=!inFitting()&&profile?.dataset.journeyWear;
+    const enabled=wear&&[8,10,13,14].includes(draft.model);
+    viewer.portrait(enabled?{...draft,wear,upper:wear==='surf'?2:3,vest:0,tone:0}:draft,guestView?null:fittedPatch);
+  }
+  if(profile){
+    profile.addEventListener('journey-dress',applyPortrait);
   }
   let costume;
   const costumes=()=>[0,1].map(i=>costume(draft,i,wardrobeItems));
