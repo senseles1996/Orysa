@@ -7,6 +7,34 @@ const hold=(t,start,inEnd,outStart,end)=>smooth((t-start)/(inEnd-start))*smooth(
 // also gives the low-frame-rate renderer a chance to sample full closure.
 const blinkAt=(t,at,width)=>hold((t-at)/width,-.08,0,.022,.174);
 
+// Interpolate all three lights from the last displayed frame. A second tap
+// can redirect a fade without a jump, even on the software renderer.
+export function lightBlend(presets) {
+  const channels=['key','fill','edge'];
+  const copy=()=>Object.fromEntries(channels.map(k=>[k,presets[0][k].slice()]));
+  const from=copy(), current=copy();
+  let target, elapsed=1;
+  return {
+    set(index,animate) {
+      const next=presets[index]||presets[0];
+      if(target===next && animate)return;
+      for(const k of channels)for(let i=0;i<3;i++)from[k][i]=current[k][i];
+      elapsed=target&&animate?0:1;
+      target=next;
+    },
+    sample(dt,moving) {
+      if(!target)return presets[0];
+      elapsed=moving?Math.min(1,elapsed+dt/.56):1;
+      const mix=smooth(elapsed);
+      for(const k of channels)for(let i=0;i<3;i++){
+        const end=target[k][i], start=from[k][i];
+        current[k][i]=elapsed===1?end:start+(end-start)*mix;
+      }
+      return current;
+    }
+  };
+}
+
 export function presenceFor(root,id,notify) {
   const joint=name=>root.getObjectByName('L'+id+'_'+name);
   const pelvis=joint('Pelvis'), spine=joint('Spine'), chest=joint('Chest');
@@ -27,17 +55,25 @@ export function presenceFor(root,id,notify) {
   const period=9.4+(id*1.59)%5.1;
   const offset=(id*3.75)%period;
   let focus=0, approach=3, near=false, applied=false, age=0;
-  let elapsed=0, blink=0;
+  let elapsed=0, blink=0, heading, lagYaw=0;
   function before(){
     if(!applied)return;
     for(const {bone,base} of extra)bone.quaternion.copy(base);
     applied=false;
   }
   function pose(dt,clock,walk,zoom,enabled,motion=0) {
-    if(!enabled){age=elapsed=blink=0;return 0;}
+    if(!enabled){age=elapsed=blink=lagYaw=0;heading=undefined;return 0;}
     // Time never advances on a resize, a pause or a pointer redraw.
     if(dt>0){
       elapsed+=dt;
+      // Let the head trail a drag slightly. Use the shortest arc across
+      // the angle seam and ignore camera resets and full pose changes.
+      const angle=root.rotation?.y||0;
+      const diff=angle-(heading??angle);
+      heading=angle;
+      const turn=Math.atan2(Math.sin(diff),Math.cos(diff));
+      lagYaw=Math.abs(turn)>.8||motion>1 ? 0 :
+        Math.max(-.067,Math.min(.067,lagYaw*Math.exp(-dt*8)-.17*turn));
       if(zoom>1.5&&!near){near=true;approach=0;}
       if(zoom<1.2)near=false;
       approach+=dt;
@@ -84,12 +120,13 @@ export function presenceFor(root,id,notify) {
     // Soften the mechanical sweep of the base idle and let the eyes
     // find the target a fraction of a second before each turn.
     const scan=idle*(neck.quaternion.y+head.quaternion.y);
-    const yaw=weight*(.093*look-(.67+.76*focus)*scan);
+    const follow=weight*idle*lagYaw;
+    const yaw=.8*follow+weight*(.093*look-(.67+.76*focus)*scan);
     spine?.rotateZ(-lean);
     spine?.rotateX(-.006*weight*breath);
     chest.rotateX(weight*(-.013*breath+.006*nod));
     chest.rotateZ(.44*lean);
-    chest.rotateY(.012*weight*look);
+    chest.rotateY(.012*weight*look+.2*follow);
     neck.rotateX(weight*(.008*trailing+.016*nod));
     neck.rotateZ(.29*lean);
     neck.rotateY(.34*yaw);
@@ -123,7 +160,7 @@ export function presenceFor(root,id,notify) {
       wrist.rotateX(weight*(.013*trailing+.025*settle+.36*lag));
       wrist.rotateZ(-sign*weight*(.007*breath+.022*settle));
     }
-    return weight*(.46*eyes-.30*look+adjust);
+    return weight*(.46*eyes-.30*look+adjust)-1.45*follow;
   }
   const layer={pose,before,get blink(){return blink;}};
   if(!notify)return layer;

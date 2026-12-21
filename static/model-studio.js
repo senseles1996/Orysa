@@ -375,7 +375,7 @@
     const stopped=paused||draft.motion===2||(reduced.matches&&!(manualPlay&&!privateMode&&clips[draft.motion]));
     const behind=inline ? document.body.classList.contains('pm-editing') ||
       (!inFitting() && !!document.querySelector('.profile-wardrobe[open]')) : editor.hidden;
-    viewer?.suspend(stopped||behind||!loaded||(roomDraft&&!inRoom()));
+    viewer?.suspend(stopped||behind||!loaded||(roomDraft&&!inRoom()&&!inFitting()));
     if(privateMode)viewer?.pose(draft.motion,draft.gesture,draft.emotes);
     else playStudio(stopped,behind);
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
@@ -729,7 +729,7 @@
     const update=()=>{
       if(roomDraft) {
         const visible=inRoom();
-        wrap.hidden=!visible;
+        wrap.hidden=!visible&&!inFitting();
         profile.classList.toggle('pm-preview',visible);
         profile.classList.toggle('pm-active',visible);
         if(!visible){animate();return;}
@@ -755,11 +755,12 @@
       }
     };
     let host, prior;
-    if(owner && !roomDraft) {
+    if(owner) {
       // Reparent the live actor. A second viewer would lose the local face
       // and duplicate the atlas, physics and WebGL context on small devices.
       const home=wrap.parentElement;
       profile.roomActor={
+        draftModel:roomDraft?draft.model:null,
         // Keep the owner's room lens separate from the garment close-up.
         isPaused(id) {
           return !!cover && cover.id===id && (prior?.paused??paused);
@@ -781,6 +782,7 @@
           host=display;
           host.classList.add('wc-studio-host');
           host.append(wrap);
+          if(roomDraft)wrap.hidden=false;
           compose();
         },
         unmount() {
@@ -788,6 +790,7 @@
           home.prepend(wrap);
           host.classList.remove('wc-studio-host');
           host=null;
+          if(roomDraft)wrap.hidden=!inRoom();
           ({draft,paused}=prior);
           prior=null;
           compose();

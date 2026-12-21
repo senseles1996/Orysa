@@ -13,7 +13,20 @@ class RunwayPresenceTests(unittest.TestCase):
             import fs from 'node:fs';
             const moduleURL = body => 'data:text/javascript;base64,' + Buffer.from(body).toString('base64');
             const fileURL = p => moduleURL(fs.readFileSync(p));
-            const {presenceFor} = await import(fileURL('static/runway-presence.js'));
+            const {presenceFor,lightBlend} = await import(fileURL('static/runway-presence.js'));
+            const presets = [0,1,2].map(v=>({key:[v,0,1], fill:[0,v,1], edge:[1,0,v]}));
+            const light=lightBlend(presets);
+            light.set(1,true);
+            assert.deepEqual(light.sample(0,true),presets[1]);
+            light.set(0,true);
+            assert.equal(light.sample(.28,true).edge[2],.5);
+            light.set(2,true);
+            assert.equal(light.sample(0,true).fill[1],.5);
+            assert.equal(light.sample(.28,true).key[0],1.25);
+            assert.deepEqual(light.sample(0,false),presets[2]);
+            light.set(0,false);
+            assert.deepEqual(light.sample(0,true),presets[0]);
+            assert.equal(presets[1].edge[2],1);
             const {gestureRig} = await import(fileURL('tools/runway/gesture.js'));
             const bundle=fs.readFileSync('static/runway-3d.js','utf8')
               .replace(/[.]\/runway-collar[.]js(?:[?]v=[0-9]+)?/,fileURL('static/runway-collar.js'))
@@ -45,7 +58,7 @@ class RunwayPresenceTests(unittest.TestCase):
               for(const name of ['Lip_R','Brow_L','Brow_R','Lid_L','Lid_R','Jaw'])bone(name);
               const hip=bone('Hip_L',.053,.471), knee=bone('Knee_L',.056,.257);
               const foot=bone('Foot_R',-.059,.05), toe=bone('Toe_R',-.06,.024,.058);
-              const root={getObjectByName:key=>joints[key]};
+              const root={rotation:{y:0},getObjectByName:key=>joints[key]};
               const rig=gestureRig(root,id);
               let points;
               const actor=presenceFor(root,id,(next,num)=>{assert.equal(num,id);points=next});
@@ -78,6 +91,19 @@ class RunwayPresenceTests(unittest.TestCase):
               tilts.add(JSON.stringify(curve));
               for(let i=1;i<=30;i++)pose(1/60,12+i/60,0,2);
               assert.ok(lip.quaternion.x<-.04);
+              const control=presenceFor({...root,rotation:{y:0}},id);
+              // The gaze returned by pose is independent of bone resets.
+              for(let i=0;i<=120;i++)control.pose(.1,i*.1,0,1,true);
+              for(let i=1;i<=30;i++)control.pose(1/60,12+i/60,0,2,true);
+              const compareTurn=dt=>control.pose(dt,12.5,0,2,true)-pose(dt,12.5,0,2);
+              root.rotation.y=2*Math.PI-.02;
+              assert.ok(Math.abs(compareTurn(1/60))<.01);
+              root.rotation.y=.4;
+              const lag=compareTurn(1/60);
+              assert.ok(lag<-.05 && lag>-.1);
+              assert.equal(compareTurn(0),lag);
+              for(let i=0;i<60;i++)compareTurn(1/60);
+              assert.ok(Math.abs(compareTurn(0))<.0001);
               const before=state();
               for(let i=0;i<25;i++)pose(0,12.5,0,2);
               assert.equal(state(),before,'camera-only redraws must not compound transforms');

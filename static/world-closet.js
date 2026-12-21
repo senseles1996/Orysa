@@ -331,15 +331,25 @@
   }
 
   async function chooseModel(id,key,label) {
-    identify(t('Вибір 3D-моделі','Choose a 3D model'));
-    const image=new Image();
-    image.alt=label;
-    image.draggable=false;
-    image.src=versioned('/static/runway-'+key+'.webp');
-    display.classList.add('wc-chooser');
-    await image.decode();
-    if(id!==token)return;
-    display.replaceChildren(image);
+    if(roomView && root.roomActor?.draftModel===Number(key)) {
+      display.classList.remove('wc-chooser');
+      previewRoom(saved.scene);
+      identify(t('Мій 3D-образ','My 3D look'));
+    } else {
+      const image=new Image();
+      image.alt=label;
+      image.draggable=false;
+      image.src=versioned('/static/runway-'+key+'.webp');
+      await image.decode();
+      if(id!==token)return;
+      // The current actor stays mounted until the replacement is ready.
+      sceneActor?.unmount();sceneActor=null;
+      modal.querySelectorAll('.wc-location').forEach(layer=>layer.remove());locationArt=null;
+      stage.dataset.mode='choose';
+      identify(t('Вибір 3D-моделі','Choose a 3D model'));
+      display.classList.add('wc-chooser');
+      display.replaceChildren(image);
+    }
     create.href='/me?tab=studio&look='+key;
     create.setAttribute('aria-label',t('У 3D-студію · ','Open 3D studio · ')+label);
     shop.href='/shop';
@@ -883,7 +893,10 @@
     // A catalogue actor borrows the same lighting as a device-only actor.
     if(!shelf?.active && back==='#world-room') {
       roomView=root.roomActor?.framing();
-      if(roomView)modal.dataset.roomLight=roomView.light;
+      if(roomView) {
+        modal.dataset.roomLight=roomView.light;
+        if(root.roomActor.draftModel)seen.choose=String(root.roomActor.draftModel);
+      }
     }
     if(shelf?.active) {
       let nav;

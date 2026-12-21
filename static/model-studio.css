@@ -869,7 +869,7 @@ body:not(.in-loft) #world-room .pm-guides [data-guide=frame] span {left:calc(100
 
 .pm-guides button.pm-picker span {opacity:1;transform:none}
 @media(prefers-reduced-motion:no-preference) {
-  .pm-set:has(.pm-figure.live):not(.pm-static) :is(.pm-room-guides,#portrait-editor .pm-guides) button:not(.pm-lit,.pm-picker,:hover,:focus-visible) span {
+  #portrait-editor .pm-set:has(.pm-figure.live):not(.pm-static) .pm-guides button:not(.pm-lit,.pm-picker,:hover,:focus-visible) span {
     animation:pm-introduce 2.8s var(--ease) both
   }
 }
@@ -1030,3 +1030,32 @@ body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
   .in-loft #world-room.pm-active .pm-land {animation:room-enter .44s ease-out}
 }
 @keyframes room-enter {from {transform:scale(1.045);opacity:.8}}
+
+/* Match the light on the floor to the rim light on the moving figure. */
+:is(#world-room,.wc-studio-host) .pm-set {
+  --pool-rgb:255 176 111;--shadow-x:-9%;
+}
+:is(#world-room,.wc-studio-host) .pm-set[data-light="0"] {
+  --pool-rgb:164 223 255;--shadow-x:7%;
+}
+:is(#world-room,.wc-studio-host) .pm-set[data-light="2"] {
+  --pool-rgb:245 119 237;--shadow-x:11%;
+}
+:is(#world-room,.wc-studio-host) .pm-set:not(.pm-person) .pm-figure::before {
+  translate:var(--shadow-x) 0;
+  transition:translate .56s cubic-bezier(.45,0,.55,1)
+}
+.in-loft #world-room .pm-set:not(.pm-person) .pm-figure::after {
+  border-color:rgb(var(--pool-rgb) / .62);
+  box-shadow:0 1px 12px rgb(var(--pool-rgb) / .56),inset 0 -3px 14px rgb(var(--pool-rgb) / .38);
+  transition:border-color .56s,box-shadow .56s
+}
+#world-room .pm-land {
+  transition:transform .36s ease,filter .56s cubic-bezier(.45,0,.55,1),scale .64s
+}
+@media(prefers-reduced-motion:no-preference) {
+  .wc-studio-host .pm-plane {animation:fitting-arrive .38s var(--ease)}
+  .in-loft #world-room .pm-room-guides {animation:room-controls .34s .08s var(--ease) backwards}
+}
+@keyframes fitting-arrive {from {transform:translateY(2%) scale(.96);opacity:.75}}
+@keyframes room-controls {from {translate:0 8px;opacity:0}}

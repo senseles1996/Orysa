@@ -4,7 +4,7 @@ import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer,
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { gestureRig, bakeGesture } from './gesture.js';
 import { dynamicsFor } from './dynamics.js';
-import { presenceFor } from '../../static/runway-presence.js';
+import { presenceFor, lightBlend } from '../../static/runway-presence.js';
 import { fitCollar } from '../../static/runway-collar.js';
 import { zones, sculpt } from './portrait.js';
 import { software } from './software.js';
@@ -90,7 +90,8 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
   let active, target, sequence=0, handle=0, last=0, shown=true, disposed=false;
   let moves=null;
-  let clock=0, mode='idle', preset=0, tilt=0, desired=0, walkWeight=0, manual=false;
+  const lightingMix=lightBlend(lights);
+  let clock=0, mode='idle', tilt=0, desired=0, walkWeight=0, manual=false;
   let suspended = false;
   let zoom=1, zoomFrom=1, zoomTarget=1, zoomStart=0, zoomHandle=0;
   function frame(id) {
@@ -170,7 +171,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     const gaze=rig.pose(dt,clock,tilt)+active.presence.pose(dt,clock,walkWeight,zoom,
       !reduced.matches && mode!=='still',active.motion);
     const un = mesh.material.uniforms;
-    const lighting = lights[preset];
+    const lighting = lightingMix.sample(dt,canAnimate() && !reduced.matches);
     un.key.value.fromArray(lighting.key);
     un.key.value.x += .19*Math.sin(clock*.72);
     un.tint.value.fromArray(lighting.fill);
@@ -348,7 +349,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     },
     suspend(value) { suspended=value;sync(); },
     light(index) {
-      preset=lights[index]?index:0;
+      lightingMix.set(index, !!active && visible() && canAnimate() && !reduced.matches);
       render();
     },
     snapshot() {

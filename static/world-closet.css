@@ -448,3 +448,8 @@ dialog.profile-wardrobe:has(.wc-location) {background:linear-gradient(150deg,#63
   .wc-fitting .wc-bottom .pc-people button {min-height:29px;font-size:13px}
 }
 .profile-wardrobe[data-fitting-scene]:has(.wc-location)::before {display:none}
+
+@media (prefers-reduced-motion:no-preference) {
+  .profile-wardrobe[open] .wc-location {animation:wc-room-depth .46s cubic-bezier(.23,.74,.26,1)}
+}
+@keyframes wc-room-depth {from {scale:1.05}}

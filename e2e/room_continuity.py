@@ -80,6 +80,7 @@ def check(port):
         page.reload()
         expect(canvas).to_be_visible(timeout=30000)
         expect(camera).to_have_text("Зріст")
+        assert camera.locator("span").evaluate("e=>getComputedStyle(e).animationName==='none' && getComputedStyle(e).opacity==='1'")
         expect(actor).to_have_attribute("data-frame", "0")
         expect(entry).to_be_visible()
         assert not writes and not errors, (writes, errors)

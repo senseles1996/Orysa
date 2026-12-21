@@ -300,12 +300,32 @@
   let previousRoom, motion = [];
   function route() {
     const open = inside();
+    const changing = previousRoom !== undefined && previousRoom !== open;
+    // The actor's own transform belongs to the camera. Match the outer
+    // plane at the shoulders so a change in stage height never stretches it.
+    const plane = changing && (document.querySelector(".wc-studio-host .pm-plane") ||
+      hero.querySelector(".pm-plane"));
+    const before = plane && plane.getBoundingClientRect();
     document.body.classList.toggle("in-loft", open);
-    if (previousRoom !== undefined && previousRoom !== open) {
+    if (changing) {
       motion.forEach(animation => animation.cancel());
       motion = [];
       if (shade.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         const options = {duration:open ? 420 : 300, easing:"cubic-bezier(.23,.74,.26,1)"};
+        if (before?.height && plane.animate) {
+          requestAnimationFrame(() => {
+            if (previousRoom !== open || !hero.contains(plane)) return;
+            const after = plane.getBoundingClientRect();
+            if (!after.height) return;
+            const x = before.left - after.left + (before.width - after.width) / 2;
+            const y = before.top - after.top + (before.height - after.height) * .18;
+            const scale = Math.max(.65, Math.min(1.5, before.height / after.height));
+            motion.push(plane.animate([
+              {transformOrigin:"50% 18%", transform:`translate(${x}px,${y}px) scale(${scale})`},
+              {transformOrigin:"50% 18%", transform:"none"}
+            ], options));
+          });
+        }
         const scenery = hero.querySelector(".pm-land") || (!open && photo);
         if (scenery && scenery.animate) motion.push(scenery.animate([
           {transform:open ? "scale(1)" : "scale(1.085)"},

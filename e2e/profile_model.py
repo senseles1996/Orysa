@@ -40,7 +40,7 @@ def run(port):
         model=page.locator('.pm-figure.live canvas:visible')
         expect(model).to_be_visible(timeout=30000)
         capture('start')
-        page.locator('[data-key=model][data-value="7"]').tap()
+        page.locator('[data-key=model][data-value="13"]').tap()
         expect(model).to_be_visible(timeout=30000)
         page.locator('[data-tab=shape]').tap()
         page.locator('[data-range=face]').press('End')
@@ -66,7 +66,7 @@ def run(port):
         assert raw[:4]==b'glTF' and struct.unpack_from('<I',raw,8)[0]==len(raw)
         data=json.loads(raw[20:20+struct.unpack_from('<I',raw,12)[0]])
         assert len(data['skins'])==1 and len(data['meshes'])==1
-        assert [anim['name'] for anim in data['animations']]==['Idle7','Stride7']
+        assert [anim['name'] for anim in data['animations']]==['Idle13','Stride13']
         page.locator('[data-tab=motion]').tap()
         page.locator('[data-key=motion][data-value="1"]').tap()
         capture('movement')
@@ -96,7 +96,7 @@ def run(port):
         page.get_by_role('tab',name='3D-студія').click()
         expect(page).to_have_url(url+'/profile/sofia_model#studio')
         expect(page.locator('#portrait-editor')).to_be_visible()
-        expect(page.locator('[data-key=model][data-value="7"]')).to_have_attribute('aria-pressed','true')
+        expect(page.locator('[data-key=model][data-value="13"]')).to_have_attribute('aria-pressed','true')
         page.locator('[data-tab=shape]').click()
         expect(page.locator('[data-range=face]')).to_have_value('10')
         page.locator('.pm-remove').click()
