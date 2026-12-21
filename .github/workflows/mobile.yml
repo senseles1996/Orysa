@@ -34,19 +34,26 @@ jobs:
           path: mobile/android/build/Orysa-debug.apk
           if-no-files-found: error
           retention-days: 14
-      - name: Launch Android and verify signed-out chat routing
+      - name: Enable acceleration for the hosted runner
         run: |
-          if test -w /dev/kvm; then
-            bash mobile/android/smoke.sh
-          else
-            sudo usermod -aG kvm "$USER"
-            sg kvm -c 'bash mobile/android/smoke.sh'
+          if ! test -w /dev/kvm; then
+            sudo chown "$USER" /dev/kvm
           fi
+      - name: Launch Android and verify signed-out chat routing
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader -camera-back none -camera-front none -no-metrics
+          script: bash mobile/android/smoke.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Orysa-Android-smoke
           path: mobile/android/build/login.png
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
   ios:
     runs-on: macos-15

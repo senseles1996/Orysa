@@ -2,15 +2,7 @@
 # Uses an empty CI emulator. Only visit public pages and the signed-out chat shortcut.
 set -euo pipefail
 cd "$(dirname "$0")"
-export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-image='system-images;android-35;google_apis;x86_64'
-sdkmanager "$image" emulator platform-tools >/dev/null
-echo no | avdmanager create avd --name orysa --package "$image" --force
-emulator -avd orysa -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect >build/boot.log 2>&1 &
-pid=$!
-trap 'kill "$pid" 2>/dev/null || true' EXIT
-timeout 130 adb wait-for-device
-timeout 180 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell input keyevent 82
 adb install -t build/Orysa-debug.apk
 component='app.orysa.mobile/.MainActivity'
@@ -28,6 +20,7 @@ for i in {1..10}; do
         exit 0
     fi
 done
+adb exec-out screencap -p >build/login.png
 adb shell pidof app.orysa.mobile || adb logcat -b crash -d
 echo "The login form was not visible" >&2
 exit 1
