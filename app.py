@@ -91,6 +91,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
+                 "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js",
@@ -883,7 +884,7 @@ AVATAR_OPTIONS: dict[str, list[tuple[str, str]]] = {
         ("jump", "Стрибає від радості"), ("bow", "Вклоняється"),
     ] + [(d["id"], d["label"]) for d in catalogs.DANCES],
     "scene": [
-        ("studio", "Студія"), ("sunset", "Захід сонця"),
+        ("studio", "Студія"), ("riviera", "Рив’єра"), ("sunset", "Захід сонця"),
         ("forest", "Ліс"), ("neon", "Неонове місто"),
         ("space", "Космос"),
     ] + [(r_id, label) for r_id, label, _ in ROOM_SCENES],
@@ -994,7 +995,7 @@ ITEM_RARITY: dict[str, dict[str, str]] = {
     "accessory": {"none": "common", "glasses": "rare", "cap": "rare",
                   "sunglasses": "epic", "headphones": "legendary",
                   "backpack": "epic", "watch": "rare"},
-    "scene": {"studio": "common", "sunset": "rare", "forest": "rare",
+    "scene": {"studio": "common", "riviera": "common", "sunset": "rare", "forest": "rare",
               "neon": "epic", "space": "legendary",
               **{r_id: rarity for r_id, _, rarity in ROOM_SCENES}},
     "pet": {"cat": "rare", "dog": "rare", "fox": "epic",
@@ -10454,8 +10455,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not user:
             return self._redirect("/login" + (fragment if tab == "wardrobe" else ""))
         look = self.query.get("look", [""])[0]
-        if tab == "world" and self.query.get("room", [""])[0] == "aura":
-            fragment = "?room=aura" + fragment
+        room = self.query.get("room", [""])[0]
+        if tab == "world" and room in ("aura", "riviera"):
+            fragment = "?room=" + room + fragment
         if tab == "studio" and re.fullmatch(r"[1-9][0-9]?", look):
             number = model_studio.RETIRED_MODELS.get(int(look), int(look))
             if number in model_studio.ACTIVE_MODELS:

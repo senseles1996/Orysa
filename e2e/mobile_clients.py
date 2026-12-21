@@ -216,6 +216,74 @@ def verify_aura(browser, server, account, name, device, gpu):
     page.close()
 
 
+def verify_riviera(browser, server, device, name):
+    base = f"http://127.0.0.1:{server.server_port}"
+    owner = register(server.server_port, "riviera_" + name.split()[0].lower())
+    cfg = dict(social_app.model_studio.DEFAULT, active=1, model=14, motion=2, light=1)
+    assert owner.post_json("/model/save", {"settings":cfg,"revision":0})[0] == 200
+    page = browser.new_page(**device, locale="uk-UA", reduced_motion="reduce", service_workers="block")
+    page.context.add_cookies([{"name":k,"value":v,"url":base} for k,v in owner.cookies.items()])
+    errors, writes, images = [], [], []
+    page.on("pageerror",lambda e: errors.append(str(e)))
+    def watch(req):
+        if req.method == "POST" and req.url.endswith(("/avatar/save","/model/save","/shop/buy")):
+            writes.append(req)
+    page.on("request",watch)
+    page.on("response",lambda r: images.append(r.url) if "/static/riviera" in r.url and r.ok else None)
+    page.goto(base + "/me?tab=world&room=riviera")
+    stage = page.locator("#world-room .world-room")
+    room = page.locator("#world-room .pm-set.pm-riviera:not([hidden])")
+    expect(stage).to_have_attribute("data-scene","studio")
+    expect(room.locator(".pm-place")).to_have_attribute("data-scene","riviera")
+    expect(room.locator(".pm-figure.live canvas")).to_be_visible(timeout=20000)
+    expect(page.locator(".aura-choice")).to_be_hidden()
+    expect(page.locator(".aura-art")).to_have_count(0)
+    assert any("/riviera.webp" in url for url in images), images
+    assert not any("riviera-wide" in url for url in images)
+    print("Riviera:",name,"portrait, live actor, isolated preview OK",flush=True)
+    for w,h in [(844,390),(320,568),(390,844)]:
+        page.set_viewport_size({"width":w,"height":h})
+        page.wait_for_function("""([w,h,url])=>{
+          const el=document.querySelector('#world-room .pm-riviera .pm-place');
+          const actor=document.querySelector('#world-room .pm-riviera .pm-figure');
+          if(!el||!actor||innerWidth!==w||innerHeight!==h)return false;
+          const box=actor.getBoundingClientRect();
+          return getComputedStyle(el,'::before').backgroundImage.includes(url) &&
+            box.height>96 && box.top>=0 && box.bottom<=h &&
+            [...document.querySelectorAll('.pm-room-guides button')].every(b=>{
+              const r=b.getBoundingClientRect();
+              return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+            });
+        }""",arg=[w,h,"riviera-wide.webp" if w>h else "riviera.webp"],timeout=10000)
+        if w>h:
+            page.wait_for_function("() => performance.getEntriesByType('resource').some(r=>r.name.includes('riviera-wide.webp'))")
+    assert any("/riviera-wide.webp" in url for url in images)
+    print("Riviera:",name,"landscape and narrow screen OK",flush=True)
+    for guide,attr,steps in [("frame","data-frame",[1,2,0]),("light","data-light",[2,0,1])]:
+        for target in steps:
+            room.locator(f'[data-guide="{guide}"]').tap()
+            expect(room).to_have_attribute(attr,str(target))
+    room.locator('[data-guide="scene"]').tap()
+    rack = page.locator(".profile-wardrobe")
+    expect(rack.locator('[data-piece="riviera"]')).to_have_attribute("aria-pressed","true",timeout=12000)
+    expect(rack.locator('.wc-location[data-scene="riviera"]')).to_be_visible()
+    expect(rack.locator(".wc-buy")).to_be_hidden()
+    assert not writes
+    rack.locator(".wc-save").tap()
+    expect(stage).to_have_attribute("data-scene","riviera")
+    assert len(writes)==1 and writes[0].url.endswith('/avatar/save')
+    payload=writes[0].post_data_json
+    assert {k for k in payload['avatar'] if payload['avatar'][k]!=payload['previous'].get(k)}=={'scene'}
+    rack.locator(".wc-close").tap()
+    expect(room).to_be_visible()
+    page.goto(base + "/me?tab=world")
+    expect(stage).to_have_attribute("data-scene","riviera")
+    expect(room.locator(".pm-place")).to_have_attribute("data-scene","riviera")
+    assert not errors, errors
+    print("Riviera:",name,"camera, light, wardrobe, isolated save and reopen OK",flush=True)
+    page.close()
+
+
 def mobile_aura(server):
     owner = register(server.server_port, "aura_room")
     cfg = dict(social_app.model_studio.DEFAULT, active=1, model=14, tone=3, motion=2, angle=10)
@@ -231,6 +299,7 @@ def mobile_aura(server):
             flags = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] if gpu else ["--disable-webgl"]
             browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),args=flags)
             try:
+                verify_riviera(browser,server,pw.devices[name],name)
                 verify_aura(browser,server,owner,name,pw.devices[name],gpu)
             finally:
                 browser.close()

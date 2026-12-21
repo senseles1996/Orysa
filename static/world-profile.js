@@ -338,6 +338,14 @@
   shade.setAttribute("aria-hidden", "true");
   hero.append(shade);
   let previousRoom, motion = [];
+  // One visit can preview the coast, without editing the saved outfit.
+  // Consume the deep link once, so Back after a save cannot replay it.
+  const entry = new URL(location.href);
+  if (owner && inside() && entry.searchParams.get('room') === 'riviera') {
+    if (stage.dataset.scene !== 'riviera') stage.dataset.preview = 'riviera';
+    entry.searchParams.delete('room');
+    history.replaceState(history.state, '', entry);
+  }
   let aura;
   function showInterior() {
     if (!owner || aura) return;
@@ -348,6 +356,7 @@
   function route() {
     returning = false;
     const open = inside();
+    if (!open && !/^#(?:piece=|wardrobe|outfit=)/.test(location.hash)) delete stage.dataset.preview;
     const changing = previousRoom !== undefined && previousRoom !== open;
     // The actor's own transform belongs to the camera. Match the outer
     // plane at the shoulders so a change in stage height never stretches it.

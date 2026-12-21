@@ -7987,3 +7987,23 @@ dialog.call-thread[open] {
 @media(prefers-reduced-motion:reduce){
   .call-card .call-stage canvas,.call-wave i {transition:none}
 }
+
+/* The coast uses separate camera compositions. Preserve the strip of floor
+   under the avatar even when the viewport is wider than the photograph. */
+:is(#world-room .world-room,.room-art)[data-scene="riviera"],
+body.in-loft #world-room .world-room[data-preview="riviera"] {
+  --room-image:url(/static/riviera.webp);
+  --room-focus:50% 59%;
+  --room-filter:none;
+}
+@media (min-aspect-ratio:1/1) {
+  :is(#world-room .world-room,.room-art)[data-scene="riviera"],
+  body.in-loft #world-room .world-room[data-preview="riviera"] {
+    --room-image:url(/static/riviera-wide.webp);
+    --room-focus:46% 64%;
+  }
+}
+body.in-loft #world-room .world-room[data-scene][data-preview="riviera"]::before {
+  inset:0;transform:none;width:auto;height:auto;
+  background:var(--room-image) var(--room-focus)/cover no-repeat;
+}

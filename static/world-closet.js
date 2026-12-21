@@ -19,6 +19,7 @@
     shoes:t('Взуття','Shoes'), accessory:t('Аксесуари','Accessories'),
     hair_style:t('Волосся','Hair'), scene:t('Сцена','Scene')};
   const nameOf = ([field,key,label]) => {
+    if(field==='scene' && key==='riviera')return t('Рив’єра','Riviera');
     const entry = stylePieces.find(p => p[0] === key);
     return entry ? entry[uk ? 1 : 2] : uk ? label : key.replaceAll('_',' ');
   };
@@ -311,6 +312,7 @@
       delete stage.dataset.detail;
       if(zoomed())sceneActor.zoom(true);
     }
+    sceneActor.previewScene?.(key);
     stage.dataset.mode='room';
     identify(t('Моя кімната','My room'));
     backdrop(key);
@@ -772,7 +774,9 @@
         if(!data.ok||!data.avatar)throw Error();
         saved=data.avatar;draft=outfit={...saved};
         publishInventory();
-        root.querySelector('.world-room').dataset.scene=saved.scene;
+        const roomStage=root.querySelector('.world-room');
+        if(slot==='scene')delete roomStage.dataset.preview;
+        roomStage.dataset.scene=saved.scene;
         notice(slot==='scene'?t('Сцену збережено','Scene saved'):t('Комплект збережено','Outfit saved'));
       }
     } catch(e) {

@@ -1059,3 +1059,40 @@ body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
 }
 @keyframes fitting-arrive {from {transform:translateY(2%) scale(.96);opacity:.75}}
 @keyframes room-controls {from {translate:0 8px;opacity:0}}
+
+/* Natural light enters from the left in both Riviera photographs. */
+#world-room .pm-set.pm-riviera .pm-land {background:#a1816a}
+#world-room .pm-riviera .pm-sheen {display:none}
+#world-room .pm-riviera .pm-land::after {
+  background:linear-gradient(180deg,#21130998,transparent 24%,transparent 68%,#1d1012a6)
+}
+#world-room .pm-riviera .pm-place::after {
+  background:radial-gradient(ellipse 50% 70% at 16% 50%,#ffe9bd38,transparent);
+}
+#world-room .pm-riviera[data-frame="0"] .pm-land {scale:1}
+#world-room .pm-riviera[data-light="0"] .pm-land,
+.profile-wardrobe[data-room-light="0"] .wc-location[data-scene="riviera"] {
+  filter:brightness(1.09) saturate(.64) hue-rotate(8deg)
+}
+#world-room .pm-riviera[data-light="2"] .pm-land,
+.profile-wardrobe[data-room-light="2"] .wc-location[data-scene="riviera"] {
+  filter:brightness(.71) saturate(1.12) hue-rotate(-39deg)
+}
+#world-room .pm-riviera:not([data-frame="0"]) .pm-place {filter:blur(2px)}
+:is(#world-room,.wc-studio-host) .pm-set.pm-riviera[data-frame="0"] .pm-figure::after,
+.profile-wardrobe .wc-stage[data-mode="room"] .pm-set.pm-riviera .pm-plane::before {display:none}
+:is(#world-room,.wc-studio-host) .pm-set.pm-riviera[data-frame="0"]
+  :is(.pm-figure:not(.pm-duo),.pm-duo .pm-actor)::before {
+  content:"";position:absolute;pointer-events:none;
+  inset:92.5% auto auto 50%;width:var(--footprint,33cqh);height:8.3%;
+  translate:-50% 0;filter:blur(2px);
+  background:radial-gradient(ellipse 49% 28% at 50% 55%,#24130dc4,#2b170f60 49%,transparent);
+}
+:is(#world-room,.wc-studio-host) .pm-set.pm-riviera[data-frame="0"] .pm-lens::before {
+  content:"";position:absolute;pointer-events:none;inset:95.4% auto auto 50%;
+  width:min(60cqh,72vw);height:5%;transform:rotate(5deg);transform-origin:0 50%;
+  background:radial-gradient(ellipse 95% 50% at 0 50%,#3e231875,transparent);
+  filter:blur(4px);opacity:.86;transition:opacity .5s
+}
+:is(#world-room,.wc-studio-host) .pm-riviera[data-light="2"] .pm-lens::before,
+:is(#world-room,.wc-studio-host) .pm-riviera .pm-lens:has(.pm-duo)::before {opacity:0}

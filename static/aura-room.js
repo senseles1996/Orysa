@@ -159,7 +159,8 @@ export function interior(root, hero, url, t) {
   const inside = () => location.hash === '#world-room';
   function update() {
     const actor = hero.querySelector('.pm-set:not([hidden])');
-    const visible = inside() && !root.hidden;
+    const visible = inside() && !root.hidden && stage.dataset.preview !== 'riviera' &&
+      (stage.dataset.scene !== 'riviera' || new URLSearchParams(location.search).get('room') === 'aura');
     if (stage.dataset.scene !== place) {
       place = stage.dataset.scene;
       active = false;
@@ -197,7 +198,7 @@ export function interior(root, hero, url, t) {
     update();
   };
   const observer = new MutationObserver(update);
-  observer.observe(hero,{subtree:true,childList:true,attributes:true,attributeFilter:['data-frame','data-scene']});
+  observer.observe(hero,{subtree:true,childList:true,attributes:true,attributeFilter:['data-frame','data-scene','data-preview']});
   window.addEventListener('hashchange',update);
   window.addEventListener('pageshow',update);
   window.addEventListener('pagehide',() => { if (dialog.open) dialog.close(); dispose(); });

@@ -5103,7 +5103,7 @@ function ku(canvas,wide) {
   };
   return draw;
 }
-var pl=[{key:[-.6,.54,.69],fill:[.48,.76,1],edge:[.45,.83,1]},{key:[.76,.38,.56],fill:[.94,.59,.49],edge:[1,.64,.34]},{key:[-.82,.24,.44],fill:[.66,.43,1],edge:[.95,.27,.75]}];// Each projected eye is [pixel x, pixel y, vertical radius, eyelid slope].
+var pl=[{key:[-.6,.54,.69],fill:[.48,.76,1],edge:[.45,.83,1]},{key:[.76,.38,.56],fill:[.94,.59,.49],edge:[1,.64,.34]},{key:[-.82,.24,.44],fill:[.66,.43,1],edge:[.95,.27,.75]},{key:[-.66,.45,.6],fill:[.79,.84,.94],edge:[.99,.87,.68]},{key:[-.79,.29,.55],fill:[.98,.76,.59],edge:[1,.68,.34]},{key:[-.74,.26,.55],fill:[.59,.51,.87],edge:[1,.46,.61]}];// Each projected eye is [pixel x, pixel y, vertical radius, eyelid slope].
 // These are local to the 512px face inset of the 2048 x 2560 texture.
 const runwaySockets={
   8:[[215,223,9.8,-.29],[318,226,9.8,.23]],

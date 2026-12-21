@@ -9,7 +9,12 @@ import { dress } from './personal-fashion.js?v=4';
 import { footwear } from './personal-shoes.js?v=3';
 
 const { min, max, cos, sin } = Math;
-const lights = [[1.005,1.01,1.03], [1.03,.994,.964], [.98,.93,1.095]];
+// Both renderers use a left-hand key. The second row adds the warm
+// reflection from the limestone floor in the coastal room.
+const lights = [
+  [1.005,1.01,1.03], [1.03,.994,.964], [.98,.93,1.095],
+  [1.02,1.012,1.005], [1.074,.997,.917], [.966,.932,1.056]
+];
 
 // Keep the scanned colour, with less gloss on fabric than on leather.
 function sheen(tag) {

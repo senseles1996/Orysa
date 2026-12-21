@@ -405,7 +405,11 @@
   const backdrop=document.createElement('span');
   backdrop.className='pm-place room-art';
   land.prepend(backdrop);
-  const namedRoom=()=>profile?.querySelector('.world-room')?.dataset.scene;
+  const namedRoom=()=>{
+    const stage=profile?.querySelector('.world-room');
+    return stage?.dataset.preview || stage?.dataset.scene;
+  };
+  let fittingRoom;
   const opensScenes=()=>!!owner && inRoom() && !!namedRoom();
   const nextValue=key=>{
     const n=current()[key]+1;
@@ -461,7 +465,11 @@
     else delete backdrop.dataset.scene;
     wrap.dataset.scene=scene;
     wrap.dataset.light=light;
-    viewer?.light(light);
+    // The large window is on the left. Keep these derived light indices
+    // local to rendering, so saved and shared settings remain in 0..2.
+    const coast=(inFitting()?fittingRoom:place)==='riviera';
+    wrap.classList.toggle('pm-riviera',coast);
+    viewer?.light(coast ? 3+Number(light) : light);
   }
   guides.onclick=e=>{
     const b=e.target.closest('[data-guide]');
@@ -773,6 +781,11 @@
           room={frame:value.frame,light:value.light,scene:draft.scene,originAngle:draft.angle};
           turn(value.angle);
         },
+        previewScene(key) {
+          if (!host || fittingRoom===key) return;
+          fittingRoom=key;
+          environment();
+        },
         mount(display) {
           if(!host) {
             prior={draft,paused};
@@ -790,6 +803,7 @@
           home.prepend(wrap);
           host.classList.remove('wc-studio-host');
           host=null;
+          fittingRoom=undefined;
           if(roomDraft)wrap.hidden=!inRoom();
           ({draft,paused}=prior);
           prior=null;
