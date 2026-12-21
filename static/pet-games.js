@@ -1,7 +1,7 @@
 // Each pet supplies its own renderer, scale and ground anchor. mount(null)
 // returns it to care. Game rules only see normalized movement, never a rig.
 // create(world) supplies the game controls, scene and fixed-step simulation.
-export function playGame({dialog,node,t,account,pet,create,reward,exit}){
+export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,level:rank=1}){
   const stage=node('section','night',dialog);
   const sky=node('canvas','night-sky',stage);
   const field=node('canvas','night-field',stage);
@@ -25,14 +25,27 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit}){
   const fill=node('div','',meter);
   const hint=node('div','night-hint',stage);
   const card=node('div','night-card',stage);
+  const medal=node('div','night-medal',card);
+  medal.setAttribute('aria-hidden','true');
+  medal.innerHTML='<svg viewBox="0 0 96 96"><path fill="#d48236" d="M48 1 87 24V72L48 95 9 72V24Z"/><path fill="#ffd978" d="M48 1 87 24V67L48 90 9 67V24Z"/><path fill="#fff5be" d="M48 1 87 24 48 46 9 24Z"/><circle cx="48" cy="45" r="32" fill="#8d4d3b"/><circle cx="48" cy="47" r="30" fill="#502f63"/><path fill="#ffcf6a" d="m48 20 7 18 18 7-18 7-7 20-7-20-18-7 18-7Z"/><path fill="#fff9e3" d="M48 20 48 45 23 45 41 38ZM48 45 73 45 55 52 48 72Z"/></svg>';
+  medal.hidden=true;
   const eyebrow=node('small','',card);
   const title=node('h2','',card);
   const text=node('p','',card);
+  const next=node('button','night-next',card);
   const go=node('button','night-go',card);
+  const target=node('span','night-target',stage);
+  next.hidden=target.hidden=true;
+  let reached=false,complete=false,pending=false;
+  function progress(n){
+    if(!mission||complete)return;
+    target.hidden=false;
+    target.textContent=mission.short+'  '+n+' / '+mission.goal;
+  }
   let mode='',closed=false,raf=0,last=0,pointer=null;
   let score=0,life=3,best=0,earned=false,remaining=0,game,key;
   const world={
-    t,ctx:field.getContext('2d'),sky:sky.getContext('2d'),
+    t,rank,ctx:field.getContext('2d'),sky:sky.getContext('2d'),
     reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
     get mode(){return mode;},
     place(x,y,speed=0,jump=0,hit=0,progress=0,look=0){
@@ -40,7 +53,8 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit}){
       player.style.transform='translate3d('+dx+'px,'+dy+'px,0)';
       const facing=Math.abs(speed)>.1?speed:look;
       if(facing)player.style.setProperty('--face',facing>0?'-1':'1');
-      pet.pose({speed,jump,hit,progress,look,paused:mode!=='run'});
+      const riding=game.id==='express'&&mode==='run';
+      pet.pose({speed,jump,hit,progress,look,riding,paused:mode!=='run'});
     },
     status(value,lives,label,progress,combo=0){
       score=value;life=lives;
@@ -53,8 +67,13 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit}){
     announce(message,duration=2.2){
       hint.textContent=message;remaining=duration;
     },
-    reward(){
-      if(!earned){earned=true;reward();}
+    collect(count,minimum){
+      if(earned)return;
+      progress(count);
+      if(count<(mission&&!complete?mission.goal:minimum))return;
+      earned=true;
+      if(mission&&!complete)reached=true;
+      else reward();
     },
     save(){
       if(score<=best)return;
@@ -77,25 +96,62 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit}){
     cancelAnimationFrame(raf);
     mode=stage.dataset.state=state;
     pointer=null;
+    medal.hidden=true;
     game.cancel();
     world.save();
-    pause.hidden=true;card.hidden=false;
+    pause.hidden=true;card.hidden=false;next.hidden=true;
     const ready=state==='ready',over=state==='end';
     eyebrow.textContent=ready?pet.name.toUpperCase()+'  ✦  '+game.kicker:game.stage();
     title.textContent=ready?game.title:over?score+t(' очок',' points'):t('Пауза','Paused');
     text.textContent=over?game.summary()+t(' · Рекорд ',' · Best ')+best:game.instructions;
     go.textContent=ready?t('Почати гру','Start game'):over?t('Зіграти ще','Play again'):t('Продовжити','Resume');
     hint.textContent=ready?game.tip:'';
+    if(ready){
+      eyebrow.textContent=mission?mission.heading:t('ВІЛЬНА ГРА','FREE PLAY')+'  ·  '+pet.name;
+      if(mission)hint.textContent=mission.goalText+'  ·  +'+mission.xp+' XP';
+    }
     go.focus({preventScroll:true});
     game.paint();
   }
+  async function finish(){
+    if(pending||closed)return;
+    pending=true;
+    stop('milestone');
+    target.hidden=true;
+    go.hidden=true;
+    title.textContent=t('Етап пройдено','Stage cleared');
+    text.textContent=t('Зберігаємо результат…','Saving your progress…');
+    const result=await mission.commit();
+    pending=false;
+    if(closed)return;
+    if(!result){
+      text.textContent=t('Не вдалося зберегти результат. Перевір з’єднання.','Could not save your result. Check your connection.');
+      next.textContent=t('Повторити збереження','Retry saving');
+      next.onclick=finish;
+    }else{
+      complete=true;
+      medal.hidden=!result.awarded;
+      eyebrow.textContent=result.caption;
+      title.textContent=result.title;
+      text.textContent=result.text;
+      next.textContent=result.button;
+      next.onclick=()=>{exit();result.proceed?.();};
+      go.hidden=false;
+      go.textContent=t('Грати далі тут','Keep playing here');
+    }
+    next.hidden=false;
+    next.focus({preventScroll:true});
+  }
   function run(){
-    const restart=mode==='end',resume=mode==='pause';
+    if(pending||closed||mode==='run')return;
+    next.hidden=true;
+    const restart=mode==='end',resume=mode==='pause'||mode==='milestone';
     mode=stage.dataset.state='run';
     card.hidden=true;pause.hidden=false;
     field.focus({preventScroll:true});
     hint.textContent='';
     if(restart){earned=false;game.reset();}
+    if(!resume&&!complete)progress(0);
     game.start(resume);
     last=performance.now();raf=requestAnimationFrame(tick);
   }
@@ -104,9 +160,10 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit}){
     if(now-last<15){raf=requestAnimationFrame(tick);return;}
     let dt=Math.min(.09,(now-last)/1000);last=now;
     if(remaining>0&&(remaining-=dt)<=0)hint.textContent='';
-    while(dt>0&&life){game.step(Math.min(dt,.016));dt-=.016;}
+    while(dt>0&&life&&!reached){game.step(Math.min(dt,.016));dt-=.016;}
     game.paint();
-    if(!life)stop('end');
+    if(reached){reached=false;finish();}
+    else if(!life)stop('end');
     else raf=requestAnimationFrame(tick);
   }
   function position(e){

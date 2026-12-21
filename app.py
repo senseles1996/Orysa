@@ -91,7 +91,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-3d.js", "miso-night.js", "pet-games.js", "pet-islands.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-3d.js", "miso-night.js", "pet-games.js", "pet-islands.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
@@ -2089,6 +2089,13 @@ CREATE TABLE IF NOT EXISTS world_daily (
     care_days INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0,
     placed TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS world_journey (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    first_day TEXT NOT NULL, day TEXT NOT NULL,
+    step INTEGER NOT NULL CHECK(step BETWEEN 0 AND 6),
+    xp INTEGER NOT NULL CHECK(xp >= 0),
+    routes INTEGER NOT NULL CHECK(routes >= 0)
+);
 CREATE TABLE IF NOT EXISTS world_miso (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     food INTEGER NOT NULL, energy INTEGER NOT NULL, mood INTEGER NOT NULL,
@@ -3813,6 +3820,50 @@ WORLD_SPIN = (5, 10, 15, 20)
 WORLD_CARE = 5
 
 
+# Non-transferable character experience. Rounds run on the device, just
+# like ball play. The server owns the order, UTC reset and fixed daily cap.
+JOURNEY_GOALS = {"express": (8, 15), "meadow": (5, 10), "islands": (5, 9)}
+JOURNEY_XP = (20, 30, 50, 10, 15, 25)
+
+
+def journey_state(conn, uid, day):
+    row = conn.execute("SELECT * FROM world_journey WHERE user_id=?", (uid,)).fetchone()
+    step = row["step"] if row and row["day"] == day else 0
+    xp = row["xp"] if row else 0
+    elapsed = (datetime.fromisoformat(day) - datetime.fromisoformat(row["first_day"])).days if row else 0
+    order = list(JOURNEY_GOALS)
+    offset = elapsed % len(order)
+    order = order[offset:] + order[:offset]
+    lap = int(step >= 3)
+    if lap:
+        order = order[::-1]
+        order = order[1:] + order[:1]  # switch games across the lap boundary
+    # Seven target patterns combined with three orders give 21 daily routes.
+    # Anchor both to the first successful stage, not the date of registration.
+    extra = ((0, 0, 0), (1, 0, 2), (0, 2, 1), (2, 1, 0),
+             (0, 1, 1), (2, 0, 1), (1, 2, 0))[elapsed % 7]
+    stages = [dict(game=game, goal=JOURNEY_GOALS[game][lap]+extra[i], xp=JOURNEY_XP[3*lap+i])
+              for i, game in enumerate(order)]
+    return dict(step=step, xp=xp, level=1+xp//100, routes=row["routes"] if row else 0,
+                stages=stages)
+
+
+def advance_journey(conn, uid, day, journey, data):
+    step = journey["step"]
+    if (step >= 6 or type(data.get("step")) is not int or data["step"] != step):
+        return 0
+    stage = journey["stages"][step % 3]
+    if (data.get("game") != stage["game"] or type(data.get("goal")) is not int
+            or data["goal"] != stage["goal"]):
+        return 0
+    conn.execute(
+        "INSERT INTO world_journey(user_id,first_day,day,step,xp,routes) VALUES(?,?,?,?,?,?)"
+        " ON CONFLICT(user_id) DO UPDATE SET day=excluded.day,step=excluded.step,"
+        " xp=excluded.xp,routes=excluded.routes",
+        (uid, day, day, step+1, journey["xp"]+stage["xp"], journey["routes"]+int(step in (2, 5))))
+    return stage["xp"]
+
+
 def miso_state(conn, uid, stamp):
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
     food, energy, mood, revision, rest = 65, 75, 70, 0, 0
@@ -3858,6 +3909,7 @@ def daily_state(conn, uid, day, stamp=None):
         "SELECT value FROM inventory WHERE user_id=? AND field='decor'", (uid,))}
     return {
         "day": day, "balance": coin_balance(conn, uid), "pet": miso_state(conn, uid, stamp),
+        "journey": journey_state(conn, uid, day),
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),
         "spin": row["spin"] if today else 0, "sectors": WORLD_SPIN, "care": WORLD_CARE,
         "days": days, "opened": opened, "cases": (days + 2) // 3 - opened,
@@ -3880,6 +3932,16 @@ def apply_daily(conn, uid, data):
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
     pet = state["pet"]
+    gained = 0
+    if action == "journey":
+        if (type(data.get("revision")) is not int or data["revision"] != pet["revision"]
+                or pet["rest"]):
+            return dict(state, ok=True, stale=True)
+        gained = advance_journey(conn, uid, day, state["journey"], data)
+        if not gained:
+            return dict(state, ok=True, stale=True)
+        # Reuse the existing, once-per-day play credit. XP and care commit together.
+        action = "fetch" if state["played"] else "play"
     if action in ("sleep", "wake", "snack", "fetch"):
         revision = data.get("revision")
         if type(revision) is not int or revision != pet["revision"]:
@@ -3889,7 +3951,9 @@ def apply_daily(conn, uid, data):
                 or (action == "fetch" and not state["played"])):
             return dict(state, ok=True, replay=True)
         care_for_miso(conn, uid, pet, action, stamp)
-        return dict(state, ok=True, earned=0, pet=miso_state(conn, uid, stamp))
+        if gained:
+            state["journey"] = journey_state(conn, uid, day)
+        return dict(state, ok=True, earned=0, gained=gained, pet=miso_state(conn, uid, stamp))
     amount, prize = 0, ""
     if action in ("feed", "play", "spin"):
         flag = {"feed": "fed", "play": "played", "spin": "spin"}[action]
@@ -3933,7 +3997,7 @@ def apply_daily(conn, uid, data):
                      (uid, amount))
         conn.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at)"
                      " VALUES(?,?,?,?)", (uid, amount, "world_" + action, now))
-    return dict(daily_state(conn, uid, day, stamp), ok=True, earned=amount, prize=prize)
+    return dict(daily_state(conn, uid, day, stamp), ok=True, earned=amount, prize=prize, gained=gained)
 
 
 def owned_items(conn: sqlite3.Connection, user_id: int) -> set[tuple[str, str]]:

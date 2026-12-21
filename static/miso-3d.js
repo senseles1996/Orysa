@@ -104,7 +104,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   let arrival=0,cuteTime=0,angle=yaw,zoom=0,resetPose;
   const clock=()=>performance.now()/1000;
   let greeting=null,coat=0,game=null,inFrame=true;
-  const chase={speed:0,jump:0,hit:0,paused:false,progress:0,look:0};
+  const chase={speed:0,jump:0,hit:0,paused:false,progress:0,look:0,riding:false};
   function stopCall() {
     if(!greeting)return;
     const old=greeting;
@@ -208,7 +208,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     }
     live.coat.phase.value=reduced.matches?0:time*1.55;
     live.coat.style.value=coat;
-    const walking=game&&Math.abs(chase.speed)>.04;
+    const walking=game&&!chase.riding&&Math.abs(chase.speed)>.04;
     const sprint=game&&(chase.jump>0||Math.abs(chase.speed)>(pose==='run'?.45:.78));
     const motion=game?(sprint?'run':walking?'walk':'idle'):coming||approach||retreat?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
     const changed=pose!==motion;
@@ -222,7 +222,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const blend=reduced.matches?1:1-Math.exp(-9*dt);
     const lean=motion==='act-cute'?1:0;
     zoom+=(lean-zoom)*blend;
-    const target=game?(walking?Math.sign(chase.speed)*1.15:(chase.look||-1)*.68):coming||approach?-1.42:detail?yaw:
+    const target=game&&chase.riding?Math.PI-.29*chase.look:game?(walking?Math.sign(chase.speed)*1.15:(chase.look||-1)*.68):coming||approach?-1.42:detail?yaw:
       s>3.42&&s<4.54?1.34:-.68-.31*together;
     angle+=Math.atan2(Math.sin(target-angle),Math.cos(target-angle))*blend;
     cat.rotation.y=angle;
@@ -395,14 +395,16 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
         cuteTime=feedTime=arrival=0;
         refresh();
       },
-      pose({speed,jump,hit,paused,progress,look}){
+      pose({speed,jump,hit,paused,progress,look,riding}){
+        const update=chase.riding!==riding||chase.look!==look;
+        chase.riding=riding;
         chase.look=look;
         chase.progress=progress;
         chase.speed=speed;
         chase.jump=jump;
         chase.hit=hit;
         if(chase.paused!==paused){chase.paused=paused;refresh();}
-        if(reduced.matches&&game&&Math.sign(Math.abs(speed)>.04?speed:look||-1)!==Math.sign(angle))render();
+        if(reduced.matches&&game&&(update||(!riding&&Math.sign(Math.abs(speed)>.04?speed:look||-1)!==Math.sign(angle))))render();
       }
     },
     inspect(on){

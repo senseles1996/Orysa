@@ -117,6 +117,7 @@ export function create(world){
   const names=[t('Медовий світанок','Honey dawn'),t('Блакитні скелі','Azure cliffs'),
     t('Трояндовий обрій','Rose horizon'),t('Смарагдові хмари','Jade clouds')];
   let w,h,size,base,rise,arc,clock=0,landed=0,score=0,life=3,combo=0;
+  let rescue=false;
   let current,goal,from,to,progress=0,duration=0,phase='aim',held=false;
   let power=.55,aim=.72,impact=0,scroll=0,flash=0,drift=0;
   // A crystal offers an optional high or low route between two landings.
@@ -145,6 +146,7 @@ export function create(world){
   function xAt(p){return clamp(p.x+p.swing*Math.sin(clock*p.rate),.225,.775);}
   const radius=p=>Math.min(p.r*w,size*.46);
   function reset(){
+    rescue=world.rank>=7;
     landed=score=combo=clock=impact=flash=drift=scroll=0;life=3;
     current=platform(0);goal=platform(1);phase='aim';held=false;
     aim=goal.x;power=.55;progress=0;
@@ -162,7 +164,12 @@ export function create(world){
   function land(){
     const error=Math.abs(to-xAt(goal))*w/radius(goal);
     if(error>1){
-      phase='miss';life--;combo=0;progress=0;update();
+      phase='miss';combo=0;progress=0;
+      if(rescue){
+        rescue=false;update();
+        world.announce(t('Страховка зберегла серце','Rescue saved a heart'));return;
+      }
+      life--;update();
       world.announce(t('Повз острів · спробуй ще','Missed · try again'),1.15);
       return;
     }
@@ -173,7 +180,7 @@ export function create(world){
     landed++;score+=gain;
     const heal=combo>0&&combo%3===0&&life<3;
     if(heal)life++;
-    if(landed===5)world.reward();
+    world.collect(landed,5);
     if(landed%6===0)paintSky(world.sky,w,h,region()%4);
     const note=landed%6===0?names[region()%4]:crystal?t('Кристал','Crystal'):perfect?t('Точно в зірку','On the star'):t('Вдалий стрибок','Nice landing');
     if(landed===2)world.announce(t('Веди дугу крізь кристал за +15','Aim through the crystal for +15'),4);

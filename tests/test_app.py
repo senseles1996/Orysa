@@ -3753,6 +3753,53 @@ class SocialNetworkTest(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT count(*) FROM coin_transactions"
                 " WHERE user_id=? AND reason='world_spin'", (uid,)).fetchone()[0], 1)
 
+    def test_daily_journey(self):
+        from unittest.mock import patch
+        self.register("trail_owner", "Owner")
+        uid = self._seed_coins("trail_owner", 0)
+        with social_app.connect(self.db_path) as conn:
+            day = "2031-05-01"
+            def act(action, **data):
+                with patch.object(social_app, "now_iso", return_value=day+"T12:00:00+00:00"), social_app.immediate(conn):
+                    return social_app.apply_daily(conn, uid, dict({"action":action, "day":day}, **data))
+            def submit(state):
+                route = state["journey"]
+                step = route["step"]
+                return dict(step=step, revision=state["pet"]["revision"], **route["stages"][step%3])
+            state = act("feed")
+            first = submit(state)
+            self.assertEqual(first["game"], "express")
+            for change in (dict(step=True),dict(step=1),dict(game="islands"),dict(goal=0),dict(revision=0)):
+                self.assertTrue(act("journey", **dict(first, **change))["stale"])
+            self.assertEqual(act("state")["journey"]["xp"], 0)
+            for i,total in enumerate((20,50,100,110,125,150)):
+                turn = submit(state)
+                state = act("journey", **dict(turn, xp=50000, amount=5000))
+                self.assertTrue(act("journey", **turn)["stale"])
+                self.assertEqual(state["journey"]["xp"], total)
+                self.assertEqual(state["journey"]["step"], i+1)
+                self.assertEqual(state["journey"]["level"], 1+total//100)
+                self.assertEqual((state["days"],state["balance"],state["cases"]), (1,10,1))
+            self.assertTrue(act("journey", **submit(state))["stale"])
+            self.assertEqual(act("state")["journey"]["routes"], 2)
+            day = "2031-05-02"
+            self.assertTrue(act("journey", day="2031-05-01", **turn)["expired"])
+            state = act("play")
+            self.assertEqual(state["journey"]["step"], 0)
+            self.assertEqual(submit(state)["game"], "meadow")
+            self.assertEqual(submit(state)["goal"], 6)
+            state = act("journey", **submit(state))
+            self.assertEqual((state["journey"]["xp"],state["balance"]), (170,15))
+            day = "2031-05-06"
+            self.assertEqual(act("state")["journey"]["xp"], 170)
+            patterns = set()
+            for n in range(1, 22):
+                plan = social_app.journey_state(conn, uid, f"2031-06-{n:02d}")
+                self.assertEqual(plan["step"], 0)
+                self.assertEqual({stage["game"] for stage in plan["stages"]}, {"express","islands","meadow"})
+                patterns.add(tuple((stage["game"],stage["goal"]) for stage in plan["stages"]))
+            self.assertEqual(len(patterns), 21)
+
     def test_miso_care_and_repeat_play(self):
         from unittest.mock import patch
         self.register("tracks_cat", "Owner")

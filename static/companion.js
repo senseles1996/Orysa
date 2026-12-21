@@ -127,25 +127,136 @@ export function install(root,hero,t,paint) {
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
   feed.onclick=()=>claim(data.fed?'snack':'feed');
-  const games=node('div','pet-games',home);
+  const journey=node('div','pet-journey',home);
+  const track=node('details','pet-rank',journey);
+  const title=node('summary','',track);
+  const levelTag=node('strong','',title);
+  const experience=node('progress','',title);
+  experience.max=100;
+  experience.setAttribute('aria-label',t('Досвід персонажа','Character XP'));
+  const count=node('span','',title);
+  const preview=node('small','',title);
+  const info=node('p','',track);
+  const perks=node('ul','',track);
+  const lights=node('div','pet-lights',track);
+  lights.setAttribute('aria-label',t('Сяйво персонажа в кімнаті','Character glow in the room'));
+  lights.setAttribute('role','group');
+  const label=node('div','pet-route',journey);
+  const games=node('div','pet-games',journey);
+  const colors=['#45ffef','#ffa7d7','#ffca56','#9684ff','#adff65','#52acff','#ff7355','#fff4b7',
+    '#72fdab','#ff6bea','#a6dfff','#ffc398','#da9dff','#ffec4c','#69e3ff','#fc7798'];
+  const glowKey='orysa:glow:v1:'+root.dataset.scan;
+  let selected=null;
+  try{const saved=localStorage.getItem(glowKey);if(saved!==null)selected=Number(saved);}catch{}
+  function showGlow(unlocked){
+    const active=Number.isInteger(selected)&&selected>=0&&selected<=unlocked?selected:unlocked;
+    root.toggleAttribute('data-journey-glow',!!active);
+    if(active)root.style.setProperty('--pet-glow',colors[active-1]);
+    lights.replaceChildren();
+    if(!unlocked)return;
+    for(let i=0;i<=unlocked;i++){
+      const button=node('button','',lights,i?'':'×');
+      button.setAttribute('aria-label',i?t('Сяйво · рівень ','Glow · level ')+i*2:t('Без сяйва','No glow'));
+      button.setAttribute('aria-pressed',String(i===active));
+      if(i)button.style.setProperty('--color',colors[i-1]);
+      button.onclick=()=>{
+        selected=i;
+        try{localStorage.setItem(glowKey,String(i));}catch{}
+        showGlow(unlocked);
+        lights.children[i].focus({preventScroll:true});
+      };
+    }
+  }
+  const rewards=[
+    [2,t('Сяйво під ногами персонажа','Character glow')],
+    [3,t('Щит на старті експреса','Start the express with a shield')],
+    [5,t('Магніт на 7 с у «Світлячках»','7 s magnet in Fireflies')],
+    [7,t('Перший промах на островах без втрати серця','First miss on islands costs no heart')]
+  ];
+  const levelName=t('Рівень ','Level ');
+  const newColor=t('Новий колір сяйва','New glow color');
+  const perk=n=>rewards.find(([level])=>level===n)?.[1]||(!(n%2)&&n<=colors.length*2?newColor:'');
+  const lap=step=>step<3?t('Маршрут дня','Daily route'):t('Золоте коло','Gold lap');
+  const free=t('Вільна гра','Free play');
+  function objective(game,goal){
+    if(game==='express')return t('Збери '+goal+' рибок','Collect '+goal+' fish');
+    if(game==='meadow')return t('Злови '+goal+' світлячків','Catch '+goal+' fireflies');
+    return t('Зроби '+goal+' стрибків','Land '+goal+' jumps');
+  }
+  function renderRoute(resting){
+    const {level,xp,step,stages,routes}=data.journey;
+    levelTag.textContent=levelName+level;
+    experience.value=xp%100;
+    count.textContent=xp%100+' / 100 XP';
+    const unlock=perk(level+1)?level+1:level+2;
+    preview.textContent=perk(unlock)?levelName+unlock+' · '+perk(unlock):t('Пройдено кіл · ','Laps completed · ')+routes;
+    info.textContent=t('Проходь ігри по черзі за 100 XP. Складніше золоте коло дає ще 50 XP. Новий маршрут о 00:00 UTC. Рівень і нагороди залишаються.',
+      'Play in order for 100 XP. The harder gold lap adds 50 XP. New route at 00:00 UTC. Keep your level and rewards.');
+    perks.replaceChildren();
+    for(const [n,name] of rewards)node('li','',perks,(level>=n?'✓ ':'')+n+' · '+name);
+    node('li','',perks,t('Кожні 2 рівні до 32-го · колір сяйва','Every 2 levels up to 32 · glow color'));
+    showGlow(Math.min(colors.length,Math.floor(level/2)));
+    label.textContent=step===6?t('Обидва кола пройдено · 150 XP','Both laps complete · 150 XP'):
+      lap(step)+'   '+(step%3+1)+' / 3';
+    stages.forEach(({game,goal,xp},i)=>{
+      const {btn,sub,num}=adventures.get(game);
+      const current=step<6&&step%3===i,done=step===6||step%3>i;
+      btn.disabled=resting;
+      btn.setAttribute('aria-current',current?'step':'false');
+      num.textContent=done?'✓':i+1;
+      sub.textContent=current?objective(game,goal)+'  ·  +'+xp+' XP':done?free:free+'  ·  '+t('Етап ','Stage ')+(i+1);
+      if(games.children[i]!==btn)games.insertBefore(btn,games.children[i]);
+    });
+  }
+  function missionFor(game,short){
+    const {step,stages,level}=data.journey;
+    const stage=stages[step%3];
+    if(step===6||stage.game!==game)return;
+    const payload={action:'journey',day:data.day,revision:data.pet.revision,step,game,goal:stage.goal};
+    return {
+      ...stage,short,heading:lap(step)+'  ·  '+(step%3+1)+' / 3',goalText:objective(game,stage.goal),
+      async commit(){
+        let receipt=null;
+        await run(async()=>{
+          const result=await postJson('/world/daily',payload);
+          accept(result);
+          const j=result.journey;
+          const next=j.step<6&&adventures.get(j.stages[j.step%3].game);
+          const unlocked=j.level>level&&perk(j.level);
+          const caption=levelName+j.level+'  ·  '+j.xp+' XP';
+          const bonus=result.earned?'  ·  +'+result.earned+' OC':'';
+          const title=j.step===6?t('Обидва кола пройдено!','Both laps complete!'):
+            j.step===3?t('Золоте коло відкрито!','Gold lap unlocked!'):t('Етап пройдено!','Stage cleared!');
+          receipt={
+            caption,awarded:!!result.gained,title:result.gained?title:t('Маршрут оновлено','Route updated'),
+            text:result.gained?'+'+result.gained+' XP'+bonus+(unlocked?' · '+unlocked:''):
+              result.expired?t('Почався новий день','A new day has started'):t('Збережений прогрес синхронізовано','Saved progress synced'),
+            button:next&&!result.pet.rest?t('Далі · ','Next · ')+next.name:t('До Місо','Back to Miso'),
+            proceed:next&&!result.pet.rest?()=>next.btn.click():null
+          };
+        });
+        return receipt;
+      }
+    };
+  }
   let endGame,loading=false;
-  const adventures=[
-    ['hunt','miso-night',t('Світлячки','Fireflies'),t('Лови вогники й бий рекорд','Catch lights and beat your best'),
-      t('Спіймай 5 вогників','Catch 5 lights')],
-    ['islands','pet-islands',t('Зоряні острови','Star Islands'),t('Стрибай від острова до острова','Leap between islands'),
-      t('Зроби 5 вдалих стрибків','Land 5 jumps')]
-  ].map(([id,file,name,description,goal])=>{
+  const adventures=new Map([
+    ['express','express','pet-express',t('Неоновий експрес','Neon Express'),t('Рибок','Fish')],
+    ['meadow','hunt','miso-night',t('Світлячки','Fireflies'),t('Вогників','Lights')],
+    ['islands','islands','pet-islands',t('Зоряні острови','Star Islands'),t('Стрибків','Jumps')]
+  ].map(([game,id,file,name,short])=>{
     const btn=node('button','miso-'+id,games);
+    const num=node('span','pet-index',btn);
     const intro=node('span','',btn);
     node('strong','',intro,name);
-    const label=node('small','',intro);
+    const sub=node('small','',intro);
     const arrow=node('span','miso-arrow',btn);
     arrow.innerHTML='<svg width="20" height="20" viewBox="0 0 20 20"><path fill="currentColor" d="M5 4Q5 1 8 3L17 9Q19 10 17 11L8 17Q5 19 5 16Z"/></svg>';
     arrow.setAttribute('aria-hidden','true');
     function exit(){
       endGame?.();
       endGame=null;
-      if(dlg.open)btn.focus({preventScroll:true});
+      if(dlg.open){btn.focus({preventScroll:true});btn.scrollIntoView({block:'nearest'});}
     }
     btn.onclick=async()=>{
       if(busy||loading||endGame||data.pet.rest)return;
@@ -160,19 +271,17 @@ export function install(root,hero,t,paint) {
         inspect(false);
         msg.textContent='';
         endGame=playGame({dialog:dlg,node,t,account:root.dataset.scan,exit,
+          mission:missionFor(game,short),level:data.journey.level,
           pet:model.player,create,reward:()=>claim(data.played?'fetch':'play',undefined,name)});
       }catch{
         msg.textContent=t('Не вдалося завантажити гру. Спробуй ще раз.','Could not load the game. Try again.');
       }finally{loading=false;btn.removeAttribute('aria-busy');}
     };
-    return (resting,played,bonus)=>{
-      btn.disabled=resting;
-      label.textContent=played?description:goal+' · +'+bonus+' OC';
-    };
-  });
+    return [game,{name,btn,num,sub}];
+  }));
   home.append(bond,invite,looks);
   field.after(mood);
-  care.before(games);
+  care.before(journey);
   const ball=node('button','miso-ball',field);
   let throws=0;
   function stopGame() {
@@ -266,7 +375,7 @@ export function install(root,hero,t,paint) {
     model?.setSleep(resting);
     feed.disabled=resting||(fed&&pet.food>=85);
     invite.disabled=play.disabled=resting;
-    adventures.forEach(render=>render(resting,played,care));
+    renderRoute(resting);
     const next=[3,7,14,30].find(n=>n>days);
     const rank=days>=30?t('Нерозлучні','Inseparable'):days>=14?t('Найкращі друзі','Best friends'):
       days>=7?t('Друзі','Friends'):days>=3?t('Довіра','Trust'):t('Знайомство','Getting closer');

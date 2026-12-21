@@ -154,12 +154,12 @@ export function create(world){
   }
   function collect(obj,y){
     if(obj.kind==='thorn'){damage();return;}
-    if(obj.kind==='frost'){magnet=5;announce(t('Магніт · 5 с','Magnet · 5 s'));}
+    if(obj.kind==='frost'){magnet=world.rank>=5?7:5;announce(t('Магніт · ','Magnet · ')+magnet+t(' с',' s'));}
     miss=0;combo++;caught++;hit=.34;
     const gain=(air>0?20:10)*Math.min(5,1+Math.floor(combo/4));
     score+=gain;
     burst(obj.x*w,y,'#fff3b1','+'+gain);
-    if(caught===5)world.reward();
+    world.collect(caught,5);
     if(caught%8===0){
       world.save();wave++;skyPaint();
       if(life<3)life++;
