@@ -104,7 +104,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   let arrival=0,cuteTime=0,angle=yaw,zoom=0,resetPose;
   const clock=()=>performance.now()/1000;
   let greeting=null,coat=0,game=null,inFrame=true;
-  const chase={speed:0,jump:0,hit:0,paused:false,progress:0};
+  const chase={speed:0,jump:0,hit:0,paused:false,progress:0,look:0};
   function stopCall() {
     if(!greeting)return;
     const old=greeting;
@@ -118,6 +118,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   }
   function call(days) {
     stopCall();
+    // A call can follow a dialog close or rotation before IntersectionObserver
+    // reports the current floor bounds. Check once here, never per frame.
+    const bounds=room.getBoundingClientRect();
+    inFrame=bounds.bottom>0&&bounds.top<innerHeight&&bounds.right>0&&bounds.left<innerWidth;
     refresh();
     if(!visible||detail)return;
     wake();
@@ -218,7 +222,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const blend=reduced.matches?1:1-Math.exp(-9*dt);
     const lean=motion==='act-cute'?1:0;
     zoom+=(lean-zoom)*blend;
-    const target=game?(walking?Math.sign(chase.speed)*1.15:-.68):coming||approach?-1.42:detail?yaw:
+    const target=game?(walking?Math.sign(chase.speed)*1.15:(chase.look||-1)*.68):coming||approach?-1.42:detail?yaw:
       s>3.42&&s<4.54?1.34:-.68-.31*together;
     angle+=Math.atan2(Math.sin(target-angle),Math.cos(target-angle))*blend;
     cat.rotation.y=angle;
@@ -381,20 +385,25 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   init().catch(fallback);
   return {
     refresh,call,setSleep,
-    hunt(host){
-      game=host;
-      chase.speed=chase.jump=chase.hit=0;
-      chase.paused=false;
-      cuteTime=feedTime=arrival=0;
-      refresh();
-    },
-    stride(speed,jump,hit,paused,progress=0){
-      chase.progress=progress;
-      chase.speed=speed;
-      chase.jump=jump;
-      chase.hit=hit;
-      if(chase.paused!==paused){chase.paused=paused;refresh();}
-      if(reduced.matches&&game&&Math.sign(Math.abs(speed)>.04?speed:-1)!==Math.sign(angle))render();
+    player:{
+      id:'miso',name:t('Місо','Miso'),anchor:.757,legacyKeys:{meadow:'orysa:meadow:v1:'},
+      width:'var(--miso-size)',aspect:1.25,
+      mount(host){
+        game=host;
+        chase.speed=chase.jump=chase.hit=chase.look=0;
+        chase.paused=false;
+        cuteTime=feedTime=arrival=0;
+        refresh();
+      },
+      pose({speed,jump,hit,paused,progress,look}){
+        chase.look=look;
+        chase.progress=progress;
+        chase.speed=speed;
+        chase.jump=jump;
+        chase.hit=hit;
+        if(chase.paused!==paused){chase.paused=paused;refresh();}
+        if(reduced.matches&&game&&Math.sign(Math.abs(speed)>.04?speed:look||-1)!==Math.sign(angle))render();
+      }
     },
     inspect(on){
       closeUp=on;

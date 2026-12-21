@@ -127,110 +127,57 @@ export function install(root,hero,t,paint) {
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
   feed.onclick=()=>claim(data.fed?'snack':'feed');
-  const hunt=node('button','miso-hunt',home);
-  const intro=node('span','',hunt);
-  node('strong','',intro,t('Світлячки','Fireflies'));
-  const huntLabel=node('small','',intro);
-  const arrow=node('span','miso-arrow',hunt);
-  arrow.innerHTML='<svg width="20" height="20" viewBox="0 0 20 20"><path fill="currentColor" d="M5 4Q5 1 8 3L17 9Q19 10 17 11L8 17Q5 19 5 16Z"/></svg>';
-  arrow.setAttribute('aria-hidden','true');
-  let endHunt,loading=false;
-  function leaveHunt(){
-    endHunt?.();
-    endHunt=null;
-    if(dlg.open)hunt.focus({preventScroll:true});
-  }
-  hunt.onclick=async()=>{
-    if(busy||loading||endHunt||data.pet.rest)return;
-    loading=true;
-    try{
-      const {meadow}=await import(versioned('/static/miso-night.js'));
-      if(!dlg.open||home.hidden||!puzzle.hidden||!ball.hidden||busy||data.pet.rest)return;
-      if(!model)throw Error();
-      inspect(false);
-      msg.textContent='';
-      endHunt=meadow({dialog:dlg,node,model,t,account:root.dataset.scan,
-        reward:()=>claim(data.played?'fetch':'play'),exit:leaveHunt});
-    }catch{
-      dlg.classList.remove('hunting');
-      model?.hunt(null);
-      dlg.querySelector('.night')?.remove();
-      msg.textContent=t('Не вдалося завантажити гру. Спробуй ще раз.','Could not load the game. Try again.');
-    }finally{loading=false;}
-  };
-  const tracks=node('button','miso-tracks',home);
-  const puzzle=node('div','miso-puzzle',home);
-  const prompt=node('strong','',puzzle);
-  prompt.setAttribute('role','status');
-  const steps=node('div','miso-steps',puzzle);
-  const start=node('button','miso-start',puzzle,t('Сховати й повторити','Hide and repeat'));
-  const pads=node('div','miso-pads',puzzle);
-  const leave=node('button','miso-leave',puzzle,t('До догляду','Back to care'));
-  let answer='';
-  function sequence(show){
-    steps.replaceChildren();
-    [...data.pet.pattern].forEach((n,i)=>{
-      const digit=show?n:answer[i];
-      const mark=node('span','',steps,digit||'·');
-      if(digit)mark.dataset.pad=digit;
-    });
-  }
-  function showTracks(wrong=false){
-    answer='';
-    pads.hidden=true;
-    start.hidden=false;
-    prompt.textContent=wrong?t('Спробуй ще раз','Try again'):t('Запам’ятай сліди Місо','Remember Miso’s tracks');
-    sequence(true);
-    model?.play(true,0);
-    start.focus();
-  }
-  tracks.onclick=()=>{
-    if(busy)return;
-    inspect(false);
-    msg.textContent='';
-    home.classList.add('tracking');
-    puzzle.hidden=false;
-    showTracks();
-  };
-  start.onclick=()=>{
-    if(busy)return;
-    start.hidden=true;
-    pads.hidden=false;
-    prompt.textContent=t('Натисни лапки в тому ж порядку','Tap the paws in the same order');
-    sequence(false);
-    pads.firstElementChild.focus();
-  };
-  for(const n of ['1','2','3']){
-    const pad=node('button','',pads);
-    pad.dataset.pad=n;
-    pad.append(launch.firstElementChild.cloneNode(true),n);
-    pad.onclick=async()=>{
-      if(busy||pads.hidden)return;
-      if(n!==data.pet.pattern[answer.length])return showTracks(true);
-      answer+=n;
-      model?.play(true,Number(n)-2);
-      sequence(false);
-      if(answer===data.pet.pattern){
-        stopGame();
-        draw();
-        await claim('memory',answer);
-        if(dlg.open&&!home.hidden)tracks.focus();
-      }
+  const games=node('div','pet-games',home);
+  let endGame,loading=false;
+  const adventures=[
+    ['hunt','miso-night',t('Світлячки','Fireflies'),t('Лови вогники й бий рекорд','Catch lights and beat your best'),
+      t('Спіймай 5 вогників','Catch 5 lights')],
+    ['islands','pet-islands',t('Зоряні острови','Star Islands'),t('Стрибай від острова до острова','Leap between islands'),
+      t('Зроби 5 вдалих стрибків','Land 5 jumps')]
+  ].map(([id,file,name,description,goal])=>{
+    const btn=node('button','miso-'+id,games);
+    const intro=node('span','',btn);
+    node('strong','',intro,name);
+    const label=node('small','',intro);
+    const arrow=node('span','miso-arrow',btn);
+    arrow.innerHTML='<svg width="20" height="20" viewBox="0 0 20 20"><path fill="currentColor" d="M5 4Q5 1 8 3L17 9Q19 10 17 11L8 17Q5 19 5 16Z"/></svg>';
+    arrow.setAttribute('aria-hidden','true');
+    function exit(){
+      endGame?.();
+      endGame=null;
+      if(dlg.open)btn.focus({preventScroll:true});
+    }
+    btn.onclick=async()=>{
+      if(busy||loading||endGame||data.pet.rest)return;
+      loading=true;
+      btn.setAttribute('aria-busy','true');
+      try{
+        const [{playGame},{create}]=await Promise.all([
+          import(versioned('/static/pet-games.js')),import(versioned('/static/'+file+'.js'))
+        ]);
+        if(!dlg.open||home.hidden||!ball.hidden||busy||data.pet.rest)return;
+        if(!model)throw Error();
+        inspect(false);
+        msg.textContent='';
+        endGame=playGame({dialog:dlg,node,t,account:root.dataset.scan,exit,
+          pet:model.player,create,reward:()=>claim(data.played?'fetch':'play',undefined,name)});
+      }catch{
+        msg.textContent=t('Не вдалося завантажити гру. Спробуй ще раз.','Could not load the game. Try again.');
+      }finally{loading=false;btn.removeAttribute('aria-busy');}
     };
-  }
-  leave.onclick=()=>{
-    stopGame();
-    draw();
-    tracks.focus();
-  };
+    return (resting,played,bonus)=>{
+      btn.disabled=resting;
+      label.textContent=played?description:goal+' · +'+bonus+' OC';
+    };
+  });
   home.append(bond,invite,looks);
   field.after(mood);
-  care.before(hunt);
+  care.before(games);
   const ball=node('button','miso-ball',field);
   let throws=0;
   function stopGame() {
-    home.classList.remove('tracking','tossing');
-    puzzle.hidden=ball.hidden=true;
+    home.classList.remove('tossing');
+    ball.hidden=true;
     nap.disabled=false;
     throws=0;
     model?.play(false);
@@ -248,7 +195,7 @@ export function install(root,hero,t,paint) {
     inspect(false);
     msg.textContent='';
     home.classList.add('tossing');
-    nap.disabled=invite.disabled=feed.disabled=play.disabled=tracks.disabled=true;
+    nap.disabled=invite.disabled=feed.disabled=play.disabled=true;
     ball.hidden=false;
     toss();
     ball.focus({preventScroll:true});
@@ -288,14 +235,14 @@ export function install(root,hero,t,paint) {
   const more=node('a','',shop,t('Одяг і речі →','Clothes and items →'));
   more.href='/shop';
   function select(active) {
-    if(!ball.hidden||!puzzle.hidden){stopGame();draw();}
+    if(!ball.hidden){stopGame();draw();}
     if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
     panes.forEach(({tab,panel},i)=>{
       tab.setAttribute('aria-pressed',String(active===i));
       panel.hidden=active!==i;
     });
     model?.refresh();
-    if(active===0)tracks.after(msg);
+    if(active===0)care.after(msg);
     else note.before(msg);
     msg.textContent='';
     note.textContent=active===2?t('Тестові OC · без реальних оплат','Test OC · no real payments'):
@@ -318,10 +265,8 @@ export function install(root,hero,t,paint) {
     nap.setAttribute('aria-pressed',String(resting));
     model?.setSleep(resting);
     feed.disabled=resting||(fed&&pet.food>=85);
-    tracks.textContent=t('Сліди Місо · перемог ','Miso’s tracks · wins ')+pet.wins;
-    hunt.disabled=tracks.disabled=invite.disabled=play.disabled=resting;
-    huntLabel.textContent=played?t('Лови вогники й бий рекорд','Catch lights and beat your best'):
-      t('Спіймай 5 вогників · +','Catch 5 lights · +')+care+' OC';
+    invite.disabled=play.disabled=resting;
+    adventures.forEach(render=>render(resting,played,care));
     const next=[3,7,14,30].find(n=>n>days);
     const rank=days>=30?t('Нерозлучні','Inseparable'):days>=14?t('Найкращі друзі','Best friends'):
       days>=7?t('Друзі','Friends'):days>=3?t('Довіра','Trust'):t('Знайомство','Getting closer');
@@ -380,7 +325,7 @@ export function install(root,hero,t,paint) {
       dlg.removeAttribute('aria-busy');
     }
   }
-  function claim(action,value) {
+  function claim(action,value,gameName) {
     return run(async()=>{
       const result=await postJson('/world/daily',{action,value,day:data.day,opened:data.opened,revision:data.pet.revision});
       const animate=!matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -392,8 +337,7 @@ export function install(root,hero,t,paint) {
       accept(result);
       if(result.expired)msg.textContent=t('Почався новий день. Обери дію ще раз.','A new day started. Try again.');
       else if(result.stale)msg.textContent=t('Стан Місо оновлено. Спробуй ще раз.','Miso was updated. Try again.');
-      else if(action==='memory')msg.textContent=t('Усі сліди знайдено! Перемог · ','All tracks found! Wins · ')+data.pet.wins;
-      else if(action==='fetch'&&endHunt&&!result.replay)msg.textContent=t('Місо впіймав світлячків!','Miso caught the fireflies!');
+      else if(action==='fetch'&&gameName&&!result.replay)msg.textContent=gameName+t(' · зіграно',' · played');
       else if(action==='fetch'&&!result.replay)msg.textContent=t('Місо зловив м’ячик!','Miso caught the ball!');
       else if(action==='snack'&&!result.replay)model?.feed();
       else if(result.replay)msg.textContent=t('Уже отримано','Already claimed');
@@ -433,11 +377,12 @@ export function install(root,hero,t,paint) {
     run(refresh);
   };
   document.addEventListener('visibilitychange',()=>{
-    if(!document.hidden&&!busy&&!endHunt&&ball.hidden&&puzzle.hidden&&(dlg.open||data.pet.rest))run(refresh);
+    if(!document.hidden&&!busy&&!endGame&&ball.hidden&&(dlg.open||data.pet.rest))run(refresh);
   });
   dlg.addEventListener('close',()=>{
-    if(endHunt)leaveHunt();
-    if(!ball.hidden||!puzzle.hidden){stopGame();draw();}
+    endGame?.();
+    endGame=null;
+    if(!ball.hidden){stopGame();draw();}
     if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
   });
   window.addEventListener('hashchange',()=>{if(location.hash!=='#world-room'&&dlg.open)dlg.close();});

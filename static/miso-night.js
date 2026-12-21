@@ -1,5 +1,5 @@
-// Miso · firefly meadow. The landscape is painted once per size / season.
-// Only the small sprites move. The actual cat uses the room's renderer.
+// Firefly meadow. The landscape is painted once per size / season.
+// Only the small sprites move. The pet stays in its own renderer.
 const TAU=Math.PI*2;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const seasons=[
@@ -108,106 +108,29 @@ function insect(c,x,y,kind,time,reduced) {
   c.restore();
 }
 
-export function meadow({dialog,node,model,t,account,reward,exit}){
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const stage=node('section','night',dialog);
-  stage.setAttribute('aria-label',t('Полювання на світлячків','Firefly chase'));
-  const sky=node('canvas','night-sky',stage);
-  const field=node('canvas','night-field',stage);
-  field.tabIndex=0;
-  field.setAttribute('aria-label',t('Стрілки — рух, пробіл — стрибок, P — пауза','Arrows to move, Space to jump, P to pause'));
-  const ctx=field.getContext('2d');
-  const cat=node('div','night-cat',stage);
-  const hud=node('div','night-hud',stage);
-  const back=node('button','night-back',hud,'‹');
-  back.setAttribute('aria-label',t('До Місо','Back to Miso'));
-  const left=node('div','',hud);
-  const hearts=node('strong','night-hearts',left);
-  const level=node('small','',left);
-  const tally=node('div','night-tally',hud);
-  const points=node('strong','',tally);
-  const streak=node('small','',tally);
-  const pause=node('button','night-pause',hud,'Ⅱ');
-  pause.setAttribute('aria-label',t('Пауза','Pause'));
-  const meter=node('div','night-line',stage);
-  const fill=node('div','',meter);
-  const hint=node('div','night-hint',stage);
-  const card=node('div','night-card',stage);
-  const eyebrow=node('small','',card);
-  const title=node('h2','',card);
-  const text=node('p','',card);
-  const go=node('button','night-go',card);
-  const key='orysa:meadow:v1:'+account;
-  let best=0;
-  try{if(account)best=Number(localStorage.getItem(key))||0;}catch{}
+export function create(world){
+  const {ctx,t,reduced,announce}=world;
   const names=[t('Лілова затока','Lilac bay'),t('Смарагдовий ліс','Emerald woods'),
     t('Персиковий захід','Peach sunset'),t('Срібна ніч','Silver night')];
-  let w,h,catWidth,ground,ratio,mode='',raf=0,last=0,drag=null;
+  let w,h,size,ground,dragY;
   let x=.5,target=.5,v=0,air=0,jump=0,hit=0,shield=0,magnet=0,miss=0;
-  let score=0,combo=0,caught=0,life=3,time=0,next=0,serial=0,notice=0;
-  let wave=1,recorded=false,closed=false;
+  let score=0,combo=0,caught=0,life=3,time=0,next=0,serial=0;
+  let wave=1;
   const objects=[],particles=[],keys=new Set();
   function skyPaint(){
-    paintSky(sky.getContext('2d'),w,h,(wave-1)%4);
+    paintSky(world.sky,w,h,(wave-1)%4);
   }
-  function layout(){
-    if(!stage.clientWidth||closed)return;
-    w=stage.clientWidth;h=stage.clientHeight;ratio=Math.min(1.6,devicePixelRatio);
-    for(const canvas of [sky,field]){
-      canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
-      canvas.getContext('2d').setTransform(ratio,0,0,ratio,0,0);
-    }
-    catWidth=cat.clientWidth;
-    ground=h*.88;
-    skyPaint();paint();
+  function layout(width,height){
+    w=width;h=height;size=world.size;ground=h*.88;
+    skyPaint();
   }
   function update(){
-    hearts.textContent='♥'.repeat(life)+'♡'.repeat(3-life);
-    level.textContent=t('Хвиля ','Wave ')+wave;
-    points.textContent=score;
-    streak.textContent=combo>=2?t('Серія ×','Combo ×')+combo:t('Рекорд ','Best ')+Math.max(best,score);
-    fill.style.width=((caught%8)/8*100)+'%';
+    world.status(score,life,t('Хвиля ','Wave ')+wave,(caught%8)/8,combo);
   }
-  function announce(message){
-    hint.textContent=message;notice=time+2.2;
-  }
-  function save(){
-    if(score>best){
-      best=score;
-      try{if(account)localStorage.setItem(key,String(best));}catch{}
-    }
-  }
-  function stop(state){
-    cancelAnimationFrame(raf);
-    mode=stage.dataset.state=state;
-    drag=null;keys.clear();
-    model.hunt(cat);
-    model.stride(0,0,0,true);
-    save();update();
-    pause.hidden=true;card.hidden=false;
-    const ready=state==='ready',over=state==='end';
-    eyebrow.textContent=ready?t('МІСО  ✦  НІЧНА ПРИГОДА','MISO  ✦  NIGHT ADVENTURE'):
-      names[(wave-1)%4]+' · '+t('Хвиля ','Wave ')+wave;
-    title.textContent=ready?t('Світлячки','Fireflies'):over?score+t(' очок',' points'):t('Пауза','Paused');
-    text.textContent=over?t('Спіймано ','Caught ')+caught+t(' · Рекорд ',' · Best ')+best:
-      t('Веди пальцем за золотими вогниками. Змахни вгору, щоб стрибнути. Блакитні притягують світло, червоні колючки забирають серце.','Drag to catch golden lights. Swipe up to jump. Blue lights attract others. Red thorns cost a heart.');
-    go.textContent=ready?t('Почати гру','Start game'):over?t('Зіграти ще','Play again'):t('Продовжити','Resume');
-    hint.textContent=ready?t('Три пропуски поспіль забирають серце','Three misses in a row cost one heart'):'';
-    go.focus({preventScroll:true});
-    paint();
-  }
-  function run(){
-    if(mode==='end'){
-      life=3;wave=1;x=target=.5;
-      v=air=jump=hit=shield=magnet=miss=score=combo=caught=time=next=serial=0;
-      recorded=false;objects.length=particles.length=0;skyPaint();
-    }
-    if(mode!=='pause')announce(t('Стрибок подвоює очки','Jump for double points'));else hint.textContent='';
-    mode=stage.dataset.state='run';
-    card.hidden=true;pause.hidden=false;
-    field.focus({preventScroll:true});
-    model.stride(0,jump,0,false,1-air/.69);
-    update();last=performance.now();raf=requestAnimationFrame(tick);
+  function reset(){
+    life=3;wave=1;x=target=.5;
+    v=air=jump=hit=shield=magnet=miss=score=combo=caught=time=next=serial=0;
+    objects.length=particles.length=0;skyPaint();update();
   }
   function spawn(){
     serial++;
@@ -227,7 +150,7 @@ export function meadow({dialog,node,model,t,account,reward,exit}){
   }
   function damage(){
     combo=miss=0;
-    if(shield<=0){life--;shield=1.25;burst(x*w,ground-catWidth*.65,'#ff95a1','−1 ♥');}
+    if(shield<=0){life--;shield=1.25;burst(x*w,ground-size*.65,'#ff95a1','−1 ♥');}
   }
   function collect(obj,y){
     if(obj.kind==='thorn'){damage();return;}
@@ -236,20 +159,19 @@ export function meadow({dialog,node,model,t,account,reward,exit}){
     const gain=(air>0?20:10)*Math.min(5,1+Math.floor(combo/4));
     score+=gain;
     burst(obj.x*w,y,'#fff3b1','+'+gain);
-    if(!recorded&&caught>=5){recorded=true;reward();}
+    if(caught===5)world.reward();
     if(caught%8===0){
-      wave++;save();skyPaint();
+      world.save();wave++;skyPaint();
       if(life<3)life++;
       announce(names[(wave-1)%4]+' · '+t('Хвиля ','Wave ')+wave);
     }
   }
   function step(dt){
     time+=dt;
-    if(time>notice&&hint.textContent)hint.textContent='';
     if(time>=next)spawn();
     const dir=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
     if(dir)target=clamp(target+dir*dt*1.2,.08,.92);
-    const edge=catWidth*.37/w;
+    const edge=size*.37/w;
     target=clamp(target,edge,1-edge);
     const dx=target-x;
     v+=(clamp(dx*12,-1.7,1.7)-v)*(1-Math.exp(-dt*22));
@@ -257,14 +179,14 @@ export function meadow({dialog,node,model,t,account,reward,exit}){
     if(air>0)air=Math.max(0,air-dt);
     jump=4*(air/.69)*(1-air/.69);
     hit=Math.max(0,hit-dt);magnet=Math.max(0,magnet-dt);shield=Math.max(0,shield-dt);
-    const center=ground-catWidth*.31-jump*h*.22;
+    const center=ground-size*.31-jump*h*.22;
     for(let i=objects.length-1;i>=0;i--){
       const o=objects[i];
       o.y+=o.speed*dt;
       o.x=clamp(o.start+o.drift*Math.sin(o.y*8+o.phase),.09,.91);
       if(magnet&&o.kind!=='thorn')o.x+=(x-o.x)*clamp((o.y-.34)*2.5,0,1);
       const py=o.y*ground;
-      const touch=Math.abs(o.x-x)*w<catWidth*(o.kind==='thorn'?.19:.29)+6&&Math.abs(center-py)<catWidth*.24;
+      const touch=Math.abs(o.x-x)*w<size*(o.kind==='thorn'?.19:.29)+6&&Math.abs(center-py)<size*.24;
       if(touch||o.y>1.02){
         objects.splice(i,1);
         if(touch)collect(o,py);
@@ -291,7 +213,7 @@ export function meadow({dialog,node,model,t,account,reward,exit}){
       disk(ctx,px,py,1+i%3*.34,'#fff6a5');
     }
     ctx.globalAlpha=1;
-    if(mode==='ready'){
+    if(world.mode==='ready'){
       insect(ctx,w*.20,h*.172,'gold',t,reduced);
       insect(ctx,w*.82,h*.69,'frost',t,reduced);
     }
@@ -299,16 +221,15 @@ export function meadow({dialog,node,model,t,account,reward,exit}){
       if(!reduced)for(let j=1;j<6;j++)disk(ctx,o.x*w+Math.sin(j+o.phase)*4,o.y*ground-j*5,2.6-j*.36,o.kind==='thorn'?'#ff779066':'#fff6b38c');
       insect(ctx,o.x*w,o.y*ground,o.kind,t,reduced);
     }
-    const side=mode!=='run'&&w>h&&h<=540;
+    const side=world.mode!=='run'&&w>h&&h<=540;
     const cx=side?w*.75:x*w,cy=ground-h*.22*jump;
     ctx.fillStyle='#0a10299a';ctx.beginPath();
-    ctx.ellipse(cx,ground,catWidth*.37*(1-jump*.36),6,0,0,TAU);ctx.fill();
+    ctx.ellipse(cx,ground,size*.37*(1-jump*.36),6,0,0,TAU);ctx.fill();
     if(magnet||shield){
       ctx.strokeStyle=magnet?'#84fffe':'#ff97b2';ctx.lineWidth=2;ctx.beginPath();
-      ctx.arc(cx,cy-catWidth*.34,catWidth*.44,0,TAU);ctx.stroke();
+      ctx.arc(cx,cy-size*.34,size*.44,0,TAU);ctx.stroke();
     }
-    cat.style.transform='translate3d('+(cx-catWidth/2)+'px,'+(cy-catWidth*.757)+'px,0)';
-    if(Math.abs(v)>.1)cat.style.setProperty("--face",v>0?'-1':'1');
+    world.place(cx,cy,v,jump,hit/.34,1-air/.69);
     for(const p of particles){
       ctx.globalAlpha=Math.min(1,p.life*4);
       if(p.message){
@@ -318,56 +239,27 @@ export function meadow({dialog,node,model,t,account,reward,exit}){
     }
     ctx.globalAlpha=1;
   }
-  function tick(now){
-    if(mode!=='run'||closed)return;
-    if(now-last<15){raf=requestAnimationFrame(tick);return;}
-    let dt=Math.min(.09,(now-last)/1000);last=now;
-    while(dt>0&&life){step(Math.min(dt,.016));dt-=.016;}
-    model.stride(v,jump,hit/.34,false,1-air/.69);
-    paint();
-    if(life<=0)stop('end');
-    else raf=requestAnimationFrame(tick);
-  }
   function leap(){if(air===0)air=.69;}
-  function move(e){
-    if(!drag||drag.id!==e.pointerId||mode!=='run')return;
-    target=(e.clientX-field.getBoundingClientRect().left)/w;
-    if(drag.y-e.clientY>28){leap();drag.y= -Infinity;}
-  }
-  field.onpointerdown=e=>{
-    if(!e.isPrimary||mode!=='run')return;
-    field.setPointerCapture(e.pointerId);
-    drag={id:e.pointerId,y:e.clientY};move(e);
+  return {
+    id:'meadow',title:t('Світлячки','Fireflies'),kicker:t('НІЧНА ПРИГОДА','NIGHT ADVENTURE'),
+    controls:t('Стрілки — рух, пробіл — стрибок, P — пауза','Arrows to move, Space to jump, P to pause'),
+    instructions:t('Веди пальцем за золотими вогниками. Змахни вгору, щоб стрибнути. Блакитні притягують світло, червоні колючки забирають серце.','Drag to catch golden lights. Swipe up to jump. Blue lights attract others. Red thorns cost a heart.'),
+    tip:t('Три пропуски поспіль забирають серце','Three misses in a row cost one heart'),
+    stage:()=>names[(wave-1)%4]+' · '+t('Хвиля ','Wave ')+wave,
+    summary:()=>t('Спіймано ','Caught ')+caught,
+    layout,reset,paint,step,
+    start(resume){if(!resume)announce(t('Стрибок подвоює очки','Jump for double points'));},
+    cancel(){keys.clear();},
+    down(p){target=p.x;dragY=p.y;},
+    move(p){
+      target=p.x;
+      if((dragY-p.y)*h>28){leap();dragY=-Infinity;}
+    },
+    up(){},
+    keyDown(e){
+      if(e.key===' '||e.key==='ArrowUp')leap();
+      else keys.add(e.key);
+    },
+    keyUp(e){keys.delete(e.key);}
   };
-  field.onpointermove=move;
-  field.onlostpointercapture=()=>{drag=null;};
-  field.onkeydown=e=>{
-    if(mode!=='run')return;
-    if(['ArrowLeft','ArrowRight','ArrowUp',' ','p','P'].includes(e.key))e.preventDefault();
-    if(e.key===' '||e.key==='ArrowUp')leap();
-    else if(e.key.toLowerCase()==='p')stop('pause');
-    else keys.add(e.key);
-  };
-  field.onkeyup=e=>keys.delete(e.key);
-  function suspend(){if(mode==='run')stop('pause');}
-  function cancel(e){e.preventDefault();if(mode==='run')suspend();else exit();}
-  function close(){
-    if(closed)return;
-    closed=true;cancelAnimationFrame(raf);observer.disconnect();save();
-    document.removeEventListener('visibilitychange',suspend);
-    window.removeEventListener('blur',suspend);
-    dialog.removeEventListener('cancel',cancel);
-    dialog.classList.remove('hunting');
-    model.hunt(null);stage.remove();
-  }
-  const observer=new ResizeObserver(layout);
-  observer.observe(stage);
-  document.addEventListener('visibilitychange',suspend);
-  window.addEventListener('blur',suspend);
-  dialog.addEventListener('cancel',cancel);
-  pause.onclick=suspend;go.onclick=run;back.onclick=exit;
-  dialog.classList.add('hunting');
-  dialog.scrollTop=0;
-  layout();stop('ready');
-  return close;
 }

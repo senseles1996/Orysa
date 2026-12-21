@@ -24,7 +24,6 @@ import html
 import json
 import os
 import re
-import random
 import secrets
 import shutil
 import signal
@@ -92,7 +91,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-3d.js", "miso-night.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-3d.js", "miso-night.js", "pet-games.js", "pet-islands.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
@@ -3816,7 +3815,7 @@ WORLD_CARE = 5
 
 def miso_state(conn, uid, stamp):
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
-    food, energy, mood, wins, revision, rest = 65, 75, 70, 0, 0, 0
+    food, energy, mood, revision, rest = 65, 75, 70, 0, 0
     if row:
         # Count time boundaries so frequent play cannot reset passive needs.
         start = min(stamp, row["updated_at"])
@@ -3825,36 +3824,26 @@ def miso_state(conn, uid, stamp):
         food = max(20, row["food"] - (stamp // 900 - start // 900))
         mood = max(20, row["mood"] - (stamp // 1200 - start // 1200))
         energy = min(100, row["energy"] + stamp // 300 - start // 300 + asleep // 15)
-        wins, revision = row["wins"], row["revision"]
-    # A repeatable puzzle for the current turn. It never grants coins or items.
-    rng = random.Random(f"miso:{uid}:{revision}")
-    pattern = ""
-    for _ in range(min(6, 3 + wins // 3)):
-        options = "123"
-        if len(pattern) >= 2 and pattern[-1] == pattern[-2]:
-            options = options.replace(pattern[-1], "")
-        pattern += rng.choice(options)
-    return dict(food=food, energy=energy, mood=mood, wins=wins, revision=revision,
-                rest=rest, pattern=pattern)
+        revision = row["revision"]
+    return dict(food=food, energy=energy, mood=mood, revision=revision, rest=rest)
 
 
 def care_for_miso(conn, uid, pet, action, stamp):
     food, energy, mood = pet["food"], pet["energy"], pet["mood"]
-    wins = pet["wins"]
     if action in ("feed", "snack"):
         food = min(100, food + 40)
         mood = min(100, mood + 5)
-    elif action in ("play", "fetch", "memory"):
+    elif action in ("play", "fetch"):
         food = max(20, food - 3)
         energy = max(0, energy - 8)
         mood = min(100, mood + 12)
-        wins += int(action == "memory")
+    # Keep historical wins intact for existing pets. New rows start at zero.
     conn.execute(
         "INSERT INTO world_miso(user_id,food,energy,mood,wins,revision,updated_at,sleep_until)"
         " VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
-        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,wins=excluded.wins,"
+        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,"
         " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
-        (uid, food, energy, mood, wins, pet["revision"] + 1, stamp,
+        (uid, food, energy, mood, 0, pet["revision"] + 1, stamp,
          stamp + 600 if action == "sleep" else 0))
 
 
@@ -3891,12 +3880,10 @@ def apply_daily(conn, uid, data):
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
     pet = state["pet"]
-    if action in ("sleep", "wake", "snack", "fetch", "memory"):
+    if action in ("sleep", "wake", "snack", "fetch"):
         revision = data.get("revision")
         if type(revision) is not int or revision != pet["revision"]:
             return dict(state, ok=True, stale=True)
-        if action == "memory" and data.get("value") != pet["pattern"]:
-            return None
         if ((action == "sleep" and pet["rest"]) or (action == "wake" and not pet["rest"])
                 or (action == "snack" and (not state["fed"] or pet["food"] >= 85))
                 or (action == "fetch" and not state["played"])):
