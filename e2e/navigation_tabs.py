@@ -31,7 +31,16 @@ def check_tabs(port):
         tabs = page.locator(".bottom-nav a")
         current = page.locator(".bottom-nav a[aria-current]")
         page.goto(base + "/")
-        expect(page.locator(".ow-feed .ow-story")).to_be_in_viewport()
+        expect(page.locator(".arrival-create")).to_be_in_viewport()
+        expect(page.locator("#orysa-world")).to_have_count(0)
+        for width, height in [(320, 568), (1440, 900), (390, 844)]:
+            page.set_viewport_size({"width": width, "height": height})
+            expect(page.locator(".arrival-browse")).to_be_in_viewport(ratio=1)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator(".arrival-browse").click()
+        expect(page.locator("#arrival")).not_to_be_in_viewport(ratio=0.01)
+        expect(page.locator(".bottom-nav")).to_be_visible()
+        expect(page.locator(".hero .btn-hero")).to_be_in_viewport()
         page.goto(base + "/?feed=all")
         expect(page.locator(".hero + h2")).to_be_hidden()
         for width in (320, 390, 768, 1280):

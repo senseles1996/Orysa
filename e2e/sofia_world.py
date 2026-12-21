@@ -17,7 +17,7 @@ def check(port):
                                 is_mobile=True, viewport={"width": 390, "height": 844})
         page.set_default_timeout(10000)
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(base)
+        page.goto(base + "/?world=sofia")
         touch = page.context.new_cdp_session(page)
 
         def swipe(x, y, dx):

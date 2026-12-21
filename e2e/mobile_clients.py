@@ -23,12 +23,23 @@ def verify(server):
             page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True,
                 locale="uk-UA", is_mobile=True, user_agent="Mozilla/5.0 Mobile " + ua)
             pages.append(page)
+            page.goto(base + "/")
+            expect(page.locator("#arrival-title")).to_contain_text("Твій світ.")
+            expect(page.locator(".bottom-nav")).to_be_hidden()
+            expect(page.locator(".arrival-browse")).to_be_in_viewport(ratio=1)
+            assert page.locator("#arrival picture img").evaluate(
+                "img => img.naturalWidth > 0 && img.currentSrc.includes('/arrival.webp')")
+            path = "/login" if account is apple else "/register"
+            page.locator(f'#arrival a[href="{path}"]').tap()
+            expect(page).to_have_url(base + path)
+            expect(page.locator('input[name=password]')).to_be_visible()
             page.goto(base + "/messages")
             expect(page.locator('input[name=password]')).to_be_visible()
             page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in account.cookies.items()])
             for path in ["/", "/me", "/search", "/studio", "/messages", "/messages/" + peer]:
                 response = page.goto(base + path)
                 assert response.ok and "/login" not in page.url, path
+                expect(page.locator("#arrival")).to_have_count(0)
                 assert page.evaluate("orysaNativeShell") is True
             assert not page.evaluate("navigator.serviceWorker.getRegistrations().then(r => r.length)")
         for sender, receiver, body in [(pages[0], pages[1], "Вітаю з iOS"), (pages[1], pages[0], "Привіт з Android")]:

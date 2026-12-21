@@ -75,7 +75,7 @@ _TAB_MODULES = {
     "settings": "clear-settings",
 }
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav", "orysa-world", "orysa-ui", "sealed")
+                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav", "orysa-world", "arrival", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
 
@@ -91,7 +91,7 @@ def static_version() -> str:
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
+                 "world-loft.webp", "arrival.webp", "arrival-wide.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -5796,8 +5796,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         module = "clear-feed" if current_path == "/" and user is not None else _TAB_MODULES.get(section)
         assets = ("clear-nav", *assets) + ((module,) if module else ())
         query = getattr(self, "query", {})
-        if current_path == "/" and (query.get("world") == ["sofia"] or
-                                     (not user and not {"before", "page", "feed"} & query.keys())):
+        arrival = ""
+        if current_path == "/" and query.get("world") == ["sofia"]:
             assets += ("orysa-world",)
             choices = {}
             if user:
@@ -5813,6 +5813,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                     clips += f' data-{scene}="/static/{file}?rev={clip.stat().st_mtime_ns}"'
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
+        elif current_path == "/" and user is None and not {"before", "page", "feed"} & query.keys():
+            # Render the first screen with the document. The featured world is opt-in.
+            assets += ("arrival",)
+            body_class = "arrival-page"
+            arrival = self._arrival(lang)
         if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
             assets += ("video-notes",)
         assets += ("orysa-ui",)
@@ -5845,7 +5850,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 </head>
 <body{(' class=\"' + body_class + '\"') if body_class else ''}>
 <a class="skip-link" href="#main">{t("skip_to_content")}</a>
-<header class="topbar">
+{arrival}<header class="topbar">
   {parent_link}<a class="logo" href="/" aria-label="{esc(APP_NAME)}"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/><stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs><circle cx="16" cy="16" r="12.5" fill="none" stroke="url(#dawn)" stroke-width="3.4"/><circle cx="25.5" cy="7.5" r="3.2" fill="#FF9E7A"/></svg>orysa</a>
   <nav class="nav" aria-label="{t("main_nav")}">{nav}</nav>
 </header>
@@ -7508,6 +7513,43 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f'<a href="/marketplace">{self._p("Усі")}</a></div>'
                     f'<div class="h-rail">{cards}</div></section>')
         return "".join(rails)
+
+    def _arrival(self, lang: str) -> str:
+        first, second, browse = {
+            "uk": ("Твій світ.", "Твої люди.", "Дивитися без входу"),
+            "en": ("Your world.", "Your people.", "Explore as a guest"),
+            "pl": ("Twój świat.", "Twoi ludzie.", "Przeglądaj bez logowania"),
+            "es": ("Tu mundo.", "Tu gente.", "Explorar sin cuenta"),
+            "de": ("Deine Welt.", "Deine Leute.", "Als Gast entdecken"),
+            "fr": ("Ton monde.", "Tes proches.", "Explorer sans compte"),
+            "it": ("Il tuo mondo.", "La tua gente.", "Esplora senza account"),
+            "pt": ("Seu mundo.", "Sua gente.", "Explorar sem conta"),
+            "ru": ("Твой мир.", "Твои люди.", "Смотреть без входа"),
+        }.get(lang, ("", "", ""))
+        heading = (f'{first} <span>{second}</span>' if first else self._t("tagline", lang))
+        version = static_version()
+        return f"""
+<section id="arrival" aria-labelledby="arrival-title">
+  <div class="arrival-sky" aria-hidden="true">
+    <picture>
+      <source media="(min-aspect-ratio: 5/6)" srcset="/static/arrival-wide.webp?v={version}">
+      <img src="/static/arrival.webp?v={version}" fetchpriority="high" alt="">
+    </picture>
+    <i></i><i></i><i></i>
+  </div>
+  <div class="arrival-top">
+    <span dir="ltr"><img src="/static/orbit.svg" width="52" height="27" alt="">{esc(APP_NAME)}</span>
+    <a href="/login">{self._t("login", lang)}</a>
+  </div>
+  <div class="arrival-content">
+    <h1 id="arrival-title">{heading}</h1>
+    <a class="arrival-create" href="/register">{self._t("create_account", lang)}
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
+    <a class="arrival-browse" href="#main">{browse or self._t("feed", lang)}
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></a>
+  </div>
+</section>
+"""
 
     def _starter_looks(self, lang: str, selected: str, *, preview: bool = False) -> str:
         """Вибір без WebGL і JS. Великі портрети й мініатюри мають однаковий URL."""

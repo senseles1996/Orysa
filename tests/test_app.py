@@ -172,13 +172,20 @@ class SocialNetworkTest(unittest.TestCase):
         endpoint = "/world/choice"
         world = "/?world=sofia"
         guest = Client(self.port)
-        self.assertIn("orysa-world.js", guest.request("GET", "/")[2])
+        home = guest.request("GET", "/")[2]
+        self.assertIn('id="arrival"', home)
+        self.assertNotIn("orysa-world.js", home)
+        self.assertNotIn("sofia-feed", home)
+        self.assertIn("orysa-world.js", guest.request("GET", world)[2])
+        self.assertNotIn('id="arrival"', guest.request("GET", world)[2])
+        self.assertNotIn('id="arrival"', guest.request("GET", "/?feed=all")[2])
         self.assertNotIn("orysa-world.js", guest.request("GET", "/?feed=all")[2])
         data = {"item": "coat", "value": 3}
         self.assertEqual(guest.post_json(endpoint, data)[0], 401)
         alice, _ = self.register("snow_visitor", "Alice")
         bob, _ = self.register("loft_visitor", "Bob")
         self.assertNotIn("orysa-world.js", alice.request("GET", "/")[2])
+        self.assertNotIn('id="arrival"', alice.request("GET", "/")[2])
         self.assertEqual(alice.post_json(endpoint, data, csrf=False)[0], 403)
         for item, value in (("coat", 4), ("like", 2), ("bookmark", -1), ("like", True),
                             ("unknown", 1), ("coat", "2")):
