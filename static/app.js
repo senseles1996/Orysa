@@ -9711,6 +9711,9 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   });
   if (group) return;
   let last = Number(box.dataset.lastId) || 0;
+  // On a fresh Back navigation the DOM already contains the unread rows.
+  // Resume at their first ID after the user actually closes the gallery.
+  if (box.dataset.deferredRead) last = Number(box.dataset.deferredRead) - 1;
   let pendingId = 0, delay = 4000, timer, polling = null, again = false;
   let fastRetryUsed = false;
   // Speed up short exchanges without running a permanent fast poll.
@@ -9867,7 +9870,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     clearTimeout(timer);
     try {
       const pollStart = performance.now();
-      const readOnly = !live || !!document.querySelector("dialog.chat-gallery[open]");
+      const readOnly = !live || !!history.state?.chatGallery || !!document.querySelector("dialog.chat-gallery[open]");
       const cursor = readOnly ? "changes_only=1" : "after=" + last;
       const response = await fetch(path + "/poll?" + cursor + "&revision=" + (box.dataset.revision || 0), {
         signal: request.signal, cache:"no-store", credentials: "same-origin", headers: {"X-Requested-With": "fetch"}

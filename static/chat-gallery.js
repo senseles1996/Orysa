@@ -248,7 +248,11 @@
     const row = e.target.closest(".gallery-item");
     if (!row || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return;
     const chatGallery = {kind,pages,scroll:panel.scrollTop,id:Number(row.dataset.id)};
-    try { history.replaceState({...history.state,chatGallery},""); } catch {}
+    try {
+      const url = new URL(location.href);
+      url.searchParams.set("gallery","1");
+      history.replaceState({...history.state,chatGallery},"",url);
+    } catch {}
   });
   window.addEventListener("pagehide",clear);
   window.addEventListener("pageshow",() => {
@@ -257,7 +261,9 @@
       try {
         const state = {...history.state};
         delete state.chatGallery;
-        history.replaceState(state,"");
+        const url = new URL(location.href);
+        url.searchParams.delete("gallery");
+        history.replaceState(state,"",url);
       } catch {}
       open(restore);
     } else if (dialog.open) choose(kind);

@@ -1,6 +1,7 @@
 """Browse older personal attachments without autoplay, then restore their context."""
 import io
 import json
+import sqlite3
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -11,7 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 from chat_flow import ROOT, register, social_app
 
 
-def run(port):
+def run(port, database):
     base = f"http://127.0.0.1:{port}"
     me, friend = (register(port, name) for name in ("gallery_me", "gallery_friend"))
     thread = "/messages/gallery_friend"
@@ -71,18 +72,37 @@ def run(port):
         rows.last.scroll_into_view_if_needed()
         scroll = panel.evaluate("p => p.scrollTop")
         assert scroll > 0
+        status, _, sent = friend.post_json(destination, {"body": "Нове під час перегляду"})
+        assert status == 201
+        incoming = json.loads(sent)["id"]
+
+        def is_read():
+            with sqlite3.connect(database) as db:
+                return db.execute("SELECT read_at FROM messages WHERE id=?", (incoming,)).fetchone()[0] is not None
+
+        page.evaluate("dispatchEvent(new Event('orysa:message'))")
+        page.wait_for_timeout(200)
+        assert not is_read()
         rows.last.tap()
         page.wait_for_url(f"{base}{thread}?around={photos[0]}#msg-{photos[0]}")
         expect(page.locator(f"#msg-{photos[0]} .chat-photo")).to_be_visible()
         expect(page.locator(".history-focus")).to_be_in_viewport()
         expect(page.locator(".history-back")).to_contain_text("До медіа")
+        assert not is_read()
         page.locator(".history-back").tap()
         expect(rows).to_have_count(26)
         expect(rows.last).to_be_in_viewport()
         assert abs(panel.evaluate("p => p.scrollTop") - scroll) < 3
+        assert not is_read()
         page.keyboard.press("Escape")
         expect(gallery).to_be_hidden()
         expect(page.locator("#reply-box")).to_have_value("Ще пишу")
+        for _ in range(60):
+            if is_read():
+                break
+            page.wait_for_timeout(100)
+        assert is_read()
+        expect(page.locator(f"#msg-{incoming}")).to_have_count(1)
 
         page.locator(".chat-more").tap()
         page.locator(".gallery-open").tap()
@@ -103,7 +123,7 @@ if __name__ == "__main__":
             server.rate_limits[bucket] = (100000, 3600)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            run(server.server_port)
+            run(server.server_port, str(Path(tmp) / "chat.db"))
         finally:
             server.shutdown()
             server.server_close()

@@ -15396,7 +15396,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (m["id"] for m in rows
                  if m["sender_id"] == partner["id"] and not m["read_at"]),
                 None) if current else None
-            if rows and current:
+            # Browser Back can make a fresh GET underneath the gallery. Defer
+            # the read receipt until the live conversation is visible again.
+            deferred = current and self.query.get("gallery") == ["1"]
+            if rows and current and not deferred:
                 chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], 0, rows[-1]["id"], now_iso())
             # Проба «є старіші»: кнопка історії показується лише коли за
             # першим рядком сторінки справді є старіші повідомлення у тому
@@ -15738,6 +15741,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         <section class="conversation" aria-live="polite"
                  data-secret="{int(can_wait and viewer["age_band"] == partner["age_band"] == "18+" and "session_last_seen" in viewer.keys())}"
                  data-around="{around or ''}" data-earlier="{earlier or ''}" data-later="{later or ''}"
+                 data-deferred-read="{first_unread if deferred and first_unread else ''}"
                  data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-last-id="{rows[-1]["id"] if rows else 0}"
