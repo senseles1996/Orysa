@@ -338,6 +338,13 @@
   shade.setAttribute("aria-hidden", "true");
   hero.append(shade);
   let previousRoom, motion = [];
+  let aura;
+  function showInterior() {
+    if (!owner || aura) return;
+    // The profile and wardrobe do not need the room assets.
+    aura = import(versioned("/static/aura-room.js")).then(module =>
+      module.interior(root, hero, versioned, label)).catch(() => { aura = null; });
+  }
   function route() {
     returning = false;
     const open = inside();
@@ -378,6 +385,7 @@
     }
     previousRoom = open;
     if (open) {
+      showInterior();
       menu.open = false;
       window.scrollTo(0,0);
       back.focus({preventScroll:true});

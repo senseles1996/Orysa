@@ -92,11 +92,107 @@ def verify(server):
         browser.close()
 
 
+def verify_aura(browser, server, account, name, device, gpu):
+    """Owner's view, portrait and landscape. No production data or hardware FPS claims."""
+    base = f"http://127.0.0.1:{server.server_port}"
+    page = browser.new_page(**device, locale="uk-UA", reduced_motion="reduce", service_workers="block")
+    page.set_default_timeout(10000)
+    page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in account.cookies.items()])
+    errors, writes, models = [], [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    def watch(req):
+        if req.method == "POST" and req.url.endswith(("/model/save", "/avatar/save", "/shop/buy")):
+            writes.append(req.url)
+        if "orysa-aura.glb" in req.url:
+            models.append(req.url)
+    page.on("request", watch)
+    page.goto(base + "/me")
+    expect(page.locator(".loft-actions")).to_be_visible()
+    assert not models
+    page.goto(base + "/me?tab=world&room=aura")
+    choice = page.locator(".aura-choice")
+    lamp = page.locator(".aura-power")
+    inspect = page.locator(".aura-inspect")
+    dialog = page.locator(".aura-detail")
+    expect(choice).to_have_attribute("aria-pressed", "true")
+    expect(lamp).to_be_visible()
+    page.wait_for_function("() => document.querySelector('.aura-furniture img')?.naturalWidth > 0")
+    assert not models
+    print("Aura:", name, "room and furniture ready (ms)", page.evaluate("Math.round(performance.now())"),
+          "WebGL test", gpu, flush=True)
+    dimensions = [(320,568), (360,740), (568,320), (844,390), (430,932),
+                  (device["viewport"]["width"],device["viewport"]["height"])]
+    for w,h in dimensions:
+        page.set_viewport_size({"width":w, "height":h})
+        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        issues = page.evaluate("""() => {
+          const keys = '.aura-power,.aura-inspect,.aura-choice,.pm-room-guides button,.loft-room-closet';
+          return [...document.querySelectorAll(keys)].flatMap(b=>{
+            const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+            return r.width>=44 && r.height>=44 && r.left>=0 && r.right<=innerWidth+.5 &&
+              r.top>=0 && r.bottom<=innerHeight+.5 && b.contains(hit) ? [] :
+              [[b.className,r.x,r.y,r.width,r.height,hit?.className]];
+          });
+        }""")
+        print("Aura:", name, w, h, issues or "tap targets OK", flush=True)
+        assert not issues, (w,h,issues)
+    lamp.tap()
+    expect(lamp).to_have_attribute("aria-pressed","false")
+    inspect.tap()
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".aura-lamp")).to_have_attribute("aria-pressed","false")
+    if gpu:
+        canvas = dialog.locator("canvas")
+        expect(canvas).to_be_visible(timeout=18000)
+        page.wait_for_function("() => document.querySelector('.aura-orbit canvas')?.width > 300")
+        first = canvas.screenshot()
+        dialog.locator(".aura-rotate").last.tap()
+        assert first != canvas.screenshot(), "Rotation did not repaint the model"
+        print("Aura:", name, "GLB visible, rotation verified", canvas.evaluate("c=>[c.width,c.height]"), flush=True)
+    else:
+        expect(dialog.locator('[role=status]')).to_contain_text("зображення",timeout=18000)
+        expect(dialog.locator(".aura-orbit img")).to_be_visible()
+    assert models
+    dialog.locator(".aura-lamp").tap()
+    dialog.locator(".aura-close").tap()
+    expect(dialog.locator("canvas")).to_have_count(0)
+    expect(lamp).to_have_attribute("aria-pressed","true")
+    choice.tap()
+    expect(inspect).to_be_hidden()
+    choice.tap()
+    expect(inspect).to_be_visible()
+    page.locator(".loft-room-closet").tap()
+    expect(page.locator(".profile-wardrobe")).to_be_visible()
+    expect(choice).to_be_hidden()
+    page.locator(".wc-close").tap()
+    expect(inspect).to_be_visible()
+    page.locator("[data-loft-back]").tap()
+    expect(choice).to_be_hidden()
+    assert not errors and not writes, (errors, writes)
+    print("Aura:",name,"toggle, detail, close, wardrobe return, profile OK",flush=True)
+    page.close()
+
+
+def mobile_aura(server):
+    owner = register(server.server_port, "aura_room")
+    cfg = dict(social_app.model_studio.DEFAULT, active=1, model=14, tone=3, motion=2, angle=10)
+    assert owner.post_json("/model/save", {"settings":cfg,"revision":0})[0] == 200
+    with sync_playwright() as pw:
+        for name, gpu in [("iPhone 13",False), ("Pixel 7",True)]:
+            flags = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] if gpu else ["--disable-webgl"]
+            browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),args=flags)
+            try:
+                verify_aura(browser,server,owner,name,pw.devices[name],gpu)
+            finally:
+                browser.close()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            mobile_aura(server)
             verify(server)
         finally:
             server.shutdown()

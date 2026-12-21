@@ -2,6 +2,9 @@ import {dressScan,faceFollow,followFabric} from './scan-layers.js';
 // Bundle as ESM with Three.js and GLTFLoader, see README.md.
 import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+// Reuse the existing Three build when inspecting a room accessory.
+export { Scene, PerspectiveCamera, WebGLRenderer, GLTFLoader };
+export { DirectionalLight } from 'three';
 import { gestureRig, bakeGesture } from './gesture.js';
 import { dynamicsFor } from './dynamics.js';
 import { presenceFor, lightBlend } from '../../static/runway-presence.js';

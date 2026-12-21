@@ -91,6 +91,8 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
+                 "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
+                 "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js",
                  "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
         try:
@@ -7246,6 +7248,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             ".webp": "image/webp",
             ".svg": "image/svg+xml",
             ".glb": "model/gltf-binary",
+            ".usdz": "model/vnd.usdz+zip",
             ".txt": "text/plain; charset=utf-8",
             ".wasm": "application/wasm",
             ".woff2": "font/woff2",
@@ -10451,6 +10454,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if not user:
             return self._redirect("/login" + (fragment if tab == "wardrobe" else ""))
         look = self.query.get("look", [""])[0]
+        if tab == "world" and self.query.get("room", [""])[0] == "aura":
+            fragment = "?room=aura" + fragment
         if tab == "studio" and re.fullmatch(r"[1-9][0-9]?", look):
             number = model_studio.RETIRED_MODELS.get(int(look), int(look))
             if number in model_studio.ACTIVE_MODELS:
