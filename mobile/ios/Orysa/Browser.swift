@@ -81,6 +81,12 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     func open(shortcut: String?) {
         loadViewIfNeeded()
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["ORYSA_CHECK_LOGIN"] == "1" {
+            load(routes.launch("messages"))
+            return
+        }
+        #endif
         load(routes.launch(shortcut))
     }
 
@@ -122,6 +128,17 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if navigation === activeNavigation { progress.isHidden = true }
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["ORYSA_CHECK_LOGIN"] == "1",
+           routes.trusted(webView.url), webView.url?.path == "/login" {
+            webView.evaluateJavaScript("!!document.querySelector('input[type=password]')") { result, _ in
+                if result as? Bool == true {
+                    let marker = FileManager.default.temporaryDirectory.appendingPathComponent("login-ok")
+                    try? Data("ok".utf8).write(to: marker)
+                }
+            }
+        }
+        #endif
     }
 
     private func recover(_ navigation: WKNavigation?, _ error: Error) {
