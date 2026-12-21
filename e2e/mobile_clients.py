@@ -10,6 +10,8 @@ from chat_flow import register, social_app
 from call_flow_local import verify_call
 from face_capture import run as verify_capture
 from e2e.chat_lock import test_lock_with_worker
+from circle_delivery import run as verify_notes
+from chat_gallery import test_video_gallery
 
 
 def verify(server):
@@ -800,6 +802,12 @@ if __name__ == "__main__":
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             test_lock_with_worker(server.server_port)
+            if which("ffmpeg") and which("ffprobe"):
+                verify_notes(server.server_port)
+                test_video_gallery(server.server_port)
+                print("Round video gallery: play, restore, jump and deletion verified")
+            else:
+                print("Round video media checks skipped: FFmpeg and ffprobe required")
             verify_capture(server.server_port)
             mobile_aura(server)
             verify(server)

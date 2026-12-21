@@ -73,9 +73,11 @@ def check(port):
         released()
         studio()
         primary.tap()
-        a.wait_for_timeout(800)
+        a.wait_for_timeout(1250)
         primary.tap()
         sheet.locator(".note-redo").tap()
+        expect(sheet).to_have_attribute("data-phase", "confirm")
+        primary.tap()
         expect(primary).to_have_text("Записати")
         primary.tap()
         a.wait_for_timeout(1400)
@@ -98,6 +100,9 @@ def check(port):
           const send = window.fetch;
           let lost = false;
           window.fetch = async (path,opts) => {
+            // Also lose the receipt lookup so the user can choose manual retry.
+            // circle_delivery.py separately verifies automatic reconciliation.
+            if (String(path).endsWith('/receipt') && lost) throw new TypeError('lookup offline');
             const response = await send(path,opts);
             if (String(path).endsWith('/attach') && !lost && response.status === 201) {
               lost = true;

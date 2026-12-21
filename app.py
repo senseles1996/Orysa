@@ -16277,6 +16277,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                                HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         ext = Path(original_name or "").suffix.lstrip(".").lower()
         if str(data.get("circle") or "") in ("1", "true", "on"):
+            # Uploads can outlive the original page or the five-minute grant.
+            # Do not return a receipt to a chat that locked while reading the body.
+            if not self._chat_allowed(conn, user, "direct", partner["id"]):
+                conn.close()
+                return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+            scope = f"circle:{partner['id']}"
+            fingerprint = hashlib.sha256(payload).hexdigest()
+            # A successful upload with a lost response needs no new encoder.
+            # This lookup is read-only. Concurrent uploads still contend for
+            # the same receipt inside the final message transaction.
+            if not self._claim_message(conn, user["id"], scope, data, fingerprint, lookup_only=True):
+                return
             container = round_video.container_for(payload)
             try:
                 encoded = round_video.encode(payload, container, MAX_ATTACH_BYTES) if container else None
@@ -16292,7 +16304,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             kind, extension = "circle", "mp4"
             # Check access again after encoding, before reserving the receipt.
             conn.execute("BEGIN IMMEDIATE")
-            sender = conn.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+            sender = conn.execute(
+                "SELECT u.* FROM users u JOIN sessions s ON s.user_id=u.id"
+                " WHERE u.id=? AND s.token_hash=? AND s.csrf_token=? AND s.expires_at>?",
+                (user["id"], self._chat_session(user), user["csrf_token"], now_iso())).fetchone()
             current = self._dm_partner(conn, sender, username) if sender else None
             if (current is None or current["id"] != partner["id"] or current["is_ai"]
                     or sender["is_ai"] or self._is_restricted(sender)
@@ -16300,8 +16315,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                         and sender["age_band"] != current["age_band"])):
                 conn.close()
                 return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
-            scope = f"circle:{partner['id']}"
-            if not self._claim_message(conn, user["id"], scope, data, hashlib.sha256(payload).hexdigest()):
+            if not self._chat_allowed(conn, user, "direct", partner["id"]):
+                conn.close()
+                return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+            if not self._claim_message(conn, user["id"], scope, data, fingerprint):
                 return
         elif ext in ATTACH_IMAGE_EXTS:
             # Розширення картинки зобов'язує: вміст мусить бути фото,
@@ -16868,7 +16885,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, sender, data = ctx
         try:
             key, kind = data.get("client_message_id"), data.get("kind")
-            if (kind not in ("dm", "voice", "attach") or not isinstance(key, str)
+            if (kind not in ("dm", "voice", "attach", "circle") or not isinstance(key, str)
                     or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", key)):
                 return self._error("Перевірте запит.", HTTPStatus.BAD_REQUEST)
             peer = self._dm_partner(conn, sender, username)
@@ -16894,8 +16911,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_json({"ok": True, "state": "scheduled" if row["scheduled"] else "sent",
                          "id": row["message_id"]})
 
-    def _claim_message(self, conn, sender, scope, data, body) -> bool:
-        """Reserve in the same SQLite transaction as the message + notification."""
+    def _claim_message(self, conn, sender, scope, data, body, *, lookup_only=False) -> bool:
+        """Replay an existing receipt or reserve in the message transaction unless just checking."""
         if "client_message_id" not in data:  # HTML forms and older clients
             return True
         key = data["client_message_id"]
@@ -16909,15 +16926,18 @@ class SocialHandler(BaseHTTPRequestHandler):
         if data.get("quote_text"):
             payload.append(data["quote_text"])
         digest = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
-        inserted = conn.execute(
-            "INSERT OR IGNORE INTO message_requests (sender_id, scope, client_id, fingerprint)"
-            " VALUES (?, ?, ?, ?)", (sender, scope, key, digest))
-        if inserted.rowcount:
-            return True
+        if not lookup_only:
+            inserted = conn.execute(
+                "INSERT OR IGNORE INTO message_requests (sender_id, scope, client_id, fingerprint)"
+                " VALUES (?, ?, ?, ?)", (sender, scope, key, digest))
+            if inserted.rowcount:
+                return True
         previous = conn.execute(
             "SELECT message_id, fingerprint, scheduled FROM message_requests"
             " WHERE sender_id = ? AND scope = ? AND client_id = ?",
             (sender, scope, key)).fetchone()
+        if lookup_only and previous is None:
+            return True
         conn.rollback()
         conn.close()
         if previous["fingerprint"] != digest:

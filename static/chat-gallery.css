@@ -187,3 +187,82 @@ body.direct-chat .gallery-confirm-buttons button:disabled {opacity:.55}
   .chat-gallery .gallery-tab,.chat-gallery .gallery-item {transition:background-color .16s ease, transform .18s ease}
   .chat-gallery .gallery-item:active {transform:scale(.968)}
 }
+
+/* The list loads only a still from visible clips. Status and transport stay
+   outside the circular image, including in a short landscape viewport. */
+.chat-gallery .gallery-badge[data-type=video] {
+  width:54px;height:54px;position:relative;overflow:hidden;border-radius:50%;
+  background:linear-gradient(145deg,#51406c,#201b3b);
+}
+.chat-gallery .gallery-thumb {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.chat-gallery .gallery-badge[data-type=video] svg {
+  position:relative;color:white;width:26px;height:26px;filter:drop-shadow(0 1px 3px #0c062c);
+}
+body.direct-chat dialog.gallery-circle {
+  color:#f9f6ff;background:radial-gradient(ellipse at 42% 35%,#373056 0,#1f1a37 50%,#100e21 100%);
+  border:none;box-sizing:border-box;max-width:none;max-height:none;
+  margin:auto;width:min(100vw,540px);height:100dvh;
+  padding:max(env(safe-area-inset-top),14px) max(env(safe-area-inset-right),14px)
+          max(env(safe-area-inset-bottom),18px) max(env(safe-area-inset-left),14px);
+  font:500 1rem/1.35 system-ui;overflow:auto;overscroll-behavior:contain;
+}
+body.direct-chat dialog.gallery-circle[open] {
+  display:grid;grid-template-rows:auto 1fr auto;gap:12px;align-items:center;
+}
+.gallery-circle::backdrop {background:#07071999;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.gallery-circle svg {width:22px;height:22px;stroke:currentColor;fill:none;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.8}
+body.direct-chat .gallery-circle button {
+  display:grid;place-content:center;min-height:44px;min-width:44px;border:none;box-shadow:none;
+  color:inherit;background:#ffffff14;border-radius:30px;font:inherit;margin:0;padding:0;cursor:pointer;
+}
+body.direct-chat .gallery-circle button[hidden] {display:none}
+body.direct-chat .gallery-circle :is(button,input):focus-visible {outline:2px solid #bfe7ff;outline-offset:2px}
+.gallery-circle .gallery-heading,.gallery-circle .circle-scrub,.gallery-circle .circle-nav {display:flex;align-items:center;gap:8px}
+.gallery-circle .gallery-labels {min-width:0;flex:1}
+.gallery-circle .gallery-labels > * {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gallery-circle .gallery-labels small,.gallery-circle .circle-count {color:#d6d0ee;font-size:.79rem}
+.gallery-circle .circle-count,.gallery-circle .circle-scrub {font-variant-numeric:tabular-nums}
+.gallery-circle .circle-stage {position:relative;display:grid;justify-items:center;align-content:center;min-width:0;margin-bottom:26px}
+.gallery-circle .circle-disc {
+  position:relative;width:min(100%,100dvh - 245px,390px);aspect-ratio:1;
+  padding:4px;box-sizing:border-box;border-radius:50%;box-shadow:0 12px 28px #08052166;
+  background:conic-gradient(#9ff4ff,#ffbdcc var(--progress,0turn),#ffffff26 0);
+}
+.gallery-circle .circle-disc video {display:block;width:100%;height:100%;object-fit:cover;aspect-ratio:1;border-radius:50%;background:#16122d}
+body.direct-chat .gallery-circle .circle-play {
+  position:absolute;inset:0;border-radius:50%;touch-action:pan-y pinch-zoom;background:none;width:100%;height:100%;
+}
+.gallery-circle .circle-play svg {
+  border-radius:50%;background:#10092985;backdrop-filter:blur(10px);padding:16px;
+  width:28px;height:28px;box-sizing:content-box;stroke-width:2;fill:currentColor;
+}
+.gallery-circle .playing .circle-play:not(:focus-visible) svg {opacity:0}
+.gallery-circle .playing .circle-play svg {stroke-width:4}
+@media (hover:hover) {.gallery-circle .playing .circle-play:hover svg {opacity:1}}
+.gallery-circle .circle-message {position:absolute;top:calc(100% + 8px);font-size:.83rem;text-align:center;color:#e4daff}
+.gallery-circle .circle-scrub {font-size:.83rem;margin-bottom:9px}
+.gallery-circle .circle-seek {
+  min-width:0;flex:1;height:44px;margin:0;padding:0;appearance:none;-webkit-appearance:none;
+  background:linear-gradient(90deg,#d4caff var(--played,0%),#ffffff3a 0) center / 100% 4px no-repeat;
+  box-shadow:none;border:none;border-radius:6px;cursor:pointer;touch-action:pan-y;
+}
+.gallery-circle .circle-seek::-webkit-slider-thumb {appearance:none;width:16px;height:16px;border-radius:50%;background:white}
+.gallery-circle .circle-seek::-moz-range-thumb {width:16px;height:16px;border-radius:50%;border:none;background:white}
+.gallery-circle .circle-nav {justify-content:center}
+body.direct-chat .gallery-circle .circle-jump {
+  flex:1;max-width:250px;background:linear-gradient(115deg,#bfefff,#c8beff,#ffd1e5);color:#211936;
+  font-size:.92rem;font-weight:640;padding-inline:6px;
+}
+.gallery-circle .circle-nav button:disabled {opacity:.38;cursor:default}
+@media (min-width:580px) and (min-height:560px) {
+  body.direct-chat dialog.gallery-circle {border-radius:30px;height:min(770px,100dvh - 40px)}
+}
+@media (max-height:460px) and (orientation:landscape) {
+  body.direct-chat dialog.gallery-circle[open] {width:min(100vw,850px);grid-template-columns:minmax(0,1fr) minmax(260px,1fr);grid-template-rows:1fr 1fr}
+  .gallery-circle .circle-stage {grid-column:1;grid-row:1/3}
+  .gallery-circle .circle-disc {width:min(100%,100dvh - 70px)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .gallery-circle[open] {animation:gallery-arrive .18s ease-out}
+  .gallery-circle .circle-play svg {transition:opacity .18s}
+}

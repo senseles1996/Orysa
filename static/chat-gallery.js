@@ -26,6 +26,12 @@
     files:"M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm6 0v6h6m-10 4h6m-6 4h4",
     hidden:"M3 3l18 18M8 5.6Q10 5 12 5c6 0 10 7 10 7a20 20 0 0 1-3 4M5.5 7.5A20 20 0 0 0 2 12s4 7 10 7q2 0 4-.8M10 10a3 3 0 0 0 4 4",
     restore:"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm7 0a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z",
+    play:"M8 5v14l11-7Z",
+    pause:"M9 5v14m6-14v14",
+    prev:"M14 5l-7 7 7 7",
+    next:"M10 5l7 7-7 7",
+    sound:"M3 9h4l5-4v14l-5-4H3Zm13 0q3 3 0 6m3-9q5 6 0 12",
+    muted:"M3 9h4l5-4v14l-5-4H3Zm13 0 6 6m0-6-6 6",
     check:"m5 12 4 4L19 6",
     close:"m6 6 12 12M6 18 18 6"
   };
@@ -97,6 +103,25 @@
     button.onclick = () => ask(row, !hidden);
     return button;
   }
+  // Preload only visible thumbnails, and only in the Video tab. The
+  // Hidden tab deliberately waits for an explicit tap before fetching.
+  function unloadThumb(thumb) {
+    if (!thumb.hasAttribute("src")) return;
+    thumb.removeAttribute("src");
+    thumb.load();
+  }
+  const thumbs = window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const {target,isIntersecting} of entries) {
+      if (!dialog.open || !groups.contains(target)) continue;
+      if (isIntersecting) target.src = "/attach/" + target.closest(".gallery-item").dataset.id + "#t=0.07";
+      else unloadThumb(target);
+    }
+  }, {root:panel});
+  function resetGroups() {
+    thumbs?.disconnect();
+    groups.querySelectorAll(".gallery-thumb").forEach(unloadThumb);
+    groups.replaceChildren();
+  }
   function render(item) {
     if (!Number.isSafeInteger(item.id) || item.id <= 0 || removed.has(item.id)) return;
     if (!Object.hasOwn(tabs,item.kind) || item.kind === "hidden" ||
@@ -145,7 +170,24 @@
         if (item.seconds > 0) detail.push(Math.floor(item.seconds / 60) + ":" + String(item.seconds % 60).padStart(2,"0"));
       }
     }
-    const action = photo ? t("Відкрити фото","Open photo") : t("До повідомлення","Go to message");
+    if (item.kind === "video") {
+      link.classList.add("is-circle");
+      link.setAttribute("aria-haspopup","dialog");
+      name = t("Відеокружечок","Video note");
+      const duration = item.name?.match(/(\d+:\d{2})$/)?.[0];
+      if (!item.seconds && duration) detail.push(duration);
+      if (thumbs && kind === "video") {
+        const thumb = node("video","gallery-thumb");
+        thumb.muted = true;
+        thumb.playsInline = true;
+        thumb.disablePictureInPicture = true;
+        thumb.preload = "metadata";
+        thumb.setAttribute("aria-hidden","true");
+        link.firstElementChild.prepend(thumb);
+        thumbs.observe(thumb);
+      }
+    }
+    const action = item.kind === "video" ? t("Відтворити","Play") : photo ? t("Відкрити фото","Open photo") : t("До повідомлення","Go to message");
     link.setAttribute("aria-label",[action,name,day.format(date),...detail].join(" · "));
     if (kind === "photos") {
       section.append(link);
@@ -231,7 +273,7 @@
     }
     panel.setAttribute("aria-labelledby","gallery-" + kind);
     panel.dataset.active = kind;
-    groups.replaceChildren();
+    resetGroups();
     more.hidden = true;
     panel.scrollTop = 0;
     load(restore);
@@ -256,8 +298,12 @@
     items[index].click();
   };
   more.onclick = () => load();
+  function pauseThread() {
+    for (const media of box.querySelectorAll("audio,video")) if (!media.paused) media.pause();
+  }
   function open(restore) {
     if (denied) return;
+    pauseThread();
     tools.close();
     if (!dialog.open) dialog.showModal();
     choose(restore?.kind || "photos",restore);
@@ -274,10 +320,11 @@
     request = null;
     removed.clear();
     confirmation?.close();
+    preview?.viewer.querySelector("video")?.pause();
     preview?.viewer.close();
     clearTimeout(feedbackTimer);
     feedback.replaceChildren();
-    groups.replaceChildren();
+    resetGroups();
     status.replaceChildren();
   }
   dialog.onclose = () => {
@@ -299,6 +346,191 @@
     if (previous) previous.replaceWith(toggle);
     else viewer.querySelector(".photo-top").append(toggle);
   });
+  // A single player for the selected result. Do not fetch the adjacent clips
+  // or start another one when this one ends. Links still point at the chat.
+  function openCircle(start) {
+    if (preview || denied || !dialog.open || !groups.contains(start)) return;
+    const viewer = node("dialog","gallery-circle");
+    viewer.setAttribute("aria-label",t("Відеокружечок","Video note"));
+    const info = node("div","gallery-heading");
+    const labels = node("div","gallery-labels");
+    const sender = node("strong","");
+    const when = node("small","");
+    labels.append(sender,when);
+    const count = node("span","circle-count");
+    const control = (cls, key, label) => {
+      const b = node("button",cls);
+      b.setAttribute("aria-label",label);
+      b.append(icon(key));
+      return b;
+    };
+    const dismiss = control("circle-dismiss","close",t("Закрити","Close"));
+    dismiss.onclick = () => viewer.close();
+    info.append(labels,count,dismiss);
+    const stage = node("div","circle-stage");
+    const disc = node("div","circle-disc");
+    const video = node("video","");
+    video.playsInline = true;
+    video.disablePictureInPicture = true;
+    video.disableRemotePlayback = true;
+    const playLabel = t("Відтворити","Play"), pauseLabel = t("Призупинити","Pause");
+    const play = control("circle-play","play",playLabel);
+    const message = node("span","circle-message");
+    message.setAttribute("role","status");
+    disc.append(video,play);
+    stage.append(disc,message);
+    const footer = node("div","circle-footer");
+    const bar = node("div","circle-scrub");
+    const time = node("span","");
+    const seek = node("input","circle-seek");
+    seek.type = "range";
+    seek.min = 0;
+    seek.max = 1000;
+    seek.setAttribute("aria-label",t("Позиція відео","Video position"));
+    const sound = control("circle-sound","sound","");
+    bar.append(time,seek,sound);
+    const nav = node("div","circle-nav");
+    const prev = control("circle-prev","prev",t("Попередній кружечок","Previous video note"));
+    const later = control("circle-next","next",t("Наступний кружечок","Next video note"));
+    const jump = node("button","circle-jump",t("До повідомлення","Go to message"));
+    nav.append(prev,jump,later);
+    footer.append(bar,nav);
+    viewer.append(info,stage,footer);
+    let current, going = false;
+    const items = () => [...groups.querySelectorAll(".gallery-item.is-circle")];
+    function updateNav() {
+      const rows = items(), index = rows.indexOf(current);
+      count.textContent = (index+1)+" / "+rows.length;
+      prev.hidden = later.hidden = count.hidden = rows.length < 2;
+      prev.disabled = index <= 0;
+      later.disabled = index === rows.length-1;
+    }
+    const stamp = seconds => Math.floor(seconds/60)+":"+String(Math.floor(seconds%60)).padStart(2,"0");
+    function syncTime() {
+      const length = video.duration;
+      seek.disabled = !Number.isFinite(length) || length <= 0;
+      const f = seek.disabled ? 0 : video.currentTime / length;
+      seek.value = Math.round(1000*f);
+      seek.style.setProperty("--played",100*f+"%");
+      disc.style.setProperty("--progress",f+"turn");
+      time.textContent = stamp(video.currentTime)+" / "+(seek.disabled ? "–:––" : stamp(Math.max(1,Math.round(length))));
+      seek.setAttribute("aria-valuetext",time.textContent);
+    }
+    seek.oninput = () => {
+      if (!seek.disabled) video.currentTime = seek.valueAsNumber * video.duration/1000;
+      syncTime();
+    };
+    video.ontimeupdate = video.onloadedmetadata = video.ondurationchange = syncTime;
+    function syncPlay() {
+      const active = !video.paused && !video.ended && !video.error;
+      play.setAttribute("aria-label",video.error ? t("Повторити","Retry") : active ? pauseLabel : playLabel);
+      play.replaceChildren(icon(active ? "pause" : "play"));
+      disc.classList.toggle("playing",active);
+    }
+    function syncSound() {
+      sound.setAttribute("aria-label",video.muted ? t("Увімкнути звук","Unmute") : t("Вимкнути звук","Mute"));
+      sound.replaceChildren(icon(video.muted ? "muted" : "sound"));
+    }
+    sound.onclick = () => { video.muted = !video.muted; syncSound(); };
+    video.onvolumechange = syncSound;
+    syncSound();
+    video.onpause = video.onended = syncPlay;
+    video.onplay = () => {
+      if (!viewer.open || document.hidden || confirmation) return video.pause();
+      pauseThread();
+      syncPlay();
+    };
+    video.onwaiting = () => { message.textContent = t("Завантаження…","Loading…"); };
+    video.onplaying = video.oncanplay = () => { message.textContent = ""; };
+    video.onerror = () => {
+      if (!viewer.open) return;
+      message.textContent = t("Не вдалося відкрити. Торкнися для повтору.","Can’t open. Tap to retry.");
+      syncPlay();
+    };
+    function startVideo() {
+      if (document.hidden || !viewer.open || confirmation) return;
+      const selected = current;
+      if (video.error) video.load();
+      video.play().catch(err => {
+        if (selected !== current || !viewer.open || err.name === "AbortError") return;
+        if (!video.error) message.textContent = t("Торкнися, щоб відтворити","Tap to play");
+        syncPlay();
+      });
+    }
+    function select(row) {
+      if (!row || !groups.contains(row) || current === row) return;
+      video.pause();
+      current = row;
+      const date = new Date(current.dataset.date);
+      sender.textContent = current.classList.contains("mine") ? t("Ти","You") : person;
+      when.textContent = day.format(date)+" · "+clock.format(date);
+      const toggle = visibilityButton(current);
+      toggle.addEventListener("click", () => video.pause(), {capture:true});
+      info.querySelector(".gallery-visibility")?.remove();
+      dismiss.before(toggle);
+      preview = {viewer,row:current,updateNav};
+      updateNav();
+      video.src = "/attach/"+current.dataset.id;
+      message.textContent = "";
+      syncPlay();
+      syncTime();
+      startVideo();
+    }
+    function step(by) {
+      const rows = items();
+      select(rows[rows.indexOf(current)+by]);
+    }
+    prev.onclick = () => step(-1);
+    later.onclick = () => step(1);
+    jump.onclick = () => { going = true; viewer.close(); };
+    viewer.onkeydown = e => {
+      if (e.target === seek || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        step(e.key === "ArrowLeft" ? -1 : 1);
+      }
+    };
+    let origin, swiped;
+    play.onpointerdown = e => {
+      swiped = false;
+      if (!e.isPrimary) return;
+      origin = e;
+      try { play.setPointerCapture(e.pointerId); } catch {}
+    };
+    play.onpointerup = e => {
+      if (e.pointerId !== origin?.pointerId) return;
+      const dx = e.clientX-origin.clientX, dy = e.clientY-origin.clientY;
+      origin = null;
+      if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy)*1.5) return;
+      swiped = true;
+      step(dx < 0 ? 1 : -1);
+    };
+    play.onpointercancel = () => { origin = null; };
+    play.onclick = e => {
+      if (swiped && e.detail) return;
+      if (video.paused || video.error) startVideo();
+      else video.pause();
+    };
+    const lifetime = new AbortController();
+    const opts = {signal:lifetime.signal};
+    document.addEventListener("visibilitychange",() => { if (document.hidden) video.pause(); },opts);
+    box.addEventListener("play",() => video.pause(),{...opts,capture:true});
+    viewer.onclose = () => {
+      lifetime.abort();
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      viewer.remove();
+      if (preview?.viewer === viewer) preview = null;
+      if (denied || !dialog.open || !groups.contains(current)) return;
+      current.focus({preventScroll:true});
+      if (going) current.dispatchEvent(new Event("galleryjump",{bubbles:true}));
+      else current.scrollIntoView({block:"nearest"});
+    };
+    document.body.append(viewer);
+    viewer.showModal();
+    select(start);
+  }
   groups.addEventListener("galleryjump", e => {
     jumping = true;
     try { e.target.click(); } finally { jumping = false; }
@@ -306,6 +538,11 @@
   groups.addEventListener("click",e => {
     const row = e.target.closest(".gallery-item");
     if (!row || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return;
+    if (!jumping && row.classList.contains("is-circle")) {
+      e.preventDefault();
+      openCircle(row);
+      return;
+    }
     const img = row.querySelector("img");
     if (img && !jumping) {
       e.preventDefault();
@@ -338,9 +575,12 @@
   function removeRow(row) {
     if (preview?.row === row) preview.viewer.close();
     if (confirmation?.dataset.id === row.dataset.id) confirmation.close();
+    const thumb = row.querySelector(".gallery-thumb");
+    if (thumb) { thumbs.unobserve(thumb); unloadThumb(thumb); }
     const entry = row.closest(".gallery-row") || row;
     const section = entry.parentElement;
     entry.remove();
+    if (preview?.row !== row) preview?.updateNav?.();
     if (section.childElementCount === 1) section.remove();
     empty();
   }
@@ -416,10 +656,12 @@
   }
   box.addEventListener("messagechange",e => deleted(e.detail));
   box.addEventListener("chatupdate",e => e.detail?.changes?.forEach(deleted));
-  box.addEventListener("chatdenied",() => {
+  function denyGallery() {
     denied = true;
     clear();
     dialog.close();
     launch.remove();
-  });
+  }
+  box.addEventListener("chatdenied", denyGallery);
+  document.addEventListener("orysa:chat-locked", denyGallery);
 })();

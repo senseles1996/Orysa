@@ -2,6 +2,7 @@
 import io
 import json
 import sqlite3
+import subprocess
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -154,6 +155,93 @@ def run(port, database):
         browser.close()
 
 
+def test_video_gallery(port):
+    """Send a real MP4 to a disposable account and browse its authenticated range URL."""
+    base = f"http://127.0.0.1:{port}"
+    owner, peer = (register(port, name) for name in ("reel_owner", "reel_peer"))
+    thread = "/messages/reel_peer"
+    destination = "/messages/reel_owner"
+    clip = subprocess.check_output([
+        "ffmpeg", "-nostdin", "-v", "error", "-loop", "1", "-framerate", "12",
+        "-i", str(ROOT / "static/miso-aurora.webp"), "-f", "lavfi", "-i", "sine=frequency=260",
+        "-vf", "scale=320:320:force_original_aspect_ratio=increase,crop=320:320,format=yuv420p",
+        "-c:v", "libx264", "-threads", "2", "-c:a", "aac", "-t", "8",
+        "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"])
+    ids = []
+    for _ in range(2):
+        status, _, body = peer.post_multipart(destination + "/attach", fields={"circle":"1"},
+            file_field="file", filename="circle.mp4", file_type="video/mp4", file_bytes=clip)
+        assert status == 201, body
+        ids.append(json.loads(body)["id"])
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+                                     args=["--disable-webgl"])
+        page = browser.new_page(viewport={"width": 320, "height": 650}, locale="uk-UA", is_mobile=True,
+                                has_touch=True, reduced_motion="reduce", service_workers="block")
+        page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(base + thread)
+        page.locator("#reply-box").fill("Чернетка")
+        page.locator(".chat-more").tap()
+        page.locator(".gallery-open").tap()
+        page.locator("#gallery-video").tap()
+        rows = page.locator(".gallery-item.is-circle")
+        expect(rows).to_have_count(2)
+        expect(rows.first).to_contain_text("0:08")
+        rows.first.tap()
+        viewer = page.locator("dialog.gallery-circle")
+        video = viewer.locator("video")
+        seek = viewer.locator("input")
+        expect(seek).to_be_enabled()
+        expect(viewer.locator(".circle-disc")).to_have_class("circle-disc playing")
+        assert video.evaluate("v => !v.paused && v.videoWidth > 0")
+        viewer.locator(".circle-play").tap()
+        assert video.evaluate("v => v.paused")
+        seek.fill("500")
+        assert video.evaluate("v=>Math.abs(v.currentTime - v.duration/2)<.25")
+        viewer.locator(".circle-sound").tap()
+        assert video.evaluate("v => v.muted")
+        for width, height in ((320, 650), (390, 844), (568, 320)):
+            page.set_viewport_size({"width": width, "height": height})
+            expect(viewer.locator(".circle-jump")).to_be_in_viewport(ratio=1)
+            assert viewer.evaluate("d=>d.scrollWidth<=d.clientWidth && d.scrollHeight<=d.clientHeight+1")
+        page.set_viewport_size({"width": 390, "height": 844})
+        viewer.locator(".circle-next").tap()
+        expect(video).to_have_attribute("src", f"/attach/{ids[0]}")
+        expect(viewer.locator(".circle-next")).to_be_disabled()
+        viewer.locator(".gallery-visibility").tap()
+        assert video.evaluate("v => v.paused")
+        page.locator(".gallery-accept").tap()
+        expect(viewer).to_have_count(0)
+        expect(rows).to_have_count(1)
+        page.locator("#gallery-hidden").tap()
+        expect(rows.first).to_have_attribute("data-id", str(ids[0]))
+        expect(rows.locator("video")).to_have_count(0)
+        rows.first.tap()
+        expect(seek).to_be_enabled()
+        viewer.locator(".gallery-visibility").tap()
+        page.locator(".gallery-accept").tap()
+        expect(rows).to_have_count(0)
+        page.locator("#gallery-video").tap()
+        expect(rows).to_have_count(2)
+        rows.last.tap()
+        viewer.locator(".circle-jump").tap()
+        page.wait_for_url(f"{base}{thread}?around={ids[0]}#msg-{ids[0]}")
+        expect(page.locator(".history-focus")).to_be_in_viewport()
+        page.locator(".history-back").tap()
+        expect(rows).to_have_count(2)
+        rows.first.tap()
+        expect(seek).to_be_enabled()
+        assert peer.post_json(f"{destination}/{ids[-1]}/delete", {})[0] == 200
+        expect(viewer).to_have_count(0, timeout=12000)
+        expect(rows).to_have_count(1)
+        page.locator(".gallery-close").tap()
+        expect(page.locator("#reply-box")).to_have_value("Чернетка")
+        assert not errors, errors
+        browser.close()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "chat.db"), str(Path(tmp) / "media"))
@@ -162,6 +250,7 @@ if __name__ == "__main__":
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             run(server.server_port, str(Path(tmp) / "chat.db"))
+            test_video_gallery(server.server_port)
         finally:
             server.shutdown()
             server.server_close()
