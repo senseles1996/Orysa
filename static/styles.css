@@ -8007,3 +8007,21 @@ body.in-loft #world-room .world-room[data-scene][data-preview="riviera"]::before
   inset:0;transform:none;width:auto;height:auto;
   background:var(--room-image) var(--room-focus)/cover no-repeat;
 }
+
+:is(#world-room .world-room,.room-art)[data-scene="penthouse"],
+body.in-loft #world-room .world-room[data-preview="penthouse"] {
+  --room-image:url(/static/penthouse.webp);
+  --room-focus:50% 47%;
+  --room-filter:none;
+}
+@media (min-aspect-ratio:1/1) {
+  :is(#world-room .world-room,.room-art)[data-scene="penthouse"],
+  body.in-loft #world-room .world-room[data-preview="penthouse"] {
+    --room-image:url(/static/penthouse-wide.webp);
+    --room-focus:50% 59%;
+  }
+}
+body.in-loft #world-room .world-room[data-scene][data-preview="penthouse"]::before {
+  inset:0;transform:none;width:auto;height:auto;
+  background:var(--room-image) var(--room-focus)/cover no-repeat;
+}

@@ -19,6 +19,7 @@
     shoes:t('Взуття','Shoes'), accessory:t('Аксесуари','Accessories'),
     hair_style:t('Волосся','Hair'), scene:t('Сцена','Scene')};
   const nameOf = ([field,key,label]) => {
+    if(field==='scene' && key==='penthouse')return t('Пентхаус','Penthouse');
     if(field==='scene' && key==='riviera')return t('Рив’єра','Riviera');
     const entry = stylePieces.find(p => p[0] === key);
     return entry ? entry[uk ? 1 : 2] : uk ? label : key.replaceAll('_',' ');

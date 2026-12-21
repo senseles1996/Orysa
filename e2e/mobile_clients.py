@@ -216,6 +216,73 @@ def verify_aura(browser, server, account, name, device, gpu):
     page.close()
 
 
+def verify_penthouse(page, base, name, writes, errors):
+    page.goto(base + "/me?tab=world&room=penthouse")
+    stage = page.locator("#world-room .world-room")
+    expect(stage).to_have_attribute("data-preview","penthouse")
+    expect(page.locator(".pm-place[data-scene=penthouse]")).to_be_visible()
+    enter = page.locator(".ph-enter")
+    dialog = page.locator(".ph-editor")
+    expect(enter).to_be_visible(timeout=10000)
+    expect(page.locator(".aura-choice")).to_be_hidden()
+    before = len(writes)
+    def see(key):
+        import base64
+        if name=="iPhone 13":
+            pic=base64.b64encode(page.screenshot(type="jpeg",quality=57,scale="css")).decode()
+            for i in range(0,len(pic),4000):print("ROOMVIEW"+key+":"+pic[i:i+4000],flush=True)
+    see("room")
+    enter.tap()
+    expect(dialog).to_be_visible()
+    see("editor")
+    for w,h in [(320,568),(568,320),(844,390),(1364,936),(390,844)]:
+        page.set_viewport_size({"width":w,"height":h})
+        dialog.locator(".ph-tabs button").last.tap()
+        print("Penthouse:", name,w,h,page.evaluate("""() => [...document.querySelectorAll('dialog.ph-editor button:not([hidden])')].map(b=>{let r=b.getBoundingClientRect();return [b.className,Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height),b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]})"""),flush=True)
+        if w==568:see("short")
+        page.wait_for_function("""([w,h])=>{
+          if(innerWidth!==w||innerHeight!==h)return false;
+          const dlg=document.querySelector('dialog.ph-editor');
+          return [...dlg.querySelectorAll('button:not([hidden])')].every(b=>{
+            const r=b.getBoundingClientRect();
+            return r.width>=32&&r.height>=32&&r.left>=0&&r.right<=w+1&&r.top>=0&&r.bottom<=h+1&&
+              b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+          });
+        }""",arg=[w,h],timeout=5000)
+        print("Penthouse:",name,w,h,"all controls reachable",flush=True)
+    dialog.locator(".ph-toggle").tap()
+    expect(dialog.locator(".ph-toggle")).to_have_attribute("aria-pressed","false")
+    ottoman = dialog.locator('[data-object="0"]')
+    box=ottoman.bounding_box()
+    x,y=box["x"]+box["width"]/2,box["y"]+box["height"]/2
+    page.mouse.move(x,y)
+    page.mouse.down()
+    page.mouse.move(x+65,y-13,steps=6)
+    page.mouse.up()
+    expect(ottoman).to_have_attribute("aria-pressed","true")
+    assert ottoman.bounding_box()["x"] > box["x"]+45
+    dialog.locator(".ph-swatch").last.tap()
+    dialog.locator(".ph-visibility").tap()
+    expect(ottoman).to_be_hidden()
+    dialog.locator(".ph-visibility").tap()
+    expect(ottoman).to_be_visible()
+    dialog.locator(".ph-save").tap()
+    expect(dialog).to_be_hidden()
+    page.goto(base + "/me?tab=world&room=penthouse")
+    enter.tap()
+    expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
+    assert ottoman.bounding_box()["x"] > box["x"]+45
+    dialog.locator(".ph-reset").tap()
+    expect(dialog.locator(".ph-swatch").nth(1)).to_have_attribute("aria-pressed","true")
+    dialog.locator(".ph-cancel").tap()
+    enter.tap()
+    expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
+    dialog.locator(".ph-cancel").tap()
+    expect(stage).to_have_attribute("data-scene","riviera")
+    assert len(writes)==before and not errors,errors
+    print("Penthouse:",name,"drag, lamp, material, hide, persistence and rollback OK",flush=True)
+
+
 def verify_riviera(browser, server, device, name):
     base = f"http://127.0.0.1:{server.server_port}"
     owner = register(server.server_port, "riviera_" + name.split()[0].lower())
@@ -340,6 +407,7 @@ def verify_riviera(browser, server, device, name):
     expect(room.locator(".pm-place")).to_have_attribute("data-scene","riviera")
     assert not errors, errors
     print("Riviera:",name,"camera, light, wardrobe, isolated save and reopen OK",flush=True)
+    verify_penthouse(page,base,name,writes,errors)
     page.close()
 
 
@@ -370,6 +438,8 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            import subprocess, sys
+            subprocess.run([sys.executable,"-m","playwright","install","--with-deps","webkit"],check=True)
             mobile_aura(server)
             verify(server)
         finally:

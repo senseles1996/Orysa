@@ -338,14 +338,24 @@
   shade.setAttribute("aria-hidden", "true");
   hero.append(shade);
   let previousRoom, motion = [];
-  // One visit can preview the coast, without editing the saved outfit.
+  // One visit can preview a room, without editing the saved outfit.
   // Consume the deep link once, so Back after a save cannot replay it.
   const entry = new URL(location.href);
-  if (owner && inside() && entry.searchParams.get('room') === 'riviera') {
-    if (stage.dataset.scene !== 'riviera') stage.dataset.preview = 'riviera';
+  const requested = entry.searchParams.get('room');
+  if (owner && inside() && ['penthouse','riviera'].includes(requested)) {
+    if (stage.dataset.scene !== requested) stage.dataset.preview = requested;
     entry.searchParams.delete('room');
     history.replaceState(history.state, '', entry);
   }
+  // Only the owner's penthouse has a private, per-device arrangement.
+  let furniture;
+  function arrange() {
+    if (owner && inside() && !furniture && (stage.dataset.preview || stage.dataset.scene) === 'penthouse') {
+      furniture = import(versioned('/static/penthouse.js')).then(module =>
+        module.install(root, hero, stage, label)).catch(() => { furniture = null; });
+    }
+  }
+  if (owner) new MutationObserver(arrange).observe(stage, {attributes:true,attributeFilter:['data-scene','data-preview']});
   let aura;
   function showInterior() {
     if (!owner || aura) return;
@@ -394,6 +404,7 @@
     }
     previousRoom = open;
     if (open) {
+      arrange();
       showInterior();
       menu.open = false;
       window.scrollTo(0,0);
