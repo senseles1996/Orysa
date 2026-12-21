@@ -264,6 +264,16 @@ def verify_daily(page, base, name, writes, errors):
     def ready():
         expect(pet).not_to_have_attribute("aria-busy", "true")
     ready()
+    pet.locator(".pet-open").tap()
+    expect(pet.locator(".pet-option")).to_have_count(4)
+    pet.locator('.pet-option[data-look="aurora"]').tap()
+    expect(pet.locator(".pet-action")).to_contain_text("360 OC")
+    expect(pet.locator("header strong")).to_have_text("500 OC")
+    if name == "Pixel 7":
+        pet.locator(".pet-mode").tap()
+        expect(pet.locator('.pet-stage .miso-view')).to_have_attribute("data-gear","aurora",timeout=12000)
+    pet.locator(".pet-open").tap()
+    expect(pet.locator(".miso-cat .miso-view")).to_have_attribute("data-outfit","natural")
     if name == "Pixel 7":
         portrait = pet.locator(".miso-cat")
         cat = portrait.locator("canvas")

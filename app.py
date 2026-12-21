@@ -91,7 +91,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-3d.js", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
@@ -2101,6 +2101,11 @@ CREATE TABLE IF NOT EXISTS world_journey (
     xp INTEGER NOT NULL CHECK(xp >= 0),
     routes INTEGER NOT NULL CHECK(routes >= 0)
 );
+CREATE TABLE IF NOT EXISTS world_pet_wear (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pet TEXT NOT NULL, outfit TEXT NOT NULL, revision INTEGER NOT NULL,
+    PRIMARY KEY(user_id,pet)
+);
 CREATE TABLE IF NOT EXISTS world_miso (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     food INTEGER NOT NULL, energy INTEGER NOT NULL, mood INTEGER NOT NULL,
@@ -3825,6 +3830,68 @@ WORLD_SPIN = (5, 10, 15, 20)
 WORLD_CARE = 5
 
 
+# Pet equipment is separate from avatar slots and resalable items. A look
+# belongs to one species/rig. Route counts are permanent on existing accounts
+# too, so opening the wardrobe never has to issue retroactive writes.
+PET_WARDROBES = {
+    "miso": [
+        dict(id="natural", ua="Рідна масть", en="Natural", tier="common"),
+        dict(id="moon", ua="Срібний місяць", en="Silver Moon", tier="rare", routes=1),
+        dict(id="lantern", ua="Світлячок", en="Firefly", tier="epic", routes=2),
+        dict(id="aurora", ua="Аврора", en="Aurora", tier="legendary", price=360),
+    ],
+}
+PET_SHOP = {pet + ":" + item["id"]: (item["ua"], item["en"], item["price"])
+            for pet, items in PET_WARDROBES.items() for item in items if item.get("price")}
+
+
+def pet_wardrobes(conn, uid, journey):
+    purchased = {r[0] for r in conn.execute(
+        "SELECT value FROM inventory WHERE user_id=? AND field='pet_outfit'", (uid,))}
+    worn = {r["pet"]: r for r in conn.execute(
+        "SELECT * FROM world_pet_wear WHERE user_id=?", (uid,))}
+    result = {}
+    for pet, catalog in PET_WARDROBES.items():
+        saved = worn.get(pet)
+        items = []
+        active = catalog[0]["id"]
+        for look in catalog:
+            owned = (pet + ":" + look["id"] in purchased if look.get("price")
+                     else journey["routes"] >= look.get("routes", 0))
+            items.append(dict(look, owned=owned))
+            if owned and saved and saved["outfit"] == look["id"]:
+                active = look["id"]
+        result[pet] = dict(items=items, equipped=active, revision=saved["revision"] if saved else 0)
+    return result
+
+
+def wear_pet_outfit(conn, uid, state, data):
+    pet = data.get("pet")
+    wardrobe = state["wardrobes"].get(pet) if isinstance(pet, str) else None
+    key = data.get("value")
+    if not wardrobe or not any(i["id"] == key and i["owned"] for i in wardrobe["items"]):
+        return None
+    if type(data.get("revision")) is not int or data["revision"] != wardrobe["revision"]:
+        return dict(state, ok=True, stale=True)
+    awards = state["journey"]["equipped"]
+    reset_fur = pet == "miso" and bool(awards["fur"])
+    if pet == "miso" and (reset_fur or key != wardrobe["equipped"]):
+        awards["fur"] = ""
+        awards["revision"] += 1
+        # A pending XP-coat selection from another tab must now be stale.
+        conn.execute("INSERT INTO world_awards(user_id,revision) VALUES(?,?)"
+                     " ON CONFLICT(user_id) DO UPDATE SET fur='',revision=excluded.revision",
+                     (uid, awards["revision"]))
+    if reset_fur or key != wardrobe["equipped"]:
+        wardrobe["equipped"] = key
+        wardrobe["revision"] += 1
+        conn.execute(
+            "INSERT INTO world_pet_wear(user_id,pet,outfit,revision) VALUES(?,?,?,?)"
+            " ON CONFLICT(user_id,pet) DO UPDATE SET outfit=excluded.outfit,revision=excluded.revision",
+            (uid, pet, key, wardrobe["revision"]))
+    return dict(state, ok=True)
+
+
 # Non-transferable character experience. Rounds run on the device, just
 # like ball play. The server owns the order, UTC reset and fixed daily cap.
 JOURNEY_GOALS = {"express": (8, 15), "meadow": (5, 10), "bay": (5, 9)}
@@ -3935,7 +4002,7 @@ def daily_state(conn, uid, day, stamp=None):
     owned.update(item["key"] for item in journey["awards"] if item["slot"] == "decor" and item["owned"])
     return {
         "day": day, "balance": coin_balance(conn, uid), "pet": miso_state(conn, uid, stamp),
-        "journey": journey,
+        "journey": journey, "wardrobes": pet_wardrobes(conn, uid, journey),
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),
         "spin": row["spin"] if today else 0, "sectors": WORLD_SPIN, "care": WORLD_CARE,
         "days": days, "opened": opened, "cases": (days + 2) // 3 - opened,
@@ -3957,6 +4024,8 @@ def apply_daily(conn, uid, data):
         return dict(state, ok=True)
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
+    if action == "wear_pet":
+        return wear_pet_outfit(conn, uid, state, data)
     pet = state["pet"]
     if action == "award":
         current = state["journey"]["equipped"]
@@ -3968,6 +4037,15 @@ def apply_daily(conn, uid, data):
         if key != "" and not any(item["owned"] and item["slot"] == slot and item["key"] == key
                                   for item in state["journey"]["awards"]):
             return None
+        if slot == "fur":
+            # An XP coat and a complete outfit occupy the same visible layer.
+            outfit = state["wardrobes"]["miso"]
+            outfit["equipped"] = "natural"
+            outfit["revision"] += 1
+            conn.execute("INSERT INTO world_pet_wear(user_id,pet,outfit,revision)"
+                         " VALUES(?,'miso','natural',?) ON CONFLICT(user_id,pet)"
+                         " DO UPDATE SET outfit=excluded.outfit,revision=excluded.revision",
+                         (uid, outfit["revision"]))
         current[slot] = key
         current["revision"] += 1
         conn.execute(
@@ -3996,6 +4074,7 @@ def apply_daily(conn, uid, data):
         care_for_miso(conn, uid, pet, action, stamp)
         if gained:
             state["journey"] = journey_state(conn, uid, day)
+            state["wardrobes"] = pet_wardrobes(conn, uid, state["journey"])
         return dict(state, ok=True, earned=0, gained=gained, pet=miso_state(conn, uid, stamp))
     amount, prize = 0, ""
     if action in ("feed", "play", "spin"):
@@ -7484,7 +7563,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "cache_age": 3600})
 
     def serve_static(self, name: str) -> None:
-        if name in ("sofia-feed.mp4", "ss27-motion.mp4", "arrival.mp3"):
+        if name in ("sofia-feed.mp4", "ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4"):
             clip = STATIC_DIR / name
             if not clip.is_file():
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
@@ -8993,7 +9072,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "SELECT DISTINCT u.username, u.display_name,"
                         " u.avatar_config, i.field, i.value FROM inventory i"
                         " JOIN users u ON u.id = i.user_id"
-                        " WHERE u.is_private = 0"
+                        " WHERE u.is_private = 0 AND i.field != 'pet_outfit'"
                         f" AND {vis_sql}"
                         " AND (ulower(i.value) LIKE ulower(?) ESCAPE '\\'"
                         " OR ulower(i.field) LIKE ulower(?) ESCAPE '\\')"
@@ -11184,7 +11263,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 (uid,)).fetchone()[0]
             items = conn.execute(
                 "SELECT field, value, source FROM inventory"
-                " WHERE user_id = ? ORDER BY acquired_at DESC LIMIT 60",
+                " WHERE user_id = ? AND field != 'pet_outfit' ORDER BY acquired_at DESC LIMIT 60",
                 (uid,)).fetchall()
             # Та сама стеля 60, що й у гардероба вище: колекціонер може
             # мати сотні екземплярів, а вітрина профілю — одна сітка.
@@ -20876,7 +20955,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
         if result is None:
-            return self._error("Перевірте дію та колекцію декору.", HTTPStatus.BAD_REQUEST)
+            return self._error("Перевірте дію та доступні речі.", HTTPStatus.BAD_REQUEST)
         self._send_json(result)
 
     def action_world_choice(self) -> None:
@@ -21055,22 +21134,22 @@ class SocialHandler(BaseHTTPRequestHandler):
             if number:
                 destination += "&look=" + str(number)
         rarity = ITEM_RARITY.get(field, {}).get(value)
-        decor = WORLD_DECOR.get(value) if field == "decor" else None
-        if not decor and rarity not in SHOP_PRICES:
+        other = {"decor": WORLD_DECOR, "pet_outfit": PET_SHOP}.get(field, {}).get(value)
+        if not other and rarity not in SHOP_PRICES:
             conn.close()
             return self._error("Цю річ не продають у магазині.",
                                HTTPStatus.BAD_REQUEST)
-        price = decor[2] if decor else SHOP_PRICES[rarity]
-        if decor and ("total" not in data or not data.get("idem")):
+        price = other[2] if other else SHOP_PRICES[rarity]
+        if other and ("total" not in data or not data.get("idem")):
             conn.close()
-            return self._error("Підтвердьте ціну декору.", HTTPStatus.BAD_REQUEST)
+            return self._error("Підтвердьте ціну речі.", HTTPStatus.BAD_REQUEST)
         if "total" in data and str(data["total"]) != str(price):
             conn.close()
             return self._error("Ціна змінилася. Оновіть сторінку.", HTTPStatus.CONFLICT)
-        if not decor and field not in ITEM_FIELDS:
+        if not other and field not in ITEM_FIELDS:
             conn.close()
             return self._error("Цієї речі немає у каталозі.", HTTPStatus.BAD_REQUEST)
-        label = decor[0] if decor else dict(AVATAR_OPTIONS[field])[value]
+        label = other[0] if other else dict(AVATAR_OPTIONS[field])[value]
         receipt = json.dumps({"field": field, "value": value, "price": price})
         replay = False
         try:
@@ -21424,7 +21503,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._error("Картку не знайдено.", HTTPStatus.NOT_FOUND)
             items = conn.execute(
                 "SELECT field, value FROM inventory WHERE user_id = ?"
-                " ORDER BY field, value LIMIT 30", (profile["id"],)).fetchall()
+                " AND field != 'pet_outfit' ORDER BY field, value LIMIT 30", (profile["id"],)).fetchall()
         item_html = "".join(
             f'<span class="badge">{esc(i["field"])}: {esc(i["value"])}</span>'
             for i in items) or '<span class="muted">Образ ще формується</span>'

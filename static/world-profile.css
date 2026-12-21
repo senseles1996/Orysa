@@ -927,3 +927,103 @@ dialog.miso.hunting[open] {width:100vw;height:100dvh;max-height:none;padding:0;b
     top:calc(114px + env(safe-area-inset-top));bottom:auto
   }
 }
+
+/* Companion wardrobe. The single 3D portrait moves here only for a fitting. */
+.miso button.pet-open,.miso button.pet-prizes {flex:0 1 auto;background:#f3eaf8;color:#552c73;font-weight:720;padding:8px 16px}
+.miso button.pet-open:before {content:"✧";margin-right:6px}
+.miso button.pet-prizes {margin:3px 0 14px}
+dialog.miso.dressing[open] {
+  width:min(420px,calc(100vw - 16px));padding:0 0 14px;background:#12111b;color:#fffaf6;
+  box-shadow:0 15px 70px #0a031855;scrollbar-width:none
+}
+.miso.dressing header {padding:8px 11px 5px 19px}
+.miso.dressing header strong {font-size:14px;color:#ffdfb7}
+.miso.dressing button.pet-open {background:#ffffff10;color:#fff}
+.miso.dressing .pet-open:before {content:none}
+.miso.dressing .miso-msg {color:#ffdec1}
+.miso .pet-dress {--accent:#f6cb94;--sky:#885838;--deep:#332420;position:relative;isolation:isolate}
+.miso .pet-dress[data-tier=rare] {--accent:#acd8ff;--sky:#55739b;--deep:#202933}
+.miso .pet-dress[data-tier=epic] {--accent:#ffd278;--sky:#906132;--deep:#102d2d}
+.miso .pet-dress[data-tier=legendary] {--accent:#efbaff;--sky:#804db1;--deep:#100e32}
+.miso .pet-stage {
+  width:min(100%,43dvh);aspect-ratio:4/5;position:relative;margin:auto;isolation:isolate;
+  background:radial-gradient(ellipse at 52% 84%,var(--sky),var(--deep) 72%);overflow:hidden;border-radius:19px
+}
+.miso .pet-cover,.miso .pet-loop,.miso .pet-finish {
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none
+}
+.miso .pet-cover,.miso .pet-option:before {background-image:var(--sheet);background-size:200% 200%;background-position:var(--corner)}
+.miso .pet-finish {background:linear-gradient(#12111b40,transparent 15% 86%,#12111b);z-index:2}
+.miso .pet-stage.in-3d .pet-cover {display:none}
+.miso .pet-stage button.miso-cat {width:110%;position:absolute;inset:0 -5%;margin:auto;height:auto;max-width:none;touch-action:pan-y}
+.miso .pet-stage button.pet-mode {position:absolute;z-index:3;top:10px;right:12px;min-width:46px;
+  padding:5px 12px;background:#151423a8;border:1px solid #ffffff36;backdrop-filter:blur(12px);font:650 13px system-ui}
+.miso .pet-identity {margin:4px auto 11px}
+.miso .pet-identity small {color:var(--accent);text-transform:uppercase;letter-spacing:.18em;font:730 10px/1.35 system-ui}
+.miso .pet-identity small:before,.miso .pet-identity small:after {content:"✦";margin:0 10px}
+.miso .pet-identity h2 {font:500 clamp(24px,4.25dvh,36px)/1.12 Georgia,serif;color:#fffaf8;margin:6px auto}
+.miso .pet-options {display:flex;justify-content:center;gap:clamp(11px,3.9vw,21px);padding:6px 6px;flex-wrap:wrap}
+.miso button.pet-option {position:relative;width:clamp(46px,13.7vw,60px);padding:0;flex:none;aspect-ratio:1;border-radius:50%;
+  box-shadow:0 0 0 1px #ffffff32;transition:transform .24s ease}
+.miso button.pet-option:before {content:"";position:absolute;inset:0;border-radius:50%}
+.miso button.pet-option[aria-pressed=true] {outline:2px solid var(--accent);outline-offset:3px;box-shadow:0 0 20px color-mix(in srgb,var(--accent) 38%,transparent)}
+.miso button.pet-option:focus-visible {box-shadow:0 0 0 7px #fcfffd80}
+.miso button.pet-option:is([data-locked],[data-worn]):after {
+  content:"✓";position:absolute;bottom:-3px;right:-3px;width:17px;height:17px;border-radius:50%;background:#f6eee6;color:#35243a;
+  display:grid;place-items:center;font:800 11px system-ui;box-shadow:0 1px 5px #0006
+}
+.miso button.pet-option[data-locked]:after {
+  content:"";background:#292738 url("data:image/svg+xml,%3Csvg viewBox='0 0 16 16' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='none' stroke='white' stroke-width='1.7' d='M5 7V5a3 3 0 1 1 6 0v2'/%3E%3Crect fill='white' x='3' y='6' width='10' height='8' rx='2'/%3E%3C/svg%3E") center/12px no-repeat
+}
+.miso .pet-condition,.miso .pet-announcement {color:#dfd6e8;font:500 13px/1.4 system-ui;padding:12px 12px 10px}
+.miso .pet-announcement {color:var(--accent);padding-bottom:0}
+.miso .pet-announcement:empty {display:none}
+.miso button.pet-action {width:calc(100% - 40px);background:var(--accent);color:#1c1527;font:730 15px/1.2 system-ui;min-height:48px}
+.miso .pet-dress[data-tier=legendary] .pet-action {background:linear-gradient(103deg,#9cf1ef,#dec3ff 55%,#ffa9d7)}
+.miso button.pet-action:disabled {background:#ffffff12!important;color:var(--accent);opacity:1}
+.pet-motes {position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.pet-motes i {position:absolute;width:3px;height:3px;border-radius:50%;color:#ffc547;background:#fffad2;box-shadow:0 0 4px 2px currentColor,0 0 12px 4px #ff9f1885}
+.miso-view[data-outfit=aurora] .pet-motes i {color:#7edfff;box-shadow:0 0 5px 1px currentColor}
+.miso-view[data-outfit=aurora] .pet-motes i:nth-child(odd) {color:#ffaafb}
+.miso-view[data-outfit=lantern] img {filter:drop-shadow(0 0 5px #ffca6477)}
+.miso-view[data-outfit=moon] img {filter:none}
+.miso-view[data-outfit=aurora] img {filter:saturate(1.1) drop-shadow(0 0 4px #96e1ff)}
+@media (prefers-reduced-motion:no-preference) {
+  .miso .miso-view[data-outfit=aurora]:not(.live) img,#world-room .miso-view[data-outfit=aurora]:not(.live) img {animation:pet-opal 3s infinite alternate}
+}
+@keyframes pet-opal {from {filter:hue-rotate(-32deg) saturate(1.1)} to {filter:hue-rotate(36deg) saturate(1.3)}}
+.miso-view[data-outfit=aurora]:before {background:linear-gradient(110deg,#44ebff,#7955ff,#ef58ba,#77f4ea);background-size:240% 100%;filter:blur(12px);opacity:.46}
+@media (prefers-reduced-motion:no-preference) {
+  .pet-motes i {animation:pet-drift 4.5s ease-in-out infinite alternate}
+  .miso-view[data-outfit=aurora]:before {animation:miso-spectrum 3s linear infinite alternate}
+  .miso .pet-stage[data-look=moon] .pet-cover:after,.miso .pet-stage[data-look=natural] .pet-cover:after {
+    content:"";position:absolute;width:14%;aspect-ratio:1;left:20%;top:35%;background:radial-gradient(#fff 0%,#bfe7ff9c 12%,transparent 65%);
+    animation:pet-shine 3s ease-in-out infinite
+  }
+  .miso .pet-stage[data-look=natural] .pet-cover:after {inset:0;width:100%;background:linear-gradient(126deg,transparent 37%,#ffe7b729 52%,transparent 65%);animation-duration:6s}
+}
+@keyframes pet-shine {0%,40%,100%{opacity:0}56%{opacity:1}}
+@keyframes pet-drift {0%{opacity:.2;transform:translate(-7px,7px)}40%{opacity:.98;transform:translate(11px,-9px)}100%{opacity:.45;transform:translate(-9px,-19px)}}
+@media (max-height:680px) and (orientation:portrait) {
+  .miso .pet-stage {width:min(100%,40dvh)}
+  .miso .pet-identity {margin:0 auto 5px}
+  .miso .pet-condition {padding:8px}
+}
+@media (orientation:landscape) and (max-height:550px) {
+  dialog.miso.dressing[open] {width:min(740px,calc(100vw - 16px))}
+  .miso.dressing header {padding:2px 8px 0 16px}
+  .miso .pet-dress {display:grid;grid-template-columns:44% 56%;align-items:center;padding:0 8px}
+  .miso .pet-stage {grid-row:1/6;width:min(100%,60dvh)}
+  .miso .pet-identity {margin:0 auto}
+  .miso .pet-options {gap:12px}
+  .miso button.pet-option {width:clamp(44px,9vw,53px)}
+  .miso .pet-condition {padding:6px}
+  .miso .pet-identity h2 {margin:3px auto}
+  .miso .pet-announcement {padding:5px 0}
+}
+/* Avoid interpolating between separate cells of the poster atlas. */
+.miso .pet-cover,.miso .pet-option:before,.miso .pet-action,.miso .pet-mode,
+.miso .pet-open,.miso .miso-x {transition:none}
+@media (orientation:landscape) and (max-height:350px) {
+  .miso .pet-stage {width:min(100%,57dvh)}
+}

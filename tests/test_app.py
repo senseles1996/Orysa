@@ -3689,6 +3689,59 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("Вишиванка", body)
         self.assertIn("Міфічна", body)
 
+    def test_pet_outfits(self):
+        owner, _ = self.register("pet_tailor", "Owner")
+        other, _ = self.register("pet_viewer", "Viewer")
+        self._seed_coins("pet_tailor", 0)
+        def act(action="state", status=200, client=owner, **kwargs):
+            req = dict(action=action, day=social_app.now_iso()[:10], **kwargs)
+            code, _, body = client.post_json("/world/daily", req)
+            self.assertEqual(code, status, body)
+            return json.loads(body)
+        def closet(state):
+            return state["wardrobes"]["miso"]
+        def wear(key, rev, status=200, **kwargs):
+            return act("wear_pet", status, value=key, revision=rev, pet="miso", **kwargs)
+        state = act()
+        self.assertEqual([i["owned"] for i in closet(state)["items"]], [True, False, False, False])
+        wear("moon", 0, 400)
+        wear("aurora", 0, 400, owned=True)
+        act("wear_pet", 400, value="natural", pet="dog", revision=0)
+        order = dict(field="pet_outfit", value="miso:aurora", total=360, idem="aurora-001")
+        def pay(status, **params):
+            code, _, body = owner.post_json("/shop/buy", dict(order, **params))
+            self.assertEqual(code, status, body)
+            return json.loads(body)
+        pay(400)
+        pay(400, value="miso:moon")
+        pay(400, value="dog:aurora")
+        for step in range(6):
+            j = state["journey"]
+            goal = j["stages"][step%3]
+            state = act("journey", step=step, game=goal["game"], goal=goal["goal"],
+                        revision=state["pet"]["revision"])
+            self.assertEqual([i["owned"] for i in closet(state)["items"]],
+                             [True, step>=2, step>=5, False])
+        self.assertEqual(closet(wear("moon", 0))["equipped"], "moon")
+        self.assertTrue(wear("lantern", 0)["stale"])
+        self.assertTrue(act("award", slot="fur", value="lagoon", revision=0)["stale"])
+        state = wear("lantern", 1)
+        self.assertEqual(closet(state)["equipped"], "lantern")
+        state = act("award", slot="fur", value="lagoon", revision=state["journey"]["equipped"]["revision"])
+        self.assertEqual(closet(state)["equipped"], "natural")
+        self._seed_coins("pet_tailor", 500)
+        pay(409, total=1)
+        pay(400, idem="")
+        self.assertFalse(pay(200)["replay"])
+        self.assertTrue(pay(200)["replay"])
+        pay(400, idem="aurora-002")
+        self.assertEqual(act()["balance"], 140)
+        self.assertEqual(wear("aurora", closet(state)["revision"])["journey"]["equipped"]["fur"], "")
+        self.assertEqual(closet(act())["equipped"], "aurora")
+        self.assertEqual(closet(act(client=other))["equipped"], "natural")
+        wear("aurora", 0, 400, client=other)
+        self.assertEqual(closet(wear("natural", closet(act())["revision"]))["equipped"], "natural")
+
     def test_daily_care_and_decor(self):
         from unittest.mock import patch
         from concurrent.futures import ThreadPoolExecutor

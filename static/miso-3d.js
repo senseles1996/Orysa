@@ -57,7 +57,7 @@ function coatMaterial(cat,renderer) {
       shader.uniforms.uCoat=style;
       shader.uniforms.uWave=phase;
       shader.vertexShader='varying vec3 vFur;\n'+shader.vertexShader
-        .replace('#include <project_vertex>', 'vFur=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
+        .replace('#include <project_vertex>', 'vFur=position;\n#include <project_vertex>');
       shader.fragmentShader='varying vec3 vFur; uniform float uCoat; uniform float uWave;\n'+shader.fragmentShader
         .replace('#include <color_fragment>',`#include <color_fragment>
           // Keep individual light and dark tufts visible at phone scale.
@@ -72,13 +72,15 @@ function coatMaterial(cat,renderer) {
           if(uCoat==6.) diffuseColor.rgb=fur*mix(vec3(.08,.43,.54),vec3(.77,1.31,1.14),stripe);
           if(uCoat==7.) diffuseColor.rgb=fur*mix(vec3(.93,.10,.18),vec3(1.7,.64,.22),stripe);
           if(uCoat==8.) diffuseColor.rgb=fur*mix(vec3(.23,.12,.58),vec3(.81,.56,1.36),stripe);
-          if(uCoat==3.) diffuseColor.rgb=fur*vec3(.24,.21,.47);`)
+          if(uCoat==9.) diffuseColor.rgb=mix(diffuseColor.rgb*vec3(1.12,.74,.49),vec3(fur)*vec3(1.06,.95,.84),bib);
+          float face=smoothstep(.412,.536,vFur.y)*smoothstep(.23,.39,vFur.z);
+          if(uCoat==3.) diffuseColor.rgb=mix(fur*mix(vec3(.24,.17,.43),vec3(.89,.83,.99),bib),diffuseColor.rgb,face*.84);`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
           float edge=1.-abs(dot(normal,normalize(vViewPosition)));
           float silk=edge*edge*(.018+.115*fur);
           if(uCoat!=3.)totalEmissiveRadiance+=vec3(1.,.87,.72)*silk;
           if(uCoat==5.)totalEmissiveRadiance+=vec3(.39,.81,1.)*edge*edge*.15;
-          if(uCoat>=6.){
+          if(uCoat>=6.&&uCoat<=8.){
             float arc=sin(vFur.y*14.+vFur.x*5.+vFur.z*8.-uWave*.76);
             float glint=pow(.5+.5*arc,6.)*(.2+.8*stripe);
             vec3 shine=uCoat==6.?vec3(.05,.98,.92):uCoat==7.?vec3(1.,.46,.04):vec3(.76,.24,1.);
@@ -86,16 +88,58 @@ function coatMaterial(cat,renderer) {
             if(uCoat==8.)totalEmissiveRadiance+=vec3(.24,.78,.99)*pow(.5+.5*sin(51.*vFur.x+32.*vFur.y+uWave),22.)*stripe*.31;
           }
           if(uCoat==3.){
-            float flow=uWave+vFur.y*8.+vFur.z*4.+sin(6.*vFur.x-uWave*.66);
+            float flow=uWave*1.35+vFur.z*7.8+sin(vFur.y*15.+vFur.x*11.-uWave*.44);
             float band=.5+.5*sin(flow);
-            vec3 ribbons=mix(vec3(.22,.045,.76),vec3(.018,.94,.87),band);
-            ribbons=mix(ribbons,vec3(1.,.22,.57),.72*pow(.5+.5*cos(flow*.67-uWave),4.));
+            vec3 ribbons=mix(vec3(.19,.045,.82),vec3(.016,.99,.78),band);
+            ribbons=mix(ribbons,vec3(1.,.15,.56),.92*pow(.5+.5*cos(flow*1.5+uWave*.36),3.));
             float thread=pow(.5+.5*sin(flow*2.+.7),10.);
-            totalEmissiveRadiance+=ribbons*(.03+.52*fur+.38*edge*edge+.21*thread*stripe);
+            float pulse=pow(.5+.5*cos(6.6*(.45-vFur.z)-uWave*1.35),7.);
+            totalEmissiveRadiance+=ribbons*(1.-face*.93)*(.022+.51*fur+.36*edge*edge+.25*thread*stripe+pulse*.53*stripe);
+          }
+          if(uCoat==9.){
+            float spark=pow(.5+.5*sin(83.*vFur.z+32.*vFur.y-uWave*1.42),9.);
+            totalEmissiveRadiance+=vec3(1.,.42,.035)*spark*stripe*(.12+.39*(1.-smoothstep(-.26,.05,vFur.z)));
           }`);
     };
   });
   return {style,phase};
+}
+
+// These three meshes are authored in the bind space of the mobile Maine Coon.
+// Reuse the skin, bone transforms and webgl context, including in the games.
+async function fitGear(api,cat,url){
+  let skin;
+  cat.traverse(o=>{if(o.isSkinnedMesh)skin=o;});
+  if(!skin)throw Error('missing skin');
+  const res=await fetch(url('/static/miso-gear.glb'));
+  if(!res.ok)throw Error('missing gear');
+  const bundle=await new api.GLTFLoader().parseAsync(await res.arrayBuffer(),'');
+  const outfits=new Map();
+  bundle.scene.traverse(o=>{
+    if(!o.isMesh)return;
+    const geo=o.geometry;
+    geo.computeVertexNormals();
+    const material=o.material.clone();
+    const piece=new skin.constructor(geo,material);
+    piece.bind(skin.skeleton,skin.bindMatrix);
+    piece.visible=false;
+    piece.frustumCulled=false;
+    piece.name='miso-'+o.name;
+    const pulse={value:0};
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.uSpark=pulse;
+      shader.vertexShader='varying vec3 vPiece;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\nvPiece=position;');
+      shader.fragmentShader='varying vec3 vPiece;uniform float uSpark;\n'+shader.fragmentShader
+        .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+          float jewel=smoothstep(.486,.504,vPiece.z);
+          totalEmissiveRadiance+=diffuseColor.rgb*(.11+jewel*(.18+uSpark*.69));
+          totalEmissiveRadiance+=vec3(.25,.27,.32)*jewel*pow(.5+.5*sin(115.*vPiece.x-70.*vPiece.y+uSpark*7.),12.);`);
+    };
+    skin.parent.add(piece);
+    outfits.set(o.name,{piece,pulse});
+  });
+  return outfits;
 }
 
 export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) {
@@ -115,6 +159,45 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   const clock=()=>performance.now()/1000;
   let greeting=null,coat=0,game=null,inFrame=true;
   const chase={speed:0,jump:0,hit:0,paused:false,progress:0,look:0,riding:false};
+  let outfit='natural',fitting=false;
+  const motes=document.createElement('span');
+  motes.className='pet-motes';
+  motes.setAttribute('aria-hidden','true');
+  view.append(motes);
+  function dress(key){
+    outfit=key;
+    view.dataset.outfit=outfit;
+    const count=key==='lantern'?7:key==='aurora'?12:0;
+    if(motes.childElementCount!==count){
+      motes.replaceChildren();
+      for(let i=0;i<count;i++){
+        const dot=document.createElement('i');
+        dot.style.left=8+(i*43+5)%83+'%';
+        dot.style.top=9+(i*29+12)%66+'%';
+        dot.style.animationDelay=-i*1.23+'s';
+        motes.append(dot);
+      }
+    }
+    if(!live){
+      const file=key==='natural'?'miso':'miso-'+key;
+      const src=url('/static/'+file+'.webp');
+      if(poster.getAttribute('src')!==src)poster.src=src;
+      return;
+    }
+    if(live.gear){
+      for(const [k,{piece}] of live.gear)piece.visible=k===key;
+      view.dataset.gear=live.gear.has(key)?key:'';
+    }else if(key!=='natural'&&!live.loading){
+      const actor=live;
+      actor.loading=true;
+      fitGear(actor.api,actor.cat,url).then(gear=>{
+        if(live!==actor)return;
+        actor.gear=gear;
+        dress(outfit);
+        render();
+      }).catch(()=>{actor.loading=false;view.dataset.gear='unavailable';});
+    }
+  }
   function stopCall() {
     if(!greeting)return;
     const old=greeting;
@@ -218,6 +301,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     }
     live.coat.phase.value=reduced.matches?0:time*1.55;
     live.coat.style.value=coat;
+    const gear=live.gear?.get(outfit);
+    if(gear)gear.pulse.value=reduced.matches ? .34 : .5+.5*Math.cos(time*2.0944);
     const walking=game&&!chase.riding&&Math.abs(chase.speed)>.04;
     const sprint=game&&(chase.jump>0||Math.abs(chase.speed)>(pose==='run'?.45:.78));
     const motion=game?(sprint?'run':walking?'walk':'idle'):coming||approach||retreat?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
@@ -311,7 +396,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     raf=requestAnimationFrame(frame);
   }
   function refresh() {
-    detail=dialog.open&&!home.hidden;
+    detail=dialog.open&&(!home.hidden||fitting);
     if(!detail) {
       clearTimeout(resetPose);
       nap.disabled=false;
@@ -343,6 +428,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     live=null;
     canvas.remove();
     view.classList.remove('live');
+    dress(outfit);
     portrait.disabled=true;
     tip.textContent=t('Фото 3D-моделі','3D model preview');
   }
@@ -373,9 +459,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       const bone=cat.getObjectByName(name);
       return {bone,rest:bone.quaternion.clone()};
     });
-    live={cat,camera,renderer,scene,actions,mixer,neck,parts,head:cat.getObjectByName('head'),
+    live={api,cat,camera,renderer,scene,actions,mixer,neck,parts,head:cat.getObjectByName('head'),
       focus:cat.position.clone(),coat:coatMaterial(cat,renderer),rest:neck.quaternion.clone(),fill};
     view.append(canvas);
+    dress(outfit);
     canvas.addEventListener('webglcontextlost',fallback,{once:true});
     portrait.disabled=false;
     tip.textContent=t('Мейн-кун · проведи, щоб обернути','Maine Coon · swipe to rotate');
@@ -423,8 +510,13 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       yaw=angle=on?-.12:-.65;
       render();
     },
-    coat(index){
+    fitting(on){
+      fitting=on;
+      refresh();
+    },
+    coat(index,key='natural'){
       coat=index;
+      dress(key);
       view.dataset.coat=String(index);
       render();
     },
