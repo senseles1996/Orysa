@@ -1157,3 +1157,17 @@ dialog.miso.dressing[open] {
 .miso button.pet-goal progress+progress::-webkit-progress-value {background:#c4baff}
 .miso .pet-option[data-wish] {box-shadow:0 0 0 2px var(--accent)}
 .miso .pet-stage button.pet-wish[hidden],.miso button.pet-goal[hidden] {display:none}
+
+.miso .pet-challenge {
+  display:flex;align-items:center;gap:11px;min-height:60px;margin-top:9px;padding:8px 14px;
+  border-radius:17px;text-decoration:none;color:#183d53;text-align:start;
+  background:linear-gradient(115deg,#c4f3eb 0%,#dce8fb 65%,#e7def9 100%)
+}
+.miso .pet-challenge::before {
+  content:"";width:29px;height:29px;flex:none;border-radius:50%;border:1px solid #fff6c9;
+  background:radial-gradient(circle at 35% 30%,white 2%,#ffefd9 14%,#9ceded 35%,#bca9ea 62%,#7164ad 85%);
+  box-shadow:0 0 0 3px #fffffeb5,0 3px 9px #1e4c8444
+}
+.miso .pet-challenge strong {font:700 14px/1.2 system-ui}
+.miso .pet-challenge small {display:block;font:500 12px/1.3 system-ui;color:#405777;margin-top:2px}
+.miso .pet-challenge span:last-child {margin-inline-start:auto;font:400 27px system-ui}

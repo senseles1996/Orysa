@@ -1641,3 +1641,24 @@ main.chat-inbox .people-list > .dialog[data-starred="1"] .author-name {font-weig
   main.chat-inbox .inbox-star svg {transition:transform .24s ease-out}
   main.chat-inbox .inbox-star:active svg {transform:scale(.78) rotate(-15deg)}
 }
+
+/* Show when the app is verifying a missing acknowledgement. */
+body.direct-chat :is(.voice-form,.attachment-review,.message-form) [data-checking]:not(:empty)::before {
+  content:"";display:inline-block;width:.8em;height:.8em;vertical-align:-.08em;
+  border:2px solid currentColor;border-right-color:transparent;border-radius:50%;
+  margin-inline-end:.45em;
+}
+@media (prefers-reduced-motion:no-preference) {
+  body.direct-chat [data-checking]::before {animation:busy-spin .85s linear infinite}
+}
+.chat-picker .chat-people a.duel-person {
+  display:grid;grid-template-columns:42px minmax(0,1fr) 12px;gap:0 12px;padding:10px 6px;align-items:center
+}
+.chat-picker .duel-person span {
+  grid-area:1/1/3/2;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;
+  font:680 18px system-ui;color:#17374f;background:linear-gradient(145deg,#aff3e0,#acccf4)
+}
+.chat-picker .duel-person:nth-child(even) span {background:linear-gradient(135deg,#ffcda8,#dfbdff)}
+.chat-picker .duel-person::after {content:'›';grid-area:1/3/3/4;font:400 24px system-ui;color:var(--muted)}
+.chat-picker .duel-person :is(strong,small) {grid-column:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-picker .duel-friend {width:100%;margin-top:12px}

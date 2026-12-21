@@ -1605,7 +1605,7 @@ function chatMusicCard(content, link, t) {
       dialog.close();
       enterSelect(row);
     });
-    if (mine && original && !readOnly) {
+    if (mine && original && !readOnly && !row.classList.contains("duel-row")) {
       command("edit", t("Редагувати","Edit"), () => {
         const edit = element("textarea","");
         edit.value = original;

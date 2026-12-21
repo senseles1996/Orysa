@@ -1,7 +1,7 @@
 // Each pet supplies its own renderer, scale and ground anchor. mount(null)
 // returns it to care. Game rules only see normalized movement, never a rig.
 // create(world) supplies the game controls, scene and fixed-step simulation.
-export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,medals,level:rank=1}){
+export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,medals,onGold,level:rank=1}){
   const stage=node('section','night',dialog);
   const sky=node('canvas','night-sky',stage);
   const field=node('canvas','night-field',stage);
@@ -79,7 +79,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
   }
   let mode='',closed=false,raf=0,last=0,pointer=null;
   let score=0,life=3,best=0,earned=false,remaining=0,game,key;
-  let rankAtStart=0;
+  let rankAtStart=0,goldSeen=false;
   const world={
     t,rank,ctx:field.getContext('2d'),sky:sky.getContext('2d'),
     reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -93,13 +93,24 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
       pet.pose({speed,jump,hit,progress,look,riding,paused:mode!=='run'});
     },
     status(value,lives,label,progress,combo=0){
+      const gain=value-score;
       if(mode==='run'&&lives<life){
         pet.miss?.();chime([330,220]);
-      }else if(mode==='run'&&value>score){
+      }else if(mode==='run'&&gain>0){
         pet.celebrate?.();
-        if(value-score>=5)chime([[523,659,784,988,1047][Math.max(0,combo-1)%5]]);
+        if(gain>=5)chime([[523,659,784,988,1047][Math.max(0,combo-1)%5]]);
       }
       score=value;life=lives;
+      if(mode==='run'&&gain>0&&!goldSeen&&score>best&&medals(score).n===3){
+        // Commit the medal before a pause, quit or transition to the next game.
+        // The longer celebration belongs in care, away from the controls.
+        goldSeen=true;
+        world.save();
+        if(onGold?.()){
+          world.announce(t('★ Перше золото!','★ First gold medal!'),2.6);
+          chime([659,830,988,1319]);
+        }
+      }
       hearts.textContent='♥'.repeat(life)+'♡'.repeat(3-life);
       level.textContent=label;
       points.textContent=score;
@@ -213,6 +224,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
     if(restart){earned=false;game.reset();}
     if(!resume){
       rankAtStart=medals(best).n;
+      goldSeen=rankAtStart===3;
       if(!complete)progress(0);
     }
     game.start(resume);

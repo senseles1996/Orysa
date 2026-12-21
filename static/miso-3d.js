@@ -213,13 +213,14 @@ function whiskers(cat,head){
 
 // These three meshes are authored in the bind space of the mobile Maine Coon.
 // Reuse the skin, bone transforms and webgl context, including in the games.
-async function fitGear(api,cat,url){
+async function fitGear(api,cat,url,signal){
   let skin;
   cat.traverse(o=>{if(o.isSkinnedMesh)skin=o;});
   if(!skin)throw Error('missing skin');
-  const res=await fetch(url('/static/miso-gear.glb'));
+  const res=await fetch(url('/static/miso-gear.glb'),{signal});
   if(!res.ok)throw Error('missing gear');
   const bundle=await new api.GLTFLoader().parseAsync(await res.arrayBuffer(),'');
+  if(signal.aborted)return;
   const outfits=new Map();
   bundle.scene.traverse(o=>{
     if(!o.isMesh)return;
@@ -249,6 +250,9 @@ async function fitGear(api,cat,url){
 }
 
 export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) {
+  const lifetime=new AbortController();
+  const {signal}=lifetime;
+  let context;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const canvas=document.createElement('canvas');
   const view=document.createElement('div');
@@ -267,6 +271,12 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   // The short reaction lives on the same clock as the mixer. Pausing an
   // arcade game freezes the pose, and repeated pickups do not restart it.
   let reaction=0,reactionAge=1,patTime=0;
+  let moment=null;
+  function express(kind){
+    if(game||sleeping||playing||fitting||reduced.matches)return;
+    moment={kind,start:clock()};
+    render();
+  }
   function react(kind){
     if(!game||reduced.matches||chase.paused)return;
     if(kind>0&&reactionAge<.43)return;
@@ -308,7 +318,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     }else if(['moon','lantern','aurora'].includes(key)&&!live.loading){
       const actor=live;
       actor.loading=true;
-      fitGear(actor.api,actor.cat,url).then(gear=>{
+      fitGear(actor.api,actor.cat,url,signal).then(gear=>{
         if(live!==actor)return;
         actor.gear=gear;
         dress(outfit);
@@ -413,6 +423,12 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const dt=Math.min(.09,Math.max(0,(now-last)/1000));
     last=now;
     const time=now/1000;
+    if(moment&&(!detail||fitting||game||playing||sleeping||closeUp||reduced.matches||
+       gesture||patTime>time||feedTime>time||time-moment.start>=2.85))moment=null;
+    const age=moment?time-moment.start:0;
+    const attention=moment?ease(age/.42)*ease((2.85-age)/.86):0;
+    const gold=moment?.kind==='gold'?attention:0;
+    const hello=moment?.kind==='reunion'?attention:0;
     if(detail||reduced.matches)arrival=0;
     const s=greeting?time-greeting.start:-1;
     const approach=s>=.52&&s<1.23;
@@ -462,7 +478,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const light=!detail&&hero.querySelector('.pm-set:not([hidden])')?.dataset.light;
     fill.color.setHex(stageLight?stageLight[0]:detail?0xfff6ec:light==='0'?0xdfeeff:light==='2'?0xffc7e7:0xffe0c0);
     live.rim.color.setHex(stageLight?stageLight[1]:0xffe8c8);
-    live.rim.intensity=stageLight?3.3:2.45;
+    live.rim.intensity=stageLight?3.3:2.45+gold*(.85+.45*Math.cos(6*age));
+    if(gold)live.rim.color.setHex(0xffc65e);
     if(reduced.matches) {
       if(changed)mixer.setTime(lean?1.3:.28);
     } else {
@@ -482,14 +499,15 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const scan=still||sleeping?0:Math.sin(time*.91+.6*Math.sin(time*.55));
     const gazeX=game?Math.max(-1,Math.min(1,chase.look||chase.speed)):scan*.62;
     const gazeY=game ? .12+Math.max(0,chase.jump)*.09 : .085*Math.cos(time*1.8);
-    gaze[0]+=((still?0:gazeX*.125)-gaze[0])*blend;
-    gaze[1]+=((still?0:gazeY)-gaze[1])*blend;
+    gaze[0]+=((still?0:gazeX*.125*(1-attention))-gaze[0])*blend;
+    gaze[1]+=((still?0:gazeY*(1-attention)+gold*.13)-gaze[1])*blend;
     // Uneven intervals and a slower affectionate blink after a tap.
     const cycle=(time+.22*Math.sin(time*.79))%5.24;
     const blink=still?0:ease(cycle/.085)*ease((.235-cycle)/.135);
     const eyes=live.coat;
-    eyes.blink.value=Math.max(resting,blink,flinch*.86,touch*.91);
-    eyes.alert.value=Math.max(reward,focus,lean);
+    const slowBlink=hello*ease((age-.49)/.34)*ease((1.43-age)/.49);
+    eyes.blink.value=Math.max(resting,blink*(1-attention),slowBlink,flinch*.86,touch*.91);
+    eyes.alert.value=Math.max(reward,focus,lean,attention);
     if(!still&&!sleeping){
       for(const part of live.parts)part.rest.copy(part.bone.quaternion);
       const [left,right,tail,tip]=live.parts;
@@ -510,12 +528,26 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
         // Let him make eye contact in the default three-quarter portrait;
         // dragging to inspect the coat still gives a full turn.
         const turnToViewer=Math.max(0,Math.cos(angle))*(1-lean);
-        head.rotateY(-.32*Math.sin(angle)*turnToViewer+.074*scan);
-        head.rotateX(-.045*Math.sin(time*1.02)-.11*touch);
-        head.rotateZ(.038*Math.cos(time*1.26)+.14*touch+.055*focus);
-        neck.rotateX(.016*Math.sin(time*2.79));
+        const idle=1-attention;
+        head.rotateY(idle*(-.32*Math.sin(angle)*turnToViewer+.074*scan)-.43*Math.sin(angle)*attention);
+        head.rotateX(idle*(-.045*Math.sin(time*1.02)-.11*touch));
+        head.rotateZ(idle*(.038*Math.cos(time*1.26)+.14*touch+.055*focus)+hello*.21+gold*.13*Math.sin(4.7*age));
+        neck.rotateX(idle*.016*Math.sin(time*2.79)+.15*slowBlink-.09*hello-.12*gold);
+        if(moment){
+          // On first gold the near forepaw reaches forward, curls once,
+          // then settles back while the ears and tail finish the gesture.
+          tail.bone.rotateX(.24*attention);
+          tip.bone.rotateY(.34*attention*Math.sin(age*(gold?5.4:2.9)));
+          const paw=gold*ease((age-.17)/.49)*ease((1.95-age)/.62);
+          if(paw){
+            const [upper,elbow,wrist]=live.foreleg;
+            upper.rotateX(-.54*paw);
+            elbow.rotateX(-.45*paw);
+            wrist.rotateX((.69-.26*Math.cos(6.5*age))*paw);
+          }
+        }
       }
-      const perk=.12*reward-.19*flinch-.14*touch;
+      const perk=.12*reward-.19*flinch-.14*touch+.14*gold-.085*hello;
       left.bone.rotateZ(.17*flick+perk);
       right.bone.rotateZ(-.10*flick-.065*Math.sin(time*2.1)*lean-perk);
       tail.bone.rotateY((.09+.08*lean)*Math.sin(2.35*time));
@@ -552,7 +584,9 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     raf=requestAnimationFrame(frame);
   }
   function refresh() {
+    if(signal.aborted)return;
     detail=dialog.open&&(!home.hidden||fitting);
+    if(!detail||document.hidden)moment=null;
     if(!detail) {
       clearTimeout(resetPose);
       nap.disabled=false;
@@ -578,6 +612,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     if(!reduced.matches&&!(game&&chase.paused))raf=requestAnimationFrame(frame);
   }
   function fallback() {
+    if(signal.aborted)return;
     stopCall();
     if(raf)cancelAnimationFrame(raf);
     live?.renderer.dispose();
@@ -589,12 +624,13 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     tip.textContent=t('Фото 3D-моделі','3D model preview');
   }
   async function init() {
-    const context=canvas.getContext('webgl2',{alpha:true,antialias:true});
+    context=canvas.getContext('webgl2',{alpha:true,antialias:true});
     if(!context)return fallback();
     const [api,response]=await Promise.all([import(url('/static/runway-3d.js')),
-      fetch(url('/static/models/miso-maine-coon.glb'))]);
+      fetch(url('/static/models/miso-maine-coon.glb'),{signal})]);
     if(!response.ok)throw Error('Miso');
     const {scene:cat,animations}=await new api.GLTFLoader().parseAsync(await response.arrayBuffer(),'');
+    if(signal.aborted)return;
     const mixer=new api.AnimationMixer(cat);
     const actions=Object.fromEntries(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
     const scene=new api.Scene(),camera=new api.PerspectiveCamera(25.5,1.25,.1,10);
@@ -611,34 +647,54 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const fill=light(4,1,3,0xfff6ec,1.48);
     const rim=light(-1,3,-5,0xffe8c8,2.45);
     light(0,-4,0,0xffeedc,.76);
-    const parts=['earL','earR','tail2','tail3','neck2','head'].map(name=>{
+    const parts=['earL','earR','tail2','tail3','neck2','head','frontUprL','frontLwrL','frontHorselinkL'].map(name=>{
       const bone=cat.getObjectByName(name);
       return {bone,rest:bone.quaternion.clone()};
     });
-    live={api,cat,camera,renderer,scene,actions,mixer,neck,parts,head:cat.getObjectByName('head'),
+    live={api,cat,camera,renderer,scene,actions,mixer,neck,parts,foreleg:parts.slice(6).map(p=>p.bone),head:cat.getObjectByName('head'),
       focus:cat.position.clone(),coat:coatMaterial(cat,renderer),fill,rim};
     live.whiskers=whiskers(cat,live.head);
     view.append(canvas);
     dress(outfit);
-    canvas.addEventListener('webglcontextlost',fallback,{once:true});
+    canvas.addEventListener('webglcontextlost',fallback,{once:true,signal});
     portrait.disabled=false;
     tip.textContent=t('Мейн-кун · проведи, щоб обернути','Maine Coon · swipe to rotate');
     refresh();
     view.classList.add('live');
   }
-  new ResizeObserver(refresh).observe(view);
-  new IntersectionObserver(([entry])=>{
+  const sizing=new ResizeObserver(refresh);
+  sizing.observe(view);
+  const visibility=new IntersectionObserver(([entry])=>{
     inFrame=entry.isIntersecting;
     if(!detail)refresh();
-  }).observe(room);
-  new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
-  document.addEventListener('visibilitychange',refresh);
-  window.addEventListener('pageshow',refresh);
-  window.addEventListener('hashchange',refresh);
-  reduced.addEventListener('change',()=>{stopCall();refresh();});
+  });
+  visibility.observe(room);
+  const modals=new MutationObserver(refresh);
+  modals.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
+  document.addEventListener('visibilitychange',refresh,{signal});
+  window.addEventListener('pageshow',refresh,{signal});
+  window.addEventListener('hashchange',refresh,{signal});
+  reduced.addEventListener('change',()=>{stopCall();refresh();},{signal});
+  // Chat matches own short-lived renderers. Closing a match during a GLB
+  // download must not attach the old cat or keep a context alive.
+  function dispose(){
+    if(signal.aborted)return;
+    lifetime.abort();
+    sizing.disconnect();visibility.disconnect();modals.disconnect();
+    stopCall();clearTimeout(resetPose);cancelAnimationFrame(raf);
+    visible=false;
+    portrait.onpointerdown=portrait.onpointermove=portrait.onpointerup=null;
+    portrait.onlostpointercapture=portrait.onkeydown=portrait.onclick=null;
+    live?.mixer.stopAllAction();
+    live?.renderer.dispose();
+    live=null;
+    context?.getExtension('WEBGL_lose_context')?.loseContext();
+    context=null;
+    view.remove();
+  }
   init().catch(fallback);
   return {
-    refresh,call,setSleep,
+    refresh,call,setSleep,dispose,express,
     player:{
       id:'miso',name:t('Місо','Miso'),anchor:.757,legacyKeys:{meadow:'orysa:meadow:v1:'},
       width:'var(--miso-size)',aspect:1.25,

@@ -40,6 +40,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 
 import catalogs
 import chat_spaces
+import pearl_duels
 import sealed_chat
 import experiments
 import migrations
@@ -90,7 +91,7 @@ def static_version() -> str:
         return _static_version_cache[1]
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
-                 "world-profile.css", "world-profile.js", "world-closet.css",
+                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
@@ -2791,7 +2792,7 @@ def ensure_ai_assistant(db_path: str) -> None:
 
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
-        conn.executescript(SCHEMA)
+        conn.executescript(SCHEMA + pearl_duels.SCHEMA)
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -5439,6 +5440,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/messages/([a-zA-Z0-9_]{3,30})/secret", path)
             if m:
                 return self.secret_conversation(m[1].lower(), "write")
+            m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/duel", path)
+            if m:
+                return self.action_duel(m[1].lower())
             if path == "/messages/favorites/set":
                 return self.action_inbox_favorite()
             if path == "/chats":
@@ -5479,6 +5483,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             if m:
                 return self.action_react_message(
                     unquote(m.group(1)).lower(), int(m.group(2)))
+            m = re.fullmatch(r"/messages/([a-zA-Z0-9_]{3,30})/receipt", path)
+            if m:
+                return self.action_message_receipt(m[1].lower())
             m = re.fullmatch(r"/messages/([^/]+)/voice", path)
             if m:
                 return self.action_send_voice(unquote(m.group(1)))
@@ -6184,7 +6191,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
         if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
-            assets += ("video-notes",)
+            assets += ("video-notes", "duel-chat")
         assets += ("orysa-ui",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
@@ -11457,6 +11464,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "INSERT INTO blocks (blocker_id, blocked_id, created_at)"
                     " VALUES (?, ?, ?)", (user["id"], target["id"], now_iso()))
                 chat_spaces.cancel_pending(conn, user["id"], target["id"])
+                pearl_duels.close_pair(conn, user["id"], target["id"])
                 # Блокування також прибирає взаємні підписки.
                 conn.execute(
                     "DELETE FROM follows WHERE (follower_id = ? AND following_id = ?)"
@@ -14900,6 +14908,64 @@ class SocialHandler(BaseHTTPRequestHandler):
             content += f'<a href="?page={page+1}{suffix}">{page+1} →</a>'
         self._send_html(self._page("Збережені", content + "</div></section>", viewer))
 
+    def action_duel(self, username):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        action, uid = data.get("action"), user["id"]
+        changed = created = False
+        try:
+            if action not in ("open", "invite", "shot", "close"):
+                raise pearl_duels.Refusal("Перевірте дію.")
+            conn.execute("BEGIN" if action == "open" else "BEGIN IMMEDIATE")
+            peer = self._dm_partner(conn, user, username)
+            if peer is None or user["is_ai"] or peer["is_ai"]:
+                raise pearl_duels.Refusal("Матч недоступний.", 403)
+            pid, now = peer["id"], int(time.time())
+            if action == "invite":
+                if not data.get("client_message_id"):
+                    raise pearl_duels.Refusal("Перевірте номер запрошення.")
+                previous = data.get("rematch")
+                if previous is not None and (type(previous) is not int or not 0 < previous < 2**63):
+                    raise pearl_duels.Refusal("Перевірте номер матчу.")
+                scope = f"duel:{pid}"
+                if not self._claim_message(conn, uid, scope, data, f"duel:{previous}"):
+                    return
+                row = pearl_duels.current(conn, uid, pid, now)
+                if row is None:
+                    mid = pearl_duels.invite(conn, uid, pid, now, now_iso(), previous)
+                    row = pearl_duels.find(conn, uid, pid, mid)
+                    self._notify(conn, pid, uid, "message", message_id=mid)
+                    created = True
+                self._finish_message(conn, uid, scope, data, row["message_id"])
+            elif action == "open" and "id" not in data:
+                row = pearl_duels.current(conn, uid, pid, now)
+            else:
+                row = pearl_duels.find(conn, uid, pid, data.get("id"))
+                if action == "shot":
+                    changed = pearl_duels.take_shot(conn, row, uid, data, now)
+                elif action == "close" and pearl_duels.status(row, now) == "active":
+                    pearl_duels.close_pair(conn, uid, pid)
+                    changed = True
+                if changed:
+                    self._note_change(conn, uid, pid, row["message_id"])
+                    row = pearl_duels.find(conn, uid, pid, row["message_id"])
+            state = None
+            if row is not None:
+                state = pearl_duels.describe(row, uid, now, full=True)
+                state.update(peer=peer["display_name"], look=pet_wardrobes(conn, uid)["miso"]["equipped"])
+            conn.commit()
+        except pearl_duels.Refusal as exc:
+            conn.rollback()
+            return self._error(str(exc), exc.status)
+        finally:
+            conn.close()
+        if changed or created:
+            self.server.wakeups.notify(pid, b"m")
+        self._send_json({"ok": True, "state": state, "id": state["id"] if state else None,
+                         "created": created}, HTTPStatus.CREATED if created else HTTPStatus.OK)
+
     def action_inbox_favorite(self) -> None:
         ctx = self._authed_write()
         if ctx is None:
@@ -15255,6 +15321,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (viewer["id"], partner["id"], partner["id"],
                      viewer["id"], before_id, before_id),
                 ).fetchall()
+            matches = pearl_duels.cards(conn, viewer["id"], partner["id"], [r["id"] for r in rows], int(time.time()))
             first_unread = next(
                 (m["id"] for m in rows
                  if m["sender_id"] == partner["id"] and not m["read_at"]),
@@ -15584,6 +15651,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         <section class="conversation" aria-live="polite"
                  data-secret="{int(can_wait and viewer["age_band"] == partner["age_band"] == "18+" and "session_last_seen" in viewer.keys())}"
                  data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
+                 data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-last-id="{rows[-1]["id"] if rows else 0}"
                  aria-label="Історія розмови">{history}</section>
         {assistant_chips}
@@ -16147,10 +16215,14 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn.execute("DELETE FROM messages WHERE id=?", (mid,))
         # Drop the content fingerprint but prevent an old request from re-creating it.
         conn.execute("UPDATE message_requests SET fingerprint=NULL"
+                     " WHERE sender_id=? AND scope IN (?,?) AND scheduled=0 AND message_id=?",
+                     (uid, f"dm:{pid}", f"duel:{pid}", mid))
+        # Simultaneous invites can bind both players' request keys to one message.
+        conn.execute("UPDATE message_requests SET fingerprint=NULL"
                      " WHERE sender_id=? AND scope=? AND scheduled=0 AND message_id=?",
-                     (uid, f"dm:{pid}", mid))
-        if msg["attach_kind"] in ("circle", "music"):
-            scope = "circle" if msg["attach_kind"] == "circle" else "voice"
+                     (pid, f"duel:{uid}", mid))
+        if msg["voice_name"] or msg["attach_name"]:
+            scope = "voice" if msg["voice_name"] else "circle" if msg["attach_kind"] == "circle" else "attach"
             conn.execute("UPDATE message_requests SET fingerprint=NULL WHERE sender_id=? AND scope=? AND message_id=?",
                          (uid, f"{scope}:{pid}", mid))
         cls._note_change(conn, uid, pid, mid)
@@ -16191,7 +16263,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             if msg["sender_id"] != uid:
                 conn.close()
                 return self._error("Можна видаляти лише власні повідомлення.", HTTPStatus.FORBIDDEN)
-        elif msg["sender_id"] != uid or msg["voice_name"] or msg["attach_name"] or msg["world_share"]:
+        elif (msg["sender_id"] != uid or msg["voice_name"] or msg["attach_name"] or msg["world_share"]
+              or conn.execute("SELECT 1 FROM pearl_duels WHERE message_id=?", (message_id,)).fetchone()):
             conn.close()
             return self._error("Можна змінювати лише власний текст.", HTTPStatus.FORBIDDEN)
         with conn:
@@ -16303,11 +16376,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             now = listening.clock()
             listening_state = listening.snapshot(conn, pair, now)
             apple_cue = listening.read_cue(conn, pair, viewer["id"], now)
+            card_ids = [r["id"] for r in rows] + [r["id"] for r in changes if not r["deleted"]]
+            matches = pearl_duels.cards(conn, viewer["id"], partner["id"], card_ids, int(time.time()))
         typing = bool(typing_row) and typing_row["updated_at"] > (
             datetime.now(timezone.utc) - timedelta(seconds=5)
         ).isoformat(timespec="seconds")
         self._send_json({"ok": True, "typing": typing, "online": online, "listening": listening_state,
-                         "apple_cue": apple_cue,
+                         "apple_cue": apple_cue, "duels": matches,
                          "ringing": ringing["id"] if ringing else None,
                          "revision": revision, "changes": changes,
                          "read_through": read_through, "messages": [
@@ -16414,6 +16489,40 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "reactions": counts, "my_reaction": emoji if active else ""})
         else:
             self._back(f"/messages/{quote(username)}")
+
+    def action_message_receipt(self, username: str) -> None:
+        """Check one outgoing attempt without resending or marking a conversation read."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, sender, data = ctx
+        try:
+            key, kind = data.get("client_message_id"), data.get("kind")
+            if (kind not in ("dm", "voice", "attach") or not isinstance(key, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", key)):
+                return self._error("Перевірте запит.", HTTPStatus.BAD_REQUEST)
+            peer = self._dm_partner(conn, sender, username)
+            if peer is None:
+                return self._error("Чат недоступний.", HTTPStatus.FORBIDDEN)
+            # Also recognize media deleted before all upload types kept tombstones.
+            row = conn.execute("""
+                SELECT r.message_id, r.fingerprint IS NULL AS removed, r.scheduled,
+                       m.id AS sent_id, s.id AS queued_id, s.failed
+                FROM message_requests r
+                LEFT JOIN messages m ON r.scheduled=0 AND m.id=r.message_id
+                LEFT JOIN scheduled_dms s ON r.scheduled=1 AND s.id=r.message_id
+                WHERE r.sender_id=? AND r.scope=? AND r.client_id=?
+            """, (sender["id"], f"{kind}:{peer['id']}", key)).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return self._send_json({"ok": True, "state": "unknown"})
+        if row["removed"] or not (row["queued_id"] or row["sent_id"]):
+            return self._send_json({"ok": True, "state": "removed"})
+        if row["failed"]:
+            return self._send_json({"ok": True, "state": "failed"})
+        self._send_json({"ok": True, "state": "scheduled" if row["scheduled"] else "sent",
+                         "id": row["message_id"]})
 
     def _claim_message(self, conn, sender, scope, data, body) -> bool:
         """Reserve in the same SQLite transaction as the message + notification."""
@@ -19890,7 +19999,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["email"],))
             # Каскад прибирає сесії, дописи, коментарі, повідомлення,
             # інвентар, власні спільноти тощо.
-            conn.execute("DELETE FROM message_requests WHERE scope=?", (f"dm:{user['id']}",))
+            conn.execute("DELETE FROM message_requests WHERE scope IN (?,?)",
+                         (f"dm:{user['id']}", f"duel:{user['id']}"))
             conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id IN"
                          " (SELECT chat_id FROM chat_group_members WHERE user_id=?)", (user["id"],))
             conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))

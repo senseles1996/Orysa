@@ -199,6 +199,67 @@ function newMessageId() {
     byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// Lost acknowledgements are checked by sender, conversation and receipt.
+// Never replay a write or guess from the text, filename or arrival time.
+function watchChatReceipt(path, kind, id, status, onResult) {
+  if (!/^\/messages\/[a-zA-Z0-9_]{3,30}$/.test(path) || !id) return;
+  const events = new AbortController();
+  let request, timer, misses = 0, failures = 0;
+  function stop() {
+    events.abort();
+    request?.abort();
+    clearTimeout(timer);
+    status.removeAttribute("data-checking");
+  }
+  async function check(event) {
+    if (request || events.signal.aborted || document.hidden) return;
+    if (!navigator.onLine && event?.type !== "orysa:reachable") return;
+    clearTimeout(timer);
+    status.toggleAttribute("data-checking", true);
+    request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 6000);
+    let result;
+    try {
+      result = await postJson(path + "/receipt", {kind, client_message_id:id}, request.signal);
+    } catch (error) {
+      // Wait for a recovery signal, but bound requests if only this route is down.
+      if (error.rejected || ++failures >= 3) stop();
+      return;
+    } finally {
+      clearTimeout(timeout);
+      request = null;
+      if (!events.signal.aborted) status.removeAttribute("data-checking");
+    }
+    if (events.signal.aborted) return;
+    if (result?.ok !== true) return stop();
+    if (result.state === "unknown") {
+      // The server may still be receiving the original request.
+      if (++misses < 3) timer = setTimeout(check, misses * 2200);
+      else stop();
+      return;
+    }
+    if (!(["removed","failed"].includes(result.state) ||
+      (["sent","scheduled"].includes(result.state) && Number.isSafeInteger(result.id) && result.id > 0))) return stop();
+    stop();
+    onResult(result);
+  }
+  for (const type of ["online","pageshow","orysa:reachable"]) {
+    window.addEventListener(type, check, {signal:events.signal});
+  }
+  document.addEventListener("visibilitychange", check, {signal:events.signal});
+  check();
+  return stop;
+}
+
+function showChatReceipt(box, state) {
+  const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
+  if (state === "scheduled") showToast(t("Повідомлення заплановано", "Message scheduled"));
+  else if (state === "failed") showToast(t("Не вдалося надіслати за розкладом", "Scheduled send failed"), "error");
+  else if (state === "removed") showToast(t("Повідомлення вже видалено або скасовано", "Message already deleted or cancelled"));
+  else showToast(t("Надсилання підтверджено", "Message sent"));
+  box?.dispatchEvent(new Event("chatrecovered"));
+}
+
 async function postJson(url, body, signal) {
   const response = await fetch(url, {
     signal, method: "POST",
@@ -497,7 +558,7 @@ function watchTapPair(root, targetFor, action) {
 
 /* Підтвердження — власний нижній шит у стилі застосунку, не системний
    confirm(). Без <dialog> — чесний fallback на confirm(). */
-function confirmSheet(message, actionLabel) {
+function confirmSheet(message, actionLabel, signal) {
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
     if (typeof dlg.showModal !== "function") { resolve(confirm(message)); return; }
@@ -515,10 +576,15 @@ function confirmSheet(message, actionLabel) {
     ok.textContent = actionLabel || T.confirm || "Confirm";
     row.append(cancel, ok); dlg.append(text, row);
     document.body.append(dlg);
-    const done = (value) => { dlg.close(); dlg.remove(); resolve(value); };
-    cancel.addEventListener("click", () => done(false));
+    const done = value => {
+      signal?.removeEventListener("abort", dismiss);
+      dlg.close(); dlg.remove(); resolve(value);
+    };
+    const dismiss = () => done(false);
+    signal?.addEventListener("abort", dismiss, {once:true});
+    cancel.addEventListener("click", dismiss);
     ok.addEventListener("click", () => done(true));
-    dlg.addEventListener("cancel", () => done(false));
+    dlg.addEventListener("cancel", dismiss);
     dlg.addEventListener("click", (e) => { if (e.target === dlg) done(false); });
     dlg.showModal(); cancel.focus();
   });
@@ -8001,6 +8067,26 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     const results = document.createElement("div");
     results.className = "chat-people";
     direct.append(field, note, results);
+    // A link from Miso selects a person and opens a preview. No invite is sent here.
+    let challenge = location.hash === "#ricochet";
+    function personLink(url, displayName, username) {
+      if (challenge && url === "/messages/orysa_assistant") return;
+      const link = document.createElement("a");
+      link.href = url + (challenge ? "#ricochet" : "");
+      if (challenge) {
+        link.className = "duel-person";
+        const initial = document.createElement("span");
+        initial.setAttribute("aria-hidden", "true");
+        initial.textContent = Array.from(displayName.replace(/^@/, "").trim())[0]?.toUpperCase() || "•";
+        link.append(initial);
+      }
+      const name = document.createElement("strong");
+      name.textContent = displayName;
+      const handle = document.createElement("small");
+      handle.textContent = username;
+      link.append(name, handle);
+      results.append(link);
+    }
     group.classList.remove("card");
     const kind = group.querySelector('[name="kind"]');
     kind.onchange = () => {
@@ -8032,14 +8118,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
         for (const item of data.suggestions) {
           if (item.type !== "user" || item.url === owner.pathname ||
               !/^\/profile\/[a-zA-Z0-9_]{3,30}$/.test(item.url)) continue;
-          const link = document.createElement("a");
-          link.href = item.url.replace("/profile/", "/messages/");
-          const name = document.createElement("strong");
-          name.textContent = item.hint || item.label;
-          const handle = document.createElement("small");
-          handle.textContent = item.label;
-          link.append(name, handle);
-          results.append(link);
+          personLink(item.url.replace("/profile/", "/messages/"), item.hint || item.label, item.label);
         }
         note.textContent = results.childElementCount
           ? (uk ? "Знайдено людей · " : "People found · ") + results.childElementCount
@@ -8055,6 +8134,15 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       cancelSearch();
       const q = field.value.trim();
       if (event?.isComposing) return;
+      if (challenge && !q) {
+        for (const row of document.querySelectorAll('main a.dialog[data-inbox-id][href^="/messages/"]')) {
+          if (results.childElementCount === 5) break;
+          personLink(row.pathname, row.querySelector(".author-name").textContent, "@" + row.pathname.split("/").pop());
+        }
+        note.textContent = uk ? "Обери суперника. Перед надсиланням побачиш умови гри."
+          : "Pick an opponent. Review the rules before sending.";
+        return;
+      }
       if (q.replace(/^[@#]+/, "").length < 2) {
         note.textContent = uk ? "Введіть хоча б два символи" : "Enter at least two characters";
         return;
@@ -8104,6 +8192,28 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       cancelSearch();
       field.value = "";
     });
+    if (challenge) {
+      window.history.replaceState(window.history.state, "", location.pathname + location.search);
+      const heading = dialog.querySelector("h2");
+      const original = heading.textContent;
+      heading.textContent = uk ? "Перлинний рикошет" : "Pearl Ricochet";
+      dialog.setAttribute("aria-label", heading.textContent);
+      modes.remove();
+      const join = document.createElement("button");
+      join.type = "button";
+      join.className = "btn btn-secondary duel-friend";
+      join.textContent = uk ? "Запросити друга в Orysa" : "Invite a friend to Orysa";
+      join.onclick = () => { dialog.close(); invite.trigger.click(); };
+      dialog.append(join);
+      dialog.addEventListener("close", () => {
+        challenge = false;
+        heading.textContent = original;
+        dialog.setAttribute("aria-label", original);
+        direct.before(modes);
+        join.remove();
+      }, {once:true});
+      trigger.click();
+    }
   }
   const profile = document.querySelector("#world-room .profile-actions");
   if (profile?.querySelector('a[href^="/messages/"]')) profile.querySelector('a[href^="/calls/"]')?.remove();
@@ -8220,7 +8330,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     discard.textContent = ready ? T.removeFile : (uk ? "Скасувати" : "Cancel");
   }
   new MutationObserver(voiceControls).observe(record, {attributes:true,attributeFilter:["data-recording"]});
-  let busy = false, uncertain = false, failure = "", voiceId;
+  let busy = false, uncertain = false, failure = "", voiceId, stopChecking;
   const sendLabel = submit.textContent;
   const closeVoice = audio.dialog.querySelector(".sheet-head button");
   audio.dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
@@ -8250,6 +8360,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     syncVoiceSend();
     if (submit.disabled) return;
     const selected = file.files[0];
+    stopChecking?.();
     busy = true;
     syncVoiceSend();
     const request = new AbortController();
@@ -8269,7 +8380,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
         headers: {Accept: "application/json"}, body, signal: request.signal
       });
       const result = await response.json();
-      if (isWriteRefusal(response, result)) {
+      if (isWriteRefusal(response, result) && !uncertain) {
         if (selected === file.files[0]) {
           failure = result.error;
           uncertain = false;
@@ -8285,7 +8396,16 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       }
       box.dispatchEvent(new CustomEvent("chatattachment", {detail: result.id}));
     } catch {
-      if (selected === file.files[0]) uncertain = true;
+      if (selected === file.files[0] && audio.dialog.open) {
+        uncertain = true;
+        const path = voice.getAttribute("action").replace(/\/voice$/, "");
+        stopChecking = watchChatReceipt(path, "voice", voiceId, notice, result => {
+          if (selected !== file.files[0] || !audio.dialog.open) return;
+          file.value = "";
+          audio.dialog.close();
+          showChatReceipt(box, result.state);
+        });
+      }
     } finally {
       window.removeEventListener("offline", cancel);
       clearTimeout(deadline);
@@ -8294,6 +8414,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     }
   });
   function showAudio() {
+    stopChecking?.();
     uncertain = false;
     failure = "";
     if (player.src) URL.revokeObjectURL(player.src);
@@ -8353,6 +8474,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
     status.hidden = !status.textContent;
   }
   function discard() {
+    pending?.stopChecking?.();
     pending?.source?.removeAttribute("src");
     if (pending?.url) URL.revokeObjectURL(pending.url);
     pending = null;
@@ -8517,6 +8639,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   send.onclick = async () => {
     if (!pending || busy || pending.preparing || !navigator.onLine || pending.invalid) return;
     const attempt = pending;
+    attempt.stopChecking?.();
     busy = true;
     attempt.notice = "";
     sync();
@@ -8535,7 +8658,7 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       });
       const result = await response.json();
       if (pending !== attempt) return;
-      if (!response.ok && result.error) {
+      if (isWriteRefusal(response, result) && !attempt.uncertain) {
         attempt.notice = result.error;
         attempt.retry = true;
         return;
@@ -8546,9 +8669,16 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
       if (box) box.dispatchEvent(new CustomEvent("chatattachment",{detail:result.id}));
       else location.reload();
     } catch {
-      attempt.retry = true;
+      if (!dialog.open || pending !== attempt) return;
+      attempt.retry = attempt.uncertain = true;
       attempt.notice = t("Надсилання не підтверджено. Можна повторити без дублювання.",
         "Delivery unconfirmed. You can retry without sending a duplicate.");
+      const path = menu.dataset.action.replace(/\/attach$/, "");
+      attempt.stopChecking = watchChatReceipt(path, "attach", attempt.id, status, result => {
+        if (pending !== attempt || !dialog.open) return;
+        dialog.close();
+        showChatReceipt(box, result.state);
+      });
     } finally {
       busy = false;
       window.removeEventListener("offline",abort);
@@ -8894,7 +9024,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   const draftKey = "orysa-draft:" + account + ":" + path + topicQuery + ":";
   // A receipt travels only with this account's matching draft and quote.
   const uncertainKey = draftKey + "unconfirmed";
-  let receipt = null, uncertain = "", confirming = false, draftRevision = 0, replyRevision = 0;
+  let receipt = null, uncertain = "", confirming, draftRevision = 0, replyRevision = 0, stopChecking;
   function matchesUnconfirmed() {
     return !!uncertain && input.value.trim() === uncertain;
   }
@@ -9019,9 +9149,9 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   form.prepend(status, jump);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const unseen = new Set();
-  function nearLatest() {
+  function nearLatest(tolerance = 72) {
     const bottom = Math.min(form.getBoundingClientRect().top, window.innerHeight);
-    return box.getBoundingClientRect().bottom <= bottom + 72;
+    return box.getBoundingClientRect().bottom <= bottom + tolerance;
   }
   function clearJump() {
     unseen.clear();
@@ -9037,7 +9167,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     // Group refresh rebuilds the rows. Resolve stable IDs again after deletions.
     for (const id of unseen) if (!messageRow(id)) unseen.delete(id);
     if (!unseen.size) {
-      if (nearLatest()) clearJump();
+      if (nearLatest(8)) clearJump();
       else offerLatest();
       return;
     }
@@ -9073,11 +9203,16 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     offerLatest();
     window.scrollBy({top:start - top, behavior: reduced?.matches ? "instant" : "smooth"});
   });
-  window.addEventListener("scroll", () => {
+  function syncJump() {
     if (!live && !group) return;
-    if (nearLatest()) clearJump();
+    // Keep the target until the last row clears the composer. Browsers can
+    // scroll a focused sticky button into view before delivering the click.
+    if (nearLatest(8)) clearJump();
     else if (!unseen.size && jump.hidden && box.getBoundingClientRect().bottom > innerHeight + 180) offerLatest();
-  }, {passive: true});
+  }
+  window.addEventListener("scroll", syncJump, {passive: true});
+  // Restoring a chat at the very first unread message may cause no scroll event.
+  window.addEventListener("pageshow", () => requestAnimationFrame(syncJump));
   setupChatSendButton(send);
   const sendLabel = send.getAttribute("aria-label");
   function deliveryLabel() {
@@ -9316,6 +9451,35 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     if (live) refreshSent(event.detail);
     else location.assign(path);
   });
+  box.addEventListener("chatrecovered", () => {
+    // A late acknowledgement must not jump away from older history, a
+    // search or a different message the user has already started writing.
+    if (live) tick();
+  });
+  function reconcileDraft(revision, quotedRevision) {
+    if (group || !receipt?.id) return;
+    const attempt = receipt;
+    stopChecking = watchChatReceipt(path, "dm", attempt.id, status, result => {
+      if (receipt !== attempt) return;
+      confirming?.abort();
+      const same = revision === draftRevision && matchesUnconfirmed() &&
+        quotedRevision === replyRevision && attempt.target === (reply?.value || "") &&
+        (attempt.part || "") === fragment;
+      markUncertain("");
+      if (same && result.state !== "failed") {
+        input.value = "";
+        if (attempt.target) selectReply("", false);
+        fitComposer();
+        saveDraft();
+      }
+      if ([T.chatUnconfirmed, T.chatPreviousUnconfirmed, recovering, offline].includes(status.textContent)) {
+        status.textContent = "";
+      }
+      deliveryLabel();
+      showChatReceipt(box, result.state);
+    });
+  }
+  if (uncertain) reconcileDraft(draftRevision, replyRevision);
   function makeRow(m, batch) {
     const row = document.createElement("div");
     row.className = "bubble-row bubble-new" + (m.mine ? " mine" : "");
@@ -9679,14 +9843,17 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       (receipt.target === target && (receipt.part || "") === fragment));
     if (retrying) {
       const quoted = reply?.value;
-      confirming = true;
+      const originalReceipt = receipt;
+      confirming = new AbortController();
       try {
         const retryLabel = receipt?.send_at ? (document.documentElement.lang === "uk"
           ? "Повторити початковий запит за розкладом?" : "Retry the original scheduled send?") : T.chatResend;
-        if (!await confirmSheet(retryLabel, T.itemRetry)) return;
-      } finally { confirming = false; }
-      if (!form.isConnected || input.value !== body || reply?.value !== quoted || !reachable) return;
+        if (!await confirmSheet(retryLabel, T.itemRetry, confirming.signal)) return;
+      } finally { confirming = null; }
+      if (!form.isConnected || receipt !== originalReceipt || input.value !== body ||
+          reply?.value !== quoted || !reachable) return;
     }
+    stopChecking?.();
     const revision = draftRevision, sentReplyRevision = replyRevision;
     saveDraft();
     if (!retrying || !receipt) receipt = {
@@ -9764,6 +9931,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       }
       // The composer may already contain a different, unsent draft.
       status.textContent = matchesUnconfirmed() ? T.chatUnconfirmed : T.chatPreviousUnconfirmed;
+      reconcileDraft(revision, sentReplyRevision);
       if (follow) showLatest(true);
       // Refresh the history without replaying the write or inferring
       // delivery from a matching text (identical messages are valid).
