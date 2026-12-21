@@ -226,21 +226,11 @@ def verify_penthouse(page, base, name, writes, errors):
     expect(enter).to_be_visible(timeout=10000)
     expect(page.locator(".aura-choice")).to_be_hidden()
     before = len(writes)
-    def see(key):
-        import base64
-        if name.startswith("WebKit"):
-            pic=base64.b64encode(page.screenshot(type="jpeg",quality=57,scale="css")).decode()
-            for i in range(0,len(pic),4000):print("ROOMVIEW"+key+":"+pic[i:i+4000],flush=True)
-    expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=15000)
-    see("room")
     enter.tap()
     expect(dialog).to_be_visible()
-    see("editor")
     for w,h in [(320,568),(568,320),(844,390),(1364,936),(390,844)]:
         page.set_viewport_size({"width":w,"height":h})
         dialog.locator(".ph-tabs button").last.tap()
-        print("Penthouse:", name,w,h,page.evaluate("""() => [...document.querySelectorAll('dialog.ph-editor button:not([hidden])')].map(b=>{let r=b.getBoundingClientRect();return [b.className,Math.round(r.x),Math.round(r.y),Math.round(r.width),Math.round(r.height),b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]})"""),flush=True)
-        if w==568:see("short")
         page.wait_for_function("""([w,h])=>{
           if(innerWidth!==w||innerHeight!==h)return false;
           const dlg=document.querySelector('dialog.ph-editor');
@@ -256,12 +246,26 @@ def verify_penthouse(page, base, name, writes, errors):
     ottoman = dialog.locator('[data-object="0"]')
     box=ottoman.bounding_box()
     x,y=box["x"]+box["width"]/2,box["y"]+box["height"]/2
-    page.mouse.move(x,y)
-    page.mouse.down()
-    page.mouse.move(x+65,y-13,steps=6)
-    page.mouse.up()
+    if name.startswith("WebKit"):
+        # Exercise touch selection and precise keyboard nudges on WebKit.
+        ottoman.tap()
+        for _ in range(7):
+            ottoman.press("ArrowRight")
+    else:
+        # Use actual touch events including implicit pointer capture in Chromium.
+        session=page.context.new_cdp_session(page)
+        try:
+            for i in range(7):
+                session.send("Input.dispatchTouchEvent",{
+                    "type":"touchMove" if i else "touchStart",
+                    "touchPoints":[{"x":x+11*i,"y":y-2*i}]})
+            session.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+        finally:
+            session.detach()
+    page.wait_for_function("""start=>document.querySelector('.ph-editor [data-object="0"]')
+      .getBoundingClientRect().x>start+45""",arg=box["x"],timeout=6000)
     expect(ottoman).to_have_attribute("aria-pressed","true")
-    print("Penthouse:",name,"drag offset",ottoman.bounding_box()["x"] - box["x"],flush=True)
+    print("Penthouse:",name,"movement",ottoman.bounding_box()["x"] - box["x"],flush=True)
     assert ottoman.bounding_box()["x"] > box["x"]+45
     dialog.locator(".ph-swatch").last.tap()
     dialog.locator(".ph-visibility").tap()
@@ -273,7 +277,7 @@ def verify_penthouse(page, base, name, writes, errors):
     page.goto(base + "/me?tab=world&room=penthouse")
     enter.tap()
     expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
-    print("Penthouse:",name,"drag offset",ottoman.bounding_box()["x"] - box["x"],flush=True)
+    print("Penthouse:",name,"movement",ottoman.bounding_box()["x"] - box["x"],flush=True)
     assert ottoman.bounding_box()["x"] > box["x"]+45
     dialog.locator(".ph-reset").tap()
     expect(dialog.locator(".ph-swatch").nth(1)).to_have_attribute("aria-pressed","true")
@@ -283,7 +287,7 @@ def verify_penthouse(page, base, name, writes, errors):
     dialog.locator(".ph-cancel").tap()
     expect(stage).to_have_attribute("data-scene","riviera")
     assert len(writes)==before and not errors,errors
-    print("Penthouse:",name,"drag, lamp, material, hide, persistence and rollback OK",flush=True)
+    print("Penthouse:",name,"position, lamp, material, hide, persistence and rollback OK",flush=True)
 
 
 def verify_riviera(browser, server, device, name):

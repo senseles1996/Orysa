@@ -189,7 +189,11 @@ export function install(root,hero,stage,t) {
       move(id,drag.start.x+(e.clientX-drag.x)/floor.clientWidth,
         drag.start.z+(e.clientY-drag.y)/floor.clientHeight);
     };
-    b.onlostpointercapture=()=>{drag=null;};
+    b.onpointercancel=b.onpointerup=b.onlostpointercapture=e=>{
+      if(drag?.id!==e.pointerId)return;
+      drag=null;
+      if(b.hasPointerCapture(e.pointerId))b.releasePointerCapture(e.pointerId);
+    };
     b.onkeydown=e=>{
       if(!dialog.open||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
       e.preventDefault();
