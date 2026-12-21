@@ -118,11 +118,16 @@ def verify_aura(browser, server, account, name, device, gpu):
     if name.startswith("WebKit"):
         response = page.request.get(base + "/static/orysa-aura.usdz")
         assert response.ok and response.headers["content-type"] == "model/vnd.usdz+zip"
-    page.goto(base + "/me?tab=world&room=aura")
+    page.goto(base + "/me?tab=world")
     choice = page.locator(".aura-choice")
     lamp = page.locator(".aura-power")
     inspect = page.locator(".aura-inspect")
     dialog = page.locator(".aura-detail")
+    expect(choice).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(".aura-art")).to_have_count(0)
+    expect(inspect).to_be_hidden()
+    print("Aura:", name, "saved room by default", flush=True)
+    page.goto(base + "/me?tab=world&room=aura")
     expect(choice).to_have_attribute("aria-pressed", "true")
     expect(lamp).to_be_visible()
     page.wait_for_function("() => document.querySelector('.aura-furniture img')?.naturalWidth > 0")
@@ -193,6 +198,10 @@ def verify_aura(browser, server, account, name, device, gpu):
     expect(lamp).to_have_attribute("aria-pressed","true")
     choice.tap()
     expect(inspect).to_be_hidden()
+    assert "room=aura" not in page.url
+    page.reload()
+    expect(choice).to_have_attribute("aria-pressed", "false")
+    expect(page.locator(".aura-art")).to_have_count(0)
     choice.tap()
     expect(inspect).to_be_visible()
     page.locator(".loft-room-closet").tap()

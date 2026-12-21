@@ -12,7 +12,7 @@ export function interior(root, hero, url, t) {
   };
   let place = stage.dataset.scene;
   let active = new URLSearchParams(location.search).get('room') === 'aura' ||
-    read(':scene', place === 'studio' ? place : '') === place;
+    (Boolean(place) && read(':scene', '') === place);
   let lit = read(':light', '1') === '1';
   const title = t('Крісло й торшер', 'Armchair and floor lamp');
   const lamp = t('Торшер', 'Floor lamp');
@@ -65,7 +65,7 @@ export function interior(root, hero, url, t) {
     link.href = url('/static/orysa-aura.usdz');
     const thumbnail = document.createElement('img');
     thumbnail.alt = '';
-    thumbnail.src = url('/static/aura-on.webp');
+    thumbnail.loading = 'lazy';
     link.append(thumbnail,t('Приміряти в кімнаті · AR','View in your room · AR'));
   } else {
     link.href = url('/static/models/orysa-aura.glb');
@@ -132,6 +132,7 @@ export function interior(root, hero, url, t) {
   inspect.onclick = async () => {
     if (dialog.open) return;
     dispose();
+    if (quick) link.querySelector('img').src = url('/static/aura-on.webp');
     dialog.showModal();
     status.textContent = t('Завантажуємо 3D…','Loading 3D…');
     const job = task = new AbortController();
@@ -185,6 +186,13 @@ export function interior(root, hero, url, t) {
   }
   switcher.onclick = () => {
     active = !active;
+    if (!active) {
+      const current = new URL(location.href);
+      if (current.searchParams.get('room') === 'aura') {
+        current.searchParams.delete('room');
+        history.replaceState(history.state,'',current);
+      }
+    }
     save(':scene',active ? place : '');
     update();
   };
