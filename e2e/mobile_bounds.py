@@ -49,7 +49,7 @@ def check(port):
         page = browser.new_page(locale="uk-UA", reduced_motion="reduce", service_workers="block")
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
         for signed, paths in [
-            (False, ["/", "/login", "/register"]),
+            (False, ["/", "/?feed=all", "/login", "/register"]),
             (True, ["/", "/people", "/looks", "/tryon", "/studio", "/marketplace", "/live",
                     "/avatar", "/shop", "/settings", "/profile/bounds_demo", "/messages", "/trending", "/search", "/search?q=bounds", "/watch"]),
         ]:

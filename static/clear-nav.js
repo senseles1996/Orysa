@@ -100,10 +100,9 @@
 (() => {
   const main = document.querySelector("main.container");
   if (!main) return;
-  const home = main.querySelector(":scope > form.hero + .home-links");
   const search = main.querySelector(":scope > .search-explore");
   const auth = main.querySelector(':scope > .auth-card:has(form[action^="/login"],form[action^="/register"])');
-  if (!home && !search && !auth) return;
+  if (!search && !auth) return;
   if (search && new URLSearchParams(location.search).get('q')?.trim()) return;
   const uk = document.documentElement.lang === "uk";
   const t = (ua,en) => uk ? ua : en;
@@ -229,17 +228,7 @@
   if (auth) {
     main.classList.add("entry-screen");
     auth.after(section);
-  } else if (search) {
-    search.after(section);
   } else {
-    main.classList.add("runway-home");
-    home.previousElementSibling.before(section);
-    const top = document.createElement("nav");
-    top.className = "collection-nav";
-    top.ariaLabel = t("Магазин","Shop");
-    top.innerHTML = `<a href="/search">${t("Пошук","Search")}</a>
-      <a href="/shop">${t("Каталог","Catalogue")}</a>
-      <a href="/model">${t("3D-студія","3D Studio")}</a>`;
-    document.querySelector(".topbar .logo")?.after(top);
+    search.after(section);
   }
 })();

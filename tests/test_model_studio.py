@@ -263,7 +263,7 @@ class ProfileModelTest(unittest.TestCase):
         self.assertEqual(status,201,raw)
         photo = json.loads(raw)["image_url"]
         self.assertEqual(guest.request("GET",photo)[0],404)
-        for path in ("/", "/profile/look_group", "/groups/looks"):
+        for path in ("/?feed=all", "/profile/look_group", "/groups/looks"):
             html = guest.request("GET",path)[2]
             self.assertIn("Look of the day",html)
             self.assertIn("group-media-login",html)

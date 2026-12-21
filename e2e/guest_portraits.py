@@ -24,10 +24,8 @@ def check(port):
         browser = pw.chromium.launch(executable_path=which("chromium"), args=["--enable-unsafe-swiftshader"])
         page = browser.new_page(locale="uk-UA", viewport={"width": 390, "height": 844},
                                 reduced_motion="reduce", service_workers="block")
-        page.goto(url + "/")
-        portrait = page.locator(".starter-looks input:checked ~ .hero-poster")
-        expect(portrait).to_be_visible()
-        portrait.evaluate("img => img.decode()")
+        page.goto(url + "/?feed=all")
+        expect(page.locator(".starter-looks, .collection-preview")).to_have_count(0)
         card = page.locator('.hero-person-photo[href="/profile/oksana_demo_12345678"]')
         expect(card.locator("canvas.poster-ready")).to_be_visible(timeout=60000)
         expect(card.locator(".person-sub")).to_contain_text("@oksana_demo_12345678")

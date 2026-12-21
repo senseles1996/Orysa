@@ -33,7 +33,7 @@ def check(port, tmp):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(base + "/")
-        expect(page.locator(".hero .btn-hero")).to_be_visible()
+        expect(page.locator(".arrival-create")).to_be_visible()
         expect(page.locator('script[src*="clear-feed"]')).to_have_count(0)
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in me.cookies.items()])
         page.goto(base + "/")

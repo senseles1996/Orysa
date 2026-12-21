@@ -38,14 +38,15 @@ def check_tabs(port):
             expect(page.locator(".arrival-browse")).to_be_in_viewport(ratio=1)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator(".arrival-browse").click()
-        expect(page.locator("#arrival")).not_to_be_in_viewport(ratio=0.01)
+        expect(page).to_have_url(base + "/?feed=all")
+        expect(page.locator("#arrival, form.hero, .collection-preview")).to_have_count(0)
         expect(page.locator(".bottom-nav")).to_be_visible()
-        expect(page.locator(".hero .btn-hero")).to_be_in_viewport()
+        page.go_back()
+        expect(page.locator("#arrival")).to_be_visible()
         page.goto(base + "/?feed=all")
-        expect(page.locator(".hero + h2")).to_be_hidden()
         for width in (320, 390, 768, 1280):
             page.set_viewport_size({"width": width, "height": 844})
-            expect(page.locator(".hero .btn-hero")).to_be_in_viewport()
+            expect(page.locator(".home-links")).to_be_in_viewport()
             expect(page.locator(".hero-people-head")).to_be_in_viewport()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width":390, "height":844})
@@ -58,7 +59,7 @@ def check_tabs(port):
             page.go_back()
         expect(page.locator('.topbar a[href="/marketplace"]')).to_have_count(0)
         assert friend.post_json("/posts", {"body":"Весняний образ"})[0] == 201
-        page.goto(base + "/")
+        page.goto(base + "/?feed=all")
         expect(page.locator("main > h2 + article.post")).to_have_count(1)
         page.goto(base + "/login")
         assert len(set(tabs.evaluate_all("as => as.map(a=>a.pathname)"))) == 4

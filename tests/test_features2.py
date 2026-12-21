@@ -502,7 +502,7 @@ class Features2Test(unittest.TestCase):
         _, _, feed = author.request("GET", "/")
         self.assertIn("секрет для своїх", feed)
         guest = Client(self.port)
-        _, _, feed = guest.request("GET", "/")
+        _, _, feed = guest.request("GET", "/?feed=all")
         self.assertNotIn("секрет для своїх", feed)
         # Пошук стороннього теж не бачить
         import urllib.parse

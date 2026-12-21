@@ -156,7 +156,13 @@ class SocialNetworkTest(unittest.TestCase):
         # Сучасний вигляд: PWA-маніфест, нижня навігація, theme-color
         home = client.request("GET", "/")[2]
         self.assertIn('rel="manifest"', home)
-        self.assertIn("bottom-nav", home)
+        self.assertNotIn("bottom-nav", home)
+        self.assertIn('href="/?feed=all"', home)
+        self.assertNotIn('src="/static/app.js', home)
+        self.assertNotIn('class="starter-looks"', home)
+        public_feed = client.request("GET", "/?feed=all")[2]
+        self.assertIn("bottom-nav", public_feed)
+        self.assertNotIn('class="starter-looks"', public_feed)
         self.assertIn('name="theme-color"', home)
         status, headers, body = client.request("GET", "/static/manifest.json")
         self.assertEqual(status, 200)
@@ -235,7 +241,7 @@ class SocialNetworkTest(unittest.TestCase):
 
         # Стрічка бачить допис (і для гостя теж)
         guest = Client(self.port)
-        status, _, body = guest.request("GET", "/")
+        status, _, body = guest.request("GET", "/?feed=all")
         self.assertEqual(status, 200)
         self.assertIn("Привіт, Orysa!", body)
         self.assertIn("data-avatar-mini", body)  # міні-аватар поруч із дописом
@@ -307,7 +313,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 403)
         status, _, _ = andrii.post_json(f"/posts/{post_id}/delete")
         self.assertEqual(status, 200)
-        status, _, body = guest.request("GET", "/")
+        status, _, body = guest.request("GET", "/?feed=all")
         self.assertNotIn("Привіт, Orysa! Це мій перший допис.", body)
 
         # Відписка (toggle)
@@ -385,7 +391,7 @@ class SocialNetworkTest(unittest.TestCase):
         status, _, body = client.post_json(
             "/posts", {"body": "<script>alert('xss')</script>"})
         self.assertEqual(status, 201, body)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertNotIn("<script>alert('xss')</script>", body)
         self.assertIn("&lt;script&gt;", body)
         self.assertNotIn("<b>Небезпечний</b>", body)
@@ -774,7 +780,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Адмін видаляє допис і закриває скаргу
         status, _, _ = admin.post_json(f"/moderation/reports/{report_id}/delete-post")
         self.assertEqual(status, 200)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertNotIn("Образливий допис", body)
 
         # Блокування: дописи зникають зі стрічки, повідомлення й підписка — ні
@@ -802,7 +808,7 @@ class SocialNetworkTest(unittest.TestCase):
         author.post_json("/posts", {"body": "Без тегів, просто текст про котів"})
 
         # Хештеги у стрічці — посилання, регістр не має значення
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn('href="/tags/orysa"', body)
         status, _, body = Client(self.port).request("GET", "/tags/orysa")
         self.assertEqual(status, 200)
@@ -1031,7 +1037,7 @@ class SocialNetworkTest(unittest.TestCase):
         post_id = data["id"]
 
         # Фото видно у стрічці й API, файл віддається з правильним типом
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn(image_url, body)
         self.assertIn('alt="Прозорий піксель"', body)
         _, _, body = Client(self.port).request("GET", "/api/feed")
@@ -1114,7 +1120,7 @@ class SocialNetworkTest(unittest.TestCase):
         status, _, body = Client(self.port).request("GET", f"/groups/{slug}")
         self.assertIn("Мій образ для спільноти", body)
         self.assertIn("2 учасники", body)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn("Мій образ для спільноти", body)
         self.assertIn(f'href="/groups/{slug}"', body)
 
@@ -1134,7 +1140,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 200)
         status, _, _ = Client(self.port).request("GET", f"/groups/{slug}")
         self.assertEqual(status, 404)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn("Мій образ для спільноти", body)
 
     def test_data_export_and_account_deletion(self):
@@ -1185,7 +1191,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Профіль, допис, фото й вхід зникли; інший користувач не постраждав
         status, _, _ = Client(self.port).request("GET", "/profile/leaving_user")
         self.assertEqual(status, 404)
-        status, _, body = Client(self.port).request("GET", "/")
+        status, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertNotIn("Останній допис", body)
         self.assertIn("Допис того, хто лишається", body)
         status, _, _ = Client(self.port).request("GET", image_url)
@@ -1274,7 +1280,7 @@ class SocialNetworkTest(unittest.TestCase):
                     "а також @mention_author (я сам) та @nobody_here!"})
         post_id = json.loads(body)["id"]
         # Посилання у стрічці
-        _, _, body = Client(self.port).request("GET", "/")
+        _, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn('href="/profile/mention_target"', body)
         self.assertIn('class="mention"', body)
         # Сповіщення: ціль отримала, тиха й автор — ні
@@ -1333,7 +1339,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Репост репосту вказує на корінь: у стрічці оригінал один рівень
         status, _, body = author.post_json("/posts", {"repost_of": repost_id})
         self.assertEqual(status, 201)
-        _, _, body = Client(self.port).request("GET", "/")
+        _, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertIn("Повністю згоден!", body)
         self.assertIn("Оригінал:", body)
         self.assertIn("@repost_author", body)
@@ -1967,7 +1973,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("SameSite=Lax", cookie)
         # XSS у дописі екранується
         user.post_json("/posts", {"body": "<script>alert(1)</script>"})
-        _, _, body = Client(self.port).request("GET", "/")
+        _, _, body = Client(self.port).request("GET", "/?feed=all")
         self.assertNotIn("<script>alert(1)</script>", body)
         self.assertIn("&lt;script&gt;", body)
 
@@ -2273,7 +2279,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 201, body)
         draft_id = json.loads(body)["id"]
         self.assertEqual(json.loads(body)["status"], "draft")
-        _, _, body = guest.request("GET", "/")
+        _, _, body = guest.request("GET", "/?feed=all")
         self.assertNotIn("Секретна чернетка", body)
         _, _, body = guest.request("GET", "/search?q=" +
                                    urllib.parse.quote("чернетка"))
@@ -2283,7 +2289,7 @@ class SocialNetworkTest(unittest.TestCase):
         # Публікація чернетки: зʼявляється, тег працює
         status, _, _ = author.post_json(f"/posts/{draft_id}/publish")
         self.assertEqual(status, 200)
-        _, _, body = guest.request("GET", "/")
+        _, _, body = guest.request("GET", "/?feed=all")
         self.assertIn("Секретна чернетка", body)
         # Запланований у минуле — відмова; у майбутнє — ховається до часу
         past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
@@ -2298,7 +2304,7 @@ class SocialNetworkTest(unittest.TestCase):
             "publish_at": future})
         self.assertEqual(status, 201, body)
         scheduled_id = json.loads(body)["id"]
-        _, _, body = guest.request("GET", "/")
+        _, _, body = guest.request("GET", "/?feed=all")
         self.assertNotIn("Майбутній допис", body)
         # Час настав (симулюємо в базі) — автопублікація при читанні стрічки
         with sqlite3.connect(self.db_path) as conn:
@@ -2306,7 +2312,7 @@ class SocialNetworkTest(unittest.TestCase):
                          ((datetime.now(timezone.utc)
                            - timedelta(minutes=1)).isoformat(),
                           scheduled_id))
-        _, _, body = guest.request("GET", "/")
+        _, _, body = guest.request("GET", "/?feed=all")
         self.assertIn("Майбутній допис", body)
         # Закріплення: один у профілі, першим; повторне знімає
         status, _, body = author.post_json("/posts", {"body": "Звичайний"})
@@ -2954,7 +2960,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn('href="/search" aria-current="location"', shop)
         self.assertNotIn('href="/search" aria-current="page"', shop)
         guest = Client(self.port)
-        _, _, home = guest.request("GET", "/")
+        _, _, home = guest.request("GET", "/?feed=all")
         self.assertLess(home.index("<h1"), home.index("<h2"))
         _, _, js = client.request("GET", "/static/app.js")
         self.assertIn("aria-invalid", js)

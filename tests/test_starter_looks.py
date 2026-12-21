@@ -72,10 +72,12 @@ class StarterLookTest(unittest.TestCase):
             "username": "guest_post", "display_name": "Гість", "password": "temporary123",
             "date_of_birth": "1990-01-01", "rules_accepted": "1"})[0], 303)
         self.assertEqual(author.post_json("/posts", {"body": "Зима"})[0], 201)
-        _, _, html = Client(self.port).request("GET", "/", headers={"Accept-Language": "en"})
+        _, _, html = Client(self.port).request("GET", "/?feed=all", headers={"Accept-Language": "en"})
         self.assertLess(html.index('class="card post"'), html.index('class="hero-people"'))
         self.assertIn("0 followers", html)
-        self.assertIn("Pick your 3D avatar", html)
+        self.assertNotIn("Pick your 3D avatar", html)
+        signup = Client(self.port).request("GET", "/register", headers={"Accept-Language": "en"})[2]
+        self.assertIn("Pick your 3D avatar", signup)
         self.assertIn("Зима", html)
         self.assertNotIn("0 підписників", html)
 

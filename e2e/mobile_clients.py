@@ -25,7 +25,13 @@ def verify(server):
             pages.append(page)
             page.goto(base + "/")
             expect(page.locator("#arrival-title")).to_contain_text("Твій світ.")
-            expect(page.locator(".bottom-nav")).to_be_hidden()
+            expect(page.locator(".bottom-nav, .collection-preview, .starter-looks, .topbar, .footer")).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollHeight === innerHeight")
+            if account is apple:
+                page.wait_for_function("""() => document.querySelector("#arrival canvas")?.width > 300""")
+            else:
+                page.emulate_media(reduced_motion="reduce")
+                expect(page.locator("#arrival-title")).to_have_css("animation-name", "none")
             expect(page.locator(".arrival-browse")).to_be_in_viewport(ratio=1)
             assert page.locator("#arrival picture img").evaluate(
                 "img => img.naturalWidth > 0 && img.currentSrc.includes('/arrival.webp')")

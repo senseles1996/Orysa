@@ -2125,7 +2125,7 @@ function initLookStudio() {
 initLookStudio();
 function initFeedHome() {
   const tabs = document.querySelector("main > .feed-tabs");
-  const guest = document.querySelector("main > .hero .btn-hero")?.closest(".hero");
+  const guest = document.querySelector("main > .guest-feed-title");
   if (!tabs && !guest) return;
   // Watch and search reuse feed tabs without the home layout.
   if (location.pathname !== "/") return;
@@ -10071,7 +10071,7 @@ if (typeof window !== "undefined") window.addEventListener?.("hashchange", showC
 /* Keep feed geometry intact, including cards appended by the pager. */
 // Home feed only. Preserve disclosure labels, polls, reposts and transcripts.
 function prepareFeedCards(root) {
-  if (!document.querySelector("main > .feed-tabs, main > .hero .btn-hero")) return;
+  if (!document.querySelector("main > .feed-tabs, main > .guest-feed-title")) return;
   const uk = document.documentElement.lang === "uk";
   for (const post of root.querySelectorAll("article.card.post")) {
     const caption = post.querySelector(":scope > .post-body");
@@ -10288,49 +10288,6 @@ function bindPostPhotos(root) {
 }
 bindPostPhotos(document);
 
-// The hero submits a native GET. Keep other sign-up links in sync, including
-// after restoring a selected radio from the browser's back/forward cache.
-(() => {
-  const form = document.querySelector("form.hero[action='/register']");
-  if (!form) return;
-  const links = document.querySelectorAll('.topbar a[href="/register"], .bottom-nav a[href="/register"]');
-  form.ownerDocument.querySelector('.bottom-nav a[href="/register"]')?.classList.add("bn-center");
-  function syncLook() {
-    const selected = form.querySelector('input[name="starter_look"]:checked');
-    if (!selected) return;
-    for (const link of links) link.search = new URLSearchParams({starter_look:selected.value});
-  }
-  // Swiping the large portrait follows the same native choice as a tap.
-  // Leave vertical scrolling, pinch zoom and browser edge gestures alone.
-  const choices = [...form.querySelectorAll('input[name="starter_look"]')];
-  let swipe;
-  form.addEventListener("pointerdown", event => {
-    swipe = null;
-    if (event.pointerType === "mouse" || !event.isPrimary || choices.length < 2 ||
-        event.target.closest("a, button, input, label") ||
-        event.clientX < 24 || event.clientX > innerWidth - 24) return;
-    const portrait = form.querySelector("input:checked ~ .hero-poster")?.getBoundingClientRect();
-    if (!portrait || event.clientX < portrait.left || event.clientX > portrait.right ||
-        event.clientY < portrait.top || event.clientY > portrait.bottom) return;
-    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    form.setPointerCapture(event.pointerId);
-  });
-  form.addEventListener("pointercancel", () => { swipe = null; });
-  form.addEventListener("lostpointercapture", () => { swipe = null; });
-  form.addEventListener("pointerup", event => {
-    if (!swipe || swipe.id !== event.pointerId) return;
-    const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
-    swipe = null;
-    if (Math.abs(dx) < 40 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
-    const step = (dx < 0) === (getComputedStyle(form).direction === "ltr") ? 1 : -1;
-    const index = choices.findIndex(option => option.checked);
-    choices[(index + step + choices.length) % choices.length].click();
-  });
-  form.addEventListener("change", syncLook);
-  window.addEventListener("pageshow", syncLook);
-  syncLook();
-})();
-
 // A guest arriving from the marketplace goes through /tryon → /login.
 // Keep the selection in the fragment across the form POST and its redirect.
 // No account data, arbitrary return URLs or persistent storage are involved.
@@ -10503,7 +10460,7 @@ bindPostPhotos(document);
 (() => {
   if (typeof location === "undefined") return;
   const uk = document.documentElement.lang === "uk";
-  if (document.querySelector("main > .hero .btn-hero")) {
+  if (document.querySelector("main > .guest-feed-title")) {
     document.querySelectorAll(".stories-list a.story-ring").forEach(link => {
       const match = /^\/stories\/([A-Za-z0-9_]{3,30})$/.exec(link.pathname);
       if (!match) return;

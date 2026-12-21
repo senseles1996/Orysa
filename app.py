@@ -5691,7 +5691,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               body_class: str = "") -> str:
         lang = self._language(user)
         self.lang = lang
-        title = i18n.phrase(title, lang)
+        title = self._t("welcome_to", lang) if body_class == "arrival-page" else i18n.phrase(title, lang)
         t = lambda key: self._t(key, lang)  # noqa: E731
         if user is not None:
             unread, unread_notif, reminder = self._header_state(user)
@@ -5740,6 +5740,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             active = (' aria-current="page"' if current_path == href else
                       ' aria-current="location"' if parent == href else "")
             spoken = f' aria-label="{aria}"' if aria else ""
+            if user is None and href == "/":
+                href = "/?feed=all"
             return (f'<a href="{href}"{active}{spoken}><span class="bn-icon" aria-hidden="true">'
                     f'{icon(symbol)}{count}</span><span>{label}</span></a>')
 
@@ -5796,7 +5798,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         module = "clear-feed" if current_path == "/" and user is not None else _TAB_MODULES.get(section)
         assets = ("clear-nav", *assets) + ((module,) if module else ())
         query = getattr(self, "query", {})
-        arrival = ""
+
         if current_path == "/" and query.get("world") == ["sofia"]:
             assets += ("orysa-world",)
             choices = {}
@@ -5813,21 +5815,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                     clips += f' data-{scene}="/static/{file}?rev={clip.stat().st_mtime_ns}"'
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
-        elif current_path == "/" and user is None and not {"before", "page", "feed"} & query.keys():
-            # Render the first screen with the document. The featured world is opt-in.
-            assets += ("arrival",)
-            body_class = "arrival-page"
-            arrival = self._arrival(lang)
         if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
             assets += ("video-notes",)
         assets += ("orysa-ui",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
-        return f"""<!DOCTYPE html>
+        head = f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
 <head>
 <meta charset="utf-8">
-<style>{_NAV_CSS}</style>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 {theme_color_meta}
 <meta name="description" content="{esc(t("tagline"))}">
@@ -5844,13 +5840,22 @@ class SocialHandler(BaseHTTPRequestHandler):
 <link rel="manifest" href="/static/manifest.json">
 <link rel="icon" type="image/png" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
+"""
+        if body_class == "arrival-page":
+            version = static_version()
+            return f"""{head}<link rel="stylesheet" href="/static/arrival.css?v={version}">
+<script defer src="/static/arrival.js?v={version}"></script>
+</head>
+<body class="arrival-page"><main id="main">{self._arrival(lang)}</main></body>
+</html>"""
+        return f"""{head}<style>{_NAV_CSS}</style>
 <script type="speculationrules">{{"prefetch":[{{"where":{{"and":[{{"href_matches":["/profile/*","/groups/*","/tags/*","/people","/marketplace","/shop","/live","/trending"]}},{{"not":{{"selector_matches":".pager a"}}}}]}},"eagerness":"moderate"}}]}}</script>
 <link rel="stylesheet" href="/static/styles.css?v={static_version()}">{css}
 <link rel="preload" as="script" href="/static/app.js?v={static_version()}">
 </head>
 <body{(' class=\"' + body_class + '\"') if body_class else ''}>
 <a class="skip-link" href="#main">{t("skip_to_content")}</a>
-{arrival}<header class="topbar">
+<header class="topbar">
   {parent_link}<a class="logo" href="/" aria-label="{esc(APP_NAME)}"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="dawn" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B6FF0"/><stop offset=".55" stop-color="#E86AA8"/><stop offset="1" stop-color="#FF9E7A"/></linearGradient></defs><circle cx="16" cy="16" r="12.5" fill="none" stroke="url(#dawn)" stroke-width="3.4"/><circle cx="25.5" cy="7.5" r="3.2" fill="#FF9E7A"/></svg>orysa</a>
   <nav class="nav" aria-label="{t("main_nav")}">{nav}</nav>
 </header>
@@ -7535,7 +7540,7 @@ class SocialHandler(BaseHTTPRequestHandler):
       <source media="(min-aspect-ratio: 5/6)" srcset="/static/arrival-wide.webp?v={version}">
       <img src="/static/arrival.webp?v={version}" fetchpriority="high" alt="">
     </picture>
-    <i></i><i></i><i></i>
+    <canvas aria-hidden="true"></canvas>
   </div>
   <div class="arrival-top">
     <span dir="ltr"><img src="/static/orbit.svg" width="52" height="27" alt="">{esc(APP_NAME)}</span>
@@ -7545,26 +7550,23 @@ class SocialHandler(BaseHTTPRequestHandler):
     <h1 id="arrival-title">{heading}</h1>
     <a class="arrival-create" href="/register">{self._t("create_account", lang)}
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
-    <a class="arrival-browse" href="#main">{browse or self._t("feed", lang)}
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></a>
+    <a class="arrival-browse" href="/?feed=all">{browse or self._t("feed", lang)}
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a>
   </div>
 </section>
 """
 
-    def _starter_looks(self, lang: str, selected: str, *, preview: bool = False) -> str:
-        """Вибір без WebGL і JS. Великі портрети й мініатюри мають однаковий URL."""
+    def _starter_looks(self, lang: str, selected: str) -> str:
+        """Вибір аватара під час реєстрації без WebGL і JS."""
         options = []
         for legacy, (number, name) in STARTER_MODELS.items():
             key = f"model-{number}"
             src = f"/static/runway-{number}.webp?v={static_version()}"
             checked = " checked" if selected in (key, legacy) else ""
-            portrait = (f'<img class="hero-poster" src="{src}" alt="" '
-                        'width="432" height="540">' if preview else "")
             options.append(
                 f'<label title="{name}"><input type="radio" name="starter_look" '
                 f'value="{key}" aria-label="{name}"{checked}>'
-                f'<img class="starter-thumb" src="{src}" alt="" width="44" height="44">'
-                f'{portrait}</label>')
+                f'<img class="starter-thumb" src="{src}" alt="" width="44" height="44"></label>')
         return (f'<fieldset class="starter-looks"><legend>{esc(i18n.phrase("Обери 3D-аватар", lang))}</legend>'
                 f'{"".join(options)}</fieldset>')
 
@@ -7576,6 +7578,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         per_page = 20
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
+            # No feed queries, media or navigation until a guest chooses to explore.
+            if (viewer is None and self.query.get("world") != ["sofia"]
+                    and not {"before", "page", "feed"} & self.query.keys()):
+                return self._send_html(self._page(APP_NAME, "", body_class="arrival-page"))
             if feed_mode == "following" and viewer is None:
                 return self._redirect("/login")
             mode = {"all": "latest", "following": "following",
@@ -7714,16 +7720,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </details>"""
             heading = f'<h1 class="visually-hidden">{t("feed")}</h1>'
         else:
-            composer = f"""
-            <form class="card hero" method="get" action="/register">
-              <h1>{t("welcome_to")} {esc(APP_NAME)}</h1>
-              <p class="tagline">{t("tagline")}</p>
-              {self._starter_looks(lang, "iris", preview=True)}
-              <div class="starter-actions">
-                <button class="btn btn-primary btn-hero" type="submit">{t("create_account")}</button>
-                <a href="/login">{t("login")}</a>
-              </div>
-            </form>"""
+            composer = f'<h1 class="visually-hidden guest-feed-title">{t("feed")}</h1>'
             heading = f"<h2>{t('latest_posts')}</h2>" if posts else ""
         cards = [self._post_card(p, comments[p["id"]], viewer) for p in posts]
         if not cards:
