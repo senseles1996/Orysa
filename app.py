@@ -91,7 +91,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
@@ -1825,6 +1825,15 @@ CREATE TABLE IF NOT EXISTS chat_group_members (
     joined_at TEXT NOT NULL,
     PRIMARY KEY (chat_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS inbox_favorites (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    peer_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    chat_id INTEGER,
+    CHECK ((peer_id IS NULL) <> (chat_id IS NULL)),
+    UNIQUE(user_id, peer_id),
+    UNIQUE(user_id, chat_id),
+    FOREIGN KEY (chat_id, user_id) REFERENCES chat_group_members(chat_id, user_id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS chat_group_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     chat_id INTEGER NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
@@ -2100,6 +2109,11 @@ CREATE TABLE IF NOT EXISTS world_journey (
     step INTEGER NOT NULL CHECK(step BETWEEN 0 AND 6),
     xp INTEGER NOT NULL CHECK(xp >= 0),
     routes INTEGER NOT NULL CHECK(routes >= 0)
+);
+CREATE TABLE IF NOT EXISTS world_pet_goals (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pet TEXT NOT NULL, outfit TEXT NOT NULL,
+    PRIMARY KEY(user_id,pet)
 );
 CREATE TABLE IF NOT EXISTS world_pet_wear (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -3857,6 +3871,7 @@ def pet_wardrobes(conn, uid):
         "SELECT value FROM inventory WHERE user_id=? AND field='pet_outfit' AND source='shop'", (uid,))}
     worn = {r["pet"]: r for r in conn.execute(
         "SELECT * FROM world_pet_wear WHERE user_id=?", (uid,))}
+    goals = dict(conn.execute("SELECT pet,outfit FROM world_pet_goals WHERE user_id=?", (uid,)))
     result = {}
     for pet, catalog in PET_WARDROBES.items():
         saved = worn.get(pet)
@@ -3867,7 +3882,8 @@ def pet_wardrobes(conn, uid):
             items.append(dict(look, owned=owned))
             if owned and saved and saved["outfit"] == look["id"]:
                 active = look["id"]
-        result[pet] = dict(items=items, equipped=active, revision=saved["revision"] if saved else 0)
+        goal = next((i["id"] for i in items if not i["owned"] and i["id"] == goals.get(pet)), "")
+        result[pet] = dict(items=items, equipped=active, goal=goal, revision=saved["revision"] if saved else 0)
     return result
 
 
@@ -4018,6 +4034,22 @@ def apply_daily(conn, uid, data):
         return dict(state, ok=True)
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
+    if action == "pet_goal":
+        pet, key = data.get("pet"), data.get("value")
+        wardrobe = state["wardrobes"].get(pet) if isinstance(pet, str) else None
+        if not wardrobe or not isinstance(key, str):
+            return None
+        if data.get("previous") != wardrobe["goal"]:
+            return dict(state, ok=True, stale=True)
+        if key:
+            if not any(i["id"] == key and not i["owned"] for i in wardrobe["items"]):
+                return None
+            conn.execute("INSERT INTO world_pet_goals(user_id,pet,outfit) VALUES(?,?,?)"
+                         " ON CONFLICT(user_id,pet) DO UPDATE SET outfit=excluded.outfit", (uid, pet, key))
+        else:
+            conn.execute("DELETE FROM world_pet_goals WHERE user_id=? AND pet=?", (uid, pet))
+        wardrobe["goal"] = key
+        return dict(state, ok=True)
     if action == "wear_pet":
         return wear_pet_outfit(conn, uid, state, data)
     pet = state["pet"]
@@ -5407,6 +5439,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/messages/([a-zA-Z0-9_]{3,30})/secret", path)
             if m:
                 return self.secret_conversation(m[1].lower(), "write")
+            if path == "/messages/favorites/set":
+                return self.action_inbox_favorite()
             if path == "/chats":
                 return self.action_create_group_chat()
             m = re.fullmatch(r"/chats/(\d{1,18})/(topics|status|commands|connect|disconnect)", path)
@@ -14866,6 +14900,43 @@ class SocialHandler(BaseHTTPRequestHandler):
             content += f'<a href="?page={page+1}{suffix}">{page+1} →</a>'
         self._send_html(self._page("Збережені", content + "</div></section>", viewer))
 
+    def action_inbox_favorite(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, viewer, data = ctx
+        target, kind, selected = data.get("target"), data.get("kind"), data.get("selected")
+        try:
+            if (type(target) is not int or not 0 < target < 2**63
+                    or kind not in ("direct", "group") or not isinstance(selected, bool)):
+                return self._error("Перевірте вибір чату.", HTTPStatus.BAD_REQUEST)
+            params = {"uid": viewer["id"], "target": target}
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if not selected:
+                    column = "peer_id" if kind == "direct" else "chat_id"
+                    conn.execute(f"DELETE FROM inbox_favorites WHERE user_id=:uid AND {column}=:target", params)
+                else:
+                    # Only a visible, existing thread can be added. A secret room
+                    # alone does not grant access to a direct conversation.
+                    if kind == "direct":
+                        visible = conn.execute(f"""
+                            SELECT 1 FROM users u WHERE u.id=:target AND {chat_spaces.CONTACT}
+                              AND EXISTS (SELECT 1 FROM messages WHERE
+                                (sender_id=:uid AND recipient_id=:target) OR
+                                (sender_id=:target AND recipient_id=:uid))""", params).fetchone()
+                    else:
+                        visible = conn.execute("SELECT 1 FROM chat_group_members"
+                                               " WHERE chat_id=:target AND user_id=:uid", params).fetchone()
+                    if not visible:
+                        return self._error("Чат недоступний.", HTTPStatus.NOT_FOUND)
+                    conn.execute("INSERT OR IGNORE INTO inbox_favorites(user_id,peer_id,chat_id)"
+                                 " VALUES (?,?,?)", (viewer["id"], target if kind == "direct" else None,
+                                                     target if kind == "group" else None))
+        finally:
+            conn.close()
+        self._send_json({"ok": True, "selected": selected})
+
     def page_messages(self) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -14893,7 +14964,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 SELECT r.body AS last_body, r.created_at AS last_at,
                        r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
                        r.attach_kind, r.sender_id AS last_sender_id,
-                       u.username, u.display_name, u.avatar_config,
+                       u.id AS peer_id, u.username, u.display_name, u.avatar_config,
+                       EXISTS(SELECT 1 FROM inbox_favorites f WHERE f.user_id=:uid AND f.peer_id=u.id) AS starred,
                        (SELECT COUNT(*) FROM messages x
                         WHERE x.sender_id = u.id AND x.recipient_id = :uid
                           AND x.read_at IS NULL) AS unread
@@ -14926,7 +14998,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         for dialog in dialogs:
             prefix = "Ви: " if dialog["last_sender_id"] == viewer["id"] else ""
             items.append(f"""
-            <a class="person dialog" href="/messages/{quote(dialog["username"])}">
+            <a class="person dialog" href="/messages/{quote(dialog["username"])}"
+               data-inbox-id="{dialog["peer_id"]}" data-starred="{dialog["starred"]}">
               {self._mini_avatar(dialog)}
               <span class="person-meta">
                 <span class="author-name">{esc(dialog["display_name"])}</span>
@@ -14942,13 +15015,20 @@ class SocialHandler(BaseHTTPRequestHandler):
             '<p><a class="btn btn-primary" href="/people">Знайти людей</a></p>'
             '</section>')
         with connect(self.db_path) as conn:
+            # Inbox links open the general stream. Keep the topic-aware unread
+            # total but never borrow another topic's text, author or timestamp.
             chats = conn.execute(f"""
                 SELECT c.id, c.title, c.kind, c.owner_id,
+                       EXISTS(SELECT 1 FROM inbox_favorites f WHERE f.user_id=me.user_id AND f.chat_id=c.id) AS starred,
                        (SELECT COUNT(*) FROM chat_group_members m WHERE m.chat_id=c.id) AS members,
                        ({chat_spaces.GROUP_UNREAD}) AS unread,
-                       coalesce((SELECT gm.created_at FROM chat_group_messages gm
-                                 WHERE gm.chat_id=c.id ORDER BY gm.id DESC LIMIT 1), c.created_at) AS activity
+                       coalesce(last_msg.created_at, c.created_at) AS activity,
+                       last_msg.body, last_msg.sender_id, last_msg.bot_label, author.display_name
                 FROM chat_groups c JOIN chat_group_members me ON me.chat_id=c.id
+                LEFT JOIN chat_group_messages last_msg ON last_msg.id=(
+                    SELECT gm.id FROM chat_group_messages gm
+                    WHERE gm.chat_id=c.id AND gm.topic_id=0 ORDER BY gm.id DESC LIMIT 1)
+                LEFT JOIN users author ON author.id=last_msg.sender_id
                 WHERE me.user_id=? ORDER BY activity DESC, c.id DESC
                 """, (viewer["id"],)).fetchall()
             secrets_list = conn.execute(f"""
@@ -14963,14 +15043,33 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<small>{self._p("Секретний чат" if row["first_key"] and row["second_key"] else "Запрошення")}</small>'
             f'{unread_badge(row)}</a>'
             for row in secrets_list)
+        lang = self._language(viewer)
+
+        def group_preview(row):
+            if row["body"] is None:
+                label = self._p("Канал") if row["kind"] == "channel" else ("Учасників" if lang == "uk" else "Members")
+                return f'{label} · {row["members"]}'
+            # Mask spoilers before shortening so a cut cannot expose their contents.
+            excerpt = " ".join(chat_preview(row["body"]).split())
+            text = esc(excerpt[:120] + ("…" if len(excerpt) > 120 else ""))
+            if row["kind"] == "channel":
+                return text
+            if row["bot_label"]:
+                name = self._p("Бот") + " · " + esc(row["bot_label"])
+            elif row["sender_id"] == viewer["id"]:
+                name = "Ви" if lang == "uk" else "You"
+            else:
+                name = esc(row["display_name"])
+            return f'{name} · {text}'
+
         chat_items = "".join(
             f'<a class="person dialog" href="/chats/{c["id"]}" data-kind="{c["kind"]}" '
-            f'data-reader="{int(c["kind"]=="channel" and c["owner_id"]!=viewer["id"])}">'
-            f'<span class="person-meta"><span class="author-name">'
-            f'{esc(c["title"])}'
-            f'{unread_badge(c)}'
-            f'</span><span class="muted">{self._p("Канал") + " · " if c["kind"]=="channel" else "Учасників: "}{c["members"]}</span>'
-            f'</span></a>' for c in chats)
+            f'data-reader="{int(c["kind"]=="channel" and c["owner_id"]!=viewer["id"])}" '
+            f'data-inbox-id="{c["id"]}" data-starred="{c["starred"]}">'
+            f'<span class="person-meta"><span class="author-name">{esc(c["title"])}</span>'
+            f'<span class="muted dialog-preview">{group_preview(c)}</span></span>'
+            f'<span class="dialog-side"><span class="muted">{esc(relative_time(c["activity"], lang))}</span>'
+            f'{unread_badge(c)}</span></a>' for c in chats)
         content = f"""
         <div class="screen-head">
           <h1>{self._p('Повідомлення')}</h1>
@@ -21163,6 +21262,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     # A pre-upgrade route selection must not equip itself the
                     # instant its owner buys that look. Wearing is a separate action.
                     pet, look = value.split(":", 1)
+                    conn.execute("DELETE FROM world_pet_goals WHERE user_id=? AND pet=? AND outfit=?",
+                                 (user["id"], pet, look))
                     conn.execute(
                         "UPDATE world_pet_wear SET outfit=?,revision=revision+1 "
                         "WHERE user_id=? AND pet=? AND outfit=?",

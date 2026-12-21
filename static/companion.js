@@ -18,6 +18,7 @@ export function install(root,hero,t,paint) {
   const vessel=node('canvas','',roomPiece);
   const dlg=node('dialog','miso',document.body);
   dlg.setAttribute('aria-label',t('Місо й декор','Miso and decor'));
+  dlg.style.setProperty('--pet-landscapes','url("'+versioned('/static/miso-journey.webp')+'")');
   const head=node('header','',dlg);
   const balance=node('strong','',head);
   const clothes=node('button','pet-open',head,t('Гардероб','Wardrobe'));
@@ -39,6 +40,8 @@ export function install(root,hero,t,paint) {
   msg.setAttribute('role','status');
   const note=node('small','miso-note',dlg);
   const field=node('div','miso-field',home);
+  const scene=node('div','miso-scenery',field);
+  scene.setAttribute('aria-hidden','true');
   const room=node('button','miso-floor',hero);
   room.setAttribute('aria-label',t('Відкрити Місо','Open Miso'));
   room.setAttribute('aria-haspopup','dialog');
@@ -111,6 +114,17 @@ export function install(root,hero,t,paint) {
   });
   const mood=node('h2','',home);
   const care=node('div','miso-care',home);
+  // Cosmetic feedback belongs to the portrait only. It never writes a care
+  // action or a reward, and moving the portrait to the fitting room stops it.
+  portrait.addEventListener('click',()=>{
+    if(home.hidden||portrait.parentNode!==field||data.pet.rest||busy||home.classList.contains('tossing'))return;
+    if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+    const heart=node('span','miso-love',field,'♥');
+    heart.setAttribute('aria-hidden','true');
+    heart.animate([{opacity:0,transform:'translateY(8px) scale(.4)'},{opacity:1,offset:.23},
+      {opacity:0,transform:'translateY(-46px) scale(1.17) rotate(12deg)'}],
+      {duration:1150,easing:'ease-out'}).finished.then(()=>heart.remove(),()=>heart.remove());
+  });
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
   feed.onclick=()=>claim(data.fed?'snack':'feed');
@@ -128,6 +142,34 @@ export function install(root,hero,t,paint) {
   const lights=node('div','pet-lights',track);
   lights.setAttribute('aria-label',t('Сяйво персонажа в кімнаті','Character glow in the room'));
   lights.setAttribute('role','group');
+  const personal=node('section','pet-bests',track);
+  const goalCard=node('button','pet-goal',journey);
+  goalCard.onclick=()=>openWardrobe(closet().goal);
+  function renderGoal(){
+    const item=closet().items.find(i=>i.id===closet().goal&&!i.owned);
+    goalCard.hidden=!item;
+    goalCard.replaceChildren();
+    if(!item)return;
+    const laps=Math.max(0,(item.routes||0)-data.journey.routes);
+    const coins=Math.max(0,item.price-data.balance);
+    node('b','',goalCard,t('Моя ціль · ','My goal · ')+t(item.ua,item.en));
+    const missing=[];
+    if(coins)missing.push(coins+' OC');
+    if(laps){
+      const noun={one:'коло',few:'кола',many:'кіл'}[new Intl.PluralRules('uk').select(laps)]||'кіл';
+      missing.push(laps+' '+t(noun,laps===1?'lap':'laps'));
+    }
+    node('small','',goalCard,missing.length?t('Ще ','Need ')+missing.join(' · '):t('Можна придбати','Ready to buy'));
+    const tracks=node('div','',goalCard);
+    function meter(label,value,total){
+      const progress=node('progress','',tracks);
+      progress.setAttribute('aria-label',label);
+      progress.max=total;
+      progress.value=Math.min(value,total);
+    }
+    meter('OC',data.balance,item.price);
+    if(item.routes)meter(t('Кола','Laps'),data.journey.routes,item.routes);
+  }
   const label=node('div','pet-route',journey);
   const games=node('div','pet-games',journey);
   const colors=['#45ffef','#ffa7d7','#ffca56','#9684ff','#adff65','#52acff','#ff7355','#fff4b7',
@@ -158,7 +200,10 @@ export function install(root,hero,t,paint) {
     [2,t('Сяйво під ногами персонажа','Character glow')],
     [3,t('Щит на старті експреса','Start the express with a shield')],
     [5,t('Магніт на 7 с у «Світлячках»','7 s magnet in Fireflies')],
-    [7,t('Ширша мушля у «Рикошеті»','Wider catcher in Ricochet')]
+    [7,t('Ширша мушля у «Рикошеті»','Wider catcher in Ricochet')],
+    [9,t('Стрибок крізь кільце дає щит в експресі','Jump through a ring for an Express shield')],
+    [11,t('Цвітіння у «Світлячках» триває 10 с','Fireflies bloom lasts 10 seconds')],
+    [13,t('Другий поштовх у «Рикошеті» після вдалого улову','An extra nudge after a shell catch in Ricochet')]
   ];
   const levelName=t('Рівень ','Level ');
   const newColor=t('Новий колір сяйва','New glow color');
@@ -170,8 +215,40 @@ export function install(root,hero,t,paint) {
     if(game==='meadow')return t('Злови '+goal+' світлячків','Catch '+goal+' fireflies');
     return t('Збери '+goal+' перлин','Free '+goal+' pearls');
   }
+  // Medals measure personal bests on this device. The server alone grants
+  // equipment, wallet balance and experience. Never award them for a best.
+  function achievement(game){
+    const thresholds={express:[100,350,800],meadow:[120,450,1200],bay:[400,1300,3000]}[game];
+    const titles=[t('Бронза','Bronze'),t('Срібло','Silver'),t('Золото','Gold')];
+    return score=>{
+      const n=thresholds.filter(v=>score>=v).length;
+      return {n,title:titles[n-1]||'',next:n<3?titles[n]+' · '+thresholds[n]:t('Усі медалі','All medals')};
+    };
+  }
+  function renderBests(){
+    personal.replaceChildren();
+    node('strong','',personal,t('Медалі на цьому пристрої','Medals on this device'));
+    for(const {name,game,badge,medals} of adventures.values()){
+      let score=0;
+      try{
+        const account=root.dataset.scan;
+        const id=game==='bay'?'ricochet':game;
+        const legacy=game==='meadow'?localStorage.getItem('orysa:meadow:v1:'+account):null;
+        if(account)score=Number(localStorage.getItem('orysa:game:v1:'+id+':'+encodeURIComponent(petId)+':'+account)??legacy)||0;
+      }catch{}
+      const rank=medals(score);
+      badge.dataset.medal=rank.n;
+      badge.textContent=rank.n?'★':'';
+      badge.setAttribute('aria-label',rank.title);
+      const row=node('div','',personal);
+      node('b','',row,name+' · '+score);
+      node('span','',row,rank.next);
+    }
+  }
   function renderRoute(resting){
     const {level,xp,step,stages,routes}=data.journey;
+    renderBests();
+    renderGoal();
     levelTag.textContent=levelName+level;
     experience.value=xp%100;
     count.textContent=xp%100+' / 100 XP';
@@ -191,9 +268,11 @@ export function install(root,hero,t,paint) {
       const {btn,sub,num}=adventures.get(game);
       const current=step<6&&step%3===i,done=step===6||step%3>i;
       btn.disabled=resting;
+      btn.toggleAttribute('data-complete',done);
       btn.setAttribute('aria-current',current?'step':'false');
       num.textContent=done?'✓':i+1;
-      sub.textContent=current?objective(game,goal)+'  ·  +'+xp+' XP':done?free:free+'  ·  '+t('Етап ','Stage ')+(i+1);
+      sub.textContent=current?objective(game,goal)+'  ·  +'+xp+' XP':
+        done?t('Пройдено · грати ще','Cleared · replay'):free+'  ·  '+t('Етап ','Stage ')+(i+1);
       if(games.children[i]!==btn)games.insertBefore(btn,games.children[i]);
     });
   }
@@ -247,12 +326,15 @@ export function install(root,hero,t,paint) {
     const intro=node('span','',btn);
     node('strong','',intro,name);
     const sub=node('small','',intro);
+    const badge=node('span','pet-badge',btn);
+    const medals=achievement(game);
     const arrow=node('span','miso-arrow',btn);
     arrow.innerHTML='<svg width="20" height="20" viewBox="0 0 20 20"><path fill="currentColor" d="M5 4Q5 1 8 3L17 9Q19 10 17 11L8 17Q5 19 5 16Z"/></svg>';
     arrow.setAttribute('aria-hidden','true');
     function exit(){
       endGame?.();
       endGame=null;
+      renderBests();
       if(dlg.open){btn.focus({preventScroll:true});btn.scrollIntoView({block:'nearest'});}
     }
     btn.onclick=async()=>{
@@ -268,17 +350,18 @@ export function install(root,hero,t,paint) {
         inspect(false);
         msg.textContent='';
         endGame=playGame({dialog:dlg,node,t,account:root.dataset.scan,exit,
-          mission:missionFor(game,short),level:data.journey.level,
+          mission:missionFor(game,short),level:data.journey.level,medals,
           pet:model.player,create,reward:()=>claim(data.played?'fetch':'play',undefined,name)});
       }catch{
         msg.textContent=t('Не вдалося завантажити гру. Спробуй ще раз.','Could not load the game. Try again.');
       }finally{loading=false;btn.removeAttribute('aria-busy');}
     };
-    return [game,{name,btn,num,sub}];
+    return [game,{game,name,btn,num,sub,badge,medals}];
   }));
   home.append(bond,invite);
   field.after(mood);
-  care.before(journey);
+  stats.after(care);
+  care.after(journey);
   const ball=node('button','miso-ball',field);
   let throws=0;
   function stopGame() {
@@ -290,6 +373,16 @@ export function install(root,hero,t,paint) {
   }
   function toss() {
     const left=[1,0,2][throws];
+    if(throws&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+      const x=ball.offsetLeft,y=ball.offsetTop;
+      requestAnimationFrame(()=>{
+        if(ball.hidden)return;
+        const dx=x-ball.offsetLeft,dy=y-ball.offsetTop;
+        ball.animate([{transform:'translate('+dx+'px,'+dy+'px)'},
+          {transform:'translate('+dx/2+'px,'+(dy/2-48)+'px) rotate(155deg)'},
+          {transform:'rotate(320deg)'}],{duration:360,easing:'ease-out'});
+      });
+    }
     model?.play(true,[1,-1,0][throws]);
     ball.style.left=['12%','88%','50%'][left];
     ball.style.top=['72%','59%','82%'][left];
@@ -439,6 +532,16 @@ export function install(root,hero,t,paint) {
         }
         wardrobe=mountWardrobe({pet:petId,art,dialog:dlg,panel,portrait,t,node,
           read:()=>data,leave:leaveWardrobe,busy:()=>busy,apply:applyLook,
+          setGoal(value,status){
+            run(async()=>{
+              const result=await postJson('/world/daily',{action:'pet_goal',day:data.day,pet:petId,
+                value,previous:closet().goal});
+              accept(result);
+              status.textContent=result.stale||result.expired?t('Дані оновлено. Обери ще раз.','Updated. Choose again.'):
+                value?t('Ціль збережено. Прогрес видно на вкладці Місо.','Goal saved. Track progress on Miso’s tab.'):
+                t('Ціль скасовано.','Goal cleared.');
+            });
+          },
           preview(live,id){
             if(!live){restore();return;}
             model?.fitting(true);
@@ -526,6 +629,7 @@ export function install(root,hero,t,paint) {
     else if(pet.energy<30)mood.textContent=t('Місо хоче подрімати','Miso needs a nap');
     else if(pet.mood<55)mood.textContent=t('Місо хоче гратися','Miso wants to play');
     else if(pet.mood>=90)mood.textContent=t('Місо в захваті','Miso is delighted');
+    field.toggleAttribute('data-asleep',resting);
     nap.textContent=resting?t('Розбудити','Wake up'):t('Спати','Sleep');
     nap.setAttribute('aria-pressed',String(resting));
     model?.setSleep(resting);

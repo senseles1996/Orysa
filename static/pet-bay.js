@@ -16,13 +16,23 @@ const reefs=[
    springs:[[180,98,42],[180,261,30]]},
   {pearls:[[85,115],[275,115],[41,229],[319,229],[141,310],[219,310]],
    pins:[[180,104],[88,191],[272,191],[180,250],[65,319],[295,319]],
-   springs:[[157,177,27],[225,211,22]]}
+   springs:[[157,177,27],[225,211,22]]},
+  {pearls:[[180,118],[64,193],[290,175],[152,255],[258,311],[61,323]],
+   pins:[[111,155],[247,145],[45,253],[225,216],[134,339],[305,260]],
+   portals:[[51,98],[194,312]],springs:[[175,186,22]]},
+  {pearls:[[59,95],[188,166],[306,100],[66,273],[165,300],[302,328]],
+   pins:[[111,118],[256,112],[93,209],[255,230],[75,335],[212,346]],
+   portals:[[163,88],[294,267]],springs:[[149,230,19],[223,287]]},
+  {pearls:[[82,132],[280,132],[180,219],[80,303],[280,303],[180,352]],
+   pins:[[42,83],[315,84],[135,275],[225,275],[104,212],[256,212]],
+   portals:[[44,200],[315,200]],springs:[[180,116,46],[180,307,20]]}
 ];
+const reefAt=i=>i<reefs.length?i:1+(i-1)%(reefs.length-1);
 function board(index){
-  const layout=reefs[index<reefs.length?index:1+(index-1)%(reefs.length-1)];
+  const layout=reefs[reefAt(index)];
   const reverse=index>=reefs.length&&Math.floor((index-1)/(reefs.length-1))%2;
   const objects=[];
-  for(const [type,r,points] of [['pearl',16,layout.pearls],['pin',13,layout.pins],['spring',19,layout.springs||[]]]){
+  for(const [type,r,points] of [['pearl',16,layout.pearls],['pin',13,layout.pins],['spring',19,layout.springs||[]],['portal',17,layout.portals||[]]]){
     for(const [x,y,swing=0] of points){
       objects.push({type,r,y,x:reverse?W-x:x,swing,phase:objects.length,hit:false});
     }
@@ -30,7 +40,7 @@ function board(index){
   return objects;
 }
 function launch(angle){
-  return {x:W/2,y:START,vx:455*Math.sin(angle),vy:455*Math.cos(angle),age:0,banks:0,hits:0,kick:true};
+  return {x:W/2,y:START,vx:455*Math.sin(angle),vy:455*Math.cos(angle),age:0,banks:0,hits:0,kick:1};
 }
 const center=(o,time)=>o.swing?o.x+o.swing*Math.sin(time*1.8+o.phase):o.x;
 // Both the guide and the live ball integrate the same contacts. Radial
@@ -49,6 +59,14 @@ function advance(ball,objects,now,onHit){
     if(o.hit)continue;
     const dx=b.x-center(o,now),dy=b.y-o.y,rr=R+o.r;
     if(dx*dx+dy*dy>rr*rr)continue;
+    if(o.type==='portal'){
+      const exit=objects.find(p=>p.type==='portal'&&p!==o);
+      o.hit=exit.hit=true;
+      b.x=exit.x;b.y=exit.y;
+      b.banks++;
+      onHit(o);onHit(exit);
+      break;
+    }
     if(o.type==='pearl'){
       o.hit=true;b.hits++;
       onHit(o);continue;
@@ -97,9 +115,11 @@ export function create(world){
   const {t,sky,ctx:c,reduced}=world;
   let w,h,wide,scale,left,top,depth=0,time=0,remainder=0,points,life,ammo,streak,total,objects,remaining;
   let angle,ball,holding,pending,delay,petJump,trail,sparks,misses,combo,stars;
+  let focus=null,charged=false;
   const tide=()=>1.35+Math.min(depth,6)*.11;
-  const names=[t('Лагуна','Lagoon'),t('Риф','Reef'),t('Медузи','Jellies'),t('Грот','Grotto'),t('Глибини','Deep sea')];
-  const stage=()=>names[depth<5?depth:1+(depth-1)%4]+' · '+(depth+1);
+  const names=[t('Лагуна','Lagoon'),t('Риф','Reef'),t('Медузи','Jellies'),t('Грот','Grotto'),t('Глибини','Deep sea'),
+    t('Вир','Vortex'),t('Течія','Current'),t('Атол','Atoll')];
+  const stage=()=>names[reefAt(depth)]+' · '+(depth+1);
   const halfShell=world.rank>=7?57:43;
   const shellX=()=>W/2+(W/2-halfShell-5)*Math.sin(time*tide());
   function backdrop(){
@@ -129,27 +149,6 @@ export function create(world){
       oval(c,u,v,1.5,1.5,'#afffffb8');
       if(i%4===0)glow(c,u,v,9,'#a7fff78a');
     }
-    c.lineCap='round';
-    for(const k of [-1,1]){
-      c.save();c.translate(k===1?w:0,h);c.scale(-k,1);
-      const r=Math.min(w,h)/390;c.scale(r,r);
-      for(let i=0;i<8;i++){
-        const a=15+i*24,b=-100-46*Math.sin(i*5);
-        line(c,'#0c3d61',13,a,-5,a+12,b);line(c,'#144669',6,a+1,b,a+24,b);
-      }
-      for(let i=0;i<14;i++){
-        const u=(i*49)%160,hh=92+56*Math.sin(9*i),col=i%3?'#12476b':'#117880';
-        oval(c,u,-hh/2,11,hh*.64,col,Math.sin(i)*.45);
-      }
-      for(let i=0;i<7;i++){
-        const u=10+i*17,v=-51-(6-i)*15-14*Math.sin(i*7);
-        const col=i%2?'#b05384':'#fc917e';
-        line(c,col,6,u,-12,u-6,v+38,u+6,v);line(c,col,5,u-3,v+35,u-18,v+20,u-21,v+7);
-        line(c,col,4,u,v+22,u+17,v+12,u+17,v-1);
-      }
-      for(let i=0;i<13;i++)oval(c,i*18,-16,31,22+15*Math.sin(i*4),'#071e44');
-      c.restore();
-    }
   }
   function layout(width,height,safe=0){
     w=width;h=height;wide=w>h*1.06;
@@ -164,6 +163,7 @@ export function create(world){
   }
   function dive(){
     objects=board(depth);
+    if(depth===5)world.announce(t('Бірюзові вири переносять кульку між собою','Twin vortices teleport the ball'),3.8);
     remaining=objects.filter(o=>o.type==='pearl').length;
     ammo=remaining+(depth<2?3:depth<5?2:1);
     pending=holding=combo=false;misses=delay=angle=0;ball=null;trail=[];sparks=[];
@@ -171,7 +171,7 @@ export function create(world){
   }
   function reset(){
     stars=depth=total=points=streak=time=petJump=remainder=0;
-    life=3;dive();
+    life=3;focus=null;charged=false;dive();
   }
   function aim(p){
     const x=(w*p.x-left)/scale-W/2,y=(h*p.y-top)/scale-START;
@@ -179,13 +179,18 @@ export function create(world){
   }
   function fire(){
     if(ball||delay||!life)return;
-    ammo--;ball=launch(angle);trail=[];report();
-    if(!total)world.announce(t('Торкнись ще раз, щоб підбити кульку','Tap again to nudge the ball'),1.65);
+    ammo--;ball=launch(angle);
+    if(charged){ball.kick=2;charged=false;}
+    trail=[];report();
+    if(!total)world.announce(t('Затисни під час польоту, щоб прицілитися','Hold in flight to aim your nudge'),2);
+  }
+  function redirect(b,x){
+    const a=clamp((x-b.x)/100,-1,1);
+    b.vx=320*a;b.vy=-365+100*Math.abs(a);b.kick--;
   }
   function nudge(x){
     if(!ball?.kick||ball.age<.08)return;
-    const a=clamp((x-ball.x)/100,-1,1);
-    ball.vx=320*a;ball.vy=-365+100*Math.abs(a);ball.kick=false;
+    focus=null;redirect(ball,x);
     burst(ball.x,ball.y,'#84ffff','');
     petJump=.42;
   }
@@ -194,6 +199,7 @@ export function create(world){
   }
   function hit(o){
     const x=center(o,time);
+    if(o.type==='portal'){burst(x,o.y,'#67ffdf','');return;}
     if(o.type==='spring'){
       burst(x,o.y,'#fbbcff','');return;
     }
@@ -213,11 +219,14 @@ export function create(world){
   function finishShot(){
     if(!ball.hits)misses++;
     if(ball.hits>=2)combo=true;
+    focus=null;
     const caught=Math.abs(ball.x-shellX())<=halfShell;
     if(caught){
       ammo++;petJump=.42;
       burst(ball.x,H-10,'#a7ffef','+1');
-      world.announce(t('Мушля повернула кульку!','Shell catch! Shot refunded'),1.4);
+      charged=world.rank>=13;
+      world.announce(charged?t('Улов! Наступна кулька має два поштовхи','Caught! Two nudges next shot'):
+        t('Мушля повернула кульку!','Shell catch! Shot refunded'),1.6);
     }
     // A jelly only gives one impulse per shot. Every path has a finite
     // number of bumpers, so gravity always returns the ball to the shell.
@@ -235,6 +244,13 @@ export function create(world){
     report();world.save();
   }
   function step(dt){
+    if(focus){
+      // Spend at most 1.4 real seconds in slow motion. Never let a lost
+      // pointer hold the game indefinitely, or nudge a subsequent shot.
+      focus.left-=dt;
+      if(focus.left<=0)nudge(focus.x);
+      else dt*=.18;
+    }
     remainder+=dt;
     // At a tick boundary, summing e.g. 144 frame slices can fall just
     // below DT. Keep the shell and moving bumpers on the same tick.
@@ -253,15 +269,16 @@ export function create(world){
     }
   }
   function guide(){
-    const copy=objects.map(o=>({...o})),b=launch(angle);
+    const copy=objects.map(o=>({...o})),b=focus?{...ball}:launch(angle);
+    if(focus)redirect(b,focus.x);
     let first;
     for(let i=1;i<=112;i++){
       const done=advance(b,copy,time+i*DT,o=>{if(o.type==='pearl'&&!first)first=o;});
       if(i%5===0){
-        const r=(holding?3.5:2.8)*(1-i/200);
+        const r=(holding||focus?3.5:2.8)*(1-i/200);
         oval(c,b.x,b.y,r,r,b.banks?'#81fff7':'#fff7cb');
       }
-      if(done||b.banks>1||first)break;
+      if(done||b.banks>(focus?ball.banks:0)+1||first)break;
     }
     if(first){
       oval(c,first.x,first.y,26,26,'#fff4b412');c.strokeStyle='#fffdda';c.lineWidth=1.4;c.stroke();
@@ -272,14 +289,31 @@ export function create(world){
     c.save();c.translate(x,y);
     if(o.type==='pearl'){
       const pulse=reduced?0:Math.sin(time*3+o.phase)*2;
-      glow(c,0,0,44+pulse,'#ffcb5699');
+      glow(c,0,0,47+pulse,'#ffbd4da3');
+      c.rotate(reduced?0:time*.4+o.phase);
+      for(let j=0;j<4;j++){
+        c.rotate(TAU/4);
+        c.beginPath();c.arc(0,0,21,.12,1.3);
+        c.strokeStyle='#ffcf72';c.lineWidth=2.4;c.stroke();
+        oval(c,20,0,3,1.75,'#fff7c5');
+      }
+      c.rotate(reduced?0:-time*.4-o.phase);
       oval(c,0,0,21,21,'#e3a24355');
-      c.lineWidth=2;c.strokeStyle='#ffdb81';c.stroke();
+      c.lineWidth=.8;c.strokeStyle='#ffdb81';c.stroke();
       pearl(c,0,0,r);
       c.rotate(reduced?.5:time*.6+o.phase);
       for(const side of [-1,1]){
         oval(c,side*21,0,2.5,2.5,'#ffffec');
         line(c,'#ffffe2',1.4,side*21,-5,side*21,5);
+      }
+    }else if(o.type==='portal'){
+      glow(c,0,0,34,'#19ffcfbb');
+      oval(c,0,0,17,17,'#012049');
+      c.rotate(reduced?0:time*2.8);
+      for(let j=0;j<4;j++){
+        c.rotate(Math.PI/2);
+        c.beginPath();c.moveTo(0,-19);c.quadraticCurveTo(20,-8,4,3);
+        c.strokeStyle=j%2?'#50ffc4':'#c2ffff';c.lineWidth=2.8;c.stroke();
       }
     }else if(o.type==='spring'){
       const lift=reduced?0:Math.sin(time*5+o.phase)*4;
@@ -296,7 +330,10 @@ export function create(world){
       oval(c,0,3,r+1,r+1,'#0318388a');
       oval(c,0,0,r,r,grad(c,-r,2*r,'#bdfff8','#15b9ce','#066499'));
       c.lineWidth=1.5;c.strokeStyle='#9cffff';c.stroke();
-      oval(c,0,0,8,8,'#0d658677');oval(c,-4,-7,5,2.3,'#e6ffff',-.44);
+      oval(c,0,0,9,9,'#0d658677');
+      c.beginPath();c.arc(0,0,10,.48,2.5);
+      c.lineWidth=1;c.strokeStyle='#cdf9ff95';c.stroke();
+      oval(c,-4,-7,5,2.3,'#e6ffff',-.44);
       oval(c,4,6,3,1.7,'#5df6dd',-.4);
     }
     c.restore();
@@ -331,7 +368,7 @@ export function create(world){
     }
     const run=world.mode==='run',unit=world.size;
     const foot=wide?h*.804:Math.min(h-45,top+(H+18)*scale+unit*.68);
-    const px=wide?w*.805:run?clamp(left+shellX()*scale,unit*.4,w-unit*.4):w/2;
+    const px=wide?w*.805:run?clamp(left+shellX()*scale,unit*.48,w-unit*.48):w/2;
     if(run){
       c.save();c.translate(left,top);c.scale(scale,scale);
       box(c,0,0,W,H,21,grad(c,0,H,'#092c5070','#0e3567b0','#021437a8'));
@@ -343,9 +380,13 @@ export function create(world){
       }
       for(const o of objects){
         if(!o.hit)target(o);
-        else if(o.type==='spring'){c.globalAlpha=.2;target(o);c.globalAlpha=1;}
+        else if(o.type==='spring'||o.type==='portal'){c.globalAlpha=.2;target(o);c.globalAlpha=1;}
       }
-      if(!ball&&!delay)guide();
+      if(!ball&&!delay||focus)guide();
+      if(focus){
+        c.beginPath();c.arc(ball.x,ball.y,19,-Math.PI/2,TAU*focus.left/1.4-Math.PI/2);
+        c.strokeStyle='#edffcf';c.lineWidth=3.2;c.stroke();
+      }
       c.save();c.translate(W/2,START);c.rotate(-angle);
       oval(c,0,0,21,21,'#133551');c.strokeStyle='#ffe6a5';c.lineWidth=2.5;c.stroke();
       c.beginPath();c.moveTo(-15,9);c.lineTo(0,31);c.lineTo(15,9);
@@ -357,7 +398,10 @@ export function create(world){
       }
       c.globalAlpha=1;
       if(ball||!delay){
-        const {x,y,kick}=ball||{x:W/2,y:START,kick:true};
+        const {x,y,kick}=ball||{x:W/2,y:START,kick:1};
+        if(kick===2||charged){
+          oval(c,x,y,R+6,R+6,'#ffe58333');c.strokeStyle='#ffe583';c.lineWidth=2;c.stroke();
+        }
         glow(c,x,y,26,kick?'#92fffcce':'#ff97f4e3');
         oval(c,x,y,R,R,kick?'#65fff1':'#ff84d5');c.strokeStyle='#fff';c.lineWidth=2.2;c.stroke();
         oval(c,x-3,y-3,3,3,'white');
@@ -395,29 +439,40 @@ export function create(world){
         c.textAlign='right';c.fillText(t('Перлин ','Pearls ')+remaining,u,v,W*scale*.36);
       }
     }
-    oval(c,px,foot+3,unit*.35,unit*.05,'#042342bd');
+    // The pet rides the shell's wake on a nacre disc.
+    const pad=unit*.415;
+    oval(c,px,foot+4,pad,unit*.066,grad(c,foot,unit*.09,'#50649d','#133360','#59b9d1'));
+    oval(c,px,foot,pad,unit*.061,grad(c,foot-unit*.07,unit*.13,'#89ffea','#4988a9','#224172'));
+    c.strokeStyle='#a7fff4';c.lineWidth=1.2;c.stroke();
+    oval(c,px,foot,unit*.35,unit*.05,'#042342a3');
     const jump=run&&!reduced?Math.sin(petJump/.42*Math.PI):0;
     const speed=wide||!run||reduced?0:Math.cos(time*tide())*.56;
     world.place(px,foot-jump*unit*.05,speed,jump,0,0,ball?ball.x/W-.5:Math.sin(angle));
   }
-  function cancel(){holding=false;}
+  function cancel(){holding=false;focus=null;}
   return {
     id:'bay',recordId:'ricochet',title:t('Перлинний рикошет','Pearl Ricochet'),kicker:t('РИФ','REEF'),
     controls:t('Наведи й відпусти. Стрілки для прицілу, Enter для пострілу та поштовху.',
       'Aim and release. Arrows to aim, Enter to shoot and nudge.'),
-    instructions:t('Наведи пунктир на золоті перлини й відпусти. Відбивай кульку від стінок. Ще один дотик у польоті підкине її в бік пальця. Мушля внизу повертає спійману кульку.',
-      'Aim the dotted line at gold pearls and release. Bank off the walls. Tap once in flight to nudge the ball toward your finger. Catch it in the shell to recover your shot.'),
+    instructions:t('Наведи пунктир на золоті перлини й відпусти. Відбивай кульку від стінок. Затисни в польоті, щоб уповільнити час. Відпусти для поштовху. Мушля внизу повертає спійману кульку.',
+      'Aim the dotted line at gold pearls and release. Bank off the walls. Hold in flight to slow time. Release to nudge. Catch it in the shell to recover your shot.'),
     tip:t('Зірки за збір усіх перлин, серію та гру без промахів','Stars for clearing a reef, a combo and no misses'),
     layout,reset,paint,step,stage,cancel,
     summary:()=>t('Перлин · ','Pearls · ')+total+'  ·  ★ '+stars,
     start(resume){if(!resume)world.announce(t('Наведи пунктир і відпусти','Aim the dots and release'),4);},
     down(p){
       if(delay)return;
-      if(ball){nudge((w*p.x-left)/scale);return;}
+      if(ball){
+        if(ball.kick&&ball.age>=.08)focus={x:(w*p.x-left)/scale,left:1.4};
+        return;
+      }
       holding=true;aim(p);
     },
-    move(p){if(holding)aim(p);},
-    up(p){if(holding){holding=false;aim(p);fire();}},
+    move(p){if(holding)aim(p);else if(focus)focus.x=(w*p.x-left)/scale;},
+    up(p){
+      if(focus)nudge((w*p.x-left)/scale);
+      else if(holding){holding=false;aim(p);fire();}
+    },
     keyDown(e){
       if(delay||holding)return;
       if(e.key==='Enter'||e.key===' '){

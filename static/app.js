@@ -7525,7 +7525,7 @@ window.orysaCallPeer = function (turn) {
       groups.classList.add("inbox-groups");
       for (const link of groups.querySelectorAll("a.dialog")) {
         const badge = link.querySelector(".badge");
-        if (badge) link.append(badge);
+        if (badge && !badge.closest(".dialog-side")) link.append(badge);
         const icon = document.createElement("span");
         icon.className = "group-symbol";
         icon.setAttribute("aria-hidden", "true");
@@ -7554,6 +7554,45 @@ window.orysaCallPeer = function (turn) {
   prepareLists();
   const normalize = s => s.trim().toLowerCase();
   // Show only the presence of an unsent draft. Never index or display its text.
+  let favoriteRevision = 0;
+  function makeStar(link, group, name) {
+    const target = Number(link.dataset.inboxId);
+    if (!Number.isSafeInteger(target) || target < 1) return;
+    if (link.nextElementSibling?.matches(".inbox-star")) link.nextElementSibling.remove();
+    const button = document.createElement("button");
+    button.className = "inbox-star";
+    button.type = "button";
+    button.innerHTML = '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6"><path d="M12 2.8 15 9l6.8 1-4.9 4.8 1.2 6.7-6.1-3.2-6.1 3.2 1.2-6.7L2.2 10 9 9Z"/></svg>';
+    button.setAttribute("aria-label", (uk ? "Обране · " : "Favorites · ") + name.trim());
+    function sync() {
+      const selected = link.dataset.starred === "1";
+      button.setAttribute("aria-pressed", String(selected));
+      button.title = selected ? (uk ? "Вилучити з обраного" : "Remove from favorites")
+                              : (uk ? "Додати в обране" : "Add to favorites");
+    }
+    sync();
+    button.addEventListener("click", () => guarded(button, async () => {
+      const selected = link.dataset.starred !== "1";
+      favoriteRevision++;
+      try {
+        const result = await postJson("/messages/favorites/set",
+          {kind:group ? "group" : "direct",target,selected},AbortSignal.timeout(9000));
+        if (result.ok !== true || result.selected !== selected) throw new Error();
+        link.dataset.starred = selected ? "1" : "0";
+        sync();
+        const focused = document.activeElement;
+        rebuildFilters();
+        render();
+        if ((focused === button && button.hidden) || focused?.dataset.filter) {
+          filters.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+        }
+      } catch {
+        showToast(uk ? "Не вдалося оновити обране. Спробуй ще раз." : "Could not update favorites. Try again.", "error");
+      } finally { favoriteRevision++; }
+    }));
+    link.after(button);
+    return button;
+  }
   function indexRows() {
     const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
     return Array.from(main.querySelectorAll("a.dialog"), link => {
@@ -7572,7 +7611,7 @@ window.orysaCallPeer = function (turn) {
         marker.textContent = uk ? "Чернетка · " : "Draft · ";
         link.querySelector(".person-meta > .muted")?.prepend(marker);
       }
-      return {link, group, draft, unread: !!link.querySelector(".badge:not(.badge-ai)"),
+      return {link, group, draft, star:makeStar(link, group, name), unread: !!link.querySelector(".badge:not(.badge-ai)"),
         text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
     });
   }
@@ -7623,6 +7662,11 @@ window.orysaCallPeer = function (turn) {
     filters.classList.remove("has-channels");
     filter("all", uk ? "Усі" : "All");
     filter("unread", unreadLabel());
+    const favorites = rows.filter(row => row.link.dataset.starred === "1").length;
+    if (favorites) {
+      filters.classList.add("has-channels");
+      filter("favorites", (uk ? "Обране · " : "Favorites · ") + favorites);
+    }
     const drafts = rows.filter(row => row.draft).length;
     if (drafts) {
       filters.classList.add("has-channels");
@@ -7648,6 +7692,8 @@ window.orysaCallPeer = function (turn) {
   window.addEventListener("orysa:counts", async ({detail}) => {
     if (!detail.inbox || detail.inbox === version || refreshing || document.hidden ||
         document.querySelector("dialog[open]")) return;
+    if (main.querySelector(".inbox-star[data-busy]")) return;
+    const revision = favoriteRevision;
     refreshing = true;
     try {
       const response = await fetch("/messages",{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
@@ -7656,7 +7702,7 @@ window.orysaCallPeer = function (turn) {
       const account = '.bottom-nav a[href^="/profile/"]';
       const nextForm = next.querySelector("main .chat-search");
       const nextVersion = nextForm?.dataset.snapshot;
-      if (!nextVersion || nextVersion === version || !csrfToken() ||
+      if (revision !== favoriteRevision || !nextVersion || nextVersion === version || !csrfToken() ||
           next.querySelector('meta[name="csrf-token"]')?.content !== csrfToken() ||
           next.querySelector(account)?.pathname !== document.querySelector(account)?.pathname ||
           document.querySelector("dialog[open]")) return;
@@ -7667,6 +7713,7 @@ window.orysaCallPeer = function (turn) {
       const nextSecret = next.querySelector("main .secret-list");
       const nextGroups = next.querySelector('main a.dialog[href^="/chats/"]')?.closest("section");
       const active = document.activeElement;
+      const starPath = active?.matches(".inbox-star") && active.previousElementSibling?.pathname;
       const path = active?.matches("a.dialog,.sealed-link") && active.pathname;
       const key = active?.dataset.filter;
       main.dispatchEvent(new Event("orysa:leave-empty"));
@@ -7683,6 +7730,7 @@ window.orysaCallPeer = function (turn) {
       main.dispatchEvent(new Event("orysa:lists-updated"));
       if (key) filters.querySelector('[data-filter="'+key+'"]')?.focus({preventScroll:true});
       if (path) Array.from(main.querySelectorAll("a.dialog,.sealed-link")).find(a=>a.pathname===path)?.focus({preventScroll:true});
+      if (starPath) rows.find(r => r.link.pathname === starPath)?.star?.focus({preventScroll:true});
       version = nextVersion;
     } catch { /* Retry on the next successful poll. */ }
     finally { refreshing = false; }
@@ -7691,11 +7739,13 @@ window.orysaCallPeer = function (turn) {
     const query = normalize(input.value);
     let found = 0, matches = 0;
     for (const row of rows) {
-      const inScope = mode === "all" || (mode === "drafts" && row.draft) || (mode === "groups" && row.link.dataset.kind === "group") ||
+      const inScope = mode === "all" || (mode === "favorites" && row.link.dataset.starred === "1") ||
+        (mode === "drafts" && row.draft) || (mode === "groups" && row.link.dataset.kind === "group") ||
         (mode === "channels" && row.link.dataset.kind === "channel") || (mode === "unread" && row.unread);
       const match = row.text.includes(query);
       if (match) matches++;
       row.link.hidden = !inScope || !match;
+      if (row.star) row.star.hidden = row.link.hidden;
       if (!row.link.hidden) found++;
     }
     if (secrets) {
@@ -8968,15 +9018,35 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   jump.hidden = true;
   form.prepend(status, jump);
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-  let unseen = 0;
+  const unseen = new Set();
   function nearLatest() {
     const bottom = Math.min(form.getBoundingClientRect().top, window.innerHeight);
     return box.getBoundingClientRect().bottom <= bottom + 72;
   }
   function clearJump() {
-    unseen = 0;
+    unseen.clear();
     jump.hidden = true;
   }
+  function offerLatest() {
+    jump.textContent = document.documentElement.lang === "uk" ? "↓ До останніх" : "↓ Latest";
+    jump.hidden = false;
+  }
+  function rememberIncoming(ids) {
+    for (const id of ids) if (messageRow(id)) unseen.add(id);
+    if (!unseen.size) return;
+    // Group refresh rebuilds the rows. Resolve stable IDs again after deletions.
+    for (const id of unseen) if (!messageRow(id)) unseen.delete(id);
+    if (!unseen.size) {
+      if (nearLatest()) clearJump();
+      else offerLatest();
+      return;
+    }
+    jump.textContent = "↓ " + T.newMessages + " · " + unseen.size;
+    jump.hidden = false;
+  }
+  box.addEventListener("messagechange", ({detail}) => {
+    if (detail?.deleted) rememberIncoming([]);
+  });
   function showLatest(instant = false) {
     const row = box.querySelector(".bubble-row:last-of-type");
     if (!row) return;
@@ -8987,14 +9057,26 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     row.style.removeProperty("scroll-margin-bottom");
     clearJump();
   }
-  jump.addEventListener("click", () => showLatest());
+  jump.addEventListener("click", () => {
+    const first = messageRow(unseen.values().next().value);
+    if (!first) return showLatest();
+    const start = first.getBoundingClientRect().top;
+    const top = Math.max(0, header?.getBoundingClientRect().bottom || 0) + 14;
+    const end = Math.min(form.getBoundingClientRect().top, innerHeight) - 12;
+    first.tabIndex = -1;
+    first.focus({preventScroll:true});
+    first.classList.add("first-incoming");
+    setTimeout(() => first.classList.remove("first-incoming"), 2300);
+    if (box.getBoundingClientRect().bottom - start <= end - top) return showLatest();
+    // The batch spans several screens. A second tap takes the reader to the end.
+    unseen.clear();
+    offerLatest();
+    window.scrollBy({top:start - top, behavior: reduced?.matches ? "instant" : "smooth"});
+  });
   window.addEventListener("scroll", () => {
     if (!live && !group) return;
     if (nearLatest()) clearJump();
-    else if (!unseen && jump.hidden && box.getBoundingClientRect().bottom > innerHeight + 180) {
-      jump.textContent = document.documentElement.lang === "uk" ? "↓ До останніх" : "↓ Latest";
-      jump.hidden = false;
-    }
+    else if (!unseen.size && jump.hidden && box.getBoundingClientRect().bottom > innerHeight + 180) offerLatest();
   }, {passive: true});
   setupChatSendButton(send);
   const sendLabel = send.getAttribute("aria-label");
@@ -9306,7 +9388,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   function receive(data) {
     const follow = nearLatest();
     const batch = document.createDocumentFragment();
-    let incoming = 0;
+    const incoming = [];
     for (const m of data.messages || []) {
       if (!Number.isSafeInteger(m.id) || m.id <= last) continue;
       last = m.id;
@@ -9314,7 +9396,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       const row = makeRow(m, batch);
       batch.append(row);
       localizeRow(row, row.querySelector(".bubble-time"));
-      if (!m.mine) incoming++;
+      if (!m.mine) incoming.push(m.id);
     }
     const changed = batch.childElementCount > 0;
     if (changed) {
@@ -9327,11 +9409,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const sent = pendingId && last >= pendingId;
     if (sent) pendingId = 0;
     if (follow || sent) showLatest();
-    else if (incoming) {
-      unseen += incoming;
-      jump.textContent = "↓ " + T.newMessages + " · " + unseen;
-      jump.hidden = false;
-    }
+    else rememberIncoming(incoming);
   }
   async function tick() {
     if (document.hidden || !live || !reachable) return;
@@ -9507,14 +9585,11 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         const delta = messageRow(Number(anchor.id.slice(4)))?.getBoundingClientRect().top - offset;
         if (delta) window.scrollBy({top:delta,behavior:"instant"});
       }
-      if (!appended.length && !sent) return;
-      if (follow) showLatest();
-      else {
-        unseen += appended.filter(row => !row.classList.contains("mine")).length;
-        if (unseen) {
-          jump.textContent = "↓ " + T.newMessages + " · " + unseen;
-          jump.hidden = false;
-        }
+      if (follow) {
+        if (appended.length || sent) showLatest();
+        else clearJump();
+      } else {
+        rememberIncoming(appended.filter(row => !row.classList.contains("mine")).map(row => Number(row.id.slice(4))));
       }
     }
     function pause() {

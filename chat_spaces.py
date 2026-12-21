@@ -54,6 +54,7 @@ def inbox_stamp(conn, uid):
                (SELECT group_concat(c.id||'.'||c.revision||'.'||m.last_read_message_id)
                   FROM chat_group_members m JOIN chat_groups c ON c.id=m.chat_id WHERE m.user_id=:uid),
                (SELECT sum(seen) FROM topic_reads WHERE user_id=:uid),
+               (SELECT group_concat(coalesce('d'||peer_id, 'g'||chat_id)) FROM inbox_favorites WHERE user_id=:uid),
                EXISTS(SELECT 1 FROM message_saves WHERE user_id=:uid),
                EXISTS(SELECT 1 FROM group_saves WHERE user_id=:uid),
                (SELECT group_concat(r.id||coalesce(length(r.first_key),0)||coalesce(length(r.second_key),0)

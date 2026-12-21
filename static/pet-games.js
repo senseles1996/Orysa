@@ -1,7 +1,7 @@
 // Each pet supplies its own renderer, scale and ground anchor. mount(null)
 // returns it to care. Game rules only see normalized movement, never a rig.
 // create(world) supplies the game controls, scene and fixed-step simulation.
-export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,level:rank=1}){
+export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,medals,level:rank=1}){
   const stage=node('section','night',dialog);
   const sky=node('canvas','night-sky',stage);
   const field=node('canvas','night-field',stage);
@@ -19,7 +19,39 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
   const tally=node('div','night-tally',hud);
   const points=node('strong','',tally);
   const streak=node('small','',tally);
-  const pause=node('button','night-pause',hud,'Ⅱ');
+  const sound=node('button','night-sound',hud);
+  let audio,muted=true;
+  const soundIcon=()=>{
+    sound.setAttribute('aria-pressed',String(!muted));
+    sound.setAttribute('aria-label',muted?t('Увімкнути звук','Enable sound'):t('Вимкнути звук','Mute sound'));
+    sound.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path d="'+
+      (muted?'M17 10l5 5m-5 0 5-5':'M16 8q4 4 0 8m3-11q7 7 0 14')+'"/></svg>';
+  };
+  function chime(notes){
+    if(!audio||muted||document.hidden||audio.state!=='running')return;
+    notes.forEach((freq,i)=>{
+      const osc=audio.createOscillator(),env=audio.createGain();
+      const start=audio.currentTime+i*.085;
+      osc.frequency.value=freq;
+      env.gain.setValueAtTime(0,start);
+      env.gain.linearRampToValueAtTime(.06,start+.008);
+      env.gain.exponentialRampToValueAtTime(.0001,start+.36);
+      osc.connect(env).connect(audio.destination);
+      osc.start(start);osc.stop(start+.38);
+    });
+  }
+  soundIcon();
+  sound.hidden=!(window.AudioContext||window.webkitAudioContext);
+  sound.onclick=async()=>{
+    if(!muted){muted=true;soundIcon();return;}
+    try{
+      audio??=new (window.AudioContext||window.webkitAudioContext)();
+      await audio.resume();
+      if(!closed){muted=false;soundIcon();chime([659,988]);}
+    }catch{muted=true;soundIcon();}
+  };
+  const pause=node('button','night-pause',hud);
+  pause.innerHTML='<svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><rect x="4" y="3" width="4" height="14" rx="1.5"/><rect x="12" y="3" width="4" height="14" rx="1.5"/></svg>';
   pause.setAttribute('aria-label',t('Пауза','Pause'));
   const meter=node('div','night-line',stage);
   const fill=node('div','',meter);
@@ -32,6 +64,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
   const eyebrow=node('small','',card);
   const title=node('h2','',card);
   const text=node('p','',card);
+  const rankHint=node('div','night-goal',card);
   const next=node('button','night-next',card);
   const prizes=node('button','night-prizes',card,t('Переглянути призи','View prizes'));
   prizes.hidden=true;
@@ -46,6 +79,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
   }
   let mode='',closed=false,raf=0,last=0,pointer=null;
   let score=0,life=3,best=0,earned=false,remaining=0,game,key;
+  let rankAtStart=0;
   const world={
     t,rank,ctx:field.getContext('2d'),sky:sky.getContext('2d'),
     reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -59,6 +93,12 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
       pet.pose({speed,jump,hit,progress,look,riding,paused:mode!=='run'});
     },
     status(value,lives,label,progress,combo=0){
+      if(mode==='run'&&lives<life){
+        pet.miss?.();chime([330,220]);
+      }else if(mode==='run'&&value>score){
+        pet.celebrate?.();
+        if(value-score>=5)chime([[523,659,784,988,1047][Math.max(0,combo-1)%5]]);
+      }
       score=value;life=lives;
       hearts.textContent='♥'.repeat(life)+'♡'.repeat(3-life);
       level.textContent=label;
@@ -84,8 +124,14 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
     }
   };
   function layout(paint=true){
-    if(!stage.clientWidth||closed)return;
-    const w=stage.clientWidth,h=stage.clientHeight,ratio=Math.min(1.6,devicePixelRatio);
+    if(closed)return;
+    // A dialog switching from scrolling care to full screen can report
+    // height zero for one frame. Never initialize a physics field at 0 × 0.
+    const ready=stage.clientWidth>0&&stage.clientHeight>0;
+    if(!ready&&paint)return;
+    const w=ready?stage.clientWidth:Math.max(1,innerWidth);
+    const h=ready?stage.clientHeight:Math.max(1,innerHeight);
+    const ratio=Math.min(1.6,devicePixelRatio);
     for(const canvas of [sky,field]){
       canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
       canvas.getContext('2d').setTransform(ratio,0,0,ratio,0,0);
@@ -103,6 +149,14 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
     world.save();
     pause.hidden=true;card.hidden=false;next.hidden=true;
     const ready=state==='ready',over=state==='end';
+    const record=medals(best);
+    rankHint.hidden=state==='milestone';
+    rankHint.textContent=(record.title?'★ '+record.title+'   ·   ':'')+
+      (record.n<3?t('Наступна медаль · ','Next medal · ')+record.next:t('Усі медалі','All medals'));
+    if(over&&record.n>rankAtStart){
+      rankHint.textContent=t('Нова медаль · ','New medal · ')+record.title;
+      medal.hidden=false;chime([523,659,784,1047]);
+    }
     eyebrow.textContent=ready?pet.name.toUpperCase()+'  ✦  '+game.kicker:game.stage();
     title.textContent=ready?game.title:over?score+t(' очок',' points'):t('Пауза','Paused');
     text.textContent=over?game.summary()+t(' · Рекорд ',' · Best ')+best:game.instructions;
@@ -132,6 +186,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
       next.onclick=finish;
     }else{
       complete=true;
+      if(result.awarded)chime([523,659,784,1047]);
       medal.hidden=!result.awarded;
       prizes.hidden=!result.prizes;
       prizes.textContent=result.prizeLabel||t('Переглянути призи','View prizes');
@@ -156,7 +211,10 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
     field.focus({preventScroll:true});
     hint.textContent='';
     if(restart){earned=false;game.reset();}
-    if(!resume&&!complete)progress(0);
+    if(!resume){
+      rankAtStart=medals(best).n;
+      if(!complete)progress(0);
+    }
     game.start(resume);
     last=performance.now();raf=requestAnimationFrame(tick);
   }
@@ -199,6 +257,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,l
   function close(){
     if(closed)return;
     closed=true;cancelAnimationFrame(raf);observer.disconnect();
+    audio?.close().catch(()=>{});
     if(key)world.save();
     document.removeEventListener('visibilitychange',suspend);
     window.removeEventListener('blur',suspend);

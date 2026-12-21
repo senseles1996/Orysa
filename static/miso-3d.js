@@ -49,16 +49,28 @@ function beckon(start) {
 // Tint the lit coat in the existing material pass. Miso's fur texture,
 // highlights and normal detail stay visible. No new texture or postprocess.
 function coatMaterial(cat,renderer) {
-  const style={value:0},phase={value:0};
+  const style={value:0},phase={value:0},blink={value:0},alert={value:0},gaze={value:[0,0]};
   cat.traverse(obj=>{
     if(!obj.isMesh||!obj.material.map)return;
     obj.material.map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
     obj.material.onBeforeCompile=shader=>{
       shader.uniforms.uCoat=style;
       shader.uniforms.uWave=phase;
-      shader.vertexShader='varying vec3 vFur;\n'+shader.vertexShader
-        .replace('#include <project_vertex>', 'vFur=position;\n#include <project_vertex>');
-      shader.fragmentShader='varying vec3 vFur; uniform float uCoat; uniform float uWave;\n'+shader.fragmentShader
+      shader.uniforms.uBlink=blink;
+      shader.uniforms.uAlert=alert;
+      shader.uniforms.uGaze=gaze;
+      shader.vertexShader='varying vec3 vFur,vRuff;\n'+shader.vertexShader
+        .replace('#include <project_vertex>', `
+          vFur=position;
+          // The long chest tufts are flat cards. Give them the common
+          // curved normal of the ruff, transformed by the same skin.
+          vec3 ruff=vec3(position.x,(position.y-.37)*.29,max(.035,position.z-.235));
+          #ifdef USE_SKINNING
+            ruff=mat3(skinMatrix)*ruff;
+          #endif
+          vRuff=normalMatrix*ruff;
+          #include <project_vertex>`);
+      shader.fragmentShader='varying vec3 vFur,vRuff; uniform float uCoat; uniform float uWave,uBlink,uAlert;uniform vec2 uGaze;\n'+shader.fragmentShader
         .replace('#include <color_fragment>',`#include <color_fragment>
           // Keep individual light and dark tufts visible at phone scale.
           diffuseColor.rgb=max(vec3(0.),diffuseColor.rgb*1.085-.009);
@@ -74,10 +86,58 @@ function coatMaterial(cat,renderer) {
           if(uCoat==8.) diffuseColor.rgb=fur*mix(vec3(.23,.12,.58),vec3(.81,.56,1.36),stripe);
           if(uCoat==9.) diffuseColor.rgb=mix(diffuseColor.rgb*vec3(1.12,.74,.49),vec3(fur)*vec3(1.06,.95,.84),bib);
           float face=smoothstep(.412,.536,vFur.y)*smoothstep(.23,.39,vFur.z);
-          if(uCoat==3.) diffuseColor.rgb=mix(fur*mix(vec3(.24,.17,.43),vec3(.89,.83,.99),bib),diffuseColor.rgb,face*.84);`)
+          if(uCoat==3.) diffuseColor.rgb=mix(fur*mix(vec3(.24,.17,.43),vec3(.89,.83,.99),bib),diffuseColor.rgb,face*.84);
+          float ruff=smoothstep(.17,.265,vFur.z)*smoothstep(.14,.235,vFur.y)
+                    *(1.-smoothstep(.415,.477,vFur.y));
+          // Layer tapered wisps along the coat instead of the triangle
+          // boundaries. Fade subpixel strands before they start to shimmer.
+          float strand=atan(vFur.x,max(.085,vFur.z-.19))*(.88+vFur.y*.51);
+          float strandFlow=strand*29.+vFur.y*13.;
+          float fine=strand*343.+2.1*sin(41.*vFur.y+strand*19.)+.85*sin(strandFlow*3.);
+          float detail=1.-smoothstep(.95,3.1,fwidth(fine));
+          float tuft=.052*sin(strand*101.+vFur.y*21.+sin(strandFlow))+.092*detail*sin(fine);
+          float roots=.78+.075*cos(21.*vFur.y+strand*4.);
+          diffuseColor.rgb*=mix(1.,roots+tuft,ruff);
+          // The single atlas includes the eyes. Anchor the iris, silhouette and
+          // catchlights to the two eye sockets in *bind* coordinates so they
+          // remain aligned through head turns, the sleep clip and coat changes.
+          if(vFur.z>.421 && vFur.y>.515 && vFur.y<.558){
+            bool right=vFur.x>.021;
+            vec2 eye=(vFur.xy-(right?vec2(.0468,.5376):vec2(-.009,.5367))) /
+                     (right?vec2(.0110,.0083):vec2(.0125,.0086));
+            float side=right?1.:-1.;
+            eye.y-=eye.x*side*.16;
+            float height=1.-uBlink*.965;
+            float lid=length(vec2(eye.x,eye.y/height));
+            float perimeter=length(eye);
+            if(perimeter<1.48){
+              // Dark lash line around a honey iris with a variable pupil.
+              vec2 uv=eye-uGaze;
+              float rho=length(uv);
+              float spoke=sin(atan(uv.y,uv.x)*23.+3.*rho);
+              vec3 iris=mix(vec3(.32,.115,.02),vec3(1.,.81,.31),clamp(.5-.6*uv.y,0.,1.));
+              if(uCoat==2.||uCoat==3.||uCoat==5.||uCoat==8.)
+                iris=mix(vec3(.024,.14,.27),vec3(.47,1.,.97),clamp(.5-.6*uv.y,0.,1.));
+              iris*=.88+.12*spoke;
+              float pupil=length(uv/vec2(.40+.11*uAlert,.75));
+              iris=mix(vec3(.007,.005,.012),iris,smoothstep(.83,1.,pupil));
+              iris*=1.-.72*smoothstep(.62,1.,rho);
+              float glint=1.-smoothstep(.095,.24,length(uv-vec2(-.21,.31)));
+              glint+=.65*(1.-smoothstep(.03,.14,length(uv-vec2(.30,-.38))));
+              iris=mix(iris,vec3(1.9,2.,2.2),glint);
+              vec3 lash=vec3(.024,.012,.008);
+              vec3 skin=mix(vec3(.078,.042,.022),vec3(.28,.155,.082),clamp(.5+.5*eye.y,0.,1.));
+              vec3 eyelid=mix(diffuseColor.rgb,skin,uBlink*.94);
+              vec3 eyeColor=mix(lash,iris,1.-smoothstep(.76,1.015,lid));
+              float openEye=1.-smoothstep(.96,1.24,length(vec2(eye.x,eye.y/(height+.065))));
+              diffuseColor.rgb=mix(diffuseColor.rgb,mix(eyelid,eyeColor,openEye),1.-smoothstep(1.08,1.39,perimeter));
+            }
+          }`)
+        .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+          normal=normalize(mix(normal,normalize(vRuff),ruff*.80));`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
           float edge=1.-abs(dot(normal,normalize(vViewPosition)));
-          float silk=edge*edge*(.018+.115*fur);
+          float silk=edge*edge*(.019+.125*fur);
           if(uCoat!=3.)totalEmissiveRadiance+=vec3(1.,.87,.72)*silk;
           if(uCoat==5.)totalEmissiveRadiance+=vec3(.39,.81,1.)*edge*edge*.15;
           if(uCoat>=6.&&uCoat<=8.){
@@ -94,7 +154,7 @@ function coatMaterial(cat,renderer) {
             ribbons=mix(ribbons,vec3(1.,.15,.56),.92*pow(.5+.5*cos(flow*1.5+uWave*.36),3.));
             float thread=pow(.5+.5*sin(flow*2.+.7),10.);
             float pulse=pow(.5+.5*cos(6.6*(.45-vFur.z)-uWave*1.35),7.);
-            totalEmissiveRadiance+=ribbons*(1.-face*.93)*(.022+.51*fur+.36*edge*edge+.25*thread*stripe+pulse*.53*stripe);
+            totalEmissiveRadiance+=ribbons*(1.-face*.93)*(1.-ruff*.42)*(.022+.51*fur+.36*edge*edge+.25*thread*stripe+pulse*.53*stripe);
           }
           if(uCoat==9.){
             float spark=pow(.5+.5*sin(83.*vFur.z+32.*vFur.y-uWave*1.42),9.);
@@ -102,7 +162,53 @@ function coatMaterial(cat,renderer) {
           }`);
     };
   });
-  return {style,phase};
+  return {style,phase,blink,alert,gaze};
+}
+
+// Ten tapered whiskers in a single draw call, attached to the head joint of
+// this mesh. Each strand curves away from the muzzle and down at its tip.
+function whiskers(cat,head){
+  let skin;
+  cat.traverse(o=>{if(o.isSkinnedMesh)skin=o;});
+  const joint=skin?.skeleton.bones.indexOf(head);
+  if(!(joint>=0)||!skin.geometry.index)return;
+  const geometry=new skin.geometry.constructor(),Attr=skin.geometry.index.constructor;
+  const xyz=[],normals=[],joints=[],weights=[],faces=[];
+  for(const side of [-1,1]){
+    for(let row=0;row<5;row++){
+      const first=xyz.length/3;
+      const spread=(row-2)*.017;
+      for(let i=0;i<=8;i++){
+        const t=i/8;
+        const x=.024+side*(.020+(.126-.009*Math.abs(row-2))*t);
+        const y=.488+(row-2)*.0025+spread*t-.026*t*t;
+        const z=.473-side*.004+.041*Math.sin(t*2.48)-.007*t;
+        const radius=.00070*(1-.89*t);
+        for(const edge of [-1,1]){
+          xyz.push(x,y+edge*radius,z);
+          normals.push(0,0,1);joints.push(joint,0,0,0);weights.push(1,0,0,0);
+        }
+        if(i){
+          const k=first+2*i;
+          faces.push(k-2,k-1,k,k-1,k+1,k);
+        }
+      }
+    }
+  }
+  geometry.setAttribute('position',new Attr(new Float32Array(xyz),3));
+  geometry.setAttribute('normal',new Attr(new Float32Array(normals),3));
+  geometry.setAttribute('skinIndex',new Attr(new Uint16Array(joints),4));
+  geometry.setAttribute('skinWeight',new Attr(new Float32Array(weights),4));
+  geometry.setIndex(faces);
+  const mat=skin.material.clone();
+  mat.map=null;mat.color.setHex(0xffedd4);
+  mat.transparent=true;mat.opacity=.69;mat.depthWrite=false;
+  const strands=new skin.constructor(geometry,mat);
+  strands.name='miso-whiskers';
+  strands.bind(skin.skeleton,skin.bindMatrix);
+  strands.frustumCulled=false;
+  skin.parent.add(strands);
+  return strands;
 }
 
 // These three meshes are authored in the bind space of the mobile Maine Coon.
@@ -155,9 +261,21 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   room.append(view);
   let live,raf=0,last=0,visible=false,detail=false,yaw=-.65,gesture=null;
   let closeUp=false,sleeping=false,playing=false,pose='',entered=false,feedTime=0;
-  let arrival=0,cuteTime=0,angle=yaw,zoom=0,resetPose;
+  let arrival=0,cuteTime=0,angle=yaw,zoom=0,resting=0,resetPose;
   const clock=()=>performance.now()/1000;
   let greeting=null,coat=0,game=null,inFrame=true;
+  // The short reaction lives on the same clock as the mixer. Pausing an
+  // arcade game freezes the pose, and repeated pickups do not restart it.
+  let reaction=0,reactionAge=1,patTime=0;
+  function react(kind){
+    if(!game||reduced.matches||chase.paused)return;
+    if(kind>0&&reactionAge<.43)return;
+    reaction=kind;reactionAge=0;
+  }
+  const rooms={
+    meadow:[0xe1dcff,0x8f9fff],bay:[0xc4faff,0x77e4ff],express:[0xffe6ec,0xf789ff]
+  };
+  let stageLight=null;
   const chase={speed:0,jump:0,hit:0,paused:false,progress:0,look:0,riding:false};
   let outfit='natural',fitting=false;
   const motes=document.createElement('span');
@@ -244,20 +362,25 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       sleeping=true;
       nap.setAttribute('aria-pressed','true');
       nap.textContent=t('Розбудити','Wake up');
-      cuteTime=feedTime=0;
+      patTime=cuteTime=feedTime=0;
     }
     render();
   }
   function pet() {
-    if(!live||playing||sleeping||closeUp)return;
+    if(!live||playing||sleeping)return;
+    patTime=clock()+1.45;
+    if(closeUp){render();return;}
     cuteTime=clock()+6.3;
     clearTimeout(resetPose);
     resetPose=setTimeout(()=>render(),6350);
     render();
   }
+  // The sleep clip lies on the other flank. Keep the muzzle in view
+  // when switching between the portrait lens and a full-body turn.
+  const sleepAngle=()=>resting*(closeUp?1.07:1.57);
   function turn(delta) {
     yaw+=delta;
-    angle=yaw;
+    angle=yaw+sleepAngle();
     render();
   }
   portrait.onpointerdown=e=>{
@@ -286,7 +409,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
 
   function render(now=performance.now()) {
     if(!visible||!live)return;
-    const {mixer,actions,cat,camera,renderer,scene,neck,fill}=live;
+    const {mixer,actions,cat,camera,renderer,scene,neck,head,fill}=live;
     const dt=Math.min(.09,Math.max(0,(now-last)/1000));
     last=now;
     const time=now/1000;
@@ -303,6 +426,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     live.coat.style.value=coat;
     const gear=live.gear?.get(outfit);
     if(gear)gear.pulse.value=reduced.matches ? .34 : .5+.5*Math.cos(time*2.0944);
+    if(game&&!chase.paused)reactionAge+=dt;
+    const beat=game&&!reduced.matches?ease(reactionAge/.13)*ease((.64-reactionAge)/.4):0;
+    const reward=reaction>0?beat:0,flinch=reaction<0?beat:0;
+    const touch=game||reduced.matches?0:ease((time+1.45-patTime)/.24)*ease((patTime-time)/.58);
     const walking=game&&!chase.riding&&Math.abs(chase.speed)>.04;
     const sprint=game&&(chase.jump>0||Math.abs(chase.speed)>(pose==='run'?.45:.78));
     const motion=game?(sprint?'run':walking?'walk':'idle'):coming||approach||retreat?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
@@ -317,18 +444,25 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const blend=reduced.matches?1:1-Math.exp(-9*dt);
     const lean=motion==='act-cute'?1:0;
     zoom+=(lean-zoom)*blend;
+    resting+=((sleeping?1:0)-resting)*blend;
     const target=game&&chase.riding?Math.PI-.29*chase.look:game?(walking?Math.sign(chase.speed)*1.15:(chase.look||-1)*.68):coming||approach?-1.42:detail?yaw:
       s>3.42&&s<4.54?1.34:-.68-.31*together;
-    angle+=Math.atan2(Math.sin(target-angle),Math.cos(target-angle))*blend;
+    const facing=target+sleepAngle();
+    angle+=Math.atan2(Math.sin(facing-angle),Math.cos(facing-angle))*blend;
     cat.rotation.y=angle;
+    // Face the light and counterbalance a lane change on the hoverboard.
+    cat.rotation.z=game&&chase.riding&&!reduced.matches?chase.look*.048:0;
     const offset=Math.max(0,arrival-time)*.86;
-    cat.position.x=offset-Math.sin(angle)*.055;
-    cat.position.y+=((sleeping?-.032:0)-cat.position.y)*blend;
+    cat.position.x=offset-Math.sin(angle)*(.055+resting*.065);
+    const lift=game?reward*.015-flinch*.021:sleeping?-.032:0;
+    cat.position.y+=(lift-cat.position.y)*blend;
     view.style.setProperty('--step',offset*76+'%');
-    camera.position.set(0,.69+.16*zoom,2.12+.68*zoom);
-    camera.lookAt(0,.371+.145*zoom,0);
-    const light=hero.querySelector('.pm-set:not([hidden])')?.dataset.light;
-    fill.color.setHex(detail?0xfff6ec:light==='0'?0xdfeeff:light==='2'?0xffc7e7:0xffe0c0);
+    camera.position.set(0,.69+.16*zoom-.1*resting,2.12+.68*zoom+.08*resting);
+    camera.lookAt(0,.371+.145*zoom-(detail ? .145 : .06)*resting,0);
+    const light=!detail&&hero.querySelector('.pm-set:not([hidden])')?.dataset.light;
+    fill.color.setHex(stageLight?stageLight[0]:detail?0xfff6ec:light==='0'?0xdfeeff:light==='2'?0xffc7e7:0xffe0c0);
+    live.rim.color.setHex(stageLight?stageLight[1]:0xffe8c8);
+    live.rim.intensity=stageLight?3.3:2.45;
     if(reduced.matches) {
       if(changed)mixer.setTime(lean?1.3:.28);
     } else {
@@ -338,30 +472,52 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
         mixer.update(dt*.15);
       }else mixer.update(dt*(walking&&!sprint?1.45:1));
     }
-    // Apply a brief feeding nod over the animated neck and restore it
-    // immediately, so no rotations accumulate across skin updates.
+    // Apply the secondary motions over the pose and restore the joints
+    // after drawing. No rotation carries over into the next mixer step.
     const nod=feedTime-time;
-    const responding=together>0&&!reduced.matches;
-    if(responding){
-      live.rest.copy(neck.quaternion);
-      const purr=greeting.days>=7?.048*Math.sin(s*11):0;
-      neck.rotateX(-together*(.42+purr));
-      neck.rotateZ(.17*together*Math.sin(s*3));
-    }else if(nod>0&&nod<1.8&&!reduced.matches) {
-      live.rest.copy(neck.quaternion);
-      neck.rotateX(.38*Math.sin(nod*Math.PI/1.8));
-    }
-    if(!reduced.matches&&!sleeping) {
+    const still=reduced.matches;
+    const gaze=live.coat.gaze.value;
+    const focus=still||sleeping||greeting||game||playing?0:
+      ease((time+6.3-cuteTime)/.42)*ease((cuteTime-time)/.7);
+    const scan=still||sleeping?0:Math.sin(time*.91+.6*Math.sin(time*.55));
+    const gazeX=game?Math.max(-1,Math.min(1,chase.look||chase.speed)):scan*.62;
+    const gazeY=game ? .12+Math.max(0,chase.jump)*.09 : .085*Math.cos(time*1.8);
+    gaze[0]+=((still?0:gazeX*.125)-gaze[0])*blend;
+    gaze[1]+=((still?0:gazeY)-gaze[1])*blend;
+    // Uneven intervals and a slower affectionate blink after a tap.
+    const cycle=(time+.22*Math.sin(time*.79))%5.24;
+    const blink=still?0:ease(cycle/.085)*ease((.235-cycle)/.135);
+    const eyes=live.coat;
+    eyes.blink.value=Math.max(resting,blink,flinch*.86,touch*.91);
+    eyes.alert.value=Math.max(reward,focus,lean);
+    if(!still&&!sleeping){
       for(const part of live.parts)part.rest.copy(part.bone.quaternion);
-      const flick=Math.pow(Math.max(0,Math.cos(time*1.18)),36)*Math.sin(23*time);
       const [left,right,tail,tip]=live.parts;
+      const flick=Math.pow(Math.max(0,Math.cos(time*1.18)),36)*Math.sin(23*time);
       if(game){
-        live.rest.copy(neck.quaternion);
-        neck.rotateX(-.34*chase.jump-.22*chase.hit);
-        tail.bone.rotateX(-.31*chase.jump);
+        neck.rotateX(-.34*chase.jump-.22*chase.hit-.13*reward+.12*flinch);
+        head.rotateZ(.10*reward-.095*flinch);
+        head.rotateY((chase.riding ? .28 : .13)*gazeX);
+        tail.bone.rotateX(-.31*chase.jump+.14*reward);
+        tip.bone.rotateY(.29*reward*Math.sin(reactionAge*12));
+      }else if(together>0){
+        const purr=greeting.days>=7?.048*Math.sin(s*11):0;
+        neck.rotateX(-together*(.42+purr));
+        neck.rotateZ(.17*together*Math.sin(s*3));
+      }else if(nod>0&&nod<1.8){
+        neck.rotateX(.38*Math.sin(nod*Math.PI/1.8));
+      }else if(!approach&&!retreat&&!coming){
+        // Let him make eye contact in the default three-quarter portrait;
+        // dragging to inspect the coat still gives a full turn.
+        const turnToViewer=Math.max(0,Math.cos(angle))*(1-lean);
+        head.rotateY(-.32*Math.sin(angle)*turnToViewer+.074*scan);
+        head.rotateX(-.045*Math.sin(time*1.02)-.11*touch);
+        head.rotateZ(.038*Math.cos(time*1.26)+.14*touch+.055*focus);
+        neck.rotateX(.016*Math.sin(time*2.79));
       }
-      left.bone.rotateZ(.17*flick);
-      right.bone.rotateZ(-.10*flick-.065*Math.sin(time*2.1)*lean);
+      const perk=.12*reward-.19*flinch-.14*touch;
+      left.bone.rotateZ(.17*flick+perk);
+      right.bone.rotateZ(-.10*flick-.065*Math.sin(time*2.1)*lean-perk);
       tail.bone.rotateY((.09+.08*lean)*Math.sin(2.35*time));
       tip.bone.rotateY((.16+.12*lean)*Math.sin(2.35*time-.7));
     }
@@ -370,9 +526,9 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       camera.position.set(p.x,p.y+.12,p.z+.94);
       camera.lookAt(p.x,p.y-.014,p.z);
     }
+    if(live.whiskers)live.whiskers.visible=detail&&!game;
     renderer.render(scene,camera);
-    if(!reduced.matches&&!sleeping)for(const part of live.parts)part.bone.quaternion.copy(part.rest);
-    if((game&&!reduced.matches)||responding||(nod>0&&nod<1.8&&!reduced.matches))neck.quaternion.copy(live.rest);
+    if(!still&&!sleeping)for(const part of live.parts)part.bone.quaternion.copy(part.rest);
   }
   // Downshift after repeated missed frames. Keep the mesh and fur atlas
   // intact, and avoid allocating a second render surface on weaker phones.
@@ -402,7 +558,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       nap.disabled=false;
       gesture=null;
       playing=false;
-      cuteTime=0;
+      patTime=cuteTime=0;
       yaw=-.65;
     }
     const host=game||(detail?portrait:room);
@@ -451,16 +607,17 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       scene.add(source);
       return source;
     }
-    light(-3,5,4,0xfff4e4,2.46);
+    light(-3,5,4,0xfff4e4,2.21);
     const fill=light(4,1,3,0xfff6ec,1.48);
-    light(-1,3,-5,0xffe8c8,2.2);
-    light(0,-4,0,0xffeedc,1.03);
-    const parts=['earL','earR','tail2','tail3'].map(name=>{
+    const rim=light(-1,3,-5,0xffe8c8,2.45);
+    light(0,-4,0,0xffeedc,.76);
+    const parts=['earL','earR','tail2','tail3','neck2','head'].map(name=>{
       const bone=cat.getObjectByName(name);
       return {bone,rest:bone.quaternion.clone()};
     });
     live={api,cat,camera,renderer,scene,actions,mixer,neck,parts,head:cat.getObjectByName('head'),
-      focus:cat.position.clone(),coat:coatMaterial(cat,renderer),rest:neck.quaternion.clone(),fill};
+      focus:cat.position.clone(),coat:coatMaterial(cat,renderer),fill,rim};
+    live.whiskers=whiskers(cat,live.head);
     view.append(canvas);
     dress(outfit);
     canvas.addEventListener('webglcontextlost',fallback,{once:true});
@@ -485,11 +642,16 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     player:{
       id:'miso',name:t('Місо','Miso'),anchor:.757,legacyKeys:{meadow:'orysa:meadow:v1:'},
       width:'var(--miso-size)',aspect:1.25,
+      celebrate(){react(1);},
+      miss(){react(-1);},
       mount(host){
         game=host;
+        stageLight=rooms[host?.closest('.night')?.dataset.game];
+        reaction=0;reactionAge=1;
+        chase.riding=false;chase.progress=0;
         chase.speed=chase.jump=chase.hit=chase.look=0;
         chase.paused=false;
-        cuteTime=feedTime=arrival=0;
+        patTime=cuteTime=feedTime=arrival=0;
         refresh();
       },
       pose({speed,jump,hit,paused,progress,look,riding}){
@@ -507,7 +669,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     inspect(on){
       closeUp=on;
       if(on)cuteTime=0;
-      yaw=angle=on?-.12:-.65;
+      yaw=on?-.12:-.65;
+      angle=yaw+sleepAngle();
       render();
     },
     fitting(on){

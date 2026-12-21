@@ -40,6 +40,17 @@ def test_chat(port):
         page.set_viewport_size({"width":320, "height":640})
         page.goto(base + "/messages")
         expect(page.locator(".screen-head .chat-icon")).to_have_attribute("href", "/calls")
+        star = page.locator('a[href="/messages/maks_demo"] + .inbox-star')
+        star.click()
+        expect(star).to_have_attribute("aria-pressed", "true")
+        page.reload()
+        page.locator('.inbox-filters [data-filter="favorites"]').click()
+        expect(page.locator('a.dialog:visible')).to_have_count(1)
+        expect(page.locator('a.dialog:visible')).to_have_attribute("href", "/messages/maks_demo")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        star.click()
+        expect(page.locator('.inbox-filters [data-filter="favorites"]')).to_have_count(0)
+        expect(star).to_have_attribute("aria-pressed", "false")
         page.locator('.inbox-filters [data-filter="unread"]').click()
         page.locator('a.dialog[href="/messages/maks_demo"]').click()
         page.locator(".chat-back").click()
@@ -309,6 +320,21 @@ def test_chat(port):
         play.click()
         assert media.evaluate("a => a.paused")
         expect(page.locator(".mine .note-track input")).to_be_enabled()
+        # With more than a screen of new messages, never skip the start of the batch.
+        page.evaluate("window.scrollTo(0, 0)")
+        expect(jump).to_contain_text("До останніх")
+        for i in range(18):
+            assert b.post_json("/messages/lilia_demo", {"body": f"Серія {i + 1}"})[0] == 201
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(jump).to_contain_text("· 18", timeout=8000)
+        jump.click()
+        first = page.get_by_text("Серія 1", exact=True)
+        expect(first).to_be_in_viewport()
+        assert first.bounding_box()["y"] > page.locator(".conversation-head").bounding_box()["height"]
+        expect(jump).to_contain_text("До останніх")
+        jump.click()
+        expect(page.get_by_text("Серія 18", exact=True)).to_be_in_viewport()
+        expect(jump).to_be_hidden()
         assert not errors, errors
         browser.close()
 

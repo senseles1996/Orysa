@@ -2574,6 +2574,89 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(new_owner, "chat_friend")
 
 
+    def test_inbox_favorites(self):
+        owner, _ = self.register("fav_owner", "Host")
+        friend, _ = self.register("fav_peer", "Reader")
+        stranger, _ = self.register("fav_out", "Guest")
+        endpoint = "/messages/favorites/set"
+        self.assertEqual(owner.post_json("/messages/fav_peer", {"body": "Привіт"})[0], 201)
+        def listing(c):
+            return c.request("GET", "/messages")[2]
+        initial = listing(friend)
+        peer = int(re.search(r'data-inbox-id="(\d+)"', initial)[1])
+        direct = dict(kind="direct", target=peer, selected=True)
+        self.assertEqual(friend.request("POST", endpoint, json_body=direct)[0], 403)
+        self.assertEqual(friend.post_json(endpoint, dict(direct, selected=1))[0], 400)
+        self.assertEqual(stranger.post_json(endpoint, direct)[0], 404)
+        for _ in range(2):
+            self.assertEqual(friend.post_json(endpoint, direct)[0], 200)
+        starred = listing(friend)
+        self.assertNotEqual(re.search('data-snapshot="([^"]+)"', initial)[1],
+                            re.search('data-snapshot="([^"]+)"', starred)[1])
+        self.assertIn('data-starred="1"', starred)
+        self.assertNotIn('data-starred="1"', listing(owner))
+        self.assertEqual(friend.post_json(endpoint, dict(direct, selected=False))[0], 200)
+        self.assertNotIn('data-starred="1"', listing(friend))
+        for kind in ("group", "channel"):
+            code, _, body = owner.post_json("/chats", {"title": "Club", "kind": kind, "usernames": "fav_peer"})
+            self.assertEqual(code, 201)
+            chat = json.loads(body)["id"]
+            req = dict(kind="group", target=chat, selected=True)
+            self.assertEqual(stranger.post_json(endpoint, req)[0], 404)
+            self.assertEqual(friend.post_json(endpoint, req)[0], 200)
+            self.assertIn('data-starred="1"', listing(friend))
+            self.assertEqual(friend.post_json(f"/chats/{chat}/leave", {})[0], 200)
+            self.assertEqual(friend.post_json(endpoint, req)[0], 404)
+            with sqlite3.connect(self.db_path) as db:
+                self.assertFalse(db.execute("SELECT 1 FROM inbox_favorites WHERE chat_id=?", (chat,)).fetchone())
+        self.assertEqual(friend.post_json("/users/fav_owner/block")[0], 200)
+        self.assertEqual(friend.post_json(endpoint, direct)[0], 404)
+
+    def test_group_inbox_preview(self):
+        owner, _ = self.register("preview_host", "Ведуча")
+        friend, _ = self.register("preview_peer", "Читач")
+        outsider, _ = self.register("preview_out", "Гість")
+
+        def create(kind):
+            code, _, body = owner.post_json("/chats", {
+                "title": "Клуб " + kind, "kind": kind, "usernames": "preview_peer"})
+            self.assertEqual(code, 201, body)
+            return "/chats/" + str(json.loads(body)["id"])
+
+        def row(client, path):
+            code, _, html = client.request("GET", "/messages")
+            self.assertEqual(code, 200)
+            return html.split(f'href="{path}"', 1)[1].split("</a>", 1)[0]
+
+        group, channel = create("group"), create("channel")
+        self.assertIn("Учасників · 2", row(friend, group))
+        self.assertIn("Канал · 2", row(friend, channel))
+        text = "**Зустріч** <літня> ||" + "таємниця " * 20 + "|| о 18"
+        self.assertEqual(owner.post_json(group + "/messages", {"body": text})[0], 201)
+        code, _, body = owner.post_json(group + "/topics", {"title": "Плани"})
+        self.assertEqual(code, 201, body)
+        self.assertEqual(owner.post_json(group + "/messages", {
+            "topic": json.loads(body)["topic"], "body": "Тільки для теми"})[0], 201)
+        preview = row(friend, group)
+        self.assertIn('class="muted dialog-preview">Ведуча · Зустріч &lt;літня&gt; ••• о 18', preview)
+        self.assertNotIn("таємниця", preview)
+        self.assertNotIn("Тільки для теми", preview)
+        self.assertRegex(preview, r'class="dialog-side"><span class="muted">[^<]+</span><span class="badge">2</span>')
+        self.assertIn("Ви · Зустріч", row(owner, group))
+        self.assertEqual(owner.post_json(channel + "/messages", {"body": "Випуск дня"})[0], 201)
+        post = row(friend, channel)
+        self.assertIn('data-reader="1"', post)
+        self.assertIn('class="muted dialog-preview">Випуск дня</span>', post)
+        self.assertNotIn("Ведуча", post)
+        self.assertNotIn("preview_host", post)
+        self.assertEqual(owner.post_json(group + "/commands", {
+            "command": "brief", "label": "Довідка", "response": "План дня"})[0], 200)
+        self.assertEqual(friend.post_json(group + "/messages", {"body": "/brief"})[0], 201)
+        self.assertIn("Бот · Довідка · План дня", row(owner, group))
+        _, _, html = outsider.request("GET", "/messages")
+        for private in ("Клуб group", "Клуб channel", "План дня", "Випуск дня"):
+            self.assertNotIn(private, html)
+
     def test_rss_and_api_tokens(self):
         author, _ = self.register("rss_author", "Автор RSS")
         author.post_json("/posts", {"body": "Допис для RSS #новини"})
@@ -3708,6 +3791,19 @@ class SocialNetworkTest(unittest.TestCase):
             self.assertGreater(i["price"], 0)
             wear(i["id"], 0, 400, owned=True)
         act("wear_pet", 400, value="natural", pet="dog", revision=0)
+        def target(value, previous="", status=200):
+            return act("pet_goal", status, pet="miso", value=value, previous=previous)
+        target("natural", status=400)
+        target("unknown", status=400)
+        wish = target("nebula")
+        self.assertEqual(closet(wish)["goal"], "nebula")
+        self.assertEqual(wish["balance"], state["balance"])
+        self.assertEqual(wish["journey"], state["journey"])
+        self.assertEqual(closet(wish)["equipped"], "natural")
+        self.assertTrue(target("aurora")["stale"])
+        self.assertEqual(closet(act(client=other))["goal"], "")
+        self.assertEqual(closet(target("", "nebula"))["goal"], "")
+        target("moon")
         order = dict(field="pet_outfit", value="miso:aurora", total=1800, idem="aurora-001")
         def pay(status, **params):
             code, _, body = owner.post_json("/shop/buy", dict(order, **params))
@@ -3733,6 +3829,8 @@ class SocialNetworkTest(unittest.TestCase):
         wear("moon", 1, 400)
         pay(200, value="miso:moon", total=300, idem="moon-001")
         self.assertEqual(closet(act())["equipped"], "natural")
+        self.assertEqual(closet(act())["goal"], "")
+        target("moon", status=400)
         self.assertTrue(wear("moon", 1)["stale"])
         lagoon = dict(value="miso:lagoon", total=500, idem="lagoon-001")
         pay(400, **lagoon, routes=999)

@@ -1,6 +1,6 @@
 // A pet supplies its portrait, artwork and renderer. Prices, progress,
 // ownership and the saved selection always come from the account.
-export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,leave,preview,busy}){
+export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,setGoal,leave,preview,busy}){
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
   const tiers={
     common:t('Звичайний','Common'),rare:t('Рідкісний','Rare'),
@@ -14,6 +14,10 @@ export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,l
   clip.hidden=true;
   const front=node('div','pet-finish',stage);
   const mode=node('button','pet-mode',stage,'3D');
+  const wish=node('button','pet-wish',stage);
+  wish.onclick=()=>{
+    if(!busy())setGoal(catalog().goal===key?'':key,announcement);
+  };
   const info=node('div','pet-identity',panel);
   const tier=node('small','',info);
   const name=node('h2','',info);
@@ -78,7 +82,7 @@ export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,l
   }
   function draw(){
     if(panel.hidden)return;
-    const {items,equipped}=catalog();
+    const {items,equipped,goal}=catalog();
     const item=items.find(i=>i.id===key);
     const state=read();
     const current=key===equipped;
@@ -93,6 +97,10 @@ export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,l
     poster.style.setProperty('--corner',art[key].corner);
     mode.textContent=live?(kind==='coat'?t('Фото','Photo'):t('Обкладинка','Artwork')):'3D';
     mode.setAttribute('aria-pressed',String(live));
+    wish.hidden=item.owned;
+    wish.setAttribute('aria-pressed',String(goal===key));
+    wish.textContent=goal===key?t('✓ Моя ціль','✓ My goal'):t('＋ Ціль','＋ Goal');
+    wish.setAttribute('aria-label',(goal===key?t('Скасувати ціль','Clear goal'):t('Обрати ціллю','Set goal'))+' · '+label(item));
     name.textContent=label(item);
     tier.textContent=tiers[item.tier];
     for(const i of items){
@@ -101,6 +109,7 @@ export function mountWardrobe({pet,art,dialog,node,t,panel,portrait,read,apply,l
       btn.setAttribute('aria-label',label(i)+(i.owned?'':t(' · примірка',' · preview')));
       btn.setAttribute('aria-pressed',String(key===i.id));
       btn.toggleAttribute('data-locked',!i.owned);
+      btn.toggleAttribute('data-wish',goal===i.id);
       btn.toggleAttribute('data-worn',equipped===i.id);
     }
     action.disabled=item.owned&&current;
