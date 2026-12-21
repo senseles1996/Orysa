@@ -1,4 +1,5 @@
 """Redeploy the Orysa image on Railway and verify the public client."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -48,6 +49,14 @@ CLIENT_FILES = (
 )
 
 
+def client_bytes(path):
+    """Check the same bytes Docker builds, even in a checkout without decoded assets."""
+    source = Path("assets-b64") / (path + ".b64")
+    if source.is_file():
+        return base64.b64decode(source.read_bytes())
+    return Path(path).read_bytes()
+
+
 def current():
     sha = os.environ["GITHUB_SHA"]
     for path in ("/health", "/ready"):
@@ -67,7 +76,7 @@ def current():
         path = "static/" + name
         with urlopen(BASE + "/" + path + "?release=" + sha,
                      timeout=10) as response:
-            if response.read() != Path(path).read_bytes():
+            if response.read() != client_bytes(path):
                 return False
     # Only report storage for the verified revision, not on every polling attempt.
     problem = storage_problem(ready)
