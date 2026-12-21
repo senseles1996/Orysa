@@ -91,7 +91,7 @@ def static_version() -> str:
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", "arrival.webp", "arrival-wide.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
+                 "world-loft.webp", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -7168,11 +7168,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             "cache_age": 3600})
 
     def serve_static(self, name: str) -> None:
-        if name in ("sofia-feed.mp4", "ss27-motion.mp4"):
+        if name in ("sofia-feed.mp4", "ss27-motion.mp4", "arrival.mp3"):
             clip = STATIC_DIR / name
             if not clip.is_file():
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
-            return self._serve_range(clip, "video/mp4", "public, max-age=3600")
+            media_type = "audio/mpeg" if name == "arrival.mp3" else "video/mp4"
+            return self._serve_range(clip, media_type, "public, max-age=3600")
         # лише ім'я файлу або models/<ім'я>.glb, без переходів каталогами
         if name.startswith("models/") and name.endswith(".glb"):
             target = STATIC_DIR / "models" / Path(name).name
@@ -7520,18 +7521,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         return "".join(rails)
 
     def _arrival(self, lang: str) -> str:
-        first, second, browse = {
-            "uk": ("Твій світ.", "Твої люди.", "Дивитися без входу"),
-            "en": ("Your world.", "Your people.", "Explore as a guest"),
-            "pl": ("Twój świat.", "Twoi ludzie.", "Przeglądaj bez logowania"),
-            "es": ("Tu mundo.", "Tu gente.", "Explorar sin cuenta"),
-            "de": ("Deine Welt.", "Deine Leute.", "Als Gast entdecken"),
-            "fr": ("Ton monde.", "Tes proches.", "Explorer sans compte"),
-            "it": ("Il tuo mondo.", "La tua gente.", "Esplora senza account"),
-            "pt": ("Seu mundo.", "Sua gente.", "Explorar sem conta"),
-            "ru": ("Твой мир.", "Твои люди.", "Смотреть без входа"),
-        }.get(lang, ("", "", ""))
-        heading = (f'{first} <span>{second}</span>' if first else self._t("tagline", lang))
+        first, second, browse, sound, automatic = i18n.ARRIVAL.get(lang, i18n.ARRIVAL["en"])
+        device = i18n.negotiate(self.headers.get("Accept-Language"))
+        options = []
+        for code in dict.fromkeys((lang, device, "uk", "en", *i18n.LOCALES)):
+            marker = ' aria-current="true"' if code == lang else ""
+            options.append(f'<a href="/language/{code}"{marker} lang="{code}">'
+                           f'<bdi>{esc(i18n.native_name(code))}</bdi>'
+                           f'{icon("check") if code == lang else ""}</a>')
+        short = "УКР" if lang == "uk" else lang.upper()
         version = static_version()
         return f"""
 <section id="arrival" aria-labelledby="arrival-title">
@@ -7544,13 +7542,31 @@ class SocialHandler(BaseHTTPRequestHandler):
   </div>
   <div class="arrival-top">
     <span dir="ltr"><img src="/static/orbit.svg" width="52" height="27" alt="">{esc(APP_NAME)}</span>
-    <a href="/login">{self._t("login", lang)}</a>
+    <div class="arrival-tools">
+      <button type="button" class="sound" aria-label="{esc(sound)}" title="{esc(sound)}"
+              data-src="/static/arrival.mp3?v={version}" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/>
+          <path class="silent" d="m16 10 5 5m0-5-5 5"/>
+          <path class="audible" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg>
+      </button>
+      <details class="languages">
+        <summary aria-label="{self._t('language', lang)} · {esc(i18n.native_name(lang))}">
+          {icon("globe")}<bdi>{short}</bdi>
+        </summary>
+        <div class="language-list">
+          <strong>{self._t("language", lang)}</strong>
+          <a href="/language/auto">{esc(automatic)} <bdi>{esc(i18n.native_name(device))}</bdi></a>
+          {"".join(options)}
+        </div>
+      </details>
+      <a class="arrival-login" href="/login">{self._t("login", lang)}</a>
+    </div>
   </div>
   <div class="arrival-content">
-    <h1 id="arrival-title">{heading}</h1>
+    <h1 id="arrival-title">{esc(first)} <span>{esc(second)}</span></h1>
     <a class="arrival-create" href="/register">{self._t("create_account", lang)}
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
-    <a class="arrival-browse" href="/?feed=all">{browse or self._t("feed", lang)}
+    <a class="arrival-browse" href="/?feed=all">{esc(browse)}
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a>
   </div>
 </section>
@@ -12109,7 +12125,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                        [("Set-Cookie", "; ".join(parts))])
 
     def _language_cookie(self, lang: str) -> tuple[str, str]:
-        parts = [f"lang={lang}", "Path=/", f"Max-Age={365 * 24 * 3600}",
+        ttl = 365 * 24 * 3600 if lang else 0
+        parts = [f"lang={lang}", "Path=/", f"Max-Age={ttl}",
                  "SameSite=Lax"]
         if os.environ.get("COOKIE_SECURE") == "1":
             parts.append("Secure")
@@ -12117,9 +12134,9 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def action_language_cookie(self, code: str) -> None:
         """Перемикач мови для гостей: cookie + безпечний return-URL."""
-        if not i18n.is_supported(code):
+        if code != "auto" and not i18n.is_supported(code):
             return self._error("Мову не підтримуємо.", HTTPStatus.NOT_FOUND)
-        lang = i18n.normalize(code)
+        lang = "" if code == "auto" else i18n.normalize(code)
         next_url = self.query.get("next", ["/"])[0]
         self._redirect(safe_local_url(next_url),
                        [self._language_cookie(lang)])
@@ -18519,6 +18536,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                         conn.rollback()
                         return fail("Код запрошення вже вичерпаний.")
                 new_user_id = cursor.lastrowid
+                # Remember the sign-up language before onboarding creates preferences.
+                conn.execute("INSERT INTO user_prefs (user_id, language) VALUES (?, ?)",
+                             (new_user_id, self._language()))
                 grant_items(conn, new_user_id, STARTER_ITEMS, "starter")
                 for legacy, (number, _) in STARTER_MODELS.items():
                     if starter in (legacy, f"model-{number}"):

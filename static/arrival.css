@@ -33,8 +33,8 @@ body {margin:0}
 }
 #arrival a:active {transform:scale(.97)}
 #arrival a:focus-visible {outline:3px solid #ffd9ff;outline-offset:4px}
-#arrival .arrival-top a {
-  font-size:.93rem;font-weight:560;max-width:50%;padding:9px 22px;
+#arrival .arrival-login {
+  font-size:.93rem;font-weight:560;padding:9px 18px;overflow-wrap:anywhere;
   border-radius:40px;background:#eeecff18;border:1px solid #f3ecff59;
   box-shadow:inset 0 1px 1px #fff1;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)
 }
@@ -46,14 +46,14 @@ body {margin:0}
   position:absolute;inset:0;display:block;
   overflow:hidden
 }
-#arrival picture::after {
-  content:"";position:absolute;inset:0;
+#arrival .arrival-sky::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(#060b262e,transparent 23%,transparent 75%,var(--night) 100%)
 }
 #arrival picture img {
   display:block;position:absolute;width:100%;height:100%;object-fit:cover;object-position:50% 36%
 }
-#arrival canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;mix-blend-mode:screen}
+#arrival canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 [dir=rtl] #arrival .arrival-browse svg {transform:scaleX(-1)}
 #arrival .arrival-content {
   width:min(100%,500px);margin:-12px auto 0;display:flex;align-items:center;flex-direction:column;
@@ -83,7 +83,7 @@ body {margin:0}
 }
 #arrival .arrival-browse svg {width:18px;height:18px}
 #arrival .arrival-browse:hover {color:white}
-#arrival .arrival-top a:hover {background-color:#fff3}
+#arrival .arrival-login:hover {background-color:#fff3}
 @media(max-aspect-ratio:9/16) {
   #arrival picture img {object-position:center top}
 }
@@ -102,7 +102,7 @@ body {margin:0}
   #arrival {--edge:min(6vw,124px);justify-content:center;min-height:max(100dvh,312px)}
   #arrival .arrival-sky {position:absolute;inset:0}
   #arrival picture img {width:100%;right:0;object-position:90% 48%}
-  #arrival picture::after {background:linear-gradient(90deg,#06091f96,transparent 65%),linear-gradient(#070d2555,transparent 23%,transparent 77%,#06071696)}
+  #arrival .arrival-sky::after {background:linear-gradient(90deg,#06091f96,transparent 65%),linear-gradient(#070d2555,transparent 23%,transparent 77%,#06071696)}
   #arrival .arrival-top {padding-top:max(4.2svh,env(safe-area-inset-top))}
   #arrival .arrival-content {
     margin:6svh 0 0 max(var(--edge),env(safe-area-inset-left));
@@ -120,10 +120,10 @@ body {margin:0}
   #arrival-title {font-size:5.6vw}
 }
 @media(prefers-reduced-motion:no-preference) {
-  #arrival picture img {animation:dawn 1.4s ease-out both}
+  #arrival .arrival-sky {animation:dawn 1.4s ease-out both}
   #arrival-title {animation:arrival-up .78s cubic-bezier(.18,.75,.24,1) both}
   #arrival .arrival-create:hover {filter:brightness(1.07)}
-  #arrival .arrival-create svg {animation:invite .85s 1.95s ease-in-out}
+  #arrival .arrival-create svg {animation:invite .85s 2.5s ease-in-out}
 }
 @keyframes dawn {from {opacity:.28} to {opacity:1}}
 @keyframes arrival-up {from {opacity:.28;transform:translateY(14px)}}
@@ -131,4 +131,58 @@ body {margin:0}
 @media(forced-colors:active) {
   #arrival-title span {-webkit-text-fill-color:currentColor}
   #arrival a {border:1px solid LinkText}
+}
+#arrival .arrival-tools {display:flex;align-items:center;gap:7px;min-width:0}
+#arrival :is(.sound,.languages summary) {
+  display:flex;align-items:center;justify-content:center;min-width:44px;height:44px;
+  padding:0;color:white;background:transparent;border:0;cursor:pointer;
+  border-radius:26px;transition:background-color .2s;font:600 13px/1 Inter,system-ui,sans-serif
+}
+#arrival .sound[hidden], #arrival .sound[aria-pressed=false] .audible,
+#arrival .sound[aria-pressed=true] .silent {display:none}
+#arrival .sound[aria-pressed=true] {color:#f9d7ff;background:#dbb2ff29;box-shadow:inset 0 0 0 1px #efcfff44}
+#arrival :is(.sound,.languages summary):hover,#arrival .languages[open] summary {background:#ffffff1f}
+#arrival :is(.sound,summary):focus-visible {outline:2px solid white;outline-offset:1px}
+#arrival .languages summary {list-style:none;gap:4px;padding-inline:7px}
+#arrival summary::-webkit-details-marker {display:none}
+#arrival .language-list {
+  position:absolute;inset-inline-end:var(--edge);top:calc(100% + 10px);
+  width:min(300px,90vw);max-height:min(450px,100dvh - 125px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  background:#14142bf2;border-radius:22px;padding:6px;border:1px solid #fff3;
+  box-shadow:0 16px 60px #04031585;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)
+}
+#arrival .language-list strong {display:block;font-size:18px;padding:10px 13px 4px}
+#arrival .language-list a {
+  width:100%;display:flex;justify-content:space-between;gap:8px;text-align:start;
+  border-radius:14px;padding:8px 13px;font-size:15px;outline-offset:-2px
+}
+#arrival .language-list a:first-of-type {color:#ccc9e0;font-size:14px}
+#arrival .language-list a:first-of-type bdi {font-size:13px;color:#b0abc4}
+#arrival .language-list a:hover {background:#fff1}
+#arrival .language-list [aria-current] {background:#c2b0ff27;color:#ead8ff}
+#arrival .arrival-top {z-index:2;gap:8px}
+#arrival .arrival-top span {flex:none}
+#arrival .arrival-top span img {flex:none}
+@media(max-width:480px) {
+  #arrival {--edge:max(14px,4.5vw)}
+  #arrival .arrival-top span {font-size:21px;gap:6px}
+  #arrival .arrival-tools {gap:2px}
+  #arrival .arrival-login {padding-inline:14px;font-size:14px}
+}
+@media(max-width:379px) {
+  #arrival .languages summary bdi {display:none}
+  #arrival .arrival-top span {font-size:18px}
+  #arrival .arrival-login {padding-inline:10px;font-size:13px}
+}
+#arrival-title:lang(ar), #arrival-title:lang(fa), #arrival-title:lang(ur),
+#arrival-title:lang(ps), #arrival-title:lang(hi), #arrival-title:lang(ml),
+#arrival-title:lang(te), #arrival-title:lang(gu), #arrival-title:lang(mr),
+#arrival-title:lang(kn), #arrival-title:lang(pa), #arrival-title:lang(ta),
+#arrival-title:lang(th), #arrival-title:lang(bn) {letter-spacing:normal;line-height:1.27;font-size:clamp(24px,min(8vw,5.7svh),58px)}
+#arrival-title:lang(vi) {font-size:clamp(27px,min(9vw,5.7svh),68px);line-height:1.18}
+@media(max-width:345px) {
+  #arrival {--edge:12px}
+  #arrival .arrival-login {padding-inline:8px;font-size:12.5px}
+  #arrival .arrival-tools {gap:0}
 }

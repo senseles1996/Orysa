@@ -34,7 +34,7 @@ CLIENT_FILES = (
     "passkeys.js", "photo3d.js", "avatar3d.js", "showroom.js",
     "world-profile.css", "world-profile.js", "world-closet.css",
     "world-closet.js", "world-feed.css", "world-feed.js", "world-loft.webp",
-    "arrival.css", "arrival.js", "arrival.webp", "arrival-wide.webp",
+    "arrival.css", "arrival.js", "arrival.webp", "arrival-wide.webp", "arrival.mp3",
     "clear-nav.css", "clear-nav.js", "clear-feed.css", "clear-feed.js",
     "call-fullscreen.css", "call-fullscreen.js", "video-notes.css", "video-notes.js",
     "clear-search.css", "clear-search.js", "clear-chat.css", "clear-chat.js",

@@ -23,6 +23,9 @@ def verify(server):
             page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True,
                 locale="uk-UA", is_mobile=True, user_agent="Mozilla/5.0 Mobile " + ua)
             pages.append(page)
+            audio = []
+            page.on("request", lambda req, seen=audio: seen.append(req.url)
+                    if "arrival.mp3" in req.url else None)
             page.goto(base + "/")
             expect(page.locator("#arrival-title")).to_contain_text("Твій світ.")
             expect(page.locator(".bottom-nav, .collection-preview, .starter-looks, .topbar, .footer")).to_have_count(0)
@@ -35,6 +38,25 @@ def verify(server):
             expect(page.locator(".arrival-browse")).to_be_in_viewport(ratio=1)
             assert page.locator("#arrival picture img").evaluate(
                 "img => img.naturalWidth > 0 && img.currentSrc.includes('/arrival.webp')")
+            assert not audio
+            if account is apple:
+                toggle = page.locator(".arrival-tools .sound")
+                toggle.tap()
+                expect(toggle).to_have_attribute("aria-pressed", "true")
+                assert audio
+                toggle.tap()
+                expect(toggle).to_have_attribute("aria-pressed", "false")
+            else:
+                menu = page.locator(".languages summary")
+                menu.tap()
+                page.keyboard.press("Escape")
+                expect(page.locator(".language-list")).to_be_hidden()
+                menu.tap()
+                page.locator('a[href="/language/ar"]').tap()
+                expect(page.locator("html")).to_have_attribute("dir", "rtl")
+                menu.tap()
+                page.locator('a[href="/language/auto"]').tap()
+                expect(page.locator("html")).to_have_attribute("lang", "uk")
             path = "/login" if account is apple else "/register"
             page.locator(f'#arrival a[href="{path}"]').tap()
             expect(page).to_have_url(base + path)

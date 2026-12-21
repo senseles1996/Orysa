@@ -1408,6 +1408,33 @@ class SocialNetworkTest(unittest.TestCase):
             f"/posts/{post_id}/poll/vote", {"option_id": 999999})
         self.assertEqual(status, 404)
 
+    def test_arrival_locale_onboarding_and_sound(self):
+        client = Client(self.port)
+        self.assertEqual(set(social_app.i18n.ARRIVAL), set(social_app.i18n.LOCALES))
+        headers = {"Accept-Language": "en-US"}
+        home = client.request("GET", "/", headers=headers)[2]
+        self.assertIn('Your world.', home)
+        self.assertIn('href="/language/uk"', home)
+        self.assertIn('aria-pressed="false" hidden', home)
+        self.assertNotIn("<audio", home)
+        status, audio, _ = client.request("GET", "/static/arrival.mp3",
+                                          headers={"Range": "bytes=0-3"})
+        self.assertEqual(status, 206)
+        self.assertEqual(audio["content-type"], ["audio/mpeg"])
+        self.assertEqual(audio["content-length"], ["4"])
+        self.assertEqual(client.request("GET", "/language/pl")[0], 303)
+        self.assertIn('lang="pl"', client.request("GET", "/register", headers=headers)[2])
+        login = {"username": "arrival_visitor", "password": "temporary123"}
+        signup = dict(login, display_name="Guest", rules_accepted="1", date_of_birth="1990-01-01")
+        self.assertEqual(client.request("POST", "/register", data=signup, headers=headers)[0], 303)
+        self.assertEqual(client.post_json("/welcome/finish")[0], 200)
+        self.assertEqual(client.post_json("/logout")[0], 200)
+        self.assertEqual(client.request("GET", "/language/auto")[0], 303)
+        self.assertNotIn("lang", client.cookies)
+        self.assertIn('Your world.', client.request("GET", "/", headers=headers)[2])
+        self.assertEqual(client.request("POST", "/login", data=login)[0], 303)
+        self.assertIn('<html lang="pl"', client.request("GET", "/", headers=headers)[2])
+
     def test_language_switching_and_rtl(self):
         user, _ = self.register("lang_user", "Мовний")
         _, _, body = user.request("GET", "/")

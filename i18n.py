@@ -1047,3 +1047,48 @@ def plural_word(code: str, count: int, kind: str) -> str:
         if "other" in table:
             return table["other"]
     return kind
+
+# Two short lines keep the artwork and the entry actions visible together.
+# The final two labels describe the optional sound and the device language.
+ARRIVAL = {
+    "uk": ("Твій світ.", "Твої люди.", "Дивитися без входу", "Звук заставки", "Мова пристрою"),
+    "en": ("Your world.", "Your people.", "Explore as a guest", "Intro sound", "Device language"),
+    "pl": ("Twój świat.", "Twoi ludzie.", "Przeglądaj bez logowania", "Dźwięk powitania", "Język urządzenia"),
+    "es": ("Tu mundo.", "Tu gente.", "Explorar sin cuenta", "Sonido de inicio", "Idioma del dispositivo"),
+    "de": ("Deine Welt.", "Deine Leute.", "Als Gast entdecken", "Startton", "Gerätesprache"),
+    "fr": ("Ton monde.", "Tes proches.", "Explorer sans compte", "Son d’accueil", "Langue de l’appareil"),
+    "it": ("Il tuo mondo.", "La tua gente.", "Esplora senza account", "Suono iniziale", "Lingua del dispositivo"),
+    "pt": ("Seu mundo.", "Sua gente.", "Explorar sem conta", "Som inicial", "Idioma do dispositivo"),
+    "ru": ("Твой мир.", "Твои люди.", "Смотреть без входа", "Звук заставки", "Язык устройства"),
+    "zh": ("你的世界。", "你的伙伴。", "以访客身份浏览", "开场音效", "设备语言"),
+    "ja": ("あなたの世界。", "あなたの仲間。", "ゲストとして見る", "起動音", "端末の言語"),
+    "ko": ("나의 세상.", "나의 사람들.", "로그인 없이 둘러보기", "시작음", "기기 언어"),
+    "hi": ("आपकी दुनिया।", "आपके लोग।", "बिना लॉग इन किए देखें", "शुरुआती ध्वनि", "डिवाइस की भाषा"),
+    "ar": ("عالمك.", "ناسك.", "تصفّح كضيف", "صوت الترحيب", "لغة الجهاز"),
+    "he": ("העולם שלך.", "האנשים שלך.", "לצפות כאורח", "צליל פתיחה", "שפת המכשיר"),
+    "fa": ("دنیای تو.", "آدم‌های تو.", "مشاهده به‌عنوان مهمان", "صدای آغازین", "زبان دستگاه"),
+    "ur": ("آپ کی دنیا۔", "آپ کے لوگ۔", "بطور مہمان دیکھیں", "آغاز کی آواز", "آلے کی زبان"),
+    "tr": ("Senin dünyan.", "Senin çevren.", "Misafir olarak keşfet", "Açılış sesi", "Cihaz dili"),
+    "id": ("Duniamu.", "Temanmu.", "Jelajahi sebagai tamu", "Suara pembuka", "Bahasa perangkat"),
+    "vi": ("Thế giới của bạn.", "Bạn bè của bạn.", "Xem với tư cách khách", "Âm thanh mở đầu", "Ngôn ngữ thiết bị"),
+    "bn": ("আপনার জগৎ।", "আপনার মানুষ।", "অতিথি হিসেবে দেখুন", "সূচনা সুর", "ডিভাইসের ভাষা"),
+    "nl": ("Jouw wereld.", "Jouw mensen.", "Verkennen als gast", "Startgeluid", "Apparaattaal"),
+    "sv": ("Din värld.", "Dina vänner.", "Utforska som gäst", "Startljud", "Enhetens språk"),
+    "cs": ("Tvůj svět.", "Tvoji lidé.", "Prohlížet jako host", "Úvodní zvuk", "Jazyk zařízení"),
+    "el": ("Ο κόσμος σου.", "Οι δικοί σου.", "Περιήγηση ως επισκέπτης", "Ήχος έναρξης", "Γλώσσα συσκευής"),
+    "th": ("โลกของคุณ", "เพื่อนของคุณ", "ดูโดยไม่เข้าสู่ระบบ", "เสียงเปิดแอป", "ภาษาของอุปกรณ์"),
+    "sw": ("Dunia yako.", "Watu wako.", "Vinjari kama mgeni", "Sauti ya kuanza", "Lugha ya kifaa"),
+    "ro": ("Lumea ta.", "Oamenii tăi.", "Explorează fără cont", "Sunet de pornire", "Limba dispozitivului"),
+    "hu": ("A te világod.", "A te barátaid.", "Böngészés vendégként", "Nyitóhang", "Eszköz nyelve"),
+    "da": ("Din verden.", "Dine venner.", "Udforsk som gæst", "Startlyd", "Enhedens sprog"),
+    "pa": ("ਤੁਹਾਡੀ ਦੁਨੀਆ।", "ਤੁਹਾਡੇ ਲੋਕ।", "ਮਹਿਮਾਨ ਵਜੋਂ ਵੇਖੋ", "ਸ਼ੁਰੂਆਤੀ ਆਵਾਜ਼", "ਡਿਵਾਈਸ ਦੀ ਭਾਸ਼ਾ"),
+    "mr": ("तुमचं जग.", "तुमची माणसं.", "पाहुणे म्हणून पाहा", "सुरुवातीचा ध्वनी", "डिव्हाइसची भाषा"),
+    "te": ("మీ ప్రపంచం.", "మీ వాళ్లు.", "అతిథిగా చూడండి", "ప్రారంభ ధ్వని", "పరికర భాష"),
+    "ta": ("உங்கள் உலகம்.", "உங்கள் மக்கள்.", "விருந்தினராகப் பார்க்க", "தொடக்க ஒலி", "சாதன மொழி"),
+    "gu": ("તમારી દુનિયા.", "તમારા લોકો.", "મહેમાન તરીકે જુઓ", "શરૂઆતનો અવાજ", "ઉપકરણની ભાષા"),
+    "kn": ("ನಿಮ್ಮ ಜಗತ್ತು.", "ನಿಮ್ಮ ಜನರು.", "ಅತಿಥಿಯಾಗಿ ನೋಡಿ", "ಆರಂಭದ ಧ್ವನಿ", "ಸಾಧನದ ಭಾಷೆ"),
+    "ml": ("നിങ്ങളുടെ ലോകം.", "നിങ്ങളുടെ ആളുകൾ.", "അതിഥിയായി കാണുക", "ആരംഭ ശബ്‌ദം", "ഉപകരണ ഭാഷ"),
+    "ms": ("Dunia anda.", "Rakan anda.", "Teroka sebagai tetamu", "Bunyi pembukaan", "Bahasa peranti"),
+    "tl": ("Mundo mo.", "Mga tao mo.", "Tumingin bilang bisita", "Tunog sa simula", "Wika ng device"),
+    "ps": ("ستاسو نړۍ.", "ستاسو خلک.", "د مېلمه په توګه وګورئ", "د پیل غږ", "د وسیلې ژبه"),
+}
