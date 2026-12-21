@@ -37,6 +37,7 @@ STATIONS = ("dusk", "bloom", "tide")
 WAIT_MS = 15 * 60_000
 PLAY_MS = 4 * 3600_000
 MAX_MS = 24 * 3600_000
+VIDEO_COUNTDOWN_MS = 2000
 
 
 def clock():
@@ -119,6 +120,7 @@ def _state(conn, uid, pid, floor, now):
                 station=None if video else row["media"], host=row["host_id"] == uid,
                 joined=bool(joined), peerJoined=bool(peer), session=row["session"], version=row["version"],
                 playing=bool(row["playing"]), position=row["position_ms"] + elapsed,
+                startsAt=row["updated_ms"] if row["playing"] and row["updated_ms"] > now else None,
                 now=now, expires=row["expires_ms"])
 
 
@@ -225,8 +227,16 @@ def change(conn, uid, pid, floor, data):
         if action != "seek":
             playing = action == "play"
     low, high = (joined, peer) if uid < pid else (peer, joined)
+    # The shared button schedules a single server deadline. A native player
+    # gesture is already playing, so it reports its position immediately.
+    # While the deadline is in the future _state holds the position still.
+    anchor = now
+    if action == "play" and state["kind"] == "youtube" and data.get("countdown") is True:
+        anchor += VIDEO_COUNTDOWN_MS
+    elif action == "seek" and state["startsAt"] is not None:
+        anchor = state["startsAt"]
     conn.execute("""UPDATE dm_together SET low_joined=?, high_joined=?, playing=?,
         position_ms=?, updated_ms=?, expires_ms=?, version=version+1 WHERE low_id=? AND high_id=?""",
-        (int(low), int(high), int(playing), position, now, now + (PLAY_MS if playing else WAIT_MS),
+        (int(low), int(high), int(playing), position, anchor, now + (PLAY_MS if playing else WAIT_MS),
          *sorted((uid, pid))))
     return _state(conn, uid, pid, floor, now)

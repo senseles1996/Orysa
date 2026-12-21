@@ -1,0 +1,47 @@
+"""Authenticated metadata routes and the narrow audio allowlist."""
+import json
+import unittest
+from unittest.mock import patch
+
+import test_chat_archive as archive
+from test_app import Client
+
+
+class RadioPageTests(unittest.TestCase):
+    setUp = archive.ChatArchiveTests.setUp
+    stream = "https://radio.midnightradio.cloud/listen/midnight-radio/radio.mp3"
+
+    def test_restricted_access_and_no_automatic_fetches(self):
+        with patch("radio_directory._get", side_effect=AssertionError("network")) as fetch:
+            guest = Client(self.a.port)
+            for path in ("/api/radio", "/api/radio?now=midnight"):
+                self.assertEqual(guest.request("GET", path, headers={"Accept":"application/json"})[0], 401)
+            for query in ("region=ZZ", "region=ES&region=UA", "url=https://example.com", "now=other"):
+                self.assertEqual(self.a.request("GET", "/api/radio?" + query)[0], 400)
+            for url in ("/", "/search", "/profile/archive0", "/messages", "/messages/archive1"):
+                status, headers, html = self.a.request("GET", url)
+                self.assertEqual(status, 200, url)
+                self.assertEqual(html.count("/static/radio.js?"), 1)
+                self.assertEqual(html.count("/static/together-music.js?"), 1)
+                csp = headers["content-security-policy"][0]
+                self.assertIn(f"media-src 'self' blob: {self.stream};", csp)
+                self.assertNotIn("radio-browser", csp)
+                self.assertNotIn(self.stream, html)
+                self.assertEqual(csp.count("midnightradio.cloud"), 1)
+            for client,path in ((guest,"/?feed=all"),(self.a,"/watch"),(self.a,"/calls")):
+                _,headers,html = client.request("GET",path)
+                self.assertNotIn("/static/radio.js", html)
+                self.assertNotIn(self.stream, headers["content-security-policy"][0])
+            fetch.assert_not_called()
+
+    def test_region_or_now_playing_only(self):
+        result = {"stations": [], "stale": True}
+        with patch("radio_directory.directory", return_value=result) as search, \
+             patch("radio_directory.now_playing", return_value={"title": "Radio"}) as now:
+            for q,expected in (("?region=PL", result), ("?now=midnight", {"title": "Radio"})):
+                status, headers, body = self.a.request("GET", "/api/radio"+q)
+                self.assertEqual(status, 200)
+                self.assertIn("no-store", headers["cache-control"][0])
+                self.assertEqual(json.loads(body), expected)
+            search.assert_called_once_with("PL")
+            now.assert_called_once_with()

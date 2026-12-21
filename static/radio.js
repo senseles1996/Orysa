@@ -1,0 +1,357 @@
+// One private player per tab. A chat invitation never starts this player.
+// The external directory supplies text and UUIDs only, never media URLs.
+(() => {
+  "use strict";
+  const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const nav = document.querySelector("header.topbar .nav");
+  const chat = document.querySelector("body:is(.direct-chat,.group-chat) .conversation-head");
+  if (!account || !nav || !window.HTMLDialogElement?.prototype.showModal) return;
+  const key = "orysa:radio:v1";
+  const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
+  const label = t("Радіо","Radio");
+  const live = "https://radio.midnightradio.cloud/listen/midnight-radio/radio.mp3";
+  const tracks = {
+    midnight:["Midnight Radio",t("Прямий ефір","Live stream")],
+    dusk:["Dusk",t("Вечірній джаз · lo-fi","Evening jazz · lo-fi")],
+    bloom:["Bloom",t("Синтпоп · ритм","Synth pop · beats")],
+    tide:["Tide",t("Океан · ембієнт","Ocean · ambient")]
+  };
+  const icons = {
+    wave:'<path d="M3 10v4m4-9v14m5-17v20m5-16v12m4-9v6"/>',
+    play:'<path d="M7 4.5v15L20 12Z" fill="currentColor"/>',
+    pause:'<path stroke-width="4" d="M8 5v14m8-14v14"/>',
+    close:'<path d="M6 6l12 12M18 6 6 18"/>',
+    link:'<path d="M6 18 18 6M6 6h12v12"/>',
+    next:'<path d="m9 5 7 7-7 7"/>',
+    back:'<path d="m15 5-7 7 7 7"/>'
+  };
+  const icon = name => '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+icons[name]+'</svg>';
+  function add(parent,tag,cls,text) {
+    const el=document.createElement(tag);
+    el.className=cls;
+    if(tag==="button")el.type="button";
+    if(text)el.textContent=text;
+    parent.append(el);
+    return el;
+  }
+  function glyph(button,name,title){
+    button.innerHTML=icon(name);
+    button.title=title;
+    button.setAttribute("aria-label",title);
+  }
+  function link(parent,cls,url,caption) {
+    const a=add(parent,"a",cls,caption);
+    a.target="_blank";
+    a.rel="noopener noreferrer";
+    a.href=url;
+    a.insertAdjacentHTML("beforeend",icon("link"));
+    return a;
+  }
+  const root=add(document.body,"dialog","radio-sheet");
+  root.setAttribute("aria-labelledby","radio-title");
+  const titleBar=add(root,"div","radio-titlebar");
+  const back=add(titleBar,"button","radio-icon");
+  glyph(back,"back",t("Назад","Back"));
+  const title=add(titleBar,"h2","",label);
+  title.id="radio-title";
+  const close=add(titleBar,"button","radio-icon");
+  glyph(close,"close",t("Закрити","Close"));
+  close.onclick=()=>root.close();
+  root.onclick=e=>{
+    if(e.target!==root)return;
+    const r=root.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)root.close();
+  };
+  const home=add(root,"div","radio-home");
+  const card=add(home,"div","radio-feature");
+  const text=add(card,"div","radio-copy");
+  add(text,"span","radio-live",t("Прямий ефір","Live stream"));
+  link(text,"radio-source","https://midnightradio.cloud/","Midnight Radio");
+  const song=add(text,"span","radio-track",t("Натисни, щоб слухати","Tap to listen"));
+  const buttons={midnight:add(card,"button","radio-toggle")};
+  add(home,"h3","",t("Музика Orysa","Orysa music"));
+  for(const id of ["dusk","bloom","tide"]){
+    const row=buttons[id]=add(home,"button","radio-row");
+    row.dataset.sound=id;
+    add(row,"i","radio-art").setAttribute("aria-hidden","true");
+    const details=add(row,"span","radio-copy");
+    add(details,"strong","",tracks[id][0]);
+    add(details,"small","",tracks[id][1]);
+    add(row,"span","radio-action");
+  }
+  const message=add(home,"div","radio-message");
+  message.setAttribute("role","status");
+  const dismiss=add(home,"button","radio-dismiss",t("Вимкнути й закрити плеєр","Stop and close player"));
+  dismiss.onclick=()=>{clear();root.close();};
+  const browse=add(home,"button","radio-row radio-browse");
+  browse.innerHTML=icon("wave");
+  const hint=add(browse,"span","radio-copy");
+  add(hint,"strong","",t("Знайти станцію","Find a station"));
+  add(hint,"small","",t("Каталог Radio Browser · зовнішні посилання","Radio Browser directory · external links"));
+  browse.insertAdjacentHTML("beforeend",icon("next"));
+  add(home,"p","radio-note",t("Звук чуєш лише ти. Під час ефіру пристрій з’єднується з Midnight Radio.",
+    "Only you hear this. Live audio connects your device to Midnight Radio."));
+
+  const directory=add(root,"div","radio-directory");
+  const fields=add(directory,"div","radio-fields");
+  const region=add(fields,"select","radio-country");
+  region.setAttribute("aria-label",t("Країна","Country"));
+  for(const [code,name] of [["UA",t("Україна","Ukraine")],["US",t("США","USA")],["ES",t("Іспанія","Spain")],
+                             ["PL",t("Польща","Poland")],["world",t("Увесь світ","World")]]){
+    add(region,"option","",name).value=code;
+  }
+  const query=add(fields,"input","radio-search");
+  query.type="search";
+  query.autocomplete="off";
+  query.placeholder=t("Назва чи жанр","Name or genre");
+  query.setAttribute("aria-label",query.placeholder);
+  const notice=add(directory,"p","radio-note");
+  notice.setAttribute("role","status");
+  const retry=add(directory,"button","radio-retry",t("Повторити","Retry"));
+  const list=add(directory,"div","radio-results");
+  let stations=[], stale=false, request=null;
+  function filter(){
+    if(!stations.length)return;
+    const term=query.value.toLocaleLowerCase().trim();
+    list.replaceChildren();
+    for(const s of stations){
+      if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s.id) ||
+         !(s.name+" "+s.tags).toLocaleLowerCase().includes(term))continue;
+      const a=link(list,"radio-row","https://www.radio-browser.info/history/"+s.id);
+      const copy=add(a,"span","radio-copy");
+      copy.dir="auto";
+      add(copy,"strong","",s.name);
+      add(copy,"small","",[s.country,s.tags].filter(Boolean).join(" · "));
+      a.prepend(copy);
+      a.addEventListener("click",()=>pause());
+    }
+    notice.textContent=!list.children.length ? t("Спробуй іншу назву або жанр.","Try another name or genre.") :
+      (stale?t("Збережений список. ","Saved list. "):"")+t("Станції відкриваються в Radio Browser.","Stations open on Radio Browser.");
+  }
+  async function load(){
+    request?.abort();
+    const pending=request=new AbortController();
+    const timer=setTimeout(()=>pending.abort(),16000);
+    stations=[];
+    list.replaceChildren();
+    retry.hidden=true;
+    notice.textContent=t("Шукаємо станції…","Finding stations…");
+    try{
+      const response=await fetch("/api/radio?region="+encodeURIComponent(region.value),
+        {signal:pending.signal,headers:{Accept:"application/json"},redirect:"error"});
+      if(!response.ok)throw new Error();
+      const data=await response.json();
+      if(request!==pending)return;
+      if(!Array.isArray(data.stations)||!data.stations.length)throw new Error();
+      stations=data.stations;
+      stale=data.stale;
+      filter();
+    }catch{
+      if(request!==pending)return;
+      notice.textContent=t("Каталог тимчасово недоступний. Повернися до музики або спробуй ще раз.",
+        "Directory unavailable. Go back to music or try again.");
+      retry.hidden=false;
+    }finally{clearTimeout(timer);}
+  }
+  function cancel(){
+    request?.abort();
+    request=null;
+  }
+  function view(search){
+    title.textContent=search?t("Станції","Stations"):label;
+    directory.hidden=back.hidden=!search;
+    home.hidden=search;
+    root.scrollTop=0;
+    if(search){back.focus();load();}
+    else {cancel();if(root.open)browse.focus({preventScroll:true});}
+  }
+  query.oninput=filter;
+  region.onchange=retry.onclick=load;
+  browse.onclick=()=>view(true);
+  back.onclick=()=>view(false);
+  root.addEventListener("close",cancel);
+
+  const strip=add(chat||nav,"section","radio-mini");
+  strip.setAttribute("aria-label",label);
+  if(!chat)nav.prepend(strip);
+  const launcher=add(strip,"button","radio-launch");
+  launcher.setAttribute("aria-haspopup","dialog");
+  const toggle=add(strip,"button","radio-mini-toggle");
+  const remove=add(strip,"button","radio-remove");
+  glyph(remove,"close",t("Вимкнути радіо","Turn off radio"));
+  function open(){
+    if(locked||root.open)return;
+    view(false);
+    root.showModal();
+  }
+  launcher.onclick=open;
+  const tools=document.querySelector(chat && document.body.matches(".group-chat")?"dialog.group-options":"dialog.chat-tools");
+  if(chat && tools){
+    const entry=add(tools,"button","dm-item radio-shortcut",t("Радіо для себе","Personal radio"));
+    entry.insertAdjacentHTML("afterbegin",icon("wave"));
+    const after=tools.querySelector(".together-open")||tools.querySelector(".sheet-head");
+    if(after)after.after(entry);
+    entry.onclick=()=>{tools.close();open();};
+  }
+  let locked=false, id="", state="idle", audio=null, engine=null, timer, metadata, generation=0;
+  let elapsed=0, since=0;
+  const active=()=>state==="playing"||state==="loading";
+  const position=()=>elapsed+(since?performance.now()-since:0);
+  function paint(){
+    const current=id && tracks[id][0];
+    strip.hidden=!!chat&&!id;
+    dismiss.hidden=!id;
+    toggle.hidden=!id;
+    remove.hidden=!chat||!id;
+    strip.dataset.state=state;
+    const caption=state==="loading"?t("Підключення…","Connecting…"):
+      state==="error"?t("Спробуй ще раз","Try again"):state==="playing"?t("Грає","Playing"):t("Поновити","Resume");
+    const action=active()?t("Зупинити","Stop"):t("Увімкнути","Play");
+    glyph(launcher,"wave",current?[label,current,caption].join(" · "):label);
+    if(current && chat) add(launcher,"span","",current+" · "+caption);
+    if(current)glyph(toggle,active()?"pause":"play",action+" "+current);
+    for(const [track,btn] of Object.entries(buttons)){
+      const playing=track===id && active();
+      btn.setAttribute("aria-pressed",String(playing));
+      const title=(playing?t("Зупинити","Stop"):t("Увімкнути","Play"))+" "+tracks[track][0];
+      if(track==="midnight")glyph(btn,playing?"pause":"play",title);
+      else{
+        btn.lastElementChild.innerHTML=icon(playing?"pause":"play");
+        btn.setAttribute("aria-label",title);
+      }
+    }
+    message.textContent=state==="error"?t("Звук недоступний. Спробуй ще раз або обери іншу станцію.",
+      "Audio unavailable. Try again or choose another station."):state==="blocked"?t("Натисни ▶, щоб поновити звук.",
+      "Tap play to resume sound."):state==="loading"?caption:"";
+  }
+  function stop(){
+    generation++;
+    elapsed=position();since=0;
+    clearTimeout(timer);clearInterval(metadata);
+    song.textContent=t("Натисни, щоб слухати","Tap to listen");
+    if(audio){
+      const old=audio;
+      audio=null;
+      old.pause();old.removeAttribute("src");old.load();old.remove();
+    }
+    engine?.destroy();engine=null;
+  }
+  function pause(next="paused"){
+    if(!active())return;
+    stop();state=next;paint();
+  }
+  function clear(){
+    stop();id="";state="idle";elapsed=0;paint();
+    try{sessionStorage.removeItem(key);}catch{}
+  }
+  async function nowPlaying(ticket){
+    if(document.hidden||ticket!==generation)return;
+    try{
+      const r=await fetch("/api/radio?now=midnight",{headers:{Accept:"application/json"},signal:AbortSignal.timeout(8000)});
+      if(!r.ok)return;
+      const data=await r.json();
+      if(ticket===generation && data.title)song.textContent=data.title;
+    }catch{} // Losing metadata should never interrupt music.
+  }
+  async function play(track,restoring=false){
+    if(locked||document.hidden||!Object.hasOwn(tracks,track))return;
+    if(document.querySelector(".incoming-call,.note-studio[open],.call-panel[open]"))return;
+    if(id===track && active())return pause();
+    stop();
+    if(track!==id)elapsed=0;
+    id=track;
+    const ticket=generation;
+    state="loading";
+    paint();
+    document.dispatchEvent(new Event("orysa:radio-play"));
+    for(const media of document.querySelectorAll("audio,video")){
+      if(!media.paused&&!media.muted&&!media.srcObject)media.pause();
+    }
+    document.querySelector('.music-apple .music-open[aria-expanded="true"]')?.click();
+    const fail=()=>{if(ticket===generation)pause("error");};
+    timer=setTimeout(restoring && track!=="midnight"?()=>pause("blocked"):fail,
+                     restoring && track!=="midnight"?2500:15000);
+    try{
+      if(track==="midnight"){
+        audio=add(document.body,"audio","radio-audio");
+        audio.preload="none";
+        audio.src=live;
+        audio.addEventListener("error",fail);
+        audio.addEventListener("ended",fail);
+        audio.addEventListener("pause",()=>{if(ticket===generation)pause();});
+        song.textContent=tracks.midnight[1];
+        await audio.play();
+        if(ticket!==generation)return;
+        nowPlaying(ticket);
+        metadata=setInterval(()=>nowPlaying(ticket),45000);
+      }else{
+        engine=window.OrysaMusic.create(track);
+        await engine.unlock();
+        if(ticket!==generation)return;
+        engine.play(elapsed);
+        since=performance.now();
+      }
+      clearTimeout(timer);
+      state="playing";
+      paint();
+    }catch(error){
+      if(ticket===generation)pause(error.name==="NotAllowedError"||restoring?"blocked":"error");
+    }
+  }
+  for(const [track,button] of Object.entries(buttons))button.onclick=()=>play(track);
+  toggle.onclick=()=>play(id);
+  remove.onclick=clear;
+  for(const type of ["play","volumechange"]){
+    document.addEventListener(type,({target})=>{
+      if(target!==audio&&target instanceof HTMLMediaElement&&!target.paused&&!target.muted&&target.volume>0)pause();
+    },true);
+  }
+  const interrupt=()=>pause();
+  document.addEventListener("submit",({target})=>{if(target.matches('form[action="/logout"]'))clear();},true);
+  for(const type of ["orysa:ring","orysa:apple-player","recordstart"])document.addEventListener(type,interrupt,true);
+  window.addEventListener("orysa:counts",({detail})=>{
+    if(detail.viewer && account!=="/profile/"+detail.viewer)clear();
+    else if(detail.incoming?.length)interrupt();
+  });
+  if(chat){
+    new MutationObserver(()=>{
+      if(document.querySelector(".note-studio[open],.call-panel[open]"))pause();
+    }).observe(document.body,{subtree:true,attributeFilter:["open"]});
+    const lock=()=>{locked=true;root.close();clear();};
+    document.addEventListener("orysa:chat-locked",lock);
+    document.querySelector(".conversation")?.addEventListener("chatdenied",lock);
+  }
+  // Server-rendered navigation replaces the document. Transfer a short-lived
+  // playback intent in this tab only. Never store URLs, credentials or chat IDs.
+  window.addEventListener("pagehide",()=>{
+    const resume=state==="playing"||state==="loading";
+    stop();
+    try{
+      if(id&&!locked)sessionStorage.setItem(key,JSON.stringify({account,id,resume,elapsed,at:Date.now()}));
+      else sessionStorage.removeItem(key);
+    }catch{}
+  });
+  function restore(cached=false){
+    let prior;
+    try{
+      prior=JSON.parse(sessionStorage.getItem(key));
+      sessionStorage.removeItem(key);
+    }catch{}
+    state="idle";id="";elapsed=0;
+    if(prior?.account===account && Object.hasOwn(tracks,prior.id) && !locked){
+      id=prior.id;
+      elapsed=Number.isFinite(prior.elapsed)&&prior.elapsed>=0?prior.elapsed:0;
+      state="paused";
+      const gap=Date.now()-prior.at;
+      if(prior.resume && gap>=0 && gap<15000 && !document.hidden &&
+         (cached||document.referrer.startsWith(location.origin+"/"))){
+        if(id!=="midnight")elapsed+=gap;
+        return play(id,true);
+      }
+    }
+    paint();
+  }
+  window.addEventListener("pageshow",event=>{if(event.persisted)restore(true);});
+  window.OrysaRadio=Object.freeze({open,pause:interrupt});
+  restore();
+})();

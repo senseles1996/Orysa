@@ -19,7 +19,7 @@ class RailwayReleaseTest(TestCase):
                                   "RAILWAY_ENVIRONMENT_ID": "env", "GITHUB_SHA": "abc"}, clear=True)
     @mock.patch.object(release.time, "sleep")
     @mock.patch.object(release, "urlopen")
-    @mock.patch.object(release.Path, "read_bytes", return_value=b"abc")
+    @mock.patch.object(release, "client_bytes", return_value=b"abc")
     def test_waits_for_exact_release(self, read, request, sleep):
         healthy = b'{"ok":true,"commit":"abc"}'
         version = b'{"commit":"abc"}'
@@ -49,6 +49,18 @@ class RailwayReleaseTest(TestCase):
         request.side_effect = public_file
         self.assertFalse(release.current())
         request.assert_any_call(release.BASE + "/static/showroom.js?release=abc", timeout=10)
+
+    def test_stale_radio_or_shared_player_blocks_release(self):
+        for stale in ("radio.js", "radio.css", "chat-together.js", "chat-together.css",
+                      "together-music.js", "together-video.js"):
+            def respond(url, timeout):
+                if "/static/" in url:
+                    return Response(b"old" if url.endswith("/" + stale + "?release=abc") else b"new")
+                return Response(b'{"ok":true,"commit":"abc","disk_free_mb":2048}')
+            with self.subTest(stale=stale), mock.patch.dict(os.environ, {"GITHUB_SHA":"abc"}), \
+                    mock.patch.object(release, "client_bytes", return_value=b"new"), \
+                    mock.patch.object(release, "urlopen", side_effect=respond):
+                self.assertFalse(release.current())
 
     @mock.patch.dict(os.environ, {"GITHUB_SHA": "abcdef0" + "1" * 33})
     @mock.patch.object(release, "urlopen")

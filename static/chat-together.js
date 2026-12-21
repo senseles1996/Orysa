@@ -63,6 +63,7 @@
   let room=null, busy=false, locked=false, player=null, listening=false, muted=false;
   let local="", currentGame=null, pendingInvite=null, expiry, sample=0, ignoreBefore=0;
   let panel="", preview=null, timer=0, activated=0;
+  let launch=0, videoState="";
   const hub=el(document.body,"dialog","together-hub");
   hub.setAttribute("aria-labelledby","together-title");
   const top=el(hub,"div","pair-top");
@@ -189,7 +190,7 @@
     input.type="url"; input.value=url;
     input.inputMode="url";input.autocomplete="off";input.placeholder="https://youtu.be/…";
     input.required=true;input.maxLength=2048;input.spellcheck=false;
-    const note=el(form,"p","pair-help",t("Після запрошення відкриється плеєр YouTube. Друг сам обере, чи приєднатися. Деякі відео доступні лише на YouTube.","Inviting opens a YouTube player. Your friend chooses whether to join. Some videos play only on YouTube."));
+    const note=el(form,"p","pair-help",t("Після запрошення відкриється плеєр YouTube. Коли друг приєднається, натисни ▶ біля назви для спільного старту. Деякі відео доступні лише на YouTube.","Inviting opens a YouTube player. When your friend joins, tap ▶ next to the title to start together. Some videos play only on YouTube."));
     if(navigator.clipboard?.readText){
       const paste=el(form,"button","pair-paste",t("Вставити","Paste"));
       note.before(paste);
@@ -209,6 +210,13 @@
   }
   function music(){
     view("music",t("Музика разом","Music together"));
+    if(window.OrysaRadio){
+      const solo=el(body,"button","pair-other pair-radio-open");
+      solo.innerHTML=icon("radio");
+      el(solo,"span","",t("Слухати радіо у себе","Listen to radio on this device"));
+      solo.insertAdjacentHTML("beforeend",icon("next"));
+      solo.onclick=()=>{stopPreview();hub.close();window.OrysaRadio.open();};
+    }
     el(body,"p","pair-help",t("До запрошення музику чуєш лише ти.","Only you hear the preview before inviting."));
     const list=el(body,"div","pair-stations");
     let selected="dusk", sampleBtn;
@@ -239,6 +247,7 @@
         stop();select(key);
         if(already)return;
         if(player) { warning.textContent=t("Спочатку вийди зі спільного сеансу.","Leave the current session first.");return; }
+        window.OrysaRadio?.pause();
         const engine=preview=window.OrysaMusic.create(key);
         sampleBtn=hear;
         glyph(hear,"pause",t("Зупинити","Stop"));
@@ -250,7 +259,7 @@
     const button=inviteButton(()=>room?options():invitation({kind:"radio",station:selected}));
     button.textContent=room?t("До поточного сеансу","Current session"):t("Запросити слухати разом","Invite to listen");
     const live=el(body,"details","pair-live");
-    el(live,"summary","",t("Радіо в прямому ефірі","Live radio")).insertAdjacentHTML("beforeend",icon("next"));
+    el(live,"summary","",t("Поділитися посиланням на радіо","Share a radio link")).insertAdjacentHTML("beforeend",icon("next"));
     const rows=el(live,"div","pair-links");
     for(const [url,label] of links){
       const line=el(rows,"div","pair-link");
@@ -312,6 +321,8 @@
   }
   function stopLocal(){
     activated++;
+    clearTimeout(launch);
+    videoState="";
     player?.destroy();
     player=null;listening=false;local="";muted=false;
     mount.hidden=alert.hidden=true;
@@ -320,8 +331,14 @@
   }
   function status(){
     if(!room)return;
+    const seconds=local && room.playing && Math.ceil((sample-now())/1000);
+    desc.classList.toggle("pair-countdown",seconds>0);
     const subtitle=!local?t("Запрошення в чаті","Invitation in chat"):
       !room.peerJoined?t("Чекаємо на приєднання","Waiting for friend"):
+      seconds>0?t("Старт за "+seconds+" с","Starting in "+seconds+"s"):
+      room.playing && ["buffering","slow"].includes(videoState)?t("Відео завантажується…","Loading video…"):
+      videoState==="blocked" && room.playing?t("Натисни ▶ у відео","Tap ▶ in video"):
+      ["unsupported","error"].includes(videoState)?t("Відео недоступне","Video unavailable"):
       (room.playing?t("Разом","Together"):t("На паузі","Paused"))+" · "+clock();
     if(desc.textContent!==subtitle)desc.textContent=subtitle;
   }
@@ -334,7 +351,8 @@
     heading.textContent=name(room);
     info.title=t("Керування сеансом","Session controls");
     play.hidden=!local || !room.peerJoined;
-    glyph(play,room.playing?"pause":"play",room.playing?t("Пауза","Pause"):t("Відтворити","Play"));
+    const label=room.playing?t("Пауза","Pause"):youtube?t("Почати разом","Start together"):t("Відтворити","Play");
+    glyph(play,room.playing?"pause":"play",label);
     play.disabled=busy;
     join.hidden=!!local;
     join.disabled=busy;
@@ -375,8 +393,13 @@
   end.onclick=()=>options(true);
   info.onclick=()=>options();
   join.onclick=()=>send("join");
-  play.onclick=()=>{if(room)send(room.playing?"pause":"play");};
+  play.onclick=()=>{
+    if(!room)return;
+    if(room.playing)send("pause");
+    else send("play",room.kind==="youtube"?{countdown:true}:{});
+  };
   function hush(){
+    window.OrysaRadio?.pause();
     for(const media of document.querySelectorAll(".conversation audio,.conversation video,.listen-audio")){
       if(!media.paused) media.pause();
     }
@@ -384,12 +407,21 @@
   }
   function videoStatus(code){
     if(!room || !local || room.kind!=="youtube")return;
+    if(code==="playing")window.OrysaRadio?.pause();
+    videoState=code;
+    status();
     alert.replaceChildren();
-    const error=["unsupported","error","blocked","manual"].includes(code);
+    const error=["unsupported","error","blocked","manual","slow"].includes(code);
     alert.hidden=!error;
     if(error){
-      const label=["manual","blocked"].includes(code)?t("Натисни ▶ у плеєрі.","Tap ▶ in the player."):t("Відео недоступне в чаті.","Can't play here.");
-      el(alert,"span","",label);
+      if((code==="blocked"||code==="slow") && room.playing){
+        // Retry directly inside the local gesture, never move the peer's clock.
+        const resume=el(alert,"button","pair-resume",t("▶ Наздогнати","▶ Catch up"));
+        resume.onclick=()=>{if(room?.playing && local && now()>=sample)player?.play(position());};
+      }else{
+        const label=code==="manual"?t("Натисни ▶ у плеєрі.","Tap ▶ in the player."):t("Відео недоступне в чаті.","Can't play here.");
+        el(alert,"span","",label);
+      }
       videoLink(alert);
     }
     if(code==="ended" && !busy && room.playing)send("pause",{position:0});
@@ -405,7 +437,12 @@
         onStatus:code=>{if(activated===ticket)videoStatus(code);},
         onControl:(action,ms)=>{
           if(activated!==ticket || busy || !room?.peerJoined || !local || document.hidden)return;
-          if(action!=="seek" && room.playing===(action==="play"))return;
+          if(action==="play" && room.playing && now()>=sample){
+            // A tap inside YouTube after a blocked start resumes this phone.
+            player.seek(position());
+            return;
+          }
+          if(action==="pause" && !room.playing)return;
           send(action,{position:Math.max(0,Math.round(ms))});
         }
       });
@@ -413,10 +450,18 @@
     timer=setInterval(status,500);
   }
   function align(prev){
+    clearTimeout(launch);
     if(!local || !player || !room || document.hidden)return;
     const pos=position();
     const jump=prev && prev.version!==room.version && prev.playing===room.playing;
     if(room.playing){
+      const remaining=sample-now();
+      if(remaining>0){
+        if(listening || videoState==="playing")player.pause(pos);
+        listening=false;
+        launch=setTimeout(()=>{align(null);status();},Math.ceil(remaining));
+        return;
+      }
       if(!listening || jump){
         hush();
         if(jump && listening && room.kind==="youtube")player.seek(pos);
@@ -439,7 +484,10 @@
     room=next;
     clearTimeout(expiry);
     if(room){
-      sample=now()-Math.min(600,(now()-start)/2);
+      // Only compare server timestamps to each other. Each device schedules on
+      // its own monotonic clock, compensating for half the request round trip.
+      const received=now();
+      sample=received-Math.min(600,(received-start)/2)+Math.max(0,(room.startsAt??room.now)-room.now);
       const token=room.session;
       expiry=setTimeout(()=>{
         if(room?.session===token){apply(null,now());box.dispatchEvent(new Event("chatrefresh"));}
@@ -453,6 +501,7 @@
   }
   async function send(action,extra={}){
     if(busy || locked || (action!=="invite" && !room))return;
+    if(["pause","leave","end"].includes(action))clearTimeout(launch);
     const consent=action==="invite"||action==="join";
     const ticket=activated;
     const payload=action==="invite"?{action,...extra}:
@@ -559,6 +608,7 @@
     if(local && target.matches?.(".conversation audio,.conversation video,.listen-audio,.gallery-circle video"))suspend();
   },true);
   document.addEventListener("orysa:ring",()=>{if(local)suspend();});
+  document.addEventListener("orysa:radio-play",suspend);
   document.querySelector(".voice-form input[type=file]")?.addEventListener("recordstart",suspend);
   new MutationObserver(()=>{
     if(local && document.querySelector(".note-studio[open],.call-panel[open],.pearl-match,.chat-gallery[open]"))suspend();

@@ -1,0 +1,100 @@
+/* Radio stays in existing navigation. The conversation gets a compact row
+   only after the listener has chosen a sound. */
+.radio-sheet [hidden],.radio-mini[hidden],.radio-mini [hidden] {display:none!important}
+.radio-sheet svg,.radio-mini svg {height:21px;width:21px;flex:none}
+:is(.radio-sheet,.radio-mini) button {
+  display:flex;align-items:center;justify-content:center;color:inherit;font:inherit;
+  padding:0;background:none;border:0;cursor:pointer;min-width:44px;min-height:44px;border-radius:16px;
+}
+.radio-mini {display:flex;align-items:center;border-radius:24px;color:inherit;margin:0;padding:0}
+.radio-mini:not([data-state=idle]) {background:var(--fluid-tint)}
+.radio-mini .radio-launch svg {stroke-width:2.35}
+.radio-mini[data-state=playing] .radio-launch svg {color:var(--dm-accent,var(--link))}
+.radio-mini .radio-mini-toggle {position:relative;isolation:isolate;color:#241731}
+.radio-mini .radio-mini-toggle:before {content:"";position:absolute;z-index:-1;inset:5px;background:var(--fluid-orbit);border-radius:50%}
+.radio-mini .radio-mini-toggle svg {height:16px;width:16px}
+body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden])) {flex-wrap:wrap}
+.conversation-head .radio-mini {flex:1 0 100%;order:101;box-sizing:border-box;min-width:0;background:var(--fluid-tint);margin-top:4px}
+.conversation-head .radio-mini .radio-launch {
+  flex:1;min-width:0;justify-content:flex-start;padding-inline-start:14px;gap:9px;text-align:start;font:600 13px/1.3 system-ui;
+}
+.radio-launch span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.radio-mini .radio-remove {color:var(--muted)}
+.radio-sheet {
+  width:min(414px,calc(100vw - 20px));max-width:none;box-sizing:border-box;margin:auto auto max(10px,env(safe-area-inset-bottom));
+  max-height:min(90dvh,726px);padding:14px;border-radius:29px;overflow:auto;overscroll-behavior:contain;
+  color:var(--text);background:var(--surface-solid);border:1px solid var(--fluid-edge);
+  box-shadow:var(--fluid-depth);text-align:start;
+}
+.radio-sheet::backdrop {background:#09071f80;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.radio-sheet .radio-titlebar {display:flex;gap:5px;align-items:center;margin:0 0 14px}
+.radio-sheet h2 {font:720 23px/1.2 system-ui;letter-spacing:-.035em;margin:0;flex:1;padding-inline-start:6px}
+.radio-sheet h3 {font:640 15px/1.3 system-ui;margin:19px 8px 6px}
+.radio-sheet .radio-icon {border-radius:50%;background:var(--fluid-tint)}
+.radio-feature {
+  position:relative;isolation:isolate;overflow:hidden;color:white;border-radius:21px;min-height:138px;
+  padding:17px;display:flex;align-items:center;gap:10px;background:
+  radial-gradient(circle at 80% 15%,#967bff77,transparent 50%),
+  linear-gradient(125deg,#191537,#392459 65%,#52409a)
+}
+.radio-feature::before,.radio-feature::after {
+  content:"";position:absolute;inset-inline-end:-21%;bottom:-57%;height:165%;aspect-ratio:1;
+  background:repeating-radial-gradient(circle,#c6deff44 0 1px,transparent 2px 9px);z-index:-1;
+  mask-image:linear-gradient(90deg,transparent,#000 50%);transform:scaleX(1.45) rotate(24deg)
+}
+.radio-feature::after {bottom:-76%;inset-inline-end:-26%;opacity:.58}
+.radio-sheet .radio-toggle {border-radius:50%;background:#fff;color:#281a49;width:54px;height:54px;flex:none;box-shadow:0 6px 17px #05071d42}
+.radio-toggle svg {width:23px;height:23px}
+.radio-copy {display:grid;min-width:0;gap:3px;flex:1}
+.radio-live {display:flex;align-items:center;gap:7px;color:#f5dcfc;text-transform:uppercase;font:680 10.5px/1.3 system-ui;letter-spacing:.09em}
+.radio-live::before {content:"";width:7px;height:7px;border-radius:50%;background:#ffa5bd;box-shadow:0 0 11px #f1488f}
+.radio-feature .radio-source {color:white;display:inline-flex;align-items:center;gap:4px;text-decoration:none;font:700 23px/1.2 system-ui;letter-spacing:-.035em;min-height:44px;width:fit-content}
+.radio-source svg {width:16px;height:16px;opacity:.8}
+.radio-track {font:490 13px/1.42 system-ui;color:#eadffd;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.radio-sheet .radio-row {
+  display:flex;align-items:center;justify-content:flex-start;width:100%;box-sizing:border-box;padding:7px;
+  min-height:56px;gap:13px;color:inherit;text-align:start;text-decoration:none;border-radius:17px
+}
+.radio-sheet .radio-row:is(:hover,[aria-pressed=true]) {background:var(--fluid-tint)}
+.radio-row strong,.radio-row small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.radio-row strong {font:650 15px/1.25 system-ui}
+.radio-row small {font:470 13px/1.4 system-ui;color:var(--muted)}
+.radio-row .radio-art {display:block;width:43px;height:43px;flex:none;border-radius:14px;background:
+  radial-gradient(circle at 54% 59%,#ffe3a4 0 19%,transparent 20%),
+  linear-gradient(150deg,transparent 66%,#51326f 67%),linear-gradient(35deg,#31254c 35%,transparent 36%),linear-gradient(#7252be,#ffac86)}
+.radio-row[data-sound=bloom] .radio-art {background:repeating-radial-gradient(ellipse at 0 100%,#dc5589 0 8%,#ffbd98 9% 14%,#8b377a 15% 22%)}
+.radio-row[data-sound=tide] .radio-art {background:radial-gradient(ellipse 85% 57% at 32% 96%,#173f97 49%,transparent 50%),radial-gradient(ellipse 115% 80% at 78% 100%,#0b80a0 59%,transparent 60%),linear-gradient(#6574dd,#66f5ed)}
+.radio-row .radio-action {display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:50%;background:var(--fluid-tint)}
+.radio-row[aria-pressed=true] .radio-action {background:var(--fluid-orbit);color:#241731}
+.radio-action svg {height:17px;width:17px}
+.radio-sheet .radio-browse {background:var(--fluid-tint);padding:12px 14px;margin-top:12px}
+.radio-sheet .radio-browse small {white-space:normal}
+.radio-note,.radio-message {font:470 13px/1.42 system-ui;margin:11px 6px 3px;color:var(--muted)}
+.radio-message {color:inherit}
+.radio-message:empty {display:none}
+.radio-sheet .radio-dismiss {width:100%;color:var(--link);font:590 14px/1.3 system-ui;margin-top:4px}
+.radio-fields {display:flex;gap:8px}
+.radio-sheet .radio-fields :is(input,select),.radio-sheet .radio-retry {
+  border-radius:14px;background:var(--fluid-tint);border:1px solid var(--fluid-edge);margin:0;
+  min-width:0;min-height:45px;padding:9px;color:inherit;font:480 16px/1.3 system-ui;
+}
+.radio-sheet .radio-country {flex:0 0 42%}
+.radio-sheet .radio-search {flex:1}
+.radio-sheet .radio-retry {margin-top:14px;width:100%}
+.radio-results {margin-top:6px}
+.radio-results svg {color:var(--muted);width:17px}
+.radio-sheet :focus-visible,.radio-mini :focus-visible {outline:2px solid var(--link);outline-offset:2px}
+@media(min-width:680px){.radio-sheet {margin:auto}}
+@media(max-width:359px) {
+  .radio-feature {padding:13px}
+  .radio-feature .radio-source {font-size:20px}
+  .radio-sheet {padding:12px}
+  .topbar .radio-mini:not([data-state=idle]) .radio-mini-toggle {display:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .radio-sheet[open] {animation:radio-rise .24s var(--fluid-ease)}
+  @keyframes radio-rise {from{opacity:0;transform:translateY(18px)}}
+  .radio-mini[data-state=playing] .radio-launch svg {animation:radio-wave .75s ease-in-out infinite alternate}
+  @keyframes radio-wave {to{transform:scaleY(.58)}}
+  .radio-sheet button:active,.radio-mini button:active {scale:.96}
+}

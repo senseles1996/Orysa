@@ -78,6 +78,15 @@
       expecting = null;
       report("blocked");
     }
+    function visible() {
+      if (document.hidden || !frame.isConnected || document.querySelector("dialog[open]")) return false;
+      const rect = frame.getBoundingClientRect(), viewport = window.visualViewport;
+      const x = viewport?.offsetLeft || 0, y = viewport?.offsetTop || 0;
+      const width = Math.min(rect.right, x + (viewport?.width || innerWidth)) - Math.max(rect.left, x);
+      const height = Math.min(rect.bottom, y + (viewport?.height || innerHeight)) - Math.max(rect.top, y);
+      return rect.width >= 200 && rect.height >= 200 && width > 0 && height > 0 &&
+        width * height > rect.width * rect.height / 2;
+    }
     function apply(action, ms) {
       if (!alive) return;
       const now = performance.now();
@@ -99,12 +108,20 @@
       pausedAt = null;
       expecting = null;
       if (action === "play") {
-        if (document.hidden) return blocked();
+        if (!visible()) return blocked();
         if (!live && Math.abs(approximate(now) - ms) >= 650) jump(ms);
         if (state !== 1 || pending) {
           expecting = 1;
           playbackTimer = setTimeout(() => {
             if (state === 1) expecting = null;
+            else if (state === 3) {
+              // A slow connection can buffer for longer than an autoplay
+              // decision. Keep the original play request outstanding.
+              report("buffering");
+              playbackTimer = setTimeout(() => {
+                if (expecting === 1) report("slow");
+              }, 9500);
+            }
             else blocked();
           }, 5500);
           command("playVideo");
@@ -119,6 +136,7 @@
       } else {
         command("pauseVideo");
         reposition(ms);
+        if (lastStatus === "blocked") report("ready");
       }
     }
     function connect() {
@@ -159,6 +177,7 @@
           return;
         }
         // Buffering is transient, not a pause request from the viewer.
+        if (next === 3 && expecting === 1) report("buffering");
         if (next === 1 || next === 2) {
           const local = changed && !expecting;
           running = next === 1;
@@ -191,7 +210,9 @@
         // Suggested videos and embedding errors must never drive the other viewer.
         stopListening();
         report(data.event === "onError" ? "error" : "unsupported");
-      } else if (data.event === "onAutoplayBlocked") blocked();
+      } else if (data.event === "onAutoplayBlocked") {
+        if (expecting === 1) blocked();
+      }
       else if (data.event === "onReady") connect();
       else if (data.event === "onStateChange") update({playerState:info});
       else if (["initialDelivery","infoDelivery"].includes(data.event) && info && typeof info === "object") {
@@ -217,8 +238,8 @@
         if (!ready || !alive || !validTime(ms) || !sampled || live || rate !== 1 ||
             state !== 1 || expecting || now < ignoreSeek || now - sampled > 2000 ||
             document.hidden || lastStatus === "blocked") return;
-        if (Math.abs(approximate(now) - ms) < 2500) return;
-        if (lastCorrection && now - lastCorrection < 15000) return;
+        if (Math.abs(approximate(now) - ms) < 1000) return;
+        if (lastCorrection && now - lastCorrection < 8000) return;
         if (corrections >= 2) return report("manual");
         lastCorrection = now;
         corrections++;

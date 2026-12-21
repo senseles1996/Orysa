@@ -1,0 +1,102 @@
+"""The radio directory tests are offline, including mirror failover and timeouts."""
+from io import BytesIO
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+import radio_directory as radio
+
+
+STATION = dict(stationuuid="E75C8795-D8E6-456E-A0B2-6F5992966969", name=" Хіт\nFM ",
+               countrycode="UA", tags="pop, , рок,jazz,extra", lastcheckok=1, ssl_error=0,
+               url_resolved="https://station.test/stream", favicon="https://station.test/image")
+DISCOVERY = [{"name": "pl2.api.radio-browser.info"}]
+EMPTY = {"stations": [], "stale": True}
+
+
+class RadioTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(radio._cache, clear=True))
+        self.http = self.enterContext(patch.object(radio._opener, "open",
+                                                    side_effect=AssertionError("unexpected I/O")))
+
+    def test_only_supported_regions_can_trigger_search(self):
+        for region in (None, [], "ua", "PL&tag=music", "all", "US ", ""):
+            with self.subTest(region=region), self.assertRaises(ValueError):
+                radio.directory(region)
+        self.http.assert_not_called()
+
+    @patch.object(radio, "_get")
+    def test_constrained_search_and_metadata_only(self, get):
+        rows = [None, {}, dict(STATION, lastcheckok=0), dict(STATION, ssl_error=1),
+                dict(STATION, stationuuid="invalid"), dict(STATION, countrycode="US"),
+                dict(STATION, name="<img>"), dict(STATION, url_resolved="http://test"),
+                STATION, dict(STATION, name="duplicate")]
+        get.side_effect = [DISCOVERY, rows]
+        result = radio.directory("UA")
+        self.assertEqual(result, {"stations": [{"id": STATION["stationuuid"].lower(),
+                                                "name": "Хіт FM", "country": "UA",
+                                                "tags": "pop · рок · jazz"}], "stale": False})
+        self.assertEqual(get.call_args_list[0].args[0], "https://all.api.radio-browser.info/json/servers")
+        search = urlsplit(get.call_args.args[0])
+        self.assertEqual(search.netloc, "pl2.api.radio-browser.info")
+        self.assertEqual(parse_qs(search.query), dict(countrycode=["UA"], limit=["80"],
+                         hidebroken=["true"], is_https=["true"], order=["clickcount"], reverse=["true"]))
+
+    @patch.object(radio, "_get")
+    def test_untrusted_hosts_are_ignored_and_failover_is_bounded(self, get):
+        invalid = [{"name": value} for value in ([], "localhost", "de2.api.radio-browser.info.evil.test",
+                   "de2.api.radio-browser.info:8080", "a@de2.api.radio-browser.info")]
+        get.side_effect = [invalid, TimeoutError, [STATION]]
+        self.assertFalse(radio.directory("world")["stale"])
+        searches = [urlsplit(call.args[0]) for call in get.call_args_list[1:]]
+        self.assertCountEqual([url.netloc for url in searches], radio._MIRRORS)
+        self.assertTrue(all(url.scheme == "https" and "countrycode" not in url.query for url in searches))
+
+    @patch.object(radio, "_get", side_effect=TimeoutError)
+    def test_outage_backs_off_and_does_not_wait_for_a_busy_key(self, get):
+        with radio._refresh["PL"]:
+            self.assertEqual(radio.directory("PL"), EMPTY)
+        get.assert_not_called()
+        for _ in range(3):
+            self.assertEqual(radio.directory("PL"), EMPTY)
+        self.assertEqual(get.call_count, 3)  # discovery and two mirrors once
+
+    @patch.object(radio.time, "monotonic", return_value=100)
+    @patch.object(radio, "_get")
+    def test_expiration_stale_fallback_and_recovery(self, get, clock):
+        station = dict(STATION, countrycode="ES")
+        get.side_effect = [DISCOVERY, [station], TimeoutError, [], [dict(station, name="New")]]
+        result = radio.directory("ES")
+        self.assertEqual(radio.directory("ES"), result)
+        self.assertEqual(get.call_count, 2)
+        clock.return_value += 601
+        self.assertEqual(radio.directory("ES"), dict(result, stale=True))
+        clock.return_value += 16
+        self.assertEqual(radio.directory("ES")["stations"][0]["name"], "New")
+        clock.return_value += 86401
+        get.side_effect = OSError
+        self.assertEqual(radio.directory("ES"), EMPTY)
+
+    @patch.object(radio.time, "monotonic", return_value=100)
+    @patch.object(radio, "_get")
+    def test_now_playing_last_known_title_has_a_short_lifetime(self, get, clock):
+        get.side_effect = [{"now_playing": {"song": {"text": " Artist  — Song ", "art": "private"}}},
+                           {"now_playing": None}, TimeoutError]
+        for _ in range(2):
+            self.assertEqual(radio.now_playing(), {"title": "Artist — Song"})
+        self.assertEqual(get.call_count, 1)
+        clock.return_value += 31
+        self.assertEqual(radio.now_playing(), {"title": "Artist — Song"})
+        clock.return_value += 60
+        self.assertEqual(radio.now_playing(), {"title": ""})
+
+    def test_bounded_reads_and_no_redirects(self):
+        response = BytesIO(b"{}" + b" " * 65536)
+        response.status = 200
+        self.http.side_effect = [response]
+        with self.assertRaises(ValueError):
+            radio._get(radio._NOW_PLAYING, 65536, 3)
+        self.assertEqual(self.http.call_args.kwargs["timeout"], 3)
+        handler = next(h for h in radio._opener.handlers if isinstance(h, radio._NoRedirect))
+        self.assertIsNone(handler.redirect_request(None, None, 302, "", {}, "https://example.test"))

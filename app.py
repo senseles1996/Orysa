@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import realtime
 import listening
+import radio_directory
 import round_video
 import gzip
 import hashlib
@@ -96,6 +97,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
+                 "radio.css", "radio.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
@@ -4859,6 +4861,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     pass
 
     def _route(self, method: str, path: str) -> None:
+        self._radio_page = False
         self._chat_until = 0
         self._chat_closed = False
         if method == "POST" and (lock := re.fullmatch(r"/messages/lock/(password|options|passkey|close)", path)):
@@ -4918,6 +4921,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/live/signal": self.api_live_signal_poll,
             "/calls/incoming": self.api_calls_incoming,
             "/api/poll": self.api_poll,
+            "/api/radio": self.api_radio,
             "/api/events": self.api_events,
             "/calls/signal": self.api_call_signal_poll,
             "/offline": self.page_offline,
@@ -5711,12 +5715,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "base-uri 'none'; form-action 'self'; object-src 'none'")
             return
         frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct else "'none'"
+        # Only reviewed streams can play. The crowdsourced directory cannot
+        # add media, script or connect origins to an Orysa page.
+        radio = " https://radio.midnightradio.cloud/listen/midnight-radio/radio.mp3" if getattr(self, "_radio_page", False) else ""
         self.send_header(
             "Content-Security-Policy",
             # blob: потрібен GLTFLoader для вбудованих текстур власних
             # glTF-моделей; зовнішні джерела й далі заборонені.
             "default-src 'self'; img-src 'self' data: blob:; "
-            f"media-src 'self' blob:; style-src 'self' 'sha256-{_NAV_HASH}'; "
+            f"media-src 'self' blob:{radio}; style-src 'self' 'sha256-{_NAV_HASH}'; "
             "script-src 'self' 'wasm-unsafe-eval' 'inline-speculation-rules'; "
             f"connect-src 'self' blob:{self._livekit_csp()}; "
             "worker-src 'self'; manifest-src 'self'; base-uri 'self'; "
@@ -6229,6 +6236,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         if body_class == "call-page":
             assets += ("chat-portraits",)
         assets += ("orysa-ui",)
+        self._radio_page = (user is not None and section not in {"calls", "live", "watch", "studio", "tryon", "photo3d"}
+                            and body_class not in {"arrival-page", "entry-page", "welcome-page", "chat-lock-page", "call-page"}
+                            and query.get("world") != ["sofia"] and current_path != "/shop/runway")
+        if self._radio_page:
+            assets += ("radio",)
         if getattr(self, "_chat_closed", False):
             csrf_meta += '<meta name="orysa-chat-closed" content="1">'
         if body_class == "chat-lock-page" or getattr(self, "_chat_until", 0):
@@ -6240,7 +6252,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             css += f'<link rel="stylesheet" href="/static/chat-inbox.css?v={static_version()}">'
         if body_class == "call-page":
             css += f'<link rel="stylesheet" href="/static/call-controls.css?v={static_version()}">'
-        scripts = (("together-music", "together-video") + assets) if "chat-together" in assets else assets
+        scripts = (("together-music", "together-video") if "chat-together" in assets else
+                   ("together-music",) if self._radio_page else ()) + assets
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in scripts)
         head = f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
@@ -22893,6 +22906,22 @@ class SocialHandler(BaseHTTPRequestHandler):
                 realtime.serve(self, reader, origin, lambda: session_user() == user_id)
             except (OSError, sqlite3.Error):
                 self.close_connection = True
+
+    def api_radio(self) -> None:
+        """Fetch public metadata only. Keep sessions and chat data on Orysa."""
+        with connect(self.db_path) as conn:
+            if self._require_user(conn) is None:
+                return
+        if self.query == {"now": ["midnight"]}:
+            return self._send_json(radio_directory.now_playing())
+        try:
+            region, = self.query.get("region", ["UA"])
+            if self.query.keys() - {"region"}:
+                raise ValueError
+            result = radio_directory.directory(region)
+        except ValueError:
+            return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+        self._send_json(result)
 
     def api_poll(self) -> None:
         """Об'єднаний поллінг масштабу: бейджі + вхідні дзвінки одним

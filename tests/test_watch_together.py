@@ -106,6 +106,36 @@ class TogetherTests(unittest.TestCase):
             self.assertIsNone(self.poll(self.a))
             self.post(self.a, INVITE, 409)
 
+    def test_shared_countdown_uses_server_time_and_freezes_until_start(self):
+        with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:
+            host = self.post(self.a, INVITE, 201)
+            self.act(self.a, host, "play", 409, countdown=True)
+            joined = self.act(self.b, host, "join")
+            live = self.act(self.a, joined, "play", countdown=True, startsAt=1)
+            deadline = clock.return_value + rooms.VIDEO_COUNTDOWN_MS
+            self.assertEqual(live["startsAt"], deadline)
+            clock.return_value += 720
+            peer = self.poll(self.b)
+            self.assertEqual((peer["startsAt"], peer["position"]), (deadline, 62000))
+            # A seek changes only the target frame, not the agreed start time.
+            moved = self.act(self.b, peer, "seek", position=4000)
+            self.assertEqual(moved["startsAt"], deadline)
+            clock.return_value = deadline + 450
+            for client in (self.a, self.b):
+                state = self.poll(client)
+                self.assertIsNone(state["startsAt"])
+                self.assertEqual(state["position"], 4450)
+            stopped = self.act(self.a, moved, "pause")
+            for action in ("pause", "leave"):
+                pending = self.act(self.b, stopped, "play", countdown=True)
+                clock.return_value += 500
+                stopped = self.act(self.a, pending, action)
+                clock.return_value = pending["startsAt"] + 1000
+                state = self.poll(self.b)
+                self.assertFalse(state["playing"])
+                self.assertIsNone(state["startsAt"])
+                self.assertEqual(state["position"], 4450)
+
     def test_retries_never_duplicate_or_revive_an_invitation(self):
         clone = Client(self.a.port)
         clone.cookies = self.a.cookies.copy()
@@ -167,7 +197,8 @@ class TogetherTests(unittest.TestCase):
             second = self.post(self.a, dict(data, station="bloom"), 201)
             self.act(self.b, dict(second, session=first["session"]), "join", 409)
             joined = self.act(self.b, second, "join")
-            live = self.act(self.a, joined, "play")
+            live = self.act(self.a, joined, "play", countdown=True)
+            self.assertIsNone(live["startsAt"])
             clock.return_value = live["expires"]
             self.assertIsNone(self.poll(self.b))
             self.act(self.a, live, "pause", 409)
