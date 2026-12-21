@@ -1814,6 +1814,8 @@ CREATE INDEX IF NOT EXISTS idx_changes_low ON dm_changes(low_id,revision);
 CREATE INDEX IF NOT EXISTS idx_changes_high ON dm_changes(high_id,revision);
 CREATE INDEX IF NOT EXISTS idx_messages_unread
     ON messages(recipient_id, read_at);
+CREATE INDEX IF NOT EXISTS idx_messages_pending_pair
+    ON messages(sender_id, recipient_id, id) WHERE read_at IS NULL;
 CREATE TABLE IF NOT EXISTS chat_groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -4854,6 +4856,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _route(self, method: str, path: str) -> None:
         self._chat_until = 0
+        self._chat_closed = False
         if method == "POST" and (lock := re.fullmatch(r"/messages/lock/(password|options|passkey|close)", path)):
             return self.action_chat_lock(lock[1])
         if self._chat_guard(method, path):
@@ -6219,6 +6222,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if body_class == "call-page":
             assets += ("chat-portraits",)
         assets += ("orysa-ui",)
+        if getattr(self, "_chat_closed", False):
+            csrf_meta += '<meta name="orysa-chat-closed" content="1">'
         if body_class == "chat-lock-page" or getattr(self, "_chat_until", 0):
             assets += ("chat-lock",)
             if self._chat_until:
@@ -15056,6 +15061,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         and self.headers.get("Sec-Fetch-Mode", "navigate") == "navigate"
                         and chat_lock.remaining(conn, uid, session)):
                     chat_lock.close(conn, session)
+                    self._chat_closed = True
                 return False
             if direct:
                 peer = unquote(direct[1]).lower()
@@ -15587,7 +15593,20 @@ class SocialHandler(BaseHTTPRequestHandler):
             # and the context opened from a quote or gallery thumbnail.
             scope = chat_organization.PAIR + " AND id>?"
             args = (uid, pid, pid, uid, floor)
-            if "around" in self.query:
+            reading = "unread" in self.query
+            if reading:
+                # A deliberate visit to an older unread batch, in chronological
+                # order. Ordinary history, gallery and search never acknowledge it.
+                start = chat_spaces.number(self.query["unread"][0])
+                if start < 1 or len(self.query["unread"]) != 1 or any(
+                        key in self.query for key in ("around", "before", "q", "saved")):
+                    return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+                rows = conn.execute(f"SELECT * FROM messages WHERE {scope} AND id>=?"
+                                    " ORDER BY id LIMIT 100", (*args, start)).fetchall()
+                if not rows or rows[0]["id"] != start or rows[0]["sender_id"] != pid:
+                    return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
+                around = start  # a bounded page, never a live poll cursor
+            elif "around" in self.query:
                 around = chat_spaces.number(self.query["around"][0])
                 if around < 1 or search_q or saved_only or before_id is not None:
                     return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
@@ -15617,15 +15636,21 @@ class SocialHandler(BaseHTTPRequestHandler):
                 rows = list(reversed(found[:100]))
             current = not search_q and not saved_only and before_id is None and around is None
             matches = pearl_duels.cards(conn, viewer["id"], partner["id"], [r["id"] for r in rows], int(time.time()))
-            first_unread = next(
-                (m["id"] for m in rows
-                 if m["sender_id"] == partner["id"] and not m["read_at"]),
-                None) if current else None
+            batch = [m["id"] for m in rows if m["sender_id"] == pid and not m["read_at"]] if current or reading else []
+            first_unread = batch[0] if batch else None
+            pending, pending_count = None, 0
             # Browser Back can make a fresh GET underneath the gallery. Defer
             # the read receipt until the live conversation is visible again.
-            deferred = current and self.query.get("gallery") == ["1"]
-            if rows and current and not deferred:
-                chat_spaces.mark_direct_read(conn, uid, pid, floor, rows[-1]["id"], now_iso())
+            deferred = (current or reading) and self.query.get("gallery") == ["1"]
+            if rows and (current or reading):
+                if batch and not deferred:
+                    # Only acknowledge the window actually included in this response.
+                    chat_spaces.mark_direct_read(conn, uid, pid, rows[0]["id"]-1, rows[-1]["id"], now_iso())
+                if reading or has_older:
+                    pending, pending_count = conn.execute(
+                        """SELECT min(id),count(*) FROM messages WHERE sender_id=? AND recipient_id=?
+                           AND read_at IS NULL AND id>? AND (id<? OR id>?)""",
+                        (pid, uid, floor, rows[0]["id"], rows[-1]["id"])).fetchone()
             by_id = {m["id"]: m for m in rows}
             missing = {m["reply_to_id"] for m in rows if (m["reply_to_id"] or 0) > floor} - by_id.keys()
             if missing:
@@ -15689,7 +15714,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             if message["id"] == first_unread:
                 bubbles.append(
                     '<p class="chat-unread" id="unread-divider"'
-                    ' role="separator"><span>Нові повідомлення</span></p>')
+                    f' data-unread-ids="{",".join(map(str, batch))}" role="separator">'
+                    f'<span>{self._p("Нові повідомлення")} · {len(batch)}</span></p>')
             grouped = prev_sender == message["sender_id"]
             prev_sender = message["sender_id"]
             mine = message["sender_id"] == viewer["id"]
@@ -15933,6 +15959,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-secret="{int(can_wait and viewer["age_band"] == partner["age_band"] == "18+" and "session_last_seen" in viewer.keys())}"
                  data-around="{around or ''}" data-earlier="{earlier or ''}" data-later="{later or ''}"
                  data-deferred-read="{first_unread if deferred and first_unread else ''}"
+                 data-reading="{int(reading)}" data-pending-id="{pending or ''}" data-pending-count="{pending_count}"
                  data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-inbox-id="{pid}" data-hidden="{int(hidden)}" data-cleared-through="{floor}"
@@ -16670,9 +16697,22 @@ class SocialHandler(BaseHTTPRequestHandler):
             if incoming:
                 with conn:
                     chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], after, incoming[-1], now_iso())
+            # A newer read receipt does not acknowledge a skipped earlier page.
+            # Emit a contiguous prefix and at most one window of exact exceptions.
+            outgoing = (viewer["id"], partner["id"], floor)
+            gap = conn.execute("""SELECT min(id) FROM messages WHERE sender_id=? AND recipient_id=?
+                                AND id>? AND read_at IS NULL""", outgoing).fetchone()[0]
             read_through = conn.execute(
-                "SELECT MAX(id) FROM messages WHERE sender_id = ? AND recipient_id = ?"
-                " AND read_at IS NOT NULL AND id>?", (viewer["id"], partner["id"], floor)).fetchone()[0]
+                """SELECT max(id) FROM messages WHERE sender_id=? AND recipient_id=?
+                   AND id>? AND id<? AND read_at IS NOT NULL""", (*outgoing, gap or 2**63-1)).fetchone()[0]
+            if gap:
+                batch_read = [r[0] for r in conn.execute(
+                    """SELECT id FROM (
+                           SELECT id,read_at FROM messages WHERE sender_id=? AND recipient_id=? AND id>?
+                           ORDER BY id DESC LIMIT 100
+                       ) WHERE read_at IS NOT NULL""", (*outgoing[:2], gap))]
+                if batch_read:
+                    private_state["read_ids"] = batch_read
             online = False
             ringing = None
             if not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"]):

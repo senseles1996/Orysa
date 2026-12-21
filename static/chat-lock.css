@@ -87,10 +87,24 @@ main:has(#hidden-gate) {width:100%}
 #hidden-gate a.gate-setup {margin-top:12px;color:var(--gate-ink);font-weight:530;font-size:.87rem}
 #hidden-gate a.gate-setup svg {width:18px;height:18px}
 body main.chat-inbox.inbox-private .screen-head button.hidden-lock-now,
-body dialog.chat-sheet .sheet-head button.hidden-lock-now {
-  display:grid;place-items:center;padding:0;margin:0 0 0 auto;flex:none;
-  color:var(--text);background:var(--fluid-tint);box-shadow:none;border:none;
-  width:44px;height:44px;border-radius:50%;cursor:pointer
+body dialog.chat-sheet .sheet-head button.hidden-lock-now,
+main[data-peer] > header button.hidden-lock-now {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  padding:0 12px;margin:0;margin-inline-start:auto;flex:none;
+  color:var(--text,var(--ink));background:var(--fluid-tint,var(--tint));box-shadow:none;border:none;
+  width:auto;min-width:44px;height:44px;border-radius:24px;cursor:pointer
+}
+body .hidden-lock-now .hidden-lock-time,#hidden-gate .gate-clock {
+  color:inherit;font:600 .84rem/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums
+}
+body .hidden-lock-now.lock-soon .hidden-lock-time {color:light-dark(#963408,#ffce96)}
+body main.chat-inbox.inbox-private .screen-head h1 {min-width:0;overflow-wrap:anywhere}
+@media(max-width:360px) {
+  body main.chat-inbox.inbox-private .screen-head {gap:7px}
+  body main.chat-inbox.inbox-private .screen-head h1 {font-size:1.3rem}
+  body main.chat-inbox.inbox-private .screen-head button.hidden-lock-now,
+  body dialog.chat-sheet .sheet-head button.hidden-lock-now,
+  main[data-peer] > header button.hidden-lock-now {padding-inline:9px;gap:4px}
 }
 body dialog.chat-sheet .sheet-head:has(.hidden-lock-now) {gap:4px}
 body dialog.chat-sheet .sheet-head button.hidden-lock-now + button {margin-left:0}

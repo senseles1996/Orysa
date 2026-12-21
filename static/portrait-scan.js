@@ -25,6 +25,8 @@ function waitFor(target,event,start,signal,timeout=18000) {
 }
 
 function metrics(points,w,h) {
+  if(!Array.isArray(points)||points.length<468 || points.some(v=>
+      !v||!Number.isFinite(v.x)||!Number.isFinite(v.y)||!Number.isFinite(v.z)))throw Error('missing');
   const p=points.map(({x,y,z})=>[x*w,y*h,z*w]);
   const length=(a,b)=>Math.hypot(p[a][0]-p[b][0],p[a][1]-p[b][1]);
   const width=length(234,454),height=length(10,152),eyes=length(33,263);
@@ -152,19 +154,116 @@ function featherFace({data,width,height},dst) {
   }
 }
 
+// Fuse only the cheek which gained real sampling area in a side view.
+// The eye axis and chin provide a roll- and distance-independent frame.
+// Keep movable features, the nose, hairline and silhouette purely frontal.
+function cheekView(source,faces,{frame,points}) {
+  if(!frame?.data||!points||points.length<468)return;
+  const height=p=>Math.hypot(p[152][0]-p[10][0],p[152][1]-p[10][1]);
+  const h=height(source),scale=(h/height(points))**2;
+  if(!(scale>.48&&scale<2))return;
+  const [x0,y0]=source[33],dx=source[263][0]-x0,dy=source[263][1]-y0;
+  const eyes=Math.hypot(dx,dy),cos=dx/eyes,sin=dy/eyes;
+  const x=([px,py])=>cos*(px-x0)+sin*(py-y0)-eyes/2;
+  const span=x(source[454])-x(source[234]);
+  if(!(span>0&&eyes>0))return;
+  const area=([x,y],[u,v],[s,t])=>(u-x)*(t-y)-(v-y)*(s-x);
+  const base=new Float32Array(468),side=new Float32Array(468);
+  const eligible=new Uint8Array(faces.length);
+  for(let n=0;n<faces.length;n++) {
+    const tri=faces[n],[a,b,c]=tri;
+    if(a>=468||b>=468||c>=468)continue;
+    const f=area(source[a],source[b],source[c]),s=area(points[a],points[b],points[c]);
+    // Reversed or collapsed triangles can belong to the far side of the face.
+    const valid=s*f>0 && Math.abs(s)>.1 && Math.abs(s/f)>.7;
+    if(valid)eligible[n]=1;
+    for(const i of tri) {
+      base[i]+=Math.abs(f);
+      if(valid)side[i]+=Math.abs(s);
+    }
+  }
+  const ramp=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  const weight=new Float32Array(468);
+  const mouth=Math.max(Math.abs(x(source[61])),Math.abs(x(source[291])))/span;
+  let usable=false;
+  for(let i=0;i<468;i++) {
+    if(!base[i])continue;
+    const p=source[i],u=Math.abs(x(p))/span,v=((p[1]-y0)*cos-(p[0]-x0)*sin)/h;
+    const central=.125+ramp((v-.21)/.07)*Math.max(0,mouth+.035-.125);
+    const mask=ramp((u-central)/.095)*ramp((.493-u)/.095)*
+      ramp((v-.08)/.075)*ramp((.49-v)/.105);
+    const gain=scale*side[i]/base[i];
+    weight[i]=mask*ramp((gain-1.01)/.31)*ramp((5-gain)/2);
+    if(weight[i]>.01)usable=true;
+  }
+  for(const ring of [oval,...openings])for(const i of ring)weight[i]=0;
+  if(usable)return {weight,points,eligible,frame};
+}
+
+// Keep the original camera colour and lighting. Estimate the local RGB
+// offset on a small weighted grid, then blend only aligned detail. A softer
+// side image or an occluding object contributes little or nothing.
+function addCheekDetail({data,width,height},detail) {
+  const step=Math.max(6,Math.round(width/32)),cols=Math.ceil(width/step)+2;
+  const grid=new Float32Array(cols*(Math.ceil(height/step)+2)*6);
+  const neighbours=[4,width*4];
+  for(let y=1;y<height;y++)for(let x=1;x<width;x++) {
+    const i=(y*width+x)*4,w=detail[i+3];
+    if(!w)continue;
+    const cell=6*(Math.round(y/step)*cols+Math.round(x/step));
+    grid[cell]+=w;
+    for(let k=0;k<3;k++)grid[cell+1+k]+=w*(detail[i+k]-data[i+k]);
+    for(const d of neighbours) {
+      const pair=Math.min(w,detail[i-d+3]);
+      grid[cell+4]+=pair*Math.abs(detail[i+1]-detail[i-d+1]);
+      grid[cell+5]+=pair*Math.abs(data[i+1]-data[i-d+1]);
+    }
+  }
+  const offsets=[0,6,cols*6,cols*6+6];
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++) {
+    const i=(y*width+x)*4,w=detail[i+3];
+    if(!w||!data[i+3])continue;
+    const u=x/step,v=y/step,ix=Math.floor(u),iy=Math.floor(v),fx=u-ix,fy=v-iy;
+    const cell=6*(iy*cols+ix);
+    let count=0,r=0,g=0,b=0,side=0,front=0;
+    for(let n=0;n<4;n++) {
+      const f=(n&1?fx:1-fx)*(n&2?fy:1-fy),t=cell+offsets[n];
+      count+=f*grid[t];
+      r+=f*grid[t+1];g+=f*grid[t+2];b+=f*grid[t+3];
+      side+=f*grid[t+4];front+=f*grid[t+5];
+    }
+    if(count<1)continue;
+    const offset=Math.max(Math.abs(r),Math.abs(g),Math.abs(b))/count;
+    if(offset>=76)continue;
+    r=detail[i]-data[i]-r/count;
+    g=detail[i+1]-data[i+1]-g/count;
+    b=detail[i+2]-data[i+2]-b/count;
+    const sharp=Math.min(1,(side+count)/(front+count));
+    const error=Math.max(Math.abs(r),Math.abs(g),Math.abs(b));
+    const trust=Math.min(1,(76-offset)/34,(40-error)/25);
+    if(trust<=0)continue;
+    const alpha=.68*(w/255)*sharp*sharp*trust;
+    data[i]+=alpha*r;data[i+1]+=alpha*g;data[i+2]+=alpha*b;
+  }
+}
+
 // Keep the image transfer independent of Canvas filters and PNG encoding.
-export function transferFace(pixels,frame,{source,dst,faces,depth}) {
+export function transferFace(pixels,frame,{source,dst,faces,depth},sides=[]) {
+  const views=sides.slice(0,2).map(side=>cheekView(source,faces,side)).filter(Boolean);
+  const detail=views.length?new Uint8ClampedArray(pixels.data.length):null;
   // A turned cheek can project over a lip in the UV plane. Use the atlas
   // depth (smaller is nearer) so triangle order cannot cover the lip.
   const nearest=new Float32Array(pixels.width*pixels.height).fill(Infinity);
   const input=frame.data;
-  for(const [a,b,c] of faces) {
+  for(let n=0;n<faces.length;n++) {
+    const [a,b,c]=faces[n];
     const [ax,ay]=dst[a],[bx,by]=dst[b],[cx,cy]=dst[c];
     const dx=bx-ax,dy=by-ay,ex=cx-ax,ey=cy-ay;
     const area=dx*ey-dy*ex;
     if(Math.abs(area)<.0001)continue;
-    const l=Math.floor(Math.min(ax,bx,cx)),r=Math.ceil(Math.max(ax,bx,cx));
-    const t=Math.floor(Math.min(ay,by,cy)),d=Math.ceil(Math.max(ay,by,cy));
+    const l=Math.max(0,Math.floor(Math.min(ax,bx,cx))),r=Math.min(pixels.width-1,Math.ceil(Math.max(ax,bx,cx)));
+    const t=Math.max(0,Math.floor(Math.min(ay,by,cy))),d=Math.min(pixels.height-1,Math.ceil(Math.max(ay,by,cy)));
+    const improved=detail&&views.filter(({weight,eligible})=>eligible[n]&&(weight[a]||weight[b]||weight[c]));
     for(let j=t;j<=d;j++)for(let i=l;i<=r;i++) {
       const u=((i-ax)*ey-(j-ay)*ex)/area,v=((j-ay)*dx-(i-ax)*dy)/area;
       if(u<-.001||v<-.001||u+v>1.001)continue;
@@ -187,14 +286,30 @@ export function transferFace(pixels,frame,{source,dst,faces,depth}) {
       const a01=input[tl+row+3]*(1-fx)*fy, a11=input[tr+row+3]*fx*fy;
       const alpha=a00+a10+a01+a11;
       pixels.data[at+3]=alpha;
+      if(detail)detail[at+3]=0;
       if(!alpha)continue;
       for(let k=0;k<3;k++) {
         pixels.data[at+k]=(input[tl+k]*a00+input[tr+k]*a10+
           input[tl+row+k]*a01+input[tr+row+k]*a11)/alpha;
       }
+      if(!improved?.length)continue;
+      for(const {points,frame:view,weight} of improved) {
+        const w=255*((1-u-v)*weight[a]+u*weight[b]+v*weight[c]);
+        if(w<=detail[at+3])continue;
+        const x=(1-u-v)*points[a][0]+u*points[b][0]+v*points[c][0];
+        const y=(1-u-v)*points[a][1]+u*points[b][1]+v*points[c][1];
+        if(!(x>=0&&y>=0&&x<view.width-1&&y<view.height-1))continue;
+        const p=Math.floor(x),q=Math.floor(y),s=x-p,t=y-q;
+        const top=4*(q*view.width+p),bottom=top+view.width*4,src=view.data;
+        if(Math.min(src[top+3],src[top+7],src[bottom+3],src[bottom+7])<254)continue;
+        for(let k=0;k<3;k++)detail[at+k]=
+          (src[top+k]*(1-s)+src[top+k+4]*s)*(1-t)+(src[bottom+k]*(1-s)+src[bottom+k+4]*s)*t;
+        detail[at+3]=w;
+      }
     }
   }
   featherFace(pixels,dst);
+  if(detail)addCheekDetail(pixels,detail);
 }
 
 export function faceLayout(landmarks) {
@@ -206,7 +321,7 @@ export function faceLayout(landmarks) {
   return {x,y,w,h,uv,width:Math.ceil(w*scale),height:Math.ceil(h*scale)};
 }
 
-function project(frame,points,num,{refs,triangles}) {
+function project(frame,points,num,{refs,triangles},sides=[]) {
   const {x,y,w,h,uv,width,height}=faceLayout(refs[num-1]);
   const mesh=faceTriangles(points,uv,triangles);
   // The 468-point topology has no pupil vertex. Only direct camera
@@ -229,13 +344,16 @@ function project(frame,points,num,{refs,triangles}) {
   const ctx=out.getContext('2d',{willReadFrequently:true});
   const pixels=ctx.createImageData(out.width,out.height);
   const input=frame.getContext('2d').getImageData(0,0,frame.width,frame.height);
-  transferFace(pixels,input,mesh);
+  const views=sides.map(({frame,points})=>({
+    frame:frame.getContext('2d').getImageData(0,0,frame.width,frame.height),points
+  }));
+  transferFace(pixels,input,mesh,views);
   ctx.putImageData(pixels,0,0);
   return {num,x,y,w,h,out};
 }
 
-async function texture(frame,points,num,data) {
-  const {out,...patch}=project(frame,points,num,data);
+async function texture(frame,points,num,data,sides=[]) {
+  const {out,...patch}=project(frame,points,num,data,sides);
   try {
     const blob=await new Promise(resolve=>out.toBlob(resolve,'image/png'));
     if(!blob)throw Error('decode');
@@ -332,13 +450,14 @@ function upright(raw,w,h) {
   return metrics(xyz.map(p=>({x:dot(p,side),y:dot(p,down),z:dot(p,normal)})),1,1);
 }
 
+// Geometry is measured in a head-local frame. With a partial profile, the
+// far cheek can be occluded. Clamp each side's influence around the front.
 function combineViews(poses) {
-  // Use medians within each stationary pose. Bound the contribution from a
-  // profile with a partly occluded cheek before fitting the catalogue model.
   const blend=get=>{
     const [front,left,right]=poses.map(samples=>{
       const ordered=samples.map(get).sort((a,b)=>a-b);
-      return ordered[Math.floor(ordered.length/2)];
+      const mid=ordered.length>>1;
+      return (ordered[mid]+ordered[ordered.length-1-mid])/2;
     });
     return clamp(front+.25*(clamp(left-front,6)+clamp(right-front,6)));
   };
@@ -346,90 +465,186 @@ function combineViews(poses) {
     features:poses[0][0].features.map((_,i)=>blend(v=>v.features[i]))};
 }
 
-function checkCameraPose(m,c,step,w,h) {
+// Normalize the area around the eyes, nose and mouth before measuring
+// detail. Background texture, clothing or a bright wall must not bias it.
+function inspectLight(source,p,probe) {
+  const w=probe.width,h=probe.height,ctx=probe.getContext('2d',{willReadFrequently:true});
+  const x=(p[234][0]+p[454][0])/2, y=(p[10][1]+p[152][1])/2;
+  const width=Math.abs(p[454][0]-p[234][0])*.8, height=Math.abs(p[152][1]-p[10][1])*.73;
+  if(width<1||height<1)return {issue:'missing',detail:0};
+  ctx.drawImage(source,x-width/2,y-height/2,width,height,0,0,w,h);
+  const pixels=ctx.getImageData(0,0,w,h).data;
+  const grey=new Uint8Array(w*h),hist=new Uint32Array(256);
+  for(let i=0;i<grey.length;i++){
+    const j=i*4;
+    grey[i]=(54*pixels[j]+183*pixels[j+1]+19*pixels[j+2])>>8;
+  }
+  let high=0,low=0,left=0,right=0,n=0;
+  for(let r=2;r<h-2;r++) {
+    const edge=Math.max(2,Math.ceil(w*.5*(1-Math.sqrt(1-(2*(r+.5)/h-1)**2))));
+    for(let c=edge;c<w-edge;c++) {
+      const i=r*w+c,v=grey[i];
+      hist[v]++; n++;
+      if(c<w/2)left+=v;else right+=v;
+      // Compare short- and long-baseline gradients. Cap individual edges so
+      // one sharp specular highlight cannot rescue a defocused photograph.
+      high+=Math.min(60,Math.abs(2*v-grey[i+1]-grey[i-1])+Math.abs(2*v-grey[i+w]-grey[i-w]));
+      low+=Math.min(100,Math.abs(grey[i+2]-grey[i-2])+Math.abs(grey[i+2*w]-grey[i-2*w]));
+    }
+  }
+  const percentile=q=>{
+    let remaining=n*q;
+    for(let i=0;i<256;i++){remaining-=hist[i];if(remaining<=0)return i;}
+    return 255;
+  };
+  const mean=(left+right)/n, imbalance=Math.abs(left-right)*2/n;
+  const contrast=percentile(.95)-percentile(.05);
+  const detail=high/(low+2*n);
+  let issue='';
+  if(mean<25 || percentile(.90)<42)issue='dim';
+  else if(mean>239 || percentile(.12)>228)issue='bright';
+  else if(imbalance>Math.max(68,mean*.61))issue='uneven';
+  else if(contrast<10 || high/n<.72 || detail<.067)issue='blur';
+  const penalty=Math.min(.12,imbalance/680)+Math.max(0,.34-detail)*.38+
+    Math.max(0,.75-contrast/95)*.045;
+  return {issue,detail,penalty};
+}
+
+function cameraPose(m,c,step,w,h,baseline) {
   const {p,roll,pitch}=m;
-  if(Math.abs(roll)>.19||pitch<.24||pitch>.52)return 'level';
+  if(Math.abs(roll)>.19||pitch<.24||pitch>.52)return {issue:'level'};
   const height=(p[152][1]-p[10][1])/h;
-  if(height<.41)return 'closer';
-  if(height>.83)return 'farther';
+  if(height<.41)return {issue:'closer'};
+  if(height>.83)return {issue:'farther'};
   if(Math.abs((p[234][0]+p[454][0])/(2*w)-.5)>.13||
      Math.abs((p[10][1]+p[152][1])/(2*h)-.5)>.11||
-     oval.some(i=>Math.hypot(p[i][0]/w-.5,p[i][1]/h-.5)>.47))return 'center';
-  if(c.eyeBlinkLeft>.55||c.eyeBlinkRight>.55||c.jawOpen>.38)return 'neutral';
-  // The video preview is mirrored, the measured image is not. Project the
-  // nose onto the eye axis to ignore roll and distance to the camera.
+     oval.some(i=>Math.hypot(p[i][0]/w-.5,p[i][1]/h-.5)>.47))return {issue:'center'};
+  if(c.eyeBlinkLeft>.50||c.eyeBlinkRight>.50)return {issue:'eyes'};
+  if(c.jawOpen>.32||c.mouthSmileLeft>.76||c.mouthSmileRight>.76)return {issue:'neutral'};
   const dx=p[263][0]-p[33][0],dy=p[263][1]-p[33][1];
   const offset=((p[1][0]-p[33][0])*dx+(p[1][1]-p[33][1])*dy)/(dx*dx+dy*dy)-.5;
-  if(!step)return Math.abs(offset)<.075?'':'turn';
-  const turn=step===1?offset:-offset;
-  return turn<.125?'turn':turn>.34?'less':'';
+  // The preview is mirrored. Calibrate each turn against this user's front.
+  const amount=step ? (offset-baseline)*(step===1?1:-1) : Math.abs(offset);
+  if(step ? amount<.125 : amount>.075)return {issue:'turn'};
+  if(step && amount>.35)return {issue:'less'};
+  return {height,roll,offset,x:p[1][0]/w,y:p[1][1]/h,
+    error:Math.abs(amount-(step ? .21 : 0))+.34*Math.abs(roll)+.18*Math.abs(height-.64)};
+}
+
+function moved(a,b) {
+  return Math.hypot(a.x-b.x,a.y-b.y)>.028 || Math.abs(a.height-b.height)>.045 ||
+    Math.abs(a.offset-b.offset)>.049 || Math.abs(a.roll-b.roll)>.062;
+}
+
+async function thumbnail({frame,points:p}) {
+  // Retain only the face region in the temporary review, never the room.
+  const small=canvas(240,300),ctx=small.getContext('2d');
+  try {
+    const x=(p[234][0]+p[454][0])/2,y=(p[10][1]+p[152][1])/2;
+    const h=(p[152][1]-p[10][1])*1.23;
+    ctx.fillStyle='#201b2d';ctx.fillRect(0,0,240,300);
+    ctx.beginPath();ctx.ellipse(120,150,117,147,0,0,Math.PI*2);ctx.clip();
+    ctx.drawImage(frame,x-h*.4,y-h*.5,h*.8,h,0,0,240,300);
+    return await new Promise((resolve,reject)=>small.toBlob(
+      blob=>blob?resolve(blob):reject(Error('decode')),'image/jpeg',.9));
+  } finally {small.width=small.height=0;}
 }
 
 export async function guidedScan(video,num,versioned,signal,update) {
-  const frame=canvas(720,900),front=canvas(720,900);
+  const frame=canvas(720,900),probe=canvas(112,128);
   const ctx=frame.getContext('2d',{willReadFrequently:true});
   const views=[[],[],[]],w=frame.width,h=frame.height;
-  let step=0,frontal,previous,started,lastFrame=-1;
+  const winners=views.map(()=>({frame:canvas(w,h),score:Infinity,points:null}));
+  let step=0,anchor,started,lastFrame=-1,lastFresh=performance.now(),lost=0,baseline=0;
+  let detector;
+  function reset(i){
+    views[i].length=0;
+    const best=winners[i];
+    best.score=Infinity;
+    best.points=null;
+    best.frame.getContext('2d').clearRect(0,0,w,h);
+    anchor=null;
+  }
   try {
     await import(versioned('/static/mediapipe-face.js'));
+    signal.throwIfAborted();
+    detector=window.OrysaFaceLandmarker.createSession?.() || window.OrysaFaceLandmarker;
     while(step<3) {
       signal.throwIfAborted();
-      await new Promise(resolve=>setTimeout(resolve,105));
+      await new Promise(resolve=>setTimeout(resolve,80));
       signal.throwIfAborted();
       if(document.hidden||!video.srcObject?.active)throw Error('interrupted');
-      if(video.readyState<2||video.currentTime===lastFrame)continue;
+      if(video.readyState<2||video.currentTime===lastFrame) {
+        if(performance.now()-lastFresh>4800)throw Error('interrupted');
+        continue;
+      }
       lastFrame=video.currentTime;
+      lastFresh=performance.now();
       const vw=video.videoWidth,vh=video.videoHeight,scale=Math.min(vw/w,vh/h);
       ctx.drawImage(video,(vw-w*scale)/2,(vh-h*scale)/2,w*scale,h*scale,0,0,w,h);
-      let sample,shape,issue;
+      let sample,shape,issue,pose,quality,channels;
       try {
-        const {points,channels}=await window.OrysaFaceLandmarker.measure(frame);
+        const found=await detector.measure(frame);
         signal.throwIfAborted();
-        sample=metrics(points,w,h);
-        issue=checkCameraPose(sample,channels,step,w,h);
+        channels=found.channels||{};
+        sample=metrics(found.points,w,h);
+        pose=cameraPose(sample,channels,step,w,h,baseline);
+        issue=pose.issue;
+        if(!issue && anchor && moved(pose,anchor))issue='steady';
         if(!issue) {
-          const {data}=ctx.getImageData(w/4,h/4,w/2,h/2);
-          let total=0,count=0;
-          for(let i=0;i<data.length;i+=92){total+=.25*data[i]+.6*data[i+1]+.15*data[i+2];count++;}
-          if(total/count<38)issue='dim';
-          else if(total/count>236)issue='bright';
-          const nose=points[1];
-          if(previous&&Math.hypot(nose.x-previous.x,nose.y-previous.y)>.035)issue='still';
-          previous=nose;
-          if(!issue)shape=upright(points,w,h);
+          quality=inspectLight(frame,sample.p,probe);
+          issue=quality.issue;
+          if(!issue)shape=upright(found.points,w,h);
         }
       } catch(error) {
         if(!['missing','close'].includes(error.message))throw error;
         issue=error.message==='missing'?'missing':'closer';
       }
+      if(issue==='missing') {
+        lost ||= performance.now();
+        if(step>0 && performance.now()-lost>2100) {
+          winners.forEach((_,i)=>reset(i));
+          step=baseline=0;
+          issue='return';
+        }
+      } else lost=0;
       if(issue) {
-        previous=null;
-        views[step].length=0;
+        if(views[step].length)reset(step);
         update(step,issue,0);
         continue;
       }
-      const samples=views[step];
-      if(!samples.length)started=performance.now();
-      samples.push({face:shape.face,jaw:shape.jaw,features:shape.features});
-      const held=Math.min(samples.length/3,(performance.now()-started)/350,1);
+      const samples=views[step], now=performance.now();
+      if(!samples.length){started=now;anchor=pose;}
+      const score=pose.error+quality.penalty+.35*Math.max(channels.eyeBlinkLeft||0,channels.eyeBlinkRight||0)
+        +.24*(channels.jawOpen||0);
+      const best=winners[step];
+      if(score<best.score) {
+        best.frame.getContext('2d').drawImage(frame,0,0);
+        best.score=score;best.points=sample.p;
+      }
+      samples.push({face:shape.face,jaw:shape.jaw,features:shape.features,offset:pose.offset});
+      const held=Math.min(samples.length/5,(now-started)/460,1);
       update(step,'still',held);
       if(held<1)continue;
-      if(!step) {
-        frontal=sample.p;
-        front.getContext('2d').drawImage(frame,0,0);
-      }
-      previous=null;
+      if(!step)baseline=samples.map(s=>s.offset).sort((a,b)=>a-b)[samples.length>>1];
+      anchor=null;
       step++;
       update(step,step===3?'processing':'turn',0);
     }
-    // The UI stops the camera as soon as the third pose is accepted.
+    // Release the camera and detector before the CPU-heavy UV pass.
+    detector.close();detector=null;
     const data=await atlas(versioned('/static/face-atlas.json'),signal);
     signal.throwIfAborted();
-    const patch=await texture(front,frontal,num,data);
-    return {patch,settings:combineViews(views)};
+    const front=winners[0];
+    const patch=await texture(front.frame,front.points,num,data,winners.slice(1));
+    signal.throwIfAborted();
+    const blobs=await Promise.all(winners.map(thumbnail));
+    signal.throwIfAborted();
+    return {patch,settings:combineViews(views),previews:blobs.map(blob=>URL.createObjectURL(blob))};
   } finally {
-    frame.width=front.width=0;
-    window.OrysaFaceLandmarker?.close();
+    frame.width=probe.width=0;
+    for(const {frame} of winners)frame.width=frame.height=0;
+    detector?.close();
   }
 }
 
@@ -439,7 +654,8 @@ export async function scan(file,num,versioned,signal,progress) {
   if(file.size>(movie?120:18)*1024*1024)throw Error('size');
   const media=movie?document.createElement('video'):new Image();
   const url=URL.createObjectURL(file);
-  let frame,best=null,bestScore=Infinity;
+  let frame,detector,best=null,bestScore=Infinity,failure='missing';
+  const probe=canvas(112,128);
   const samples=[];
   try {
     if(movie) {
@@ -453,6 +669,8 @@ export async function scan(file,num,versioned,signal,progress) {
     frame=canvas(Math.round(w*gain),Math.round(h*gain));
     const ctx=frame.getContext('2d',{willReadFrequently:true});
     await import(versioned('/static/mediapipe-face.js'));
+    signal.throwIfAborted();
+    detector=window.OrysaFaceLandmarker.createSession?.() || window.OrysaFaceLandmarker;
     const total=movie?24:1;
     for(let i=0;i<total;i++){
       signal.throwIfAborted();
@@ -460,7 +678,7 @@ export async function scan(file,num,versioned,signal,progress) {
       ctx.drawImage(media,0,0,frame.width,frame.height);
       progress(i+1,total);
       let found;
-      try{found=await window.OrysaFaceLandmarker.measure(frame);}
+      try{found=await detector.measure(frame);}
       catch(err){
         if(movie&&err.message==='missing'){samples.push(null);continue;}
         throw err;
@@ -477,7 +695,12 @@ export async function scan(file,num,versioned,signal,progress) {
         .map(v=>Number.isFinite(v)?Math.max(0,Math.min(1,v)):0);
       // Avoid baking a strong expression into the base texture and then
       // applying the same expression again as motion.
-      const score=Math.abs(result.yaw)+.36*Math.abs(result.roll)+.35*(shape[4]+shape[5])
+      // A blink can be part of recorded motion, but never use it for skin
+      // projection. Test lighting on the face, independently of the room.
+      const quality=inspectLight(frame,result.p,probe);
+      const issue=quality.issue || (Math.max(shape[4],shape[5])>.56?'eyes':'');
+      if(issue)failure=issue;
+      const score=issue?Infinity:quality.penalty+Math.abs(result.yaw)+.36*Math.abs(result.roll)+.35*(shape[4]+shape[5])
         +.25*shape[0]+.06*(shape[1]+shape[2])+.04*shape[3];
       if(score<bestScore) {
         const copy=best?.frame??canvas(frame.width,frame.height);
@@ -487,17 +710,22 @@ export async function scan(file,num,versioned,signal,progress) {
       samples.push({score,face:result.face,jaw:result.jaw,features:result.features,
         angles:[result.yaw,result.pitch,result.roll,0],shape});
     }
-    if(!best||samples.filter(Boolean).length<total*.65)throw Error('missing');
+    if(!best)throw Error(failure);
+    if(samples.filter(Boolean).length<total*.65)throw Error('missing');
     if(Math.abs(best.yaw)>.38||Math.abs(best.roll)>.58)throw Error('angle');
     const {face,jaw,features}=movie?stableShape(samples,best):best;
     const patch=await texture(best.frame,best.p,num,await atlas(versioned('/static/face-atlas.json'),signal));
+    signal.throwIfAborted();
     const settings={face,jaw,features};
     if(movie)Object.assign(settings,recordedMotion(samples));
     return {patch,settings};
   } finally {
     media.removeAttribute('src');if(movie)media.load();
     URL.revokeObjectURL(url);
-    window.OrysaFaceLandmarker?.close();
+    detector?.close();
+    probe.width=0;
+    if(frame)frame.width=0;
+    if(best)best.frame.width=0;
   }
 }
 

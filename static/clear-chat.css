@@ -1826,16 +1826,32 @@ body.direct-chat .chat-context-link, body.direct-chat main .history-step {
 }
 body.direct-chat .chat-context-link:hover {background:var(--dm-glass)}
 body.direct-chat main .history-step {align-self:center;background:var(--dm-glass);min-height:44px;padding-inline:22px}
-body.direct-chat :is(.chat-context-link,.history-actions) svg {
+body.direct-chat :is(.chat-context-link,.history-actions,.unread-pages,.unread-top) svg {
   width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;
   stroke-linecap:round;stroke-linejoin:round;
 }
-body.direct-chat main form.message-form .history-actions :is(a,button) {
+body.direct-chat main form.message-form :is(.history-actions,.unread-pages) :is(a,button) {
   display:flex;align-items:center;justify-content:center;gap:4px;font-size:.88rem;
   font-weight:600;line-height:1.1;color:var(--ink-iris);
 }
 body.direct-chat main form.message-form .history-actions a {flex:1 1 0}
-body.direct-chat main form.message-form .history-actions :is(a,button):active {background:var(--dm-glass)}
+body.direct-chat main form.message-form :is(.history-actions,.unread-pages) :is(a,button):active {background:var(--dm-glass)}
+body.direct-chat main form.message-form .unread-pages a {flex:1 1 auto}
+body.direct-chat main .unread-pages .unread-count {
+  display:inline-grid;place-items:center;min-width:22px;min-height:22px;padding-inline:6px;
+  border-radius:14px;background:var(--ink-iris);color:var(--bg);font-size:.78rem;
+  font-weight:700;font-variant-numeric:tabular-nums;
+}
+body.direct-chat main .unread-pages a + a {
+  border-inline-start:1px solid var(--border);border-radius:0
+}
+body.direct-chat main .unread-pages a:focus-visible, body.direct-chat main .unread-top:focus-visible {
+  outline:2px solid var(--ink-iris);outline-offset:-2px
+}
+body.direct-chat main .unread-top {border:0;cursor:pointer}
+body.direct-chat main .unread-top[hidden] {display:none}
+body.direct-chat main :is(.unread-open,.unread-top) svg {transform:rotate(90deg)}
+body.direct-chat main .unread-open.forward svg {transform:rotate(-90deg)}
 body.direct-chat main .history-focus > .bubble {
   outline:2px solid var(--ink-iris);outline-offset:3px;
 }

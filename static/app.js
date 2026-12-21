@@ -8045,8 +8045,25 @@ function chatDraftSuffix(node) {
   }
   setInterval(expireMatches, 15000);
   document.addEventListener("visibilitychange", expireMatches);
+  function notifyPrivateTabs() {
+    try {
+      const channel = new BroadcastChannel("orysa:chat-lock");
+      channel.postMessage("closed");
+      channel.close();
+    } catch {}
+  }
+  if (document.querySelector('meta[name="orysa-chat-closed"]')) notifyPrivateTabs();
   window.addEventListener("pageshow", e => {
     if (!e.persisted) return;
+    // A restored public inbox bypasses the normal GET that closes the
+    // private folder. Keep filters and scroll, but wait for that decision.
+    if (!hiddenPage) {
+      folder.inert = true;
+      postJson("/messages/lock/close", {}).then(() => {
+        notifyPrivateTabs();
+        folder.inert = false;
+      }).catch(() => location.reload());
+    }
     rows = indexRows();
     rebuildFilters();
     render();

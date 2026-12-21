@@ -1,4 +1,5 @@
 """Exercise password and passkey unlock against a local server and virtual device."""
+import re
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -18,9 +19,10 @@ def test_lock(port):
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
                                      args=["--disable-webgl"])
-        page = browser.new_page(viewport={"width": 320, "height": 675}, locale="uk-UA",
-                                is_mobile=True, has_touch=True, reduced_motion="reduce",
-                                service_workers="block")
+        context = browser.new_context(viewport={"width": 320, "height": 675}, locale="uk-UA",
+                                      is_mobile=True, has_touch=True, reduced_motion="reduce",
+                                      service_workers="block")
+        page = context.new_page()
         page.set_default_timeout(10000)
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in user.cookies.items()])
         errors = []
@@ -47,6 +49,10 @@ def test_lock(port):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
         def close_folder():
+            clock = page.locator(".hidden-lock-time")
+            expect(clock).to_be_visible()
+            expect(clock).to_have_text(re.compile(r"^[0-5]:[0-5][0-9]$"))
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.locator(".hidden-lock-now").tap()
             page.wait_for_url(base + "/messages")
             expect(row).to_have_count(0)
@@ -64,6 +70,22 @@ def test_lock(port):
         expect(row).to_contain_text(text)
         close_folder()
 
+        # A restored inbox must close an outstanding grant even without a new GET.
+        private = context.new_page()
+        private.goto(base + "/messages?hidden=1")
+        for restored in (True, False):
+            private.locator("#hidden-password").fill("temporary123")
+            private.locator("#hidden-open").tap()
+            expect(private.locator(".hidden-lock-now")).to_be_visible()
+            if restored:
+                with page.expect_response("**/messages/lock/close") as closed:
+                    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
+                assert closed.value.ok
+            else:
+                page.reload()
+            expect(private.locator("#hidden-gate")).to_be_visible()
+        private.close()
+
         # Adding a key on an already signed-in device still requires confirmation.
         page.goto(base + "/settings#passkeys")
         page.locator("#passkey-label").fill("Test authenticator")
@@ -79,15 +101,48 @@ def test_lock(port):
 
         page.goto(base + "/messages?hidden=1")
         check_gate()
+        # Cancelling the system prompt leaves both entry methods available.
+        page.evaluate("""() => {
+            navigator.credentials.get = async () => {
+                throw new DOMException("test cancelled","NotAllowedError");
+            };
+        }""")
+        page.locator("#hidden-passkey").tap()
+        expect(page.locator("#hidden-status")).to_contain_text("не завершено")
+        expect(page.locator("#hidden-open")).to_be_enabled()
+        page.evaluate("delete navigator.credentials.get")
+        check_gate()
+
+        # A cooldown on one method must not disable the other one.
+        page.route("**/messages/lock/password", lambda route: route.fulfill(
+            status=429, headers={"Retry-After": "25"}, json={"ok": False}), times=1)
+        page.locator("#hidden-password").fill("typing-error")
+        page.locator("#hidden-open").tap()
+        expect(page.locator(".gate-clock")).to_be_visible()
+        expect(page.locator("#hidden-open")).to_be_disabled()
+        expect(page.locator("#hidden-passkey")).to_be_enabled()
         with page.expect_response("**/messages/lock/passkey") as signed:
             page.locator("#hidden-passkey").tap()
         assert signed.value.ok
         expect(row).to_contain_text(text)
         row.tap()
         expect(page.locator(".conversation")).to_contain_text(text)
+        # Closing in one tab clears a different tab, including a gallery and
+        # a composer with an unsent draft, without waiting for another poll.
+        other = context.new_page()
+        other.on("pageerror", lambda error: errors.append(str(error)))
+        other.goto(base + "/messages/lock_peer")
+        other.locator("textarea[name=body]").fill("Моя чернетка")
+        other.locator(".chat-more").tap()
+        other.locator(".gallery-open").tap()
+        expect(other.locator(".chat-gallery")).to_be_visible()
         page.locator(".chat-back").tap()
         expect(row).to_contain_text(text)
         close_folder()
+        expect(other.locator("#hidden-gate")).to_be_visible()
+        expect(other.locator("main")).not_to_contain_text(text)
+        expect(other.locator("textarea[name=body]")).to_have_count(0)
+        other.close()
         page.goto(base + "/messages/lock_peer")
         check_gate()
         expect(page.locator(".conversation")).to_have_count(0)
@@ -105,6 +160,17 @@ def test_lock(port):
             }""")
         assert autolock.value.ok
         check_gate()
+
+        # Offline during manual lock must not leave a modal over the only retry action.
+        page.locator("#hidden-passkey").tap()
+        expect(page.locator(".conversation")).to_contain_text(text)
+        page.locator(".chat-more").tap()
+        page.route("**/messages/lock/close", lambda route: route.abort(), times=1)
+        page.locator(".hidden-lock-now").tap()
+        expect(page.locator(".conversation")).to_be_hidden()
+        page.locator(".gate-retry").tap()
+        page.wait_for_url(base + "/messages")
+        expect(row).to_have_count(0)
         assert not errors, errors
         browser.close()
 

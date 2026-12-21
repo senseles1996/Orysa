@@ -40,11 +40,31 @@
         headers:{"Content-Type":"application/json","Accept":"application/json",
           "X-CSRF-Token":document.querySelector('meta[name="csrf-token"]')?.content || ""}
       });
-      if (!res.ok) throw Object.assign(new Error(),{status:res.status});
+      if (!res.ok) throw Object.assign(new Error(),{
+        status:res.status,retry:Math.min(3600,Number(res.headers.get("Retry-After")) || 0)
+      });
       const reply = await res.json();
       if (action !== "options" && reply.ok !== true) throw new Error();
       return reply;
+    } catch (error) {
+      if (controller.signal.aborted) throw new DOMException("Timed out","TimeoutError");
+      throw error;
     } finally { clearTimeout(timer); }
+  }
+  // Broadcast the lock only. No account, conversation, credential or
+  // message information crosses tabs. A fresh page still checks the server.
+  let channel;
+  try { channel = new BroadcastChannel("orysa:chat-lock"); } catch {}
+  function notifyClosed() {
+    try { channel?.postMessage("closed"); } catch {}
+  }
+  async function revoke() {
+    await post("close");
+    notifyClosed();
+  }
+  function timeText(ms) {
+    const seconds = Math.max(0,Math.ceil(ms/1000));
+    return Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
   }
   function decode(s) {
     return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c => c.charCodeAt(0));
@@ -52,13 +72,16 @@
   function encode(buf) {
     return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
   }
-  async function verify() {
+  async function verify(signal) {
     const opts = await post("options");
-    const key = await navigator.credentials.get({publicKey:{
+    signal.throwIfAborted();
+    const key = await navigator.credentials.get({signal,publicKey:{
       challenge:decode(opts.challenge), rpId:opts.rp_id, timeout:60000,
       allowCredentials:opts.allow.map(id => ({type:"public-key",id:decode(id)})),
       userVerification:"required"
     }});
+    signal.throwIfAborted();
+    if (!key || document.hidden) throw new DOMException("Cancelled","AbortError");
     await post("passkey",{id:key.id,client_data:encode(key.response.clientDataJSON),
       auth_data:encode(key.response.authenticatorData),signature:encode(key.response.signature)});
   }
@@ -115,27 +138,76 @@
       link.href = "/settings#passkeys";
       icon(link,"face");
     }
-    let busy = false;
+    let pending;
+    const holds = new Map();
     function clear() { password.value = ""; reveal(false); }
-    window.addEventListener("pagehide",clear);
-    document.addEventListener("visibilitychange",() => { if (document.hidden) reveal(false); });
+    function setBusy(active) {
+      form.setAttribute("aria-busy",String(active));
+      for (const el of form.elements) el.disabled = active || holds.has(el);
+    }
+    function waitForRetry(button,delay) {
+      const until = Date.now() + delay*1000;
+      const clock = make(button,"span","gate-clock");
+      clock.setAttribute("aria-hidden","true");
+      holds.set(button,until);
+      button.disabled = true;
+      function update() {
+        const remaining = until - Date.now();
+        if (remaining <= 0) {
+          holds.delete(button);
+          clock.remove();
+          button.disabled = !!pending;
+          if (!holds.size && status.dataset.hold) status.textContent = "";
+          return;
+        }
+        clock.textContent = timeText(remaining);
+        setTimeout(update,Math.min(remaining,1000));
+      }
+      update();
+    }
+    window.addEventListener("pagehide",() => {
+      clear();
+      pending?.abort();
+    });
+    window.addEventListener("pageshow",e => {
+      if (e.persisted) {
+        clear();
+        pending = null;
+        setBusy(false);
+        status.textContent = "";
+      }
+    });
+    document.addEventListener("visibilitychange",() => { if (document.hidden) clear(); });
     async function unlock(useKey) {
-      if (busy) return;
-      busy = true;
-      form.setAttribute("aria-busy","true");
-      for (const el of form.elements) el.disabled = true;
+      const control = useKey ? key : open;
+      if (pending || document.hidden || holds.has(control)) return;
+      const attempt = pending = new AbortController();
+      delete status.dataset.hold;
+      setBusy(true);
       status.textContent = t("Перевіряємо…","Verifying…");
       try {
-        const request = useKey ? verify() : post("password",{password:password.value});
+        const request = useKey ? verify(attempt.signal) : post("password",{password:password.value});
         clear();
         await request;
+        if (attempt.signal.aborted || document.hidden) {
+          await revoke();
+          throw new DOMException("Cancelled","AbortError");
+        }
         location.reload();
       } catch (e) {
-        busy = false;
-        for (const el of form.elements) el.disabled = false;
-        form.removeAttribute("aria-busy");
-        if (e.status === 429) status.textContent = t("Забагато спроб. Спробуй пізніше.","Too many attempts. Try later.");
-        else if (useKey) status.textContent = t("Не вдалося підтвердити вхід. Спробуй ще раз або введи пароль.",
+        if (attempt !== pending) return;
+        pending = null;
+        setBusy(false);
+        if (e.status === 429) {
+          status.dataset.hold = "1";
+          status.textContent = t("Забагато спроб. Зачекай трохи або вибери інший спосіб.",
+            "Too many attempts. Wait a moment or use another method.");
+          if (e.retry > 0) waitForRetry(control,e.retry);
+        } else if (["AbortError","NotAllowedError"].includes(e.name)) {
+          status.textContent = t("Вхід не завершено. Спробуй ще раз або введи пароль.",
+            "Sign-in didn’t finish. Try again or enter your password.");
+          if (useKey) key.focus({preventScroll:true});
+        } else if (useKey) status.textContent = t("Не вдалося підтвердити вхід. Спробуй ще раз або введи пароль.",
           "Couldn’t verify. Try again or enter your password.");
         else if ([401,403].includes(e.status)) {
           status.textContent = t("Перевір пароль Orysa й спробуй ще раз.","Check your Orysa password and try again.");
@@ -143,18 +215,31 @@
         } else status.textContent = t("Не вдалося відкрити чати. Перевір з’єднання.","Couldn’t unlock chats. Check your connection.");
       }
     }
+    if (channel) channel.onmessage = e => {
+      if (e.data === "closed") {
+        clear();
+        pending?.abort();
+      }
+    };
     if (key) key.onclick = () => unlock(true);
     form.onsubmit = e => { e.preventDefault(); unlock(false); };
     return;
   }
 
   // A restored history entry must fetch a fresh access decision before revealing anything.
-  const head = document.querySelector("main.chat-inbox .screen-head, .chat-tools .sheet-head, .group-options .sheet-head");
+  const head = document.querySelector("main.chat-inbox .screen-head, .chat-tools .sheet-head, .group-options .sheet-head, main[data-peer] > header");
+  let lock, clock;
   if (head) {
-    const lock = make(head,"button","hidden-lock-now");
+    lock = make(head,"button","hidden-lock-now");
     lock.title = t("Замкнути приховані чати","Lock hidden chats");
     lock.setAttribute("aria-label",lock.title);
     icon(lock,"lock");
+    clock = make(lock,"span","hidden-lock-time");
+    clock.id = "hidden-lock-time";
+    clock.dir = "ltr";
+    clock.setAttribute("role","timer");
+    clock.setAttribute("aria-live","off");
+    lock.setAttribute("aria-describedby",clock.id);
     head.querySelector(".broadcast-icon")?.before(lock);
     lock.onclick = () => closeAccess(true);
   }
@@ -167,9 +252,15 @@
     for (const media of document.querySelectorAll("audio,video")) media.pause();
   }
   function dismiss() {
+    if (leaving || closing) return;
+    closing = true;
+    clearTimeout(timer);
     obscure();
-    if (!leaving) location.reload();
+    location.reload();
   }
+  if (channel) channel.onmessage = e => {
+    if (e.data === "closed") dismiss();
+  };
   async function closeAccess(manual=false) {
     if (leaving || closing) return;
     closing = true;
@@ -177,21 +268,29 @@
     clearTimeout(timer);
     obscure();
     try {
-      await post("close");
+      await revoke();
       if (!leaving) manual ? location.replace("/messages") : location.reload();
     } catch {
-      // Never uncover stale content when a phone loses the network.
+      // A dialog in the top layer would leave the retry button inert.
+      // Keep the conversation obscured even if the network is unavailable.
       if (leaving) return;
+      for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
       closing = false;
       const retry = make(document.documentElement,"button","gate-retry",t("Перевір з’єднання й повтори блокування","Check connection and retry locking"));
       retry.onclick = () => closeAccess(manual);
+      retry.focus({preventScroll:true});
     }
   }
   function check() {
     clearTimeout(timer);
+    if (leaving || closing) return;
     const ms = Math.min(deadline - Date.now(), duration - performance.now());
-    if (ms <= 0) closeAccess();
-    else timer = setTimeout(check,ms);
+    if (ms <= 0) return closeAccess();
+    if (clock) {
+      clock.textContent = timeText(ms);
+      lock.classList.toggle("lock-soon",ms <= 30000);
+    }
+    timer = setTimeout(check,Math.min(ms,1000));
   }
   // A short system photo picker can temporarily hide Safari while attaching a file.
   document.addEventListener("click", e => {
@@ -206,7 +305,10 @@
     };
     input.addEventListener("change",clear,{once:true});
     input.addEventListener("cancel",clear,{once:true});
-    const expiry = setTimeout(clear,15000);
+    const expiry = setTimeout(() => {
+      clear();
+      if (hidden) closeAccess();
+    },15000);
   },true);
   document.addEventListener("visibilitychange",() => {
     if (leaving || closing) return;
@@ -226,10 +328,18 @@
       }
     }
   });
-  window.addEventListener("pagehide",() => { leaving = true; obscure(); });
-  window.addEventListener("pageshow", e => {
-    if (e.persisted) { leaving = false; dismiss(); }
+  window.addEventListener("pagehide",() => {
+    leaving = true;
+    clearTimeout(timer);
+    obscure();
   });
+  window.addEventListener("pageshow", e => {
+    if (e.persisted) { leaving = closing = false; dismiss(); }
+  });
+  if (document.hidden) {
+    hidden = true;
+    obscure();
+  }
   document.addEventListener("orysa:chat-locked",dismiss);
   check();
 })();

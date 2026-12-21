@@ -1148,6 +1148,7 @@
   function openScanner() {
     if(privateMode||busy||!loaded||capture||!ownerKey)return;
     const modal=document.createElement('dialog');
+    const angles=t(['Прямо','Ліворуч','Праворуч'],['Front','Left','Right']);
     modal.className='pm-scanner';
     modal.setAttribute('aria-labelledby','scan-heading');
     modal.innerHTML=`<div class="scan-close"><img src="/static/orbit.svg" alt=""><button type="button" aria-label="${t('Закрити','Close')}">${icon('M5 5L19 19M5 19L19 5')}</button></div>
@@ -1164,19 +1165,25 @@
         <button type="button" class="pm-forget">${t('Прибрати сканування','Remove scan')}</button>
       </div>`:''}
       <div class="scan-new" ${draft.features?'hidden':''}>
-      <p>${t('Три ракурси з камери або одне фото. Для міміки підійде відео від 1,2 с. Візьмемо до 3 с.',
-        'Capture three angles or choose a photo. For motion use a video of 1.2 s or longer. We take up to 3 s.')}</p>
-      <div class="scan-policy">${t('Кадри й точки лишаються тут. У профілі видно риси й рухи. Експорт «GLB з фото» містить текстуру.',
-        'Images and landmarks stay on this device. Saving shares proportions and motion. “GLB with photo” includes the texture.')}</div>
-      <label><input type="checkbox" class="scan-own"><span>${t('Це моє обличчя. Мені є 18 років. Погоджуюся на локальну обробку.','This is my face. I am 18 or older and agree to on-device processing.')}</span></label>
-      <label><input type="checkbox" class="scan-remember"><span>${t('Зберегти текстуру в цьому браузері разом із профілем','Keep the texture in this browser when I save the profile')}</span></label>
-      <input hidden class="scan-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/avif,video/*">
-      <output role="status"></output>
-      <button type="button" disabled class="scan-start">${icon('M3 6h4l2-3h6l2 3h4v14H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0')}${t('Сканувати камерою','Scan with camera')}</button>
-      <button type="button" disabled class="pm-pick">${t('Вибрати фото або відео','Choose photo or video')}</button>
+        <div class="scan-about">
+          <p>${t('Тримайте телефон на рівні очей. Поверніться до світла. Камера зніме три ракурси, які можна буде переглянути.',
+            'Hold the phone at eye level and face the light. Review three camera angles before applying.')}</p>
+          <div class="scan-policy">${icon('M12 3l8 3v5c0 5-4 9-8 11-4-2-8-6-8-11V6zM8.5 12l2.4 2.4 4.6-5')}
+            <span>${t('Кадри й точки залишаються на пристрої. Після збереження інші бачитимуть риси й рухи. «GLB з фото» міститиме текстуру.',
+            'Frames and landmarks stay on your device. Saving shares proportions and motion. “GLB with photo” includes your texture.')}</span></div>
+        </div>
+        <div class="scan-actions">
+          <label><input type="checkbox" class="scan-own"><span>${t('Це моє обличчя. Мені є 18 років. Погоджуюся на локальну обробку.','This is my face. I am 18 or older and agree to on-device processing.')}</span></label>
+          <label><input type="checkbox" class="scan-remember"><span>${t('Зберегти текстуру в цьому браузері разом із профілем','Keep the texture in this browser when I save the profile')}</span></label>
+          <input hidden class="scan-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/avif,video/*">
+          <output role="status"></output>
+          <button type="button" disabled class="scan-start">${icon('M3 6h4l2-3h6l2 3h4v14H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0')}${t('Сканувати камерою','Scan with camera')}</button>
+          <button type="button" disabled class="pm-pick" aria-describedby="scan-file-note">${t('Вибрати фото або відео','Choose photo or video')}</button>
+          <small id="scan-file-note">${t('Відео від 1,2 с. Для міміки візьмемо перші 3 с.','Motion uses up to 3 s of a video at least 1.2 s long.')}</small>
+        </div>
       </div>
       <div class="scan-live" hidden>
-        <div class="scan-stages" aria-hidden="true">${t(['Прямо','Ліворуч','Праворуч'],['Front','Left','Right']).map(x=>`<span>${x}</span>`).join('')}</div>
+        <div class="scan-stages" aria-hidden="true">${angles.map(x=>`<span>${x}</span>`).join('')}</div>
         <div class="scan-orbit">
           <video playsinline muted autoplay disablepictureinpicture aria-hidden="true"></video>
           <svg viewBox="0 0 240 300" aria-hidden="true">
@@ -1184,9 +1191,18 @@
             <ellipse class="scan-fill" cx="120" cy="150" rx="114" ry="144" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
             <path class="scan-mark" d="M98 150l15 15 30-32"/>
           </svg>
+          <div class="scan-arrow" aria-hidden="true">${icon('M3 12h18m-7-7 7 7-7 7')}</div>
         </div>
         <div class="scan-note" role="status" aria-live="polite"></div>
         <button type="button" class="scan-stop">${t('Скасувати','Cancel')}</button>
+      </div>
+      <div class="scan-review" hidden>
+        <div class="scan-angles" role="group" aria-label="${t('Ракурси','Angles')}">${angles.map(x=>
+          `<button type="button" class="scan-angle"><img alt="" draggable="false"><span>${x}</span></button>`).join('')}</div>
+        <p id="scan-review-note">${t('Торкніться ракурсу, щоб збільшити. Перевірте очі та контур обличчя.','Tap an angle to enlarge it. Check the eyes and facial contour.')}</p>
+        <button type="button" class="scan-apply">${icon('M4 12l5 5L20 6')}${t('Застосувати до чернетки','Apply to draft')}</button>
+        <button type="button" class="scan-retake">${icon('M4 10a8 8 0 1 1 1 6M4 4v6h6')}${t('Зняти ще раз','Retake')}</button>
+        <button type="button" class="scan-cancel">${t('Скасувати','Cancel')}</button>
       </div>`;
     document.body.append(modal);
     const pick=modal.querySelector('.pm-pick'), own=modal.querySelector('.scan-own');
@@ -1198,16 +1214,16 @@
       const keep=current.querySelector('.scan-keep');
       if(keep) {
         const describe=()=>{
-          current.querySelector('#scan-storage').textContent=remember?
+          current.querySelector('#scan-storage').textContent=keep.checked?
             t('Після збереження профілю фото буде видно вам у цьому браузері. Інші бачитимуть риси й рухи.',
               'After you save your profile, only you will see this photo in this browser. Others will see facial proportions and motion.'):
             t('Після збереження профілю браузер видалить локальне фото. Риси й рухи залишаться.',
               'Saving your profile will remove the local photo. Facial proportions and motion will stay.');
         };
-        keep.onchange=()=>{remember=keep.checked;describe();};
+        keep.onchange=describe;
         describe();
       }
-      current.querySelector('.pm-done').onclick=close;
+      current.querySelector('.pm-done').onclick=()=>{if(keep)remember=keep.checked;close();};
       current.querySelector('.pm-replace').onclick=()=>{
         current.hidden=true;
         modal.querySelector('.scan-new').hidden=false;
@@ -1243,6 +1259,48 @@
     const live=modal.querySelector('.scan-live'), video=live.querySelector('video');
     const stages=live.querySelectorAll('.scan-stages span'), hint=live.querySelector('.scan-note');
     const fill=live.querySelector('.scan-fill'), cancel=live.querySelector('.scan-stop');
+    const review=modal.querySelector('.scan-review');
+    const views=Array.from(review.querySelectorAll('.scan-angle'));
+    const accept=review.querySelector('.scan-apply'), retake=review.querySelector('.scan-retake');
+    review.querySelector('.scan-cancel').onclick=close;
+    function enlarge(index) {
+      views.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+    }
+    views.forEach((button,i)=>button.onclick=()=>enlarge(i));
+    // Until Apply, the running job owns the thumbnails. No frame or choice
+    // alters the previous draft, and no data outlives a cancellation.
+    async function reviewFrames(urls,signal) {
+      try {
+        signal.throwIfAborted();
+        if(urls.length!==views.length || urls.some(url=>!url.startsWith('blob:')))throw Error('decode');
+        release();
+        live.hidden=true;
+        review.hidden=false;
+        modal.querySelector('h2').textContent=t('Перевірте ракурси','Review your angles');
+        modal.scrollTop=0;
+        enlarge(0);
+        views.forEach((button,i)=>button.querySelector('img').src=urls[i]);
+        accept.disabled=false;
+        retake.disabled=false;
+        views[0].focus({preventScroll:true});
+        return await new Promise((resolve,reject)=>{
+          const cancel=()=>reject(signal.reason);
+          const choose=apply=>{
+            signal.removeEventListener('abort',cancel);
+            accept.disabled=retake.disabled=true;
+            resolve(apply);
+          };
+          signal.addEventListener('abort',cancel,{once:true});
+          accept.onclick=()=>choose(true);
+          retake.onclick=()=>choose(false);
+        });
+      } finally {
+        accept.onclick=retake.onclick=null;
+        review.hidden=true;
+        views.forEach(button=>button.querySelector('img').removeAttribute('src'));
+        urls.forEach(url=>URL.revokeObjectURL(url));
+      }
+    }
     const instructions=t(['Дивіться прямо','Поверніть голову трохи ліворуч','Поверніть голову трохи праворуч','Створюємо портрет'],
       ['Look straight ahead','Turn your head slightly left','Turn your head slightly right','Creating your portrait']);
     const tips={
@@ -1256,7 +1314,14 @@
       neutral:t('Відкрийте очі й розслабте обличчя','Open your eyes and relax your face'),
       less:t('Трохи поверніться до центру','Turn back a little'),
       dim:t('Спробуйте більше світла','Find more light'),
-      bright:t('Уникайте прямого світла','Avoid direct light'),
+      bright:t('Відійдіть від прямого світла','Step out of direct light'),
+      uneven:t('Поверніться обличчям до світла','Face the light to soften shadows'),
+      blur:t('Протріть камеру й зачекайте на фокус','Clean the lens and let it focus'),
+      eyes:t('Відкрийте очі й погляньте в камеру','Open your eyes and look at the lens'),
+      one:t('У кадрі має бути одне обличчя','Keep only your face in the frame'),
+      return:t('Обличчя зникло з кадру. Починаємо знову.','Face lost. Let’s start again.'),
+      interrupted:t('Зйомку зупинено. Спробуйте знову.','Capture stopped. Try again.'),
+      steady:t('Тримайте телефон нерухомо','Hold the phone steady'),
       still:t('Затримайтесь на мить','Hold still for a moment'),
       processing:t('Камеру вимкнено','Camera off')
     };
@@ -1270,10 +1335,19 @@
       video.srcObject.getTracks().forEach(track=>track.stop());
       video.srcObject=null;
     }
+    let restartNoticeUntil=0;
     function guide(step,code,fraction=0) {
       if(step===3)release();
+      if(code==='return')restartNoticeUntil=performance.now()+2100;
+      else if(code==='missing'&&performance.now()<restartNoticeUntil)code='return';
+      else if(code!=='missing')restartNoticeUntil=0;
       live.dataset.step=String(step);
-      const label=instructions[step],tip=code==='turn'?t('Повільно, не нахиляючи голову','Slowly, keeping your head level'):tips[code];
+      const turning=code==='turn'&&step>0&&step<3;
+      const adjusting=!turning&&!['ready','permission','processing','still'].includes(code);
+      live.dataset.guide=turning?'turn':adjusting?'adjust':code==='still'?'hold':'wait';
+      const label=instructions[step];
+      const tip=code==='turn'?(turning?t('Повільно, за стрілкою','Turn slowly toward the arrow'):
+        t('Погляньте прямо в камеру','Face the camera')):tips[code]||tips.center;
       if(hint.textContent!==tip)hint.textContent=tip;
       if(modal.querySelector('h2').textContent!==label)modal.querySelector('h2').textContent=label;
       stages.forEach((badge,i)=>badge.dataset.phase=i<step?'done':i===step?'now':'');
@@ -1341,6 +1415,17 @@
         const result=source?await api.scan(source,draft.model,versioned,signal,(i,n)=>{
           output.textContent=(n===1?t('Визначаємо риси…','Mapping your face…'):t('Зчитуємо міміку','Reading expressions')+' · '+i+' / '+n);
         }):await api.guidedScan(video,draft.model,versioned,signal,guide);
+        if(!source) {
+          clearTimeout(timer);
+          const apply=await reviewFrames(result.previews||[],signal);
+          signal.throwIfAborted();
+          if(!apply) {
+            reset('');
+            return run(null);
+          }
+          live.hidden=false;
+          guide(3,'processing');
+        }
         signal.throwIfAborted();
         const next=await api.openPatch(result.patch);
         if(signal.aborted||!modal.open){next.image.close();return;}
@@ -1366,6 +1451,11 @@
           NotReadableError:t('Камера зайнята. Закрийте інші застосунки й повторіть.','Camera busy. Close other apps and try again.'),
           interrupted:t('Зйомку зупинено. Спробуйте знову.','Capture stopped. Try again.'),
           many:t('У кадрі кілька людей. Потрібне лише ваше обличчя.','Only your face should be in the frame.'),
+          blur:t('Обличчя розмите. Виберіть чіткіший кадр.','Face out of focus. Choose sharper footage.'),
+          dim:t('Обличчя в тіні. Виберіть світліший кадр.','Face too dark. Choose a brighter shot.'),
+          bright:t('Обличчя пересвічене. Виберіть кадр без відблисків.','Face overexposed. Choose a shot without glare.'),
+          uneven:t('Виберіть кадр з рівномірним освітленням обличчя.','Choose a shot with even lighting on your face.'),
+          eyes:t('Виберіть кадр з відкритими очима.','Choose a shot with your eyes open.'),
           missing:t('Обличчя не видно. Спробуйте інший ракурс.','No face found. Try another angle.'),
           close:t('Наблизьте обличчя до камери.','Move closer to the camera.'),
           angle:t('Дивіться прямо в камеру.','Look directly at the camera.'),

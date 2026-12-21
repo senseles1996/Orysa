@@ -328,13 +328,15 @@
   },true);
   for (const image of box.querySelectorAll("img.chat-photo")) fitPhoto(image);
 
-  function enhance(readThrough) {
+  function enhance(readThrough, ids) {
+    const exact = new Set(ids);
     box.querySelectorAll(".world-invite:not(.ready)").forEach(roomCard);
     box.querySelectorAll("audio[controls]:not(.note-media,[data-music])").forEach(voiceNote);
     for (const row of box.querySelectorAll(".bubble-row.mine:not(.read)")) {
       const stamp = row.querySelector(".bubble-time");
       let check = stamp.querySelector(".receipt");
-      const read = stamp.textContent.includes("✓✓") || (readThrough && Number(row.id.slice(4)) <= readThrough);
+      const id = Number(row.id.slice(4));
+      const read = stamp.textContent.includes("✓✓") || exact.has(id) || (readThrough && id <= readThrough);
       if (!check) {
         if (stamp.lastChild?.nodeType === Node.TEXT_NODE && stamp.lastChild.textContent.includes("✓")) {
           stamp.lastChild.remove();
@@ -352,7 +354,7 @@
   box.addEventListener("chatack", () => enhance());
   box.addEventListener("chatupdate", ({detail}) => {
     setOnline(detail.online === true);
-    enhance(detail.read_through);
+    enhance(detail.read_through,detail.read_ids);
   });
 })();
 
@@ -1429,7 +1431,98 @@ function chatMusicCard(content, link, t) {
         row.append(link);
       }
     }
-    if (around) {
+    const reading = box.dataset.reading === "1";
+    const pending = Number(box.dataset.pendingId);
+    const divider = box.querySelector("#unread-divider");
+    if (divider) {
+      // The separator counts only this opening batch. New live arrivals use
+      // the existing jump button. Keep the boundary accurate after deletion.
+      const initial = (divider.dataset.unreadIds || "").split(",")
+        .map(id => document.getElementById("msg-" + id)).filter(Boolean);
+      box.addEventListener("messagechange",e => {
+        if (!e.detail?.deleted) return;
+        const visible = initial.filter(row=>row.isConnected);
+        if (!visible.length) return divider.remove();
+        if (divider.nextElementSibling!==visible[0]) visible[0].before(divider);
+        divider.querySelector("span").textContent = t("Нові повідомлення","New messages") + " · " + visible.length;
+      });
+    }
+    if (reading || pending) {
+      const nav = element("nav","chat-results unread-pages");
+      window.addEventListener("pageshow", e => {
+        if (e.persisted && !history.state?.chatGallery && !document.querySelector('meta[name="orysa-chat-until"]')) location.reload();
+      });
+      nav.setAttribute("aria-label", t("Непрочитані повідомлення","Unread messages"));
+      if (pending) {
+        const action = element("a","unread-open",reading && pending>around ?
+          t("Читати далі","Continue reading") : t("Раніші непрочитані","Earlier unread"));
+        action.href = thread+"?unread="+pending;
+        action.classList.toggle("forward", reading && pending > around);
+        action.prepend(icon("back"));
+        action.append(element("span","unread-count",box.dataset.pendingCount));
+        nav.append(action);
+      }
+      if (reading) {
+        if (header?.querySelector(".chat-back")) header.querySelector(".chat-back").href=thread;
+        const latest = element("a","unread-latest", t("До останніх","Latest"));
+        latest.href = thread;
+        nav.append(latest);
+      }
+      editor.form.prepend(nav);
+      box.addEventListener("messagechange", e => {
+        if (!e.detail?.deleted) return;
+        if (reading) {
+          // Keep reload and Back usable if the author removed this page’s cursor.
+          const url = new URL(location.href);
+          if (Number(url.searchParams.get("unread")) === e.detail.id) {
+            const first = box.querySelector(".bubble-row:not(.mine)");
+            if (first) url.searchParams.set("unread",first.id.slice(4));
+            else url.searchParams.delete("unread");
+            history.replaceState(history.state,"",url);
+          }
+        }
+        if (pending && e.detail.id === pending) {
+          // The old cursor was removed elsewhere. Refresh on the next tap.
+          const action=nav.querySelector(".unread-open");
+          action.textContent=t("Оновити чат","Refresh chat");
+          action.href=thread;
+        }
+      });
+    }
+    if (reading || divider) {
+      // At the end of a long batch, offer a return path without another floating control.
+      const start = element("button","history-step unread-top",
+        reading ? t("На початок","Back to top") : t("До першого нового","First new message"));
+      start.type = "button";
+      start.prepend(icon("back"));
+      start.hidden = true;
+      box.after(start);
+      const target = () => divider?.isConnected ? divider : reading ? box.querySelector(".bubble-row") : null;
+      const inset = () => Math.max(header?.getBoundingClientRect().bottom || 0,
+        document.querySelector(".pinned-banner")?.getBoundingClientRect().bottom || 0) + 12;
+      const fit = () => {
+        const item = target();
+        const height = innerHeight - inset() - editor.form.offsetHeight;
+        start.hidden = !item || box.getBoundingClientRect().bottom - item.getBoundingClientRect().top <= height;
+      };
+      start.onclick = () => {
+        const item = target();
+        if (!item) return;
+        item.tabIndex = -1;
+        item.focus({preventScroll:true});
+        const behavior = matchMedia("(prefers-reduced-motion:reduce)").matches ? "instant" : "smooth";
+        window.scrollBy({top:item.getBoundingClientRect().top - inset(),behavior});
+      };
+      if (window.ResizeObserver) {
+        const resize = new ResizeObserver(fit);
+        resize.observe(box);
+        resize.observe(editor.form);
+      }
+      window.addEventListener("resize",fit);
+      box.addEventListener("messagechange",fit);
+      fit();
+    }
+    if (around && !reading) {
       const bar = element("nav","chat-results history-actions");
       bar.setAttribute("aria-label",t("Історія чату","Chat history"));
       let source = history.state?.fromChat;

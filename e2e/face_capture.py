@@ -1,5 +1,4 @@
 """Exercise guided camera consent, cancellation and multi-angle fitting on test inputs only."""
-import json
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -14,6 +13,10 @@ CAMERA = """
 window.cameras = [];
 window.mode = "deny";
 window.angle = 0;
+window.urls = new Set();
+const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+URL.createObjectURL = b => {const u=create(b);urls.add(u);return u;};
+URL.revokeObjectURL = u => {urls.delete(u);revoke(u);};
 navigator.mediaDevices.getUserMedia = async options => {
   if (options.audio !== false || options.video.facingMode !== 'user') throw Error("Unexpected capture");
   if (mode === 'deny') throw new DOMException('No','NotAllowedError');
@@ -21,13 +24,20 @@ navigator.mediaDevices.getUserMedia = async options => {
   const c = document.createElement("canvas");
   c.width=400;c.height=500;
   const ctx=c.getContext('2d');
+  const avatar=new Image();
+  avatar.src='/static/runway-8.webp';
+  await avatar.decode();
   const stream=c.captureStream(20);
   cameras.push(stream);
   function paint(){
-    ctx.fillStyle=mode==='dark'?'black':'#9989b4';
+    ctx.fillStyle=mode==='dark'?'black':mode==='bright'?'white':'#9989b4';
     ctx.fillRect(0,0,400,500);
-    ctx.fillStyle='#87c6e8';
-    ctx.fillRect((Date.now()/5)%350,220,45,45);
+    if(mode==='uneven'){
+      ctx.fillStyle='#242329';ctx.fillRect(0,0,200,500);
+      ctx.fillStyle='#efeded';ctx.fillRect(200,0,200,500);
+    }else if(!['dark','bright','blur'].includes(mode)){
+      ctx.drawImage(avatar,94-angle*5,20,124,155,0,0,400,500);
+    }
     if(stream.active)requestAnimationFrame(paint);
   }
   paint();
@@ -39,7 +49,7 @@ DETECTOR = """
 window.OrysaFaceLandmarker = {
   close(){},
   async measure(){
-    if(mode==='many')throw Error('many');
+    if(mode==='many'||mode==='missing')throw Error(mode);
     const points=Array.from({length:478},()=>({x:.5,y:.5,z:0}));
     const set=(i,x,y,z=0)=>points[i]={x,y,z};
     set(10,.5,.2);set(152,.5,.8);
@@ -53,7 +63,8 @@ window.OrysaFaceLandmarker = {
     set(17,.5,.665);
     // Only profile views alter cheek spacing, here by exactly six units.
     set(93,.212,.5);set(323,.788+(angle ? .0288 : 0),.5);
-    return {points,channels:{}};
+    if(mode==='invalid')points[33].x=NaN;
+    return {points,channels:{eyeBlinkLeft:mode==='eyes'?1:0}};
   }
 };
 """
@@ -69,9 +80,6 @@ export function viewer(){
 def run(port):
     base = f"http://127.0.0.1:{port}"
     user = register(port, "camera_owner")
-    ref = [[240, 270, 1] for _ in range(468)]
-    ref[10], ref[234], ref[454], ref[152] = [240, 20, 1], [25, 270, 1], [460, 270, 1], [240, 490, 1]
-    atlas = json.dumps({"refs": [ref] * 14, "triangles": [[10, 234, 454], [152, 234, 454]]})
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
                                      args=["--disable-webgl"])
@@ -82,7 +90,6 @@ def run(port):
         p.on("request", lambda req: writes.append(req.url) if req.method == "POST" else None)
         p.route("**/static/runway-3d.js*", lambda r: r.fulfill(body=VIEWER, content_type="text/javascript"))
         p.route("**/static/mediapipe-face.js*", lambda r: r.fulfill(body=DETECTOR, content_type="text/javascript"))
-        p.route("**/static/face-atlas.json*", lambda r: r.fulfill(body=atlas, content_type="application/json"))
         p.add_init_script(CAMERA)
         p.set_default_timeout(8000)
         p.goto(base + '/model#scan')
@@ -105,7 +112,13 @@ def run(port):
         start.tap()
         scan.locator('.scan-stop').tap()
         p.evaluate('allow()')
-        p.wait_for_function("cameras.length===1 && !cameras[0].active")
+        assert p.evaluate("""async () => {
+          for(let i=0;i<150;i++){
+            if(cameras.length===1 && !cameras[0].active)return true;
+            await new Promise(done=>setTimeout(done,30));
+          }
+          return false;
+        }""")
         p.evaluate("mode='many'")
         start.tap()
         expect(scan.locator("output")).to_contain_text("кілька людей")
@@ -113,6 +126,10 @@ def run(port):
         p.evaluate("mode='dark'")
         start.tap()
         expect(scan.locator(".scan-note")).to_contain_text("більше світла")
+        for mode, tip in [('bright', 'прямого світла'), ('blur', 'фокус'), ('uneven', 'обличчям до світла'),
+                          ('eyes', 'Відкрийте очі'), ('invalid', 'повністю в кадрі')]:
+            p.evaluate('m=>window.mode=m', mode)
+            expect(scan.locator('.scan-note')).to_contain_text(tip)
         p.evaluate("""() => {
           Object.defineProperty(document,'hidden',{value:true,configurable:true});
           document.dispatchEvent(new Event('visibilitychange'));
@@ -127,18 +144,58 @@ def run(port):
         live = scan.locator('.scan-live')
         expect(live).to_have_attribute('data-step', '1')
         assert scan.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
-        p.wait_for_timeout(700)
-        expect(live).to_have_attribute('data-step', '1')
-        p.evaluate("angle=1")
-        expect(live).to_have_attribute('data-step', '2')
-        p.evaluate("angle=-1")
+        p.evaluate("mode='missing'")
+        expect(live).to_have_attribute('data-step', '0')
+        p.evaluate("mode='ok'")
+        review = scan.locator(".scan-review")
+        angles = review.locator(".scan-angle")
+
+        def capture():
+            expect(live).to_have_attribute('data-step', '1')
+            p.evaluate("angle=1")
+            expect(live).to_have_attribute('data-step', '2')
+            p.evaluate("angle=-1")
+            expect(review).to_be_visible(timeout=12000)
+            expect(angles).to_have_count(3)
+            assert p.evaluate("cameras.every(c=>!c.active) && urls.size===3")
+            assert scan.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+
+        capture()
+        assert p.evaluate("!window.hasPatch")
+        angles.nth(1).tap()
+        expect(angles.nth(1)).to_have_attribute("aria-pressed", "true")
+        p.evaluate("angle=0")
+        review.locator(".scan-retake").tap()
+        capture()
+        assert p.evaluate("!window.hasPatch")
+        review.locator(".scan-apply").tap()
         expect(scan).to_have_count(0)
-        assert p.evaluate("cameras.every(c=>!c.active)")
-        assert p.evaluate("hasPatch && shape.features.length===8 && shape.features[1]===3")
+        assert p.evaluate("urls.size===0 && hasPatch && shape.features.length===8 && shape.features[1]===3")
+        previous = p.evaluate("JSON.stringify(shape)")
+        p.locator(".pm-scan").tap()
+        scan.locator(".pm-replace").tap()
+        p.evaluate("angle=0")
+        scan.locator(".scan-own").check()
+        start.tap()
+        capture()
+        review.locator(".scan-cancel").tap()
+        expect(scan).to_have_count(0)
+        assert p.evaluate("urls.size===0 && hasPatch && JSON.stringify(shape)") == previous
         assert not any('/model/save' in url or '/upload' in url for url in writes), writes
         p.locator(".pm-scan").tap()
         scan.locator(".pm-forget").tap()
         assert p.evaluate("!hasPatch && !shape.features")
+        # With a single imported flat frame no camera opens, and no temporary
+        # source URL survives rejection.
+        assert p.evaluate("""async () => {
+          const {scan}=await import('/static/portrait-scan.js');
+          const c=document.createElement('canvas');c.width=400;c.height=500;
+          const ctx=c.getContext('2d');ctx.fillStyle='#a49d88';ctx.fillRect(0,0,400,500);
+          const file=new File([await new Promise(done=>c.toBlob(done))],'flat.png',{type:'image/png'});
+          angle=0;
+          try{await scan(file,8,x=>x,new AbortController().signal,()=>{});}
+          catch(e){return e.message==='blur' && urls.size===0;}
+        }""")
         assert not errors, errors
         browser.close()
 

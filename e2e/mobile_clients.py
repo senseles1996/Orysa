@@ -8,6 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
 from call_flow_local import verify_call
+from face_capture import run as verify_capture
 
 
 def verify(server):
@@ -733,6 +734,38 @@ def verify_riviera(browser, server, device, name):
     page.close()
 
 
+def verify_detector(browser, server, account):
+    """Use shipped WASM, a bundled avatar and the real page CSP. No camera or uploads."""
+    base = f"http://127.0.0.1:{server.server_port}"
+    page = browser.new_page(viewport={"width": 390, "height": 844}, service_workers="block")
+    page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in account.cookies.items()])
+    try:
+        page.goto(base + "/messages")
+        result = page.evaluate("""async () => {
+            await import('/static/mediapipe-face.js');
+            const detector = window.OrysaFaceLandmarker.createSession();
+            const face = new Image();
+            face.src = '/static/runway-8.webp';
+            await face.decode();
+            const c = document.createElement('canvas');
+            c.width=400; c.height=500;
+            const ctx=c.getContext('2d');
+            try {
+                ctx.fillStyle='#9989b4';
+                ctx.fillRect(0,0,c.width,c.height);
+                try { await detector.measure(c); throw Error('Unexpected face'); }
+                catch (error) { if (error.message !== 'missing') throw error; }
+                ctx.drawImage(face,94,20,124,155,0,0,400,500);
+                const {points,channels}=await detector.measure(c);
+                return [points.length,Number.isFinite(channels.eyeBlinkLeft)];
+            } finally {detector.close();}
+        }""")
+        assert result == [478, True], result
+        print("MediaPipe WASM verified 478 landmarks and expression channels on the built-in avatar")
+    finally:
+        page.context.close()
+
+
 def mobile_aura(server):
     owner = register(server.server_port, "aura_room")
     cfg = dict(social_app.model_studio.DEFAULT, active=1, model=14, tone=3, motion=2, angle=10)
@@ -749,6 +782,8 @@ def mobile_aura(server):
             flags = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] if gpu else ["--disable-webgl"]
             browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),args=flags)
             try:
+                if gpu:
+                    verify_detector(browser, server, owner)
                 verify_riviera(browser,server,pw.devices[name],name)
                 verify_aura(browser,server,owner,name,pw.devices[name],gpu)
             finally:
@@ -763,6 +798,7 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            verify_capture(server.server_port)
             mobile_aura(server)
             verify(server)
         finally:
