@@ -2,6 +2,9 @@ import {dressScan,faceFollow,followFabric} from './scan-layers.js';
 // Bundle as ESM with Three.js and GLTFLoader, see README.md.
 import { AnimationMixer, CanvasTexture, Scene, PerspectiveCamera, WebGLRenderer, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+// Reuse the existing Three build when inspecting a room accessory.
+export { Scene, PerspectiveCamera, WebGLRenderer, GLTFLoader };
+export { DirectionalLight } from 'three';
 import { gestureRig, bakeGesture } from './gesture.js';
 import { dynamicsFor } from './dynamics.js';
 import { presenceFor, lightBlend } from '../../static/runway-presence.js';
@@ -128,7 +131,13 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     canvas.style.left=(50-150*aspect)+'%';
     render();
   }
-  const observer=new ResizeObserver(resize);
+  // WebKit can report width and height separately on orientation changes.
+  // Defer canvas writes until layout has settled, once per frame.
+  let lensFrame=0;
+  const observer=new ResizeObserver(()=>{
+    cancelAnimationFrame(lensFrame);
+    lensFrame=requestAnimationFrame(resize);
+  });
   renderer?.setClearColor(0x000000,0);
   function skin(actor,patch) {
     if(actor.patch===patch)return;
@@ -271,6 +280,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
       const token=++sequence;
       observe.disconnect();
       observer.disconnect();
+      cancelAnimationFrame(lensFrame);
       target?.classList.remove('live');
       if (active) {
         scene.remove(active.root);
@@ -313,6 +323,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
     dispose() {
       disposed=true;
       observer.disconnect();
+      cancelAnimationFrame(lensFrame);
       cancelAnimationFrame(zoomHandle);
       sequence++;
       sync();

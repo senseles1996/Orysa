@@ -34,6 +34,8 @@ CLIENT_FILES = (
     "passkeys.js", "photo3d.js", "avatar3d.js", "showroom.js",
     "world-profile.css", "world-profile.js", "world-closet.css",
     "connections.css", "connections.js",
+    "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
+    "models/orysa-aura.glb", "orysa-aura.usdz",
     "world-closet.js", "world-feed.css", "world-feed.js", "world-loft.webp",
     "welcome.css", "welcome.js", "model-studio.js", "model-studio.css",
     "runway-3d.js", "runway-presence.js",

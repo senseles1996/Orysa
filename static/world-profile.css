@@ -300,3 +300,80 @@ body.loft-ready.in-loft #world-room .loft-hero:not(:has(.pm-set)) .loft-room-clo
   content:"";width:7px;height:7px;border-radius:50%;background:white;
   box-shadow:0 0 6px #fff,0 0 14px #ffcaff,0 0 0 6px #ffffff20,0 0 0 7px #fff9
 }
+
+/* Aura. Room controls and furniture share a square aligned with the floor. */
+#world-room .loft-hero {
+  --aura-base:calc(169px + env(safe-area-inset-bottom));
+  --aura-size:min(57vw,calc(100dvh - var(--aura-base) - 124px - env(safe-area-inset-top)));
+  --aura-x:max(-3.6vw,calc(50% - var(--aura-size) - 5vw));
+}
+body:not(.in-loft) :is(.aura-art,.aura-pins,.aura-choice),
+#world-room :is(.aura-pins,.aura-choice)[hidden],.aura-detail:not([open]) {display:none}
+.aura-art {position:absolute;inset:0;pointer-events:none;z-index:-1;overflow:hidden;
+  background:linear-gradient(#402729,#784e40 77%,#211525)}
+.aura-art::before {content:"";position:absolute;inset:0 0 calc(var(--aura-base) - 14%);background:
+  linear-gradient(#120f2177,transparent 29%,transparent 82%,#26151c66),
+  url('/static/aura-room.webp') center / 100% 100%;mask-image:linear-gradient(#000 90%,transparent)}
+.aura-art::after {content:"";position:absolute;inset:0;background:linear-gradient(transparent 68%,#170e1a80)}
+.aura-active .pm-land {visibility:hidden}
+.aura-active .pm-set[data-light="0"] .aura-art {filter:saturate(.66) brightness(1.15) hue-rotate(24deg)}
+.aura-active .pm-set[data-light="2"] .aura-art {filter:hue-rotate(-45deg) saturate(1.25) brightness(.8)}
+.aura-active .pm-set:not([data-frame="0"]) .aura-art {filter:blur(4px) brightness(.7);scale:1.06}
+.aura-wide .pm-set:not(:has(.pm-duo)) .pm-plane {translate:min(15vw,12dvh) 0}
+.aura-active .world-room>.aura-art {z-index:0}
+.aura-active .world-room>.world-skyline {visibility:hidden}
+.aura-furniture,.aura-pins {position:absolute;width:var(--aura-size);height:var(--aura-size);
+  left:var(--aura-x);bottom:var(--aura-base);pointer-events:none}
+.aura-furniture::before,.aura-orbit::before {content:"";position:absolute;inset:82% 0 0;
+  background:radial-gradient(ellipse at 22% 52%,#100812a8,transparent 24%),radial-gradient(ellipse at 66% 48%,#140b18a8,transparent 39%)}
+.aura-furniture::after {content:"";position:absolute;inset:-34% -22% 0;opacity:0;
+  background:radial-gradient(ellipse 43% 43% at 55% 48%,#ffca7f96,transparent);transition:opacity .3s}
+.aura-lit .aura-furniture::after {opacity:1}
+.aura-furniture img,.aura-orbit :is(img,canvas) {position:absolute;width:100%;height:100%;inset:0;z-index:1;pointer-events:none}
+.aura-pins {z-index:5}
+#world-room .aura-choice,.aura-pins button,.aura-detail button,.aura-detail a {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  border:1px solid #fff4;box-shadow:none;border-radius:30px;min-height:44px;min-width:44px;
+  background:#211620c9;color:white;padding:0 13px;text-decoration:none;cursor:pointer;font:600 14px/1.15 system-ui
+}
+#world-room .aura-choice {position:absolute;bottom:calc(148px + env(safe-area-inset-bottom));left:14px;z-index:5}
+#world-room .aura-choice::before,.aura-detail .aura-lamp::before {
+  content:"";height:8px;width:8px;border-radius:50%;background:#aaa3b5}
+#world-room .aura-choice[aria-pressed=true]::before,.aura-detail .aura-lamp[aria-pressed=true]::before {
+  background:#ffcf82;box-shadow:0 0 9px #ffb459}
+body.in-loft #world-room.pm-active .loft-hero:has(.aura-choice) .pm-set a.pm-credit {bottom:calc(196px + env(safe-area-inset-bottom));left:12px}
+.aura-pins button {position:absolute;pointer-events:auto;translate:-50% -50%;padding:0}
+.aura-pins .aura-power {left:57%;top:19%;border:0;background:none}
+.aura-power::before {content:"";width:11px;height:11px;border-radius:50%;background:#fff;
+  box-shadow:0 0 0 5px #271b2977,0 0 0 6px #fffb,0 0 12px 6px #28162366}
+.aura-power[aria-pressed=true]::before {background:#ffe2a1;box-shadow:0 0 0 5px #81482666,0 0 0 6px #fff9,0 0 20px 12px #ffc96e88}
+.aura-pins .aura-inspect {left:56%;top:69%;font-size:13px}
+html:has(.aura-detail[open]) {overflow:hidden}
+dialog.aura-detail {position:fixed;inset:0;margin:auto;padding:20px;overflow:auto;color:white;
+  max-height:calc(100dvh - 26px - env(safe-area-inset-top) - env(safe-area-inset-bottom));width:min(94vw,480px);
+  background:radial-gradient(ellipse at 50% 38%,#746071,#211927 68%);border-radius:30px;border:1px solid #ffffff42;
+  text-align:center;box-shadow:0 24px 90px #13091991}
+.aura-detail.aura-lit {background:radial-gradient(ellipse at 50% 38%,#986547,#2b202d 68%)}
+.aura-detail::backdrop {background:#0c0813bd;backdrop-filter:blur(9px)}
+.aura-detail header,.aura-controls {display:flex;align-items:center;justify-content:space-between;text-align:start;gap:12px}
+.aura-detail small {font:600 11px system-ui;letter-spacing:.13em;color:#ffdfb5}
+.aura-detail h2 {font:650 clamp(18px,5vw,24px)/1.16 system-ui;color:white;margin:3px 0 0}
+.aura-detail .aura-close,.aura-detail .aura-rotate {font-size:22px;padding:0}
+.aura-detail button:disabled {visibility:hidden}
+.aura-orbit {position:relative;margin:auto;width:min(100%,max(152px,100dvh - 290px));aspect-ratio:1}
+.aura-orbit.aura-live {touch-action:none;cursor:grab}
+.aura-orbit.aura-live img {display:none}
+.aura-detail p {font-size:14px;color:#ede6ed;margin:6px auto 16px}
+.aura-controls {justify-content:center}
+.aura-detail a {background:none;border:0;margin-top:7px;color:#ffdeb1;font-size:13px}
+.aura-detail a img {width:26px;height:26px;object-fit:contain}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .loft-hero {--aura-base:calc(97px + env(safe-area-inset-bottom));
+    --aura-size:min(33vw,calc(100dvh - 162px));--aura-x:max(138px,calc(47vw - var(--aura-size)))}
+  #world-room .aura-choice {inset:calc(60px + env(safe-area-inset-top)) auto auto 65vw}
+  body.in-loft #world-room.pm-active .loft-hero:has(.aura-choice) .pm-set a.pm-credit {bottom:82px;left:145px}
+  .aura-wide .pm-set:not(:has(.pm-duo)) .pm-plane {translate:8vw 0}
+  dialog.aura-detail[open] {display:grid;grid-template-columns:1fr 1fr;width:min(94vw,700px);padding:12px}
+  .aura-orbit {grid-area:1/1/5/2;width:min(100%,75dvh)}
+  .aura-detail header {grid-column:2}
+}
