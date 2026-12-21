@@ -42,8 +42,9 @@ def check(server):
         a.locator("#reply-box").fill("")
         expect(dots).to_be_hidden()
         a.locator(".attach-plus").tap()
+        a.locator(".song-option").tap()
         with a.expect_file_chooser() as chooser:
-            a.locator(".song-option").tap()
+            a.locator(".music-local").tap()
         chooser.value.set_files({"name":"Вечір біля моря.mp3","mimeType":"audio/mpeg","buffer":audio})
         a.locator(".song-upload .btn-primary").tap()
         expect(a.locator(".song-track")).to_be_visible(timeout=10000)

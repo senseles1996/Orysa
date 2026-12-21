@@ -188,3 +188,11 @@ Vercel — serverless-платформа: функції живуть недов
 ## Реєстрація
 
 Штатний Docker entrypoint у режимі REGISTRATION_MODE=auto відкриває реєстрацію лише для RAILWAY_PUBLIC_DOMAIN=orysa-production.up.railway.app за наявності в базі хоча б одного облікового запису людини. Перевірка виконується лише для читання. Нові інсталяції та інші домени в режимі auto потребують запрошення. Явне REGISTRATION_MODE=invite на Railway має пріоритет і закриває реєстрацію після перезапуску. REGISTRATION_MODE=open явно відкриває її.
+
+## Apple Music в особистих чатах
+
+Вбудований плеєр Apple та посилання на Spotify Jam працюють без конфігурації ключів. Музичні сервіси самі керують доступом до контенту. Плеєр Apple має окреме відтворення для кожного учасника.
+
+Для додаткового пошуку в MusicKit потрібні [Media ID і ключ Apple Music](https://developer.apple.com/help/account/capabilities/create-a-media-identifier-and-private-key). Використовуйте лише [підписаний токен розробника](https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens) для вебклієнта, обмежений дозволеним origin Orysa. Значення `APPLE_MUSIC_DEVELOPER_TOKEN` доступне браузеру авторизованого користувача на сторінці `/music/apple`. Закритий ключ .p8 і токени слухачів сюди не належать. Оновіть токен до завершення терміну дії. Якщо змінної немає, чат пропонує відкрити Apple Music та вставити посилання.
+
+Після підключення перевірте авторизацію, від’єднання, пошук і вибір треку в Safari на iPhone. Вибір повертає посилання у відкритий діалог Orysa. Надсилання потребує окремого підтвердження. `e2e/chat_music_links.py` перевіряє ці переходи з тестовими відповідями провайдерів.

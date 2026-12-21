@@ -411,6 +411,101 @@
   }
 })();
 
+// Recognize only standalone, unambiguous links. Never expand a short URL on
+// Orysa's server or fetch third-party content while reading chat history.
+function chatMusicLink(raw) {
+  const text = raw.trim();
+  if (text.length > 1600 || /[\s\\\x00-\x1f\x7f]/.test(text) ||
+      !/^https:\/\/(music\.apple\.com|open\.spotify\.com|spotify\.link)\//i.test(text)) return;
+  let url;
+  try { url = new URL(text); } catch { return; }
+  const spotify = url.hostname === "open.spotify.com";
+  const short = url.hostname === "spotify.link";
+  if (short || spotify) {
+    if (short ? !/^\/[a-zA-Z0-9_-]{6,100}\/?$/.test(url.pathname) :
+        !/^\/socialsession\/[a-zA-Z0-9_-]{8,100}\/?$/.test(url.pathname)) return;
+    return {provider:"spotify",short,href:url.href};
+  }
+  const match = url.pathname.match(/^\/([a-z]{2})\/(album|song|playlist)\/(?:(?!%2f)([^/]{1,420})\/)?([0-9]{1,20}|pl\.[\w.-]{3,128})\/?$/i);
+  if (!match || (match[2] === "playlist") !== match[4].startsWith("pl.")) return;
+  const track = url.searchParams.get("i");
+  if (track !== null && !/^\d{1,20}$/.test(track)) return;
+  let title;
+  try { title = decodeURIComponent(match[3] || "").replace(/-+/g," ").trim(); } catch { return; }
+  if (/[\/\\\x00-\x1f]/.test(title)) return;
+  url.search = "";
+  url.hash = "";
+  if (track && match[2] === "album") url.searchParams.set("i",track);
+  const single = match[2] === "song" || url.searchParams.has("i");
+  return {provider:"apple",href:url.href,embed:"https://embed.music.apple.com"+url.pathname+url.search,
+    single,title:track ? "" : title};
+}
+
+function chatMusicExternal(link, label, cls) {
+  const anchor = document.createElement("a");
+  anchor.className = cls;
+  anchor.href = link;
+  anchor.rel = "noopener noreferrer";
+  anchor.target = "_blank";
+  anchor.textContent = label;
+  return anchor;
+}
+
+function chatMusicCard(content, link, t) {
+  const apple = link.provider === "apple";
+  const name = apple ? "Apple Music" : link.short ? "Spotify" : "Spotify Jam";
+  const card = document.createElement("span");
+  card.className = "music-card music-"+link.provider;
+  const badge = document.createElement("span");
+  badge.className = "music-mark";
+  badge.setAttribute("aria-hidden","true");
+  badge.textContent = apple ? "♫" : "♬";
+  const info = document.createElement("span");
+  const title = document.createElement("strong");
+  title.textContent = name;
+  const hint = document.createElement("small");
+  hint.textContent = apple ? (link.title || t("Окремий плеєр","Individual playback")) :
+    (link.short ? "spotify.link" : t("Для двох · Premium","Remote · Premium"));
+  info.append(title,hint);
+  card.append(badge,info);
+  if (!apple) {
+    card.append(chatMusicExternal(link.href,link.short ? t("Відкрити Spotify ↗","Open Spotify ↗") :
+      t("Долучитися до Jam ↗","Join Jam ↗"),"music-open"));
+  } else {
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "music-open";
+    open.textContent = t("Слухати в чаті","Play in chat");
+    open.setAttribute("aria-expanded","false");
+    const external = chatMusicExternal(link.href,"↗","music-out");
+    external.setAttribute("aria-label",t("Відкрити в Apple Music","Open in Apple Music"));
+    card.append(open,external);
+    open.onclick = () => {
+      const existing = card.querySelector("iframe");
+      if (existing) {
+        existing.remove();
+        open.textContent = t("Слухати в чаті","Play in chat");
+        open.setAttribute("aria-expanded","false");
+        return;
+      }
+      document.querySelector('.music-apple .music-open[aria-expanded="true"]')?.click();
+      document.dispatchEvent(new Event("orysa:apple-player"));
+      const frame = document.createElement("iframe");
+      frame.title = name;
+      frame.referrerPolicy = "no-referrer";
+      frame.allow = "encrypted-media; autoplay";
+      frame.sandbox = "allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation";
+      frame.height = link.single ? "175" : "350";
+      frame.src = link.embed;
+      card.append(frame);
+      open.textContent = t("Закрити плеєр","Close player");
+      open.setAttribute("aria-expanded","true");
+      requestAnimationFrame(() => card.scrollIntoView({block:"nearest",behavior:"instant"}));
+    };
+  }
+  content.replaceChildren(card);
+}
+
 // Message commands for both the first server page and new arrivals.
 (() => {
   const box = document.querySelector(".direct-chat .conversation[data-poll-user], .group-chat .conversation[data-group]");
@@ -732,6 +827,8 @@
   function formatBody(content) {
     const body = content.textContent;
     content.dataset.rawBody = body;
+    const music = !group && chatMusicLink(body);
+    if (music) return chatMusicCard(content,music,t);
     const nodes = document.createDocumentFragment();
     function inline(text) {
       const pattern = /(\*\*|__|\+\+|~~|\x60|>>)([\s\S]+?)\1/g;
@@ -907,7 +1004,7 @@
         if (day?.matches(".chat-day")) day.remove();
       }
     } else {
-      if (m.edited && content) {
+      if (m.edited && content && (content.dataset.rawBody !== m.body || !row.querySelector(".msg-edited"))) {
         content.textContent = m.body;
         delete content.dataset.rawBody;
         formatBody(content);
@@ -1689,7 +1786,115 @@
   file.accept = ".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/wav";
   file.hidden = true;
   menu.querySelector(".attach-options").append(option,file);
-  option.onclick = () => { file.value = ""; file.click(); };
+  option.onclick = () => {
+    menu.open = false;
+    const dialog = node("dialog","music-share");
+    dialog.setAttribute("aria-label",together);
+    const head = node("div","music-share-head");
+    const cancel = node("button","music-cancel","×");
+    cancel.setAttribute("aria-label",T.close);
+    head.append(node("strong","",together),cancel);
+    const choices = node("div","music-choices");
+    const jam = node("button","music-choice","Spotify Jam");
+    const apple = node("button","music-choice","Apple Music");
+    choices.append(jam,apple);
+    const help = node("p","music-help");
+    const source = node("div","music-source");
+    const field = node("input","music-url");
+    field.type = "url";
+    field.autocomplete = "off";
+    const maxLength = menu.closest("form").elements.body.maxLength;
+    field.spellcheck = false;
+    field.setAttribute("aria-label",t("Посилання","Link"));
+    const notice = node("small","music-notice");
+    notice.setAttribute("role","status");
+    const send = node("button","btn btn-primary music-send");
+    const local = node("button","music-local",t("Файл з пристрою","File from device"));
+    local.insertAdjacentHTML("afterbegin",note);
+    let service, channel, request, receipt, busy = false;
+    function validate() {
+      const parsed = chatMusicLink(field.value);
+      const valid = parsed?.provider === service && parsed.href.length <= maxLength;
+      send.disabled = !valid || busy;
+      notice.textContent = !field.value.trim() ? "" : !valid ?
+        t("Перевір посилання або вибраний сервіс.","Check the link or selected service.") :
+        parsed.short ? t("Переконайся, що це запрошення Jam.","Check that this is a Jam invitation.") : "";
+      return valid ? parsed.href : null;
+    }
+    function select(value) {
+      if (busy || value === service) return;
+      channel?.close();
+      service = value;
+      const isApple = value === "apple";
+      jam.setAttribute("aria-pressed",String(!isApple));
+      apple.setAttribute("aria-pressed",String(isApple));
+      field.value = "";
+      field.placeholder = isApple ? "https://music.apple.com/…" : "https://open.spotify.com/socialsession/…";
+      send.textContent = isApple ? t("Надіслати музику","Share music") : t("Надіслати запрошення","Send invite");
+      help.textContent = isApple ?
+        t("Встав посилання на трек, альбом або плейлист. Кожен запускає музику окремо.",
+          "Paste a song, album or playlist link. Each person starts playback separately.") :
+        t("У Spotify запусти Jam і скопіюй посилання в меню «Запросити». На відстані обом потрібен Premium.",
+          "In Spotify choose Jam → Invite → Copy link. Remote listening requires Premium for both.");
+      source.replaceChildren();
+      if (isApple && menu.dataset.musickit === "1" && window.BroadcastChannel) {
+        const key = Array.from(crypto.getRandomValues(new Uint8Array(16)),b => b.toString(16).padStart(2,"0")).join("");
+        channel = new BroadcastChannel("apple-song-"+key);
+        channel.onmessage = e => {
+          if (busy || !dialog.open || service !== "apple" || typeof e.data !== "string" ||
+              chatMusicLink(e.data)?.provider !== "apple") return;
+          field.value = e.data;
+          validate();
+          channel.postMessage("selected");
+        };
+        source.append(chatMusicExternal("/music/apple#"+key,t("Пошук в Apple Music ↗","Search Apple Music ↗"),"music-find"));
+      } else {
+        source.append(chatMusicExternal(isApple ? "https://music.apple.com/" : "https://open.spotify.com/",
+          isApple ? t("Відкрити Apple Music ↗","Open Apple Music ↗") : t("Відкрити Spotify ↗","Open Spotify ↗"),"music-find"));
+      }
+      validate();
+    }
+    jam.onclick = () => select("spotify");
+    apple.onclick = () => select("apple");
+    field.oninput = validate;
+    field.onpaste = e => {
+      // The iOS share sheet may prefix the link with an invitation.
+      const pasted = e.clipboardData?.getData("text/plain") || "";
+      const urls = pasted.match(/https?:\/\/\S+/gi);
+      if (urls?.length !== 1 || !chatMusicLink(urls[0])) return;
+      e.preventDefault();
+      field.value = urls[0];
+      validate();
+    };
+    cancel.onclick = () => dialog.close();
+    local.onclick = () => { dialog.close(); file.value = ""; file.click(); };
+    dialog.onclose = () => { channel?.close(); request?.abort(); dialog.remove(); };
+    send.onclick = async () => {
+      const body = validate();
+      if (!body || busy) return;
+      if (body !== receipt?.body) receipt = {body,client_message_id:newMessageId()};
+      busy = send.disabled = field.disabled = local.disabled = jam.disabled = apple.disabled = true;
+      notice.textContent = t("Надсилаємо…","Sending…");
+      request = new AbortController();
+      const timeout = setTimeout(() => request.abort(),20000);
+      try {
+        const result = await postJson(path,receipt,request.signal);
+        if (!result.ok || !Number.isSafeInteger(result.id)) throw new Error();
+        dialog.close();
+        box.dispatchEvent(new CustomEvent("chatattachment",{detail:result.id}));
+      } catch (err) {
+        notice.textContent = err.rejected ? err.message : T.chatUnconfirmed;
+      } finally {
+        clearTimeout(timeout);
+        busy = send.disabled = field.disabled = local.disabled = jam.disabled = apple.disabled = false;
+      }
+    };
+    select("spotify");
+    dialog.append(head,choices,help,source,field,notice,send,local);
+    document.body.append(dialog);
+    dialog.showModal();
+  };
+
   file.onchange = () => {
     menu.open = false;
     const track = file.files[0];
@@ -1823,7 +2028,11 @@
       showToast(t("Торкнися «Долучитися», щоб увімкнути звук.","Tap Join to enable audio."));
     }).finally(() => { if (attempt === pendingPlay) pendingPlay = null; });
   }
+  document.addEventListener("orysa:apple-player", () => {
+    if (joined) { detach(); render(); }
+  });
   function connect(id,playing) {
+    document.querySelector('.music-apple .music-open[aria-expanded="true"]')?.click();
     detach();
     joined = true;
     player.src = "/voice/"+id;

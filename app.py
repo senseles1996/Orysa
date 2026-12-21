@@ -88,7 +88,7 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "app.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
+    for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
                  "world-loft.webp", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
@@ -4718,6 +4718,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/messages/([a-zA-Z0-9_]{3,30})/secret(/state)?", path)
         if method == "GET" and m:
             return self.secret_conversation(m[1].lower(), "state" if m[2] else "page")
+        if method == "GET" and path == "/music/apple":
+            return self.apple_picker()
         if method == "GET" and path == "/messages/saved/all":
             return self.page_saved_messages()
         m = re.fullmatch(r"/messages/([^/]+)/scheduled", path)
@@ -5272,12 +5274,25 @@ class SocialHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Permissions-Policy",
             "camera=(self), microphone=(self), geolocation=()")
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        page = urlparse(self.path).path.rstrip("/")
+        picker = page == "/music/apple" and bool(self._music_token())
+        direct = re.fullmatch(r"/messages/[a-zA-Z0-9_]{3,30}", page)
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin-allow-popups" if picker else "same-origin")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if os.environ.get("COOKIE_SECURE") == "1":
             self.send_header(
                 "Strict-Transport-Security",
                 "max-age=31536000; includeSubDomains")
+        if picker:
+            # The optional SDK runs only on the dedicated catalog page, never in a conversation.
+            self.send_header("Content-Security-Policy",
+                "default-src 'none'; script-src 'self' https://js-cdn.music.apple.com; "
+                "style-src 'self'; img-src 'self' data: https://*.mzstatic.com; "
+                "connect-src https://api.music.apple.com https://*.music.apple.com https://js-cdn.music.apple.com; "
+                "frame-src https://authorize.music.apple.com; frame-ancestors 'none'; "
+                "base-uri 'none'; form-action 'self'; object-src 'none'")
+            return
+        frames = "https://embed.music.apple.com" if direct else "'none'"
         self.send_header(
             "Content-Security-Policy",
             # blob: потрібен GLTFLoader для вбудованих текстур власних
@@ -5287,7 +5302,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "script-src 'self' 'wasm-unsafe-eval' 'inline-speculation-rules'; "
             f"connect-src 'self' blob:{self._livekit_csp()}; "
             "worker-src 'self'; manifest-src 'self'; base-uri 'self'; "
-            "object-src 'none'; frame-src 'none'; "
+            f"object-src 'none'; frame-src {frames}; "
             "frame-ancestors 'none'; form-action 'self'",
         )
 
@@ -14373,6 +14388,30 @@ class SocialHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
+    @staticmethod
+    def _music_token():
+        # Only a pre-signed, browser-facing MusicKit developer token may be exposed.
+        token = os.environ.get("APPLE_MUSIC_DEVELOPER_TOKEN", "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", token):
+            return ""
+        return token
+
+    def apple_picker(self):
+        token = self._music_token()
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+        if not token or not viewer:
+            return self._error("Недоступно.", HTTPStatus.NOT_FOUND)
+        lang = "uk" if self._language(viewer) == "uk" else "en"
+        version = static_version()
+        self._send_html(f"""<!doctype html><html lang="{lang}"><head>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Apple Music · Orysa</title>
+        <link rel="stylesheet" href="/static/clear-chat.css?v={version}">
+        <script src="/static/apple-picker.js?v={version}" defer></script>
+        </head><body class="apple-picker"><main data-token="{esc(token)}">
+        <h1>Apple Music</h1><p role="status">…</p></main></body></html>""")
+
     def page_conversation(self, username: str) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -14703,7 +14742,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                        accept="{accept}">
               </label>"""
         attach_menu = "" if is_assistant_chat else f"""
-        <details class="attach-menu" data-action="{attach_url}"
+        <details class="attach-menu" data-action="{attach_url}" data-musickit="{int(bool(self._music_token()))}"
                  data-photo-bytes="{MAX_IMAGE_BYTES}" data-photo-edge="{MAX_IMAGE_DIMENSION}"
                  data-photo-pixels="{MAX_IMAGE_PIXELS}" data-file-bytes="{MAX_ATTACH_BYTES}"
                  data-csrf="{esc(viewer["csrf_token"])}">

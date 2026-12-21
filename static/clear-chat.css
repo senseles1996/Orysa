@@ -1488,3 +1488,62 @@ body.direct-chat .listen-audio,body.direct-chat .bubble audio[data-music]:not([c
   .listen-bar.spinning .listen-disc svg {animation:song-beat 1.65s ease-in-out infinite alternate}
 }
 @keyframes song-beat {from {transform:rotate(-8deg)} to {transform:rotate(9deg) scale(1.12)}}
+
+/* Music providers are opened only after an explicit tap. */
+body.direct-chat .music-share {
+  width:min(92vw,372px);padding:18px;border-radius:26px;border:1px solid var(--fluid-edge);
+  color:var(--dm-ink);background:var(--chat-paper);box-shadow:0 20px 64px #08042144;
+  max-height:88dvh;overscroll-behavior:contain
+}
+.music-share::backdrop {background:#07052470;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+body.direct-chat .music-share[open] {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.music-share-head,.music-choices {display:flex;align-items:center;justify-content:space-between;gap:4px}
+.music-share-head strong {font-size:1.15rem;letter-spacing:-.02em}
+body.direct-chat .music-share button:not(.music-send) {
+  display:flex;justify-content:center;align-items:center;border:0;min-height:44px;border-radius:24px;
+  background:transparent;color:inherit;font:inherit;cursor:pointer;gap:9px
+}
+body.direct-chat .music-share .music-share-head .music-cancel {width:44px;background:var(--dm-glass);font-size:1.4rem}
+.music-choices {background:light-dark(#e9e7f4,#141424);border-radius:26px;padding:3px}
+body.direct-chat .music-share .music-choices button {flex:1;font-size:.87rem;font-weight:600;padding:4px;color:var(--dm-muted)}
+body.direct-chat .music-share .music-choices [aria-pressed=true] {background:var(--chat-paper);color:var(--dm-ink);box-shadow:0 1px 5px #0002}
+body.direct-chat .music-share .music-help {margin:3px 0 0;font-size:.89rem;line-height:1.45;color:var(--dm-muted)}
+body.direct-chat .music-source .music-find {color:var(--ink-iris);font-weight:600;font-size:.9rem;text-decoration:none;display:inline-flex;align-items:center;min-height:38px}
+body.direct-chat .music-share .music-url {min-width:0;width:100%;height:46px;font-size:16px;border-radius:16px;color:inherit;background:var(--dm-glass)}
+.music-notice:empty {display:none}
+body.direct-chat .music-share .music-send {color:#21163f;background:var(--fluid-orbit);border-radius:24px;width:100%;min-height:46px}
+body.direct-chat .music-share .music-send:disabled {opacity:.56}
+body.direct-chat main .conversation .bubble:has(.music-card) > p:has(.music-card) {display:block;padding:0;margin:0}
+body.direct-chat .music-card {
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;
+  width:min(264px,62vw);max-width:100%;white-space:normal;font-size:.95rem;padding:3px 0;
+  scroll-margin-block:96px 108px
+}
+body.direct-chat main .conversation .bubble:has(.music-card iframe) {
+  width:min(364px,100%);max-width:100%;padding-inline:9px
+}
+body.direct-chat .music-card:has(iframe) {width:100%;grid-template-columns:40px minmax(0,1fr) 42px}
+body.direct-chat .music-card iframe {min-width:0;max-width:100%}
+.music-card .music-mark {display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:14px;font-size:1.45rem;line-height:1}
+.music-spotify .music-mark {color:#122a21;background:linear-gradient(140deg,#c2fcde,#5ae19e)}
+.music-apple .music-mark {color:white;background:linear-gradient(140deg,#fc81a4,#d42754)}
+.music-card .music-mark+span {grid-column:2/-1;min-width:0}
+.music-card strong,.music-card small {display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.music-card small {font-size:.78rem;opacity:.84}
+body.direct-chat .bubble .music-card :is(.music-open,.music-out) {
+  display:flex;align-items:center;justify-content:center;min-height:42px;border:0;
+  background:light-dark(#e2dffc,#ffffff18);color:inherit;border-radius:22px;
+  font:inherit;font-size:.86rem;font-weight:600;text-decoration:none;cursor:pointer;padding:4px 9px
+}
+body.direct-chat .bubble-mine .music-card :is(.music-open,.music-out) {background:#ffffff25;color:white}
+body.direct-chat .music-card .music-open {grid-column:1/3}
+body.direct-chat .music-spotify .music-open {grid-column:1/-1}
+body.direct-chat .bubble .music-card .music-out {width:42px;font-size:1.1rem}
+.music-card iframe {grid-column:1/-1;border:0;width:100%;border-radius:14px;background:transparent}
+.apple-picker {font:16px/1.45 system-ui,sans-serif;color-scheme:light dark;color:CanvasText;background:Canvas;margin:0}
+.apple-picker main {margin:5vh auto;padding:16px;max-width:500px}
+.apple-picker form {display:flex;gap:8px;margin:20px 0}
+.apple-picker :is(input,button) {padding:10px 14px;min-height:46px;font:inherit;border:1px solid #988bcb66;border-radius:18px}
+.apple-picker input {min-width:0;flex:1}
+.apple-picker button {cursor:pointer}
+.apple-picker section button {width:100%;margin-bottom:7px;text-align:start;overflow-wrap:anywhere}
