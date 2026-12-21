@@ -558,8 +558,6 @@ dialog.miso::backdrop {background:#1c12219c;backdrop-filter:blur(7px);-webkit-ba
 .miso .miso-tabs {padding:3px;background:#59352110;border-radius:28px;gap:2px}
 .miso .miso-tabs [aria-pressed=true] {background:#fff;box-shadow:0 3px 12px #441f1914}
 .miso .miso-pane {background:none;border:none;padding:0;margin:0;box-shadow:none}
-.miso .miso-cat {width:clamp(112px,22dvh,191px);margin:14px auto 0}
-.miso .miso-cat svg {width:100%;display:block;height:auto}
 .miso h2 {font:680 21px/1.2 system-ui;letter-spacing:-.035em;margin:16px 0;color:#34261f}
 .miso p {margin:14px auto;color:#735a4b;font-size:13px;line-height:1.46;max-width:32ch}
 .miso .miso-note {display:block;font:500 11px/1.4 system-ui;color:#766156;margin-top:12px}
@@ -585,13 +583,6 @@ dialog.miso::backdrop {background:#1c12219c;backdrop-filter:blur(7px);-webkit-ba
 .miso .miso-shelf [data-owned] span,.miso a {color:#34574e}
 .miso a {display:inline-flex;min-height:44px;align-items:center;text-decoration:underline}
 .miso[aria-busy=true] .miso-pane {pointer-events:none}
-@media(prefers-reduced-motion:no-preference){
-  .miso[open] .miso-eyes {transform-origin:93px 62px;animation:miso-blink 5s infinite}
-  .miso[open] .miso-tail {transform-origin:127px 133px;animation:miso-wag 3s ease-in-out infinite alternate}
-}
-@keyframes miso-blink {0%,47%,52%,100% {transform:scaleY(1)} 50% {transform:scaleY(.07)}}
-@keyframes miso-wag {to {transform:rotate(-15deg)}}
-
 body.in-loft #world-room .loft-hero:has(.miso-open) .loft-title {
   clip-path:inset(50%);width:1px;height:1px;overflow:hidden
 }
@@ -606,9 +597,6 @@ body.in-loft #world-room .loft-hero:has(.miso-open) .loft-title {
     repeating-linear-gradient(55deg,#bf4b38 0 9px,#f7cc88 9px 14px);
   box-shadow:0 4px 6px #2f150f4f,0 0 0 2px #fff
 }
-@media (prefers-reduced-motion:no-preference) {
-  .miso .miso-cat {transition:translate .24s ease-out}
-}
 /* Keep the scan attribution legible above the tallest ceramic. */
 .miso .miso-tabs button {transition:none}
 @media (orientation:portrait),(min-height:540px) {
@@ -618,4 +606,39 @@ body.in-loft #world-room .loft-hero:has(.miso-open) .loft-title {
 }
 @media (orientation:landscape) and (max-height:539px) {
   #world-room .miso-placed {left:auto;right:21%}
+}
+
+/* One Maine Coon at two scales. The room's floor line follows the avatar. */
+#world-room button.miso-floor,.miso button.miso-cat {
+  display:block;background:none;border:0;padding:0;margin:0;aspect-ratio:1.25;
+  position:relative;box-shadow:none;overflow:visible;opacity:1;min-height:0
+}
+#world-room button.miso-floor {
+  width:min(37%,29svh,216px);position:absolute;z-index:3;right:0;
+  bottom:calc(140px + env(safe-area-inset-bottom));
+  cursor:pointer;touch-action:manipulation
+}
+#world-room .miso-floor[hidden],body:not(.in-loft) #world-room button.miso-floor,
+#world-room .loft-hero:has(.pm-set:not([hidden],[data-frame="0"])) button.miso-floor {display:none}
+.miso .miso-field {margin:4px auto 0}
+.miso button.miso-cat {width:min(86%,30dvh,260px);margin:auto;touch-action:pan-y;cursor:grab}
+.miso button.miso-cat:active {cursor:grabbing}
+.miso .miso-cat:disabled {background:transparent;cursor:default}
+.miso .miso-nap {position:absolute;right:0;top:0;min-height:44px;font-size:12px;color:#405949;padding:0 10px;background:#f5ece0dd}
+.miso .miso-nap[aria-pressed=true] {background:#304f45;color:white}
+.miso .miso-tip {display:block;color:#735a4b;font:500 12px/1.4 system-ui}
+.miso .miso-pane h2 {margin:9px 0 12px}
+.miso-view {width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.miso-view::before {content:"";position:absolute;bottom:4%;left:9%;width:82%;height:19%;translate:var(--step,0%) 0;
+  background:radial-gradient(ellipse,#2c190dc4,transparent 69%);opacity:.68}
+.miso .miso-view::before {opacity:.34}
+.miso-view :is(canvas,img),.miso-cat>img {position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
+.miso-view.live img {visibility:hidden}
+#world-room .miso-floor .miso-view {filter:drop-shadow(1px 2px 1.5px #210d0a35)}
+body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-floor) .pm-set[data-frame="0"] .pm-play {
+  bottom:calc(143px + min(29vw,23svh,173px) + env(safe-area-inset-bottom))
+}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room button.miso-floor {width:min(34svh,146px);right:28%;bottom:calc(73px + env(safe-area-inset-bottom))}
+  body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-floor) .pm-set[data-frame="0"] .pm-play {bottom:auto}
 }

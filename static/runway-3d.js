@@ -5252,3 +5252,6 @@ three/build/three.module.js:
    * SPDX-License-Identifier: MIT
    *)
 */
+
+// Share the existing Three.js animation runtime with the room companion.
+export {rr as AnimationMixer};

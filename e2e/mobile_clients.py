@@ -219,15 +219,38 @@ def verify_aura(browser, server, account, name, device, gpu):
 def verify_daily(page, base, name, writes, errors):
     before = len(writes)
     pet = page.locator("dialog.miso")
-    page.locator(".miso-open").tap(timeout=8000)
+    floor = page.locator(".miso-floor")
+    expect(floor).to_be_visible(timeout=8000)
+    floor.locator("img").evaluate("img => img.decode()")
+    if name == "Pixel 7":
+        expect(floor.locator("canvas[data-motion=idle]")).to_be_visible(timeout=18000)
+    elif name == "iPhone 13":
+        expect(floor.locator("img")).to_be_visible()
+        assert not page.evaluate("performance.getEntriesByType('resource').some(r=>r.name.includes('miso-maine-coon.glb'))")
+    floor.tap(timeout=8000)
     expect(pet).to_be_visible()
     def ready():
         expect(pet).not_to_have_attribute("aria-busy", "true")
     ready()
+    if name == "Pixel 7":
+        portrait = pet.locator(".miso-cat")
+        cat = portrait.locator("canvas")
+        expect(floor.locator("canvas")).to_have_count(0)
+        expect(cat).to_be_visible()
+        portrait.press("ArrowRight")
+        portrait.tap()
+        expect(cat).to_have_attribute("data-motion", "act-cute")
+        pet.locator(".miso-nap").tap()
+        expect(cat).to_have_attribute("data-motion", "sleep")
+        pet.locator(".miso-nap").tap()
+        expect(cat).to_have_attribute("data-motion", "idle")
+    print("Miso:", name, "room, portrait and rendering OK", flush=True)
     for key in ("feed", "play"):
         button = pet.locator(".miso-" + key)
         button.tap(timeout=6000)
         if key=="play":
+            if name == "Pixel 7":
+                expect(cat).to_have_attribute("data-motion", "act-cute")
             for _ in range(3):
                 pet.locator(".miso-ball").tap(timeout=5000)
         expect(button).to_be_disabled()
