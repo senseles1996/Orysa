@@ -91,7 +91,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
@@ -996,7 +996,7 @@ ITEM_RARITY: dict[str, dict[str, str]] = {
     "accessory": {"none": "common", "glasses": "rare", "cap": "rare",
                   "sunglasses": "epic", "headphones": "legendary",
                   "backpack": "epic", "watch": "rare"},
-    "scene": {"studio": "common", "penthouse": "common", "riviera": "common", "sunset": "rare", "forest": "rare",
+    "scene": {"studio": "common", "penthouse": "epic", "riviera": "common", "sunset": "rare", "forest": "rare",
               "neon": "epic", "space": "legendary",
               **{r_id: rarity for r_id, _, rarity in ROOM_SCENES}},
     "pet": {"cat": "rare", "dog": "rare", "fox": "epic",
@@ -2081,6 +2081,13 @@ CREATE TABLE IF NOT EXISTS personal_avatars (
 CREATE TABLE IF NOT EXISTS personal_avatar_files (
     user_id INTEGER PRIMARY KEY REFERENCES personal_avatars(user_id) ON DELETE CASCADE,
     model BLOB NOT NULL CHECK (length(model) BETWEEN 29 AND 8388608)
+);
+CREATE TABLE IF NOT EXISTS world_daily (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL, fed INTEGER NOT NULL DEFAULT 0,
+    played INTEGER NOT NULL DEFAULT 0, spin INTEGER NOT NULL DEFAULT 0,
+    care_days INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0,
+    placed TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS world_choices (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -3789,6 +3796,91 @@ def reset_equipped_item(conn: sqlite3.Connection, uid: int, field: str, value: s
                      (json.dumps(config), uid))
 
 
+# Independent of wearable slots. These objects do not enter outfit saves,
+# mission crates, resale, or transfers. They share the account inventory.
+WORLD_DECOR = {
+    "alba": ("Альба", "Alba", 60),
+    "siena": ("Сієна", "Siena", 80),
+    "jade": ("Нефрит", "Jade", 100),
+}
+WORLD_SPIN = (5, 10, 15, 20)
+WORLD_CARE = 5
+
+
+def daily_state(conn, uid, day):
+    row = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
+    today = row and row["day"] == day
+    days = row["care_days"] if row else 0
+    opened = row["opened"] if row else 0
+    owned = {r[0] for r in conn.execute(
+        "SELECT value FROM inventory WHERE user_id=? AND field='decor'", (uid,))}
+    return {
+        "day": day, "balance": coin_balance(conn, uid),
+        "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),
+        "spin": row["spin"] if today else 0, "sectors": WORLD_SPIN, "care": WORLD_CARE,
+        "days": days, "opened": opened, "cases": (days + 2) // 3 - opened,
+        "until": 1 if not days else 3 - (days - 1) % 3,
+        "placed": row["placed"] if row and row["placed"] in owned else "",
+        "decor": [[k, *item, k in owned] for k, item in WORLD_DECOR.items()],
+    }
+
+
+def apply_daily(conn, uid, data):
+    # Called under BEGIN IMMEDIATE. Never trust the device clock, amount,
+    # choice of prize or ownership. Retries return state without a second grant.
+    now = now_iso()
+    day = now[:10]
+    state = daily_state(conn, uid, day)
+    action = data.get("action")
+    if action == "state":
+        return dict(state, ok=True)
+    if data.get("day") != day:
+        return dict(state, ok=True, expired=True)
+    amount, prize = 0, ""
+    if action in ("feed", "play", "spin"):
+        flag = {"feed": "fed", "play": "played", "spin": "spin"}[action]
+        if state[flag]:
+            return dict(state, ok=True, replay=True)
+        if action == "spin":
+            amount = state["spin"] = secrets.choice(WORLD_SPIN)
+        else:
+            amount = WORLD_CARE
+            state[flag] = True
+            if state["fed"] and state["played"]:
+                state["days"] += 1
+    elif action == "case":
+        if not state["cases"] or data.get("opened") != state["opened"]:
+            return dict(state, ok=True, replay=True)
+        pool = [d[0] for d in state["decor"] if not d[-1]]
+        if not pool:
+            return dict(state, ok=True, complete=True)
+        prize = secrets.choice(pool)
+        conn.execute("INSERT INTO inventory(user_id, field, value, source, acquired_at)"
+                     " VALUES (?, 'decor', ?, 'care_case', ?)", (uid, prize, now))
+        state["opened"] += 1
+    elif action == "place":
+        key = data.get("value")
+        if key != "" and not any(d[0] == key and d[-1] for d in state["decor"]):
+            return None
+        state["placed"] = key
+    else:
+        return None
+    conn.execute(
+        "INSERT INTO world_daily(user_id,day,fed,played,spin,care_days,opened,placed)"
+        " VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+        " day=excluded.day,fed=excluded.fed,played=excluded.played,spin=excluded.spin,"
+        " care_days=excluded.care_days,opened=excluded.opened,placed=excluded.placed",
+        (uid, day, state["fed"], state["played"], state["spin"], state["days"],
+         state["opened"], state["placed"]))
+    if amount:
+        conn.execute("INSERT INTO wallets(user_id,balance) VALUES(?,?)"
+                     " ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance",
+                     (uid, amount))
+        conn.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at)"
+                     " VALUES(?,?,?,?)", (uid, amount, "world_" + action, now))
+    return dict(daily_state(conn, uid, day), ok=True, earned=amount, prize=prize)
+
+
 def owned_items(conn: sqlite3.Connection, user_id: int) -> set[tuple[str, str]]:
     rows = conn.execute(
         "SELECT field, value FROM inventory WHERE user_id = ?", (user_id,)
@@ -4881,6 +4973,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_live_signal_send()
             if path == "/model/save":
                 return self.action_model_save()
+            if path == "/world/daily":
+                return self.action_world_daily()
             if path == "/world/choice":
                 return self.action_world_choice()
             if path == "/shop/checkout":
@@ -10645,6 +10739,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 # This payload is only present on the owner's own profile.
                 inventory = owned_items(conn, viewer["id"])
                 closet = {
+                    "daily": (daily_state(conn, viewer["id"], now_iso()[:10])
+                              if viewer["age_band"] == "18+" and not viewer["is_ai"] else None),
                     "handle": profile["username"],
                     "outfit": avatar_config_of(profile),
                     "colors": GARMENT_COLORS,
@@ -19495,7 +19591,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return None
         path = urlparse(self.path).path
         economy = (
-            path.rstrip("/") in ("/shop/buy", "/shop/checkout", "/gifts", "/gift-link", "/season/pass",
+            path.rstrip("/") in ("/world/daily", "/shop/buy", "/shop/checkout", "/gifts", "/gift-link", "/season/pass",
                      "/phygital/redeem", "/settings/business",
                      "/crates/open", "/season/claim")
             or re.fullmatch(r"/missions/[^/]+/claim", path)
@@ -20599,6 +20695,23 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _runway_prices():
         return {v: SHOP_PRICES[ITEM_RARITY[f][v]] for f, v in runway.PIECES}
 
+    def action_world_daily(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            if data.get("action") == "state":
+                result = apply_daily(conn, user["id"], data)
+            else:
+                with immediate(conn):
+                    result = apply_daily(conn, user["id"], data)
+        finally:
+            conn.close()
+        if result is None:
+            return self._error("Перевірте дію та колекцію декору.", HTTPStatus.BAD_REQUEST)
+        self._send_json(result)
+
     def action_world_choice(self) -> None:
         ctx = self._authed_write()
         if ctx is None:
@@ -20730,7 +20843,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                              "legendary": "Легендарні"}[rarity]
             sections.append(f'<h2>{rarity_plural} речі</h2>'
                             f'<div class="item-rail">{"".join(cards)}</div>')
-        reason_labels = {"post": "Допис", "comment": "Коментар",
+        reason_labels = {"world_feed": "Годування", "world_play": "Гра з котиком",
+                         "world_spin": "Щоденне колесо",
+                         "post": "Допис", "comment": "Коментар",
                          "mission": "Місія", "season": "Сезон",
                          "shop": "Купівля в магазині"}
         history_items = "".join(
@@ -20773,18 +20888,22 @@ class SocialHandler(BaseHTTPRequestHandler):
             if number:
                 destination += "&look=" + str(number)
         rarity = ITEM_RARITY.get(field, {}).get(value)
-        if rarity not in SHOP_PRICES:
+        decor = WORLD_DECOR.get(value) if field == "decor" else None
+        if not decor and rarity not in SHOP_PRICES:
             conn.close()
             return self._error("Цю річ не продають у магазині.",
                                HTTPStatus.BAD_REQUEST)
-        price = SHOP_PRICES[rarity]
+        price = decor[2] if decor else SHOP_PRICES[rarity]
+        if decor and ("total" not in data or not data.get("idem")):
+            conn.close()
+            return self._error("Підтвердьте ціну декору.", HTTPStatus.BAD_REQUEST)
         if "total" in data and str(data["total"]) != str(price):
             conn.close()
             return self._error("Ціна змінилася. Оновіть сторінку.", HTTPStatus.CONFLICT)
-        if field not in ITEM_FIELDS:
+        if not decor and field not in ITEM_FIELDS:
             conn.close()
             return self._error("Цієї речі немає у каталозі.", HTTPStatus.BAD_REQUEST)
-        label = dict(AVATAR_OPTIONS[field])[value]
+        label = decor[0] if decor else dict(AVATAR_OPTIONS[field])[value]
         receipt = json.dumps({"field": field, "value": value, "price": price})
         replay = False
         try:

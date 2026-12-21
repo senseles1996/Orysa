@@ -26,8 +26,30 @@ const shapes=[
       const angle=-1.18+i*2.75/45;
       return [.18*Math.cos(angle),1.247+.18*Math.sin(angle),'opal'];
     })
+  ]},
+  // Three turned ceramic vessels. Profiles share the room lighting and
+  // projection with the furniture. Each shape has a recessed opening.
+  {width:.54,height:.76,profile:[
+    [.15,0],[.17,.025,'gold'],[.18,.12,'stone'],[.239,.34,'stone'],
+    [.244,.46,'stone'],[.227,.53,'stone'],[.192,.58,'stone'],
+    [.105,.63,'stone'],[.09,.69,'stone'],[.09,.725,'gold'],[.073,.725,'gold'],[0,.7,'dark']
+  ]},
+  {width:.62,height:.76,profile:[
+    [.14,0],[.153,.04,'dark'],[.248,.12],[.296,.235],[.298,.29],
+    [.27,.36],[.211,.42],[.1,.455],[.075,.49],[.075,.58],
+    [.084,.59,'gold'],[.084,.605,'gold'],[.063,.605,'gold'],[0,.59,'dark']
+  ]},
+  {width:.48,height:.76,profile:[
+    [.13,0],[.155,.03,'gold'],[.17,.16],[.211,.38],[.21,.44],[.197,.48],
+    [.15,.52],[.091,.54],[.09,.56,'gold'],[.115,.58],
+    [.135,.64],[.13,.67],[.105,.705],[.095,.72,'gold'],[.082,.72,'gold'],[0,.705,'dark']
   ]}
 ];
+
+export function paintDecor(canvas,key) {
+  const i=['alba','siena','jade'].indexOf(key);
+  if(i>=0)paint(canvas,i+3,i,false);
+}
 
 function paint(canvas,id,finish,lit) {
   const {width,height,profile}=shapes[id];
@@ -313,10 +335,19 @@ export function install(root,hero,stage,t) {
       sync();
     }
   }
+  let trial;
+  const ownsRoom=()=>JSON.parse(root.dataset.collection).items.some(
+    ([field,key,,owned])=>field==='scene'&&key==='penthouse'&&owned);
   enter.onclick=()=>{
+    const access=ownsRoom();
+    const {canPurchase,prices}=JSON.parse(root.dataset.collection);
+    save.textContent=access?t('Зберегти','Save'):canPurchase?prices.penthouse+' OC →':t('Закрити','Close');
+    help.textContent=access?t('Зберігається на цьому пристрої','Saved on this device'):
+      t('Примірка · зберігати можна у власній кімнаті','Preview · own this room to save');
     selected=0;
-    items=saved.map(p=>({...p}));
-    lit=lamp;
+    items=trial?.items||saved.map(p=>({...p}));
+    lit=trial?.lit??lamp;
+    trial=null;
     field.append(floor);
     floor.inert=false;
     dialog.showModal();
@@ -324,6 +355,12 @@ export function install(root,hero,stage,t) {
   };
   cancel.onclick=()=>dialog.close();
   save.onclick=()=>{
+    if(!ownsRoom()) {
+      trial={items,lit};
+      dialog.close();
+      if(JSON.parse(root.dataset.collection).canPurchase)root.openLoftPanel('#piece=penthouse');
+      return;
+    }
     try {localStorage.setItem(storage,JSON.stringify({items,lamp:lit}));}
     catch {
       help.textContent=t('Сховище недоступне. Зміни не збережено.','Storage unavailable. Changes were not saved.');

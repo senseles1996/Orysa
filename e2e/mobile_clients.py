@@ -216,6 +216,85 @@ def verify_aura(browser, server, account, name, device, gpu):
     page.close()
 
 
+def verify_daily(page, base, name, writes, errors):
+    before = len(writes)
+    pet = page.locator("dialog.miso")
+    page.locator(".miso-open").tap(timeout=8000)
+    expect(pet).to_be_visible()
+    def ready():
+        expect(pet).not_to_have_attribute("aria-busy", "true")
+    ready()
+    for key in ("feed", "play"):
+        button = pet.locator(".miso-" + key)
+        button.tap(timeout=6000)
+        expect(button).to_be_disabled()
+        ready()
+    expect(pet.locator("header strong")).to_have_text("510 OC")
+    pet.locator(".miso-case").tap()
+    owned = pet.locator(".miso-vase[data-owned]")
+    expect(owned).to_have_count(1)
+    owned.tap()
+    expect(owned).to_have_attribute("aria-pressed","true")
+    ready()
+    locked = pet.locator(".miso-vase:not([data-owned])").first
+    confirm = page.locator("dialog.confirm-sheet")
+    locked.tap()
+    confirm.locator(".btn-secondary").tap(timeout=4500)
+    ready()
+    assert len(writes)==before
+    locked.tap()
+    confirm.locator(".btn-primary").tap(timeout=4500)
+    expect(owned).to_have_count(2)
+    ready()
+    assert len(writes)==before+1 and writes[-1].post_data_json["field"]=="decor"
+    total = writes[-1].post_data_json["total"]
+    pet.locator(".miso-tabs button").nth(1).tap()
+    pet.locator(".miso-spin").tap()
+    expect(pet.locator(".miso-spin")).to_be_disabled()
+    ready()
+    amount = int(pet.locator("header strong").inner_text().split()[0])
+    assert amount - (510-total) in (5,10,15,20)
+    pet.locator(".miso-x").tap()
+    expect(page.locator(".miso-placed canvas")).to_be_visible()
+    page.goto(base + "/me?tab=world")
+    expect(page.locator(".miso-placed canvas")).to_be_visible()
+    page.locator(".miso-open").tap()
+    ready()
+    expect(pet.locator(".miso-feed")).to_be_disabled()
+    expect(pet.locator(".miso-play")).to_be_disabled()
+    expect(pet.locator(".miso-spin")).to_be_disabled()
+    expect(pet.locator("header strong")).to_have_text(f"{amount} OC")
+    pet.locator(".miso-x").tap()
+    assert not errors,errors
+    print("Scenes:",name,"care, case, decor placement, checkout, spin and reload OK",flush=True)
+
+
+def verify_premium(page,base,name,writes):
+    before=len(writes)
+    page.goto(base + "/me?tab=world&room=penthouse")
+    expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
+    page.locator(".ph-enter").tap()
+    expect(page.locator(".ph-save")).to_contain_text("300 OC")
+    page.locator(".ph-save").tap()
+    closet=page.locator("dialog.profile-wardrobe")
+    badge=closet.locator('[data-piece="penthouse"] .wc-scene-price')
+    expect(badge).to_be_visible(timeout=12000)
+    expect(badge).to_have_text("300 OC")
+    confirm=page.locator("dialog.confirm-sheet")
+    closet.locator(".wc-buy").tap()
+    confirm.locator(".btn-secondary").tap(timeout=5000)
+    assert len(writes)==before
+    closet.locator(".wc-buy").tap()
+    confirm.locator(".btn-primary").tap(timeout=5000)
+    expect(badge).to_have_text("У колекції")
+    expect(closet.locator(".wc-save")).to_be_enabled()
+    expect(closet.locator(".wc-buy")).to_be_hidden()
+    assert len(writes)==before+1
+    body=writes[-1].post_data_json
+    assert body["field"]=="scene" and body["value"]=="penthouse" and body["total"]==300
+    print("Penthouse:",name,"preview, price, cancel, single purchase OK",flush=True)
+
+
 def verify_penthouse(page, base, name, writes, errors):
     page.goto(base + "/me?tab=world&room=penthouse")
     stage = page.locator("#world-room .world-room")
@@ -318,7 +397,12 @@ def verify_penthouse(page, base, name, writes, errors):
 
 def verify_riviera(browser, server, device, name):
     base = f"http://127.0.0.1:{server.server_port}"
-    owner = register(server.server_port, "riviera_" + name.split()[0].lower())
+    username = "riviera_" + name.split()[0].lower()
+    owner = register(server.server_port, username)
+    with social_app.connect(server.RequestHandlerClass.db_path) as conn:
+        uid = conn.execute("SELECT id FROM users WHERE username=?",(username,)).fetchone()[0]
+        conn.execute("INSERT INTO wallets(user_id,balance) VALUES(?,500)"
+                     " ON CONFLICT(user_id) DO UPDATE SET balance=500",(uid,))
     cfg = dict(social_app.model_studio.DEFAULT, active=1, model=14, motion=2, light=1)
     assert owner.post_json("/model/save", {"settings":cfg,"revision":0})[0] == 200
     page = browser.new_page(**device, locale="uk-UA", reduced_motion="reduce", service_workers="block")
@@ -440,6 +524,8 @@ def verify_riviera(browser, server, device, name):
     expect(room.locator(".pm-place")).to_have_attribute("data-scene","riviera")
     assert not errors, errors
     print("Riviera:",name,"camera, light, wardrobe, isolated save and reopen OK",flush=True)
+    verify_daily(page,base,name,writes,errors)
+    verify_premium(page,base,name,writes)
     verify_penthouse(page,base,name,writes,errors)
     page.close()
 
