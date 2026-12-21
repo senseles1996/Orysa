@@ -268,9 +268,68 @@ def verify_riviera(browser, server, device, name):
     expect(rack.locator('[data-piece="riviera"]')).to_have_attribute("aria-pressed","true",timeout=12000)
     expect(rack.locator('.wc-location[data-scene="riviera"]')).to_be_visible()
     expect(rack.locator(".wc-buy")).to_be_hidden()
+    panel = rack.locator('.wc-bottom')
+    compare = rack.locator('.wc-compare')
+    full = rack.locator('.wc-focus-scene')
+    live = rack.locator('.wc-studio-host .pm-figure canvas')
+    expect(live).to_be_visible()
+    live.evaluate("c=>window.fittingActor=c")
+    expect(rack.locator('#wc-tabs')).to_be_hidden()
+    for w,h in [(320,568),(568,320),(844,390),(1364,936),(390,844)]:
+        page.set_viewport_size({"width":w,"height":h})
+        page.wait_for_function("""([w,h])=>{
+            const dlg=document.querySelector('.wc-scenery');
+            if(!dlg || w!==innerWidth || h!==innerHeight)return false;
+            const rect=k=>dlg.querySelector(k).getBoundingClientRect();
+            const art=rect('.wc-location'), tray=rect('.wc-bottom'), actor=rect('.pm-figure');
+            const inFrame=actor.height>100 && actor.top>=0 && actor.bottom<=h &&
+              (actor.bottom<=tray.top+1 || (actor.left+actor.right)/2<tray.left);
+            return art.width>=w-1 && art.height>=h-1 && inFrame &&
+              ['.wc-compare','.wc-save','.wc-shop','.wc-focus-scene','.wc-close','.wc-inventory'].every(k=>{
+                const b=dlg.querySelector(k),r=rect(k);
+                return r.width>=43.9 && r.height>=43.9 && r.left>=0 && r.right<=w+.5 && r.bottom<=h+.5 &&
+                  b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+              });
+        }""",arg=[w,h],timeout=5500)
+        print("Scenes:", name, w,h,"edge-to-edge, actor and controls OK",flush=True)
+        if h in (320,844):
+            prev = live.bounding_box()["height"]
+            full.tap()
+            expect(panel).to_be_hidden()
+            expect(full).to_have_attribute('aria-pressed','true')
+            height = live.bounding_box()["height"]
+            print("Scenes:",name,"actor height before and after full view",prev,height,flush=True)
+            assert height >= prev
+            expect(full).to_be_in_viewport(ratio=0.95)
+            if h==320:
+                page.keyboard.press("Escape")
+            else:
+                full.tap()
+            expect(panel).to_be_visible()
+    compare.tap()
+    expect(compare).to_have_attribute("aria-pressed","true")
+    expect(rack.locator('.wc-location').last).to_have_attribute("data-scene","studio")
+    expect(rack.locator('.wc-save')).to_be_hidden()
+    expect(rack.locator('.wc-buy')).to_be_hidden()
+    expect(rack.locator('.wc-shop')).to_be_hidden()
+    expect(rack.locator('[data-piece="riviera"]')).to_have_attribute("aria-pressed","true")
+    compare.tap()
+    expect(rack.locator('.wc-location').last).to_have_attribute("data-scene","riviera")
+    expect(rack.locator('.wc-save')).to_be_enabled()
+    rack.locator('[data-piece="forest"]').tap()
+    expect(rack.locator('.wc-save')).to_be_disabled()
+    expect(rack.locator('.wc-location').last).to_have_attribute("data-scene","forest")
+    compare.tap()
+    expect(rack.locator('.wc-buy')).to_be_hidden()
+    rack.locator('[data-piece="riviera"]').tap()
+    expect(compare).to_have_attribute("aria-pressed","false")
+    assert live.evaluate('c=>c===window.fittingActor')
     assert not writes
+    print("Scenes:",name,"full view, comparison, locked scene, same canvas, no writes OK",flush=True)
     rack.locator(".wc-save").tap()
     expect(stage).to_have_attribute("data-scene","riviera")
+    expect(compare).to_be_disabled()
+    expect(rack.locator('[data-piece="riviera"][data-saved]')).to_have_count(1)
     assert len(writes)==1 and writes[0].url.endswith('/avatar/save')
     payload=writes[0].post_data_json
     assert {k for k in payload['avatar'] if payload['avatar'][k]!=payload['previous'].get(k)}=={'scene'}
@@ -292,6 +351,7 @@ def mobile_aura(server):
         if Path(pw.webkit.executable_path).is_file():
             browser = pw.webkit.launch()
             try:
+                verify_riviera(browser,server,pw.devices["iPhone 13"],"WebKit iPhone 13")
                 verify_aura(browser,server,owner,"WebKit iPhone 13",pw.devices["iPhone 13"],False)
             finally:
                 browser.close()

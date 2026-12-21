@@ -51,6 +51,11 @@
           <path d="m5 12 2-4 5-1.5 3.5 4.5 3.5 1M12 7l-2 7 4.5 3 .5 5M10 14l-2 4-4 3"/>
         </svg><span>${t('Хода','Walk')}</span>
       </button>
+      <button type="button" class="wc-focus-scene wc-glass" hidden aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+        </svg>
+      </button>
       <button class="wc-inventory wc-glass" aria-expanded="false" aria-controls="wc-tabs"
         aria-label="${t('Мої речі','My items')}">${icon('hanger')}</button>
       <button class="wc-close wc-glass" autofocus aria-label="${t('Закрити','Close')}">${icon('close')}</button>
@@ -66,6 +71,11 @@
       <div class="wc-tray wc-glass">
         <div class="wc-actions">
           <h2 id="closet-heading"><button class="wc-sections" aria-expanded="false" aria-controls="wc-tabs">${title}${icon('next')}</button></h2>
+          <button type="button" class="wc-compare" hidden aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+              <path d="M12 3v18M8 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3M16 5h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3"/>
+            </svg><span></span>
+          </button>
           <a class="wc-shop">${t('У магазин','Shop')}${icon('next')}</a>
           <a class="wc-create" hidden>${t('У студію','Studio')}${icon('next')}</a>
           <button class="wc-save"></button>
@@ -87,6 +97,13 @@
   const display = $('.wc-display'), shop = $('.wc-shop'), message = $('.wc-message');
   const person = $('.wc-person'), wear=$('.wc-fit');
   const buy=$('.wc-buy'), account=$('.wc-logo span'), sections=$('.wc-sections');
+  const fullScene=$('.wc-focus-scene'), compare=$('.wc-compare');
+  const shopBag=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  shopBag.setAttribute('viewBox','0 0 24 24');
+  shopBag.setAttribute('aria-hidden','true');
+  shopBag.classList.add('wc-bag');
+  shopBag.innerHTML='<path fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.6" d="M5 7.5h14l1.5 13h-17zM8.5 10V6a3.5 3.5 0 0 1 7 0v4"/>';
+  shop.append(shopBag);
   const owner=root.dataset.scan;
   const walk=$('.wc-walk');
   const create=$('.wc-create'),mine=$('.wc-mine');
@@ -98,7 +115,56 @@
   let saved=initial;
   let wallet=balance, draft, outfit, slot, choices, pending, selected, variant, variantLook, studioTone;
   let busy=false, loading=false, failed=false, editorial=false, back='', timer;
-  let sceneActor,locationArt;
+  let sceneActor,locationArt,comparing=false;
+  const sceneMode=()=>slot==='scene' && !!sceneActor;
+  function focusScene(value) {
+    modal.classList.toggle('wc-clear',value);
+    fullScene.setAttribute('aria-pressed',String(value));
+    const label=value?t('Показати панель сцен','Show scene panel'):t('На весь екран','Full view');
+    fullScene.title=label;
+    fullScene.setAttribute('aria-label',label);
+    fullScene.querySelector('path').setAttribute('d',value?
+      'M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4':'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5');
+  }
+  fullScene.onclick=()=>{
+    if(sceneMode()&&!guarded()&&!loading)focusScene(!modal.classList.contains('wc-clear'));
+  };
+  // Compare changes the background and lighting only. Retain the selected
+  // item, bill, outfit, angle, animation and mounted canvas throughout.
+  compare.onclick=()=>{
+    if(!sceneMode()||compare.disabled||guarded()||loading)return;
+    comparing=!comparing;
+    const key=comparing?saved.scene:draft.scene;
+    sceneActor.previewScene?.(key);
+    backdrop(key);
+    sync();
+  };
+  function sceneControls(waiting) {
+    const current=draft.scene===saved.scene;
+    const displayed=comparing?saved.scene:draft.scene;
+    const row=items.find(([field,id])=>field==='scene'&&id===displayed);
+    const caption=(current||comparing)?t('Збережена сцена','Saved scene'):t('Попередній перегляд','Preview');
+    const name=row?nameOf(row):displayed;
+    account.textContent=name;
+    const role=document.createElement('small');
+    role.textContent=caption;
+    account.append(role);
+    account.title=name;
+    compare.disabled=!!(waiting||failed||current);
+    compare.setAttribute('aria-pressed',String(comparing));
+    compare.querySelector('span').textContent=comparing?t('До вибору','Back to preview'):t('Порівняти','Compare');
+    compare.title=comparing?t('Повернутися до вибраної сцени','Return to selected scene'):t('Порівняти зі збереженою сценою','Compare with saved scene');
+    fullScene.disabled=!!waiting;
+    if(comparing) {
+      buy.hidden=shop.hidden=save.hidden=true;
+    } else {
+      shop.hidden=false;
+      save.hidden=!buy.hidden;
+    }
+    for(const tile of rack.children) {
+      tile.toggleAttribute('data-saved',tile.dataset.piece===saved.scene);
+    }
+  }
   let fitApi,store,fitting,layer,actor=0,flat=false,unsupported=false;
   let session,rotation,roomView,walking=false,paused=false;
   const activeFit=()=>!!(fitting&&layer);
@@ -146,6 +212,16 @@
   }
   function stop(keepFit=false) {
     token++;
+    if(modal.classList.contains('wc-scenery')) {
+      comparing=false;
+      focusScene(false);
+      modal.classList.remove('wc-scenery');
+      fullScene.hidden=compare.hidden=true;
+      account.removeAttribute('title');
+      rack.setAttribute('aria-label',t('Оберіть річ','Choose an item'));
+      modal.setAttribute('aria-labelledby','closet-heading');
+      modal.removeAttribute('aria-label');
+    }
     if(personal)rotation=personal.rotation;
     if(!keepFit)walk.hidden=true;
     personal?.dispose();personal=null;
@@ -218,6 +294,7 @@
     wear.disabled=person.disabled=busy||loading;
     modal.classList.toggle('wc-fitting',activeFit());
     if(activeFit()&&!buy.hidden)save.hidden=true;
+    if(sceneMode())sceneControls(waiting);
     for(const [i,b] of Array.from(rack.children).entries()){
       b.setAttribute('aria-pressed',String(i===selected));
       b.disabled=!!(busy||studio?.failed);
@@ -307,6 +384,16 @@
   function previewRoom(key) {
     if(!sceneActor) {
       sceneActor=root.roomActor;
+      if(slot==='scene') {
+        modal.classList.add('wc-scenery');
+        modal.removeAttribute('aria-labelledby');
+        modal.setAttribute('aria-label',t('Сцени','Scenes'));
+        rack.setAttribute('aria-label',t('Оберіть сцену','Choose a scene'));
+        focusScene(false);
+        fullScene.hidden=compare.hidden=false;
+        save.before(buy);
+        expand(false);
+      }
       display.replaceChildren();
       sceneActor.mount(display);
       delete stage.dataset.detail;
@@ -314,10 +401,13 @@
     }
     sceneActor.previewScene?.(key);
     stage.dataset.mode='room';
-    identify(t('Моя кімната','My room'));
+    if(!sceneMode())identify(t('Моя кімната','My room'));
     backdrop(key);
   }
   function backdrop(key) {
+    if(locationArt?.dataset.scene===key)return;
+    // Bound the number of full-screen layers during rapid keyboard navigation.
+    for(const layer of modal.querySelectorAll('.wc-location'))if(layer!==locationArt)layer.remove();
     const next=sample('scene',key);
     next.className='wc-location room-art';
     modal.insertBefore(next,stage);
@@ -445,6 +535,7 @@
 
   async function select(index,fromTab=false) {
     if(guarded()||!choices[index])return;
+    comparing=false;
     pending=index;
     const id=++token;
     const [key,label]=choices[index];
@@ -659,13 +750,17 @@
         const lookId=looks[variantLook-1]?.[slot]===value?variantLook:null;
         addGarmentPicture(b,value,lookId,slot);
       }
+      if(slot==='scene' && owned===false)b.dataset.locked='';
       if(slot!=='coats') {
         const caption=document.createElement('span');
         caption.className='wc-caption';
         caption.textContent=(owned===false?'◇ ':'')+label;
         b.append(caption);
       }
-      b.onclick=()=>{if(selected!==i||loading||failed)select(i);};
+      b.onclick=()=>{
+        if(selected!==i||loading||failed||comparing)select(i);
+        if(sceneMode())b.scrollIntoView({behavior:reduced.matches?'instant':'smooth',block:'nearest',inline:'nearest'});
+      };
       rack.append(b);
     });
     const at=Math.max(0,choices.findIndex(([value])=>value===key));
@@ -697,7 +792,10 @@
   root.addEventListener('studio-wardrobe-ready',()=>{
     if(modal.open&&roomView)root.roomActor?.restoreFraming(roomView);
     refreshTabs();
-    if(modal.open&&slot==='scene'&&root.roomActor&&!sceneActor&&choices?.[selected])previewRoom(choices[selected][0]);
+    if(modal.open&&slot==='scene'&&root.roomActor&&!sceneActor&&choices?.[selected]){
+      previewRoom(choices[selected][0]);
+      sync();
+    }
     if(modal.open&&!sections.disabled&&slot==='choose'&&root.studioWardrobe&&!shelf?.active)show('portrait');
   });
 
@@ -742,6 +840,7 @@
       root.dispatchEvent(new CustomEvent('wardrobe-purchase',{detail:items}));
       for(const b of rack.children)if(keys.includes(b.dataset.piece)) {
         const caption=b.querySelector('.wc-caption');
+        delete b.dataset.locked;
         if(caption)caption.textContent=b.title;
       }
       if(activeFit())identify(t('У гардеробі · ','Added · ')+wallet+' OC');
@@ -810,6 +909,7 @@
     lastWheel=performance.now();step(Math.sign(e.deltaY));
   },{passive:true});
   modal.onkeydown=e=>{
+    if(modal.classList.contains('wc-clear'))return;
     if(e.altKey||e.metaKey||e.ctrlKey||guarded()||e.target.closest('[role=slider]'))return;
     const at=personal?.index??pending;
     const delta={ArrowLeft:-1,ArrowRight:1,Home:-at,End:rack.children.length-1-at}[e.key];
@@ -943,7 +1043,7 @@
     else if(root.studioWardrobe)show('portrait');
     else show('choose');
     if(key&&!item&&key!=='dress')notice(t('Річ недоступна','Item unavailable'));
-    expand(!['personal','portrait','coats','choose'].includes(slot));
+    expand(!sceneMode()&&!['personal','portrait','coats','choose'].includes(slot));
     // Keep keyboard navigation anchored to the item from the shop or bookmark.
     if (key && item) {
       const linked = Array.from(rack.children).find(b => b.dataset.piece === key);
@@ -952,6 +1052,7 @@
   }
   function close(hash) {
     if(guarded())return;
+    if(modal.classList.contains('wc-clear')){focusScene(false);fullScene.focus();return;}
     if(zoomed()){zoom(false);return;}
     root.closeLoftPanel(hash);
   }
