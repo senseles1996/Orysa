@@ -130,6 +130,7 @@ def cancel_pending(conn, uid, peer, *, online_only=False):
                  + condition, (uid, peer, peer, uid))
     if not online_only:
         conn.execute("DELETE FROM dm_listening WHERE low_id=? AND high_id=?", sorted((uid, peer)))
+        conn.execute("DELETE FROM dm_apple_cues WHERE low_id=? AND high_id=?", sorted((uid, peer)))
         conn.execute("""DELETE FROM typing_state WHERE (user_id=? AND partner_id=?)
                         OR (user_id=? AND partner_id=?)""", (uid, peer, peer, uid))
 

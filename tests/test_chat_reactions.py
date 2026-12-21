@@ -110,6 +110,60 @@ class ChatReactionsTest(unittest.TestCase):
         self.assertIn('href="/profile/worldanna#world-room"', html)
         self.assertNotIn("https://example.org", html)
 
+    def test_apple_countdown_requires_two_distinct_participants(self):
+        a,b,c = [self.register("duo_"+n) for n in "abc"]
+        url = "https://music.apple.com/ua/album/example/123456?i=987654"
+        path, reverse = "/messages/duo_b", "/messages/duo_a"
+        def send(body):
+            return json.loads(a.post_json(path,{"body":body})[2])["id"]
+        def snapshot(client, path):
+            return json.loads(client.request("GET", path+"/poll")[2])["apple_cue"]
+        mid = send(url)
+        ready = {"action":"apple-ready","id":mid,"url":url}
+        for bad_url in [url.replace(".com/",".com.invalid/"),url.replace("987654","bad"),url.replace("/album/","/playlist/")]:
+            bad = dict(ready, id=send(bad_url), url=bad_url)
+            self.assertEqual(a.post_json(path+"/listen",bad)[0],400)
+        for bad in (dict(ready,id=send("text")),dict(ready,id=False)):
+            self.assertEqual(a.post_json(path+"/listen",bad)[0],400)
+        self.assertEqual(c.post_json(path+"/listen",ready)[0],400)
+        self.assertEqual(a.post_json(path+"/listen",ready,csrf=False)[0],403)
+        for attempt in range(2):
+            self.assertEqual(a.post_json(path+"/listen",ready)[0],200)
+            own = snapshot(a,path)
+            self.assertTrue(own["host"])
+            self.assertIsNone(own["until"])
+        with social_app.connect(self.db_path) as conn:
+            pair = conn.execute("SELECT low_id, high_id FROM dm_apple_cues WHERE message_id=?", (mid,)).fetchone()
+            self.assertLessEqual(own["remaining"], 90000)
+            future = social_app.listening.clock() + 90001
+            self.assertIsNone(social_app.listening.read_cue(conn, tuple(pair), pair[0], future))
+        self.assertIsNone(snapshot(c,path))
+        invite = snapshot(b,reverse)
+        self.assertFalse(invite["host"])
+        self.assertEqual(invite["session"],own["session"])
+        self.assertEqual(b.post_json(reverse+"/listen",dict(ready,session="stale"))[0],409)
+        self.assertEqual(b.post_json(reverse+"/listen",dict(ready,session=invite["session"]))[0],200)
+        countdown = snapshot(a,path)
+        self.assertTrue(0 < countdown["until"] <= 5000)
+        self.assertLessEqual(snapshot(b,reverse)["until"],countdown["until"])
+        cancel = {"action":"apple-cancel","id":mid,"session":invite["session"]}
+        self.assertEqual(a.post_json(path+"/listen",cancel)[0],200)
+        self.assertIsNone(snapshot(b,reverse))
+        self.assertEqual(a.post_json(path+"/listen",ready)[0],200)
+        self.assertEqual(a.post_json(path+"/listen",cancel)[0],409)
+        self.assertEqual(a.post_json(f"{path}/{mid}/edit",{"body":url+"1"})[0],200)
+        self.assertIsNone(snapshot(b,reverse))
+        self.assertEqual(a.post_json(path+"/listen",ready)[0],409)
+        mid = send(url)
+        self.assertEqual(a.post_json(path+"/listen",dict(ready,id=mid))[0],200)
+        self.assertEqual(a.post_json(f"{path}/{mid}/delete")[0],200)
+        self.assertIsNone(snapshot(b,reverse))
+        self.assertEqual(a.post_json(path+"/listen",dict(ready,id=send(url)))[0],200)
+        self.assertEqual(b.post_json("/users/duo_a/block")[0],200)
+        self.assertEqual(a.post_json(path+"/listen",ready)[0],403)
+        with social_app.connect(self.db_path) as conn:
+            self.assertIsNone(conn.execute("SELECT 1 FROM dm_apple_cues").fetchone())
+
     def test_typing_can_stop_without_sending(self):
         a, b = self.register("dots_a"), self.register("dots_b")
         path = "/messages/dots_b/typing"

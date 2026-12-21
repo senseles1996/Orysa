@@ -438,7 +438,7 @@ function chatMusicLink(raw) {
   if (track && match[2] === "album") url.searchParams.set("i",track);
   const single = match[2] === "song" || url.searchParams.has("i");
   return {provider:"apple",href:url.href,embed:"https://embed.music.apple.com"+url.pathname+url.search,
-    single,title:track ? "" : title};
+    single,playlist:match[2] === "playlist",title:track ? "" : title};
 }
 
 function chatMusicExternal(link, label, cls) {
@@ -449,6 +449,192 @@ function chatMusicExternal(link, label, cls) {
   anchor.target = "_blank";
   anchor.textContent = label;
   return anchor;
+}
+
+// Apple controls both players. This coordinates a visual signal, never an
+// indication of actual play/pause state or access to either user's account.
+function setupAppleCue(box,t,path) {
+  if (!box.matches("[data-poll-user]") || !document.querySelector(".attach-menu")) return;
+  const params = new URLSearchParams(location.search);
+  if (params.get("q") || params.get("before") || params.get("saved")==="1") return;
+  let cue, current, start, expires, timer, request, switching = false, ignoreBefore = 0;
+  const jump = document.createElement("button");
+  jump.type = "button";
+  jump.className = "apple-jump";
+  jump.hidden = true;
+  jump.textContent = t("♫ Запрошення Apple Music","♫ Apple Music invitation");
+  document.querySelector(".conversation-head").append(jump);
+  const reveal = card => card?.scrollIntoView({block:"center",behavior:"instant"});
+  jump.onclick = () => reveal(current);
+  const watch = window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const entry of entries) if (entry.target === current) {
+      jump.hidden = entry.isIntersecting || !cue || cue.host || start !== null;
+    }
+  },{rootMargin:"-85px 0px -85px",threshold:.5});
+  function paint(card, active) {
+    const action = card.querySelector(".apple-duo");
+    const status = card.querySelector(".apple-status");
+    const frame = card.querySelector("iframe");
+    let label = t("Слухати вдвох","Listen together"), detail = "", phase = "";
+    if (active) {
+      if (start === null) {
+        phase = cue.host ? "waiting" : "invite";
+        label = cue.host ? t("Очікуємо…","Waiting…") : t("Долучитися","Join in");
+        detail = cue.host ? t("Щойно друг долучиться, почнеться відлік.","The countdown starts when your friend joins.") :
+          t("Після відліку кожен натискає ▶︎.","Press ▶ in the player after the countdown.");
+      } else {
+        const seconds = Math.ceil((start-performance.now())/1000);
+        if (seconds > 0) {
+          phase = "count";
+          label = t("Старт через ","Start in ")+seconds;
+          detail = t("На «Старт» натисни ▶︎ у плеєрі.","On Go, press ▶ in the player.");
+        } else if (seconds > -4) {
+          phase = "now";
+          label = t("Старт!","Go!");
+          detail = t("Натисни ▶︎ у плеєрі Apple.","Press ▶ in the Apple player.");
+        } else {
+          phase = "again";
+          label = t("Ще один відлік","Count again");
+        }
+      }
+    }
+    if (!frame && ["waiting","count","now"].includes(phase)) label = t("Відкрити плеєр","Open player");
+    if (label !== action.textContent) action.textContent = label;
+    action.disabled = active && (!!request || (!!frame && ["count","now","waiting"].includes(phase)));
+    if (detail !== status.textContent) status.textContent = detail;
+    status.hidden = !detail;
+    card.dataset.phase = phase;
+  }
+  function refresh() {
+    clearTimeout(timer);
+    const now = performance.now();
+    if (now >= expires) cue = null;
+    const target = cue && box.querySelector("#msg-"+cue.id+" .music-apple");
+    if (target !== current) {
+      watch?.disconnect();
+      if (current?.isConnected) paint(current,false);
+      current = target;
+      if (current) watch?.observe(current);
+      jump.hidden = true;
+    }
+    if (!cue) return;
+    if (cue.host || start !== null) jump.hidden = true;
+    if (current) paint(current,true);
+    const next = start === null || now >= start+4000 ? expires-now :
+      (start-now+10000)%1000+12;
+    timer = setTimeout(refresh,Math.max(10,Math.min(next,expires-now)));
+  }
+  function sync(state,since) {
+    const now = performance.now();
+    if (state) {
+      // Use the monotonic clock and compensate for half the round-trip time.
+      const sample = now - Math.min(500,(now-since)/2);
+      if (cue?.session !== state.session || start === null) {
+        start = state.until === null ? null : sample+state.until;
+      }
+      expires = sample+state.remaining;
+    }
+    cue = state;
+    refresh();
+  }
+  box.addEventListener("chatupdate",({detail}) => {
+    if (!request && detail.pollStart >= ignoreBefore && "apple_cue" in detail) {
+      sync(detail.apple_cue,detail.pollStart);
+    }
+  });
+  async function change(card, cancel) {
+    if (request || !navigator.onLine) return;
+    const id = Number(card.closest(".bubble-row").id.slice(4));
+    const same = id === cue?.id;
+    if (cancel && !same) return;
+    const button = card.querySelector(".apple-duo");
+    const since = performance.now();
+    const task = request = new AbortController();
+    const deadline = setTimeout(() => task.abort(),8000);
+    button.disabled = true;
+    try {
+      const data = await postJson(path+"/listen",{
+        action:cancel ? "apple-cancel" : "apple-ready", id,
+        session:same ? cue.session : undefined,
+        url:card.parentElement.dataset.rawBody.trim()
+      },task.signal);
+      if (!data.ok) throw new Error();
+      sync(data.apple_cue,since);
+    } catch (err) {
+      if (!cancel) showToast(err.rejected ? err.message : T.requestError,"error");
+    } finally {
+      clearTimeout(deadline);
+      request = null;
+      ignoreBefore = performance.now();
+      if (card.isConnected) paint(card,card===current);
+      if (!cancel && card === current && !card.querySelector("iframe") && (cue.host || start !== null)) {
+        change(card,true);
+      }
+      box.dispatchEvent(new Event("chatrefresh"));
+    }
+  }
+  box.addEventListener("click",e => {
+    const button = e.target.closest(".apple-duo");
+    if (!button || request) return;
+    const card = button.closest(".music-apple");
+    if (!card.querySelector("iframe")) {
+      // A new invitation replaces the previous one in the same transaction.
+      switching = true;
+      try { card.querySelector(".music-open").click(); }
+      finally { switching = false; }
+    }
+    reveal(card);
+    if (card === current && ["waiting","count","now"].includes(card.dataset.phase)) paint(card,true);
+    else change(card,false);
+  });
+  box.addEventListener("appleclosed",e => {
+    if (!switching && e.target === current && (start !== null || cue.host)) change(current,true);
+  });
+  window.addEventListener("offline",() => sync(null,0));
+  window.addEventListener("pagehide",() => {
+    if (cue && current?.querySelector("iframe") && (cue.host || start !== null)) {
+      fetch(path+"/listen",{method:"POST",keepalive:true,
+        headers:{"Content-Type":"application/json","Accept":"application/json","X-CSRF-Token":csrfToken()},
+        body:JSON.stringify({action:"apple-cancel",id:cue.id,session:cue.session})}).catch(()=>{});
+    }
+    sync(null,0);
+  });
+  box.dataset.appleCues = "1";
+}
+
+function appleShareGuide(link,t) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "music-share apple-guide";
+  dialog.setAttribute("aria-label","SharePlay");
+  const head = document.createElement("div");
+  head.className = "music-share-head";
+  const title = document.createElement("strong");
+  title.textContent = t("SharePlay на iPhone","SharePlay on iPhone");
+  const close = document.createElement("button");
+  close.className = "music-cancel";
+  close.setAttribute("aria-label",T.close);
+  close.textContent = "×";
+  close.onclick = () => dialog.close();
+  head.append(title,close);
+  const list = document.createElement("ol");
+  for (const step of [
+    t("Відкрий трек в Apple Music.","Open this music in the Apple Music app on iPhone."),
+    t("У меню «…» вибери «Поділитися» → SharePlay.","Tap … → Share → SharePlay."),
+    t("Вибери контакт і «Повідомлення», тоді натисни ▶.","Pick a contact and Messages, then tap Play."),
+    t("Друг натискає назву вгорі чату iMessage й вибирає «Відкрити».","Your friend taps the title at the top of iMessage and chooses Open.")
+  ]) {
+    const item = document.createElement("li");
+    item.textContent = step;
+    list.append(item);
+  }
+  const hint = document.createElement("p");
+  hint.className = "music-help";
+  hint.textContent = t("Повернись до Orysa. Пауза й перемотування спільні. Обом потрібен доступ до музики та iMessage.",
+    "Return to Orysa while listening. Pause and seek together. Both need access to the music and iMessage.");
+  dialog.append(head,list,hint,chatMusicExternal(link.href,t("В Apple Music ↗","Open Apple Music ↗"),"btn music-send"));
+  document.body.append(dialog);
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
 }
 
 function chatMusicCard(content, link, t) {
@@ -464,7 +650,8 @@ function chatMusicCard(content, link, t) {
   const title = document.createElement("strong");
   title.textContent = name;
   const hint = document.createElement("small");
-  hint.textContent = apple ? (link.title || t("Окремий плеєр","Individual playback")) :
+  hint.textContent = apple ? (link.title || (link.single ? t("Пісня","Song") :
+    link.playlist ? t("Плейлист","Playlist") : t("Альбом","Album"))) :
     (link.short ? "spotify.link" : t("Для двох · Premium","Remote · Premium"));
   info.append(title,hint);
   card.append(badge,info);
@@ -475,17 +662,40 @@ function chatMusicCard(content, link, t) {
     const open = document.createElement("button");
     open.type = "button";
     open.className = "music-open";
-    open.textContent = t("Слухати в чаті","Play in chat");
-    open.setAttribute("aria-expanded","false");
+    const duo = content.closest('[data-apple-cues="1"]');
+    function setOpen(active) {
+      const text = active ? t("Закрити плеєр","Close player") : t("Слухати в чаті","Play in chat");
+      open.textContent = duo ? (active ? "×" : "▶") : text;
+      open.title = text;
+      open.setAttribute("aria-label",text);
+      open.setAttribute("aria-expanded",String(active));
+    }
+    setOpen(false);
     const external = chatMusicExternal(link.href,"↗","music-out");
     external.setAttribute("aria-label",t("Відкрити в Apple Music","Open in Apple Music"));
-    card.append(open,external);
+    if (duo) {
+      card.classList.add("apple-pair");
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "apple-duo";
+      action.textContent = t("Слухати вдвох","Listen together");
+      const status = document.createElement("small");
+      status.className = "apple-status";
+      status.setAttribute("role","status");
+      status.hidden = true;
+      const guide = document.createElement("button");
+      guide.type = "button";
+      guide.className = "apple-guide-open";
+      guide.textContent = t("Синхронно з SharePlay ›","Sync with SharePlay ›");
+      guide.onclick = () => appleShareGuide(link,t);
+      card.append(external,action,open,status,guide);
+    } else card.append(open,external);
     open.onclick = () => {
       const existing = card.querySelector("iframe");
       if (existing) {
         existing.remove();
-        open.textContent = t("Слухати в чаті","Play in chat");
-        open.setAttribute("aria-expanded","false");
+        setOpen(false);
+        card.dispatchEvent(new Event("appleclosed",{bubbles:true}));
         return;
       }
       document.querySelector('.music-apple .music-open[aria-expanded="true"]')?.click();
@@ -498,8 +708,7 @@ function chatMusicCard(content, link, t) {
       frame.height = link.single ? "175" : "350";
       frame.src = link.embed;
       card.append(frame);
-      open.textContent = t("Закрити плеєр","Close player");
-      open.setAttribute("aria-expanded","true");
+      setOpen(true);
       requestAnimationFrame(() => card.scrollIntoView({block:"nearest",behavior:"instant"}));
     };
   }
@@ -515,6 +724,7 @@ function chatMusicCard(content, link, t) {
   const uk = document.documentElement.lang === "uk";
   const t = (ua, en) => uk ? ua : en;
   const path = document.querySelector(".message-form").getAttribute("action");
+  if (!group) setupAppleCue(box,t,path);
   const element = (tag, cls, label) => {
     const node = document.createElement(tag);
     node.className = cls;
@@ -1832,8 +2042,8 @@ function chatMusicCard(content, link, t) {
       field.placeholder = isApple ? "https://music.apple.com/…" : "https://open.spotify.com/socialsession/…";
       send.textContent = isApple ? t("Надіслати музику","Share music") : t("Надіслати запрошення","Send invite");
       help.textContent = isApple ?
-        t("Встав посилання на трек, альбом або плейлист. Кожен запускає музику окремо.",
-          "Paste a song, album or playlist link. Each person starts playback separately.") :
+        t("Надішли трек, альбом або плейлист. На картці можна почати відлік удвох або вибрати SharePlay.",
+          "Send a song, album or playlist. Use a shared countdown or choose SharePlay on the card.") :
         t("У Spotify запусти Jam і скопіюй посилання в меню «Запросити». На відстані обом потрібен Premium.",
           "In Spotify choose Jam → Invite → Copy link. Remote listening requires Premium for both.");
       source.replaceChildren();
@@ -1850,21 +2060,32 @@ function chatMusicCard(content, link, t) {
         source.append(chatMusicExternal("/music/apple#"+key,t("Пошук в Apple Music ↗","Search Apple Music ↗"),"music-find"));
       } else {
         source.append(chatMusicExternal(isApple ? "https://music.apple.com/" : "https://open.spotify.com/",
-          isApple ? t("Відкрити Apple Music ↗","Open Apple Music ↗") : t("Відкрити Spotify ↗","Open Spotify ↗"),"music-find"));
+          isApple ? t("В Apple Music ↗","Open Apple Music ↗") : t("Відкрити Spotify ↗","Open Spotify ↗"),"music-find"));
       }
       validate();
     }
     jam.onclick = () => select("spotify");
     apple.onclick = () => select("apple");
     field.oninput = validate;
-    field.onpaste = e => {
-      // The iOS share sheet may prefix the link with an invitation.
-      const pasted = e.clipboardData?.getData("text/plain") || "";
-      const urls = pasted.match(/https?:\/\/\S+/gi);
-      if (urls?.length !== 1 || !chatMusicLink(urls[0])) return;
-      e.preventDefault();
+    const paste = node("button","music-paste",t("Вставити","Paste"));
+    function pasteLink(value) {
+      const urls = value.match(/https?:\/\/\S+/gi);
+      const link = urls?.length === 1 && chatMusicLink(urls[0]);
+      if (!link || busy) return false;
+      select(link.provider);
       field.value = urls[0];
       validate();
+      return true;
+    }
+    field.onpaste = e => {
+      if (pasteLink(e.clipboardData?.getData("text/plain") || "")) e.preventDefault();
+    };
+    paste.onclick = async () => {
+      try {
+        if (pasteLink(await navigator.clipboard.readText())) return;
+      } catch {}
+      field.focus();
+      notice.textContent = t("Встав посилання в поле.","Paste the link into the field.");
     };
     cancel.onclick = () => dialog.close();
     local.onclick = () => { dialog.close(); file.value = ""; file.click(); };
@@ -1890,7 +2111,10 @@ function chatMusicCard(content, link, t) {
       }
     };
     select("spotify");
-    dialog.append(head,choices,help,source,field,notice,send,local);
+    const links = node("div","music-shortcuts");
+    links.append(source);
+    if (navigator.clipboard?.readText) links.append(paste);
+    dialog.append(head,choices,help,links,field,notice,send,local);
     document.body.append(dialog);
     dialog.showModal();
   };

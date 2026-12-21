@@ -1,11 +1,13 @@
 """Shared playback clock for one private conversation. Audio stays in private messages."""
 import json
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import tempfile
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 
 _slots = threading.BoundedSemaphore(2)
@@ -106,3 +108,56 @@ def change(conn, pair, data):
         VALUES(?,?,?,?,?,?,?,?,?,?)""",
         (*pair, mid, session, secrets.token_hex(12), position, duration, playing, now, expires))
     return snapshot(conn, pair, now)
+
+
+def read_cue(conn, pair, viewer, now):
+    """A temporary, two-person visual cue. It never represents Apple playback."""
+    row = conn.execute("""SELECT * FROM dm_apple_cues
+        WHERE low_id=? AND high_id=? AND expires_ms>?""", (*pair, now)).fetchone()
+    if not row:
+        return None
+    return {"id": row["message_id"], "session": row["session"], "host": row["host_id"] == viewer,
+            "remaining": row["expires_ms"] - now,
+            "until": None if row["starts_ms"] is None else row["starts_ms"] - now}
+
+
+def change_cue(conn, pair, viewer, data):
+    """A write transaction serializes joins. The same participant can't start both sides."""
+    now = clock()
+    current = read_cue(conn, pair, viewer, now)
+    mid = data.get("id")
+    if type(mid) is not int or not 0 < mid < 2**63:
+        raise ValueError
+    if data.get("action") == "apple-cancel":
+        if not current or current["session"] != data.get("session") or current["id"] != mid:
+            raise LookupError
+        conn.execute("DELETE FROM dm_apple_cues WHERE low_id=? AND high_id=?", pair)
+        return None
+    row = conn.execute("""SELECT body FROM messages WHERE id=? AND
+        ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))""",
+        (mid, *pair, *reversed(pair))).fetchone()
+    if not row:
+        raise ValueError
+    url = row["body"].strip()
+    if len(url) > 1600 or not re.fullmatch(
+            r"https://music\.apple\.com/[a-z]{2}/(?:(?:album|song)/(?:[^/\s?#]+/)?[0-9]{1,20}"
+            r"|playlist/(?:[^/\s?#]+/)?pl\.[\w.-]{3,128})/?(?:[?#]\S*)?", url, re.I | re.ASCII):
+        raise ValueError
+    track = parse_qs(urlsplit(url).query, keep_blank_values=True).get("i")
+    if track and not re.fullmatch("[0-9]{1,20}", track[0]):
+        raise ValueError
+    if url != data.get("url"):
+        raise LookupError
+    if data.get("session") and (not current or current["session"] != data["session"]):
+        raise LookupError
+    if current and current["id"] == mid and (current["until"] is None or current["until"] > 0):
+        if current["until"] is None and not current["host"]:
+            start = now + 5000
+            conn.execute("""UPDATE dm_apple_cues SET starts_ms=?, expires_ms=?
+                            WHERE low_id=? AND high_id=?""", (start, start + 15000, *pair))
+    else:
+        conn.execute("DELETE FROM dm_apple_cues WHERE expires_ms<=?", (now,))
+        conn.execute("""INSERT OR REPLACE INTO dm_apple_cues
+                     (low_id, high_id, message_id, host_id, session, starts_ms, expires_ms)
+                     VALUES(?,?,?,?,?,NULL,?)""", (*pair, mid, viewer, secrets.token_hex(12), now + 90000))
+    return read_cue(conn, pair, viewer, now)

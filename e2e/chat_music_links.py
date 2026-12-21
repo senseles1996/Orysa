@@ -73,7 +73,14 @@ def check(server):
                     "https://music.apple.com/us/album/x/31?i=not-an-id","https://music.apple.com/us/artist/x/32"]:
             field.fill(bad)
             expect(send).to_be_disabled()
-        field.fill(apple)
+        a.locator(".music-choice").first.tap()
+        field.evaluate("""(el,text) => {
+            const dt = new DataTransfer();
+            dt.setData("text/plain","Music "+text);
+            el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:dt,bubbles:true,cancelable:true}));
+        }""",apple)
+        expect(field).to_have_value(apple)
+        expect(a.locator(".music-find")).to_have_attribute("href","https://music.apple.com/")
         send.tap()
         expect(b.locator(".music-apple")).to_be_visible(timeout=10000)
         assert not external, external
@@ -97,6 +104,26 @@ def check(server):
         b.reload()
         expect(b.locator(".music-card")).to_have_count(3)
         assert len(external) == 1
+        a.locator(".apple-guide-open").tap()
+        expect(a.locator(".apple-guide a")).to_have_attribute("href",apple.split("&at=")[0])
+        a.locator(".apple-guide .music-cancel").tap()
+        assert len(external) == 1
+        first, second = a.locator(".music-apple"), b.locator(".music-apple")
+        first.locator(".apple-duo").tap()
+        expect(first).to_have_attribute("data-phase","waiting")
+        expect(second).to_have_attribute("data-phase","invite",timeout=8500)
+        expect(second.locator("iframe")).to_have_count(0)
+        expect(first.locator(".apple-duo")).to_be_disabled()
+        second.locator(".apple-duo").tap()
+        for card in [first, second]:
+            expect(card).to_have_attribute("data-phase","count")
+            expect(card.locator("iframe")).to_be_visible()
+        expect(first).to_have_attribute("data-phase","now",timeout=7500)
+        expect(second).to_have_attribute("data-phase","now",timeout=1200)
+        second.locator(".music-open").tap()
+        expect(first).to_have_attribute("data-phase","",timeout=8000)
+        first.locator(".music-open").tap()
+        expect(first.locator(".apple-duo")).to_be_enabled()
         assert users[0].request("GET","/music/apple")[0] == 404
         with patch.dict(os.environ,APPLE_MUSIC_DEVELOPER_TOKEN="fixture.only.test"):
             a.reload()
@@ -115,6 +142,20 @@ def check(server):
             expect(b.locator(".music-card")).to_have_count(3)
             send.tap()
             expect(b.locator(".music-card")).to_have_count(4,timeout=10000)
+        orig = a.locator(".music-apple").first
+        new = a.locator(".music-apple").last
+        orig.locator(".apple-duo").tap()
+        expect(orig).to_have_attribute("data-phase","waiting")
+        new.locator(".apple-duo").tap()
+        expect(orig.locator("iframe")).to_have_count(0)
+        expect(orig.locator(".apple-duo")).to_be_enabled()
+        expect(new).to_have_attribute("data-phase","waiting")
+        expect(b.locator(".music-apple").last).to_have_attribute("data-phase","invite")
+        b.reload()
+        expect(b.locator(".music-apple").last).to_have_attribute("data-phase","invite")
+        expect(b.locator("iframe")).to_have_count(0)
+        new.locator(".music-open").tap()
+        expect(b.locator(".music-apple").last).to_have_attribute("data-phase","")
         assert not errors,errors
         browser.close()
 

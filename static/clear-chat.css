@@ -1547,3 +1547,51 @@ body.direct-chat .bubble .music-card .music-out {width:42px;font-size:1.1rem}
 .apple-picker input {min-width:0;flex:1}
 .apple-picker button {cursor:pointer}
 .apple-picker section button {width:100%;margin-bottom:7px;text-align:start;overflow-wrap:anywhere}
+
+/* Two people can agree on a start signal without exposing playback data. */
+body.direct-chat .music-card.apple-pair {
+  grid-template-columns:40px minmax(0,1fr) 42px;gap:7px 9px;width:min(265px,62vw);
+  padding-bottom:0
+}
+body.direct-chat .music-card.apple-pair:has(iframe) {width:100%}
+body.direct-chat .apple-pair .music-mark {
+  color:white;border-radius:50%;font-size:1.3rem;
+  background:radial-gradient(circle at 40% 32%,#fa8298 0,#ee3264 53%,#af1650 100%);
+  box-shadow:inset 0 0 0 1px #fff4,inset 0 2px 8px #fff3
+}
+body.direct-chat .apple-pair .music-mark+span {grid-column:2}
+body.direct-chat .apple-pair .music-out {grid-column:3;grid-row:1}
+body.direct-chat .bubble .apple-pair .music-open {grid-column:3;grid-row:2;font-size:.9rem}
+body.direct-chat .bubble .apple-pair .music-open[aria-expanded=true] {font-size:1.4rem}
+body.direct-chat .bubble .apple-pair .apple-duo {
+  grid-column:1/3;grid-row:2;min-height:42px;padding:6px;border:0;cursor:pointer;
+  background:linear-gradient(110deg,#c5b2ff,#ffd0e4);color:#281637;border-radius:22px;
+  font:inherit;font-size:.86rem;font-weight:650;line-height:1.2;opacity:1
+}
+body.direct-chat .bubble .apple-pair[data-phase=invite] .apple-duo,
+body.direct-chat .bubble .apple-pair[data-phase=now] .apple-duo {
+  background:linear-gradient(108deg,#b2f5db,#ddfbd3);color:#123327
+}
+body.direct-chat .bubble .apple-pair[data-phase=count] .apple-duo {font-variant-numeric:tabular-nums}
+body.direct-chat .bubble .apple-pair .apple-status:not([hidden]) {
+  grid-column:1/-1;white-space:normal;font-size:.8rem;line-height:1.35;text-align:center;opacity:1
+}
+body.direct-chat .bubble .apple-pair .apple-status[hidden] {display:none}
+body.direct-chat .bubble .apple-pair .apple-guide-open {
+  grid-column:1/-1;order:1;color:inherit;border:0;background:transparent;
+  font:inherit;font-size:.79rem;min-height:36px;margin-block:-5px -4px;cursor:pointer
+}
+body.direct-chat .apple-guide ol {padding-inline-start:21px;margin:4px 0}
+body.direct-chat .apple-guide li {padding:5px 0;line-height:1.4}
+body.direct-chat .apple-guide a.music-send {display:flex;align-items:center;justify-content:center;text-decoration:none}
+body.direct-chat .conversation-head:has(.apple-jump:not([hidden])) {flex-wrap:wrap}
+body.direct-chat .apple-jump:not([hidden]) {
+  flex:1 0 100%;padding:10px 14px;min-height:42px;border-radius:21px;cursor:pointer;
+  font:inherit;font-size:.88rem;font-weight:600;margin-top:6px;color:#261437;background:var(--fluid-orbit);border:0
+}
+.music-shortcuts {display:flex;align-items:center;justify-content:space-between;gap:5px}
+body.direct-chat .music-share .music-shortcuts .music-paste {padding:0 6px;color:var(--ink-iris);font-size:.86rem;font-weight:600}
+@media (prefers-reduced-motion:no-preference) {
+  .apple-pair[data-phase=count] .music-mark {animation:apple-cue-beat 1s ease-in-out infinite}
+}
+@keyframes apple-cue-beat {50% {scale:1.09;box-shadow:0 0 14px #f3437799}}

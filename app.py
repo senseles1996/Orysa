@@ -1769,6 +1769,14 @@ CREATE TABLE IF NOT EXISTS message_reactions (
     created_at TEXT NOT NULL,
     PRIMARY KEY (message_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS dm_apple_cues (
+    low_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    high_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    host_id INTEGER NOT NULL, session TEXT NOT NULL, starts_ms INTEGER,
+    expires_ms INTEGER NOT NULL, PRIMARY KEY(low_id, high_id)
+);
+CREATE INDEX IF NOT EXISTS idx_apple_cue_expiry ON dm_apple_cues(expires_ms);
 CREATE TABLE IF NOT EXISTS dm_listening (
     low_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     high_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -15317,7 +15325,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                         user["age_band"] != partner["age_band"])):
                 return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
             pair = tuple(sorted((user["id"], partner["id"])))
-            state = listening.change(conn, pair, data)
+            cue = data.get("action") in ("apple-ready", "apple-cancel")
+            if cue:
+                state = listening.change_cue(conn, pair, user["id"], data)
+            else:
+                state = listening.change(conn, pair, data)
             conn.commit()
         except ValueError:
             return self._error("Перевірте трек і позицію.", HTTPStatus.BAD_REQUEST)
@@ -15327,7 +15339,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
         for uid in pair:
             self.server.wakeups.notify(uid, b"m")
-        self._send_json({"ok": True, "listening": state})
+        key = "apple_cue" if cue else "listening"
+        self._send_json({"ok": True, key: state})
 
     def action_typing(self, username: str) -> None:
         """«Друкує…»: ефемерний стан, без історії активності."""
@@ -15428,6 +15441,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 self._remove_message(conn, msg)
             else:
                 self._clear_quotes(conn, message_id)
+                conn.execute("DELETE FROM dm_apple_cues WHERE message_id=?", (message_id,))
                 conn.execute("UPDATE messages SET body=?, edited_at=? WHERE id=?",
                              (body, now_iso(), message_id))
                 self._note_change(conn, uid, pid, message_id)
@@ -15527,11 +15541,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT updated_at FROM typing_state"
                 " WHERE user_id = ? AND partner_id = ?",
                 (partner["id"], viewer["id"])).fetchone()
-            listening_state = listening.snapshot(conn, tuple(sorted((viewer["id"], partner["id"]))), listening.clock())
+            pair = tuple(sorted((viewer["id"], partner["id"])))
+            now = listening.clock()
+            listening_state = listening.snapshot(conn, pair, now)
+            apple_cue = listening.read_cue(conn, pair, viewer["id"], now)
         typing = bool(typing_row) and typing_row["updated_at"] > (
             datetime.now(timezone.utc) - timedelta(seconds=5)
         ).isoformat(timespec="seconds")
         self._send_json({"ok": True, "typing": typing, "online": online, "listening": listening_state,
+                         "apple_cue": apple_cue,
                          "ringing": ringing["id"] if ringing else None,
                          "revision": revision, "changes": changes,
                          "read_through": read_through, "messages": [

@@ -9338,7 +9338,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         if (data.ringing) document.dispatchEvent(new CustomEvent("orysa:ring", {detail:data.ringing}));
       }
       fastRetryUsed = false;
-      if (data.messages?.length || data.typing || data.listening) activeChat();
+      if (data.messages?.length || data.typing || data.listening || data.apple_cue) activeChat();
       delay = data.messages?.length === 50 || data.changes?.length === 100 ? 0 :
         performance.now() < activeUntil ? 750 : data.online ? 2000 : 4000;
     } catch {
