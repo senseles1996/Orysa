@@ -96,6 +96,12 @@ def verify_aura(browser, server, account, name, device, gpu):
     """Owner's view, portrait and landscape. No production data or hardware FPS claims."""
     base = f"http://127.0.0.1:{server.server_port}"
     page = browser.new_page(**device, locale="uk-UA", reduced_motion="reduce", service_workers="block")
+    if name.startswith("WebKit"):
+        # Check the fallback deterministically even on WebKit runners with WebGL.
+        page.add_init_script("""const original = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function(type,...args) {
+              return type.startsWith("webgl") ? null : original.call(this,type,...args)
+            };""")
     page.set_default_timeout(10000)
     page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in account.cookies.items()])
     errors, writes, models = [], [], []
@@ -109,6 +115,9 @@ def verify_aura(browser, server, account, name, device, gpu):
     page.goto(base + "/me")
     expect(page.locator(".loft-actions")).to_be_visible()
     assert not models
+    if name.startswith("WebKit"):
+        response = page.request.get(base + "/static/orysa-aura.usdz")
+        assert response.ok and response.headers["content-type"] == "model/vnd.usdz+zip"
     page.goto(base + "/me?tab=world&room=aura")
     choice = page.locator(".aura-choice")
     lamp = page.locator(".aura-power")
@@ -148,7 +157,18 @@ def verify_aura(browser, server, account, name, device, gpu):
         first = canvas.screenshot()
         dialog.locator(".aura-rotate").last.tap()
         assert first != canvas.screenshot(), "Rotation did not repaint the model"
-        print("Aura:", name, "GLB visible, rotation verified", canvas.evaluate("c=>[c.width,c.height]"), flush=True)
+        # A real touch sequence in the Chromium device emulator exercises pointer
+        # capture, rather than dispatching artificial DOM mouse events.
+        session = page.context.new_cdp_session(page)
+        box = canvas.bounding_box()
+        before = canvas.screenshot()
+        for kind, frac in [("touchStart", .25), ("touchMove", .45), ("touchMove", .70), ("touchEnd", None)]:
+            pts = [] if frac is None else [{"x":box["x"] + box["width"]*frac,
+                                            "y":box["y"] + box["height"]*.55}]
+            session.send("Input.dispatchTouchEvent", {"type":kind, "touchPoints":pts})
+        assert before != canvas.screenshot(), "Finger swipe did not repaint the model"
+        session.detach()
+        print("Aura:", name, "GLB visible, finger rotation verified", canvas.evaluate("c=>[c.width,c.height]"), flush=True)
     else:
         expect(dialog.locator('[role=status]')).to_contain_text("зображення",timeout=18000)
         expect(dialog.locator(".aura-orbit img")).to_be_visible()
@@ -178,6 +198,12 @@ def mobile_aura(server):
     cfg = dict(social_app.model_studio.DEFAULT, active=1, model=14, tone=3, motion=2, angle=10)
     assert owner.post_json("/model/save", {"settings":cfg,"revision":0})[0] == 200
     with sync_playwright() as pw:
+        if Path(pw.webkit.executable_path).is_file():
+            browser = pw.webkit.launch()
+            try:
+                verify_aura(browser,server,owner,"WebKit iPhone 13",pw.devices["iPhone 13"],False)
+            finally:
+                browser.close()
         for name, gpu in [("iPhone 13",False), ("Pixel 7",True)]:
             flags = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] if gpu else ["--disable-webgl"]
             browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),args=flags)
@@ -192,6 +218,8 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            import subprocess, sys
+            subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "webkit"],check=True)
             mobile_aura(server)
             verify(server)
         finally:
