@@ -15,7 +15,7 @@ dialog.profile-wardrobe {
   position:fixed;inset:0;margin:0;border:0;padding:0;border-radius:0;
   width:100%;max-width:none;max-height:none;height:100vh;height:100dvh;
   color:white;font:400 16px/1.2 system-ui,sans-serif;overflow:hidden;
-  background:linear-gradient(#37243942,#47243f8a),url('/static/sofia-loft.webp') center/cover;
+  background:linear-gradient(#19110a50,transparent 35%,#21171073),url(/static/dressing.webp) center 58%/100% 100%;
   isolation:isolate;overscroll-behavior:none;user-select:none;-webkit-user-select:none
 }
 .profile-wardrobe::backdrop {background:#39273e}
@@ -590,3 +590,8 @@ dialog.wc-scenery.wc-clear .wc-head {
 .wc-scenery.wc-clear .pm-play {display:none!important}
 .wc-scenery.wc-clear .wc-location::after {opacity:.2}
 .wc-scenery.wc-clear .wc-stage[data-mode=room] {margin-bottom:max(20px,5dvh,env(safe-area-inset-bottom))}
+@media (min-aspect-ratio:3/4) {
+  dialog.profile-wardrobe:not(:has(.wc-location)) {
+    background:linear-gradient(100deg,#22150833,transparent 40%,#1d110772),url(/static/dressing-wide.webp) center 54%/cover
+  }
+}

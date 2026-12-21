@@ -6,7 +6,7 @@ const clamp=(v,lo=0,hi=1)=>Math.min(hi,Math.max(lo,v));
 const finishes=[[234,212,181],[146,72,46],[66,81,71]];
 const brass=[187,134,74], bronze=[74,48,34];
 const shapes=[
-  {width:.84, height:.46, profile:[
+  {width:.84, height:.50, profile:[
     // Foot, leather welt, seat and domed top. Radius, elevation, surface.
     [.32,0],[.325,.04,'dark'],[.333,.044,'gold'],[.333,.055,'gold'],
     [.378,.071],[.396,.09],[.4,.135],[.401,.316],[.394,.336],
@@ -31,7 +31,7 @@ const shapes=[
 
 function paint(canvas,id,finish,lit) {
   const {width,height,profile}=shapes[id];
-  const px=440, pitch=.235, upright=Math.sqrt(1-pitch*pitch);
+  const px=360, pitch=.235, upright=Math.sqrt(1-pitch*pitch);
   const w=canvas.width=Math.ceil(width*px), h=canvas.height=Math.ceil((height+.15)*px);
   const ctx=canvas.getContext('2d'), image=ctx.createImageData(w,h);
   const buffer=new Float32Array(w*h).fill(-Infinity);
@@ -43,14 +43,26 @@ function paint(canvas,id,finish,lit) {
     const up=-dr/length, out=dy/length;
     const rgb=surface==='gold'?brass:surface==='dark'||surface==='reed'?bronze:
       surface==='opal'?(lit?[255,227,181]:[226,214,192]):finishes[finish];
-    const steps=Math.ceil(length*px*2.1);
-    for(let j=0;j<=steps;j++) {
-      const radius=(r0+dr*j/steps)*px, y=(y0+dy*j/steps)*px;
-      for(let u=Math.ceil(w/2-radius);u<w/2+radius;u++) {
-        const x=u-w/2, nx=x/radius, z=Math.sqrt(Math.max(0,radius*radius-x*x));
-        for(let side=-1;side<=1;side+=2) {
-          const nz=side*z/radius, depth=side*z*upright+y*pitch;
-          const v=Math.round(foot-y*upright+side*z*pitch);
+    // Intersect each column with the two edge circles. Adjacent spans
+    // meet exactly at the silhouette, including the top of a flat slab.
+    const radius=Math.max(r0,r1)*px;
+    for(let u=Math.ceil(w/2-radius);u<w/2+radius;u++) {
+      const x=u+.5-w/2;
+      if(Math.abs(x)>radius)continue;
+      const z0=Math.sqrt(Math.max(0,(r0*px)**2-x*x));
+      const z1=Math.sqrt(Math.max(0,(r1*px)**2-x*x));
+      const low=dr>0?clamp((Math.abs(x)/px-r0)/dr):0;
+      const high=dr<0?clamp((Math.abs(x)/px-r0)/dr):1;
+      const bottom=px*(y0+dy*low), top=px*(y0+dy*high);
+      for(let side=1;side>=-1;side-=2) {
+        const first=foot-bottom*upright+side*z0*pitch;
+        const last=foot-top*upright+side*z1*pitch;
+        if(side*(first-last)<=0)continue;
+        for(let v=Math.ceil(Math.min(first,last));v<=Math.floor(Math.max(first,last));v++) {
+          const t=(v-first)/(last-first||1);
+          const y=bottom+(top-bottom)*t, z=z0+(z1-z0)*t;
+          const inv=1/(Math.sqrt(x*x+z*z)||1);
+          const nx=x*inv, nz=side*z*inv, depth=side*z*upright+y*pitch;
           const offset=v*w+u;
           if(buffer[offset]>depth)continue;
           buffer[offset]=depth;
@@ -58,7 +70,7 @@ function paint(canvas,id,finish,lit) {
           const key=clamp((-.82*nx+.28*nz)*out+.66*up);
           const rim=Math.pow(clamp(nx*.93+nz*.31),12);
           const spec=Math.pow(clamp((-.55*nx+.83*nz)*out+.25*up),20);
-          const grain=((Math.imul(u+v*761,2654435761)>>>24)/255-.5);
+          const grain=(Math.imul((u+v*761)^Math.imul(u,v),2654435761)>>>24)/255-.5;
           let diffuse=.56+key*.58+.14*up+.26*rim;
           let shine=8*spec;
           if(surface==='gold'||surface==='dark') {
@@ -67,8 +79,8 @@ function paint(canvas,id,finish,lit) {
           } else if(surface==='reed') {
             diffuse*=.98+.34*Math.cos(64*Math.atan2(nx,nz));
           } else if(surface==='stone') {
-            const vein=Math.sin(.035*u+.087*v+.63*Math.sin(.10*u+.022*v)+.1*grain);
-            diffuse+=.085*grain-.22*Math.pow(Math.abs(vein),32);
+            const vein=Math.sin(.018*u+.054*v+.63*Math.sin(.082*u+.022*v)+.36*Math.sin(.046*v+.03*u)+.13*grain);
+            diffuse+=.085*grain-.155*Math.pow(Math.abs(vein),48);
           } else if(surface==='opal') {
             diffuse=lit?1.16+.11*up+.11*key:.66+.31*key+.1*up;
             shine=lit?20:43*spec;
@@ -149,6 +161,7 @@ export function install(root,hero,stage,t) {
     return b;
   });
   const toggle=element('button','ph-toggle',tools);
+  toggle.innerHTML='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm1 3h4m-3 2h2"/></svg>';
   const visibility=element('button','ph-visibility',tools);
   const reset=element('button','ph-reset',tools,'↺');
   reset.setAttribute('aria-label',t('Початкове розташування','Reset layout'));
@@ -236,7 +249,7 @@ export function install(root,hero,stage,t) {
     toggle.hidden=selected!==2;
     toggle.disabled=!item.show;
     toggle.setAttribute('aria-pressed',String(lit));
-    toggle.textContent=lit?t('Вимкнути','Light off'):t('Увімкнути','Light on');
+    toggle.setAttribute("aria-label",lit?t("Вимкнути торшер","Turn lamp off"):t("Увімкнути торшер","Turn lamp on"));
     visibility.textContent=item.show?t('Сховати','Hide'):t('Додати','Add');
     layout();
   }

@@ -7916,7 +7916,10 @@ body.group-chat main.container .card:is(.conversation,.conversation-head) {
 :is(#world-room .world-room,.room-art)[data-scene="plum_night"] {
   --room-image:radial-gradient(ellipse 62% 13% at 50% 86%,#edbbffbd,#b46ddc50 42%,transparent 65%),radial-gradient(ellipse at 40% 37%,#6c4579,#28182e 70%,#130f22)
 }
-:is(#world-room .world-room,.room-art)[data-scene="wardrobe_room"] {--room-focus:100% 64%;--room-filter:sepia(.22)}
+:is(#world-room .world-room,.room-art)[data-scene="wardrobe_room"] {--room-image:url(/static/dressing.webp);--room-focus:50% 64%}
+@media (min-aspect-ratio:1/1) {
+  :is(#world-room .world-room,.room-art)[data-scene="wardrobe_room"] {--room-image:url(/static/dressing-wide.webp)}
+}
 :is(#world-room .world-room,.room-art)[data-scene="balcony"] {--room-image:url(/static/studio-horizon.webp);--room-focus:5% 84%;--room-filter:brightness(1.12) saturate(.68)}
 
 /* Personal call controls and in-call conversation */

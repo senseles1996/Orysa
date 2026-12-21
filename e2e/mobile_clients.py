@@ -228,7 +228,7 @@ def verify_penthouse(page, base, name, writes, errors):
     before = len(writes)
     def see(key):
         import base64
-        if name=="iPhone 13":
+        if name.startswith("WebKit"):
             pic=base64.b64encode(page.screenshot(type="jpeg",quality=57,scale="css")).decode()
             for i in range(0,len(pic),4000):print("ROOMVIEW"+key+":"+pic[i:i+4000],flush=True)
     see("room")
