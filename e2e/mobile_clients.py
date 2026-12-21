@@ -98,17 +98,7 @@ def verify_aura(browser, server, account, name, device, gpu):
     page = browser.new_page(**device, locale="uk-UA", reduced_motion="reduce", service_workers="block")
     if name.startswith("WebKit"):
         # Check the fallback deterministically even on WebKit runners with WebGL.
-        page.on("console", lambda msg: print("Aura:",msg.text[:650],flush=True) if msg.text.startswith("TRACE") else None)
-        page.add_init_script("""const RO=window.ResizeObserver;
-        let seen=[];
-        window.ResizeObserver=class extends RO{
-          constructor(fn){super((entries,obs)=>{
-            seen.push([Math.round(performance.now()),entries.map(r=>[r.target.className,r.contentRect.width,r.contentRect.height]),String(fn).slice(0,55)]);
-            fn(entries,obs);
-          })}
-        };
-        addEventListener('error',e=>console.log("TRACE",location.href,innerWidth,Math.round(performance.now()),document.querySelector("dialog[open]")?.className,JSON.stringify(seen.slice(-4))));
-        const original = HTMLCanvasElement.prototype.getContext;
+        page.add_init_script("""const original = HTMLCanvasElement.prototype.getContext;
             HTMLCanvasElement.prototype.getContext = function(type,...args) {
               return type.startsWith("webgl") ? null : original.call(this,type,...args)
             };""")
@@ -198,8 +188,7 @@ def verify_aura(browser, server, account, name, device, gpu):
     expect(inspect).to_be_visible()
     page.locator("[data-loft-back]").tap()
     expect(choice).to_be_hidden()
-    print("Aura:",name, "result",errors,writes,flush=True)
-    if not name.startswith("WebKit"): assert not errors and not writes, (errors, writes)
+    assert not errors and not writes, (errors, writes)
     print("Aura:",name,"toggle, detail, close, wardrobe return, profile OK",flush=True)
     page.close()
 
@@ -229,8 +218,6 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            import subprocess, sys
-            subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "webkit"],check=True)
             mobile_aura(server)
             verify(server)
         finally:
