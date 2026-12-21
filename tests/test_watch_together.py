@@ -1,0 +1,192 @@
+"""Private media rooms over authenticated HTTP. No calls to media providers."""
+from concurrent.futures import ThreadPoolExecutor
+import html
+import json
+import re
+import unittest
+from unittest.mock import patch
+
+import test_chat_archive as archive
+from test_app import Client
+import watch_together as rooms
+
+
+VIDEO = "Xz_18-04ax9"
+LINK = "https://www.youtube.com/watch?v=" + VIDEO + "&t=1m2s&si=private"
+INVITE = dict(action="invite", kind="youtube", url=LINK, client_id="watch-1")
+
+
+class SourceTests(unittest.TestCase):
+    def test_known_forms_and_start_offsets(self):
+        for path, seconds in (
+            ("youtube.com/watch?v=" + VIDEO, 0),
+            ("www.youtube.com/shorts/" + VIDEO + "?t=30", 30),
+            ("m.youtube.com/live/" + VIDEO + "#t=2h3m7s", 7387),
+            ("music.youtube.com/watch?v=" + VIDEO + "&list=skip", 0),
+            ("www.youtube-nocookie.com/embed/" + VIDEO + "?start=147", 147),
+            ("youtu.be/" + VIDEO + "?si=private&t=12s", 12),
+        ):
+            self.assertEqual(rooms.parse_youtube("https://" + path), (VIDEO, seconds * 1000))
+
+    def test_unknown_hosts_malformed_ids_and_ambiguous_links(self):
+        for url in (
+            None, [], "", "http://youtu.be/" + VIDEO, "https://youtube.com.evil.test/watch?v=" + VIDEO,
+            "https://youtube.com@evil.test/watch?v=" + VIDEO, "https://a@youtu.be/" + VIDEO,
+            "https://youtu.be:8080/" + VIDEO, "https://youtu.be/bad", LINK + "&v=" + VIDEO,
+            LINK + "&start=12", LINK + "#t=47", LINK + "\n", "https://youtu.be/" + VIDEO + "?t=24h",
+            "https://youtube.com/watch?v=", "https://youtu.be/" + VIDEO + "/more",
+            "https://youtube.com/playlist?list=" + VIDEO, "https://example.test/?" + LINK,
+        ):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                rooms.parse_youtube(url)
+
+
+class TogetherTests(unittest.TestCase):
+    setUp = archive.ChatArchiveTests.setUp
+    path = "/messages/archive1"
+    reverse = "/messages/archive0"
+
+    def post(self, client, payload, code=200, path=None):
+        chat = path or (self.reverse if client is self.b else self.path)
+        status, headers, raw = client.post_json(chat + "/together", payload)
+        self.assertEqual(status, code, raw)
+        self.assertIn("no-store", headers["cache-control"][0])
+        return json.loads(raw).get("together")
+
+    def act(self, client, state, action, code=200, **fields):
+        args = {k: state[k] for k in ("session", "id", "version")}
+        return self.post(client, dict(args, action=action, **fields), code)
+
+    def poll(self, client):
+        path = self.reverse if client is self.b else self.path
+        status, _, raw = client.request("GET", path + "/poll?after=0&revision=0")
+        self.assertEqual(status, 200, raw)
+        return json.loads(raw)["together"]
+
+    def test_consent_clock_control_leave_and_return(self):
+        with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:
+            host = self.post(self.a, INVITE, 201)
+            self.assertTrue(host["host"] and host["joined"])
+            self.assertFalse(host["peerJoined"] or host["playing"])
+            self.assertEqual(host["video"], VIDEO)
+            self.assertEqual(host["position"], 62000)
+            self.act(self.a, host, "play", 409)
+            self.act(self.b, host, "play", 409)
+            clock.return_value += 5100
+            guest = self.poll(self.b)
+            self.assertTrue(guest["peerJoined"])
+            self.assertFalse(guest["host"] or guest["joined"])
+            self.assertEqual(guest["position"], 62000)
+            joined = self.act(self.b, guest, "join")
+            self.assertTrue(joined["joined"] and joined["peerJoined"])
+            self.assertFalse(joined["playing"])
+            self.assertEqual(self.act(self.b, joined, "join"), joined)
+            self.act(self.a, host, "end", 409)
+            live = self.act(self.a, joined, "play")
+            clock.return_value += 2700
+            self.assertEqual(self.poll(self.b)["position"], 64700)
+            for pos in (True, -1, rooms.MAX_MS, 1.2, None, "0"):
+                self.act(self.b, live, "seek", 400, position=pos)
+            moved = self.act(self.b, live, "seek", position=500)
+            self.act(self.a, live, "pause", 409)
+            clock.return_value += 310
+            paused = self.act(self.a, moved, "pause")
+            self.assertEqual(paused["position"], 810)
+            clock.return_value += 500
+            self.assertEqual(self.poll(self.b)["position"], 810)
+            live = self.act(self.b, paused, "play", position=1000)
+            clock.return_value += 1500
+            left = self.act(self.a, live, "leave")
+            self.assertFalse(left["joined"] or left["playing"])
+            self.assertEqual(left["position"], 2500)
+            self.act(self.b, left, "play", 409)
+            back = self.act(self.a, left, "join")
+            self.assertFalse(back["playing"])
+            self.assertIsNone(self.act(self.b, back, "end"))
+            self.assertIsNone(self.poll(self.a))
+            self.post(self.a, INVITE, 409)
+
+    def test_retries_never_duplicate_or_revive_an_invitation(self):
+        clone = Client(self.a.port)
+        clone.cookies = self.a.cookies.copy()
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            replies = list(workers.map(lambda c: c.post_json(self.path + "/together", INVITE), [self.a, clone]))
+        self.assertEqual(sorted(res[0] for res in replies), [200, 201])
+        room = self.post(self.a, INVITE)
+        self.assertEqual({json.loads(res[2])["id"] for res in replies}, {room["id"]})
+        row = self.db.execute("SELECT body FROM messages WHERE id=?", (room["id"],)).fetchone()
+        self.assertEqual(row[0], "https://youtu.be/" + VIDEO + "?t=62")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM notifications WHERE message_id=?",
+                                         (room["id"],)).fetchone()[0], 1)
+        self.post(self.a, dict(INVITE, url=LINK.replace("1m2s", "42")), 409)
+        self.post(self.b, dict(INVITE, client_id="other"), 409)
+        status, _, page = self.b.request("GET", self.reverse)
+        self.assertEqual(status, 200)
+        embedded = json.loads(html.unescape(re.search('data-together="([^"]+)"', page)[1]))
+        self.assertEqual(embedded["session"], room["session"])
+        self.assertFalse(embedded["joined"])
+        self.assertEqual(self.a.post_json(f"{self.path}/{room['id']}/delete")[0], 200)
+        self.assertIsNone(self.poll(self.b))
+        self.post(self.a, INVITE, 409)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM dm_together").fetchone()[0], 0)
+
+    def test_existing_link_is_pair_scoped_and_invalidated_on_edit_or_clear(self):
+        status, _, sent = self.a.post_json(self.path, {"body": LINK})
+        self.assertEqual(status, 201)
+        mid = json.loads(sent)["id"]
+        prior = dict(INVITE, id=mid)
+        self.post(self.c, prior, 409)
+        self.post(self.b, dict(prior, url=LINK.replace("1m2s", "20s")), 409)
+        host = self.post(self.b, prior)
+        self.assertTrue(host["host"])
+        self.assertEqual(host["id"], mid)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM messages").fetchone()[0], 1)
+        self.assertEqual(self.a.post_json(f"{self.path}/{mid}/edit", {"body": "Changed"})[0], 200)
+        self.assertIsNone(self.poll(self.b))
+        self.act(self.a, host, "join", 409)
+        new = self.post(self.a, INVITE, 201)
+        clear = dict(action="delete", kind="direct", target=self.ids[1], through=new["id"])
+        self.assertEqual(self.a.post_json("/messages/inbox/organize", clear)[0], 200)
+        self.assertIsNone(self.poll(self.b))
+        self.post(self.a, INVITE, 409)
+        replay = dict(INVITE, id=new["id"], url="https://youtu.be/" + VIDEO + "?t=62", client_id="again")
+        self.post(self.a, replay, 409)
+        self.post(self.b, replay, 409)
+
+    def test_station_allowlist_expiry_and_stale_session(self):
+        data = dict(action="invite", kind="radio", client_message_id="listen", station="dusk")
+        for station in (None, 1, [], "https://example.test", "music"):
+            self.post(self.a, dict(data, station=station), 400)
+        with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:
+            first = self.post(self.b, data, 201)
+            self.assertEqual(first["station"], "dusk")
+            self.assertIsNone(first["video"])
+            clock.return_value = first["expires"]
+            self.assertIsNone(self.poll(self.a))
+            self.post(self.b, data, 409)
+            second = self.post(self.a, dict(data, station="bloom"), 201)
+            self.act(self.b, dict(second, session=first["session"]), "join", 409)
+            joined = self.act(self.b, second, "join")
+            live = self.act(self.a, joined, "play")
+            clock.return_value = live["expires"]
+            self.assertIsNone(self.poll(self.b))
+            self.act(self.a, live, "pause", 409)
+
+    def test_auth_hidden_chat_and_block(self):
+        self.post(Client(self.a.port), INVITE, 401)
+        self.assertEqual(self.a.post_json(self.path + "/together", INVITE, csrf=False)[0], 403)
+        for peer in ("archive0", "orysa_assistant", "unknown_peer"):
+            self.post(self.a, INVITE, 403, "/messages/" + peer)
+        for invalid in ("", True, "/", "a" * 97):
+            self.post(self.a, dict(INVITE, client_id=invalid), 400)
+        host = self.post(self.b, INVITE, 201)
+        self.act(self.c, host, "join", 409)
+        hide = dict(action="hide", kind="direct", target=self.ids[1])
+        self.assertEqual(self.a.post_json("/messages/inbox/organize", hide)[0], 200)
+        self.act(self.a, host, "join", 423)
+        self.assertNotIn(host["session"], self.a.request("GET", self.path)[2])
+        self.assertEqual(self.a.post_json("/messages/lock/password", {"password": "test-chat-archive"})[0], 200)
+        self.act(self.a, host, "join")
+        self.assertEqual(self.b.post_json("/users/archive0/block")[0], 200)
+        self.post(self.a, INVITE, 403)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM dm_together").fetchone()[0], 0)

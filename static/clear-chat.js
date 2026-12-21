@@ -1936,7 +1936,7 @@ function chatMusicCard(content, link, t) {
       dialog.close();
       enterSelect(row);
     });
-    if (mine && original && !readOnly && !row.classList.contains("duel-row")) {
+    if (mine && original && !readOnly && !row.matches(".duel-row,.four-row")) {
       command("edit", t("Редагувати","Edit"), () => {
         const edit = element("textarea","");
         edit.value = original;

@@ -49,6 +49,7 @@ def run(port):
         p.route("**/duel", lose_ack)
         p.locator(".attach-plus").tap()
         p.locator(".duel-option").tap()
+        p.locator('.together-hub [data-activity="duel"]').tap()
         expect(p.locator(".duel-primary")).to_have_text("Надіслати виклик")
         assert state(a) is None
         p.locator(".duel-primary").tap()

@@ -1,0 +1,232 @@
+"""Two-person media sessions. Only the clock and media identifiers are shared.
+
+The caller checks DM permissions and the chat lock, serializes writes with
+BEGIN IMMEDIATE, and notifies the pair after committing. No URL is fetched.
+"""
+from datetime import datetime, timezone
+import re
+import secrets
+import time
+from urllib.parse import parse_qs, urlsplit
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS dm_together (
+    low_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    high_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
+    host_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('youtube', 'radio')),
+    media TEXT NOT NULL,
+    start_ms INTEGER NOT NULL,
+    session TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    low_joined INTEGER NOT NULL,
+    high_joined INTEGER NOT NULL,
+    playing INTEGER NOT NULL,
+    position_ms BIGINT NOT NULL,
+    updated_ms BIGINT NOT NULL,
+    expires_ms BIGINT NOT NULL,
+    PRIMARY KEY(low_id, high_id),
+    CHECK(low_id < high_id AND host_id IN (low_id, high_id)),
+    CHECK(playing=0 OR (low_joined=1 AND high_joined=1))
+);
+CREATE INDEX IF NOT EXISTS idx_together_expiry ON dm_together(expires_ms);
+"""
+STATIONS = ("dusk", "bloom", "tide")
+WAIT_MS = 15 * 60_000
+PLAY_MS = 4 * 3600_000
+MAX_MS = 24 * 3600_000
+
+
+def clock():
+    return time.time_ns() // 1_000_000
+
+
+def parse_youtube(url):
+    """Recognize one YouTube video, discard tracking, playlist and other options."""
+    if not isinstance(url, str) or len(url) > 2048 or re.search(r"[\s\\\x00-\x1f\x7f]", url):
+        raise ValueError
+    parts = urlsplit(url)
+    host = parts.netloc.lower()
+    if parts.scheme != "https" or not host.isascii():
+        raise ValueError
+    path = parts.path.removesuffix("/")
+    query = parse_qs(parts.query, keep_blank_values=True, max_num_fields=80)
+    if host in ("youtu.be", "www.youtu.be"):
+        video = path.removeprefix("/")
+    elif host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+                  "youtube-nocookie.com", "www.youtube-nocookie.com"):
+        if path == "/watch":
+            video, = query.pop("v", [])
+        else:
+            found = re.fullmatch(r"/(?:shorts|live|embed)/([A-Za-z0-9_-]{11})", path)
+            if not found:
+                raise ValueError
+            video = found[1]
+    else:
+        raise ValueError
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video) or "v" in query:
+        raise ValueError
+    offsets = query.get("t", []) + query.get("start", [])
+    if parts.fragment.startswith("t="):
+        offsets.append(parts.fragment[2:])
+    if not offsets:
+        return video, 0
+    value, = offsets
+    if re.fullmatch("[0-9]{1,5}", value):
+        seconds = int(value)
+    else:
+        match = re.fullmatch(r"(?:([0-9]{1,2})h)?(?:([0-9]{1,4})m)?(?:([0-9]{1,5})s)?", value)
+        if not value or not match:
+            raise ValueError
+        hours, minutes, rest = map(int, match.groups("0"))
+        seconds = hours * 3600 + minutes * 60 + rest
+    if seconds * 1000 >= MAX_MS:
+        raise ValueError
+    return video, seconds * 1000
+
+
+def _title(station):
+    return "Радіо Orysa · " + station.title()
+
+
+def _state(conn, uid, pid, floor, now):
+    row = conn.execute("""
+        SELECT t.*, m.body FROM dm_together t JOIN messages m ON m.id=t.message_id
+        WHERE t.low_id=? AND t.high_id=? AND t.message_id>? AND t.expires_ms>?
+          AND ((m.sender_id=t.low_id AND m.recipient_id=t.high_id)
+            OR (m.sender_id=t.high_id AND m.recipient_id=t.low_id))
+          AND NOT EXISTS (SELECT 1 FROM dm_inbox d WHERE d.user_id=? AND d.peer_id=?
+                          AND d.cleared_through>=t.message_id)
+        """, (*sorted((uid, pid)), floor, now, pid, uid)).fetchone()
+    if not row:
+        return None
+    video = row["kind"] == "youtube"
+    if video:
+        try:
+            if parse_youtube(row["body"].strip()) != (row["media"], row["start_ms"]):
+                return None
+        except ValueError:
+            return None
+    elif row["media"] not in STATIONS or row["body"] != _title(row["media"]):
+        return None
+    joined, peer = row["low_joined"], row["high_joined"]
+    if uid > pid:
+        joined, peer = peer, joined
+    elapsed = max(0, now - row["updated_ms"]) if row["playing"] else 0
+    return dict(id=row["message_id"], kind=row["kind"], video=row["media"] if video else None,
+                station=None if video else row["media"], host=row["host_id"] == uid,
+                joined=bool(joined), peerJoined=bool(peer), session=row["session"], version=row["version"],
+                playing=bool(row["playing"]), position=row["position_ms"] + elapsed,
+                now=now, expires=row["expires_ms"])
+
+
+def snapshot(conn, uid, pid, floor):
+    return _state(conn, uid, pid, floor, clock())
+
+
+def close_pair(conn, uid, pid):
+    conn.execute("DELETE FROM dm_together WHERE low_id=? AND high_id=?", sorted((uid, pid)))
+
+
+def _invite(conn, uid, pid, floor, data, now, current):
+    key = data.get("client_id", data.get("client_message_id"))
+    if not isinstance(key, str) or not re.fullmatch("[A-Za-z0-9_-]{1,96}", key):
+        raise ValueError
+    kind = data.get("kind")
+    mid = data.get("id")
+    if kind == "youtube":
+        media, start = parse_youtube(data.get("url"))
+        body = "https://youtu.be/" + media + (f"?t={start // 1000}" if start else "")
+        if mid is not None:
+            if type(mid) is not int or not 0 < mid < 2**63:
+                raise ValueError
+            row = conn.execute("""SELECT body FROM messages WHERE id=? AND id>?
+                AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
+                AND voice_name IS NULL AND attach_name IS NULL AND world_share=0
+                AND NOT EXISTS (SELECT 1 FROM dm_inbox WHERE user_id=? AND peer_id=?
+                                AND cleared_through>=?)""", (mid, floor, uid, pid, pid, uid, pid, uid, mid)).fetchone()
+            if not row or row["body"].strip() != data["url"]:
+                raise LookupError
+    elif kind == "radio" and data.get("station") in STATIONS and mid is None:
+        media, start = data["station"], 0
+        body = _title(media)
+    else:
+        raise ValueError
+    # A receipt keeps a random room identifier, never a copy of the URL.
+    # Retrying after deletion, expiry or replacement must not recreate a room.
+    scope = f"together:{pid}"
+    receipt = conn.execute("""SELECT r.message_id, r.fingerprint, t.start_ms FROM message_requests r
+        LEFT JOIN dm_together t ON t.message_id=r.message_id
+        WHERE r.sender_id=? AND r.scope=? AND r.client_id=?""", (uid, scope, key)).fetchone()
+    if receipt:
+        if (not current or current["session"] != receipt["fingerprint"] or
+                current["id"] != receipt["message_id"] or current["kind"] != kind or receipt["start_ms"] != start or
+                (current["video"] or current["station"]) != media or mid not in (None, current["id"])):
+            raise LookupError
+        return current
+    if current:
+        raise LookupError
+    created = mid is None
+    if created:
+        stamp = datetime.fromtimestamp(now / 1000, timezone.utc).isoformat(timespec="seconds")
+        mid = conn.execute("""INSERT INTO messages(sender_id,recipient_id,body,created_at)
+                             VALUES(?,?,?,?) RETURNING id""", (uid, pid, body, stamp)).fetchone()[0]
+    session = secrets.token_hex(12)
+    conn.execute("DELETE FROM dm_together WHERE expires_ms<=?", (now,))
+    close_pair(conn, uid, pid)
+    conn.execute("""INSERT INTO dm_together
+        (low_id,high_id,message_id,host_id,kind,media,start_ms,session,version,low_joined,
+         high_joined,playing,position_ms,updated_ms,expires_ms) VALUES(?,?,?,?,?,?,?,?,1,?,?,0,?,?,?)""",
+        (*sorted((uid, pid)), mid, uid, kind, media, start, session, int(uid < pid), int(uid > pid),
+         start, now, now + WAIT_MS))
+    conn.execute("""INSERT INTO message_requests(sender_id,scope,client_id,message_id,fingerprint)
+                    VALUES(?,?,?,?,?)""", (uid, scope, key, mid, session))
+    state = _state(conn, uid, pid, floor, now)
+    if not state:
+        raise LookupError
+    state["created"] = created
+    return state
+
+
+def change(conn, uid, pid, floor, data):
+    """Always require the latest session and version, including for leaving or ending."""
+    if uid == pid or not isinstance(data, dict):
+        raise ValueError
+    action = data.get("action")
+    now = clock()
+    state = _state(conn, uid, pid, floor, now)
+    if action == "invite":
+        return _invite(conn, uid, pid, floor, data, now, state)
+    if (action not in ("join", "leave", "end", "play", "pause", "seek") or
+            type(data.get("id")) is not int or type(data.get("version")) is not int or
+            not isinstance(data.get("session"), str)):
+        raise ValueError
+    if not state or any(data[key] != state[key] for key in ("session", "version", "id")):
+        raise LookupError
+    joined, peer, playing = state["joined"], state["peerJoined"], state["playing"]
+    position = state["position"]
+    if action == "end" or (action == "leave" and not peer):
+        close_pair(conn, uid, pid)
+        return None
+    if action in ("join", "leave"):
+        if joined == (action == "join"):
+            return state
+        joined = action == "join"
+        playing = False
+    else:
+        if not (joined and peer):
+            raise LookupError
+        if action == "seek" or "position" in data:
+            position = data.get("position")
+            if type(position) is not int or not 0 <= position < MAX_MS:
+                raise ValueError
+        if action != "seek":
+            playing = action == "play"
+    low, high = (joined, peer) if uid < pid else (peer, joined)
+    conn.execute("""UPDATE dm_together SET low_joined=?, high_joined=?, playing=?,
+        position_ms=?, updated_ms=?, expires_ms=?, version=version+1 WHERE low_id=? AND high_id=?""",
+        (int(low), int(high), int(playing), position, now, now + (PLAY_MS if playing else WAIT_MS),
+         *sorted((uid, pid))))
+    return _state(conn, uid, pid, floor, now)

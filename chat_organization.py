@@ -108,8 +108,8 @@ def organize(conn, uid, target, kind, action, through):
     conn.execute("DELETE FROM notifications WHERE user_id=? AND actor_id=? AND kind='message' AND message_id<=?",
                  (uid, target, last))
     # Keep the idempotency keys but never replay the old content or scheduled IDs.
-    scopes = [f"{key}:{target}" for key in ("dm","voice","attach","circle","duel","music")]
+    scopes = [f"{key}:{target}" for key in ("dm","voice","attach","circle","duel","music","four","together")]
     conn.execute("""UPDATE message_requests SET fingerprint=NULL
-        WHERE sender_id=? AND scheduled=0 AND message_id<=? AND scope IN (?,?,?,?,?,?)""",
+        WHERE sender_id=? AND scheduled=0 AND message_id<=? AND scope IN (?,?,?,?,?,?,?,?)""",
         (uid, last, *scopes))
     return 200

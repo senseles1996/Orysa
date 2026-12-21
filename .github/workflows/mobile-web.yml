@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'mobile-check-*']
-    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
   pull_request:
-    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
 permissions:
   contents: read
 jobs:
@@ -27,4 +27,9 @@ jobs:
           ffmpeg -version
           ffprobe -version
       - run: python scripts/decode_assets.py
+      - name: Verify private chat games and shared playback with two local accounts
+        run: |
+          python -m unittest discover -s tests -p 'test_chat_four.py'
+          python -m unittest discover -s tests -p 'test_watch_together.py'
+          python e2e/chat_together.py
       - run: python e2e/mobile_clients.py

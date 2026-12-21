@@ -1,0 +1,569 @@
+// The private conversation owns the invitation. A join on another device
+// never grants this tab consent to load an external video or start sound.
+(() => {
+  "use strict";
+  const box = document.querySelector(".direct-chat .conversation[data-poll-user]");
+  const menu = document.querySelector(".message-form .attach-menu");
+  const duel = menu?.querySelector(".duel-option");
+  if (!box || !duel || !window.HTMLDialogElement) return;
+  const tools = document.querySelector("dialog.chat-tools");
+  const header = document.querySelector(".conversation-head");
+  const path = menu.closest("form").getAttribute("action") + "/together";
+  const peer = header.querySelector(".author-name")?.textContent.trim() || "@" + box.dataset.pollUser;
+  const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
+  const title = t("Разом","Together");
+  const closeLabel = t("Закрити","Close");
+  const stations = {
+    dusk:["Dusk", t("Вечірній джаз · lo-fi","Evening jazz · lo-fi")],
+    bloom:["Bloom", t("Синтпоп · ритм","Synth pop · beats")],
+    tide:["Tide", t("Океан · ембієнт","Ocean · ambient")]
+  };
+  const links = new Map([
+    ["https://www.hitfm.ua/","Хіт FM"],
+    ["https://ukr.radio/2channel_about",t("Промінь","Promin")],
+    ["https://radio.garden/","Radio Garden"]
+  ]);
+  const symbols = {
+    close:'<path d="m6 6 12 12M6 18 18 6"/>',
+    back:'<path d="m14 5-7 7 7 7"/>',
+    play:'<path d="M6 4v16l14-8Z" fill="currentColor"/>',
+    pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+    radio:'<path d="M3 9v6m4-10v14M12 3v18m5-15v12m4-9v6"/>',
+    music:'<path d="M9 18V5l12-3v13M9 10l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.6"/><ellipse cx="18" cy="15" rx="3" ry="2.6"/>',
+    youtube:'<rect x="2" y="5" width="20" height="14" rx="4"/><path d="M10 9v6l5-3Z" fill="currentColor"/>',
+    together:'<circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5"/>',
+    go:'<path d="M6 18 18 6M7 6h11v11"/>',
+    next:'<path d="m10 6 6 6-6 6"/>',
+    send:'<path d="m3 10 18-7-7 18-3-8-8-3ZM11 13 21 3"/>'
+  };
+  const icon = key => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+symbols[key]+'</svg>';
+  function el(root,tag,cls,text) {
+    const n = document.createElement(tag);
+    n.className = cls;
+    if (tag==="button") n.type="button";
+    if (text) n.textContent=text;
+    root.append(n);
+    return n;
+  }
+  function glyph(button,key,caption) {
+    if (button.dataset.glyph !== key) {
+      button.innerHTML=icon(key);
+      button.dataset.glyph=key;
+    }
+    button.setAttribute("aria-label",caption);
+    button.title=caption;
+  }
+  function external(root,url,label) {
+    const a=el(root,"a","pair-external",label);
+    a.target="_blank"; a.rel="noopener noreferrer"; a.href=url;
+    a.insertAdjacentHTML("beforeend",icon("go"));
+    return a;
+  }
+  const name = s => s.kind==="youtube" ? "YouTube" : "Orysa · "+stations[s.station][0];
+  let room=null, busy=false, locked=false, player=null, listening=false, muted=false;
+  let local="", currentGame=null, pendingInvite=null, expiry, sample=0, ignoreBefore=0;
+  let panel="", preview=null, timer=0, activated=0;
+  const hub=el(document.body,"dialog","together-hub");
+  hub.setAttribute("aria-labelledby","together-title");
+  const top=el(hub,"div","pair-top");
+  const back=el(top,"button","pair-icon");
+  glyph(back,"back",t("Назад","Back"));
+  const caption=el(top,"h2","",title);
+  caption.id="together-title";
+  const close=el(top,"button","pair-icon");
+  glyph(close,"close",closeLabel);
+  const body=el(hub,"div","pair-body");
+  const warning=el(hub,"div","pair-warning");
+  warning.setAttribute("role","status");
+  function stopPreview(){
+    preview?.destroy();
+    preview=null;
+  }
+  function view(key,heading) {
+    stopPreview();
+    menu.open=false;
+    if(tools?.open) tools.close();
+    warning.textContent="";
+    panel=key;
+    body.replaceChildren();
+    back.hidden=key==="home";
+    caption.textContent=heading;
+    if(!hub.open) { document.activeElement?.blur(); hub.showModal(); }
+    else close.focus({preventScroll:true});
+    hub.scrollTop=0;
+  }
+  close.onclick=()=>hub.close();
+  back.onclick=()=>panel==="station"?music():home();
+  hub.onclose=()=>{if(!hub.open){stopPreview();panel="";}};
+  hub.addEventListener("click",e=>{
+    if(e.target!==hub)return;
+    const r=hub.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)hub.close();
+  });
+  const openPearl=duel.onclick;
+  const musicOption=menu.querySelector(".song-option");
+  const mediaLaunchers=[duel,tools?.querySelector(".duel-shortcut")].filter(Boolean);
+  mediaLaunchers.forEach(button=>{
+    button.classList.add("together-open");
+    button.setAttribute("aria-haspopup","dialog");
+    button.replaceChildren();
+    el(button,"span",button===duel?"attach-ic":"pair-dot").innerHTML=icon("together");
+    el(button,"span","attach-label",button===duel?t("Разом · ігри й медіа","Together · games & media"):title);
+    if(button!==duel) el(button,"small","",t("Ігри, YouTube, музика","Games, YouTube, music"));
+    button.onclick=()=>home();
+  });
+  // Keep the original music picker wired, without two similar rows in the tray.
+  if(musicOption)musicOption.hidden=true;
+  const first=menu.querySelector(".attach-options .attach-option");
+  if(first && first!==duel)first.after(duel);
+  // The same launcher replaces the old single game entry. The game and
+  // shared music pickers still own all of their menus and permissions.
+  function home(){
+    view("home",title);
+    el(body,"p","pair-with",peer);
+    if(room){
+      const open=el(body,"button","pair-current",name(room));
+      el(open,"span","",t("До сеансу ›","Session ›"));
+      open.onclick=()=>options();
+    }
+    const grid=el(body,"div","pair-grid");
+    function card(key,label,detail,fn){
+      const btn=el(grid,"button","pair-card");
+      btn.dataset.activity=key;
+      const art=el(btn,"span","pair-art");
+      art.setAttribute("aria-hidden","true");
+      if(key==="four") {
+        for(const color of "0121112222201110")el(art,"i","n"+color);
+      } else if(key==="radio"){
+        for(const h of [13,23,36,22,45,61,37,18,42,29,12])el(art,"i","").style.height=h+"px";
+      } else if(key==="youtube"){
+        el(art,"i","").innerHTML=icon("play");
+      } else { for(let i=0;i<4;i++)el(art,"i",""); }
+      el(btn,"strong","",label);
+      el(btn,"small","",detail);
+      btn.onclick=fn;
+    }
+    card("four",t("Чотири в ряд","Four in a row"),fourLabel(),()=>{
+      hub.close();document.dispatchEvent(new Event("orysa:open-four"));
+    });
+    card("duel",t("Рикошет","Ricochet"),t("По 6 пострілів","6 shots each"),()=>{hub.close();openPearl();});
+    card("youtube","YouTube",t("Дивитися разом","Watch together"),()=>{
+      const draft=document.getElementById("reply-box")?.value.trim()||"";
+      if(room)options();else youtube(possibleVideo(draft)?draft:"");
+    });
+    card("radio",t("Музика","Music"),t("Три настрої й радіо","3 moods & radio"),()=>music());
+    if(musicOption) {
+      const more=el(body,"button","pair-other");
+      more.innerHTML=icon("music");
+      el(more,"span","",t("Мій трек, Spotify або Apple Music","My track, Spotify or Apple Music"));
+      more.insertAdjacentHTML("beforeend",icon("next"));
+      more.onclick=()=>{hub.close();musicOption.click();};
+    }
+  }
+  function fourLabel(){
+    return currentGame?.status==="active" ? currentGame.turn?t("Твій хід","Your turn"):t("Гра триває","In progress"):
+      t("По черзі · 1 на 1","Take turns · 1v1");
+  }
+  document.addEventListener("orysa:four-state",({detail})=>{
+    currentGame=detail;
+    const label=hub.querySelector('[data-activity="four"] small');
+    if(label) label.textContent=fourLabel();
+    mediaLaunchers.forEach(b=>b.classList.toggle("pair-turn",!!currentGame?.turn));
+  });
+  function inviteButton(fn) {
+    const button=el(body,"button","pair-primary together-invite",t("Запросити","Invite"));
+    button.disabled=busy;
+    button.onclick=fn;
+    return button;
+  }
+  function invitation(data){
+    const key=JSON.stringify(data);
+    if(pendingInvite?.key!==key)pendingInvite={key,client_id:newMessageId()};
+    send("invite",{...data,client_id:pendingInvite.client_id});
+  }
+  function youtube(url="",mid=null) {
+    view("youtube",t("YouTube удвох","YouTube together"));
+    const form=el(body,"form","pair-form");
+    const label=el(form,"label","",t("Посилання на відео","Video link"));
+    const input=el(label,"input","together-url");
+    input.type="url"; input.value=url;
+    input.inputMode="url";input.autocomplete="off";input.placeholder="https://youtu.be/…";
+    input.required=true;input.maxLength=2048;input.spellcheck=false;
+    const note=el(form,"p","pair-help",t("Після запрошення відкриється плеєр YouTube. Друг сам обере, чи приєднатися. Деякі відео доступні лише на YouTube.","Inviting opens a YouTube player. Your friend chooses whether to join. Some videos play only on YouTube."));
+    if(navigator.clipboard?.readText){
+      const paste=el(form,"button","pair-paste",t("Вставити","Paste"));
+      note.before(paste);
+      paste.onclick=async()=>{
+        try{input.value=(await navigator.clipboard.readText()).trim();input.focus();}
+        catch{input.focus();warning.textContent=t("Встав посилання в поле.","Paste the link in the field.");}
+      };
+    }
+    const submit=inviteButton(()=>form.requestSubmit());
+    submit.textContent=t("Запросити до перегляду","Invite to watch");
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const value=input.value.trim();
+      if(!possibleVideo(value)) {warning.textContent=t("Потрібне HTTPS-посилання на одне відео YouTube.","Use an HTTPS link to one YouTube video.");return;}
+      invitation({kind:"youtube",url:value,...(value===url&&mid?{id:mid}:{})});
+    };
+  }
+  function music(){
+    view("music",t("Музика разом","Music together"));
+    el(body,"p","pair-help",t("До запрошення музику чуєш лише ти.","Only you hear the preview before inviting."));
+    const list=el(body,"div","pair-stations");
+    let selected="dusk", sampleBtn;
+    function select(key){
+      selected=key;
+      list.querySelectorAll("[data-station]").forEach(btn=>btn.setAttribute("aria-pressed",String(btn.dataset.station===key)));
+    }
+    for(const [key,[label,desc]] of Object.entries(stations)){
+      const row=el(list,"div","pair-station");
+      const choice=el(row,"button","pair-choice");
+      choice.dataset.station=key;
+      const art=el(choice,"i","pair-album");
+      art.dataset.track=key;
+      const copy=el(choice,"span","");
+      el(copy,"strong","",label);
+      el(copy,"small","",desc);
+      choice.onclick=()=>{select(key);if(sampleBtn&&sampleBtn!==hear) stop();};
+      const hear=el(row,"button","pair-icon");
+      glyph(hear,"play",t("Послухати ","Preview ")+label);
+      function stop(){
+        stopPreview();
+        if(sampleBtn)glyph(sampleBtn,"play",sampleBtn.dataset.caption);
+        sampleBtn=null;
+      }
+      hear.dataset.caption=hear.title;
+      hear.onclick=async()=>{
+        const already=sampleBtn===hear;
+        stop();select(key);
+        if(already)return;
+        if(player) { warning.textContent=t("Спочатку вийди зі спільного сеансу.","Leave the current session first.");return; }
+        const engine=preview=window.OrysaMusic.create(key);
+        sampleBtn=hear;
+        glyph(hear,"pause",t("Зупинити","Stop"));
+        try{await engine.unlock();if(preview===engine) engine.play(0);}
+        catch{if(preview===engine){stop(); warning.textContent=t("Не вдалося ввімкнути звук.","Sound unavailable.");}}
+      };
+    }
+    select("dusk");
+    const button=inviteButton(()=>room?options():invitation({kind:"radio",station:selected}));
+    button.textContent=room?t("До поточного сеансу","Current session"):t("Запросити слухати разом","Invite to listen");
+    const live=el(body,"details","pair-live");
+    el(live,"summary","",t("Радіо в прямому ефірі","Live radio")).insertAdjacentHTML("beforeend",icon("next"));
+    const rows=el(live,"div","pair-links");
+    for(const [url,label] of links){
+      const line=el(rows,"div","pair-link");
+      external(line,url,label);
+      const share=el(line,"button","pair-icon pair-share");
+      glyph(share,"send",t("Поділитися · ","Share · ")+label);
+      share.onclick=()=>shareStation(url);
+    }
+    live.ontoggle=()=>{
+      if(live.open) {
+        if(sampleBtn)sampleBtn.click();
+        live.scrollIntoView({block:"nearest"});
+      }
+    };
+  }
+  function shareStation(url){
+    if(!links.has(url))return;
+    view("station",links.get(url));
+    el(body,"p","pair-help",t("У чат надійде посилання. Кожен слухає ефір на сайті станції.","Share a link in the chat. Each person listens on the station’s site."));
+    external(body,url,links.get(url));
+    const share=el(body,"button","pair-primary pair-send-station",t("Надіслати посилання","Send link"));
+    const request={body:url,client_message_id:newMessageId()};
+    share.onclick=async()=>{
+      if(locked || share.disabled)return;
+      share.disabled=true;
+      try{
+        const r=await postJson(menu.closest("form").getAttribute("action"),request,AbortSignal.timeout(12000));
+        if(locked)return;
+        if(!r.ok||!Number.isSafeInteger(r.id))throw new Error();
+        if(body.contains(share))hub.close();
+        box.dispatchEvent(new CustomEvent("chatattachment",{detail:r.id}));
+      }catch(err){
+        if(body.contains(share))warning.textContent=err.rejected?err.message:T.chatUnconfirmed;
+      }finally{share.disabled=false;}
+    };
+  }
+
+  const dock=el(header,"section","together-bar");
+  dock.setAttribute("aria-label",title);
+  dock.hidden=true;
+  const row=el(dock,"div","pair-line");
+  const info=el(row,"button","pair-about");
+  const art=el(info,"i","pair-album");
+  const track=el(info,"span","pair-info");
+  const heading=el(track,"strong","");
+  const desc=el(track,"small","");
+  const play=el(row,"button","pair-icon together-play");
+  const join=el(row,"button","together-join");
+  const end=el(row,"button","pair-icon together-end");
+  glyph(end,"close",t("Вийти або завершити","Leave or end"));
+  const mount=el(dock,"div","pair-mount");
+  const alert=el(dock,"div","pair-fallback");
+  mount.hidden=alert.hidden=true;
+  const now=()=>performance.now();
+  function position(){return room? Math.round(room.position+(room.playing?Math.max(0,now()-sample):0)):0;}
+  function clock(){
+    const seconds=Math.floor(position()/1000);
+    return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+  }
+  function stopLocal(){
+    activated++;
+    player?.destroy();
+    player=null;listening=false;local="";muted=false;
+    mount.hidden=alert.hidden=true;
+    mount.replaceChildren();alert.replaceChildren();
+    clearInterval(timer);
+  }
+  function status(){
+    if(!room)return;
+    const subtitle=!local?t("Запрошення в чаті","Invitation in chat"):
+      !room.peerJoined?t("Чекаємо на приєднання","Waiting for friend"):
+      (room.playing?t("Разом","Together"):t("На паузі","Paused"))+" · "+clock();
+    if(desc.textContent!==subtitle)desc.textContent=subtitle;
+  }
+  function render(){
+    dock.hidden=!room;
+    if(!room)return;
+    const youtube=room.kind==="youtube";
+    art.dataset.track=youtube?"youtube":room.station;
+    art.classList.toggle("pair-playing",!!local && room.playing);
+    heading.textContent=name(room);
+    info.title=t("Керування сеансом","Session controls");
+    play.hidden=!local || !room.peerJoined;
+    glyph(play,room.playing?"pause":"play",room.playing?t("Пауза","Pause"):t("Відтворити","Play"));
+    play.disabled=busy;
+    join.hidden=!!local;
+    join.disabled=busy;
+    join.textContent=room.joined?t("Відкрити","Open"):t("Приєднатися","Join");
+    status();
+  }
+  function videoLink(container){
+    external(container,"https://www.youtube.com/watch?v="+room.video+"&t="+Math.floor(position()/1000)+"s",t("Відкрити на YouTube","Open on YouTube"));
+  }
+  function options(quit=false){
+    if(!room)return home();
+    view("options",name(room));
+    const session=room.session;
+    const safe=fn=>()=>{ if(room?.session===session)fn();else hub.close(); };
+    if(quit){
+      el(body,"p","pair-help",t("Завершити сеанс для обох? Повідомлення залишиться в чаті.","End this session for both? The message stays in the chat."));
+      el(body,"button","pair-primary together-confirm",t("Завершити для обох","End for both")).onclick=safe(()=>send("end"));
+      if(room.peerJoined && local) el(body,"button","pair-option",t("Вийти й поставити на паузу","Leave and pause")).onclick=safe(()=>send("leave"));
+      return;
+    }
+    el(body,"p","pair-help",t("Спільний час","Shared time")+" · "+clock());
+    if(!local){
+      el(body,"button","pair-primary",t("Приєднатися","Join")).onclick=safe(()=>send("join"));
+    }else if(room.peerJoined){
+      const actions=el(body,"div","pair-seek");
+      for(const diff of [-10,10]){
+        el(actions,"button","pair-option",(diff>0?"+":"")+diff+t(" с"," s")).onclick=safe(()=>send("seek",{position:Math.max(0,position()+diff*1000)}));
+      }
+      el(body,"button","pair-option",t("Від початку для обох","Restart for both")).onclick=safe(()=>send("seek",{position:0}));
+    }
+    if(room.kind==="youtube")videoLink(body);
+    else if(player){
+      const mute=el(body,"button","pair-option",muted?t("Увімкнути звук у мене","Unmute here"):t("Вимкнути звук у мене","Mute here"));
+      mute.onclick=safe(()=>{muted=!muted;player?.setVolume(muted?0:.72);hub.close();});
+    }
+    el(body,"button","pair-option pair-danger",t("Завершити…","End…")).onclick=safe(()=>options(true));
+  }
+  end.onclick=()=>options(true);
+  info.onclick=()=>options();
+  join.onclick=()=>send("join");
+  play.onclick=()=>{if(room)send(room.playing?"pause":"play");};
+  function hush(){
+    for(const media of document.querySelectorAll(".conversation audio,.conversation video,.listen-audio")){
+      if(!media.paused) media.pause();
+    }
+    document.querySelector('.music-apple .music-open[aria-expanded="true"]')?.click();
+  }
+  function videoStatus(code){
+    if(!room || !local || room.kind!=="youtube")return;
+    alert.replaceChildren();
+    const error=["unsupported","error","blocked","manual"].includes(code);
+    alert.hidden=!error;
+    if(error){
+      const label=["manual","blocked"].includes(code)?t("Натисни ▶ у плеєрі.","Tap ▶ in the player."):t("Відео недоступне в чаті.","Can't play here.");
+      el(alert,"span","",label);
+      videoLink(alert);
+    }
+    if(code==="ended" && !busy && room.playing)send("pause",{position:0});
+  }
+  function activate(audio=null){
+    if(!room?.joined || document.hidden || locked) {audio?.destroy();return;}
+    stopLocal();
+    local=room.session;
+    const ticket=activated;
+    if(room.kind==="youtube"){
+      mount.hidden=false;
+      player=window.OrysaVideo.create(mount,room.video,position(),{
+        onStatus:code=>{if(activated===ticket)videoStatus(code);},
+        onControl:(action,ms)=>{
+          if(activated!==ticket || busy || !room?.peerJoined || !local || document.hidden)return;
+          if(action!=="seek" && room.playing===(action==="play"))return;
+          send(action,{position:Math.max(0,Math.round(ms))});
+        }
+      });
+    }else player=audio;
+    timer=setInterval(status,500);
+  }
+  function align(prev){
+    if(!local || !player || !room || document.hidden)return;
+    const pos=position();
+    const jump=prev && prev.version!==room.version && prev.playing===room.playing;
+    if(room.playing){
+      if(!listening || jump){
+        hush();
+        if(jump && listening && room.kind==="youtube")player.seek(pos);
+        else player.play(pos);
+      }else player.sync(pos);
+    }else if(listening || jump){
+      if(!listening && room.kind==="youtube") player.seek(pos);
+      else player.pause(pos);
+    }
+    listening=room.playing;
+  }
+  function apply(next,start,consent=false,audio=null){
+    if(!next && !room){audio?.destroy();return;}
+    const prev=room, same=prev && prev.session===next?.session;
+    if(same && next.version<prev.version){audio?.destroy();return;}
+    if(!same || (local && !next.joined)) {
+      stopLocal();
+      if(panel==="options" && hub.open)hub.close();
+    }
+    room=next;
+    clearTimeout(expiry);
+    if(room){
+      sample=now()-Math.min(600,(now()-start)/2);
+      const token=room.session;
+      expiry=setTimeout(()=>{
+        if(room?.session===token){apply(null,now());box.dispatchEvent(new Event("chatrefresh"));}
+      },Math.max(0,room.expires-room.now)+50);
+      if(consent && room.joined && !local)activate(audio);
+      else audio?.destroy();
+    }else audio?.destroy();
+    render();
+    align(same?prev:null);
+    if(!same || consent)decorateAll();
+  }
+  async function send(action,extra={}){
+    if(busy || locked || (action!=="invite" && !room))return;
+    const consent=action==="invite"||action==="join";
+    const ticket=activated;
+    const payload=action==="invite"?{action,...extra}:
+      {action,id:room.id,session:room.session,version:room.version,...extra};
+    const station=action==="invite"?extra.station:room?.station;
+    let audio=null;
+    const start=now();
+    busy=true;warning.textContent="";
+    hub.setAttribute("aria-busy","true");
+    const invite=body.querySelector(".together-invite");
+    if(invite)invite.disabled=true;
+    render();
+    try{
+      if(consent){
+        stopPreview();
+        if(station && !local) {
+          audio=window.OrysaMusic.create(station);
+          await audio.unlock();
+        }
+      }
+      if(locked || document.hidden || ticket!==activated)return;
+      const result=await postJson(path,payload,AbortSignal.timeout(12000));
+      if(locked || ticket!==activated || document.hidden)return;
+      if(!result.ok || !("together" in result))throw new Error();
+      if(hub.open && (consent || panel==="options"))hub.close();
+      const engine=audio;
+      audio=null;
+      apply(result.together,start,consent,engine);
+      pendingInvite=null;
+      if(result.created)box.dispatchEvent(new CustomEvent("chatattachment",{detail:result.id}));
+    }catch(err){
+      if(locked || document.hidden)return;
+      let message=t("Не вдалося з’єднатися. Спробуй ще раз.","Check your connection and try again.");
+      if(err.status===400)message=t("Перевір посилання й час початку.","Check the link and start time.");
+      if(err.status===409)message=t("Сеанс змінився. Перевір панель чату.","Session changed. Check the chat.");
+      if(err.status===403)message=t("Ця дія недоступна.","Action unavailable.");
+      if(err.name==="NotAllowedError")message=t("Дозволь звук у браузері.","Allow sound in the browser.");
+      if(hub.open)warning.textContent=message;
+      else showToast(message,"error");
+    }finally{
+      audio?.destroy();
+      ignoreBefore=now();
+      busy=false;
+      hub.removeAttribute("aria-busy");
+      if(invite)invite.disabled=false;
+      if(!locked){render();box.dispatchEvent(new Event("chatrefresh"));}
+    }
+  }
+  function possibleVideo(raw){
+    return /^https:\/\/(?:(?:www\.)?youtu\.be\/|(?:(?:www\.|m\.|music\.)?youtube\.com|(?:www\.)?youtube-nocookie\.com)\/(?:watch\?|shorts\/|live\/|embed\/))\S+$/i.test(raw);
+  }
+  function decorate(row){
+    const id=Number(row?.id?.slice(4));
+    const original=row?.querySelector(".bubble > p");
+    if(!original || !id)return;
+    const raw=(original.dataset.rawBody??original.textContent).trim();
+    const active=room?.id===id;
+    const old=row.querySelector(".pair-invite");
+    const video=possibleVideo(raw);
+    const link=row.querySelector(".pair-station-link");
+    if(link && link.href!==raw)link.remove();
+    if(links.has(raw) && (!link || link.href!==raw)){
+      const anchor=external(original.parentNode,raw,links.get(raw));
+      anchor.classList.add("pair-station-link");
+      original.after(anchor);
+    }
+    if(!video&&!active){old?.remove();return;}
+    const button=old||document.createElement("button");
+    button.type="button";
+    button.className="pair-invite";
+    button.innerHTML=icon(video?"youtube":"radio");
+    el(button,"span","",active?(local?t("Керування","Controls"):t("До запрошення","Invitation")):t("Дивитися разом","Watch together"));
+    button.onclick=()=>room?options():video && youtube(raw,id);
+    if(!old)original.after(button);
+  }
+  function decorateAll(){box.querySelectorAll(".bubble-row[id]").forEach(decorate);}
+  box.addEventListener("chatupdate",({detail})=>{
+    if(locked || document.hidden)return;
+    if(!busy && "together" in detail && detail.pollStart>=ignoreBefore) apply(detail.together,detail.pollStart);
+    for(const item of [...(detail.messages||[]),...(detail.changes||[])])decorate(document.getElementById("msg-"+item.id));
+  });
+  box.addEventListener("messagechange",({detail})=>{
+    if(detail.deleted && room?.id===detail.id)apply(null,now());
+  });
+  function suspend(){
+    stopPreview();
+    stopLocal();
+    render();
+  }
+  function deny(){
+    locked=true;
+    hub.close();hub.remove();
+    stopPreview();clearTimeout(expiry);stopLocal();room=null;
+    dock.remove();pendingInvite=null;
+    box.removeAttribute("data-together");
+    box.querySelectorAll(".pair-invite").forEach(n=>n.remove());
+  }
+  box.addEventListener("chatdenied",deny);
+  document.addEventListener("orysa:chat-locked",deny);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)suspend();});
+  window.addEventListener("pagehide",suspend);
+  window.addEventListener("offline",suspend);
+  document.addEventListener("play",({target})=>{
+    if(local && target.matches?.(".conversation audio,.conversation video,.listen-audio,.gallery-circle video"))suspend();
+  },true);
+  document.addEventListener("orysa:ring",()=>{if(local)suspend();});
+  document.querySelector(".voice-form input[type=file]")?.addEventListener("recordstart",suspend);
+  new MutationObserver(()=>{
+    if(local && document.querySelector(".note-studio[open],.call-panel[open],.pearl-match,.chat-gallery[open]"))suspend();
+  }).observe(document.body,{subtree:true,attributeFilter:["open"]});
+  apply(JSON.parse(box.dataset.together||"null"),now());
+  decorateAll();
+})();
+
