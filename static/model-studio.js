@@ -159,6 +159,7 @@
     return;
   }
   const ownerKey=(editor||profile).dataset.scan;
+  let openOnLoad=!!editor&&!!ownerKey&&location.pathname==='/model'&&location.hash==='#scan';
   let exporting=false,capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
   let fitting=null,disposed=false,guestView=false,restoreFailed=false;
   // Keep the saved original available for Reset, but retire superseded
@@ -654,6 +655,10 @@
       fig.removeAttribute('aria-busy');
       state.textContent='';
       syncButtons();
+      if(openOnLoad&&!disposed&&location.hash==='#scan') {
+        openOnLoad=false;
+        openScanner();
+      }
     } catch {
       if (token!==epoch) return;
       loaded=false;
@@ -1146,7 +1151,7 @@
     modal.className='pm-scanner';
     modal.setAttribute('aria-labelledby','scan-heading');
     modal.innerHTML=`<div class="scan-close"><img src="/static/orbit.svg" alt=""><button type="button" aria-label="${t('Закрити','Close')}">${icon('M5 5L19 19M5 19L19 5')}</button></div>
-      <h2 id="scan-heading">${t('Моє обличчя','My face')}</h2>
+      <h2 id="scan-heading" aria-live="polite">${t('Моє обличчя','My face')}</h2>
       ${draft.features?`<div class="scan-current">
         ${patch?`<label><input type="checkbox" class="scan-keep" aria-describedby="scan-storage" ${remember?'checked':''}>
           <span>${t('Зберігати це обличчя в цьому браузері','Keep this face in this browser')}</span></label>
@@ -1155,19 +1160,33 @@
             t('Не вдалося відкрити локальне фото. Зміна образу збереже ваш вибір.','Could not open your local photo. Changing your look will keep your preference.'):
             t('У цьому браузері є лише риси обличчя й рухи.','Only facial proportions and motion are available in this browser.')}</p>`}
         <button type="button" class="pm-done">${t('Готово','Done')}</button>
-        <button type="button" class="pm-replace">${t('Нове фото або відео','New photo or video')}</button>
+        <button type="button" class="pm-replace">${t('Нове сканування','New scan')}</button>
         <button type="button" class="pm-forget">${t('Прибрати сканування','Remove scan')}</button>
       </div>`:''}
       <div class="scan-new" ${draft.features?'hidden':''}>
-      <p>${t('Дивіться прямо. Обличчя має бути добре освітлене й повністю в кадрі. Для міміки виберіть відео від 1,2 с. Використаємо перші 3 секунди.',
-         'Look straight ahead in good light. Keep your whole face in the frame. Choose a video of at least 1.2 seconds to animate your expression. We use the first 3 seconds.')}</p>
-      <div class="scan-policy">${t('Файл і точки обличчя не надсилаються. Після збереження профілю інші побачать пропорції та рухи. Фото буде у файлі, якщо вибрати «GLB з фото».',
-        'Your file and face landmarks stay here. Saving shares proportions and motion with profile viewers. Only “GLB with photo” includes the photo in the file.')}</div>
+      <p>${t('Три ракурси з камери або одне фото. Для міміки підійде відео від 1,2 с. Візьмемо до 3 с.',
+        'Capture three angles or choose a photo. For motion use a video of 1.2 s or longer. We take up to 3 s.')}</p>
+      <div class="scan-policy">${t('Кадри й точки лишаються тут. У профілі видно риси й рухи. Експорт «GLB з фото» містить текстуру.',
+        'Images and landmarks stay on this device. Saving shares proportions and motion. “GLB with photo” includes the texture.')}</div>
       <label><input type="checkbox" class="scan-own"><span>${t('Це моє обличчя. Мені є 18 років. Погоджуюся на локальну обробку.','This is my face. I am 18 or older and agree to on-device processing.')}</span></label>
-      <label><input type="checkbox" class="scan-remember"><span>${t('Зберегти текстуру в цьому браузері після збереження профілю','Keep the texture in this browser when I save the profile')}</span></label>
+      <label><input type="checkbox" class="scan-remember"><span>${t('Зберегти текстуру в цьому браузері разом із профілем','Keep the texture in this browser when I save the profile')}</span></label>
       <input hidden class="scan-file" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/avif,video/*">
       <output role="status"></output>
+      <button type="button" disabled class="scan-start">${icon('M3 6h4l2-3h6l2 3h4v14H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0')}${t('Сканувати камерою','Scan with camera')}</button>
       <button type="button" disabled class="pm-pick">${t('Вибрати фото або відео','Choose photo or video')}</button>
+      </div>
+      <div class="scan-live" hidden>
+        <div class="scan-stages" aria-hidden="true">${t(['Прямо','Ліворуч','Праворуч'],['Front','Left','Right']).map(x=>`<span>${x}</span>`).join('')}</div>
+        <div class="scan-orbit">
+          <video playsinline muted autoplay disablepictureinpicture aria-hidden="true"></video>
+          <svg viewBox="0 0 240 300" aria-hidden="true">
+            <ellipse class="scan-track" cx="120" cy="150" rx="114" ry="144" pathLength="100"/>
+            <ellipse class="scan-fill" cx="120" cy="150" rx="114" ry="144" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+            <path class="scan-mark" d="M98 150l15 15 30-32"/>
+          </svg>
+        </div>
+        <div class="scan-note" role="status" aria-live="polite"></div>
+        <button type="button" class="scan-stop">${t('Скасувати','Cancel')}</button>
       </div>`;
     document.body.append(modal);
     const pick=modal.querySelector('.pm-pick'), own=modal.querySelector('.scan-own');
@@ -1192,7 +1211,7 @@
       current.querySelector('.pm-replace').onclick=()=>{
         current.hidden=true;
         modal.querySelector('.scan-new').hidden=false;
-        modal.querySelector('h2').textContent=t('Нове фото або відео','New photo or video');
+        modal.querySelector('h2').textContent=t('Нове сканування','New scan');
         own.focus();
       };
     }
@@ -1220,27 +1239,111 @@
       compose();build();close();
       state.textContent=t('Збережіть профіль, щоб видалити текстуру.','Save your profile to remove the texture.');
     };
-    own.onchange=()=>{pick.disabled=!own.checked;};
+    const start=modal.querySelector('.scan-start'), chooser=modal.querySelector('.scan-new');
+    const live=modal.querySelector('.scan-live'), video=live.querySelector('video');
+    const stages=live.querySelectorAll('.scan-stages span'), hint=live.querySelector('.scan-note');
+    const fill=live.querySelector('.scan-fill'), cancel=live.querySelector('.scan-stop');
+    const instructions=t(['Дивіться прямо','Поверніть голову трохи ліворуч','Поверніть голову трохи праворуч','Створюємо портрет'],
+      ['Look straight ahead','Turn your head slightly left','Turn your head slightly right','Creating your portrait']);
+    const tips={
+      permission:t('Дозвольте доступ до камери','Allow camera access'),
+      ready:t('Готуємо сканер на пристрої…','Preparing the on-device scanner…'),
+      level:t('Тримайте голову рівно','Keep your head level'),
+      center:t('Помістіть обличчя в овал','Center your face in the oval'),
+      missing:t('Обличчя має бути повністю в кадрі','Keep your whole face in view'),
+      closer:t('Наблизьтесь до камери','Move closer'),
+      farther:t('Трохи віддаліться','Move back slightly'),
+      neutral:t('Відкрийте очі й розслабте обличчя','Open your eyes and relax your face'),
+      less:t('Трохи поверніться до центру','Turn back a little'),
+      dim:t('Спробуйте більше світла','Find more light'),
+      bright:t('Уникайте прямого світла','Avoid direct light'),
+      still:t('Затримайтесь на мить','Hold still for a moment'),
+      processing:t('Камеру вимкнено','Camera off')
+    };
+    const cameraAvailable=!!navigator.mediaDevices?.getUserMedia&&window.isSecureContext;
+    if(!cameraAvailable) {
+      start.hidden=true;
+      output.textContent=t('Камера недоступна. Виберіть фото або відео.','Camera unavailable. Choose a photo or video.');
+    }
+    function release(){
+      if(!video.srcObject)return;
+      video.srcObject.getTracks().forEach(track=>track.stop());
+      video.srcObject=null;
+    }
+    function guide(step,code,fraction=0) {
+      if(step===3)release();
+      live.dataset.step=String(step);
+      const label=instructions[step],tip=code==='turn'?t('Повільно, не нахиляючи голову','Slowly, keeping your head level'):tips[code];
+      if(hint.textContent!==tip)hint.textContent=tip;
+      if(modal.querySelector('h2').textContent!==label)modal.querySelector('h2').textContent=label;
+      stages.forEach((badge,i)=>badge.dataset.phase=i<step?'done':i===step?'now':'');
+      fill.setAttribute('stroke-dashoffset',String(100*(1-(step+fraction)/3)));
+    }
+    own.onchange=()=>{pick.disabled=start.disabled=!own.checked;};
     pick.onclick=()=>capture?close():file.click();
-    file.onchange=async()=>{
+    start.onclick=()=>{if(cameraAvailable)run(null);};
+    file.onchange=()=>{
       const source=file.files[0];
-      if(!source||capture||!own.checked||!modal.open||modal.querySelector('.scan-new').hidden)return;
       file.value='';
-      const job=capture=new AbortController();
-      own.disabled=local.disabled=true;
+      if(source)run(source);
+    };
+    async function run(source) {
+      if(capture||!own.checked||!modal.open||chooser.hidden||document.hidden)return;
+      const job=capture=new AbortController(),signal=job.signal;
+      const label=pick.textContent,title=modal.querySelector('h2');
+      const origTitle=title.textContent;
+      own.disabled=local.disabled=start.disabled=true;
       if(forget)forget.disabled=true;
-      const label=pick.textContent;
-      pick.textContent=t('Скасувати','Cancel');
-      output.textContent=t('Готуємо сканер на пристрої…','Preparing on this device…');
       syncButtons();
+      let timer;
+      function reset(message) {
+        if(capture!==job)return;
+        capture=null;
+        job.abort();
+        own.disabled=local.disabled=start.disabled=false;
+        if(forget)forget.disabled=false;
+        chooser.hidden=false;
+        live.hidden=true;
+        title.textContent=origTitle;
+        pick.textContent=label;
+        output.textContent=message;
+        syncButtons();
+        if(!source)start.focus();
+      }
       try {
+        if(!source) {
+          chooser.hidden=true;
+          live.hidden=false;
+          modal.scrollTop=0;
+          guide(0,'permission');
+          cancel.focus({preventScroll:true});
+          cancel.onclick=()=>reset('');
+          document.addEventListener('visibilitychange',()=>{if(document.hidden)close();},{signal});
+          timer=setTimeout(()=>reset(t('Час вичерпано. Спробуйте ще раз.','Session expired. Try again.')),75000);
+          signal.addEventListener('abort',()=>{clearTimeout(timer);release();},{once:true});
+          const stream=await navigator.mediaDevices.getUserMedia({audio:false,
+            video:{facingMode:'user',width:{ideal:960},height:{ideal:1280}}});
+          // Browser permission prompts can finish after cancellation or navigation.
+          if(signal.aborted||!modal.open||document.hidden) {
+            stream.getTracks().forEach(track=>track.stop());
+            return;
+          }
+          video.srcObject=stream;
+          stream.getVideoTracks()[0].addEventListener('ended',()=>reset(t('Камера вимкнулася. Спробуйте ще раз.','Camera stopped. Try again.')),{signal});
+          guide(0,'ready');
+          await video.play();
+        } else {
+          pick.textContent=t('Скасувати','Cancel');
+          output.textContent=t('Готуємо сканер на пристрої…','Preparing on this device…');
+        }
         const api=await import(versioned('/static/portrait-scan.js'));
-        const result=await api.scan(source,draft.model,versioned,job.signal,(i,n)=>{
+        signal.throwIfAborted();
+        const result=source?await api.scan(source,draft.model,versioned,signal,(i,n)=>{
           output.textContent=(n===1?t('Визначаємо риси…','Mapping your face…'):t('Зчитуємо міміку','Reading expressions')+' · '+i+' / '+n);
-        });
-        job.signal.throwIfAborted();
+        }):await api.guidedScan(video,draft.model,versioned,signal,guide);
+        signal.throwIfAborted();
         const next=await api.openPatch(result.patch);
-        if(job.signal.aborted){next.image.close();return;}
+        if(signal.aborted||!modal.open){next.image.close();return;}
         setFace(next);guestView=false;
         remember=local.checked;
         if(!result.settings.emotes&&draft.emotes) {
@@ -1251,27 +1354,27 @@
         tab=draft.emotes?'motion':'shape';
         paused=false;
         capture=null;
+        job.abort();
         compose();build();
         modal.close();
-        state.textContent='';
+        state.textContent=source?'':t('Чернетка готова. Перевірте риси перед збереженням.','Draft ready. Review your features before saving.');
       } catch(error) {
         if(capture!==job)return;
-        capture=null;
-        output.textContent=({
-          many:t('У кадрі кілька людей. Виберіть інший файл.','Use a file with just one person.'),
+        reset(({
+          NotAllowedError:t('Доступ до камери закритий. Дозвольте його в браузері або виберіть фото.','Allow camera access in your browser or choose a photo.'),
+          NotFoundError:t('Камери не знайдено. Виберіть фото.','No camera found. Choose a photo.'),
+          NotReadableError:t('Камера зайнята. Закрийте інші застосунки й повторіть.','Camera busy. Close other apps and try again.'),
+          interrupted:t('Зйомку зупинено. Спробуйте знову.','Capture stopped. Try again.'),
+          many:t('У кадрі кілька людей. Потрібне лише ваше обличчя.','Only your face should be in the frame.'),
           missing:t('Обличчя не видно. Спробуйте інший ракурс.','No face found. Try another angle.'),
           close:t('Наблизьте обличчя до камери.','Move closer to the camera.'),
           angle:t('Дивіться прямо в камеру.','Look directly at the camera.'),
           size:t('Фото до 18 МБ, відео до 120 МБ.','Use a photo up to 18 MB or a video up to 120 MB.'),
           short:t('Відео має тривати від 1,2 с.','Use at least 1.2 seconds of video.'),
           decode:t('Спробуйте фото JPEG або відео MP4.','Try a JPEG photo or MP4 video.')
-        })[error.message]||t('Сканер недоступний. Перевірте зв’язок або оновіть браузер.','Scanner unavailable. Check your connection or update your browser.');
-        own.disabled=local.disabled=false;
-        if(forget)forget.disabled=false;
-        pick.textContent=label;
-        syncButtons();
+        })[error.name==='Error'?error.message:error.name]||t('Сканер недоступний. Перевірте зв’язок або оновіть браузер.','Scanner unavailable. Check your connection or update your browser.'));
       }
-    };
+    }
     viewer?.suspend(true);
     modal.showModal();
   }
@@ -1475,7 +1578,7 @@
     try { sessionStorage.setItem(stash,JSON.stringify(guestLook(draft))); } catch {}
   };
   build();compose();
-  if(mine && (location.hash==='#mine' || (collection?.active && !look && location.hash!=='#draft')))startMine();
+  if(mine && (location.hash==='#mine' || (collection?.active && !look && location.hash!=='#draft' && !openOnLoad)))startMine();
   else load();
   }
   const profile=document.getElementById('world-room');

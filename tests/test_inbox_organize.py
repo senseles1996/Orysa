@@ -1,11 +1,12 @@
 """Account-scoped inbox actions over HTTP with temporary participants."""
 import json
 import re
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 
 import test_chat_archive as archive
-from test_app import social_app
+from test_app import Client, social_app
 
 
 class InboxOrganizeTests(unittest.TestCase):
@@ -16,6 +17,8 @@ class InboxOrganizeTests(unittest.TestCase):
     reverse = "/messages/archive0"
     endpoint = "/messages/inbox/organize"
     hidden = "/messages?hidden=1"
+    password = "test-chat-archive"
+    unlock_url = "/messages/lock/password"
 
     def get(self, url, user=None):
         code, _, body = (user or self.a).request("GET", url)
@@ -30,6 +33,17 @@ class InboxOrganizeTests(unittest.TestCase):
     def organize(self, action, **overrides):
         data = {"action": action, "kind": "direct", "target": self.ids[1]}
         self.assertTrue(self.post(self.endpoint, **(data | overrides))["ok"])
+
+    def unlock(self):
+        self.assertTrue(self.post(self.unlock_url, password=self.password)["ok"])
+
+    def assert_locked(self, url, *private, user=None):
+        status, headers, html = (user or self.a).request("GET", url)
+        self.assertEqual(status, 200, url)
+        self.assertIn("no-store", headers["cache-control"][0])
+        self.assertIn('id="hidden-gate"', html)
+        for text in private:
+            self.assertNotIn(text, html, url)
 
     def counts(self):
         data = json.loads(self.get("/api/poll"))
@@ -51,6 +65,8 @@ class InboxOrganizeTests(unittest.TestCase):
             content = self.get(path)
             for text in ("Private bookmark", "Quiet arrival", "archive1"):
                 self.assertNotIn(text, content, path)
+        self.assert_locked(self.hidden, "Quiet arrival")
+        self.unlock()
         self.assertIn("Quiet arrival", self.get(self.hidden))
         self.assertIn("Quiet arrival", self.get("/messages", self.b))
         self.assertNotIn("Quiet arrival", self.get(self.hidden, self.b))
@@ -69,6 +85,11 @@ class InboxOrganizeTests(unittest.TestCase):
         self.post(f"/chats/{chat}/messages", self.b, body="Closed meeting")
         self.assertEqual(self.counts(), baseline)
         self.assertNotIn("Private club", self.get("/messages"))
+        self.assert_locked(self.hidden, "Private club", "Closed meeting")
+        self.assert_locked(f"/chats/{chat}", "Private club", "Closed meeting")
+        self.assertEqual(self.a.post_json(f"/chats/{chat}/messages", {"body": "Testing"})[0], 423)
+        self.assertEqual(self.a.post_json(self.endpoint, dict(payload, action="show"))[0], 423)
+        self.unlock()
         self.assertIn("Closed meeting", self.get(self.hidden))
         self.assertIn("Closed meeting", self.get("/messages", self.b))
         req = dict(payload, action="delete", through=1)
@@ -110,6 +131,7 @@ class InboxOrganizeTests(unittest.TestCase):
         self.post(self.path + "/media", id=file, hidden=True)
         self.assertIn("note.txt", self.get(self.path + "/media?kind=hidden"))
         self.organize("hide")
+        self.unlock()
         self.organize("delete", through=note)
         for path in ("/messages", self.hidden):
             self.assertNotIn(f'href="{self.path}"', self.get(path))
@@ -119,6 +141,74 @@ class InboxOrganizeTests(unittest.TestCase):
             self.assertEqual(self.a.request("GET", path)[0], 404)
             self.assertEqual(self.b.request("GET", path)[0], 200)
         self.assertIn("note.txt", self.get(self.reverse + "/media?kind=files", self.b))
+
+    def test_hidden_links_and_media_require_the_same_grant(self):
+        file, note = self.upload_pair()
+        label = "Private event details"
+        mid = self.post(self.reverse, self.b, body=label)["id"]
+        self.organize("hide")
+        for url in (self.path, self.path + "?q=private", self.path + f"?around={mid}", self.hidden):
+            self.assert_locked(url, label, "note.txt", "Archive 1")
+        for suffix in ("/poll?after=0", "/poll?changes_only=1", "/media?kind=files", "/scheduled"):
+            code, _, body = self.a.request("GET", self.path + suffix)
+            self.assertEqual(code, 423, suffix)
+            self.assertNotIn(label, body)
+            self.assertNotIn("note.txt", body)
+        self.assertEqual(self.a.post_json(self.path, {"body": "Testing"})[0], 423)
+        for action in ("show", "delete"):
+            data = dict(kind="direct", action=action, target=self.ids[1], through=mid)
+            self.assertEqual(self.a.post_json(self.endpoint, data)[0], 423)
+        favorite = dict(kind="direct", target=self.ids[1], selected=True)
+        self.assertEqual(self.a.post_json("/messages/favorites/set", favorite)[0], 423)
+        self.assertIsNone(self.db.execute("SELECT read_at FROM messages WHERE id=?", (mid,)).fetchone()[0])
+        media = [f"/attach/{file}", f"/voice/{note}"]
+        for path in media:
+            self.assertEqual(self.a.request("GET", path, headers={"Range": "bytes=0-1"})[0], 404)
+            self.assertEqual(self.b.request("GET", path)[0], 200)
+        self.unlock()
+        self.assertIn(label, self.get(self.path))
+        for path in media:
+            self.assertEqual(self.a.request("GET", path)[0], 200)
+        self.assertTrue(self.post("/messages/lock/close")["ok"])
+        self.assert_locked(self.path, label)
+        for path in media:
+            self.assertEqual(self.a.request("GET", path)[0], 404)
+
+    def test_grant_is_session_scoped_expires_and_requires_csrf(self):
+        label = "Visible only in the confirmed session"
+        self.post(self.reverse, self.b, body=label)
+        self.organize("hide")
+        second = Client(self.a.port)
+        self.assertEqual(second.request("POST", "/login", data={
+            "username": "archive0", "password": self.password})[0], 303)
+        for endpoint in (self.unlock_url, "/messages/lock/options", "/messages/lock/close"):
+            self.assertEqual(self.a.post_json(endpoint, {"password": self.password}, csrf=False)[0], 403)
+        self.assert_locked(self.hidden, label)
+        self.unlock()
+        self.assertIn(label, self.get(self.hidden))
+        self.assert_locked(self.hidden, label, user=second)
+        self.assert_locked(self.path, label, user=second)
+        expires, = self.db.execute("SELECT expires FROM chat_unlocks WHERE user_id=?", (self.ids[0],)).fetchone()
+        self.assertTrue(0 < expires - int(time.time()) <= 300)
+        with self.db:
+            self.db.execute("UPDATE chat_unlocks SET expires=? WHERE user_id=?",
+                            (int(time.time()) - 1, self.ids[0]))
+        self.assert_locked(self.hidden, label)
+        self.assertEqual(self.a.request("GET", self.path + "/poll?after=0")[0], 423)
+        self.unlock()
+        # Background refreshes must not close an active folder, but navigating back should.
+        self.assertEqual(self.a.request("GET", "/messages", headers={"Sec-Fetch-Mode": "cors"})[0], 200)
+        self.assertIn(label, self.get(self.hidden))
+        self.assertEqual(self.a.request("GET", "/messages", headers={"Sec-Fetch-Mode": "navigate"})[0], 200)
+        self.assert_locked(self.hidden, label)
+
+    def test_password_attempts_are_limited(self):
+        self.post(self.reverse, self.b, body="Private")
+        self.organize("hide")
+        for _ in range(5):
+            self.assertEqual(self.a.post_json(self.unlock_url, {"password": "typing-error"})[0], 403)
+        self.assertEqual(self.a.post_json(self.unlock_url, {"password": self.password})[0], 429)
+        self.assert_locked(self.hidden, "Archive 1")
 
     def test_pending_messages_and_calls_are_separate_from_deleted_history(self):
         key = {"client_message_id": "sent-once"}

@@ -98,7 +98,11 @@
         "X-CSRF-Token":document.querySelector('meta[name="csrf-token"]').content},
       body:data ? JSON.stringify(data) : undefined,signal:AbortSignal.timeout(12000)
     });
-    if ([401,403,404].includes(response.status)) {
+    if (response.status === 423) {
+      document.body.hidden = true;
+      location.reload();
+    }
+    if ([401,403,404,423].includes(response.status)) {
       clear();
       throw new Error("session");
     }

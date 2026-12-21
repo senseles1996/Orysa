@@ -73,7 +73,11 @@
     } else addBtn.addEventListener("click", async () => {
       const status = document.getElementById("passkey-add-status");
       try {
-        const options = await post("/settings/passkeys/options");
+        const password = document.getElementById("passkey-password");
+        if (!password?.reportValidity()) return;
+        addBtn.disabled = true;
+        const options = await post("/settings/passkeys/options",{password:password.value});
+        password.value = "";
         const cred = await navigator.credentials.create({ publicKey: {
           challenge: b64urlToBuf(options.challenge),
           rp: { id: options.rp_id, name: "Orysa" },
@@ -100,6 +104,8 @@
       } catch (e) {
         if (status) status.textContent =
           e.name === "NotAllowedError" ? T.createCancelled : e.message;
+      } finally {
+        addBtn.disabled = false;
       }
     });
   }

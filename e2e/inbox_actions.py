@@ -41,6 +41,15 @@ def test_inbox(port):
         def action(key):
             page.locator(f'.inbox-choice[data-action="{key}"]').tap()
 
+        def open_folder():
+            folder.tap()
+            page.wait_for_url(base + '/messages?hidden=1')
+            expect(page.locator("#hidden-gate")).to_be_visible()
+            expect(dm).to_have_count(0)
+            page.locator("#hidden-password").fill("temporary123")
+            page.locator("#hidden-open").tap()
+            expect(dm).to_be_visible()
+
         # Folders are independent of search and do not expose drafts.
         page.evaluate("""key => {
             sessionStorage.setItem(key,'Приватний текст');
@@ -76,8 +85,7 @@ def test_inbox(port):
         expect(dm).to_have_count(0)
         expect(group).to_have_count(0)
         expect(page.locator('main')).not_to_contain_text("Ще тут?")
-        folder.tap()
-        page.wait_for_url(base + '/messages?hidden=1')
+        open_folder()
         expect(dm).to_contain_text('Ще тут?')
         expect(group).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -139,7 +147,7 @@ def test_inbox(port):
         thread_action("hide")
         page.wait_for_url(base + "/messages")
         expect(dm).to_have_count(0)
-        folder.tap()
+        open_folder()
         dm.tap()
         expect(page.locator(".chat-back")).to_have_attribute("href", "/messages?hidden=1")
         thread_action("show")

@@ -92,18 +92,26 @@ def apply(conn, uid, peer, data, now):
     return True
 
 
-def markup(viewer, peer, version, uk, theme):
+def markup(viewer, peer, version, uk, theme, unlocked_for=0):
     """Load just the secret-chat client. Ordinary draft, translation and analytics code stays off this page."""
     title = "Секретний чат" if uk else "Secret chat"
     back = "Усі чати" if uk else "All chats"
+    gate = ""
+    destination = "/messages"
+    if unlocked_for:
+        back = "Приховані чати" if uk else "Hidden chats"
+        destination = "/messages?hidden=1"
+        gate = (f'<meta name="orysa-chat-until" content="{int(unlocked_for)}">'
+                f'<link rel="stylesheet" href="/static/chat-lock.css?v={version}">'
+                f'<script src="/static/chat-lock.js?v={version}" defer></script>')
     script = "Для чату потрібен JavaScript." if uk else "Enable JavaScript to chat."
     return f"""<!doctype html><html lang="{'uk' if uk else 'en'}" data-theme="{escape(theme)}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
 <meta name="robots" content="noindex,nofollow"><meta name="csrf-token" content="{escape(viewer['csrf_token'])}">
 <title>{title} · Orysa</title><link rel="stylesheet" href="/static/sealed.css?v={version}">
-<script src="/static/sealed.js?v={version}" defer></script></head>
+<script src="/static/sealed.js?v={version}" defer></script>{gate}</head>
 <body><main data-viewer="{viewer['id']}" data-peer="{peer['id']}">
-<header><a href="/messages" aria-label="{back}">←</a><div><strong>{escape(peer['display_name'])}</strong>
+<header><a href="{destination}" aria-label="{back}">←</a><div><strong>{escape(peer['display_name'])}</strong>
 <small>{title} · @{escape(peer['username'])}</small></div><button type="button" id="finish" hidden></button></header>
 <section id="content" aria-live="polite"><noscript>{script}</noscript></section>
 <div id="hint" role="status"></div>

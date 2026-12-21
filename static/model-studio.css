@@ -1096,3 +1096,73 @@ body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
 }
 :is(#world-room,.wc-studio-host) .pm-riviera[data-light="2"] .pm-lens::before,
 :is(#world-room,.wc-studio-host) .pm-riviera .pm-lens:has(.pm-duo)::before {opacity:0}
+
+/* Camera and file capture share the same consent and local storage settings. */
+.pm-scanner:has(.scan-new:not([hidden])) {padding:14px 18px 16px;max-height:calc(100dvh - 24px)}
+.pm-scanner .scan-start:not([hidden]) {
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  min-height:50px;width:100%;margin-top:12px;padding:9px;border-radius:26px;
+  background:linear-gradient(120deg,#bff5ff 0%,#dacfff 55%,#ffdbeb 100%);
+  color:#211a38;font-size:.98rem;font-weight:660;letter-spacing:-.01em
+}
+.pm-scanner .scan-start[hidden],.pm-scanner .scan-live[hidden] {display:none}
+.pm-scanner .scan-start:not([hidden]) + .pm-pick,.pm-scanner .scan-stop {
+  width:100%;background:#fff1;color:#f5efff;border-radius:26px;margin-top:8px;font-size:.92rem
+}
+.pm-scanner :is(.scan-start,.scan-stop,.pm-pick):focus-visible {outline:2px solid #cef6ff;outline-offset:3px}
+.pm-scanner:has(.scan-live:not([hidden])) {
+  background:radial-gradient(ellipse at 50% 40%,#483561 0%,#1a1628 58%,#13121c);
+  padding:12px 18px 18px;max-height:calc(100dvh - 24px);overscroll-behavior:contain
+}
+.pm-scanner:has(.scan-live:not([hidden])) h2 {
+  text-align:center;font:620 clamp(1.06rem,4.5vw,1.29rem)/1.22 system-ui,sans-serif;
+  display:grid;place-content:center;min-height:2.5em;text-wrap:balance;letter-spacing:-.03em;margin:0
+}
+.pm-scanner .scan-stages {display:flex;gap:6px;align-items:center;margin:10px 0 14px}
+.pm-scanner .scan-stages span {
+  flex:1;min-width:0;padding:7px 0;text-align:center;font-size:.79rem;color:#c8bfdc;
+  background:#fff1;border-radius:18px
+}
+.pm-scanner .scan-stages [data-phase=now] {color:#18132b;background:#e5dcff;font-weight:700}
+.pm-scanner .scan-stages [data-phase=done] {color:#aef9eb;background:#59e2d01c}
+.pm-scanner .scan-orbit {
+  position:relative;isolation:isolate;aspect-ratio:4/5;margin:auto;
+  width:min(92%,277px,49dvh, max(130px,80dvh - 239px));border-radius:50%;
+  background:radial-gradient(ellipse,#3d374d,#242138);
+  box-shadow:0 0 36px #b7b4ff19
+}
+.pm-scanner .scan-orbit video {
+  position:absolute;inset:0;object-fit:cover;height:100%;width:100%;
+  transform:scaleX(-1);clip-path:ellipse(45.5% 46.5%);border-radius:50%;pointer-events:none
+}
+.pm-scanner .scan-orbit svg {
+  position:absolute;inset:0;width:100%;height:100%;fill:none;
+  stroke-width:4;stroke-linecap:round;stroke-linejoin:round
+}
+.pm-scanner .scan-track {stroke:#ffffff28;stroke-dasharray:.15 1.6}
+.pm-scanner .scan-fill {stroke:#9beded;transform:scaleY(-1);transform-origin:center}
+.pm-scanner .scan-mark {stroke:#97f5de;opacity:0}
+.pm-scanner .scan-live[data-step="3"] video {visibility:hidden}
+.pm-scanner .scan-live[data-step="3"] .scan-mark {opacity:1}
+.pm-scanner .scan-note {
+  font-size:.92rem;display:grid;place-content:center;min-height:2.8em;
+  color:#e5deff;text-align:center;text-wrap:balance;line-height:1.3;margin:8px 0 0
+}
+@media(prefers-reduced-motion:no-preference) {
+  .pm-scanner .scan-fill {transition:stroke-dashoffset .18s ease-out}
+  .pm-scanner .scan-stages span {transition:color .18s,background-color .18s}
+}
+@media(max-height:510px) and (orientation:landscape) {
+  .pm-scanner:has(.scan-live:not([hidden])) {width:min(654px,calc(100vw - 22px));padding-left:min(43vw,284px)}
+  .pm-scanner .scan-orbit {position:absolute;width:min(36vw,74dvh,240px);top:50%;left:5%;transform:translateY(-50%)}
+  .pm-scanner .scan-stages {gap:4px;margin:5px 0}
+  .pm-scanner .scan-stages span {font-size:.73rem}
+}
+
+@media(max-width:360px), (max-height:710px) {
+  .pm-scanner .scan-new {font-size:.84rem;line-height:1.33}
+  .pm-scanner .scan-new label {gap:9px;padding-block:4px;min-height:40px}
+  .pm-scanner .scan-new .scan-policy {font-size:.8rem;padding:10px;margin:9px 0}
+  .pm-scanner:has(.scan-new:not([hidden])) h2 {font-size:1.6rem;margin:6px 0}
+  .pm-scanner .scan-start:not([hidden]) {margin-top:7px}
+}

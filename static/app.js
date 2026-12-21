@@ -260,6 +260,19 @@ function showChatReceipt(box, state) {
   box?.dispatchEvent(new Event("chatrecovered"));
 }
 
+function lockConversation() {
+  if (!document.querySelector("main.chat-inbox,.conversation,.chat-gallery")) return;
+  document.querySelector(".conversation")?.dispatchEvent(new Event("chatdenied"));
+  if (document.querySelector('meta[name="orysa-chat-until"]')) {
+    document.dispatchEvent(new Event("orysa:chat-locked"));
+  } else {
+    // A conversation open in this tab was hidden on another device.
+    document.body.hidden = true;
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+    location.reload();
+  }
+}
+
 async function postJson(url, body, signal) {
   const response = await fetch(url, {
     signal, method: "POST",
@@ -274,6 +287,7 @@ async function postJson(url, body, signal) {
   let data = {};
   try { data = await response.json(); } catch (e) { /* порожня відповідь */ }
   if (!response.ok) {
+    if (response.status === 423 && data?.locked) lockConversation();
     const error = new Error(data?.error || T.requestError);
     // Only a structured refusal is evidence that a write was rejected.
     // A proxy timeout, network failure or 5xx may follow a committed write.
@@ -7608,8 +7622,8 @@ function chatDraftSuffix(node) {
   const showLabel = t("Повернути до чатів","Move back to chats");
   const hideLabel = t("Приховати чат","Hide chat");
   const deleteLabel = t("Видалити для себе","Delete for me");
-  const hiddenHint = t("Нові повідомлення залишаться в «Прихованих». Цей розділ відкривається без пароля.",
-    "New messages will stay in Hidden. This folder opens without a password.");
+  const hiddenHint = t("Нові повідомлення залишаться в «Прихованих». Для входу потрібен пароль Orysa або ключ доступу.",
+    "New messages stay in Hidden. Enter your Orysa password or use a passkey to open it.");
   const hiddenPage = new URLSearchParams(location.search).get("hidden") === "1";
   const listPath = hiddenPage ? "/messages?hidden=1" : "/messages";
   let editing = false;
@@ -8062,7 +8076,8 @@ function chatDraftSuffix(node) {
     const revision = favoriteRevision;
     refreshing = true;
     try {
-      const response = await fetch(listPath,{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+      const response = await fetch(listPath,{cache:"no-store",redirect:"error",headers:{"X-Requested-With":"fetch"},signal:AbortSignal.timeout(8000)});
+      if (response.status === 423) return lockConversation();
       if (!response.ok) return;
       const next = new DOMParser().parseFromString(await response.text(),"text/html");
       const account = '.bottom-nav a[href^="/profile/"]';
@@ -8172,8 +8187,8 @@ function chatDraftSuffix(node) {
     document.addEventListener("DOMContentLoaded",() => {
       head.querySelector("h1").textContent = t("Приховані","Hidden chats");
     });
-    const hint = make("p","inbox-hint",t("Чати залишаються тут, навіть коли надходять нові повідомлення. Доступ без пароля.",
-      "These chats stay here when new messages arrive. This folder opens without a password."));
+    const hint = make("p","inbox-hint",t("Чати залишаються тут і після нових повідомлень. Натисни замок, щоб закрити доступ.",
+      "These chats stay here when new messages arrive. Tap the lock to secure them."));
     head.after(hint);
   } else {
     form.append(folder);
@@ -10160,6 +10175,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       const response = await fetch(path + "/poll?" + cursor + "&revision=" + (box.dataset.revision || 0), {
         signal: request.signal, cache:"no-store", credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
       });
+      if (response.status === 423) return lockConversation();
       if (response.status === 401 || response.status === 403) box.dispatchEvent(new Event("chatdenied"));
       if (!response.ok) throw new Error(response.status);
       const data = await response.json();
@@ -10369,8 +10385,9 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       refresh.setAttribute("aria-busy", "true");
       try {
         const response = await fetch(background ? url + (topic ? "&revision=" : "?revision=") + box.dataset.revision : url, {
-          cache:"no-store", redirect:"error", credentials:"same-origin", signal:request.signal
+          cache:"no-store", redirect:"error", credentials:"same-origin", signal:request.signal, headers:{"X-Requested-With":"fetch"}
         });
+        if (response.status === 423) return lockConversation();
         if (response.status === 204) return;
         if (!response.ok) {
           allowRetry = allowRetry && response.status >= 500;

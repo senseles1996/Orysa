@@ -318,6 +318,121 @@ function recordedMotion(samples) {
   return {motion:5,gesture,emotes};
 }
 
+// The guided camera records a frontal texture and two views of the shape.
+// Express points in a head-local basis before measuring. The jaw should not
+// narrow just because the person turned. Z uses MediaPipe's image-width units.
+function upright(raw,w,h) {
+  const xyz=raw.map(p=>[p.x*w,p.y*h,p.z*w]);
+  const diff=(i,j)=>xyz[i].map((n,k)=>n-xyz[j][k]);
+  const unit=a=>a.map(n=>n/Math.hypot(...a));
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const side=unit(diff(263,33)),normal=unit(cross(side,diff(152,10)));
+  const down=cross(normal,side);
+  return metrics(xyz.map(p=>({x:dot(p,side),y:dot(p,down),z:dot(p,normal)})),1,1);
+}
+
+function combineViews(poses) {
+  // Use medians within each stationary pose. Bound the contribution from a
+  // profile with a partly occluded cheek before fitting the catalogue model.
+  const blend=get=>{
+    const [front,left,right]=poses.map(samples=>{
+      const ordered=samples.map(get).sort((a,b)=>a-b);
+      return ordered[Math.floor(ordered.length/2)];
+    });
+    return clamp(front+.25*(clamp(left-front,6)+clamp(right-front,6)));
+  };
+  return {face:blend(v=>v.face),jaw:blend(v=>v.jaw),
+    features:poses[0][0].features.map((_,i)=>blend(v=>v.features[i]))};
+}
+
+function checkCameraPose(m,c,step,w,h) {
+  const {p,roll,pitch}=m;
+  if(Math.abs(roll)>.19||pitch<.24||pitch>.52)return 'level';
+  const height=(p[152][1]-p[10][1])/h;
+  if(height<.41)return 'closer';
+  if(height>.83)return 'farther';
+  if(Math.abs((p[234][0]+p[454][0])/(2*w)-.5)>.13||
+     Math.abs((p[10][1]+p[152][1])/(2*h)-.5)>.11||
+     oval.some(i=>Math.hypot(p[i][0]/w-.5,p[i][1]/h-.5)>.47))return 'center';
+  if(c.eyeBlinkLeft>.55||c.eyeBlinkRight>.55||c.jawOpen>.38)return 'neutral';
+  // The video preview is mirrored, the measured image is not. Project the
+  // nose onto the eye axis to ignore roll and distance to the camera.
+  const dx=p[263][0]-p[33][0],dy=p[263][1]-p[33][1];
+  const offset=((p[1][0]-p[33][0])*dx+(p[1][1]-p[33][1])*dy)/(dx*dx+dy*dy)-.5;
+  if(!step)return Math.abs(offset)<.075?'':'turn';
+  const turn=step===1?offset:-offset;
+  return turn<.125?'turn':turn>.34?'less':'';
+}
+
+export async function guidedScan(video,num,versioned,signal,update) {
+  const frame=canvas(720,900),front=canvas(720,900);
+  const ctx=frame.getContext('2d',{willReadFrequently:true});
+  const views=[[],[],[]],w=frame.width,h=frame.height;
+  let step=0,frontal,previous,started,lastFrame=-1;
+  try {
+    await import(versioned('/static/mediapipe-face.js'));
+    while(step<3) {
+      signal.throwIfAborted();
+      await new Promise(resolve=>setTimeout(resolve,105));
+      signal.throwIfAborted();
+      if(document.hidden||!video.srcObject?.active)throw Error('interrupted');
+      if(video.readyState<2||video.currentTime===lastFrame)continue;
+      lastFrame=video.currentTime;
+      const vw=video.videoWidth,vh=video.videoHeight,scale=Math.min(vw/w,vh/h);
+      ctx.drawImage(video,(vw-w*scale)/2,(vh-h*scale)/2,w*scale,h*scale,0,0,w,h);
+      let sample,shape,issue;
+      try {
+        const {points,channels}=await window.OrysaFaceLandmarker.measure(frame);
+        signal.throwIfAborted();
+        sample=metrics(points,w,h);
+        issue=checkCameraPose(sample,channels,step,w,h);
+        if(!issue) {
+          const {data}=ctx.getImageData(w/4,h/4,w/2,h/2);
+          let total=0,count=0;
+          for(let i=0;i<data.length;i+=92){total+=.25*data[i]+.6*data[i+1]+.15*data[i+2];count++;}
+          if(total/count<38)issue='dim';
+          else if(total/count>236)issue='bright';
+          const nose=points[1];
+          if(previous&&Math.hypot(nose.x-previous.x,nose.y-previous.y)>.035)issue='still';
+          previous=nose;
+          if(!issue)shape=upright(points,w,h);
+        }
+      } catch(error) {
+        if(!['missing','close'].includes(error.message))throw error;
+        issue=error.message==='missing'?'missing':'closer';
+      }
+      if(issue) {
+        previous=null;
+        views[step].length=0;
+        update(step,issue,0);
+        continue;
+      }
+      const samples=views[step];
+      if(!samples.length)started=performance.now();
+      samples.push({face:shape.face,jaw:shape.jaw,features:shape.features});
+      const held=Math.min(samples.length/3,(performance.now()-started)/350,1);
+      update(step,'still',held);
+      if(held<1)continue;
+      if(!step) {
+        frontal=sample.p;
+        front.getContext('2d').drawImage(frame,0,0);
+      }
+      previous=null;
+      step++;
+      update(step,step===3?'processing':'turn',0);
+    }
+    // The UI stops the camera as soon as the third pose is accepted.
+    const data=await atlas(versioned('/static/face-atlas.json'),signal);
+    signal.throwIfAborted();
+    const patch=await texture(front,frontal,num,data);
+    return {patch,settings:combineViews(views)};
+  } finally {
+    frame.width=front.width=0;
+    window.OrysaFaceLandmarker?.close();
+  }
+}
+
 export async function scan(file,num,versioned,signal,progress) {
   const movie=file.type.startsWith('video/');
   if(!movie&&!['image/jpeg','image/png','image/webp','image/heic','image/heif','image/avif'].includes(file.type))throw Error('decode');

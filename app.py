@@ -41,6 +41,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import catalogs
 import chat_spaces
 import chat_organization
+import chat_lock
 import pearl_duels
 import sealed_chat
 import experiments
@@ -92,7 +93,7 @@ def static_version() -> str:
         return _static_version_cache[1]
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
-                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "pearl-match.js", "pearl-match.css",
+                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
@@ -2793,7 +2794,7 @@ def ensure_ai_assistant(db_path: str) -> None:
 
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
-        conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA)
+        conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA + chat_lock.SCHEMA)
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -4417,7 +4418,8 @@ COUNTS = f"""
                      AND (d.hidden=1 OR m.id<=d.cleared_through)))
            + coalesce((SELECT sum({chat_spaces.GROUP_UNREAD}) FROM chat_group_members me WHERE me.user_id=:uid
                 AND NOT EXISTS(SELECT 1 FROM hidden_groups g WHERE g.user_id=:uid AND g.chat_id=me.chat_id)),0)
-           + CASE WHEN :secrets THEN coalesce((SELECT sum({chat_spaces.SECRET_UNREAD}) {chat_spaces.SECRET_CONTACTS}),0) ELSE 0 END AS m,
+           + CASE WHEN :secrets THEN coalesce((SELECT sum({chat_spaces.SECRET_UNREAD}) {chat_spaces.SECRET_CONTACTS}
+              AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid AND d.peer_id=u.id AND d.hidden=1)),0) ELSE 0 END AS m,
            (SELECT count(*) FROM notifications n WHERE n.user_id=:uid AND n.read_at IS NULL
               AND {chat_organization.VISIBLE_ALERT}
               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
@@ -4683,6 +4685,7 @@ def _env_int(name: str, default: int) -> int:
 # (ліміт, вікно в секундах); перевизначаються змінними середовища.
 def default_rate_limits() -> dict[str, tuple[int, float]]:
     return {
+        "chat_password": (5, 300), "chat_key": (15, 60),
         "login": (_env_int("RATE_LIMIT_LOGIN", 10), 300),        # на IP+username
         "login_ip": (_env_int("RATE_LIMIT_LOGIN_IP", 60), 300),  # на IP
         "register": (_env_int("RATE_LIMIT_REGISTER", 20), 3600),  # на IP
@@ -4850,6 +4853,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                     pass
 
     def _route(self, method: str, path: str) -> None:
+        self._chat_until = 0
+        if method == "POST" and (lock := re.fullmatch(r"/messages/lock/(password|options|passkey|close)", path)):
+            return self.action_chat_lock(lock[1])
+        if self._chat_guard(method, path):
+            return
         portrait = {
             ("GET", "/api/personal-avatar"): "info",
             ("GET", "/api/personal-avatar/file"): "file",
@@ -6208,7 +6216,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("video-notes", "duel-chat", "chat-gallery")
         if section == "messages" and re.fullmatch(r"/messages(?:/[A-Za-z0-9_]+)?", current_path):
             assets += ("chat-portraits",)
+        if body_class == "call-page":
+            assets += ("chat-portraits",)
         assets += ("orysa-ui",)
+        if body_class == "chat-lock-page" or getattr(self, "_chat_until", 0):
+            assets += ("chat-lock",)
+            if self._chat_until:
+                csrf_meta += f'<meta name="orysa-chat-until" content="{self._chat_until}">'
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
         if section == "messages":
             css += f'<link rel="stylesheet" href="/static/chat-inbox.css?v={static_version()}">'
@@ -8356,10 +8370,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             </div>""" if mode == "login" else ""}
             <button type="submit" class="btn btn-primary btn-block" data-testid="auth-submit">{submit}</button>
           </form>
-          {"""<button type="button" id="passkey-login" data-testid="passkey-login"
+          {f"""<button type="button" id="passkey-login" data-testid="passkey-login"
               class="btn btn-secondary btn-block">Увійти з ключем доступу</button>
           <p id="passkey-status" class="muted" role="status"></p>
-          <script src="/static/passkeys.js" defer></script>""" if mode == "login" else ""}
+          <script src="/static/passkeys.js?v={static_version()}" defer></script>""" if mode == "login" else ""}
           {switch}
         </section>"""
         return self._page(title, content, body_class="entry-page")
@@ -11693,6 +11707,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " JOIN users u ON u.id = m.sender_id"
                 " WHERE m.id = ? AND m.recipient_id = ?",
                 (target_id, rid)).fetchone()
+            if row and (target_id <= chat_organization.state(conn, rid, row["author_id"])[1] or
+                        not self._chat_allowed(conn, reporter, "direct", row["author_id"])):
+                return None
             return dict(row) if row else None
         if target_type == "story":
             row = conn.execute(
@@ -12260,6 +12277,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </div>
             <div class="tour-rotate" role="slider" aria-label="{t("Обертання аватара", "Rotate avatar")}"
                  aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0" tabindex="0" hidden></div>
+            {f'<a class="tour-face" href="/model#scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3M7.5 8v2m9-2v2M12 8v4l-1 .5M8 15a6 6 0 0 0 8 0"/></svg>{t("Моє обличчя", "My face")}</a>' if viewer["age_band"] == "18+" and not viewer["is_ai"] else ""}
             <div class="tour-tools">
               <a href="/me?tab=wardrobe" aria-label="{t("Гардероб", "Wardrobe")}">{icon("hanger")}</a>
               <button type="button" class="tour-play" hidden></button>
@@ -12527,12 +12545,14 @@ class SocialHandler(BaseHTTPRequestHandler):
           <label>Назва пристрою
             <input type="text" id="passkey-label" maxlength="60"
                    placeholder="Наприклад: iPhone"></label>
+          <label for="passkey-password">{"Пароль Orysa для додавання ключа" if self._language(viewer) == "uk" else "Orysa password to add a passkey"}</label>
+          <input type="password" id="passkey-password" autocomplete="current-password" required>
           <button type="button" id="passkey-add" data-testid="passkey-add"
                   class="btn btn-primary">{self._p('Додати passkey')}</button>
           <p id="passkey-unsupported" class="muted" hidden>
              Цей браузер не підтримує passkeys.</p>
           <p id="passkey-add-status" class="muted" role="status"></p>
-          <script src="/static/passkeys.js" defer></script>
+          <script src="/static/passkeys.js?v={static_version()}" defer></script>
         </section>
         <section class="card" id="tokens">
           <h2>{icon('key')} {self._p('API-токени')}</h2>
@@ -15004,6 +15024,115 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_json({"ok": True, "state": state, "id": state["id"] if state else None,
                          "created": created}, HTTPStatus.CREATED if created else HTTPStatus.OK)
 
+    def _chat_session(self, viewer):
+        cookie = self._session_cookie_value()
+        if not cookie or not viewer or not viewer["csrf_token"] or "api_token_id" in viewer.keys():
+            return None
+        return _token_hash(cookie)
+
+    def _chat_allowed(self, conn, viewer, kind, target):
+        return (not chat_lock.hidden(conn, viewer["id"], kind, target)
+                or bool(chat_lock.remaining(conn, viewer["id"], self._chat_session(viewer))))
+
+    def _chat_guard(self, method, path):
+        # Check before rendering, acknowledging reads, polling, or accepting
+        # uploads. Scheduled delivery outside a browser has its own permissions.
+        if not path.startswith(("/messages", "/chats/")):
+            return False
+        if path in ("/messages/inbox/organize", "/messages/favorites/set", "/messages/saved/all"):
+            return False  # checked inside the action or already filtered by owner
+        folder = path == "/messages"
+        direct = re.fullmatch(r"/messages/([^/]+)(/.*)?", path)
+        group = re.fullmatch(r"/chats/(\d+)(/.*)?", path)
+        if not folder and not direct and not group:
+            return False
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if not viewer:
+                return False
+            uid, session = viewer["id"], self._chat_session(viewer)
+            if folder and self.query.get("hidden") != ["1"]:
+                if (session and method == "GET" and not self._wants_json()
+                        and self.headers.get("Sec-Fetch-Mode", "navigate") == "navigate"
+                        and chat_lock.remaining(conn, uid, session)):
+                    chat_lock.close(conn, session)
+                return False
+            if direct:
+                peer = unquote(direct[1]).lower()
+                if not conn.execute("""SELECT 1 FROM dm_inbox d JOIN users u ON u.id=d.peer_id
+                                       WHERE d.user_id=? AND d.hidden=1 AND u.username=? COLLATE NOCASE""",
+                                    (uid, peer)).fetchone():
+                    return False
+            if group:
+                num = group[1].lstrip("0") or "0"
+                if len(num) > 19 or int(num) >= 2**63 or not chat_lock.hidden(conn, uid, "group", int(num)):
+                    return False
+            remaining = chat_lock.remaining(conn, uid, session)
+            if remaining:
+                self._chat_until = remaining
+                return False
+            if (method != "GET" or self._wants_json() or
+                    self.headers.get("Sec-Fetch-Dest") == "empty" or
+                    (direct and direct[2] not in (None, "/secret")) or (group and group[2])):
+                if method != "GET":
+                    self.close_connection = True  # body hasn't been consumed
+                self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+                return True
+            keys = int(bool(conn.execute("SELECT 1 FROM passkeys WHERE user_id=? LIMIT 1", (uid,)).fetchone()))
+        content = (f'<section id="hidden-gate" data-passkeys="{keys}">'
+                   '<noscript>Увімкни JavaScript, щоб підтвердити доступ.</noscript></section>')
+        self._send_html(self._page("Приховані чати", content, viewer, body_class="chat-lock-page"))
+        return True
+
+    def _chat_password(self, viewer, data):
+        uid = str(viewer["id"])
+        if self._rate_limited("chat_password", uid):
+            return False
+        password = data.get("password")
+        if not isinstance(password, str) or not password or len(password) > 1024 or not verify_password(
+                password, viewer["password_hash"]):
+            self._send_json({"ok": False, "error": "Перевір пароль акаунта Orysa."}, HTTPStatus.FORBIDDEN)
+            return False
+        self.rate_limiter.reset("chat_password:" + uid)
+        return True
+
+    def action_chat_lock(self, action):
+        ctx = self._authed_write()
+        if not ctx:
+            return
+        conn, viewer, data = ctx
+        try:
+            uid, session = viewer["id"], self._chat_session(viewer)
+            if not session or viewer["is_ai"]:
+                return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            if action == "close":
+                with conn:
+                    chat_lock.close(conn, session)
+                return self._send_json({"ok": True})
+            if action == "password":
+                if not self._chat_password(viewer, data):
+                    return
+            elif self._rate_limited("chat_key", str(uid)):
+                return
+            if action == "options":
+                keys = [r[0] for r in conn.execute("SELECT credential_id FROM passkeys WHERE user_id=?", (uid,))]
+                if not keys:
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                nonce = chat_lock.challenge(self, conn, uid, session, "unlock")
+                return self._send_json({"ok": True, "challenge": nonce, "rp_id": self._rp_id(), "allow": keys})
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if action == "passkey" and not chat_lock.verify_key(self, conn, uid, session, data, now_iso()):
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                chat_lock.close(conn, session)
+                granted = conn.execute("""INSERT INTO chat_unlocks(session_hash,user_id,expires)
+                    SELECT s.token_hash,s.user_id,? FROM sessions s JOIN users u ON u.id=s.user_id
+                    WHERE s.token_hash=? AND s.user_id=? AND s.expires_at>? AND u.password_hash=?""",
+                    (int(time.time()) + chat_lock.LIFETIME, session, uid, now_iso(), viewer["password_hash"])).rowcount
+            self._send_json({"ok": bool(granted)}, 200 if granted else HTTPStatus.FORBIDDEN)
+        finally:
+            conn.close()
+
     def action_organize_chat(self):
         ctx = self._authed_write()
         if ctx is None:
@@ -15024,7 +15153,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                         f"SELECT 1 FROM users u WHERE u.id=:target AND {chat_spaces.CONTACT}",
                         {"target":target,"uid":uid}).fetchone()):
                     return self._send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+                if not self._chat_allowed(conn, viewer, kind, target):
+                    return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
                 status = chat_organization.organize(conn, uid, target, kind, action, through)
+                if status == 200 and action == "hide":
+                    chat_lock.close(conn, self._chat_session(viewer))
         finally:
             conn.close()
         if status == 200:
@@ -15064,6 +15197,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             params = {"uid": viewer["id"], "target": target}
             with conn:
                 conn.execute("BEGIN IMMEDIATE")
+                if not self._chat_allowed(conn, viewer, kind, target):
+                    return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
                 if not selected:
                     column = "peer_id" if kind == "direct" else "chat_id"
                     conn.execute(f"DELETE FROM inbox_favorites WHERE user_id=:uid AND {column}=:target", params)
@@ -15247,11 +15382,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                    WHERE h.user_id=me.user_id AND h.chat_id=me.chat_id)=?
                 ORDER BY activity DESC, c.id DESC
                 """, (viewer["id"], hidden)).fetchall()
-            secrets_list = [] if hidden else conn.execute(f"""
+            secrets_list = conn.execute(f"""
                 SELECT u.username,u.display_name,r.first_key,r.second_key,
                        {chat_spaces.SECRET_UNREAD} AS unread
-                {chat_spaces.SECRET_CONTACTS} ORDER BY r.updated_at DESC""",
-                {"uid":viewer["id"]}).fetchall() if (
+                {chat_spaces.SECRET_CONTACTS}
+                  AND EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid AND d.peer_id=u.id AND d.hidden=1)=:hidden
+                  ORDER BY r.updated_at DESC""",
+                {"uid":viewer["id"], "hidden":hidden}).fetchall() if (
                     viewer["age_band"] == "18+" and "session_last_seen" in viewer.keys()) else []
         secret_links = "".join(
             f'<a class="sealed-link" href="/messages/{quote(row["username"])}/secret">'
@@ -15355,7 +15492,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     or not self._mutual_follow(conn, user["id"], peer["id"])):
                 return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
             if mode == "page":
-                return self._send_html(sealed_chat.markup(user, peer, static_version(), self._language(user)=="uk", self._theme()))
+                return self._send_html(sealed_chat.markup(user, peer, static_version(), self._language(user)=="uk",
+                                                          self._theme(), self._chat_until))
             if mode == "write":
                 if data.get("action") != "close" and (self._is_restricted(user) or self._is_restricted(peer)):
                     return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
@@ -15819,14 +15957,14 @@ class SocialHandler(BaseHTTPRequestHandler):
         """A known file URL is subject to current chat access, even for range requests."""
         uid = viewer["id"]
         row = conn.execute(
-            """SELECT m.voice_name, m.attach_kind, m.attach_label, m.attach_name, u.username
+            """SELECT m.voice_name, m.attach_kind, m.attach_label, m.attach_name, u.username, u.id AS peer_id
                  FROM messages m JOIN users u
                    ON u.id = CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END
                 WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?)
                   AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=?
                       AND d.peer_id=u.id AND m.id<=d.cleared_through)""",
             (uid, message_id, uid, uid, uid)).fetchone()
-        if row and self._dm_partner(conn, viewer, row["username"]):
+        if row and self._chat_allowed(conn, viewer, "direct", row["peer_id"]) and self._dm_partner(conn, viewer, row["username"]):
             return row
         return None
 
@@ -17698,19 +17836,22 @@ class SocialHandler(BaseHTTPRequestHandler):
             return ""
 
     def action_passkey_register_options(self) -> None:
-        with connect(self.db_path) as conn:
-            viewer = self._require_user(conn)
-            if viewer is None:
+        ctx = self._authed_write()
+        if not ctx:
+            return
+        conn, viewer, data = ctx
+        try:
+            session = self._chat_session(viewer)
+            if viewer["is_ai"] or not session:
+                return self._error("Ключ недоступний.", HTTPStatus.FORBIDDEN)
+            if not self._chat_password(viewer, data):
                 return
-            if not self._check_csrf(viewer, {}):
-                return
-            if viewer["is_ai"]:
-                return self._error("AI-персонаж не має passkey.",
-                                   HTTPStatus.FORBIDDEN)
-            challenge = self._issue_challenge(conn, "register", viewer["id"])
+            challenge = chat_lock.challenge(self, conn, viewer["id"], session, "enroll")
             exclude = [row["credential_id"] for row in conn.execute(
                 "SELECT credential_id FROM passkeys WHERE user_id = ?",
                 (viewer["id"],)).fetchall()]
+        finally:
+            conn.close()
         self._send_json({
             "challenge": challenge, "rp_id": self._rp_id(),
             "user_handle": self._b64url(
@@ -17747,8 +17888,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                     self._allowed_origins()):
                 return self._error("Origin не збігається.",
                                    HTTPStatus.BAD_REQUEST)
-            if not self._consume_challenge(conn, "register", challenge,
-                                           viewer["id"]):
+            with conn:
+                valid_enrollment = chat_lock.consume(self, conn, viewer["id"], self._chat_session(viewer),
+                                                     "enroll", challenge)
+            if not valid_enrollment:
                 return self._error("Challenge застарів. Спробуйте ще раз.",
                                    HTTPStatus.BAD_REQUEST)
             if parsed["rp_id_hash"] != hashlib.sha256(
@@ -22861,6 +23004,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                                    HTTPStatus.NOT_FOUND)
             mutual = self._mutual_followers(conn, viewer["id"], target["id"])
             blocked = self._block_between(conn, viewer["id"], target["id"])
+            if mutual and not blocked:
+                portrait = self._chat_face(target, self._chat_portraits(conn, viewer, [target]))
         if blocked or not mutual:
             content = f"""
             <h1>{icon('phone')} Дзвінок</h1>
@@ -22891,7 +23036,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                    aria-label="{self._p('Відео співрозмовника')}"></video>
             <video id="call-local" autoplay playsinline muted
                    aria-label="{self._p('Ваше відео')}"></video>
-            <div class="call-portrait">{self._avatar(target["display_name"], target["username"], "avatar-lg")}</div>
+            <div class="call-portrait">{portrait}</div>
             <canvas class="avatar-3d" width="300" height="360"
               data-avatar-3d="{esc(json.dumps(avatar_config_of(target)))}" data-avatar-hero="1"
               role="img" aria-label="Аватар співрозмовника"></canvas>

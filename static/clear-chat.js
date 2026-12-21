@@ -981,7 +981,7 @@ function chatMusicCard(content, link, t) {
       const move = makeButton("");
       const remove = makeButton(t("Видалити для себе","Delete for me"),"delete");
       const hint = element("small","chat-manage-hint",
-        t("«Приховані» відкриваються без пароля.","Hidden opens without a password."));
+        t("Вхід за паролем Orysa або ключем доступу.","Unlock with your Orysa password or a passkey."));
       row.append(move,remove,hint);
       tools.insertBefore(row,block);
       const back = document.querySelector(".conversation-head .chat-back");

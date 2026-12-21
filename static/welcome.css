@@ -110,3 +110,13 @@ body.welcome-page {
 .welcome-page #main .tour-people button[data-follow] {width:auto;max-width:100%;padding-inline:12px;font-size:.8rem}
 .welcome-page #main .tour-people .person-meta a {font-size:.96rem}
 .welcome-page #main .tour-people .avatar {width:42px;height:42px;flex:none}
+
+.welcome-page .tour-stage .tour-face {
+  position:absolute;inset-inline-start:14px;bottom:9%;display:inline-flex;align-items:center;
+  min-height:46px;gap:7px;padding:0 13px;border:1px solid #ffffff4a;border-radius:24px;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);background:#160e2d96;color:#fff;
+  font-size:.85rem;font-weight:600;letter-spacing:-.015em;text-decoration:none
+}
+.tour-face svg {width:21px;height:21px;fill:none;stroke:#ebd6ff;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.welcome-page .tour-stage:has(.tour-load:not([hidden])) .tour-face {bottom:calc(11% + 58px)}
+.welcome-page .tour-face:focus-visible {outline:2px solid white;outline-offset:3px}

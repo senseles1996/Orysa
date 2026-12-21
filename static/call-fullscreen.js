@@ -10,7 +10,9 @@
   var timer = null;
   function active() {
     return card.hasAttribute("data-remote-video") &&
-           card.hasAttribute("data-busy");
+           card.dataset.connection === "connected" && card.hasAttribute("data-busy") &&
+           !card.hasAttribute("data-floating") && !card.hasAttribute("data-peer-camera-off") &&
+           !card.querySelector(".call-quality[open], .shared-runway:not([hidden]), .call-playback:not([hidden]), [aria-busy=true], :focus-visible");
   }
   function arm() {
     if (timer !== null) clearTimeout(timer);
@@ -22,11 +24,14 @@
       if (active()) card.classList.add("controls-idle");
     }, IDLE_MS);
   }
-  ["pointerdown", "touchstart", "mousemove"].forEach(function (type) {
+  ["pointerdown", "touchstart", "mousemove", "focusin", "focusout", "keydown"].forEach(function (type) {
     card.addEventListener(type, arm, { passive: true });
   });
-  new MutationObserver(arm).observe(card, {
-    attributes: true, attributeFilter: ["data-remote-video", "data-busy"]
+  new MutationObserver(records => {
+    if (records.some(r => r.oldValue !== r.target.getAttribute(r.attributeName))) arm();
+  }).observe(card, {
+    subtree: true, attributes: true, attributeOldValue: true,
+    attributeFilter: ["data-remote-video", "data-peer-camera-off", "data-busy", "data-connection", "data-floating", "open", "hidden", "aria-busy", "data-state"]
   });
   arm();
 })();

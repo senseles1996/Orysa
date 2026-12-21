@@ -177,6 +177,7 @@
     try {
       const response = await fetch(url,{cache:"no-store",credentials:"same-origin",signal:current.signal});
       if (current !== request) return;
+      if (response.status === 423) return lockConversation();
       if (response.redirected || [401,403].includes(response.status)) {
         box.dispatchEvent(new Event("chatdenied"));
         return;

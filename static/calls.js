@@ -15,9 +15,18 @@
   var caller = false, wasConnected = false, restartAt = 0, nextSignalCheck = 0;
   var makingRestart = false, restartRetried = false;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
-  var upgradeBtn = null, upgrading = false;
+  var upgradeBtn = null, upgradeRequest = null, peerDevices = null;
   var startBtn = document.getElementById("call-start");
   var entryMode = "audio", autoStartPending = false;
+  const retryAudio = document.createElement("button");
+  retryAudio.className = "btn call-audio-fallback";
+  retryAudio.type = "button";
+  retryAudio.hidden = true;
+  const micIcon = card.querySelector('[data-call-icon="audio"] svg');
+  if (micIcon) retryAudio.append(micIcon.cloneNode(true));
+  retryAudio.append(document.documentElement.lang === "uk" ? "Зателефонувати голосом" : "Make a voice call");
+  retryAudio.onclick = () => startCall("audio");
+  startBtn?.after(retryAudio);
   var floating = false, floatBtn = null;
   var pollInFlight = false, pendingIce = [];
   var uk = document.documentElement.lang === "uk";
@@ -127,6 +136,8 @@
   card.querySelector(".call-actions").after(offlineNote);
   function updateChoices() {
     offlineNote.hidden = reachable || busy || ringing;
+    if (busy || ringing) retryAudio.hidden = true;
+    retryAudio.disabled = !reachable;
     // Кнопка старту — лише запасний шлях (браузер не дав медіа без
     // дотику, або дзвінок уже завершився): у звичайному флоу виклик
     // стартує сам, і кнопка лишається схованою.
@@ -393,6 +404,102 @@
     deviceNotice.textContent = message;
     if (message) noticeTimer = setTimeout(() => notice(""), 3200);
   }
+  // A muted sender can still transmit black frames or silence. Use explicit
+  // peer state, never silence detection. Calls with older clients need no channel.
+  function shareDevices(connection) {
+    const label = "orysa-devices-v1";
+    let channel, sent = "", removed = false, hasVideo = false, camera;
+    const indicators = document.createElement("div");
+    indicators.className = "call-peer-states";
+    indicators.setAttribute("role","status");
+    indicators.setAttribute("aria-atomic","true");
+    deviceNotice.before(indicators);
+    const icon = kind => card.querySelector('[data-call-icon="' + kind + '"] svg')?.cloneNode(true);
+    function tag(kind, text) {
+      const item = document.createElement("span");
+      const glyph = icon(kind);
+      if (glyph) item.append(glyph);
+      item.append(text);
+      indicators.append(item);
+    }
+    function video() {
+      // Keep the remote element playing audio while a portrait covers
+      // the paused video. Do not detach or renegotiate the media stream.
+      const paused = !!(hasVideo && camera && camera !== "on");
+      card.toggleAttribute("data-remote-video", hasVideo);
+      card.toggleAttribute("data-peer-camera-off", paused);
+      if (!hasVideo || paused) {
+        if (floating) setFloating(false);
+        if (document.pictureInPictureElement === document.getElementById("call-remote")) {
+          document.exitPictureInPicture?.().catch(() => {});
+        }
+      }
+      if (pipBtn) pipBtn.hidden = !hasVideo || paused;
+    }
+    function render(audio, nextCamera) {
+      camera = nextCamera;
+      indicators.replaceChildren();
+      if (audio === "paused") tag("audio",uk ? "Мікрофон вимкнено" : "Mic muted");
+      if (audio === "lost") tag("audio",uk ? "Немає мікрофона" : "Mic unavailable");
+      if (camera === "lost") tag("video",uk ? "Немає камери" : "Camera unavailable");
+      if (camera === "paused" || (camera === "off" && mode === "video")) {
+        tag("video",uk ? "Без камери" : "Camera off");
+      }
+      if (indicators.childElementCount) {
+        const person = document.createElement("strong");
+        person.textContent = card.querySelector(".call-name")?.textContent.trim() || target;
+        indicators.prepend(person);
+      }
+      video();
+    }
+    function send() {
+      if (removed || !channel || channel.readyState !== "open") return;
+      const message = (card.dataset.audioState || "lost") + "/" + (card.dataset.videoState || "off");
+      if (message === sent) return;
+      try { channel.send(message); sent = message; } catch { /* Optional channel. */ }
+    }
+    function bind(dc) {
+      if (removed || channel || dc.label !== label) return;
+      channel = dc;
+      dc.onopen = send;
+      dc.onmessage = ({data}) => {
+        if (removed || typeof data !== "string" || data.length > 13 ||
+            !/^(on|paused|lost)\/(on|paused|lost|off)$/.test(data)) return;
+        render(...data.split("/"));
+      };
+      dc.onclose = () => { if (!removed) render(); };
+      send();
+    }
+    const receive = event => bind(event.channel);
+    try {
+      if (caller) bind(connection.createDataChannel(label));
+      else connection.addEventListener("datachannel",receive);
+    } catch { /* Keep audio and video usable without a data channel. */ }
+    return {
+      send,
+      track(track) {
+        hasVideo = true;
+        video();
+        track.addEventListener("ended", () => {
+          if (!removed && connection.getReceivers().every(r => r.track?.kind !== "video" ||
+                r.track.readyState === "ended")) {
+            hasVideo = false;
+            video();
+          }
+        }, {once:true});
+      },
+      close() {
+        removed = true;
+        indicators.remove();
+        connection.removeEventListener?.("datachannel",receive);
+        if (channel) {
+          channel.onopen = channel.onmessage = channel.onclose = null;
+          channel.close();
+        }
+      }
+    };
+  }
+
   // Keep pause state per device, including across a physical disconnection.
   function deviceControl(kind, names) {
     var video = kind === "video";
@@ -582,6 +689,7 @@
       button.setAttribute("aria-label", pending ? (uk ? "Підключення" : "Connecting") :
         lost ? names.reconnect : paused ? names.resume : names.pause);
       card.setAttribute("data-" + kind + "-state", button.dataset.state);
+      peerDevices?.send();
       button.title = button.getAttribute("aria-label");
       if (video) {
         flip.disabled = !!switching || lost || pending || paused;
@@ -710,7 +818,8 @@
     stream.getTracks().forEach(function (track) { devices[track.kind](pc.addTrack(track, stream)); });
     // Голосовий/аватар-дзвінок можна перевести на відео однією кнопкою,
     // не кладучи слухавку: кнопка ховається лише у відеорежимі.
-    if (upgradeBtn) upgradeBtn.hidden = mode === "video";
+    if (upgradeBtn) upgradeBtn.hidden = true;
+    peerDevices = shareDevices(pc);
     closeRunway = window.attachRunway?.(pc, caller, card);
     pc.ontrack = function (event) {
       var remote = document.getElementById("call-remote");
@@ -722,8 +831,7 @@
       if (event.track && event.track.kind === "video") {
         // Кнопка мінімізації — лише коли є справжнє відео співрозмовника;
         // у голосі/аватарі мінімізувати нічого.
-        card.setAttribute("data-remote-video", "");
-        if (pipBtn) pipBtn.hidden = false;
+        peerDevices?.track(event.track);
         if (remote) {
           try { remote.autoPictureInPicture = true; } catch (e) {}
         }
@@ -733,6 +841,7 @@
       if (event.candidate) signal("ice", event.candidate.toJSON());
     };
     pc.onconnectionstatechange = function () {
+      if (upgradeBtn) upgradeBtn.hidden = mode === "video" || pc.connectionState !== "connected";
       if (pc.connectionState === "connected") card.setAttribute("data-connection", "connected");
       else if (wasConnected || ["disconnected", "failed"].includes(pc.connectionState)) {
         card.setAttribute("data-connection", "reconnecting");
@@ -744,6 +853,7 @@
         clearTimeout(disconnectTimer); disconnectTimer = null;
         clearTimeout(connectTimer); connectTimer = null;
         say(T.connected);
+        peerDevices?.send();
         startQuality();
       } else if (!wasConnected && pc.remoteDescription &&
                  (pc.connectionState === "failed" || pc.connectionState === "disconnected")) {
@@ -912,7 +1022,11 @@
     read();
   }
   function endCall(notify) {
+    const duration = wasConnected ? clock?.textContent : "";
     updateClock(false,true);
+    peerDevices?.close();
+    peerDevices = null;
+    upgradeRequest?.cancel();
     card.removeAttribute("data-connection");
     notice("");
     window.orysaCallDescriptions?.stop(pc);
@@ -953,11 +1067,12 @@
     window.dispatchEvent(new CustomEvent("orysa:speaking", {detail: 0}));
     card.removeAttribute("data-local-video");
     card.removeAttribute("data-remote-video");
+    card.removeAttribute("data-peer-camera-off");
     window.orysaCallPlayback?.detach(document.getElementById("call-remote"));
     card.querySelectorAll("video").forEach(function (video) { video.srcObject = null; });
     pc = null; stream = null;
     if (hangup) hangup.hidden = true;
-    say(T.ended);
+    say(duration ? (uk ? "Дзвінок завершено · " : "Call ended · ") + duration : T.ended);
     if (notify && callId) notifyEnd(callId);
     callId = null;
     setBusy(false);
@@ -1013,40 +1128,67 @@
   // Перехід голос/аватар → відео під час розмови: додаємо відеотрек до
   // наявного з'єднання й перепогоджуємо offer через той самий сигнальний
   // канал. Дзвінок, статус і лічильник при цьому не скидаються.
-  if (upgradeBtn) upgradeBtn.addEventListener("click", function () {
-    if (!pc || !stream || upgrading || mode === "video") return;
-    upgrading = true;
+  if (upgradeBtn) upgradeBtn.addEventListener("click", async function () {
+    if (!pc || !stream || upgradeRequest || mode === "video" || document.hidden ||
+        pc.connectionState !== "connected" || pc.signalingState !== "stable") return;
+    const connection = pc, previous = mode;
+    let sender, track, timeout;
+    function active() { return pc === connection && upgradeRequest === request; }
+    function onHide() { if (document.hidden && !sender) request.cancel(); }
+    const request = upgradeRequest = {cancel() {
+      if (upgradeRequest !== request) return;
+      clearTimeout(timeout);
+      document.removeEventListener("visibilitychange",onHide);
+      upgradeRequest = null;
+      upgradeBtn.disabled = false;
+      upgradeBtn.removeAttribute("aria-busy");
+    }};
     upgradeBtn.disabled = true;
-    var mine = generation, connection = pc;
-    navigator.mediaDevices.getUserMedia(
-      { audio: false, video: { facingMode: "user" } })
-      .then(function (fresh) {
-        if (mine !== generation || connection !== pc) {
-          fresh.getTracks().forEach(function (t) { t.stop(); });
-          return;
-        }
-        var track = fresh.getVideoTracks()[0];
-        if (!track) throw new Error(T.error);
-        stream.addTrack(track);
-        devices.video(connection.addTrack(track, stream));
-        mode = "video";
-        card.setAttribute("data-mode", "video");
-        upgradeBtn.hidden = true;
-        return connection.createOffer()
-          .then(function (offer) {
-            if (connection === pc) return connection.setLocalDescription(offer);
-          })
-          .then(function () {
-            if (connection === pc) {
-              signal("offer", connection.localDescription.toJSON());
-            }
-          });
-      })
-      .catch(function () { if (mine === generation) say(T.noAccess); })
-      .finally(function () {
-        upgrading = false;
-        if (upgradeBtn) upgradeBtn.disabled = false;
-      });
+    upgradeBtn.setAttribute("aria-busy","true");
+    document.addEventListener("visibilitychange",onHide);
+    timeout = setTimeout(() => {
+      request.cancel();
+      notice(uk ? "Камеру не ввімкнено. Спробуйте ще раз." : "Camera was not enabled. Try again.");
+    },12000);
+    try {
+      const capture = await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:"user"}});
+      track = capture.getVideoTracks()[0];
+      if (!active() || document.hidden || !track || track.readyState !== "live" ||
+          connection.connectionState !== "connected" || connection.signalingState !== "stable") {
+        capture.getTracks().forEach(t => t.stop());
+        if (active()) notice(uk ? "Камеру не ввімкнено" : "Camera was not enabled");
+        return;
+      }
+      clearTimeout(timeout);
+      sender = connection.addTrack(track,stream);
+      stream.addTrack(track);
+      devices.video(sender);
+      mode = "video";
+      card.setAttribute("data-mode",mode);
+      upgradeBtn.hidden = true;
+      const offer = await connection.createOffer();
+      if (!active()) return;
+      await connection.setLocalDescription(offer);
+      if (active()) signal("offer",connection.localDescription.toJSON());
+    } catch {
+      if (!active()) return;
+      if (track) track.stop();
+      if (sender) {
+        try { connection.removeTrack(sender); } catch { /* Already closed. */ }
+        stream.removeTrack(track);
+        devices.video(null);
+        card.removeAttribute("data-local-video");
+        document.getElementById("call-local").srcObject = null;
+        mode = previous;
+        card.setAttribute("data-mode",mode);
+        upgradeBtn.hidden = connection.connectionState !== "connected";
+        peerDevices?.send();
+      }
+      notice(uk ? "Камеру не ввімкнено. Голосовий зв’язок збережено." :
+                  "Camera unavailable. Your audio call is still active.");
+    } finally {
+      request.cancel();
+    }
   });
 
   // Track the server call even while a permission prompt or ICE is pending.
@@ -1159,7 +1301,9 @@
       if (mine !== generation) return;
       // Камера/мікрофон недоступні: не лишаємо співрозмовника чекати.
       var message = stream ? T.failed : T.noAccess;
+      const offerVoice = isCaller && !stream && mode === "video";
       endCall(true);
+      retryAudio.hidden = !offerVoice;
       say(message);
     });
   }
@@ -1238,6 +1382,7 @@
     ringing = accepting = false;
     pauseIncoming();
     card.removeAttribute("data-incoming");
+    acceptVoice.remove();
     accept.remove();
     decline.remove();
   }
@@ -1251,7 +1396,7 @@
     if (!ringing || busy) return;
     pauseIncoming();
     // The other device may already have answered while this page was away.
-    accept.disabled = decline.disabled = true;
+    accept.disabled = acceptVoice.disabled = decline.disabled = true;
     if (document.hidden || !navigator.onLine) {
       say(uk ? "Очікуємо на зв’язок…" : "Waiting for a connection…");
       // A phone may reconnect without firing online. Only probe while visible.
@@ -1278,7 +1423,7 @@
     }
     function failRead() {
       if (request !== ringRequest) return;
-      accept.disabled = decline.disabled = true;
+      accept.disabled = acceptVoice.disabled = decline.disabled = true;
       say(uk ? "Перевіряємо дзвінок…" : "Checking call…");
       finishRead();
     }
@@ -1308,7 +1453,8 @@
       }
       syncNetwork({type: "orysa:reachable"});
       uncertainAction = null;
-      accept.disabled = decline.disabled = false;
+      accept.disabled = acceptVoice.disabled = decline.disabled = false;
+      acceptVoice.hidden = mode !== "video";
       say(T.incoming + labels[mode] + T.acceptQ);
     }).catch(failRead).finally(finishRead);
   }
@@ -1319,13 +1465,13 @@
     clearTimeout(ringTimer);
     readIncoming();
   }
-  function answerIncoming(action) {
+  function answerIncoming(action, voiceOnly = false) {
     if (!ringing || busy || accept.disabled) return;
     pauseIncoming();
     accepting = action === "accept";
     acceptInterrupted = leftDuringAccept = false;
     setBusy(true);
-    accept.disabled = decline.disabled = true;
+    accept.disabled = acceptVoice.disabled = decline.disabled = true;
     var mine = ++generation;
     // The server may have applied the action before the response was lost.
     // Never replay it or start media without an acceptance confirmation.
@@ -1343,6 +1489,10 @@
         // result still follows the read-only status check below.
         if (leftDuringAccept) return endCall(true);
         if (acceptInterrupted) return cancelOfflineCapture();
+        if (voiceOnly) {
+          mode = "audio";
+          card.setAttribute("data-mode",mode);
+        }
         return begin(false, data.turn);
       })
       .catch(function () {
@@ -1363,18 +1513,25 @@
     accept.className = "btn btn-primary";
     accept.dataset.answer = "accept";
     accept.textContent = T.accept;
+    var acceptVoice = document.createElement("button");
+    acceptVoice.type = "button";
+    acceptVoice.className = "btn btn-secondary call-voice-answer";
+    acceptVoice.hidden = true;
+    acceptVoice.innerHTML = controlIcon("M3 3l18 18M9 5h5a2 2 0 0 1 2 2v5l5-4v8l-2-1.6M14 19H5a2 2 0 0 1-2-2V7");
+    acceptVoice.append(uk ? "Відповісти без камери" : "Answer without camera");
+    acceptVoice.onclick = () => answerIncoming("accept",true);
     var decline = document.createElement("button");
     decline.className = "btn btn-secondary";
     decline.dataset.answer = "decline";
     decline.textContent = T.decline;
-    accept.disabled = decline.disabled = true;
+    accept.disabled = acceptVoice.disabled = decline.disabled = true;
     accept.onclick = function () { answerIncoming("accept"); };
     decline.onclick = function () { answerIncoming("decline"); };
     if (phone) {
       accept.prepend(phone.cloneNode(true));
       decline.prepend(phone.cloneNode(true));
     }
-    card.querySelector(".call-actions").append(accept, decline);
+    card.querySelector(".call-actions").append(accept, decline, acceptVoice);
     window.addEventListener("orysa:reachable", resumeIncoming);
     window.addEventListener("online", checkIncoming);
     window.addEventListener("offline", checkIncoming);
@@ -1393,7 +1550,7 @@
     if (ringing) {
       if (accepting) leftDuringAccept = true;
       pauseIncoming();
-      accept.disabled = decline.disabled = true;
+      accept.disabled = acceptVoice.disabled = decline.disabled = true;
       return;
     }
     if (callId && navigator.sendBeacon) {
@@ -1488,6 +1645,23 @@
     send.innerHTML = controlIcon("M12 20V4m-7 7 7-7 7 7");
     send.setAttribute("aria-label",uk ? "Надіслати" : "Send");
     let cursor = null, cleared = 0, timer, request, sending = false, retry;
+    let protectedChat = false, expiry, locked = false;
+    function restrict() {
+      locked = true;
+      clearInterval(timer);
+      clearTimeout(expiry);
+      request?.abort();
+      request = retry = cursor = null;
+      list.replaceChildren();
+      input.value = "";
+      input.disabled = send.disabled = true;
+      delete note.dataset.retry;
+      note.textContent = uk ? "Чат замкнено. Відкрий його в «Прихованих»." :
+        "Chat locked. Unlock it in Hidden chats.";
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && protectedChat) restrict();
+    });
     // An edited message is a new intent, even if identical to an older send.
     input.addEventListener("input", () => {
       retry = null;
@@ -1500,25 +1674,41 @@
     async function refresh() {
       if (!panel.open || request || document.hidden) return;
       const controller = request = new AbortController();
-      const options = {signal:controller.signal,cache:"no-store"};
+      const options = {signal:controller.signal,cache:"no-store",headers:{"X-Requested-With":"fetch"}};
       const timeout = setTimeout(()=>controller.abort(),10000);
       try {
         const bottom = list.scrollHeight-list.clientHeight-list.scrollTop < 60;
         if (cursor===null) {
           const response = await fetch(path,options);
+          if (request!==controller) return;
+          if ([401,403,423].includes(response.status)) return restrict();
           const doc = new DOMParser().parseFromString(await response.text(),"text/html");
           const box = doc.querySelector(".conversation[data-poll-user]");
           if (request!==controller) return;
           if (!response.ok || box?.dataset.pollUser!==target) throw Error();
+          const seconds = Number(doc.querySelector('meta[name="orysa-chat-until"]')?.content);
+          protectedChat = box.dataset.hidden === "1";
+          clearTimeout(expiry);
+          if (protectedChat) {
+            if (!seconds || document.hidden) return restrict();
+            expiry = setTimeout(restrict, Math.min(300,seconds)*1000);
+          }
+          locked = false;
+          input.disabled = false;
+          if (!sending) send.disabled = false;
           list.replaceChildren();
           box.querySelectorAll(".bubble-row").forEach(row =>
             line(row.querySelector(".bubble > p")?.textContent,row.classList.contains("mine")));
           cleared = Number(box.dataset.clearedThrough) || 0;
           cursor = Math.max(cleared, Number(box.dataset.lastId));
         } else {
-          const data = await (await fetch(path+"/poll?after="+cursor,options)).json();
+          const response = await fetch(path+"/poll?after="+cursor,options);
+          if (request!==controller) return;
+          if ([401,403,423].includes(response.status)) return restrict();
+          const data = await response.json();
           if (request!==controller) return;
           if (!data.ok) throw Error();
+          if (data.hidden && !protectedChat) return restrict();
           if (Number(data.cleared_through) > cleared) {
             cleared = cursor = Number(data.cleared_through);
             list.replaceChildren();
@@ -1544,7 +1734,7 @@
     form.onsubmit=async event=>{
       event.preventDefault();
       const body=input.value.trim();
-      if (!body || sending) return;
+      if (!body || sending || locked) return;
       const id = retry?.body === body ? retry.id : newMessageId();
       sending=send.disabled=input.readOnly=true;
       note.textContent="";
@@ -1552,16 +1742,18 @@
       try {
         const response=await fetch(path,{method:"POST",headers:{Accept:"application/json"},
           body:new URLSearchParams({csrf_token:csrf,body,client_message_id:id}),signal:AbortSignal.timeout(15000)});
+        if (locked || [401,403,423].includes(response.status)) return restrict();
         if (!response.ok || !(await response.json()).ok) throw Error();
         retry=null;
         input.value="";
         list.scrollTop=list.scrollHeight;
         refresh();
       } catch {
+        if (locked) return;
         retry={body,id};
         note.textContent=uk ? "Надсилання не підтверджено. Спробуй надіслати ще раз." :
           "Delivery unconfirmed. Tap Send to retry.";
-      } finally { sending=send.disabled=input.readOnly=false; }
+      } finally { sending=input.readOnly=false; send.disabled=locked; }
     };
     function sync() {
       if (!busy || clock?.hidden || !clock) { if (panel.open) panel.close(); return; }
@@ -1583,6 +1775,7 @@
       attributeFilter:["data-busy","hidden","disabled","data-state"]});
     open.onclick=()=>{
       if (!busy || !clock || clock.hidden) return;
+      if (locked) { note.textContent = uk ? "Перевіряємо доступ…" : "Checking access…"; note.dataset.retry="1"; }
       panel.showModal();
       sync();
       refresh();
@@ -1594,7 +1787,8 @@
       clearInterval(timer);
       request?.abort();
       request=null;
-      if (!busy) { list.replaceChildren(); cursor=null; }
+      if (protectedChat) restrict();
+      else if (!busy) { list.replaceChildren(); cursor=null; }
     };
     back.onclick=()=>floating ? setFloating(false) : panel.close();
     mute.onclick=()=>mic.click();
