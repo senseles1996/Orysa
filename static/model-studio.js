@@ -97,17 +97,17 @@
   const localStore=()=>import('./personal-account.js?v=3');
   // Server inventory shared by the owner profile and its studio.
   let wardrobeItems=[];
-  function mount(editor,profile) {
+  function mount(editor,profile,roomDraft=false) {
     const inline=!!profile;
   const cover=inline && collection?.active;
   const preview=Number(profile?.dataset.previewModel);
   const saved=preview ? {model:preview,light:1,scene:0,frame:1,motion:0,angle:0} :
-    JSON.parse(editor?.dataset.settings || profile?.dataset.portrait || 'null');
+    JSON.parse(roomDraft ? profile.dataset.studio : editor?.dataset.settings || profile?.dataset.portrait || 'null');
   if(saved)saved.model=studioModelId(saved.model);
   if(saved && !studioRoster.includes(saved.model))saved.model=8;
   const owner=profile?.querySelector('.loft-owner');
   const active=!!saved?.active;
-  if (owner) {
+  if (owner && !roomDraft) {
     profileTabs(profile);
     const summary=owner.querySelector('[data-edit-profile]');
     const account=document.querySelector('.loft-menu .more-grid');
@@ -144,7 +144,20 @@
     });
     window.addEventListener('pageshow',e=>{if (e.persisted) location.reload();});
   }
-  if (!saved && !cover) return;
+  if (!saved && !cover) {
+    // A private model may be explored in the owner's room. Never replace
+    // the public profile, a pinned cover or a device-only active avatar.
+    if (owner && profile.dataset.studio) {
+      const enter = () => {
+        if (location.hash !== '#world-room') return;
+        window.removeEventListener('hashchange',enter);
+        mount(null,profile,true);
+      };
+      window.addEventListener('hashchange',enter);
+      enter();
+    }
+    return;
+  }
   const ownerKey=(editor||profile).dataset.scan;
   let exporting=false,capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
   let fitting=null,disposed=false,guestView=false,restoreFailed=false;
@@ -254,7 +267,7 @@
   credit.rel='noopener';
   wrap.append(credit);
   if(inline) {
-    if (preview||cover) {
+    if (preview||cover||roomDraft) {
       profile.classList.add('pm-preview');
       const badge=document.createElement('span');
       badge.className='pm-badge';
@@ -362,7 +375,7 @@
     const stopped=paused||draft.motion===2||(reduced.matches&&!(manualPlay&&!privateMode&&clips[draft.motion]));
     const behind=inline ? document.body.classList.contains('pm-editing') ||
       (!inFitting() && !!document.querySelector('.profile-wardrobe[open]')) : editor.hidden;
-    viewer?.suspend(stopped||behind||!loaded);
+    viewer?.suspend(stopped||behind||!loaded||(roomDraft&&!inRoom()));
     if(privateMode)viewer?.pose(draft.motion,draft.gesture,draft.emotes);
     else playStudio(stopped,behind);
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
@@ -714,6 +727,13 @@
   if (inline) {
     let started=false;
     const update=()=>{
+      if(roomDraft) {
+        const visible=inRoom();
+        wrap.hidden=!visible;
+        profile.classList.toggle('pm-preview',visible);
+        profile.classList.toggle('pm-active',visible);
+        if(!visible){animate();return;}
+      }
       if(profile.dataset.studio && location.hash==='#studio') {animate();return;}
       if(inRoom()) {
         const place=namedRoom();
@@ -735,7 +755,7 @@
       }
     };
     let host, prior;
-    if(owner) {
+    if(owner && !roomDraft) {
       // Reparent the live actor. A second viewer would lose the local face
       // and duplicate the atlas, physics and WebGL context on small devices.
       const home=wrap.parentElement;
@@ -799,7 +819,7 @@
         document.getElementById('portrait-editor')?.dispatchEvent(
           new CustomEvent('studio-outfits',{detail:{active:next,changes}}));
       });
-    } else if(owner && saved) {
+    } else if(owner && saved && !roomDraft) {
       const validTone=value=>Number.isInteger(value) && value>=0 && value<tones.length;
       profile.studioWardrobe={
         tones,palette,model:saved.model,canSave:active && !preview,

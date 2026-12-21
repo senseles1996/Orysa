@@ -75,7 +75,7 @@ _TAB_MODULES = {
     "settings": "clear-settings",
 }
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav", "orysa-world", "arrival", "orysa-ui", "sealed")
+                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
 
@@ -1309,6 +1309,12 @@ def avatar_config_of(row: object) -> dict:
         if validated is not None:
             return validated
     return dict(DEFAULT_AVATAR)
+
+
+def owner_portrait(settings: dict, revision: int, avatar: dict) -> dict:
+    """Resolve a private draft consistently on the first visit and in the studio."""
+    return (settings if revision or avatar == DEFAULT_AVATAR
+            else model_studio.initial(avatar))
 
 
 # --------------------------------------------------------------------------
@@ -5792,7 +5798,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ' content="#12101A">\n'
                 '<meta name="theme-color" media="(prefers-color-scheme: light)"'
                 ' content="#FAF6F0">')
-        if body_class == "entry-page":
+        if body_class in ("entry-page", "welcome-page"):
             theme_color_meta = '<meta name="theme-color" content="#10152f">'
         assets = {"world-profile": ("world-profile", "world-closet", "model-studio"),
                   "watch-page": ("world-feed",),
@@ -5849,6 +5855,19 @@ class SocialHandler(BaseHTTPRequestHandler):
 <script defer src="/static/arrival.js?v={version}"></script>
 </head>
 <body class="arrival-page"><main id="main">{self._arrival(lang)}</main></body>
+</html>"""
+        if body_class == "welcome-page":
+            version = static_version()
+            return f"""{head}<link rel="stylesheet" href="/static/styles.css?v={version}">
+<link rel="stylesheet" href="/static/clear-nav.css?v={version}">
+<link rel="stylesheet" href="/static/welcome.css?v={version}">
+<script src="/static/app.js?v={version}" defer></script>
+<script src="/static/welcome.js?v={version}" defer></script>
+</head>
+<body class="welcome-page">
+<div id="live-region" class="visually-hidden" aria-live="polite"></div>
+<main id="main" data-tour-owner="{esc(user["username"])}" tabindex="-1">{content}</main>
+</body>
 </html>"""
         if body_class == "entry-page":
             version = static_version()
@@ -10504,8 +10523,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         avatar_cfg = avatar_config_of(profile)
         studio_data = ""
         if is_own:
-            draft = (portrait if portrait_revision or avatar_cfg == DEFAULT_AVATAR
-                     else model_studio.initial(avatar_cfg))
+            draft = owner_portrait(portrait, portrait_revision, avatar_cfg)
             scan = viewer["id"] if viewer["age_band"]=="18+" and not viewer["is_ai"] else ""
             studio_data = (f'data-collection="{esc(json.dumps(closet))}" data-scan="{scan}" data-studio="{esc(json.dumps(draft))}" '
                            f'data-revision="{portrait_revision}"')
@@ -11604,8 +11622,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
-            if self._prefs(conn, viewer["id"]).get("onboarded"):
+            if (self._prefs(conn, viewer["id"]).get("onboarded")
+                    and self.query.get("preview") != ["1"]):
                 return self._redirect("/")
+            avatar = avatar_config_of(viewer)
+            draft = owner_portrait(*model_studio.load(conn, viewer["id"]), avatar)
             vis_sql, vis_params = self._people_visibility(viewer)
             suggestions = conn.execute(
                 f"""
@@ -11652,40 +11673,65 @@ class SocialHandler(BaseHTTPRequestHandler):
             for g in groups) or (
             '<p class="muted">Перегляньте розділ '
             '<a href="/groups">Спільноти</a>.</p>')
+        uk = lang == "uk"
+        t = lambda ua, en: ua if uk else en  # noqa: E731
+        display = esc(viewer["display_name"])
+        token = f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
         content = f"""
-        <h1>Ласкаво просимо до Orysa, {esc(viewer["display_name"])}!</h1>
-        <div class="welcome-progress" aria-hidden="true"><i></i><i></i><i></i></div>
-        <p class="muted">Твоє життя. Твій образ. Твої люди. Три кроки — і ви вдома.</p>
-        <section class="card welcome-step">
-          <h2>{self._p('1. Створіть свій образ')}</h2>
-          <p><a class="btn btn-primary" href="/me?tab=wardrobe">{"Відкрити 3D-гардероб" if lang == "uk" else "Open 3D wardrobe"}</a></p>
-          <p class="muted">Стартовий набір уже ваш. Рідкісніші речі
-             відкриваються з ящиків за активність.</p>
+        <header class="tour-head">
+          <span dir="ltr"><img src="/static/orbit.svg" width="43" height="24" alt="">Orysa</span>
+          <div class="welcome-progress" aria-hidden="true"><i></i><i></i><i></i></div>
+        </header>
+        <h1 class="visually-hidden">{self._t("welcome_to", lang)} Orysa, {display}!</h1>
+        <section class="welcome-step first-look">
+          <div class="tour-stage" data-draft="{esc(json.dumps(draft))}">
+            <div class="room-art" data-scene="{esc(avatar["scene"])}" aria-hidden="true"></div>
+            <h2 dir="auto">{t("Привіт", "Hi")}, <bdi>{display}</bdi>!</h2>
+            <div class="tour-plane">
+              <div class="tour-actor">
+                <img src="/static/runway-{draft["model"]}.webp?v={static_version()}" alt="{t("Твій аватар", "Your avatar")}" draggable="false">
+              </div>
+            </div>
+            <div class="tour-rotate" role="slider" aria-label="{t("Обертання аватара", "Rotate avatar")}"
+                 aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0" tabindex="0" hidden></div>
+            <div class="tour-tools">
+              <a href="/me?tab=wardrobe" aria-label="{t("Гардероб", "Wardrobe")}">{icon("hanger")}</a>
+              <button type="button" class="tour-play" hidden></button>
+            </div>
+            <button type="button" class="tour-load" hidden>{t("Увімкнути 3D", "Enable 3D")}</button>
+            <a class="tour-credit" href="/static/scans-LICENSE.txt" target="_blank" rel="noopener">3D · Digital Reality Lab</a>
+          </div>
+          <form method="post" action="/welcome/finish" class="tour-enter">
+            {token}
+            <button class="btn btn-primary" type="submit" name="destination" value="world">
+              {t("Відкрити мій світ", "Enter my world")} <span aria-hidden="true">→</span>
+            </button>
+          </form>
         </section>
-        <section class="card welcome-step">
-          <h2>{self._p('2. Знайдіть своїх людей')}</h2>
+        <section class="welcome-step tour-people">
+          <h2>{t("Знайди своїх людей", "Find your people")}</h2>
           <div class="people-list">{people}</div>
           <h3>Спільноти за інтересами</h3>
           <div class="people-list">{group_items}</div>
         </section>
-        <section class="card welcome-step">
-          <h2>{self._p('3. Перший допис')}</h2>
-          <p>Розкажіть, хто ви, покажіть образ або фото — стрічка чекає.</p>
-          <p><a class="btn btn-secondary" href="/">{self._p('До стрічки й композера')}</a>
-             <a class="btn btn-secondary" href="/watch">{self._p('Дивитися вертикальну стрічку')}</a></p>
+        <section class="welcome-step tour-post">
+          <div class="tour-horizon" aria-hidden="true"></div>
+          <h2>{t("Твій перший допис", "Your first post")}</h2>
+          <p>{t("Поділися фото або напиши кілька слів про себе.", "Share a photo or write a few words about yourself.")}</p>
+          <a class="btn btn-primary" href="/#compose">{icon("pen")}{t("Написати допис", "Write a post")}</a>
+          <a class="btn btn-secondary" href="/watch">{icon("play")}{t("Дивитися відео", "Watch videos")}</a>
         </section>
         <form method="post" action="/welcome/finish" class="welcome-finish">
-          <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-          <button type="submit" class="btn btn-primary btn-block">
-            Готово, в Orysa!</button>
+          {token}
+          <button type="submit" class="btn btn-secondary">{t("До стрічки", "Go to feed")}</button>
         </form>"""
-        self._send_html(self._page("Ласкаво просимо", content, viewer))
+        self._send_html(self._page("Ласкаво просимо", content, viewer, body_class="welcome-page"))
 
     def action_finish_welcome(self) -> None:
         ctx = self._authed_write()
         if ctx is None:
             return
-        conn, user, _ = ctx
+        conn, user, data = ctx
         with conn:
             conn.execute(
                 "INSERT INTO user_prefs (user_id, onboarded) VALUES (?, 1)"
@@ -11695,7 +11741,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._wants_json():
             self._send_json({"ok": True, "onboarded": True})
         else:
-            self._redirect("/")
+            self._redirect("/me?tab=world" if data.get("destination") == "world" else "/")
 
     def page_settings(self) -> None:
         with connect(self.db_path) as conn:

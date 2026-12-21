@@ -9948,7 +9948,8 @@ function showChatInvite() {
   }
   const account = document.querySelector('.bottom-nav a[href^="/profile/"]');
   const main = document.querySelector("main");
-  if (!account || !main || account.pathname.toLowerCase() === "/profile/" + chat.toLowerCase()) return;
+  const ownPath = account?.pathname || (main?.dataset?.tourOwner && "/profile/" + main.dataset.tourOwner);
+  if (!ownPath || !main || ownPath.toLowerCase() === "/profile/" + chat.toLowerCase()) return;
   // Opening a conversation can mark messages as read. Leave this to the recipient.
   const open = document.createElement("a");
   open.className = "btn btn-primary friend-open";
@@ -10403,10 +10404,6 @@ bindPostPhotos(document);
   next.className = "btn btn-primary";
   next.textContent = uk ? "Далі" : "Next";
   finish.prepend(next);
-  const write = panels[2].querySelector('a[href="/"]');
-  write.href = "/#compose";
-  write.textContent = uk ? "Написати допис" : "Write a post";
-  write.className = "btn btn-primary";
   const tabs = names.map((name, i) => {
     const tab = document.createElement("button");
     tab.type = "button";
@@ -10445,8 +10442,11 @@ bindPostPhotos(document);
     submit.textContent = index === 2 ? done : (uk ? "Пропустити" : "Skip");
     if (!initial) {
       const url = new URL(location.href);
-      url.hash = "step-" + (index + 1);
-      history.replaceState(history.state, "", url);
+      // Keep a pending wardrobe, model or runway destination through the tour.
+      if (!url.hash || /^#step-[123]$/.test(url.hash)) {
+        url.hash = "step-" + (index + 1);
+        history.replaceState(history.state, "", url);
+      }
       tabs[index].focus({preventScroll: true});
       rail.scrollIntoView({block: "nearest", behavior: "instant"});
     }

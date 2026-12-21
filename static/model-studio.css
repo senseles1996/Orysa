@@ -1019,3 +1019,14 @@ body.in-loft #world-room .pm-room-guides button:focus-visible {outline:2px solid
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more) {
   body.in-loft #world-room .pm-set:not(.pm-empty) .pm-guides.pm-room-guides {background:#211825;backdrop-filter:none;-webkit-backdrop-filter:none}
 }
+/* Keep the private preview label clear of the scan credit and room controls. */
+body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
+  inset:calc(112px + env(safe-area-inset-top)) auto auto 14px;
+  background:#191328b8;
+}
+#world-room .pm-set[hidden] {display:none}
+@media(prefers-reduced-motion:no-preference) {
+  @view-transition {navigation:auto}
+  .in-loft #world-room.pm-active .pm-land {animation:room-enter .44s ease-out}
+}
+@keyframes room-enter {from {transform:scale(1.045);opacity:.8}}

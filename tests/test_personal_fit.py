@@ -142,7 +142,7 @@ class FittingTests(unittest.TestCase):
             const read=file=>require('node:fs').readFileSync('static/'+file+'.js','utf8');
             const js=read('model-studio');
             const host={append(){},prepend(){},classList:{add(){},remove(){}}};
-            const state={profile:{},owner:true,cover:{id:'a'},room:{light:2},
+            const state={profile:{},owner:true,roomDraft:false,cover:{id:'a'},room:{light:2},
               draft:{angle:-47,frame:1,light:0},paused:true,compose(){},wrap:{parentElement:host}};
             vm.runInNewContext(js.slice(js.indexOf('let host, prior;'),
               js.indexOf('if(owner && cover)')),state);

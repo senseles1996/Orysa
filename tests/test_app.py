@@ -1260,6 +1260,13 @@ class SocialNetworkTest(unittest.TestCase):
         status, headers, _ = client.request("GET", "/welcome")
         self.assertEqual(status, 303)
         self.assertEqual(headers["location"][0], "/")
+        self.assertEqual(client.request("GET", "/welcome?preview=1")[0], 200)
+        self.assertEqual(Client(self.port).request("GET", "/welcome?preview=1")[0], 303)
+        # Only a named internal destination is accepted.
+        for destination, expected in (("world", "/me?tab=world"), ("https://example.org", "/")):
+            status, headers, _ = client.request("POST", "/welcome/finish", data={
+                "csrf_token": client.csrf(), "destination": destination})
+            self.assertEqual((status, headers["location"][0]), (303, expected))
         # Гість — на вхід
         status, headers, _ = Client(self.port).request("GET", "/welcome")
         self.assertEqual(headers["location"][0], "/login")
