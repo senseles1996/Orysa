@@ -218,6 +218,8 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            import subprocess, sys
+            subprocess.run([sys.executable, "-m", "playwright", "install", "--with-deps", "webkit"],check=True)
             mobile_aura(server)
             verify(server)
         finally:
