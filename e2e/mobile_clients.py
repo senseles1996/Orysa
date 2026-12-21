@@ -120,7 +120,18 @@ def verify_aura(browser, server, account, name, device, gpu):
     assert abs(profile_cat.bounding_box()["width"] - size) < 1
     profile_cat.tap()
     expect(page.locator("dialog.miso")).to_be_visible()
-    assert abs(page.locator(".miso-cat").bounding_box()["width"] - size) < 1
+    # The floor pet scales with the room. The new care portrait fills its
+    # own scene, with a height cap to keep care and game controls reachable.
+    frame = page.locator(".miso-field").bounding_box()
+    portrait = page.locator(".miso-cat").bounding_box()
+    height = device["viewport"]["height"]
+    cap = min(height * .32, 270) if height > 740 else min(height * .29, 235)
+    expected = max(size, min(frame["width"] * .80, cap))
+    assert abs(portrait["width"] - expected) < 1, (portrait, frame)
+    assert portrait["width"] < frame["width"] and portrait["y"] >= frame["y"] - 1
+    assert abs(portrait["x"] + portrait["width"]/2 - frame["x"] - frame["width"]/2) < 1
+    assert portrait["y"] + portrait["height"] <= frame["y"] + frame["height"] + 1
+    expect(page.locator(".miso-nap")).to_be_in_viewport(ratio=1)
     page.locator(".miso-x").tap()
     assert not models
     if name.startswith("WebKit"):
