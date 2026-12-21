@@ -59,30 +59,95 @@ def connect_ui_only(page):
     }"""), "Expected a completed WebRTC negotiation"
 
 
-def check_media(page):
-    expect(page.locator(".call-elapsed")).to_be_visible(timeout=16000)
-    assert page.evaluate("""async () => {
-      const start = performance.now();
-      while (performance.now() - start < 10000) {
+def check_media(page, role, phase):
+    # Each check starts a new interval, including after replacing the track.
+    # Only numeric counters and state names may leave this test page.
+    result = page.evaluate("""async () => {
+      const deadline = performance.now() + 24000;
+      let first, state = {};
+      do {
         const pc = peers[0];
-        if (pc?.connectionState !== 'connected') return false;
-        const stats = [...(await pc.getStats()).values()];
-        const received = kind => stats.find(x => x.type === "inbound-rtp" && x.kind === kind);
-        const audio = received('audio');
-        const remote = document.querySelector('#call-remote');
-        if (audio?.packetsReceived > 5 && audio.bytesReceived > 0 && audio.totalAudioEnergy > 0 &&
-               remote.srcObject?.getAudioTracks().length === 1 && !remote.paused &&
-               received('video')?.framesDecoded > 0 && remote.videoWidth > 0) return true;
-        await new Promise(resolve => setTimeout(resolve, 150));
-      }
-      return false;
-    }"""), "No decoded media or no incoming audio energy"
-    assert page.evaluate("peers.length === 1 && peers[0].getConfiguration().iceServers.length === 0")
+        if (pc) {
+          const stats = [...(await pc.getStats()).values()];
+          const received = kind => stats.find(x => x.type === 'inbound-rtp' && x.kind === kind);
+          const a = received('audio'), v = received('video');
+          const remote = document.querySelector('#call-remote');
+          const count = type => stats.filter(x => x.type === type).length;
+          const now = {packets:a?.packetsReceived || 0, bytes:a?.bytesReceived || 0,
+                       energy:a?.totalAudioEnergy || 0, frames:v?.framesDecoded || 0};
+          if (!first || pc.connectionState !== 'connected') first = now;
+          const fresh = Object.fromEntries(Object.keys(now).map(k => [k, now[k] - first[k]]));
+          const playing = remote?.srcObject?.getAudioTracks().length === 1 &&
+              remote.srcObject.getVideoTracks().length === 1 &&
+              !remote.paused && !remote.muted && remote.videoWidth > 0;
+          state = {connection:pc.connectionState, signaling:pc.signalingState,
+                   gathering:pc.iceGatheringState, ice:pc.iceConnectionState,
+                   localCandidates:count('local-candidate'), remoteCandidates:count('remote-candidate'),
+                   playing, fresh};
+          if (pc.connectionState === 'closed') break;
+          if (playing && fresh.packets > 5 && fresh.bytes > 0 && fresh.energy > 0 &&
+              fresh.frames >= 3 && pc.connectionState === 'connected' &&
+              peers.length === 1 && pc.getConfiguration().iceServers.length === 0) {
+            return {...state, ok:true};
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 200));
+      } while (performance.now() < deadline);
+      return state;
+    }""")
+    assert result.get("ok"), f"Missing fresh media for {role} {phase}: {result}"
+    expect(page.locator(".call-elapsed")).to_be_visible()
+    print(f"WebRTC {role} {phase} received {result['fresh']}", flush=True)
 
 
 def wake(page):
-    if page.locator(".call-card.controls-idle").count():
-        page.touchscreen.tap(50, 180)
+    # Restart the fullscreen inactivity timer even if it is about to expire.
+    page.touchscreen.tap(50, 180)
+    expect(page.locator(".call-card.controls-idle")).to_have_count(0)
+
+
+def check_camera_interruptions(page):
+    flip = page.locator("#call-flip")
+    wake(page)
+    # A busy second camera must leave the active hardware and mute state alone.
+    page.evaluate("""() => {
+        const devices = navigator.mediaDevices;
+        const capture = devices.getUserMedia;
+        devices.getUserMedia = async () => {
+            devices.getUserMedia = capture;
+            throw new DOMException("Camera in use", "NotReadableError");
+        };
+    }""")
+    flip.tap()
+    expect(page.locator(".call-notice")).to_have_text("Не вдалося перемкнути камеру")
+    expect(flip).to_be_enabled()
+    assert page.evaluate("""beforeFlip === tx('video') && beforeFlip.readyState === 'live' &&
+        beforeFlip.enabled && !tx('audio').enabled""")
+
+    # Deliver the second camera after Pause and wait for it to be released.
+    page.evaluate("""() => {
+        const devices = navigator.mediaDevices;
+        const capture = devices.getUserMedia;
+        window.cameraReady = new Promise(ready => {
+            devices.getUserMedia = async opts => {
+                devices.getUserMedia = capture;
+                const stream = await capture(opts);
+                window.delayedTrack = stream.getVideoTracks()[0];
+                await new Promise(resolve => { window.releaseCamera = resolve; ready(true); });
+                return stream;
+            };
+        });
+    }""")
+    wake(page)
+    flip.tap()
+    expect(flip).to_be_disabled()
+    assert page.evaluate("Promise.race([cameraReady, new Promise(r => setTimeout(r, 6000, false))])")
+    toggle(page, "video", True)
+    page.evaluate("releaseCamera()")
+    expect(flip).not_to_have_attribute("aria-busy", "true")
+    assert page.evaluate("""delayedTrack.readyState === "ended" && !tx("audio").enabled &&
+        tx("video") === beforeFlip && !beforeFlip.enabled""")
+    toggle(page, "video", False)
 
 
 def toggle(page, kind, paused, mini=False):
@@ -132,7 +197,7 @@ def run(port, simulate):
             page.add_init_script(CAPTURE)
             page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in client.cookies.items()])
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.set_default_timeout(12000)
+            page.set_default_timeout(16000)
             page.goto(base + "/messages/" + peer)
             return page
 
@@ -143,11 +208,12 @@ def run(port, simulate):
         expect(callee.locator('[data-answer="accept"]')).to_be_enabled()
         assert callee.evaluate("captures.length === 0 && peers.length === 0")
         callee.locator('[data-answer="accept"]').tap()
-        for page in (caller, callee):
+        participants = [(caller, "caller"), (callee, "callee")]
+        for page, role in participants:
             if simulate:
                 connect_ui_only(page)
             else:
-                check_media(page)
+                check_media(page, role, "on answer")
             expect(page.locator(".call-card")).to_have_attribute("data-connection", "connected")
         print("SDP exchanged. " + ("Transport simulated, no RTP test." if simulate else
                                  "Two-way audio energy and decoded video verified."), flush=True)
@@ -165,6 +231,7 @@ def run(port, simulate):
         }""")
         mic = caller.locator("#call-audio")
         expect(mic).to_have_attribute("data-state", "lost")
+        wake(caller)
         mic.tap()
         expect(mic).to_have_attribute("data-state", "paused")
         assert caller.evaluate("tx('audio').readyState === 'live' && !tx('audio').enabled")
@@ -172,6 +239,7 @@ def run(port, simulate):
             window.beforeFlip = tx("video");
             window.cameraId = beforeFlip.getSettings().deviceId;
         }""")
+        check_camera_interruptions(caller)
         wake(caller)
         flip = caller.locator("#call-flip")
         flip.tap()
@@ -230,8 +298,8 @@ def run(port, simulate):
         wake(callee)
         callee.locator(".call-chat-open").tap()
         if not simulate:
-            for page in (caller, callee):
-                check_media(page)
+            for page, role in participants:
+                check_media(page, role, "after camera switch and resume")
         callee.locator(".mini-end").tap()
         for page in (caller, callee):
             check_stopped(page)
@@ -242,16 +310,19 @@ def run(port, simulate):
         browser.close()
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--simulate-transport", action="store_true",
-                        help="Use simulated connection states after real SDP negotiation, skip RTP checks.")
-    args = parser.parse_args()
+def verify_call(*, simulate=False):
     with tempfile.TemporaryDirectory() as tmp:
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "call.db"), str(Path(tmp) / "uploads"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            run(server.server_port, args.simulate_transport)
+            run(server.server_port, simulate)
         finally:
             server.shutdown()
             server.server_close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--simulate-transport", action="store_true",
+                        help="Use simulated connection states after real SDP negotiation, skip RTP checks.")
+    verify_call(simulate=parser.parse_args().simulate_transport)

@@ -7,6 +7,7 @@ import threading
 from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
+from call_flow_local import verify_call
 
 
 def verify(server):
@@ -755,6 +756,9 @@ def mobile_aura(server):
 
 
 if __name__ == "__main__":
+    # Use a separate temporary database and two local synthetic devices.
+    # Require real media flow before checking the other mobile surfaces.
+    verify_call()
     with tempfile.TemporaryDirectory() as tmp:
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
