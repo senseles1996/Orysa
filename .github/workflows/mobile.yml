@@ -45,8 +45,10 @@ jobs:
           api-level: 35
           arch: x86_64
           target: google_apis
-          profile: pixel_6
-          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader -camera-back none -camera-front none -no-metrics
+          profile: pixel_2
+          ram-size: 2048M
+          cores: 2
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -no-metrics
           script: bash mobile/android/smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
