@@ -2,7 +2,78 @@
 // Orysa mobile mesh, baked coat atlas, original skin and five motion clips.
 // One renderer moves between the room and care panel. The still is the same
 // model, rendered locally for loading, context loss and devices without WebGL2.
-export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
+// A transient overlay on top of the active idle cycle. The renderer calls
+// restore after every frame, including the CPU path. Never move the feet.
+function ease(x) {
+  x=Math.max(0,Math.min(1,x));
+  return x*x*(3-2*x);
+}
+function beckon(start) {
+  const names=['Spine','Chest','Neck','Head','Shoulder_L','Elbow_L','Wrist_L'];
+  let rig,links;
+  return {
+    apply(actor) {
+      if(rig!==actor.root){
+        rig=actor.root;
+        const prefix='L'+rig.name.slice(4)+'_';
+        links=names.map(name=>{
+          const bone=rig.getObjectByName(prefix+name);
+          return bone&&{bone,saved:bone.quaternion.clone()};
+        });
+      }
+      for(const link of links)if(link)link.saved.copy(link.bone.quaternion);
+      const s=performance.now()/1000-start;
+      const focus=ease(s/.64)*ease((5.2-s)/1.0);
+      const bend=ease((s-.18)/.85)*ease((4.7-s)/1.06);
+      const arm=ease((s-.24)/.64)*ease((2.55-s)/.72);
+      const curl=arm*(.5-.5*Math.cos((s-.8)*8.2));
+      const nod=ease((s-2.1)/.42)*ease((3.06-s)/.54);
+      const [spine,chest,neck,head,shoulder,elbow,wrist]=links;
+      spine?.bone.rotateX(.085*bend);
+      chest?.bone.rotateX(.12*bend);
+      chest?.bone.rotateY(.095*bend);
+      neck?.bone.rotateX(.20*focus);
+      head?.bone.rotateX(.27*focus+.105*nod);
+      head?.bone.rotateY(.25*focus);
+      shoulder?.bone.rotateZ(.18*arm);
+      shoulder?.bone.rotateX(-.26*arm);
+      elbow?.bone.rotateX(-.61*arm-.28*curl);
+      wrist?.bone.rotateX(-.32*curl);
+    },
+    restore() {
+      for(const link of links)if(link)link.bone.quaternion.copy(link.saved);
+    }
+  };
+}
+
+// Tint the lit coat in the existing material pass. Miso's fur texture,
+// highlights and normal detail stay visible. No new texture or postprocess.
+function coatMaterial(cat) {
+  const style={value:0},phase={value:0};
+  cat.traverse(obj=>{
+    if(!obj.isMesh||!obj.material.map)return;
+    obj.material.onBeforeCompile=shader=>{
+      shader.uniforms.uCoat=style;
+      shader.uniforms.uWave=phase;
+      shader.fragmentShader='uniform float uCoat; uniform float uWave;\n'+shader.fragmentShader
+        .replace('#include <color_fragment>',`#include <color_fragment>
+          float fur=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+          if(uCoat==1.)diffuseColor.rgb=fur*vec3(1.65,.72,.28);
+          if(uCoat==2.)diffuseColor.rgb=fur*vec3(.93,1.08,1.24);
+          if(uCoat==3.)diffuseColor.rgb=fur*vec3(.21,.25,.48);`)
+        .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+          if(uCoat==3.){
+            float edge=1.-abs(dot(normal,normalize(vViewPosition)));
+            float wave=.5+.5*sin(12.*vViewPosition.y+4.*vViewPosition.x+uWave);
+            vec3 glow=mix(vec3(.36,.035,1.),vec3(.02,.88,.86),wave);
+            totalEmissiveRadiance+=glow*(.11+fur*.54+edge*edge*.75)*(.5+.5*wave);
+          }`);
+    };
+  });
+  return {style,phase};
+}
+
+export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) {
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const canvas=document.createElement('canvas');
   const view=document.createElement('div');
@@ -17,6 +88,37 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
   let sleeping=false,playing=false,pose='',entered=false,feedTime=0;
   let arrival=0,cuteTime=0,angle=yaw,zoom=0,resetPose;
   const clock=()=>performance.now()/1000;
+  let greeting=null,coat=0;
+  function stopCall() {
+    if(!greeting)return;
+    const old=greeting;
+    greeting=null;
+    clearTimeout(old.timer);
+    old.actor?.releaseMiso?.(old.layer);
+    room.style.translate='';
+    delete room.dataset.greeting;
+    room.removeAttribute('aria-description');
+    reply.textContent='';
+  }
+  function call(days) {
+    stopCall();
+    refresh();
+    if(!visible||detail)return;
+    wake();
+    arrival=0;
+    const actor=hero.closest('#world-room')?.roomActor;
+    const start=clock();
+    const layer=beckon(start);
+    const shared=actor?.callMiso?.(layer);
+    const move=live&&!reduced.matches;
+    const message=days>=7?t('Місо муркоче поруч','Miso purrs beside you'):
+      t('Місо відгукнувся','Miso answers you');
+    room.dataset.greeting=shared?'together':'miso';
+    room.setAttribute('aria-description',message);
+    reply.textContent=message;
+    greeting={start,layer,actor,days,timer:setTimeout(stopCall,move||shared?5300:2400)};
+    render();
+  }
   function wake() {
     sleeping=false;
     nap.setAttribute('aria-pressed','false');
@@ -80,8 +182,17 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
     last=now;
     const time=now/1000;
     if(detail||reduced.matches)arrival=0;
+    const s=greeting?time-greeting.start:-1;
+    const approach=s>=.52&&s<1.23;
+    const retreat=s>=3.83&&s<4.54;
+    const together=ease((s-.52)/.71)*ease((4.54-s)/.71);
     const coming=arrival>time;
-    const motion=coming?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
+    if(greeting&&!reduced.matches){
+      room.style.translate=(-15*together)+'% 0';
+    }
+    live.coat.phase.value=reduced.matches?0:time*1.55;
+    live.coat.style.value=coat;
+    const motion=coming||approach||retreat?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
     const changed=pose!==motion;
     if(changed) {
       const prev=actions[pose],next=actions[motion];
@@ -93,7 +204,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
     const blend=reduced.matches?1:1-Math.exp(-9*dt);
     const lean=motion==='act-cute'?1:0;
     zoom+=(lean-zoom)*blend;
-    const target=coming?-1.47:detail?yaw:-.68;
+    const target=coming||approach?-1.42:detail?yaw:
+      s>3.42&&s<4.54?1.34:-.68-.31*together;
     angle+=Math.atan2(Math.sin(target-angle),Math.cos(target-angle))*blend;
     cat.rotation.y=angle;
     const offset=Math.max(0,arrival-time)*.86;
@@ -110,17 +222,38 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
     // Apply a brief feeding nod over the animated neck and restore it
     // immediately, so no rotations accumulate across skin updates.
     const nod=feedTime-time;
-    if(nod>0&&nod<1.8&&!reduced.matches) {
+    const responding=together>0&&!reduced.matches;
+    if(responding){
+      live.rest.copy(neck.quaternion);
+      const purr=greeting.days>=7?.048*Math.sin(s*11):0;
+      neck.rotateX(-together*(.42+purr));
+      neck.rotateZ(.17*together*Math.sin(s*3));
+    }else if(nod>0&&nod<1.8&&!reduced.matches) {
       live.rest.copy(neck.quaternion);
       neck.rotateX(.38*Math.sin(nod*Math.PI/1.8));
     }
     renderer.render(scene,camera);
-    if(nod>0&&nod<1.8&&!reduced.matches)neck.quaternion.copy(live.rest);
+    if(responding||(nod>0&&nod<1.8&&!reduced.matches))neck.quaternion.copy(live.rest);
+  }
+  // Downshift after repeated missed frames. Keep the mesh and fur atlas
+  // intact, and avoid allocating a second render surface on weaker phones.
+  let slow=0,leanMode=false;
+  function resizeCanvas() {
+    const host=detail?portrait:room;
+    const cap=leanMode?(detail?384:240):(detail?560:330);
+    const width=Math.min(cap,Math.round(host.clientWidth*Math.min(devicePixelRatio,leanMode?1.5:2)));
+    if(width!==canvas.width)live.renderer.setSize(width,Math.round(width*.8),false);
   }
   function frame(now) {
     raf=0;
     if(!visible||reduced.matches||!live)return;
-    if(now-last>=1000/(detail?30:arrival>clock()?24:14)-1)render(now);
+    if(!leanMode){
+      slow=now-last>145?slow+1:Math.max(0,slow-1);
+      if(slow>=6){leanMode=true;resizeCanvas();}
+    }
+    const active=greeting||arrival>now/1000;
+    const fps=leanMode?(detail||active?18:9):detail?30:active?24:sleeping?8:14;
+    if(now-last>=1000/fps-1)render(now);
     raf=requestAnimationFrame(frame);
   }
   function refresh() {
@@ -137,6 +270,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
     if(view.parentNode!==host)host.append(view);
     visible=!document.hidden&&location.hash==='#world-room'&&host.clientWidth>0&&
       (detail||!document.querySelector('dialog[open]'));
+    if(!visible||detail)stopCall();
     if(raf)cancelAnimationFrame(raf);
     raf=0;
     if(!live||!visible)return;
@@ -144,12 +278,12 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
       entered=true;
       if(!detail&&!reduced.matches){arrival=clock()+1.26;angle=-1.47;}
     }
-    const width=Math.min(detail?560:330,Math.round(host.clientWidth*Math.min(devicePixelRatio,2)));
-    if(width!==canvas.width)live.renderer.setSize(width,Math.round(width*.8),false);
+    resizeCanvas();
     render();
     if(!reduced.matches)raf=requestAnimationFrame(frame);
   }
   function fallback() {
+    stopCall();
     if(raf)cancelAnimationFrame(raf);
     live?.renderer.dispose();
     live=null;
@@ -182,7 +316,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
     const fill=light(4,1,3,0xfff6ec,1.48);
     light(-1,3,-5,0xffe8c8,2.2);
     light(0,-4,0,0xffeedc,1.03);
-    live={cat,camera,renderer,scene,actions,mixer,neck,rest:neck.quaternion.clone(),fill};
+    live={cat,camera,renderer,scene,actions,mixer,neck,coat:coatMaterial(cat),rest:neck.quaternion.clone(),fill};
     view.append(canvas);
     canvas.addEventListener('webglcontextlost',fallback,{once:true});
     nap.hidden=false;
@@ -196,10 +330,15 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,url,t}) {
   document.addEventListener('visibilitychange',refresh);
   window.addEventListener('pageshow',refresh);
   window.addEventListener('hashchange',refresh);
-  reduced.addEventListener('change',refresh);
+  reduced.addEventListener('change',()=>{stopCall();refresh();});
   init().catch(fallback);
   return {
-    refresh,
+    refresh,call,
+    coat(index){
+      coat=index;
+      view.dataset.coat=String(index);
+      render();
+    },
     feed(){wake();feedTime=clock()+1.8;cuteTime=0;render();},
     play(active,side=0){
       playing=active;

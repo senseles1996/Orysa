@@ -132,6 +132,8 @@ def verify_aura(browser, server, account, name, device, gpu):
     expect(lamp).to_be_visible()
     page.wait_for_function("() => document.querySelector('.aura-furniture img')?.naturalWidth > 0")
     assert not models
+    miso = page.locator(".aura-wide .miso-floor")
+    expect(miso).to_be_visible()
     print("Aura:", name, "room and furniture ready (ms)", page.evaluate("Math.round(performance.now())"),
           "WebGL test", gpu, flush=True)
     dimensions = [(320,568), (360,740), (568,320), (844,390), (430,932),
@@ -154,7 +156,7 @@ def verify_aura(browser, server, account, name, device, gpu):
           requestAnimationFrame(check);
         })""")
         issues = page.evaluate("""() => {
-          const keys = '.aura-power,.aura-inspect,.aura-choice,.pm-room-guides button,.loft-room-closet';
+          const keys = '.miso-floor,.aura-power,.aura-inspect,.aura-choice,.pm-room-guides button,.loft-room-closet';
           return [...document.querySelectorAll(keys)].flatMap(b=>{
             const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
             return r.width>=44 && r.height>=44 && r.left>=0 && r.right<=innerWidth+.5 &&
@@ -164,6 +166,26 @@ def verify_aura(browser, server, account, name, device, gpu):
         }""")
         print("Aura:", name, w, h, issues or "tap targets OK", flush=True)
         assert not issues, (w,h,issues)
+        cat = miso.locator(".miso-view").bounding_box()
+        if w < h:
+            assert abs(cat["width"] - min(w * .46, h * .28, 246)) < 1, cat
+            assert abs(cat["x"] + cat["width"] / 2 - w * .82) < 1, cat
+        elif h < 540:
+            assert abs(cat["width"] - min(h * .34, 146)) < 1, cat
+            assert abs(cat["x"] + cat["width"] - w * .72) < 1, cat
+    miso.tap()
+    expect(page.locator("dialog.miso")).to_be_visible()
+    page.locator(".miso-invite").tap()
+    expect(miso.locator(".miso-view")).to_be_visible()
+    expect(miso).to_have_attribute("data-greeting","miso")
+    if not name.startswith("WebKit"):
+        page.emulate_media(reduced_motion="no-preference")
+        miso.tap()
+        page.locator(".miso-invite").tap()
+        expect(miso).to_have_attribute("data-greeting","together")
+        page.emulate_media(reduced_motion="reduce")
+        expect(page.locator(".miso-floor[data-greeting]")).to_have_count(0)
+        expect(page.locator(".pm-set.pm-static")).to_be_visible()
     lamp.tap()
     expect(lamp).to_have_attribute("aria-pressed","false")
     inspect.tap()
@@ -253,9 +275,21 @@ def verify_daily(page, base, name, writes, errors):
                 expect(cat).to_have_attribute("data-motion", "act-cute")
             for _ in range(3):
                 pet.locator(".miso-ball").tap(timeout=5000)
-        expect(button).to_be_disabled()
+        if key=="feed":
+            expect(button).to_be_disabled()
+        else:
+            expect(button).to_have_text("Ще раз")
         ready()
+    expect(pet.locator(".miso-bond progress")).to_have_attribute("value","1")
+    pet.locator(".miso-play").tap()
+    for _ in range(3):
+        pet.locator(".miso-ball").tap()
+    expect(pet.locator(".miso-msg")).to_contain_text("зловив")
     expect(pet.locator("header strong")).to_have_text("510 OC")
+    pet.locator(".miso-coat").nth(2).tap()
+    expect(pet.locator(".miso-view")).to_have_attribute("data-coat","2")
+    pet.locator(".miso-coat").last.tap()
+    expect(pet.locator(".miso-view")).to_have_attribute("data-coat","3")
     pet.locator(".miso-case").tap()
     owned = pet.locator(".miso-vase[data-owned]")
     expect(owned).to_have_count(1)
@@ -298,7 +332,9 @@ def verify_daily(page, base, name, writes, errors):
     page.locator(".miso-open").tap()
     ready()
     expect(pet.locator(".miso-feed")).to_be_disabled()
-    expect(pet.locator(".miso-play")).to_be_disabled()
+    expect(pet.locator(".miso-play")).to_have_text("Ще раз")
+    expect(pet.locator(".miso-view")).to_have_attribute("data-coat","2")
+    expect(pet.locator(".miso-bond progress")).to_have_attribute("value","1")
     expect(pet.locator(".miso-spin")).to_be_disabled()
     expect(pet.locator("header strong")).to_have_text(f"{amount} OC")
     pet.locator(".miso-x").tap()

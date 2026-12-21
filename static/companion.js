@@ -46,10 +46,54 @@ export function install(root,hero,t,paint) {
   nap.hidden=true;
   const tip=node('small','miso-tip',home,t('Мейн-кун','Maine Coon'));
   let model;
+  const bond=node('div','miso-bond',home);
+  const affection=node('span','',bond);
+  const meter=node('progress','',bond);
+  meter.setAttribute('aria-label',t('Дружба з Місо','Friendship with Miso'));
+  const invite=node('button','miso-invite',home,t('Покликати Місо','Call Miso'));
+  const reply=node('div','miso-reply',hero);
+  reply.setAttribute('role','status');
+  invite.hidden=true;
+  invite.onclick=()=>{
+    if(busy||!model||!ball.hidden)return;
+    dlg.close();
+    model.call(data.days);
+  };
+  const looks=node('div','miso-looks',home);
+  looks.setAttribute('role','group');
+  looks.setAttribute('aria-label',t('Масть Місо','Miso’s coat'));
+  const coats=[t('Мейн-кун','Maine Coon'),t('Рудий','Ginger'),t('Срібло','Silver'),'Aurora'];
+  const coatKey='orysa:coat:miso:v1:'+root.dataset.scan;
+  let chosen=0;
+  try {
+    const index=Number(localStorage.getItem(coatKey));
+    if(root.dataset.scan&&[1,2].includes(index))chosen=index;
+  }catch{}
+  const swatches=coats.map((name,i)=>{
+    const btn=node('button','miso-coat',looks);
+    btn.title=name;
+    btn.setAttribute('aria-label',name);
+    btn.onclick=()=>changeCoat(i,true);
+    return btn;
+  });
+  const caption=node('span','miso-caption',looks);
+  function changeCoat(index,save=false) {
+    chosen=index;
+    swatches.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===index)));
+    caption.textContent=coats[index]+(index===3?t(' · примірка',' · preview'):'');
+    model?.coat(index);
+    if(save&&index!==3&&root.dataset.scan){
+      try{localStorage.setItem(coatKey,String(index));}catch{}
+    }
+  }
+  changeCoat(chosen);
+
   import(versioned('/static/miso-3d.js')).then(({mountMiso})=>{
-    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,url:versioned,t});
+    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t});
+    changeCoat(chosen);
+    invite.hidden=room.hidden||!!hero.querySelector('.pm-set:not([hidden],[data-frame="0"])');
   }).catch(()=>{
-    room.hidden=true;
+    room.hidden=looks.hidden=invite.hidden=true;
     const photo=node('img','',portrait);
     photo.alt=t('Мейн-кун','Maine Coon');
     photo.src=versioned('/static/miso.webp');
@@ -62,6 +106,7 @@ export function install(root,hero,t,paint) {
   const ball=node('button','miso-ball',field);
   let throws=0;
   function stopGame() {
+    invite.disabled=false;
     ball.hidden=true;
     throws=0;
     model?.play(false);
@@ -76,6 +121,7 @@ export function install(root,hero,t,paint) {
   }
   play.onclick=()=>{
     if(busy)return;
+    invite.disabled=true;
     ball.hidden=false;
     toss();
     ball.focus({preventScroll:true});
@@ -84,7 +130,10 @@ export function install(root,hero,t,paint) {
     if(busy)return;
     if(++throws===3) {
       stopGame();
-      claim('play');
+      if(data.played){
+        draw();
+        msg.textContent=t('Місо зловив м’ячик!','Miso caught the ball!');
+      }else claim('play');
     } else toss();
   };
   stopGame();
@@ -131,9 +180,15 @@ export function install(root,hero,t,paint) {
     mood.textContent=fed&&played?t('Місо муркоче','Miso is purring'):t('Привіт, я Місо','Hi, I’m Miso');
     if(!ball.hidden)toss();
     feed.disabled=fed;
-    play.disabled=played;
+    const next=[3,7,14,30].find(n=>n>days);
+    const rank=days>=30?t('Нерозлучні','Inseparable'):days>=14?t('Найкращі друзі','Best friends'):
+      days>=7?t('Друзі','Friends'):days>=3?t('Довіра','Trust'):t('Знайомство','Getting closer');
+    affection.textContent=rank+' · '+days+(next?' / '+next:'')+t(' дн.',' days');
+    meter.max=next||30;
+    meter.value=days;
+    play.disabled=false;
     feed.textContent=fed?t('Ситий ✓','Fed ✓'):t('Годувати','Feed')+' +'+care+' OC';
-    play.textContent=played?t('Пограли ✓','Played ✓'):t('Грати','Play')+' +'+care+' OC';
+    play.textContent=played?t('Ще раз','Play again'):t('Грати','Play')+' +'+care+' OC';
     progress.textContent=!available?t('Усі вази зібрано. Кейси залишаться на майбутнє.','Collection complete. Cases stay in reserve.'):
       cases?t('У кейсі одна нова ваза. Шанс кожної — 1 з ','One new vase. Chance per vase is 1 in ')+available+'.':
       t('Годуй і грай. Днів догляду до кейса — ','Feed and play. Care days until next case — ')+until+
@@ -218,10 +273,12 @@ export function install(root,hero,t,paint) {
   }
   launch.onclick=()=>{
     if(busy)return;
+    invite.hidden=!model||room.hidden||!room.clientWidth;
     select(0);
     dlg.showModal();
     run(refresh);
   };
+  dlg.addEventListener('close',()=>{if(!ball.hidden){stopGame();draw();}});
   window.addEventListener('hashchange',()=>{if(location.hash!=='#world-room'&&dlg.open)dlg.close();});
   select(0);
   draw();

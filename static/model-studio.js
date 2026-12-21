@@ -343,6 +343,7 @@
   const fig=find('.pm-figure'), touch=find('.pm-touch'), state=find('.pm-state'), play=find('.pm-play');
   const inFitting=()=>!!wrap.closest('.wc-studio-host');
   const inRoom=()=>inline && document.body.classList.contains('in-loft') && !inFitting();
+  let greeting=null;
   let layer,loadingMoves,manualPlay=false,motionError=false;
   function playStudio(stopped,behind){
     if(!viewer||!loaded)return;
@@ -375,6 +376,14 @@
     const stopped=paused||draft.motion===2||(reduced.matches&&!(manualPlay&&!privateMode&&clips[draft.motion]));
     const behind=inline ? document.body.classList.contains('pm-editing') ||
       (!inFitting() && !!document.querySelector('.profile-wardrobe[open]')) : editor.hidden;
+    if(greeting) {
+      if(!behind&&loaded&&!privateMode&&inRoom()&&cameraFrame()===0&&!reduced.matches&&!paused) {
+        viewer.suspend(false);
+        viewer.pose('idle',greeting);
+        return;
+      }
+      greeting=null;
+    }
     viewer?.suspend(stopped||behind||!loaded||(roomDraft&&!inRoom()&&!inFitting()));
     if(privateMode)viewer?.pose(draft.motion,draft.gesture,draft.emotes);
     else playStudio(stopped,behind);
@@ -491,6 +500,7 @@
   function frameScene() {
     const frame=cameraFrame();
     wrap.dataset.frame=frame;
+    if(frame!==0&&greeting){greeting=null;animate();}
     viewer?.frame(frame);
     // The waist shot targets the midpoint between the head and torso.
     const zoom=[0,.97,inline?3.9:3.56][frame];
@@ -772,6 +782,21 @@
         // Keep the owner's room lens separate from the garment close-up.
         isPaused(id) {
           return !!cover && cover.id===id && (prior?.paused??paused);
+        },
+        // One temporary gesture using the existing renderer and skeleton.
+        // No change to the saved pose, chosen clip, outfit or camera.
+        callMiso(gesture) {
+          if(privateMode || !loaded || !viewer || paused || reduced.matches ||
+             !inRoom() || cameraFrame()!==0 || Math.abs(draft.angle)>65 ||
+             ![0,1,2].includes(draft.motion))return false;
+          greeting=gesture;
+          animate();
+          return true;
+        },
+        releaseMiso(gesture) {
+          if(greeting!==gesture)return;
+          greeting=null;
+          if(!disposed)animate();
         },
         framing() {
           if(room)return {frame:room.frame,light:room.light,angle:(prior?.draft||draft).angle};

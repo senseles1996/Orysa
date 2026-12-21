@@ -642,3 +642,50 @@ body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-floor) .pm-se
   #world-room button.miso-floor {width:min(34svh,146px);right:28%;bottom:calc(73px + env(safe-area-inset-bottom))}
   body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-floor) .pm-set[data-frame="0"] .pm-play {bottom:auto}
 }
+
+/* The portrait Aura scene shares the floor between the chair, avatar and Miso.
+   Keep the tap target on screen. Only the transparent canvas margin overhangs. */
+@media (orientation:portrait) {
+  #world-room .loft-hero.aura-wide:has(button.miso-floor:not([hidden])) .pm-set:not(:has(.pm-duo)) .pm-plane {
+    translate:3vw 0
+  }
+  #world-room .loft-hero.aura-wide button.miso-floor {
+    --miso-width:min(46vw,28svh,246px);
+    width:var(--miso-width);
+    right:max(0px,calc(18% - var(--miso-width) / 2));
+    bottom:calc(137px + env(safe-area-inset-bottom))
+  }
+  #world-room .loft-hero.aura-wide .miso-floor .miso-view {
+    left:max(0px,calc(50% - 18vw))
+  }
+}
+
+/* Care, friendship and coat previews share the existing room companion. */
+.miso .miso-bond {display:flex;align-items:center;justify-content:center;gap:11px;font:600 12px system-ui;color:#655041;margin:14px auto 5px}
+.miso .miso-bond progress {width:28%;height:7px;accent-color:#356351;border:0;border-radius:6px;overflow:hidden;background:#dfd6cc}
+.miso .miso-bond progress::-webkit-progress-bar {background:#dfd6cc}
+.miso .miso-bond progress::-webkit-progress-value {background:#356351}
+.miso .miso-looks {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;margin:3px auto 10px}
+.miso button.miso-coat {display:grid;place-items:center;flex:none;width:44px;min-height:44px;padding:0}
+.miso .miso-coat::after {content:"";width:26px;height:26px;border-radius:50%;background:linear-gradient(145deg,#bc8553,#38251c)}
+.miso .miso-coat:nth-child(2)::after {background:linear-gradient(145deg,#ffdc95,#b54513)}
+.miso .miso-coat:nth-child(3)::after {background:linear-gradient(145deg,#fcfaf8,#607494)}
+.miso .miso-coat:nth-child(4)::after {background:linear-gradient(135deg,#112852 12%,#43ffe7 45%,#9736fb 76%,#391070)}
+.miso .miso-coat[aria-pressed=true]::after {outline:2px solid #3a574c;outline-offset:3px}
+.miso .miso-caption {font:600 12px system-ui;color:#634331;flex-basis:100%}
+.miso button.miso-invite {margin:0 auto 2px;padding:6px 18px;background:#e2ede4;color:#235243}
+.miso-view[data-coat="1"] img {filter:sepia(.65) saturate(2.4) hue-rotate(-12deg)}
+.miso-view[data-coat="2"] img {filter:grayscale(1) brightness(1.25)}
+.miso-view[data-coat="3"] img {filter:hue-rotate(176deg) saturate(1.6) drop-shadow(0 0 4px #81ead6)}
+#world-room .miso-reply:not(:empty) {position:absolute;z-index:5;top:calc(115px + env(safe-area-inset-top));left:14px;
+ padding:7px 12px;border-radius:16px;color:white;background:#251b22d9;pointer-events:none;font:600 12px system-ui}
+body:not(.in-loft) .miso-reply {display:none}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .miso-reply:not(:empty) {top:auto;bottom:calc(13px + env(safe-area-inset-bottom));left:12px}
+}
+@media (max-height:730px) {
+  .miso button.miso-cat {width:min(72%,23dvh)}
+  .miso .miso-bond {margin:6px auto 2px}
+  .miso .miso-looks,.miso .miso-pane h2 {margin:1px auto 6px}
+  .miso p {margin:8px auto}
+}
