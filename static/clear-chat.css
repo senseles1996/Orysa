@@ -299,11 +299,13 @@ body.direct-chat .bubble .chat-options[open] > summary { font-size: 1rem; }
 .direct-chat .bubble .chat-answer svg { opacity: 0; }
 .direct-chat .bubble :is(summary,.chat-answer):is(:hover,:focus-visible) { background: #9597b52a; }
 .direct-chat .bubble .chat-answer:focus-visible svg { opacity: 1; background: var(--chat-paper); color: var(--text); }
-body.direct-chat .conversation .typing { margin: -6px 0 0; width: fit-content; line-height: 0; }
-body.direct-chat .typing .typing-dots {
-  background: var(--dm-glass); border-radius: 16px 16px 16px 5px; gap: 4px; padding: 11px 12px;
+body.direct-chat .conversation-head :is(.peer-typing,.chat-presence)[hidden] {display:none}
+body.direct-chat .conversation-head .peer-typing:not([hidden]) {
+  display:flex;align-items:center;gap:6px;color:var(--ink-iris);font-size:.86rem;line-height:1.25
 }
-.direct-chat .typing .typing-dots i { width: 6px; height: 6px; background: var(--muted); }
+body.direct-chat .peer-typing .typing-dots {gap:3px;padding:2px 0 0;background:none}
+body.direct-chat .peer-typing .typing-dots i {width:5px;height:5px;background:currentColor}
+body.direct-chat .peer-typing .typing-dots i:last-child {background:light-dark(#ad3988,#ffb4dc)}
 /* A world is a link with a small cover, both before and after sending. */
 body.direct-chat main .conversation .bubble:has(> p .world-invite) {
   padding:0;background:var(--fluid-tint);width:min(78%,232px);min-height:0;color:var(--text);
@@ -1431,3 +1433,58 @@ body:is(.direct-chat,.group-chat) .dm-popover .dm-quick .dm-item:active {scale:.
   body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions button.dm-item:has(+.is-pointed),
   body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions .is-pointed + button.dm-item {scale:1.07;translate:0 -1px}
 }
+
+/* A small, shared player stays with the sticky conversation header. */
+body.direct-chat .attach-options .song-option {
+  background:transparent;border:none;width:100%;font:inherit;color:var(--text);text-align:start
+}
+body.direct-chat .song-option .attach-ic {background:linear-gradient(130deg,#7954e9,#c0489b)}
+body.direct-chat .attach-options {max-height:65dvh;overflow:auto;overscroll-behavior:contain}
+body.direct-chat .song-upload[open] {
+  display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(380px,92vw);padding:20px;
+  background:var(--chat-paper);color:var(--text);border-radius:26px;border:1px solid var(--fluid-edge)
+}
+body.direct-chat .song-upload :is(strong,p) {grid-column:1/-1;margin:0;overflow-wrap:anywhere}
+body.direct-chat .song-upload p {font-size:.9rem;line-height:1.4}
+body.direct-chat .song-upload::backdrop {background:#09072077;backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+body.direct-chat .conversation-head:has(.listen-bar:not([hidden])) {flex-wrap:wrap}
+body.direct-chat .listen-bar:not([hidden]) {
+  display:flex;flex:1 0 100%;min-width:0;align-items:center;gap:8px;margin:6px 0 0;padding:5px 6px 5px 10px;
+  border-radius:22px;background:linear-gradient(108deg,#9072fd36,#ed90b529),var(--chat-paper);
+  box-shadow:inset 0 0 0 1px var(--fluid-edge);color:var(--dm-ink);text-align:start
+}
+body.direct-chat .listen-disc {
+  display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;
+  background:radial-gradient(circle at 33% 16%,#efbfef,#b099ff 48%,#9271ec);color:#2b1a53;
+  box-shadow:inset 0 1px 2px #ffffffa6
+}
+body.direct-chat .listen-info {display:grid;flex:1;min-width:0;position:relative;line-height:1.25}
+body.direct-chat :is(.listen-title,.song-track strong,.song-track small) {
+  display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0
+}
+body.direct-chat .listen-title {font-size:.92rem}
+body.direct-chat .listen-status {font-size:.74rem;color:var(--ink-iris);font-variant-numeric:tabular-nums}
+body.direct-chat .listen-bar .listen-seek:not([hidden]) {
+  appearance:none;display:block;min-height:18px;height:18px;width:100%;min-width:0;
+  padding:0;border:0;margin:0;cursor:pointer;background:linear-gradient(var(--ink-iris),var(--ink-iris)) center/100% 2px no-repeat;
+  box-shadow:none;accent-color:var(--ink-iris);touch-action:pan-y
+}
+.listen-seek::-webkit-slider-thumb {appearance:none;width:12px;height:12px;border-radius:50%;background:var(--ink-iris)}
+body.direct-chat .listen-bar button {
+  display:grid;place-items:center;border-radius:24px;border:none;min-width:40px;min-height:42px;
+  font-size:.81rem;padding:0 10px;background:var(--fluid-orbit);color:#241935;font-weight:650
+}
+body.direct-chat .listen-bar .listen-close {background:none;color:inherit;font-size:1.45rem;font-weight:400;padding:0}
+body.direct-chat main .bubble .song-track {
+  display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:center;
+  color:inherit;border:0;background:none;padding:3px 0;line-height:1.3;cursor:pointer;
+  width:min(224px,63vw);max-width:100%;font-size:.94rem;text-align:start
+}
+body.direct-chat .song-track .listen-disc {grid-row:1/3}
+body.direct-chat .song-track small {opacity:.88;font-size:.76rem}
+body.direct-chat .listen-bar[hidden],body.direct-chat .listen-bar [hidden],
+body.direct-chat .listen-audio,body.direct-chat .bubble audio[data-music]:not([controls]) {display:none}
+@media(prefers-reduced-motion:no-preference) {
+  .listen-bar.spinning .listen-disc svg {animation:song-beat 1.65s ease-in-out infinite alternate}
+}
+@keyframes song-beat {from {transform:rotate(-8deg)} to {transform:rotate(9deg) scale(1.12)}}

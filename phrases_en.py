@@ -6,6 +6,12 @@
 """
 
 PHRASES_EN: dict[str, str] = {
+    "Музика": "Music",
+    "Перевірте трек і позицію.": "Check the track and position.",
+    "Стан програвача змінився.": "Playback has changed.",
+    "Додайте назву треку.": "Add a track title.",
+    "Оберіть MP3, M4A (AAC) або WAV до 10 хвилин і 10 МБ.": "Choose an MP3, M4A (AAC) or WAV up to 10 minutes and 10 MB.",
+    "Спробуйте ще раз трохи пізніше.": "Try again in a moment.",
     "Секретні чати": "Secret chats",
     "Секретний чат": "Secret chat",
     "Теми та боти": "Topics and bots",

@@ -1,6 +1,8 @@
 """Чати №84: typing, реакції, відповідь-цитата."""
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -107,6 +109,69 @@ class ChatReactionsTest(unittest.TestCase):
         self.assertEqual(html.count('class="world-invite"'), 1)
         self.assertIn('href="/profile/worldanna#world-room"', html)
         self.assertNotIn("https://example.org", html)
+
+    def test_typing_can_stop_without_sending(self):
+        a, b = self.register("dots_a"), self.register("dots_b")
+        path = "/messages/dots_b/typing"
+        for active in (True, False):
+            self.assertEqual(a.post_json(path, {"active":active})[0], 200)
+            poll = json.loads(b.request("GET", "/messages/dots_a/poll")[2])
+            self.assertIs(poll["typing"], active)
+            self.assertFalse(poll["messages"])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
+    def test_shared_music_privacy_and_playback(self):
+        a, b, outsider = [self.register("tune_" + x) for x in "abc"]
+        path, reverse = "/messages/tune_b", "/messages/tune_a"
+        def upload(blob, key):
+            return a.post_multipart(path+"/voice", fields={"music_title":"Summer <waves>", "client_message_id":key},
+                                    file_field="voice", filename="song.mp3", file_type="audio/mpeg", file_bytes=blob)
+        def status():
+            return json.loads(b.request("GET",reverse+"/poll")[2])["listening"]
+        self.assertEqual(upload(b"ID3"+bytes(64),"broken")[0],400)
+        audio = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i","sine=d=8","-f","mp3","pipe:1"])
+        code, _, body = upload(audio,"tune")
+        self.assertEqual(code,201,body)
+        mid = json.loads(body)["id"]
+        self.assertEqual(json.loads(upload(audio,"tune")[2])["id"],mid)
+        self.assertIsNone(status())
+        source = "/voice/" + str(mid)
+        self.assertEqual(b.request("GET",source,headers={"Range":"bytes=1-8"})[0],206)
+        self.assertEqual(outsider.request("GET",source)[0],404)
+        self.assertIn("Summer &lt;waves&gt;",b.request("GET",reverse)[2])
+        start = {"action":"start","id":mid}
+        self.assertEqual(outsider.post_json(reverse+"/listen",start)[0],400)
+        self.assertEqual(a.post_json(path+"/listen",start,csrf=False)[0],403)
+        self.assertEqual(a.post_json(path+"/listen",start)[0],200)
+        live = status()
+        self.assertTrue(live["playing"])
+        self.assertEqual(live["id"],mid)
+        self.assertIsNone(json.loads(outsider.request("GET",reverse+"/poll")[2])["listening"])
+        pause = {"action":"pause","version":live["version"]}
+        self.assertEqual(b.post_json(reverse+"/listen",pause)[0],200)
+        self.assertEqual(a.post_json(path+"/listen",pause)[0],409)
+        paused = status()
+        self.assertFalse(paused["playing"])
+        seek = {"action":"seek","version":paused["version"]}
+        for bad in (True,-1,"4",900000):
+            self.assertEqual(b.post_json(reverse+"/listen",dict(seek,position=bad))[0],400)
+        self.assertEqual(b.post_json(reverse+"/listen",dict(seek,position=3000))[0],200)
+        self.assertEqual(status()["position"],3000)
+        with social_app.connect(self.db_path) as conn:
+            conn.execute("UPDATE dm_listening SET expires_ms=0 WHERE message_id=?",(mid,))
+        self.assertIsNone(status())
+        self.assertEqual(a.post_json(path+"/listen",start)[0],200)
+        self.assertEqual(a.post_json(path+f"/{mid}/delete")[0],200)
+        self.assertIsNone(status())
+        self.assertEqual(b.request("GET",source)[0],404)
+        self.assertEqual(upload(audio,"tune")[0],409)
+        other = json.loads(upload(audio,"second")[2])["id"]
+        self.assertEqual(a.post_json(path+"/listen",dict(start,id=other))[0],200)
+        self.assertEqual(b.post_json("/users/tune_a/block")[0],200)
+        self.assertEqual(a.post_json(path+"/listen",dict(start,id=other))[0],403)
+        self.assertEqual(b.request("GET",f"/voice/{other}")[0],404)
+        with social_app.connect(self.db_path) as conn:
+            self.assertIsNone(conn.execute("SELECT 1 FROM dm_listening WHERE message_id=?",(other,)).fetchone())
 
     def test_typing_reaction_reply(self):
         a = self.register("chata")

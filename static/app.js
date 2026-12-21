@@ -8516,6 +8516,28 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   }, {passive: true});
 })();
 
+function setupPeerTyping(header, presence, box) {
+  const initialTyping = header.querySelector(".typing");
+  const typing = document.createElement("span");
+  typing.className = "peer-typing";
+  typing.setAttribute("role","status");
+  typing.innerHTML = '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+  typing.append(document.documentElement.lang === "uk" ? "друкує" : "typing");
+  presence.after(typing);
+  let typingExpiry;
+  function setTyping(active) {
+    clearTimeout(typingExpiry);
+    typing.hidden = !active;
+    presence.hidden = active;
+    if (active) typingExpiry = setTimeout(() => setTyping(false), 5100);
+  }
+  setTyping(!!initialTyping);
+  initialTyping?.remove();
+  box.addEventListener("chatupdate", ({detail}) => setTyping(detail.typing === true));
+  window.addEventListener("offline", () => setTyping(false));
+  window.addEventListener("pagehide", () => setTyping(false));
+}
+
 function setupChatSendButton(send) {
   send.setAttribute("aria-label", send.textContent.trim());
   send.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 9.8 14.2M21 3l-7 18-4.2-6.8L3 10Z"/></svg>';
@@ -8862,7 +8884,34 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     }
   } catch {}
   let reachable = navigator.onLine;
-  let lastTyping = 0;
+  const header = document.querySelector(".conversation-head");
+  const presence = header?.querySelector(".chat-presence");
+  if (presence) setupPeerTyping(header, presence, box);
+
+  // Only send the flag. Keep start/stop ordered even on a slow connection.
+  let lastTyping = 0, typingTimer, postingTyping = false, queuedTyping;
+  async function sendTyping(active) {
+    queuedTyping = active;
+    if (postingTyping) return;
+    postingTyping = true;
+    while (queuedTyping !== undefined) {
+      const value = queuedTyping;
+      queuedTyping = undefined;
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 4000);
+      try { await postJson(path + "/typing", {active:value}, request.signal); }
+      catch {} finally { clearTimeout(timeout); }
+    }
+    postingTyping = false;
+  }
+  function stopTyping() {
+    clearTimeout(typingTimer);
+    if (lastTyping) sendTyping(false);
+    lastTyping = 0;
+  }
+  input.addEventListener("blur", stopTyping);
+  form.addEventListener("submit", stopTyping);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopTyping(); });
   input.addEventListener("input", () => {
     draftRevision++;
     if (status.dataset.refused) {
@@ -8875,11 +8924,14 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       if (!send.disabled && matchesUnconfirmed()) status.textContent = T.chatUnconfirmed;
       else if (status.textContent === T.chatUnconfirmed) status.textContent = reachable ? "" : offline;
     }
-    if (group) return;
+    if (group || !reachable || document.hidden) return;
+    if (!input.value.trim()) return stopTyping();
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(stopTyping, 2800);
     const now = Date.now();
-    if (!input.value.trim() || now - lastTyping < 4000) return;
+    if (now - lastTyping < 2000) return;
     lastTyping = now;
-    postJson(path + "/typing", {}).catch(() => {});
+    sendTyping(true);
   });
 
   const status = document.createElement("span");
@@ -8908,7 +8960,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     jump.hidden = true;
   }
   function showLatest(instant = false) {
-    const row = box.querySelector(".typing:last-child") || box.querySelector(".bubble-row:last-of-type");
+    const row = box.querySelector(".bubble-row:last-of-type");
     if (!row) return;
     // The sticky composer can grow with a quote or delivery notice.
     const inset = parseFloat(getComputedStyle(form).bottom) || 0;
@@ -8981,6 +9033,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const content = row?.querySelector(".bubble > p");
     const note = content?.querySelector("video.chat-circle-video");
     if (note) return note.getAttribute("aria-label");
+    if (content?.querySelector("audio[data-music]")) return content.querySelector("audio").dataset.music;
     return content?.querySelector("audio") ? T.voiceNote : chatExcerpt(content).slice(0, 120);
   }
   function messageRow(id, batch) {
@@ -9206,7 +9259,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       audio.preload = "none";
       audio.dataset.seconds = String(m.seconds || 0);
       audio.src = "/voice/" + m.id;
-      audio.setAttribute("aria-label", T.voiceNote);
+      if (m.music) audio.dataset.music = m.music;
+      audio.setAttribute("aria-label", m.music || T.voiceNote);
       p.append(audio);
     } else if (m.world && account) {
       const world = document.createElement("a");
@@ -9249,22 +9303,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       box.querySelector(":scope > p.muted:only-child")?.remove();
       box.append(batch);
     }
-    let typing = box.querySelector(".typing");
-    const wasTyping = !!typing;
-    if (data.typing && !typing) {
-      typing = document.createElement("p");
-      typing.className = "typing";
-      typing.setAttribute("role", "status");
-      typing.setAttribute("aria-label", T.chatTyping);
-      typing.innerHTML = '<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
-    }
-    if (!data.typing) typing?.remove();
-    else if (changed || !wasTyping) box.append(typing);
     box.dispatchEvent(new CustomEvent("chatupdate", {detail:data}));
-    if (!changed) {
-      if (follow && !wasTyping && data.typing) showLatest(true);
-      return;
-    }
+    if (!changed) return;
     box.dataset.lastId = String(last);
     const sent = pendingId && last >= pendingId;
     if (sent) pendingId = 0;
@@ -9282,20 +9322,23 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const deadline = setTimeout(() => request.abort(), 8000);
     clearTimeout(timer);
     try {
+      const pollStart = performance.now();
       const response = await fetch(path + "/poll?after=" + last + "&revision=" + (box.dataset.revision || 0), {
         signal: request.signal, cache:"no-store", credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
       });
+      if (response.status === 401 || response.status === 403) box.dispatchEvent(new Event("chatdenied"));
       if (!response.ok) throw new Error(response.status);
       const data = await response.json();
       if (request !== polling) return;
       if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
       if (!document.hidden) {
+        data.pollStart = pollStart;
         receive(data);
         if (Number.isSafeInteger(data.revision)) box.dataset.revision = String(data.revision);
         if (data.ringing) document.dispatchEvent(new CustomEvent("orysa:ring", {detail:data.ringing}));
       }
       fastRetryUsed = false;
-      if (data.messages?.length || data.typing) activeChat();
+      if (data.messages?.length || data.typing || data.listening) activeChat();
       delay = data.messages?.length === 50 || data.changes?.length === 100 ? 0 :
         performance.now() < activeUntil ? 750 : data.online ? 2000 : 4000;
     } catch {
@@ -9610,7 +9653,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         batch.append(row);
         localizeRow(row, row.querySelector(".bubble-time"));
         box.querySelector(":scope > p.muted:only-child")?.remove();
-        box.insertBefore(batch, box.querySelector(".typing"));
+        box.append(batch);
         last = result.id;
         box.dataset.lastId = String(last);
         box.dispatchEvent(new Event("chatack"));

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import realtime
+import listening
 import round_video
 import gzip
 import hashlib
@@ -1768,6 +1769,15 @@ CREATE TABLE IF NOT EXISTS message_reactions (
     created_at TEXT NOT NULL,
     PRIMARY KEY (message_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS dm_listening (
+    low_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    high_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    session TEXT NOT NULL, version TEXT NOT NULL, position_ms INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL, playing INTEGER NOT NULL, updated_ms INTEGER NOT NULL,
+    expires_ms INTEGER NOT NULL, PRIMARY KEY(low_id, high_id)
+);
+CREATE INDEX IF NOT EXISTS idx_listening_expiry ON dm_listening(expires_ms);
 CREATE TABLE IF NOT EXISTS typing_state (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     partner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -5070,6 +5080,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/messages/([^/]+)/scheduled/(\d+)/cancel", path)
             if m:
                 return self.scheduled_messages(unquote(m.group(1)).lower(), int(m.group(2)))
+            m = re.fullmatch(r"/messages/([^/]+)/listen", path)
+            if m:
+                return self.action_listen(unquote(m.group(1)).lower())
             m = re.fullmatch(r"/messages/([^/]+)/typing", path)
             if m:
                 return self.action_typing(unquote(m.group(1)).lower())
@@ -14132,7 +14145,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             rows = conn.execute(f"""
                 SELECT * FROM (
                 SELECT m.id AS id, u.display_name AS title, u.username AS target, m.body AS body, m.created_at AS created_at,
-                       m.attach_label AS attachment, m.voice_name IS NOT NULL AS voice, 0 AS grouped, 0 AS topic
+                       m.attach_label AS attachment, m.voice_name IS NOT NULL AND m.attach_label IS NULL AS voice, 0 AS grouped, 0 AS topic
                 FROM message_saves s JOIN messages m ON s.message_id=m.id
                 JOIN users u ON u.id=CASE WHEN m.sender_id=s.user_id THEN m.recipient_id ELSE m.sender_id END
                 WHERE s.user_id=:uid AND s.user_id IN (m.sender_id,m.recipient_id)
@@ -14211,6 +14224,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         media_labels = {"image": self._p("Фото"), "circle": self._p("Відеокружечок"),
                         "file": self._p("Файл")}
         def preview(row):
+            if row["attach_kind"] == "music":
+                return "♫ " + self._p("Музика")
             if row["is_voice"]:
                 return self._p("Голосове повідомлення")
             return media_labels.get(row["attach_kind"]) or chat_preview(row["last_body"])
@@ -14497,7 +14512,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " WHERE user_id = ? AND partner_id = ?",
                 (partner["id"], viewer["id"])).fetchone()
             is_typing = bool(typing_row) and typing_row["updated_at"] > (
-                datetime.now(timezone.utc) - timedelta(seconds=12)
+                datetime.now(timezone.utc) - timedelta(seconds=5)
             ).isoformat(timespec="seconds")
         older_prefix = "saved=1&amp;" if saved_only else ("q=" + quote(search_q, safe="") + "&amp;" if search_q else "")
         pinned_row = next((m for m in rows if m["pinned"]), None)
@@ -14529,12 +14544,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             voice_html = ""
             if message["voice_name"]:
                 seconds = int(message["voice_seconds"] or 0)
+                music = (f' data-music="{esc(message["attach_label"])}"'
+                         if message["attach_kind"] == "music" else "")
+                label = (f'aria-label="{esc(message["attach_label"])}"' if music
+                         else 'aria-label="Голосове повідомлення"')
                 voice_html = (
                     # preload="none": історія до 100 повідомлень не має
                     # тягнути метадані кожного голосового при відкритті
                     # чату — тривалість і так надрукована поруч сервером.
                     f'<p><audio controls preload="none" data-seconds="{seconds}"'
-                    f' aria-label="Голосове повідомлення"'
+                    f' {label}{music}'
                     f' src="/voice/{message["id"]}"></audio>'
                     f' <span class="muted">{seconds // 60}:{seconds % 60:02d}'
                     f'</span></p>')
@@ -14562,7 +14581,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             quoted = by_id.get(message["reply_to_id"])
             quote_html = ""
             if quoted is not None and quoted["id"] < message["id"]:
-                excerpt = (self._p("Голосове повідомлення") if quoted["voice_name"]
+                excerpt = (esc(quoted["attach_label"]) if quoted["attach_kind"] == "music"
+                           else self._p("Голосове повідомлення") if quoted["voice_name"]
                            else esc(quoted["attach_label"] or "Вкладення")
                            if quoted["attach_name"]
                            else esc(message["quote_text"] or chat_preview(quoted["body"])[:120]))
@@ -14783,9 +14803,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             if viewer is None:
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
             row = conn.execute(
-                "SELECT voice_name FROM messages WHERE id = ?"
+                "SELECT voice_name, attach_kind, sender_id, recipient_id FROM messages WHERE id = ?"
                 " AND (sender_id = ? OR recipient_id = ?)",
                 (message_id, viewer["id"], viewer["id"])).fetchone()
+            if row and row["attach_kind"] == "music" and self._block_between(
+                    conn, row["sender_id"], row["recipient_id"]):
+                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         if row is None or not row["voice_name"]:
             return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         name = row["voice_name"]
@@ -14861,7 +14884,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Додайте голосове повідомлення.",
                                HTTPStatus.BAD_REQUEST)
         _name, _type, payload = upload
-        if len(payload) > 10 * 1024 * 1024:
+        if len(payload) > listening.MAX_BYTES:
             conn.close()
             return self._error("Голосове завелике (максимум 10 МБ).",
                                HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
@@ -14875,9 +14898,26 @@ class SocialHandler(BaseHTTPRequestHandler):
             seconds = max(0, min(600, int(str(data.get("seconds") or 0))))
         except ValueError:
             seconds = 0
+        title = None
+        if "music_title" in data:
+            title = " ".join(str(data["music_title"]).split())[:96]
+            if not title:
+                conn.close()
+                return self._error("Додайте назву треку.", HTTPStatus.BAD_REQUEST)
+            try:
+                payload, extension, duration = listening.prepare(payload, extension)
+            except ValueError:
+                conn.close()
+                return self._error("Оберіть MP3, M4A (AAC) або WAV до 10 хвилин і 10 МБ.", HTTPStatus.BAD_REQUEST)
+            except TimeoutError:
+                conn.close()
+                return self._error("Спробуйте ще раз трохи пізніше.", HTTPStatus.SERVICE_UNAVAILABLE)
+            seconds = max(1, round(duration / 1000))
         scope = f"voice:{partner['id']}"
         if "client_message_id" in data:
-            fingerprint = f"{seconds}:{hashlib.sha256(payload).hexdigest()}"
+            fingerprint = f"{seconds}:{hashlib.sha256(upload[2]).hexdigest()}"
+            if title:
+                fingerprint += ":" + title
             conn.execute("BEGIN IMMEDIATE")
             if not self._claim_message(conn, user["id"], scope, data, fingerprint):
                 return
@@ -14893,10 +14933,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             with conn:
                 cursor = conn.execute(
                     "INSERT INTO messages (sender_id, recipient_id, body,"
-                    " voice_name, voice_seconds, created_at)"
-                    " VALUES (?, ?, '', ?, ?, ?)",
+                    " voice_name, voice_seconds, attach_kind, attach_label, created_at)"
+                    " VALUES (?, ?, '', ?, ?, ?, ?, ?)",
                     (user["id"], partner["id"], voice_name, seconds,
-                     now_iso()))
+                     "music" if title else None, title, now_iso()))
                 self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
                 conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
                              (user["id"], partner["id"]))
@@ -15225,26 +15265,55 @@ class SocialHandler(BaseHTTPRequestHandler):
                 delivered.extend([uid, pid])
         return delivered
 
+    def action_listen(self, username: str) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            partner = self._dm_partner(conn, user, username)
+            if (not partner or user["is_ai"] or partner["is_ai"] or self._is_restricted(user)
+                    or ("13-15" in (user["age_band"], partner["age_band"]) and
+                        user["age_band"] != partner["age_band"])):
+                return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
+            pair = tuple(sorted((user["id"], partner["id"])))
+            state = listening.change(conn, pair, data)
+            conn.commit()
+        except ValueError:
+            return self._error("Перевірте трек і позицію.", HTTPStatus.BAD_REQUEST)
+        except LookupError:
+            return self._error("Стан програвача змінився.", HTTPStatus.CONFLICT)
+        finally:
+            conn.close()
+        for uid in pair:
+            self.server.wakeups.notify(uid, b"m")
+        self._send_json({"ok": True, "listening": state})
+
     def action_typing(self, username: str) -> None:
         """«Друкує…»: ефемерний стан, без історії активності."""
         ctx = self._authed_write()
         if ctx is None:
             return
-        conn, user, _ = ctx
+        conn, user, data = ctx
         partner = self._dm_partner(conn, user, username)
         if partner is None:
             conn.close()
             return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
         with conn:
-            conn.execute(
-                "INSERT INTO typing_state (user_id, partner_id, updated_at)"
-                " VALUES (?, ?, ?) ON CONFLICT(user_id, partner_id)"
-                " DO UPDATE SET updated_at = excluded.updated_at",
-                (user["id"], partner["id"], now_iso()))
-            conn.execute(
-                "DELETE FROM typing_state WHERE updated_at < ?",
-                ((datetime.now(timezone.utc)
-                  - timedelta(minutes=5)).isoformat(timespec="seconds"),))
+            if data.get("active") is False:
+                conn.execute("DELETE FROM typing_state WHERE user_id=? AND partner_id=?",
+                             (user["id"], partner["id"]))
+            else:
+                conn.execute(
+                    "INSERT INTO typing_state (user_id, partner_id, updated_at)"
+                    " VALUES (?, ?, ?) ON CONFLICT(user_id, partner_id)"
+                    " DO UPDATE SET updated_at = excluded.updated_at",
+                    (user["id"], partner["id"], now_iso()))
+                conn.execute(
+                    "DELETE FROM typing_state WHERE updated_at < ?",
+                    ((datetime.now(timezone.utc)
+                      - timedelta(minutes=5)).isoformat(timespec="seconds"),))
         conn.close()
         self.server.wakeups.notify(partner["id"], b"m")
         self._send_json({"ok": True})
@@ -15270,9 +15339,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn.execute("UPDATE message_requests SET fingerprint=NULL"
                      " WHERE sender_id=? AND scope=? AND scheduled=0 AND message_id=?",
                      (uid, f"dm:{pid}", mid))
-        if msg["attach_kind"] == "circle":
+        if msg["attach_kind"] in ("circle", "music"):
+            scope = "circle" if msg["attach_kind"] == "circle" else "voice"
             conn.execute("UPDATE message_requests SET fingerprint=NULL WHERE sender_id=? AND scope=? AND message_id=?",
-                         (uid, f"circle:{pid}", mid))
+                         (uid, f"{scope}:{pid}", mid))
         cls._note_change(conn, uid, pid, mid)
 
     def action_change_message(self, username: str, message_id: int, operation: str) -> None:
@@ -15325,6 +15395,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn.close()
         if operation == "delete" and msg["attach_kind"] == "circle":
             self._remove_media_file(msg["attach_name"])
+        if operation == "delete" and msg["attach_kind"] == "music":
+            self._remove_media_file(msg["voice_name"])
         self.server.wakeups.notify(pid, b"m")
         self._send_json({"ok": True, "id": message_id})
 
@@ -15416,10 +15488,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT updated_at FROM typing_state"
                 " WHERE user_id = ? AND partner_id = ?",
                 (partner["id"], viewer["id"])).fetchone()
+            listening_state = listening.snapshot(conn, tuple(sorted((viewer["id"], partner["id"]))), listening.clock())
         typing = bool(typing_row) and typing_row["updated_at"] > (
-            datetime.now(timezone.utc) - timedelta(seconds=12)
+            datetime.now(timezone.utc) - timedelta(seconds=5)
         ).isoformat(timespec="seconds")
-        self._send_json({"ok": True, "typing": typing, "online": online,
+        self._send_json({"ok": True, "typing": typing, "online": online, "listening": listening_state,
                          "ringing": ringing["id"] if ringing else None,
                          "revision": revision, "changes": changes,
                          "read_through": read_through, "messages": [
@@ -15429,6 +15502,7 @@ class SocialHandler(BaseHTTPRequestHandler):
              "my_reaction": r["my_reaction"] or "",
              "reactions": r["reactions"].split(",") if r["reactions"] else [],
              "reply_to_id": r["reply_to_id"], "quote_text": r["quote_text"], "world": bool(r["world_share"]),
+             "music": r["attach_label"] if r["attach_kind"] == "music" else None,
              "seconds": int(r["voice_seconds"] or 0),
              "attach": ({"kind": r["attach_kind"],
                          "label": r["attach_label"] or "Файл",

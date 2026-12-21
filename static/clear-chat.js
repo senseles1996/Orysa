@@ -102,11 +102,10 @@
   }
   function clearPresence() {
     setOnline(false);
-    box.querySelector(".typing")?.remove();
   }
   window.addEventListener("offline", clearPresence);
   window.addEventListener("pagehide", clearPresence);
-  document.querySelector(".conversation-head .typing")?.remove();
+
 
   function roomCard(link) {
     link.className = "world-invite ready";
@@ -254,7 +253,7 @@
 
   function enhance(readThrough) {
     box.querySelectorAll(".world-invite:not(.ready)").forEach(roomCard);
-    box.querySelectorAll("audio[controls]:not(.note-media)").forEach(voiceNote);
+    box.querySelectorAll("audio[controls]:not(.note-media,[data-music])").forEach(voiceNote);
     for (const row of box.querySelectorAll(".bubble-row.mine:not(.read)")) {
       const stamp = row.querySelector(".bubble-time");
       let check = stamp.querySelector(".receipt");
@@ -322,7 +321,7 @@
   const chat = document.querySelector("main .conversation");
   if (!chat) return;
   const uk = document.documentElement.lang === "uk";
-  const selector = '.bubble audio[src^="/voice/"]';
+  const selector = '.bubble audio[src^="/voice/"]:not([data-music])';
   const rates = [1,1.25,1.5,2];
   const seen = new WeakSet();
   function enhance(audio) {
@@ -1650,5 +1649,307 @@
   box.addEventListener("dragstart", event => { if (surface(event.target)) event.preventDefault(); });
   box.addEventListener("selectstart", event => {
     if (event.target.closest?.(".bubble") && !event.target.closest("dialog,input,textarea")) event.preventDefault();
+  });
+})();
+
+// Shared listening stays inside the existing authenticated conversation.
+// A remote start only offers an invitation. Playback requires a local gesture.
+(() => {
+  const box = document.querySelector(".direct-chat .conversation[data-poll-user]");
+  const menu = document.querySelector(".message-form .attach-menu");
+  const voice = document.querySelector(".voice-form");
+  if (!box || !menu || !voice) return;
+  const query = new URLSearchParams(location.search);
+  if (query.get("q") || query.get("before") || query.get("saved") === "1") return;
+  const path = menu.closest("form").getAttribute("action");
+  const t = (ua,en) => document.documentElement.lang === "uk" ? ua : en;
+  const together = t("Слухати разом","Listen together");
+  const join = t("Долучитися","Join");
+  const pause = t("Пауза для обох","Pause for both");
+  const resume = t("Продовжити для обох","Resume for both");
+  const stop = t("Завершити для обох","End for both");
+  const clock = ms => {
+    const sec = Math.floor(ms/1000);
+    return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
+  };
+  function node(tag,cls,label) {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (tag === "button") el.type = "button";
+    if (label) el.textContent = label;
+    return el;
+  }
+  const note = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true"><path d="M9 17V6l12-3v12M9 10l12-3"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="18" cy="15.5" rx="3" ry="2.5"/></svg>';
+  const option = node("button","attach-option song-option");
+  const mark = node("span","attach-ic");
+  mark.innerHTML = note;
+  option.append(mark,together);
+  const file = node("input","song-file");
+  file.type = "file";
+  file.accept = ".mp3,.m4a,.wav,audio/mpeg,audio/mp4,audio/wav";
+  file.hidden = true;
+  menu.querySelector(".attach-options").append(option,file);
+  option.onclick = () => { file.value = ""; file.click(); };
+  file.onchange = () => {
+    menu.open = false;
+    const track = file.files[0];
+    if (!track) return;
+    const limit = t("MP3, M4A (AAC) або WAV · до 10 МБ і 10 хв","MP3, M4A (AAC) or WAV · up to 10 MB and 10 min");
+    if (!track.size || track.size > 10*1024*1024) return showToast(limit,"error");
+    const dialog = node("dialog","song-upload");
+    dialog.setAttribute("aria-label",together);
+    const title = node("strong","",track.name.replace(/\.[^.]+$/,"") || t("Музика","Music"));
+    const hint = node("p","muted",t("Трек залишиться в чаті. Натисни «Слухати разом» на треку, щоб запросити співрозмовника.",
+      "The track stays in this chat. Tap Listen together on the track to invite your partner."));
+    const notice = node("p","muted",limit);
+    notice.setAttribute("role","status");
+    const cancel = node("button","btn btn-secondary",T.cancel);
+    const send = node("button","btn btn-primary",t("Надіслати","Send"));
+    const id = newMessageId();
+    let request;
+    cancel.onclick = () => dialog.close();
+    dialog.onclose = () => { request?.abort(); dialog.remove(); };
+    send.onclick = async () => {
+      if (send.disabled) return;
+      send.disabled = true;
+      notice.textContent = t("Надсилаємо трек…","Sending track…");
+      const body = new FormData();
+      body.set("voice",track);
+      body.set("csrf_token",csrfToken());
+      body.set("music_title",title.textContent.slice(0,96));
+      body.set("client_message_id",id);
+      request = new AbortController();
+      const timeout = setTimeout(() => request.abort(),90000);
+      try {
+        const response = await fetch(voice.action,{method:"POST",body,headers:{Accept:"application/json"},
+          redirect:"error",signal:request.signal});
+        const result = await response.json();
+        if (!response.ok || !result.ok || !Number.isSafeInteger(result.id)) {
+          notice.textContent = result.error || T.requestError;
+          return;
+        }
+        dialog.close();
+        box.dispatchEvent(new CustomEvent("chatattachment",{detail:result.id}));
+      } catch {
+        notice.textContent = T.chatUnconfirmed;
+      } finally {
+        clearTimeout(timeout);
+        send.disabled = false;
+      }
+    };
+    dialog.append(title,hint,notice,cancel,send);
+    document.body.append(dialog);
+    dialog.showModal();
+  };
+
+  const bar = node("section","listen-bar");
+  bar.setAttribute("aria-label",together);
+  bar.hidden = true;
+  const info = node("div","listen-info");
+  const title = node("strong","listen-title");
+  const sub = node("small","listen-status");
+  const seek = node("input","listen-seek");
+  seek.type = "range";
+  seek.min = "0";
+  seek.step = "100";
+  seek.setAttribute("aria-label",t("Позиція для обох","Seek for both"));
+  const toggle = node("button","listen-toggle");
+  const close = node("button","listen-close","×");
+  const disc = node("span","listen-disc");
+  disc.innerHTML = note;
+  const player = node("audio","listen-audio");
+  player.preload = "none";
+  info.append(title,sub,seek);
+  bar.append(disc,info,toggle,close,player);
+  title.setAttribute("aria-live","polite");
+  document.querySelector(".conversation-head").append(bar);
+  let state, joined = false, missed, busy = false, dragging = false;
+  let sampleTime = 0, ignoreBefore = 0, pendingPlay, expiry;
+  function position() {
+    return Math.min(state.duration,state.position + (state.playing ? performance.now()-sampleTime : 0));
+  }
+  function paintTime() {
+    if (!state || !joined) return;
+    if (!dragging) seek.value = position();
+    const label = clock(+seek.value)+" / "+clock(state.duration);
+    seek.setAttribute("aria-valuetext",label);
+    sub.textContent = label;
+  }
+  function render() {
+    bar.hidden = !state || state.session === missed;
+    if (bar.hidden) return;
+    title.textContent = state.title;
+    seek.hidden = !joined;
+    seek.max = state.duration - 1;
+    bar.classList.toggle("listening",joined);
+    bar.classList.toggle("spinning",joined && state.playing && !player.paused);
+    const action = joined ? (state.playing ? pause : resume) : join;
+    toggle.setAttribute("aria-label",action);
+    toggle.title = action;
+    if (joined && toggle.dataset.icon !== action) {
+      toggle.dataset.icon = action;
+      toggle.innerHTML = state.playing ?
+        '<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="4" height="14" rx="1.5"/><rect x="11" y="2" width="4" height="14" rx="1.5"/></svg>' :
+        '<svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M4 1L17 9 4 17Z"/></svg>';
+    } else if (!joined) {
+      delete toggle.dataset.icon;
+      toggle.textContent = join;
+      sub.textContent = together;
+    }
+    close.title = joined ? stop : T.close;
+    close.setAttribute("aria-label",close.title);
+    paintTime();
+  }
+  function detach() {
+    joined = dragging = false;
+    pendingPlay = null;
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+  }
+  function align() {
+    if (!joined || !state || !player.readyState || dragging || player.seeking ||
+        !player.src.endsWith("/voice/"+state.id)) return;
+    const target = position()/1000;
+    if (Math.abs(player.currentTime-target) > .35 && target < player.duration) player.currentTime = target;
+  }
+  function play() {
+    if (pendingPlay || !player.paused || player.ended) return;
+    const attempt = pendingPlay = player.play();
+    attempt.catch(err => {
+      if (attempt !== pendingPlay || err.name === "AbortError") return;
+      detach();
+      render();
+      showToast(t("Торкнися «Долучитися», щоб увімкнути звук.","Tap Join to enable audio."));
+    }).finally(() => { if (attempt === pendingPlay) pendingPlay = null; });
+  }
+  function connect(id,playing) {
+    detach();
+    joined = true;
+    player.src = "/voice/"+id;
+    if (playing) play();
+    else player.load();
+  }
+  function apply(next,start,localStart=false) {
+    const now = performance.now();
+    const changed = state?.version !== next?.version;
+    if (!localStart && state?.session !== next?.session && joined) detach();
+    state = next;
+    sampleTime = now - Math.min(500,(now-start)/2);
+    clearTimeout(expiry);
+    if (state) {
+      // Bound playback after network loss and expire finished invitations.
+      const remaining = state.playing ? state.duration - position() : 12000;
+      expiry = setTimeout(leave,Math.min(remaining,12000));
+    }
+    if (state && joined) {
+      if (!state.playing) player.pause();
+      align();
+      if (state.playing && changed) play();
+    }
+    if (changed || localStart) render();
+    else paintTime();
+  }
+  async function control(action,values={}) {
+    if (busy || !navigator.onLine) return;
+    busy = true;
+    const begin = performance.now();
+    const request = new AbortController();
+    const timeout = setTimeout(() => request.abort(),8000);
+    if (action === "start") {
+      clearTimeout(expiry);
+      missed = null;
+      connect(values.id,true);
+    } else if (action === "play") play();
+    else if (action === "pause") player.pause();
+    try {
+      const response = await postJson(path+"/listen",{action,version:state?.version,...values},request.signal);
+      if (begin >= ignoreBefore) apply(response.listening,begin,action === "start");
+    } catch (err) {
+      if (action === "start") leave();
+      else if (action === "play") detach();
+      else if (action === "pause" && state?.playing && joined) play();
+      render();
+      showToast(err.rejected ? err.message : T.requestError,"error");
+    } finally {
+      clearTimeout(timeout);
+      ignoreBefore = performance.now();
+      busy = false;
+      box.dispatchEvent(new Event("chatrefresh"));
+    }
+  }
+  toggle.onclick = () => {
+    if (!state || busy) return;
+    if (joined) return control(state.playing ? "pause" : "play");
+    connect(state.id,state.playing);
+    render();
+    box.dispatchEvent(new Event("chatrefresh"));
+  };
+  close.onclick = () => {
+    if (!state || busy) return;
+    if (joined) return control("stop");
+    missed = state.session;
+    render();
+  };
+  seek.oninput = () => { dragging = true; paintTime(); };
+  seek.onpointercancel = () => { dragging = false; };
+  seek.onchange = () => {
+    dragging = false;
+    control("seek",{position:+seek.value});
+  };
+  player.onpause = () => {
+    // Respect a local interruption (phone call or system pause).
+    if (joined && !busy && state?.playing && player.paused && !player.ended) {
+      detach();
+      render();
+    }
+  };
+  player.onerror = () => {
+    if (!player.error || !joined) return;
+    detach();
+    render();
+    showToast(t("Не вдалося відтворити трек.","Unable to play the track."),"error");
+  };
+  player.onloadedmetadata = align;
+  player.onplaying = () => { align(); render(); };
+  player.ontimeupdate = paintTime;
+  function leave() {
+    clearTimeout(expiry);
+    ignoreBefore = performance.now();
+    if (joined) detach();
+    state = null;
+    render();
+  }
+  window.addEventListener("offline",leave);
+  window.addEventListener("pagehide",leave);
+  // Stop if access was revoked or polling stalled. Never let old audio run indefinitely.
+  box.addEventListener("chatdenied",leave);
+
+
+  function tracks() {
+    for (const audio of box.querySelectorAll("audio[data-music][controls]")) {
+      const id = Number(audio.closest(".bubble-row").id.slice(4));
+      const button = node("button","song-track");
+      const name = node("strong","",audio.dataset.music);
+      const hint = node("small","",together+" · "+clock(audio.dataset.seconds*1000));
+      const badge = node("span","listen-disc");
+      badge.innerHTML = note;
+      button.append(badge,name,hint);
+      button.onclick = () => {
+        if (busy) return;
+        if (state?.id === id) {
+          missed = null;
+          if (!joined) toggle.click();
+          else render();
+        } else control("start",{id});
+      };
+      audio.controls = false;
+      audio.parentElement.replaceChildren(audio,button);
+    }
+  }
+  tracks();
+  box.addEventListener("chatupdate",({detail}) => {
+    if (detail.messages?.length) tracks();
+    if (!busy && detail.pollStart >= ignoreBefore) apply(detail.listening,detail.pollStart);
   });
 })();
