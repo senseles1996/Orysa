@@ -236,7 +236,9 @@ export function create(world){
   }
   function step(dt){
     remainder+=dt;
-    while(remainder>=DT&&life){
+    // At a tick boundary, summing e.g. 144 frame slices can fall just
+    // below DT. Keep the shell and moving bumpers on the same tick.
+    while(remainder+1e-10>=DT&&life){
       time+=DT;remainder-=DT;
       petJump=Math.max(0,petJump-DT);
       for(const s of sparks)s.life-=DT;

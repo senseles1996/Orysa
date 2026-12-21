@@ -21159,6 +21159,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "INSERT INTO inventory (user_id, field, value, source,"
                     " acquired_at) VALUES (?, ?, ?, 'shop', ?)",
                     (user["id"], field, value, now_iso()))
+                if field == "pet_outfit":
+                    # A pre-upgrade route selection must not equip itself the
+                    # instant its owner buys that look. Wearing is a separate action.
+                    pet, look = value.split(":", 1)
+                    conn.execute(
+                        "UPDATE world_pet_wear SET outfit=?,revision=revision+1 "
+                        "WHERE user_id=? AND pet=? AND outfit=?",
+                        (PET_WARDROBES[pet][0]["id"], user["id"], pet, look))
                 conn.execute(
                     "INSERT INTO coin_transactions (user_id, amount, reason,"
                     " created_at) VALUES (?, ?, 'shop', ?)",

@@ -353,6 +353,36 @@ def verify_daily(page, base, name, writes, errors):
     expect(game).to_have_count(0)
     expect(pet.locator(".miso-cat .miso-view")).to_be_visible()
     expect(pet.locator("header strong")).to_have_text("510 OC")
+    # Replay identical shots and orientation changes in an isolated game.
+    # A one-tick difference can change a shell catch without affecting score.
+    replays = page.evaluate("""async () => {
+        const {create} = await import('/static/pet-bay.js')
+        const sky = document.createElement('canvas').getContext('2d')
+        return [30,60,120,144].map(fps => {
+            let score, shots, pearls = 0
+            const game = create({
+                t:ua=>ua, size:156, rank:1, sky, reduced:false,
+                status(value,lives,ammo){score=value; shots=ammo},
+                collect(count){pearls=count}, save(){}, announce(){}
+            })
+            game.layout(390,844)
+            game.reset()
+            const scale=364/360, top=108+(844-108-156*.69-55-433*scale)/2
+            for(const a of [-1.07,-1,-.1,.14,.67,.33,-.61,1,.2,1.14,-.45,-1.04,0]){
+                const p={x:(195+Math.sin(a)*142*scale)/390, y:(top+(32+Math.cos(a)*142)*scale)/844}
+                game.down(p)
+                game.up(p)
+                for(let i=0;i<fps*7;i++){
+                    if(i===fps/2)game.layout(844,390)
+                    if(i===fps)game.layout(390,844)
+                    game.step(1/fps)
+                }
+                if(pearls>=11)break
+            }
+            return [pearls,score,shots]
+        })
+    }""")
+    assert replays[0][0] >= 11 and all(r == replays[0] for r in replays), replays
     print("Miso:", name, "ricochet, score and return OK", flush=True)
     pet.locator(".pet-open").tap()
     pet.locator(".pet-collections button").last.tap()
