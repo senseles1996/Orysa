@@ -174,7 +174,8 @@ def test_video_gallery(port):
         assert status == 201, body
         ids.append(json.loads(body)["id"])
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+        # Use the same H.264/AAC-capable browser as the delivery check.
+        browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                      args=["--disable-webgl"])
         page = browser.new_page(viewport={"width": 320, "height": 650}, locale="uk-UA", is_mobile=True,
                                 has_touch=True, reduced_motion="reduce", service_workers="block")

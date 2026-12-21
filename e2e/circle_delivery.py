@@ -31,8 +31,9 @@ def run(port):
     author, recipient = [register(port, user) for user in ("circle_writer", "circle_reader")]
     errors, uploads = [], []
     with sync_playwright() as pw:
+        # Some Linux Chromium builds lack decoders for the server's H.264/AAC MP4.
         browser = pw.chromium.launch(
-            executable_path=which("chromium") or which("google-chrome"),
+            executable_path=which("google-chrome") or which("chromium"),
             args=["--disable-webgl", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"])
 
         def client(owner, peer, width):
@@ -46,6 +47,8 @@ def run(port):
 
         sender = client(author, "circle_reader", 390)
         reader = client(recipient, "circle_writer", 320)
+        assert reader.evaluate("""() => !!document.createElement('video').canPlayType(
+            'video/mp4; codecs="avc1.42E01E, mp4a.40.2"')"""), "Video delivery tests require H.264/AAC playback"
         sender.on("request", lambda r: uploads.append(r.url) if r.url == path + "/attach" else None)
         sheet = sender.locator("dialog.note-studio")
         lens = sheet.locator("video.circle-preview-video")
