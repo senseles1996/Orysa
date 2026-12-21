@@ -171,7 +171,81 @@ def test_lock(port):
         page.locator(".gate-retry").tap()
         page.wait_for_url(base + "/messages")
         expect(row).to_have_count(0)
+
+        # Restore from the actual hidden list, then recheck after the grant ends.
+        folder.tap()
+        check_gate()
+        page.locator("#hidden-passkey").tap()
+        expect(row).to_contain_text(text)
+        row.locator("+ .inbox-star + .inbox-more").tap()
+        with page.expect_response("**/messages/inbox/organize") as restored_chat:
+            page.get_by_role("button", name="Повернути до чатів", exact=True).tap()
+        assert restored_chat.value.ok
+        expect(row).to_have_count(0)
+        expect(folder).to_have_attribute("href", "/messages")
+        folder.tap()
+        page.wait_for_url(base + "/messages")
+        expect(row).to_contain_text(text)
+        page.go_back()
+        page.wait_for_url(base + "/messages?hidden=1")
+        check_gate()
+        page.locator(".gate-back").tap()
+        expect(row).to_contain_text(text)
+        row.tap()
+        page.wait_for_url(base + "/messages/lock_peer")
+        page.reload()
+        expect(gate).to_have_count(0)
+        expect(page.locator(".conversation")).to_have_attribute("data-hidden", "0")
+        expect(page.locator(".conversation")).to_contain_text(text)
+        expect(page.locator(".chat-back")).to_have_attribute("href", "/messages")
         assert not errors, errors
+        browser.close()
+
+
+def test_lock_with_worker(port):
+    base = f"http://127.0.0.1:{port}"
+    owner, peer = register(port, "worker_owner"), register(port, "worker_peer")
+    text = "Забронювати квитки"
+    assert peer.post_json("/messages/worker_owner", {"body": text})[0] == 201
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+                                     args=["--disable-webgl"])
+        page = browser.new_page(viewport={"width": 390, "height": 844}, locale="uk-UA",
+                                is_mobile=True, has_touch=True, service_workers="allow",
+                                user_agent=pw.devices["iPhone 13"]["user_agent"])
+        page.set_default_timeout(10000)
+        page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
+        page.goto(base + "/messages")
+        page.wait_for_function("() => !!navigator.serviceWorker.controller")
+        row = page.locator('a.dialog[href="/messages/worker_peer"]')
+        row.locator("+ .inbox-star + .inbox-more").tap()
+        page.locator('.inbox-choice[data-action="hide"]').tap()
+        expect(row).to_have_count(0)
+        # Exercise the installed web app's own navigation handler. A
+        # freshly loaded page without a worker would miss this regression.
+        shortcut = page.locator(".chat-moved a")
+        expect(shortcut).to_be_in_viewport(ratio=1)
+        expect(shortcut).to_have_attribute("href", "/messages?hidden=1")
+        with page.expect_response("**/messages?hidden=1") as navigation:
+            page.locator(".inbox-folder").tap()
+        assert navigation.value.from_service_worker
+        assert navigation.value.status == 200, navigation.value.status
+        assert navigation.value.headers["content-type"].startswith("text/html")
+        expect(page.locator("#hidden-gate")).to_be_visible()
+        expect(page.locator("main")).not_to_contain_text(text)
+        page.locator("#hidden-password").fill("temporary123")
+        page.locator("#hidden-open").tap()
+        expect(row).to_contain_text(text)
+        page.locator(".hidden-lock-now").tap()
+        page.wait_for_url(base + "/messages")
+        expect(row).to_have_count(0)
+        page.goto(base + "/messages/worker_peer")
+        expect(page.locator("#hidden-gate")).to_be_visible()
+        expect(page.locator("main")).not_to_contain_text(text)
+        page.locator(".gate-back").tap()
+        page.wait_for_url(base + "/messages")
+        expect(row).to_have_count(0)
+        print("Hidden chats: service worker navigation, password and relock verified")
         browser.close()
 
 
@@ -181,6 +255,7 @@ if __name__ == "__main__":
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             test_lock(server.server_port)
+            test_lock_with_worker(server.server_port)
         finally:
             server.shutdown()
             server.server_close()

@@ -15056,9 +15056,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not viewer:
                 return False
             uid, session = viewer["id"], self._chat_session(viewer)
+            # A page forwarded through our service worker can have an "empty"
+            # destination even on a real navigation. Only explicit fetches and
+            # API routes need the 423 JSON response. Neither format grants access.
+            mode = self.headers.get("Sec-Fetch-Mode")
+            navigation = mode == "navigate" or self.headers.get("Sec-Fetch-Dest") == "document"
+            page_request = method == "GET" and (navigation or not self._wants_json())
             if folder and self.query.get("hidden") != ["1"]:
-                if (session and method == "GET" and not self._wants_json()
-                        and self.headers.get("Sec-Fetch-Mode", "navigate") == "navigate"
+                if (session and page_request
+                        and (navigation or not mode or "text/html" in self.headers.get("Accept", ""))
                         and chat_lock.remaining(conn, uid, session)):
                     chat_lock.close(conn, session)
                     self._chat_closed = True
@@ -15077,9 +15083,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             if remaining:
                 self._chat_until = remaining
                 return False
-            if (method != "GET" or self._wants_json() or
-                    self.headers.get("Sec-Fetch-Dest") == "empty" or
-                    (direct and direct[2] not in (None, "/secret")) or (group and group[2])):
+            if (not page_request or (direct and direct[2] not in (None, "/secret"))
+                    or (group and group[2])):
                 if method != "GET":
                     self.close_connection = True  # body hasn't been consumed
                 self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)

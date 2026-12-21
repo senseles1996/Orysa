@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
 from call_flow_local import verify_call
 from face_capture import run as verify_capture
+from e2e.chat_lock import test_lock_with_worker
 
 
 def verify(server):
@@ -798,6 +799,7 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
+            test_lock_with_worker(server.server_port)
             verify_capture(server.server_port)
             mobile_aura(server)
             verify(server)

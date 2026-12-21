@@ -41,8 +41,13 @@ def test_inbox(port):
         def action(key):
             page.locator(f'.inbox-choice[data-action="{key}"]').tap()
 
-        def open_folder():
-            folder.tap()
+        def open_folder(shortcut=False):
+            if shortcut:
+                link = page.locator(".chat-moved a")
+                expect(link).to_be_in_viewport(ratio=1)
+                link.tap()
+            else:
+                folder.tap()
             page.wait_for_url(base + '/messages?hidden=1')
             expect(page.locator("#hidden-gate")).to_be_visible()
             expect(dm).to_have_count(0)
@@ -147,7 +152,7 @@ def test_inbox(port):
         thread_action("hide")
         page.wait_for_url(base + "/messages")
         expect(dm).to_have_count(0)
-        open_folder()
+        open_folder(shortcut=True)
         dm.tap()
         expect(page.locator(".chat-back")).to_have_attribute("href", "/messages?hidden=1")
         thread_action("show")

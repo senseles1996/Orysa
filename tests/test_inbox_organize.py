@@ -174,6 +174,49 @@ class InboxOrganizeTests(unittest.TestCase):
         for path in media:
             self.assertEqual(self.a.request("GET", path)[0], 404)
 
+    def test_locked_pages_survive_forwarded_mobile_navigation(self):
+        label = "Keep this message"
+        mid = self.post(self.reverse, self.b, body=label)["id"]
+        self.organize("hide")
+        group = self.post("/chats", title="Quiet room", usernames="archive1")["id"]
+        self.organize("hide", kind="group", target=group)
+        html_accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        forwarded = {"Sec-Fetch-Dest":"empty", "Sec-Fetch-Mode":"cors", "Accept":html_accept}
+        pages = (self.hidden, self.path, self.path + "/secret", f"/chats/{group}")
+        for url in pages:
+            for headers in (forwarded,
+                            {"Sec-Fetch-Dest":"empty", "Accept":"*/*"},
+                            {"Sec-Fetch-Mode":"navigate", "Sec-Fetch-Dest":"empty"},
+                            {"Sec-Fetch-Dest":"document","Accept":"text/html,application/json"}):
+                with self.subTest(url=url, headers=headers):
+                    status, meta, body = self.a.request("GET", url, headers=headers)
+                    self.assertEqual(status, 200, body[:90])
+                    self.assertIn("text/html", meta["content-type"][0])
+                    self.assertIn("no-store", meta["cache-control"][0])
+                    self.assertIn('id="hidden-gate"', body)
+                    self.assertIn("chat-lock.js", body)
+                    self.assertNotIn(label, body)
+                    self.assertNotIn("Quiet room", body)
+            for headers in ({"Accept":"application/json"}, {"X-Requested-With":"fetch"}):
+                status, _, body = self.a.request("GET", url, headers=headers | {"Sec-Fetch-Dest":"empty"})
+                self.assertEqual(status, 423)
+                self.assertEqual(json.loads(body), {"ok":False, "locked":True})
+        for suffix in ("/poll", "/media", "/scheduled", "/secret/state"):
+            self.assertEqual(self.a.request("GET", self.path + suffix, headers=forwarded)[0], 423)
+        self.assertIsNone(self.db.execute("SELECT read_at FROM messages WHERE id=?", (mid,)).fetchone()[0])
+        self.unlock()
+        self.assertIn(label, self.a.request("GET", self.hidden, headers=forwarded)[2])
+        self.assertIn(label, self.a.request("GET", self.path, headers=forwarded)[2])
+        # Back through the same shell must close the grant, while a list refresh must not.
+        self.a.request("GET", "/messages", headers={**forwarded, "X-Requested-With":"fetch"})
+        self.assertIn(label, self.get(self.hidden))
+        self.a.request("GET", "/messages", headers=forwarded)
+        self.assert_locked(self.hidden, label)
+        self.unlock()
+        self.organize("show")
+        self.assertIn(label, self.get("/messages"))
+        self.assertIn(f'id="msg-{mid}"', self.get(self.path))
+
     def test_grant_is_session_scoped_expires_and_requires_csrf(self):
         label = "Visible only in the confirmed session"
         self.post(self.reverse, self.b, body=label)

@@ -145,7 +145,7 @@ const T = (document.documentElement &&
 };
 
 /* Тост замість нативного alert: скло/тема/мова застосунку, не блокує потік. */
-function showToast(message, kind) {
+function showToast(message, kind, action) {
   document.querySelectorAll(".app-toast").forEach((n) => n.remove());
   const toast = document.createElement("div");
   toast.className = "time-toast app-toast" + (kind === "error" ? " toast-error" : "");
@@ -157,9 +157,12 @@ function showToast(message, kind) {
   close.setAttribute("aria-label", T.close);
   close.textContent = "\u00d7";
   close.addEventListener("click", () => toast.remove());
-  toast.append(text, close);
+  if (action) toast.classList.add("chat-moved");
+  toast.append(text);
+  if (action) toast.append(action);
+  toast.append(close);
   document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 4500);
+  setTimeout(() => toast.remove(), action ? 7000 : 4500);
 }
 
 /* Динамічні значення оформлення без inline style (CSP style-src 'self'
@@ -7688,6 +7691,15 @@ function chatDraftSuffix(node) {
       sessionStorage.removeItem("orysa:thread:" + path);
     } catch {}
   }
+  // The shortcut always goes through the lock. No contact name or message
+  // is kept in a notice, even when hiding from inside the conversation.
+  const movedKey = "orysa:inbox-moved";
+  function movedNotice() {
+    const open = make("a", "open-hidden", t("Відкрити","Open"));
+    open.href = "/messages?hidden=1";
+    open.setAttribute("aria-label",t("Відкрити приховані чати","Open hidden chats"));
+    showToast(t("Чат у «Прихованих»","Moved to Hidden"), null, open);
+  }
   window.orysaChatActions = async options => {
     if (editing || !options) return false;
     const {kind,name,hidden,href,fromThread} = options;
@@ -7708,11 +7720,14 @@ function chatDraftSuffix(node) {
       if (result.ok !== true) throw new Error();
       if (action === "delete") forgetDraft(href);
       if (fromThread || !form || !main.classList.contains("chat-inbox")) {
+        if (action === "hide") {
+          try { sessionStorage.setItem(movedKey, String(Date.now())); } catch {}
+        }
         location.replace(action === "delete" && hidden ? "/messages?hidden=1" : "/messages");
       } else {
         removeEntry(href);
-        showToast(action === "hide" ? t("Чат у «Прихованих»","Moved to Hidden") :
-          action === "show" ? t("Чат повернуто","Chat restored") : t("Чат видалено для тебе","Deleted for you"));
+        if (action === "hide") movedNotice();
+        else showToast(action === "show" ? t("Чат повернуто","Chat restored") : t("Чат видалено для тебе","Deleted for you"));
       }
       return true;
     } catch (e) {
@@ -8209,6 +8224,11 @@ function chatDraftSuffix(node) {
     head.after(hint);
   } else {
     form.append(folder);
+    try {
+      const elapsed = Date.now() - Number(sessionStorage.getItem(movedKey));
+      sessionStorage.removeItem(movedKey);
+      if (elapsed >= 0 && elapsed < 15000) movedNotice();
+    } catch {}
   }
   input.placeholder = uk ? "Ім’я, група, текст…" : "Name, group, text…";
   input.setAttribute("aria-label", uk ? "Пошук за іменем, групою або останнім повідомленням" : "Search names, groups or last messages");
