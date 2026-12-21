@@ -1,0 +1,342 @@
+// A small software renderer for turned furniture. Dimensions in metres.
+// Rasterize the front and back of each ring into an orthographic depth
+// buffer once per finish. Moving furniture only changes floor projection.
+// This leaves the phone's WebGL context and animation loop to the avatar.
+const clamp=(v,lo=0,hi=1)=>Math.min(hi,Math.max(lo,v));
+const finishes=[[234,212,181],[146,72,46],[66,81,71]];
+const brass=[187,134,74], bronze=[74,48,34];
+const shapes=[
+  {width:.84, height:.50, profile:[
+    // Foot, leather welt, seat and domed top. Radius, elevation, surface.
+    [.32,0],[.325,.04,'dark'],[.333,.044,'gold'],[.333,.055,'gold'],
+    [.378,.071],[.396,.09],[.4,.135],[.401,.316],[.394,.336],
+    [.383,.342,'dark'],[.396,.348],[.403,.355],[.405,.363],
+    [.4,.386],[.381,.411],[.35,.43],[.29,.443],[.18,.449],[0,.452]
+  ]},
+  {width:.72, height:.55, profile:[
+    [.19,0],[.19,.021,'gold'],[.181,.028,'dark'],[.179,.42,'reed'],
+    [.193,.44,'dark'],[.3,.444,'gold'],[.34,.458,'stone'],
+    [.34,.505,'stone'],[.334,.511,'stone'],[0,.511,'stone']
+  ]},
+  {width:.44, height:1.44, profile:[
+    [.18,0],[.18,.03,'dark'],[.165,.04,'gold'],[.087,.07,'gold'],
+    [.078,.44,'stone'],[.061,.45,'gold'],[.016,.46,'dark'],
+    [.016,1.025,'gold'],[.07,1.06,'gold'],[.07,1.08,'dark'],
+    ...Array.from({length:46},(_,i)=>{
+      const angle=-1.18+i*2.75/45;
+      return [.18*Math.cos(angle),1.247+.18*Math.sin(angle),'opal'];
+    })
+  ]}
+];
+
+function paint(canvas,id,finish,lit) {
+  const {width,height,profile}=shapes[id];
+  const px=360, pitch=.235, upright=Math.sqrt(1-pitch*pitch);
+  const w=canvas.width=Math.ceil(width*px), h=canvas.height=Math.ceil((height+.15)*px);
+  const ctx=canvas.getContext('2d'), image=ctx.createImageData(w,h);
+  const buffer=new Float32Array(w*h).fill(-Infinity);
+  const foot=h- Math.ceil(.12*px);
+  canvas.parentElement.style.setProperty('--base',100*(h-foot)/h+'%');
+  for(let i=1;i<profile.length;i++) {
+    const [r0,y0]=profile[i-1], [r1,y1,surface]=profile[i];
+    const dy=y1-y0, dr=r1-r0, length=Math.hypot(dy,dr);
+    const up=-dr/length, out=dy/length;
+    const rgb=surface==='gold'?brass:surface==='dark'||surface==='reed'?bronze:
+      surface==='opal'?(lit?[255,227,181]:[226,214,192]):finishes[finish];
+    // Intersect each column with the two edge circles. Adjacent spans
+    // meet exactly at the silhouette, including the top of a flat slab.
+    const radius=Math.max(r0,r1)*px;
+    for(let u=Math.ceil(w/2-radius-.5);u<w/2+radius;u++) {
+      const x=u+.5-w/2;
+      if(Math.abs(x)>radius)continue;
+      const z0=Math.sqrt(Math.max(0,(r0*px)**2-x*x));
+      const z1=Math.sqrt(Math.max(0,(r1*px)**2-x*x));
+      const low=dr>0?clamp((Math.abs(x)/px-r0)/dr):0;
+      const high=dr<0?clamp((Math.abs(x)/px-r0)/dr):1;
+      const bottom=px*(y0+dy*low), top=px*(y0+dy*high);
+      for(let side=1;side>=-1;side-=2) {
+        const first=foot-bottom*upright+side*z0*pitch;
+        const last=foot-top*upright+side*z1*pitch;
+        if(side*(first-last)<=0)continue;
+        for(let v=Math.ceil(Math.min(first,last));v<=Math.floor(Math.max(first,last));v++) {
+          const t=(v-first)/(last-first||1);
+          const y=bottom+(top-bottom)*t, z=z0+(z1-z0)*t;
+          const inv=1/(Math.sqrt(x*x+z*z)||1);
+          const nx=x*inv, nz=side*z*inv, depth=side*z*upright+y*pitch;
+          const offset=v*w+u;
+          if(buffer[offset]>depth)continue;
+          buffer[offset]=depth;
+          // Broad warm window on the left, bounce off the floor, right rim.
+          const key=clamp((-.82*nx+.28*nz)*out+.66*up);
+          const rim=Math.pow(clamp(nx*.93+nz*.31),12);
+          const spec=Math.pow(clamp((-.55*nx+.83*nz)*out+.25*up),20);
+          const grain=(Math.imul((u+v*761)^Math.imul(u,v),2654435761)>>>24)/255-.5;
+          let diffuse=.56+key*.58+.14*up+.26*rim;
+          let shine=8*spec;
+          if(surface==='gold'||surface==='dark') {
+            diffuse=.24+.65*key+.28*Math.sin(nx*13)+.54*rim;
+            shine=128*spec+74*Math.pow(clamp(nx*.77+nz*.64),64);
+          } else if(surface==='reed') {
+            diffuse*=.98+.34*Math.cos(64*Math.atan2(nx,nz));
+          } else if(surface==='stone') {
+            const vein=Math.sin(.018*u+.054*v+.63*Math.sin(.082*u+.022*v)+.36*Math.sin(.046*v+.03*u)+.13*grain);
+            diffuse+=.085*grain-.155*Math.pow(Math.abs(vein),48);
+          } else if(surface==='opal') {
+            diffuse=lit?1.16+.11*up+.11*key:.66+.31*key+.1*up;
+            shine=lit?20:43*spec;
+          } else {
+            diffuse+=grain*.16+.12*Math.pow(1-Math.abs(nz),3);
+          }
+          diffuse*=.68+.32*clamp(y/38);
+          for(let channel=0;channel<3;channel++) {
+            image.data[4*offset+channel]=rgb[channel]*diffuse*(1-channel*.033)+shine;
+          }
+          image.data[4*offset+3]=255;
+        }
+      }
+    }
+  }
+  ctx.putImageData(image,0,0);
+}
+
+const initial=()=>[
+  {x:.205,z:.54,finish:1,show:true},
+  {x:.782,z:.55,finish:0,show:true},
+  {x:.871,z:.06,finish:0,show:true}
+];
+function valid(items) {
+  return Array.isArray(items)&&items.length===3&&items.every(item=>item&&
+    Number.isFinite(item.x)&&clamp(item.x)===item.x&&Number.isFinite(item.z)&&
+    clamp(item.z)===item.z&&[0,1,2].includes(item.finish)&&typeof item.show==='boolean');
+}
+
+export function install(root,hero,stage,t) {
+  const names=[t('Пуф','Ottoman'),t('Столик','Table'),t('Торшер','Floor lamp')];
+  const colors=[t('Пісок','Sand'),t('Теракота','Terracotta'),t('Олива','Olive')];
+  const storage='orysa:penthouse:1:'+(root.dataset.scan||location.pathname);
+  let saved=initial(),lamp=true,selected=0,items,lit,drag;
+  try {
+    const data=JSON.parse(localStorage.getItem(storage));
+    if(valid(data?.items)&&typeof data.lamp==='boolean') {
+      saved=data.items;
+      lamp=data.lamp;
+    }
+  } catch {}
+  function element(tag,cls,parent,text) {
+    const node=document.createElement(tag);
+    node.className=cls;
+    if(tag==='button')node.type='button';
+    if(text)node.textContent=text;
+    parent.append(node);
+    return node;
+  }
+  const title=t('Інтер’єр','Interior');
+  const enter=element('button','ph-enter',hero,title);
+  enter.setAttribute('aria-haspopup','dialog');
+  enter.hidden=true;
+  const dialog=element('dialog','ph-editor',document.body);
+  dialog.setAttribute('aria-label',title);
+  const field=element('div','ph-field room-art',dialog);
+  field.dataset.scene='penthouse';
+  const header=element('header','ph-head',dialog);
+  const cancel=element('button','ph-cancel',header,'×');
+  cancel.setAttribute('aria-label',t('Скасувати','Cancel'));
+  element('strong','',header,t('Пентхаус','Penthouse'));
+  const save=element('button','ph-save',header,t('Зберегти','Save'));
+  const panel=element('section','ph-panel',dialog);
+  const hint=element('div','ph-hint',panel);
+  hint.setAttribute('role','status');
+  const tabs=element('div','ph-tabs',panel);
+  const choices=names.map((name,id)=>{
+    const b=element('button','',tabs,name);
+    b.onclick=()=>{selected=id;sync();};
+    return b;
+  });
+  const tools=element('div','ph-tools',panel);
+  const swatches=colors.map((name,index)=>{
+    const b=element('button','ph-swatch',tools);
+    b.style.setProperty('--finish','rgb('+finishes[index].join(',')+')');
+    b.setAttribute('aria-label',name);
+    function applyFinish() {
+      if(b.disabled||items[selected].finish===index)return;
+      items[selected].finish=index;
+      sync();
+    }
+    // Chromium can suppress the first synthetic click after a touch drag.
+    // Commit only a release over this swatch. A following click is idempotent.
+    b.onpointerup=e=>{
+      if(e.isPrimary&&e.pointerType==='touch'&&b.contains(document.elementFromPoint(e.clientX,e.clientY)))applyFinish();
+    };
+    b.onclick=applyFinish;
+    return b;
+  });
+  const toggle=element('button','ph-toggle',tools);
+  toggle.innerHTML='<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm1 3h4m-3 2h2"/></svg>';
+  const visibility=element('button','ph-visibility',tools);
+  const reset=element('button','ph-reset',tools,'↺');
+  reset.setAttribute('aria-label',t('Початкове розташування','Reset layout'));
+  const help=element('small','',panel,t('Зберігається на цьому пристрої','Saved on this device'));
+  const floor=element('div','ph-floor',field);
+  const pieces=names.map((name,id)=>{
+    const b=element('button','ph-piece',floor);
+    b.setAttribute('aria-label',name);
+    b.dataset.object=id;
+    const canvas=element('canvas','',b);
+    b.onpointerdown=e=>{
+      if(!dialog.open||!e.isPrimary||e.button!==0||drag)return;
+      b.setPointerCapture(e.pointerId);
+      // At an edge, start at the visible centre after clipping or a resize.
+      const rect=b.getBoundingClientRect();
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:{
+        x:(rect.left+rect.width/2-floor.getBoundingClientRect().left)/floor.clientWidth,
+        z:items[id].z
+      }};
+      selected=id;
+      sync();
+    };
+    b.onpointermove=e=>{
+      if(!drag||e.pointerId!==drag.id||!dialog.open)return;
+      move(id,drag.start.x+(e.clientX-drag.x)/floor.clientWidth,
+        drag.start.z+(e.clientY-drag.y)/floor.clientHeight);
+    };
+    b.onpointercancel=b.onpointerup=b.onlostpointercapture=e=>{
+      if(drag?.id!==e.pointerId)return;
+      drag=null;
+      if(b.hasPointerCapture(e.pointerId))b.releasePointerCapture(e.pointerId);
+    };
+    b.onkeydown=e=>{
+      if(!dialog.open||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+      e.preventDefault();
+      selected=id;
+      const {x,z}=items[id];
+      move(id,x+.025*((e.key==='ArrowRight')-(e.key==='ArrowLeft')),
+        z+.06*((e.key==='ArrowDown')-(e.key==='ArrowUp')));
+      sync();
+    };
+    b.onclick=()=>{selected=id;sync();};
+    return {b,canvas};
+  });
+
+  function scale(id,z) {
+    return Math.min(floor.clientWidth*.325,(field.clientHeight||hero.clientHeight)*.276)*(1+.50*z)*shapes[id].width;
+  }
+  function free(id,x,z) {
+    return !items.some((p,k)=>k!==id&&p.show&&Math.hypot((p.x-x)*floor.clientWidth,
+      (p.z-z)*floor.clientHeight*2.6)<.45*(scale(id,z)+scale(k,p.z)));
+  }
+  function move(id,x,z) {
+    const item=items[id];
+    z=clamp(z);
+    const margin=(scale(id,z)/2+4)/floor.clientWidth;
+    x=clamp(x,margin,1-margin);
+    // Keep centres apart in the projected floor plane. There is always
+    // room to drag around another piece via the front or the back.
+    if(!free(id,x,z))return;
+    item.x=x;
+    item.z=z;
+    layout();
+  }
+  function layout() {
+    if(!items||!floor.clientWidth)return;
+    items.forEach(({x,z},id)=>{
+      const {b}=pieces[id];
+      const width=scale(id,z);
+      const edge=width/2+4;
+      b.style.width=width+'px';
+      b.style.left=clamp(x*floor.clientWidth,edge,floor.clientWidth-edge)+'px';
+      b.style.top=100*z+'%';
+      b.style.zIndex=1+Math.round(z*100);
+    });
+  }
+  function sync() {
+    pieces.forEach(({b,canvas},id)=>{
+      const item=items[id], active=id===selected;
+      choices[id].setAttribute('aria-pressed',String(active));
+      choices[id].classList.toggle('ph-absent',!item.show);
+      b.hidden=!item.show;
+      b.setAttribute('aria-pressed',String(active));
+      b.classList.toggle('ph-lit',id===2&&lit);
+      const key=item.finish+':'+(id===2&&lit);
+      if(item.show&&canvas.dataset.finish!==key) {
+        paint(canvas,id,item.finish,lit);
+        canvas.dataset.finish=key;
+      }
+    });
+    const item=items[selected];
+    hint.textContent=item.show?t('Перетягни предмет по підлозі','Drag an object on the floor'):t('Предмет приховано','Object hidden');
+    swatches.forEach((b,index)=>{
+      b.setAttribute('aria-pressed',String(index===item.finish));
+      b.disabled=!item.show;
+    });
+    toggle.hidden=selected!==2;
+    toggle.disabled=!item.show;
+    toggle.setAttribute('aria-pressed',String(lit));
+    toggle.setAttribute("aria-label",lit?t("Вимкнути торшер","Turn lamp off"):t("Увімкнути торшер","Turn lamp on"));
+    visibility.textContent=item.show?t('Сховати','Hide'):t('Додати','Add');
+    layout();
+  }
+  toggle.onclick=()=>{lit=!lit;sync();};
+  visibility.onclick=()=>{
+    const item=items[selected];
+    item.show=!item.show;
+    if(item.show) {
+      // Another piece may now occupy the old position.
+      let best=Infinity, position;
+      const check=(x,z)=>{
+        const margin=(scale(selected,z)/2+4)/floor.clientWidth;
+        x=clamp(x,margin,1-margin);
+        const distance=(x-item.x)**2+(z-item.z)**2;
+        if(distance<best&&free(selected,x,z)){best=distance;position={x,z};}
+      };
+      check(item.x,item.z);
+      if(best>0)for(let i=0;i<=20;i++)for(let j=0;j<=10;j++)check(i/20,j/10);
+      if(position)Object.assign(item,position);
+    }
+    sync();
+  };
+  reset.onclick=()=>{items=initial();lit=true;sync();};
+  const editing=()=>location.hash==='#world-room'&&!root.hidden&&
+    (stage.dataset.preview||stage.dataset.scene)==='penthouse'&&
+    new URLSearchParams(location.search).get('room')!=='aura';
+  function update() {
+    const visible=editing();
+    enter.hidden=!visible;
+    if(!visible&&dialog.open)dialog.close();
+    if(dialog.open)return;
+    const actor=hero.querySelector('.pm-set:not([hidden])');
+    if(!visible||(actor&&actor.dataset.frame!=='0')){floor.remove();return;}
+    const parent=actor||stage;
+    if(floor.parentElement!==parent) {
+      parent.insertBefore(floor,parent.querySelector(':scope > .pm-plane, :scope > .loft-identity'));
+      floor.inert=true;
+      items=saved;lit=lamp;
+      sync();
+    }
+  }
+  enter.onclick=()=>{
+    selected=0;
+    items=saved.map(p=>({...p}));
+    lit=lamp;
+    field.append(floor);
+    floor.inert=false;
+    dialog.showModal();
+    sync();
+  };
+  cancel.onclick=()=>dialog.close();
+  save.onclick=()=>{
+    try {localStorage.setItem(storage,JSON.stringify({items,lamp:lit}));}
+    catch {
+      help.textContent=t('Сховище недоступне. Зміни не збережено.','Storage unavailable. Changes were not saved.');
+      return;
+    }
+    saved=items;lamp=lit;
+    dialog.close();
+  };
+  dialog.onclose=()=>{drag=null;update();};
+  new ResizeObserver(layout).observe(floor);
+  new MutationObserver(update).observe(hero,{subtree:true,childList:true,attributes:true,
+    attributeFilter:['data-frame','data-scene','data-preview']});
+  window.addEventListener('hashchange',update);
+  window.addEventListener('pageshow',update);
+  update();
+}

@@ -467,7 +467,7 @@
     wrap.dataset.light=light;
     // The large window is on the left. Keep these derived light indices
     // local to rendering, so saved and shared settings remain in 0..2.
-    const coast=(inFitting()?fittingRoom:place)==='riviera';
+    const coast=['riviera','penthouse'].includes(inFitting()?fittingRoom:place);
     wrap.classList.toggle('pm-riviera',coast);
     viewer?.light(coast ? 3+Number(light) : light);
   }

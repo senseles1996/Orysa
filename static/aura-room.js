@@ -159,8 +159,8 @@ export function interior(root, hero, url, t) {
   const inside = () => location.hash === '#world-room';
   function update() {
     const actor = hero.querySelector('.pm-set:not([hidden])');
-    const visible = inside() && !root.hidden && stage.dataset.preview !== 'riviera' &&
-      (stage.dataset.scene !== 'riviera' || new URLSearchParams(location.search).get('room') === 'aura');
+    const visible = inside() && !root.hidden && !['penthouse','riviera'].includes(stage.dataset.preview) &&
+      (!['penthouse','riviera'].includes(stage.dataset.scene) || new URLSearchParams(location.search).get('room') === 'aura');
     if (stage.dataset.scene !== place) {
       place = stage.dataset.scene;
       active = false;

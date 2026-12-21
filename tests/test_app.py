@@ -1647,6 +1647,9 @@ class SocialNetworkTest(unittest.TestCase):
         }
         status, _, _ = user.post_json("/avatar/save", {"avatar": config})
         self.assertEqual(status, 403)
+        config["scene"] = "penthouse"
+        status, _, _ = user.post_json("/avatar/save", {"avatar": config})
+        self.assertEqual(status, 200)
         config["scene"] = "riviera"
         status, _, _ = user.post_json("/avatar/save", {"avatar": config})
         self.assertEqual(status, 200)
@@ -3698,6 +3701,7 @@ class SocialNetworkTest(unittest.TestCase):
             owned = {(r[0], r[1]) for r in conn.execute(
                 "SELECT field, value FROM inventory WHERE user_id=?", (uid,))}
         self.assertIn(("scene", "dawn_studio"), owned)
+        self.assertIn(("scene", "penthouse"), owned)
         self.assertIn(("scene", "riviera"), owned)
         self.assertNotIn(("scene", "dawn_ring"), owned)
         _, _, js = Client(self.port).request("GET", "/static/app.js")

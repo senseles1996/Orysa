@@ -1071,11 +1071,11 @@ body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
 }
 #world-room .pm-riviera[data-frame="0"] .pm-land {scale:1}
 #world-room .pm-riviera[data-light="0"] .pm-land,
-.profile-wardrobe[data-room-light="0"] .wc-location[data-scene="riviera"] {
+.profile-wardrobe[data-room-light="0"] .wc-location:is([data-scene="riviera"],[data-scene="penthouse"]) {
   filter:brightness(1.09) saturate(.64) hue-rotate(8deg)
 }
 #world-room .pm-riviera[data-light="2"] .pm-land,
-.profile-wardrobe[data-room-light="2"] .wc-location[data-scene="riviera"] {
+.profile-wardrobe[data-room-light="2"] .wc-location:is([data-scene="riviera"],[data-scene="penthouse"]) {
   filter:brightness(.71) saturate(1.12) hue-rotate(-39deg)
 }
 #world-room .pm-riviera:not([data-frame="0"]) .pm-place {filter:blur(2px)}

@@ -377,3 +377,139 @@ dialog.aura-detail {position:fixed;inset:0;margin:auto;padding:20px;overflow:aut
   .aura-orbit {grid-area:1/1/5/2;width:min(100%,75dvh)}
   .aura-detail header {grid-column:2}
 }
+
+/* The editor temporarily owns the same furniture canvases as the room. */
+body:not(.in-loft) .ph-enter,#world-room .ph-enter[hidden],.ph-editor:not([open]),
+.ph-editor [hidden],.ph-floor [hidden] {display:none!important}
+#world-room .ph-enter,.ph-editor button {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;
+  appearance:none;border:none;color:#fff;background:transparent;cursor:pointer;border-radius:24px;
+  padding:0 13px;font:600 14px/1.2 system-ui;white-space:nowrap;touch-action:manipulation
+}
+#world-room .ph-enter,.ph-editor .ph-panel,.ph-editor .ph-cancel {
+  background:#201912bc;color:white;box-shadow:inset 0 0 0 1px #fff3,0 5px 26px #23130522;
+  -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)
+}
+#world-room .ph-enter {
+  position:absolute;z-index:6;right:14px;top:calc(115px + env(safe-area-inset-top))
+}
+#world-room .ph-enter::before {
+  content:"";width:17px;height:11px;border:1.5px solid;border-radius:5px 5px 3px 3px;
+  box-shadow:inset 0 -3px 0 #fff7
+}
+.ph-editor[open] {
+  position:fixed;inset:0;box-sizing:border-box;width:100vw;max-width:none;height:100dvh;
+  max-height:none;padding:0;margin:0;overflow:hidden;isolation:isolate;border:none;border-radius:0;
+  color:#fff;background:#513927;overscroll-behavior:none
+}
+.ph-editor::backdrop {background:#201912}
+.ph-editor .ph-field {position:absolute;inset:0;touch-action:none}
+.ph-editor .ph-field::after {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(#2b190da6,transparent 18%,transparent 70%,#33271766)
+}
+.ph-editor .ph-head {
+  position:absolute;top:calc(12px + env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));
+  right:max(12px,env(safe-area-inset-right));display:flex;gap:12px;align-items:center;z-index:4
+}
+.ph-head strong {font:550 21px/1.1 system-ui;letter-spacing:-.04em;text-shadow:0 2px 12px #28150b88}
+.ph-editor .ph-cancel {width:44px;padding:0;font:300 28px system-ui}
+.ph-editor .ph-save,.ph-editor .ph-tabs button[aria-pressed=true] {background:#fffcf6;color:#2f251c}
+.ph-editor .ph-save {margin-inline-start:auto;padding:0 18px}
+.ph-editor .ph-panel {
+  position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;translate:-50%;
+  width:min(382px,100% - 20px);box-sizing:border-box;border-radius:26px;padding:9px 10px 11px;
+  text-align:center;z-index:3
+}
+.ph-editor .ph-tabs,.ph-editor .ph-tools {display:flex;align-items:center;gap:2px}
+.ph-editor .ph-tabs {border-radius:26px;background:#140c064d;padding:3px}
+.ph-editor .ph-tabs button {flex:1;padding:0 5px;font-size:14px}
+.ph-editor .ph-absent::before {content:"+"}
+.ph-editor .ph-tools {margin:5px 0 3px}
+.ph-editor .ph-tools button {font-size:13px;padding:0 8px}
+.ph-editor .ph-tools .ph-reset {font-size:23px;width:44px;margin-inline-start:auto}
+.ph-editor .ph-tools .ph-toggle,.ph-editor .ph-tools .ph-visibility {background:#ffffff13}
+.ph-editor .ph-tools .ph-toggle[aria-pressed=true] {color:#ffdb9f}
+.ph-editor .ph-swatch {width:44px;flex:none}
+.ph-editor .ph-swatch::before {content:"";flex:none;width:27px;height:27px;background:var(--finish);
+  border-radius:50%;box-shadow:inset 0 0 0 1px #ffffff54}
+.ph-editor .ph-swatch[aria-pressed=true]::before {outline:2px solid #fff;outline-offset:3px}
+.ph-editor button:disabled {opacity:.4}
+.ph-editor .ph-hint {
+  position:absolute;bottom:calc(100% + 10px);left:50%;translate:-50%;white-space:nowrap;
+  background:#271a11a6;border-radius:18px;padding:7px 12px;font:500 13px system-ui;pointer-events:none
+}
+.ph-editor .ph-panel small {display:block;font:450 12px/1.2 system-ui;color:#fffdf5cf}
+.ph-editor button:focus-visible,#world-room .ph-enter:focus-visible {outline:2px solid white;outline-offset:1px}
+.ph-floor {position:absolute;inset:55% 0 24%;pointer-events:none;z-index:-1}
+.world-room>.ph-floor {z-index:0}
+.pm-set[data-light="2"] .ph-floor {filter:brightness(.78) hue-rotate(-34deg)}
+.pm-set[data-light="0"] .ph-floor {filter:brightness(1.12) saturate(.7)}
+.ph-editor .ph-floor {inset:55% 0 max(16%,calc(218px + env(safe-area-inset-bottom)));z-index:1;overflow:visible}
+.ph-floor .ph-piece,.ph-editor .ph-floor .ph-piece {
+  position:absolute;display:block;translate:-50% calc(-100% + var(--base));min-height:0;min-width:0;
+  background:none;border:0;padding:0;margin:0;box-shadow:none;overflow:visible;touch-action:none;
+  border-radius:12px;isolation:isolate;pointer-events:none
+}
+.ph-editor .ph-floor .ph-piece {pointer-events:auto;cursor:grab}
+.ph-editor .ph-floor .ph-piece:active {cursor:grabbing}
+.ph-floor .ph-piece canvas {display:block;width:100%;height:auto;position:relative;pointer-events:none}
+.ph-floor .ph-piece::before {
+  content:"";position:absolute;bottom:var(--base);translate:-25% 50%;left:0;width:205%;aspect-ratio:4.5;
+  background:radial-gradient(ellipse 30% 30% at 49% 50%,#281409ed,transparent 80%),
+    radial-gradient(ellipse 58% 40% at 70% 50%,#381f10a8,transparent 80%);pointer-events:none
+}
+.ph-floor [data-object="1"].ph-piece::before {width:152%;translate:-19% 50%}
+.ph-floor .ph-lit canvas {filter:drop-shadow(0 0 12px #ffca8155)}
+.ph-floor .ph-lit::after {content:"";position:absolute;left:50%;top:12%;translate:-50% -50%;
+  width:250%;aspect-ratio:1;background:radial-gradient(#ffde9f77,#ffb75a2b 38%,transparent 69%);pointer-events:none}
+.ph-editor .ph-piece[aria-pressed=true]::before {
+  border:1.5px solid #fffcf0;box-shadow:0 2px 8px #40251255,inset 0 0 8px #fff6;
+  border-radius:50%;width:118%;translate:-8% 50%;aspect-ratio:3.6
+}
+@media (max-width:370px) {
+  .ph-editor .ph-tools {gap:0}
+  .ph-editor .ph-tools button {padding:0 5px;font-size:12px}
+  .ph-editor .ph-tools .ph-reset {width:40px}
+  .ph-editor .ph-tools .ph-swatch {width:39px}
+}
+@media (min-aspect-ratio:1/1) {
+  .ph-floor {inset:63% 0 17%}
+  .ph-editor .ph-floor {top:64%}
+}
+@media (max-height:710px) {
+  .ph-editor .ph-hint {bottom:auto;top:calc(86px - 100dvh + env(safe-area-inset-top) + env(safe-area-inset-bottom) + 100%)}
+  .ph-editor .ph-floor {bottom:calc(177px + env(safe-area-inset-bottom));top:51%}
+}
+@media (max-height:539px) and (orientation:landscape) {
+  #world-room .ph-enter {top:calc(62px + env(safe-area-inset-top))}
+  .ph-editor .ph-panel {left:auto;right:max(8px,env(safe-area-inset-right));translate:0;
+    width:150px;padding:6px;bottom:max(8px,env(safe-area-inset-bottom));border-radius:22px}
+  .ph-editor .ph-tabs {display:grid;background:none;padding:0}
+  .ph-editor .ph-tools {flex-wrap:wrap;justify-content:center;gap:0;margin:0}
+  .ph-editor .ph-tools button {font-size:12px;padding:0 4px;min-height:36px}
+  .ph-editor .ph-tools .ph-reset {width:36px;margin:0}
+  .ph-editor .ph-tabs button {min-height:36px}
+  .ph-editor .ph-panel small {font-size:10px;margin-top:3px}
+  .ph-editor .ph-hint {display:none}
+  .ph-editor .ph-floor {inset:64% calc(164px + env(safe-area-inset-right)) 8% env(safe-area-inset-left)}
+  .ph-floor {inset:64% 0 15% 126px}
+}
+.ph-editor .ph-tools .ph-toggle,.ph-editor .ph-tools .ph-reset {flex:none;width:44px}
+.ph-editor .ph-tools .ph-toggle[aria-pressed=true] {background:#ffd693;color:#39240e}
+@media (min-width:371px) {
+  .ph-editor .ph-tools .ph-visibility {margin-inline-start:auto}
+  .ph-editor .ph-tools .ph-reset {margin-inline-start:0}
+}
+@media (max-height:539px) and (orientation:landscape) {
+  .ph-editor .ph-panel {width:174px}
+  .ph-editor .ph-tools .ph-visibility {margin:0;max-width:66px}
+  .ph-editor .ph-floor {right:calc(188px + env(safe-area-inset-right))}
+  .ph-editor .ph-tools .ph-reset,.ph-editor .ph-tools .ph-toggle {width:38px}
+  .ph-editor .ph-tools .ph-swatch {width:44px}
+}
+.ph-editor .ph-piece:focus {outline:none}
+.ph-editor .ph-piece:focus-visible::before {outline:2px solid white;outline-offset:2px}
+.ph-editor .ph-piece[data-object="2"]::before {aspect-ratio:3.3}
+.ph-floor .ph-piece canvas {filter:drop-shadow(2px 2px 2px #481e0c33)}
+.ph-floor .ph-lit canvas {filter:drop-shadow(0 0 9px #ffca8166)}
