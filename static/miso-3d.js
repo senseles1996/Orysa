@@ -48,22 +48,26 @@ function beckon(start) {
 
 // Tint the lit coat in the existing material pass. Miso's fur texture,
 // highlights and normal detail stay visible. No new texture or postprocess.
-function coatMaterial(cat) {
+function coatMaterial(cat,renderer) {
   const style={value:0},phase={value:0};
   cat.traverse(obj=>{
     if(!obj.isMesh||!obj.material.map)return;
+    obj.material.map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
     obj.material.onBeforeCompile=shader=>{
       shader.uniforms.uCoat=style;
       shader.uniforms.uWave=phase;
       shader.fragmentShader='uniform float uCoat; uniform float uWave;\n'+shader.fragmentShader
         .replace('#include <color_fragment>',`#include <color_fragment>
+          // Keep individual light and dark tufts visible at phone scale.
+          diffuseColor.rgb=max(vec3(0.),diffuseColor.rgb*1.085-.009);
           float fur=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
           if(uCoat==1.)diffuseColor.rgb=fur*vec3(1.65,.72,.28);
           if(uCoat==2.)diffuseColor.rgb=fur*vec3(.93,1.08,1.24);
           if(uCoat==3.)diffuseColor.rgb=fur*vec3(.21,.25,.48);`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+          float edge=1.-abs(dot(normal,normalize(vViewPosition)));
+          if(uCoat!=3.)totalEmissiveRadiance+=vec3(1.,.88,.72)*edge*edge*(.015+.075*fur);
           if(uCoat==3.){
-            float edge=1.-abs(dot(normal,normalize(vViewPosition)));
             float wave=.5+.5*sin(12.*vViewPosition.y+4.*vViewPosition.x+uWave);
             vec3 glow=mix(vec3(.36,.035,1.),vec3(.02,.88,.86),wave);
             totalEmissiveRadiance+=glow*(.11+fur*.54+edge*edge*.75)*(.5+.5*wave);
@@ -85,7 +89,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   view.append(poster);
   room.append(view);
   let live,raf=0,last=0,visible=false,detail=false,yaw=-.65,gesture=null;
-  let sleeping=false,playing=false,pose='',entered=false,feedTime=0;
+  let closeUp=false,sleeping=false,playing=false,pose='',entered=false,feedTime=0;
   let arrival=0,cuteTime=0,angle=yaw,zoom=0,resetPose;
   const clock=()=>performance.now()/1000;
   let greeting=null,coat=0;
@@ -124,9 +128,9 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     nap.setAttribute('aria-pressed','false');
     nap.textContent=t('Спати','Sleep');
   }
-  function sleep() {
-    if(playing)return;
-    if(sleeping)wake();
+  function setSleep(on) {
+    if(playing||sleeping===on)return;
+    if(!on)wake();
     else {
       sleeping=true;
       nap.setAttribute('aria-pressed','true');
@@ -136,13 +140,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     render();
   }
   function pet() {
-    if(!live||playing)return;
-    if(sleeping)wake();
-    else {
-      cuteTime=clock()+6.3;
-      clearTimeout(resetPose);
-      resetPose=setTimeout(()=>render(),6350);
-    }
+    if(!live||playing||sleeping||closeUp)return;
+    cuteTime=clock()+6.3;
+    clearTimeout(resetPose);
+    resetPose=setTimeout(()=>render(),6350);
     render();
   }
   function turn(delta) {
@@ -172,7 +173,6 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     }
   };
   portrait.onclick=e=>{if(e.detail===0)pet();};
-  nap.onclick=sleep;
   wake();
 
   function render(now=performance.now()) {
@@ -232,7 +232,22 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       live.rest.copy(neck.quaternion);
       neck.rotateX(.38*Math.sin(nod*Math.PI/1.8));
     }
+    if(!reduced.matches&&!sleeping) {
+      for(const part of live.parts)part.rest.copy(part.bone.quaternion);
+      const flick=Math.pow(Math.max(0,Math.cos(time*1.18)),36)*Math.sin(23*time);
+      const [left,right,tail,tip]=live.parts;
+      left.bone.rotateZ(.17*flick);
+      right.bone.rotateZ(-.10*flick-.065*Math.sin(time*2.1)*lean);
+      tail.bone.rotateY((.09+.08*lean)*Math.sin(2.35*time));
+      tip.bone.rotateY((.16+.12*lean)*Math.sin(2.35*time-.7));
+    }
+    if(closeUp&&detail&&!playing) {
+      const p=live.head.getWorldPosition(live.focus);
+      camera.position.set(p.x,p.y+.12,p.z+.94);
+      camera.lookAt(p.x,p.y-.014,p.z);
+    }
     renderer.render(scene,camera);
+    if(!reduced.matches&&!sleeping)for(const part of live.parts)part.bone.quaternion.copy(part.rest);
     if(responding||(nod>0&&nod<1.8&&!reduced.matches))neck.quaternion.copy(live.rest);
   }
   // Downshift after repeated missed frames. Keep the mesh and fur atlas
@@ -240,7 +255,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   let slow=0,leanMode=false;
   function resizeCanvas() {
     const host=detail?portrait:room;
-    const cap=leanMode?(detail?384:240):(detail?560:330);
+    const cap=leanMode?(detail?384:256):(detail?600:448);
     const width=Math.min(cap,Math.round(host.clientWidth*Math.min(devicePixelRatio,leanMode?1.5:2)));
     if(width!==canvas.width)live.renderer.setSize(width,Math.round(width*.8),false);
   }
@@ -276,7 +291,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     if(!live||!visible)return;
     if(!entered) {
       entered=true;
-      if(!detail&&!reduced.matches){arrival=clock()+1.26;angle=-1.47;}
+      if(!detail&&!sleeping&&!reduced.matches){arrival=clock()+1.26;angle=-1.47;}
     }
     resizeCanvas();
     render();
@@ -289,7 +304,6 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     live=null;
     canvas.remove();
     view.classList.remove('live');
-    nap.hidden=true;
     portrait.disabled=true;
     tip.textContent=t('Фото 3D-моделі','3D model preview');
   }
@@ -316,10 +330,14 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const fill=light(4,1,3,0xfff6ec,1.48);
     light(-1,3,-5,0xffe8c8,2.2);
     light(0,-4,0,0xffeedc,1.03);
-    live={cat,camera,renderer,scene,actions,mixer,neck,coat:coatMaterial(cat),rest:neck.quaternion.clone(),fill};
+    const parts=['earL','earR','tail2','tail3'].map(name=>{
+      const bone=cat.getObjectByName(name);
+      return {bone,rest:bone.quaternion.clone()};
+    });
+    live={cat,camera,renderer,scene,actions,mixer,neck,parts,head:cat.getObjectByName('head'),
+      focus:cat.position.clone(),coat:coatMaterial(cat,renderer),rest:neck.quaternion.clone(),fill};
     view.append(canvas);
     canvas.addEventListener('webglcontextlost',fallback,{once:true});
-    nap.hidden=false;
     portrait.disabled=false;
     tip.textContent=t('Мейн-кун · проведи, щоб обернути','Maine Coon · swipe to rotate');
     refresh();
@@ -333,7 +351,13 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   reduced.addEventListener('change',()=>{stopCall();refresh();});
   init().catch(fallback);
   return {
-    refresh,call,
+    refresh,call,setSleep,
+    inspect(on){
+      closeUp=on;
+      if(on)cuteTime=0;
+      yaw=angle=on?-.12:-.65;
+      render();
+    },
     coat(index){
       coat=index;
       view.dataset.coat=String(index);

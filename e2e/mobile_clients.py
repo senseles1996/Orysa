@@ -168,7 +168,7 @@ def verify_aura(browser, server, account, name, device, gpu):
         assert not issues, (w,h,issues)
         cat = miso.locator(".miso-view").bounding_box()
         if w < h:
-            assert abs(cat["width"] - min(w * .46, h * .28, 246)) < 1, cat
+            assert abs(cat["width"] - min(w * .58, h * .32, 300)) < 1, cat
             assert abs(cat["x"] + cat["width"] / 2 - w * .82) < 1, cat
         elif h < 540:
             assert abs(cat["width"] - min(h * .34, 146)) < 1, cat
@@ -259,6 +259,10 @@ def verify_daily(page, base, name, writes, errors):
         cat = portrait.locator("canvas")
         expect(floor.locator("canvas")).to_have_count(0)
         expect(cat).to_be_visible()
+        zoom = pet.locator(".miso-zoom")
+        zoom.tap()
+        expect(zoom).to_have_attribute("aria-pressed", "true")
+        zoom.tap()
         portrait.press("ArrowRight")
         portrait.tap()
         expect(cat).to_have_attribute("data-motion", "act-cute")
@@ -285,6 +289,20 @@ def verify_daily(page, base, name, writes, errors):
     for _ in range(3):
         pet.locator(".miso-ball").tap()
     expect(pet.locator(".miso-msg")).to_contain_text("зловив")
+    expect(pet.locator("header strong")).to_have_text("510 OC")
+    expect(pet.locator(".miso-stats progress")).to_have_count(3)
+    pet.locator(".miso-tracks").tap()
+    pattern = pet.locator(".miso-steps").text_content()
+    assert len(pattern)==3
+    pet.locator(".miso-start").tap()
+    pads = pet.locator(".miso-pads button")
+    pads.nth(int(pattern[0]) % 3).tap()
+    expect(pet.locator(".miso-steps")).to_have_text(pattern)
+    pet.locator(".miso-start").tap()
+    for n in pattern:
+        pads.nth(int(n)-1).tap()
+    ready()
+    expect(pet.locator(".miso-tracks")).to_contain_text("перемог 1")
     expect(pet.locator("header strong")).to_have_text("510 OC")
     pet.locator(".miso-coat").nth(2).tap()
     expect(pet.locator(".miso-view")).to_have_attribute("data-coat","2")
@@ -336,6 +354,7 @@ def verify_daily(page, base, name, writes, errors):
     expect(pet.locator(".miso-view")).to_have_attribute("data-coat","2")
     expect(pet.locator(".miso-bond progress")).to_have_attribute("value","1")
     expect(pet.locator(".miso-spin")).to_be_disabled()
+    expect(pet.locator(".miso-tracks")).to_contain_text("перемог 1")
     expect(pet.locator("header strong")).to_have_text(f"{amount} OC")
     pet.locator(".miso-x").tap()
     assert not errors,errors

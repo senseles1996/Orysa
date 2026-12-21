@@ -24,6 +24,7 @@ import html
 import json
 import os
 import re
+import random
 import secrets
 import shutil
 import signal
@@ -2089,6 +2090,12 @@ CREATE TABLE IF NOT EXISTS world_daily (
     care_days INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0,
     placed TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS world_miso (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    food INTEGER NOT NULL, energy INTEGER NOT NULL, mood INTEGER NOT NULL,
+    wins INTEGER NOT NULL, revision INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL, sleep_until INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS world_choices (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     item TEXT NOT NULL CHECK (item IN ('coat','like','bookmark')),
@@ -3807,7 +3814,53 @@ WORLD_SPIN = (5, 10, 15, 20)
 WORLD_CARE = 5
 
 
-def daily_state(conn, uid, day):
+def miso_state(conn, uid, stamp):
+    row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+    food, energy, mood, wins, revision, rest = 65, 75, 70, 0, 0, 0
+    if row:
+        # Count time boundaries so frequent play cannot reset passive needs.
+        start = min(stamp, row["updated_at"])
+        asleep = max(0, min(stamp, row["sleep_until"]) - start)
+        rest = max(0, row["sleep_until"] - stamp)
+        food = max(20, row["food"] - (stamp // 900 - start // 900))
+        mood = max(20, row["mood"] - (stamp // 1200 - start // 1200))
+        energy = min(100, row["energy"] + stamp // 300 - start // 300 + asleep // 15)
+        wins, revision = row["wins"], row["revision"]
+    # A repeatable puzzle for the current turn. It never grants coins or items.
+    rng = random.Random(f"miso:{uid}:{revision}")
+    pattern = ""
+    for _ in range(min(6, 3 + wins // 3)):
+        options = "123"
+        if len(pattern) >= 2 and pattern[-1] == pattern[-2]:
+            options = options.replace(pattern[-1], "")
+        pattern += rng.choice(options)
+    return dict(food=food, energy=energy, mood=mood, wins=wins, revision=revision,
+                rest=rest, pattern=pattern)
+
+
+def care_for_miso(conn, uid, pet, action, stamp):
+    food, energy, mood = pet["food"], pet["energy"], pet["mood"]
+    wins = pet["wins"]
+    if action in ("feed", "snack"):
+        food = min(100, food + 40)
+        mood = min(100, mood + 5)
+    elif action in ("play", "fetch", "memory"):
+        food = max(20, food - 3)
+        energy = max(0, energy - 8)
+        mood = min(100, mood + 12)
+        wins += int(action == "memory")
+    conn.execute(
+        "INSERT INTO world_miso(user_id,food,energy,mood,wins,revision,updated_at,sleep_until)"
+        " VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,wins=excluded.wins,"
+        " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
+        (uid, food, energy, mood, wins, pet["revision"] + 1, stamp,
+         stamp + 600 if action == "sleep" else 0))
+
+
+def daily_state(conn, uid, day, stamp=None):
+    if stamp is None:
+        stamp = int(datetime.fromisoformat(now_iso()).timestamp())
     row = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
     today = row and row["day"] == day
     days = row["care_days"] if row else 0
@@ -3815,7 +3868,7 @@ def daily_state(conn, uid, day):
     owned = {r[0] for r in conn.execute(
         "SELECT value FROM inventory WHERE user_id=? AND field='decor'", (uid,))}
     return {
-        "day": day, "balance": coin_balance(conn, uid),
+        "day": day, "balance": coin_balance(conn, uid), "pet": miso_state(conn, uid, stamp),
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),
         "spin": row["spin"] if today else 0, "sectors": WORLD_SPIN, "care": WORLD_CARE,
         "days": days, "opened": opened, "cases": (days + 2) // 3 - opened,
@@ -3830,12 +3883,26 @@ def apply_daily(conn, uid, data):
     # choice of prize or ownership. Retries return state without a second grant.
     now = now_iso()
     day = now[:10]
-    state = daily_state(conn, uid, day)
+    stamp = int(datetime.fromisoformat(now).timestamp())
+    state = daily_state(conn, uid, day, stamp)
     action = data.get("action")
     if action == "state":
         return dict(state, ok=True)
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
+    pet = state["pet"]
+    if action in ("sleep", "wake", "snack", "fetch", "memory"):
+        revision = data.get("revision")
+        if type(revision) is not int or revision != pet["revision"]:
+            return dict(state, ok=True, stale=True)
+        if action == "memory" and data.get("value") != pet["pattern"]:
+            return None
+        if ((action == "sleep" and pet["rest"]) or (action == "wake" and not pet["rest"])
+                or (action == "snack" and (not state["fed"] or pet["food"] >= 85))
+                or (action == "fetch" and not state["played"])):
+            return dict(state, ok=True, replay=True)
+        care_for_miso(conn, uid, pet, action, stamp)
+        return dict(state, ok=True, earned=0, pet=miso_state(conn, uid, stamp))
     amount, prize = 0, ""
     if action in ("feed", "play", "spin"):
         flag = {"feed": "fed", "play": "played", "spin": "spin"}[action]
@@ -3844,6 +3911,7 @@ def apply_daily(conn, uid, data):
         if action == "spin":
             amount = state["spin"] = secrets.choice(WORLD_SPIN)
         else:
+            care_for_miso(conn, uid, pet, action, stamp)
             amount = WORLD_CARE
             state[flag] = True
             if state["fed"] and state["played"]:
@@ -3878,7 +3946,7 @@ def apply_daily(conn, uid, data):
                      (uid, amount))
         conn.execute("INSERT INTO coin_transactions(user_id,amount,reason,created_at)"
                      " VALUES(?,?,?,?)", (uid, amount, "world_" + action, now))
-    return dict(daily_state(conn, uid, day), ok=True, earned=amount, prize=prize)
+    return dict(daily_state(conn, uid, day, stamp), ok=True, earned=amount, prize=prize)
 
 
 def owned_items(conn: sqlite3.Connection, user_id: int) -> set[tuple[str, str]]:

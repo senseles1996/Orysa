@@ -647,10 +647,11 @@ body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-floor) .pm-se
    Keep the tap target on screen. Only the transparent canvas margin overhangs. */
 @media (orientation:portrait) {
   #world-room .loft-hero.aura-wide:has(button.miso-floor:not([hidden])) .pm-set:not(:has(.pm-duo)) .pm-plane {
-    translate:3vw 0
+    translate:-2vw 0
   }
+  #world-room button.miso-floor {width:min(45%,31svh,260px)}
   #world-room .loft-hero.aura-wide button.miso-floor {
-    --miso-width:min(46vw,28svh,246px);
+    --miso-width:min(58vw,32svh,300px);
     width:var(--miso-width);
     right:max(0px,calc(18% - var(--miso-width) / 2));
     bottom:calc(137px + env(safe-area-inset-bottom))
@@ -688,4 +689,41 @@ body:not(.in-loft) .miso-reply {display:none}
   .miso .miso-bond {margin:6px auto 2px}
   .miso .miso-looks,.miso .miso-pane h2 {margin:1px auto 6px}
   .miso p {margin:8px auto}
+}
+
+/* Miso's needs, close-up and memory game */
+.miso .miso-field:has(.miso-zoom[aria-pressed=true]) .miso-cat {width:min(100%,42dvh,336px)}
+.miso .miso-field:has(.miso-zoom[aria-pressed=true]) .miso-view::before {display:none}
+.miso .miso-zoom {display:none;position:absolute;z-index:1;left:0;top:0;padding:0 10px;font-size:12px;background:#f5ece0dd;color:#405949}
+.miso .miso-field:has(.live) .miso-zoom {display:block}
+.miso .miso-zoom[aria-pressed=true] {background:#304f45;color:#fff}
+.miso .miso-stats {display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 3px}
+.miso .miso-stats label {--tone:#b55f30;display:block;min-width:0;text-align:left;font:600 12px/1.4 system-ui;color:#584438}
+.miso .miso-stats label:nth-child(2) {--tone:#34735c}
+.miso .miso-stats label:nth-child(3) {--tone:#956592}
+.miso .miso-stats b {float:right;font-variant-numeric:tabular-nums}
+.miso .miso-stats progress {display:block;appearance:none;background:#e7ddcf;accent-color:var(--tone);width:100%;border:0;border-radius:6px;height:6px;margin:5px 0 0;overflow:hidden}
+.miso .miso-stats progress::-webkit-progress-bar {background:#e7ddcf}
+.miso .miso-stats progress::-webkit-progress-value {background:var(--tone)}
+.miso .miso-stats progress::-moz-progress-bar {background:var(--tone)}
+.miso button.miso-tracks {background:#eedcc6;color:#613721;margin:7px auto 0;width:100%}
+.miso button.miso-start {background:#304f45;color:white;padding-inline:22px}
+.miso .miso-steps,.miso .miso-pads {display:flex;gap:6px;justify-content:center;margin:15px auto}
+.miso .miso-steps span {display:grid;place-items:center;border-radius:50%;width:min(11vw,40px);aspect-ratio:1;font:700 18px system-ui;background:#ece4da}
+.miso .miso-pads button {display:flex;gap:6px;justify-content:center;align-items:center;min-height:58px;font-size:17px}
+.miso .miso-pads button:active {box-shadow:inset 0 0 0 4px #fff8}
+.miso .miso-puzzle [data-pad="1"] {background:#30574c;color:white}
+.miso .miso-puzzle [data-pad="2"] {background:#f3bb72;color:#533222}
+.miso .miso-puzzle [data-pad="3"] {background:#77557c;color:white}
+.miso .miso-leave {display:block;margin:8px auto}
+.miso .miso-pane.tracking>:not(.miso-field,.miso-puzzle,.miso-stats),
+.miso .miso-pane:is(.tracking,.tossing) :is(.miso-zoom,.miso-nap,.miso-tip),
+.miso .miso-pane.tossing>:not(.miso-field,h2,.miso-stats) {display:none}
+.miso .miso-pane.tracking .miso-field {margin-bottom:14px}
+.miso .miso-looks {gap:2px;margin:4px auto}
+.miso .miso-caption {flex-basis:auto;margin-left:6px}
+.miso .miso-bond {margin:10px auto 7px}
+.miso .miso-pane>p {margin:8px auto}
+@media (max-height:740px) {
+  .miso .miso-pane:not(.tracking,.tossing) .miso-cat {width:min(82%,30dvh)}
 }

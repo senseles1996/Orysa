@@ -1,4 +1,4 @@
-// Miso is a free room companion. No idle timers, streak expiry or local currency.
+// Miso is a free room companion. Only the server updates care and daily rewards.
 export function install(root,hero,t,paint) {
   let data=JSON.parse(root.dataset.collection).daily, busy=false;
   function node(tag,cls,parent,text='') {
@@ -41,11 +41,30 @@ export function install(root,hero,t,paint) {
   room.onclick=()=>launch.click();
   const portrait=node('button','miso-cat',field);
   portrait.disabled=true;
-  portrait.setAttribute('aria-label',t('Погладити Місо. Стрілки обертають модель','Pet Miso. Arrow keys rotate the model'));
+  portrait.setAttribute('aria-label',t('Місо. Стрілки обертають модель','Miso. Arrow keys rotate the model'));
   const nap=node('button','miso-nap',field);
-  nap.hidden=true;
+  nap.onclick=()=>claim(data.pet.rest?'wake':'sleep');
+  const zoom=node('button','miso-zoom',field);
+  function inspect(on){
+    zoom.setAttribute('aria-pressed',String(on));
+    zoom.textContent=on?t('Віддалити','Zoom out'):t('Ближче','Zoom in');
+    model?.inspect(on);
+  }
+  zoom.onclick=()=>inspect(zoom.getAttribute('aria-pressed')!=='true');
   const tip=node('small','miso-tip',home,t('Мейн-кун','Maine Coon'));
-  let model;
+  let model,restTimer;
+  inspect(false);
+  const stats=node('div','miso-stats',home);
+  const needs=['food','energy','mood'].map((key,i)=>{
+    const label=node('label','',stats,[t('Ситість','Food'),t('Енергія','Energy'),t('Настрій','Mood')][i]);
+    const count=node('b','',label);
+    const bar=node('progress','',label);
+    bar.max=100;
+    return pet=>{
+      bar.value=pet[key];
+      count.textContent=pet[key];
+    };
+  });
   const bond=node('div','miso-bond',home);
   const affection=node('span','',bond);
   const meter=node('progress','',bond);
@@ -91,6 +110,7 @@ export function install(root,hero,t,paint) {
   import(versioned('/static/miso-3d.js')).then(({mountMiso})=>{
     model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t});
     changeCoat(chosen);
+    model.setSleep(!!data.pet.rest);
     invite.hidden=room.hidden||!!hero.querySelector('.pm-set:not([hidden],[data-frame="0"])');
   }).catch(()=>{
     room.hidden=looks.hidden=invite.hidden=true;
@@ -102,12 +122,79 @@ export function install(root,hero,t,paint) {
   const care=node('div','miso-care',home);
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
-  feed.onclick=()=>claim('feed');
+  feed.onclick=()=>claim(data.fed?'snack':'feed');
+  const tracks=node('button','miso-tracks',home);
+  const puzzle=node('div','miso-puzzle',home);
+  const prompt=node('strong','',puzzle);
+  prompt.setAttribute('role','status');
+  const steps=node('div','miso-steps',puzzle);
+  const start=node('button','miso-start',puzzle,t('Сховати й повторити','Hide and repeat'));
+  const pads=node('div','miso-pads',puzzle);
+  const leave=node('button','miso-leave',puzzle,t('До догляду','Back to care'));
+  let answer='';
+  function sequence(show){
+    steps.replaceChildren();
+    [...data.pet.pattern].forEach((n,i)=>{
+      const digit=show?n:answer[i];
+      const mark=node('span','',steps,digit||'·');
+      if(digit)mark.dataset.pad=digit;
+    });
+  }
+  function showTracks(wrong=false){
+    answer='';
+    pads.hidden=true;
+    start.hidden=false;
+    prompt.textContent=wrong?t('Спробуй ще раз','Try again'):t('Запам’ятай сліди Місо','Remember Miso’s tracks');
+    sequence(true);
+    model?.play(true,0);
+    start.focus();
+  }
+  tracks.onclick=()=>{
+    if(busy)return;
+    inspect(false);
+    msg.textContent='';
+    home.classList.add('tracking');
+    puzzle.hidden=false;
+    showTracks();
+  };
+  start.onclick=()=>{
+    if(busy)return;
+    start.hidden=true;
+    pads.hidden=false;
+    prompt.textContent=t('Натисни лапки в тому ж порядку','Tap the paws in the same order');
+    sequence(false);
+    pads.firstElementChild.focus();
+  };
+  for(const n of ['1','2','3']){
+    const pad=node('button','',pads);
+    pad.dataset.pad=n;
+    pad.append(launch.firstElementChild.cloneNode(true),n);
+    pad.onclick=async()=>{
+      if(busy||pads.hidden)return;
+      if(n!==data.pet.pattern[answer.length])return showTracks(true);
+      answer+=n;
+      model?.play(true,Number(n)-2);
+      sequence(false);
+      if(answer===data.pet.pattern){
+        stopGame();
+        draw();
+        await claim('memory',answer);
+        if(dlg.open&&!home.hidden)tracks.focus();
+      }
+    };
+  }
+  leave.onclick=()=>{
+    stopGame();
+    draw();
+    tracks.focus();
+  };
+  home.append(bond,invite,looks);
   const ball=node('button','miso-ball',field);
   let throws=0;
   function stopGame() {
-    invite.disabled=false;
-    ball.hidden=true;
+    home.classList.remove('tracking','tossing');
+    puzzle.hidden=ball.hidden=true;
+    nap.disabled=false;
     throws=0;
     model?.play(false);
   }
@@ -121,7 +208,10 @@ export function install(root,hero,t,paint) {
   }
   play.onclick=()=>{
     if(busy)return;
-    invite.disabled=true;
+    inspect(false);
+    msg.textContent='';
+    home.classList.add('tossing');
+    nap.disabled=invite.disabled=feed.disabled=play.disabled=tracks.disabled=true;
     ball.hidden=false;
     toss();
     ball.focus({preventScroll:true});
@@ -130,10 +220,8 @@ export function install(root,hero,t,paint) {
     if(busy)return;
     if(++throws===3) {
       stopGame();
-      if(data.played){
-        draw();
-        msg.textContent=t('Місо зловив м’ячик!','Miso caught the ball!');
-      }else claim('play');
+      draw();
+      claim(data.played?'fetch':'play');
     } else toss();
   };
   stopGame();
@@ -163,12 +251,15 @@ export function install(root,hero,t,paint) {
   const more=node('a','',shop,t('Одяг і речі →','Clothes and items →'));
   more.href='/shop';
   function select(active) {
-    if(!ball.hidden){stopGame();draw();}
+    if(!ball.hidden||!puzzle.hidden){stopGame();draw();}
+    if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
     panes.forEach(({tab,panel},i)=>{
       tab.setAttribute('aria-pressed',String(active===i));
       panel.hidden=active!==i;
     });
     model?.refresh();
+    if(active===0)tracks.after(msg);
+    else note.before(msg);
     msg.textContent='';
     note.textContent=active===2?t('Тестові OC · без реальних оплат','Test OC · no real payments'):
       t('Новий день о 00:00 UTC · без втрати прогресу','Resets at 00:00 UTC · no streak required');
@@ -178,17 +269,28 @@ export function install(root,hero,t,paint) {
     const available=decor.filter(d=>!d[4]).length;
     balance.textContent=data.balance+' OC';
     mood.textContent=fed&&played?t('Місо муркоче','Miso is purring'):t('Привіт, я Місо','Hi, I’m Miso');
-    if(!ball.hidden)toss();
-    feed.disabled=fed;
+    const pet=data.pet;
+    needs.forEach(update=>update(pet));
+    const resting=!!pet.rest;
+    if(resting)mood.textContent=t('Місо спить · ще ','Miso is sleeping · ')+Math.ceil(pet.rest/60)+t(' хв',' min left');
+    else if(pet.food<45)mood.textContent=t('Місо зголоднів','Miso is hungry');
+    else if(pet.energy<30)mood.textContent=t('Місо хоче подрімати','Miso needs a nap');
+    else if(pet.mood<55)mood.textContent=t('Місо хоче гратися','Miso wants to play');
+    else if(pet.mood>=90)mood.textContent=t('Місо в захваті','Miso is delighted');
+    nap.textContent=resting?t('Розбудити','Wake up'):t('Спати','Sleep');
+    nap.setAttribute('aria-pressed',String(resting));
+    model?.setSleep(resting);
+    feed.disabled=resting||(fed&&pet.food>=85);
+    tracks.textContent=t('Сліди Місо · перемог ','Miso’s tracks · wins ')+pet.wins;
+    tracks.disabled=invite.disabled=play.disabled=resting;
     const next=[3,7,14,30].find(n=>n>days);
     const rank=days>=30?t('Нерозлучні','Inseparable'):days>=14?t('Найкращі друзі','Best friends'):
       days>=7?t('Друзі','Friends'):days>=3?t('Довіра','Trust'):t('Знайомство','Getting closer');
     affection.textContent=rank+' · '+days+(next?' / '+next:'')+t(' дн.',' days');
     meter.max=next||30;
     meter.value=days;
-    play.disabled=false;
-    feed.textContent=fed?t('Ситий ✓','Fed ✓'):t('Годувати','Feed')+' +'+care+' OC';
-    play.textContent=played?t('Ще раз','Play again'):t('Грати','Play')+' +'+care+' OC';
+    feed.textContent=fed?(pet.food>=85?t('Ситий ✓','Fed ✓'):t('Перекус','Snack')):t('Годувати','Feed')+' +'+care+' OC';
+    play.textContent=played?t('Ще раз','Play again'):t('М’ячик','Ball')+' +'+care+' OC';
     progress.textContent=!available?t('Усі вази зібрано. Кейси залишаться на майбутнє.','Collection complete. Cases stay in reserve.'):
       cases?t('У кейсі одна нова ваза. Шанс кожної — 1 з ','One new vase. Chance per vase is 1 in ')+available+'.':
       t('Годуй і грай. Днів догляду до кейса — ','Feed and play. Care days until next case — ')+until+
@@ -214,8 +316,15 @@ export function install(root,hero,t,paint) {
   function accept(result) {
     if(!result.ok||!Array.isArray(result.decor))throw Error();
     data=result;
+    scheduleWake();
     root.dispatchEvent(new CustomEvent('world-daily',{detail:data}));
     draw();
+  }
+  function scheduleWake(){
+    clearTimeout(restTimer);
+    if(data.pet.rest)restTimer=setTimeout(()=>{
+      if(!busy&&!document.hidden)run(refresh);
+    },1000*Math.min(dlg.open?60:600,data.pet.rest)+250);
   }
   const refresh=async()=>accept(await postJson('/world/daily',{action:'state'}));
   async function run(work) {
@@ -234,7 +343,7 @@ export function install(root,hero,t,paint) {
   }
   function claim(action,value) {
     return run(async()=>{
-      const result=await postJson('/world/daily',{action,value,day:data.day,opened:data.opened});
+      const result=await postJson('/world/daily',{action,value,day:data.day,opened:data.opened,revision:data.pet.revision});
       const animate=!matchMedia('(prefers-reduced-motion: reduce)').matches;
       if(action==='spin'&&result.earned&&animate&&wheel.animate) {
         const end=1080-90*result.sectors.indexOf(result.spin);
@@ -243,6 +352,10 @@ export function install(root,hero,t,paint) {
       }
       accept(result);
       if(result.expired)msg.textContent=t('Почався новий день. Обери дію ще раз.','A new day started. Try again.');
+      else if(result.stale)msg.textContent=t('Стан Місо оновлено. Спробуй ще раз.','Miso was updated. Try again.');
+      else if(action==='memory')msg.textContent=t('Усі сліди знайдено! Перемог · ','All tracks found! Wins · ')+data.pet.wins;
+      else if(action==='fetch'&&!result.replay)msg.textContent=t('Місо зловив м’ячик!','Miso caught the ball!');
+      else if(action==='snack'&&!result.replay)model?.feed();
       else if(result.replay)msg.textContent=t('Уже отримано','Already claimed');
       else if(result.prize) {
         select(2);
@@ -276,10 +389,18 @@ export function install(root,hero,t,paint) {
     invite.hidden=!model||room.hidden||!room.clientWidth;
     select(0);
     dlg.showModal();
+    dlg.scrollTop=0;
     run(refresh);
   };
-  dlg.addEventListener('close',()=>{if(!ball.hidden){stopGame();draw();}});
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden&&!busy&&ball.hidden&&puzzle.hidden&&(dlg.open||data.pet.rest))run(refresh);
+  });
+  dlg.addEventListener('close',()=>{
+    if(!ball.hidden||!puzzle.hidden){stopGame();draw();}
+    if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
+  });
   window.addEventListener('hashchange',()=>{if(location.hash!=='#world-room'&&dlg.open)dlg.close();});
   select(0);
   draw();
+  scheduleWake();
 }

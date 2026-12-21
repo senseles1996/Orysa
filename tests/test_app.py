@@ -3753,6 +3753,41 @@ class SocialNetworkTest(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT count(*) FROM coin_transactions"
                 " WHERE user_id=? AND reason='world_spin'", (uid,)).fetchone()[0], 1)
 
+    def test_miso_care_and_memory(self):
+        from unittest.mock import patch
+        self.register("tracks_cat", "Owner")
+        uid = self._seed_coins("tracks_cat", 0)
+        with social_app.connect(self.db_path) as conn:
+            def act(action, minute=0, **data):
+                now = f"2031-02-03T12:{minute:02}:00+00:00"
+                with patch.object(social_app, "now_iso", return_value=now), social_app.immediate(conn):
+                    return social_app.apply_daily(conn, uid, dict(action=action, day=now[:10], **data))
+            self.assertEqual(act("feed")["pet"]["food"], 100)
+            self.assertEqual(act("play")["balance"], 10)
+            pet = act("state")["pet"]
+            self.assertTrue(act("snack", revision=pet["revision"])["replay"])
+            self.assertIsNone(act("memory", revision=pet["revision"], value="000"))
+            for i in range(10):
+                self.assertEqual(len(pet["pattern"]), min(6, 3 + i // 3))
+                self.assertGreater(len(set(pet["pattern"])), 1)
+                turn = dict(revision=pet["revision"], value=pet["pattern"])
+                pet = act("memory", **turn)["pet"]
+                self.assertEqual(pet["wins"], i + 1)
+                self.assertTrue(act("memory", **turn)["stale"])
+            self.assertEqual(pet["energy"], 0)
+            self.assertEqual(pet["mood"], 100)
+            pet = act("snack", revision=pet["revision"])["pet"]
+            self.assertEqual(pet["food"], 100)
+            nap = act("sleep", revision=pet["revision"])["pet"]
+            self.assertEqual(nap["rest"], 600)
+            self.assertEqual(act("state", 5)["pet"]["rest"], 300)
+            saved = act("state", 30)
+            self.assertEqual(saved["pet"]["rest"], 0)
+            self.assertEqual(saved["pet"]["energy"], 46)
+            self.assertEqual(saved["pet"]["food"], 98)
+            self.assertEqual(saved["pet"]["wins"], 10)
+            self.assertEqual((saved["balance"], saved["days"], saved["cases"]), (10, 1, 1))
+
     def test_paid_room_and_existing_owners(self):
         user, _ = self.register("world_premium", "Owner")
         uid = self._seed_coins("world_premium", 500)
