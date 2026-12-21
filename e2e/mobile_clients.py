@@ -225,30 +225,30 @@ def verify_penthouse(page, base, name, writes, errors):
     dialog = page.locator(".ph-editor")
     expect(enter).to_be_visible(timeout=10000)
     expect(page.locator(".aura-choice")).to_be_hidden()
+    expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
     before = len(writes)
-    enter.tap()
+    def tap(target):
+        expect(target).to_be_visible()
+        expect(target).to_be_enabled()
+        x,y=target.evaluate("""b=>{
+          const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+          if(!b.contains(document.elementFromPoint(x,y)))throw Error('Obscured '+b.className);
+          return [x,y];
+        }""")
+        print("Penthouse:",name,"tap",x,y,flush=True)
+        page.touchscreen.tap(x,y)
+
+    tap(enter)
     expect(dialog).to_be_visible()
-    for w,h in [(320,568),(568,320),(844,390),(1364,936),(390,844)]:
-        page.set_viewport_size({"width":w,"height":h})
-        dialog.locator(".ph-tabs button").last.tap()
-        page.wait_for_function("""([w,h])=>{
-          if(innerWidth!==w||innerHeight!==h)return false;
-          const dlg=document.querySelector('dialog.ph-editor');
-          return [...dlg.querySelectorAll('button:not([hidden])')].every(b=>{
-            const r=b.getBoundingClientRect();
-            return r.width>=32&&r.height>=32&&r.left>=0&&r.right<=w+1&&r.top>=0&&r.bottom<=h+1&&
-              b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-          });
-        }""",arg=[w,h],timeout=5000)
-        print("Penthouse:",name,w,h,"all controls reachable",flush=True)
-    dialog.locator(".ph-toggle").tap()
+    tap(dialog.locator(".ph-tabs button").last)
+    tap(dialog.locator(".ph-toggle"))
     expect(dialog.locator(".ph-toggle")).to_have_attribute("aria-pressed","false")
     ottoman = dialog.locator('[data-object="0"]')
     box=ottoman.bounding_box()
     x,y=box["x"]+box["width"]/2,box["y"]+box["height"]/2
     if name.startswith("WebKit"):
         # Exercise touch selection and precise keyboard nudges on WebKit.
-        ottoman.tap()
+        tap(ottoman)
         for _ in range(7):
             ottoman.press("ArrowRight")
     else:
@@ -263,29 +263,50 @@ def verify_penthouse(page, base, name, writes, errors):
         finally:
             session.detach()
     page.wait_for_function("""start=>document.querySelector('.ph-editor [data-object="0"]')
-      .getBoundingClientRect().x>start+45""",arg=box["x"],timeout=6000)
+      .getBoundingClientRect().x>start+45""",arg=box["x"],timeout=6000,polling=100)
     expect(ottoman).to_have_attribute("aria-pressed","true")
     print("Penthouse:",name,"movement",ottoman.bounding_box()["x"] - box["x"],flush=True)
     assert ottoman.bounding_box()["x"] > box["x"]+45
-    dialog.locator(".ph-swatch").last.tap()
-    dialog.locator(".ph-visibility").tap()
+    tap(dialog.locator(".ph-swatch").last)
+    tap(dialog.locator(".ph-visibility"))
     expect(ottoman).to_be_hidden()
-    dialog.locator(".ph-visibility").tap()
+    tap(dialog.locator(".ph-visibility"))
     expect(ottoman).to_be_visible()
-    dialog.locator(".ph-save").tap()
+    tap(dialog.locator(".ph-save"))
     expect(dialog).to_be_hidden()
     page.goto(base + "/me?tab=world&room=penthouse")
-    enter.tap()
+    tap(enter)
+    expect(dialog).to_be_visible()
     expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
     print("Penthouse:",name,"movement",ottoman.bounding_box()["x"] - box["x"],flush=True)
     assert ottoman.bounding_box()["x"] > box["x"]+45
-    dialog.locator(".ph-reset").tap()
+    tap(dialog.locator(".ph-reset"))
     expect(dialog.locator(".ph-swatch").nth(1)).to_have_attribute("aria-pressed","true")
-    dialog.locator(".ph-cancel").tap()
-    enter.tap()
+    tap(dialog.locator(".ph-cancel"))
+    expect(dialog).to_be_hidden()
+    tap(enter)
+    expect(dialog).to_be_visible()
     expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
-    dialog.locator(".ph-cancel").tap()
+    tap(dialog.locator(".ph-cancel"))
+    expect(dialog).to_be_hidden()
     expect(stage).to_have_attribute("data-scene","riviera")
+    tap(enter)
+    expect(dialog).to_be_visible()
+    for w,h in [(320,568),(568,320),(844,390),(1364,936),(390,844)]:
+        page.set_viewport_size({"width":w,"height":h})
+        dialog.locator(".ph-tabs button").last.tap()
+        page.wait_for_function("""([w,h])=>{
+          if(innerWidth!==w||innerHeight!==h)return false;
+          const dlg=document.querySelector('dialog.ph-editor');
+          return [...dlg.querySelectorAll('button:not([hidden])')].every(b=>{
+            const r=b.getBoundingClientRect();
+            return r.width>=32&&r.height>=32&&r.left>=0&&r.right<=w+1&&r.top>=0&&r.bottom<=h+1&&
+              b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+          });
+        }""",arg=[w,h],timeout=5000)
+        print("Penthouse:",name,w,h,"all controls reachable",flush=True)
+    tap(dialog.locator(".ph-cancel"))
+    expect(dialog).to_be_hidden()
     assert len(writes)==before and not errors,errors
     print("Penthouse:",name,"position, lamp, material, hide, persistence and rollback OK",flush=True)
 
