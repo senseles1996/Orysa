@@ -4049,7 +4049,9 @@ if (reminderMeta) {
 }
 
 /* PWA: офлайн-оболонка */
-if ("serviceWorker" in navigator) {
+// Native clients provide recovery and back navigation. The marker is for UX only.
+const orysaNativeShell = /\bOrysa(?:IOS|Android)\/\d+/.test(navigator.userAgent || "");
+if (!orysaNativeShell && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
@@ -6582,6 +6584,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   }
   let deferredInstall = null;
   const showInstallBar = (ios) => {
+    if (orysaNativeShell) return;
     try {
       const last = Number(localStorage.getItem("orysa-install-asked") || 0);
       const valued = localStorage.getItem("orysa-valued");
@@ -9732,7 +9735,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   document.addEventListener("touchstart", function (e) {
     start = null;
     // Safari already owns screen-edge navigation outside standalone mode.
-    if (navigator.standalone === false || e.touches.length !== 1 || window.history.length < 2 ||
+    if (orysaNativeShell || navigator.standalone === false || e.touches.length !== 1 || window.history.length < 2 ||
         window.navigation?.canGoBack === false) return;
     var t = e.touches[0];
     var atEdge = rtl ? t.clientX >= window.innerWidth - EDGE

@@ -1,0 +1,27 @@
+name: Orysa
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: uk
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: 1
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Orysa:
+    type: application
+    platform: iOS
+    sources: [Orysa]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.orysa.mobile
+        INFOPLIST_FILE: Orysa/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+schemes:
+  Orysa:
+    build:
+      targets:
+        Orysa: all
