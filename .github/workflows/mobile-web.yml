@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'mobile-check-*']
-    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', '.github/workflows/mobile-web.yml']
   pull_request:
-    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', '.github/workflows/mobile-web.yml']
 permissions:
   contents: read
 jobs:
@@ -20,5 +20,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install playwright==1.55.0 websockets==16.0
+      - name: Install video note test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffprobe -version
       - run: python scripts/decode_assets.py
       - run: python e2e/mobile_clients.py
