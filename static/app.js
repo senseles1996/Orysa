@@ -9981,7 +9981,7 @@ showChatInvite();
 if (typeof window !== "undefined") window.addEventListener?.("hashchange", showChatInvite);
 /* Жива перевірка username при реєстрації: вільне/зайняте + варіанти. */
 (() => {
-  const input = document.querySelector('form[action="/register"] input[name="username"], form[action="/settings/username"] input[name="username"]');
+  const input = document.querySelector('form[action^="/register"] input[name="username"], form[action="/settings/username"] input[name="username"]');
   if (!input) return;
   const hint = input.parentElement.querySelector(".field-hint");
   if (!hint) return;
@@ -10032,11 +10032,11 @@ if (typeof window !== "undefined") window.addEventListener?.("hashchange", showC
   if (input.value) checkName();
 
   const form = input.form;
-  if (form.getAttribute("action") !== "/register") return;
+  if (new URL(form.action).pathname !== "/register") return;
   const emailNote = form.elements.email.closest("label").querySelector(".muted");
   if (emailNote && ["uk", "en"].includes(document.documentElement.lang)) {
-    emailNote.textContent = uk ? "Необов’язково. Потрібен для відновлення пароля."
-      : "Optional. Needed to reset your password.";
+    emailNote.textContent = uk ? "· для відновлення пароля, необов’язково"
+      : "· optional, for password recovery";
   }
   const password = form.elements.password;
   const lengthHint = password.closest("label").querySelector(".field-hint");

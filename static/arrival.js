@@ -1,48 +1,54 @@
 // Language links work without JavaScript. Audio is only fetched on demand.
 (() => {
-  const languages = document.querySelector("#arrival .languages");
-  const button = document.querySelector("#arrival .sound");
-  if (!languages || !button) return;
-  const summary = languages.querySelector("summary");
-  document.addEventListener("keydown", e => {
-    if (languages.open && e.key === "Escape") {
-      languages.open = false;
-      summary.focus();
-    }
-  });
-  for (const event of ["focusin", "pointerdown"]) {
-    document.addEventListener(event, e => {
-      if (!languages.contains(e.target)) languages.open = false;
-    });
-  }
-  window.addEventListener("pageshow", () => { languages.open = false; });
-  const sound = new Audio();
   let replay = () => {};
-  function mute() {
-    sound.pause();
-    button.setAttribute("aria-pressed","false");
-  }
-  if (sound.canPlayType("audio/mpeg")) {
-    button.hidden = false;
-    button.addEventListener("click", () => {
-      if (!sound.paused) return mute();
-      if (!sound.src) sound.src = button.dataset.src;
-      else if (sound.readyState) sound.currentTime = 0;
-      sound.play().catch(mute);
+  function setupWelcome() {
+    const languages = document.querySelector("#arrival .languages");
+    const button = document.querySelector("#arrival .sound");
+    if (!languages || !button) return;
+    const summary = languages.querySelector("summary");
+    document.addEventListener("keydown", e => {
+      if (languages.open && e.key === "Escape") {
+        languages.open = false;
+        summary.focus();
+      }
     });
-    sound.addEventListener("playing", () => {
-      if (document.hidden) return mute();
-      if (button.getAttribute("aria-pressed") !== "true") replay();
-      button.setAttribute("aria-pressed","true");
-    });
-    sound.addEventListener("ended", mute);
-    sound.addEventListener("pause", () => button.setAttribute("aria-pressed","false"));
-    sound.addEventListener("error", mute);
-    window.addEventListener("pagehide", mute);
-    document.addEventListener("visibilitychange", () => { if (document.hidden) mute(); });
+    for (const event of ["focusin", "pointerdown"]) {
+      document.addEventListener(event, e => {
+        if (!languages.contains(e.target)) languages.open = false;
+      });
+    }
+    window.addEventListener("pageshow", () => { languages.open = false; });
+    const sound = new Audio();
+    function mute() {
+      sound.pause();
+      button.setAttribute("aria-pressed","false");
+    }
+    if (sound.canPlayType("audio/mpeg")) {
+      button.hidden = false;
+      button.addEventListener("click", () => {
+        if (!sound.paused) return mute();
+        if (!sound.src) sound.src = button.dataset.src;
+        else if (sound.readyState) sound.currentTime = 0;
+        sound.play().catch(mute);
+      });
+      sound.addEventListener("playing", () => {
+        if (document.hidden) return mute();
+        if (button.getAttribute("aria-pressed") !== "true") replay();
+        button.setAttribute("aria-pressed","true");
+      });
+      sound.addEventListener("ended", mute);
+      sound.addEventListener("pause", () => button.setAttribute("aria-pressed","false"));
+      sound.addEventListener("error", mute);
+      window.addEventListener("pagehide", mute);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) mute(); });
+    }
   }
-  const image = document.querySelector("#arrival picture img");
-  const canvas = document.querySelector("#arrival canvas");
+  // Keep the hands joined when the scene carries over to the forms.
+  const entry = document.querySelector(".entry-scene");
+  if (!entry) setupWelcome();
+  const scene = entry || document.getElementById("arrival");
+  const image = scene?.querySelector("picture img");
+  const canvas = scene?.querySelector("canvas");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   const ctx = canvas?.getContext("2d");
   if (!image || !ctx) return;
@@ -297,7 +303,7 @@
     cancelAnimationFrame(tick);
     align();
     start = undefined;
-    finished = reduce.matches || !!navigator.connection?.saveData || document.hidden;
+    finished = !!entry || reduce.matches || !!navigator.connection?.saveData || document.hidden;
     if (finished) frame(1);
     else tick = requestAnimationFrame(draw);
   }

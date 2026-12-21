@@ -173,6 +173,22 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("image/png", headers["content-type"][0])
 
+    def test_entry_retry(self):
+        guest = Client(self.port)
+        for path in ("/login", "/register", "/forgot-password", "/reset-password"):
+            page = guest.request("GET", path)[2]
+            self.assertIn('/static/entry.css', page)
+            self.assertNotIn('class="bottom-nav"', page)
+            self.assertNotIn('clear-nav.js', page)
+        status, _, page = guest.request("POST", "/register", data={
+            "username": "!", "ref": "abc123", "acquisition_source": "brand",
+            "starter_look": "model-9", "password": "private-pass"})
+        self.assertEqual(status, 400)
+        self.assertIn('name="ref" value="abc123"', page)
+        self.assertRegex(page, r'name="acquisition_source"\s+value="brand"')
+        self.assertRegex(page, r'value="model-9"[^>]+ checked')
+        self.assertNotIn("private-pass", page)
+
     def test_featured_world_preferences(self):
         from html import unescape
         endpoint = "/world/choice"
@@ -2260,6 +2276,11 @@ class SocialNetworkTest(unittest.TestCase):
                 "username": "totp_user", "password": "totp-password-1"})
         self.assertEqual(status, 401)
         self.assertTrue(json.loads(body)["requires_2fa"])
+        status, _, page = fresh.request("POST", "/login", data={
+            "username": "totp_user", "password": "totp-password-1"})
+        self.assertEqual(status, 401)
+        self.assertIn("<details open>", page)
+        self.assertNotIn("totp-password-1", page)
         status, _, _ = fresh.request(
             "POST", "/login", json_body={
                 "username": "totp_user", "password": "totp-password-1",

@@ -69,7 +69,7 @@ TEXT_EN: dict[str, str] = {
     "Для всіх": "For everyone",
     "Лише близькі друзі": "Close friends only",
     "(якщо увімкнено)": "(if enabled)",
-    "Увійти passkey (Face ID / відбиток)": "Sign in with a passkey (Face ID / fingerprint)",
+    "Увійти з ключем доступу": "Sign in with a passkey",
     "Посилання недійсне": "This link is not valid",
     "Воно могло застаріти або вже було використане.":
         "It may have expired or already been used.",

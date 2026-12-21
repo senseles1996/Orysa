@@ -101,9 +101,7 @@
   const main = document.querySelector("main.container");
   if (!main) return;
   const search = main.querySelector(":scope > .search-explore");
-  const auth = main.querySelector(':scope > .auth-card:has(form[action^="/login"],form[action^="/register"])');
-  if (!search && !auth) return;
-  if (search && new URLSearchParams(location.search).get('q')?.trim()) return;
+  if (!search || new URLSearchParams(location.search).get('q')?.trim()) return;
   const uk = document.documentElement.lang === "uk";
   const t = (ua,en) => uk ? ua : en;
   const section = document.createElement("section");
@@ -200,7 +198,7 @@
   });
   // Preserve earlier history entries, stored as zero-based collection IDs.
   const saved = entries.findIndex(entry=>entry.look-1===history.state?.[key]);
-  select(saved>=0 ? saved : auth ? 1 : 0,false);
+  select(saved>=0 ? saved : 0,false);
   controls[0].onclick = () => select(current-1);
   controls[1].onclick = () => select(current+1);
   section.addEventListener("keydown", e => {
@@ -225,10 +223,5 @@
     select(current + ((dx < 0) !== rtl ? 1 : -1));
   });
   model.addEventListener("click", e => { if (suppress) e.preventDefault(); suppress = false; });
-  if (auth) {
-    main.classList.add("entry-screen");
-    auth.after(section);
-  } else {
-    search.after(section);
-  }
+  search.after(section);
 })();

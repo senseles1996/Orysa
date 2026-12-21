@@ -91,7 +91,7 @@ def static_version() -> str:
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -5792,6 +5792,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ' content="#12101A">\n'
                 '<meta name="theme-color" media="(prefers-color-scheme: light)"'
                 ' content="#FAF6F0">')
+        if body_class == "entry-page":
+            theme_color_meta = '<meta name="theme-color" content="#10152f">'
         assets = {"world-profile": ("world-profile", "world-closet", "model-studio"),
                   "watch-page": ("world-feed",),
                   "call-page": ("call-fullscreen",)}.get(body_class, ())
@@ -5847,6 +5849,33 @@ class SocialHandler(BaseHTTPRequestHandler):
 <script defer src="/static/arrival.js?v={version}"></script>
 </head>
 <body class="arrival-page"><main id="main">{self._arrival(lang)}</main></body>
+</html>"""
+        if body_class == "entry-page":
+            version = static_version()
+            back = "/login" if current_path in ("/forgot-password", "/reset-password") else "/"
+            return f"""{head}<link rel="stylesheet" href="/static/styles.css?v={version}">
+<link rel="stylesheet" href="/static/entry.css?v={version}">
+<script src="/static/arrival.js?v={version}" defer></script>
+<script src="/static/app.js?v={version}" defer></script>
+</head>
+<body class="entry-page">
+<a class="skip-link" href="#main">{t("skip_to_content")}</a>
+<header class="entry-head">
+  <div class="entry-scene" aria-hidden="true">
+    <picture>
+      <source media="(min-width: 900px)" srcset="/static/arrival.webp?v={version}">
+      <img src="/static/arrival-wide.webp?v={version}" alt="" fetchpriority="high">
+    </picture>
+    <canvas aria-hidden="true"></canvas>
+  </div>
+  <a href="{back}" aria-label="{t("back")}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+    <span dir="ltr"><img src="/static/orbit.svg" width="52" height="27" alt="">{esc(APP_NAME)}</span>
+  </a>
+</header>
+<div id="live-region" class="visually-hidden" aria-live="polite"></div>
+<main id="main" tabindex="-1">{content}</main>
+</body>
 </html>"""
         return f"""{head}<style>{_NAV_CSS}</style>
 <script type="speculationrules">{{"prefetch":[{{"where":{{"and":[{{"href_matches":["/profile/*","/groups/*","/tags/*","/people","/marketplace","/shop","/live","/trending"]}},{{"not":{{"selector_matches":".pager a"}}}}]}},"eagerness":"moderate"}}]}}</script>
@@ -7881,9 +7910,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             title = i18n.translate("sign_in_title", lang)
             heading, action, submit = t("login"), "/login", t("login")
             extra_fields = ""
-            switch = (f'<p class="muted"><a href="/forgot-password">'
-                      f'{t("forgot_password")}</a></p>'
-                      f'<p class="muted">{t("no_account")} '
+            switch = (f'<p class="muted">{t("no_account")} '
                       f'<a href="/register">{t("register")}</a></p>')
         content = f"""
         <section class="card auth-card">
@@ -7905,19 +7932,25 @@ class SocialHandler(BaseHTTPRequestHandler):
               {f'<span class="field-hint">Щонайменше {LIMITS["password_min"]} символів</span>' if mode == "register" else ""}
             </label>
             {extra_fields}
-            {"""<label>Код 2FA <span class="muted">(якщо увімкнено)</span>
-              <input type="text" name="totp_code" maxlength="20"
-                     inputmode="numeric" autocomplete="one-time-code">
-            </label>""" if mode == "login" else ""}
+            {f"""<div class="entry-help">
+              <details{" open" if values.get("requires_2fa") else ""}>
+                <summary>2FA</summary>
+                <label>Код 2FA <span class="muted">(якщо увімкнено)</span>
+                  <input type="text" name="totp_code" maxlength="20"
+                         inputmode="numeric" autocomplete="one-time-code">
+                </label>
+              </details>
+              <a href="/forgot-password">{t("forgot_password")}</a>
+            </div>""" if mode == "login" else ""}
             <button type="submit" class="btn btn-primary btn-block" data-testid="auth-submit">{submit}</button>
           </form>
           {"""<button type="button" id="passkey-login" data-testid="passkey-login"
-              class="btn btn-secondary btn-block">Увійти passkey (Face ID / відбиток)</button>
+              class="btn btn-secondary btn-block">Увійти з ключем доступу</button>
           <p id="passkey-status" class="muted" role="status"></p>
           <script src="/static/passkeys.js" defer></script>""" if mode == "login" else ""}
           {switch}
         </section>"""
-        return self._page(title, content)
+        return self._page(title, content, body_class="entry-page")
 
     def page_login(self) -> None:
         with connect(self.db_path) as conn:
@@ -7954,7 +7987,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           </form>
           <p class="muted"><a href="/login">{self._p('Повернутися до входу')}</a></p>
         </section>"""
-        self._send_html(self._page("Відновлення пароля", content))
+        self._send_html(self._page("Відновлення пароля", content, body_class="entry-page"))
 
     def page_reset_password(self, error: str = "") -> None:
         token = self.query.get("token", [""])[0]
@@ -7965,7 +7998,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                        '<p>Воно могло застаріти або вже було використане.</p>'
                        '<p><a class="btn btn-primary" href="/forgot-password">'
                        'Запросити нове</a></p></section>')
-            return self._send_html(self._page("Скидання пароля", content),
+            return self._send_html(self._page("Скидання пароля", content, body_class="entry-page"),
                                    HTTPStatus.BAD_REQUEST)
         error_html = f'<p class="alert" role="alert" id="form-error" tabindex="-1">{esc(error)}</p>' if error else ""
         content = f"""
@@ -7984,7 +8017,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               Зберегти пароль</button>
           </form>
         </section>"""
-        self._send_html(self._page("Скидання пароля", content))
+        self._send_html(self._page("Скидання пароля", content, body_class="entry-page"))
 
     def page_verify_email(self) -> None:
         token = self.query.get("token", [""])[0]
@@ -18410,7 +18443,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         password = str(data.get("password") or "")
         starter = str(data.get("starter_look") or "")
         values = {"username": username, "display_name": display_name, "email": email,
-                  "starter_look": starter}
+                  "starter_look": starter, "ref": str(data.get("ref") or ""),
+                  "acquisition_source": str(data.get("acquisition_source") or "")}
 
         def fail(message: str) -> None:
             if self._wants_json():
@@ -18668,7 +18702,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                 HTTPStatus.UNAUTHORIZED)
                         return self._send_html(
                             self._auth_page("login", message,
-                                            {"username": username}),
+                                            {"username": username, "requires_2fa": True}),
                             HTTPStatus.UNAUTHORIZED)
                     with conn:
                         conn.execute(

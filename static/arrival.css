@@ -186,3 +186,7 @@ body {margin:0}
   #arrival .arrival-login {padding-inline:8px;font-size:12.5px}
   #arrival .arrival-tools {gap:0}
 }
+@media(prefers-reduced-motion:no-preference) {
+  @view-transition { navigation:auto; }
+  #arrival .arrival-top > span { view-transition-name:orysa-brand; }
+}

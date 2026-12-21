@@ -61,9 +61,10 @@ def check_tabs(port):
         assert friend.post_json("/posts", {"body":"Весняний образ"})[0] == 201
         page.goto(base + "/?feed=all")
         expect(page.locator("main > h2 + article.post")).to_have_count(1)
-        page.goto(base + "/login")
         assert len(set(tabs.evaluate_all("as => as.map(a=>a.pathname)"))) == 4
-        expect(current).to_have_attribute("href", "/login")
+        page.locator('.bottom-nav a[href="/login"]').click()
+        expect(page.locator(".entry-head a")).to_have_attribute("href", "/")
+        expect(page.locator(".bottom-nav, .collection-preview")).to_have_count(0)
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
         page.goto(base + "/")
         sections = page.locator(".feed-sections")

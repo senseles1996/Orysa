@@ -215,25 +215,6 @@ main:has(.search-explore[hidden]) > .collection-preview, main.find-editing > .co
   .collection-controls button:hover,.collection-frame .open-look:hover { background:#42375f; color:white; }
   .collection-links a:hover { border-color:var(--link); }
 }
-@media (min-width:960px) {
-  main.container.entry-screen {
-    max-width:1080px; margin-top:clamp(10px,4vh,64px); display:grid; align-items:start;
-    grid-template-columns:minmax(0,1.12fr) minmax(380px,.88fr); gap:clamp(24px,4vw,70px);
-  }
-  .entry-screen .auth-card { grid-area:1/2; margin:0; max-width:none; width:100%; }
-  .entry-screen .collection-preview { grid-area:1/1; position:sticky; top:88px; }
-  .entry-screen .collection-frame { min-height:clamp(470px,65vh,670px); align-items:flex-start; }
-  .entry-screen .collection-copy { padding:11% 7%; }
-  .entry-screen .collection-frame .collection-model { inset-inline:32% -7%; inset-block:5% 0; }
-  .entry-screen .collection-model img:first-child { display:none; }
-  .entry-screen .collection-model img { height:85%; top:11%; }
-  .entry-screen .collection-model img:nth-child(2) { height:64%; top:21%; }
-
-}
-@media (max-width:959px) {
-  .entry-screen .collection-preview { display:none; }
-}
-
 /* The guest storefront and signup form share one responsive layout. */
 body.public-shop {
   --link:var(--text);
