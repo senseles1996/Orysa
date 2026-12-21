@@ -609,3 +609,13 @@ body.in-loft #world-room .loft-hero:has(.miso-open) .loft-title {
 @media (prefers-reduced-motion:no-preference) {
   .miso .miso-cat {transition:translate .24s ease-out}
 }
+/* Keep the scan attribution legible above the tallest ceramic. */
+.miso .miso-tabs button {transition:none}
+@media (orientation:portrait),(min-height:540px) {
+  body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-placed:not([hidden])) .pm-set[data-frame="0"] a.pm-credit {
+    bottom:calc(149px + clamp(92px,31vw,182px) + env(safe-area-inset-bottom))
+  }
+}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .miso-placed {left:auto;right:21%}
+}
