@@ -559,7 +559,7 @@ dialog.profile-wardrobe.wc-scenery[open] {
 }
 @media(max-width:370px) {
   .wc-scenery.profile-wardrobe .wc-logo img {width:23px}
-  .wc-scenery.profile-wardrobe .wc-logo small {font-size:10px}
+  .wc-scenery.profile-wardrobe .wc-logo small {font-size:11px}
   .wc-scenery .wc-actions .wc-compare span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   .wc-scenery .wc-actions .wc-compare svg {display:block}
   .wc-scenery .wc-actions .wc-compare {padding:0;gap:0}
@@ -579,8 +579,12 @@ dialog.profile-wardrobe.wc-scenery[open] {
   .wc-scenery .wc-actions .wc-compare svg {display:block}
   .wc-scenery .wc-actions .wc-compare {padding:0;gap:0}
 }
-dialog.profile-wardrobe.wc-scenery.wc-clear[open] {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
-.wc-scenery.wc-clear .wc-head {grid-area:1/1!important;justify-content:flex-end}
+dialog.profile-wardrobe.wc-scenery.wc-clear[open] {
+  grid-template-columns:1fr;grid-template-rows:max(4dvh,env(safe-area-inset-top)) minmax(0,1fr)
+}
+dialog.wc-scenery.wc-clear .wc-head {
+  grid-area:1/1;position:absolute;inset:0 0 auto auto;justify-content:flex-end
+}
 .wc-scenery.wc-clear .wc-head > :not(.wc-focus-scene),
 .wc-scenery.wc-clear .wc-bottom,.wc-scenery.wc-clear .piece-pin,
 .wc-scenery.wc-clear .pm-play {display:none!important}

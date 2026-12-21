@@ -297,7 +297,10 @@ def verify_riviera(browser, server, device, name):
             full.tap()
             expect(panel).to_be_hidden()
             expect(full).to_have_attribute('aria-pressed','true')
-            assert live.bounding_box()["height"] >= prev
+            height = live.bounding_box()["height"]
+            print("Scenes:",name,"actor height before and after full view",prev,height,flush=True)
+            assert height >= prev
+            expect(full).to_be_in_viewport(ratio=0.95)
             if h==320:
                 page.keyboard.press("Escape")
             else:
