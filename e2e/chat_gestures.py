@@ -59,16 +59,16 @@ def check(port):
             expect(sheet.locator(".dm-extra")).to_be_hidden()
             expect(sheet).to_be_in_viewport(ratio=.99)
             assert sheet.bounding_box()["height"] < 150
-            if node.evaluate("n => !!n.closest('.chat-photo-link,.note-disc')"):
-                assert sheet.evaluate("""d => {
-                    const r = d.querySelector('.dm-reactions').getBoundingClientRect();
-                    const q = d.querySelector('.dm-quick').getBoundingClientRect();
-                    return r.top >= q.bottom && innerHeight-r.bottom <= 48 &&
-                        r.width <= 355 && [...d.querySelectorAll('.dm-quick .dm-item')].every(
-                            b => b.scrollWidth <= b.clientWidth+1 && b.clientHeight <= 46);
-                }""")
-            else:
-                assert sheet.bounding_box()["width"] < 305
+            assert sheet.evaluate("""d => {
+                const strip = d.querySelector('.dm-reactions');
+                const r = strip.getBoundingClientRect();
+                const q = d.querySelector('.dm-quick').getBoundingClientRect();
+                return r.bottom < q.top && r.width <= 355 && r.width >= 290 &&
+                    parseFloat(getComputedStyle(strip).borderRadius) >= 30 &&
+                    [...d.querySelectorAll('.dm-quick .dm-item')].every(
+                        b => b.scrollWidth <= b.clientWidth+1 && b.clientHeight <= 46);
+            }""")
+            expect(page.locator(".message-form")).to_be_visible()
         video = page.locator(".note-disc video")
         for selector in (".chat-photo", ".note-disc .note-playback", ".bubble > p"):
             node = page.locator(selector).first
@@ -192,7 +192,7 @@ def check(port):
         page.keyboard.press("Escape")
         page.set_viewport_size({"width":390,"height":844})
         # Consecutive 9:16 and 3:4 photos fill most of the thread. Both the
-        # upper and last photo open the same bottom tray without losing place.
+        # upper and last photo should stay in place with reactions beside them.
         # Leave the thread first so a read receipt cannot insert an unread
         # divider between these two messages while the fixtures are created.
         page.goto("about:blank")
@@ -213,12 +213,16 @@ def check(port):
         assert 665 < top["height"] + bottom["height"] < 685
         assert abs(top["width"]/top["height"] - 9/16) < .01
         assert abs(bottom["width"]/bottom["height"] - .75) < .01
-        for node in [pair.nth(1),pair.last]:
+        for index, node in enumerate([pair.nth(1),pair.last]):
             before = page.evaluate("scrollY")
             # Both centers are already visible. Avoid an automation scroll.
             hold(node, reveal=False)
             bounds = node.bounding_box()
-            assert bounds["y"]+bounds["height"] < sheet.bounding_box()["y"]
+            panel = sheet.bounding_box()
+            assert abs(bounds["y"] - (top if index == 0 else bottom)["y"]) < 2
+            gap = (panel["y"] - bounds["y"] - bounds["height"] if index == 0
+                   else bounds["y"] - panel["y"] - panel["height"])
+            assert 6 <= gap <= 10, (index, bounds, panel)
             page.keyboard.press("Escape")
             expect(sheet).to_have_count(0)
             assert abs(page.evaluate("scrollY")-before) < 2

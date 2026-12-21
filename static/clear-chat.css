@@ -1173,9 +1173,6 @@ body.direct-chat .chat-sheet .voice-form #voice-record svg {color:inherit;opacit
   body main.chat-inbox .inbox-filters button[aria-pressed=true] {outline:2px solid Highlight}
 }
 
-body.direct-chat .dm-sheet .dm-reactions button.dm-item[aria-pressed=true] {
-  background:var(--surface-solid);box-shadow:inset 0 0 0 2px var(--dm-accent)
-}
 body.direct-chat main .conversation .bubble .bubble-reactions:not(:empty) {
   display:flex;flex-wrap:wrap;gap:4px;padding:3px 0 0;background:none;box-shadow:none;
   position:relative;z-index:1;max-width:100%;margin-bottom:0;border-radius:0
@@ -1350,7 +1347,8 @@ body:is(.direct-chat,.group-chat) main .conversation .dm-sheet.dm-popover {
   padding-bottom:6px;overflow:auto;overscroll-behavior:contain;animation:none
 }
 body:is(.direct-chat,.group-chat) .dm-popover::backdrop {
-  background:#07052026;backdrop-filter:none;-webkit-backdrop-filter:none
+  background:linear-gradient(180deg,#0b071611 25%,#09082129 68%,#08061c47);
+  backdrop-filter:none;-webkit-backdrop-filter:none
 }
 body:is(.direct-chat,.group-chat) .dm-popover:not(.dm-expanded) :is(.dm-sheet-head,.dm-extra),
 body:is(.direct-chat,.group-chat) .dm-sheet.dm-expanded :is(.dm-quick,.dm-reactions),
@@ -1358,25 +1356,10 @@ body:is(.direct-chat,.group-chat) .dm-sheet:not(.dm-popover) .dm-sheet-head .dm-
 body:is(.direct-chat,.group-chat) .dm-popover .dm-sheet-head {padding:0;gap:2px}
 body:is(.direct-chat,.group-chat) .dm-popover .dm-sheet-head strong {text-align:center;font-size:.86rem}
 body:is(.direct-chat,.group-chat) .dm-popover .dm-extra .dm-item {min-height:44px;font-size:.91rem;gap:10px;padding:6px 10px}
-body:is(.direct-chat,.group-chat) .dm-sheet.dm-popover .dm-reactions {
-  margin:0;gap:0;border-radius:17px;padding:2px;background:var(--fluid-tint)
-}
-body:is(.direct-chat,.group-chat) .dm-sheet.dm-popover .dm-reactions .dm-item {
-  font-size:1.38rem;flex:1 1 0;min-height:44px;touch-action:none
-}
-body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions .dm-item.is-pointed {
-  background:var(--fluid-edge);scale:1.18;z-index:1
-}
-body:is(.direct-chat,.group-chat) .dm-popover .dm-quick {display:flex;gap:2px;margin-top:2px}
-body:is(.direct-chat,.group-chat) .dm-popover .bubble-actions {animation:none}
 body:is(.direct-chat,.group-chat) .dm-popover .dm-extra {max-height:min(264px,100dvh - 88px);overflow:auto;overscroll-behavior:contain}
-body:is(.direct-chat,.group-chat) .dm-popover .bubble-actions .dm-quick .dm-item {
-  flex:1 1 0;min-width:0;justify-content:center;flex-direction:column;gap:4px;
-  font-size:.73rem;font-weight:500;line-height:1.2;padding:6px 2px;min-height:50px;text-align:center
-}
-body:is(.direct-chat,.group-chat) .dm-popover .dm-quick svg {width:20px;height:20px}
 body:is(.direct-chat,.group-chat) .dm-popover .dm-more svg {stroke-width:3.5}
 body:is(.direct-chat,.group-chat) .dm-popover .dm-error:empty {display:none}
+body:is(.direct-chat,.group-chat) .dm-popover .dm-error:not(:empty) {background:var(--dm-header);padding:8px 12px;border-radius:14px}
 body:is(.direct-chat,.group-chat) .dm-popover .dm-item:active,
 body.direct-chat .chat-tools .dm-shortcuts .dm-item:active {background:var(--fluid-edge)}
 @media (hover:hover) {
@@ -1389,68 +1372,62 @@ body.direct-chat .chat-tools .dm-shortcuts .dm-item:active {background:var(--flu
 }
 @keyframes dm-appear {from {opacity:.3;transform:scale(.95)}}
 
-/* The media tray sits in the space normally occupied by the composer. */
-body.direct-chat .conversation:has(.dm-media[open]) {translate:0 var(--media-lift,0px)}
-body.direct-chat:has(.dm-media[open]) .message-form {visibility:hidden}
-body.direct-chat .bubble:has(.dm-media[open]) p:has(.chat-photo)::after {
+/* The same floating buttons and emoji strip for every message type. */
+body.direct-chat .bubble:has(.dm-popover[open]) p:has(.chat-photo)::after {
   box-shadow:inset 0 0 0 2px #e1c3ffb3,inset 0 0 18px #9167ec26
 }
-body.direct-chat .conversation:has(.dm-media[open]) .bubble-row:not(:has(.dm-media[open])) {opacity:.54}
-body.direct-chat .dm-popover.dm-media::backdrop {
-  background:linear-gradient(180deg,#0b071611 25%,#09082129 68%,#08061c70)
-}
-body.direct-chat main .conversation .dm-sheet.dm-popover.dm-media:not(.dm-expanded) {
-  width:354px;overflow:hidden;padding:0;border:0;border-radius:0;box-shadow:none;
+body:is(.direct-chat,.group-chat) .conversation:has(.dm-popover[open]) .bubble-row:not(:has(.dm-popover[open])) {opacity:.54}
+body:is(.direct-chat,.group-chat) main .conversation .dm-sheet.dm-popover:not(.dm-expanded) {
+  width:354px;overflow:auto;padding:0;border:0;border-radius:0;box-shadow:none;
   background:none;backdrop-filter:none;-webkit-backdrop-filter:none
 }
-body.direct-chat .dm-media.dm-popover .bubble-actions {
+body:is(.direct-chat,.group-chat) .dm-popover .bubble-actions {
+  animation:none;
   --tray-bg:light-dark(#fcfbfff2,#242238ed);
   --tray-rim:light-dark(#ffffffbb,#ffffff24);
   gap:8px
 }
-body.direct-chat .dm-popover.dm-media:not(.dm-expanded) .dm-quick {
-  width:100%;gap:6px;align-items:center;margin:0;align-self:center;max-width:100%
+body:is(.direct-chat,.group-chat) .dm-popover:not(.dm-expanded) .dm-quick {
+  display:flex;width:100%;gap:6px;align-items:center;margin:0;align-self:center;max-width:100%
 }
-body.direct-chat .dm-popover.dm-media .bubble-actions .dm-quick .dm-item {
-  flex:1 1 auto;flex-direction:row;min-height:44px;gap:6px;letter-spacing:-.01em;white-space:nowrap;
+body:is(.direct-chat,.group-chat) .dm-popover .bubble-actions .dm-quick .dm-item {
+  flex:1 1 auto;min-width:0;justify-content:center;min-height:44px;gap:6px;letter-spacing:-.01em;white-space:nowrap;
   padding:6px 7px;border-radius:24px;font-size:.81rem;font-weight:550;
   background:var(--tray-bg);box-shadow:inset 0 0 0 1px var(--tray-rim);
   backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)
 }
-body.direct-chat .dm-media .dm-quick .dm-item svg {width:18px;height:18px;flex:none}
-body.direct-chat .dm-popover.dm-media .bubble-actions .dm-quick .dm-more {width:44px;flex:none;padding:0}
-body.direct-chat .dm-popover.dm-media:not(.dm-expanded) .dm-reactions {
-  display:flex;align-items:center;gap:0;padding:6px;border-radius:36px;
+body:is(.direct-chat,.group-chat) .dm-popover .dm-quick .dm-item svg {width:18px;height:18px;flex:none}
+body:is(.direct-chat,.group-chat) .dm-popover .bubble-actions .dm-quick .dm-more {width:44px;flex:none;padding:0}
+body:is(.direct-chat,.group-chat) .dm-popover:not(.dm-expanded) .dm-reactions {
+  display:flex;align-items:center;gap:0;margin:0;padding:6px;border-radius:36px;
   background:radial-gradient(ellipse at 0 100%,#9575ff40,transparent 62%),
     radial-gradient(ellipse at 100% 0,#f99cad29,transparent 58%),var(--tray-bg);
   box-shadow:inset 0 0 0 1px var(--tray-rim),inset 0 1px 0 #fff2;
   backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px)
 }
-body.direct-chat .dm-popover.dm-media .dm-reactions button.dm-item {
-  min-height:48px;font-size:1.66rem;line-height:1;
+body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions button.dm-item {
+  flex:1 1 0;min-height:48px;font-size:1.66rem;line-height:1;touch-action:none;
   box-shadow:none;background:transparent;border:none;position:relative;isolation:isolate
 }
-body.direct-chat .dm-popover.dm-media .dm-reactions button.dm-item::before {
+body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions button.dm-item::before {
   content:"";position:absolute;inset:2px;margin:auto;max-width:44px;max-height:44px;
   border-radius:50%;z-index:-1
 }
-body.direct-chat .dm-popover.dm-media .dm-reactions button.dm-item[aria-pressed=true]::before {
+body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions button.dm-item[aria-pressed=true]::before {
   background:var(--fluid-orbit);box-shadow:0 1px 10px #b693ff63,inset 0 0 0 1px #fff8
 }
-body.direct-chat .dm-popover.dm-media .dm-reactions .dm-item.is-pointed::before {background:var(--fluid-edge)}
-body.direct-chat .dm-popover.dm-media .dm-quick .dm-item:active {scale:.96}
+body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions .dm-item.is-pointed::before {background:var(--fluid-edge)}
+body:is(.direct-chat,.group-chat) .dm-popover .dm-quick .dm-item:active {scale:.96}
 @media (max-width:340px) {
-  body.direct-chat .dm-popover.dm-media .bubble-actions .dm-quick .dm-item {font-size:.77rem;gap:4px;padding-inline:4px}
+  body:is(.direct-chat,.group-chat) .dm-popover .bubble-actions .dm-quick .dm-item {font-size:.77rem;gap:4px;padding-inline:4px}
 }
 @media (forced-colors:active) {
-  .dm-media .dm-reactions,.dm-media .dm-quick .dm-item {outline:1px solid ButtonText;outline-offset:-1px}
+  .dm-popover .dm-reactions,.dm-popover .dm-quick .dm-item {outline:1px solid ButtonText;outline-offset:-1px}
 }
 @media (prefers-reduced-motion:no-preference) {
-  body.direct-chat main .conversation .dm-sheet.dm-popover.dm-media[open] {animation:media-in .2s var(--fluid-ease)}
-  body.direct-chat .dm-media .dm-quick .dm-item {transition:scale .14s ease-out}
-  body.direct-chat .dm-popover.dm-media .dm-reactions button.dm-item {transition:scale .13s ease-out,translate .13s ease-out}
-  body.direct-chat .dm-popover.dm-media .dm-reactions button.dm-item.is-pointed {translate:0 -4px;scale:1.23}
-  body.direct-chat .dm-popover.dm-media .dm-reactions button.dm-item:has(+.is-pointed),
-  body.direct-chat .dm-popover.dm-media .dm-reactions .is-pointed + button.dm-item {scale:1.07;translate:0 -1px}
+  body:is(.direct-chat,.group-chat) .dm-popover .dm-quick .dm-item {transition:scale .14s ease-out}
+  body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions button.dm-item {transition:scale .13s ease-out,translate .13s ease-out}
+  body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions button.dm-item.is-pointed {translate:0 -4px;scale:1.23}
+  body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions button.dm-item:has(+.is-pointed),
+  body:is(.direct-chat,.group-chat) .dm-popover .dm-reactions .is-pointed + button.dm-item {scale:1.07;translate:0 -1px}
 }
-@keyframes media-in {from {opacity:0;transform:translateY(12px) scale(.97)}}

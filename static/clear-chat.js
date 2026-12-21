@@ -1042,12 +1042,9 @@
     if (detail.group || detail.messages?.length || detail.changes?.length) syncPin();
   });
 
-  // Text actions stay by the bubble. Media actions stay in thumb reach,
-  // even when the last photo would otherwise push the panel above it.
+  // Keep reactions next to the selected message, including photos and clips.
   function anchorActions(dialog, bubble) {
     const viewport = window.visualViewport;
-    const media = dialog.classList.contains("dm-media");
-    let lift = 0;
     function place() {
       if (!dialog.open || !dialog.classList.contains("dm-popover")) return;
       const rect = bubble.getBoundingClientRect();
@@ -1060,22 +1057,6 @@
       dialog.style.maxHeight = Math.min(322,bottom-top) + "px";
       dialog.style.maxWidth = (right-left) + "px";
       const w = dialog.offsetWidth, h = dialog.offsetHeight;
-      if (media) {
-        const y = Math.max(top,bottom-h);
-        const x = (left+right-w)/2;
-        dialog.style.left = x + "px";
-        dialog.style.top = y + "px";
-        dialog.style.transformOrigin = "center bottom";
-        // Move only the visible history, preserving the reading position.
-        // Recalculate from the unshifted bounds after rotation or resizing.
-        if (!dialog.classList.contains("dm-expanded")) {
-          const beside = rect.right <= x || rect.left >= x+w;
-          const overlap = beside ? 0 : rect.bottom + lift + 12 - y;
-          lift = Math.ceil(Math.max(0,Math.min(h+12,overlap)));
-          box.style.setProperty("--media-lift", -lift + "px");
-        }
-        return;
-      }
       const x = bubble.classList.contains("bubble-mine") ? rect.right-w : rect.left;
       const above = rect.top-top >= h+8 || (bottom-rect.bottom < h+8 && rect.top-top > bottom-rect.bottom);
       const y = above ? rect.top-h-8 : rect.bottom+8;
@@ -1094,8 +1075,7 @@
       window.removeEventListener("resize",place);
       viewport?.removeEventListener("resize",place);
       viewport?.removeEventListener("scroll",place);
-      if (media) box.style.removeProperty("--media-lift");
-      dialog.classList.remove("dm-popover","dm-expanded","dm-media");
+      dialog.classList.remove("dm-popover","dm-expanded");
       dialog.removeAttribute("style");
     }
     dialog.addEventListener("close",release,{once:true});
@@ -1149,7 +1129,6 @@
     const visible = chatExcerpt(textNode(row));
     const dialog = element("dialog","dm-sheet dm-popover");
     const hasVisual = !!row.querySelector("img.chat-photo,video.chat-circle-video");
-    if (hasVisual) dialog.classList.add("dm-media");
     dialog.setAttribute("aria-label", T.chatActions);
     const head = element("div","dm-sheet-head");
     const close = makeButton("","close");
@@ -1161,8 +1140,10 @@
     const list = element("div","bubble-actions");
     const quick = element("div","dm-quick");
     const extra = element("div","dm-extra");
-    const more = makeButton(t("Ще","More"),"more");
+    const more = makeButton("","more");
     more.classList.add("dm-more");
+    more.title = t("Ще","More");
+    more.setAttribute("aria-label",more.title);
     const back = makeButton("","back");
     back.setAttribute("aria-label",t("Назад","Back"));
     back.classList.add("dm-back");
@@ -1217,7 +1198,7 @@
       const button = makeButton(label, name);
       button.dataset.command = name;
       button.onclick = () => run(handler);
-      if (hasVisual && name === "save" && row.dataset.saved === "1") {
+      if (!original && name === "save" && row.dataset.saved === "1") {
         button.setAttribute("aria-label",label);
         button.replaceChildren(icon("save"), t("Збережено","Saved"));
       }
@@ -1249,14 +1230,8 @@
     reply.prepend(icon("reply"));
     reply.href = "?reply=" + id + "#reply-box";
     reply.onclick = () => dialog.close();
-    if (hasVisual) list.append(quick,reactions,extra);
-    else list.append(reactions,quick,extra);
+    list.append(reactions,quick,extra);
     if (!readOnly) quick.append(reply);
-    if (hasVisual) {
-      more.title = more.textContent;
-      more.setAttribute("aria-label",more.title);
-      more.replaceChildren(icon("more"));
-    }
     if (original) {
       if (!readOnly) command("quote", t("Цитувати фрагмент","Quote part"), () => {
         const field = element("textarea","quote-selection");
