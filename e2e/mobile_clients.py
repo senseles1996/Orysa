@@ -1,0 +1,49 @@
+"""Two isolated mobile user agents, one local server. Never sign in to production."""
+from pathlib import Path
+from shutil import which
+import tempfile
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+from chat_flow import register, social_app
+
+
+def verify(server):
+    base = f"http://127.0.0.1:{server.server_port}"
+    apple, android = [register(server.server_port, name) for name in ("mobile_apple", "mobile_android")]
+    clients = [(apple, "mobile_android", "iPhone OrysaIOS/1"), (android, "mobile_apple", "Android OrysaAndroid/1")]
+    for account, peer, _ in clients:
+        assert account.post_json(f"/users/{peer}/follow", {})[0] == 200
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+            args=["--disable-webgl"])
+        pages = []
+        for account, peer, ua in clients:
+            page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True,
+                locale="uk-UA", is_mobile=True, user_agent="Mozilla/5.0 Mobile " + ua)
+            pages.append(page)
+            page.goto(base + "/messages")
+            expect(page.locator('input[name=password]')).to_be_visible()
+            page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in account.cookies.items()])
+            for path in ["/", "/me", "/search", "/studio", "/messages", "/messages/" + peer]:
+                response = page.goto(base + path)
+                assert response.ok and "/login" not in page.url, path
+                assert page.evaluate("orysaNativeShell") is True
+            assert not page.evaluate("navigator.serviceWorker.getRegistrations().then(r => r.length)")
+        for sender, receiver, body in [(pages[0], pages[1], "Вітаю з iOS"), (pages[1], pages[0], "Привіт з Android")]:
+            sender.locator("#reply-box").fill(body)
+            sender.locator(".message-form button[type=submit]").tap()
+            expect(receiver.get_by_text(body, exact=True).first).to_be_visible(timeout=10000)
+        browser.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            verify(server)
+        finally:
+            server.shutdown()
+            server.server_close()

@@ -15,6 +15,8 @@ MVP власної соціальної мережі для всіх, де в к
 
 [Відкрити Orysa на Railway](https://orysa-production.up.railway.app/). На головній можна вибрати стартовий образ перед створенням акаунта.
 
+[Мобільні збірки iOS та Android](docs/MOBILE.md) · [Перевірки та артефакти](https://github.com/senseles1996/Orysa/actions/workflows/mobile.yml)
+
 ## Що вже вміє
 
 - Реєстрація, вхід, вихід. Паролі — PBKDF2-HMAC-SHA256 з окремою сіллю для
