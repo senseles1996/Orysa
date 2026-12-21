@@ -9,7 +9,7 @@
   const status = root.querySelector(".cx-status");
   const uk = document.documentElement.lang === "uk";
   const csrf = doc => doc.querySelector('meta[name="csrf-token"]')?.content;
-  let timer, request;
+  let timer, request, deciding = false;
 
   function cancel() {
     clearTimeout(timer);
@@ -24,9 +24,9 @@
     if (term) url.searchParams.set("q", term);
     return url;
   }
-  async function search() {
+  async function search(url = target(form.elements.tab.value), notice = "") {
+    if (deciding) return;
     cancel();
-    const url = target(form.elements.tab.value);
     const controller = new AbortController();
     request = controller;
     results.setAttribute("aria-busy", "true");
@@ -49,19 +49,68 @@
       history.replaceState(history.state, "", url);
       results.replaceChildren(...next.childNodes);
       results.querySelectorAll("canvas[data-studio-preview]").forEach(canvas => paintIdentity(canvas));
-      status.textContent = "";
+      status.textContent = notice;
       const count = results.querySelectorAll(".cx-person").length;
       document.getElementById("live-region").textContent =
         results.querySelector(".cx-empty p")?.textContent || (uk ? "На сторінці " : "On this page ") + count;
     } catch {
       if (request !== controller) return;
-      status.textContent = uk ? "Не вдалося оновити список. Натисніть пошук ще раз." :
-        "Could not update the list. Press Search to retry.";
+      status.textContent = [notice, uk ? "Не вдалося оновити список. Натисніть пошук ще раз." :
+        "Could not update the list. Press Search to retry."].filter(Boolean).join(" ");
     } finally {
       clearTimeout(deadline);
       if (request === controller) cancel();
     }
   }
+  // Delegate to the stable container because a search replaces individual forms.
+  // Never retry a write on timeout. Read back the actual inbox instead.
+  results.addEventListener("submit", async event => {
+    const decision = event.target;
+    if (event.defaultPrevented || !decision.closest(".cx-decisions") || typeof postJson !== "function") return;
+    event.preventDefault();
+    if (deciding) return;
+    cancel();
+    deciding = true;
+    const active = document.activeElement === decision.querySelector("button");
+    const buttons = results.querySelectorAll(".cx-decisions button");
+    buttons.forEach(button => { button.disabled = true; });
+    const controller = new AbortController();
+    const deadline = setTimeout(() => controller.abort(), 10000);
+    const wasLast = results.querySelectorAll(".cx-person").length === 1;
+    const page = Number(decision.elements.page.value);
+    let notice, done = false;
+    try {
+      const data = await postJson(decision.action, {}, controller.signal);
+      if (!data.ok || typeof data.approved !== "boolean") throw Error();
+      done = true;
+      notice = data.approved ? (uk ? "Запит прийнято" : "Request accepted")
+        : (uk ? "Запит відхилено" : "Request declined");
+    } catch (error) {
+      if (error.rejected && error.status === 404) {
+        done = true;
+        notice = uk ? "Запит уже недоступний" : "Request no longer available";
+      } else {
+        notice = error.rejected ? error.message :
+          (uk ? "Не вдалося підтвердити дію. Перевірте список." : "Action unconfirmed. Check the list.");
+      }
+    } finally {
+      clearTimeout(deadline);
+      deciding = false;
+    }
+    if (done) decision.closest("li").remove();
+    const url = target("requests");
+    if (page > 1 && input.value.trim() === decision.elements.q.value) {
+      const next = done && wasLast ? page - 1 : page;
+      if (next > 1) url.searchParams.set("page", next);
+    }
+    if (active && document.activeElement === document.body) {
+      status.tabIndex = -1;
+      status.focus({preventScroll:true});
+    }
+    status.textContent = notice;
+    await search(url, notice);
+    buttons.forEach(button => { button.disabled = false; });
+  });
   input.addEventListener("input", event => {
     cancel();
     if (!event.isComposing) timer = setTimeout(search, 260);

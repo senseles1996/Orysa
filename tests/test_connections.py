@@ -56,7 +56,8 @@ class ConnectionsTest(unittest.TestCase):
             self.assertEqual(sorted(re.findall(r'class="cx-person" href="/profile/(\w+)"', html)),
                              sorted(expected))
             self.assertIn('href="/messages/cx_friend"', html)
-            self.assertEqual('href="/settings#privacy"' in html, tab == "followers")
+            self.assertIn('href="/connections?tab=requests"', html)
+            self.assertIn('class="cx-count">1<', html)
             self.assertNotIn("cx_other", html)
             self.assertNotIn("data-collection=", html)
         self.assertNotIn("cx_friend", stranger.request("GET", "/connections?user=cx_owner")[2])
@@ -97,3 +98,94 @@ class ConnectionsTest(unittest.TestCase):
         self.assertIn("Київ &lt;&amp;&gt;", result)
         self.assertEqual(result.count('class="cx-person"'), 1)
 
+    def test_requests_search_authorization_and_decisions(self):
+        owner = self.register("inbox_owner", "Власник")
+        first = self.register("inbox_one", "Дарина")
+        other = self.register("inbox_two", "Олег")
+        owner.post_json("/settings/privacy", {"is_private": "1"})
+        inbox = "/connections?tab=requests"
+        path = "/users/inbox_owner/follow"
+        self.assertIn("Нових запитів немає", owner.request("GET", inbox)[2])
+        for user in first, other:
+            self.assertTrue(json.loads(user.post_json(path, {"intent": "follow"})[2])["requested"])
+        self.assertIn("хоче підписатися на вас", owner.request("GET", "/notifications")[2])
+        self.assertIn("tab=requests&amp;q=inbox_one", owner.request("GET", "/notifications")[2])
+        self.assertNotIn("inbox_one", owner.request("GET", "/connections")[2])
+        html = owner.request("GET", inbox + "&" + urllib.parse.urlencode({"q": "ДАРИ"}))[2]
+        self.assertIn('class="cx-count">2<', html)
+        self.assertIn('aria-label="Прийняти @inbox_one"', html)
+        self.assertNotIn("inbox_two", html)
+        self.assertNotIn('class="cx-chat"', html)
+        approve = re.search(r'action="(/follow-requests/\d+/approve)"', html)[1]
+        self.assertEqual(other.post_json(approve)[0], 404)
+        self.assertEqual(owner.post_json(approve, csrf=False)[0], 403)
+        self.assertTrue(json.loads(owner.post_json(approve)[2])["approved"])
+        self.assertEqual(owner.post_json(approve)[0], 404)
+        self.assertIn('href="/profile/inbox_one"', owner.request("GET", "/connections")[2])
+        self.assertNotIn("хоче підписатися", first.request("GET", "/notifications")[2])
+        self.assertIn("ви підписані на цей профіль", first.request("GET", "/notifications")[2])
+        owner.post_json("/settings/language", {"language": "en"})
+        html = owner.request("GET", inbox)[2]
+        self.assertIn('class="cx-count">1<', html)
+        self.assertIn("Decline @inbox_two", html)
+        self.assertNotIn("inbox_one", html)
+        reject = re.search(r'action="(/follow-requests/\d+/reject)"', html)[1]
+        status, headers, _ = owner.request("POST", reject, data={
+            "csrf_token": owner.csrf(), "source": "connections", "q": "@inbox_two", "page": "1"})
+        self.assertEqual(status, 303)
+        self.assertEqual(headers["location"], [inbox + "&q=%40inbox_two"])
+        self.assertIn("No pending requests", owner.request("GET", inbox)[2])
+        self.assertNotIn("inbox_two", owner.request("GET", "/connections")[2])
+        self.assertNotIn("inbox_two", owner.request("GET", "/notifications")[2])
+        self.assertNotIn('data-requested="1"', other.request("GET", "/profile/inbox_owner")[2])
+
+    def test_withdrawn_and_hidden_requests_cannot_be_approved(self):
+        owner = self.register("gate_owner", "Власник")
+        reader = self.register("gate_reader", "Гість")
+        owner.post_json("/settings/privacy", {"is_private": "1"})
+        inbox, path = "/connections?tab=requests", "/users/gate_owner/follow"
+        reader.post_json(path, {"intent": "follow"})
+        old = re.search(r'action="(/follow-requests/\d+/approve)"', owner.request("GET", inbox)[2])[1]
+        reader.post_json(path, {"intent": "cancel"})
+        reader.post_json(path, {"intent": "follow"})
+        self.assertEqual(owner.post_json(old)[0], 404)
+        new = re.search(r'action="(/follow-requests/\d+/approve)"', owner.request("GET", inbox)[2])[1]
+        self.assertNotEqual(old, new)
+        for condition in ("blocked", "minor", "banned"):
+            with social_app.connect(self.db_path) as conn:
+                conn.execute("DELETE FROM blocks")
+                conn.execute("UPDATE users SET age_band=?, banned_until=? WHERE username='gate_reader'",
+                             ("16-17" if condition == "minor" else "18+",
+                              "2999-01-01" if condition == "banned" else None))
+                if condition == "blocked":
+                    conn.execute("INSERT INTO blocks SELECT requester_id, target_id, created_at FROM follow_requests")
+            self.assertNotIn("gate_reader", owner.request("GET", inbox)[2])
+            self.assertNotIn('class="cx-count"', owner.request("GET", "/connections")[2])
+            self.assertNotIn(new, owner.request("GET", "/settings")[2])
+            self.assertEqual(owner.post_json(new)[0], 404)
+            with social_app.connect(self.db_path) as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM follows").fetchone()[0], 0)
+
+    def test_simultaneous_decisions_only_one_wins(self):
+        from concurrent.futures import ThreadPoolExecutor
+        owner = self.register("race_owner", "Власник")
+        reader = self.register("race_reader", "Читач")
+        owner.post_json("/settings/privacy", {"is_private": "1"})
+        reader.post_json("/users/race_owner/follow", {"intent": "follow"})
+        html = owner.request("GET", "/connections?tab=requests")[2]
+        paths = re.findall(r'action="(/follow-requests/\d+/(?:approve|reject))"', html)
+        self.assertEqual(len(paths), 2)
+        headers = {"X-CSRF-Token": owner.csrf()}
+        barrier = threading.Barrier(2)
+
+        def post(path):
+            client = Client(self.port)
+            client.cookies.update(owner.cookies)
+            barrier.wait(timeout=5)
+            return client.request("POST", path, json_body={}, headers=headers)[0]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            statuses = list(pool.map(post, paths))
+        self.assertEqual(sorted(statuses), [200, 404])
+        self.assertEqual("race_reader" in owner.request("GET", "/connections")[2], statuses[0] == 200)
+        self.assertIn("Нових запитів немає", owner.request("GET", "/connections?tab=requests")[2])

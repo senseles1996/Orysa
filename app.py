@@ -2438,6 +2438,7 @@ CREATE INDEX IF NOT EXISTS idx_posts_quality
     ON posts((like_count + comment_count * 2) DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_likes_post ON likes(post_id);
 CREATE INDEX IF NOT EXISTS idx_follows_following ON follows(following_id);
+CREATE INDEX IF NOT EXISTS idx_requests_target ON follow_requests(target_id, created_at, id);
 CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory(user_id);
 CREATE INDEX IF NOT EXISTS idx_stories_expires ON stories(expires_at);
 CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, id);
@@ -8947,10 +8948,27 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._polls = self._attach_polls(conn, posts, viewer_id)
         return posts, comments_by_post
 
+    # The inbox, badge, settings and decision endpoint use the same visibility
+    # rules. Recheck them inside the write transaction before adding a follower.
+    _incoming_from = """
+        FROM follow_requests f JOIN users u ON u.id = f.requester_id
+        WHERE f.target_id = ? AND (u.age_band = '18+') = ?
+          AND (u.banned_until IS NULL OR u.banned_until <= ?)
+          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+              (b.blocker_id = f.target_id AND b.blocked_id = u.id)
+              OR (b.blocker_id = u.id AND b.blocked_id = f.target_id))
+          AND NOT EXISTS (SELECT 1 FROM follows a
+              WHERE a.follower_id = u.id AND a.following_id = f.target_id)
+        """
+
+    @staticmethod
+    def _incoming_params(viewer):
+        return (viewer["id"], viewer["age_band"] == "18+", now_iso())
+
     def page_connections(self) -> None:
-        """Only the signed-in viewer's accepted relationships. No public graph."""
+        """Signed-in viewer's own relationships and incoming requests only."""
         tab = self.query.get("tab", ["followers"])[0]
-        if tab not in ("followers", "following", "mutual"):
+        if tab not in ("followers", "following", "mutual", "requests"):
             return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
         query = self.query.get("q", [""])[0].strip()[:LIMITS["search"]]
         term = query.removeprefix("@").strip()
@@ -8960,32 +8978,38 @@ class SocialHandler(BaseHTTPRequestHandler):
             if viewer is None:
                 return
             uid = viewer["id"]
-            # Private peers are already connected. Only their minimal profile
-            # identity is needed here, never a bio, face scan or draft.
-            mine, peer = ("following_id", "follower_id") if tab == "followers" else ("follower_id", "following_id")
-            mutual = "JOIN" if tab == "mutual" else "LEFT JOIN"
+            visibility = self._incoming_params(viewer)
+            pending = conn.execute("SELECT count(*) " + self._incoming_from, visibility).fetchone()[0]
+            if tab == "requests":
+                source = "SELECT f.id, u.username, u.display_name, u.is_ai, 0 AS mutual " + self._incoming_from
+                args = visibility
+            else:
+                mine, peer = (("following_id", "follower_id") if tab == "followers"
+                              else ("follower_id", "following_id"))
+                mutual = "JOIN" if tab == "mutual" else "LEFT JOIN"
+                source = f"""
+                    SELECT u.username, u.display_name, u.is_ai, r.follower_id IS NOT NULL AS mutual
+                    FROM follows f JOIN users u ON u.id = f.{peer}
+                    {mutual} follows r ON r.follower_id = f.following_id AND r.following_id = f.follower_id
+                    WHERE f.{mine} = ? AND (u.age_band = '18+') = ?
+                      AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+                          (b.blocker_id = ? AND b.blocked_id = u.id)
+                          OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                    """
+                args = (*visibility, uid, uid)
             pattern = like_pattern(term)
-            people = conn.execute(f"""
-                SELECT u.username, u.display_name, u.is_ai, r.follower_id IS NOT NULL AS mutual
-                FROM follows f JOIN users u ON u.id = f.{peer}
-                {mutual} follows r ON r.follower_id = f.following_id AND r.following_id = f.follower_id
-                WHERE f.{mine} = ? AND (u.age_band = '18+') = ?
-                  AND (u.banned_until IS NULL OR u.banned_until <= ?)
-                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
-                      (b.blocker_id = ? AND b.blocked_id = u.id)
-                      OR (b.blocker_id = u.id AND b.blocked_id = ?))
+            people = conn.execute(source + """
                   AND (? = '' OR u.username LIKE ? ESCAPE '\\'
                        OR ulower(u.display_name) LIKE ulower(?) ESCAPE '\\')
                 ORDER BY f.created_at DESC, u.id DESC LIMIT ? OFFSET ?
-                """, (uid, viewer["age_band"] == "18+", now_iso(), uid, uid,
-                      term, pattern, pattern, limit + 1, (page - 1) * limit)).fetchall()
+                """, (*args, term, pattern, pattern, limit + 1, (page - 1) * limit)).fetchall()
             more = len(people) > limit and page < 1000
             people = people[:limit]
             portraits = self._public_portraits(conn, people)
-            pending = conn.execute("SELECT count(*) FROM follow_requests WHERE target_id = ?",
-                                   (uid,)).fetchone()[0] if tab == "followers" else 0
 
         uk = self._language(viewer) == "uk"
+
         def t(ua, en):
             return ua if uk else en
 
@@ -8995,16 +9019,33 @@ class SocialHandler(BaseHTTPRequestHandler):
                 params["q"] = search
             if number > 1:
                 params["page"] = number
-            return "/connections?" + esc(urlencode(params))
+            return "/connections?" + urlencode(params)
+
+        if tab == "requests" and not people and page > 1:
+            # A plain form submission may have cleared the last page.
+            return self._redirect(link(tab))
 
         labels = {"followers": t("Підписники", "Followers"), "following": t("Підписки", "Following"),
-                  "mutual": t("Взаємні", "Mutuals")}
+                  "mutual": t("Взаємні", "Mutuals"), "requests": t("Запити", "Requests")}
+        if pending:
+            labels["requests"] += f' <span class="cx-count">{pending if pending < 100 else "99+"}</span>'
         tabs = "".join(
-            f'<a href="{link(key)}"{" aria-current=\"page\"" if key == tab else ""}>{value}</a>'
+            f'<a href="{esc(link(key))}"{" aria-current=\"page\"" if key == tab else ""}>{value}</a>'
             for key, value in labels.items())
-        requests = (f'<a class="cx-requests" href="/settings#privacy">{icon("lock")}'
-                    f'{t("Запити на підписку", "Follow requests")} <strong>{pending}</strong></a>'
-                    if pending else "")
+
+        def decisions(request_id, username):
+            buttons = []
+            for decision, label in (("approve", t("Прийняти", "Accept")), ("reject", t("Відхилити", "Decline"))):
+                buttons.append(f"""
+                    <form method="post" action="/follow-requests/{request_id}/{decision}">
+                      <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                      <input type="hidden" name="source" value="connections">
+                      <input type="hidden" name="q" value="{esc(query)}">
+                      <input type="hidden" name="page" value="{page}">
+                      <button type="submit" class="cx-{decision}" aria-label="{label} @{esc(username)}">{label}</button>
+                    </form>""")
+            return '<div class="cx-decisions">' + "".join(buttons) + '</div>'
+
         rows = []
         for person in people:
             name = person["display_name"]
@@ -9014,30 +9055,37 @@ class SocialHandler(BaseHTTPRequestHandler):
                      f'data-initials="{esc(initials(name, handle))}"></canvas>')
             badge = (f'<small>{t("Взаємна підписка", "Mutual")}</small>'
                      if person["mutual"] and tab != "mutual" else "")
-            chat = (f'<a class="cx-chat" href="/messages/{quote(handle)}" '
-                    f'aria-label="{t("Написати", "Message")} @{esc(handle)}">{icon("comment")}</a>'
-                    if not person["is_ai"] else "")
+            controls = ""
+            if tab == "requests":
+                controls = decisions(person["id"], handle)
+            elif not person["is_ai"]:
+                controls = (f'<a class="cx-chat" href="/messages/{quote(handle)}" '
+                            f'aria-label="{t("Написати", "Message")} @{esc(handle)}">{icon("comment")}</a>')
             rows.append(f"""<li><a class="cx-person" href="/profile/{quote(handle)}">{photo}
                 <span><strong dir="auto">{esc(name)}{self._ai_badge(person)}</strong>
-                <bdi dir="ltr">@{esc(handle)}</bdi>{badge}</span></a>{chat}</li>""")
+                <bdi dir="ltr">@{esc(handle)}</bdi>{badge}</span></a>{controls}</li>""")
         if rows:
             listing = '<ul class="cx-list">' + "".join(rows) + '</ul>'
         else:
             empty = {"followers": t("Підписників ще немає", "No followers yet"),
                      "following": t("Ви ще ні на кого не підписані", "You’re not following anyone yet"),
-                     "mutual": t("Взаємних підписок ще немає", "No mutual follows yet")}
+                     "mutual": t("Взаємних підписок ще немає", "No mutual follows yet"),
+                     "requests": t("Нових запитів немає", "No pending requests")}
             if query or page > 1:
                 message = t("Нікого не знайдено", "No results")
                 action, url = t("Показати всіх", "Show all"), link(tab, search="")
             else:
                 message = empty[tab]
-                action, url = t("Знайти людей", "Find people"), "/people"
+                if tab == "requests":
+                    action, url = t("Налаштування приватності", "Privacy settings"), "/settings#privacy"
+                else:
+                    action, url = t("Знайти людей", "Find people"), "/people"
             listing = (f'<div class="cx-empty">{icon("users")}<p>{message}</p>'
                        f'<a href="{url}">{action}</a></div>')
         pager = ""
         if page > 1 or more:
-            prev = f'<a href="{link(tab, page-1)}">{t("Назад", "Previous")}</a>' if page > 1 else ""
-            nxt = f'<a href="{link(tab, page+1)}">{t("Далі", "Next")}</a>' if more else ""
+            prev = f'<a href="{esc(link(tab, page-1))}">{t("Назад", "Previous")}</a>' if page > 1 else ""
+            nxt = f'<a href="{esc(link(tab, page+1))}">{t("Далі", "Next")}</a>' if more else ""
             pager = f'<nav class="cx-pages" aria-label="{t("Сторінки", "Pages")}">{prev}<span>{page}</span>{nxt}</nav>'
         title = t("Мої зв’язки", "My connections")
         search = t("Ім’я або @нік", "Name or @username")
@@ -9053,7 +9101,7 @@ class SocialHandler(BaseHTTPRequestHandler):
           <div class="cx-status" role="status"></div>
           <div class="cx-results">
             <nav class="cx-tabs" aria-label="{title}">{tabs}</nav>
-            {requests}{listing}{pager}
+            {listing}{pager}
           </div>
         </section>"""
         self._send_html(self._page(title, content, viewer, body_class="connections-page"))
@@ -11875,11 +11923,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "SELECT COUNT(*) AS c FROM feed_less WHERE user_id = ?",
                 (viewer["id"],)).fetchone()["c"]
             follow_requests = conn.execute(
-                "SELECT fr.id, u.username, u.display_name"
-                " FROM follow_requests fr"
-                " JOIN users u ON u.id = fr.requester_id"
-                " WHERE fr.target_id = ? ORDER BY fr.created_at LIMIT 100",
-                (viewer["id"],)).fetchall()
+                "SELECT f.id, u.username, u.display_name " + self._incoming_from
+                + " ORDER BY f.created_at LIMIT 100", self._incoming_params(viewer)).fetchall()
             close_friends = conn.execute(
                 "SELECT u.username, u.display_name FROM close_friends cf"
                 " JOIN users u ON u.id = cf.friend_id WHERE cf.owner_id = ?"
@@ -14330,16 +14375,28 @@ class SocialHandler(BaseHTTPRequestHandler):
             rows = conn.execute(
                 """
                 SELECT n.*, u.username AS actor_username,
-                       u.display_name AS actor_name, u.avatar_config
+                       u.display_name AS actor_name, u.avatar_config,
+                       fr.id AS pending_request, a.follower_id AS follows_me,
+                       mine.following_id AS i_follow
                 FROM notifications n JOIN users u ON u.id = n.actor_id
+                LEFT JOIN follow_requests fr ON n.kind = 'follow'
+                    AND fr.requester_id = u.id AND fr.target_id = n.user_id
+                LEFT JOIN follows a ON n.kind = 'follow'
+                    AND a.follower_id = u.id AND a.following_id = n.user_id
+                LEFT JOIN follows mine ON n.kind = 'follow'
+                    AND mine.follower_id = n.user_id AND mine.following_id = u.id
                 WHERE n.user_id = ?
+                  AND (n.kind != 'follow' OR (
+                      (u.age_band = '18+') = ?
+                      AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                      AND (fr.id IS NOT NULL OR a.follower_id IS NOT NULL OR mine.following_id IS NOT NULL)))
                   AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
                       (b.blocker_id = n.user_id AND b.blocked_id = n.actor_id)
                       OR (b.blocker_id = n.actor_id
                           AND b.blocked_id = n.user_id))
                 ORDER BY n.id DESC LIMIT 100
                 """,
-                (viewer["id"],)).fetchall()
+                self._incoming_params(viewer)).fetchall()
             with conn:
                 conn.execute(
                     "UPDATE notifications SET read_at = ?"
@@ -14383,12 +14440,23 @@ class SocialHandler(BaseHTTPRequestHandler):
         items = []
         for bundle in bundled:
             row = bundle["row"]
+            description = texts.get(row["kind"], "")
             if row["kind"] == "message":
                 href = f"/messages/{quote(row['actor_username'])}"
             elif row["kind"] in ("watch", "offer"):
                 href = "/marketplace"
             elif row["kind"] == "follow":
+                uk = self._language(viewer) == "uk"
                 href = f"/profile/{quote(row['actor_username'])}"
+                # Legacy "follow" events also represent requests and approvals.
+                # Report the current relationship, never imply a reciprocal follow.
+                if row["follows_me"]:
+                    description = texts["follow"] if uk else "follows you"
+                elif row["pending_request"]:
+                    description = "хоче підписатися на вас" if uk else "wants to follow you"
+                    href = "/connections?tab=requests&amp;q=" + quote(row["actor_username"], safe="")
+                else:
+                    description = "ви підписані на цей профіль" if uk else "you follow this account"
             elif row["post_id"]:
                 href = f"/#post-{row['post_id']}"
             else:
@@ -14399,7 +14467,7 @@ class SocialHandler(BaseHTTPRequestHandler):
               {self._mini_avatar(row)}
               <span class="person-meta">
                 <span><strong>{esc(row["actor_name"])}</strong>
-                  {f'і ще {bundle["extra"]} людей ' if bundle["extra"] else ''}<span class="notif-icon">{icon(icons[row["kind"]]) if row["kind"] in icons else ""}</span>{esc(texts.get(row["kind"], ""))}</span>
+                  {f'і ще {bundle["extra"]} людей ' if bundle["extra"] else ''}<span class="notif-icon">{icon(icons[row["kind"]]) if row["kind"] in icons else ""}</span>{esc(description)}</span>
                 <span class="muted">{esc(relative_time(row["created_at"]))}</span>
               </span>
             </a>""")
@@ -27207,35 +27275,37 @@ class SocialHandler(BaseHTTPRequestHandler):
         ctx = self._authed_write()
         if ctx is None:
             return
-        conn, user, _ = ctx
-        row = conn.execute(
-            "SELECT * FROM follow_requests WHERE id = ? AND target_id = ?",
-            (request_id, user["id"])).fetchone()
-        if row is None:
+        conn, user, data = ctx
+        inbox = data.get("source") == "connections"
+        params = {"tab": "requests"}
+        if inbox:
+            term = str(data.get("q") or "").strip()[:LIMITS["search"]]
+            if term:
+                params["q"] = term
+            page = str(data.get("page") or "")
+            if re.fullmatch(r"[0-9]{1,4}", page) and 1 < int(page) <= 1000:
+                params["page"] = int(page)
+        try:
+            with immediate(conn):
+                row = conn.execute(
+                    "SELECT f.requester_id " + self._incoming_from + " AND f.id = ?",
+                    (*self._incoming_params(user), request_id)).fetchone()
+                if row:
+                    conn.execute("DELETE FROM follow_requests WHERE id = ? AND target_id = ?",
+                                 (request_id, user["id"]))
+                    if action == "approve":
+                        conn.execute(
+                            "INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)",
+                            (row["requester_id"], user["id"], now_iso()))
+                        self._notify(conn, row["requester_id"], user["id"], "follow")
+        finally:
             conn.close()
+        if not self._wants_json() and inbox:
+            return self._redirect("/connections?" + urlencode(params))
+        if row is None:
             return self._error("Запит не знайдено.", HTTPStatus.NOT_FOUND)
-        requester = conn.execute(
-            "SELECT age_band FROM users WHERE id = ?",
-            (row["requester_id"],)).fetchone()
-        allowed = (requester is not None
-                   and (requester["age_band"] == "18+")
-                   == (user["age_band"] == "18+")
-                   and not self._block_between(
-                       conn, row["requester_id"], user["id"]))
-        with conn:
-            removed = conn.execute("DELETE FROM follow_requests WHERE id = ? AND target_id = ?",
-                                   (request_id, user["id"])).rowcount
-            approved = bool(removed and action == "approve" and allowed)
-            if approved:
-                conn.execute(
-                    "INSERT OR IGNORE INTO follows"
-                    " (follower_id, following_id, created_at)"
-                    " VALUES (?, ?, ?)",
-                    (row["requester_id"], user["id"], now_iso()))
-                self._notify(conn, row["requester_id"], user["id"], "follow")
-        conn.close()
         if self._wants_json():
-            self._send_json({"ok": True, "approved": approved})
+            self._send_json({"ok": True, "approved": action == "approve"})
         else:
             self._back("/settings")
 

@@ -3,25 +3,25 @@
 .cx-directory {--lilac:color-mix(in srgb,#966aff 52%,var(--text))}
 .cx-directory h1 {font-size:2rem;letter-spacing:-.04em;line-height:1.14;margin:6px 0 18px}
 .cx-directory a {text-decoration:none;color:var(--text)}
-.cx-directory form {
+.cx-directory form[role=search] {
   display:flex;align-items:center;gap:2px;border-radius:17px;background:var(--surface-2);
   padding-inline:14px 3px;margin:0 0 10px;
 }
-.cx-directory form:focus-within {outline:2px solid var(--lilac);outline-offset:2px}
+.cx-directory form[role=search]:focus-within {outline:2px solid var(--lilac);outline-offset:2px}
 .cx-directory input[type=search] {
   min-width:0;flex:1;width:100%;font:inherit;font-size:1rem;min-height:46px;
   box-shadow:none;border:0;outline:0;background:none;color:var(--text);padding:0;
 }
 .cx-directory input::placeholder {color:var(--muted);opacity:1}
-.cx-directory form button,.cx-directory .cx-chat {
+.cx-directory form[role=search] button,.cx-directory .cx-chat {
   display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;
   border:0;border-radius:50%;padding:0;box-shadow:none;background:none;color:var(--text);
 }
 .cx-directory .icon {width:21px;height:21px;flex:none}
 .cx-tabs {display:flex;gap:6px;justify-content:space-between;border-bottom:1px solid var(--border)}
 .cx-tabs a {
-  position:relative;display:grid;place-items:center;min-height:48px;
-  font-weight:600;font-size:clamp(.78rem,3.7vw,.95rem);letter-spacing:-.015em;
+  position:relative;display:flex;align-items:center;gap:4px;min-height:48px;
+  font-weight:600;font-size:clamp(.75rem,3.45vw,.95rem);letter-spacing:-.015em;
   color:var(--muted);min-width:0;overflow-wrap:anywhere;
 }
 .cx-tabs a[aria-current] {color:var(--text)}
@@ -30,7 +30,7 @@
   border-radius:4px;background:linear-gradient(95deg,#967bff,#dc8ce9);
 }
 .cx-list {padding:0;margin:4px 0;list-style:none}
-.cx-list li,.cx-person,.cx-requests {display:flex;align-items:center;gap:12px}
+.cx-list li,.cx-person {display:flex;align-items:center;gap:12px}
 .cx-list li {min-height:78px;margin:0;padding-block:9px}
 .cx-list li + li {border-top:1px solid color-mix(in srgb,var(--border),transparent 32%)}
 .cx-person {min-width:0;flex:1;min-height:54px;border-radius:12px}
@@ -42,8 +42,31 @@
 .cx-person strong {font-size:1.04rem;font-weight:650;letter-spacing:-.018em;color:var(--text)}
 .cx-person small {font-size:.76rem;color:var(--lilac);font-weight:550}
 .cx-directory .cx-chat {color:var(--lilac);background:color-mix(in srgb,#9968ff 14%,var(--bg))}
-.cx-directory .cx-requests {min-height:50px;font-weight:600;font-size:.93rem;border-bottom:1px solid var(--border)}
-.cx-requests strong {margin-inline-start:auto;color:var(--lilac);font-variant-numeric:tabular-nums}
+.cx-count {
+  background:var(--lilac);color:var(--bg);border-radius:16px;
+  padding:2px 5px;min-width:18px;text-align:center;font-size:.72rem;font-variant-numeric:tabular-nums;
+}
+.cx-decisions {display:flex;gap:8px}
+.cx-decisions form {display:flex;flex:1;margin:0}
+.cx-decisions button {
+  display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;
+  padding:0 15px;border:0;border-radius:15px;font-size:.89rem;font-weight:650;
+  box-shadow:none;cursor:pointer;
+}
+.cx-decisions .cx-approve {background:linear-gradient(110deg,#6741c9,#8742b8);color:#fff}
+.cx-decisions .cx-reject {background:var(--surface-2);color:var(--text)}
+.cx-decisions button:disabled {opacity:.61;cursor:wait}
+.cx-decisions button:focus-visible {outline:2px solid var(--lilac);outline-offset:2px}
+.cx-decisions button:enabled:active {scale:.97}
+@media (max-width:520px) {
+  .cx-list li {flex-wrap:wrap;gap:6px}
+  .cx-decisions {flex-basis:100%;padding-block-end:5px}
+}
+@media (max-width:370px) {
+  .cx-tabs {gap:4px}
+  .cx-tabs a {letter-spacing:-.03em}
+  .cx-count {position:absolute;inset-inline-end:-6px;top:-3px}
+}
 .cx-empty {text-align:center;margin:clamp(32px,12vh,112px) auto 0}
 .cx-empty .icon {height:44px;width:44px;color:var(--lilac)}
 .cx-empty p {font-size:1.125rem;font-weight:600;margin:.65em 0 .3em}
