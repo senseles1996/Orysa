@@ -228,6 +228,9 @@ def verify_penthouse(page, base, name, writes, errors):
     expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
     before = len(writes)
     def tap(target):
+        if not name.startswith("WebKit"):
+            target.tap(timeout=7000)
+            return
         expect(target).to_be_visible()
         expect(target).to_be_enabled()
         x,y=target.evaluate("""b=>{
@@ -235,7 +238,6 @@ def verify_penthouse(page, base, name, writes, errors):
           if(!b.contains(document.elementFromPoint(x,y)))throw Error('Obscured '+b.className);
           return [x,y];
         }""")
-        print("Penthouse:",name,"tap",x,y,flush=True)
         page.touchscreen.tap(x,y)
 
     tap(enter)
@@ -268,13 +270,17 @@ def verify_penthouse(page, base, name, writes, errors):
     print("Penthouse:",name,"movement",ottoman.bounding_box()["x"] - box["x"],flush=True)
     assert ottoman.bounding_box()["x"] > box["x"]+45
     tap(dialog.locator(".ph-swatch").last)
+    expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
     tap(dialog.locator(".ph-visibility"))
     expect(ottoman).to_be_hidden()
     tap(dialog.locator(".ph-visibility"))
     expect(ottoman).to_be_visible()
+    expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
     tap(dialog.locator(".ph-save"))
+    print("Penthouse: storage",name,page.evaluate("()=>[document.querySelector('#world-room').dataset.scan,Object.keys(localStorage).filter(k=>k.startsWith('orysa:penthouse:')).map(k=>localStorage.getItem(k))]"),flush=True)
     expect(dialog).to_be_hidden()
     page.goto(base + "/me?tab=world&room=penthouse")
+    expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
     tap(enter)
     expect(dialog).to_be_visible()
     expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
@@ -435,6 +441,8 @@ def verify_riviera(browser, server, device, name):
     expect(room.locator(".pm-place")).to_have_attribute("data-scene","riviera")
     assert not errors, errors
     print("Riviera:",name,"camera, light, wardrobe, isolated save and reopen OK",flush=True)
+    page.on("console",lambda m:print("Penthouse:",m.text,flush=True) if m.text.startswith("TARGET ") else None)
+    page.add_init_script("""document.addEventListener('click',e=>console.log("TARGET "+e.target.closest('button')?.className),true)""")
     verify_penthouse(page,base,name,writes,errors)
     page.close()
 
