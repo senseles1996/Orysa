@@ -133,7 +133,21 @@ def verify_aura(browser, server, account, name, device, gpu):
                   (device["viewport"]["width"],device["viewport"]["height"])]
     for w,h in dimensions:
         page.set_viewport_size({"width":w, "height":h})
-        page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        # WebKit changes the layout and visual viewport on separate frames.
+        # Wait for both to match the requested orientation before hit testing.
+        page.wait_for_function("""([w,h]) => innerWidth===w && innerHeight===h &&
+          Math.round(visualViewport.width)===w && Math.round(visualViewport.height)===h""",arg=[w,h])
+        page.evaluate("""() => new Promise(resolve=>{
+          let prev,stable=0,frames=0;
+          function check() {
+            const box=document.querySelector('.aura-pins').getBoundingClientRect();
+            const next=[box.x,box.y,box.width,box.height].join(',');
+            stable=prev===next ? stable+1 : 0;
+            prev=next;
+            if(stable>=3||++frames>60)resolve();else requestAnimationFrame(check);
+          }
+          requestAnimationFrame(check);
+        })""")
         issues = page.evaluate("""() => {
           const keys = '.aura-power,.aura-inspect,.aura-choice,.pm-room-guides button,.loft-room-closet';
           return [...document.querySelectorAll(keys)].flatMap(b=>{
