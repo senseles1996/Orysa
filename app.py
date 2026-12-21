@@ -91,7 +91,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "world-profile.css", "world-profile.js", "world-closet.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "miso-3d.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",

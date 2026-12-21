@@ -1,38 +1,4 @@
 // Miso is a free room companion. No idle timers, streak expiry or local currency.
-const kitten=`<svg viewBox="0 0 200 155" aria-hidden="true">
-  <defs>
-    <radialGradient id="miso-fur" cx=".34" cy=".26" r=".8">
-      <stop stop-color="#ffe2b2"/><stop offset=".65" stop-color="#e9a263"/><stop offset="1" stop-color="#ac5939"/>
-    </radialGradient>
-    <linearGradient id="miso-cream" x2=".25" y2="1">
-      <stop stop-color="#fffdf4"/><stop offset="1" stop-color="#ffdfb9"/>
-    </linearGradient>
-  </defs>
-  <ellipse cx="103" cy="141" rx="77" ry="8" fill="#472229" opacity=".15"/>
-  <g fill="none" stroke-linecap="round" stroke-width="16" class="miso-tail">
-    <path d="M127 133Q182 144 176 107Q174 95 163 100" stroke="#bc6a47"/>
-    <path d="M176 108Q174 95 163 100" stroke="#ffe9ca"/>
-  </g>
-  <path fill="url(#miso-fur)" d="M54 89Q11 154 78 140H123Q174 148 133 85Z"/>
-  <path fill="url(#miso-cream)" d="M60 90Q88 105 129 93L111 138H76Z"/>
-  <g fill="url(#miso-cream)"><ellipse cx="73" cy="135" rx="18" ry="10"/><ellipse cx="112" cy="135" rx="18" ry="10"/></g>
-  <path d="M58 96Q93 113 129 96" fill="none" stroke="#426a61" stroke-width="9"/>
-  <circle cx="93" cy="110" r="7" fill="#ffc861" stroke="#b36c30" stroke-width="2"/>
-  <g class="miso-head">
-    <path fill="url(#miso-fur)" d="M36 58Q23 2 38 6Q55 9 70 25Q94 18 116 25Q156 -12 155 16L150 56C176 123 9 123 36 58"/>
-    <path fill="#bc6c56" d="M42 47L37 15Q48 19 61 31ZM127 31Q141 18 148 15L144 47Z"/>
-    <path fill="#ac5635" opacity=".6" d="M72 25Q80 51 83 23L91 22Q96 64 99 22L106 23Q108 51 115 25Q94 19 72 25M32 63L52 70L33 71M153 63L135 70L153 71"/>
-    <path fill="url(#miso-cream)" d="M42 84Q71 89 92 58Q114 87 145 84C128 110 60 110 42 84"/>
-    <g class="miso-eyes" fill="#33242a">
-      <ellipse cx="66" cy="62" rx="8" ry="10"/><ellipse cx="120" cy="62" rx="8" ry="10"/>
-      <g fill="white"><circle cx="63" cy="58" r="3"/><circle cx="117" cy="58" r="3"/></g>
-    </g>
-    <path stroke="#583336" fill="none" stroke-width="2.6" stroke-linecap="round" d="M83 79Q87 85 93 77Q98 85 103 79"/>
-    <path d="M87 72Q93 68 99 72Q93 82 87 72" fill="#ac5654"/>
-    <path d="M57 79L16 75M54 84L21 89M130 79L170 75M132 84L165 89" fill="none" stroke="#76472e" stroke-width="1.2"/>
-  </g>
-</svg>`;
-
 export function install(root,hero,t,paint) {
   let data=JSON.parse(root.dataset.collection).daily, busy=false;
   function node(tag,cls,parent,text='') {
@@ -69,8 +35,25 @@ export function install(root,hero,t,paint) {
   msg.setAttribute('role','status');
   const note=node('small','miso-note',dlg);
   const field=node('div','miso-field',home);
-  const cat=node('div','miso-cat',field);
-  cat.innerHTML=kitten;
+  const room=node('button','miso-floor',hero);
+  room.setAttribute('aria-label',t('Відкрити Місо','Open Miso'));
+  room.setAttribute('aria-haspopup','dialog');
+  room.onclick=()=>launch.click();
+  const portrait=node('button','miso-cat',field);
+  portrait.disabled=true;
+  portrait.setAttribute('aria-label',t('Погладити Місо. Стрілки обертають модель','Pet Miso. Arrow keys rotate the model'));
+  const nap=node('button','miso-nap',field);
+  nap.hidden=true;
+  const tip=node('small','miso-tip',home,t('Мейн-кун','Maine Coon'));
+  let model;
+  import(versioned('/static/miso-3d.js')).then(({mountMiso})=>{
+    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,url:versioned,t});
+  }).catch(()=>{
+    room.hidden=true;
+    const photo=node('img','',portrait);
+    photo.alt=t('Мейн-кун','Maine Coon');
+    photo.src=versioned('/static/miso.webp');
+  });
   const mood=node('h2','',home);
   const care=node('div','miso-care',home);
   const feed=node('button','miso-feed',care);
@@ -81,12 +64,13 @@ export function install(root,hero,t,paint) {
   function stopGame() {
     ball.hidden=true;
     throws=0;
-    cat.style.translate='';
+    model?.play(false);
   }
   function toss() {
     const left=[1,0,2][throws];
+    model?.play(true,[1,-1,0][throws]);
     ball.style.left=['12%','88%','50%'][left];
-    ball.style.top=['72%','36%','88%'][left];
+    ball.style.top=['72%','59%','82%'][left];
     ball.setAttribute('aria-label',t('М’ячик','Ball')+' '+(throws+1)+'/3');
     mood.textContent=t('Торкнись м’ячика · ','Tap the ball · ')+(throws+1)+'/3';
   }
@@ -98,7 +82,6 @@ export function install(root,hero,t,paint) {
   };
   ball.onclick=()=>{
     if(busy)return;
-    cat.style.translate=throws?'-13%':'13%';
     if(++throws===3) {
       stopGame();
       claim('play');
@@ -136,6 +119,7 @@ export function install(root,hero,t,paint) {
       tab.setAttribute('aria-pressed',String(active===i));
       panel.hidden=active!==i;
     });
+    model?.refresh();
     msg.textContent='';
     note.textContent=active===2?t('Тестові OC · без реальних оплат','Test OC · no real payments'):
       t('Новий день о 00:00 UTC · без втрати прогресу','Resets at 00:00 UTC · no streak required');
@@ -211,8 +195,7 @@ export function install(root,hero,t,paint) {
         msg.textContent=t('З кейса · ','From your case · ')+t(ua,en);
       } else if(result.earned) {
         msg.textContent='+'+result.earned+' OC';
-        if(action!=='spin'&&animate&&cat.animate)cat.animate(
-          [{transform:'none'},{transform:action==='play'?'translateY(-14px) rotate(-7deg)':'translateY(5px) scale(.96)'},{transform:'none'}],{duration:460});
+        if(action==='feed')model?.feed();
       } else if(action==='place')msg.textContent=result.placed?t('Ваза в кімнаті','Vase displayed'):t('Вазу прибрано','Vase removed');
     });
   }
