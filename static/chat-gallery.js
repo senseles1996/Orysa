@@ -16,14 +16,18 @@
     photos: [t("Фото","Photos"),t("Тут з’являться фото з цієї розмови.","Photos shared in this chat will appear here.")],
     video: [t("Відео","Video"),t("Тут з’являться відеоповідомлення.","Video messages will appear here.")],
     voice: [t("Голосові","Voice"),t("Тут з’являться голосові повідомлення.","Voice messages will appear here.")],
-    files: [t("Файли","Files"),t("Тут з’являться файли з цієї розмови.","Files shared in this chat will appear here.")]
+    files: [t("Файли","Files"),t("Тут з’являться файли з цієї розмови.","Files shared in this chat will appear here.")],
+    hidden: [t("Приховані","Hidden"),t("Тут з’являться вкладення, які ти приховаєш із галереї.","Attachments you hide from your gallery will appear here.")]
   };
   const glyphs = {
     photos:"M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3Zm-3 13 5-5 6 6 3-3 4 4M16 7a1.4 1.4 0 1 1 0 2.8A1.4 1.4 0 0 1 16 7Z",
     video:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-11-4 6 4-6 4Z",
     voice:"M3 10v4m4.5-7v10M12 3v18m4.5-14v10M21 10v4",
     files:"M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm6 0v6h6m-10 4h6m-6 4h4",
-    close:"m6 6 12 12M6 18 18 6", next:"m9 6 6 6-6 6"
+    hidden:"M3 3l18 18M8 5.6Q10 5 12 5c6 0 10 7 10 7a20 20 0 0 1-3 4M5.5 7.5A20 20 0 0 0 2 12s4 7 10 7q2 0 4-.8M10 10a3 3 0 0 0 4 4",
+    restore:"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm7 0a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z",
+    check:"m5 12 4 4L19 6",
+    close:"m6 6 12 12M6 18 18 6"
   };
   function icon(key) {
     const ns = "http://www.w3.org/2000/svg";
@@ -67,8 +71,13 @@
   const status = node("div","gallery-status");
   status.setAttribute("role","status");
   const more = node("button","gallery-more");
-  panel.append(groups,status,more);
-  dialog.append(heading,tablist,panel);
+  const hint = node("p","gallery-hint",t("Приховано лише у твоїй галереї. Оригінали залишаються в розмові.",
+    "Hidden only in your gallery. The original messages stay in the conversation."));
+  hint.hidden = true;
+  const feedback = node("div","gallery-feedback");
+  feedback.setAttribute("role","status");
+  panel.append(hint,groups,status,more);
+  dialog.append(heading,tablist,panel,feedback);
   document.body.append(dialog);
 
   const month = new Intl.DateTimeFormat(locale,{month:"long",year:"numeric"});
@@ -78,8 +87,20 @@
   let kind, request, next, pages, denied = false;
   // A deletion can arrive via chat polling while an older media response is in flight.
   const removed = new Set();
+  function visibilityButton(row) {
+    const hidden = kind === "hidden";
+    const button = node("button","gallery-visibility");
+    button.title = hidden ? t("Повернути в галерею","Restore to gallery") : t("Приховати з галереї","Hide from gallery");
+    button.setAttribute("aria-label",button.title);
+    button.setAttribute("aria-haspopup","dialog");
+    button.append(icon(hidden ? "restore" : "hidden"));
+    button.onclick = () => ask(row, !hidden);
+    return button;
+  }
   function render(item) {
-    if (!Number.isSafeInteger(item.id) || item.id <= 0 || item.kind !== kind || removed.has(item.id)) return;
+    if (!Number.isSafeInteger(item.id) || item.id <= 0 || removed.has(item.id)) return;
+    if (!Object.hasOwn(tabs,item.kind) || item.kind === "hidden" ||
+        (item.kind !== kind && kind !== "hidden")) return;
     const date = new Date(item.created_at);
     if (!Number.isFinite(date.getTime())) return;
     const dateLabel = (kind === "photos" ? month : day).format(date);
@@ -92,38 +113,52 @@
     const link = node("a","gallery-item");
     link.href = thread + "?around=" + item.id + "#msg-" + item.id;
     link.dataset.id = item.id;
-    const sender = item.mine ? t("Ви","You") : person;
+    link.dataset.date = item.created_at;
+    link.classList.toggle("mine",!!item.mine);
+    const sender = item.mine ? t("Ти","You") : person;
     const detail = [sender, clock.format(date)];
     let name = item.name;
-    if (kind === "photos") {
+    const photo = item.kind === "photos";
+    if (photo) {
       const img = node("img","");
       img.loading = "lazy";
       img.decoding = "async";
-      img.alt = "";
-      img.onerror = () => img.replaceWith(icon("photos"));
+      img.alt = name || t("Фото","Photo");
+      img.draggable = false;
+      img.onerror = () => { img.replaceWith(icon("photos")); link.removeAttribute("aria-haspopup"); };
       img.src = "/attach/" + item.id;
+      link.setAttribute("aria-haspopup","dialog");
       link.append(img);
       name ||= t("Фото","Photo");
     } else {
       const badge = node("span","gallery-badge");
-      badge.append(icon(kind));
-      if (kind === "files") {
+      badge.dataset.type = item.kind;
+      badge.append(icon(item.kind));
+      link.append(badge);
+      if (item.kind === "files") {
         name ||= t("Файл","File");
         if (item.bytes > 0) detail.push(item.bytes >= 1048576
           ? size.format(item.bytes / 1048576) + t(" МБ"," MB")
           : Math.ceil(item.bytes / 1024) + t(" КБ"," KB"));
       } else {
-        name = kind === "video" ? t("Відеоповідомлення","Video message") : t("Голосове повідомлення","Voice message");
+        name = item.kind === "video" ? t("Відеоповідомлення","Video message") : t("Голосове повідомлення","Voice message");
         if (item.seconds > 0) detail.push(Math.floor(item.seconds / 60) + ":" + String(item.seconds % 60).padStart(2,"0"));
       }
+    }
+    const action = photo ? t("Відкрити фото","Open photo") : t("До повідомлення","Go to message");
+    link.setAttribute("aria-label",[action,name,day.format(date),...detail].join(" · "));
+    if (kind === "photos") {
+      section.append(link);
+    } else {
       const copy = node("span","gallery-copy");
       const filename = node("strong","",name);
       filename.dir = "auto";
       copy.append(filename,node("small","",detail.join(" · ")));
-      link.append(badge,copy,icon("next"));
+      link.append(copy);
+      const wrap = node("div","gallery-row");
+      wrap.append(link,visibilityButton(link));
+      section.append(wrap);
     }
-    link.setAttribute("aria-label",[t("До повідомлення","Go to message"),name,day.format(date),...detail].join(" · "));
-    section.append(link);
   }
   function empty() {
     if (!groups.childElementCount && !next) status.replaceChildren(icon(kind),node("span","",tabs[kind][1]));
@@ -182,6 +217,7 @@
     }
   }
   function choose(key, restore) {
+    hint.hidden = key !== "hidden";
     request?.abort();
     request = null;
     kind = key;
@@ -201,6 +237,7 @@
   }
   for (const [key,[label]] of Object.entries(tabs)) {
     const tab = node("button","gallery-tab",label);
+    tab.prepend(icon(key));
     tab.id = "gallery-" + key;
     tab.dataset.kind = key;
     tab.setAttribute("role","tab");
@@ -235,6 +272,10 @@
     request?.abort();
     request = null;
     removed.clear();
+    confirmation?.close();
+    preview?.viewer.close();
+    clearTimeout(feedbackTimer);
+    feedback.replaceChildren();
     groups.replaceChildren();
     status.replaceChildren();
   }
@@ -243,10 +284,34 @@
     document.querySelector(".chat-more")?.focus({preventScroll:true});
     box.dispatchEvent(new Event("galleryclosed"));
   };
-  // Keep only numeric position and tab, never filenames or media responses.
+  // Reuse the chat viewer and its swipe, magnification and keyboard controls.
+  let jumping = false;
+  let preview;
+  dialog.addEventListener("gallerypreview", ({detail:{viewer,row}}) => {
+    if (!groups.contains(row)) return;
+    if (preview?.viewer !== viewer) {
+      viewer.addEventListener("close", () => { if (preview?.viewer === viewer) preview = null; },{once:true});
+    }
+    preview = {viewer,row};
+    const toggle = visibilityButton(row);
+    const previous = viewer.querySelector(".gallery-visibility");
+    if (previous) previous.replaceWith(toggle);
+    else viewer.querySelector(".photo-top").append(toggle);
+  });
+  groups.addEventListener("galleryjump", e => {
+    jumping = true;
+    try { e.target.click(); } finally { jumping = false; }
+  });
   groups.addEventListener("click",e => {
     const row = e.target.closest(".gallery-item");
     if (!row || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button) return;
+    const img = row.querySelector("img");
+    if (img && !jumping) {
+      e.preventDefault();
+      box.dispatchEvent(new CustomEvent("galleryphoto",{detail:img}));
+      return;
+    }
+    // Keep only numeric position and tab, never filenames or media responses.
     const chatGallery = {kind,pages,scroll:panel.scrollTop,id:Number(row.dataset.id)};
     try {
       const url = new URL(location.href);
@@ -268,15 +333,85 @@
       open(restore);
     } else if (dialog.open) choose(kind);
   });
+  let confirmation, feedbackTimer;
+  function removeRow(row) {
+    if (preview?.row === row) preview.viewer.close();
+    if (confirmation?.dataset.id === row.dataset.id) confirmation.close();
+    const entry = row.closest(".gallery-row") || row;
+    const section = entry.parentElement;
+    entry.remove();
+    if (section.childElementCount === 1) section.remove();
+    empty();
+  }
+
+  function ask(row, hide) {
+    if (confirmation || !groups.contains(row) || denied) return;
+    const sheet = confirmation = node("dialog","gallery-confirm");
+    sheet.dataset.id = row.dataset.id;
+    sheet.setAttribute("aria-labelledby","gallery-action-title");
+    sheet.setAttribute("aria-describedby","gallery-action-note");
+    const symbol = node("span","gallery-symbol");
+    symbol.append(icon(hide ? "hidden" : "restore"));
+    const title = node("h3","", hide ? t("Приховати з галереї?","Hide from gallery?") :
+      t("Повернути до галереї?","Restore to gallery?"));
+    title.id = "gallery-action-title";
+    const copy = node("p","",hide ?
+      t("Лише у твоїй галереї. У чаті вкладення залишиться. Повернути його можна з вкладки «Приховані».",
+        "This only changes your gallery. The message stays in the chat. You can restore it from Hidden.") :
+      t("Вкладення знову з’явиться у твоїй галереї.","This attachment will reappear in your gallery."));
+    copy.id = "gallery-action-note";
+    const actions = node("div","gallery-confirm-buttons");
+    const cancel = node("button","gallery-cancel",t("Скасувати","Cancel"));
+    const accept = node("button","gallery-accept",hide ? t("Приховати","Hide") : t("Повернути","Restore"));
+    const error = node("p","gallery-error");
+    error.setAttribute("role","alert");
+    actions.append(cancel,accept);
+    sheet.append(symbol,title,copy,error,actions);
+    document.body.append(sheet);
+    let saving;
+    cancel.onclick = () => sheet.close();
+    sheet.oncancel = e => { if (saving) e.preventDefault(); };
+    sheet.onclose = () => {
+      saving?.abort();
+      if (confirmation === sheet) confirmation = null;
+      sheet.remove();
+    };
+    accept.onclick = async () => {
+      if (saving || !groups.contains(row)) return;
+      saving = new AbortController();
+      const timer = setTimeout(() => saving?.abort(),9000);
+      accept.disabled = cancel.disabled = true;
+      sheet.setAttribute("aria-busy","true");
+      error.textContent = "";
+      try {
+        const changed = await postJson(thread + "/media",{id:Number(row.dataset.id),hidden:hide},saving.signal);
+        if (!sheet.open || !groups.contains(row)) return;
+        if (!changed.ok || changed.hidden !== hide) throw new Error();
+        removeRow(row);
+        feedback.replaceChildren(icon("check"),document.createTextNode(hide ?
+          t("Переміщено у «Приховані»","Moved to Hidden") : t("Повернуто в галерею","Restored to gallery")));
+        clearTimeout(feedbackTimer);
+        feedbackTimer = setTimeout(() => feedback.replaceChildren(),2400);
+        tablist.querySelector('[aria-selected="true"]').focus({preventScroll:true});
+      } catch (err) {
+        if (!sheet.open) return;
+        if (err.status === 401 || err.status === 403) box.dispatchEvent(new Event("chatdenied"));
+        else if (err.status === 404 && groups.contains(row)) removeRow(row);
+        else error.textContent = t("Не вдалося зберегти. Спробуй ще раз.","Couldn’t save. Please try again.");
+      } finally {
+        clearTimeout(timer);
+        saving = null;
+        accept.disabled = cancel.disabled = false;
+        sheet.removeAttribute("aria-busy");
+      }
+    };
+    sheet.showModal();
+  }
   function deleted(item) {
     if (!dialog.open || !item?.deleted || !Number.isSafeInteger(item.id)) return;
     if (request) removed.add(item.id);
     const row = groups.querySelector('[data-id="' + item.id + '"]');
-    if (!row) return;
-    const section = row.parentElement;
-    row.remove();
-    if (section.childElementCount === 1) section.remove();
-    empty();
+    if (row) removeRow(row);
   }
   box.addEventListener("messagechange",e => deleted(e.detail));
   box.addEventListener("chatupdate",e => e.detail?.changes?.forEach(deleted));

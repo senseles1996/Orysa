@@ -191,6 +191,66 @@ class ChatArchiveTests(unittest.TestCase):
                 body = self.get(suffix, 403, client, path)
                 self.assertNotIn("label.png", body)
 
+    def test_hidden_media_is_personal_reversible_and_does_not_mark_read(self):
+        document, voice = self.upload_pair()
+        with self.db:
+            self.insert(attach_kind="image", attach_name="pic.png", attach_label="picture.png")
+            self.insert(0, 1, attach_kind="circle", attach_name="video.mp4", attach_label="Clip")
+        peer = {"client": self.b, "path": "/messages/archive0"}
+        hidden = "/media?kind=hidden"
+
+        def set_hidden(mid, value):
+            code, _, raw = self.a.post_json(self.path + "/media", {"id": mid, "hidden": value})
+            self.assertEqual(code, 200, raw)
+            self.assertEqual(json.loads(raw), {"ok": True, "hidden": value})
+
+        items = []
+        for kind in ("files", "voice", "photos", "video"):
+            (item,), _ = self.media(kind)
+            items.append(item)
+            set_hidden(item["id"], True)
+            self.assertEqual(self.media(kind), ([], None))
+            self.assertEqual(self.media(kind, **peer)[0][0]["id"], item["id"])
+        set_hidden(document, True)
+        self.assertEqual(json.loads(self.get(hidden)), {"items": items[::-1], "next": None})
+        self.assertEqual(json.loads(self.get(hidden, **peer))["items"], [])
+        self.assertEqual(json.loads(self.get(hidden, path="/messages/archive2"))["items"], [])
+        context = self.get(f"?around={voice}")
+        self.assertIn(f'/attach/{document}', context)
+        self.assertIn(f'/voice/{voice}', context)
+        for _ in range(2):
+            set_hidden(voice, False)
+        self.assertEqual(self.media("voice"), ([items[1]], None))
+        self.assertEqual(json.loads(self.get(f"{hidden}&before={items[2]['id']}"))["items"], [items[0]])
+        for table, column in (("messages", "id"), ("notifications", "message_id")):
+            self.assertEqual(self.db.execute(
+                f"SELECT read_at FROM {table} WHERE {column} IN (?,?)", (document, voice)
+            ).fetchall(), [(None,), (None,)])
+        self.assertEqual(self.b.post_json(f"/messages/archive0/{document}/delete")[0], 200)
+        self.assertEqual(json.loads(self.get(hidden))["items"], items[2:][::-1])
+        self.assertEqual(self.a.post_json(self.path + "/media", {"id": document, "hidden": False})[0], 404)
+
+    def test_hiding_requires_valid_media_and_current_pair_access(self):
+        with self.db:
+            photo = self.insert(attach_name="photo.png", attach_kind="image")
+            other = self.insert(2, 0, attach_name="private.png", attach_kind="image")
+            music = self.insert(voice_name="music.wav", attach_kind="music")
+            text = self.insert(body="plain text")
+        url = self.path + "/media"
+        for mid, value in ((True, True), (str(photo), False), (0, True), (photo, 1), (photo, "false")):
+            with self.subTest(mid=mid, hidden=value):
+                self.assertEqual(self.a.post_json(url, {"id": mid, "hidden": value})[0], 400)
+        for mid in (other, music, text):
+            self.assertEqual(self.a.post_json(url, {"id": mid, "hidden": True})[0], 404)
+        data = {"id": photo, "hidden": True}
+        self.assertEqual(self.c.post_json(url, data)[0], 404)
+        self.assertEqual(self.a.post_json(url, data, csrf=False)[0], 403)
+        self.assertEqual(json.loads(self.get("/media?kind=hidden"))["items"], [])
+        self.assertEqual(self.a.post_json(url, data)[0], 200)
+        self.assertEqual(self.b.post_json("/users/archive0/block")[0], 200)
+        self.get("/media?kind=hidden", 403)
+        self.assertEqual(self.a.post_json(url, {"id": photo, "hidden": False})[0], 403)
+
 
 if __name__ == "__main__":
     unittest.main()

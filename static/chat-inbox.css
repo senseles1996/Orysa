@@ -1,0 +1,147 @@
+/* Direct and group lists have the same reading order and touch targets.
+   The folder holds no message previews until its separate page opens. */
+.inbox-glyph {
+  width:22px;height:22px;display:block;flex:none;fill:none;stroke:currentColor;
+  stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round
+}
+main.chat-inbox:not(.inbox-private) > form.chat-search {
+  display:grid;grid-template-columns:minmax(0,1fr) 46px;align-items:center;gap:8px;
+}
+main.chat-inbox > form.chat-search input[type=search] {
+  width:100%;min-width:0;border-radius:24px;background:var(--fluid-tint);
+}
+main.chat-inbox .inbox-folder {
+  display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;
+  color:var(--dm-muted);background:var(--fluid-tint);border-radius:24px;text-decoration:none;
+}
+main.chat-inbox .inbox-folder span {display:none}
+@media(min-width:540px) {
+  main.chat-inbox:not(.inbox-private) > form.chat-search {grid-template-columns:minmax(0,1fr) auto}
+  main.chat-inbox .chat-search .inbox-folder {padding-inline:16px}
+  main.chat-inbox .chat-search .inbox-folder span {display:block}
+}
+main.chat-inbox.inbox-first > form.chat-search {display:flex;justify-content:center}
+main.chat-inbox.inbox-first > form.chat-search .inbox-folder span {display:block}
+main.chat-inbox.inbox-first > form.chat-search .inbox-folder {padding-inline:14px}
+main.chat-inbox.inbox-first > form.chat-search input,
+main.chat-inbox.inbox-first > form.chat-search::before,
+main.chat-inbox.inbox-first > form.chat-search::after {display:none}
+main.chat-inbox.inbox-private .screen-head {
+  display:flex;gap:12px;align-items:center;justify-content:flex-start;margin:4px 0 8px;
+}
+main.chat-inbox.inbox-private .screen-head > :not(h1,.inbox-folder),
+main.chat-inbox.inbox-private > .saved-shortcut {display:none}
+main.chat-inbox.inbox-private .inbox-folder {width:46px;flex:none;order:-1}
+main.chat-inbox.inbox-private .inbox-hint {
+  color:var(--muted);font-size:.88rem;line-height:1.5;margin:6px 4px 15px;text-wrap:pretty
+}
+main.chat-inbox.inbox-private:has(.inbox-status:not(:empty)):not(:has(a.dialog)) :is(.inbox-filters,.chat-search) {display:none}
+main.chat-inbox.inbox-private:not(:has(a.dialog)) .inbox-status {padding-top:15vh;color:var(--text);font-weight:600}
+
+body main.chat-inbox:not(.inbox-first) .inbox-filters {
+  flex-wrap:nowrap;display:flex;gap:6px;padding:0;min-width:0;
+  margin:8px 0 6px;border-radius:0;overflow-x:auto;scrollbar-width:none;
+  background:none;box-shadow:inset 0 -1px var(--fluid-edge);
+}
+body main.chat-inbox:not(.inbox-first) .inbox-filters button {
+  flex:none;position:relative;min-height:44px;min-width:44px;padding:0 9px;
+  border-radius:0;background:none;box-shadow:none;color:var(--muted);white-space:nowrap;
+  font-size:.89rem;line-height:1.3;font-weight:560;outline-offset:-3px
+}
+body main.chat-inbox:not(.inbox-first) .inbox-filters button[aria-pressed=true] {
+  color:var(--ink-iris);font-weight:700;
+}
+body main.chat-inbox:not(.inbox-first) .inbox-filters button[aria-pressed=true]::after {
+  content:"";height:3px;position:absolute;inset:auto 6px 0;border-radius:3px;
+  background:linear-gradient(90deg,var(--ink-iris),light-dark(#a44593,#f0b9ed))
+}
+
+/* Keep the star next to its original conversation anchor in the tab order. */
+main.chat-inbox .people-list:has(> .inbox-star) {
+  display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:0;
+}
+main.chat-inbox .people-list:has(> .inbox-star) > a.dialog[data-inbox-id] {
+  grid-column:1;grid-row:span 2;height:100%;box-sizing:border-box;
+}
+main.chat-inbox .people-list:has(> .inbox-star) > button:is(.inbox-more,.inbox-star) {
+  display:grid;place-items:center;grid-column:2;align-self:center;
+  width:44px;height:40px;min-width:44px;min-height:40px;cursor:pointer;
+  margin:0;padding:0;background:none;border:0;color:var(--dm-muted);border-radius:50%;
+}
+main.chat-inbox .people-list:has(> .inbox-star) > button[hidden] {display:none}
+main.chat-inbox .people-list:has(> .inbox-star) > .inbox-star[aria-pressed=true] {color:light-dark(#a35800,#ffd18d)}
+main.chat-inbox .inbox-star svg {width:18px;height:18px;transform:translateY(6px)}
+main.chat-inbox .inbox-more .inbox-glyph {width:23px;height:23px;stroke-width:3.3;transform:translateY(-6px)}
+main.chat-inbox .people-list > a.dialog {
+  gap:12px;min-width:0;padding:9px 2px 9px 4px;position:relative;
+  border-radius:18px;touch-action:pan-y pinch-zoom;
+}
+main.chat-inbox .people-list > a.dialog[data-inbox-id] {
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;
+}
+main.chat-inbox .people-list > a.dialog .author-name {font-size:1.03rem;font-weight:630;letter-spacing:-.015em}
+main.chat-inbox .people-list > a.dialog .dialog-preview {
+  max-width:100%;font-size:.91rem;color:var(--dm-muted);line-height:1.45
+}
+main.chat-inbox .dialog-preview .inbox-glyph {
+  display:inline-block;width:16px;height:16px;vertical-align:-3px;margin-inline-end:4px;color:var(--ink-iris)
+}
+main.chat-inbox .people-list > a.dialog:has(.badge:not(.badge-ai)) .dialog-preview {font-weight:520}
+main.chat-inbox .people-list > a.dialog:has(.badge:not(.badge-ai)) .author-name {font-weight:730}
+main.chat-inbox .people-list > a.dialog .dialog-side {
+  align-self:center;align-items:end;justify-content:flex-start;gap:5px;min-height:47px;
+  font-variant-numeric:tabular-nums;white-space:nowrap;flex:none
+}
+main.chat-inbox .people-list > a.dialog .dialog-side .muted {font-size:.76rem}
+main.chat-inbox .people-list > a.dialog .dialog-side:has(.badge) .muted {color:var(--ink-iris);font-weight:610}
+main.chat-inbox .people-list > a.dialog .dialog-side .badge {
+  display:grid;place-items:center;min-width:21px;height:21px;padding-inline:6px;line-height:1;
+  box-sizing:border-box;font-size:.75rem;background:linear-gradient(115deg,#7d54dd,#454ac2);
+}
+main.chat-inbox .inbox-groups h2 {font-size:.86rem;color:var(--dm-muted);font-weight:580;margin:14px 0 2px}
+main.chat-inbox .inbox-match {margin-inline-start:66px}
+main.chat-inbox .people-list > a.dialog.inbox-hold {background:var(--fluid-tint)}
+main.chat-inbox .people-list > a.dialog.inbox-hold .person-meta {opacity:.84}
+@media(max-width:360px) {
+  main.chat-inbox .people-list > a.dialog {padding-inline:0;gap:8px}
+  main.chat-inbox .inbox-match {margin-inline-start:56px}
+  body main.chat-inbox:not(.inbox-first) .inbox-filters button {padding:0 7px;font-size:.84rem}
+}
+
+/* The destructive step belongs to its own dialog with Cancel focused. */
+dialog.inbox-options {
+  position:fixed;inset:auto 0 max(10px,env(safe-area-inset-bottom));margin:0 auto;
+  width:min(396px,100vw - 20px);box-sizing:border-box;padding:18px 12px 12px;
+  max-height:calc(100dvh - 20px - env(safe-area-inset-bottom));overscroll-behavior:contain;
+  border:0;border-radius:26px;box-shadow:0 24px 80px #0306224f,inset 0 0 0 1px var(--fluid-edge);
+  color:var(--text);background:var(--dm-header, var(--surface-solid));
+}
+dialog.inbox-options::backdrop {background:rgba(6,8,26,.46);backdrop-filter:blur(4px)}
+.inbox-options .inbox-options-title {
+  margin:0 8px 12px;font-weight:690;line-height:1.3;font-size:1.13rem;
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;
+}
+.inbox-options .inbox-explanation {
+  margin:2px 10px 12px;font-size:.88rem;color:var(--muted);line-height:1.45;text-wrap:pretty;
+}
+.inbox-options .inbox-choice {
+  display:flex;align-items:center;justify-content:flex-start;gap:12px;
+  min-height:50px;width:100%;border-radius:16px;padding:8px 12px;border:0;
+  font:inherit;font-weight:580;cursor:pointer;color:var(--text);background:none
+}
+.inbox-options .inbox-choice[data-action=cancel] {justify-content:center;background:var(--fluid-tint);margin-top:8px}
+.inbox-options .inbox-choice[data-action=delete] {color:light-dark(#b82544,#ff98ac)}
+.inbox-options .inbox-confirm-name {
+  display:block;text-align:center;overflow-wrap:anywhere;font-size:.99rem;margin:0 8px 8px;
+}
+.inbox-options.inbox-confirm .inbox-explanation {text-align:center;margin:0 8px 18px}
+.inbox-options.inbox-confirm .inbox-choice[data-action=delete] {color:white;justify-content:center;background:#bf2348}
+@media(hover:hover) {
+  .inbox-options .inbox-choice:hover,main.chat-inbox .inbox-folder:hover,
+  main.chat-inbox .people-list:has(> .inbox-star) > button:hover {background:var(--fluid-tint)}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .inbox-options[open] {animation:inbox-rise .22s var(--fluid-ease,ease-out)}
+  @keyframes inbox-rise {from {opacity:0;transform:translateY(14px)}}
+  .inbox-options .inbox-choice:active,.inbox-folder:active {transform:scale(.97)}
+}

@@ -7563,21 +7563,161 @@ window.orysaCallPeer = function (turn) {
   list.before(controls, empty);
 })();
 
-// Filter the inbox already delivered to this viewer. Keep the original GET
-// form for server-filtered links, where part of the list is missing.
+// A new conversation after "Delete for me" must never revive an old tab's draft.
+function chatDraftSuffix(node) {
+  const floor = Number(node.dataset.clearedThrough);
+  return floor > 0 ? ":after-" + floor + ":" : ":";
+}
+
+// The same actions handle the inbox and the open conversation. The server
+// checks the participant and the last message observed before deletion.
 (function () {
   const form = document.querySelector("main > .screen-head + form.chat-search");
+  if (!form && !document.querySelector("main .message-form")) return;
+  const uk = document.documentElement.lang === "uk";
+  const t = (ua,en) => uk ? ua : en;
+  const viewerPath = () => document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const shapes = {
+    hide: "M3 3l18 18M8 5.4a10.6 10.6 0 0 1 4-.8C18.2 4.6 22 12 22 12a20 20 0 0 1-3.1 4.1M15.9 18.6a10.4 10.4 0 0 1-3.9.8C5.8 19.4 2 12 2 12a20 20 0 0 1 3.1-4.1M10 10a3 3 0 0 0 4 4",
+    show: "M2 12S5.6 4.8 12 4.8 22 12 22 12s-3.6 7.2-10 7.2S2 12 2 12Zm13.2 0a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 1 1 6.4 0Z",
+    delete: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7",
+    back: "M15 5l-7 7 7 7",
+    more: "M5 12h.1m6.9 0h.1m6.9 0h.1",
+    voice: "M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0m-7 7v3",
+    image: "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 16l5-5 4 4 3-3 6 5M15 9h.1",
+    circle: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM10 8.5l5.5 3.5-5.5 3.5Z",
+    file: "M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"
+  };
+  function symbol(key) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    const shape = document.createElementNS(svg.namespaceURI,"path");
+    svg.setAttribute("aria-hidden","true");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("class","inbox-glyph");
+    shape.setAttribute("d",shapes[key]);
+    svg.append(shape);
+    return svg;
+  }
+  function make(tag,css,label) {
+    const el = document.createElement(tag);
+    el.className = css;
+    if (label) el.textContent = label;
+    if (tag === "button") el.type = "button";
+    return el;
+  }
+  const showLabel = t("Повернути до чатів","Move back to chats");
+  const hideLabel = t("Приховати чат","Hide chat");
+  const deleteLabel = t("Видалити для себе","Delete for me");
+  const hiddenHint = t("Нові повідомлення залишаться в «Прихованих». Цей розділ відкривається без пароля.",
+    "New messages will stay in Hidden. This folder opens without a password.");
+  const hiddenPage = new URLSearchParams(location.search).get("hidden") === "1";
+  const listPath = hiddenPage ? "/messages?hidden=1" : "/messages";
+  let editing = false;
+  function pickAction({name,kind,hidden,through}, confirm) {
+    return new Promise(resolve => {
+      const dialog = make("dialog","inbox-options" + (confirm ? " inbox-confirm" : ""));
+      const title = make("h2","inbox-options-title",confirm ? t("Видалити чат для себе?","Delete chat for me?") : name);
+      title.id = "inbox-options-title";
+      title.dir = "auto";
+      dialog.setAttribute("aria-labelledby",title.id);
+      dialog.append(title);
+      function button(action,label) {
+        const control = make("button","inbox-choice",label);
+        control.dataset.action = action;
+        if (action !== "cancel" && !confirm) control.prepend(symbol(action));
+        control.addEventListener("click", () => dialog.close(action));
+        dialog.append(control);
+        return control;
+      }
+      if (confirm) {
+        const person = make("strong","inbox-confirm-name",name);
+        person.dir = "auto";
+        const text = make("p","inbox-explanation",t("Відновити історію й чернетку не вдасться. У співрозмовника чат залишиться. Нове повідомлення, зокрема заплановане, поверне чат у загальний список.",
+          "Your history and draft can’t be restored. The other person keeps their copy. New messages, including scheduled ones, will bring the chat back to your main inbox."));
+        person.id = "inbox-confirm-name";
+        text.id = "inbox-confirm-description";
+        dialog.setAttribute("aria-describedby",person.id + " " + text.id);
+        dialog.append(person,text);
+        button("delete",deleteLabel);
+      } else {
+        const move = button(hidden ? "show" : "hide", hidden ? showLabel : hideLabel);
+        if (!hidden) {
+          const hint = make("p","inbox-explanation",hiddenHint);
+          hint.id = "inbox-move-hint";
+          move.setAttribute("aria-describedby",hint.id);
+          dialog.append(hint);
+        }
+        if (kind === "direct" && through > 0) button("delete",deleteLabel);
+      }
+      const cancel = button("cancel",t("Скасувати","Cancel"));
+      if (confirm) cancel.autofocus = true;
+      dialog.addEventListener("click",e => {
+        if (e.target !== dialog) return;
+        const r = dialog.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+      });
+      dialog.addEventListener("close",() => {
+        dialog.remove();
+        resolve(dialog.returnValue);
+      },{once:true});
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+  function forgetDraft(href) {
+    const viewer = viewerPath();
+    if (!viewer || !href) return;
+    const path = new URL(href,location.origin).pathname;
+    const prefix = "orysa-draft:" + viewer + ":" + path + ":";
+    try {
+      for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+      sessionStorage.removeItem("orysa:thread:" + path);
+    } catch {}
+  }
+  window.orysaChatActions = async options => {
+    if (editing || !options) return false;
+    const {kind,name,hidden,href,fromThread} = options;
+    const target = Number(options.target);
+    const through = Number(options.through);
+    if (!Number.isSafeInteger(target) || target < 1 || !["direct","group"].includes(kind)) return false;
+    editing = true;
+    try {
+      const action = options.action || await pickAction({name,kind,hidden,through},false);
+      if (action !== (hidden ? "show" : "hide") && action !== "delete") return false;
+      const payload = {kind,target,action};
+      if (action === "delete") {
+        if (kind !== "direct" || !Number.isSafeInteger(through) || through < 1) return false;
+        if (await pickAction(options,true) !== "delete") return false;
+        payload.through = through;
+      }
+      const result = await postJson("/messages/inbox/organize",payload,AbortSignal.timeout(10000));
+      if (result.ok !== true) throw new Error();
+      if (action === "delete") forgetDraft(href);
+      if (fromThread || !form || !main.classList.contains("chat-inbox")) {
+        location.replace(action === "delete" && hidden ? "/messages?hidden=1" : "/messages");
+      } else {
+        removeEntry(href);
+        showToast(action === "hide" ? t("Чат у «Прихованих»","Moved to Hidden") :
+          action === "show" ? t("Чат повернуто","Chat restored") : t("Чат видалено для тебе","Deleted for you"));
+      }
+      return true;
+    } catch (e) {
+      if (e.status === 409) showToast(t("Є нові повідомлення. Онови чат і підтвердь видалення ще раз.",
+        "New messages arrived. Refresh the chat before confirming again."),"error");
+      else showToast(t("Зміну не підтверджено. Онови список чатів.","Change not confirmed. Refresh your chats."),"error");
+      return false;
+    } finally { editing = false; }
+  };
   if (!form) return;
   const input = form.querySelector('input[name="q"]');
   const main = form.parentElement;
   let helper = main.querySelector('a.dialog[href="/messages/orysa_assistant"] .badge-ai')?.closest("a");
   let assistant = helper?.closest("section");
-  let direct = assistant?.nextElementSibling;
+  let direct = main.querySelector("[data-direct-list]") || (hiddenPage ? main.querySelector(":scope > section.people-list") : assistant?.nextElementSibling);
   if (!input || !direct?.matches("section.people-list")) return;
-  const uk = document.documentElement.lang === "uk";
   if (new URLSearchParams(location.search).get("q")?.trim()) {
     const reset = document.createElement("a");
-    reset.href = "/messages";
+    reset.href = listPath;
     reset.textContent = uk ? "Усі чати" : "All chats";
     reset.className = "inbox-reset";
     form.after(reset);
@@ -7603,6 +7743,7 @@ window.orysaCallPeer = function (turn) {
         link.prepend(icon);
       }
     }
+    if (hiddenPage || !helper) return;
     const thread = direct.querySelector('a[href="/messages/orysa_assistant"]');
     if (thread) {
       thread.querySelector(".author-name").append(" ", helper.querySelector(".badge-ai"));
@@ -7670,7 +7811,6 @@ window.orysaCallPeer = function (turn) {
   function matchShortcut(link, star, name) {
     const {matchId, matchState, matchLeft} = link.dataset;
     if (!star || !matchId || !Object.hasOwn(matchLabels,matchState)) return;
-    if (star.nextElementSibling?.matches(".inbox-match")) star.nextElementSibling.remove();
     const deadline = Number(link.dataset.deadline || Date.now() + Number(matchLeft)*1000);
     link.dataset.deadline = deadline;
     if (!Number.isSafeInteger(Number(matchId)) || !(deadline > Date.now())) return;
@@ -7691,29 +7831,113 @@ window.orysaCallPeer = function (turn) {
       game.append(ends);
     }
     game.setAttribute("aria-label",[uk?"Перлинний рикошет":"Pearl Ricochet", name, title, time].filter(Boolean).join(" · "));
-    star.after(game);
+    (star.nextElementSibling?.matches(".inbox-more") ? star.nextElementSibling : star).after(game);
     return game;
   }
+  function decoratePreview(link) {
+    const stamp = link.querySelector(".dialog-side .muted");
+    const raw = stamp?.dataset.sentAt || link.dataset.sentAt;
+    if (raw && stamp) {
+      const date = new Date(raw);
+      const today = new Date();
+      if (Number.isFinite(date.getTime())) {
+        const sameDay = date.toDateString() === today.toDateString();
+        const locale = t("uk-UA","en-GB");
+        stamp.textContent = sameDay ? date.toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit"}) :
+          date.toLocaleDateString(locale,{day:"2-digit",month:"2-digit"});
+        stamp.title = date.toLocaleString(locale);
+      }
+    }
+    const media = link.dataset.attachKind;
+    const preview = link.querySelector(".dialog-preview");
+    if (preview && ["image","voice","circle","file"].includes(media) && !preview.querySelector("svg")) {
+      preview.prepend(symbol(media));
+    }
+  }
+  function menuButton(link,star,group,name) {
+    if (!star) return;
+    const hidden = link.dataset.hidden === "1" || hiddenPage;
+    const options = {kind:group?"group":"direct",target:Number(link.dataset.inboxId),hidden,
+      through:Number(link.dataset.lastId),name:name.trim(),href:link.pathname};
+    const control = make("button","inbox-more");
+    control.append(symbol("more"));
+    control.setAttribute("aria-haspopup","dialog");
+    control.setAttribute("aria-label",t("Дії з чатом","Chat actions") + " · " + options.name);
+    control.addEventListener("click", () => window.orysaChatActions(options));
+    star.after(control);
+    if (link.dataset.menuBound) return control;
+    link.dataset.menuBound = "1";
+    // Do not capture scrolls, system-edge gestures or a long press on another link.
+    let gesture, suppress = false;
+    function clear() {
+      clearTimeout(gesture?.timer);
+      gesture = null;
+      link.classList.remove("inbox-hold");
+    }
+    function open() {
+      clear();
+      suppress = true;
+      if (link.isConnected && !link.hidden) window.orysaChatActions(options);
+    }
+    link.addEventListener("pointerdown", event => {
+      clear();
+      suppress = false;
+      if (event.button !== 0 || !event.isPrimary || event.pointerType === "mouse" ||
+          event.clientX < 22 || event.clientX > innerWidth - 22) return;
+      gesture = {id:event.pointerId,x:event.clientX,y:event.clientY,timer:setTimeout(open,510)};
+      link.classList.add("inbox-hold");
+    });
+    link.addEventListener("pointermove", event => {
+      if (!gesture || event.pointerId !== gesture.id) return;
+      const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+      if (Math.abs(dy) > 16) return clear();
+      if (Math.abs(dx) > 10) clearTimeout(gesture.timer);
+      if (dx < -74) open();
+    });
+    for (const key of ["pointercancel","pointerup","pointerleave"]) link.addEventListener(key,clear);
+    // Touch release can otherwise click through to a choice or the backdrop
+    // in the dialog that just opened under the finger.
+    link.addEventListener("touchend", event => {
+      if (suppress && event.cancelable) event.preventDefault();
+    },{passive:false});
+    link.addEventListener("contextmenu", event => {
+      if (gesture || suppress) event.preventDefault();
+    });
+    link.addEventListener("click", event => {
+      if (suppress && event.detail) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    },true);
+    return control;
+  }
   function indexRows() {
-    const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+    for (const node of main.querySelectorAll(".inbox-more,.inbox-match")) node.remove();
+    const viewer = viewerPath();
     return Array.from(main.querySelectorAll("a.dialog"), link => {
       link.querySelector(".inbox-draft")?.remove();
       const group = link.pathname.startsWith("/chats/");
       const name = link.querySelector(".author-name").textContent;
       const preview = link.querySelector(".dialog-preview")?.textContent || "";
-      let draft = false;
-      const key = "orysa-draft:" + viewer + ":" + link.pathname + (group ? "/messages" : "") + ":";
+      let draft = false, pending = false;
+      const key = "orysa-draft:" + viewer + ":" + link.pathname + (group ? "/messages" : "") + chatDraftSuffix(link);
       if (viewer && link.dataset.reader !== "1") {
-        try { draft = !!sessionStorage.getItem(key)?.trim(); } catch {}
+        try {
+          draft = !!sessionStorage.getItem(key)?.trim();
+          pending = draft && !!sessionStorage.getItem(key + "unconfirmed");
+        } catch {}
       }
       if (draft) {
         const marker = document.createElement("span");
         marker.className = "inbox-draft";
-        marker.textContent = uk ? "Чернетка · " : "Draft · ";
+        marker.textContent = pending ? t("Не підтверджено · ","Unconfirmed · ") : t("Чернетка · ","Draft · ");
+        if (pending) marker.title = t("Надсилання не підтверджено","Sending hasn’t been confirmed");
         link.querySelector(".person-meta > .muted")?.prepend(marker);
       }
       const star = makeStar(link, group, name);
-      return {link, group, draft, star, game:matchShortcut(link,star,name), unread: !!link.querySelector(".badge:not(.badge-ai)"),
+      decoratePreview(link);
+      const more = menuButton(link, star, group, name);
+      return {link, group, draft, star, more, game:matchShortcut(link,star,name), unread: !!link.querySelector(".badge:not(.badge-ai)"),
         text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
     });
   }
@@ -7740,7 +7964,7 @@ window.orysaCallPeer = function (turn) {
   people.textContent = uk ? "Знайти людей" : "Find people";
   recovery.append(retry, people);
   retry.addEventListener("click", () => {
-    if (people.hidden) {
+    if (people.hidden && !input.value) {
       mode = "all";
       render();
       filters.querySelector('[data-filter="all"]').focus();
@@ -7816,14 +8040,29 @@ window.orysaCallPeer = function (turn) {
   // Refresh only the conversation lists. Keep the open composer, keyboard
   // focus, scroll position and local filter intact. Never cross sessions.
   let version = form.dataset.snapshot, refreshing = false;
-  window.addEventListener("orysa:counts", async ({detail}) => {
-    if (!detail.inbox || detail.inbox === version || refreshing || document.hidden ||
+  function removeEntry(href) {
+    const row = rows.find(entry => entry.link.pathname === href);
+    if (!row) return location.replace(listPath);
+    for (const control of [row.link,row.star,row.more,row.game]) control?.remove();
+    rows = rows.filter(item => item !== row);
+    favoriteRevision++;
+    version = null;
+    rebuildFilters();
+    render();
+    filters.querySelector("[aria-pressed=true]")?.focus({preventScroll:true});
+    refreshLists("changed");
+  }
+  window.addEventListener("orysa:counts", ({detail}) => {
+    if (!editing) refreshLists(detail.inbox);
+  });
+  async function refreshLists(stamp) {
+    if (!stamp || stamp === version || refreshing || document.hidden ||
         document.querySelector("dialog[open]")) return;
     if (main.querySelector(".inbox-star[data-busy]")) return;
     const revision = favoriteRevision;
     refreshing = true;
     try {
-      const response = await fetch("/messages",{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+      const response = await fetch(listPath,{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
       if (!response.ok) return;
       const next = new DOMParser().parseFromString(await response.text(),"text/html");
       const account = '.bottom-nav a[href^="/profile/"]';
@@ -7835,18 +8074,20 @@ window.orysaCallPeer = function (turn) {
           document.querySelector("dialog[open]")) return;
       const nextHelper = next.querySelector('main a.dialog .badge-ai')?.closest("a");
       const nextAssistant = nextHelper?.closest("section");
-      const nextDirect = nextAssistant?.nextElementSibling;
+      const nextDirect = next.querySelector("[data-direct-list]") || (hiddenPage ?
+        next.querySelector("main > section.people-list") : nextAssistant?.nextElementSibling);
       if (!nextDirect?.matches("section.people-list")) return;
       const nextSecret = next.querySelector("main .secret-list");
       const nextGroups = next.querySelector('main a.dialog[href^="/chats/"]')?.closest("section");
       const active = document.activeElement;
       const gamePath = active?.matches(".inbox-match") && active.pathname;
+      const morePath = active?.matches(".inbox-more") && active.previousElementSibling?.previousElementSibling?.pathname;
       const starPath = active?.matches(".inbox-star") && active.previousElementSibling?.pathname;
       const path = active?.matches("a.dialog,.sealed-link") && active.pathname;
       const key = active?.dataset.filter;
       main.dispatchEvent(new Event("orysa:leave-empty"));
       for (const part of [assistant,secrets,groups]) part?.remove();
-      direct.replaceWith(nextAssistant,nextDirect,...[nextSecret,nextGroups].filter(Boolean));
+      direct.replaceWith(...[nextAssistant,nextDirect,nextSecret,nextGroups].filter(Boolean));
       helper = nextHelper;
       assistant = nextAssistant;
       direct = nextDirect;
@@ -7858,6 +8099,7 @@ window.orysaCallPeer = function (turn) {
       main.dispatchEvent(new Event("orysa:lists-updated"));
       if (key) filters.querySelector('[data-filter="'+key+'"]')?.focus({preventScroll:true});
       if (path) Array.from(main.querySelectorAll("a.dialog,.sealed-link")).find(a=>a.pathname===path)?.focus({preventScroll:true});
+      if (morePath) rows.find(r => r.link.pathname === morePath)?.more?.focus({preventScroll:true});
       if (starPath) rows.find(r => r.link.pathname === starPath)?.star?.focus({preventScroll:true});
       if (gamePath) {
         const contact = rows.find(r => r.link.pathname === gamePath);
@@ -7866,7 +8108,7 @@ window.orysaCallPeer = function (turn) {
       version = nextVersion;
     } catch { /* Retry on the next successful poll. */ }
     finally { refreshing = false; }
-  });
+  }
   function render() {
     const query = normalize(input.value);
     let found = 0, matches = 0;
@@ -7878,6 +8120,7 @@ window.orysaCallPeer = function (turn) {
       if (match) matches++;
       row.link.hidden = !inScope || !match;
       if (row.star) row.star.hidden = row.link.hidden;
+      if (row.more) row.more.hidden = row.link.hidden;
       if (row.game) row.game.hidden = row.link.hidden;
       if (!row.link.hidden) found++;
     }
@@ -7898,9 +8141,12 @@ window.orysaCallPeer = function (turn) {
     for (const button of filters.children) {
       button.setAttribute("aria-pressed", String(button.dataset.filter === mode));
     }
-    recovery.hidden = found > 0;
-    people.hidden = matches > 0;
-    if (found) {
+    const emptyFolder = hiddenPage && !rows.length;
+    recovery.hidden = found > 0 || emptyFolder;
+    people.hidden = hiddenPage || matches > 0;
+    if (emptyFolder) {
+      status.textContent = t("Прихованих чатів поки немає","No hidden chats yet");
+    } else if (found) {
       status.textContent = "";
     } else if (matches) {
       status.textContent = query
@@ -7913,6 +8159,25 @@ window.orysaCallPeer = function (turn) {
     }
   }
   main.classList.add("chat-inbox");
+  const folder = make("a","inbox-folder");
+  folder.href = hiddenPage ? "/messages" : "/messages?hidden=1";
+  folder.dataset.filter = hiddenPage ? "visible" : "hidden";
+  folder.title = hiddenPage ? t("До чатів","Back to chats") : t("Приховані чати","Hidden chats");
+  folder.setAttribute("aria-label",folder.title);
+  folder.append(symbol(hiddenPage ? "back" : "hide"),make("span","",folder.title));
+  if (hiddenPage) {
+    main.classList.add("inbox-private");
+    const head = main.querySelector(".screen-head");
+    head.prepend(folder);
+    document.addEventListener("DOMContentLoaded",() => {
+      head.querySelector("h1").textContent = t("Приховані","Hidden chats");
+    });
+    const hint = make("p","inbox-hint",t("Чати залишаються тут, навіть коли надходять нові повідомлення. Доступ без пароля.",
+      "These chats stay here when new messages arrive. This folder opens without a password."));
+    head.after(hint);
+  } else {
+    form.append(folder);
+  }
   input.placeholder = uk ? "Ім’я, група, текст…" : "Name, group, text…";
   input.setAttribute("aria-label", uk ? "Пошук за іменем, групою або останнім повідомленням" : "Search names, groups or last messages");
   form.querySelector("button[type=submit]").hidden = true;
@@ -7927,7 +8192,13 @@ window.orysaCallPeer = function (turn) {
     event.preventDefault();
     render();
   });
-  window.addEventListener("pageshow", render);
+  window.addEventListener("pageshow",e => {
+    if (e.persisted) {
+      version = null;
+      refreshLists("restored");
+    }
+    render();
+  });
   render();
 })();
 
@@ -9035,8 +9306,14 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       }
     });
 
-    function openChatPhoto(startImg) {
-      if (denied || activePhoto || !box.contains(startImg)) return;
+    box.addEventListener("galleryphoto", event => {
+      const img = event.detail;
+      if (!img?.matches?.(".gallery-item img")) return;
+      const gallery = img.closest("dialog.chat-gallery[open]");
+      if (gallery) openChatPhoto(img, gallery);
+    });
+    function openChatPhoto(startImg, gallery = null) {
+      if (denied || activePhoto || !(gallery || box).contains(startImg)) return;
       const viewer = document.createElement("dialog");
       activePhoto = viewer;
       viewer.className = "post-viewer chat-photo-viewer";
@@ -9144,7 +9421,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       };
       function show(step) {
         if (!viewer.open) return;
-        const photos = chatPhotos();
+        const photos = gallery ? [...gallery.querySelectorAll(".gallery-item img")] : chatPhotos();
         const old = photos.indexOf(current);
         if (old < 0) return viewer.close();
         const index = (old + step + photos.length) % photos.length;
@@ -9153,10 +9430,10 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         prev.hidden = next.hidden = photos.length < 2;
         if (current === selected && image.hasAttribute("src")) return;
         current = selected;
-        const row = current.closest(".bubble-row");
+        const row = current.closest(gallery ? ".gallery-item" : ".bubble-row");
         sender.textContent = row.classList.contains("mine") ? t("Ти", "You") :
           document.querySelector(".conversation-head .author-name")?.textContent.trim() || box.dataset.pollUser || "";
-        const date = new Date(row.querySelector("time")?.dateTime);
+        const date = new Date(gallery ? row.dataset.date : row.querySelector("time")?.dateTime);
         when.textContent = Number.isFinite(date.getTime()) ? date.toLocaleString(document.documentElement.lang,
           {day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"}) : "";
         zoom.disabled = true;
@@ -9165,6 +9442,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         image.alt = current.alt;
         image.src = current.currentSrc || current.src;
         fit();
+        if (gallery) gallery.dispatchEvent(new CustomEvent("gallerypreview",{detail:{viewer,row}}));
       }
 
       function pair() {
@@ -9240,6 +9518,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       resize.observe(stage);
       box.addEventListener("chatupdate", () => show(0), options);
       box.addEventListener("messagechange", () => show(0), options);
+      gallery?.addEventListener("close", () => viewer.close(), options);
       window.addEventListener("pagehide", () => viewer.close(), options);
       viewer.onclose = () => {
         lifetime.abort();
@@ -9249,7 +9528,13 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         activePhoto = null;
         if (denied) return;
         const target = jump ? current : startImg;
-        if (box.contains(target)) {
+        if (gallery) {
+          if (gallery.open && gallery.contains(target)) {
+            const row = target.closest(".gallery-item");
+            row.focus({preventScroll:true});
+            if (jump) row.dispatchEvent(new Event("galleryjump",{bubbles:true}));
+          }
+        } else if (box.contains(target)) {
           target.focus({preventScroll:true});
           if (jump) target.scrollIntoView({block:"center", behavior:"instant"});
         }
@@ -9286,7 +9571,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   // One draft follows the conversation when a quote is changed or cancelled.
   const topic = Number(box.dataset.topic) || 0;
   const topicQuery = topic ? "?topic=" + topic : "";
-  const draftKey = "orysa-draft:" + account + ":" + path + topicQuery + ":";
+  const draftKey = "orysa-draft:" + account + ":" + path + topicQuery + chatDraftSuffix(box);
   // A receipt travels only with this account's matching draft and quote.
   const uncertainKey = draftKey + "unconfirmed";
   let receipt = null, uncertain = "", confirming, draftRevision = 0, replyRevision = 0, stopChecking;
@@ -9879,6 +10164,21 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       if (!response.ok) throw new Error(response.status);
       const data = await response.json();
       if (request !== polling) return;
+      if (Number(data.cleared_through) > Number(box.dataset.clearedThrough || 0)) {
+        // Another tab cleared this exact thread. Close any open attachment
+        // before navigating, including when viewing saved items or a search.
+        polling = null;
+        reachable = false;
+        box.dispatchEvent(new Event("chatdenied"));
+        for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+        box.replaceChildren();
+        try {
+          for (const key of [draftKey, replyKey, uncertainKey]) sessionStorage.removeItem(key);
+        } catch {}
+        location.replace("/messages");
+        return;
+      }
+      if ((box.dataset.hidden === "1") !== !!data.hidden) box.dataset.hidden = data.hidden ? "1" : "0";
       if (status.textContent === recovering || status.textContent === offline) status.textContent = "";
       if (!document.hidden) {
         data.pollStart = pollStart;

@@ -830,6 +830,8 @@ function chatMusicCard(content, link, t) {
   };
   const icons = {
     lock:"M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3",
+    hide:"M3 3l18 18M8 5.4a10.6 10.6 0 0 1 4-.8C18.2 4.6 22 12 22 12a20 20 0 0 1-3.1 4.1M15.9 18.6a10.4 10.4 0 0 1-3.9.8C5.8 19.4 2 12 2 12a20 20 0 0 1 3.1-4.1M10 10a3 3 0 0 0 4 4",
+    show:"M2 12S5.6 4.8 12 4.8 22 12 22 12s-3.6 7.2-10 7.2S2 12 2 12Zm13.2 0a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 1 1 6.4 0Z",
     quote:"M4 5h6v7H6c0 4 1 5 3 6M14 5h6v7h-4c0 4 1 5 3 6",
     reply:"M10 5 3 11l7 6v-4c6 0 9 1 11 6 0-8-4-10-11-10Z",
     copy:"M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM16 5V3H3v13h1",
@@ -971,6 +973,37 @@ function chatMusicCard(content, link, t) {
     const block = tools.querySelector('a[href$="#block"]');
     if (block) block.prepend(icon("block"));
     search.before(shortcuts);
+    const params = new URLSearchParams(location.search);
+    if (box.dataset.inboxId && window.orysaChatActions && !box.dataset.around &&
+        !params.get("before") && !params.get("q") && params.get("saved") !== "1" &&
+        !document.querySelector(".assistant-chips")) {
+      const row = element("div","chat-manage-row");
+      const move = makeButton("");
+      const remove = makeButton(t("Видалити для себе","Delete for me"),"delete");
+      const hint = element("small","chat-manage-hint",
+        t("«Приховані» відкриваються без пароля.","Hidden opens without a password."));
+      row.append(move,remove,hint);
+      tools.insertBefore(row,block);
+      const back = document.querySelector(".conversation-head .chat-back");
+      function sync() {
+        const hidden = box.dataset.hidden === "1";
+        row.hidden = Number(box.dataset.lastId) <= 0;
+        move.dataset.action = hidden ? "show" : "hide";
+        move.replaceChildren(icon(move.dataset.action), hidden ? t("Повернути","Restore") : t("Приховати","Hide chat"));
+        hint.hidden = hidden;
+        if (back) back.href = hidden ? "/messages?hidden=1" : "/messages";
+      }
+      sync();
+      new MutationObserver(sync).observe(box,{attributes:true,attributeFilter:["data-hidden","data-last-id"]});
+      remove.dataset.action = "delete";
+      for (const control of [move,remove]) control.onclick = () => {
+        tools.close();
+        window.orysaChatActions({kind:"direct",target:Number(box.dataset.inboxId),href:thread,
+          name:document.querySelector(".conversation-head .author-name")?.textContent || box.dataset.pollUser,
+          through:Number(box.dataset.lastId),hidden:box.dataset.hidden === "1",
+          action:control.dataset.action,fromThread:true});
+      };
+    }
     tools.addEventListener("click", e => {
       if (e.target === tools && outsidePanel(tools,e)) tools.close();
     });

@@ -1,4 +1,4 @@
-"""Browse older personal attachments without autoplay, then restore their context."""
+"""Preview and hide personal attachments, restore visibility and return to a message."""
 import io
 import json
 import sqlite3
@@ -58,11 +58,44 @@ def run(port, database):
         page.locator(".gallery-open").tap()
         expect(rows).to_have_count(24)
         assert panel.evaluate("p => p.scrollWidth <= p.clientWidth")
+        viewer = page.locator("dialog.chat-photo-viewer")
+        confirm = page.locator("dialog.gallery-confirm")
+        counter = viewer.locator(".viewer-counter")
+        rows.first.tap()
+        expect(counter).to_have_text("1 / 24")
+        viewer.locator(".gallery-visibility").tap()
+        confirm.locator(".gallery-cancel").tap()
+        expect(rows).to_have_count(24)
+        # Swipe from the first photo, then hide the new selection.
+        touch = page.context.new_cdp_session(page)
+        for event, x in (("touchStart", 260), ("touchMove", 190), ("touchMove", 95), ("touchEnd", 0)):
+            touch.send("Input.dispatchTouchEvent", {"type": event, "touchPoints":
+                       [{"id": 1, "x": x, "y": 330}] if x else []})
+        expect(counter).to_have_text("2 / 24")
+        viewer.locator(".gallery-visibility").tap()
+        confirm.locator(".gallery-accept").tap()
+        expect(viewer).to_have_count(0)
+        expect(rows).to_have_count(23)
+        gallery.locator('[data-kind="hidden"]').tap()
+        expect(rows).to_have_count(1)
+        expect(rows.first).to_have_attribute("data-id", str(photos[-2]))
+        gallery.locator(".gallery-visibility").tap()
+        confirm.locator(".gallery-accept").tap()
+        expect(rows).to_have_count(0)
         gallery.locator('[data-kind="voice"]').tap()
         expect(rows).to_have_count(1)
         expect(rows.first).to_contain_text("0:02")
         gallery.locator('[data-kind="files"]').tap()
         expect(rows.first).to_contain_text("plan.txt")
+        gallery.locator(".gallery-visibility").tap()
+        confirm.locator(".gallery-accept").tap()
+        expect(rows).to_have_count(0)
+        gallery.locator('[data-kind="hidden"]').tap()
+        expect(rows.first).to_contain_text("plan.txt")
+        expect(rows.first).to_have_attribute("href", f"{thread}?around={file_id}#msg-{file_id}")
+        gallery.locator(".gallery-visibility").tap()
+        confirm.locator(".gallery-accept").tap()
+        expect(rows).to_have_count(0)
         gallery.locator('[data-kind="video"]').tap()
         expect(gallery.locator(".gallery-status")).to_contain_text("відеоповідомлення")
         assert not any("/voice/" in url or url.endswith(f"/attach/{file_id}") for url in loads)
@@ -84,6 +117,8 @@ def run(port, database):
         page.wait_for_timeout(200)
         assert not is_read()
         rows.last.tap()
+        expect(counter).to_have_text("26 / 26")
+        viewer.locator(".photo-jump").tap()
         page.wait_for_url(f"{base}{thread}?around={photos[0]}#msg-{photos[0]}")
         expect(page.locator(f"#msg-{photos[0]} .chat-photo")).to_be_visible()
         expect(page.locator(".history-focus")).to_be_in_viewport()
@@ -107,7 +142,10 @@ def run(port, database):
         page.locator(".chat-more").tap()
         page.locator(".gallery-open").tap()
         expect(rows).to_have_count(24)
+        rows.first.tap()
+        expect(viewer).to_be_visible()
         assert friend.post_json(f"{destination}/{photos[-1]}/delete", {})[0] == 200
+        expect(viewer).to_have_count(0, timeout=12000)
         expect(rows).to_have_count(23, timeout=12000)
         assert friend.post_json("/users/gallery_me/block", {})[0] == 200
         expect(gallery).to_be_hidden(timeout=12000)

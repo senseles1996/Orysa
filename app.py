@@ -40,6 +40,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 
 import catalogs
 import chat_spaces
+import chat_organization
 import pearl_duels
 import sealed_chat
 import experiments
@@ -91,7 +92,7 @@ def static_version() -> str:
         return _static_version_cache[1]
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
-                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "pearl-match.js", "pearl-match.css",
+                 "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
@@ -2792,7 +2793,7 @@ def ensure_ai_assistant(db_path: str) -> None:
 
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
-        conn.executescript(SCHEMA + pearl_duels.SCHEMA)
+        conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA)
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -4411,16 +4412,21 @@ def find_auth_token(conn: sqlite3.Connection, token: str,
 
 COUNTS = f"""
     SELECT (SELECT count(*) FROM messages m JOIN users u ON u.id=m.sender_id
-              WHERE m.recipient_id=:uid AND m.read_at IS NULL AND {chat_spaces.CONTACT})
-           + coalesce((SELECT sum({chat_spaces.GROUP_UNREAD}) FROM chat_group_members me WHERE me.user_id=:uid),0)
+              WHERE m.recipient_id=:uid AND m.read_at IS NULL AND {chat_spaces.CONTACT}
+                AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid AND d.peer_id=m.sender_id
+                     AND (d.hidden=1 OR m.id<=d.cleared_through)))
+           + coalesce((SELECT sum({chat_spaces.GROUP_UNREAD}) FROM chat_group_members me WHERE me.user_id=:uid
+                AND NOT EXISTS(SELECT 1 FROM hidden_groups g WHERE g.user_id=:uid AND g.chat_id=me.chat_id)),0)
            + CASE WHEN :secrets THEN coalesce((SELECT sum({chat_spaces.SECRET_UNREAD}) {chat_spaces.SECRET_CONTACTS}),0) ELSE 0 END AS m,
            (SELECT count(*) FROM notifications n WHERE n.user_id=:uid AND n.read_at IS NULL
+              AND {chat_organization.VISIBLE_ALERT}
               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
                 (b.blocker_id=:uid AND b.blocked_id=n.actor_id) OR
                 (b.blocker_id=n.actor_id AND b.blocked_id=:uid))) AS n,
            (SELECT count(*) FROM notifications n JOIN messages m ON m.id=n.message_id
               JOIN users u ON u.id=m.sender_id
               WHERE n.user_id=:uid AND n.read_at IS NULL AND n.kind='message'
+                AND {chat_organization.VISIBLE_ALERT}
                 AND m.recipient_id=:uid AND m.read_at IS NULL AND {chat_spaces.CONTACT}) AS duplicate,
            coalesce((SELECT time_reminder_minutes FROM user_prefs WHERE user_id=:uid),0) AS reminder
 """
@@ -5446,6 +5452,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/duel", path)
             if m:
                 return self.action_duel(m[1].lower())
+            if path == "/messages/inbox/organize":
+                return self.action_organize_chat()
+            m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/media", path)
+            if m:
+                return self.action_chat_media(m[1].lower())
             if path == "/messages/favorites/set":
                 return self.action_inbox_favorite()
             if path == "/chats":
@@ -6195,8 +6206,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
         if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
             assets += ("video-notes", "duel-chat", "chat-gallery")
+        if section == "messages" and re.fullmatch(r"/messages(?:/[A-Za-z0-9_]+)?", current_path):
+            assets += ("chat-portraits",)
         assets += ("orysa-ui",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
+        if section == "messages":
+            css += f'<link rel="stylesheet" href="/static/chat-inbox.css?v={static_version()}">'
         if body_class == "call-page":
             css += f'<link rel="stylesheet" href="/static/call-controls.css?v={static_version()}">'
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
@@ -14656,6 +14671,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         """Сповіщення про дію; про власні дії не сповіщаємо."""
         if recipient_id == actor_id:
             return
+        if kind == "message" and chat_organization.state(conn, recipient_id, actor_id)[0]:
+            return
         pref_column = {"like": "notify_likes", "comment": "notify_comments",
                        "follow": "notify_follows",
                        "message": "notify_messages",
@@ -14766,7 +14783,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     AND a.follower_id = u.id AND a.following_id = n.user_id
                 LEFT JOIN follows mine ON n.kind = 'follow'
                     AND mine.follower_id = n.user_id AND mine.following_id = u.id
-                WHERE n.user_id = ?
+                WHERE n.user_id = ? AND """ + chat_organization.VISIBLE_ALERT + """
                   AND (n.kind != 'follow' OR (
                       (u.age_band = '18+') = ?
                       AND (u.banned_until IS NULL OR u.banned_until <= ?)
@@ -14879,12 +14896,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                 JOIN users u ON u.id=CASE WHEN m.sender_id=s.user_id THEN m.recipient_id ELSE m.sender_id END
                 WHERE s.user_id=:uid AND s.user_id IN (m.sender_id,m.recipient_id)
                   AND {chat_spaces.CONTACT}
+                  AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid
+                       AND d.peer_id=u.id AND (d.hidden=1 OR m.id<=d.cleared_through))
                 UNION ALL
                 SELECT m.id, c.title, c.id, m.body, m.created_at, NULL, 0, 1, m.topic_id
                 FROM group_saves s JOIN chat_group_messages m ON m.id=s.message_id
                 JOIN chat_groups c ON c.id=m.chat_id
                 JOIN chat_group_members cm ON cm.chat_id=c.id AND cm.user_id=s.user_id
-                WHERE s.user_id=:uid
+                WHERE s.user_id=:uid AND NOT EXISTS(SELECT 1 FROM hidden_groups h
+                    WHERE h.user_id=:uid AND h.chat_id=c.id)
                 ) WHERE :query = '' OR instr(ulower(title), :needle) OR
                     instr(ulower(CASE WHEN voice THEN :voice ELSE coalesce(attachment,chat_preview(body)) END), :needle)
                 ORDER BY created_at DESC, grouped, id DESC LIMIT 51 OFFSET :skip
@@ -14928,6 +14948,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             if peer is None or user["is_ai"] or peer["is_ai"]:
                 raise pearl_duels.Refusal("Матч недоступний.", 403)
             pid, now = peer["id"], int(time.time())
+            floor = chat_organization.state(conn, uid, pid)[1]
+            if any(type(data.get(key)) is int and 0 < data[key] <= floor for key in ("id","rematch")):
+                raise pearl_duels.Refusal("Матч недоступний.", 404)
             if action == "invite":
                 if not data.get("client_message_id"):
                     raise pearl_duels.Refusal("Перевірте номер запрошення.")
@@ -14938,6 +14961,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 if not self._claim_message(conn, uid, scope, data, f"duel:{previous}"):
                     return
                 row = pearl_duels.current(conn, uid, pid, now)
+                if row is not None and row["message_id"] <= floor:
+                    raise pearl_duels.Refusal("Дочекайтеся завершення попередньої дуелі.", 409)
                 if row is None:
                     mid = pearl_duels.invite(conn, uid, pid, now, now_iso(), previous)
                     row = pearl_duels.find(conn, uid, pid, mid)
@@ -14946,6 +14971,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 self._finish_message(conn, uid, scope, data, row["message_id"])
             elif action == "open" and "id" not in data:
                 row = pearl_duels.current(conn, uid, pid, now)
+                if row is not None and row["message_id"] <= floor:
+                    row = None
             else:
                 row = pearl_duels.find(conn, uid, pid, data.get("id"))
                 if action == "replay":
@@ -14977,6 +15004,53 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_json({"ok": True, "state": state, "id": state["id"] if state else None,
                          "created": created}, HTTPStatus.CREATED if created else HTTPStatus.OK)
 
+    def action_organize_chat(self):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, viewer, data = ctx
+        uid = viewer["id"]
+        target, kind = data.get("target"), data.get("kind")
+        action, through = data.get("action"), data.get("through")
+        try:
+            if (type(target) is not int or not 0 < target < 2**63 or
+                    kind not in ("direct", "group") or action not in ("show", "hide", "delete") or
+                    (action == "delete" and (kind != "direct" or type(through) is not int
+                                            or not 0 < through < 2**63))):
+                return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if kind == "direct" and (uid == target or not conn.execute(
+                        f"SELECT 1 FROM users u WHERE u.id=:target AND {chat_spaces.CONTACT}",
+                        {"target":target,"uid":uid}).fetchone()):
+                    return self._send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+                status = chat_organization.organize(conn, uid, target, kind, action, through)
+        finally:
+            conn.close()
+        if status == 200:
+            self.server.wakeups.notify(uid, b"m")
+        self._send_json({"ok": status == 200}, status)
+
+    def action_chat_media(self, username):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        mid, hidden = data.get("id"), data.get("hidden")
+        try:
+            if type(mid) is not int or not 0 < mid < 2**63 or not isinstance(hidden, bool):
+                return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                peer = self._dm_partner(conn, user, username)
+                if not peer:
+                    return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+                if not chat_organization.set_media(conn, user["id"], peer["id"], mid, hidden):
+                    return self._send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+        finally:
+            conn.close()
+        self._send_json({"ok": True, "hidden": hidden})
+
     def action_inbox_favorite(self) -> None:
         ctx = self._authed_write()
         if ctx is None:
@@ -15000,8 +15074,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                         visible = conn.execute(f"""
                             SELECT 1 FROM users u WHERE u.id=:target AND {chat_spaces.CONTACT}
                               AND EXISTS (SELECT 1 FROM messages WHERE
-                                (sender_id=:uid AND recipient_id=:target) OR
-                                (sender_id=:target AND recipient_id=:uid))""", params).fetchone()
+                                ((sender_id=:uid AND recipient_id=:target) OR
+                                (sender_id=:target AND recipient_id=:uid)) AND id>coalesce((
+                                    SELECT cleared_through FROM dm_inbox WHERE user_id=:uid AND peer_id=:target),0))""", params).fetchone()
                     else:
                         visible = conn.execute("SELECT 1 FROM chat_group_members"
                                                " WHERE chat_id=:target AND user_id=:uid", params).fetchone()
@@ -15014,15 +15089,60 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
         self._send_json({"ok": True, "selected": selected})
 
+    def _chat_portraits(self, conn, viewer, people):
+        """Map already authorized DM contacts to their public chat portraits in batches."""
+        portraits = {}
+        for start in range(0, len(people), 300):
+            batch = people[start:start + 300]
+            # Match _profile_full_visible after the conversation and block checks.
+            # Only the author's own published, pinned, public photo is eligible.
+            covers = conn.execute(f"""
+                SELECT u.username, (SELECT p.image_name FROM posts p WHERE p.author_id=u.id
+                    AND p.pinned=1 AND p.held=0 AND p.status='published' AND p.audience='public'
+                    AND p.group_id IS NULL AND p.repost_of_id IS NULL AND p.media_kind='image'
+                    AND p.image_name IS NOT NULL ORDER BY p.id DESC LIMIT 1) AS photo
+                FROM users u WHERE u.username IN ({','.join('?' for _ in batch)})
+                  AND ((u.is_private=0 AND (u.age_band='18+' OR ?!='18+')) OR
+                       (u.age_band='18+' AND EXISTS(SELECT 1 FROM follows f
+                            WHERE f.follower_id=? AND f.following_id=u.id)))""",
+                (*(p["username"] for p in batch), viewer["age_band"], viewer["id"]))
+            for row in covers:
+                if row["photo"] and self._photo_available(row["photo"]):
+                    portraits[row["username"]] = ("photo", "/media/" + row["photo"])
+            # Use the same public catalogue allowlist as discovery. No custom face data.
+            rest = [p for p in batch if p["username"] not in portraits]
+            for name, model in self._public_portraits(conn, rest).items():
+                portraits[name] = ("model", f"/static/runway-{model}.webp")
+        return portraits
+
+    @staticmethod
+    def _chat_face(person, portraits):
+        username = person["username"]
+        letters = initials(person["display_name"], username)
+        kind, url = portraits.get(username, ("letters", ""))
+        if username == "orysa_assistant":
+            kind, url, letters = "assistant", "", ""
+        image = (f'<img src="{esc(url)}" alt="" loading="lazy" decoding="async">'
+                 if url else "")
+        return (f'<span class="avatar-mini chat-face" data-face="{kind}" '
+                f'data-tone="{avatar_hue(username) % 8}" data-initials="{esc(letters)}" '
+                f'aria-hidden="true">{image}</span>')
+
     def page_messages(self) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
+            hidden = int(self.query.get("hidden") == ["1"])
             snapshot = chat_spaces.inbox_stamp(conn, viewer["id"])
             has_saved = conn.execute("""
-                SELECT EXISTS(SELECT 1 FROM message_saves WHERE user_id=:uid)
-                    OR EXISTS(SELECT 1 FROM group_saves WHERE user_id=:uid)
+                SELECT EXISTS(SELECT 1 FROM message_saves s JOIN messages m ON m.id=s.message_id
+                     WHERE s.user_id=:uid AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid
+                         AND d.peer_id=CASE WHEN m.sender_id=:uid THEN m.recipient_id ELSE m.sender_id END
+                         AND (d.hidden=1 OR d.cleared_through>=m.id)))
+                    OR EXISTS(SELECT 1 FROM group_saves s JOIN chat_group_messages m ON m.id=s.message_id
+                     WHERE s.user_id=:uid AND NOT EXISTS(SELECT 1 FROM hidden_groups g
+                         WHERE g.user_id=:uid AND g.chat_id=m.chat_id))
                 """, {"uid":viewer["id"]}).fetchone()[0]
             dialogs = conn.execute(
                 f"""
@@ -15038,27 +15158,31 @@ class SocialHandler(BaseHTTPRequestHandler):
                     FROM messages m
                     WHERE m.sender_id = :uid OR m.recipient_id = :uid
                 )
-                SELECT r.body AS last_body, r.created_at AS last_at,
+                SELECT r.id AS last_id, r.body AS last_body, r.created_at AS last_at,
                        r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
-                       r.attach_kind, r.sender_id AS last_sender_id,
+                       r.attach_kind, r.sender_id AS last_sender_id, coalesce(i.cleared_through,0) AS cleared_through,
                        d.message_id AS match_id, d.status AS match_status, d.expires AS match_expires,
                        CASE WHEN :uid=d.low_id THEN d.low_run ELSE d.high_run END AS match_run,
-                       u.id AS peer_id, u.username, u.display_name, u.avatar_config,
+                       u.id AS peer_id, u.username, u.display_name,
                        EXISTS(SELECT 1 FROM inbox_favorites f WHERE f.user_id=:uid AND f.peer_id=u.id) AS starred,
                        (SELECT COUNT(*) FROM messages x
                         WHERE x.sender_id = u.id AND x.recipient_id = :uid
-                          AND x.read_at IS NULL) AS unread
+                          AND x.id>coalesce(i.cleared_through,0) AND x.read_at IS NULL) AS unread
                 FROM ranked r JOIN users u ON u.id = r.partner_id
+                LEFT JOIN dm_inbox i ON i.user_id=:uid AND i.peer_id=u.id
                 LEFT JOIN pearl_duels d ON d.message_id=(
                     SELECT game.message_id FROM pearl_duels game
                     WHERE game.low_id=CASE WHEN :uid<u.id THEN :uid ELSE u.id END
                       AND game.high_id=CASE WHEN :uid<u.id THEN u.id ELSE :uid END
+                      AND game.message_id>coalesce(i.cleared_through,0)
                     ORDER BY game.message_id DESC LIMIT 1)
-                WHERE r.rn = 1 AND {chat_spaces.CONTACT}
+                WHERE r.rn = 1 AND coalesce(i.hidden,0)=:hidden
+                  AND r.id>coalesce(i.cleared_through,0) AND {chat_spaces.CONTACT}
                 ORDER BY r.id DESC
                 """,
-                {"uid": viewer["id"]},
+                {"uid": viewer["id"], "hidden": hidden},
             ).fetchall()
+            portraits = self._chat_portraits(conn, viewer, dialogs)
         media_labels = {"image": self._p("Фото"), "circle": self._p("Відеокружечок"),
                         "file": self._p("Файл")}
         def preview(row):
@@ -15087,8 +15211,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             prefix = "Ви: " if dialog["last_sender_id"] == viewer["id"] else ""
             items.append(f"""
             <a class="person dialog" href="/messages/{quote(dialog["username"])}"
-               data-inbox-id="{dialog["peer_id"]}" data-starred="{dialog["starred"]}"{shortcut}>
-              {self._mini_avatar(dialog)}
+               data-inbox-id="{dialog["peer_id"]}" data-starred="{dialog["starred"]}"{shortcut}
+               data-hidden="{hidden}" data-last-id="{dialog["last_id"]}" data-sent-at="{esc(dialog["last_at"])}" data-cleared-through="{dialog["cleared_through"]}"
+               data-attach-kind="{esc(dialog["attach_kind"] or ('voice' if dialog['is_voice'] else ''))}">
+              {self._chat_face(dialog, portraits)}
               <span class="person-meta">
                 <span class="author-name">{esc(dialog["display_name"])}</span>
                 <span class="muted dialog-preview">{esc(prefix + preview(dialog))}</span>
@@ -15117,9 +15243,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                     SELECT gm.id FROM chat_group_messages gm
                     WHERE gm.chat_id=c.id AND gm.topic_id=0 ORDER BY gm.id DESC LIMIT 1)
                 LEFT JOIN users author ON author.id=last_msg.sender_id
-                WHERE me.user_id=? ORDER BY activity DESC, c.id DESC
-                """, (viewer["id"],)).fetchall()
-            secrets_list = conn.execute(f"""
+                WHERE me.user_id=? AND EXISTS(SELECT 1 FROM hidden_groups h
+                   WHERE h.user_id=me.user_id AND h.chat_id=me.chat_id)=?
+                ORDER BY activity DESC, c.id DESC
+                """, (viewer["id"], hidden)).fetchall()
+            secrets_list = [] if hidden else conn.execute(f"""
                 SELECT u.username,u.display_name,r.first_key,r.second_key,
                        {chat_spaces.SECRET_UNREAD} AS unread
                 {chat_spaces.SECRET_CONTACTS} ORDER BY r.updated_at DESC""",
@@ -15153,11 +15281,23 @@ class SocialHandler(BaseHTTPRequestHandler):
         chat_items = "".join(
             f'<a class="person dialog" href="/chats/{c["id"]}" data-kind="{c["kind"]}" '
             f'data-reader="{int(c["kind"]=="channel" and c["owner_id"]!=viewer["id"])}" '
-            f'data-inbox-id="{c["id"]}" data-starred="{c["starred"]}">'
+            f'data-inbox-id="{c["id"]}" data-sent-at="{esc(c["activity"])}" data-starred="{c["starred"]}" data-hidden="{hidden}">'
             f'<span class="person-meta"><span class="author-name">{esc(c["title"])}</span>'
             f'<span class="muted dialog-preview">{group_preview(c)}</span></span>'
             f'<span class="dialog-side"><span class="muted">{esc(relative_time(c["activity"], lang))}</span>'
             f'{unread_badge(c)}</span></a>' for c in chats)
+        if hidden and not items:
+            listing = ""
+        assistant = "" if hidden else f"""
+        <section class="card people-list">
+          <a class="person dialog" href="/messages/{ASSISTANT_USERNAME}">
+            <span class="person-meta">
+              <span class="author-name">{ASSISTANT_NAME}
+                <span class="badge badge-ai" title="Штучний інтелект, не реальна людина">ШІ</span></span>
+              <span class="muted dialog-preview">Офіційний помічник: питання про застосунок, образи й безпеку · відповідає одразу</span>
+            </span>
+          </a>
+        </section>"""
         content = f"""
         <div class="screen-head">
           <h1>{self._p('Повідомлення')}</h1>
@@ -15187,16 +15327,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                  aria-label="Пошук діалогів">
           <button type="submit" class="btn btn-secondary">Знайти</button>
         </form>
-        <section class="card people-list">
-          <a class="person dialog" href="/messages/{ASSISTANT_USERNAME}">
-            <span class="person-meta">
-              <span class="author-name">{ASSISTANT_NAME}
-                <span class="badge badge-ai" title="Штучний інтелект, не реальна людина">ШІ</span></span>
-              <span class="muted dialog-preview">Офіційний помічник: питання про застосунок, образи й безпеку · відповідає одразу</span>
-            </span>
-          </a>
-        </section>
-        <section class="card people-list">{listing}</section>
+        {assistant}
+        <section class="card people-list" data-direct-list>{listing}</section>
         {f'<section class="secret-list"><h2>{self._p("Секретні чати")}</h2>{secret_links}</section>' if secret_links else ''}
         {f'<section class="card"><h2>{self._p("Групові чати")}</h2>'
           f'<div class="people-list">{chat_items}</div></section>'
@@ -15276,25 +15408,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not peer:
                 return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
             kind = self.query.get("kind", [""])[0]
-            filters = {
-                "photos": "attach_name IS NOT NULL AND attach_kind='image'",
-                "video": "attach_name IS NOT NULL AND attach_kind='circle'",
-                "voice": "voice_name IS NOT NULL AND COALESCE(attach_kind,'')!='music'",
-                "files": "attach_name IS NOT NULL AND attach_kind NOT IN ('image','circle','music')",
-            }
             before = chat_spaces.number(self.query["before"][0]) if "before" in self.query else 2**63-1
-            if kind not in filters or before < 1:
+            if kind not in ("photos","video","voice","files","hidden") or before < 1:
                 return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
-            uid, pid = user["id"], peer["id"]
-            rows = conn.execute(f"""SELECT id, sender_id, created_at, attach_label, attach_size, voice_seconds
-                FROM messages WHERE id < ? AND {filters[kind]}
-                  AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
-                ORDER BY id DESC LIMIT 25""", (before, uid, pid, pid, uid)).fetchall()
-        items = [{"id": row["id"], "kind": kind, "mine": row["sender_id"] == uid,
-                  "created_at": row["created_at"], "name": row["attach_label"] or "",
-                  "bytes": row["attach_size"] or 0, "seconds": row["voice_seconds"] or 0}
-                 for row in rows[:24]]
-        self._send_json({"items": items, "next": items[-1]["id"] if len(rows) > 24 else None})
+            page = chat_organization.media(conn, user["id"], peer["id"], kind, before)
+        self._send_json(page)
 
     def page_conversation(self, username: str) -> None:
         with connect(self.db_path) as conn:
@@ -15313,18 +15431,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._redirect("/messages")
             if not self._dm_partner(conn, viewer, username):
                 return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
-            avatar = self._mini_avatar(partner)
-            if self._profile_full_visible(conn, viewer, partner):
-                # Only a public, published photo pinned by its own author.
-                cover = conn.execute(
-                    "SELECT image_name FROM posts WHERE author_id = ? AND pinned = 1"
-                    " AND held = 0 AND status = 'published' AND audience = 'public'"
-                    " AND group_id IS NULL AND repost_of_id IS NULL AND media_kind = 'image'"
-                    " AND image_name IS NOT NULL ORDER BY id DESC LIMIT 1",
-                    (partner["id"],)).fetchone()
-                if cover and self._photo_available(cover["image_name"]):
-                    avatar = (f'<img class="avatar-mini" alt="" width="50" height="50" '
-                              f'src="/media/{esc(cover["image_name"])}">')
+            avatar = self._chat_face(partner, self._chat_portraits(conn, viewer, [partner]))
             search_q = (self.query.get("q", [""])[0] or "").strip()[:100]
             before_raw = self.query.get("before", [""])[0]
             before_id = int(before_raw) if before_raw.isdecimal() and len(before_raw) <= 18 else None
@@ -15334,62 +15441,42 @@ class SocialHandler(BaseHTTPRequestHandler):
                 pair).fetchone()[0]
             can_wait = not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"])
             saved_only = self.query.get("saved") == ["1"]
-            around = None
-            earlier = later = None
+            uid, pid = viewer["id"], partner["id"]
+            hidden, floor = chat_organization.state(conn, uid, pid)
+            around = earlier = later = None
+            has_older = False
+            # One visibility condition for ordinary pages, saved items, search
+            # and the context opened from a quote or gallery thumbnail.
+            scope = chat_organization.PAIR + " AND id>?"
+            args = (uid, pid, pid, uid, floor)
             if "around" in self.query:
                 around = chat_spaces.number(self.query["around"][0])
                 if around < 1 or search_q or saved_only or before_id is not None:
                     return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
-                # Keyset windows are bounded within this pair, even for sparse global IDs.
-                scope = "((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))"
                 left = conn.execute(f"SELECT * FROM messages WHERE {scope} AND id<=?"
-                                    " ORDER BY id DESC LIMIT 52", (*pair, *reversed(pair), around)).fetchall()
+                                    " ORDER BY id DESC LIMIT 52", (*args, around)).fetchall()
                 if not left or left[0]["id"] != around:
                     return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
                 right = conn.execute(f"SELECT * FROM messages WHERE {scope} AND id>?"
-                                     " ORDER BY id LIMIT 51", (*pair, *reversed(pair), around)).fetchall()
+                                     " ORDER BY id LIMIT 51", (*args, around)).fetchall()
                 earlier = left[51]["id"] if len(left) > 51 else None
                 later = right[50]["id"] if len(right) > 50 else None
                 rows = list(reversed(left[:51])) + right[:50]
-            elif saved_only:
-                rows = conn.execute(
-                    """SELECT * FROM (
-                       SELECT m.* FROM messages m JOIN message_saves s ON m.id=s.message_id
-                       WHERE s.user_id=? AND ((m.sender_id=? AND m.recipient_id=?)
-                         OR (m.sender_id=? AND m.recipient_id=?))
-                         AND (? IS NULL OR m.id < ?)
-                       ORDER BY m.id DESC LIMIT 100) ORDER BY id""",
-                    (viewer["id"], *pair, *reversed(pair), before_id, before_id)).fetchall()
-            elif search_q:
-                like = like_pattern(search_q)
-                rows = conn.execute(
-                    """
-                    SELECT * FROM (
-                        SELECT * FROM messages
-                        WHERE ((sender_id = ? AND recipient_id = ?)
-                           OR (sender_id = ? AND recipient_id = ?))
-                          AND (? IS NULL OR id < ?)
-                          AND ulower(body) LIKE ulower(?) ESCAPE '\\'
-                        ORDER BY id DESC LIMIT 100
-                    ) ORDER BY id ASC
-                    """,
-                    (viewer["id"], partner["id"], partner["id"],
-                     viewer["id"], before_id, before_id, like),
-                ).fetchall()
             else:
-                rows = conn.execute(
-                    """
-                    SELECT * FROM (
-                        SELECT * FROM messages
-                        WHERE ((sender_id = ? AND recipient_id = ?)
-                           OR (sender_id = ? AND recipient_id = ?))
-                          AND (? IS NULL OR id < ?)
-                        ORDER BY id DESC LIMIT 100
-                    ) ORDER BY id ASC
-                    """,
-                    (viewer["id"], partner["id"], partner["id"],
-                     viewer["id"], before_id, before_id),
-                ).fetchall()
+                if before_id is not None:
+                    scope += " AND id<?"
+                    args += (before_id,)
+                if saved_only:
+                    scope += " AND id IN (SELECT message_id FROM message_saves WHERE user_id=?)"
+                    args += (uid,)
+                elif search_q:
+                    scope += " AND ulower(body) LIKE ulower(?) ESCAPE ?"
+                    args += (like_pattern(search_q), chr(92))
+                # One extra row tells us whether a real previous page exists.
+                found = conn.execute(f"SELECT * FROM messages WHERE {scope} ORDER BY id DESC LIMIT 101",
+                                     args).fetchall()
+                has_older = len(found) > 100
+                rows = list(reversed(found[:100]))
             current = not search_q and not saved_only and before_id is None and around is None
             matches = pearl_duels.cards(conn, viewer["id"], partner["id"], [r["id"] for r in rows], int(time.time()))
             first_unread = next(
@@ -15400,43 +15487,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             # the read receipt until the live conversation is visible again.
             deferred = current and self.query.get("gallery") == ["1"]
             if rows and current and not deferred:
-                chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], 0, rows[-1]["id"], now_iso())
-            # Проба «є старіші»: кнопка історії показується лише коли за
-            # першим рядком сторінки справді є старіші повідомлення у тому
-            # самому режимі (звичайні / збережені / пошук), а не вгадується
-            # за розміром сторінки — при рівно 100 повідомленнях без
-            # старіших вона вела на порожній «початок розмови».
-            has_older = False
-            if rows and around is None:
-                first_id = rows[0]["id"]
-                if saved_only:
-                    has_older = conn.execute(
-                        "SELECT 1 FROM messages m JOIN message_saves s"
-                        " ON m.id = s.message_id WHERE s.user_id = ?"
-                        " AND ((m.sender_id = ? AND m.recipient_id = ?)"
-                        " OR (m.sender_id = ? AND m.recipient_id = ?))"
-                        " AND m.id < ? LIMIT 1",
-                        (viewer["id"], *pair, *reversed(pair),
-                         first_id)).fetchone() is not None
-                elif search_q:
-                    has_older = conn.execute(
-                        "SELECT 1 FROM messages"
-                        " WHERE ((sender_id = ? AND recipient_id = ?)"
-                        " OR (sender_id = ? AND recipient_id = ?))"
-                        " AND id < ?"
-                        " AND ulower(body) LIKE ulower(?) ESCAPE '\\' LIMIT 1",
-                        (*pair, *reversed(pair), first_id,
-                         like)).fetchone() is not None
-                else:
-                    has_older = conn.execute(
-                        "SELECT 1 FROM messages"
-                        " WHERE ((sender_id = ? AND recipient_id = ?)"
-                        " OR (sender_id = ? AND recipient_id = ?))"
-                        " AND id < ? LIMIT 1",
-                        (*pair, *reversed(pair),
-                         first_id)).fetchone() is not None
+                chat_spaces.mark_direct_read(conn, uid, pid, floor, rows[-1]["id"], now_iso())
             by_id = {m["id"]: m for m in rows}
-            missing = {m["reply_to_id"] for m in rows if m["reply_to_id"]} - by_id.keys()
+            missing = {m["reply_to_id"] for m in rows if (m["reply_to_id"] or 0) > floor} - by_id.keys()
             if missing:
                 placeholders = ",".join("?" * len(missing))
                 for ref in conn.execute(
@@ -15448,9 +15501,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             external_pin = False
             if not pinned_row and current:
                 pinned_row = conn.execute(
-                    "SELECT id,body,attach_label FROM messages WHERE pinned=1 AND ((sender_id=? AND recipient_id=?)"
+                    "SELECT id,body,attach_label FROM messages WHERE pinned=1 AND id>? AND ((sender_id=? AND recipient_id=?)"
                     " OR (sender_id=? AND recipient_id=?)) ORDER BY id DESC LIMIT 1",
-                    (*pair, *reversed(pair))).fetchone()
+                    (floor, *pair, *reversed(pair))).fetchone()
                 external_pin = pinned_row is not None
             reactions = {}
             my_reactions = {}
@@ -15744,6 +15797,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-deferred-read="{first_unread if deferred and first_unread else ''}"
                  data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
+                 data-inbox-id="{pid}" data-hidden="{int(hidden)}" data-cleared-through="{floor}"
                  data-last-id="{rows[-1]["id"] if rows else 0}"
                  aria-label="Історія розмови">{history}</section>
         {assistant_chips}
@@ -15768,8 +15822,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             """SELECT m.voice_name, m.attach_kind, m.attach_label, m.attach_name, u.username
                  FROM messages m JOIN users u
                    ON u.id = CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END
-                WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?)""",
-            (uid, message_id, uid, uid)).fetchone()
+                WHERE m.id=? AND (m.sender_id=? OR m.recipient_id=?)
+                  AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=?
+                      AND d.peer_id=u.id AND m.id<=d.cleared_through)""",
+            (uid, message_id, uid, uid, uid)).fetchone()
         if row and self._dm_partner(conn, viewer, row["username"]):
             return row
         return None
@@ -16246,7 +16302,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                         user["age_band"] != partner["age_band"])):
                 return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
             pair = tuple(sorted((user["id"], partner["id"])))
+            floor = chat_organization.state(conn, user["id"], partner["id"])[1]
+            if floor and type(data.get("id")) is int and data["id"] <= floor:
+                return self._error("Недоступно.", HTTPStatus.NOT_FOUND)
             cue = data.get("action") in ("apple-ready", "apple-cancel")
+            if floor and not cue and data.get("action") != "start":
+                playing = listening.snapshot(conn, pair, listening.clock())
+                if playing and playing["id"] <= floor:
+                    return self._error("Недоступно.", HTTPStatus.NOT_FOUND)
             if cue:
                 state = listening.change_cue(conn, pair, user["id"], data)
             else:
@@ -16337,6 +16400,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Перевірте довжину повідомлення.", HTTPStatus.BAD_REQUEST)
         uid, pid = user["id"], partner["id"]
         conn.execute("BEGIN IMMEDIATE")
+        if message_id <= chat_organization.state(conn, user["id"], partner["id"])[1]:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
         msg = conn.execute(
             "SELECT * FROM messages WHERE id=? AND ((sender_id=? AND recipient_id=?)"
             " OR (sender_id=? AND recipient_id=?))", (message_id, uid, pid, pid, uid)).fetchone()
@@ -16380,14 +16446,14 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_json({"ok": True, "id": message_id})
 
     @staticmethod
-    def _changes_since(conn, uid, pid, revision):
+    def _changes_since(conn, uid, pid, revision, floor=0):
         """A separate cursor keeps edits to old messages independent of the send cursor."""
         changes = conn.execute(
             """SELECT c.revision, c.message_id, m.body, m.edited_at, m.pinned
                FROM dm_changes c LEFT JOIN messages m ON m.id=c.message_id
-               WHERE c.low_id=? AND c.high_id=? AND c.revision>?
+               WHERE c.low_id=? AND c.high_id=? AND c.revision>? AND c.message_id>?
                ORDER BY c.revision LIMIT 100""",
-            (*sorted((uid, pid)), revision)).fetchall()
+            (*sorted((uid, pid)), revision, floor)).fetchall()
         if not changes:
             return revision, []
         reactions = {}
@@ -16416,23 +16482,28 @@ class SocialHandler(BaseHTTPRequestHandler):
             partner = self._dm_partner(conn, viewer, username)
             if partner is None:
                 return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            is_hidden, floor = chat_organization.state(conn, viewer["id"], partner["id"])
+            private_state = {"cleared_through": floor} if floor else {}
+            if is_hidden:
+                private_state["hidden"] = True
             # A gallery or a history window only needs edits, deletions and access checks.
             # Never advance the live cursor or acknowledge an unseen incoming message.
             if self.query.get("changes_only") == ["1"]:
                 revision = chat_spaces.number(self.query.get("revision", [""])[0])
                 if revision < 0:
                     return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
-                revision, changes = self._changes_since(conn, viewer["id"], partner["id"], revision)
-                return self._send_json({"revision": revision, "changes": changes, "messages": []})
+                revision, changes = self._changes_since(conn, viewer["id"], partner["id"], revision, floor)
+                return self._send_json({**private_state, "revision": revision, "changes": changes, "messages": []})
             if self.deliver_scheduled(conn, now_iso(), (partner["id"], viewer["id"])):
                 self.server.wakeups.notify(partner["id"], b"m")
             after_raw = self.query.get("after", ["0"])[0]
             after = int(after_raw) if after_raw.isdecimal() and len(after_raw) <= 18 else 0
+            after = max(after, floor)
             revision_raw = self.query.get("revision", [""])[0]
             revision, changes = None, []
             if revision_raw.isdecimal() and len(revision_raw) <= 18:
                 revision, changes = self._changes_since(
-                    conn, viewer["id"], partner["id"], int(revision_raw))
+                    conn, viewer["id"], partner["id"], int(revision_raw), floor)
             # Оригінал може бути старшим за курсор, але лише з цієї розмови.
             rows = conn.execute(
                 """
@@ -16446,14 +16517,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                           (SELECT emoji, COUNT(*) AS n FROM message_reactions
                            WHERE message_id=m.id GROUP BY emoji) t) AS reactions
                 FROM messages m
-                LEFT JOIN messages q ON q.id = m.reply_to_id AND q.id < m.id
+                LEFT JOIN messages q ON q.id = m.reply_to_id AND q.id < m.id AND q.id > ?
                     AND ((q.sender_id = m.sender_id AND q.recipient_id = m.recipient_id)
                       OR (q.sender_id = m.recipient_id AND q.recipient_id = m.sender_id))
                 WHERE m.id > ? AND ((m.sender_id = ? AND m.recipient_id = ?)
                                  OR (m.sender_id = ? AND m.recipient_id = ?))
                 ORDER BY m.id ASC LIMIT 50
                 """,
-                (viewer["id"], after, viewer["id"], partner["id"],
+                (viewer["id"], floor, after, viewer["id"], partner["id"],
                  partner["id"], viewer["id"])).fetchall()
             # An idle poll should neither take a write lock nor mark a later
             # page (or a concurrent arrival) as read.
@@ -16463,7 +16534,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     chat_spaces.mark_direct_read(conn, viewer["id"], partner["id"], after, incoming[-1], now_iso())
             read_through = conn.execute(
                 "SELECT MAX(id) FROM messages WHERE sender_id = ? AND recipient_id = ?"
-                " AND read_at IS NOT NULL", (viewer["id"], partner["id"])).fetchone()[0]
+                " AND read_at IS NOT NULL AND id>?", (viewer["id"], partner["id"], floor)).fetchone()[0]
             online = False
             ringing = None
             if not partner["is_ai"] and self._mutual_follow(conn, viewer["id"], partner["id"]):
@@ -16480,12 +16551,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             now = listening.clock()
             listening_state = listening.snapshot(conn, pair, now)
             apple_cue = listening.read_cue(conn, pair, viewer["id"], now)
+            if listening_state and listening_state["id"] <= floor:
+                listening_state = None
+            if apple_cue and apple_cue["id"] <= floor:
+                apple_cue = None
             card_ids = [r["id"] for r in rows] + [r["id"] for r in changes if not r["deleted"]]
             matches = pearl_duels.cards(conn, viewer["id"], partner["id"], card_ids, int(time.time()))
         typing = bool(typing_row) and typing_row["updated_at"] > (
             datetime.now(timezone.utc) - timedelta(seconds=5)
         ).isoformat(timespec="seconds")
-        self._send_json({"ok": True, "typing": typing, "online": online, "listening": listening_state,
+        self._send_json({**private_state, "ok": True, "typing": typing, "online": online, "listening": listening_state,
                          "apple_cue": apple_cue, "duels": matches,
                          "ringing": ringing["id"] if ringing else None,
                          "revision": revision, "changes": changes,
@@ -16517,6 +16592,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
         conn.execute("BEGIN IMMEDIATE")
+        if message_id <= chat_organization.state(conn, user["id"], partner["id"])[1]:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
         msg = conn.execute(
             "SELECT id, pinned FROM messages WHERE id = ? AND"
             " ((sender_id = ? AND recipient_id = ?)"
@@ -16561,6 +16639,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
         conn.execute("BEGIN IMMEDIATE")
+        if message_id <= chat_organization.state(conn, user["id"], partner["id"])[1]:
+            conn.close()
+            return self._error("Повідомлення не знайдено.", HTTPStatus.NOT_FOUND)
         msg = conn.execute(
             "SELECT id FROM messages WHERE id = ? AND"
             " ((sender_id = ? AND recipient_id = ?)"
@@ -16771,6 +16852,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "  OR (sender_id = ? AND recipient_id = ?))",
                 (candidate, user["id"], partner["id"],
                  partner["id"], user["id"])).fetchone()
+            if candidate <= chat_organization.state(conn, user["id"], partner["id"])[1]:
+                row = None
             reply_to = row["id"] if row else None
             fragment = quoted_part(data, row)
         silent = data.get("silent") is True
@@ -18475,6 +18558,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " u.display_name AS actor_display_name"
                 " FROM notifications n JOIN users u ON u.id = n.actor_id"
                 " WHERE n.user_id = ? AND (? IS NULL OR n.id < ?)"
+                f" AND {chat_organization.VISIBLE_ALERT}"
                 " AND NOT EXISTS(SELECT 1 FROM blocks b WHERE"
                 "  (b.blocker_id = n.user_id AND b.blocked_id = n.actor_id)"
                 "  OR (b.blocker_id = n.actor_id"
@@ -19944,8 +20028,11 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " m.body, m.created_at, m.read_at FROM messages m"
                     " JOIN users s ON s.id = m.sender_id"
                     " JOIN users r ON r.id = m.recipient_id"
-                    " WHERE m.sender_id = ? OR m.recipient_id = ? ORDER BY m.id",
-                    (uid, uid)),
+                    " WHERE (m.sender_id=? OR m.recipient_id=?) AND NOT EXISTS ("
+                    " SELECT 1 FROM dm_inbox i WHERE i.user_id=? AND i.peer_id="
+                    " CASE WHEN m.sender_id=? THEN m.recipient_id ELSE m.sender_id END"
+                    " AND m.id<=i.cleared_through) ORDER BY m.id",
+                    (uid, uid, uid, uid)),
                 "inventory": rows(
                     "SELECT field, value, source, acquired_at FROM inventory"
                     " WHERE user_id = ? ORDER BY field, value", (uid,)),

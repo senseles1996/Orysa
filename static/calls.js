@@ -1487,7 +1487,7 @@
     const send = add(form,"button","");
     send.innerHTML = controlIcon("M12 20V4m-7 7 7-7 7 7");
     send.setAttribute("aria-label",uk ? "Надіслати" : "Send");
-    let cursor = null, timer, request, sending = false, retry;
+    let cursor = null, cleared = 0, timer, request, sending = false, retry;
     // An edited message is a new intent, even if identical to an older send.
     input.addEventListener("input", () => {
       retry = null;
@@ -1513,11 +1513,16 @@
           list.replaceChildren();
           box.querySelectorAll(".bubble-row").forEach(row =>
             line(row.querySelector(".bubble > p")?.textContent,row.classList.contains("mine")));
-          cursor = Number(box.dataset.lastId);
+          cleared = Number(box.dataset.clearedThrough) || 0;
+          cursor = Math.max(cleared, Number(box.dataset.lastId));
         } else {
           const data = await (await fetch(path+"/poll?after="+cursor,options)).json();
           if (request!==controller) return;
           if (!data.ok) throw Error();
+          if (Number(data.cleared_through) > cleared) {
+            cleared = cursor = Number(data.cleared_through);
+            list.replaceChildren();
+          }
           for (const msg of data.messages) {
             if (msg.id<=cursor) continue;
             line(msg.body,msg.mine);
