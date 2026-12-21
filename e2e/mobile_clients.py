@@ -442,7 +442,7 @@ def verify_riviera(browser, server, device, name):
     assert not errors, errors
     print("Riviera:",name,"camera, light, wardrobe, isolated save and reopen OK",flush=True)
     page.on("console",lambda m:print("Penthouse:",m.text,flush=True) if m.text.startswith("TARGET ") else None)
-    page.add_init_script("""document.addEventListener('click',e=>console.log("TARGET "+e.target.closest('button')?.className),true)""")
+    page.add_init_script("""for(const type of ['pointerdown','pointerup','touchstart','touchend','click'])document.addEventListener(type,e=>console.log("TARGET "+type+' '+e.target.closest('button')?.className),true)""")
     verify_penthouse(page,base,name,writes,errors)
     page.close()
 

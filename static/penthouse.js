@@ -157,7 +157,17 @@ export function install(root,hero,stage,t) {
     const b=element('button','ph-swatch',tools);
     b.style.setProperty('--finish','rgb('+finishes[index].join(',')+')');
     b.setAttribute('aria-label',name);
-    b.onclick=()=>{items[selected].finish=index;sync();};
+    function applyFinish() {
+      if(b.disabled||items[selected].finish===index)return;
+      items[selected].finish=index;
+      sync();
+    }
+    // Chromium can suppress the first synthetic click after a touch drag.
+    // Commit only a release over this swatch. A following click is idempotent.
+    b.onpointerup=e=>{
+      if(e.isPrimary&&e.pointerType==='touch'&&b.contains(document.elementFromPoint(e.clientX,e.clientY)))applyFinish();
+    };
+    b.onclick=applyFinish;
     return b;
   });
   const toggle=element('button','ph-toggle',tools);
