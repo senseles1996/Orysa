@@ -1649,7 +1649,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 403)
         config["scene"] = "penthouse"
         status, _, _ = user.post_json("/avatar/save", {"avatar": config})
-        self.assertEqual(status, 200)
+        self.assertEqual(status, 403)
         config["scene"] = "riviera"
         status, _, _ = user.post_json("/avatar/save", {"avatar": config})
         self.assertEqual(status, 200)
@@ -3345,7 +3345,8 @@ class SocialNetworkTest(unittest.TestCase):
             "rules_accepted": "1"})
         self.assertEqual(status, 303, body)
         self._seed_coins("sec_teen")
-        for path, payload in (("/shop/buy", {"field": "shoes",
+        for path, payload in (("/world/daily", {"action": "spin"}),
+                              ("/shop/buy", {"field": "shoes",
                                              "value": "sneakers"}),
                               ("/marketplace/editions",
                                {"field": "shoes", "value": "sneakers",
@@ -3688,6 +3689,89 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn("Вишиванка", body)
         self.assertIn("Міфічна", body)
 
+    def test_daily_care_and_decor(self):
+        from unittest.mock import patch
+        from concurrent.futures import ThreadPoolExecutor
+        user, _ = self.register("daily_care", "Owner")
+        uid = self._seed_coins("daily_care", 0)
+        def daily(action, status=200, **params):
+            code, _, body = user.post_json("/world/daily", dict(
+                {"action": action, "day": social_app.now_iso()[:10]}, **params))
+            self.assertEqual(code, status, body)
+            return json.loads(body)
+        self.assertEqual(daily("state")["cases"], 0)
+        self.assertTrue(daily("feed", day="2099-01-01")["expired"])
+        daily("place", 400, value="alba")
+        daily("unknown", 400)
+        self.assertEqual(daily("feed", amount=10000)["earned"], 5)
+        self.assertTrue(daily("feed")["replay"])
+        self.assertEqual(daily("play")["cases"], 1)
+        day = social_app.now_iso()[:10]
+        def race(action):
+            token = user.csrf()
+            barrier = threading.Barrier(6)
+            def send(_):
+                client = Client(self.port)
+                client.cookies = user.cookies.copy()
+                barrier.wait(timeout=10)
+                code, _, body = client.post_json("/world/daily", dict(
+                    action=action, day=day, opened=0, csrf_token=token), csrf=False)
+                self.assertEqual(code, 200, body)
+                return json.loads(body)
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                replies = list(pool.map(send, range(6)))
+            fresh = [r for r in replies if not r.get("replay")]
+            self.assertEqual(len(fresh), 1)
+            return fresh[0]
+        spin = race("spin")["earned"]
+        self.assertIn(spin, (5, 10, 15, 20))
+        case = race("case")
+        self.assertEqual(case["balance"], 10 + spin)
+        prize = case["prize"]
+        self.assertEqual(daily("place", value=prize)["placed"], prize)
+        self.assertEqual(daily("state")["placed"], prize)
+        missing = [r for r in case["decor"] if not r[-1]]
+        order = dict(field="decor", value=missing[0][0], total=missing[0][3], idem="vase-test")
+        self.assertEqual(user.post_json("/shop/buy", order)[0], 400)
+        self._seed_coins("daily_care", 500)
+        self.assertEqual(user.post_json("/shop/buy", dict(order, total=0))[0], 409)
+        for _ in range(2):
+            self.assertEqual(user.post_json("/shop/buy", order)[0], 200)
+        self.assertEqual(daily("state")["balance"], 500 - order["total"])
+        with social_app.connect(self.db_path) as conn:
+            for n in (1, 3, 6):
+                with patch.object(social_app, "now_iso", return_value=f"2031-01-0{n}T01:00:00+00:00"):
+                    with social_app.immediate(conn):
+                        def act(action):
+                            return social_app.apply_daily(conn, uid, dict(
+                                action=action, day=social_app.now_iso()[:10], opened=1))
+                        self.assertFalse(act("state")["spin"])
+                        act("play")
+                        self.assertEqual(act("feed")["cases"], int(n == 6))
+                        if n == 6:
+                            self.assertEqual(act("case")["prize"], missing[1][0])
+            self.assertEqual(conn.execute("SELECT count(*) FROM coin_transactions"
+                " WHERE user_id=? AND reason='world_spin'", (uid,)).fetchone()[0], 1)
+
+    def test_paid_room_and_existing_owners(self):
+        user, _ = self.register("world_premium", "Owner")
+        uid = self._seed_coins("world_premium", 500)
+        order = dict(field="scene", value="penthouse", total=300, idem="premium-test")
+        self.assertEqual(user.post_json("/shop/buy", dict(order, total=1))[0], 409)
+        for _ in range(2):
+            status, _, body = user.post_json("/shop/buy", order)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["balance"], 200)
+        self.assertEqual(user.post_json("/shop/buy", dict(order, idem="other"))[0], 400)
+        config = dict(social_app.DEFAULT_AVATAR, scene="penthouse")
+        self.assertEqual(user.post_json("/avatar/save", {"avatar": config})[0], 200)
+        legacy, _ = self.register("world_legacy", "Owner")
+        old = self._seed_coins("world_legacy", 0)
+        with social_app.connect(self.db_path) as conn:
+            self.assertEqual(social_app.coin_balance(conn, uid), 200)
+            social_app.grant_items(conn, old, [("scene", "penthouse")], "starter")
+        self.assertEqual(legacy.post_json("/avatar/save", {"avatar": config})[0], 200)
+
     def test_dances_and_rooms(self):
         user, _ = self.register("dance_user", "Танцівник")
         _, _, body = user.request("GET", "/avatar")
@@ -3701,7 +3785,7 @@ class SocialNetworkTest(unittest.TestCase):
             owned = {(r[0], r[1]) for r in conn.execute(
                 "SELECT field, value FROM inventory WHERE user_id=?", (uid,))}
         self.assertIn(("scene", "dawn_studio"), owned)
-        self.assertIn(("scene", "penthouse"), owned)
+        self.assertNotIn(("scene", "penthouse"), owned)
         self.assertIn(("scene", "riviera"), owned)
         self.assertNotIn(("scene", "dawn_ring"), owned)
         _, _, js = Client(self.port).request("GET", "/static/app.js")

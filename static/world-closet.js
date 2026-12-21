@@ -10,6 +10,11 @@
   function publishInventory() {
     root.dataset.collection=JSON.stringify({...inventory,balance:wallet,outfit:saved});
   }
+  root.addEventListener('world-daily',event=>{
+    inventory.daily=event.detail;
+    wallet=event.detail.balance;
+    publishInventory();
+  });
   const uk = document.documentElement.lang === 'uk';
   const t = (ua,en) => uk ? ua : en;
   const title = t('Гардероб','Wardrobe');
@@ -141,11 +146,26 @@
     backdrop(key);
     sync();
   };
+  function sceneStatus(tile,owned) {
+    const amount=prices[tile.dataset.piece];
+    const label=owned?t('У колекції','In collection'):
+      amount&&canPurchase?amount+' OC':t('Огляд','Preview');
+    const tag=document.createElement('small');
+    tag.className='wc-scene-price';
+    tag.textContent=label;
+    tag.setAttribute('aria-hidden','true');
+    tile.querySelector('.wc-scene-price')?.remove();
+    tile.append(tag);
+    tile.setAttribute('aria-description',label);
+    tile.toggleAttribute('data-owned',owned);
+  }
   function sceneControls(waiting) {
     const current=draft.scene===saved.scene;
     const displayed=comparing?saved.scene:draft.scene;
     const row=items.find(([field,id])=>field==='scene'&&id===displayed);
-    const caption=(current||comparing)?t('Збережена сцена','Saved scene'):t('Попередній перегляд','Preview');
+    const caption=(current||comparing)?t('Збережена сцена','Saved scene'):
+      row?.[3]?t('У колекції','In collection'):
+      canPurchase&&prices[displayed]?t('Баланс · ','Balance · ')+wallet+' OC':t('Лише перегляд','Preview only');
     const name=row?nameOf(row):displayed;
     account.textContent=name;
     const role=document.createElement('small');
@@ -752,11 +772,14 @@
         const lookId=looks[variantLook-1]?.[slot]===value?variantLook:null;
         addGarmentPicture(b,value,lookId,slot);
       }
-      if(slot==='scene' && owned===false)b.dataset.locked='';
+      if(slot==='scene') {
+        if(!owned)b.dataset.locked='';
+        sceneStatus(b,owned);
+      }
       if(slot!=='coats') {
         const caption=document.createElement('span');
         caption.className='wc-caption';
-        caption.textContent=(owned===false?'◇ ':'')+label;
+        caption.textContent=(slot!=='scene'&&owned===false?'◇ ':'')+label;
         b.append(caption);
       }
       b.onclick=()=>{
@@ -827,7 +850,11 @@
         t('Одяг 3D-моделі не зміниться. Додати до колекції','Your 3D outfit stays the same. Add to collection');
       const prompt=action+' · '+list+
         (need.length===3?t(' зі знижкою 10%',' at 10% off'):'')+'? '+wallet+' − '+total+' = '+(wallet-total)+' OC';
-      if(!await confirmSheet(prompt,t('Купити за ','Buy for ')+total+' OC')||!modal.open)return;
+      const offer=slot==='scene'?t(
+        '«'+list+'» · '+total+' OC за кімнату. Разова покупка за тестові монети. Залишиться '+(wallet-total)+' OC. Щоб змінити кімнату після покупки, натисни «Зберегти».',
+        list+' · '+total+' OC for this room. One-time purchase with test coins. Remaining balance: '+(wallet-total)+' OC. Choose Save after purchase to change your room.'
+      ):prompt;
+      if(!await confirmSheet(offer,t('Купити за ','Buy for ')+total+' OC')||!modal.open)return;
       const keys=need.map(row=>row[1]);
       const body=slot==='looks'?{items:keys,total}:{field:need[0][0],value:keys[0],total};
       const url=slot==='looks'?'/shop/checkout':'/shop/buy';
@@ -844,8 +871,11 @@
         const caption=b.querySelector('.wc-caption');
         delete b.dataset.locked;
         if(caption)caption.textContent=b.title;
+        if(slot==='scene')sceneStatus(b,true);
       }
-      if(activeFit())identify(t('У гардеробі · ','Added · ')+wallet+' OC');
+      if(slot==='scene')notice(t('У колекції. Натисни «Зберегти», щоб змінити кімнату.',
+        'Added to collection. Choose Save to change your room.'));
+      else if(activeFit())identify(t('У гардеробі · ','Added · ')+wallet+' OC');
       else notice(t('У гардеробі · Залишок ','Added · Balance ')+wallet+' OC');
     } catch(e) {
       notice(e.rejected?e.message:t('Оновіть сторінку, щоб перевірити покупку.','Refresh to check your purchase.'));

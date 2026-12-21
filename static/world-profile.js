@@ -348,7 +348,7 @@
     history.replaceState(history.state, '', entry);
   }
   // Only the owner's penthouse has a private, per-device arrangement.
-  let furniture;
+  let furniture, companion;
   function arrange() {
     if (owner && inside() && !furniture && (stage.dataset.preview || stage.dataset.scene) === 'penthouse') {
       furniture = import(versioned('/static/penthouse.js')).then(module =>
@@ -405,6 +405,11 @@
     previousRoom = open;
     if (open) {
       arrange();
+      if(owner && !companion && root.dataset.collection && JSON.parse(root.dataset.collection).daily) {
+        companion=Promise.all([import(versioned('/static/companion.js')),import(versioned('/static/penthouse.js'))])
+          .then(([pet,art])=>pet.install(root,hero,label,art.paintDecor))
+          .catch(()=>{companion=null;});
+      }
       showInterior();
       menu.open = false;
       window.scrollTo(0,0);

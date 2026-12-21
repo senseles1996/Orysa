@@ -513,3 +513,109 @@ body:not(.in-loft) .ph-enter,#world-room .ph-enter[hidden],.ph-editor:not([open]
 .ph-editor .ph-piece[data-object="2"]::before {aspect-ratio:3.3}
 .ph-floor .ph-piece canvas {filter:drop-shadow(2px 2px 2px #481e0c33)}
 .ph-floor .ph-lit canvas {filter:drop-shadow(0 0 9px #ffca8166)}
+
+/* Miso • room companion and small-batch ceramics */
+body:not(.in-loft) #world-room :is(.miso-open,.miso-placed),
+#world-room .miso-placed[hidden],#world-room .loft-hero:has(.pm-set:not([hidden],[data-frame="0"])) .miso-placed,
+dialog.miso:not([open]),dialog.miso [hidden] {display:none}
+#world-room .miso-open {
+  z-index:6;position:absolute;top:calc(62px + env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));
+  color:#fff;background:#281825be;display:flex;align-items:center;justify-content:center;
+  gap:7px;border:none;border-radius:26px;padding:0 15px;height:44px;font:600 14px system-ui;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);cursor:pointer
+}
+#world-room .miso-open svg {color:#ffdab0}
+#world-room .miso-placed {
+  position:absolute;left:5%;bottom:calc(140px + env(safe-area-inset-bottom));width:clamp(48px,16vw,95px);
+  z-index:2;pointer-events:none;filter:drop-shadow(3px 3px 2px #25130844)
+}
+#world-room .miso-placed:before {
+  content:"";position:absolute;left:0;right:0;bottom:var(--base);height:8%;translate:0 50%;
+  background:radial-gradient(ellipse,#2c160dc9,transparent 70%)
+}
+#world-room .miso-placed canvas {width:100%;display:block;position:relative}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .miso-open {top:calc(61px + env(safe-area-inset-top));left:max(144px,calc(env(safe-area-inset-left) + 144px));width:44px;padding:0}
+  #world-room .miso-open span {position:absolute;clip-path:inset(50%)}
+  #world-room .miso-placed {left:27%;bottom:64px;width:54px}
+}
+dialog.miso[open] {
+  width:min(390px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin:auto;position:fixed;inset:0;padding:12px 16px 17px;box-sizing:border-box;overflow:auto;
+  background:radial-gradient(ellipse at 48% 36%,#fffef7,#f6eee2 75%);border:0;border-radius:30px;
+  color:#382825;text-align:center;font:500 14px/1.42 system-ui;overscroll-behavior:contain
+}
+dialog.miso::backdrop {background:#1c12219c;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+.miso header,.miso .miso-tabs,.miso .miso-care,.miso .miso-shelf {display:flex;gap:6px;align-items:center}
+.miso header {justify-content:space-between;position:static;padding-left:10px;background:none;border:0}
+.miso header strong {color:#89502f;font-variant-numeric:tabular-nums;font-size:16px}
+.miso button {
+  color:inherit;background:none;min-height:44px;padding:6px 8px;font:640 14px/1.25 system-ui;
+  border:none;border-radius:22px;cursor:pointer;flex:1;box-shadow:none
+}
+.miso button:focus-visible,.miso a:focus-visible {outline:2px solid #9b5839;outline-offset:2px}
+.miso button.miso-x {flex:none;width:44px;font-size:24px}
+.miso .miso-tabs {padding:3px;background:#59352110;border-radius:28px;gap:2px}
+.miso .miso-tabs [aria-pressed=true] {background:#fff;box-shadow:0 3px 12px #441f1914}
+.miso .miso-pane {background:none;border:none;padding:0;margin:0;box-shadow:none}
+.miso .miso-cat {width:clamp(112px,22dvh,191px);margin:14px auto 0}
+.miso .miso-cat svg {width:100%;display:block;height:auto}
+.miso h2 {font:680 21px/1.2 system-ui;letter-spacing:-.035em;margin:16px 0;color:#34261f}
+.miso p {margin:14px auto;color:#735a4b;font-size:13px;line-height:1.46;max-width:32ch}
+.miso .miso-note {display:block;font:500 11px/1.4 system-ui;color:#766156;margin-top:12px}
+.miso .miso-msg {color:#326456;font-weight:720;margin:12px auto 0}
+.miso .miso-msg:empty {display:none}
+.miso .miso-care button,.miso button.miso-spin {background:#304f45;color:white}
+.miso button.miso-spin,.miso button.miso-case {width:100%}
+.miso button.miso-case {background:#804129;color:white}
+.miso button:disabled {background:#eee4d6;color:#695246;opacity:1;cursor:default}
+.miso .miso-dial {width:clamp(144px,27dvh,208px);margin:26px auto 20px;position:relative}
+.miso .miso-dial:after {content:"";position:absolute;top:-10px;left:50%;translate:-50%;border:10px solid transparent;border-top:18px solid #422a23}
+.miso .miso-wheel {
+  aspect-ratio:1;box-sizing:border-box;border-radius:50%;border:5px solid #f5d39e;
+  background:conic-gradient(from -45deg,#43685e 25%,#a05a3b 25% 50%,#344e47 50% 75%,#81412b 75%);
+  display:grid;place-content:center;box-shadow:0 7px 18px #491b161f;position:relative
+}
+.miso .miso-wheel:after {content:"";width:24px;height:24px;background:#ffe0b3;border-radius:50%;box-shadow:0 2px 8px #4e281a55}
+.miso .miso-wheel strong {position:absolute;left:50%;top:50%;translate:-50% -50%;color:white;font:700 17px/1 system-ui}
+.miso .miso-shelf button {min-width:0;display:grid;justify-items:center;gap:6px;padding:10px 2px 14px;background:#fffaf3}
+.miso .miso-shelf button[aria-pressed=true] {box-shadow:inset 0 0 0 2px #35584f}
+.miso .miso-shelf canvas {display:block;height:clamp(85px,18dvh,135px);max-width:100%;object-fit:contain;filter:drop-shadow(2px 5px 3px #54342026)}
+.miso .miso-shelf span {font-size:12px;font-weight:600;color:#934224}
+.miso .miso-shelf [data-owned] span,.miso a {color:#34574e}
+.miso a {display:inline-flex;min-height:44px;align-items:center;text-decoration:underline}
+.miso[aria-busy=true] .miso-pane {pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  .miso[open] .miso-eyes {transform-origin:93px 62px;animation:miso-blink 5s infinite}
+  .miso[open] .miso-tail {transform-origin:127px 133px;animation:miso-wag 3s ease-in-out infinite alternate}
+}
+@keyframes miso-blink {0%,47%,52%,100% {transform:scaleY(1)} 50% {transform:scaleY(.07)}}
+@keyframes miso-wag {to {transform:rotate(-15deg)}}
+
+body.in-loft #world-room .loft-hero:has(.miso-open) .loft-title {
+  clip-path:inset(50%);width:1px;height:1px;overflow:hidden
+}
+.miso .miso-field {position:relative}
+.miso button.miso-ball {
+  position:absolute;width:48px;height:48px;translate:-50% -50%;padding:5px;
+  background:transparent;touch-action:manipulation
+}
+.miso .miso-ball::before {
+  display:block;content:"";width:38px;height:38px;border-radius:50%;
+  background:radial-gradient(circle at 28% 23%,#ffffff85,transparent 33%,#27090c70 88%),
+    repeating-linear-gradient(55deg,#bf4b38 0 9px,#f7cc88 9px 14px);
+  box-shadow:0 4px 6px #2f150f4f,0 0 0 2px #fff
+}
+@media (prefers-reduced-motion:no-preference) {
+  .miso .miso-cat {transition:translate .24s ease-out}
+}
+/* Keep the scan attribution legible above the tallest ceramic. */
+.miso .miso-tabs button {transition:none}
+@media (orientation:portrait),(min-height:540px) {
+  body.loft-ready.in-loft #world-room.pm-active .loft-hero:has(.miso-placed:not([hidden])) .pm-set[data-frame="0"] a.pm-credit {
+    bottom:calc(149px + clamp(92px,31vw,182px) + env(safe-area-inset-bottom))
+  }
+}
+@media (orientation:landscape) and (max-height:539px) {
+  #world-room .miso-placed {left:auto;right:21%}
+}
