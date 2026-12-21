@@ -92,8 +92,19 @@ def run(port):
         for page in (p, q):
             expect(page.locator(".duel-card")).to_have_attribute("data-status", "complete", timeout=12000)
         q.bring_to_front()
-        q.locator(".duel-card").tap()
-        expect(q.locator(".duel-compare b")).to_have_text([str(other[k]["score"]) for k in ("mine", "other")])
+        q.goto(base + "/messages")
+        q.locator('.inbox-filters [data-filter="games"]').tap()
+        q.locator('.inbox-match[data-state="result"]').tap()
+        scores = [str(other[k]["score"]) for k in ("mine", "other")]
+        expect(q.locator(".duel-compare b")).to_have_text(scores)
+        q.locator(".duel-replay").last.tap()
+        replay = q.locator(".pearl-match[data-replay]")
+        expect(replay).to_be_visible()
+        replay.locator(".pearl-speed").tap()
+        expect(replay).to_have_attribute("data-phase", "done", timeout=25000)
+        replay.locator(".pearl-leave").tap()
+        expect(q.locator(".duel-compare b")).to_have_text(scores)
+        assert state(b, id=start["id"])["revision"] == other["revision"]
         q.locator(".duel-primary").tap()
         expect(q.locator(".duel-card")).to_have_count(2, timeout=12000)
         assert state(a)["reef"] != start["reef"]

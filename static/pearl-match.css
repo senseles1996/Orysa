@@ -135,3 +135,34 @@ dialog.pearl-match::backdrop {background:#021638}
 }
 @keyframes pearl-rise {from{transform:translateY(8px);opacity:.25}}
 @keyframes pearl-glint {from{opacity:.25;transform:translateY(3px)}to{transform:translateY(-6px)}}
+
+/* The replay timeline and trace share the simulation's tick clock. */
+.pearl-match[data-replay] .pearl-field {cursor:pointer}
+.pearl-match[data-replay] .pearl-ammo {gap:12px;padding-inline:13px}
+.pearl-match[data-replay] .pearl-ammo span {margin:0}
+.pearl-match[data-replay] .pearl-hint {inset-inline:64px}
+.pearl-match .pearl-track {
+  width:min(20vw,94px);height:4px;position:relative;border-radius:4px;background:#c8ffff45
+}
+.pearl-match .pearl-track b {
+  display:block;height:100%;transform-origin:left;transform:scaleX(0);border-radius:inherit;
+  background:#8cfff6;box-shadow:0 0 8px #83fff9a8
+}
+.pearl-match .pearl-track u {
+  position:absolute;top:50%;width:7px;height:7px;
+  background:#fd9af2;border:1.5px solid #fff;transform:translate(-50%,-50%);border-radius:50%
+}
+.pearl-match .pearl-speed {
+  position:absolute;bottom:max(6px,env(safe-area-inset-bottom));right:max(9px,env(safe-area-inset-right));
+  width:49px;min-height:44px;background:#06193688;box-shadow:inset 0 0 0 1px #d5f6ff59;
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font-size:14px;font-variant-numeric:tabular-nums
+}
+.pearl-match[data-replay][data-phase=done] h2 {color:#fff1bb;font-size:40px}
+.pearl-match[data-replay][data-phase=pause] .pearl-pause {background:#a2fff1;color:#082843}
+@media(min-aspect-ratio:106/100){
+  .pearl-match[data-replay] .pearl-rival {max-width:max(0px,calc(50vw - 181px - env(safe-area-inset-left,0px)))}
+}
+@media(min-aspect-ratio:106/100) and (max-width:560px){
+  .pearl-match[data-replay] .pearl-track {width:48px}
+  .pearl-match[data-replay] .pearl-rival {max-width:max(0px,calc(50vw - 157px - env(safe-area-inset-left,0px)))}
+}

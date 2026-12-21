@@ -109,7 +109,7 @@
 
   const editor = document.querySelector(".message-form #reply-box");
   if (editor) {
-    const compact = matchMedia("(max-width: 420px)");
+    const compact = matchMedia("(max-width: 355px)");
     const original = editor.placeholder;
     const fit = () => { editor.placeholder = compact.matches ? t("Текст","Text") : original; };
     compact.addEventListener?.("change", fit);

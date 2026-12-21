@@ -44,7 +44,7 @@ CLIENT_FILES = (
     "runway-3d.js", "runway-presence.js",
     "entry.css", "arrival.css", "arrival.js", "arrival.webp", "arrival-wide.webp", "arrival.mp3",
     "clear-nav.css", "clear-nav.js", "clear-feed.css", "clear-feed.js",
-    "call-fullscreen.css", "call-fullscreen.js", "video-notes.css", "video-notes.js",
+    "call-fullscreen.css", "call-fullscreen.js", "call-controls.css", "video-notes.css", "video-notes.js",
     "clear-search.css", "clear-search.js", "clear-chat.css", "clear-chat.js",
     "clear-studio.css", "clear-studio.js", "clear-settings.css", "clear-settings.js",
     "clear-shop.css", "clear-shop.js", "orysa-ui.css", "orysa-ui.js", "sealed.css", "sealed.js",

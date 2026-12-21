@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS pearl_duels (
     low_run TEXT, high_run TEXT,
     CHECK(low_id < high_id AND inviter IN (low_id,high_id))
 );
+CREATE INDEX IF NOT EXISTS idx_duel_recent ON pearl_duels(low_id, high_id, message_id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_duel_live ON pearl_duels(low_id, high_id) WHERE status='active';
 """
 LIFETIME = 86400
@@ -54,6 +55,36 @@ def describe(row, uid, now, *, full=False):
     if full:
         result.update(shots=own_log, viewer=uid)
     return result
+
+
+def inbox_state(row, now):
+    """A shortcut lasts until the original deadline, even if both finished early."""
+    if not row["match_id"] or row["match_expires"] <= now:
+        return None
+    if row["match_status"] == "complete":
+        return "result"
+    if row["match_status"] != "active":
+        return None
+    mine = _run(row["match_run"])
+    return "waiting" if mine["done"] else "continue" if mine["used"] else "ready"
+
+
+def highlight(row, uid, mine):
+    """Return just enough input to reconstruct one highlight, never a live run."""
+    if not isinstance(mine, bool):
+        raise Refusal("Виберіть гравця.")
+    if row["status"] != "complete":
+        raise Refusal("Повтор доступний після обох спроб.", 409)
+    from duel_physics import replay
+    column = "low_run" if (row["low_id"] == uid) == mine else "high_run"
+    shots = _run(row[column])["shots"]
+    gains = []
+    replay(row["reef"], shots, breakdown=gains)
+    # Compare shot points first, then pearls. Keep the earliest equal shot.
+    index = max(range(len(gains)), key=gains.__getitem__)
+    gain, hits = gains[index]
+    return dict(id=row["message_id"], reef=row["reef"], mine=mine, index=index,
+                shots=shots[:index+1], gain=gain, hits=hits)
 
 
 def cards(conn, uid, pid, ids, now):

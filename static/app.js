@@ -7659,6 +7659,41 @@ window.orysaCallPeer = function (turn) {
     link.after(button);
     return button;
   }
+  // Keep the normal conversation link and the star independent. The separate
+  // shortcut opens the exact game even after its message leaves this page.
+  const matchLabels = {
+    ready: uk ? "Твоя спроба" : "Your turn",
+    continue: uk ? "Продовжити гру" : "Resume game",
+    waiting: uk ? "Чекаємо на суперника" : "Waiting for opponent",
+    result: uk ? "Результат і повтор" : "Result & replay"
+  };
+  function matchShortcut(link, star, name) {
+    const {matchId, matchState, matchLeft} = link.dataset;
+    if (!star || !matchId || !Object.hasOwn(matchLabels,matchState)) return;
+    if (star.nextElementSibling?.matches(".inbox-match")) star.nextElementSibling.remove();
+    const deadline = Number(link.dataset.deadline || Date.now() + Number(matchLeft)*1000);
+    link.dataset.deadline = deadline;
+    if (!Number.isSafeInteger(Number(matchId)) || !(deadline > Date.now())) return;
+    const game = document.createElement("a");
+    game.className = "inbox-match";
+    game.href = link.pathname + "#ricochet-" + matchId;
+    game.dataset.state = matchState;
+    const title = matchLabels[matchState];
+    const label = document.createElement("strong");
+    label.textContent = title;
+    game.append(label);
+    let time = "";
+    if (matchState === "ready" || matchState === "continue") {
+      const ends = document.createElement("span");
+      time = (uk ? "до " : "by ") + new Date(deadline).toLocaleTimeString(uk?"uk-UA":"en-US",
+        {hour:"2-digit",minute:"2-digit"});
+      ends.textContent = time;
+      game.append(ends);
+    }
+    game.setAttribute("aria-label",[uk?"Перлинний рикошет":"Pearl Ricochet", name, title, time].filter(Boolean).join(" · "));
+    star.after(game);
+    return game;
+  }
   function indexRows() {
     const viewer = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
     return Array.from(main.querySelectorAll("a.dialog"), link => {
@@ -7677,7 +7712,8 @@ window.orysaCallPeer = function (turn) {
         marker.textContent = uk ? "Чернетка · " : "Draft · ";
         link.querySelector(".person-meta > .muted")?.prepend(marker);
       }
-      return {link, group, draft, star:makeStar(link, group, name), unread: !!link.querySelector(".badge:not(.badge-ai)"),
+      const star = makeStar(link, group, name);
+      return {link, group, draft, star, game:matchShortcut(link,star,name), unread: !!link.querySelector(".badge:not(.badge-ai)"),
         text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
     });
   }
@@ -7728,6 +7764,11 @@ window.orysaCallPeer = function (turn) {
     filters.classList.remove("has-channels");
     filter("all", uk ? "Усі" : "All");
     filter("unread", unreadLabel());
+    const games = rows.filter(row => row.game).length;
+    if (games) {
+      filters.classList.add("has-channels");
+      filter("games", (uk ? "Дуелі · " : "Duels · ") + games);
+    }
     const favorites = rows.filter(row => row.link.dataset.starred === "1").length;
     if (favorites) {
       filters.classList.add("has-channels");
@@ -7746,6 +7787,26 @@ window.orysaCallPeer = function (turn) {
     if (!filters.querySelector('[data-filter="' + mode + '"]')) mode = "all";
   }
   rebuildFilters();
+  // A deadline passes without a chat write. Remove stale shortcuts locally.
+  function expireMatches() {
+    if (document.hidden) return;
+    let changed = false;
+    for (const row of rows) {
+      if (!row.game || Number(row.link.dataset.deadline) > Date.now()) continue;
+      if (document.activeElement === row.game) row.link.focus({preventScroll:true});
+      row.game.remove();
+      row.game = null;
+      changed = true;
+    }
+    if (changed) {
+      const focused = filters.contains(document.activeElement);
+      rebuildFilters();
+      render();
+      if (focused) filters.querySelector("[aria-pressed=true]")?.focus({preventScroll:true});
+    }
+  }
+  setInterval(expireMatches, 15000);
+  document.addEventListener("visibilitychange", expireMatches);
   window.addEventListener("pageshow", e => {
     if (!e.persisted) return;
     rows = indexRows();
@@ -7779,6 +7840,7 @@ window.orysaCallPeer = function (turn) {
       const nextSecret = next.querySelector("main .secret-list");
       const nextGroups = next.querySelector('main a.dialog[href^="/chats/"]')?.closest("section");
       const active = document.activeElement;
+      const gamePath = active?.matches(".inbox-match") && active.pathname;
       const starPath = active?.matches(".inbox-star") && active.previousElementSibling?.pathname;
       const path = active?.matches("a.dialog,.sealed-link") && active.pathname;
       const key = active?.dataset.filter;
@@ -7797,6 +7859,10 @@ window.orysaCallPeer = function (turn) {
       if (key) filters.querySelector('[data-filter="'+key+'"]')?.focus({preventScroll:true});
       if (path) Array.from(main.querySelectorAll("a.dialog,.sealed-link")).find(a=>a.pathname===path)?.focus({preventScroll:true});
       if (starPath) rows.find(r => r.link.pathname === starPath)?.star?.focus({preventScroll:true});
+      if (gamePath) {
+        const contact = rows.find(r => r.link.pathname === gamePath);
+        (contact?.game || contact?.link)?.focus({preventScroll:true});
+      }
       version = nextVersion;
     } catch { /* Retry on the next successful poll. */ }
     finally { refreshing = false; }
@@ -7806,12 +7872,13 @@ window.orysaCallPeer = function (turn) {
     let found = 0, matches = 0;
     for (const row of rows) {
       const inScope = mode === "all" || (mode === "favorites" && row.link.dataset.starred === "1") ||
-        (mode === "drafts" && row.draft) || (mode === "groups" && row.link.dataset.kind === "group") ||
+        (mode === "games" && row.game) || (mode === "drafts" && row.draft) || (mode === "groups" && row.link.dataset.kind === "group") ||
         (mode === "channels" && row.link.dataset.kind === "channel") || (mode === "unread" && row.unread);
       const match = row.text.includes(query);
       if (match) matches++;
       row.link.hidden = !inScope || !match;
       if (row.star) row.star.hidden = row.link.hidden;
+      if (row.game) row.game.hidden = row.link.hidden;
       if (!row.link.hidden) found++;
     }
     if (secrets) {
@@ -8281,7 +8348,10 @@ document.querySelectorAll('main > form.message-form input[type="text"][name="bod
   document.body.classList.add("direct-chat");
   setupChatLayout(back);
   const more = panel(uk ? "Дії в чаті" : "Chat options", "chat-more");
-  reply.before(more.trigger);
+  // Search, saved messages and settings belong to the conversation.
+  // Keep the full text field available while typing, even on narrow devices.
+  head.append(more.trigger);
+  more.trigger.title = more.trigger.getAttribute("aria-label");
   more.dialog.classList.add("chat-tools");
   more.dialog.append(search);
   if (block) more.dialog.append(block);
@@ -8873,10 +8943,11 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     counter.textContent = counter.hidden ? "" : (uk ? "Залишилось " : "Remaining ") + remaining;
     form.classList.toggle("has-text", !!input.value.trim());
     // Use the whole width on small screens for paragraphs and longer drafts.
-    const compact = form.querySelector(".chat-write") && innerWidth <= 420;
-    const limit = compact ? Math.max(7, Math.floor((innerWidth - 250) / 9)) : 48;
-    form.classList.toggle("chat-long", input.value.length > limit || (compact && input.value.includes("\n")) ||
-      /\n[^\n]*\n/.test(input.value));
+    const direct = form.querySelector(".chat-write");
+    // Expand only for multi-line drafts. Previously the entire toolbar
+    // jumped onto its own row after seven characters at 320px.
+    const limit = direct ? Math.max(22, Math.floor((form.clientWidth - 190) / 4.6)) : 48;
+    form.classList.toggle("chat-long", input.value.length > limit || /\n[^\n]*\n/.test(input.value));
     input.style.height = "auto";
     // While a send is pending both action buttons may still occupy space.
     // Do not measure a wrapped placeholder as a second line of input.
@@ -8910,18 +8981,20 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     actions.before(details);
     details.append(toggle, actions);
   }
-  // Повноекранний переглядач фото розмови: тап по мініатюрі відкриває
-  // фото поверх чату замість переходу на сиру картинку /attach/<id>;
-  // гортання між фото розмови — кнопками, стрілками й свайпом, закриття
-  // повертає фокус на мініатюру. Посилання лишається фолбеком без JS.
-  if (window.HTMLDialogElement) {
-    const chatUk = document.documentElement.lang === "uk";
+  // The viewer uses the open conversation only. Loading a photo must not
+  // fetch the rest of a private album or change the chat's position.
+  if (window.HTMLDialogElement?.prototype.showModal) {
+    const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
     const chatPhotos = () => [...box.querySelectorAll("img.chat-photo")];
+    let activePhoto, denied = false;
     function markChatPhotos() {
       for (const img of chatPhotos()) {
         if (img.tabIndex < 0) {
+          const link = img.closest("a.chat-photo-link");
+          if (link) link.tabIndex = -1;
           img.tabIndex = 0;
           img.setAttribute("role", "button");
+          img.setAttribute("aria-label", t("Відкрити фото", "Open photo") + (img.alt ? " · " + img.alt : ""));
           img.setAttribute("aria-haspopup", "dialog");
         }
       }
@@ -8929,86 +9002,253 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     markChatPhotos();
     box.addEventListener("chatupdate", markChatPhotos);
     box.addEventListener("chatack", markChatPhotos);
-    function openChatPhoto(startImg) {
-      let photos = chatPhotos();
-      let index = photos.indexOf(startImg);
-      if (index < 0) return;
-      const viewer = document.createElement("dialog");
-      viewer.className = "post-viewer chat-photo-viewer";
-      viewer.setAttribute("aria-label", chatUk ? "Фото з розмови" : "Conversation photo");
-      const image = document.createElement("img");
-      image.draggable = false;
-      const closeBtn = document.createElement("button");
-      closeBtn.type = "button";
-      closeBtn.className = "viewer-close";
-      closeBtn.textContent = "×";
-      closeBtn.setAttribute("aria-label", T.close);
-      const prev = document.createElement("button");
-      prev.type = "button";
-      prev.className = "viewer-nav viewer-prev";
-      prev.textContent = "‹";
-      prev.setAttribute("aria-label", chatUk ? "Попереднє фото" : "Previous photo");
-      const next = document.createElement("button");
-      next.type = "button";
-      next.className = "viewer-nav viewer-next";
-      next.textContent = "›";
-      next.setAttribute("aria-label", chatUk ? "Наступне фото" : "Next photo");
-      const counter = document.createElement("span");
-      counter.className = "viewer-counter";
-      counter.setAttribute("role", "status");
-      viewer.append(closeBtn, prev, image, next, counter);
-      document.body.append(viewer);
-      function show(step) {
-        photos = chatPhotos();
-        if (!photos.length) return viewer.close();
-        index = (index + step + photos.length) % photos.length;
-        image.src = photos[index].currentSrc || photos[index].src;
-        image.alt = photos[index].alt || "";
-        counter.textContent = (index + 1) + " / " + photos.length;
-        prev.hidden = next.hidden = counter.hidden = photos.length < 2;
+    box.addEventListener("chatdenied", () => {
+      denied = true;
+      activePhoto?.close();
+      for (const img of chatPhotos()) {
+        img.removeAttribute("src");
+        (img.closest("a.chat-photo-link") || img).remove();
       }
-      prev.addEventListener("click", () => show(-1));
-      next.addEventListener("click", () => show(1));
-      closeBtn.addEventListener("click", () => viewer.close());
-      viewer.addEventListener("click", event => {
-        if (event.target === viewer) viewer.close();
-      });
-      viewer.addEventListener("keydown", event => {
-        if (event.key === "ArrowLeft") { event.preventDefault(); show(-1); }
-        if (event.key === "ArrowRight") { event.preventDefault(); show(1); }
-      });
-      let touch = null;
-      viewer.addEventListener("pointerdown", event => {
-        if (event.target === image && event.isPrimary) {
-          touch = { x: event.clientX, y: event.clientY };
+    });
+
+    function openChatPhoto(startImg) {
+      if (denied || activePhoto || !box.contains(startImg)) return;
+      const viewer = document.createElement("dialog");
+      activePhoto = viewer;
+      viewer.className = "post-viewer chat-photo-viewer";
+      viewer.setAttribute("aria-label", t("Фото з розмови", "Conversation photo"));
+      const lifetime = new AbortController();
+      const options = {signal: lifetime.signal};
+      function add(parent, tag, cls) {
+        const node = document.createElement(tag);
+        node.className = cls;
+        parent.append(node);
+        return node;
+      }
+      function control(parent, cls, label, path, action) {
+        const btn = add(parent, "button", cls);
+        btn.type = "button";
+        btn.setAttribute("aria-label", label);
+        btn.title = label;
+        btn.innerHTML = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>';
+        btn.onclick = action;
+        return btn;
+      }
+      const head = add(viewer, "div", "photo-top");
+      control(head, "viewer-close", T.close, "M6 6l12 12M6 18 18 6", () => viewer.close());
+      const meta = add(head, "div", "photo-from");
+      const sender = add(meta, "strong", "");
+      sender.dir = "auto";
+      const when = add(meta, "small", "");
+      const counter = add(head, "span", "viewer-counter");
+      counter.setAttribute("role", "status");
+      const stage = add(viewer, "div", "photo-stage");
+      const image = add(stage, "img", "");
+      image.draggable = false;
+      const error = add(stage, "span", "photo-failed");
+      error.setAttribute("role", "status");
+      error.textContent = t("Не вдалося відкрити фото", "Could not load the photo");
+      error.hidden = true;
+      const tools = add(viewer, "div", "photo-tools");
+      const prev = control(tools, "viewer-nav viewer-prev", t("Попереднє фото", "Previous photo"),
+        "M15 5l-7 7 7 7", () => show(-1));
+      const zoom = control(tools, "photo-zoom", "", "M17 17l4 4M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0M8 11h6", () => toggle(0, 0));
+      const mark = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      mark.setAttribute("d", "M11 8v6");
+      zoom.querySelector("svg").append(mark);
+      zoom.setAttribute("aria-keyshortcuts", "Plus - 0");
+      const percent = add(zoom, "span", "");
+      let current = startImg, jump = false;
+      const go = control(tools, "photo-jump", t("Перейти до повідомлення", "Go to message"),
+        "M5 17l-2 4 6-2h8a4 4 0 0 0 4-4V8a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v6q0 2 2 3M8 10h8M8 14h5",
+        () => { jump = true; viewer.close(); });
+      add(go, "span", "").textContent = t("До чату", "Message");
+      const next = control(tools, "viewer-nav viewer-next", t("Наступне фото", "Next photo"),
+        "M9 5l7 7-7 7", () => show(1));
+
+      // All gesture coordinates are relative to the center of the viewport.
+      // Fit the actual photo without treating its letterbox as part of it.
+      const pointers = new Map();
+      let scale = 1, x = 0, y = 0, width = 0, height = 0, fitW = 0, fitH = 0;
+      let start, previousTap, pinching;
+      const clamp = (v, limit) => Math.max(-limit, Math.min(limit, v));
+      function paint() {
+        x = clamp(x, Math.max(0, (fitW * scale - width) / 2));
+        y = clamp(y, Math.max(0, (fitH * scale - height) / 2));
+        image.style.transform = "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")";
+        const value = Math.round(scale * 100) + "%";
+        const label = scale > 1 ? t("Повернути розмір", "Fit photo") : t("Збільшити фото", "Zoom in");
+        mark.style.display = scale > 1 ? "none" : "";
+        if (percent.textContent !== value) percent.textContent = value;
+        zoom.title = label;
+        zoom.setAttribute("aria-label", label + " · " + value);
+        stage.classList.toggle("zoomed", scale > 1);
+      }
+      function fit() {
+        width = stage.clientWidth;
+        height = stage.clientHeight;
+        const ratio = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+        fitW = image.naturalWidth * ratio || 0;
+        fitH = image.naturalHeight * ratio || 0;
+        pointers.clear();
+        start = previousTap = null;
+        scale = 1;
+        x = y = 0;
+        paint();
+      }
+      function magnify(value, fromX = 0, fromY = 0, toX = fromX, toY = fromY) {
+        if (zoom.disabled) return;
+        const nextScale = Math.max(1, Math.min(5, value));
+        x = toX - (fromX - x) * nextScale / scale;
+        y = toY - (fromY - y) * nextScale / scale;
+        scale = nextScale;
+        paint();
+      }
+      function toggle(cx, cy) {
+        magnify(scale > 1 ? 1 : 2.5, cx, cy);
+      }
+      image.onload = () => {
+        error.hidden = true;
+        zoom.disabled = false;
+        fit();
+        image.style.visibility = "";
+      };
+      image.onerror = () => {
+        error.hidden = false;
+        image.style.visibility = "hidden";
+        zoom.disabled = true;
+      };
+      function show(step) {
+        if (!viewer.open) return;
+        const photos = chatPhotos();
+        const old = photos.indexOf(current);
+        if (old < 0) return viewer.close();
+        const index = (old + step + photos.length) % photos.length;
+        const selected = photos[index];
+        counter.textContent = (index + 1) + " / " + photos.length;
+        prev.hidden = next.hidden = photos.length < 2;
+        if (current === selected && image.hasAttribute("src")) return;
+        current = selected;
+        const row = current.closest(".bubble-row");
+        sender.textContent = row.classList.contains("mine") ? t("Ти", "You") :
+          document.querySelector(".conversation-head .author-name")?.textContent.trim() || box.dataset.pollUser || "";
+        const date = new Date(row.querySelector("time")?.dateTime);
+        when.textContent = Number.isFinite(date.getTime()) ? date.toLocaleString(document.documentElement.lang,
+          {day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"}) : "";
+        zoom.disabled = true;
+        error.hidden = true;
+        image.style.visibility = "hidden";
+        image.alt = current.alt;
+        image.src = current.currentSrc || current.src;
+        fit();
+      }
+
+      function pair() {
+        const [a, b] = pointers.values();
+        return {x:(a.x + b.x)/2, y:(a.y + b.y)/2, distance:Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))};
+      }
+      function point(event) {
+        const rect = stage.getBoundingClientRect();
+        return {x:event.clientX - rect.left - width/2, y:event.clientY - rect.top - height/2};
+      }
+      // Own the pan completely. A native fling can otherwise swallow the
+      // next tap on the controls even with touch-action set to none.
+      stage.addEventListener("touchmove", event => {
+        if (event.cancelable) event.preventDefault();
+      }, {passive:false});
+      stage.onpointerdown = event => {
+        if (event.button !== 0 || pointers.size >= 2) return;
+        const p = point(event);
+        pointers.set(event.pointerId, p);
+        stage.setPointerCapture(event.pointerId);
+        pinching = pointers.size === 2;
+        if (pinching) previousTap = null;
+        start = { ...p, at:performance.now(), zoomed:scale > 1 };
+      };
+      stage.onpointermove = event => {
+        const previous = pointers.get(event.pointerId);
+        if (!previous) return;
+        const before = pointers.size === 2 && pair();
+        const p = point(event);
+        pointers.set(event.pointerId, p);
+        if (before) {
+          const after = pair();
+          magnify(scale * after.distance / before.distance, before.x, before.y, after.x, after.y);
+        } else if (scale > 1) {
+          x += p.x - previous.x;
+          y += p.y - previous.y;
+          paint();
         }
-      });
-      viewer.addEventListener("pointerup", event => {
-        if (!touch) return;
-        const dx = event.clientX - touch.x, dy = event.clientY - touch.y;
-        touch = null;
-        if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) show(dx < 0 ? 1 : -1);
-      });
-      viewer.addEventListener("close", () => {
+      };
+      stage.onpointercancel = stage.onlostpointercapture = event => {
+        if (pointers.delete(event.pointerId)) previousTap = start = null;
+      };
+      stage.onpointerup = event => {
+        if (!pointers.delete(event.pointerId) || pointers.size || !start || pinching) return;
+        const p = point(event);
+        const dx = p.x - start.x, dy = p.y - start.y;
+        const now = performance.now();
+        if (!start.zoomed && Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+          previousTap = null;
+          show(dx < 0 ? 1 : -1);
+        } else if (Math.hypot(dx, dy) < 12 && now - start.at < 420) {
+          if (previousTap && now - previousTap.at < 350 && Math.hypot(previousTap.x - p.x, previousTap.y - p.y) < 42) {
+            previousTap = null;
+            toggle(p.x, p.y);
+          } else previousTap = {...p, at:now};
+        } else previousTap = null;
+      };
+      viewer.onkeydown = event => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const key = event.key;
+        if (key === "+" || key === "=") magnify(scale * 1.5);
+        else if (key === "-") magnify(scale / 1.5);
+        else if (key === "0") magnify(1);
+        else if (scale > 1 && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) {
+          x += key === "ArrowLeft" ? 64 : key === "ArrowRight" ? -64 : 0;
+          y += key === "ArrowUp" ? 64 : key === "ArrowDown" ? -64 : 0;
+          paint();
+        } else if (key === "ArrowLeft" || key === "ArrowRight") show(key === "ArrowLeft" ? -1 : 1);
+        else return;
+        event.preventDefault();
+      };
+      const resize = new ResizeObserver(fit);
+      resize.observe(stage);
+      box.addEventListener("chatupdate", () => show(0), options);
+      box.addEventListener("messagechange", () => show(0), options);
+      window.addEventListener("pagehide", () => viewer.close(), options);
+      viewer.onclose = () => {
+        lifetime.abort();
+        resize.disconnect();
+        image.removeAttribute("src");
         viewer.remove();
-        if (startImg.isConnected) startImg.focus({ preventScroll: true });
-      });
-      show(0);
+        activePhoto = null;
+        if (denied) return;
+        const target = jump ? current : startImg;
+        if (box.contains(target)) {
+          target.focus({preventScroll:true});
+          if (jump) target.scrollIntoView({block:"center", behavior:"instant"});
+        }
+      };
+      document.body.append(viewer);
       viewer.showModal();
+      show(0);
+    }
+    function photoTarget(event) {
+      return event.target.closest?.("img.chat-photo") || event.target.closest?.("a.chat-photo-link")?.querySelector("img.chat-photo");
     }
     box.addEventListener("click", event => {
-      const img = event.target.closest?.("img.chat-photo");
+      const img = photoTarget(event);
       if (!img || !box.contains(img)) return;
-      // У режимі множинного вибору тап лише позначає повідомлення.
-      if (box.classList.contains("msg-selecting")) return;
       event.preventDefault();
-      openChatPhoto(img);
+      if (!box.classList.contains("msg-selecting")) openChatPhoto(img);
     });
     box.addEventListener("keydown", event => {
-      const img = event.target.closest?.("img.chat-photo");
-      if (!img || (event.key !== "Enter" && event.key !== " ")) return;
+      if (!["Enter", " "].includes(event.key)) return;
+      const img = photoTarget(event);
+      if (!img) return;
       event.preventDefault();
-      openChatPhoto(img);
+      if (!box.classList.contains("msg-selecting")) openChatPhoto(img);
     });
   }
   const params = new URLSearchParams(location.search);
@@ -9353,8 +9593,9 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   let drag;
   function resetDrag() {
     if (!drag) return;
-    drag.bubble.classList.remove("reply-drag");
+    drag.bubble.classList.remove("reply-drag","reply-ready");
     drag.bubble.style.translate = "";
+    drag.cue?.remove();
     drag = null;
   }
   box.addEventListener("pointerdown", e => {
@@ -9370,9 +9611,19 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     if (dx < -8 || Math.abs(e.clientY - drag.y) > Math.max(10, dx * .6)) return resetDrag();
     if (dx < 6) {
       drag.bubble.style.translate = "";
+      drag.bubble.classList.remove("reply-ready");
       return;
     }
     if (reduced?.matches) return;
+    if (!drag.cue) {
+      const cue = document.createElement("span");
+      cue.setAttribute("aria-hidden","true");
+      cue.className = "reply-cue";
+      cue.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5-6 6 6 6M3 11h10c5 0 8 3 8 8"/></svg>';
+      drag.bubble.append(cue);
+      drag.cue = cue;
+    }
+    drag.bubble.classList.toggle("reply-ready",dx>=68);
     drag.bubble.classList.add("reply-drag");
     drag.bubble.style.translate = Math.min(dx * .75, 54) + "px 0";
   });

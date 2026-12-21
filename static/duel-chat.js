@@ -83,8 +83,9 @@
     if (panel.open && !pending && focused?.id===s.id && s.revision!==focused.revision) display(summary);
   }
   function stopPlaying(){
-    if (playing) window.dispatchEvent(new Event('pearl:unavailable'));
-    playing = 0;
+    const current=playing;
+    playing=0;
+    if(current)window.dispatchEvent(new Event('pearl:unavailable'));
   }
   const panel = add(document.body,'dialog','duel-offer');
   panel.setAttribute('aria-labelledby','duel-title');
@@ -110,13 +111,14 @@
     pending = on;
     panel.setAttribute('aria-busy',String(on));
     primary.disabled = cancel.disabled = dismiss.disabled = on;
+    copy.querySelectorAll('.duel-replay').forEach(button=>{button.disabled=on;});
   }
   function errorText(err) {
     return err.status && err.status < 500 && err.status !== 429 ? err.message :
       t('Не вдалося з’єднатися. Спробуй ще раз.','Connection lost. Please try again.');
   }
   panel.oncancel = e => { if (pending) e.preventDefault(); };
-  panel.onclose = () => { generation++; focused=null; };
+  panel.onclose = () => { if(!panel.open){generation++; focused=null;} };
   dismiss.onclick = () => panel.close();
   function action(button,fn) {
     button.onclick = async () => {
@@ -160,6 +162,26 @@
       showToast(errorText(err),'error');
     }
   }
+  async function replay(id,mine) {
+    notice.textContent=t('Готуємо повтор…','Loading replay…');
+    const [{replay:state},{playReplay}] = await Promise.all([request({action:'replay',id,mine}),
+      import(asset('/static/pearl-match.js')),matchCSS()]);
+    if(!state || state.id!==id || state.mine!==mine)throw new Error();
+    if(!panel.open || focused?.id!==id)return;
+    panel.close();
+    playing=id;
+    try {
+      await playReplay({state,t,asset,close(){
+        if(playing!==id)return;
+        playing=0;
+        // Return to the result, without creating a new game or sending anything.
+        setTimeout(()=>{if(known.has(id)&&!playing&&!panel.open)show(id);},0);
+      }});
+    } catch(err) {
+      playing=0;
+      showToast(errorText(err),'error');
+    }
+  }
   function invite(previous) {
     const client_message_id = newMessageId();
     action(primary,async()=>{
@@ -188,8 +210,12 @@
         add(col,'strong','',name).dir='auto';
         add(col,'b','',line.score);
         add(col,'small','',t('Перлин · ','Pearls · ')+line.pearls);
+        const button=add(col,'button','duel-replay',t('Повтор','Replay'));
+        button.setAttribute('aria-label',t('Найкращий постріл · ','Best shot · ')+name);
+        action(button,()=>replay(s.id,line===s.mine));
       }
-      add(copy,'p','',t('Реванш відбудеться на іншому полі.','The rematch uses a different reef.'));
+      add(copy,'p','',t('Подивися найкращий постріл кожного або зіграйте реванш на іншому полі.',
+        'Watch each player’s best shot or play a rematch on another reef.'));
       primary.textContent=t('Запросити на реванш','Invite to rematch');
       invite(s.id);
       return;
@@ -271,9 +297,10 @@
   let initial=[];
   try {initial=JSON.parse(box.dataset.duels);} catch {}
   initial.forEach(accept);
-  if (live && location.hash==='#ricochet') {
+  const directMatch=/^#ricochet(?:-([1-9]\d{0,15}))?$/.exec(location.hash);
+  if (live && directMatch) {
     history.replaceState(history.state,'',location.pathname+location.search);
-    show();
+    show(directMatch[1]?Number(directMatch[1]):undefined);
   }
   box.addEventListener('chatupdate',({detail})=>(detail?.duels||[]).forEach(accept));
   box.addEventListener('messagechange',({detail})=>{

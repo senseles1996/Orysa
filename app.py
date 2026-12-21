@@ -97,7 +97,7 @@ def static_version() -> str:
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -6194,6 +6194,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("video-notes", "duel-chat")
         assets += ("orysa-ui",)
         css = "".join(f'<link rel="stylesheet" href="/static/{name}.css?v={static_version()}">' for name in assets)
+        if body_class == "call-page":
+            css += f'<link rel="stylesheet" href="/static/call-controls.css?v={static_version()}">'
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in assets)
         head = f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
@@ -14916,9 +14918,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         action, uid = data.get("action"), user["id"]
         changed = created = False
         try:
-            if action not in ("open", "invite", "shot", "close"):
+            if action not in ("open", "invite", "shot", "close", "replay"):
                 raise pearl_duels.Refusal("Перевірте дію.")
-            conn.execute("BEGIN" if action == "open" else "BEGIN IMMEDIATE")
+            conn.execute("BEGIN" if action in ("open", "replay") else "BEGIN IMMEDIATE")
             peer = self._dm_partner(conn, user, username)
             if peer is None or user["is_ai"] or peer["is_ai"]:
                 raise pearl_duels.Refusal("Матч недоступний.", 403)
@@ -14943,6 +14945,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 row = pearl_duels.current(conn, uid, pid, now)
             else:
                 row = pearl_duels.find(conn, uid, pid, data.get("id"))
+                if action == "replay":
+                    clip = pearl_duels.highlight(row, uid, data.get("mine"))
+                    clip.update(peer=(user if clip["mine"] else peer)["display_name"],
+                                look=pet_wardrobes(conn, uid)["miso"]["equipped"])
+                    conn.commit()
+                    return self._send_json({"ok": True, "replay": clip})
                 if action == "shot":
                     changed = pearl_duels.take_shot(conn, row, uid, data, now)
                 elif action == "close" and pearl_duels.status(row, now) == "active":
@@ -15030,12 +15038,19 @@ class SocialHandler(BaseHTTPRequestHandler):
                 SELECT r.body AS last_body, r.created_at AS last_at,
                        r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
                        r.attach_kind, r.sender_id AS last_sender_id,
+                       d.message_id AS match_id, d.status AS match_status, d.expires AS match_expires,
+                       CASE WHEN :uid=d.low_id THEN d.low_run ELSE d.high_run END AS match_run,
                        u.id AS peer_id, u.username, u.display_name, u.avatar_config,
                        EXISTS(SELECT 1 FROM inbox_favorites f WHERE f.user_id=:uid AND f.peer_id=u.id) AS starred,
                        (SELECT COUNT(*) FROM messages x
                         WHERE x.sender_id = u.id AND x.recipient_id = :uid
                           AND x.read_at IS NULL) AS unread
                 FROM ranked r JOIN users u ON u.id = r.partner_id
+                LEFT JOIN pearl_duels d ON d.message_id=(
+                    SELECT game.message_id FROM pearl_duels game
+                    WHERE game.low_id=CASE WHEN :uid<u.id THEN :uid ELSE u.id END
+                      AND game.high_id=CASE WHEN :uid<u.id THEN u.id ELSE :uid END
+                    ORDER BY game.message_id DESC LIMIT 1)
                 WHERE r.rn = 1 AND {chat_spaces.CONTACT}
                 ORDER BY r.id DESC
                 """,
@@ -15061,11 +15076,15 @@ class SocialHandler(BaseHTTPRequestHandler):
             return f'<span class="badge">{row["unread"]}</span>' if row["unread"] else ""
 
         items = []
+        now = int(time.time())
         for dialog in dialogs:
+            match = pearl_duels.inbox_state(dialog, now)
+            shortcut = (f' data-match-id="{dialog["match_id"]}" data-match-state="{match}"'
+                        f' data-match-left="{dialog["match_expires"] - now}"' if match else "")
             prefix = "Ви: " if dialog["last_sender_id"] == viewer["id"] else ""
             items.append(f"""
             <a class="person dialog" href="/messages/{quote(dialog["username"])}"
-               data-inbox-id="{dialog["peer_id"]}" data-starred="{dialog["starred"]}">
+               data-inbox-id="{dialog["peer_id"]}" data-starred="{dialog["starred"]}"{shortcut}>
               {self._mini_avatar(dialog)}
               <span class="person-meta">
                 <span class="author-name">{esc(dialog["display_name"])}</span>

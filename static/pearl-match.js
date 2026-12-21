@@ -1,13 +1,26 @@
 // One chat match owns one short-lived scene. The server replays the shots,
 // not the local score. This mode never enters the daily rewards flow.
-export async function playMatch({state,t,asset,save,close}){
+export function playMatch(options){return scene(options,false);}
+
+// The replay endpoint supplies only the prefix through the chosen shot.
+// Rebuild the prefix silently, then play its final shot without a save hook.
+export function playReplay({state,t,asset,close}){
+  if(!Number.isInteger(state.index)||state.index<0||state.index>5||
+     state.index+1!==state.shots?.length||!Array.isArray(state.shots.at(-1))){
+    throw new TypeError('Invalid shot replay');
+  }
+  return scene({state,t,asset,close},true);
+}
+
+async function scene({state,t,asset,save,close},replay){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const life=new AbortController();
   const {signal}=life;
   const dialog=document.createElement('dialog');
   dialog.className='pearl-match';
   dialog.dir='ltr';
-  dialog.setAttribute('aria-label',t('Дуель · Перлинний рикошет','Duel · Pearl Ricochet'));
+  dialog.toggleAttribute('data-replay',replay);
+  dialog.setAttribute('aria-label',replay?t('Повтор пострілу','Shot replay'):t('Дуель · Перлинний рикошет','Duel · Pearl Ricochet'));
   const add=(parent,tag,cls,label='')=>{
     const el=document.createElement(tag);
     el.className=cls;
@@ -23,7 +36,7 @@ export async function playMatch({state,t,asset,save,close}){
   sky.setAttribute('aria-hidden','true');
   const field=add(stage,'canvas','pearl-field');
   field.tabIndex=0;
-  field.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight ArrowUp ArrowDown Enter Space P');
+  field.setAttribute('aria-keyshortcuts',replay?'Enter Space P':'ArrowLeft ArrowRight ArrowUp ArrowDown Enter Space P');
   const pet=add(stage,'div','pearl-cat');
   pet.setAttribute('aria-hidden','true');
   const bar=add(stage,'div','pearl-bar');
@@ -33,17 +46,17 @@ export async function playMatch({state,t,asset,save,close}){
     button.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-width="2.4" fill="none" aria-hidden="true"><path d="'+d+'"/></svg>';
     return button;
   }
-  const backText=t('До чату','Back to chat');
+  const backText=replay?t('До результатів','Back to results'):t('До чату','Back to chat');
   const back=icon('pearl-back',backText,'M14 5l-7 7 7 7');
   const rival=add(bar,'div','pearl-rival');
-  add(rival,'small','',t('Дуель','Duel'));
-  add(rival,'strong','',state.peer).dir='auto';
+  add(rival,'small','',replay?t('Повтор','Replay'):t('Дуель','Duel'));
+  add(rival,'strong','',replay&&state.mine?t('Ти','You'):state.peer).dir='auto';
   const tally=add(bar,'div','pearl-tally');
   add(tally,'small','',t('Очки','Score'));
   const score=add(tally,'strong','pearl-score','0');
   const pause=icon('pearl-pause',t('Пауза й правила','Pause and rules'),'M8 5v14M16 5v14');
   const ammo=add(stage,'div','pearl-ammo');
-  const marbles=Array.from({length:6},()=>add(ammo,'i',''));
+  const marbles=Array.from({length:replay?0:6},()=>add(ammo,'i',''));
   const shotsLabel=add(ammo,'span','');
   const hint=add(stage,'div','pearl-hint');
   hint.setAttribute('role','status');
@@ -63,6 +76,7 @@ export async function playMatch({state,t,asset,save,close}){
 
   let companion,game,raf=0,stamp=0,pointer=null,lastScore=0;
   let noticeUntil=0,savingTimer=0,pending=null,phase='',blurred=false;
+  let priorScore=0;
   const backup='orysa:pearl:pending:v1:'+state.viewer+':'+state.id;
   function remember(value){
     pending=value;
@@ -93,7 +107,9 @@ export async function playMatch({state,t,asset,save,close}){
   const world={
     rank:1,t,mode:'run',reduced:reduced.matches,
     sky:sky.getContext('2d'),ctx:field.getContext('2d'),announce,
-    duel:{
+    duel:replay?{
+      reef:state.reef,shots:state.shots.slice(0,-1),replay:state.shots.at(-1)
+    }:{
       reef:state.reef,shots:state.shots,
       // A shot counts once launched. Even a reload before it lands
       // restores the same angle and any nudge already applied.
@@ -104,12 +120,17 @@ export async function playMatch({state,t,asset,save,close}){
       pet.style.transform='translate3d('+(x-this.size/2)+'px,'+(y-this.size*.757)+'px,0)';
       const facing=Math.abs(speed)>.1?speed:look;
       if(facing)pet.style.setProperty('--face',facing>0?'-1':'1');
-      companion.player.pose({speed,jump,hit,progress,look,riding:false,paused:screen.hidden===false});
+      companion.player.pose({speed,jump,hit,progress,look,riding:false,paused:!screen.hidden||phase==='pause'});
     },
     status(value,_lives,label,_progress,_combo,left){
       if(phase==='run'&&value>lastScore)companion.player.celebrate();
-      score.textContent=String(value);
       lastScore=value;
+      if(replay){
+        // The remaining-ball bonus belongs to the round, not this shot.
+        score.textContent='+'+Math.min(state.gain,Math.max(0,value-priorScore));
+        return;
+      }
+      score.textContent=String(value);
       shotsLabel.textContent=label;
       marbles.forEach((el,i)=>el.toggleAttribute('data-spent',i>=left));
     }
@@ -191,7 +212,82 @@ export async function playMatch({state,t,asset,save,close}){
   }
   function pauseMatch(){
     if(phase!=='run')return;
+    if(replay)return pause.onclick();
     panel('pause',t('Пауза','Paused'),game.instructions+' '+game.tip,resume,t('Продовжити','Resume'));
+  }
+  function playHighlight(){
+    const input=world.duel.replay;
+    const nudge=input[1];
+    const tag=t('Постріл ','Shot ')+(state.index+1);
+    shotsLabel.textContent=tag;
+    const timeline=add(ammo,'div','pearl-track');
+    const fill=add(timeline,'b','');
+    if(nudge){
+      const mark=add(timeline,'u','');
+      mark.style.left=(100*nudge/game.replayFrame().length)+'%';
+    }
+    const rate=add(stage,'button','pearl-speed');
+    const press=t('Натисни для паузи','Tap to pause');
+    field.setAttribute('role','button');
+    let pace=1,elapsed=0,launched=false,hold=0;
+    function speed(){
+      rate.textContent=pace===1?'1×':'0.5×';
+      rate.setAttribute('aria-label',pace===1?t('Уповільнити вдвічі','Half speed'):t('Звичайна швидкість','Normal speed'));
+    }
+    speed();
+    rate.onclick=()=>{pace=pace===1 ? .5 : 1;speed();};
+    function paused(on){
+      phase=dialog.dataset.phase=on?'pause':'run';
+      const label=on?t('Продовжити','Resume'):t('Пауза','Pause');
+      pause.setAttribute('aria-label',label);
+      field.setAttribute('aria-label',on?label:press);
+      pause.querySelector('path').setAttribute('d',on?'M7 5l11 7-11 7Z':'M8 5v14M16 5v14');
+      hint.textContent=on?t('Торкнися для продовження','Tap to resume'):
+        nudge?t('Рожеве кільце позначає поштовх','The pink ring marks the nudge'):t('Найкращий постріл','Best shot');
+      noticeUntil=0;
+      game.paint();
+      cancelAnimationFrame(raf);
+      stamp=performance.now();
+      if(!on)raf=requestAnimationFrame(watch);
+    }
+    field.onclick=pause.onclick=()=>paused(phase==='run');
+    field.onpointerdown=field.onpointermove=field.onpointerup=null;
+    field.onkeydown=e=>{
+      if(e.repeat||!['Enter',' ','p','P'].includes(e.key))return;
+      e.preventDefault();field.click();
+    };
+    function watch(now){
+      if(signal.aborted||phase!=='run')return;
+      const delta=Math.min(.09,Math.max(0,now-stamp)/1000);
+      stamp=now;elapsed+=delta;
+      if(!launched&&elapsed>=.75){
+        game.launchReplay();
+        launched=true;
+      }
+      game.step(delta*pace);
+      game.paint();
+      const {tick,length,done}=game.replayFrame();
+      fill.style.transform='scaleX('+(tick/length)+')';
+      if(noticeUntil&&now>=noticeUntil){hint.textContent=press;noticeUntil=0;}
+      if(done)hold+=delta;
+      if(hold<1){raf=requestAnimationFrame(watch);return;}
+      rate.hidden=true;
+      panel('done','+'+state.gain,tag+'  ·  '+t('Перлин ','Pearls ')+state.hits+
+        (nudge?t('  ·  З поштовхом','  ·  Nudged'):''),
+        restart,t('Переглянути ще раз','Watch again'));
+      eyebrow.textContent=t('Найкращий постріл','Best shot');
+    }
+    function restart(){
+      elapsed=hold=0;launched=false;
+      rate.hidden=false;
+      fill.style.transform='scaleX(0)';
+      if(phase==='done')game.reset();
+      priorScore=game.duelState().score;
+      score.textContent='+0';
+      setPhase('run');paused(document.hidden);
+      field.focus({preventScroll:true});
+    }
+    restart();
   }
   function result(){
     const final=state.status==='complete'&&Number.isFinite(state.other?.score);
@@ -279,7 +375,7 @@ export async function playMatch({state,t,asset,save,close}){
   window.addEventListener('blur',suspend,{signal});
   window.addEventListener('pagehide',suspend,{signal});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();},{signal});
-  window.addEventListener('pearl:unavailable',()=>{remember(null);exit();},{signal});
+  window.addEventListener('pearl:unavailable',()=>{if(!replay)remember(null);exit();},{signal});
   dialog.addEventListener('close',exit,{signal});
   try{
     const [{create},{mountMiso}]=await Promise.all([
@@ -299,6 +395,7 @@ export async function playMatch({state,t,asset,save,close}){
     field.setAttribute('aria-label',game.controls);
     sizing.observe(stage);sizing.observe(pet);
     layout();game.reset();game.paint();
+    if(replay)return playHighlight();
     recover();
     if(!['active','complete'].includes(state.status))return stopped();
     if(state.mine.done){remember(null);result();return;}

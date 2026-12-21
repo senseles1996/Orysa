@@ -173,9 +173,39 @@
 
   // Keep preload=none. A voice file is requested only after pressing Play.
   // The bars are a progress track. The playhead follows the audio clock.
-  let playing;
+  // Only numeric progress, scoped to the signed-in account for this tab.
+  // Never store the recording or a chat partner's identifier.
+  const progressKey = profile && "orysa:voice:v1:" + profile;
+  let playing, denied = false;
+  const noteState = new WeakMap();
+  function readMarks() {
+    try { return new Map(JSON.parse(sessionStorage.getItem(progressKey))); }
+    catch { return new Map(); }
+  }
+  let marks = progressKey ? readMarks() : new Map();
+  function remember(id, time, total) {
+    if (!progressKey || !id || denied) return;
+    const removed = marks.delete(id);
+    if (time >= .5 && time < total - .5 && Number.isFinite(total)) {
+      marks.set(id, [Math.round(time * 100) / 100, total]);
+      if (marks.size > 24) marks.delete(marks.keys().next().value);
+    } else if (!removed) return;
+    try {
+      if (marks.size) sessionStorage.setItem(progressKey, JSON.stringify([...marks]));
+      else sessionStorage.removeItem(progressKey);
+    } catch { /* Per-page controls still work with storage disabled. */ }
+  }
   function voiceNote(audio) {
     const host = audio.parentElement;
+    const id = Number(audio.closest(".bubble-row")?.id.slice(4));
+    let pending = 0, knownDuration = 0;
+    function restore() {
+      const mark = marks.get(id);
+      const saved = Array.isArray(mark) && mark.every(Number.isFinite) && mark[0] > 0 && mark[0] < mark[1];
+      pending = saved ? mark[0] : 0;
+      knownDuration = saved ? mark[1] : Number(audio.dataset.seconds) || 0;
+      sync();
+    }
     const play = document.createElement("button");
     play.type = "button";
     play.className = "note-play";
@@ -190,27 +220,47 @@
     track.append(slider);
     const timer = document.createElement("span");
     timer.className = "note-time";
-    const duration = () => Number.isFinite(audio.duration) ? audio.duration : Number(audio.dataset.seconds) || 0;
+    timer.setAttribute("aria-hidden", "true");
+    slider.dir = timer.dir = "ltr";
+    const duration = () => Number.isFinite(audio.duration) ? audio.duration : knownDuration;
     function clock(seconds) {
       return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
     }
     function sync() {
-      const total = duration(), elapsed = audio.currentTime;
+      const total = duration(), elapsed = audio.ended ? 0 : pending || audio.currentTime;
       const fraction = total ? Math.min(1, elapsed / total) : 0;
       const pause = !audio.paused;
       play.classList.toggle("playing", pause);
-      play.setAttribute("aria-label", pause ? text("Призупинити", "Pause") : text("Відтворити голосове", "Play voice message"));
-      timer.textContent = elapsed && !audio.ended ? clock(elapsed) : total ? clock(total) : "–:––";
-      slider.disabled = !audio.readyState || !total;
+      play.setAttribute("aria-label", pause ? text("Призупинити", "Pause") : elapsed ?
+        text("Продовжити голосове", "Resume voice message") : text("Відтворити голосове", "Play voice message"));
+      const label = total ? (elapsed ? clock(elapsed) + " / " : "") + clock(total) : "–:––";
+      if (timer.textContent !== label) timer.textContent = label;
+      host.classList.toggle("has-position", fraction > 0);
+      play.disabled = denied;
+      slider.disabled = denied || !total;
       slider.value = Math.round(fraction * 1000);
       slider.setAttribute("aria-valuetext", clock(elapsed) + " / " + clock(total));
       track.style.setProperty("--heard", fraction * 100 + "%");
     }
+    function savePosition() {
+      if (host.isConnected) remember(id, audio.ended ? 0 : pending || audio.currentTime, duration());
+    }
+    // A pre-play seek moves only the cursor. Request the file on Play.
     slider.addEventListener("input", () => {
-      audio.currentTime = duration() * slider.valueAsNumber / 1000;
+      const time = duration() * slider.valueAsNumber / 1000;
+      if (audio.readyState) audio.currentTime = time;
+      else pending = time;
       sync();
     });
+    slider.addEventListener("change", savePosition);
+    audio.addEventListener("loadedmetadata", () => {
+      if (pending && pending < duration()) audio.currentTime = pending;
+      pending = 0;
+    });
+    for (const type of ["pause", "ended", "seeked"]) audio.addEventListener(type, savePosition);
+    noteState.set(audio, {savePosition, restore});
     play.addEventListener("click", async () => {
+      if (denied) return;
       if (!audio.paused) return audio.pause();
       if (playing && playing !== audio) playing.pause();
       playing = audio;
@@ -236,9 +286,36 @@
     for (const type of ["timeupdate", "durationchange", "loadedmetadata", "pause", "play", "ended"]) {
       audio.addEventListener(type, sync);
     }
-    sync();
+    restore();
   }
-  window.addEventListener("pagehide", () => playing?.pause());
+  window.addEventListener("pagehide", () => {
+    if (playing && !playing.paused) {
+      playing.pause();
+      noteState.get(playing)?.savePosition();
+    }
+  });
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted || !progressKey || denied) return;
+    marks = readMarks();
+    // Restore cursors without causing any new network seeks.
+    for (const audio of box.querySelectorAll(".note-media")) {
+      if (!audio.readyState) noteState.get(audio)?.restore();
+    }
+  });
+  box.addEventListener("messagechange", ({detail}) => {
+    if (!detail?.deleted) return;
+    if (playing && !playing.isConnected) { playing.pause(); playing = null; }
+    remember(Number(detail.id), 0, 0);
+  });
+  box.addEventListener("chatdenied", () => {
+    playing?.pause();
+    for (const media of box.querySelectorAll(".note-media")) {
+      remember(Number(media.closest(".bubble-row")?.id.slice(4)), 0, 0);
+    }
+    denied = true;
+    for (const control of box.querySelectorAll(".voice-note :is(button,input)")) control.disabled = true;
+  });
+  document.querySelector(".voice-form input[type=file]")?.addEventListener("recordstart", () => playing?.pause());
 
   // Only bound the thumbnail ratio. The viewer always uses the original file.
   function fitPhoto(image) {
@@ -323,7 +400,20 @@
   const uk = document.documentElement.lang === "uk";
   const selector = '.bubble audio[src^="/voice/"]:not([data-music])';
   const rates = [1,1.25,1.5,2];
+  const owner = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
+  const key = owner && "orysa:voice-rate:v1:" + owner;
+  function readRate() {
+    try {
+      const speed = key && Number(sessionStorage.getItem(key));
+      if (rates.includes(speed)) return speed;
+    } catch {}
+    return 1;
+  }
+  let preferred = readRate();
   const seen = new WeakSet();
+  function setRate(audio) {
+    audio.defaultPlaybackRate = audio.playbackRate = preferred;
+  }
   function enhance(audio) {
     if (seen.has(audio)) return;
     seen.add(audio);
@@ -335,8 +425,9 @@
       speed.setAttribute("aria-label",(uk ? "Змінити швидкість, зараз " : "Change speed, currently ")+speed.textContent);
     }
     speed.addEventListener("click",() => {
-      const next = rates.find(value => value > audio.playbackRate) || 1;
-      audio.defaultPlaybackRate = audio.playbackRate = next;
+      preferred = rates.find(value => value > audio.playbackRate) || 1;
+      if (key) try { sessionStorage.setItem(key, String(preferred)); } catch {}
+      chat.querySelectorAll(selector).forEach(setRate);
       update();
     });
     audio.addEventListener("ratechange",update);
@@ -346,9 +437,15 @@
     });
     audio.parentElement.classList.add("voice-note");
     audio.parentElement.append(speed);
+    if (preferred !== 1) setRate(audio);
     update();
   }
   chat.querySelectorAll(selector).forEach(enhance);
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    preferred = readRate();
+    chat.querySelectorAll(selector).forEach(setRate);
+  });
   new MutationObserver(records => {
     for (const record of records) for (const node of record.addedNodes) {
       if (node.nodeType !== 1) continue;

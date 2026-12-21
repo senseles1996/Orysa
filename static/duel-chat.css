@@ -90,3 +90,12 @@ body.direct-chat dialog.duel-offer {
   .duel-card::after,.duel-cover::after {animation:duel-rise 3.2s ease-in-out infinite alternate}
   @keyframes duel-rise {to {translate:0 5px}}
 }
+
+/* Watch either highlight without touching the rematch action. */
+.duel-compare .duel-replay {
+  display:flex;gap:7px;align-items:center;justify-content:center;min-height:44px;
+  margin:3px -4px -3px;border:1px solid #9bd7f731;border-radius:13px;
+  font:650 14px system-ui;background:linear-gradient(130deg,#27506a,#243454);color:#e4ffff
+}
+.duel-replay::before {content:"";width:10px;height:12px;background:#a0f1e6;clip-path:polygon(0 0,100% 50%,0 100%)}
+.duel-compare .duel-replay:active {background:#2e6b7c}

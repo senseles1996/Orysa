@@ -113,7 +113,7 @@ def _flight(reef, shot, objects, removed, clock):
     return score, hits, clock
 
 
-def replay(reef, shots):
+def replay(reef, shots, *, breakdown=None):
     """Rebuild a valid prefix of a six-shot match, or raise ValueError."""
     _validate(reef, shots)
     targets, pins, springs = _REEFS[reef]
@@ -127,6 +127,8 @@ def replay(reef, shots):
         if pearls == len(targets):
             raise ValueError("Shot after clearing reef")
         gain, hits, clock = _flight(reef, shot, objects, removed, clock)
+        if breakdown is not None:
+            breakdown.append((gain, hits))
         score += gain
         pearls += hits
     if pearls == len(targets):
