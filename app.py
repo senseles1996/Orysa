@@ -68,6 +68,7 @@ _NAV_HASH = base64.b64encode(hashlib.sha256(_NAV_CSS.encode()).digest()).decode(
 
 # Split UI assets by route. Only the shared navigation is loaded everywhere.
 _TAB_MODULES = {
+    "connections": "connections",
     "search": "clear-search", "people": "clear-search",
     "messages": "clear-chat", "chats": "clear-chat", "calls": "clear-chat",
     "model": "model-studio", "avatar": "clear-studio", "photo3d": "clear-studio",
@@ -4500,6 +4501,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/login": self.page_login,
             "/register": self.page_register,
             "/people": self.page_people,
+            "/connections": self.page_connections,
             "/groups": self.page_groups,
             "/city": self.page_city,
             "/messages": self.page_messages,
@@ -5730,7 +5732,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             parent = "/search"
         elif section in {"messages", "chats", "calls"}:
             parent = "/messages"
-        elif section in {"model", "avatar", "photo3d", "tryon", "looks", "settings", "wallet", "saved",
+        elif section in {"model", "avatar", "photo3d", "tryon", "looks", "settings", "wallet", "saved", "connections",
                          "collections", "missions", "referrals", "analytics", "season", "brand"}:
             parent = profile_url if user is not None else ""
         elif section in {"watch", "posts", "tags", "live", "studio", "drafts", "notifications"}:
@@ -5761,7 +5763,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                       f' data-people-label="{t("people")}">{tabs}</nav>')
         # Always give a useful way out of secondary views, even on a direct link.
         parent_link = ""
-        if current_path in {"/settings", "/groups", "/notifications", "/saved", "/wallet",
+        if current_path in {"/settings", "/groups", "/notifications", "/saved", "/wallet", "/connections",
                             "/live", "/trending", "/collections", "/missions", "/referrals",
                             "/drafts", "/studio", "/looks", "/shop", "/marketplace"}:
             destination = {"/drafts": "/studio", "/looks": "/me?tab=wardrobe"}.get(current_path, parent)
@@ -8945,6 +8947,117 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._polls = self._attach_polls(conn, posts, viewer_id)
         return posts, comments_by_post
 
+    def page_connections(self) -> None:
+        """Only the signed-in viewer's accepted relationships. No public graph."""
+        tab = self.query.get("tab", ["followers"])[0]
+        if tab not in ("followers", "following", "mutual"):
+            return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+        query = self.query.get("q", [""])[0].strip()[:LIMITS["search"]]
+        term = query.removeprefix("@").strip()
+        page, limit = self._page_number(), 30
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            uid = viewer["id"]
+            # Private peers are already connected. Only their minimal profile
+            # identity is needed here, never a bio, face scan or draft.
+            mine, peer = ("following_id", "follower_id") if tab == "followers" else ("follower_id", "following_id")
+            mutual = "JOIN" if tab == "mutual" else "LEFT JOIN"
+            pattern = like_pattern(term)
+            people = conn.execute(f"""
+                SELECT u.username, u.display_name, u.is_ai, r.follower_id IS NOT NULL AS mutual
+                FROM follows f JOIN users u ON u.id = f.{peer}
+                {mutual} follows r ON r.follower_id = f.following_id AND r.following_id = f.follower_id
+                WHERE f.{mine} = ? AND (u.age_band = '18+') = ?
+                  AND (u.banned_until IS NULL OR u.banned_until <= ?)
+                  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+                      (b.blocker_id = ? AND b.blocked_id = u.id)
+                      OR (b.blocker_id = u.id AND b.blocked_id = ?))
+                  AND (? = '' OR u.username LIKE ? ESCAPE '\\'
+                       OR ulower(u.display_name) LIKE ulower(?) ESCAPE '\\')
+                ORDER BY f.created_at DESC, u.id DESC LIMIT ? OFFSET ?
+                """, (uid, viewer["age_band"] == "18+", now_iso(), uid, uid,
+                      term, pattern, pattern, limit + 1, (page - 1) * limit)).fetchall()
+            more = len(people) > limit and page < 1000
+            people = people[:limit]
+            portraits = self._public_portraits(conn, people)
+            pending = conn.execute("SELECT count(*) FROM follow_requests WHERE target_id = ?",
+                                   (uid,)).fetchone()[0] if tab == "followers" else 0
+
+        uk = self._language(viewer) == "uk"
+        def t(ua, en):
+            return ua if uk else en
+
+        def link(which, number=1, search=query):
+            params = {"tab": which}
+            if search:
+                params["q"] = search
+            if number > 1:
+                params["page"] = number
+            return "/connections?" + esc(urlencode(params))
+
+        labels = {"followers": t("Підписники", "Followers"), "following": t("Підписки", "Following"),
+                  "mutual": t("Взаємні", "Mutuals")}
+        tabs = "".join(
+            f'<a href="{link(key)}"{" aria-current=\"page\"" if key == tab else ""}>{value}</a>'
+            for key, value in labels.items())
+        requests = (f'<a class="cx-requests" href="/settings#privacy">{icon("lock")}'
+                    f'{t("Запити на підписку", "Follow requests")} <strong>{pending}</strong></a>'
+                    if pending else "")
+        rows = []
+        for person in people:
+            name = person["display_name"]
+            handle = person["username"]
+            photo = (f'<canvas width="112" height="112" aria-hidden="true" '
+                     f'data-studio-preview="{portraits.get(handle, 0)}" '
+                     f'data-initials="{esc(initials(name, handle))}"></canvas>')
+            badge = (f'<small>{t("Взаємна підписка", "Mutual")}</small>'
+                     if person["mutual"] and tab != "mutual" else "")
+            chat = (f'<a class="cx-chat" href="/messages/{quote(handle)}" '
+                    f'aria-label="{t("Написати", "Message")} @{esc(handle)}">{icon("comment")}</a>'
+                    if not person["is_ai"] else "")
+            rows.append(f"""<li><a class="cx-person" href="/profile/{quote(handle)}">{photo}
+                <span><strong dir="auto">{esc(name)}{self._ai_badge(person)}</strong>
+                <bdi dir="ltr">@{esc(handle)}</bdi>{badge}</span></a>{chat}</li>""")
+        if rows:
+            listing = '<ul class="cx-list">' + "".join(rows) + '</ul>'
+        else:
+            empty = {"followers": t("Підписників ще немає", "No followers yet"),
+                     "following": t("Ви ще ні на кого не підписані", "You’re not following anyone yet"),
+                     "mutual": t("Взаємних підписок ще немає", "No mutual follows yet")}
+            if query or page > 1:
+                message = t("Нікого не знайдено", "No results")
+                action, url = t("Показати всіх", "Show all"), link(tab, search="")
+            else:
+                message = empty[tab]
+                action, url = t("Знайти людей", "Find people"), "/people"
+            listing = (f'<div class="cx-empty">{icon("users")}<p>{message}</p>'
+                       f'<a href="{url}">{action}</a></div>')
+        pager = ""
+        if page > 1 or more:
+            prev = f'<a href="{link(tab, page-1)}">{t("Назад", "Previous")}</a>' if page > 1 else ""
+            nxt = f'<a href="{link(tab, page+1)}">{t("Далі", "Next")}</a>' if more else ""
+            pager = f'<nav class="cx-pages" aria-label="{t("Сторінки", "Pages")}">{prev}<span>{page}</span>{nxt}</nav>'
+        title = t("Мої зв’язки", "My connections")
+        search = t("Ім’я або @нік", "Name or @username")
+        content = f"""
+        <section class="cx-directory">
+          <h1>{title}</h1>
+          <form role="search" method="get" action="/connections">
+            <input type="hidden" name="tab" value="{tab}">
+            <input type="search" name="q" aria-label="{search}" placeholder="{search}" autocomplete="off"
+                   maxlength="{LIMITS["search"]}" enterkeyhint="search" value="{esc(query)}">
+            <button type="submit" aria-label="{t("Знайти", "Search")}">{icon("search")}</button>
+          </form>
+          <div class="cx-status" role="status"></div>
+          <div class="cx-results">
+            <nav class="cx-tabs" aria-label="{title}">{tabs}</nav>
+            {requests}{listing}{pager}
+          </div>
+        </section>"""
+        self._send_html(self._page(title, content, viewer, body_class="connections-page"))
+
     def page_people(self) -> None:
         query_text = (self.query.get("q", [""])[0] or "").strip()[:LIMITS["search"]]
         query_text = query_text.removeprefix("@")
@@ -10555,6 +10668,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                       if post["pinned"] and str(post["id"]) in cover_ids), None)
         cover_html = (f'<img class="loft-cover" src="/media/{esc(cover["image_name"])}" '
                       f'alt="{esc(cover["image_alt"] or "")}" fetchpriority="high">') if cover else ""
+        follower_tag = 'a href="/connections?tab=followers"' if is_own else 'span'
+        following_tag = 'a href="/connections?tab=following"' if is_own else 'span'
+        end_tag = 'a' if is_own else 'span'
         following_label = ({"one": "підписка", "few": "підписки"}.get(
             i18n.plural_category("uk", following), "підписок")
             if uk else self._tr("following_tab", viewer))
@@ -10611,9 +10727,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p class="profile-stats">
               <span><strong data-countup>{post_count}</strong>
                 {esc(i18n.plural_word(self._language(), post_count, "posts"))}</span>
-              <span><strong data-follower-count>{followers}</strong>
-                {esc(i18n.plural_word(self._language(), followers, "followers"))}</span>
-              <span><strong data-countup>{following}</strong> {following_label}</span>
+              <{follower_tag}><strong data-follower-count>{followers}</strong>
+                {esc(i18n.plural_word(self._language(), followers, "followers"))}</{end_tag}>
+              <{following_tag}><strong data-countup>{following}</strong> {following_label}</{end_tag}>
             </p>
           </div>
           <div class="profile-actions">

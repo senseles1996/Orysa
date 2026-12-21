@@ -1,0 +1,59 @@
+/* The people directory belongs to the signed-in profile. */
+.connections-page #main {max-width:620px; padding-inline:clamp(14px,4vw,22px)}
+.cx-directory {--lilac:color-mix(in srgb,#966aff 52%,var(--text))}
+.cx-directory h1 {font-size:2rem;letter-spacing:-.04em;line-height:1.14;margin:6px 0 18px}
+.cx-directory a {text-decoration:none;color:var(--text)}
+.cx-directory form {
+  display:flex;align-items:center;gap:2px;border-radius:17px;background:var(--surface-2);
+  padding-inline:14px 3px;margin:0 0 10px;
+}
+.cx-directory form:focus-within {outline:2px solid var(--lilac);outline-offset:2px}
+.cx-directory input[type=search] {
+  min-width:0;flex:1;width:100%;font:inherit;font-size:1rem;min-height:46px;
+  box-shadow:none;border:0;outline:0;background:none;color:var(--text);padding:0;
+}
+.cx-directory input::placeholder {color:var(--muted);opacity:1}
+.cx-directory form button,.cx-directory .cx-chat {
+  display:grid;place-items:center;flex:none;width:44px;height:44px;min-height:44px;
+  border:0;border-radius:50%;padding:0;box-shadow:none;background:none;color:var(--text);
+}
+.cx-directory .icon {width:21px;height:21px;flex:none}
+.cx-tabs {display:flex;gap:6px;justify-content:space-between;border-bottom:1px solid var(--border)}
+.cx-tabs a {
+  position:relative;display:grid;place-items:center;min-height:48px;
+  font-weight:600;font-size:clamp(.78rem,3.7vw,.95rem);letter-spacing:-.015em;
+  color:var(--muted);min-width:0;overflow-wrap:anywhere;
+}
+.cx-tabs a[aria-current] {color:var(--text)}
+.cx-tabs a[aria-current]::after {
+  content:"";position:absolute;bottom:-1px;inset-inline:0;height:3px;
+  border-radius:4px;background:linear-gradient(95deg,#967bff,#dc8ce9);
+}
+.cx-list {padding:0;margin:4px 0;list-style:none}
+.cx-list li,.cx-person,.cx-requests {display:flex;align-items:center;gap:12px}
+.cx-list li {min-height:78px;margin:0;padding-block:9px}
+.cx-list li + li {border-top:1px solid color-mix(in srgb,var(--border),transparent 32%)}
+.cx-person {min-width:0;flex:1;min-height:54px;border-radius:12px}
+.cx-person canvas {flex:none;width:52px;height:52px;background:var(--surface-2);border-radius:50%}
+.cx-person > span {min-width:0;line-height:1.35;font-size:.865rem;color:var(--muted)}
+.cx-person strong,.cx-person bdi {
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;
+}
+.cx-person strong {font-size:1.04rem;font-weight:650;letter-spacing:-.018em;color:var(--text)}
+.cx-person small {font-size:.76rem;color:var(--lilac);font-weight:550}
+.cx-directory .cx-chat {color:var(--lilac);background:color-mix(in srgb,#9968ff 14%,var(--bg))}
+.cx-directory .cx-requests {min-height:50px;font-weight:600;font-size:.93rem;border-bottom:1px solid var(--border)}
+.cx-requests strong {margin-inline-start:auto;color:var(--lilac);font-variant-numeric:tabular-nums}
+.cx-empty {text-align:center;margin:clamp(32px,12vh,112px) auto 0}
+.cx-empty .icon {height:44px;width:44px;color:var(--lilac)}
+.cx-empty p {font-size:1.125rem;font-weight:600;margin:.65em 0 .3em}
+.cx-empty a,.cx-pages a {display:inline-flex;align-items:center;min-height:44px;color:var(--lilac);font-weight:600}
+.cx-pages {display:flex;align-items:center;justify-content:center;gap:24px;color:var(--muted)}
+.cx-results[aria-busy=true] .cx-list {opacity:.52}
+.cx-status:not(:empty) {text-align:center;color:var(--muted);margin:12px 0}
+.cx-directory a:is(:hover,:focus-visible) {color:var(--lilac)}
+.cx-directory .cx-chat:is(:hover,:focus-visible) {background:color-mix(in srgb,#9968ff 24%,var(--bg))}
+@media (prefers-reduced-motion:no-preference) {
+  .cx-person,.cx-chat,.cx-tabs a,.cx-list {transition:opacity .16s,background-color .18s,scale .18s}
+  .cx-person:active,.cx-chat:active {scale:.97}
+}

@@ -90,6 +90,18 @@ body.loft-ready.world-profile:has(#world-room) .topbar {
   text-decoration:none; min-height:44px; gap:3px; overflow-wrap:anywhere;
 }
 .loft-ready #world-room .profile-stats > :last-child { justify-self:end; }
+.loft-ready #world-room .profile-stats > a:is(:hover,:focus-visible,:active) {color:var(--loft-link)}
+.loft-ready #world-room .profile-stats a[href^="/connections"] strong::after {
+  content:"";display:inline-block;width:6px;height:6px;margin-inline-start:6px;
+  border-block-start:1.75px solid var(--loft-link);border-inline-end:1.75px solid var(--loft-link);
+  transform:translateY(-3px) rotate(45deg);
+}
+[dir=rtl] .loft-ready #world-room .profile-stats a[href^="/connections"] strong::after {
+  transform:translateY(-3px) rotate(-45deg);
+}
+@media (max-width:380px) {
+  .loft-ready #world-room .profile-stats > a {font-size:.76rem}
+}
 .loft-ready #world-room .profile-stats strong {
   font-size:1.25rem; letter-spacing:-.025em; color:var(--loft-ink); font-weight:700;
 }
