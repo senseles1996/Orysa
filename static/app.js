@@ -17,6 +17,7 @@ const T = (document.documentElement &&
   requestError: "Помилка запиту",
   unsavePost: "Прибрати із збереженого", savePost: "Зберегти допис",
   following: "Ви підписані", follow: "Підписатися",
+  cancelFollowRequest: "Скасувати запит",
   joinGroup: "Долучитися", leaveGroup: "Покинути спільноту", joinRequested: "Запит надіслано ✓",
   chatActions: "Дії з повідомленням", chatReply: "Відповісти", chatOriginal: "Перейти до повідомлення", chatTyping: "Друкує…", newMessages: "Нові повідомлення",
   voiceNote: "Голосове повідомлення", chatUnconfirmed: "Надсилання не підтверджено. Перевірте чат.",
@@ -84,6 +85,7 @@ const T = (document.documentElement &&
   requestError: "Request error",
   unsavePost: "Remove from saved", savePost: "Save post",
   following: "Following", follow: "Follow",
+  cancelFollowRequest: "Cancel request",
   joinGroup: "Join", leaveGroup: "Leave community", joinRequested: "Request sent ✓",
   chatActions: "Message actions", chatReply: "Reply", chatOriginal: "Go to original message", chatTyping: "Typing…", newMessages: "New messages",
   voiceNote: "Voice message", chatUnconfirmed: "Delivery unconfirmed. Check the chat.",
@@ -459,22 +461,35 @@ function watchTapPair(root, targetFor, action) {
   if (!button) return;
   guarded(button, async () => {
     try {
-      const data = await postJson(`/users/${encodeURIComponent(button.dataset.follow)}/follow`);
+      const intent = button.dataset.requested === "1" ? "cancel" :
+        button.dataset.following === "1" ? "unfollow" : "follow";
+      const data = await postJson(`/users/${encodeURIComponent(button.dataset.follow)}/follow`, {intent});
+      if (!data?.ok || typeof data.following !== "boolean") throw new Error(T.requestError);
+      const requested = data.requested === true && !data.following;
       button.dataset.following = data.following ? "1" : "0";
-      button.textContent = data.following ? T.following : T.follow;
-      button.className = data.following ? "btn btn-secondary" : "btn btn-primary";
-      const stats = button.closest(".person-card")?.querySelector(".person-sub br");
-      if (stats?.nextSibling && Number.isInteger(data.follower_count)) {
-        const n = data.follower_count;
-        const uk = document.documentElement.lang === "uk";
-        const words = uk ? {one: "підписник", few: "підписники", many: "підписників"}
-                         : {one: "follower", other: "followers"};
-        const unit = words[new Intl.PluralRules(uk ? "uk" : "en").select(n)];
-        stats.nextSibling.textContent = n + " " + unit;
+      button.dataset.requested = requested ? "1" : "0";
+      button.textContent = requested ? T.cancelFollowRequest : data.following ? T.following : T.follow;
+      button.classList.toggle("btn-secondary", requested || data.following);
+      button.classList.toggle("btn-primary", !requested && !data.following);
+      if (requested && intent === "follow") showToast(T.joinRequested);
+      const profile = button.closest(".profile-head");
+      if (profile && ((data.private && profile.id === "world-room") ||
+                      (data.following && profile.id !== "world-room"))) {
+        location.reload();
+        return;
       }
-      const counter = document.querySelector("[data-follower-count]");
-      if (counter && typeof data.follower_count === "number") {
-        counter.textContent = data.follower_count;
+      const n = data.follower_count;
+      if (!Number.isInteger(n) || n < 0) return;
+      const uk = document.documentElement.lang === "uk";
+      const words = uk ? {one: "підписник", few: "підписники", many: "підписників", other: "підписників"}
+                       : {one: "follower", other: "followers"};
+      const unit = words[new Intl.PluralRules(uk ? "uk" : "en").select(n)] || words.other;
+      const stats = button.closest(".person-card, .hero-person")?.querySelector(".person-sub br");
+      if (stats?.nextSibling) stats.nextSibling.textContent = n + " " + unit;
+      const counter = profile?.querySelector("[data-follower-count]");
+      if (counter) {
+        counter.textContent = n;
+        counter.parentElement.replaceChildren(counter, " " + unit);
       }
     } catch (e) { showToast(e.message, "error"); }
   });

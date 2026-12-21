@@ -3,6 +3,7 @@
 Запуск із кореня проєкту:  python3 -m unittest discover -s tests -v
 """
 
+import contextlib
 import http.client
 import json
 import os
@@ -1497,6 +1498,80 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertIn('name="language"', body)
         self.assertIn("Українська", body)
         self.assertIn("العربية", body)
+
+    def test_viewer_language_per_request(self):
+        user, _ = self.register("room_lang", "Room")
+        visitor, _ = self.register("room_reader", "Reader")
+        visitor.post_json("/users/room_lang/follow")
+        user.post_json("/posts", {"body": "Hello"})
+        user.cookies["lang"] = "en"
+        visitor.post_json("/settings/language", {"language": "en"})
+        visitor.cookies["lang"] = "uk"
+        path = "/profile/room_lang"
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)) as conn:
+            def page(client, language, route=path):
+                cookie = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
+                conn.request("GET", route, headers={"Cookie": cookie, "Accept-Language": language})
+                response = conn.getresponse()
+                body = response.read().decode()
+                self.assertEqual(response.status, 200)
+                return body
+
+            body = page(user, "en-US")
+            sock = conn.sock
+            self.assertIsNotNone(sock)
+            for label in ('lang="uk"', 'data-world-title="Мій світ"', 'data-loft-back>Профіль',
+                          'aria-label="Дописи"', 'aria-label="Збережене"'):
+                self.assertIn(label, body)
+            self.assertRegex(body, r'data-countup>1</strong>\s+допис<')
+            self.assertRegex(body, r'data-follower-count>1</strong>\s+підписник<')
+            self.assertIn('aria-label="Люди"', page(user, "en", "/"))
+            body = page(visitor, "uk")
+            self.assertIn('lang="en"', body)
+            self.assertIn('data-loft-back>Profile', body)
+            self.assertRegex(body, r'data-follower-count>1</strong>\s+follower<')
+            self.assertIn('data-loft-back>Профіль', page(Client(self.port), "uk"))
+            self.assertIn('data-loft-back>Profile', page(Client(self.port), "en"))
+            user.post_json("/settings/language", {"language": "en"})
+            self.assertIn('data-world-title="My World"', page(user, "uk"))
+            self.assertIs(conn.sock, sock)
+
+    def test_profile_follow_intents(self):
+        owner, _ = self.register("room_private", "Private")
+        reader, _ = self.register("room_friend", "Friend")
+        owner.post_json("/settings/privacy", {"is_private": "1"})
+        path = "/users/room_private/follow"
+
+        def follow(intent):
+            status, _, body = reader.post_json(path, {"intent": intent})
+            self.assertEqual(status, 200)
+            return json.loads(body)
+
+        for _ in range(2):
+            self.assertTrue(follow("follow")["requested"])
+        body = reader.request("GET", "/profile/room_private")[2]
+        self.assertIn('data-requested="1"', body)
+        self.assertIn('Скасувати запит', body)
+        self.assertNotIn('data-collection=', body)
+        for _ in range(2):
+            self.assertFalse(follow("cancel")["requested"])
+        self.assertNotIn('Скасувати запит', reader.request("GET", "/profile/room_private")[2])
+        self.assertTrue(follow("follow")["requested"])
+        settings = owner.request("GET", "/settings")[2]
+        approve = re.search(r'action="(/follow-requests/\d+/approve)"', settings)[1]
+        self.assertEqual(owner.post_json(approve)[0], 200)
+        # A stale cancel in another tab must not remove an approved follow.
+        self.assertTrue(follow("cancel")["following"])
+        self.assertEqual(follow("follow")["follower_count"], 1)
+        for _ in range(2):
+            self.assertFalse(follow("unfollow")["following"])
+        self.assertNotIn('Скасувати запит', reader.request("GET", "/profile/room_private")[2])
+        self.assertEqual(reader.post_json(path, {"intent": "invalid"})[0], 400)
+        owner.post_json("/settings/privacy", {"is_private": "0"})
+        for _ in range(2):
+            self.assertEqual(follow("follow")["follower_count"], 1)
+        self.assertEqual(follow("unfollow")["follower_count"], 0)
+        self.assertTrue(json.loads(reader.post_json(path)[2])["following"])
 
     def test_video_posts(self):
         user, _ = self.register("video_user", "Відеограф")

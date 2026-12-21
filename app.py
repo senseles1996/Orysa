@@ -4440,6 +4440,9 @@ class SocialHandler(BaseHTTPRequestHandler):
     do_PATCH = do_OPTIONS = do_TRACE = _method_not_allowed
 
     def _dispatch(self, method: str) -> None:
+        # HTTP/1.1 may carry a different session, cookie or language next time.
+        self._viewer_id = None
+        self._lang_memo = None
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         self.query = parse_qs(parsed.query)
@@ -5498,6 +5501,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             " AND (s.last_seen_at = '' OR s.last_seen_at > ?)",
             (_token_hash(token), now_iso(), idle_limit),
         ).fetchone()
+        # Resolve preferences lazily, even for labels built before _page().
+        self._viewer_id = row["id"] if row is not None else None
         if row is None:
             row = self._api_token_user(conn) or self._partner_key_user(conn)
         if row is not None and "session_last_seen" in row.keys():
@@ -5643,18 +5648,19 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _language(self, user: sqlite3.Row | None = None) -> str:
         """Мова інтерфейсу: налаштування користувача > cookie > браузер."""
-        if user is not None:
-            cached = getattr(self, "_lang_memo", None)
-            if cached is not None and cached[0] == user["id"]:
-                return cached[1]
+        viewer_id = user["id"] if user is not None else getattr(self, "_viewer_id", None)
+        cached = getattr(self, "_lang_memo", None)
+        if cached is not None and cached[0] == viewer_id:
+            return cached[1]
+        if viewer_id is not None:
             try:
                 with connect(self.db_path) as conn:
                     row = conn.execute(
                         "SELECT language FROM user_prefs WHERE user_id = ?",
-                        (user["id"],)).fetchone()
+                        (viewer_id,)).fetchone()
                 if row is not None and i18n.is_supported(row["language"]):
                     lang = i18n.normalize(row["language"])
-                    self._lang_memo = (user["id"], lang)
+                    self._lang_memo = (viewer_id, lang)
                     return lang
             except sqlite3.Error:
                 pass
@@ -5664,17 +5670,17 @@ class SocialHandler(BaseHTTPRequestHandler):
         except Exception:
             cookie = SimpleCookie()
         morsel = cookie.get("lang")
-        if morsel is not None and i18n.is_supported(morsel.value):
-            return i18n.normalize(morsel.value)
-        return i18n.negotiate(self.headers.get("Accept-Language"))
+        lang = (i18n.normalize(morsel.value) if morsel is not None and i18n.is_supported(morsel.value)
+                else i18n.negotiate(self.headers.get("Accept-Language")))
+        self._lang_memo = (viewer_id, lang)
+        return lang
 
     def _t(self, key: str, lang: str) -> str:
         return esc(i18n.translate(key, lang))
 
     def _p(self, text: str) -> str:
-        """Підпис екрана мовою глядача (cookie/браузер; pref ставить cookie)."""
-        lang = getattr(self, "lang", None) or self._language()
-        return esc(i18n.phrase(text, lang))
+        """Підпис екрана мовою глядача."""
+        return esc(i18n.phrase(text, self._language()))
 
     def _day1_hint(self, lang: str) -> str:
         """Ідея дня з контенту першого дня (№63), ротація за датою."""
@@ -5684,19 +5690,11 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _tr(self, key: str, viewer: sqlite3.Row | None = None) -> str:
         """Переклад мовою глядача (з кешем на запит)."""
-        cache = getattr(self, "_lang_cache", None)
-        cache_key = viewer["id"] if viewer is not None else 0
-        if cache is None or cache[0] != cache_key:
-            lang = self._language(viewer)
-            self._lang_cache = (cache_key, lang)
-        else:
-            lang = cache[1]
-        return self._t(key, lang)
+        return self._t(key, self._language(viewer))
 
     def _page(self, title: str, content: str, user: sqlite3.Row | None = None,
               body_class: str = "") -> str:
         lang = self._language(user)
-        self.lang = lang
         title = self._t("welcome_to", lang) if body_class == "arrival-page" else i18n.phrase(title, lang)
         t = lambda key: self._t(key, lang)  # noqa: E731
         if user is not None:
@@ -5960,15 +5958,20 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'data-initials="{esc(ini)}" aria-hidden="true"></canvas>')
 
     def _follow_button(self, viewer: sqlite3.Row | None, target: sqlite3.Row,
-                       is_following: bool) -> str:
+                       is_following: bool, requested: bool = False) -> str:
         if viewer is None:
             return (f'<a class="btn btn-secondary" href="/login">'
                     f'{self._tr("follow")}</a>')
         if viewer["id"] == target["id"]:
             return ""
-        label = self._tr("following_btn", viewer) if is_following else self._tr("follow", viewer)
-        cls = "btn btn-secondary" if is_following else "btn btn-primary"
+        requested = requested and not is_following
+        if requested:
+            label = "Скасувати запит" if self._language(viewer) == "uk" else "Cancel request"
+        else:
+            label = self._tr("following_btn" if is_following else "follow", viewer)
+        cls = "btn btn-secondary" if is_following or requested else "btn btn-primary"
         return (f'<button type="button" class="{cls}" data-follow="{esc(target["username"])}" '
+                f'data-requested="{int(requested)}" '
                 f'data-following="{"1" if is_following else "0"}">{label}</button>')
 
     @staticmethod
@@ -10446,6 +10449,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return
             if not self._profile_full_visible(conn, viewer, profile):
                 is_own_min = False
+                requested = bool(viewer and profile["is_private"] and conn.execute(
+                    "SELECT 1 FROM follow_requests WHERE requester_id = ? AND target_id = ?",
+                    (viewer["id"], profile["id"])).fetchone())
                 content = f"""
         <section class="card profile-head">
           <div class="profile-meta">
@@ -10454,7 +10460,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <p class="muted">{self._p('Приватний профіль')}</p>
           </div>
           <div class="profile-actions">
-            {self._follow_button(viewer, profile, bool(profile["is_following"]))}
+            {self._follow_button(viewer, profile, bool(profile["is_following"]), requested)}
             {self._profile_safety_controls(viewer, profile, is_own_min)}
           </div>
         </section>"""
@@ -11658,7 +11664,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<span class="muted">@{esc(person["username"])}</span></div>'
             f'<button type="button" class="btn '
             f'{"btn-secondary" if person["is_following"] else "btn-primary"}" '
-            f'data-follow="{esc(person["username"])}">'
+            f'data-follow="{esc(person["username"])}" data-following="{int(person["is_following"])}">'
             f'{"Ви підписані" if person["is_following"] else "Підписатися"}'
             f'</button></div>'
             for person in suggestions) or (
@@ -27101,9 +27107,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                    and not self._block_between(
                        conn, row["requester_id"], user["id"]))
         with conn:
-            conn.execute("DELETE FROM follow_requests WHERE id = ?",
-                         (request_id,))
-            if action == "approve" and allowed:
+            removed = conn.execute("DELETE FROM follow_requests WHERE id = ? AND target_id = ?",
+                                   (request_id, user["id"])).rowcount
+            approved = bool(removed and action == "approve" and allowed)
+            if approved:
                 conn.execute(
                     "INSERT OR IGNORE INTO follows"
                     " (follower_id, following_id, created_at)"
@@ -27112,7 +27119,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 self._notify(conn, row["requester_id"], user["id"], "follow")
         conn.close()
         if self._wants_json():
-            self._send_json({"ok": True, "approved": action == "approve"})
+            self._send_json({"ok": True, "approved": approved})
         else:
             self._back("/settings")
 
@@ -27120,7 +27127,13 @@ class SocialHandler(BaseHTTPRequestHandler):
         ctx = self._authed_write()
         if ctx is None:
             return
-        conn, user, _ = ctx
+        conn, user, data = ctx
+        intent = data.get("intent", "toggle")
+        if intent not in ("toggle", "follow", "unfollow", "cancel"):
+            conn.close()
+            return self._error("Некоректний запит.", HTTPStatus.BAD_REQUEST)
+        # A retry or another tab must not flip an already completed action.
+        conn.execute("BEGIN IMMEDIATE")
         target = conn.execute("SELECT * FROM users WHERE username = ?",
                               (username,)).fetchone()
         if target is None:
@@ -27133,58 +27146,49 @@ class SocialHandler(BaseHTTPRequestHandler):
             conn.close()
             return self._error("Підписка на цього користувача недоступна.",
                                HTTPStatus.FORBIDDEN)
-        existing = conn.execute(
+        pair = (user["id"], target["id"])
+        following = bool(conn.execute(
             "SELECT 1 FROM follows WHERE follower_id = ? AND following_id = ?",
-            (user["id"], target["id"])).fetchone()
-        if not existing and (user["age_band"] == "18+") != \
-                (target["age_band"] == "18+"):
+            pair).fetchone())
+        requested = bool(conn.execute(
+            "SELECT 1 FROM follow_requests WHERE requester_id = ? AND target_id = ?",
+            pair).fetchone())
+        if intent == "toggle":  # Older clients send an empty body.
+            intent = "unfollow" if following else "cancel" if requested and target["is_private"] else "follow"
+        if intent == "follow" and not following and (
+                (user["age_band"] == "18+") != (target["age_band"] == "18+")):
             conn.close()
             return self._error("Підписка недоступна за віком.",
                                HTTPStatus.FORBIDDEN)
-        if not existing and target["is_private"]:
-            pending = conn.execute(
-                "SELECT id FROM follow_requests"
-                " WHERE requester_id = ? AND target_id = ?",
-                (user["id"], target["id"])).fetchone()
-            with conn:
-                if pending:
-                    conn.execute("DELETE FROM follow_requests WHERE id = ?",
-                                 (pending["id"],))
-                    requested = False
+        with conn:
+            if requested and (intent == "cancel" or following or not target["is_private"]):
+                conn.execute("DELETE FROM follow_requests WHERE requester_id = ? AND target_id = ?", pair)
+                requested = False
+            if intent == "unfollow" and following:
+                conn.execute("DELETE FROM follows WHERE follower_id = ? AND following_id = ?", pair)
+                chat_spaces.cancel_pending(conn, *pair, online_only=True)
+                following = False
+            elif intent == "follow" and not following and not requested:
+                if target["is_private"]:
+                    conn.execute(
+                        "INSERT INTO follow_requests (requester_id, target_id, created_at) VALUES (?, ?, ?)",
+                        (*pair, now_iso()))
+                    requested = True
                 else:
                     conn.execute(
-                        "INSERT INTO follow_requests"
-                        " (requester_id, target_id, created_at)"
-                        " VALUES (?, ?, ?)",
-                        (user["id"], target["id"], now_iso()))
-                    requested = True
-                    self._notify(conn, target["id"], user["id"], "follow")
-            conn.close()
-            if self._wants_json():
-                self._send_json({"ok": True, "following": False,
-                                 "requested": requested})
-            else:
-                self._back("/people")
-            return
-        with conn:
-            if existing:
-                conn.execute("DELETE FROM follows WHERE follower_id = ? AND following_id = ?",
-                             (user["id"], target["id"]))
-                chat_spaces.cancel_pending(conn, user["id"], target["id"], online_only=True)
-                following = False
-            else:
-                conn.execute(
-                    "INSERT OR IGNORE INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)",
-                    (user["id"], target["id"], now_iso()))
-                following = True
+                        "INSERT INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)",
+                        (*pair, now_iso()))
+                    following = True
                 self._notify(conn, target["id"], user["id"], "follow")
-        follower_count = conn.execute(
-            "SELECT COUNT(*) AS c FROM follows WHERE following_id = ?",
-            (target["id"],)).fetchone()["c"]
+            result = {"ok": True, "following": following, "requested": requested}
+            if not target["is_private"] or following:
+                result["follower_count"] = conn.execute(
+                    "SELECT follower_count FROM users WHERE id = ?", (target["id"],)).fetchone()[0]
+            else:
+                result["private"] = True
         conn.close()
         if self._wants_json():
-            self._send_json({"ok": True, "following": following,
-                             "follower_count": follower_count})
+            self._send_json(result)
         else:
             self._back("/people")
 
