@@ -403,13 +403,13 @@
       }
     }
     previousRoom = open;
+    if(owner && !companion && root.dataset.collection && JSON.parse(root.dataset.collection).daily) {
+      companion=Promise.all([import(versioned('/static/companion.js')),import(versioned('/static/penthouse.js'))])
+        .then(([pet,art])=>pet.install(root,hero,label,art.paintDecor))
+        .catch(()=>{companion=null;});
+    }
     if (open) {
       arrange();
-      if(owner && !companion && root.dataset.collection && JSON.parse(root.dataset.collection).daily) {
-        companion=Promise.all([import(versioned('/static/companion.js')),import(versioned('/static/penthouse.js'))])
-          .then(([pet,art])=>pet.install(root,hero,label,art.paintDecor))
-          .catch(()=>{companion=null;});
-      }
       showInterior();
       menu.open = false;
       window.scrollTo(0,0);

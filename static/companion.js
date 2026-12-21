@@ -81,16 +81,19 @@ export function install(root,hero,t,paint) {
   const looks=node('div','miso-looks',home);
   looks.setAttribute('role','group');
   looks.setAttribute('aria-label',t('Масть Місо','Miso’s coat'));
-  const coats=[t('Мейн-кун','Maine Coon'),t('Рудий','Ginger'),t('Срібло','Silver'),'Aurora'];
+  const coats=[t('Мейн-кун','Maine Coon'),t('Бурштин','Amber'),t('Срібло','Silver'),
+    'Aurora',t('Каштан','Chestnut'),t('Опал','Opal')];
   const coatKey='orysa:coat:miso:v1:'+root.dataset.scan;
   let chosen=0;
   try {
     const index=Number(localStorage.getItem(coatKey));
-    if(root.dataset.scan&&[1,2].includes(index))chosen=index;
+    if(root.dataset.scan&&[1,2,4,5].includes(index))chosen=index;
   }catch{}
-  const swatches=coats.map((name,i)=>{
+  const swatches=[0,1,2,4,5,3].map(i=>{
+    const name=coats[i];
     const btn=node('button','miso-coat',looks);
     btn.title=name;
+    btn.dataset.coat=String(i);
     btn.setAttribute('aria-label',name);
     btn.onclick=()=>changeCoat(i,true);
     return btn;
@@ -98,7 +101,8 @@ export function install(root,hero,t,paint) {
   const caption=node('span','miso-caption',looks);
   function changeCoat(index,save=false) {
     chosen=index;
-    swatches.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===index)));
+    swatches.forEach(btn=>btn.setAttribute('aria-pressed',String(Number(btn.dataset.coat)===index)));
+    field.dataset.coat=String(index);
     caption.textContent=coats[index]+(index===3?t(' · примірка',' · preview'):'');
     model?.coat(index);
     if(save&&index!==3&&root.dataset.scan){
@@ -123,6 +127,37 @@ export function install(root,hero,t,paint) {
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
   feed.onclick=()=>claim(data.fed?'snack':'feed');
+  const hunt=node('button','miso-hunt',home);
+  const intro=node('span','',hunt);
+  node('strong','',intro,t('Світлячки','Fireflies'));
+  const huntLabel=node('small','',intro);
+  const arrow=node('span','miso-arrow',hunt);
+  arrow.innerHTML='<svg width="20" height="20" viewBox="0 0 20 20"><path fill="currentColor" d="M5 4Q5 1 8 3L17 9Q19 10 17 11L8 17Q5 19 5 16Z"/></svg>';
+  arrow.setAttribute('aria-hidden','true');
+  let endHunt,loading=false;
+  function leaveHunt(){
+    endHunt?.();
+    endHunt=null;
+    if(dlg.open)hunt.focus({preventScroll:true});
+  }
+  hunt.onclick=async()=>{
+    if(busy||loading||endHunt||data.pet.rest)return;
+    loading=true;
+    try{
+      const {meadow}=await import(versioned('/static/miso-night.js'));
+      if(!dlg.open||home.hidden||!puzzle.hidden||!ball.hidden||busy||data.pet.rest)return;
+      if(!model)throw Error();
+      inspect(false);
+      msg.textContent='';
+      endHunt=meadow({dialog:dlg,node,model,t,account:root.dataset.scan,
+        reward:()=>claim(data.played?'fetch':'play'),exit:leaveHunt});
+    }catch{
+      dlg.classList.remove('hunting');
+      model?.hunt(null);
+      dlg.querySelector('.night')?.remove();
+      msg.textContent=t('Не вдалося завантажити гру. Спробуй ще раз.','Could not load the game. Try again.');
+    }finally{loading=false;}
+  };
   const tracks=node('button','miso-tracks',home);
   const puzzle=node('div','miso-puzzle',home);
   const prompt=node('strong','',puzzle);
@@ -189,6 +224,8 @@ export function install(root,hero,t,paint) {
     tracks.focus();
   };
   home.append(bond,invite,looks);
+  field.after(mood);
+  care.before(hunt);
   const ball=node('button','miso-ball',field);
   let throws=0;
   function stopGame() {
@@ -282,7 +319,9 @@ export function install(root,hero,t,paint) {
     model?.setSleep(resting);
     feed.disabled=resting||(fed&&pet.food>=85);
     tracks.textContent=t('Сліди Місо · перемог ','Miso’s tracks · wins ')+pet.wins;
-    tracks.disabled=invite.disabled=play.disabled=resting;
+    hunt.disabled=tracks.disabled=invite.disabled=play.disabled=resting;
+    huntLabel.textContent=played?t('Лови вогники й бий рекорд','Catch lights and beat your best'):
+      t('Спіймай 5 вогників · +','Catch 5 lights · +')+care+' OC';
     const next=[3,7,14,30].find(n=>n>days);
     const rank=days>=30?t('Нерозлучні','Inseparable'):days>=14?t('Найкращі друзі','Best friends'):
       days>=7?t('Друзі','Friends'):days>=3?t('Довіра','Trust'):t('Знайомство','Getting closer');
@@ -354,6 +393,7 @@ export function install(root,hero,t,paint) {
       if(result.expired)msg.textContent=t('Почався новий день. Обери дію ще раз.','A new day started. Try again.');
       else if(result.stale)msg.textContent=t('Стан Місо оновлено. Спробуй ще раз.','Miso was updated. Try again.');
       else if(action==='memory')msg.textContent=t('Усі сліди знайдено! Перемог · ','All tracks found! Wins · ')+data.pet.wins;
+      else if(action==='fetch'&&endHunt&&!result.replay)msg.textContent=t('Місо впіймав світлячків!','Miso caught the fireflies!');
       else if(action==='fetch'&&!result.replay)msg.textContent=t('Місо зловив м’ячик!','Miso caught the ball!');
       else if(action==='snack'&&!result.replay)model?.feed();
       else if(result.replay)msg.textContent=t('Уже отримано','Already claimed');
@@ -393,9 +433,10 @@ export function install(root,hero,t,paint) {
     run(refresh);
   };
   document.addEventListener('visibilitychange',()=>{
-    if(!document.hidden&&!busy&&ball.hidden&&puzzle.hidden&&(dlg.open||data.pet.rest))run(refresh);
+    if(!document.hidden&&!busy&&!endHunt&&ball.hidden&&puzzle.hidden&&(dlg.open||data.pet.rest))run(refresh);
   });
   dlg.addEventListener('close',()=>{
+    if(endHunt)leaveHunt();
     if(!ball.hidden||!puzzle.hidden){stopGame();draw();}
     if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
   });

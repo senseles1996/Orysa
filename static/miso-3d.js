@@ -56,21 +56,32 @@ function coatMaterial(cat,renderer) {
     obj.material.onBeforeCompile=shader=>{
       shader.uniforms.uCoat=style;
       shader.uniforms.uWave=phase;
-      shader.fragmentShader='uniform float uCoat; uniform float uWave;\n'+shader.fragmentShader
+      shader.vertexShader='varying vec3 vFur;\n'+shader.vertexShader
+        .replace('#include <project_vertex>', 'vFur=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
+      shader.fragmentShader='varying vec3 vFur; uniform float uCoat; uniform float uWave;\n'+shader.fragmentShader
         .replace('#include <color_fragment>',`#include <color_fragment>
           // Keep individual light and dark tufts visible at phone scale.
           diffuseColor.rgb=max(vec3(0.),diffuseColor.rgb*1.085-.009);
           float fur=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
-          if(uCoat==1.)diffuseColor.rgb=fur*vec3(1.65,.72,.28);
-          if(uCoat==2.)diffuseColor.rgb=fur*vec3(.93,1.08,1.24);
-          if(uCoat==3.)diffuseColor.rgb=fur*vec3(.21,.25,.48);`)
+          float bib=smoothstep(.38,.82,fur);
+          float stripe=smoothstep(.022,.29,fur);
+          if(uCoat==1.) diffuseColor.rgb=fur*mix(vec3(1.75,.53,.13),vec3(1.14,.98,.78),bib);
+          if(uCoat==2.) diffuseColor.rgb=fur*mix(vec3(.47,.62,.82),vec3(1.04,1.10,1.16),stripe);
+          if(uCoat==4.) diffuseColor.rgb=fur*mix(vec3(.42,.23,.22),vec3(1.19,.81,.60),stripe);
+          if(uCoat==5.) diffuseColor.rgb=fur*mix(vec3(.40,.24,.80),vec3(.74,1.18,1.22),stripe);
+          if(uCoat==3.) diffuseColor.rgb=fur*vec3(.24,.21,.47);`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
           float edge=1.-abs(dot(normal,normalize(vViewPosition)));
-          if(uCoat!=3.)totalEmissiveRadiance+=vec3(1.,.88,.72)*edge*edge*(.015+.075*fur);
+          float silk=edge*edge*(.018+.115*fur);
+          if(uCoat!=3.)totalEmissiveRadiance+=vec3(1.,.87,.72)*silk;
+          if(uCoat==5.)totalEmissiveRadiance+=vec3(.39,.81,1.)*edge*edge*.15;
           if(uCoat==3.){
-            float wave=.5+.5*sin(12.*vViewPosition.y+4.*vViewPosition.x+uWave);
-            vec3 glow=mix(vec3(.36,.035,1.),vec3(.02,.88,.86),wave);
-            totalEmissiveRadiance+=glow*(.11+fur*.54+edge*edge*.75)*(.5+.5*wave);
+            float flow=uWave+vFur.y*8.+vFur.z*4.+sin(6.*vFur.x-uWave*.66);
+            float band=.5+.5*sin(flow);
+            vec3 ribbons=mix(vec3(.22,.045,.76),vec3(.018,.94,.87),band);
+            ribbons=mix(ribbons,vec3(1.,.22,.57),.72*pow(.5+.5*cos(flow*.67-uWave),4.));
+            float thread=pow(.5+.5*sin(flow*2.+.7),10.);
+            totalEmissiveRadiance+=ribbons*(.03+.52*fur+.38*edge*edge+.21*thread*stripe);
           }`);
     };
   });
@@ -92,7 +103,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   let closeUp=false,sleeping=false,playing=false,pose='',entered=false,feedTime=0;
   let arrival=0,cuteTime=0,angle=yaw,zoom=0,resetPose;
   const clock=()=>performance.now()/1000;
-  let greeting=null,coat=0;
+  let greeting=null,coat=0,game=null,inFrame=true;
+  const chase={speed:0,jump:0,hit:0,paused:false,progress:0};
   function stopCall() {
     if(!greeting)return;
     const old=greeting;
@@ -192,19 +204,21 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     }
     live.coat.phase.value=reduced.matches?0:time*1.55;
     live.coat.style.value=coat;
-    const motion=coming||approach||retreat?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
+    const walking=game&&Math.abs(chase.speed)>.04;
+    const sprint=game&&(chase.jump>0||Math.abs(chase.speed)>(pose==='run'?.45:.78));
+    const motion=game?(sprint?'run':walking?'walk':'idle'):coming||approach||retreat?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
     const changed=pose!==motion;
     if(changed) {
       const prev=actions[pose],next=actions[motion];
       next.reset().play();
-      if(prev&&!reduced.matches)prev.crossFadeTo(next,.28,false);
+      if(prev&&!reduced.matches)prev.crossFadeTo(next,game?.13:.28,false);
       else if(prev)prev.stop();
       pose=canvas.dataset.motion=motion;
     }
     const blend=reduced.matches?1:1-Math.exp(-9*dt);
     const lean=motion==='act-cute'?1:0;
     zoom+=(lean-zoom)*blend;
-    const target=coming||approach?-1.42:detail?yaw:
+    const target=game?(walking?Math.sign(chase.speed)*1.15:-.68):coming||approach?-1.42:detail?yaw:
       s>3.42&&s<4.54?1.34:-.68-.31*together;
     angle+=Math.atan2(Math.sin(target-angle),Math.cos(target-angle))*blend;
     cat.rotation.y=angle;
@@ -218,7 +232,13 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     fill.color.setHex(detail?0xfff6ec:light==='0'?0xdfeeff:light==='2'?0xffc7e7:0xffe0c0);
     if(reduced.matches) {
       if(changed)mixer.setTime(lean?1.3:.28);
-    } else mixer.update(dt);
+    } else {
+      // One gathered-to-extended stride through the airborne part of the leap.
+      if(game&&chase.jump>0){
+        actions.run.time=.035+.28*chase.progress;
+        mixer.update(dt*.15);
+      }else mixer.update(dt*(walking&&!sprint?1.45:1));
+    }
     // Apply a brief feeding nod over the animated neck and restore it
     // immediately, so no rotations accumulate across skin updates.
     const nod=feedTime-time;
@@ -236,25 +256,30 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       for(const part of live.parts)part.rest.copy(part.bone.quaternion);
       const flick=Math.pow(Math.max(0,Math.cos(time*1.18)),36)*Math.sin(23*time);
       const [left,right,tail,tip]=live.parts;
+      if(game){
+        live.rest.copy(neck.quaternion);
+        neck.rotateX(-.34*chase.jump-.22*chase.hit);
+        tail.bone.rotateX(-.31*chase.jump);
+      }
       left.bone.rotateZ(.17*flick);
       right.bone.rotateZ(-.10*flick-.065*Math.sin(time*2.1)*lean);
       tail.bone.rotateY((.09+.08*lean)*Math.sin(2.35*time));
       tip.bone.rotateY((.16+.12*lean)*Math.sin(2.35*time-.7));
     }
-    if(closeUp&&detail&&!playing) {
+    if(closeUp&&detail&&!playing&&!game) {
       const p=live.head.getWorldPosition(live.focus);
       camera.position.set(p.x,p.y+.12,p.z+.94);
       camera.lookAt(p.x,p.y-.014,p.z);
     }
     renderer.render(scene,camera);
     if(!reduced.matches&&!sleeping)for(const part of live.parts)part.bone.quaternion.copy(part.rest);
-    if(responding||(nod>0&&nod<1.8&&!reduced.matches))neck.quaternion.copy(live.rest);
+    if((game&&!reduced.matches)||responding||(nod>0&&nod<1.8&&!reduced.matches))neck.quaternion.copy(live.rest);
   }
   // Downshift after repeated missed frames. Keep the mesh and fur atlas
   // intact, and avoid allocating a second render surface on weaker phones.
   let slow=0,leanMode=false;
   function resizeCanvas() {
-    const host=detail?portrait:room;
+    const host=game||(detail?portrait:room);
     const cap=leanMode?(detail?384:256):(detail?600:448);
     const width=Math.min(cap,Math.round(host.clientWidth*Math.min(devicePixelRatio,leanMode?1.5:2)));
     if(width!==canvas.width)live.renderer.setSize(width,Math.round(width*.8),false);
@@ -266,7 +291,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       slow=now-last>145?slow+1:Math.max(0,slow-1);
       if(slow>=6){leanMode=true;resizeCanvas();}
     }
-    const active=greeting||arrival>now/1000;
+    const active=game||greeting||arrival>now/1000;
     const fps=leanMode?(detail||active?18:9):detail?30:active?24:sleeping?8:14;
     if(now-last>=1000/fps-1)render(now);
     raf=requestAnimationFrame(frame);
@@ -281,9 +306,9 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       cuteTime=0;
       yaw=-.65;
     }
-    const host=detail?portrait:room;
+    const host=game||(detail?portrait:room);
     if(view.parentNode!==host)host.append(view);
-    visible=!document.hidden&&location.hash==='#world-room'&&host.clientWidth>0&&
+    visible=!document.hidden&&(detail||inFrame)&&host.clientWidth>0&&
       (detail||!document.querySelector('dialog[open]'));
     if(!visible||detail)stopCall();
     if(raf)cancelAnimationFrame(raf);
@@ -295,7 +320,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     }
     resizeCanvas();
     render();
-    if(!reduced.matches)raf=requestAnimationFrame(frame);
+    if(!reduced.matches&&!(game&&chase.paused))raf=requestAnimationFrame(frame);
   }
   function fallback() {
     stopCall();
@@ -344,6 +369,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     view.classList.add('live');
   }
   new ResizeObserver(refresh).observe(view);
+  new IntersectionObserver(([entry])=>{
+    inFrame=entry.isIntersecting;
+    if(!detail)refresh();
+  }).observe(room);
   new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
   document.addEventListener('visibilitychange',refresh);
   window.addEventListener('pageshow',refresh);
@@ -352,6 +381,21 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   init().catch(fallback);
   return {
     refresh,call,setSleep,
+    hunt(host){
+      game=host;
+      chase.speed=chase.jump=chase.hit=0;
+      chase.paused=false;
+      cuteTime=feedTime=arrival=0;
+      refresh();
+    },
+    stride(speed,jump,hit,paused,progress=0){
+      chase.progress=progress;
+      chase.speed=speed;
+      chase.jump=jump;
+      chase.hit=hit;
+      if(chase.paused!==paused){chase.paused=paused;refresh();}
+      if(reduced.matches&&game&&Math.sign(Math.abs(speed)>.04?speed:-1)!==Math.sign(angle))render();
+    },
     inspect(on){
       closeUp=on;
       if(on)cuteTime=0;

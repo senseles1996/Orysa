@@ -114,6 +114,14 @@ def verify_aura(browser, server, account, name, device, gpu):
     page.on("request", watch)
     page.goto(base + "/me")
     expect(page.locator(".loft-actions")).to_be_visible()
+    profile_cat = page.locator(".miso-floor")
+    expect(profile_cat).to_be_visible()
+    size = min(device["viewport"]["width"] * .58, 300)
+    assert abs(profile_cat.bounding_box()["width"] - size) < 1
+    profile_cat.tap()
+    expect(page.locator("dialog.miso")).to_be_visible()
+    assert abs(page.locator(".miso-cat").bounding_box()["width"] - size) < 1
+    page.locator(".miso-x").tap()
     assert not models
     if name.startswith("WebKit"):
         response = page.request.get(base + "/static/orysa-aura.usdz")
@@ -168,11 +176,11 @@ def verify_aura(browser, server, account, name, device, gpu):
         assert not issues, (w,h,issues)
         cat = miso.locator(".miso-view").bounding_box()
         if w < h:
-            assert abs(cat["width"] - min(w * .58, h * .32, 300)) < 1, cat
+            assert abs(cat["width"] - min(w * .58, 300)) < 1, cat
             assert abs(cat["x"] + cat["width"] / 2 - w * .82) < 1, cat
         elif h < 540:
-            assert abs(cat["width"] - min(h * .34, 146)) < 1, cat
-            assert abs(cat["x"] + cat["width"] - w * .72) < 1, cat
+            assert abs(cat["width"] - min(h * .58, 300)) < 1, cat
+            assert abs(cat["x"] + cat["width"] / 2 - w * .71) < 1, cat
     miso.tap()
     expect(page.locator("dialog.miso")).to_be_visible()
     page.locator(".miso-invite").tap()
@@ -270,7 +278,22 @@ def verify_daily(page, base, name, writes, errors):
         expect(cat).to_have_attribute("data-motion", "sleep")
         pet.locator(".miso-nap").tap()
         expect(cat).to_have_attribute("data-motion", "idle")
-    print("Miso:", name, "room, portrait and rendering OK", flush=True)
+    pet.locator(".miso-hunt").tap()
+    game = pet.locator(".night")
+    expect(game).to_have_attribute("data-state","ready")
+    expect(game.locator(".miso-view")).to_be_visible()
+    game.locator(".night-go").tap()
+    expect(game).to_have_attribute("data-state","run")
+    expect(game.locator(".night-tally strong")).not_to_have_text("0",timeout=14000)
+    game.locator(".night-pause").tap()
+    expect(game).to_have_attribute("data-state","pause")
+    game.locator(".night-go").tap()
+    expect(game).to_have_attribute("data-state","run")
+    game.locator(".night-back").tap()
+    expect(game).to_have_count(0)
+    expect(pet.locator(".miso-cat .miso-view")).to_be_visible()
+    expect(pet.locator("header strong")).to_have_text("500 OC")
+    print("Miso:", name, "room, portrait, fireflies, pause and return OK", flush=True)
     for key in ("feed", "play"):
         button = pet.locator(".miso-" + key)
         button.tap(timeout=6000)
