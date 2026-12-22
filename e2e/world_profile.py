@@ -46,7 +46,10 @@ def check(port, db):
         expect(photo).to_have_attribute("src", close["image_url"])
         for w,h in [(320,568),(390,844),(768,900),(1280,900)]:
             page.set_viewport_size({"width":w,"height":h})
-            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.evaluate("""
+              [...document.querySelectorAll('body *')].filter(n=>n.getBoundingClientRect().right>innerWidth+1)
+                .slice(0,12).map(n=>[n.tagName,n.id,n.className?.baseVal || n.className,n.getBoundingClientRect().right,innerWidth])
+            """)
         page.set_viewport_size({"width":390,"height":844})
         account = page.locator("[data-account]")
         account.focus()

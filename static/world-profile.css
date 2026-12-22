@@ -1330,3 +1330,16 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
  #profile-publish[open] {animation:loft-compose-in .26s cubic-bezier(.2,.8,.3,1)}
  @keyframes loft-compose-in {from{opacity:0;transform:translateY(16px) scale(.98)}}
 }
+
+/* Reserve four full touch targets to the right of the brand on compact phones. */
+@media(max-width:374px) {
+ body.loft-ready.world-profile .topbar .logo {
+   flex:0 1 48px;min-width:38px;max-width:48px;font-size:0;gap:0;padding-inline:0;
+ }
+ body.loft-ready.world-profile .topbar .logo::before {
+   display:block;content:"";width:38px;height:22px;
+   background:url("/static/orysa-infinity.svg") center / contain no-repeat;
+ }
+}
+.loft-ready .topbar .loft-top {flex:none;gap:0}
+.loft-ready .topbar .loft-top > .loft-menu:not([open]) {width:44px;min-width:0;margin:0;padding:0}
