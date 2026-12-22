@@ -167,6 +167,10 @@ def check(port, expect_turn=False, *, relay=False, mobile=None):
             writes.append(route.request.url)
             assert route.fetch().ok
             route.abort()
+        # Simulate loss of both the original response and the follow-up
+        # receipt. With a working receipt, the draft clears automatically.
+        receipt_path = base + "/messages/alice_test/receipt"
+        receiver.route(receipt_path, lambda route: route.abort("failed"))
         receiver.route(base + "/messages/alice_test", drop_confirmation)
         drafts.fill("Загублене підтвердження")
         drafts.press("Enter")
@@ -183,6 +187,7 @@ def check(port, expect_turn=False, *, relay=False, mobile=None):
         expect(drafts).to_have_value("Загублене підтвердження")
         assert len(writes) == 1
         receiver.unroute(base + "/messages/alice_test")
+        receiver.unroute(receipt_path)
         # Simulate a network switch while both background requests are stuck.
         receiver.evaluate("""() => {
           const real = window.fetch;
