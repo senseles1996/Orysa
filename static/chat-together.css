@@ -192,3 +192,51 @@ body.direct-chat main .conversation .bubble .pair-invite {display:flex;align-ite
   .pair-broadcast .pair-about .pair-album {width:26px;height:26px}
   .pair-broadcast .pair-info strong {font-size:13px}
 }
+/* Breathing Halo: shared listening is light behind the chat header, not a
+   panel. The bar turns into a transparent stage — no fill, border or ring —
+   and a blurred blue → turquoise → mint cloud breathes behind one line of
+   controls. The animation moves only opacity and transform; with reduced
+   motion the halo simply rests, static. */
+body.direct-chat .together-bar {
+  position:relative;isolation:isolate;background:none;border-radius:0;
+  box-shadow:none;padding:7px 4px 3px
+}
+body.direct-chat .together-bar::before {
+  content:'';position:absolute;inset:-16px -12px -20px;z-index:-1;pointer-events:none;
+  border-radius:50%;filter:blur(17px);opacity:.55;
+  background:radial-gradient(ellipse 58% 92% at 16% 50%,#2f7bff57,transparent 70%),
+    radial-gradient(ellipse 52% 96% at 52% 44%,#19c8e066,transparent 72%),
+    radial-gradient(ellipse 46% 92% at 85% 56%,#3fe8b34d,transparent 70%)
+}
+body.direct-chat .conversation-head .together-bar.pair-broadcast {box-shadow:none;background:none;color:var(--dm-ink)}
+body.direct-chat .together-bar .pair-info .pair-live-song {color:var(--dm-muted)}
+.together-bar .pair-eq {display:flex;align-items:center;gap:2.5px;height:20px;flex:none;padding-inline:2px 1px}
+.pair-eq i {display:block;width:3px;height:9px;border-radius:3px;opacity:.5;transform-origin:center;
+  background:linear-gradient(180deg,#57b6ff,#2fd8c8 58%,#54f0b8)}
+.pair-eq i:nth-child(2) {height:15px}
+.pair-eq i:nth-child(3) {height:19px}
+.pair-eq i:nth-child(4) {height:12px}
+body.direct-chat .together-bar .together-play {
+  width:44px;height:44px;flex:none;border-radius:50%;color:var(--dm-ink);
+  background:color-mix(in srgb,var(--dm-ink) 13%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-ink) 24%,transparent),0 4px 16px #06121f2b;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)
+}
+body.direct-chat .together-bar .together-join {
+  color:var(--dm-ink);background:color-mix(in srgb,var(--dm-ink) 13%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dm-ink) 24%,transparent);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)
+}
+body.direct-chat .together-bar .pair-next-station {color:var(--dm-muted);opacity:.72}
+body.direct-chat .together-bar .together-end {color:var(--dm-muted);opacity:.68}
+body.direct-chat .together-bar .pair-mount {border-radius:18px}
+@media (max-width:359px){.pair-eq {display:none}}
+@media (prefers-reduced-motion:no-preference){
+  body.direct-chat .together-bar::before {animation:halo-breathe 5.2s ease-in-out infinite alternate}
+  @keyframes halo-breathe {from{opacity:.4;transform:scale(.965)}to{opacity:.7;transform:scale(1.05)}}
+  .together-bar:has(.pair-playing) .pair-eq i {opacity:1;animation:pair-eq .92s ease-in-out infinite alternate}
+  .together-bar:has(.pair-playing) .pair-eq i:nth-child(2) {animation-delay:-.31s}
+  .together-bar:has(.pair-playing) .pair-eq i:nth-child(3) {animation-delay:-.57s}
+  .together-bar:has(.pair-playing) .pair-eq i:nth-child(4) {animation-delay:-.18s}
+  @keyframes pair-eq {from{transform:scaleY(.42)}to{transform:scaleY(1)}}
+}
