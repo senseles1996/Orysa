@@ -91,6 +91,24 @@ class RadioTests(unittest.TestCase):
         clock.return_value += 60
         self.assertEqual(radio.now_playing(), {"title": ""})
 
+    @patch.object(radio, "_get")
+    def test_separate_station_caches_and_provider_formats(self, get):
+        get.side_effect = [
+            {"icestats": {"source": [{"listenurl":"ignored/ambient","title":"skip"},
+                                     {"listenurl":"stream/live","title":"Dub"}]}},
+            {"now_playing":{"song":{"text":"Pop"}}},
+            {"current":{"name":"Rock &#38; Roll"}},
+            {"artist":"MDK","track_title":"Signal"},
+        ]
+        for key, title in [("ltbr","Dub"),("airfm","Pop"),("sidewinder","Rock & Roll"),
+                           ("mdk","MDK — Signal"),("ltbr","Dub")]:
+            self.assertEqual(radio.now_playing(key), {"title":title})
+        self.assertEqual(get.call_count, 4)
+        with patch.object(radio, "_read", return_value=b"Concerto|3|file"):
+            self.assertEqual(radio.now_playing("sinfonia"), {"title":"Concerto"})
+        with self.assertRaises(ValueError):
+            radio.now_playing("http://invalid.test")
+
     def test_bounded_reads_and_no_redirects(self):
         response = BytesIO(b"{}" + b" " * 65536)
         response.status = 200

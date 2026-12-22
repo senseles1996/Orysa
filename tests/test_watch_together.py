@@ -243,6 +243,85 @@ class TogetherTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM dm_live_listeners").fetchone()[0], 0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM messages").fetchone()[0], 1)
 
+    def test_tuning_preserves_the_original_invite_and_requires_fresh_presence(self):
+        host = self.post(self.a, RADIO, 201)
+        tab = dict(listener="a" * 32, active=True)
+        self.act(self.a, host, "listening", **tab)
+        both = self.act(self.b, host, "join")
+        self.act(self.b, both, "listening", **tab)
+        self.assertTrue(self.poll(self.a)["peerListening"])
+        tuned = self.act(self.b, both, "tune", station="ltbr")
+        self.assertEqual(tuned["station"], "ltbr")
+        self.assertEqual(tuned["version"], both["version"] + 1)
+        self.assertEqual(tuned["tuneVersion"], tuned["version"])
+        self.assertTrue(tuned["joined"] and tuned["peerJoined"])
+        for client in (self.a, self.b):
+            current = self.poll(client)
+            self.assertEqual(current["station"], "ltbr")
+            self.assertEqual(current["session"], host["session"])
+            self.assertFalse(current["peerListening"])
+        self.act(self.a, both, "tune", 409, station="airfm")
+        self.act(self.a, both, "listening", 409, station="midnight", **tab)
+        self.act(self.a, tuned, "listening", 409, **tab)
+        self.act(self.a, tuned, "listening", 409, station="airfm", **tab)
+        self.act(self.a, tuned, "listening", station="ltbr", **tab)
+        self.assertTrue(self.poll(self.b)["peerListening"])
+        same = self.act(self.a, tuned, "tune", station="ltbr")
+        self.assertEqual(same["version"], tuned["version"])
+        self.assertTrue(self.poll(self.b)["peerListening"])
+        # Replaying the invite must succeed only with its original media.
+        self.assertEqual(self.post(self.a, RADIO)["station"], "ltbr")
+        self.post(self.a, dict(RADIO, station="ltbr"), 409)
+        self.assertEqual(self.db.execute("SELECT id, body FROM messages").fetchall(),
+                         [(host["id"], "Midnight Radio · Прямий ефір")])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM notifications WHERE message_id=?",
+                                         (host["id"],)).fetchone()[0], 1)
+        back = self.act(self.a, tuned, "tune", station="midnight")
+        self.act(self.a, both, "listening", 409, **tab)
+        self.assertFalse(self.poll(self.b)["peerListening"])
+        self.act(self.b, back, "end")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM dm_live_tuning").fetchone()[0], 0)
+
+    def test_live_selection_is_confined_to_joined_listeners_and_curated_stations(self):
+        room = self.post(self.b, dict(RADIO, station="airfm"), 201)
+        self.assertEqual(room["station"], "airfm")
+        self.assertFalse(self.poll(self.a)["joined"])
+        self.assertNotIn("https://", json.dumps(room))
+        self.act(self.a, room, "tune", 409, station="ltbr")
+        self.act(self.c, room, "tune", 409, station="ltbr")
+        for station in (None, 1, [], {}, "https://example.test/live", "dusk", "unknown"):
+            self.act(self.b, room, "tune", 400, station=station)
+        tuned = self.act(self.b, room, "tune", station="ltbr")
+        self.assertFalse(tuned["peerJoined"])
+        self.act(self.a, room, "join", 409)
+        joined = self.act(self.a, tuned, "join")
+        self.act(self.b, tuned, "listening", station="ltbr", listener="f" * 32, active=True)
+        self.assertTrue(self.poll(self.a)["peerListening"])
+        left = self.act(self.a, joined, "leave")
+        self.act(self.a, left, "tune", 409, station="airfm")
+        self.act(self.b, left, "end")
+        for invitation in (INVITE, dict(RADIO, station="tide", client_id="composition")):
+            other = self.post(self.a, invitation, 201)
+            self.act(self.a, other, "tune", 400, station="midnight")
+            self.act(self.a, other, "end")
+
+    def test_tuning_race_allows_one_change_per_version(self):
+        room = self.act(self.b, self.post(self.a, RADIO, 201), "join")
+        action = {key: room[key] for key in ("session", "id", "version")}
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            calls = [workers.submit(client.post_json, path + "/together",
+                                    dict(action, action="tune", station=station))
+                     for client, path, station in ((self.a, self.path, "ltbr"), (self.b, self.reverse, "airfm"))]
+            results = [call.result() for call in calls]
+        self.assertEqual(sorted(result[0] for result in results), [200, 409])
+        winner = next(json.loads(body)["together"] for status, _, body in results if status == 200)
+        self.assertEqual(self.poll(self.a)["station"], winner["station"])
+        self.assertEqual(self.poll(self.b)["station"], winner["station"])
+        self.assertEqual(winner["version"], room["version"] + 1)
+        self.assertEqual(self.a.post_json(f"{self.path}/{room['id']}/delete")[0], 200)
+        self.assertIsNone(self.poll(self.b))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM dm_live_tuning").fetchone()[0], 0)
+
     def test_live_radio_presence_timeout_and_room_renewal(self):
         with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:
             host = self.post(self.b, RADIO, 201)

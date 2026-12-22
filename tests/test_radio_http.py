@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import test_chat_archive as archive
 from test_app import Client
+from radio_stations import STATIONS
 
 
 class RadioPageTests(unittest.TestCase):
@@ -24,9 +25,15 @@ class RadioPageTests(unittest.TestCase):
                 self.assertEqual(html.count("/static/radio.js?"), 1)
                 self.assertEqual(html.count("/static/together-music.js?"), 1)
                 csp = headers["content-security-policy"][0]
-                self.assertIn(f"media-src 'self' blob: {self.stream};", csp)
+                allowed = csp.split("media-src 'self' blob: ")[1].split(";")[0].split()
+                self.assertCountEqual(allowed, [s["stream"] for s in STATIONS.values()])
                 self.assertNotIn("radio-browser", csp)
-                self.assertNotIn(self.stream, html)
+                self.assertEqual(html.count('name="orysa-stations"'), 1)
+                self.assertLess(html.index("/static/radio-player.js?"), html.index("/static/radio.js?"))
+                for station in STATIONS.values():
+                    self.assertIn(station["stream"], html)
+                    self.assertNotIn('src="' + station["stream"], html)
+                    self.assertNotIn('href="' + station["stream"], html)
                 self.assertEqual(csp.count("midnightradio.cloud"), 1)
             for client,path in ((guest,"/?feed=all"),(self.a,"/watch"),(self.a,"/calls")):
                 _,headers,html = client.request("GET",path)
@@ -38,10 +45,11 @@ class RadioPageTests(unittest.TestCase):
         result = {"stations": [], "stale": True}
         with patch("radio_directory.directory", return_value=result) as search, \
              patch("radio_directory.now_playing", return_value={"title": "Radio"}) as now:
-            for q,expected in (("?region=PL", result), ("?now=midnight", {"title": "Radio"})):
+            for q,expected in (("?region=PL", result), ("?now=midnight", {"title": "Radio"}),
+                               ("?now=ltbr", {"title": "Radio"})):
                 status, headers, body = self.a.request("GET", "/api/radio"+q)
                 self.assertEqual(status, 200)
                 self.assertIn("no-store", headers["cache-control"][0])
                 self.assertEqual(json.loads(body), expected)
             search.assert_called_once_with("PL")
-            now.assert_called_once_with()
+            self.assertEqual([c.args for c in now.call_args_list], [("midnight",), ("ltbr",)])

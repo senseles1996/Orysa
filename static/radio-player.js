@@ -1,0 +1,124 @@
+// Catalog and presentation shared by private playback and the live chat bar.
+// The device's own Now Playing surface decides how it displays the artwork.
+(() => {
+  "use strict";
+  const stations=JSON.parse(document.querySelector('meta[name="orysa-stations"]').content);
+  const keys=Object.keys(stations);
+  const isLive=id=>Object.hasOwn(stations,id);
+  const step=(id,direction)=>keys[(keys.indexOf(id)+direction+keys.length)%keys.length];
+  const colors={
+    dusk:{color:"#ffae71",accent:"#ff8bc3"},
+    bloom:{color:"#ff8dbf",accent:"#ffc178"},
+    tide:{color:"#51e1d0",accent:"#6bb6ff"}
+  };
+  function tint(node,id){
+    const theme=stations[id]||colors[id]||stations.midnight;
+    node.style.setProperty("--radio-color",theme.color);
+    node.style.setProperty("--radio-accent",theme.accent);
+  }
+  function credit(node,id){
+    node.replaceChildren();
+    const entry=stations[id];
+    node.hidden=!entry?.credit;
+    if(node.hidden)return;
+    const author=document.createElement("a");
+    author.href=entry.site;
+    author.textContent=entry.credit+" – "+entry.name;
+    const license=document.createElement("a");
+    license.href="https://creativecommons.org/licenses/by/"+entry.license+"/";
+    license.textContent="CC BY "+entry.license;
+    for(const link of [author,license]){
+      link.rel="noopener noreferrer";link.target="_blank";
+    }
+    node.append(author," · ",license);
+  }
+  function swipe(node,move){
+    let start=null, blockUntil=0;
+    node.addEventListener("pointerdown",e=>{
+      blockUntil=0;
+      if(!e.isPrimary||e.button!==0){start=null;return;}
+      start={x:e.clientX,y:e.clientY,id:e.pointerId};
+    });
+    node.addEventListener("dragstart",e=>e.preventDefault());
+    node.addEventListener("pointercancel",()=>{start=null;});
+    node.addEventListener("pointerup",e=>{
+      if(!start||e.pointerId!==start.id)return;
+      const x=e.clientX-start.x,y=e.clientY-start.y;
+      start=null;
+      if(Math.abs(x)<36||Math.abs(x)<Math.abs(y)*1.5)return;
+      blockUntil=performance.now()+350;
+      move(x<0?1:-1);
+    });
+    node.addEventListener("click",e=>{
+      if(e.detail&&performance.now()<blockUntil){
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      blockUntil=0;
+    },true);
+  }
+  // A small in-memory cover for the system player. Never request artwork
+  // from an arbitrary URL supplied by a station.
+  function artwork(id){
+    const canvas=document.createElement("canvas");
+    canvas.height=canvas.width=256;
+    const ctx=canvas.getContext("2d");
+    if(!ctx)return [];
+    const {color,accent}=stations[id];
+    const bg=ctx.createLinearGradient(0,0,230,250);
+    bg.addColorStop(0,accent);bg.addColorStop(.56,color);bg.addColorStop(1,"#19132f");
+    ctx.fillStyle=bg;ctx.fillRect(0,0,256,256);
+    ctx.strokeStyle="#ffffff70";ctx.lineWidth=1.5;
+    for(let i=0;i<11;i++){
+      ctx.beginPath();ctx.arc(210,48,24+i*15,0,Math.PI*2);ctx.stroke();
+    }
+    ctx.lineWidth=13;ctx.lineCap="round";ctx.strokeStyle="#100d1e";
+    [10,24,40,18,52,33,13].forEach((h,i)=>{
+      ctx.beginPath();ctx.moveTo(56+i*24,128-h);ctx.lineTo(56+i*24,128+h);ctx.stroke();
+    });
+    return [{src:canvas.toDataURL("image/png"),sizes:"256x256",type:"image/png"}];
+  }
+  const sky=document.createElement("div");
+  sky.className="radio-sky";
+  sky.setAttribute("aria-hidden","true");
+  sky.hidden=true;
+  sky.append(document.createElement("i"));
+  document.body.append(sky);
+  let current="",cover=[],lastTitle="",owns=false;
+  function visualize(id,playing){
+    const show=playing && id && !document.hidden;
+    sky.hidden=!show;
+    if(show)tint(sky,id);
+    try{
+      window.webkit?.messageHandlers?.orysaRadio?.postMessage(show?(stations[id]||colors[id]).color:"");
+    }catch{} // Native glow is optional.
+  }
+  function media(id,track,controls){
+    if(!("mediaSession" in navigator))return;
+    const session=navigator.mediaSession;
+    if(!isLive(id)){
+      if(!owns)return;
+      owns=false;current=lastTitle="";cover=[];
+      for(const action of ["play","pause","nexttrack","previoustrack"]){
+        try{session.setActionHandler(action,null);}catch{}
+      }
+      try{session.metadata=null;session.playbackState="none";}catch{}
+      return;
+    }
+    owns=true;
+    const title=track||stations[id].name;
+    if(id!==current||title!==lastTitle){
+      try{
+        if(id!==current)cover=artwork(id);
+        session.metadata=new MediaMetadata({title,artist:track?stations[id].name:"Orysa",
+          album:"Orysa Radio",artwork:cover});
+      }catch{} // Audio still works on older WebKit versions.
+      lastTitle=title;
+      current=id;
+    }
+    for(const [action,fn] of Object.entries(controls)){
+      try{session.setActionHandler(action,fn);}catch{}
+    }
+  }
+  window.OrysaStations=Object.freeze({stations,keys,isLive,step,tint,credit,swipe,visualize,media});
+})();

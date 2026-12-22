@@ -10,9 +10,11 @@
   const key = "orysa:radio:v1";
   const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
   const label = t("Радіо","Radio");
-  const live = "https://radio.midnightradio.cloud/listen/midnight-radio/radio.mp3";
+  const air=window.OrysaStations;
+  const {stations:channels,isLive}=air;
+  let selected=air.keys[0],titleText="";
   const tracks = {
-    midnight:["Midnight Radio",t("Прямий ефір","Live stream")],
+    ...Object.fromEntries(air.keys.map(k=>[k,[channels[k].name,channels[k].genre]])),
     dusk:["Dusk",t("Вечірній джаз · lo-fi","Evening jazz · lo-fi")],
     bloom:["Bloom",t("Синтпоп · ритм","Synth pop · beats")],
     tide:["Tide",t("Океан · ембієнт","Ocean · ambient")]
@@ -65,11 +67,53 @@
   };
   const home=add(root,"div","radio-home");
   const card=add(home,"div","radio-feature");
+  const dial=add(card,"div","radio-dial");
+  add(dial,"span","radio-live",t("Прямий ефір","Live stream"));
+  const number=add(dial,"span","radio-index");
   const text=add(card,"div","radio-copy");
-  add(text,"span","radio-live",t("Прямий ефір","Live stream"));
-  link(text,"radio-source","https://midnightradio.cloud/","Midnight Radio");
-  const song=add(text,"span","radio-track",t("Натисни, щоб слухати","Tap to listen"));
-  const buttons={midnight:add(card,"button","radio-toggle")};
+  const source=link(text,"radio-source",channels[selected].site,"");
+  source.setAttribute("aria-live","polite");
+  const genre=add(text,"span","radio-genre");
+  const song=add(text,"span","radio-track");
+  const controls=add(card,"div","radio-deck");
+  const credit=add(home,"p","radio-credit");
+  const prev=add(controls,"button","radio-prev");
+  glyph(prev,"back",t("Попередня станція","Previous station"));
+  const capsule=add(controls,"div","radio-capsule");
+  const wave=()=> {
+    const bars=add(capsule,"span","radio-bars");
+    bars.setAttribute("aria-hidden","true");
+    for(let i=0;i<5;i++)add(bars,"i","");
+  };
+  wave();
+  const power=add(capsule,"button","radio-toggle");
+  wave();
+  const next=add(controls,"button","radio-next");
+  glyph(next,"next",t("Наступна станція","Next station"));
+  const buttons={};
+  function step(dir){
+    if(shared){
+      document.dispatchEvent(new CustomEvent("orysa:tune-radio",{detail:dir}));
+      return;
+    }
+    selected=air.step(selected,dir);
+    // A deliberate swipe can skip an unavailable stream in one gesture.
+    // Paused listeners and silent previews still require an explicit play.
+    if(isLive(id)&&(active()||state==="error"))play(selected);
+    else{
+      if(isLive(id)){id=selected;state="paused";}
+      paint();
+    }
+  }
+  next.onclick=()=>step(1);
+  prev.onclick=()=>step(-1);
+  power.onclick=()=>play(selected);
+  air.swipe(card,step);
+  card.onkeydown=e=>{
+    if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+      e.preventDefault();step(e.key==="ArrowRight"?1:-1);
+    }
+  };
   const together=chat?.querySelector(".together-bar");
   const invite=add(home,"button","radio-invite");
   invite.insertAdjacentHTML("afterbegin",icon("wave"));
@@ -77,11 +121,11 @@
   invite.hidden=!together;
   invite.onclick=()=>{
     root.close();
-    document.dispatchEvent(new Event("orysa:invite-radio"));
+    document.dispatchEvent(new CustomEvent("orysa:invite-radio",{detail:selected}));
   };
   if(together) add(home,"p","radio-note",t(
-    "Тільки після запрошення співрозмовник побачить у цьому чаті, коли ти слухаєш Midnight Radio.",
-    "Only after you invite them can this person see when you are listening to Midnight Radio in this chat."));
+    "У спільному ефірі обоє бачать, хто слухає, і можуть перемикати станції. Пауза діє тільки в тебе.",
+    "Both listeners can see who is listening and change stations. Pause affects only you."));
   add(home,"h3","",t("Музика Orysa","Orysa music"));
   for(const id of ["dusk","bloom","tide"]){
     const row=buttons[id]=add(home,"button","radio-row");
@@ -102,8 +146,8 @@
   add(hint,"strong","",t("Знайти станцію","Find a station"));
   add(hint,"small","",t("Каталог Radio Browser · зовнішні посилання","Radio Browser directory · external links"));
   browse.insertAdjacentHTML("beforeend",icon("next"));
-  add(home,"p","radio-note",t("Кнопка ▶ вмикає звук лише в тебе. Під час ефіру пристрій з’єднується з Midnight Radio.",
-    "Play starts audio only for you. Live audio connects your device to Midnight Radio."));
+  add(home,"p","radio-note",t("Гортай станції свайпом або стрілками. Під час прослуховування пристрій з’єднується зі станцією.",
+    "Swipe or use the arrows to tune. Listening connects your device to the station."));
 
   const directory=add(root,"div","radio-directory");
   const fields=add(directory,"div","radio-fields");
@@ -185,6 +229,7 @@
   root.addEventListener("close",cancel);
 
   const strip=add(chat||nav,"section","radio-mini");
+  air.swipe(strip,dir=>{if(isLive(id))step(dir);});
   strip.setAttribute("aria-label",label);
   if(!chat)nav.prepend(strip);
   const launcher=add(strip,"button","radio-launch");
@@ -217,14 +262,47 @@
     entry.onclick=()=>{tools.close();open();};
   }
   let locked=false, id="", state="idle", audio=null, engine=null, timer, metadata, generation=0;
-  let shared=false, buffering=false;
+  let shared=false, buffering=false, audioEvents=null;
   let elapsed=0, since=0;
   const active=()=>state==="playing"||state==="loading";
   const position=()=>elapsed+(since?performance.now()-since:0);
+  function systemPlayer(){
+    const playing=state==="playing"&&!buffering;
+    air.visualize(id,playing);
+    air.media(playing?id:null,titleText,{
+      pause:()=>pause(),play:()=>{if(!active())play(id,false,shared);},
+      nexttrack:()=>step(1),previoustrack:()=>step(-1)
+    });
+  }
+  document.addEventListener("visibilitychange",()=>air.visualize(id,state==="playing"&&!buffering));
+  function paintStation(){
+    const channel=channels[selected];
+    const playing=id===selected&&active();
+    if(card.dataset.station!==selected){
+      card.dataset.station=selected;
+      air.tint(root,selected);
+      source.href=channel.site;
+      source.textContent=channel.name;
+      source.insertAdjacentHTML("beforeend",icon("link"));
+      genre.textContent=channel.genre;
+      air.credit(credit,selected);
+      number.textContent=String(air.keys.indexOf(selected)+1).padStart(2,"0")+" / "+String(air.keys.length).padStart(2,"0");
+      if(root.open&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+        text.animate?.([{opacity:.35,transform:"translateY(4px)"},{opacity:1,transform:"none"}],{duration:220});
+      }
+    }
+    song.textContent=playing?titleText||t("Прямий ефір","Live stream"):t("Натисни, щоб слухати","Tap to listen");
+    card.classList.toggle("is-playing",playing&&state==="playing"&&!buffering);
+    glyph(power,playing?"pause":"play",(playing?t("Зупинити ","Stop "):t("Увімкнути ","Play "))+channel.name);
+    power.setAttribute("aria-pressed",String(playing));
+  }
   function paint(){
     const current=id && tracks[id][0];
+    paintStation();
+    air.tint(strip,id);
+    systemPlayer();
     strip.hidden=shared||!!chat&&!id;
-    share.hidden=!together||id!=="midnight";
+    share.hidden=!together||!isLive(id);
     dismiss.hidden=!id;
     toggle.hidden=!id;
     remove.hidden=!chat||!id;
@@ -233,33 +311,32 @@
       state==="error"?t("Спробуй ще раз","Try again"):state==="playing"?t("Грає","Playing"):t("Поновити","Resume");
     const action=active()?t("Зупинити","Stop"):t("Увімкнути","Play");
     glyph(launcher,"wave",current?[label,current,caption].join(" · "):label);
-    if(current && chat) add(launcher,"span","",current+" · "+caption);
+    if(current) add(launcher,"span","",chat?current+" · "+caption:current);
     if(current)glyph(toggle,active()?"pause":"play",action+" "+current);
     for(const [track,btn] of Object.entries(buttons)){
       const playing=track===id && active();
       btn.setAttribute("aria-pressed",String(playing));
       const title=(playing?t("Зупинити","Stop"):t("Увімкнути","Play"))+" "+tracks[track][0];
-      if(track==="midnight")glyph(btn,playing?"pause":"play",title);
-      else{
-        btn.lastElementChild.innerHTML=icon(playing?"pause":"play");
-        btn.setAttribute("aria-label",title);
-      }
+      btn.lastElementChild.innerHTML=icon(playing?"pause":"play");
+      btn.setAttribute("aria-label",title);
     }
     message.textContent=state==="error"?t("Звук недоступний. Спробуй ще раз або обери іншу станцію.",
       "Audio unavailable. Try again or choose another station."):state==="blocked"?t("Натисни ▶, щоб поновити звук.",
       "Tap play to resume sound."):state==="loading"?caption:"";
     if(shared)document.dispatchEvent(new Event("orysa:live-status"));
   }
-  function stop(){
+  function stop(reuse=false){
     generation++;
     buffering=false;
     elapsed=position();since=0;
     clearTimeout(timer);clearTimeout(metadata);
-    song.textContent=t("Натисни, щоб слухати","Tap to listen");
+    titleText="";
+    audioEvents?.abort();audioEvents=null;
     if(audio){
-      const old=audio;
-      audio=null;
-      old.pause();old.removeAttribute("src");old.load();old.remove();
+      audio.pause();
+      if(!reuse){
+        audio.removeAttribute("src");audio.load();audio.remove();audio=null;
+      }
     }
     engine?.destroy();engine=null;
   }
@@ -276,11 +353,13 @@
     let delay=15000;
     try{
       if(document.hidden)return;
-      const r=await fetch("/api/radio?now=midnight",{headers:{Accept:"application/json"},signal:AbortSignal.timeout(8000)});
+      const r=await fetch("/api/radio?now="+encodeURIComponent(id),{headers:{Accept:"application/json"},signal:AbortSignal.timeout(8000)});
       if(!r.ok)return;
       const data=await r.json();
       if(ticket===generation && data.title){
-        song.textContent=data.title;
+        titleText=data.title;
+        paintStation();
+        systemPlayer();
         delay=35000;
         if(shared)document.dispatchEvent(new Event("orysa:live-status"));
       }
@@ -293,7 +372,8 @@
     if(locked||document.hidden||!Object.hasOwn(tracks,track))return;
     if(document.querySelector(".incoming-call,.note-studio[open],.call-panel[open]"))return;
     if(id===track && active())return pause();
-    stop();
+    stop(isLive(track));
+    if(isLive(track))selected=track;
     if(track!==id)elapsed=0;
     id=track;
     const ticket=generation;
@@ -305,24 +385,25 @@
     }
     document.querySelector('.music-apple .music-open[aria-expanded="true"]')?.click();
     const fail=()=>{if(ticket===generation)pause("error");};
-    timer=setTimeout(restoring && track!=="midnight"?()=>pause("blocked"):fail,
-                     restoring && track!=="midnight"?2500:15000);
+    timer=setTimeout(restoring && !isLive(track)?()=>pause("blocked"):fail,
+                     restoring && !isLive(track)?2500:15000);
     try{
-      if(track==="midnight"){
-        audio=add(document.body,"audio","radio-audio");
+      if(isLive(track)){
+        audio??=add(document.body,"audio","radio-audio");
+        audioEvents=new AbortController();
+        const options={signal:audioEvents.signal};
         audio.preload="none";
-        audio.src=live;
-        audio.addEventListener("error",fail);
-        audio.addEventListener("ended",fail);
-        audio.addEventListener("pause",()=>{if(ticket===generation)pause();});
+        audio.src=channels[track].stream;
+        audio.addEventListener("error",()=>{if(audio?.error)fail();},options);
+        audio.addEventListener("ended",()=>{if(audio?.ended)fail();},options);
+        audio.addEventListener("pause",()=>{if(ticket===generation&&audio?.paused&&state==="playing")pause();},options);
         for(const type of ["waiting","playing"]){
           audio.addEventListener(type,()=>{
             if(ticket!==generation)return;
             buffering=type==="waiting";
-            if(shared)document.dispatchEvent(new Event("orysa:live-status"));
-          });
+            if(state==="playing")paint();
+          },options);
         }
-        song.textContent=tracks.midnight[1];
         await audio.play();
         if(ticket!==generation)return;
         nowPlaying(ticket);
@@ -368,6 +449,7 @@
   window.addEventListener("pagehide",()=>{
     const resume=state==="playing"||state==="loading";
     stop();
+    air.visualize(null,false);air.media(null);
     try{
       if(id&&!locked&&!shared)sessionStorage.setItem(key,JSON.stringify({account,id,resume,elapsed,at:Date.now()}));
       else sessionStorage.removeItem(key);
@@ -382,12 +464,13 @@
     state="idle";id="";elapsed=0;
     if(prior?.account===account && Object.hasOwn(tracks,prior.id) && !locked){
       id=prior.id;
+      if(isLive(id))selected=id;
       elapsed=Number.isFinite(prior.elapsed)&&prior.elapsed>=0?prior.elapsed:0;
       state="paused";
       const gap=Date.now()-prior.at;
       if(prior.resume && gap>=0 && gap<15000 && !document.hidden &&
          (cached||document.referrer.startsWith(location.origin+"/"))){
-        if(id!=="midnight")elapsed+=gap;
+        if(!isLive(id))elapsed+=gap;
         return play(id,true);
       }
     }
@@ -396,14 +479,23 @@
   window.addEventListener("pageshow",event=>{if(event.persisted)restore(true);});
   window.OrysaRadio=Object.freeze({
     open,pause:interrupt,
+    get station(){return selected;},
     get liveState(){
-      if(id!=="midnight")return "idle";
+      if(!isLive(id))return "idle";
       if(state==="playing" && (buffering||audio?.paused))return "loading";
       return state;
     },
-    get liveTitle(){return id==="midnight" && state==="playing" ? song.textContent : "";},
-    playLive(){
-      if(id!=="midnight"||!active())play("midnight",false,true);
+    get liveTitle(){return isLive(id)&&state==="playing"?titleText||tracks[id][1]:"";},
+    playLive(station=selected){
+      if(isLive(station)&&(id!==station||!active()))play(station,false,true);
+    },
+    tuneLive(station){
+      if(!shared||!isLive(station))return;
+      if(active()&&id!==station)play(station,false,true);
+      else{
+        if(!active()){selected=id=station;state="paused";titleText="";}
+        paint();
+      }
     },
     shareLive(){
       shared=true;

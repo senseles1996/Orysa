@@ -81,3 +81,20 @@ https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md
 ### Iris, May, Dan, Lina, Amara, Nika, Alex
 
 Adapted from Digital Reality Lab, [HSRD-100](https://huggingface.co/datasets/digitalrealitylab/HSRD-100), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Original scan identifiers, adaptations and attribution are listed in [the notice distributed with the studio](static/scans-LICENSE.txt). The names in the UI are fictional. The horizon studio background was generated for Orysa.
+
+## Радіо · зовнішні ефіри
+
+Пристрій підключається до вихідного потоку станції після вибору слухача.
+У репозиторії зберігаються адреси, назви й кольори. Orysa не записує,
+не змінює і не розповсюджує копії музики. Обкладинки малює сам плеєр.
+
+| Станція / автор | Джерело та умови |
+|---|---|
+| Midnight Radio | [Radio for projects](https://midnightradio.cloud/radio-for-projects.html) |
+| LTBR FM | [Rights & licensing](https://www.ltbr.fm/rights#section-11) |
+| Air FM | [AirWave · Embed Air FM](https://airwave.lk/partner-register.php) |
+| Radio Sidewinder | [Embed player](https://www.radiosidewinder.com/listen-now/embed-player/) |
+| Old Forge Global | [Old Forge Radio](https://oldforge.tech/radio/) |
+| ericade.radio | [Додавання до каталогу](https://erik.zalitis.se/amiga/how-to-get-ericade-radio-on-your-web-directory/) |
+| Music by MDK – MDK Space Radio | [Оригінальний ефір](https://radio.mdkband.com/) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Music by Wolfgang Ruthner – Sinfonia Technica | [Оригінальний ефір](https://sinfonia-technica.com/) · [Умови](https://sinfonia-technica.com/lizenz/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |

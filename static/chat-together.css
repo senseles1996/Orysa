@@ -160,15 +160,25 @@ body.direct-chat main .conversation .bubble .pair-invite {display:flex;align-ite
 .pair-live-invite svg {flex:none}
 .pair-broadcast .pair-info small {color:var(--dm-accent);font-weight:630}
 .pair-broadcast .pair-info .pair-live-song {font-weight:450;color:var(--dm-muted)}
-.pair-about .pair-album[data-track=midnight] {
+.pair-about .pair-album[data-track=live] {
   background:radial-gradient(circle at 78% 12%,#db9bff,transparent 65%),linear-gradient(145deg,#6544a6,#292151);
   display:grid;place-items:center;animation:none
 }
-.pair-album[data-track=midnight]::after {
+.pair-album[data-track=live]::after {
   content:'';height:17px;width:3px;border-radius:4px;background:white;
   box-shadow:5px 0 0 -0.5px #fff,-5px 0 0 -0.5px #fff,10px 0 0 -1px #ffcfed,-10px 0 0 -1px #ffcfed
 }
 @media(prefers-reduced-motion:no-preference){
-  .pair-playing[data-track=midnight]::after {animation:pair-live-wave .7s ease-in-out infinite alternate}
+  .pair-playing[data-track=live]::after {animation:pair-live-wave .7s ease-in-out infinite alternate}
   @keyframes pair-live-wave {to {transform:scaleY(.58);box-shadow:5px 0 #fff,-5px 0 #fff,10px 0 #ffcfed,-10px 0 #ffcfed}}
+}
+.together-hub .pair-live-invite,.pair-broadcast .pair-album[data-track=live] {
+  background:radial-gradient(ellipse at 90% -12%,color-mix(in srgb,var(--radio-color) 76%,transparent),transparent 78%),
+    linear-gradient(115deg,#18132c,color-mix(in srgb,var(--radio-accent) 27%,#130f26))
+}
+.together-bar .pair-next-station {background:transparent;color:var(--radio-color)}
+.pair-broadcast .pair-line {gap:1px}
+@media(max-width:359px){
+  .pair-broadcast .pair-about .pair-album {width:26px;height:26px}
+  .pair-broadcast .pair-info strong {font-size:13px}
 }

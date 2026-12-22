@@ -17,6 +17,7 @@ import base64
 import realtime
 import listening
 import radio_directory
+import radio_stations
 import round_video
 import gzip
 import hashlib
@@ -97,7 +98,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
-                 "radio.css", "radio.js",
+                 "radio.css", "radio.js", "radio-player.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
@@ -5717,7 +5718,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct else "'none'"
         # Only reviewed streams can play. The crowdsourced directory cannot
         # add media, script or connect origins to an Orysa page.
-        radio = " https://radio.midnightradio.cloud/listen/midnight-radio/radio.mp3" if getattr(self, "_radio_page", False) else ""
+        radio = radio_stations.MEDIA_SOURCES if getattr(self, "_radio_page", False) else ""
         self.send_header(
             "Content-Security-Policy",
             # blob: потрібен GLTFLoader для вбудованих текстур власних
@@ -6241,6 +6242,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                             and query.get("world") != ["sofia"] and current_path != "/shop/runway")
         if self._radio_page:
             assets += ("radio",)
+            csrf_meta += f'<meta name="orysa-stations" content="{esc(radio_stations.CATALOG)}">'
         if getattr(self, "_chat_closed", False):
             csrf_meta += '<meta name="orysa-chat-closed" content="1">'
         if body_class == "chat-lock-page" or getattr(self, "_chat_until", 0):
@@ -6254,6 +6256,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             css += f'<link rel="stylesheet" href="/static/call-controls.css?v={static_version()}">'
         scripts = (("together-music", "together-video") if "chat-together" in assets else
                    ("together-music",) if self._radio_page else ()) + assets
+        if self._radio_page:
+            scripts = ("radio-player",) + scripts
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in scripts)
         head = f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
@@ -22912,9 +22916,10 @@ class SocialHandler(BaseHTTPRequestHandler):
         with connect(self.db_path) as conn:
             if self._require_user(conn) is None:
                 return
-        if self.query == {"now": ["midnight"]}:
-            return self._send_json(radio_directory.now_playing())
         try:
+            if self.query.keys() == {"now"}:
+                station, = self.query["now"]
+                return self._send_json(radio_directory.now_playing(station))
             region, = self.query.get("region", ["UA"])
             if self.query.keys() - {"region"}:
                 raise ValueError

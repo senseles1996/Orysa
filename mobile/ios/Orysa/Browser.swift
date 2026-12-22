@@ -5,6 +5,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let routes = Routes(host: Bundle.main.object(forInfoDictionaryKey: "OrysaHost") as! String)
     private let ink = UIColor(red: 0.071, green: 0.063, blue: 0.102, alpha: 1)
     private let progress = UIProgressView(progressViewStyle: .bar)
+    private lazy var radioGlow = RadioGlow(routes: routes)
     private let recovery = UIStackView()
     private var web: WKWebView!
     private var retryURL: URL?
@@ -20,6 +21,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         config.applicationNameForUserAgent = "OrysaIOS/1"
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.add(radioGlow, name: "orysaRadio")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -60,12 +62,16 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
         recovery.spacing = 20
         recovery.isHidden = true
         for item: UIView in [symbol, title, retry] { recovery.addArrangedSubview(item) }
-        for item: UIView in [web, progress, recovery] {
+        for item: UIView in [web, progress, recovery, radioGlow] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
+            radioGlow.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            radioGlow.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            radioGlow.topAnchor.constraint(equalTo: view.topAnchor),
+            radioGlow.bottomAnchor.constraint(equalTo: safe.topAnchor),
             web.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
             web.topAnchor.constraint(equalTo: safe.topAnchor),
@@ -120,6 +126,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        radioGlow.stop()
         activeNavigation = navigation
         webView.isHidden = false
         recovery.isHidden = true
@@ -143,6 +150,7 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
 
     private func recover(_ navigation: WKNavigation?, _ error: Error) {
         guard navigation === activeNavigation, (error as NSError).code != NSURLErrorCancelled else { return }
+        radioGlow.stop()
         progress.isHidden = true
         web.isHidden = true
         recovery.isHidden = false

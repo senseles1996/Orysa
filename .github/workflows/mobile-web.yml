@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'mobile-check-*']
-    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/live_radio.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
   pull_request:
-    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/live_radio.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
 permissions:
   contents: read
 jobs:
@@ -37,4 +37,5 @@ jobs:
           python -m unittest discover -s tests -p 'test_radio_*.py'
           python e2e/radio.py
           python e2e/live_radio.py
+          python e2e/radio_tuning.py
       - run: python e2e/mobile_clients.py

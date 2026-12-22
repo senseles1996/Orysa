@@ -9,6 +9,8 @@ import secrets
 import time
 from urllib.parse import parse_qs, urlsplit
 
+from radio_stations import STATIONS as LIVE_STATIONS
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dm_together (
@@ -40,9 +42,13 @@ CREATE TABLE IF NOT EXISTS dm_live_listeners (
     PRIMARY KEY(message_id, user_id, listener)
 );
 CREATE INDEX IF NOT EXISTS idx_live_listener_expiry ON dm_live_listeners(expires_ms);
+CREATE TABLE IF NOT EXISTS dm_live_tuning (
+    message_id INTEGER NOT NULL PRIMARY KEY REFERENCES dm_together(message_id) ON DELETE CASCADE,
+    station TEXT NOT NULL,
+    version INTEGER NOT NULL
+);
 """
-LIVE_STATION = "midnight"
-STATIONS = ("dusk", "bloom", "tide", LIVE_STATION)
+STATIONS = ("dusk", "bloom", "tide", *LIVE_STATIONS)
 LISTENING_MS = 25_000
 MAX_LISTENERS_PER_USER = 4
 WAIT_MS = 15 * 60_000
@@ -100,23 +106,25 @@ def parse_youtube(url):
 
 
 def _title(station):
-    if station == LIVE_STATION:
-        return "Midnight Radio · Прямий ефір"
+    if station in LIVE_STATIONS:
+        return LIVE_STATIONS[station]["name"] + " · Прямий ефір"
     return "Радіо Orysa · " + station.title()
 
 
 def _state(conn, uid, pid, floor, now):
     row = conn.execute("""
-        SELECT t.*, m.body, CASE WHEN t.media=? THEN EXISTS (
+        SELECT t.*, m.body, r.station AS tuned, r.version AS tuned_at_version,
+        CASE WHEN t.kind='radio' THEN EXISTS (
             SELECT 1 FROM dm_live_listeners l WHERE l.message_id=t.message_id
             AND l.user_id=? AND l.expires_ms>?) END AS peer_listening
         FROM dm_together t JOIN messages m ON m.id=t.message_id
+        LEFT JOIN dm_live_tuning r ON r.message_id=t.message_id
         WHERE t.low_id=? AND t.high_id=? AND t.message_id>? AND t.expires_ms>?
           AND ((m.sender_id=t.low_id AND m.recipient_id=t.high_id)
             OR (m.sender_id=t.high_id AND m.recipient_id=t.low_id))
           AND NOT EXISTS (SELECT 1 FROM dm_inbox d WHERE d.user_id=? AND d.peer_id=?
                           AND d.cleared_through>=t.message_id)
-        """, (LIVE_STATION, pid, now, *sorted((uid, pid)), floor, now, pid, uid)).fetchone()
+        """, (pid, now, *sorted((uid, pid)), floor, now, pid, uid)).fetchone()
     if not row:
         return None
     video = row["kind"] == "youtube"
@@ -138,7 +146,14 @@ def _state(conn, uid, pid, floor, now):
                  playing=bool(row["playing"]), position=row["position_ms"] + elapsed,
                  startsAt=row["updated_ms"] if row["playing"] and row["updated_ms"] > now else None,
                  now=now, expires=row["expires_ms"])
-    if state["station"] == LIVE_STATION:
+    if state["station"] in LIVE_STATIONS:
+        # Keep the invitation and its receipt immutable. Only the current
+        # selection changes, and only while this live session still exists.
+        if row["tuned"] is not None:
+            if row["tuned"] not in LIVE_STATIONS:
+                return None
+            state["station"] = row["tuned"]
+        state["tuneVersion"] = row["tuned_at_version"] or 1
         state["peerListening"] = bool(peer and row["peer_listening"])
     return state
 
@@ -178,13 +193,13 @@ def _invite(conn, uid, pid, floor, data, now, current):
     # A receipt keeps a random room identifier, never a copy of the URL.
     # Retrying after deletion, expiry or replacement must not recreate a room.
     scope = f"together:{pid}"
-    receipt = conn.execute("""SELECT r.message_id, r.fingerprint, t.start_ms FROM message_requests r
+    receipt = conn.execute("""SELECT r.message_id, r.fingerprint, t.start_ms, t.media FROM message_requests r
         LEFT JOIN dm_together t ON t.message_id=r.message_id
         WHERE r.sender_id=? AND r.scope=? AND r.client_id=?""", (uid, scope, key)).fetchone()
     if receipt:
         if (not current or current["session"] != receipt["fingerprint"] or
                 current["id"] != receipt["message_id"] or current["kind"] != kind or receipt["start_ms"] != start or
-                (current["video"] or current["station"]) != media or mid not in (None, current["id"])):
+                receipt["media"] != media or mid not in (None, current["id"])):
             raise LookupError
         return current
     if current:
@@ -211,15 +226,34 @@ def _invite(conn, uid, pid, floor, data, now, current):
     return state
 
 
+def _tune(conn, uid, pid, floor, state, data, now):
+    station = data.get("station")
+    if state["station"] not in LIVE_STATIONS or not isinstance(station, str) or station not in LIVE_STATIONS:
+        raise ValueError
+    if not state["joined"]:
+        raise LookupError
+    if station == state["station"]:
+        return state
+    conn.execute("""UPDATE dm_together SET expires_ms=?, version=version+1 WHERE message_id=?""",
+                 (now + WAIT_MS, state["id"]))
+    conn.execute("""INSERT INTO dm_live_tuning(message_id, station, version) VALUES(?,?,?)
+        ON CONFLICT(message_id) DO UPDATE SET station=excluded.station, version=excluded.version""",
+        (state["id"], station, state["version"] + 1))
+    conn.execute("DELETE FROM dm_live_listeners WHERE message_id=?", (state["id"],))
+    return _state(conn, uid, pid, floor, now)
+
+
 def _listening(conn, uid, state, data, now):
     """Track only live tabs. A disconnect expires without a final stop request."""
     active, token = data.get("active"), data.get("listener")
-    if (state["station"] != LIVE_STATION or type(active) is not bool or
+    if (state["station"] not in LIVE_STATIONS or type(active) is not bool or
             not isinstance(token, str) or not re.fullmatch("[0-9a-fA-F]{32}", token)):
         raise ValueError
-    # A peer joining can race a heartbeat. Only accept presence for a current
-    # member of this same room, without changing the shared command version.
-    if not state["joined"] or not 1 <= data["version"] <= state["version"]:
+    # A peer joining can race a heartbeat. Never admit one from before the
+    # latest station change, even after tuning back to the original station.
+    # Older clients sent no station and could only play Midnight Radio.
+    if (not state["joined"] or data.get("station", "midnight") != state["station"] or
+            not state["tuneVersion"] <= data["version"] <= state["version"]):
         raise LookupError
     member = (state["id"], uid)
     token = token.lower()
@@ -250,7 +284,7 @@ def change(conn, uid, pid, floor, data):
     state = _state(conn, uid, pid, floor, now)
     if action == "invite":
         return _invite(conn, uid, pid, floor, data, now, state)
-    if (action not in ("join", "leave", "end", "play", "pause", "seek", "listening") or
+    if (action not in ("join", "leave", "end", "play", "pause", "seek", "listening", "tune") or
             type(data.get("id")) is not int or type(data.get("version")) is not int or
             not isinstance(data.get("session"), str)):
         raise ValueError
@@ -260,6 +294,8 @@ def change(conn, uid, pid, floor, data):
         return _listening(conn, uid, state, data, now)
     if data["version"] != state["version"]:
         raise LookupError
+    if action == "tune":
+        return _tune(conn, uid, pid, floor, state, data, now)
     joined, peer, playing = state["joined"], state["peerJoined"], state["playing"]
     position = state["position"]
     if action == "end" or (action == "leave" and not peer):
@@ -270,10 +306,10 @@ def change(conn, uid, pid, floor, data):
             return state
         joined = action == "join"
         playing = False
-        if not joined and state["station"] == LIVE_STATION:
+        if not joined and state["station"] in LIVE_STATIONS:
             conn.execute("DELETE FROM dm_live_listeners WHERE message_id=? AND user_id=?", (state["id"], uid))
     else:
-        if state["station"] == LIVE_STATION:
+        if state["station"] in LIVE_STATIONS:
             raise ValueError
         if not (joined and peer):
             raise LookupError

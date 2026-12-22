@@ -59,8 +59,9 @@
     a.insertAdjacentHTML("beforeend",icon("go"));
     return a;
   }
-  const live = s => s?.kind==="radio" && s.station==="midnight";
-  const name = s => s.kind==="youtube" ? "YouTube" : live(s) ? "Midnight Radio" : "Orysa · "+stations[s.station][0];
+  const air=window.OrysaStations;
+  const live = s => s?.kind==="radio" && air?.isLive(s.station);
+  const name = s => s.kind==="youtube" ? "YouTube" : live(s) ? air.stations[s.station].name : "Orysa · "+(stations[s.station]?.[0]||t("Радіо","Radio"));
   let room=null, busy=false, locked=false, player=null, listening=false, muted=false;
   let local="", currentGame=null, pendingInvite=null, expiry, sample=0, ignoreBefore=0;
   let panel="", preview=null, timer=0, activated=0;
@@ -215,13 +216,15 @@
       const together=el(body,"button","pair-live-invite");
       together.innerHTML=icon("radio");
       const text=el(together,"span","");
-      el(text,"strong","","Midnight Radio");
+      const selected=window.OrysaRadio.station;
+      air.tint(together,selected);
+      el(text,"strong","",air.stations[selected].name);
       el(text,"small","",room?t("До поточного сеансу","Current session"):t("Запросити слухати ефір удвох","Invite to listen live"));
       together.insertAdjacentHTML("beforeend",icon("next"));
-      together.onclick=inviteLive;
+      together.onclick=()=>inviteLive(selected);
       const solo=el(body,"button","pair-other pair-radio-open");
       solo.innerHTML=icon("radio");
-      el(solo,"span","",t("Слухати радіо у себе","Listen to radio on this device"));
+      el(solo,"span","",t("Обрати станцію","Choose a station"));
       solo.insertAdjacentHTML("beforeend",icon("next"));
       solo.onclick=()=>{stopPreview();hub.close();window.OrysaRadio.open();};
     }
@@ -283,12 +286,12 @@
       }
     };
   }
-  function inviteLive(){
-    if(locked||busy||document.hidden)return;
+  function inviteLive(station){
+    if(locked||busy||document.hidden||!air?.isLive(station))return;
     if(room)return options();
-    invitation({kind:"radio",station:"midnight"});
+    invitation({kind:"radio",station});
   }
-  document.addEventListener("orysa:invite-radio",inviteLive);
+  document.addEventListener("orysa:invite-radio",e=>inviteLive(e.detail));
   document.addEventListener("orysa:radio-controls",()=>{if(live(room)&&local)options();});
   function shareStation(url){
     if(!links.has(url))return;
@@ -324,6 +327,15 @@
   const song=el(track,"small","pair-live-song");
   song.hidden=true;
   const play=el(row,"button","pair-icon together-play");
+  const nextStation=el(row,"button","pair-icon pair-next-station");
+  glyph(nextStation,"next",t("Наступна станція для обох","Next station for both"));
+  function tune(dir){
+    if(!live(room)||!local||busy||locked||document.hidden)return;
+    send("tune",{station:air.step(room.station,dir)});
+  }
+  nextStation.onclick=()=>tune(1);
+  air?.swipe(row,tune);
+  document.addEventListener("orysa:tune-radio",e=>tune(e.detail));
   const join=el(row,"button","together-join");
   const end=el(row,"button","pair-icon together-end");
   glyph(end,"close",t("Вийти або завершити","Leave or end"));
@@ -340,8 +352,8 @@
   // Serialize transitions, so a delayed heartbeat cannot undo a later pause.
   let listener="", heartbeat=0, reports=Promise.resolve();
   function reportLive(active){
-    const {id,session,version}=room;
-    const data={action:"listening",id,session,version,listener,active};
+    const {id,session,version,station}=room;
+    const data={action:"listening",id,session,version,station,listener,active};
     reports=reports.then(async()=>{
       if(active && (listener!==data.listener||room?.session!==session||!heartbeat))return;
       try{
@@ -422,7 +434,10 @@
     const youtube=room.kind==="youtube";
     const radio=live(room);
     const active=radio?!!local && ["playing","loading"].includes(window.OrysaRadio.liveState):room.playing;
-    art.dataset.track=youtube?"youtube":room.station;
+    art.dataset.track=youtube?"youtube":radio?"live":room.station;
+    if(radio)air.tint(dock,room.station);
+    nextStation.hidden=!radio||!local;
+    nextStation.disabled=busy;
     art.classList.toggle("pair-playing",radio ? !!heartbeat||room.peerListening : !!local && room.playing);
     dock.classList.toggle("pair-broadcast",radio);
     heading.textContent=name(room);
@@ -451,12 +466,17 @@
       if(room.peerJoined && local) el(body,"button","pair-option",live(room)?t("Вийти лише мені","Leave on my side"):t("Вийти й поставити на паузу","Leave and pause")).onclick=safe(()=>send("leave"));
       return;
     }
-    el(body,"p","pair-help",live(room)?t("Ви слухаєте один ефір. Кожен керує звуком у себе. Співрозмовник бачить, коли ти слухаєш.","You're on the same live station. Each person controls their own sound and can see when the other is listening."):t("Спільний час","Shared time")+" · "+clock());
+    el(body,"p","pair-help",live(room)?t("Гортайте станції свайпом по плеєру вгорі. Обоє бачите, хто слухає, і можете змінювати станції. Пауза діє лише в тебе.","Swipe the player at the top to tune. Both of you can see who's listening and change stations. Pause affects only you."):t("Спільний час","Shared time")+" · "+clock());
     if(live(room)&&local && window.OrysaRadio.liveTitle)el(body,"p","pair-help",window.OrysaRadio.liveTitle);
     if(!local){
       el(body,"button","pair-primary",live(room)?t("Слухати разом","Listen together"):t("Приєднатися","Join")).onclick=safe(()=>send("join"));
     }else if(live(room)){
       el(body,"button","pair-primary",play.title).onclick=safe(()=>{hub.close();play.click();});
+      const actions=el(body,"div","pair-seek");
+      for(const dir of [-1,1]){
+        const label=dir<0?t("Попередня","Previous"):t("Наступна","Next");
+        el(actions,"button","pair-option",label).onclick=safe(()=>{hub.close();tune(dir);});
+      }
     }else if(room.peerJoined){
       const actions=el(body,"div","pair-seek");
       for(const diff of [-10,10]){
@@ -464,7 +484,11 @@
       }
       el(body,"button","pair-option",t("Від початку для обох","Restart for both")).onclick=safe(()=>send("seek",{position:0}));
     }
-    if(room.kind==="youtube")videoLink(body);
+    if(live(room)){
+      external(body,air.stations[room.station].site,name(room));
+      air.credit(el(body,"p","radio-credit"),room.station);
+    }
+    else if(room.kind==="youtube")videoLink(body);
     else if(player){
       const mute=el(body,"button","pair-option",muted?t("Увімкнути звук у мене","Unmute here"):t("Вимкнути звук у мене","Mute here"));
       mute.onclick=safe(()=>{muted=!muted;player?.setVolume(muted?0:.72);hub.close();});
@@ -479,7 +503,7 @@
     if(live(room)){
       const radio=window.OrysaRadio;
       if(["playing","loading"].includes(radio.liveState))radio.pause();
-      else radio.playLive();
+      else radio.playLive(room.station);
       return;
     }
     if(room.playing)send("pause");
@@ -577,6 +601,16 @@
     room=next;
     clearTimeout(expiry);
     if(room){
+      if(same&&live(room)&&prev.tuneVersion!==room.tuneVersion){
+        if(hub.open&&panel==="options")hub.close();
+        if(local){
+          // The new station has its own presence. A paused listener stays
+          // paused until they deliberately press play again.
+          setListening(false,true);
+          listener=newMessageId();
+          window.OrysaRadio.tuneLive(room.station);
+        }
+      }
       // Only compare server timestamps to each other. Each device schedules on
       // its own monotonic clock, compensating for half the request round trip.
       const received=now();
@@ -600,7 +634,7 @@
     const payload=action==="invite"?{action,...extra}:
       {action,id:room.id,session:room.session,version:room.version,...extra};
     const station=action==="invite"?extra.station:room?.station;
-    const broadcast=consent && station==="midnight" && !local;
+    const broadcast=consent && air?.isLive(station) && !local;
     const wasLive=broadcast && ["playing","loading"].includes(window.OrysaRadio?.liveState);
     let accepted=false;
     let audio=null;
@@ -616,7 +650,7 @@
         if(broadcast){
           // Start in the original tap, not after the network round trip.
           // The peer receives no listening status before the server confirms.
-          window.OrysaRadio.playLive();
+          window.OrysaRadio.playLive(station);
         }else if(station && !local) {
           audio=window.OrysaMusic.create(station);
           await audio.unlock();

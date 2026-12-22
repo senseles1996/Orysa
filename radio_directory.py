@@ -1,5 +1,6 @@
 """On-demand public radio metadata. No audio, station URLs or user data are proxied."""
 from http.client import HTTPException
+from html import unescape
 import json
 import random
 import re
@@ -7,6 +8,7 @@ import threading
 import time
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from radio_stations import STATIONS
 
 
 _REGIONS = ("UA", "US", "ES", "PL", "world")
@@ -15,7 +17,7 @@ _DISCOVERY = "https://all.api.radio-browser.info/json/servers"
 _NOW_PLAYING = "https://radio.midnightradio.cloud/api/nowplaying/midnight-radio"
 _ERRORS = (OSError, HTTPException, ValueError, RecursionError)
 _cache = {}
-_refresh = {key: threading.Lock() for key in (*_REGIONS, "servers", "song")}
+_refresh = {key: threading.Lock() for key in (*_REGIONS, "servers", *STATIONS)}
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -26,14 +28,18 @@ class _NoRedirect(HTTPRedirectHandler):
 _opener = build_opener(_NoRedirect)
 
 
-def _get(url, size, timeout):
+def _read(url, size, timeout, accept):
     request = Request(url, headers={"User-Agent": "Orysa/1.0 (https://github.com/senseles1996/Orysa)",
-                                   "Accept": "application/json"})
+                                   "Accept": accept})
     with _opener.open(request, timeout=timeout) as response:
         data = response.read(size + 1)
         if response.status != 200 or len(data) > size:
             raise ValueError
-        return json.loads(data)
+        return data
+
+
+def _get(url, size, timeout):
+    return json.loads(_read(url, size, timeout, "application/json"))
 
 
 def _cached(key, ttl, max_age, load):
@@ -133,8 +139,36 @@ def directory(region):
     return {"stations": stations or [], "stale": stale}
 
 
-def _song():
-    data = _get(_NOW_PLAYING, 65536, 5)
+def _song(station="midnight"):
+    if station == "ltbr":
+        data = _get("https://stream.ltbr.fm/status-json.xsl", 65536, 5)
+        stats = data.get("icestats") if isinstance(data, dict) else None
+        sources = stats.get("source") if isinstance(stats, dict) else None
+        for source in sources if isinstance(sources, list) else [sources]:
+            if (isinstance(source, dict) and isinstance(source.get("listenurl"), str)
+                    and source["listenurl"].endswith("/live")):
+                return _text(source.get("title"), 160)
+        raise ValueError
+    if station == "sidewinder":
+        data = _get("https://radiosidewinder.airtime.pro/api/live-info", 65536, 5)
+        current = data.get("current") if isinstance(data, dict) else None
+        if isinstance(current, dict) and isinstance(current.get("name"), str):
+            return _text(unescape(current["name"]), 160)
+        raise ValueError
+    if station == "mdk":
+        data = _get("https://radio.mdkband.com/now-playing.json", 65536, 5)
+        if not isinstance(data, dict):
+            raise ValueError
+        return " — ".join(filter(None, (_text(data.get("artist"), 50), _text(data.get("track_title"), 100))))
+    if station == "sinfonia":
+        raw = _read("https://sinfonia-technica.com/sinfonia-technica/live/jetzt.txt", 4096, 5, "text/plain")
+        return _text(raw.decode("utf-8-sig").partition("|")[0], 160)
+    endpoints = {"midnight": _NOW_PLAYING, "airfm": "https://airfm.airstudio.lk/api/nowplaying/air_fm",
+                 "oldforge": "https://radio.oldforge.tech/api/nowplaying/global",
+                 "ericade": "https://radio.ericade.net/api/nowplaying/1"}
+    if station not in endpoints:
+        return ""
+    data = _get(endpoints[station], 65536, 5)
     for key in ("now_playing", "song", "text"):
         if not isinstance(data, dict) or key not in data:
             raise ValueError
@@ -142,6 +176,8 @@ def _song():
     return _text(data, 160)
 
 
-def now_playing():
-    title, _ = _cached("song", 30, 90, _song)
+def now_playing(station="midnight"):
+    if station not in STATIONS:
+        raise ValueError
+    title, _ = _cached(station, 30, 90, lambda: _song(station))
     return {"title": title or ""}
