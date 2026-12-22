@@ -1274,9 +1274,12 @@ function chatMusicCard(content, link, t) {
     link.href = other ? thread + "?around=" + other + "#msg-" + other : "#" + pinned.id;
     banner.replaceChildren(icon("pin"),link);
   }
-  const emojis = ["❤️","🔥","😂","😮","😢","👏"];
-  const meanings = uk ? ["Люблю","Вогонь","Смішно","Вау","Сумно","Браво"] :
-    ["Love","Fire","Funny","Wow","Sad","Bravo"];
+  const emojis = ["❤️","🔥","😂","😮","😢","👏",
+    "😍", "🥰", "😘", "🥹", "🤣", "😊", "😎", "🤔", "😱", "😡", "🤯", "🤗", "😴", "🙈", "👍", "👎", "🫶", "🙏", "💯", "🎉", "✨", "💜", "💔", "😻"];
+  const meanings = uk ? ["Люблю","Вогонь","Смішно","Вау","Сумно","Браво",
+    "Закоханість", "Ніжність", "Поцілунок", "Зворушення", "Регіт", "Усмішка", "Круто", "Замислився", "Шок", "Злість", "Неймовірно", "Обійми", "Сплю", "Соромлюсь", "Так", "Ні", "Любов", "Дякую", "Ідеально", "Свято", "Сяйво", "Сердечко", "Розчарування", "Котик"] :
+    ["Love","Fire","Funny","Wow","Sad","Bravo",
+    "Dream", "Affection", "Kiss", "Touched", "Laughing", "Smile", "Cool", "Thinking", "Shock", "Angry", "Amazed", "Hug", "Sleep", "Shy", "Yes", "No", "Love", "Thanks", "Perfect", "Party", "Sparkles", "Heart", "Heartbreak", "Cat"];
   const changing = new WeakSet();
   function describe(button, emoji, chosen) {
     button.dataset.emoji = emoji;
@@ -1702,46 +1705,41 @@ function chatMusicCard(content, link, t) {
         top = Math.max(top,header.bottom+4);
         bottom = Math.min(bottom,composer.top-4);
       }
-      const expanded = dialog.classList.contains("dm-expanded");
-      const onLeft = dialog.dataset.edge === "left";
+      const expanded = dialog.classList.contains("dm-actions-open");
       const clamp = (n,min,max) => Math.max(min, Math.min(max,n));
       const room = Math.max(1,bottom-top);
       dialog.style.maxHeight = room+"px";
       dialog.style.maxWidth = (right-left)+"px";
       dialog.style.setProperty("--rail-room",room+"px");
       const w = dialog.offsetWidth, h = dialog.offsetHeight;
-      const mid = clamp(cy+24,top+h/2,bottom-h/2);
-      dialog.style.left = (onLeft ? left : right-w)+"px";
-
-      dialog.style.transformOrigin = onLeft ? "left center" : "right center";
-      // Leave the conversation at its exact scroll position. Reserve the side
-      // column even with a full-width picture or a narrow split-screen window.
-      const reserved = (expanded ? 68 : w)+8;
-      const minX = left+6+(onLeft ? reserved : 0);
-      const maxX = right-6-(onLeft ? 0 : reserved);
-      const zoom = Math.min(1,Math.max(1,maxX-minX)/Math.max(1,bubble.offsetWidth));
-      const half = bubble.offsetWidth*zoom/2;
-      const halfY = Math.min(room/2,bubble.offsetHeight*zoom/2);
-      const x = clamp(cx,minX+half,maxX-half);
-      const y = clamp(cy+24,top+halfY,bottom-halfY);
-      let panelTop = mid-h/2;
+      const mid = top+room/2;
+      const panelTop = mid-h/2;
+      dialog.style.left = (right-w)+"px";
+      dialog.style.top = panelTop+"px";
+      dialog.style.transformOrigin = "right center";
+      const minX=left+6, maxX=right-w-12;
+      const available=Math.max(1,maxX-minX);
+      const zoom=Math.min(1,available/Math.max(1,bubble.offsetWidth));
+      const halfY=Math.min(room/2,bubble.offsetHeight*zoom/2);
+      const x=(minX+maxX)/2;
+      let y=clamp(top+room*.39,top+halfY,bottom-halfY);
       if (expanded) {
-        const below = y+halfY+8, above = y-halfY-8;
-        const down = bottom-below >= above-top;
-        const space = down ? bottom-below : above-top;
-        if (space >= Math.min(h,180)) {
-          dialog.style.maxHeight = Math.min(room,space)+"px";
-          panelTop = down ? below : above-dialog.offsetHeight;
-        }
+        const menu=dialog.querySelector(".dm-extra");
+        menu.style.width=Math.min(236,available)+"px";
+        const needed=Math.min(menu.scrollHeight+2,room*.54);
+        y=Math.max(top+halfY,Math.min(y,bottom-needed-halfY-10));
+        const start=Math.min(y+halfY+10,bottom-needed);
+        menu.style.maxHeight=(bottom-start)+"px";
+        menu.style.left=(x-menu.offsetWidth/2)+"px";
+        menu.style.top=start+"px";
       }
-      dialog.style.top=panelTop+"px";
       bubble.style.setProperty("--focus-shift",(x-cx)+"px "+(y-cy)+"px");
       bubble.style.setProperty("--focus-zoom",String(zoom));
       bubble.classList.add("dm-focused");
     }
     const observer = window.ResizeObserver && new ResizeObserver(place);
     const edgeObserver = new MutationObserver(place);
-    edgeObserver.observe(dialog,{attributes:true,attributeFilter:["data-edge","class"]});
+    edgeObserver.observe(dialog,{attributes:true,attributeFilter:["class"]});
     observer?.observe(dialog);
     observer?.observe(bubble);
     window.addEventListener("resize",place);
@@ -1756,7 +1754,7 @@ function chatMusicCard(content, link, t) {
       window.removeEventListener("resize",place);
       viewport?.removeEventListener("resize",place);
       viewport?.removeEventListener("scroll",place);
-      dialog.classList.remove("dm-popover","dm-expanded");
+      dialog.classList.remove("dm-popover","dm-actions-open","dm-vertical");
       dialog.removeAttribute("style");
     }
     dialog.addEventListener("close",release,{once:true});
@@ -1764,53 +1762,29 @@ function chatMusicCard(content, link, t) {
     return release;
   }
 
-  // A touch can slide across emoji before committing. Leaving the strip
-  // cancels the pick. Mouse and keyboard still use native button activation.
-  function glideReactions(strip, row) {
-    let pointer, hot, startY, origin, scrolling;
-    function highlight(button) {
-      hot?.classList.remove("is-pointed");
-      hot = button;
-      hot?.classList.add("is-pointed");
+  // Let WebKit handle momentum and cancellation. Scroll never sends a reaction.
+  function reactionWheel(strip) {
+    let frame=0;
+    function draw() {
+      frame=0;
+      const center=strip.scrollTop+strip.clientHeight/2;
+      const buttons=Array.from(strip.children);
+      const distances=buttons.map(b=>Math.abs(b.offsetTop+b.offsetHeight/2-center)/48);
+      buttons.forEach((b,i)=>{
+        const distance=Math.min(1,distances[i]/3);
+        b.style.setProperty("--wheel-scale",1.09-distance*.31);
+        b.style.opacity=1-distance*.48;
+      });
     }
-    function track(e) {
-      if (e.pointerId !== pointer) return;
-      const target = document.elementFromPoint(e.clientX,e.clientY)?.closest("button");
-      highlight(target?.parentElement === strip ? target : null);
-    }
-    function clear() {
-      pointer = null;
-      highlight(null);
-    }
-    strip.addEventListener("pointerdown", e => {
-      if (!e.isPrimary) return clear();
-      if (e.pointerType !== "touch" || !e.target.closest("button")) return;
-      startY=e.clientY;
-      origin=strip.scrollTop;
-      scrolling=false;
-      pointer = e.pointerId;
-      strip.setPointerCapture(pointer);
-      track(e);
-    });
-    strip.addEventListener("pointermove",e=>{
-      if (e.pointerId!==pointer) return;
-      const delta=startY-e.clientY;
-      if (Math.abs(delta)>12 && (delta>0 ? origin+strip.clientHeight<strip.scrollHeight-1 : origin>1))
-        scrolling=true;
-      if (!scrolling) return track(e);
-      highlight(null);
-      strip.scrollTop=origin+delta;
-    });
-    strip.addEventListener("pointercancel",clear);
-    strip.addEventListener("lostpointercapture",clear);
-    strip.addEventListener("pointerup", e => {
-      if (pointer !== e.pointerId) return;
-      track(e);
-      const pick = scrolling ? null : hot;
-      clear();
-      handled = {row,held:true,at:performance.now()};
-      pick?.click();
-    });
+    function schedule() { if(!frame) frame=requestAnimationFrame(draw); }
+    strip.addEventListener("scroll",schedule,{passive:true});
+    const resize=new ResizeObserver(schedule);
+    resize.observe(strip);
+    strip.closest("dialog").addEventListener("close",()=>{
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+    },{once:true});
+    schedule();
   }
 
   async function chooseDelete(rows) {
@@ -1893,19 +1867,17 @@ function chatMusicCard(content, link, t) {
     more.textContent="+";
     more.title = t("Ще","More");
     more.setAttribute("aria-label",more.title);
-    const back = makeButton("","back");
-    back.setAttribute("aria-label",t("Назад","Back"));
-    back.classList.add("dm-back");
-    head.prepend(back);
     function expand(value) {
-      dialog.classList.toggle("dm-expanded",value);
-      dialog.scrollTop = 0;
-      (value ? back : more).focus({preventScroll:true});
+      dialog.classList.toggle("dm-actions-open",value);
+      more.setAttribute("aria-expanded",String(value));
+      more.setAttribute("aria-label",value?t("Назад","Back"):more.title);
+      extra.scrollTop=0;
+      if (!value) more.focus({preventScroll:true});
     }
-
-    back.onclick = () => expand(false);
-    dialog.addEventListener("cancel", e => {
-      if (!dialog.classList.contains("dm-expanded")) return;
+    more.onclick=()=>expand(!dialog.classList.contains("dm-actions-open"));
+    more.setAttribute("aria-expanded","false");
+    dialog.addEventListener("cancel",e=>{
+      if (!dialog.classList.contains("dm-actions-open")) return;
       e.preventDefault();
       expand(false);
     });
@@ -1953,8 +1925,7 @@ function chatMusicCard(content, link, t) {
         button.replaceChildren(icon("save"), t("Збережено","Saved"));
       }
       const primary = name === (original ? "copy" : "save");
-      if (name.startsWith("delete")) extra.insertBefore(button,extra.children[2] || null);
-      else (primary ? quick : extra).append(button);
+      (primary ? quick : extra).append(button);
     }
     function formView(label, control, submit, ...fields) {
       release();
@@ -1969,7 +1940,7 @@ function chatMusicCard(content, link, t) {
       control.focus();
     }
     const reactions = element("div","dm-reactions");
-    glideReactions(reactions,row);
+
     for (const emoji of emojis) {
       const button = makeButton(emoji);
       if (!group) describe(button, emoji, row.dataset.dmReaction === emoji);
@@ -1999,21 +1970,6 @@ function chatMusicCard(content, link, t) {
     list.append(rail,quick,extra);
     if (!readOnly) quick.append(reply);
     if (original) {
-      if (!readOnly) command("quote", t("Цитувати фрагмент","Quote part"), () => {
-        const field = element("textarea","quote-selection");
-        field.readOnly = true;
-        field.value = visible;
-        formView(t("Цитувати виділене","Quote selection"),field,() => {
-          const part = field.value.slice(field.selectionStart,field.selectionEnd).trim();
-          if (!part || part.length > 240) {
-            error.textContent = t("Виділіть від 1 до 240 символів.","Select 1–240 characters.");
-            return;
-          }
-          dialog.close();
-          box.dispatchEvent(new CustomEvent("chatquote",{detail:{id:String(id),part}}));
-        });
-        field.select();
-      });
       command("copy", t("Копіювати","Copy"), async () => {
         try {
           await navigator.clipboard.writeText(original);
@@ -2061,7 +2017,7 @@ function chatMusicCard(content, link, t) {
       () => change("save",{saved:!isSaved}));
     if (!group || box.dataset.owner === "1") command("pin",row.dataset.pinned === "1" ? t("Відкріпити","Unpin") : t("Закріпити","Pin"),
       () => change("pin"));
-    if (!readOnly) command("select", t("Вибрати повідомлення","Select messages"), () => {
+    if (!readOnly) command("select", t("Обрати","Select"), () => {
       dialog.close();
       enterSelect(row);
     });
@@ -2083,86 +2039,9 @@ function chatMusicCard(content, link, t) {
         if (scope && row.isConnected) await change("delete",group ? {} : {scope});
       });
     }
-    if (!mine && !group) command("report",t("Поскаржитися","Report"),() => {
-      const reason = element("textarea","");
-      reason.placeholder = t("Причина скарги","Reason for reporting");
-      reason.maxLength = 300;
-      reason.required = true;
-      const category = element("select","");
-      category.setAttribute("aria-label",t("Категорія","Category"));
-      category.append(document.querySelector("#dm-report-options").content.cloneNode(true));
-      formView(t("Надіслати скаргу","Submit report"),reason,async () => {
-        const result = await postJson("/report/message/" + id,{category:category.value,reason:reason.value});
-        if (!result.ok) throw new Error();
-        dialog.close();
-        showToast(t("Скаргу надіслано","Report submitted"));
-      },category);
-    });
-    // Keep the preference local. Only a deliberate drag changes the saved side.
-    const key = "orysa.reaction.side";
-    const side = element("select","dm-side");
-    side.setAttribute("aria-label",t("Бік панелі реакцій","Reaction panel side"));
-    for (const [value,label] of [
-      ["auto",t("Автоматично","Automatic")],["left",t("Ліворуч","Left")],
-      ["right",t("Праворуч","Right")],["both",t("З обох боків","Both sides")]
-    ]) side.add(new Option(t("Панель · ","Panel · ")+label,value));
-    try { side.value = localStorage.getItem(key) || "auto"; } catch {}
-    const autoLeft = touchX > 0 ? touchX < innerWidth/2 : !mine;
-    const second = more.cloneNode(true);
-    function layout(mode,save=false) {
-      side.value = mode;
-      more.remove(); second.remove();
-      const left = mode==="left" || (mode==="auto" && autoLeft);
-      dialog.dataset.edge = left ? "left" : "right";
-      rail.append(more);
-      if (mode==="both") rail.append(second);
-      if (save) {
-        try { localStorage.setItem(key, mode); } catch {}
-      }
-    }
-    layout(side.value || "auto");
-    side.onchange = () => layout(side.value,true);
-    extra.append(side);
-    for (const dots of [more,second]) {
-      let drag, suppressUntil=0;
-      dots.onclick = e => {
-        if (e.detail && performance.now()<suppressUntil) return;
-        expand(true);
-      };
-      function clearDrag() {
-        clearTimeout(drag?.timer);
-        drag=null;
-        dots.style.removeProperty("translate");
-        dots.classList.remove("dragging");
-      }
-      dots.oncontextmenu = e => e.preventDefault();
-      dots.onpointerdown = e => {
-        if (!e.isPrimary || e.button) return;
-        suppressUntil=0;
-        dots.setPointerCapture(e.pointerId);
-        const r=dots.getBoundingClientRect();
-        drag={id:e.pointerId,x:e.clientX,center:r.left+r.width/2};
-        drag.timer=setTimeout(()=>{
-          drag.ready=true;
-          dots.classList.add("dragging");
-          navigator.vibrate?.(8);
-        },350);
-      };
-      dots.onpointermove = e => {
-        if (drag?.id!==e.pointerId || !drag.ready) return;
-        dots.style.translate=Math.max(22-drag.center,
-          Math.min(innerWidth-22-drag.center,e.clientX-drag.x))+"px 0";
-      };
-      dots.onpointerup = e => {
-        if (drag?.id!==e.pointerId) return;
-        const moved=drag.ready && Math.abs(e.clientX-drag.x)>24;
-        clearDrag();
-        if (!moved) return;
-        suppressUntil=performance.now()+600;
-        layout(e.clientX<innerWidth/2?"left":"right",true);
-      };
-      dots.onpointercancel=dots.onlostpointercapture=clearDrag;
-    }
+    rail.append(more);
+    const select=extra.querySelector('[data-command="select"]');
+    if(select) extra.append(select);
     dialog.classList.add("dm-vertical");
     dialog.tabIndex=-1;
     dialog.setAttribute("autofocus","");
@@ -2172,6 +2051,7 @@ function chatMusicCard(content, link, t) {
     }
     dialog.showModal();
     const release = anchorActions(dialog,row.querySelector(".bubble"));
+    reactionWheel(reactions);
   }
   // Множинний вибір повідомлень: у цьому режимі тапи по бульбашках лише
   // позначають рядки, а панель знизу діє на всі позначені одразу —

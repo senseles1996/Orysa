@@ -126,6 +126,10 @@ class ChatAttachTest(unittest.TestCase):
             self.assertIn(f'data-dm-reaction="{chosen}"', user.request("GET", f"/messages/{target}")[2])
         self.assertEqual(json.loads(b.post_json(path, {"emoji":"🔥"})[2])["reactions"], ["🔥 1"])
         self.assertEqual(json.loads(b.post_json(path, {"emoji":"🔥"})[2])["reactions"], [])
+        self.assertEqual(b.post_json(path, {"emoji":"😻"})[0], 200)
+        for client, target in ((a,"react_to"),(b,"react_from")):
+            poll = json.loads(client.request("GET", f"/messages/{target}/poll?after=0&revision=0")[2])
+            self.assertEqual(poll["messages"][0]["reactions"], ["😻 1"])
 
     def test_photo_attachment_flow(self):
         anna, boris = self.pair("att_anna", "att_boris")
