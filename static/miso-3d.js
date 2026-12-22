@@ -632,8 +632,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   let slow=0,leanMode=false;
   function resizeCanvas() {
     const host=game||(detail?portrait:room);
-    const cap=leanMode?(detail?384:256):(detail?600:448);
-    const width=Math.min(cap,Math.round(host.clientWidth*Math.min(devicePixelRatio,leanMode?1.5:2)));
+    const cap=leanMode?(detail?384:256):(detail?1200:896);
+    const width=Math.min(cap,Math.round(host.clientWidth*Math.min(devicePixelRatio,leanMode?1.5:3)));
     if(width!==canvas.width)live.renderer.setSize(width,Math.round(width*.8),false);
   }
   function frame(now) {

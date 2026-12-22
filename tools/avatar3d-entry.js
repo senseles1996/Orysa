@@ -844,7 +844,7 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     keyTurnAt = performance.now();
   }, sig);
 
-  let currentDpr = Math.min(devicePixelRatio || 1, 2);
+  let currentDpr = Math.min(devicePixelRatio || 1, 3);
   function resize() {
     const w = canvas.clientWidth || 360, h = canvas.clientHeight || 420;
     renderer.setPixelRatio(currentDpr);
@@ -1186,10 +1186,10 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
       else if (fps < 24 && dpr > 1) {
         goodWindows = 0;
         currentDpr = Math.max(1, dpr - 0.5); resize();
-      } else if (fps >= (turning || spinMs || transition ? 51 : 28) && dpr < Math.min(devicePixelRatio || 1, 2)) {
+      } else if (fps >= (turning || spinMs || transition ? 51 : 28) && dpr < Math.min(devicePixelRatio || 1, 3)) {
         if (++goodWindows >= 3) {
           goodWindows = 0;
-          currentDpr = Math.min(devicePixelRatio || 1, 2, dpr + 0.5);
+          currentDpr = Math.min(devicePixelRatio || 1, 3, dpr + 0.5);
           resize();
         }
       } else goodWindows = 0;
@@ -1454,7 +1454,7 @@ export async function mountItem3D(canvas, opts = {}) {
   });
   const resize = () => {
     const w = canvas.clientWidth || 300, h = canvas.clientHeight || 300;
-    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(devicePixelRatio || 1, 2.5);
     renderer.setSize(w, h, false);
     renderer.setPixelRatio(dpr);
     camera.aspect = w / h; camera.updateProjectionMatrix();

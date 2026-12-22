@@ -466,7 +466,7 @@ function actor({preview=false,onFallback}={},read) {
     const width=target.clientWidth,height=target.clientHeight;
     if(!width||!height)return;
     const density=max(height<560?1.45:1,devicePixelRatio||1);
-    const ratio=min(detail?3.5:min(density,2.25),Math.sqrt((renderer.software?(model.sharedFit?180000:340000):model.sharedFit?1050000:2000000)/(width*height)));
+    const ratio=min(detail?3.5:min(density,3),Math.sqrt((renderer.software?(model.sharedFit?180000:340000):model.sharedFit?2100000:3200000)/(width*height)));
     const w=max(1,Math.round(width*ratio)), h=max(1,Math.round(height*ratio));
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
     const size=model.height;

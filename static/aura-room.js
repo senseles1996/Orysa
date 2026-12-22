@@ -240,7 +240,7 @@ function renderer(api, model, host, fallback) {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      const size = Math.min(840,Math.ceil(host.clientWidth*Math.min(2,devicePixelRatio || 1)));
+      const size = Math.min(1440,Math.ceil(host.clientWidth*Math.min(3,devicePixelRatio || 1)));
       if (!size || !canvas.isConnected) return;
       if (canvas.width !== size || canvas.height !== size) engine.setSize(size,size,false);
       try { engine.render(scene,camera); } catch { fallback(); }
