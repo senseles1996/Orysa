@@ -233,3 +233,10 @@ body.call-page main .call-card[data-peer-camera-off] .call-stage .call-portrait 
 body.call-page main .call-card[data-peer-camera-off] .call-portrait .chat-face {
   margin-bottom:min(18dvh,136px);box-shadow:0 0 0 16px #ffffff09,0 0 0 34px #e8ceff08,0 0 64px #edc5ff30
 }
+
+/* A playback permission prompt must never squeeze the microphone and hangup. */
+body.call-page main .call-card[data-call-target] .call-actions .btn.call-playback:not([hidden]) {
+  flex:1 0 100%;order:-1;min-height:44px;margin:0;padding:9px 14px;
+  white-space:normal;overflow-wrap:anywhere;
+  border-radius:20px;background:linear-gradient(115deg,#a4e6ff,#e6baff);color:#211838;
+}
