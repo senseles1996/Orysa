@@ -1882,21 +1882,35 @@ function chatMusicCard(content, link, t) {
   function forwardSource(row) {
     return {kind:group ? "group" : "direct", id:Number(row.id.slice(4))};
   }
+  // Keep rich messages intact, including any player already running.
+  // The original URL is still needed for copy, edit and forward.
+  function reactionContent(row) {
+    const text=textNode(row);
+    const card=row.querySelector(".music-card");
+    const rich=card||row.querySelector(".pair-invite,.pair-station-link,.world-invite,.chat-file,.voice-note,audio,video,img.chat-photo");
+    if(rich){
+      const label=card?.querySelector("strong")?.textContent ||
+        row.querySelector(".pair-invite,.pair-station-link")?.textContent ||
+        row.querySelector(".chat-circle-video")?.getAttribute("aria-label") ||
+        (row.querySelector("img.chat-photo") ? t("Фото","Photo") : t("Повідомлення","Message"));
+      return {label,preview:""};
+    }
+    const preview=chatExcerpt(text);
+    return {label:preview||t("Повідомлення","Message"),preview};
+  }
   function openCommands(row, touchX) {
     const options = row.querySelector(".chat-options");
     if (!options || options.open) return;
     const id = Number(row.id.slice(4)), mine = row.matches(".mine");
     const original = textNode(row)?.dataset.rawBody;
-    const visible = chatExcerpt(textNode(row));
+    const contentView = reactionContent(row);
     const dialog = element("dialog","dm-sheet dm-popover");
-    const hasVisual = !!row.querySelector("img.chat-photo,video.chat-circle-video");
     dialog.setAttribute("aria-label", T.chatActions);
     const head = element("div","dm-sheet-head");
     const close = makeButton("","close");
     close.setAttribute("aria-label", T.cancel);
     close.onclick = () => dialog.close();
-    const title = element("strong","",visible || row.querySelector(".chat-circle-video")?.getAttribute("aria-label") ||
-      (hasVisual ? t("Фото","Photo") : t("Повідомлення","Message")));
+    const title = element("strong","",contentView.label);
     head.append(title, close);
     const list = element("div","bubble-actions");
     const quick = element("div","dm-quick");
@@ -2090,7 +2104,7 @@ function chatMusicCard(content, link, t) {
       item.setAttribute("aria-label",item.title);
     }
     dialog.showModal();
-    const release = anchorActions(dialog,row.querySelector(".bubble"),hasVisual ? "" : visible);
+    const release = anchorActions(dialog,row.querySelector(".bubble"),contentView.preview);
     reactionWheel(reactions);
   }
   // Множинний вибір повідомлень: у цьому режимі тапи по бульбашках лише
