@@ -33,6 +33,8 @@ class ProfilePhotoTest(unittest.TestCase):
             data = resp.read()
             self.assertEqual(resp.status, status, data[:200])
             self.assertIn("no-store", resp.getheader("Cache-Control"))
+            if status == 413:
+                self.assertEqual(resp.getheader("Connection"), "close")
             if body is None:
                 if status == 200:
                     self.assertEqual(resp.getheader("Content-Type"), "image/jpeg")
@@ -117,7 +119,11 @@ class ProfilePhotoTest(unittest.TestCase):
         self.request(self.a, target, self.raw, status=403, **{"X-CSRF-Token": self.b.csrf()})
         self.request(self.a, target, self.raw, status=403, **{"Sec-Fetch-Site": "cross-site"})
         self.request(self.a, target, self.raw, status=415, **{"Content-Type": "image/png"})
-        self.request(self.a, target, b"x" * (512*1024+1), status=413)
+        # The server rejects an oversized Content-Length before reading any
+        # bytes. Sending the body can race the intentional socket close.
+        rejection = self.request(self.a, target, b"", status=413,
+                                 **{"Content-Length": str(512 * 1024 + 1)})
+        self.assertEqual(rejection["error"], "size")
         self.request(self.a, target, b"<svg></svg>", status=400)
         fake = self.raw[:self.raw.index(b"\xff\xda")]+b"\xff\xd9"
         self.assertEqual(social_app.inspect_image(fake), ("jpg", "image/jpeg", 512, 512))
