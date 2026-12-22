@@ -139,7 +139,32 @@ def directory(region):
     return {"stations": stations or [], "stale": stale}
 
 
+def _sun_title():
+    # SUN FM puts a length-prefixed ICY title after its first audio interval.
+    # Read only that first block. No audio is retained or returned.
+    req = Request(STATIONS["sunplus"]["stream"], headers={
+        "User-Agent": "Orysa/1.0 (https://github.com/senseles1996/Orysa)", "Icy-MetaData": "1"})
+    with _opener.open(req, timeout=5) as response:
+        interval = int(response.headers.get("icy-metaint", "0"))
+        if response.status != 200 or not 1 <= interval <= 65536 or len(response.read(interval)) != interval:
+            raise ValueError
+        length = response.read(1)
+        if not length or not length[0]:
+            raise ValueError
+        block = response.read(length[0] * 16).decode("utf-8", errors="replace")
+        title = re.search(r"StreamTitle='(.*?)';", block)
+        return _text(title[1], 160) if title else ""
+
+
 def _song(station="midnight"):
+    if station == "sunplus":
+        return _sun_title()
+    if station in ("hitua", "black"):
+        channel = "hitu" if station == "hitua" else "radio3black"
+        songs = _get("https://o.tavr.media/" + channel, 131072, 5)
+        if not isinstance(songs, list) or not songs or not isinstance(songs[0], dict):
+            raise ValueError
+        return " — ".join(filter(None, (_text(songs[0].get("singer"), 70), _text(songs[0].get("song"), 90))))
     if station == "ltbr":
         data = _get("https://stream.ltbr.fm/status-json.xsl", 65536, 5)
         stats = data.get("icestats") if isinstance(data, dict) else None

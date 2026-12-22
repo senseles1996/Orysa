@@ -109,6 +109,36 @@ class RadioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             radio.now_playing("http://invalid.test")
 
+    @patch.object(radio, "_get")
+    def test_ukrainian_playlists(self, get):
+        get.side_effect = [[{"singer": "Тест", "song": "Весна"}], [{"singer": "<script>", "song": "Sky"}]]
+        self.assertEqual(radio.now_playing("hitua"), {"title": "Тест — Весна"})
+        self.assertEqual(radio.now_playing("black"), {"title": "Sky"})
+        self.assertEqual([c.args[0] for c in get.call_args_list],
+                         ["https://o.tavr.media/hitu", "https://o.tavr.media/radio3black"])
+        with self.assertRaises(ValueError):
+            radio.now_playing("custom_" + "f"*24)
+        self.http.assert_not_called()
+
+    def test_sun_reads_only_first_bounded_icy_metadata(self):
+        block = "StreamTitle='Тест — Пісня';".encode().ljust(64, bytes(1))
+        response = BytesIO(b"zero" + bytes([4]) + block + b"ignored")
+        response.headers = {"icy-metaint": "4"}
+        response.status = 200
+        self.http.side_effect = None
+        self.http.return_value = response
+        self.assertEqual(radio.now_playing("sunplus"), {"title": "Тест — Пісня"})
+        req = self.http.call_args.args[0]
+        self.assertEqual(req.full_url,"https://stream.sunfmua.com/plus")
+        self.assertEqual(req.get_header("Icy-metadata"),"1")
+        for interval in ("999999999999", "0", "invalid", "11"):
+            bad = BytesIO(b"short")
+            bad.status = 200
+            bad.headers = {"icy-metaint": interval}
+            self.http.return_value = bad
+            with self.assertRaises(ValueError):
+                radio._sun_title()
+
     def test_bounded_reads_and_no_redirects(self):
         response = BytesIO(b"{}" + b" " * 65536)
         response.status = 200

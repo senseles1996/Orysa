@@ -9,7 +9,7 @@ import secrets
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from radio_stations import STATIONS as LIVE_STATIONS
+import radio_library
 
 
 SCHEMA = """
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS dm_live_tuning (
     version INTEGER NOT NULL
 );
 """
-STATIONS = ("dusk", "bloom", "tide", *LIVE_STATIONS)
+SCORES = ("dusk", "bloom", "tide")
 LISTENING_MS = 25_000
 MAX_LISTENERS_PER_USER = 4
 WAIT_MS = 15 * 60_000
@@ -105,10 +105,11 @@ def parse_youtube(url):
     return video, seconds * 1000
 
 
-def _title(station):
-    if station in LIVE_STATIONS:
-        return LIVE_STATIONS[station]["name"] + " · Прямий ефір"
-    return "Радіо Orysa · " + station.title()
+def _title(conn, station):
+    if station in SCORES:
+        return "Радіо Orysa · " + station.title()
+    live = radio_library.lookup(conn, station)
+    return live["name"] + " · Прямий ефір" if live else None
 
 
 def _state(conn, uid, pid, floor, now):
@@ -134,8 +135,10 @@ def _state(conn, uid, pid, floor, now):
                 return None
         except ValueError:
             return None
-    elif row["media"] not in STATIONS or row["body"] != _title(row["media"]):
-        return None
+    else:
+        title = _title(conn, row["media"])
+        if not title or row["body"] != title:
+            return None
     joined, peer = row["low_joined"], row["high_joined"]
     if uid > pid:
         joined, peer = peer, joined
@@ -146,11 +149,11 @@ def _state(conn, uid, pid, floor, now):
                  playing=bool(row["playing"]), position=row["position_ms"] + elapsed,
                  startsAt=row["updated_ms"] if row["playing"] and row["updated_ms"] > now else None,
                  now=now, expires=row["expires_ms"])
-    if state["station"] in LIVE_STATIONS:
+    if not video and row["media"] not in SCORES:
         # Keep the invitation and its receipt immutable. Only the current
-        # selection changes, and only while this live session still exists.
+        # selection changes. Withdrawing either station retires the session.
         if row["tuned"] is not None:
-            if row["tuned"] not in LIVE_STATIONS:
+            if row["tuned"] != row["media"] and not radio_library.lookup(conn, row["tuned"]):
                 return None
             state["station"] = row["tuned"]
         state["tuneVersion"] = row["tuned_at_version"] or 1
@@ -185,9 +188,13 @@ def _invite(conn, uid, pid, floor, data, now, current):
                                 AND cleared_through>=?)""", (mid, floor, uid, pid, pid, uid, pid, uid, mid)).fetchone()
             if not row or row["body"].strip() != data["url"]:
                 raise LookupError
-    elif kind == "radio" and data.get("station") in STATIONS and mid is None:
-        media, start = data["station"], 0
-        body = _title(media)
+    elif kind == "radio" and mid is None:
+        if data.keys() - {"action", "kind", "station", "client_id", "client_message_id", "csrf_token"}:
+            raise ValueError
+        media, start = data.get("station"), 0
+        body = _title(conn, media)
+        if not body:
+            raise ValueError
     else:
         raise ValueError
     # A receipt keeps a random room identifier, never a copy of the URL.
@@ -228,7 +235,7 @@ def _invite(conn, uid, pid, floor, data, now, current):
 
 def _tune(conn, uid, pid, floor, state, data, now):
     station = data.get("station")
-    if state["station"] not in LIVE_STATIONS or not isinstance(station, str) or station not in LIVE_STATIONS:
+    if "tuneVersion" not in state or not radio_library.lookup(conn, station):
         raise ValueError
     if not state["joined"]:
         raise LookupError
@@ -246,7 +253,8 @@ def _tune(conn, uid, pid, floor, state, data, now):
 def _listening(conn, uid, state, data, now):
     """Track only live tabs. A disconnect expires without a final stop request."""
     active, token = data.get("active"), data.get("listener")
-    if (state["station"] not in LIVE_STATIONS or type(active) is not bool or
+    if ("tuneVersion" not in state or type(active) is not bool or
+            not isinstance(data.get("station", "midnight"), str) or
             not isinstance(token, str) or not re.fullmatch("[0-9a-fA-F]{32}", token)):
         raise ValueError
     # A peer joining can race a heartbeat. Never admit one from before the
@@ -290,6 +298,16 @@ def change(conn, uid, pid, floor, data):
         raise ValueError
     if not state or any(data[key] != state[key] for key in ("session", "id")):
         raise LookupError
+    if "tuneVersion" in state:
+        # The client sends a catalog ID only. No stream URL or metadata may
+        # override the approved source, including on a presence update.
+        allowed = {"action", "id", "session", "version", "csrf_token"}
+        if action == "tune":
+            allowed.add("station")
+        elif action == "listening":
+            allowed.update(("station", "listener", "active"))
+        if data.keys() - allowed:
+            raise ValueError
     if action == "listening":
         return _listening(conn, uid, state, data, now)
     if data["version"] != state["version"]:
@@ -306,10 +324,10 @@ def change(conn, uid, pid, floor, data):
             return state
         joined = action == "join"
         playing = False
-        if not joined and state["station"] in LIVE_STATIONS:
+        if not joined and "tuneVersion" in state:
             conn.execute("DELETE FROM dm_live_listeners WHERE message_id=? AND user_id=?", (state["id"], uid))
     else:
-        if state["station"] in LIVE_STATIONS:
+        if "tuneVersion" in state:
             raise ValueError
         if not (joined and peer):
             raise LookupError

@@ -160,6 +160,25 @@ def run(port):
         b.locator(".together-play").tap()
         tuned(b, fifth)
         assert received == [third, fourth, fifth]
+        # No network response can arrive during this synchronous gesture.
+        # The initiating phone should start loading immediately, then keep
+        # the last choice if several more taps arrive before the response.
+        first_change = b.locator(".pair-next-station").evaluate("""button => {
+            button.click();
+            const initial = document.querySelector(".radio-audio").src;
+            for (let i=0; i<3; i++) button.click();
+            return initial;
+        }""")
+        assert first_change == STATIONS[stations[5]]["stream"]
+        for page in (a,b):
+            tuned(page, stations[8])
+            expect(page.locator(".pair-info")).to_contain_text("Слухаєте разом", timeout=12000)
+        a.locator(".pair-info").tap()
+        a.locator(".pair-station-list summary").tap()
+        assert submit(a, f'.pair-pick-station[data-station="{fifth}"]', "tune")["station"] == fifth
+        for page in (a,b):
+            tuned(page, fifth)
+        print("Local stream starts before acknowledgement, burst tuning and direct chat selection verified")
         b.evaluate('document.dispatchEvent(new Event("orysa:ring"))')
         expect(b.locator(".radio-audio")).to_have_count(0)
         assert b.evaluate("!navigator.mediaSession?.metadata")

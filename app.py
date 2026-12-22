@@ -18,6 +18,7 @@ import realtime
 import listening
 import radio_directory
 import radio_stations
+import radio_library
 import round_video
 import gzip
 import hashlib
@@ -98,7 +99,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
-                 "radio.css", "radio.js", "radio-player.js",
+                 "radio.css", "radio.js", "radio-player.js", "radio-library.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
@@ -2803,7 +2804,7 @@ def ensure_ai_assistant(db_path: str) -> None:
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA + chat_lock.SCHEMA
-                           + chat_four.SCHEMA + watch_together.SCHEMA)
+                           + chat_four.SCHEMA + watch_together.SCHEMA + radio_library.SCHEMA)
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -4863,6 +4864,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _route(self, method: str, path: str) -> None:
         self._radio_page = False
+        self._community_audio = ""
         self._chat_until = 0
         self._chat_closed = False
         if method == "POST" and (lock := re.fullmatch(r"/messages/lock/(password|options|passkey|close)", path)):
@@ -4923,6 +4925,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/calls/incoming": self.api_calls_incoming,
             "/api/poll": self.api_poll,
             "/api/radio": self.api_radio,
+            "/api/radio/library": self.api_radio_library,
             "/api/events": self.api_events,
             "/calls/signal": self.api_call_signal_poll,
             "/offline": self.page_offline,
@@ -5160,6 +5163,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
 
         if method == "POST":
+            if path == "/api/radio/library":
+                return self.action_radio_library()
+            if path in {"/moderation/radio/dismiss", "/moderation/radio/approve", "/moderation/radio/remove"}:
+                return self.action_radio_library(moderate=path.rsplit("/", 1)[1])
             m = re.fullmatch(r"/tags/([^/]+)/follow", path)
             if m:
                 return self.action_follow_tag(unquote(m.group(1)).lower())
@@ -5718,7 +5725,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct else "'none'"
         # Only reviewed streams can play. The crowdsourced directory cannot
         # add media, script or connect origins to an Orysa page.
-        radio = radio_stations.MEDIA_SOURCES if getattr(self, "_radio_page", False) else ""
+        radio = (radio_stations.MEDIA_SOURCES + self._community_audio
+                 if getattr(self, "_radio_page", False) else "")
         self.send_header(
             "Content-Security-Policy",
             # blob: потрібен GLTFLoader для вбудованих текстур власних
@@ -6107,7 +6115,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         title = self._t("welcome_to", lang) if body_class == "arrival-page" else i18n.phrase(title, lang)
         t = lambda key: self._t(key, lang)  # noqa: E731
         if user is not None:
-            unread, unread_notif, reminder = self._header_state(user)
+            unread, unread_notif, reminder, community_radio = self._header_state(user)
             badge = (f' <span class="badge" aria-hidden="true">{unread}</span>'
                      if unread else "")
             notif_badge = (f' <span class="badge" aria-hidden="true">'
@@ -6242,7 +6250,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                             and query.get("world") != ["sofia"] and current_path != "/shop/runway")
         if self._radio_page:
             assets += ("radio",)
-            csrf_meta += f'<meta name="orysa-stations" content="{esc(radio_stations.CATALOG)}">'
+            catalog = radio_stations.CATALOG
+            if community_radio:
+                # The same reviewed snapshot drives both the page and this response's CSP.
+                self._community_audio = "".join(" " + s["stream"] for s in community_radio.values())
+                catalog = json.dumps({**radio_stations.STATIONS, **community_radio},
+                                     ensure_ascii=False, separators=(",", ":"))
+            csrf_meta += f'<meta name="orysa-stations" content="{esc(catalog)}">'
         if getattr(self, "_chat_closed", False):
             csrf_meta += '<meta name="orysa-chat-closed" content="1">'
         if body_class == "chat-lock-page" or getattr(self, "_chat_until", 0):
@@ -6257,7 +6271,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         scripts = (("together-music", "together-video") if "chat-together" in assets else
                    ("together-music",) if self._radio_page else ()) + assets
         if self._radio_page:
-            scripts = ("radio-player",) + scripts
+            scripts = ("radio-player", "radio-library") + scripts
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in scripts)
         head = f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
@@ -12007,6 +12021,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " JOIN users u ON u.id = a.user_id"
                 " WHERE a.status = 'open' ORDER BY a.id ASC"
                 " LIMIT 100").fetchall()
+            radio_suggestions = radio_library.pending(conn)
+            community_radio = radio_library.approved(conn)
             held_posts = conn.execute(
                 "SELECT p.id, p.body, p.held_reason, u.username FROM posts p"
                 " JOIN users u ON u.id = p.author_id"
@@ -12029,9 +12045,34 @@ class SocialHandler(BaseHTTPRequestHandler):
             f' @{esc(h["username"])}: {esc(h["body"][:200])}'
             f'<br><span class="muted">{esc(h["held_reason"])}</span></p></section>'
             for h in held_posts)
+        # Pending addresses are text, never live links or media sources.
+        stations_html = "".join(
+            f'<section class="card mod-card"><strong>{esc(item["name"])}</strong>'
+            f'<p dir="ltr"><code>{esc(item["url"])}</code></p>'
+            '<form method="post" action="/moderation/radio/approve">'
+            f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+            f'<input type="hidden" name="id" value="{esc(item["id"])}">'
+            '<label><input type="checkbox" name="reviewed" value="1" required> '
+            'Перевірено публічну адресу, безпечність, відтворення й дозвіл станції.</label>'
+            '<button type="submit" class="btn btn-primary">Додати для всіх</button></form>'
+            '<form method="post" action="/moderation/radio/dismiss">'
+            f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+            f'<input type="hidden" name="id" value="{esc(item["id"])}">'
+            '<button type="submit" class="btn btn-secondary">Відхилити</button>'
+            '</form></section>' for item in radio_suggestions)
+        published_html = "".join(
+            f'<section class="card mod-card"><strong>{esc(item["name"])}</strong>'
+            f'<p dir="ltr"><code>{esc(item["stream"])}</code></p>'
+            '<form method="post" action="/moderation/radio/remove" data-confirm="Прибрати станцію з каталогу?">'
+            f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+            f'<input type="hidden" name="id" value="{esc(sid)}">'
+            '<button type="submit" class="btn btn-secondary">Прибрати з каталогу</button>'
+            '</form></section>' for sid, item in community_radio.items())
         self._send_html(self._page(
             "Модерація",
             "<h1>Черга модерації</h1>" + listing
+            + ("<h2>Запропоновані радіостанції</h2>" + stations_html if stations_html else "")
+            + ("<h2>Радіо від спільноти</h2>" + published_html if published_html else "")
             + ("<h2>Апеляції</h2>" + appeals_html if appeals_html else "")
             + ("<h2>Автофільтр спаму</h2>" + held_html if held_html else ""),
             viewer))
@@ -14707,14 +14748,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         </section>"""
         self._send_html(self._page("AR-примірка", content, viewer))
 
-    def _header_state(self, user: sqlite3.Row) -> tuple[int, int, int]:
-        """Бейджі шапки й нагадування часу одним підключенням і запитом."""
+    def _header_state(self, user: sqlite3.Row) -> tuple[int, int, int, dict]:
+        """Бейджі, нагадування й перевірені станції в одному підключенні."""
         try:
             with connect(self.db_path) as conn:
                 row = chat_counts(conn, user)
-            return row["m"], row["n"], row["reminder"]
+                community_radio = radio_library.approved(conn)
+            return row["m"], row["n"], row["reminder"], community_radio
         except sqlite3.Error:
-            return 0, 0, 0
+            return 0, 0, 0, {}
 
     @staticmethod
     def _notify(conn: sqlite3.Connection, recipient_id: int, actor_id: int,
@@ -22910,6 +22952,46 @@ class SocialHandler(BaseHTTPRequestHandler):
                 realtime.serve(self, reader, origin, lambda: session_user() == user_id)
             except (OSError, sqlite3.Error):
                 self.close_connection = True
+
+    def api_radio_library(self) -> None:
+        with connect(self.db_path) as conn:
+            user = self._require_user(conn)
+            if user is None:
+                return
+            result = radio_library.read(conn, user["id"])
+        self._send_json(result)
+
+    def action_radio_library(self, moderate="") -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            if moderate and (not user["is_admin"] or "api_token_id" in user.keys()):
+                return self._error("Доступ лише для модераторів.", HTTPStatus.FORBIDDEN)
+            with immediate(conn):
+                if moderate == "approve":
+                    if data.get("reviewed") != "1":
+                        raise ValueError
+                    radio_library.approve(conn, data.get("id"), user["id"])
+                elif moderate == "remove":
+                    radio_library.withdraw_approved(conn, data.get("id"))
+                elif moderate == "dismiss":
+                    radio_library.dismiss(conn, data.get("id"))
+                else:
+                    result = radio_library.change(conn, user["id"], data)
+        except ValueError:
+            if moderate and not self._wants_json():
+                return self._error("Перевір назву, пряме HTTPS-посилання, дублікати та ліміт станцій.",
+                                   HTTPStatus.BAD_REQUEST)
+            return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+        except LookupError:
+            return self._send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+        finally:
+            conn.close()
+        if moderate:
+            return self._redirect("/moderation")
+        self._send_json(result)
 
     def api_radio(self) -> None:
         """Fetch public metadata only. Keep sessions and chat data on Orysa."""

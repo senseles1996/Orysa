@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import test_chat_archive as archive
 from test_app import Client
+import radio_library
 import watch_together as rooms
 
 
@@ -304,6 +305,68 @@ class TogetherTests(unittest.TestCase):
             other = self.post(self.a, invitation, 201)
             self.act(self.a, other, "tune", 400, station="midnight")
             self.act(self.a, other, "end")
+
+    def test_approved_station_invite_and_presence_use_only_the_catalog(self):
+        proposal = dict(action="suggest", name="Наш ефір", url="https://radio.example.org/live.mp3")
+        with self.db:
+            pending = radio_library.change(self.db, self.ids[0], proposal)["suggestions"][0]
+        for station in (pending["url"], pending["id"], "custom_" + pending["id"], pending):
+            self.post(self.a, dict(RADIO, station=station), 400)
+        with self.db:
+            station = radio_library.approve(self.db, pending["id"], self.ids[2])
+        invite = dict(RADIO, station=station)
+        for key in ("url", "name", "site", "stream"):
+            self.post(self.a, dict(invite, **{key: "https://other.example.org/live"}), 400)
+        host = self.post(self.a, invite, 201)
+        self.assertEqual(self.db.execute("SELECT body FROM messages").fetchall(), [("Наш ефір · Прямий ефір",)])
+        self.assertEqual(self.poll(self.b)["station"], station)
+        self.assertNotIn(pending["url"], json.dumps(self.poll(self.b)))
+        self.act(self.b, host, "tune", 409, station="midnight")
+        joined = self.act(self.b, host, "join")
+        tab = dict(listener="a" * 32, active=True)
+        self.act(self.a, joined, "listening", 409, **tab)
+        self.act(self.a, joined, "listening", 400, station=station, url=pending["url"], **tab)
+        self.act(self.a, joined, "listening", station=station, **tab)
+        self.assertTrue(self.poll(self.b)["peerListening"])
+        self.act(self.b, joined, "play", 400)
+        tuned = self.act(self.b, joined, "tune", station="airfm")
+        self.assertFalse(tuned["peerListening"])
+        self.assertEqual(self.post(self.a, invite)["station"], "airfm")
+        with self.db:
+            radio_library.withdraw_approved(self.db, station)
+        self.assertIsNone(self.poll(self.b))
+        self.act(self.a, tuned, "tune", 409, station="midnight")
+        self.post(self.a, invite, 400)
+        self.post(self.b, RADIO, 201)
+
+    def test_withdrawing_tuned_station_invalidates_live_room_and_stale_actions(self):
+        proposal = dict(action="suggest", name="Тиха хвиля", url="https://wave.example.org/live")
+        host = self.post(self.a, RADIO, 201)
+        with self.db:
+            entry = radio_library.change(self.db, self.ids[1], proposal)["suggestions"][0]
+        for station in (entry["url"], entry["id"], "custom_" + entry["id"], entry):
+            self.act(self.a, host, "tune", 400, station=station)
+        with self.db:
+            station = radio_library.approve(self.db, entry["id"], self.ids[2])
+        self.act(self.a, host, "tune", 400, station=station, stream=entry["url"])
+        tuned = self.act(self.a, host, "tune", station=station)
+        self.assertEqual(tuned["version"], host["version"] + 1)
+        self.assertEqual(self.poll(self.b)["station"], station)
+        self.act(self.a, host, "tune", 409, station="midnight")
+        tab = dict(station=station, listener="a" * 32, active=True)
+        self.act(self.a, tuned, "listening", **tab)
+        self.assertTrue(self.poll(self.b)["peerListening"])
+        with self.db:
+            radio_library.withdraw_approved(self.db, station)
+        for client in (self.a, self.b):
+            self.assertIsNone(self.poll(client))
+        self.act(self.a, tuned, "listening", 409, **tab)
+        self.act(self.b, tuned, "join", 409)
+        self.post(self.a, RADIO, 409)
+        fresh = self.post(self.a, dict(RADIO, client_id="new"), 201)
+        self.assertNotEqual(fresh["session"], host["session"])
+        self.act(self.a, fresh, "tune", 400, station=station)
+        self.assertFalse(self.poll(self.b)["peerListening"])
 
     def test_tuning_race_allows_one_change_per_version(self):
         room = self.act(self.b, self.post(self.a, RADIO, 201), "join")

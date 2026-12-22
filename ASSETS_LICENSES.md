@@ -91,6 +91,9 @@ Adapted from Digital Reality Lab, [HSRD-100](https://huggingface.co/datasets/dig
 | Станція / автор | Джерело та умови |
 |---|---|
 | Midnight Radio | [Radio for projects](https://midnightradio.cloud/radio-for-projects.html) |
+| Хіт FM Українські хіти | [Офіційний ефір TAVR Media](https://play.tavr.media/hitfm/ukr/) · публічне посилання на MP3. Окремого дозволу на комерційне вбудовування не підтверджено |
+| Radio Black | [Офіційний ефір TAVR Media](https://play.tavr.media/radioblack/) · публічне посилання на MP3. Окремого дозволу на комерційне вбудовування не підтверджено |
+| SUN FM Плюс | [Умови для провайдерів](https://www.sunfm.ua/provider) та [публічні потоки](https://www.sunfm.ua/public) · станція просить повідомити її про підключення |
 | LTBR FM | [Rights & licensing](https://www.ltbr.fm/rights#section-11) |
 | Air FM | [AirWave · Embed Air FM](https://airwave.lk/partner-register.php) |
 | Radio Sidewinder | [Embed player](https://www.radiosidewinder.com/listen-now/embed-player/) |

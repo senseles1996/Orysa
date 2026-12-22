@@ -177,6 +177,16 @@ body.direct-chat main .conversation .bubble .pair-invite {display:flex;align-ite
     linear-gradient(115deg,#18132c,color-mix(in srgb,var(--radio-accent) 27%,#130f26))
 }
 .together-bar .pair-next-station {background:transparent;color:var(--radio-color)}
+.pair-station-list .pair-pick-station {
+  width:100%;padding:8px 4px;gap:11px;text-align:start;border-top:1px solid var(--fluid-edge)
+}
+.pair-pick-station svg {
+  width:34px;height:34px;box-sizing:border-box;padding:7px;border-radius:50%;color:#201933;
+  background:linear-gradient(140deg,var(--radio-color),var(--radio-accent))
+}
+.pair-pick-station span {flex:1;min-width:0;display:grid;gap:2px;font-size:14px}
+.pair-pick-station small {font:480 12px/1.3 system-ui;color:var(--dm-muted)}
+.pair-pick-station[aria-pressed=true]::after {content:"✓";color:var(--dm-accent);font-size:18px}
 .pair-broadcast .pair-line {gap:1px}
 @media(max-width:359px){
   .pair-broadcast .pair-about .pair-album {width:26px;height:26px}
