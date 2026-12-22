@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import WebKit
 
@@ -171,7 +172,17 @@ final class Browser: UIViewController, WKNavigationDelegate, WKUIDelegate {
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         let allow = frame.isMainFrame && routes.trusted(webView.url) &&
             origin.protocol == "https" && origin.host == routes.host && [0, 443].contains(origin.port)
-        decisionHandler(allow ? .prompt : .deny)
+        guard allow else { decisionHandler(.deny); return }
+        let devices: [AVMediaType]
+        switch type {
+        case .camera: devices = [.video]
+        case .microphone: devices = [.audio]
+        case .cameraAndMicrophone: devices = [.audio, .video]
+        @unknown default: decisionHandler(.deny); return
+        }
+        // Keep the first WebKit prompt. Never override a system revocation.
+        let authorized = devices.allSatisfy { AVCaptureDevice.authorizationStatus(for: $0) == .authorized }
+        decisionHandler(authorized ? .grant : .prompt)
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,

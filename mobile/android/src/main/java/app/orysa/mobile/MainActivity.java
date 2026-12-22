@@ -31,7 +31,45 @@ public final class MainActivity extends Activity {
     private String retryUrl;
     private PermissionRequest pending;
     private ValueCallback<Uri[]> chooser;
-    private boolean failed;
+    private boolean failed, inCall;
+    private WebMessagePort callPort;
+
+    private void setCall(boolean active) {
+        if (active == inCall) return;
+        Intent service = new Intent(this, CallService.class);
+        if (!active) {
+            inCall = false;
+            stopService(service);
+        } else if (routes.trusted(web.getUrl()) &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                startForegroundService(service);
+                inCall = true;
+            } catch (RuntimeException unavailable) {
+                // Android may reject a start after the activity has left the foreground.
+                inCall = false;
+            }
+        }
+    }
+
+    private void detachCall() {
+        if (callPort != null) callPort.close();
+        callPort = null;
+        setCall(false);
+    }
+
+    private void attachCall() {
+        if (callPort != null || !routes.trusted(web.getUrl())) return;
+        WebMessagePort[] pair = web.createWebMessageChannel();
+        callPort = pair[0];
+        callPort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override public void onMessage(WebMessagePort port, WebMessage message) {
+                if (port == callPort) setCall("connected".equals(message.getData()));
+            }
+        });
+        web.postWebMessage(new WebMessage("orysa-call-state", new WebMessagePort[]{pair[1]}),
+                Uri.parse("https://" + routes.host));
+    }
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -132,6 +170,7 @@ public final class MainActivity extends Activity {
 
         @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
             cancelMedia();
+            detachCall();
             failed = false;
             recovery.setVisibility(View.GONE);
             progress.setVisibility(View.VISIBLE);
@@ -139,7 +178,10 @@ public final class MainActivity extends Activity {
 
         @Override public void onPageFinished(WebView view, String url) {
             progress.setVisibility(View.GONE);
-            if (!failed && routes.trusted(url)) retryUrl = url;
+            if (!failed && routes.trusted(url)) {
+                retryUrl = url;
+                attachCall();
+            }
             CookieManager.getInstance().flush();
         }
 
@@ -271,12 +313,13 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        web.onPause();
+        if (!inCall) web.onPause();
         CookieManager.getInstance().flush();
         super.onPause();
     }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     @Override protected void onDestroy() {
+        detachCall();
         cancelMedia();
         ((android.view.ViewGroup) web.getParent()).removeView(web);
         web.destroy();

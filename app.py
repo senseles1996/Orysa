@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import realtime
 import listening
+import discovery
 import radio_directory
 import radio_stations
 import radio_library
@@ -4972,6 +4973,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/live/signal": self.api_live_signal_poll,
             "/calls/incoming": self.api_calls_incoming,
             "/api/poll": self.api_poll,
+            "/api/discovery": self.api_discovery,
             "/api/radio": self.api_radio,
             "/api/radio/library": self.api_radio_library,
             "/api/events": self.api_events,
@@ -23476,6 +23478,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         if moderate:
             return self._redirect("/moderation")
         self._send_json(result)
+
+    def api_discovery(self) -> None:
+        if "image" in self.query:
+            data = discovery.photo(self.query["image"][0])
+            if not data:
+                return self._send_json({}, 404)
+            return self._send_bytes(data, "image/jpeg", extra_headers=[
+                ("Cache-Control", "public, max-age=1800")])
+        self._send_json(discovery.edition())
 
     def api_radio(self) -> None:
         """Fetch public metadata only. Keep sessions and chat data on Orysa."""

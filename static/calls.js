@@ -5,6 +5,17 @@
   "use strict";
   var card = document.querySelector("[data-call-target]");
   if (!card) return;
+  if (navigator.userAgent?.includes("OrysaAndroid/")) {
+    window.addEventListener("message", function bindCall(event) {
+      if (event.data !== "orysa-call-state" || event.source || !event.ports.length) return;
+      window.removeEventListener("message", bindCall);
+      const port = event.ports[0];
+      const update = () => port.postMessage(card.hasAttribute("data-connection") ? "connected" : "ended");
+      new MutationObserver(update).observe(card, {attributes:true, attributeFilter:["data-connection"]});
+      document.addEventListener("visibilitychange", update);
+      update();
+    });
+  }
   var target = card.getAttribute("data-call-target");
   var statusEl = document.getElementById("call-status");
   var hangup = document.getElementById("call-hangup");
@@ -870,11 +881,18 @@
         // Allow a short handoff to heal on its own before renegotiation.
         restartRetried = false;
         if (wasConnected) restartAt = Date.now() + (caller ? 1500 : 5000);
-        disconnectTimer = setTimeout(function () {
+        // A backgrounded phone may suspend both JS and the network.
+        // Give both peers time to recover, bounded even if one disappears.
+        const deadline = Date.now() + 90000;
+        disconnectTimer = setTimeout(function expire() {
           if (mine !== generation || !pc || pc.connectionState === "connected") return;
+          if (wasConnected && Date.now() < deadline && document.hidden) {
+            disconnectTimer = setTimeout(expire, 5000);
+            return;
+          }
           endCall(true);
           say(T.failed);
-        }, wasConnected ? 18000 : 6000);
+        }, wasConnected ? 45000 : 6000);
       } else if (pc.connectionState === "failed" ||
                  pc.connectionState === "closed") {
         endCall(true);
@@ -1260,13 +1278,21 @@
       inFlight = null;
       checkStatus();
     }
+    function restore() {
+      if (document.hidden || mine !== generation) return;
+      if (wasConnected && disconnectTimer && pc?.signalingState === "stable" && !makingRestart)
+        restartAt = Date.now() + (isCaller ? 1 : 3500);
+      resume();
+    }
+    window.addEventListener("pageshow", restore);
     window.addEventListener("online", resume);
-    document.addEventListener("visibilitychange", resume);
+    document.addEventListener("visibilitychange", restore);
     window.addEventListener("orysa:call", checkStatus);
     stopWatching = function () {
       window.removeEventListener("orysa:call", checkStatus);
       window.removeEventListener("online", resume);
-      document.removeEventListener("visibilitychange", resume);
+      document.removeEventListener("visibilitychange", restore);
+      window.removeEventListener("pageshow", restore);
       if (inFlight) inFlight.abort();
     };
     waitTimer = setInterval(checkStatus, 1500);
@@ -1545,7 +1571,8 @@
   updateChoices();
   // Закриття вкладки під час дзвінка: сервер дізнається одразу,
   // а не після таймауту пропущеного.
-  window.addEventListener("pagehide", function () {
+  window.addEventListener("pagehide", function (event) {
+    if (event?.persisted && busy && !ringing) return;
     // Until /accept succeeds this tab cannot end a call another device owns.
     if (ringing) {
       if (accepting) leftDuringAccept = true;

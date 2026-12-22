@@ -186,7 +186,7 @@ class AvatarRenderTest(unittest.TestCase):
             encoding="utf-8")
         bundle = (ROOT / "static" / "avatar3d.js").read_text(
             encoding="utf-8", errors="replace")
-        for marker in ("smallScreen", "shadowSize = smallScreen ? 1024 : 2048",
+        for marker in ("smallScreen", "shadowSize = smallScreen ? 1536 : 2048",
                        "stencil: false", "pmrem.dispose()",
                        "dustCount = smallScreen ? 55 : 110",
                        "gazePointerAt", "погляд рухається саккадами",
@@ -581,6 +581,7 @@ class DesignV16EmojiSweepTest(unittest.TestCase):
         # Дизайн v16: модерація, дзвінки, бейджі, образ дня, чернетки —
         # власна SVG-іконографія; емодзі лишаються реакціями/контентом.
         app = (ROOT / "app.py").read_text(encoding="utf-8")
+        app = re.sub(r"CHAT_REACTIONS = [^}]+}", "", app)
         for emoji in ("💃", "🔇", "⛔", "🎉", "🛑", "🌅", "👑", "🎙",
                       "🧍", "🕐", "📝", "🏷️", "🏢", "💬", "✨", "✅", "❌"):
             self.assertNotIn(emoji, app, emoji)

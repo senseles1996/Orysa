@@ -58,6 +58,7 @@ def ios_info():
                                         "UISceneConfigurations": {}},
         "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait",
             "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
+        "UIBackgroundModes": ["audio"],
         "NSCameraUsageDescription": "Камера для відеодзвінків, відеоповідомлень та зйомки дописів.",
         "NSMicrophoneUsageDescription": "Мікрофон для дзвінків, голосових повідомлень і відео.",
         "NSPhotoLibraryUsageDescription": "Вибери фото або відео для допису, профілю чи чату.",

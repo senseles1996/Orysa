@@ -31,6 +31,10 @@
   const articleIDs = new Set(root.dataset.coverOptions.split(" ").filter(Boolean));
   const nav = document.querySelector(".topbar .nav");
   const roomLink = actions.querySelector('[href="#world-room"]');
+  roomLink.querySelector("svg").innerHTML = `
+    <circle cx="12" cy="12" r="7.35" fill="currentColor" fill-opacity=".13"/>
+    <path d="M5 12C-8 24 32 8 19 9M9 9l1-1"/>
+    <path d="M18 1v5m-2.5-2.5h5" stroke="#fff"/>`;
   const customize = root.querySelector(".world-customize");
   const account = main.querySelector(".profile-options:has(.more-grid)");
   const editor = main.querySelector(".profile-edit");
@@ -161,18 +165,31 @@
       button.addEventListener("click", action);
       return button;
     };
-    bar.prepend(plus("loft-post-add", label("Новий допис","New post"), () => {
+    const chooser = make("dialog", "loft-create");
+    chooser.setAttribute("aria-label", label("Додати", "Create"));
+    const option = (name, action) => {
+      const item = make("button", "", name);
+      item.type = "button";
+      item.onclick = () => { chooser.close(); action(); };
+      chooser.append(item);
+    };
+    option(label("Новий допис","New post"), () => {
       editor.open = true;
       publish.showModal();
       if (!fields.image.files.length && !fields.body.value && !fields.poll_question.value) fields.image.click();
-    }));
+    });
+    option(label("Додати історію","Add story"), () => document.querySelector("#profile-story input[type=file]").click());
+    option(label("Скасувати","Cancel"), () => {});
+    chooser.onclick = event => { if (event.target === chooser) chooser.close(); };
+    publish.after(chooser);
     publish.querySelector("header button").onclick = () => publish.close();
-    if (portrait) {
-      const frame = make("div", "loft-story-frame");
-      portrait.replaceWith(frame);
-      frame.append(portrait, plus("loft-story-add", label("Додати історію","Add story"),
-        () => document.querySelector("#profile-story input[type=file]").click()));
-    }
+    const add = plus("loft-story-add", label("Додати допис або історію","Create post or story"), () => chooser.showModal());
+    add.setAttribute("aria-haspopup","dialog");
+    const frame = make("div", "loft-story-frame");
+    if (portrait) portrait.replaceWith(frame);
+    else identity.prepend(frame);
+    if (portrait) frame.append(portrait);
+    frame.append(add);
     const updateStatus = () => {
       const scheduled = fields.status.value === "scheduled";
       fields.publish_at.required = scheduled;

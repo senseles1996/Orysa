@@ -35,7 +35,7 @@ def check(port):
             })"""), width
         page.set_viewport_size({"width": 320, "height": 600})
         trigger.click()
-        expect(sheet.locator("[data-create]")).to_have_count(5)
+        expect(sheet.locator("[data-create]")).to_have_count(6)
         page.keyboard.press("Escape")
         expect(trigger).to_be_focused()
 

@@ -489,3 +489,15 @@ dialog.radio-sheet .radio-browse {border-radius:17px;margin-top:8px}
   dialog.radio-sheet {transition:--radio-color 1.45s ease,--radio-accent 1.45s ease}
   body.direct-chat main#main .conversation-head .chat-portrait {transition:box-shadow 1.45s ease}
 }
+
+/* Reserve one logo and three independent touch targets, including safe areas. */
+body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch {
+  inset-inline:calc(54px + env(safe-area-inset-left)) calc(142px + env(safe-area-inset-right));
+  transform:none;width:fit-content;max-width:calc(100% - 196px - env(safe-area-inset-left) - env(safe-area-inset-right));margin-inline:auto;
+}
+body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch button {
+  min-width:0;padding-inline:clamp(2px,calc(11vw - 33px),14px);
+  font-size:clamp(11px,3.43vw,14px);overflow:hidden;text-overflow:ellipsis;display:block
+}
+.radio-moods {display:flex;gap:6px;margin-block:8px}
+.radio-moods button {flex:1;min-width:0;min-height:44px;background:#9c8cca22;border-radius:16px;color:inherit}

@@ -6,6 +6,17 @@
   "use strict";
   var root = document.querySelector("[data-group-call]");
   if (!root) return;
+  if (navigator.userAgent?.includes("OrysaAndroid/")) {
+    window.addEventListener("message", function bindCall(event) {
+      if (event.data !== "orysa-call-state" || event.source || !event.ports.length) return;
+      window.removeEventListener("message", bindCall);
+      const port = event.ports[0];
+      const update = () => port.postMessage(root.hasAttribute("data-connected") ? "connected" : "ended");
+      new MutationObserver(update).observe(root, {attributes:true, attributeFilter:["data-connected"]});
+      document.addEventListener("visibilitychange", update);
+      update();
+    });
+  }
   var group = root.getAttribute("data-group");
   var channel = root.getAttribute("data-channel");
   var roomId = parseInt(root.getAttribute("data-room") || "0", 10) || null;
@@ -1058,7 +1069,8 @@
       if (endRequest === request) endRequest = null;
     });
   });
-  window.addEventListener("pagehide", function () {
+  window.addEventListener("pagehide", function (event) {
+    if (event?.persisted && joined) return;
     if (joined && roomId && navigator.sendBeacon) {
       var body = new Blob([JSON.stringify({ csrf_token: csrf })],
                           { type: "application/json" });

@@ -278,4 +278,86 @@
     const empty = main.querySelector(":scope > .empty-state");
     if (empty) empty.remove();
   }
+  const film = document.createElement("article");
+  film.className = "edition-film";
+  const clip = document.createElement("video");
+  const scene = day % 2 ? "miso-aurora" : "miso-lantern";
+  clip.controls = clip.playsInline = true;
+  clip.preload = "none";
+  clip.poster = "/static/" + scene + ".webp";
+  clip.src = "/static/" + scene + ".mp4";
+  clip.onerror = () => film.remove();
+  const caption = document.createElement("small");
+  caption.textContent = label("Відео  ·  Місо", "Video  ·  Miso");
+  clip.setAttribute("aria-label", caption.textContent);
+  film.append(clip, caption);
+  rail.firstElementChild.after(film);
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) clip.pause();
+  });
+  observer.observe(clip);
+  let timer, pending, due = 0, signature = "";
+  function schedule(ms) {
+    clearTimeout(timer);
+    due = Date.now() + ms;
+    if (!document.hidden && rail.isConnected) timer = setTimeout(refreshNews, ms);
+  }
+  async function refreshNews() {
+    if (pending || document.hidden || !rail.isConnected) return;
+    pending = new AbortController();
+    const limit = setTimeout(() => pending?.abort(), 9000);
+    try {
+      const response = await fetch("/api/discovery", {signal:pending.signal,cache:"no-store"});
+      if (!response.ok) throw Error("news");
+      const {items} = await response.json();
+      if (!rail.isConnected) return;
+      if (!items.length) return schedule(30000);
+      const picks = [items[0], items.slice(1).find(i => i.video) || items[1]].filter(Boolean);
+      const key = JSON.stringify(picks);
+      if (signature !== key) {
+        if (rail.contains(document.activeElement) || Math.abs(rail.scrollLeft)>8 || !clip.paused)
+          return schedule(60000);
+        const cards = picks.map(item => {
+          const card = document.createElement("article");
+          card.className = "edition-news";
+          const image = new Image();
+          image.alt = "";
+          image.loading = "lazy";
+          image.src = item.image || "/static/world-loft.webp";
+          image.onerror = () => image.remove();
+          const source = document.createElement("small");
+          source.textContent = "NASA  ·  " + new Date(item.date).toLocaleDateString(document.documentElement.lang);
+          const title = document.createElement("h2");
+          title.lang = "en";
+          title.textContent = item.title;
+          const link = document.createElement("a");
+          link.href = item.link;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer external";
+          link.textContent = (item.video ? label("Відео NASA", "NASA video") : label("Читати новину","Read story")) + "  ↗";
+          card.append(image, source, title, link);
+          return card;
+        });
+        rail.querySelectorAll(".edition-news").forEach(card => card.remove());
+        rail.prepend(cards[0]);
+        if (cards[1]) film.after(cards[1]);
+        signature = key;
+      }
+      schedule(1800000);
+    } catch { schedule(120000); }
+    finally { clearTimeout(limit); pending = null; }
+  }
+  function resume() { schedule(Math.max(0,due-Date.now())); }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { clearTimeout(timer); clip.pause(); }
+    else resume();
+  });
+  window.addEventListener("pagehide", () => {
+    clearTimeout(timer);
+    observer.disconnect();
+    pending?.abort();
+    clip.pause();
+  });
+  window.addEventListener("pageshow", () => { observer.observe(clip); resume(); });
+  refreshNews();
 })();

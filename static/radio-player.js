@@ -248,7 +248,7 @@
     const show=playing && id && !document.hidden;
     sky.hidden=!show;
     const trackTheme=show?songColors(id,track):null;
-    const theme=show?(stations[id]||trackTheme):null;
+    const theme=trackTheme;
     const key=theme?id+theme.color+theme.accent+trackTheme.color:"";
     if(lastGlow!==key||theme&&!document.documentElement.style.getPropertyValue("--air-left"))syncStatus(theme);
     if(lastGlow===key)return;

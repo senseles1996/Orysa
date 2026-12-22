@@ -150,6 +150,13 @@
   credit.before(message);
   const dismiss=add(home,"button","radio-dismiss",t("Вимкнути й закрити плеєр","Stop and close player"));
   dismiss.onclick=()=>{clear();root.close();};
+  const moods=add(home,"div","radio-moods");
+  for(const key of ["dusk","bloom","tide"]){
+    const mood=add(moods,"button","",tracks[key][0]);
+    mood.dataset.sound=key;
+    mood.title=tracks[key][1];
+    mood.onclick=()=>play(key);
+  }
   const browse=add(home,"button","radio-row radio-browse");
   browse.innerHTML=icon("wave");
   const hint=add(browse,"span","radio-copy");
@@ -496,7 +503,7 @@
     id=track;
     const ticket=generation;
     state="loading";
-    if(chat&&root.open&&!restoring&&!forChat)root.close();
+
     paint();
     if(!forChat)document.dispatchEvent(new Event("orysa:radio-play"));
     for(const media of document.querySelectorAll("audio,video")){

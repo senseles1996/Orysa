@@ -42,7 +42,7 @@ def run(port):
     mp3 = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                                    "sine=frequency=220:duration=90", "-f", "mp3", "pipe:1"])
     errors, actions = [], []
-    together = "Слухаєте разом"
+    together = "Разом"
     draft = "Музика на вечір"
     with sync_playwright() as pw, patch("radio_directory.now_playing", return_value={"title": "Night walk"}), \
             patch("radio_directory.directory") as directory:
@@ -141,7 +141,7 @@ def run(port):
         b.locator(".chat-more").tap()
         b.locator(".together-open:visible").tap()
         b.locator('[data-activity="radio"]').tap()
-        room2 = submit(b, ".pair-live-invite", "invite")
+        room2 = submit(b, ".radio-sheet .radio-invite", "invite")
         assert room2["station"] == "midnight" and room2["session"] != room["session"]
         playing(b)
         expect(a_status).to_contain_text(re.compile("слухає", re.I), timeout=12000)

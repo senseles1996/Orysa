@@ -6,6 +6,8 @@
 """
 
 PHRASES_EN: dict[str, str] = {
+    "Новий допис": "New post",
+    "Відеостудія": "Video studio",
     'Джерела 3D-сканів і ліцензія CC BY 4.0': '3D scan credits and CC BY 4.0 license',
     'Для обох можна видалити лише своє повідомлення.': 'You can only delete your own messages for both people.',
     'Додати для всіх': 'Add for everyone',
