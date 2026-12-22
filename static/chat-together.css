@@ -290,3 +290,14 @@ body.direct-chat .together-bar:not(.local-music)::before {animation:none;opacity
     filter:brightness(calc(1 + var(--beat,0) * .45))
   }
 }
+
+dialog.together-hub .pair-other.pair-track-entry {
+  min-height:44px;width:100%;margin-top:8px;padding:6px 10px;gap:7px;
+  border-radius:15px;background:linear-gradient(110deg,#56dbff13,#ae8cff12);
+  box-shadow:inset 0 0 0 1px #a8b0ee25
+}
+.pair-track-entry span {font:620 14px/1.25 system-ui;text-align:start}
+.pair-track-entry small {font:500 11px/1.2 system-ui;color:var(--dm-muted);text-align:end}
+.pair-track-entry svg:first-child {color:var(--dm-accent);width:19px}
+.pair-track-entry svg:last-child {width:15px;opacity:.76}
+@media(max-width:359px){.pair-track-entry small {max-width:80px}}

@@ -1683,7 +1683,16 @@ function chatMusicCard(content, link, t) {
   });
 
   // Keep reactions next to the selected message, including photos and clips.
-  function anchorActions(dialog, bubble) {
+  function anchorActions(dialog, bubble, message) {
+    // Keep text inside the modal layer. Moving the source can clip it
+    // against the scrolling conversation when the keyboard collapses.
+    const preview=message ? element("div","dm-text-preview",message) : null;
+    if(preview){
+      preview.dir="auto";
+      preview.classList.toggle("is-own",bubble.closest(".bubble-row").classList.contains("mine"));
+      dialog.append(preview);
+      dialog.classList.add("dm-text-mode");
+    }
     const viewport = window.visualViewport;
     function place() {
       if (!dialog.open || !dialog.classList.contains("dm-popover")) return;
@@ -1719,6 +1728,27 @@ function chatMusicCard(content, link, t) {
       dialog.style.transformOrigin = "left center";
       const minX=left+w+10, maxX=right-6;
       const available=Math.max(1,maxX-minX);
+      if(preview){
+        const menu=dialog.querySelector(".dm-extra");
+        let reserve=0;
+        if(expanded&&menu){
+          menu.style.width=Math.min(236,available)+"px";
+          reserve=Math.min(menu.scrollHeight+2,room*.52);
+        }
+        const limit=Math.max(1,room-reserve-12);
+        preview.style.maxWidth=available+"px";
+        preview.style.maxHeight=limit+"px";
+        const start=top+clamp(room*.39-preview.offsetHeight/2,0,limit-preview.offsetHeight);
+        preview.style.left=(minX-left-dialog.clientLeft)+"px";
+        preview.style.top=(start-panelTop-dialog.clientTop)+"px";
+        if(expanded&&menu){
+          const menuTop=start+preview.offsetHeight+8;
+          menu.style.left=minX+"px";
+          menu.style.top=menuTop+"px";
+          menu.style.maxHeight=Math.max(1,bottom-menuTop)+"px";
+        }
+        return;
+      }
       const zoom=Math.min(1,available/Math.max(1,bubble.offsetWidth));
       const halfY=Math.min(room/2,bubble.offsetHeight*zoom/2);
       const x=minX+bubble.offsetWidth*zoom/2;
@@ -1748,6 +1778,8 @@ function chatMusicCard(content, link, t) {
     function release() {
       observer?.disconnect();
       edgeObserver.disconnect();
+      preview?.remove();
+      dialog.classList.remove("dm-text-mode");
       bubble.classList.remove("dm-focused");
       bubble.style.removeProperty("--focus-shift");
       bubble.style.removeProperty("--focus-zoom");
@@ -2051,7 +2083,7 @@ function chatMusicCard(content, link, t) {
       item.setAttribute("aria-label",item.title);
     }
     dialog.showModal();
-    const release = anchorActions(dialog,row.querySelector(".bubble"));
+    const release = anchorActions(dialog,row.querySelector(".bubble"),hasVisual ? "" : visible);
     reactionWheel(reactions);
   }
   // Множинний вибір повідомлень: у цьому режимі тапи по бульбашках лише

@@ -2003,3 +2003,22 @@ body:is(.direct-chat,.group-chat) main .message-form textarea[name=body] {color-
     min-height:34px;height:34px;width:44px;font-size:19px
   }
 }
+
+body:is(.direct-chat,.group-chat) main .conversation dialog.dm-text-mode.dm-vertical[open] {
+  overflow:visible;animation:none;transform:none;contain:none
+}
+dialog.dm-text-mode .dm-text-preview {
+  position:absolute;box-sizing:border-box;width:max-content;min-width:0;
+  padding:10px 14px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
+  white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;
+  font:500 16px/1.38 system-ui;letter-spacing:normal;
+  background:var(--dm-header,#26283d);color:var(--dm-ink,#fff);
+  border-radius:18px 18px 18px 6px;
+  box-shadow:0 0 0 1px #b4beff70,0 6px 26px #08072140
+}
+dialog.dm-text-mode .dm-text-preview.is-own {
+  background:linear-gradient(115deg,#6545af,#7841a4);color:white;border-radius:18px 18px 6px
+}
+body:is(.direct-chat,.group-chat) dialog.dm-text-mode::backdrop {
+  background:#090a214a;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)
+}

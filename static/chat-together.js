@@ -165,9 +165,10 @@
     card("radio",t("Музика","Music"),t("Радіо наживо · слухати разом","Live radio · listen together"),()=>music());
     window.OrysaBoards.offer?.({hub,body,view,warning});
     if(musicOption) {
-      const more=el(body,"button","pair-other");
+      const more=el(body,"button","pair-other pair-track-entry");
       more.innerHTML=icon("music");
-      el(more,"span","",t("Мій трек, Spotify або Apple Music","My track, Spotify or Apple Music"));
+      el(more,"span","",t("Додати трек","Add track"));
+      el(more,"small","","Spotify · Apple Music");
       more.insertAdjacentHTML("beforeend",icon("next"));
       more.onclick=()=>{hub.close();musicOption.click();};
     }
