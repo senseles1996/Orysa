@@ -328,6 +328,9 @@
   dock.setAttribute("aria-label",title);
   dock.hidden=true;
   const row=el(dock,"div","pair-line");
+  const eq=el(row,"span","pair-eq");
+  eq.setAttribute("aria-hidden","true");
+  for(let i=0;i<4;i++)el(eq,"i","");
   const info=el(row,"button","pair-about");
   const art=el(info,"i","pair-album");
   const track=el(info,"span","pair-info");
