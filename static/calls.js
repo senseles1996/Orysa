@@ -536,8 +536,26 @@
       pending = false;
       update();
     }
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) cancelPermission();
+    // Only recover a previously active microphone interrupted by the OS.
+    // Never infer permission from local storage or re-enable a muted device.
+    let suspendedMic;
+    document.addEventListener("visibilitychange", async function () {
+      if (document.hidden) {
+        if (!video && !pending && !paused && sender?.track?.enabled &&
+            sender.track.readyState === "live") suspendedMic = sender.track;
+        cancelPermission();
+        return;
+      }
+      const old = suspendedMic;
+      suspendedMic = null;
+      if (!old || old !== sender?.track || old.readyState !== "ended" || paused || pending) return;
+      const current = generation, ticket = attempt;
+      try {
+        const permission = await navigator.permissions.query({name:"microphone"});
+        if (permission.state === "granted" && current === generation && ticket === attempt &&
+            sender?.track === old && !paused && !pending && !document.hidden && pc &&
+            pc.connectionState !== "closed") button.click();
+      } catch { /* Unsupported permission query: keep the manual reconnect control. */ }
     });
     var preview = video && document.getElementById("call-local");
     let alternate, switching, failedCamera, scan = 0;
@@ -892,7 +910,7 @@
           }
           endCall(true);
           say(T.failed);
-        }, wasConnected ? 45000 : 6000);
+        }, wasConnected ? 90000 : 6000);
       } else if (pc.connectionState === "failed" ||
                  pc.connectionState === "closed") {
         endCall(true);
@@ -1280,17 +1298,21 @@
     }
     function restore() {
       if (document.hidden || mine !== generation) return;
+      if (wasConnected && pc) {
+        nextSignalCheck = 0;
+        pollSignals();
+      }
       if (wasConnected && disconnectTimer && pc?.signalingState === "stable" && !makingRestart)
         restartAt = Date.now() + (isCaller ? 1 : 3500);
       resume();
     }
     window.addEventListener("pageshow", restore);
-    window.addEventListener("online", resume);
+    window.addEventListener("online", restore);
     document.addEventListener("visibilitychange", restore);
     window.addEventListener("orysa:call", checkStatus);
     stopWatching = function () {
       window.removeEventListener("orysa:call", checkStatus);
-      window.removeEventListener("online", resume);
+      window.removeEventListener("online", restore);
       document.removeEventListener("visibilitychange", restore);
       window.removeEventListener("pageshow", restore);
       if (inFlight) inFlight.abort();

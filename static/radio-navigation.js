@@ -110,16 +110,21 @@
     frames.clear();timers.clear();
     scope=new AbortController();
   }
+  let queued;
   async function visit(href,back=false){
     const url=new URL(href,location.href);
-    if(swapping){if(back)location.reload();return;}
+    if(swapping){
+      if(back){queued=null;location.reload();}
+      else queued=url.href;
+      return;
+    }
     pending?.abort();
     if(!eligible(url)||busy()||!back&&!canVisit(url)){
       if(back)location.reload();else location.assign(url.href);
       return;
     }
     const job=pending=new AbortController(), hints=[];
-    const timeout=time(()=>job.abort(),12000);
+    const timeout=time(()=>job.abort(),6500);
     const before=back?current.href:location.href;
     try{
       if(url.pathname==="/me"){
@@ -155,7 +160,7 @@
       if(!back)history.pushState({orysaView:++sequence},"",url.href);
       previous=before;current=url;index=history.state?.orysaView??++sequence;
       const mounted=mount(doc,names);
-      const guard=time(()=>location.reload(),12000);
+      const guard=time(()=>location.reload(),6500);
       try{await mounted;}finally{cancel(guard);}
       window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:false}));
       if(back&&positions.has(index))window.scrollTo({top:positions.get(index),behavior:"instant"});
@@ -163,12 +168,17 @@
       if(document.activeElement===document.body)document.getElementById("main")?.focus({preventScroll:true});
     }catch{
       if(job!==pending)return;
+      queued=null;
       if(back||swapping&&location.href===url.href)location.reload();
       else location.assign(url.href);
     }finally{
       cancel(timeout);
       for(const hint of hints)if(hint.rel==="preload"||hint.media)hint.remove();
-      if(job===pending){pending=null;swapping=false;}
+      if(job===pending){
+        pending=null;swapping=false;
+        const next=queued;queued=null;
+        if(next && next!==location.href && !document.hidden && !busy()) visit(next);
+      }
     }
   }
   // Register the router itself outside the per-view listener lifetime.
@@ -188,7 +198,10 @@
     visit(location.href,true);
   },true);
   window.addEventListener("pagehide",e=>{
-    if(e.isTrusted){const job=pending;pending=null;job?.abort();}
+    if(e.isTrusted){const job=pending;pending=null;queued=null;job?.abort();}
+  });
+  window.addEventListener("pageshow",e=>{
+    if(e.persisted && swapping && !pending)location.reload();
   });
   window.OrysaNavigation=Object.freeze({
     visit:href=>visit(href),get referrer(){return previous;},

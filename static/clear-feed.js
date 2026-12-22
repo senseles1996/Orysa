@@ -281,19 +281,33 @@
   const film = document.createElement("article");
   film.className = "edition-film";
   const clip = document.createElement("video");
-  const scene = day % 2 ? "miso-aurora" : "miso-lantern";
+  const caption = document.createElement("small");
   clip.controls = clip.playsInline = true;
   clip.preload = "none";
-  clip.poster = "/static/" + scene + ".webp";
-  clip.src = "/static/" + scene + ".mp4";
-  clip.onerror = () => film.remove();
-  const caption = document.createElement("small");
-  caption.textContent = label("Відео  ·  Місо", "Video  ·  Miso");
-  clip.setAttribute("aria-label", caption.textContent);
+  const gallery = [
+    ["miso-aurora","miso-aurora",label("Місо · Сяйво","Miso · Aurora")],
+    ["sofia-feed","wardrobe-ss27",label("Orysa · Силует у русі","Orysa · Silhouette in motion")],
+    ["miso-lantern","miso-lantern",label("Місо · Вечірні вогні","Miso · Evening lights")]
+  ];
+  let current = -1;
+  function rotateFilm() {
+    const slot = (Math.floor(Date.now()/21600000) + (params.get("feed")==="all" ? 1 : 0)) % gallery.length;
+    if (slot === current || !clip.paused || clip.seeking || document.pictureInPictureElement === clip ||
+        film.contains(document.activeElement) || (current >= 0 && (Math.abs(rail.scrollLeft)>8 ||
+        (clip.currentTime>0 && !clip.ended)))) return;
+    current = slot;
+    const [scene, poster, title] = gallery[slot];
+    clip.poster = "/static/" + poster + ".webp";
+    clip.src = "/static/" + scene + ".mp4";
+    caption.textContent = title;
+    clip.setAttribute("aria-label", title);
+  }
+  rotateFilm();
+  clip.onerror = () => { if (clip.error) film.remove(); };
   film.append(clip, caption);
   rail.firstElementChild.after(film);
   const observer = new IntersectionObserver(([entry]) => {
-    if (!entry.isIntersecting) clip.pause();
+    if (!entry.isIntersecting && document.pictureInPictureElement !== clip) clip.pause();
   });
   observer.observe(clip);
   let timer, pending, due = 0, signature = "";
@@ -304,8 +318,9 @@
   }
   async function refreshNews() {
     if (pending || document.hidden || !rail.isConnected) return;
-    pending = new AbortController();
-    const limit = setTimeout(() => pending?.abort(), 9000);
+    rotateFilm();
+    const controller = pending = new AbortController();
+    const limit = setTimeout(() => controller.abort(), 9000);
     try {
       const response = await fetch("/api/discovery", {signal:pending.signal,cache:"no-store"});
       if (!response.ok) throw Error("news");
@@ -347,9 +362,9 @@
     } catch { schedule(120000); }
     finally { clearTimeout(limit); pending = null; }
   }
-  function resume() { schedule(Math.max(0,due-Date.now())); }
+  function resume() { rotateFilm(); schedule(Math.max(0,due-Date.now())); }
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { clearTimeout(timer); clip.pause(); }
+    if (document.hidden) { clearTimeout(timer); if (document.pictureInPictureElement !== clip) clip.pause(); }
     else resume();
   });
   window.addEventListener("pagehide", () => {
