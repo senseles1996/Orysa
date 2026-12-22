@@ -210,6 +210,7 @@
       if (!active) return;
       const run=active, now=ctx.currentTime;
       active=null;
+      run.stopBass?.();
       clearInterval(run.timer);
       run.bus.gain.cancelScheduledValues(now);
       run.bus.gain.setTargetAtTime(0,now,.007);
@@ -241,6 +242,7 @@
         for (const i of [1,2,3]) sends[i].connect(delay);
       }
       const run=active={start,elapsed,bus,voices:new Set()};
+      run.stopBass=window.OrysaStations?.followBass?.(ctx,bus);
       function queue(n,when,skip) {
         const {buffer,midi}=bank[n.voice];
         const rate=pitch(n.midi-midi);

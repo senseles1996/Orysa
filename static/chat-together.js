@@ -492,6 +492,9 @@
     nextStation.hidden=!radio||!local;
     nextStation.disabled=busy&&!tuneTarget;
     art.classList.toggle("pair-playing",radio ? !!heartbeat||room.peerListening : !!local && room.playing);
+    const audible=!youtube && !!local && (radio ? !!heartbeat : room.playing);
+    dock.classList.toggle("local-music",audible);
+    dock.classList.toggle("duet",audible && (radio ? room.peerListening : room.peerJoined));
     dock.classList.toggle("pair-broadcast",radio);
     heading.textContent=tuneTarget?air.stations[tuneTarget].name:name(room);
     info.title=t("Керування сеансом","Session controls");
