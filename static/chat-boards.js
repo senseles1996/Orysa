@@ -8,6 +8,7 @@
   const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
   const labels = {
     puzzle: [t("Пазл","Puzzle"), t("Зберіть фото вдвох","Solve a photo together")],
+    sketch: [t("Домалюй","Draw together"),t("24 лінії по черзі","Take turns drawing 24 strokes")],
     fleet: [t("Морський бій","Sea battle"), t("4 кораблі · поле 6 × 6","4 ships · 6 × 6")],
     durak: [t("Дурень","Durak"), t("Підкидний · 36 карт","Throw-in · 36 cards")],
     deberts: [t("Деберц","Deberts"), t("9 взяток · без торгу","9 tricks · no bidding")],
@@ -170,6 +171,56 @@
     };
   };
 
+  games.sketch = (root, s, send) => {
+    const {lines,turn,done} = s.board;
+    const mine = !done && (turn === null || turn === s.me);
+    const paper = el(root,"canvas","ob-paper");
+    paper.width=768; paper.height=480;
+    paper.setAttribute("aria-label",t("Спільний малюнок","Shared drawing"));
+    const ctx=paper.getContext("2d");
+    ctx.scale(768/255,480/255);
+    function paint(player,points) {
+      ctx.beginPath();
+      ctx.strokeStyle=player===0?"#254579":"#ba404f";
+      ctx.lineCap=ctx.lineJoin="round";
+      ctx.lineWidth=3;
+      ctx.moveTo(points[0],points[1]);
+      for(let i=2;i<points.length;i+=2)ctx.lineTo(points[i],points[i+1]);
+      if(points.length===2)ctx.lineTo(points[0]+.1,points[1]);
+      ctx.stroke();
+    }
+    for(const [player,points] of lines)paint(player,points);
+    el(root,"div","ob-help",(done?t("Готово","Done"):mine?t("Твоя лінія","Your stroke"):
+      t("Черга друга","Friend’s turn"))+" · "+lines.length+"/24");
+    if(!mine)return;
+    paper.style.touchAction="none";
+    let id=null, points=[];
+    function add(e){
+      const rect=paper.getBoundingClientRect();
+      const unit=n=>Math.max(0,Math.min(255,Math.round(255*n)));
+      const x=unit((e.clientX-rect.left)/rect.width),y=unit((e.clientY-rect.top)/rect.height);
+      if(x===points.at(-2)&&y===points.at(-1))return;
+      if(points.length>=128)points=points.filter((_,i)=>i%4<2);
+      points.push(x,y);
+      ctx.clearRect(0,0,256,256);
+      for(const [player,line] of lines)paint(player,line);
+      paint(s.me,points);
+    }
+    paper.onpointerdown=e=>{
+      if(id!==null||e.button!==0)return;
+      id=e.pointerId; paper.setPointerCapture(id); points=[]; add(e);
+    };
+    paper.onpointermove=e=>{if(e.pointerId===id)add(e);};
+    paper.onpointercancel=paper.onlostpointercapture=e=>{
+      if(e.pointerId!==id)return;
+      id=null;ctx.clearRect(0,0,256,256);
+      for(const [player,line] of lines)paint(player,line);
+    };
+    paper.onpointerup=e=>{
+      if(e.pointerId!==id)return;
+      add(e);id=null;send({points});
+    };
+  };
   games.offer = ({hub,body,view,warning}) => {
     function setup(game) {
       const [title, desc] = labels[game];
@@ -254,7 +305,7 @@
     const puzzle = el(quick,"button","ob-feature",labels.puzzle[0]);
     puzzle.dataset.activity = "puzzle";
     puzzle.onclick = () => setup("puzzle");
-    const more = el(quick,"button","ob-more",t("Ще 5 ігор  ›","5 more games  ›"));
+    const more = el(quick,"button","ob-more",t("Ще 6 ігор  ›","6 more games  ›"));
     more.dataset.activity = "boards";
     more.onclick = () => {
       view("boards",t("Ігри в чаті","Chat games"));

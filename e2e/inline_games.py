@@ -146,6 +146,12 @@ def run(port):
         for page in pages:
             expect(page.locator(".pair-playing")).to_have_count(1)
         print("Photo puzzle, photo deletion and music continuity verified", flush=True)
+        sketch = invite("sketch")
+        for rev, page in enumerate([a, b], 1):
+            result = post(page,".ob-paper","move")
+            synced("sketch",rev,sketch["id"])
+            assert len(result["board"]["lines"]) == rev
+        print("Two drawing turns synced", flush=True)
         for game, button in (("fleet",".fleet-cell:enabled"),("race",".adv-options button"),
                             ("detective",".adv-options button"),("durak",".oc-card:enabled"),("deberts",".oc-card:enabled")):
             start = invite(game)

@@ -7,6 +7,7 @@ import time
 import chat_adventures
 import chat_cards
 import chat_fleet
+import chat_sketch
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chat_boards (
@@ -26,9 +27,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_board_active ON chat_boards(low_id, high_i
 CREATE INDEX IF NOT EXISTS idx_board_photo ON chat_boards(photo_id) WHERE photo_id IS NOT NULL;
 """
 TTL = 86400
-NAMES = {"puzzle": "Пазл", "fleet": "Морський бій", "durak": "Дурень", "deberts": "Деберц",
+NAMES = {"sketch": "Домалюй", "puzzle": "Пазл", "fleet": "Морський бій", "durak": "Дурень", "deberts": "Деберц",
          "race": "Мініперегони", "detective": "Детектив"}
-RULES = {"fleet": chat_fleet, "durak": chat_cards, "deberts": chat_cards,
+RULES = {"sketch": chat_sketch, "fleet": chat_fleet, "durak": chat_cards, "deberts": chat_cards,
          "race": chat_adventures, "detective": chat_adventures}
 
 
