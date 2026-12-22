@@ -4465,6 +4465,7 @@ def find_auth_token(conn: sqlite3.Connection, token: str,
 COUNTS = f"""
     SELECT (SELECT count(*) FROM messages m JOIN users u ON u.id=m.sender_id
               WHERE m.recipient_id=:uid AND m.read_at IS NULL AND {chat_spaces.CONTACT}
+                AND {chat_organization.NOT_GAME.format(mid='m.id')}
                 AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=m.id)
                 AND NOT EXISTS(SELECT 1 FROM dm_inbox d WHERE d.user_id=:uid AND d.peer_id=m.sender_id
                      AND (d.hidden=1 OR m.id<=d.cleared_through)))
@@ -5779,6 +5780,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         # this same document. Only the two opt-in chat embeds are permitted.
         view = getattr(self, "_radio_view", False)
         frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct or view else "'none'"
+        if not view and getattr(self, "_news_embeds", False):
+            frames = "https://www.youtube-nocookie.com"
         if view:
             self.send_header("X-Orysa-View", static_version())
         # Only reviewed streams can play. The crowdsourced directory cannot
@@ -7164,11 +7167,43 @@ class SocialHandler(BaseHTTPRequestHandler):
               </div>
             </details>"""
 
+    def _watch_window(self, conn, viewer_id, sql, params, limit, offset):
+        """Count only playable clips towards Watch's offset and page size."""
+        upload = Path(self.upload_dir)
+        clips = []
+        # Most pages need a single bounded query. Refill in batches when an
+        # original was hidden or its file is missing, using the same ordering.
+        size = min(200, max(16, limit + offset))
+        batch = conn.execute(sql, params + [size, 0]).fetchall()
+        cursor = None
+        while batch:
+            for row in self._hide_blocked_embeds(conn, batch, viewer_id):
+                name = row["image_name"] or row["orig_image_name"]
+                if (not name or not name.endswith((".mp4", ".webm"))
+                        or not MEDIA_NAME_RE.fullmatch(name)
+                        or not _media_derived_exists(upload / name)):
+                    continue
+                if offset:
+                    offset -= 1
+                    continue
+                clips.append(row)
+                if len(clips) >= limit:
+                    return clips
+            if len(batch) < size:
+                break
+            if cursor is None:
+                # Continue the ordered scan once, without restarting it for
+                # every block of unavailable items.
+                cursor = conn.execute(sql, params + [-1, size])
+            batch = cursor.fetchmany(size)
+        return clips
+
     def _fetch_posts(self, conn: sqlite3.Connection, viewer_id: int | None,
                      author_id: int | None = None, limit: int = 50,
                      offset: int = 0, mode: str = "latest",
                      group_id: int | None = None,
-                     before_id: int | None = None) -> tuple[list, dict]:
+                     before_id: int | None = None, *,
+                     video_only: bool = False) -> tuple[list, dict]:
         """Дописи стрічки. mode: latest | following | foryou (ранжування).
 
         Ранжування «Для вас» прозоре: лайки й коментарі, бонус за підписку
@@ -7194,6 +7229,23 @@ class SocialHandler(BaseHTTPRequestHandler):
             " OR EXISTS(SELECT 1 FROM users v WHERE v.id = ?"
             "  AND v.age_band != '18+'))"]
         params: list = [viewer_id or 0] * 13
+        if video_only:
+            # Keep the ordinary visibility policy and further restrict Watch.
+            # An attached photo takes precedence over any video being quoted.
+            conditions.extend([
+                "p.status = 'published' AND p.held = 0",
+                "((p.media_kind = 'video' AND p.image_name IS NOT NULL)"
+                " OR (p.image_name IS NULL AND p.repost_of_id IS NOT NULL"
+                " AND op.media_kind = 'video' AND op.image_name IS NOT NULL"
+                " AND op.status = 'published' AND op.held = 0"
+                " AND op.audience = 'public' AND op.group_id IS NULL"
+                " AND (ou.age_band = '18+' OR EXISTS(SELECT 1 FROM users v"
+                " WHERE v.id = ? AND v.age_band != '18+'))))",
+            ])
+            params.append(viewer_id or 0)
+            if not viewer_id:
+                # Even public group uploads require a session in serve_media.
+                conditions.append("p.group_id IS NULL")
         if viewer_id:
             conditions.append(
                 "NOT EXISTS(SELECT 1 FROM blocks b WHERE"
@@ -7236,8 +7288,6 @@ class SocialHandler(BaseHTTPRequestHandler):
         if mode == "foryou" and viewer_id and author_id is None \
                 and group_id is None:
             fetch_limit = min(200, (limit + offset) * 4)
-        base_params = list(params)
-        params.extend([fetch_limit, 0 if fetch_limit != limit else offset])
         # Count the same visible posts as the profile gallery, before LIMIT.
         # Avoid both a separate, less restrictive query and a count on feed requests.
         count_sql = "COUNT(*) OVER () AS profile_total," if author_id is not None else ""
@@ -7274,17 +7324,19 @@ class SocialHandler(BaseHTTPRequestHandler):
             {{order}}
             LIMIT ? OFFSET ?
             """
-        posts = conn.execute(
-            select_sql.format(order=order), params).fetchall()
+        def window(sort, count, skip):
+            sql = select_sql.format(order=sort)
+            if video_only:
+                return self._watch_window(conn, viewer_id, sql, params, count, skip)
+            return conn.execute(sql, params + [count, skip]).fetchall()
+
+        posts = window(order, fetch_limit, 0 if fetch_limit != limit else offset)
         if mode == "foryou" and viewer_id and author_id is None \
                 and group_id is None:
             # Квоти кандидатів (№83): свіжі + якісні за 7 днів, щоб
             # добрий учорашній допис не губився поза вікном свіжих.
-            quality = conn.execute(
-                select_sql.format(
-                    order="ORDER BY (p.like_count + p.comment_count * 2)"
-                          " DESC, p.id DESC"),
-                base_params + [50, 0]).fetchall()
+            quality = window("ORDER BY (p.like_count + p.comment_count * 2)"
+                             " DESC, p.id DESC", 50, 0)
             seen_ids = {p["id"] for p in posts}
             posts = list(posts) + [p for p in quality
                                    if p["id"] not in seen_ids]
@@ -7293,6 +7345,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 and group_id is None:
             posts = self._rank_foryou(conn, posts, viewer_id, limit, offset)
         comments_by_post: dict[int, list] = {p["id"]: [] for p in posts}
+        if video_only:
+            # Watch renders comment counts and authors only. Embedded posts
+            # have already passed the visibility check in _watch_window.
+            self._record_views(conn, posts, viewer_id)
+            self._post_pictures(conn, viewer_id, posts, comments_by_post)
+            return posts, comments_by_post
         if posts:
             placeholders = ",".join("?" for _ in posts)
             rows = conn.execute(
@@ -7784,7 +7842,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "cache_age": 3600})
 
     def serve_static(self, name: str) -> None:
-        if name in ("sofia-feed.mp4", "ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4"):
+        if name in ("sofia-feed.mp4", "northern-lights.mp4", "ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4"):
             clip = STATIC_DIR / name
             if not clip.is_file():
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
@@ -8312,10 +8370,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                 lang = self._language(viewer)
                 title = "Новини" if lang == "uk" else "News"
                 loading = "Завантажуємо новини…" if lang == "uk" else "Loading news…"
+                self._news_embeds = True
                 initial = json.dumps(discovery.edition(), ensure_ascii=False, separators=(",", ":"))
                 content = (self._feed_tabs(feed_mode, lang, guest=viewer is None)
                            + f'<section id="news-feed" aria-labelledby="news-heading" data-edition="{esc(initial)}">'
                            + f'<h1 id="news-heading" class="visually-hidden">{title}</h1>'
+                           + f'<nav class="news-modes" aria-label="{title}">'
+                           + f'<button type="button" data-topic="all" aria-pressed="true">{"Усі новини" if lang == "uk" else "All news"}</button>'
+                           + f'<button type="button" data-topic="full" aria-pressed="false">{"Повністю" if lang == "uk" else "Full stories"}</button>'
+                           + f'<button type="button" data-topic="video" aria-pressed="false">{"Відео" if lang == "uk" else "Videos"}</button>'
+                           + f'<a href="/live">{"Ефіри" if lang == "uk" else "Live"}</a></nav>'
                            + '<div class="news-notice"><button class="news-update" type="button" hidden></button></div>'
                            + '<div class="news-list"></div>'
                            + f'<p class="news-state" role="status">{loading}</p></section>')
@@ -8667,8 +8731,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                    '<p><a class="btn btn-primary" href="/">До стрічки</a></p></section>')
         self._send_html(self._page("Підтвердження email", content))
 
+    @staticmethod
+    def _watch_controls(uk: bool) -> str:
+        return (f'<button hidden type="button" class="watch-play" '
+                f'aria-label="{"Відтворити" if uk else "Play"}">{icon("play")}</button>'
+                f'<button hidden type="button" class="watch-sound" '
+                f'aria-label="{"Звук" if uk else "Sound"}" '
+                f'aria-pressed="false">{icon("mute")}</button>')
+
     def page_watch(self) -> None:
-        """Вертикальна повноекранна стрічка: один допис — один екран, свайп."""
+        """Вертикальна стрічка відео з гортанням по одному ролику."""
         mode = self.query.get("mode", ["foryou"])[0]
         if mode not in ("foryou", "following", "latest"):
             mode = "foryou"
@@ -8678,19 +8750,18 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             if mode == "following" and viewer is None:
                 return self._redirect("/login")
-            posts, comments = self._fetch_posts(
+            posts, _ = self._fetch_posts(
                 conn, viewer["id"] if viewer else None,
-                limit=per_page + 1, offset=(page - 1) * per_page, mode=mode)
-            # A visible post (e.g. in a shared group) does not by itself
-            # grant access to the author's room. Use the profile's own gate.
+                limit=per_page + 1, offset=(page - 1) * per_page, mode=mode, video_only=True)
+            # Gate the avatar and gift action separately for shared group posts.
             authors = sorted({row["author_id"] for row in posts[:per_page]})
-            rooms = set()
+            visible_profiles = set()
             if authors:
                 marks = ",".join("?" for _ in authors)
                 profiles = conn.execute(
                     f"SELECT id, is_private, age_band FROM users WHERE id IN ({marks})",
                     authors).fetchall()
-                rooms = {row["id"] for row in profiles
+                visible_profiles = {row["id"] for row in profiles
                          if self._profile_full_visible(conn, viewer, row)}
         has_next = len(posts) > per_page
         posts = posts[:per_page]
@@ -8705,12 +8776,13 @@ class SocialHandler(BaseHTTPRequestHandler):
         uk = lang == "uk"
         tabs = ('<nav class="feed-tabs watch-tabs" aria-label="'
                 + ("Стрічка" if uk else "Feed mode") + '">'
+                + f'<a class="watch-exit" href="/?feed=all" aria-label="{"Стрічка" if uk else "Feed"}">'
+                + '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                  'stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="m15 5-7 7 7 7"/></svg></a>'
                 + tab("foryou", t("for_you"))
                 + (tab("following", "Підписки" if uk else t("following_tab")) if viewer else "")
-                + tab("latest", "Нові" if uk else t("latest")) + "</nav>")
-        compose = (f'<a class="watch-compose" href="/#compose" aria-label="'
-                   f'{"Створити допис" if uk else "Create post"}">{icon("plus")}</a>'
-                   if viewer else "")
+                + tab("latest", "Нові" if uk else t("latest"))
+                + f'<a class="watch-live" href="/live">{"Ефіри" if uk else "Live"}</a></nav>')
         slides = []
         for post in posts:
             hue = avatar_hue(post["username"])
@@ -8727,7 +8799,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             profile = "/profile/" + quote(post["username"])
             permalink = f'/posts/{post["id"]}/comments'
             name = esc(post["display_name"] or post["username"])
-            world, gift, portrait, backdrop = "", "", "", ""
+            gift, portrait = "", ""
             media = self._group_media_login(post, viewer) or self._post_image(post, autoplay=True)
             caption = post["body"]
             source = ""
@@ -8743,30 +8815,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                     original["id"] = post["repost_of_id"]
                     media = self._post_image(original, autoplay=True)
                 caption = caption or post["orig_body"]
-            elif post["repost_of_id"] and not caption:
-                caption = t("original_deleted")
-            if post["author_id"] in rooms:
-                label = "Світ автора" if uk else "Author’s world"
-                world = (f'<a class="watch-world" href="{profile}#world-room">'
-                         f'<img src="/static/world-loft.webp" width="68" height="46" '
-                         f'alt="" loading="lazy" decoding="async">'
-                         f'<span>{label}</span></a>')
+            if "<video " not in media:
+                continue
+            if post["author_id"] in visible_profiles:
                 gift = (f'<a class="watch-gift" href="{profile}#gifts" '
                         f'aria-label="{"Подарувати" if uk else "Send a gift"}">{icon("gift")}</a>')
                 portrait = self._mini_avatar(post)
-                if not media:
-                    backdrop = (f'<div class="slide-avatar"><canvas class="avatar-3d slide-3d" '
-                                f'width="432" height="504" '
-                                f'data-studio-preview="0" '
-                                f'data-initials="{esc(initials(post["display_name"], post["username"]))}" '
-                                f'role="img" aria-label="{name}"></canvas></div>')
-            playback = ""
-            if "<video " in media:
-                playback = (f'<button hidden type="button" class="watch-play" '
-                            f'aria-label="{"Відтворити" if uk else "Play"}">{icon("play")}</button>'
-                            f'<button hidden type="button" class="watch-sound" '
-                            f'aria-label="{"Звук" if uk else "Sound"}" '
-                            f'aria-pressed="false">{icon("mute")}</button>')
+            playback = self._watch_controls(uk)
             if viewer:
                 saved = bool(post["saved_by_me"])
                 bookmark = (f'<button type="button" class="rail-btn watch-save" '
@@ -8778,7 +8833,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                             f'aria-label="{t("save_post")}">{icon("bookmark")}</a>')
             slides.append(f"""
             <section class="slide" data-hue="{hue}" id="slide-{post["id"]}">
-              {backdrop}{media}{playback}
+              {media}{playback}
               <div class="slide-info">
                 <div class="watch-byline">
                   <a class="author-name" href="{profile}">{portrait}
@@ -8788,7 +8843,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                 </div>
                 {source}
                 <p class="slide-body">{linkify_hashtags(caption or "")}</p>
-                {world}
               </div>
               <div class="slide-rail">
                 {like_button}
@@ -8798,6 +8852,26 @@ class SocialHandler(BaseHTTPRequestHandler):
                 {bookmark}
               </div>
             </section>""")
+        # Small communities start with the studio reel. Keep subscriptions and
+        # chronological results personal, never interleave a synthetic post.
+        if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query):
+            clips = [("northern-lights", "Північне сяйво" if uk else "Northern Lights"),
+                     ("sofia-feed", "Силует у русі" if uk else "Silhouette in motion")]
+            for clip, title in clips:
+                slides.append(f"""
+                <section class="slide" id="slide-orysa-{clip}" data-studio-film>
+                  <video class="post-image post-video" playsinline muted loop preload="none"
+                         aria-label="{title}" data-autoplay-video src="/static/{clip}.mp4"></video>
+                  {self._watch_controls(uk)}
+                  <div class="slide-info">
+                    <span class="film-credit">Orysa Studio</span>
+                    <p class="slide-body">{title}</p>
+                  </div>
+                  <div class="slide-rail">
+                    <a class="rail-btn watch-share" href="/watch?studio=1#slide-orysa-{clip}"
+                       aria-label="{"Поділитися" if uk else "Share"}">{icon("send")}</a>
+                  </div>
+                </section>""")
         if not slides:
             slides.append('<section class="slide"><div class="slide-info">'
                           f'<p class="slide-body">{t("watch_empty")}</p>'
@@ -8809,7 +8883,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             pager += f'<a class="btn btn-primary" data-infinite-next href="/watch?mode={mode}&page={page + 1}">{t("next")}</a>'
         pager += "</nav>"
         content = (f'<h1 class="visually-hidden">{t("vertical_feed")}</h1>'
-                   + compose + tabs + '<div class="watch-feed">' + "".join(slides)
+                   + tabs + '<div class="watch-feed">' + "".join(slides)
                    + "</div>" + pager)
         self._send_html(self._page(i18n.translate("watch", lang), content, viewer,
                                    body_class="watch-page"))
@@ -15371,7 +15445,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 state = watch_together.change(conn, uid, pid, floor, data)
             created = bool(state and state.pop("created", False))
             mid = state["id"] if state else None
-            if created:
+            if created and kind not in ("four", "board"):
                 self._notify(conn, pid, uid, "message", message_id=mid)
             conn.commit()
         except ValueError:
@@ -15423,7 +15497,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                 if row is None:
                     mid = pearl_duels.invite(conn, uid, pid, now, now_iso(), previous)
                     row = pearl_duels.find(conn, uid, pid, mid)
-                    self._notify(conn, pid, uid, "message", message_id=mid)
                     created = True
                 self._finish_message(conn, uid, scope, data, row["message_id"])
             elif action == "open" and "id" not in data:
@@ -15747,23 +15820,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                 SELECT r.id AS last_id, r.body AS last_body, r.created_at AS last_at,
                        r.voice_name IS NOT NULL AND r.voice_name != '' AS is_voice,
                        r.attach_kind, r.sender_id AS last_sender_id, coalesce(i.cleared_through,0) AS cleared_through,
-                       d.message_id AS match_id, d.status AS match_status, d.expires AS match_expires,
-                       CASE WHEN :uid=d.low_id THEN d.low_run ELSE d.high_run END AS match_run,
                        u.id AS peer_id, u.username, u.display_name,
                        EXISTS(SELECT 1 FROM inbox_favorites f WHERE f.user_id=:uid AND f.peer_id=u.id) AS starred,
                        (SELECT COUNT(*) FROM messages x
                         WHERE x.sender_id = u.id AND x.recipient_id = :uid
+                          AND {chat_organization.NOT_GAME.format(mid='x.id')}
                           AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=x.id)
                           AND x.id>coalesce(i.cleared_through,0) AND x.read_at IS NULL) AS unread
                 FROM ranked r JOIN users u ON u.id = r.partner_id
                 LEFT JOIN dm_inbox i ON i.user_id=:uid AND i.peer_id=u.id
-                LEFT JOIN pearl_duels d ON d.message_id=(
-                    SELECT game.message_id FROM pearl_duels game
-                    WHERE game.low_id=CASE WHEN :uid<u.id THEN :uid ELSE u.id END
-                      AND game.high_id=CASE WHEN :uid<u.id THEN u.id ELSE :uid END
-                      AND game.message_id>coalesce(i.cleared_through,0)
-                      AND NOT EXISTS(SELECT 1 FROM dm_hides h WHERE h.user_id=:uid AND h.message_id=game.message_id)
-                    ORDER BY game.message_id DESC LIMIT 1)
                 WHERE r.rn = 1 AND coalesce(i.hidden,0)=:hidden
                   AND r.id>coalesce(i.cleared_through,0) AND {chat_spaces.CONTACT}
                 ORDER BY r.id DESC
@@ -15791,15 +15856,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             return f'<span class="badge">{row["unread"]}</span>' if row["unread"] else ""
 
         items = []
-        now = int(time.time())
         for dialog in dialogs:
-            match = pearl_duels.inbox_state(dialog, now)
-            shortcut = (f' data-match-id="{dialog["match_id"]}" data-match-state="{match}"'
-                        f' data-match-left="{dialog["match_expires"] - now}"' if match else "")
             prefix = "Ви: " if dialog["last_sender_id"] == viewer["id"] else ""
             items.append(f"""
             <a class="person dialog" href="/messages/{quote(dialog["username"])}"
-               data-inbox-id="{dialog["peer_id"]}" data-starred="{dialog["starred"]}"{shortcut}
+               data-inbox-id="{dialog["peer_id"]}" data-starred="{dialog["starred"]}"
                data-hidden="{hidden}" data-last-id="{dialog["last_id"]}" data-sent-at="{esc(dialog["last_at"])}" data-cleared-through="{dialog["cleared_through"]}"
                data-attach-kind="{esc(dialog["attach_kind"] or ('voice' if dialog['is_voice'] else ''))}">
               {self._chat_face(dialog, portraits)}
@@ -23097,12 +23158,27 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-secondary">{self._p('Завершити ефір')}</button>
           </form>
         </section>"""
+        uk = self._language(viewer) == "uk"
         content = f"""
-        <div class="screen-head"><h1>{"Ефіри" if self._language(viewer) == "uk" else "Live"}</h1>
+        <div class="screen-head"><h1>{"Ефіри" if uk else "Live"}</h1>
           <span class="balance-pill">{icon("sparkles", "icon")}{len(lives)} {self._p('в ефірі')}</span></div>
+        <nav class="live-switch" aria-label="{"Огляд" if uk else "Explore"}">
+          <a href="/?feed=news">{"Новини" if uk else "News"}</a>
+          <a href="/watch">{"Відео" if uk else "Videos"}</a>
+          <a href="/live" aria-current="page">{"Ефіри" if uk else "Live"}</a>
+        </nav>
         {f'<nav class="live-rings" aria-label="Live">{ring_row}</nav>' if ring_row else ''}
         <section class="discover-grid live-grid">{items}</section>
-        {controls}"""
+        {controls}
+        <section class="live-public">
+          <h2>{"Канали та розклад" if uk else "Channels and schedules"}</h2>
+          <a href="https://www.youtube.com/@SuspilneNews/streams" target="_blank" rel="noopener noreferrer external">
+            {icon('video')}<span><strong>{"Суспільне Новини" if uk else "Suspilne News"}</strong>
+            <small>{"Трансляції на YouTube" if uk else "Streams on YouTube"}</small></span></a>
+          <a href="https://www.nasa.gov/live/" target="_blank" rel="noopener noreferrer external">
+            {icon('globe')}<span><strong>NASA Live</strong>
+            <small>{"Розклад космічних подій" if uk else "Space events schedule"}</small></span></a>
+        </section>"""
         self._send_html(self._page("Ефіри", content, viewer))
 
     def page_live_room(self, username: str) -> None:

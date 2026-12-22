@@ -3132,9 +3132,9 @@ function setupEmptyWatch(feed) {
   const panel = document.createElement("div");
   panel.className = "watch-empty";
   const title = document.createElement("h2");
-  title.textContent = previous ? label("Більше дописів немає", "No more posts")
-    : subscriptions ? label("У підписках поки тихо", "No posts from people you follow yet")
-    : label("Тут ще немає дописів", "No posts yet");
+  title.textContent = previous ? label("Більше відео немає", "No more videos")
+    : subscriptions ? label("У підписках поки немає відео", "No videos from people you follow yet")
+    : label("Тут ще немає відео", "No videos yet");
   panel.append(title);
   function action(href, text) {
     const link = document.createElement("a");
@@ -7847,40 +7847,6 @@ function chatDraftSuffix(node) {
     link.after(button);
     return button;
   }
-  // Keep the normal conversation link and the star independent. The separate
-  // shortcut opens the exact game even after its message leaves this page.
-  const matchLabels = {
-    ready: uk ? "Твоя спроба" : "Your turn",
-    continue: uk ? "Продовжити гру" : "Resume game",
-    waiting: uk ? "Чекаємо на суперника" : "Waiting for opponent",
-    result: uk ? "Результат і повтор" : "Result & replay"
-  };
-  function matchShortcut(link, star, name) {
-    const {matchId, matchState, matchLeft} = link.dataset;
-    if (!star || !matchId || !Object.hasOwn(matchLabels,matchState)) return;
-    const deadline = Number(link.dataset.deadline || Date.now() + Number(matchLeft)*1000);
-    link.dataset.deadline = deadline;
-    if (!Number.isSafeInteger(Number(matchId)) || !(deadline > Date.now())) return;
-    const game = document.createElement("a");
-    game.className = "inbox-match";
-    game.href = link.pathname + "#ricochet-" + matchId;
-    game.dataset.state = matchState;
-    const title = matchLabels[matchState];
-    const label = document.createElement("strong");
-    label.textContent = title;
-    game.append(label);
-    let time = "";
-    if (matchState === "ready" || matchState === "continue") {
-      const ends = document.createElement("span");
-      time = (uk ? "до " : "by ") + new Date(deadline).toLocaleTimeString(uk?"uk-UA":"en-US",
-        {hour:"2-digit",minute:"2-digit"});
-      ends.textContent = time;
-      game.append(ends);
-    }
-    game.setAttribute("aria-label",[uk?"Перлинний рикошет":"Pearl Ricochet", name, title, time].filter(Boolean).join(" · "));
-    (star.nextElementSibling?.matches(".inbox-more") ? star.nextElementSibling : star).after(game);
-    return game;
-  }
   function decoratePreview(link) {
     const stamp = link.querySelector(".dialog-side .muted");
     const raw = stamp?.dataset.sentAt || link.dataset.sentAt;
@@ -7959,7 +7925,7 @@ function chatDraftSuffix(node) {
     return control;
   }
   function indexRows() {
-    for (const node of main.querySelectorAll(".inbox-more,.inbox-match")) node.remove();
+    for (const node of main.querySelectorAll(".inbox-more")) node.remove();
     const viewer = viewerPath();
     return Array.from(main.querySelectorAll("a.dialog"), link => {
       link.querySelector(".inbox-draft")?.remove();
@@ -7984,7 +7950,7 @@ function chatDraftSuffix(node) {
       const star = makeStar(link, group, name);
       decoratePreview(link);
       const more = menuButton(link, star, group, name);
-      return {link, group, draft, star, more, game:matchShortcut(link,star,name), unread: !!link.querySelector(".badge:not(.badge-ai)"),
+      return {link, group, draft, star, more, unread: !!link.querySelector(".badge:not(.badge-ai)"),
         text: normalize([name, preview, group ? "" : "@" + link.pathname.split("/").pop()].join(" "))};
     });
   }
@@ -8010,8 +7976,9 @@ function chatDraftSuffix(node) {
   people.href = "/people";
   people.textContent = uk ? "Знайти людей" : "Find people";
   recovery.append(retry, people);
+  let matchesOutsideFilter = false;
   retry.addEventListener("click", () => {
-    if (people.hidden && !input.value) {
+    if (matchesOutsideFilter) {
       mode = "all";
       render();
       filters.querySelector('[data-filter="all"]').focus();
@@ -8035,11 +8002,6 @@ function chatDraftSuffix(node) {
     filters.classList.remove("has-channels");
     filter("all", uk ? "Усі" : "All");
     filter("unread", unreadLabel());
-    const games = rows.filter(row => row.game).length;
-    if (games) {
-      filters.classList.add("has-channels");
-      filter("games", (uk ? "Дуелі · " : "Duels · ") + games);
-    }
     const favorites = rows.filter(row => row.link.dataset.starred === "1").length;
     if (favorites) {
       filters.classList.add("has-channels");
@@ -8058,26 +8020,6 @@ function chatDraftSuffix(node) {
     if (!filters.querySelector('[data-filter="' + mode + '"]')) mode = "all";
   }
   rebuildFilters();
-  // A deadline passes without a chat write. Remove stale shortcuts locally.
-  function expireMatches() {
-    if (document.hidden) return;
-    let changed = false;
-    for (const row of rows) {
-      if (!row.game || Number(row.link.dataset.deadline) > Date.now()) continue;
-      if (document.activeElement === row.game) row.link.focus({preventScroll:true});
-      row.game.remove();
-      row.game = null;
-      changed = true;
-    }
-    if (changed) {
-      const focused = filters.contains(document.activeElement);
-      rebuildFilters();
-      render();
-      if (focused) filters.querySelector("[aria-pressed=true]")?.focus({preventScroll:true});
-    }
-  }
-  setInterval(expireMatches, 15000);
-  document.addEventListener("visibilitychange", expireMatches);
   function notifyPrivateTabs() {
     try {
       const channel = new BroadcastChannel("orysa:chat-lock");
@@ -8111,7 +8053,7 @@ function chatDraftSuffix(node) {
   function removeEntry(href) {
     const row = rows.find(entry => entry.link.pathname === href);
     if (!row) return location.replace(listPath);
-    for (const control of [row.link,row.star,row.more,row.game]) control?.remove();
+    for (const control of [row.link,row.star,row.more]) control?.remove();
     rows = rows.filter(item => item !== row);
     favoriteRevision++;
     version = null;
@@ -8152,7 +8094,6 @@ function chatDraftSuffix(node) {
       const nextSecret = next.querySelector("main .secret-list");
       const nextGroups = next.querySelector('main a.dialog[href^="/chats/"]')?.closest("section");
       const active = document.activeElement;
-      const gamePath = active?.matches(".inbox-match") && active.pathname;
       const morePath = active?.matches(".inbox-more") && active.previousElementSibling?.previousElementSibling?.pathname;
       const starPath = active?.matches(".inbox-star") && active.previousElementSibling?.pathname;
       const path = active?.matches("a.dialog,.sealed-link") && active.pathname;
@@ -8173,10 +8114,6 @@ function chatDraftSuffix(node) {
       if (path) Array.from(main.querySelectorAll("a.dialog,.sealed-link")).find(a=>a.pathname===path)?.focus({preventScroll:true});
       if (morePath) rows.find(r => r.link.pathname === morePath)?.more?.focus({preventScroll:true});
       if (starPath) rows.find(r => r.link.pathname === starPath)?.star?.focus({preventScroll:true});
-      if (gamePath) {
-        const contact = rows.find(r => r.link.pathname === gamePath);
-        (contact?.game || contact?.link)?.focus({preventScroll:true});
-      }
       version = nextVersion;
     } catch { /* Retry on the next successful poll. */ }
     finally {
@@ -8189,14 +8126,13 @@ function chatDraftSuffix(node) {
     let found = 0, matches = 0;
     for (const row of rows) {
       const inScope = mode === "all" || (mode === "favorites" && row.link.dataset.starred === "1") ||
-        (mode === "games" && row.game) || (mode === "drafts" && row.draft) || (mode === "groups" && row.link.dataset.kind === "group") ||
+        (mode === "drafts" && row.draft) || (mode === "groups" && row.link.dataset.kind === "group") ||
         (mode === "channels" && row.link.dataset.kind === "channel") || (mode === "unread" && row.unread);
       const match = row.text.includes(query);
       if (match) matches++;
       row.link.hidden = !inScope || !match;
       if (row.star) row.star.hidden = row.link.hidden;
       if (row.more) row.more.hidden = row.link.hidden;
-      if (row.game) row.game.hidden = row.link.hidden;
       if (!row.link.hidden) found++;
     }
     if (secrets) {
@@ -8218,12 +8154,13 @@ function chatDraftSuffix(node) {
     }
     const emptyFolder = hiddenPage && !rows.length;
     recovery.hidden = found > 0 || emptyFolder;
+    matchesOutsideFilter = !found && matches > 0;
     people.hidden = hiddenPage || matches > 0;
     if (emptyFolder) {
       status.textContent = t("Прихованих чатів поки немає","No hidden chats yet");
     } else if (found) {
       status.textContent = "";
-    } else if (matches) {
+    } else if (matchesOutsideFilter) {
       status.textContent = query
         ? (uk ? "Збіги в інших чатах" : "Matches in other chats") + " · " + matches
         : (uk ? "Непрочитаних чатів немає" : "No unread chats");

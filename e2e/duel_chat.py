@@ -86,16 +86,32 @@ def run(port):
         assert state(b)["other"] == {"done": True}
         expect(q.locator(".duel-card")).to_contain_text("уже зіграв", timeout=12000)
         expect(q.locator(".duel-score")).to_have_count(0)
+        q.bring_to_front()
+        q.goto(base + "/messages")
+        games = q.locator('.inbox-filters [data-filter="games"]')
+        dialog = q.locator('a.dialog[href="/messages/player_one"]')
+        expect(q.locator(".inbox-filters")).to_be_visible()
+        expect(games).to_have_count(0)
+        expect(q.locator(".inbox-match, a.dialog[data-match-id]")).to_have_count(0)
+        expect(dialog).to_be_visible()
         for index in range(6):
             other = state(b, action="shot", index=index, shot=[100], id=start["id"])
             if other["mine"]["done"]:
                 break
-        for page in (p, q):
-            expect(page.locator(".duel-card")).to_have_attribute("data-status", "complete", timeout=12000)
-        q.bring_to_front()
-        q.goto(base + "/messages")
-        q.locator('.inbox-filters [data-filter="games"]').tap()
-        q.locator('.inbox-match[data-state="result"]').tap()
+        expect(p.locator(".duel-card")).to_have_attribute("data-status", "complete", timeout=12000)
+        # An ordinary message forces a live refresh without reviving game alerts.
+        assert a.post_json("/messages/player_two", {"body":"Привіт після гри"})[0] == 201
+        expect(dialog.locator(".dialog-preview")).to_have_text("Привіт після гри", timeout=15000)
+        expect(dialog.locator(".badge")).to_have_text("1")
+        expect(q.locator(".inbox-match")).to_have_count(0)
+        expect(games).to_have_count(0)
+        expect(dialog).to_be_visible()
+        q.reload()
+        expect(q.locator(".inbox-filters")).to_be_visible()
+        expect(q.locator(".inbox-match, a.dialog[data-match-id]")).to_have_count(0)
+        expect(games).to_have_count(0)
+        dialog.tap()
+        q.locator('.duel-card[data-status="complete"]').tap()
         scores = [str(other[k]["score"]) for k in ("mine", "other")]
         expect(q.locator(".duel-compare b")).to_have_text(scores)
         q.locator(".duel-replay").last.tap()

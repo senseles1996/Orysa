@@ -1,7 +1,6 @@
-"""Private inbox shortcuts and read-only best-shot playback over HTTP."""
+"""Silent game invitations and read-only best-shot playback over HTTP."""
 import json
 from pathlib import Path
-import re
 import sqlite3
 import tempfile
 import threading
@@ -46,44 +45,82 @@ class DuelInboxTests(unittest.TestCase):
         for i, shot in enumerate(shots):
             self.duel(client, "shot", id=mid, index=i, shot=shot)
 
-    def shortcuts(self, client):
+    def inbox(self, client):
         status, _, body = client.request("GET", "/messages")
         self.assertEqual(status, 200)
-        links = {}
-        for tag in re.findall(r'<a\b[^>]+data-match-id="[^"]+"[^>]*>', body):
-            attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
-            self.assertTrue(0 < int(attrs["data-match-left"]) <= 86400)
-            self.assertEqual({k for k in attrs if k.startswith("data-match-")},
-                             {"data-match-id", "data-match-state", "data-match-left"})
-            links[attrs["href"]] = (int(attrs["data-match-id"]), attrs["data-match-state"])
-        return links
+        self.assertNotIn("data-match-", body)
+        return body
 
-    def test_shortcut_per_participant_survives_a_long_chat(self):
+    def test_games_do_not_add_shortcuts_in_any_state(self):
         mid = self.invite(1)
         with sqlite3.connect(self.db) as db:
             db.executemany("""INSERT INTO messages(sender_id,recipient_id,body,created_at)
                 SELECT sender_id,recipient_id,?,created_at FROM messages WHERE id=?""",
                            [(f"Follow-up {n}", mid) for n in range(105)])
         self.assertNotIn(f'id="msg-{mid}"', self.a.request("GET", "/messages/player1")[2])
-        self.assertEqual(self.shortcuts(self.b), {"/messages/player0": (mid, "ready")})
+        self.inbox(self.b)
         self.play(self.a, mid, [[-200]])
-        self.assertEqual(self.shortcuts(self.a), {"/messages/player1": (mid, "continue")})
+        self.inbox(self.a)
         self.play(self.b, mid, [[-1000]])
-        self.assertEqual(self.shortcuts(self.b), {"/messages/player0": (mid, "waiting")})
-        self.assertEqual(self.shortcuts(self.a), {"/messages/player1": (mid, "continue")})
+        self.inbox(self.b)
+        self.inbox(self.a)
         for client in (self.a, self.b):
             for mine in (True, False):
                 self.duel(client, "replay", 409, id=mid, mine=mine)
         for i, shot in enumerate(([-1000, 12, 180], [1000]), 1):
             self.duel(self.a, "shot", id=mid, index=i, shot=shot)
-        self.assertEqual(self.shortcuts(self.a), {"/messages/player1": (mid, "result")})
-        self.assertEqual(self.shortcuts(self.b), {"/messages/player0": (mid, "result")})
-        self.assertEqual(self.shortcuts(self.other), {})
+        for client in (self.a, self.b):
+            self.assertIn("Follow-up 104", self.inbox(client))
+        self.inbox(self.other)
         second = self.duel(self.b, "invite", 201, rematch=mid, client_message_id="again")["id"]
-        self.assertEqual(self.shortcuts(self.a), {"/messages/player1": (second, "ready")})
+        self.inbox(self.a)
         self.duel(self.a, "close", id=second)
-        self.assertEqual(self.shortcuts(self.a), {})
+        self.inbox(self.a)
         self.duel(self.b, "replay", 409, id=second, mine=True)
+
+    def test_finished_games_never_resurface_on_later_inbox_updates(self):
+        for key in ("first", "next"):
+            mid = self.invite(1, key)
+            self.inbox(self.b)
+            for client in (self.a, self.b):
+                self.play(client, mid, [[-1000]])
+            self.inbox(self.b)
+            self.assertEqual(self.a.post_json("/messages/player1", {"body": key})[0], 201)
+            for client in (self.a, self.b):
+                self.inbox(client)
+                self.assertEqual(self.duel(client, "replay", id=mid, mine=True)["replay"]["id"], mid)
+
+    def test_game_invites_do_not_notify_or_fake_reads(self):
+        ids = [self.invite(1)]
+        for kind, extra in (("four", {}), ("board", {"game":"puzzle", "options":{}})):
+            code, _, raw = self.a.post_json(f"/messages/player1/{kind}",
+                {"action":"invite", "client_message_id":kind, **extra})
+            self.assertEqual(code, 201, raw)
+            ids.append(json.loads(raw)["id"])
+        with sqlite3.connect(self.db) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM notifications WHERE kind='message'").fetchone()[0], 0)
+            # Simulate a pre-update alert without changing the user's read state.
+            db.execute("""INSERT INTO notifications(user_id,actor_id,kind,message_id,created_at)
+                SELECT recipient_id,sender_id,'message',id,created_at FROM messages WHERE id=?""", (ids[0],))
+
+        def check_counts(expected):
+            result = json.loads(self.b.request("GET", "/api/poll")[2])
+            for key in ("unread_messages", "unread_notifications", "unread_total"):
+                self.assertEqual(result[key], expected, key)
+            alerts = json.loads(self.b.request("GET", "/api/v1/notifications")[2])["data"]
+            self.assertEqual(len(alerts), expected)
+            row = self.inbox(self.b).split('href="/messages/player0"', 1)[1].split('</a>', 1)[0]
+            self.assertEqual('class="badge"' in row, bool(expected))
+            if expected:
+                self.assertIn(f'class="badge">{expected}</span>', row)
+
+        check_counts(0)
+        # A real DM with identical text still notifies.
+        self.assertEqual(self.a.post_json("/messages/player1", {"body":social_app.pearl_duels.TITLE})[0], 201)
+        check_counts(1)
+        with sqlite3.connect(self.db) as db:
+            for mid in ids:
+                self.assertIsNone(db.execute("SELECT read_at FROM messages WHERE id=?", (mid,)).fetchone()[0])
 
     def test_verified_highlights_are_read_only_and_perspective_correct(self):
         mid = self.invite(1)
@@ -107,7 +144,7 @@ class DuelInboxTests(unittest.TestCase):
         self.assertEqual(snapshot(), before)
         with sqlite3.connect(self.db) as db:
             db.execute("UPDATE pearl_duels SET expires=1 WHERE message_id=?", (mid,))
-        self.assertEqual(self.shortcuts(self.a), {})
+        self.inbox(self.a)
         self.duel(self.a, "replay", id=mid, mine=False)
 
     def test_ties_prefer_more_pearls_then_the_earliest_shot(self):
@@ -130,16 +167,16 @@ class DuelInboxTests(unittest.TestCase):
             "action": "replay", "id": mid, "mine": False}, csrf=False)[0], 403)
         self.assertEqual(self.a.post_json("/users/player1/block")[0], 200)
         for client in (self.a, self.b):
-            self.assertEqual(self.shortcuts(client), {})
+            self.inbox(client)
             self.duel(client, "replay", 403, id=mid, mine=True)
         self.assertEqual(self.a.post_json("/users/player1/block")[0], 200)
         self.assertEqual(self.a.post_json(f"/messages/player1/{mid}/delete")[0], 200)
-        self.assertEqual(self.shortcuts(self.b), {})
+        self.inbox(self.b)
         self.duel(self.b, "replay", 404, id=mid, mine=False)
         expired = self.invite(0, "next")
         with sqlite3.connect(self.db) as db:
             db.execute("UPDATE pearl_duels SET expires=1 WHERE message_id=?", (expired,))
-        self.assertEqual(self.shortcuts(self.b), {})
+        self.inbox(self.b)
         self.duel(self.a, "replay", 409, id=expired, mine=True)
 
 

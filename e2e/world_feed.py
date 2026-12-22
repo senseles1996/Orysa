@@ -43,14 +43,17 @@ def check(tmp, port):
         })""")
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(url + "/watch")
-        video = page.locator(".slide video")
+        page.goto(url + "/watch?mode=latest")
+        video = page.locator(".slide:not([data-studio-film]) video")
         page.wait_for_function("""() => {
-            const v=document.querySelector('.slide video');
+            const v=document.querySelector('.slide:not([data-studio-film]) video');
             return v.paused && v.currentTime===0 && v.poster.startsWith("data:image/");
         }""", timeout=12000)
         room = page.locator(".watch-world")
-        expect(room).to_have_attribute("href", "/profile/clip_author#world-room")
+        expect(room).to_have_count(0)
+        expect(page.locator(".slide img.post-image, .slide-avatar")).to_have_count(0)
+        expect(page.locator(".watch-live")).to_have_attribute("href", "/live")
+        expect(page.locator(".watch-exit")).to_be_visible()
         expect(page.locator(".watch-identity")).to_contain_text("Софія Коваль")
         expect(page.locator(".watch-identity")).to_contain_text("@clip_author")
         expect(page.locator(".rail-btn:has([data-comment-count])")).to_have_attribute("href", permalink)
@@ -61,14 +64,19 @@ def check(tmp, port):
             page.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
             assert video.evaluate("""v => v.offsetWidth === innerWidth &&
                 v.offsetHeight === innerHeight && getComputedStyle(v).objectFit === 'cover'"""), width
-            blocked = page.locator(".watch-world,.watch-play,.watch-sound,.watch-fit,"
-                                   ".watch-compose,.bottom-nav a,.watch-tabs a,.rail-btn").evaluate_all("""
+            blocked = page.locator(".watch-play,.watch-sound,.watch-fit,"
+                                   ".bottom-nav a,.watch-tabs a,.rail-btn").evaluate_all("""
                 links => links.filter(a => {
                     const r = a.getBoundingClientRect();
                     return !a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
                 }).map(a => a.className || a.href)
             """)
             assert not blocked, (width, blocked)
+            assert page.evaluate("""() => {
+                const top = document.querySelector('.bottom-nav').getBoundingClientRect().top;
+                return [...document.querySelectorAll('.slide .watch-progress, .slide .watch-time')]
+                    .every(el => el.getBoundingClientRect().bottom <= top);
+            }"""), width
         page.set_viewport_size({"width": 390, "height": 844})
         # A double tap likes the paused clip without toggling playback.
         like = page.locator(".slide-rail [data-like]")
@@ -104,10 +112,10 @@ def check(tmp, port):
         page.reload()
         expect(page.locator(".watch-save")).to_have_attribute("aria-pressed", "true")
         expect(page.locator(".slide-rail [data-like-count]")).to_have_text("1")
-        room.click()
-        expect(page).to_have_url(url + "/profile/clip_author#world-room")
+        page.locator(".watch-byline .author-name").click()
+        expect(page).to_have_url(url + "/profile/clip_author")
         assert viewer.post_json("/users/clip_author/block")[0] == 200
-        page.goto(url + "/watch")
+        page.goto(url + "/watch?mode=latest")
         expect(room).to_have_count(0)
         expect(video).to_have_count(0)
         assert not errors, errors

@@ -110,12 +110,10 @@ main.chat-inbox .people-list > a.dialog .dialog-side .badge {
   box-sizing:border-box;font-size:.75rem;background:linear-gradient(115deg,#7d54dd,#454ac2);
 }
 main.chat-inbox .inbox-groups h2 {font-size:.86rem;color:var(--dm-muted);font-weight:580;margin:14px 0 2px}
-main.chat-inbox .inbox-match {margin-inline-start:66px}
 main.chat-inbox .people-list > a.dialog.inbox-hold {background:var(--fluid-tint)}
 main.chat-inbox .people-list > a.dialog.inbox-hold .person-meta {opacity:.84}
 @media(max-width:360px) {
   main.chat-inbox .people-list > a.dialog {padding-inline:0;gap:8px}
-  main.chat-inbox .inbox-match {margin-inline-start:56px}
   body main.chat-inbox:not(.inbox-first) .inbox-filters button {padding:0 7px;font-size:.84rem}
 }
 

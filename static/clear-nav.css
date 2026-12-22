@@ -445,3 +445,41 @@ body:not(.watch-page) .feed-tabs a.chip[aria-current]::after {background:current
     display:none;
   }
 }
+
+/* Live directory. The channels below the community are external schedules. */
+main .screen-head:has(+ .live-switch) .balance-pill {padding:4px 9px;line-height:1.3}
+main .live-switch {
+  display:flex;gap:4px;padding:3px;align-items:center;border-radius:24px;
+  background:color-mix(in srgb,var(--muted) 9%,transparent);margin:12px 0 16px
+}
+main .live-switch a {
+  display:flex;flex:1;min-height:44px;align-items:center;justify-content:center;gap:7px;
+  text-decoration:none;font:640 .93rem system-ui;color:var(--muted)
+}
+main .live-switch a[aria-current] {
+  background:var(--surface-solid);box-shadow:0 2px 9px #10032d1c;
+  color:var(--text);border-radius:24px
+}
+main .live-switch a[aria-current]::before {
+  content:"";background:#ff497a;width:7px;height:7px;border-radius:50%;box-shadow:0 0 0 4px #fa49791c
+}
+main .live-public {display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));margin:24px 0}
+main .live-public h2 {font-size:1.03rem;letter-spacing:-.02em;grid-column:1/-1;margin:0 0 3px}
+main .live-public a {
+  display:flex;flex-direction:column;align-items:start;justify-content:space-between;
+  position:relative;isolation:isolate;overflow:hidden;text-decoration:none;
+  padding:14px;min-height:156px;border-radius:22px;color:#fff;gap:14px;
+  background:radial-gradient(ellipse at top left,#78498a,transparent 78%),linear-gradient(125deg,#433399,#1e1a4e)
+}
+main .live-public a:last-child {background:radial-gradient(ellipse at top left,#107c91,transparent 75%),linear-gradient(140deg,#1a4065,#1a1649)}
+main .live-public a::after {
+  content:"";position:absolute;inset:-42% -28% auto auto;width:94%;height:90%;
+  border:1px solid #ffffff45;border-radius:50%;z-index:-1;
+  box-shadow:0 0 0 10px #ffffff09,0 0 0 24px #ffffff0c,0 0 0 43px #ffffff0a
+}
+main .live-public a::before {content:"";position:absolute;right:15px;top:18px;width:9px;height:9px;border:solid #fffd;border-width:2px 2px 0 0}
+main .live-public .icon {width:30px;height:30px}
+main .live-public strong {font-size:1.01rem;line-height:1.15;display:block}
+main .live-public small {display:block;color:#ffffffc7;margin-top:6px;font-size:.78rem;line-height:1.25}
+main .live-grid:has(.empty-state) .empty-state {padding-block:18px}
+main .live-grid .empty-state .empty-ring {display:none}

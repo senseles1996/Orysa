@@ -44,6 +44,41 @@
     if (!video.poster && matchMedia("(prefers-reduced-motion: reduce)").matches) {
       bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
     }
+    const caption = slide.querySelector(".slide-body");
+    if (caption?.textContent) {
+      const expand = document.createElement("button");
+      expand.type = "button";
+      expand.className = "watch-more-caption";
+      expand.setAttribute("aria-expanded","false");
+      expand.textContent = uk ? "Більше" : "More";
+      expand.onclick = () => {
+        const open = caption.classList.toggle("is-expanded");
+        expand.textContent = open ? (uk ? "Згорнути" : "Less") : (uk ? "Більше" : "More");
+        expand.setAttribute("aria-expanded", String(open));
+        if (!open) caption.parentElement.scrollTop = 0;
+      };
+      caption.after(expand);
+      const measure = () => {
+        if (!caption.classList.contains("is-expanded"))
+          expand.hidden = caption.scrollHeight <= caption.clientHeight + 2;
+      };
+      if (window.ResizeObserver) new ResizeObserver(measure).observe(caption);
+      measure();
+    }
+    const time = document.createElement("span");
+    time.className = "watch-time";
+    time.setAttribute("aria-hidden","true");
+    slide.append(time);
+    const tick = () => {
+      const end = Math.min(Number(video.dataset.trimEnd) || Infinity, video.duration);
+      if (!Number.isFinite(end)) return;
+      const left = Math.ceil(Math.max(0,end - video.currentTime));
+      const value = Math.floor(left / 60) + ":" + String(left % 60).padStart(2,"0");
+      if (time.textContent !== value) time.textContent = value;
+    };
+    video.addEventListener("timeupdate",tick);
+    video.addEventListener("durationchange",tick);
+    tick();
     let tap;
     const errorText = document.createElement("p");
     errorText.className = "watch-media-error";
@@ -52,7 +87,8 @@
       const full = slide.classList.contains("watch-framed");
       const failed = !!video.error;
       video.controls = full;
-      sound.hidden = play.hidden = full || failed;
+      play.hidden = full || failed;
+      sound.hidden = play.hidden || slide.hasAttribute("data-studio-film");
       if (failed && !full) {
         errorText.textContent = uk ? "Браузер не зміг відтворити відео" : "The browser could not play this video";
         if (!errorText.isConnected) slide.append(errorText);

@@ -1774,37 +1774,6 @@ dialog.chat-photo-viewer[open] {
   .chat-photo-viewer .photo-top,.chat-photo-viewer .photo-tools {padding-block:1px}
 }
 
-/* A time-limited game shortcut is a sibling of the chat and favorite targets. */
-main.chat-inbox .inbox-match {
-  grid-column:1/-1;display:flex;align-items:center;gap:9px;min-width:0;
-  margin:-3px 6px 6px 65px;padding:6px 14px 6px 12px;min-height:44px;border-radius:16px;
-  color:light-dark(#135460,#b3f9eb);text-decoration:none;font:500 13px/1.25 system-ui;
-  background:linear-gradient(105deg,#33bfbf20,#7b83db1c);box-shadow:inset 0 0 0 1px #7db5db19
-}
-main.chat-inbox .inbox-match[hidden] {display:none}
-main.chat-inbox .inbox-match strong {font-weight:660;min-width:0}
-main.chat-inbox .inbox-match span {color:var(--muted);font-size:12px;white-space:nowrap}
-main.chat-inbox .inbox-match::before {
-  content:"";display:block;flex:none;width:18px;height:18px;border-radius:50%;
-  background:radial-gradient(circle at 33% 24%,#fff 2%,#fff4df 13%,#b9eff8 32%,#c7a7e7 55%,#7d74c2 71%,#ffe6c0 88%);
-  box-shadow:0 0 0 2px #ffffeb52,0 0 11px 2px #badff52b
-}
-main.chat-inbox .inbox-match::after {
-  content:"";width:7px;height:7px;transform:rotate(45deg);flex:none;margin-inline-start:auto;
-  border-top:2px solid;border-inline-end:2px solid;opacity:.78
-}
-main.chat-inbox .inbox-match[data-state=waiting] {color:var(--muted);background:var(--fluid-tint)}
-main.chat-inbox .inbox-match[data-state=waiting]::before {filter:grayscale(.75)}
-main.chat-inbox .inbox-match[data-state=result] {
-  color:light-dark(#713e2a,#ffdea3);background:linear-gradient(120deg,#ffa44422,#ba74ed1e)
-}
-main.chat-inbox .inbox-match[data-state=result]::before {
-  background:radial-gradient(circle at 30% 30%,#fff 8%,#ffc36f 57%,#c54a44 96%)
-}
-@media(max-width:360px){
-  main.chat-inbox .inbox-match {margin-inline-start:51px;gap:7px;font-size:12px;padding-inline:9px}
-}
-
 body.direct-chat main .conversation-head.conversation-head {gap:4px}
 body.direct-chat main .conversation-head .chat-icon.chat-more {width:44px;flex:none;--size:22px;border-radius:50%}
 body.direct-chat main .conversation-head .chat-icon.chat-more:is(:hover,:focus-visible) {background:var(--dm-glass)}

@@ -57,18 +57,6 @@ def describe(row, uid, now, *, full=False):
     return result
 
 
-def inbox_state(row, now):
-    """A shortcut lasts until the original deadline, even if both finished early."""
-    if not row["match_id"] or row["match_expires"] <= now:
-        return None
-    if row["match_status"] == "complete":
-        return "result"
-    if row["match_status"] != "active":
-        return None
-    mine = _run(row["match_run"])
-    return "waiting" if mine["done"] else "continue" if mine["used"] else "ready"
-
-
 def highlight(row, uid, mine):
     """Return just enough input to reconstruct one highlight, never a live run."""
     if not isinstance(mine, bool):

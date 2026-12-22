@@ -306,14 +306,82 @@
       update.textContent = next ? label("↑  Нові публікації", "↑  New stories") :
         label("Спробувати ще", "Try again");
     };
+    const modeBar = root.querySelector(".news-modes");
+    const topics = [...modeBar.querySelectorAll("button")];
+    const requested = new URL(location.href).searchParams.get("topic");
+    let topic = topics.some(b => b.dataset.topic === requested) ? requested : "all";
+    let playing;
+    const linkTo = (href, title) => {
+      const a = document.createElement("a");
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "external noopener noreferrer";
+      a.textContent = title;
+      return a;
+    };
+    function filter() {
+      for (const b of topics) b.setAttribute("aria-pressed",String(b.dataset.topic === topic));
+      let count = 0;
+      for (const row of list.children) {
+        row.hidden = topic === "full" ? !row.hasAttribute("data-full") :
+          topic === "video" && !row.hasAttribute("data-video");
+        if (!row.hidden) count++;
+      }
+      if (list.children.length) {
+        state.hidden = count !== 0;
+        if (!count) state.textContent = topic === "video" ?
+          label("Відеоновин поки немає", "No video news yet") :
+          label("Повні тексти ще не надійшли", "Full stories haven’t arrived yet");
+      }
+    }
+    topics.forEach(b => b.addEventListener("click", () => {
+      if (b.dataset.topic === topic) return;
+      topic = b.dataset.topic;
+      playing?.();
+      const url = new URL(location.href);
+      if (topic === "all") url.searchParams.delete("topic");
+      else url.searchParams.set("topic",topic);
+      history.replaceState(history.state, "", url.href);
+      filter();
+    }));
+    filter();
+
+    // The external player exists only after a reader explicitly requests it.
+    function attachPlayer(article, item, id) {
+      const play = document.createElement("button");
+      play.type = "button";
+      play.className = "news-play";
+      play.textContent = label("Дивитися в Orysa","Play here");
+      play.setAttribute("aria-expanded","false");
+      const close = () => {
+        article.querySelector("iframe")?.remove();
+        play.textContent = label("Дивитися в Orysa","Play here");
+        play.setAttribute("aria-expanded","false");
+        playing = null;
+      };
+      play.onclick = () => {
+        if (playing === close) return close();
+        playing?.();
+        const frame = document.createElement("iframe");
+        frame.title = item.title;
+        frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+        frame.referrerPolicy = "strict-origin-when-cross-origin";
+        frame.src = "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&playsinline=1&rel=0";
+        play.before(frame);
+        play.setAttribute("aria-expanded","true");
+        play.textContent = label("Закрити відео","Close video");
+        playing = close;
+      };
+      article.append(play);
+    }
+
     function render(items) {
+      playing?.();
       const nodes = document.createDocumentFragment();
       for (const item of items) {
         const article = document.createElement("article");
-        const link = document.createElement("a");
-        link.href = item.link;
-        link.target = "_blank";
-        link.rel = "external noopener noreferrer";
+        const link = linkTo(item.link,"");
+        link.className = "news-story";
         const meta = document.createElement("div");
         meta.className = "news-meta";
         const source = document.createElement("strong");
@@ -323,14 +391,16 @@
         time.textContent = format.format(new Date(item.date));
         meta.append(source, time);
         if (item.video) {
+          article.dataset.video = "";
           const badge = document.createElement("span");
-          badge.textContent = label("▷ Відео", "▷ Video");
+          badge.textContent = label("Відео","Video");
           meta.append(badge);
         }
         const heading = document.createElement("h2");
         heading.lang = item.lang;
         heading.dir = "auto";
         heading.textContent = item.title;
+        link.append(meta);
         if (item.image) {
           const image = new Image();
           image.alt = "";
@@ -340,15 +410,50 @@
           image.src = item.image;
           link.append(image);
         }
-        link.append(meta, heading);
+        link.append(heading);
         article.append(link);
+        const paragraphs = item.body?.length ? item.body : item.summary ? [item.summary] : [];
+        if (paragraphs.length) {
+          const full = !!item.body?.length;
+          const content = document.createElement(full ? "details" : "div");
+          content.className = "news-text";
+          if (full) {
+            article.dataset.full = "";
+            content.open = true;
+            const title = document.createElement("summary");
+            title.textContent = label("Повний текст","Full story");
+            content.append(title);
+          }
+          for (const text of paragraphs) {
+            const p = document.createElement("p");
+            p.lang = item.lang;
+            p.dir = "auto";
+            p.textContent = text;
+            content.append(p);
+          }
+          if (item.license === "CC BY 4.0") {
+            const credit = document.createElement("small");
+            if (item.author && item.author !== item.source) credit.append(item.author + " · ");
+            credit.append(label("Текст із RSS · форматування змінено · ","RSS text · formatting adapted · "),
+              linkTo("https://creativecommons.org/licenses/by/4.0/",item.license));
+            content.append(credit);
+          }
+          article.append(content);
+          if (!full) {
+            const more = linkTo(item.link,label("Читати в джерелі","Read at source"));
+            more.className = "news-original";
+            article.append(more);
+          }
+        }
+        const video = /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(item.link);
+        if (item.video && video) attachPlayer(article,item,video[1]);
         nodes.append(article);
       }
       list.replaceChildren(nodes);
       signature = JSON.stringify(items);
       next = null;
       update.hidden = true;
-      state.hidden = true;
+      filter();
     }
     function schedule(ms) {
       clearTimeout(timer);
@@ -359,7 +464,8 @@
       const {items, pending, retryAfter} = data;
       if (items.length) {
         if (JSON.stringify(items) !== signature) {
-          if (!signature || (scrollY < 48 && !list.contains(document.activeElement))) render(items);
+          if (!signature || (!playing && !list.querySelector("details:not([open])") &&
+              (scrollY < 48 || state.hidden === false) && !list.contains(document.activeElement))) render(items);
           else { next = items; button(); }
         } else {
           next = null;
@@ -393,7 +499,7 @@
       if (next) {
         render(next);
         window.scrollTo({top:0,behavior:"instant"});
-        list.querySelector("a")?.focus({preventScroll:true});
+        list.querySelector("article:not([hidden]) a")?.focus({preventScroll:true});
       } else {
         update.hidden = true;
         state.textContent = label("Завантажуємо новини…", "Loading news…");
@@ -405,6 +511,7 @@
     window.addEventListener("online", refresh);
     window.addEventListener("pagehide", () => {
       away = true;
+      playing?.();
       clearTimeout(timer);
       request?.abort();
       request = null;

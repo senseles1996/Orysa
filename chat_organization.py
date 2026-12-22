@@ -32,9 +32,14 @@ MEDIA_KIND = """CASE
     END"""
 PAIR = "((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))"
 VISIBLE = "NOT EXISTS (SELECT 1 FROM dm_hides h WHERE h.user_id=? AND h.message_id=messages.id)"
-VISIBLE_ALERT = """(n.kind!='message' OR NOT EXISTS (
+# Game cards stay in the conversation with real read receipts. Exclude only
+# their indexed message IDs from badges and alerts, including older invites.
+NOT_GAME = """NOT EXISTS (SELECT 1 FROM pearl_duels WHERE message_id={mid})
+          AND NOT EXISTS (SELECT 1 FROM chat_four WHERE message_id={mid})
+          AND NOT EXISTS (SELECT 1 FROM chat_boards WHERE message_id={mid})"""
+VISIBLE_ALERT = f"""(n.kind!='message' OR ({NOT_GAME.format(mid='n.message_id')} AND NOT EXISTS (
     SELECT 1 FROM dm_inbox d WHERE d.user_id=n.user_id AND d.peer_id=n.actor_id
-      AND (d.hidden=1 OR n.message_id<=d.cleared_through)))"""
+      AND (d.hidden=1 OR n.message_id<=d.cleared_through))))"""
 
 
 def state(conn, uid, pid):

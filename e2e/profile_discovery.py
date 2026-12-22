@@ -123,6 +123,42 @@ def check(port):
         expect(guest.locator("#news-feed article")).to_have_count(12, timeout=7500)
         expect(guest.locator(".news-state")).to_be_hidden()
         expect(guest.locator(".home-filters a")).to_have_count(3)
+        # A reader can view a whole release without navigating away, filter
+        # the timeline, and decide whether to activate the YouTube player.
+        edition["items"] = [
+            dict(stories[0], title="Нова виставка", source="Мінкультури України",
+                 author="Пресслужба", license="CC BY 4.0",
+                 link="https://mincult.gov.ua/news/art/",
+                 body=["Відкриття в суботу.", "Вхід вільний. <img src=x>"]),
+            dict(stories[1], summary="Коротко про дослідження"),
+            stories[2],
+        ]
+        page.goto(base + "/?feed=news")
+        expect(articles).to_have_count(3)
+        expect(articles.first.locator("details[open] p").last).to_be_visible()
+        expect(articles.first.locator("details p").last).to_have_text("Вхід вільний. <img src=x>")
+        expect(articles.first.locator("img")).to_have_count(0)
+        expect(articles.first.locator("small")).to_contain_text("Пресслужба")
+        expect(articles.first.locator("small a")).to_have_attribute("href", "https://creativecommons.org/licenses/by/4.0/")
+        expect(articles.nth(1).locator(".news-original")).to_have_attribute("href", stories[1]["link"])
+        page.locator('[data-topic="full"]').tap()
+        expect(page.locator("#news-feed article:visible")).to_have_count(1)
+        articles.first.locator("summary").tap()
+        expect(articles.first.locator("p").first).to_be_hidden()
+        page.locator('[data-topic="video"]').tap()
+        expect(page.locator("#news-feed article:visible")).to_have_count(1)
+        expect(page.locator("#news-feed iframe")).to_have_count(0)
+        assert not any("youtube-nocookie.com" in url for url in requests)
+        page.route("https://www.youtube-nocookie.com/**", lambda r: r.fulfill(body="",content_type="text/html"))
+        with page.expect_request("https://www.youtube-nocookie.com/embed/**"):
+            page.locator(".news-play").tap()
+        expect(page.locator("#news-feed iframe")).to_be_visible()
+        page.locator('[data-topic="all"]').tap()
+        expect(page.locator("#news-feed iframe")).to_have_count(0)
+        expect(page.locator("#news-feed article:visible")).to_have_count(3)
+        page.locator('.news-modes a[href="/live"]').tap()
+        expect(page.locator(".live-grid")).to_be_visible()
+        expect(page.locator(".live-public a")).to_have_count(2)
         assert not errors, errors
         browser.close()
 

@@ -423,6 +423,7 @@
       if (!entry) return;
       const url = new URL('/', location.origin);
       if (entry.mode !== 'all' || entry.page > 1) url.searchParams.set('feed', entry.mode);
+      if (entry.mode === 'news' && ['video','full'].includes(entry.topic)) url.searchParams.set('topic',entry.topic);
       if (entry.page > 1) url.searchParams.set('page', entry.page);
       write({...entry, pending:url.pathname + url.search, requested:Date.now()});
       if (url.search) {
@@ -442,7 +443,7 @@
       entry.mode === mode && Date.now() - entry.requested < 15000 &&
       Number.isFinite(entry.offset)) {
     const post = mode === 'news'
-      ? [...document.querySelectorAll('#news-feed article a')].find(link => link.href === entry.story)?.closest('article')
+      ? [...document.querySelectorAll('#news-feed article:not([hidden]) .news-story')].find(link => link.href === entry.story)?.closest('article')
       : /^post-\d+$/.test(entry.post) && document.getElementById(entry.post);
     if (post && post.matches('article.post, #news-feed article')) {
       const offset = Math.min(innerHeight / 2, Math.max(64 - post.offsetHeight, entry.offset));
@@ -467,7 +468,7 @@
     scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   });
   window.addEventListener('pagehide', () => {
-    const selector = mode === 'news' ? '#news-feed article' : 'main article.post[id]';
+    const selector = mode === 'news' ? '#news-feed article:not([hidden])' : 'main article.post[id]';
     const post = scrollY > 96 && Array.from(document.querySelectorAll(selector))
       .find(node => {
         const r = node.getBoundingClientRect();
@@ -476,6 +477,7 @@
     const page = Number(post?.dataset?.feedPage || new URLSearchParams(location.search).get('page')) || 1;
     if (!post && mode === 'all' && page === 1) return write(null);
     const story = mode === 'news' && post ? post.querySelector('a')?.href : undefined;
-    write({owner, mode, page, time:Date.now(), post:post?.id, story, offset:post ? offsetInView(post) : 0});
+    const topic = mode === 'news' && new URLSearchParams(location.search).get('topic');
+    write({owner, mode, topic, page, time:Date.now(), post:post?.id, story, offset:post ? offsetInView(post) : 0});
   });
 })();

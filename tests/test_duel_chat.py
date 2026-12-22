@@ -104,7 +104,7 @@ class DuelChatTests(unittest.TestCase):
             self.assertEqual(response["id"], mid)
         with sqlite3.connect(self.db) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM messages WHERE id=?", (mid,)).fetchone()[0], 1)
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM notifications WHERE message_id=?", (mid,)).fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM notifications WHERE message_id=?", (mid,)).fetchone()[0], 0)
         self.assertEqual(len(self.cards()), 1)
         other = Client(self.port)
         other.cookies = self.a.cookies.copy()

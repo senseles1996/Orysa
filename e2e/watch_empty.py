@@ -39,6 +39,9 @@ def check(port):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(base + "/watch")
+        expect(page.locator("[data-studio-film] video").first).to_be_visible()
+        expect(page.locator(".watch-world,.slide img.post-image")).to_have_count(0)
+        page.goto(base + "/watch?mode=latest")
         actions = page.locator(".watch-empty a")
         expect(actions).to_have_text(["Знайти людей", "Увійти"])
         check_bounds(page)
@@ -57,6 +60,8 @@ def check(port):
         expect(actions).to_have_text(["Знайти людей", "Для вас"])
         actions.last.click()
         page.wait_for_url(base + "/watch?mode=foryou")
+        expect(page.locator("[data-studio-film] video").first).to_be_visible()
+        page.locator('.watch-tabs [href$="mode=latest"]').click()
         expect(actions).to_have_text(["Створити допис", "Знайти людей"])
         check_bounds(page)
         page.locator(".watch-empty .btn").click()
@@ -66,8 +71,8 @@ def check(port):
         page.wait_for_url(base + "/watch?mode=latest")
         assert user.post_json("/posts", {"body": "Привіт"})[0] == 201
         page.reload()
-        expect(page.locator(".watch-empty")).to_have_count(0)
-        expect(page.locator(".slide-body").first).to_have_text("Привіт")
+        expect(page.locator(".watch-empty")).to_be_visible()
+        expect(page.locator(".slide-body")).to_have_count(0)
         assert not errors, errors
         browser.close()
 

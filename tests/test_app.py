@@ -646,12 +646,14 @@ class SocialNetworkTest(unittest.TestCase):
         status, headers, _ = Client(self.port).request("GET", "/?feed=following")
         self.assertEqual(status, 303)
 
-        # Вертикальна стрічка: слайди, 3D-аватар, рейка дій
+        # Відеострічка не показує текстові дописи, навіть популярні.
         status, _, body = viewer.request("GET", "/watch")
         self.assertEqual(status, 200)
         self.assertIn("watch-feed", body)
         self.assertIn("slide-rail", body)
-        self.assertIn("Популярний допис", body)
+        self.assertIn("data-autoplay-video", body)
+        self.assertNotIn("Популярний допис", body)
+        self.assertNotIn("watch-world", body)
         self.assertIn("Для вас", body)
 
         # Пагінація: друга сторінка API не повторює першу за наявності даних
