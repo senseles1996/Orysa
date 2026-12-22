@@ -150,14 +150,14 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
 
   const key = new THREE.DirectionalLight(0xffe3cf, 3.0);
   key.position.set(2.4, 2.35, 2.0); key.castShadow = !softwareGl;
-  // Тінь 2048 на десктопі, 1024 на телефоні/Save-Data: різниця на
+  // Тінь 2048 на десктопі, 1536 на телефоні/Save-Data: різниця на
   // маленькому екрані непомітна, а кадр помітно легший.
-  const shadowSize = smallScreen ? 1024 : 2048;
+  const shadowSize = smallScreen ? 1536 : 2048;
   key.shadow.mapSize.set(shadowSize, shadowSize);
   key.shadow.camera.left = -1; key.shadow.camera.right = 1;
   key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -0.2;
   key.shadow.radius = 8; key.shadow.bias = -0.0003;
-  key.shadow.normalBias = 0.015;
+  key.shadow.normalBias = 0.008;
   scene.add(key);
   const fill = new THREE.DirectionalLight(0xbcc8ff, 0.75);
   fill.position.set(-2.2, 1.4, 1.8); scene.add(fill);
@@ -378,17 +378,17 @@ export async function mountAvatar3D(canvas, opts = {}, jacketSource = null) {
     }
     if (mat.name === 'Skin') {
       // Keep glancing highlights subtle and let the skin texture carry the colour.
-      p.roughness = 0.68; p.clearcoat = 0.045; p.clearcoatRoughness = 0.55;
+      p.roughness = 0.63; p.clearcoat = 0.022; p.clearcoatRoughness = 0.55;
       p.specularColor = new THREE.Color(0xffd9c4);
       if (!p.roughnessMap) p.roughnessMap = makeDetailRoughness();
       p.sheen = 0.08; p.sheenColor = new THREE.Color(0xffb08a);
       p.envMapIntensity = 0.5;  // менше пластикового відблиску середовища (people-skin P0)
       p.sheenRoughness = 0.6; p.specularIntensity = 0.55; p.ior = 1.4;
       p.emissiveIntensity = 0;
-      if (p.normalScale) p.normalScale.multiplyScalar(1.15);
+      if (p.normalScale) p.normalScale.multiplyScalar(1.03);
       if (!p.normalMap) {  // пори шкіри процедурно
         p.normalMap = makeDetailNormal();
-        p.normalScale = new THREE.Vector2(0.35, 0.35);
+        p.normalScale = new THREE.Vector2(0.22, 0.22);
       }
       addDawnRim(p, 0xff9e7a, 0.035, 3.0);
     } else if (/eyebrow|eyelash/i.test(mat.name)) {
