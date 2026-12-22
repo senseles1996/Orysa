@@ -123,6 +123,119 @@
     posts[Math.min(3, posts.length - 1)].after(...extras);
   }
 
+  // A feed preference affects presentation on this device only. Keep the
+  // author's original media available in the full-size viewer in both modes.
+  const stream = main;
+  let compact = false;
+  const preference = "orysa:feed:compact";
+  try { compact = localStorage.getItem(preference) === "1"; } catch (_) {}
+  const topNav = document.querySelector(".topbar .nav");
+  const density = document.createElement("button");
+  density.className = "feed-density";
+  density.type = "button";
+  density.setAttribute("aria-label",label("Компактна стрічка","Compact feed"));
+  const glyph = path => '<svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">'+path+'</svg>';
+  density.innerHTML = glyph('<rect x="3" y="3" width="18" height="7" rx="2.4"/><rect x="3" y="14" width="18" height="7" rx="2.4"/>');
+  const hint = document.createElement("span");
+  hint.className = "feed-density-label";
+  hint.setAttribute("role","status");
+  let dismiss;
+  function setDensity() {
+    stream.classList.toggle("feed-compact",compact);
+    density.setAttribute("aria-pressed", String(compact));
+    density.title = compact ? label("Повний розмір фото", "Full-size photos") : density.getAttribute("aria-label");
+  }
+  density.onclick = () => {
+    const line = Math.max(document.querySelector(".topbar")?.getBoundingClientRect().bottom || 0, 0) + 24;
+    const anchor = [...stream.querySelectorAll(":scope > article.post")].find(post => post.getBoundingClientRect().bottom > line);
+    const before = anchor?.getBoundingClientRect().top;
+    compact = !compact;
+    try { localStorage.setItem(preference,compact ? "1" : "0"); } catch (_) {}
+    setDensity();
+    if (anchor && before < innerHeight && scrollY > 0) {
+      const y = anchor.getBoundingClientRect().top;
+      scrollBy({top:y-Math.max(line-anchor.offsetHeight+52,before),behavior:"instant"});
+    }
+    hint.textContent = compact ? label("Компактна стрічка", "Compact feed") : label("Повний розмір фото", "Full-size photos");
+    clearTimeout(dismiss);
+    dismiss = setTimeout(() => { hint.textContent=""; },1900);
+  };
+  setDensity();
+
+  const captionResize = window.ResizeObserver && new ResizeObserver(entries => {
+    for (const {target} of entries) {
+      const more = target.nextElementSibling;
+      if (more?.classList.contains("feed-read") && !target.classList.contains("caption-open")) {
+        more.hidden = target.scrollHeight <= target.clientHeight + 2;
+      }
+    }
+  });
+  function enhance(post) {
+    if (!post.matches?.("article.post") || post.dataset.feedReady) return;
+    const existing = post.querySelector(":scope > .feed-caption");
+    if (existing) {
+      captionResize?.observe(existing);
+      post.dataset.feedReady = "1";
+      return;
+    }
+    post.dataset.feedReady = "1";
+    if (topNav && !density.isConnected) {
+      topNav.prepend(density);
+      topNav.after(hint);
+    }
+    const bar = post.querySelector(":scope > .post-actions");
+    const save = bar?.querySelector(".share-menu-body button[data-bookmark]");
+    if (save) bar.append(save);
+    const head = post.querySelector(":scope > .post-head");
+    const author = head?.querySelector(".author-name");
+    const avatar = head?.querySelector(":scope > .avatar-mini");
+    if (avatar && author && !avatar.matches("a")) {
+      const link = document.createElement("a");
+      link.href = author.href;
+      link.className = "feed-portrait";
+      link.setAttribute("aria-label",author.textContent.trim());
+      avatar.before(link);
+      link.append(avatar);
+    }
+    const caption = post.querySelector(":scope > .post-body");
+    if (!caption || !captionResize || (caption.textContent.length < 54 && !caption.textContent.includes("\n"))) return;
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "feed-read";
+    caption.id ||= post.id + "-caption";
+    more.setAttribute("aria-controls",caption.id);
+    caption.classList.add("feed-caption");
+    const change = open => {
+      caption.classList.toggle("caption-open",open);
+      more.setAttribute("aria-expanded",String(open));
+      more.textContent = open ? label("Згорнути", "Show less") : label("Читати далі", "Read more");
+    };
+    change(false);
+    more.hidden = true;
+    caption.after(more);
+    more.onclick = () => {
+      const open = !caption.classList.contains("caption-open");
+      change(open);
+      if (!open && caption.getBoundingClientRect().top < feedBounds().top)
+        caption.scrollIntoView({block:"center",behavior:"instant"});
+    };
+    caption.addEventListener("focusin", () => change(true));
+    captionResize.observe(caption);
+  }
+  posts.forEach(enhance);
+  new MutationObserver(records => {
+    for (const {addedNodes,removedNodes} of records) {
+      for (const node of removedNodes) {
+        if (!node.isConnected && node.matches?.("article.post")) {
+          const caption = node.querySelector(".feed-caption");
+          if (caption) captionResize?.unobserve(caption);
+          delete node.dataset.feedReady;
+        }
+      }
+      for (const node of addedNodes) if (node.nodeType === 1) enhance(node);
+    }
+  }).observe(stream,{childList:true});
+
   function replaceLabel(node, text) {
     const first = [...node.childNodes].find(child =>
       child.nodeType === Node.TEXT_NODE && child.textContent.trim());
@@ -225,6 +338,79 @@
   }
   if (document.querySelector(".fluid-plus")) main.classList.add("quiet-feed");
 
+  // Only a reader's tap may replace a timeline. Check for new public-to-me
+  // items, never load a second full page or shift content while reading.
+  const arrivals = main.querySelector(":scope > .feed-arrivals");
+  if (arrivals) {
+    const {stream:mode,since,last} = arrivals.dataset;
+    const url = "/api/feed/updates?" + new URLSearchParams({mode,since,last});
+    const refreshLink = document.createElement("a");
+    refreshLink.href = "/?feed=" + (mode === "following" ? "following" : "all");
+    refreshLink.className = "feed-fresh";
+    refreshLink.innerHTML = glyph('<path d="M12 20V4m-7 7 7-7 7 7"/>');
+    refreshLink.append(label("Нові дописи","New posts"));
+    refreshLink.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (editor.open || hasDraft() || main.querySelector('.comment-form input[name=body]:not(:placeholder-shown), .share-menu textarea:not(:placeholder-shown)')) {
+        event.preventDefault();
+        showToast(label("Спершу збережи або надішли чернетку", "Save or send your draft first"));
+        return;
+      }
+      if (window.OrysaNavigation && window.OrysaRadio?.portable) {
+        event.preventDefault();
+        window.OrysaNavigation.visit(refreshLink.href);
+      } else window.scrollTo({top:0,behavior:"instant"});
+    };
+    let timer, controller, hidden = false;
+    function cancel() {
+      clearTimeout(timer);
+      controller?.abort();
+      controller = null;
+    }
+    function schedule(delay) {
+      clearTimeout(timer);
+      if (!hidden && main.isConnected && !document.hidden && navigator.onLine !== false)
+        timer = setTimeout(check,delay);
+    }
+    async function check() {
+      if (hidden || document.hidden || !main.isConnected || controller) return;
+      const request = controller = new AbortController();
+      const timeout = setTimeout(() => request.abort(),7500);
+      try {
+        const result = await fetch(url,{signal:request.signal,cache:"no-store"});
+        if (result.status === 401) { arrivals.replaceChildren(); hidden = true; return; }
+        if (!result.ok) throw Error();
+        const data = await result.json();
+        if (controller !== request || !main.isConnected) return;
+        if (data.new === true && !refreshLink.isConnected) arrivals.append(refreshLink);
+        if (!data.new) arrivals.replaceChildren();
+      } catch (_) {
+        // Keep the loaded page usable while connectivity is poor.
+      } finally {
+        clearTimeout(timeout);
+        if (controller === request) {
+          controller = null;
+          schedule(navigator.connection?.saveData ? 180000 : 60000);
+        }
+      }
+    }
+    document.addEventListener("visibilitychange", () => document.hidden ? cancel() : schedule(1200));
+    window.addEventListener("pagehide", () => {hidden=true;cancel();});
+    window.addEventListener("pageshow", e => {if(e.persisted){hidden=false;schedule(1200);}});
+    window.addEventListener("offline",cancel);
+    window.addEventListener("online",() => schedule(1200));
+    schedule(navigator.connection?.saveData ? 180000 : 60000);
+  }
+  if (!posts.length && home.querySelector('a[aria-current][href="/?feed=following"]')) {
+    const empty = main.querySelector(":scope > .empty-state");
+    if (empty) {
+      empty.classList.add("following-start");
+      empty.querySelector(".empty-title").textContent = label("У підписках поки тихо", "Your following feed is quiet");
+      empty.querySelector(".muted").textContent = label("Підпишися на людей, чиї дописи хочеш бачити тут.", "Follow people to see their posts here.");
+      empty.querySelector("a").textContent = label("Знайти людей", "Find people");
+    }
+  }
+
   // Keep the fashion and photo feature separate from news and subscriptions.
   const params = new URLSearchParams(location.search);
   if (params.has("before") || Number(params.get("page") || 1) !== 1 ||
@@ -252,7 +438,9 @@
   heading.textContent = ideaText;
   const respond = document.createElement("button");
   respond.type = "button";
-  respond.textContent = label("Створити допис", "Create post") + "  ↗";
+  respond.innerHTML = glyph('<path d="M12 5v14M5 12h14"/>');
+  respond.append(label("Створити","Create"));
+  respond.setAttribute("aria-label",label("Створити допис", "Create post"));
   respond.onclick = () => {
     if (!hasDraft() && !body.value) {
       body.value = ideaText + " — ";
@@ -267,14 +455,46 @@
   film.className = "edition-film";
   const clip = document.createElement("video");
   const caption = document.createElement("small");
-  clip.controls = clip.playsInline = true;
+  clip.playsInline = true;
   clip.preload = "none";
-  clip.poster = "/static/wardrobe-ss27.webp";
+  clip.poster = "/static/sofia-feed.webp";
   clip.src = "/static/sofia-feed.mp4";
   caption.textContent = label("Orysa · Силует у русі","Orysa · Silhouette in motion");
   clip.setAttribute("aria-label", caption.textContent);
-  clip.onerror = () => { if (clip.error) film.remove(); };
-  film.append(clip, caption);
+  clip.onerror = () => {
+    if (!clip.error) return;
+    closeFilm();
+    showToast(label("Не вдалося відтворити відео. Спробуй інший ролик.", "Cannot play this video. Try another clip."));
+    playFilm.textContent = label("Інші відео","More videos");
+    playFilm.onclick = () => location.assign("/watch?mode=channels");
+  };
+  const filmTitle = document.createElement("h2");
+  filmTitle.textContent = label("Силует у русі","Silhouette in motion");
+  caption.textContent = "Orysa Studio";
+  const playFilm = document.createElement("button");
+  playFilm.type = "button";
+  playFilm.innerHTML = glyph('<path d="M6 4v16l13-8Z" fill="currentColor"/>');
+  playFilm.append(label("Дивитися", "Watch"));
+  const back = document.createElement("button");
+  back.className = "film-back";
+  back.type = "button";
+  back.textContent = "×";
+  back.setAttribute("aria-label",label("Закрити відео","Close video"));
+  const closeFilm = () => {
+    clip.pause();
+    clip.controls = false;
+    film.classList.remove("playing");
+    playFilm.focus({preventScroll:true});
+  };
+  playFilm.onclick = () => {
+    film.classList.add("playing");
+    clip.controls = true;
+    clip.play().catch(() => { if (!clip.error) showToast(label("Натисни ▶ у відео", "Tap ▶ in the player")); });
+    back.focus({preventScroll:true});
+  };
+  back.onclick = closeFilm;
+  film.onkeydown = event => { if(event.key === "Escape" && film.classList.contains("playing")) closeFilm(); };
+  film.append(clip, caption, filmTitle, playFilm, back);
   rail.append(card, film);
   if (posts.length) posts[Math.min(2, posts.length - 1)].after(rail);
   else {

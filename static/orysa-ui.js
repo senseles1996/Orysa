@@ -392,8 +392,8 @@
   });
 })();
 
-// Resume only an explicit dock return. Direct links and browser history keep
-// their native scroll behavior. Store no content, file names or search text.
+// Resume an explicit dock return or a post's own history entry. Direct links
+// keep their native scroll behavior. Store no content, file names or search text.
 (() => {
   const dock = document.querySelector('body > nav.bottom-nav:not([data-guest])');
   const owner = dock?.querySelector('a[href^="/profile/"]')?.getAttribute('href');
@@ -417,7 +417,7 @@
   const plain = e => !e.defaultPrevented && !e.button && !e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey;
   const tabs = document.querySelector('main > .feed-tabs.home-filters');
   if (location.pathname !== '/') {
-    home.addEventListener('click', e => {
+    function resume(e) {
       if (!plain(e)) return;
       const entry = read();
       if (!entry) return;
@@ -428,9 +428,12 @@
       write({...entry, pending:url.pathname + url.search, requested:Date.now()});
       if (url.search) {
         e.preventDefault();
-        location.assign(url.href);
+        if (window.OrysaNavigation && window.OrysaRadio?.portable) window.OrysaNavigation.visit(url.href);
+        else location.assign(url.href);
       }
-    });
+    }
+    home.addEventListener('click', resume);
+    document.querySelector('main > .thread-card + p > a[href="/"]')?.addEventListener('click', resume);
     return;
   }
   if (!tabs) return;
@@ -441,14 +444,21 @@
   write(null);
   if (!location.hash && entry?.pending === location.pathname + location.search &&
       entry.mode === mode && Date.now() - entry.requested < 15000 &&
-      Number.isFinite(entry.offset)) {
+      Number.isFinite(entry.offset)) alignReturn(entry);
+
+  function alignReturn(entry) {
     const post = mode === 'news'
       ? [...document.querySelectorAll('#news-feed article:not([hidden]) .news-story')].find(link => link.href === entry.story)?.closest('.news-card')
       : /^post-\d+$/.test(entry.post) && document.getElementById(entry.post);
     if (post && post.matches('article.post, #news-feed .news-card')) {
-      const offset = Math.min(innerHeight / 2, Math.max(64 - post.offsetHeight, entry.offset));
+      // Also preserve the position of a profile tapped near the bottom.
+      const dockTop = dock.getBoundingClientRect().top;
+      const bottom = dockTop > innerHeight / 2 ? dockTop : innerHeight;
+      const offset = Math.min(bottom - 48, Math.max(64 - post.offsetHeight, entry.offset));
       // Use layout coordinates, independent of the card entrance animation.
-      const align = () => scrollBy({top:offsetInView(post) - offset, behavior:'instant'});
+      const align = () => {
+        if (post.isConnected) scrollBy({top:offsetInView(post) - offset, behavior:'instant'});
+      };
       align();
       if (window.ResizeObserver) {
         const observer = new ResizeObserver(align);
@@ -467,6 +477,37 @@
     e.preventDefault();
     scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   });
+  // A cold Back loads just one server page, not all the pages appended
+  // above this card. Remember this card's position instead of a document Y.
+  if (mode !== 'news') {
+    document.addEventListener('click', e => {
+      const link = e.target.closest('a[href]');
+      if (!plain(e) || !link || link.target || link.origin !== location.origin || location.hash ||
+          !/^\/(?:profile\/[a-zA-Z0-9_]+|posts\/\d+\/comments)$/.test(link.pathname)) return;
+      // An ordinary comments tap opens a sheet and stays on this page.
+      if (link.pathname.endsWith('/comments') && !link.closest('.fluid-thread') &&
+          window.HTMLDialogElement?.prototype.showModal && window.AbortController && window.fetch) return;
+      const post = link.closest('article.post') || document.querySelector('article.post.thread-host');
+      if (!post) return;
+      const url = new URL(location.href);
+      if (url.searchParams.has('before')) return;
+      const page = Number(post.dataset.feedPage) || 1;
+      if (page > 1) url.searchParams.set('page',page);
+      else url.searchParams.delete('page');
+      const feedReturn = {owner, mode, post:post.id, offset:offsetInView(post), time:Date.now()};
+      try { history.replaceState({...history.state, feedReturn}, '', url.href); } catch {}
+    }, true);
+    window.addEventListener('pageshow', event => {
+      const {feedReturn, ...rest} = history.state || {};
+      if (!feedReturn || feedReturn.owner !== owner || feedReturn.mode !== mode || location.hash) return;
+      try { history.replaceState(rest, ''); } catch {}
+      if (event.persisted || Date.now() - feedReturn.time > 1800000 ||
+          !Number.isFinite(feedReturn.offset)) return;
+      if (!event.isTrusted || performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
+        requestAnimationFrame(() => alignReturn(feedReturn));
+      }
+    });
+  }
   window.addEventListener('pagehide', () => {
     const selector = mode === 'news' ? '#news-feed article:not([hidden]) .news-card' : 'main article.post[id]';
     const post = scrollY > 96 && Array.from(document.querySelectorAll(selector))

@@ -1,0 +1,68 @@
+/* Hold the same bounds when switching from cover to native playback. */
+main .home-filters ~ article.card.post > .video-wrap.feed-clip {
+  display:block;position:relative;isolation:isolate;overflow:hidden;
+  background:radial-gradient(ellipse at 5% -10%,#344260,transparent 68%),
+             radial-gradient(ellipse at 105% 105%,#4d3251,transparent 72%),#171526
+}
+main .home-filters ~ article.card.post > .feed-clip > video.post-video {
+  position:relative;display:block;margin:0;width:100%;min-height:0;
+  aspect-ratio:auto 16 / 9;max-height:min(62svh,680px);object-fit:contain;background:transparent
+}
+main .home-filters ~ article.card.post > .feed-clip.clip-preview > video.post-video {object-fit:cover}
+.feed-clip .clip-ambience {
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;
+  transform:scale(1.12);filter:blur(18px);opacity:.58
+}
+.feed-clip:not(.clip-preview) > :is(.clip-play,.clip-together,.clip-duration) {display:none}
+.feed-clip.clip-preview > :is(.clip-play,.clip-together,.clip-duration) {
+  position:absolute;display:flex;align-items:center;justify-content:center;
+  margin:0;box-sizing:border-box;min-height:0;padding:0;border:0;border-radius:40px;
+  color:white;font-family:inherit;background:transparent;box-shadow:none;touch-action:manipulation
+}
+.feed-clip.clip-preview .clip-play {
+  top:50%;left:50%;translate:-50% -50%;width:54px;height:54px;
+  border:1px solid #ffffff70;box-shadow:0 3px 20px #0b071f36, inset 0 1px #fff2;
+  background:linear-gradient(138deg,#35355485,#0e0a208f);
+  -webkit-backdrop-filter:blur(11px);backdrop-filter:blur(11px)
+}
+.feed-clip .clip-play svg {width:26px;height:26px}
+.feed-clip.clip-preview .clip-together {
+  isolation:isolate;top:4px;inset-inline-end:6px;min-height:44px;padding:0 11px;gap:5px;font-weight:620;font-size:.78rem
+}
+.feed-clip .clip-together::before {
+  content:"";position:absolute;inset:6px 0;z-index:-1;
+  border-radius:inherit;border:1px solid #ffffff38;background:#0e0a209e;
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)
+}
+.feed-clip .clip-together svg {width:17px;height:17px;color:#dfedff}
+.share-menu-body button.clip-together {
+  display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 12px;
+  border:none;border-radius:var(--r-field);background:transparent;color:var(--text);
+  font-size:var(--fs-secondary);font-weight:600;text-align:start;box-shadow:none
+}
+.share-menu-body .clip-together svg {width:19px;height:19px;color:var(--link)}
+.share-menu-body .clip-together:hover {background:color-mix(in srgb,var(--link) 12%,transparent)}
+.feed-clip.clip-preview .clip-duration:not(:empty) {
+  inset-inline-end:9px;bottom:9px;min-height:22px;padding:0 7px;background:#100d1ea8;
+  font-size:.74rem;font-weight:600;font-variant-numeric:tabular-nums;pointer-events:none
+}
+.feed-clip.clip-preview:has(.pos-tr) .clip-together {left:6px;right:auto}
+.feed-clip.clip-preview:has(.pos-br) .clip-duration:not(:empty) {left:9px;right:auto}
+.feed-clip.clip-preview:has(.video-text-overlay) .clip-duration:not(:empty),.feed-clip.clip-preview .clip-duration:empty {display:none}
+.feed-clip button:focus-visible {outline:3px solid white;outline-offset:2px}
+@media (prefers-reduced-motion:no-preference) {
+  .feed-clip button {transition:scale .14s ease}
+  .feed-clip button:active {scale:.94}
+}
+/* A wrapped clip still has a media caption, including in compact mode. */
+main.container .home-filters ~ article.card.post:has(> .feed-clip) > .post-body {
+  margin:8px 0 2px;padding:0;border:0;background:none;box-shadow:none;
+  font-size:1rem;font-weight:400;line-height:1.4;color:var(--text)
+}
+main.container.feed-compact .home-filters ~ article.card.post:has(> .feed-clip) > .post-body {
+  margin-block:6px 0;font-size:.9375rem
+}
+main.container.feed-compact .home-filters ~ article.card.post > .feed-clip {margin-top:3px}
+main.container.feed-compact .home-filters ~ article.card.post > .feed-clip > video.post-video {
+  max-height:clamp(185px,32svh,410px)
+}

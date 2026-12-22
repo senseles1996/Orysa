@@ -20,7 +20,7 @@
   const positions=new Map(), timers=new Set(), frames=new Set();
   const stable=new Set(["radio-navigation","radio-player","radio-library","together-music"]);
   const files=new Set(["app","clear-nav","world-profile","world-closet","model-studio",
-    "clear-feed","watch-friends","clear-search","clear-chat","clear-shop","connections","clear-settings","passkeys",
+    "clear-feed","watch-friends","feed-video","feed-feedback","clear-search","clear-chat","clear-shop","connections","clear-settings","passkeys",
     "together-video","video-notes","duel-chat","chat-gallery","chat-four","chat-together",
     "chat-boards","chat-cards","chat-fleet","chat-adventures","chat-moments",
     "chat-portraits","orysa-ui","radio","radio-room",...stable]);
@@ -181,6 +181,19 @@
       }
     }
   }
+  // A ring can arrive after the old handlers are gone and before the
+  // next page has adopted the stream. Silence it during that gap as well.
+  function interruptTransfer(event){
+    const transfer=window.OrysaPlayback;
+    if(!transfer)return;
+    transfer.interrupted=true;
+    if(event.type==="orysa:chat-locked")transfer.locked=true;
+    transfer.audio?.pause();
+    transfer.engine?.pause();
+  }
+  for(const type of ["orysa:ring","recordstart","orysa:apple-player","orysa:chat-locked"])
+    document.addEventListener(type,interruptTransfer,true);
+
   // Register the router itself outside the per-view listener lifetime.
   document.addEventListener("click",e=>{
     if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;

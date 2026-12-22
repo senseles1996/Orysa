@@ -221,6 +221,18 @@ def run(port):
         assert a.evaluate("playbackProof.audio === pendingStream")
         visit(feed, [first, first, second], back=True)
         assert len(delayed) == 1
+        # Fire after departure and before incoming scripts can attach handlers.
+        a.evaluate("""() => window.addEventListener('orysa:depart', () => {
+          queueMicrotask(() => {
+            window.ringDuringTransfer = !!window.OrysaPlayback;
+            document.dispatchEvent(new Event('orysa:ring'));
+          });
+        }, {once:true})""")
+        a.locator('.bottom-nav a[href="/search"]').tap()
+        a.wait_for_url(base + "/search")
+        expect(a.locator(".radio-mini")).to_have_attribute("data-state", "paused")
+        expect(a.locator(".radio-audio")).to_have_count(0)
+        assert a.evaluate("window.ringDuringTransfer") and len(delayed) == 1
         directory.assert_not_called()
         assert not errors, errors
         browser.close()

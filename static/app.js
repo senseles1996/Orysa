@@ -1489,8 +1489,10 @@ function paintPosterFallback(canvas) {
   ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
   // У картці нижню частину займають імʼя та опис.
   const card = canvas.closest(".person-photo, .hero-person-photo");
-  const cx = w / 2, cy = h * (card ? 0.28 : 0.5);
-  const r = Math.min(w, h) * (card ? 0.23 : 0.33);
+  const compactCard = canvas.matches('.home-filters ~ .hero-people canvas[data-studio-preview="0"]:not([data-picture])');
+  const cx = w / 2, cy = h * (card && !compactCard ? 0.28 : 0.5);
+  const r = compactCard ? Math.min(w * 0.21, 31 * w / Math.max(canvas.clientWidth, 1))
+    : Math.min(w, h) * (card ? 0.23 : 0.33);
   const ring = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
   ring.addColorStop(0, "#8B6FF0"); ring.addColorStop(0.55, "#E86AA8");
   ring.addColorStop(1, "#FF9E7A");
@@ -6591,6 +6593,7 @@ function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
         canvas.width = Math.max(1, Math.round(probe.videoWidth * scale));
         canvas.height = Math.max(1, Math.round(probe.videoHeight * scale));
         canvas.getContext("2d").drawImage(probe, 0, 0, canvas.width, canvas.height);
+        if (Number.isFinite(probe.duration) && probe.duration > 0) video.dataset.coverDuration = String(probe.duration);
         video.poster = canvas.toDataURL("image/jpeg", 0.82);
       } catch { /* Keep the server poster if canvas decoding is unavailable. */ }
       finally { finish(); }
@@ -11001,6 +11004,8 @@ function prepareFeedCards(root) {
   const home = document.querySelector("main > .home-filters");
   for (const post of root.querySelectorAll("article.card.post")) {
     if (home) {
+      // Later prefetches advance the URL even if the reader scrolls back up.
+      post.dataset.feedPage ||= new URLSearchParams(location.search).get("page") || "1";
       // The feed waits for a tap to play. Give visible clips without a
       // server or Studio poster a still frame, including on subsequent pages.
       for (const video of post.querySelectorAll("video.post-video")) {

@@ -89,7 +89,8 @@ _TAB_MODULES = {
 }
 _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
+                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends",
+                    "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
 
@@ -2208,6 +2209,12 @@ CREATE TABLE IF NOT EXISTS feed_less (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, author_id)
 );
+CREATE TABLE IF NOT EXISTS feed_hidden_posts (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, post_id)
+);
+CREATE INDEX IF NOT EXISTS idx_feed_hidden_post ON feed_hidden_posts(post_id);
 CREATE TABLE IF NOT EXISTS polls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id INTEGER NOT NULL UNIQUE REFERENCES posts(id) ON DELETE CASCADE,
@@ -5014,6 +5021,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/ready": self.ready,
             "/oembed": self.api_oembed,
             "/api/feed": self.api_feed,
+            "/api/feed/updates": self.api_feed_updates,
             "/api/v1/feed": self.api_v1_feed,
             "/api/v1/me": self.api_v1_me,
             "/api/v1/notifications": self.api_v1_notifications,
@@ -5670,6 +5678,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self.action_personalization()
             if path == "/settings/interests/reset":
                 return self.action_reset_interests()
+            if path == "/settings/interests/restore":
+                return self.action_restore_feed()
             if path == "/appeals":
                 return self.action_create_appeal()
             m = re.fullmatch(r"/moderation/appeals/(\d+)/(uphold|overturn)", path)
@@ -6304,6 +6314,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             assets += ("live-guests", "live-gifts")
         if current_path == "/watch" or body_class == "news-page" or (current_path == "/" and user is not None):
             assets += ("watch-friends",)
+        if current_path == "/" and user is not None and body_class != "news-page" and self.query.get("world") != ["sofia"]:
+            assets += ("feed-video", "feed-feedback")
         if current_path == "/live" or getattr(self, "_channel_thumbs", False):
             assets += ("channel-player",)
             self._news_embeds = True
@@ -7238,7 +7250,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                      group_id: int | None = None,
                      before_id: int | None = None, *,
                      video_only: bool = False, lookahead: bool = False,
-                     mood: str = "") -> tuple[list, dict]:
+                     mood: str = "", newer_than: tuple[str, int] | None = None) -> tuple[list, dict]:
         """Дописи стрічки. mode: latest | following | foryou (ранжування).
 
         Ранжування «Для вас» прозоре: лайки й коментарі, бонус за підписку
@@ -7263,7 +7275,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "(p.author_id = ? OR u.age_band = '18+'"
             " OR EXISTS(SELECT 1 FROM users v WHERE v.id = ?"
             "  AND v.age_band != '18+'))"]
-        params: list = [viewer_id or 0] * 13
+        params: list = [viewer_id or 0] * sum(c.count("?") for c in conditions)
         if video_only:
             # Keep the ordinary visibility policy and further restrict Watch.
             # An attached photo takes precedence over any video being quoted.
@@ -7303,7 +7315,10 @@ class SocialHandler(BaseHTTPRequestHandler):
             conditions.append(
                 "NOT EXISTS(SELECT 1 FROM feed_less fl"
                 " WHERE fl.user_id = ? AND fl.author_id = p.author_id)")
-            params.append(viewer_id)
+            conditions.append(
+                "NOT EXISTS(SELECT 1 FROM feed_hidden_posts hp"
+                " WHERE hp.user_id = ? AND hp.post_id = p.id)")
+            params.extend([viewer_id, viewer_id])
         if mode == "following" and viewer_id:
             conditions.append(
                 "(p.author_id = ? OR EXISTS(SELECT 1 FROM follows f"
@@ -7314,6 +7329,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " WHERE pc.post_id = p.id AND pc.status = 'accepted'))")
             params.extend([viewer_id, viewer_id, viewer_id])
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+        if newer_than is not None:
+            # Use exactly the timeline's audience filters. Do not fetch bodies,
+            # comments, or create impressions while a reader is away from the top.
+            return conn.execute(f"""
+                SELECT 1 FROM posts p JOIN users u ON u.id=p.author_id {where}
+                AND p.status='published' AND p.held=0 AND p.author_id<>?
+                AND (p.created_at,p.id) > (?,?) LIMIT 1
+            """, (*params, viewer_id, *newer_than)).fetchall(), {}
         # «Для вас»: вікно свіжих кандидатів за індексом, скоринг — у
         # Python (reco.py), а не score по всій таблиці на кожен запит.
         order = ("ORDER BY p.pinned DESC, p.created_at DESC, p.id DESC"
@@ -7359,6 +7382,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             {{order}}
             LIMIT ? OFFSET ?
             """
+        # SELECT adds liked_by_me, author_followed and saved_by_me before WHERE.
+        params = [viewer_id or 0] * 3 + params
+
         def window(sort, count, skip):
             sql = select_sql.format(order=sort)
             if video_only:
@@ -8505,6 +8531,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     "foryou": "foryou"}[feed_mode]
             before_raw = self.query.get("before", [""])[0]
             before_id = int(before_raw) if before_raw.isdigit() else None
+            opened_at = now_iso()
             posts, comments = self._fetch_posts(
                 conn, viewer["id"] if viewer else None,
                 limit=per_page + 1,
@@ -8579,6 +8606,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                      '<p><a class="btn btn-primary" href="/people">'
                      'Знайти людей</a></p></section>']
         tabs = self._feed_tabs(feed_mode, lang) if viewer is not None else ""
+        if viewer and page == 1 and not before_id and mode in ("latest", "following"):
+            first = posts[0] if posts else {"created_at": opened_at, "id": 0}
+            tabs += (f'<div class="feed-arrivals" data-stream="{mode}" '
+                     f'data-since="{esc(first["created_at"])}" data-last="{first["id"]}"></div>')
         pager = '<nav class="pager" aria-label="Сторінки стрічки">'
         if page > 1:
             pager += f'<a class="btn btn-secondary" href="/?feed={feed_mode}&page={page - 1}">{t("newer")}</a>'
@@ -12941,7 +12972,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect("/me?tab=world" if data.get("destination") == "world" else "/")
 
-    def _interest_controls(self, viewer, prefs, less_count):
+    def _interest_controls(self, viewer, prefs, less_count, hidden_count):
         uk = self._language(viewer) == "uk"
         label = lambda ua, en: ua if uk else en
         adult = viewer["age_band"] == "18+"
@@ -12969,8 +13000,16 @@ class SocialHandler(BaseHTTPRequestHandler):
                 <p class="muted" id="reset-info">{note}</p>
                 <button type="submit" class="btn btn-secondary" aria-describedby="reset-info">{reset}</button>
               </form>"""
-        hidden = label(f"Приховано авторів у добірці «Для вас» — {less_count}.",
-                       f"Hidden authors in For You — {less_count}.") if less_count else ""
+        hidden = ""
+        if less_count or hidden_count:
+            hidden = label(f"У «Для вас» приховано дописів — {hidden_count}, авторів — {less_count}.",
+                           f"Hidden in For You · {hidden_count} posts, {less_count} authors.")
+            restore = label("Повернути приховані дописи й авторів", "Restore hidden posts and authors")
+            controls += f"""
+              <form method="post" action="/settings/interests/restore" class="form" data-confirm="{restore}?">
+                <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                <button type="submit" class="btn btn-secondary">{restore}</button>
+              </form>"""
         return f"""<section class="card" id="interests" data-setting-note="{state}">
           <h2>{icon("home")} {title}</h2>
           <p class="muted">{caption} {hidden}</p>{controls}
@@ -12985,6 +13024,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             less_count = conn.execute(
                 "SELECT COUNT(*) AS c FROM feed_less WHERE user_id = ?",
                 (viewer["id"],)).fetchone()["c"]
+            hidden_count = conn.execute(
+                "SELECT COUNT(*) FROM feed_hidden_posts WHERE user_id = ?",
+                (viewer["id"],)).fetchone()[0]
             follow_requests = conn.execute(
                 "SELECT f.id, u.username, u.display_name " + self._incoming_from
                 + " ORDER BY f.created_at LIMIT 100", self._incoming_params(viewer)).fetchall()
@@ -13405,7 +13447,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
           </form>
         </section>
-        {self._interest_controls(viewer, prefs, less_count)}
+        {self._interest_controls(viewer, prefs, less_count, hidden_count)}
         <p class="muted app-version">Orysa {APP_VERSION}{' · ' + esc(BUILD_COMMIT_SHA[:7]) if BUILD_COMMIT_SHA != "unknown" else ""}</p>"""
         self._send_html(self._page("Налаштування", content, viewer))
 
@@ -13604,22 +13646,47 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect("/settings")
 
-    def action_show_less(self, post_id: int) -> None:
+    def action_restore_feed(self) -> None:
+        """Undo manual exclusions separately from learned preferences."""
         ctx = self._authed_write()
         if ctx is None:
             return
         conn, user, _ = ctx
-        post = self._post_visible(conn, user["id"], post_id)
-        if post is None:
-            conn.close()
-            return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
-        if post["author_id"] != user["id"]:
-            with conn:
-                conn.execute(
-                    "INSERT OR IGNORE INTO feed_less"
-                    " (user_id, author_id, created_at) VALUES (?, ?, ?)",
-                    (user["id"], post["author_id"], now_iso()))
+        with conn:
+            conn.execute("DELETE FROM feed_hidden_posts WHERE user_id=?", (user["id"],))
+            conn.execute("DELETE FROM feed_less WHERE user_id=?", (user["id"],))
         conn.close()
+        if self._wants_json():
+            return self._send_json({"ok": True})
+        self._redirect("/settings#interests")
+
+    def action_show_less(self, post_id: int) -> None:
+        """Old forms suppress an author. The new picker can target one post."""
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        uid = user["id"]
+        scope, hidden = data.get("scope", "author"), data.get("hidden", True)
+        try:
+            if scope not in ("post", "author") or type(hidden) is not bool:
+                return self._error("Перевірте дію.", HTTPStatus.BAD_REQUEST)
+            with immediate(conn):
+                post = self._post_visible(conn, uid, post_id) if 0 < post_id < 2**63 else None
+                if not post:
+                    return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
+                if post["author_id"] != uid:
+                    if scope == "post":
+                        conn.execute("INSERT OR IGNORE INTO feed_hidden_posts (user_id,post_id) VALUES (?,?)"
+                                     if hidden else "DELETE FROM feed_hidden_posts WHERE user_id=? AND post_id=?",
+                                     (uid, post_id))
+                    elif hidden:
+                        conn.execute("INSERT OR IGNORE INTO feed_less (user_id,author_id,created_at) VALUES (?,?,?)",
+                                     (uid, post["author_id"], now_iso()))
+                    else:
+                        conn.execute("DELETE FROM feed_less WHERE user_id=? AND author_id=?", (uid, post["author_id"]))
+        finally:
+            conn.close()
         if self._wants_json():
             self._send_json({"ok": True})
         else:
@@ -19282,6 +19349,24 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "revoked": True})
         else:
             self._redirect("/settings")
+
+    def api_feed_updates(self) -> None:
+        mode = self.query.get("mode", [""])[0]
+        since = self.query.get("since", [""])[0]
+        last = self.query.get("last", [""])[0]
+        if (mode not in ("latest", "following") or not re.fullmatch(r"[0-9]{1,18}", last)
+                or len(since) > 40):
+            return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+        try:
+            datetime.fromisoformat(since)
+        except ValueError:
+            return self._send_json({"ok": False}, HTTPStatus.BAD_REQUEST)
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            if not viewer:
+                return self._send_json({"ok": False}, HTTPStatus.UNAUTHORIZED)
+            fresh, _ = self._fetch_posts(conn, viewer["id"], mode=mode, newer_than=(since, int(last)))
+        self._send_json({"new": bool(fresh)})
 
     def api_feed(self) -> None:
         mode = self.query.get("mode", ["latest"])[0]

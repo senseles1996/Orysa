@@ -604,12 +604,14 @@
   });
   async function adopt(prior){
     ({id,state,selected,titleText,audio,engine,elapsed,since,shared,buffering,startPromise}=prior);
-    if(prior.account!==account || id&&!Object.hasOwn(tracks,id) || shared&&!window.OrysaTravelRoom){
+    if(prior.locked || prior.account!==account || id&&!Object.hasOwn(tracks,id) ||
+        shared&&(!window.OrysaTravelRoom || prior.interrupted)){
       shared=false;
       clear();
       return;
     }
     if(prior.queue)library.resumeQueue(prior.queue);
+    if(prior.interrupted && active())return pause();
     const ticket=generation;
     const fail=()=>{if(ticket===generation)pause("error");};
     if(audio){watchAudio(ticket,fail);attachMeter(audio);}
