@@ -108,3 +108,4 @@ body.direct-chat main .conversation .ob-row .bubble > .bubble-time {color:#ddd5f
     .ob-note {grid-column:1/-1}
   }
 }
+.ob-panel .ob-paper {display:block;width:100%;height:auto;aspect-ratio:8/5;background:#fffaf1;border-radius:12px;user-select:none;-webkit-touch-callout:none}

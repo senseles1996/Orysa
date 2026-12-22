@@ -2213,7 +2213,7 @@ function chatMusicCard(content, link, t) {
   let first, press, handled;
   function surface(target) {
     const bubble = target.closest(".bubble");
-    if (!bubble || !box.contains(bubble) || target.closest("dialog")) return;
+    if (!bubble || !box.contains(bubble) || target.closest("dialog,.ob-panel")) return;
     const row = bubble.closest(".bubble-row");
     const media = target.closest("img.chat-photo,.note-disc .note-playback") ||
       target.closest("a.chat-photo-link")?.querySelector("img.chat-photo");
