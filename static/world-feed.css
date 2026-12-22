@@ -2,7 +2,7 @@
    from the media dimensions. Keep the native player in the snap container. */
 body.watch-page {
   --watch-top: calc(env(safe-area-inset-top) + 53px);
-  --watch-bottom: calc(max(10px, env(safe-area-inset-bottom)) + 74px);
+  --watch-bottom: calc(max(10px, env(safe-area-inset-bottom)) + 85px);
   --watch-side: max(16px, env(safe-area-inset-left));
   --watch-actions: max(9px, env(safe-area-inset-right));
   margin: 0; padding: 0; overflow: hidden; background: #07070c; color: #fff;
@@ -58,7 +58,7 @@ body.watch-page .watch-empty { inset-block-start: calc(var(--watch-top) + 10px);
 body.watch-page .slide:not(.watch-framed) .slide-info {
   z-index: 3; padding: 0; margin: 0; max-width: min(460px, calc(100% - 84px));
   inset-inline: var(--watch-side) calc(62px + var(--watch-actions));
-  bottom: calc(var(--watch-bottom) + 23px); text-align: start; max-height: 42dvh;
+  bottom: calc(var(--watch-bottom) + 25px); text-align: start; max-height: 42dvh;
   text-shadow: 0 1px 4px #000b; overflow: auto; scrollbar-width: thin;
 }
 .watch-page .watch-byline { display: flex; gap: 6px; align-items: center; }
@@ -85,7 +85,7 @@ body.watch-page .slide .slide-body {
 .watch-page .watch-source { color: #ece6ff; font-size: .87rem; display: inline-flex; gap: 5px; align-items: center; }
 body.watch-page .slide:not(.watch-framed) .slide-rail {
   display: flex; flex-direction: column; align-items: center; width: 48px;
-  inset: 0 auto calc(var(--watch-bottom) + 22px); inset-inline-end: var(--watch-actions);
+  inset: 0 auto calc(var(--watch-bottom) + 25px); inset-inline-end: var(--watch-actions);
   justify-content: flex-end; gap: clamp(4px,1.8dvh,16px); pointer-events: none;
 }
 body.watch-page .slide .slide-rail .rail-btn {
@@ -103,9 +103,9 @@ body.watch-page .slide:not(.watch-framed) .slide-rail .watch-fit {
 }
 body.watch-page .slide .slide-rail .watch-fit .icon { width: 22px; height: 22px; }
 body.watch-page .slide .watch-progress {
-  display: block; bottom: var(--watch-bottom); z-index: 5; height: 3px; background: #fff5;
+  display: block; bottom: var(--watch-bottom); z-index: 5; height: 3px; background: #ffffff38;
 }
-body.watch-page .slide .watch-progress i { background: linear-gradient(100deg,#97edff,#bbadff,#ffa9c4); }
+body.watch-page .slide .watch-progress i {background:linear-gradient(95deg,#9fedff,#c198ff,#ffafc7)}
 .watch-page .watch-sound, .watch-page .watch-play {
   display: grid; place-items: center; border: 0; background: transparent; padding: 0;
   width: 46px; height: 46px; color: #fff; position: absolute; z-index: 3;
@@ -141,17 +141,17 @@ body.watch-page nav.bottom-nav > a[aria-current] svg { color: #c299ff; }
   }
 }
 @media (max-height: 550px) {
-  body.watch-page { --watch-top: calc(44px + env(safe-area-inset-top)); --watch-bottom: calc(63px + max(10px, env(safe-area-inset-bottom))); }
+  body.watch-page { --watch-top: calc(44px + env(safe-area-inset-top)); }
   body.watch-page .watch-feed .slide:not(.watch-framed) .slide-rail {
-    inset: auto var(--watch-actions) calc(var(--watch-bottom) + 9px) auto;
+    inset: auto var(--watch-actions) calc(var(--watch-bottom) + 25px) auto;
     width: auto; flex-direction: row; gap: 1px; justify-content: end;
   }
   [dir=rtl] body.watch-page .watch-feed .slide:not(.watch-framed) .slide-rail {
-    inset: auto auto calc(var(--watch-bottom) + 9px) var(--watch-actions);
+    inset: auto auto calc(var(--watch-bottom) + 25px) var(--watch-actions);
   }
   body.watch-page .slide:not(.watch-framed) .slide-rail .watch-fit { position: static; }
   body.watch-page .slide:not(.watch-framed) .slide-info {
-    bottom: calc(var(--watch-bottom) + 10px); inset-inline-end: 258px; max-height: calc(100dvh - 161px);
+    bottom: calc(var(--watch-bottom) + 25px); inset-inline-end: 258px; max-height: calc(100dvh - 161px);
   }
   body.watch-page .slide .slide-body { margin-top: 2px; max-height: 2.7em; }
   .watch-page .watch-sound { top: calc(var(--watch-top) + 9px); }
@@ -214,14 +214,36 @@ body.watch-page .slide-body.is-expanded {display:block;overflow:visible;-webkit-
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)
 }
 body.watch-page .slide:not(.watch-framed) .slide-info:has(.is-expanded) {padding:10px 14px;max-height:52dvh}
-body.watch-page .slide .watch-progress {height:3px;background:#ffffff38}
-body.watch-page .slide .watch-progress i {background:linear-gradient(95deg,#9fedff,#c198ff,#ffafc7)}
+/* A 44px touch target surrounds the thin line, clear of both the rail and dock. */
+body.watch-page .slide :is(.watch-seek,.watch-progress) {
+  left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))
+}
+body.watch-page .slide input.watch-seek {
+  position:absolute;z-index:6;bottom:calc(var(--watch-bottom) - 20px);
+  width:calc(100% - max(12px,env(safe-area-inset-left)) - max(12px,env(safe-area-inset-right)));
+  height:44px;padding:0;margin:0;border:none;box-shadow:none;background:none;
+  touch-action:pan-y;opacity:0;cursor:pointer;appearance:none;-webkit-appearance:none;
+}
+body.watch-page .slide input.watch-seek:is(:hover,:focus-visible,:active,[data-preview]) {opacity:1}
+.watch-page .watch-seek::-webkit-slider-thumb {
+  appearance:none;-webkit-appearance:none;background:white;border-radius:50%;width:12px;height:12px;
+  box-shadow:0 0 0 4px #d3baff4d
+}
+.watch-page .watch-seek::-moz-range-thumb {
+  background:white;border:0;border-radius:50%;width:12px;height:12px;box-shadow:0 0 0 4px #d3baff4d
+}
+.watch-page .slide:has(.watch-seek[data-preview]) .watch-progress i {transform:scaleX(var(--preview)) !important}
+body.watch-page .slide:is(.watch-framed,.thread-host) :is(.watch-progress,.watch-seek) {display:none}
 .watch-page .watch-time {
   position:absolute;bottom:calc(var(--watch-bottom) + 6px);inset-inline-end:var(--watch-actions);z-index:3;
   font:600 .72rem/1.2 system-ui;font-variant-numeric:tabular-nums;
   color:#fffe;text-shadow:0 1px 3px #000;pointer-events:none
 }
 .watch-framed .watch-time, .thread-host .watch-time {display:none}
+body.watch-page .slide:not(.watch-framed,.thread-host) .watch-seek[data-preview] + .watch-time {
+  display:block;left:50%;width:max-content;transform:translateX(-50%);bottom:calc(var(--watch-bottom) + 24px);
+  background:#100e1eec;padding:7px 12px;border-radius:18px;font-size:.9rem;z-index:6
+}
 @media (max-height:550px) {
  .watch-page .watch-time {display:none}
  body.watch-page .slide .watch-play {height:52px;width:52px}

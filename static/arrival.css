@@ -190,3 +190,13 @@ body {margin:0}
   @view-transition { navigation:auto; }
   #arrival .arrival-top > span { view-transition-name:orysa-brand; }
 }
+
+#arrival .arrival-links {
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:center;
+  column-gap:clamp(8px,3.8vw,24px);margin-top:clamp(4px,1.6svh,14px);width:100%;
+}
+#arrival .arrival-links a {font-size:clamp(.79rem,3.62vw,.92rem);width:auto;margin:0;gap:5px}
+#arrival .arrival-links .arrival-install {color:#dec6ff}
+#arrival .arrival-links .arrival-install svg {width:16px;height:16px}
+@media(min-aspect-ratio:6/5) {#arrival .arrival-links {max-width:340px;column-gap:13px}}
+@media(display-mode:standalone) {#arrival a.arrival-install {display:none}}

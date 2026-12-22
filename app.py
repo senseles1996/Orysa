@@ -108,8 +108,8 @@ def static_version() -> str:
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
-                 "world-closet.js", "world-feed.css", "world-feed.js",
-                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
+                 "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
+                 "world-loft.webp", "entry.css", "arrival.webp", "arrival-wide.webp", "arrival.mp3", "calls.js", "call-runway.js", "call-fullscreen.js", "call-fullscreen.css", "call-controls.css", "live-directory.js", "runway.css", "runway.js", "runway-3d.js", "model-export.js", "gesture.js", "portrait-scan.js", "mediapipe-face.js", "face-atlas.json", "pose-worker.js", "showroom.js", *_TAB_FILES):
         try:
             st = (STATIC_DIR / name).stat()
             parts.append(f"{st.st_mtime_ns:x}{st.st_size:x}")
@@ -4560,6 +4560,8 @@ _ICON_PATHS = {
     "key": '<circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M17 6l2.5 2.5M14 9l2 2"/>',
     "moon": '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/>',
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>',
+    "install": '<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+    "chain": '<path d="m10 13 4-4m-4.5-2L12 4.5a5.3 5.3 0 0 1 7.5 7.5L17 14.5M14.5 17 12 19.5a5.3 5.3 0 1 1-7.5-7.5L7 9.5"/>',
     "monitor": '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/>',
     "palette": '<circle cx="12" cy="12" r="8.5"/><circle cx="8.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><path d="M12 20.5c4.5 0 8.5-3.8 8.5-8.5"/>',
     "shield": '<path d="M12 3.5 5 6v5.5c0 4.5 3 7.7 7 9 4-1.3 7-4.5 7-9V6Z"/><path d="m9 11.8 2.2 2.2L15.5 9.7"/>',
@@ -4948,6 +4950,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/trending": self.page_trending,
             "/settings": self.page_settings,
             "/welcome": self.page_welcome,
+            "/install": self.page_install,
             "/saved": self.page_saved,
             "/drafts": self.page_drafts,
             "/analytics": self.page_analytics,
@@ -6341,6 +6344,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                    ("together-music",) if self._radio_page else ()) + assets
         if self._radio_page:
             scripts = ("radio-player", "radio-library") + scripts
+        if current_path == "/live":
+            scripts += ("live-directory",)
         before_app = ""
         if self._radio_view:
             before_app = f'<script src="/static/radio-navigation.js?v={static_version()}" defer></script>'
@@ -6369,6 +6374,13 @@ class SocialHandler(BaseHTTPRequestHandler):
 <link rel="icon" type="image/png" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 """
+        if body_class == "install-page":
+            version = static_version()
+            return f"""{head}<link rel="stylesheet" href="/static/install.css?v={version}">
+<script src="/static/install.js?v={version}" defer></script>
+</head>
+<body><main id="main">{content}</main></body>
+</html>"""
         if body_class == "arrival-page":
             version = static_version()
             return f"""{head}<link rel="stylesheet" href="/static/arrival.css?v={version}">
@@ -8196,6 +8208,64 @@ class SocialHandler(BaseHTTPRequestHandler):
                     f'<div class="h-rail">{cards}</div></section>')
         return "".join(rails)
 
+    def page_install(self) -> None:
+        """Public, shareable setup page. No token or account link in the QR."""
+        with connect(self.db_path) as conn:
+            self.current_user(conn)
+        uk = self._language() == "uk"
+
+        def label(ua, en):
+            return ua if uk else en
+
+        title = label("Встановити Orysa", "Install Orysa")
+        content = f"""
+        <div class="intro">
+          <div class="app-mark"><img src="/static/icon-192.png" width="88" height="88" alt=""></div>
+          <h1>Orysa</h1>
+          <p id="tag">{label("Стрічка, чати й ефіри в один дотик", "Feed, chats and live streams in one tap")}</p>
+          <figure id="scan" hidden>
+            <img src="/static/install-qr.svg" width="164" height="164" alt="{esc(title)}">
+            <figcaption>{label("Скануй камерою телефона", "Scan with your phone camera")}</figcaption>
+          </figure>
+        </div>
+        <div class="steps">
+          <section id="guide">
+            <h2>{label("На початковий екран", "Add to Home Screen")}</h2>
+            <div id="choice" role="group" aria-label="{label("Пристрій", "Device")}" hidden>
+              <button type="button" aria-controls="ios">iPhone / iPad</button>
+              <button type="button" aria-controls="android">Android</button>
+            </div>
+            <div id="ios">
+              <h3>Safari</h3>
+              <ol>
+                <li>{icon("globe")}<span>{label("Відкрий цю сторінку в", "Open this page in")} <b>Safari</b>.</span></li>
+                <li>{icon("share")}<span>{label("Натисни", "Tap")} <b>{label("«Поширити»", "Share")}</b> {label("на панелі або в меню браузера.", "in the toolbar or browser menu.")}</span></li>
+                <li>{icon("plus")}<span>{label("Вибери", "Choose")} <b>{label("«На Початковий екран»", "Add to Home Screen")}</b> {label("і натисни «Додати».", "and tap Add.")}</span></li>
+              </ol>
+              <details><summary>{label("Немає цього пункту?", "Can’t find the option?")}</summary>
+                <p>{label("Унизу меню «Поширити» відкрий «Редагувати дії» й додай «На Початковий екран». Якщо є перемикач «Відкрити як вебпрограму», увімкни його.", "At the bottom of the Share menu, tap Edit Actions and add Add to Home Screen. If you see Open as Web App, turn it on.")}</p>
+              </details>
+            </div>
+            <div id="android">
+              <h3>Chrome</h3>
+              <ol>
+                <li>{icon("globe")}<span>{label("Відкрий цю сторінку в", "Open this page in")} <b>Chrome</b>.</span></li>
+                <li>{icon("dots")}<span>{label("У меню браузера вибери «На головний екран» або «Установити й створити ярлик».", "In the browser menu, choose Add to Home screen or Install and create shortcut.")}</span></li>
+                <li>{icon("check")}<span>{label("Підтвердь встановлення Orysa.", "Confirm installation of Orysa.")}</span></li>
+              </ol>
+            </div>
+          </section>
+          <div class="actions">
+            <button type="button" id="prompt" class="primary" hidden>{icon("install")}{title}</button>
+            <a href="/" id="open" class="primary">{label("Відкрити Orysa", "Open Orysa")}</a>
+            <button type="button" id="send" hidden>{icon("share")}{label("Поділитися", "Share")}</button>
+            <button type="button" id="copy" hidden>{icon("chain")}{label("Копіювати лінк", "Copy link")}</button>
+          </div>
+          <input type="url" id="manual" readonly hidden aria-label="{label("Посилання", "Link")}">
+          <p id="notice" role="status"></p>
+        </div>"""
+        self._send_html(self._page(title, content, body_class="install-page"))
+
     def _arrival(self, lang: str) -> str:
         first, second, browse, sound, automatic = i18n.ARRIVAL.get(lang, i18n.ARRIVAL["en"])
         device = i18n.negotiate(self.headers.get("Accept-Language"))
@@ -8242,8 +8312,10 @@ class SocialHandler(BaseHTTPRequestHandler):
     <h1 id="arrival-title">{esc(first)} <span>{esc(second)}</span></h1>
     <a class="arrival-create" href="/register">{self._t("create_account", lang)}
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></a>
-    <a class="arrival-browse" href="/?feed=all">{esc(browse)}
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></a>
+    <div class="arrival-links">
+      <a class="arrival-browse" href="/?feed=all">{esc(browse)}</a>
+      <a class="arrival-install" href="/install">{icon('install')}{"Встановити" if lang == "uk" else "Install"}</a>
+    </div>
   </div>
 </section>
 """
@@ -13032,6 +13104,10 @@ class SocialHandler(BaseHTTPRequestHandler):
           </form>
           <p class="muted"><a href="/pricing">{self._p('Як Orysa заробляє')}</a> —
              Orysa+, сезонний пропуск, 70% авторам.</p>
+        </section>
+        <section class="card" id="install-app">
+          <h2>{icon('install')} {"Встановити Orysa" if self._language(viewer) == "uk" else "Install Orysa"}</h2>
+          <a class="btn btn-secondary" href="/install">{"Інструкція та посилання для друзів" if self._language(viewer) == "uk" else "Setup and sharing"}</a>
         </section>
         <section class="card" id="appearance">
           <h2>{icon('palette')} {self._p('Тема оформлення')}</h2>
@@ -23075,6 +23151,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         return self._redirect(f"/live/{quote(char['username'])}")
 
     def page_live_list(self) -> None:
+        refresh = self.query.get("directory") == ["1"] and self._wants_json()
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
             lives = conn.execute(
@@ -23103,22 +23180,39 @@ class SocialHandler(BaseHTTPRequestHandler):
                       viewer["id"] if viewer else 0,
                       viewer["id"] if viewer else 0)).fetchall()
             my_live = None
-            if viewer is not None:
+            if viewer is not None and not refresh:
                 my_live = conn.execute(
                     "SELECT * FROM live_sessions WHERE host_id = ?"
                     " AND ended_at IS NULL ORDER BY id DESC LIMIT 1",
                     (viewer["id"],)).fetchone()
             self._picture_urls(conn, viewer["id"] if viewer else 0, [p["username"] for p in lives])
             portraits = self._public_portraits(conn, lives)
-        ring_row = "".join(
+        uk = self._language(viewer) == "uk"
+        audience = viewer["username"] if viewer else ""
+        count_label = f'{len(lives)} {self._p("в ефірі")}'
+
+        def room_label(live):
+            count = live["chat_count"]
+            if uk:
+                unit = plural_uk(count, ("повідомлення", "повідомлення", "повідомлень")) + " у чаті"
+            else:
+                unit = "chat message" if count == 1 else "chat messages"
+            label = [live["display_name"], f'@{live["username"]} · {count} {unit}']
+            if live["title"] and live["title"] != live["display_name"]:
+                label.insert(0, live["title"])
+            if live["author_is_ai"]:
+                label.append("ШІ" if uk else "AI")
+            return esc(", ".join(label))
+
+        ring_row = "" if refresh else "".join(
             f'<a class="live-ring" href="/live/{quote(live["username"])}">'
             f'<span class="ring ring-live">{self._mini_avatar(live)}</span>'
             f'<span>{esc(live["display_name"])}</span></a>'
             for live in lives[:12])
         items = "".join(
-            f'<article class="person-card live-card">'
+            f'<article class="person-card live-card" data-room="{live["id"]}">'
             f'<a class="person-photo" href="/live/{quote(live["username"])}" '
-            f'aria-label="{esc(live["title"] or live["display_name"])}">'
+            f'aria-label="{room_label(live)}">'
             f'<canvas width="432" height="540" '
             f'{self._picture_attrs(live["username"])}'
             f'data-studio-preview="{portraits.get(live["username"], 0)}" '
@@ -23128,12 +23222,20 @@ class SocialHandler(BaseHTTPRequestHandler):
             f'<span class="person-overlay">'
             f'<span class="author-name">{esc(live["title"] or live["display_name"])}</span>'
             f'{self._ai_badge(live)}'
-            f'<span class="person-sub">@{esc(live["username"])} · '
-            f'{live["chat_count"]} повідомлень у чаті</span></span></a></article>'
+            f'<span class="person-sub">@{esc(live["username"])}</span></span>'
+            f'<span class="live-chat-count" aria-hidden="true">{live["chat_count"]}</span></a></article>'
             for live in lives) or (
             '<section class="card empty empty-state">'
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
-            '<p>Зараз ніхто не в ефірі. Почніть першим!</p></section>')
+            f'<p>{self._p("Зараз ніхто не в ефірі. Почніть першим!")}</p></section>')
+        # Hash only the already filtered public-facing cards. No member controls,
+        # private room details or session tokens are part of a directory refresh.
+        revision = hashlib.blake2b(items.encode("utf-8"), digest_size=12).hexdigest()
+        if refresh:
+            if self.headers.get("X-Orysa-Live") == revision:
+                return self._send_json({"revision": revision, "viewer": audience})
+            return self._send_json({"revision": revision, "viewer": audience,
+                                    "items": items, "label": count_label})
         controls = ""
         if viewer is not None and my_live is None:
             controls = f"""
@@ -23158,17 +23260,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-secondary">{self._p('Завершити ефір')}</button>
           </form>
         </section>"""
-        uk = self._language(viewer) == "uk"
         content = f"""
         <div class="screen-head"><h1>{"Ефіри" if uk else "Live"}</h1>
-          <span class="balance-pill">{icon("sparkles", "icon")}{len(lives)} {self._p('в ефірі')}</span></div>
+          <span class="balance-pill">{icon("sparkles", "icon")}<span data-live-total role="status">{count_label}</span></span></div>
         <nav class="live-switch" aria-label="{"Огляд" if uk else "Explore"}">
           <a href="/?feed=news">{"Новини" if uk else "News"}</a>
           <a href="/watch">{"Відео" if uk else "Videos"}</a>
           <a href="/live" aria-current="page">{"Ефіри" if uk else "Live"}</a>
         </nav>
         {f'<nav class="live-rings" aria-label="Live">{ring_row}</nav>' if ring_row else ''}
-        <section class="discover-grid live-grid">{items}</section>
+        <section class="discover-grid live-grid" data-revision="{revision}" data-viewer="{esc(audience)}">{items}</section>
         {controls}
         <section class="live-public">
           <h2>{"Канали та розклад" if uk else "Channels and schedules"}</h2>

@@ -3,6 +3,8 @@
   let replay = () => {};
   function setupWelcome() {
     const languages = document.querySelector("#arrival .languages");
+    if (navigator.standalone || /\bOrysa(?:IOS|Android)\/\d+/.test(navigator.userAgent || ""))
+      document.querySelector(".arrival-install")?.remove();
     const button = document.querySelector("#arrival .sound");
     if (!languages || !button) return;
     const summary = languages.querySelector("summary");

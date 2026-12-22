@@ -346,6 +346,45 @@
     }));
     filter();
 
+    // Share the publisher's URL, never the feed URL or the embedded player.
+    let sharing = false;
+    function shareButton(item) {
+      const share = document.createElement("button");
+      share.type = "button";
+      share.className = "news-share";
+      const native = typeof navigator.share === "function";
+      share.title = native ? label("Поділитися новиною", "Share story") :
+        label("Скопіювати посилання", "Copy link");
+      share.setAttribute("aria-label", share.title + " · " + item.title);
+      const path = native ? "M12 3.5v12M7.5 7.5 12 3l4.5 4.5M5 12.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7.5" :
+        "M9.5 14.5l5-5M10 7l2-2a5 5 0 0 1 7 7l-2 2M14 17l-2 2a5 5 0 0 1-7-7l2-2";
+      share.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+        'stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="' + path + '"/></svg>';
+      share.onclick = async () => {
+        if (sharing) return;
+        sharing = true;
+        try {
+          if (native) {
+            try {
+              await navigator.share({title:item.title, url:item.link});
+              return;
+            } catch (error) {
+              if (error?.name === "AbortError" || error?.name === "InvalidStateError") return;
+            }
+          }
+          try {
+            await navigator.clipboard.writeText(item.link);
+            showToast(label("Посилання скопійовано", "Link copied"));
+          } catch {
+            window.prompt(label("Скопіюйте посилання", "Copy link"), item.link);
+          }
+        } finally {
+          sharing = false;
+        }
+      };
+      return share;
+    }
+
     // The external player exists only after a reader explicitly requests it.
     function attachPlayer(article, item, id) {
       const play = document.createElement("button");
@@ -411,7 +450,7 @@
           link.append(image);
         }
         link.append(heading);
-        article.append(link);
+        article.append(link, shareButton(item));
         const paragraphs = item.body?.length ? item.body : item.summary ? [item.summary] : [];
         if (paragraphs.length) {
           const full = !!item.body?.length;
@@ -422,6 +461,12 @@
             content.open = true;
             const title = document.createElement("summary");
             title.textContent = label("Повний текст","Full story");
+            const minutes = Math.ceil(paragraphs.join(" ").trim().split(/\s+/).length / 200);
+            if (minutes > 1) {
+              const duration = document.createElement("span");
+              duration.textContent = label("≈ " + minutes + " хв читання", "≈ " + minutes + " min read");
+              title.append(duration);
+            }
             content.append(title);
           }
           for (const text of paragraphs) {

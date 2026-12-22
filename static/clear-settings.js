@@ -7,7 +7,7 @@
   const label = (a, b) => uk ? a : b;
   const list = [
     [label("Обліковий запис", "Account"), ["username", "privacy", "close-friends", "age"]],
-    [label("Застосунок", "App"), ["appearance", "language", "notifications", "push", "interests"]],
+    [label("Застосунок", "App"), ["install-app", "appearance", "language", "notifications", "push", "interests"]],
     [label("Вхід і безпека", "Sign-in and security"), ["security", "two-factor", "passkeys", "sessions"]],
     [label("Додаткові можливості", "More tools"), ["business", "student", "tokens"]],
     [label("Керування даними", "Manage data"), ["data", "delete"]]

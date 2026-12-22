@@ -123,13 +123,48 @@ def check(port):
         expect(guest.locator("#news-feed article")).to_have_count(12, timeout=7500)
         expect(guest.locator(".news-state")).to_be_hidden()
         expect(guest.locator(".home-filters a")).to_have_count(3)
+        # A browser without Web Share copies only the publisher's URL.
+        guest.add_init_script("""
+            Object.defineProperty(navigator, "share", {value:undefined});
+            Object.defineProperty(navigator, "clipboard", {value:{
+                writeText: async url => {window.copied = url;}
+            }});
+        """)
+        guest.reload()
+        expect(guest.locator(".news-share")).to_have_count(12)
+        assert guest.locator(".news-share").first.evaluate("""b => {
+            const r = b.getBoundingClientRect();
+            return r.width >= 44 && r.height >= 44 && r.right <= innerWidth &&
+                b.contains(document.elementFromPoint(r.x + 22,r.y + 22));
+        }""")
+        guest.locator(".news-share").first.tap()
+        assert guest.evaluate("window.copied") == stories[0]["link"]
+        expect(guest.locator(".app-toast")).to_contain_text("Посилання скопійовано")
+        guest.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied'); }; }")
+        prompts = []
+        def fallback(dialog):
+            prompts.append(dialog.default_value)
+            dialog.dismiss()
+        guest.once("dialog", fallback)
+        guest.locator(".news-share").first.press("Enter")
+        assert prompts == [stories[0]["link"]]
         # A reader can view a whole release without navigating away, filter
         # the timeline, and decide whether to activate the YouTube player.
+        page.add_init_script("""
+            window.shares = [];
+            Object.defineProperty(navigator, "share", {value:async data => {
+                shares.push(data);
+                if (shares.length === 1) throw new DOMException("cancelled", "AbortError");
+            }});
+            Object.defineProperty(navigator, "clipboard", {value:{
+                writeText: async () => {window.unexpectedCopy = true;}
+            }});
+        """)
         edition["items"] = [
             dict(stories[0], title="Нова виставка", source="Мінкультури України",
                  author="Пресслужба", license="CC BY 4.0",
                  link="https://mincult.gov.ua/news/art/",
-                 body=["Відкриття в суботу.", "Вхід вільний. <img src=x>"]),
+                 body=["Відкриття в суботу. " * 80, "Вхід вільний. <img src=x>"]),
             dict(stories[1], summary="Коротко про дослідження"),
             stories[2],
         ]
@@ -139,6 +174,7 @@ def check(port):
         expect(articles.first.locator("details p").last).to_have_text("Вхід вільний. <img src=x>")
         expect(articles.first.locator("img")).to_have_count(0)
         expect(articles.first.locator("small")).to_contain_text("Пресслужба")
+        expect(articles.first.locator("summary")).to_contain_text("2 хв читання")
         expect(articles.first.locator("small a")).to_have_attribute("href", "https://creativecommons.org/licenses/by/4.0/")
         expect(articles.nth(1).locator(".news-original")).to_have_attribute("href", stories[1]["link"])
         page.locator('[data-topic="full"]').tap()
@@ -147,6 +183,12 @@ def check(port):
         expect(articles.first.locator("p").first).to_be_hidden()
         page.locator('[data-topic="video"]').tap()
         expect(page.locator("#news-feed article:visible")).to_have_count(1)
+        share = page.locator("#news-feed article:visible .news-share")
+        expect(share).to_have_attribute("title", "Поділитися новиною")
+        share.tap()
+        share.press("Enter")
+        assert page.evaluate("window.shares") == [{"title":stories[2]["title"],"url":stories[2]["link"]}] * 2
+        assert not page.evaluate("!!window.unexpectedCopy")
         expect(page.locator("#news-feed iframe")).to_have_count(0)
         assert not any("youtube-nocookie.com" in url for url in requests)
         page.route("https://www.youtube-nocookie.com/**", lambda r: r.fulfill(body="",content_type="text/html"))

@@ -65,19 +65,66 @@
       if (window.ResizeObserver) new ResizeObserver(measure).observe(caption);
       measure();
     }
+    // Let the browser manage touch, mouse and assistive input. Preview the
+    // position during a drag, then make just one decoder seek on release.
+    const seek = document.createElement("input");
+    seek.type = "range";
+    seek.className = "watch-seek";
+    seek.setAttribute("aria-label", uk ? "Позиція відео" : "Video position");
+    seek.step = "0.01";
+    const start = Number(video.dataset.trimStart) || 0;
+    const limit = Number(video.dataset.trimEnd) || Infinity;
+    const bar = slide.querySelector(".watch-progress");
     const time = document.createElement("span");
     time.className = "watch-time";
     time.setAttribute("aria-hidden","true");
-    slide.append(time);
+    slide.append(seek, time);
+    function clock(seconds) {
+      return Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2,"0");
+    }
     const tick = () => {
-      const end = Math.min(Number(video.dataset.trimEnd) || Infinity, video.duration);
-      if (!Number.isFinite(end)) return;
-      const left = Math.ceil(Math.max(0,end - video.currentTime));
-      const value = Math.floor(left / 60) + ":" + String(left % 60).padStart(2,"0");
+      const length = Math.min(limit, video.duration) - start;
+      seek.hidden = !!video.error || !Number.isFinite(length) || length <= 0;
+      if (seek.hidden) {
+        time.textContent = "";
+        return;
+      }
+      if (Number(seek.max) !== length) seek.max = String(length);
+      if (!seek.matches("[data-preview]")) seek.valueAsNumber = Math.max(0,video.currentTime - start);
+      const pos = seek.valueAsNumber;
+      const label = clock(pos) + " / " + clock(Math.ceil(length));
+      if (seek.getAttribute("aria-valuetext") !== label) seek.setAttribute("aria-valuetext", label);
+      const value = seek.hasAttribute("data-preview") ? label : clock(Math.ceil(Math.max(0,length - pos)));
       if (time.textContent !== value) time.textContent = value;
     };
-    video.addEventListener("timeupdate",tick);
-    video.addEventListener("durationchange",tick);
+    function reset() {
+      seek.removeAttribute("data-preview");
+      bar?.style.removeProperty("--preview");
+      tick();
+    }
+    function commit() {
+      // Seeking to the exact out-point would immediately loop back to the start.
+      const last = Math.max(0, Number(seek.max) - 0.05);
+      if (!seek.hidden) video.currentTime = start + Math.min(last,seek.valueAsNumber);
+      reset();
+    }
+    seek.addEventListener("input", () => {
+      seek.setAttribute("data-preview","");
+      bar?.style.setProperty("--preview",seek.valueAsNumber / Number(seek.max));
+      tick();
+    });
+    seek.addEventListener("change",commit);
+    seek.addEventListener("pointercancel",reset);
+    seek.addEventListener("keydown",event => {
+      const right = getComputedStyle(seek).direction === "rtl" ? -1 : 1;
+      const step = {ArrowRight:right, ArrowLeft:-right, ArrowUp:1, ArrowDown:-1}[event.key];
+      if (!step || event.altKey || event.metaKey || event.ctrlKey) return;
+      event.preventDefault();
+      seek.valueAsNumber += step * (event.shiftKey ? 5 : 1);
+      commit();
+    });
+    for (const type of ["timeupdate","durationchange","seeking"]) video.addEventListener(type,tick);
+    for (const type of ["error","emptied"]) video.addEventListener(type,reset);
     tick();
     let tap;
     const errorText = document.createElement("p");
