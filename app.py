@@ -99,7 +99,7 @@ def static_version() -> str:
     parts = []
     for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
-                 "radio.css", "radio.js", "radio-player.js", "radio-library.js",
+                 "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
@@ -4864,6 +4864,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _route(self, method: str, path: str) -> None:
         self._radio_page = False
+        self._radio_view = False
         self._community_audio = ""
         self._chat_until = 0
         self._chat_closed = False
@@ -5133,6 +5134,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/messages/([^/]+)/media", path)
         if method == "GET" and m:
             return self.api_chat_media(unquote(m.group(1)).lower())
+        m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/together", path)
+        if method == "GET" and m:
+            return self.api_together(m[1].lower())
         m = re.fullmatch(r"/messages/([^/]+)/poll", path)
         if method == "GET" and m:
             self.api_message_poll(unquote(m.group(1)))
@@ -5722,7 +5726,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "frame-src https://authorize.music.apple.com; frame-ancestors 'none'; "
                 "base-uri 'none'; form-action 'self'; object-src 'none'")
             return
-        frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct else "'none'"
+        # A signed-in radio view can later mount a direct conversation in
+        # this same document. Only the two opt-in chat embeds are permitted.
+        view = getattr(self, "_radio_view", False)
+        frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct or view else "'none'"
+        if view:
+            self.send_header("X-Orysa-View", static_version())
         # Only reviewed streams can play. The crowdsourced directory cannot
         # add media, script or connect origins to an Orysa page.
         radio = (radio_stations.MEDIA_SOURCES + self._community_audio
@@ -6248,6 +6257,13 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._radio_page = (user is not None and section not in {"calls", "live", "watch", "studio", "tryon", "photo3d"}
                             and body_class not in {"arrival-page", "entry-page", "welcome-page", "chat-lock-page", "call-page"}
                             and query.get("world") != ["sofia"] and current_path != "/shop/runway")
+        # Only these read-only GET views share a player. The router also
+        # checks the session, catalog and build on every fresh response.
+        self._radio_view = bool(self._radio_page and not getattr(self, "_chat_until", 0)
+            and not getattr(self, "_chat_closed", False) and not query.get("hidden")
+            and re.fullmatch(r"/(?:messages(?:/[a-zA-Z0-9_]{3,30})?|profile/[a-zA-Z0-9_]{3,30}|"
+                             r"me|people|search|notifications|shop|marketplace|saved|connections|trending|"
+                             r"groups(?:/[0-9]+)?|posts/[0-9]+|settings)?", current_path))
         if self._radio_page:
             assets += ("radio",)
             catalog = radio_stations.CATALOG
@@ -6272,6 +6288,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                    ("together-music",) if self._radio_page else ()) + assets
         if self._radio_page:
             scripts = ("radio-player", "radio-library") + scripts
+        before_app = ""
+        if self._radio_view:
+            before_app = f'<script src="/static/radio-navigation.js?v={static_version()}" defer></script>'
+            scripts += ("radio-room",)
         js = "".join(f'<script src="/static/{name}.js?v={static_version()}" defer></script>' for name in scripts)
         head = f"""<!DOCTYPE html>
 <html lang="{lang}" dir="{i18n.direction(lang)}" data-theme="{self._theme()}">
@@ -6360,7 +6380,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
 <a href="/pricing">{self._p('Ціни')}</a> · <a href="/beta">{self._p('Бета')}</a> · <a href="/referrals">{self._p('Запрошення')}</a></footer>
 {bottom_nav}
-<script src="/static/app.js?v={static_version()}" defer></script>{js}
+{before_app}<script src="/static/app.js?v={static_version()}" defer></script>{js}
 </body>
 </html>"""
 
@@ -10903,7 +10923,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             number = model_studio.RETIRED_MODELS.get(int(look), int(look))
             if number in model_studio.ACTIVE_MODELS:
                 fragment = f"?look={number}" + fragment
-        self._redirect("/profile/" + quote(user["username"]) + fragment)
+        destination = "/profile/" + quote(user["username"]) + fragment
+        if self.headers.get("X-Orysa-Resolve") == "profile":
+            # A fetch following a redirect cannot recover a #wardrobe fragment.
+            return self._send_json({"profile": destination})
+        self._redirect(destination)
 
     def page_model(self) -> None:
         with connect(self.db_path) as conn:
@@ -15027,6 +15051,33 @@ class SocialHandler(BaseHTTPRequestHandler):
             content += f'<a href="?page={page+1}{suffix}">{page+1} →</a>'
         self._send_html(self._page("Збережені", content + "</div></section>", viewer))
 
+    def _together_partner(self, conn, user, username, kind):
+        peer = self._dm_partner(conn, user, username)
+        if (not peer or user["is_ai"] or peer["is_ai"] or
+                (kind == "together" and "13-15" in (user["age_band"], peer["age_band"]) and
+                 user["age_band"] != peer["age_band"])):
+            return None
+        return peer
+
+    def api_together(self, username):
+        """Refresh an already joined live radio without polling or reading chat history."""
+        with connect(self.db_path) as conn:
+            user = self.current_user(conn)
+            if user is None:
+                return self._send_json({"ok": False}, HTTPStatus.UNAUTHORIZED)
+            conn.execute("BEGIN")
+            peer = self._together_partner(conn, user, username, "together")
+            if not peer or self._is_restricted(user):
+                return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+            uid, pid = user["id"], peer["id"]
+            if not self._chat_allowed(conn, user, "direct", pid):
+                return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+            floor = chat_organization.state(conn, uid, pid)[1]
+            state = watch_together.snapshot(conn, uid, pid, floor)
+            if state and (not state["joined"] or "tuneVersion" not in state):
+                state = None
+        self._send_json({"together": state})
+
     def action_together(self, username, kind):
         """One invitation in the private thread, then only small state updates."""
         ctx = self._authed_write()
@@ -15036,10 +15087,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         uid, action = user["id"], data.get("action")
         try:
             conn.execute("BEGIN IMMEDIATE")
-            peer = self._dm_partner(conn, user, username)
-            if (not peer or user["is_ai"] or peer["is_ai"] or
-                    (kind == "together" and "13-15" in (user["age_band"], peer["age_band"]) and
-                     user["age_band"] != peer["age_band"])):
+            peer = self._together_partner(conn, user, username, kind)
+            if not peer:
                 return self._error("Спільна дія недоступна.", HTTPStatus.FORBIDDEN)
             pid = peer["id"]
             if not self._chat_allowed(conn, user, "direct", pid):

@@ -9,6 +9,7 @@
   const tools = document.querySelector("dialog.chat-tools");
   const header = document.querySelector(".conversation-head");
   const path = menu.closest("form").getAttribute("action") + "/together";
+  const account = document.querySelector('.bottom-nav a[href^="/profile/"]')?.pathname;
   const peer = header.querySelector(".author-name")?.textContent.trim() || "@" + box.dataset.pollUser;
   const t = (uk,en) => document.documentElement.lang === "uk" ? uk : en;
   const title = t("Разом","Together");
@@ -386,7 +387,8 @@
   }
   // Report only audible playback in a room this tab explicitly joined.
   // Serialize transitions, so a delayed heartbeat cannot undo a later pause.
-  let listener="", heartbeat=0, reports=Promise.resolve();
+  let listener="", heartbeat=0, nextBeat=0, reports=Promise.resolve();
+  let departing=false,startingLive=false;
   function reportLive(active){
     const {id,session,version,station}=room;
     const data={action:"listening",id,session,version,station,listener,active};
@@ -401,13 +403,19 @@
       }
     });
   }
+  function scheduleBeat(due=now()+10000){
+    nextBeat=due;
+    heartbeat=setTimeout(()=>{
+      reportLive(true);
+      scheduleBeat();
+    },Math.max(0,due-now()));
+  }
   function setListening(on,removed=false){
     if(!!heartbeat===on)return;
-    if(on){
-      heartbeat=setInterval(()=>reportLive(true),10000);
-    }else{
-      clearInterval(heartbeat);
-      heartbeat=0;
+    if(on)scheduleBeat();
+    else{
+      clearTimeout(heartbeat);
+      heartbeat=nextBeat=0;
     }
     if(!removed)reportLive(on);
   }
@@ -689,6 +697,9 @@
     if(busy || locked || (action!=="invite" && !room))return;
     if(["pause","leave","end"].includes(action))clearTimeout(launch);
     const consent=action==="invite"||action==="join";
+    // Drop the previous conversation's portable controls before starting
+    // media for this conversation, even if both chose the same station.
+    if(consent && !local)document.dispatchEvent(new Event("orysa:join-room"));
     const ticket=activated;
     const payload=action==="invite"?{action,...extra}:
       {action,id:room.id,session:room.session,version:room.version,...extra};
@@ -709,6 +720,7 @@
         if(broadcast){
           // Start in the original tap, not after the network round trip.
           // The peer receives no listening status before the server confirms.
+          startingLive=!wasLive;
           window.OrysaRadio.playLive(station);
         }else if(Object.hasOwn(stations,station) && !local) {
           audio=window.OrysaMusic.create(station);
@@ -741,7 +753,8 @@
       if(hub.open)warning.textContent=message;
       else showToast(message,"error");
     }finally{
-      if(broadcast && !accepted && !wasLive && window.OrysaRadio?.liveState!=="idle")window.OrysaRadio?.pause();
+      startingLive=false;
+      if(!departing && broadcast && !accepted && !wasLive && window.OrysaRadio?.liveState!=="idle")window.OrysaRadio?.pause();
       audio?.destroy();
       ignoreBefore=now();
       busy=false;
@@ -825,9 +838,45 @@
   document.addEventListener("orysa:ring",()=>{if(local)suspend();});
   document.addEventListener("orysa:radio-play",suspend);
   document.querySelector(".voice-form input[type=file]")?.addEventListener("recordstart",suspend);
-  new MutationObserver(()=>{
+  const interruptions=new MutationObserver(()=>{
     if(local && document.querySelector(".note-studio[open],.call-panel[open],.pearl-match,.chat-gallery[open]"))suspend();
-  }).observe(document.body,{subtree:true,attributeFilter:["open"]});
+  });
+  interruptions.observe(document.body,{subtree:true,attributeFilter:["open"]});
+  // Only a soft navigation in this window can transfer a joined live tab.
+  // The following pagehide still tears down every other local player.
+  window.addEventListener("orysa:depart",()=>{
+    interruptions.disconnect();
+    departing=true;
+    // Don't convert an unconfirmed join into private background playback.
+    if(startingLive)window.OrysaRadio.pause();
+    if(!locked && local && live(room) && listener && window.OrysaRadio?.shared &&
+       (!busy||tuneTarget) && !document.hidden){
+      window.OrysaTravelRoom={path,account,room,listener,reports,nextBeat,target:tuneTarget};
+      setListening(false,true);
+      listener=local="";
+    }
+    locked=true;
+    activated++;
+  });
+  // radio-room runs after the new radio controls have adopted the audio.
+  // The server-rendered membership must still refer to this exact session.
+  box.addEventListener("orysa:resume-room",event=>{
+    const prior=event.detail;
+    if(locked || account!==prior.account || path!==prior.path || !room?.joined ||
+       room.id!==prior.room.id || room.session!==prior.room.session || !live(room))return;
+    event.preventDefault();
+    if(room.version<prior.room.version)apply(prior.room,now());
+    const sameTune=room.tuneVersion===prior.room.tuneVersion;
+    local=room.session;
+    listener=sameTune?prior.listener:newMessageId();
+    reports=prior.reports;
+    if(sameTune && prior.nextBeat)scheduleBeat(prior.nextBeat);
+    if(sameTune && prior.target && prior.target!==room.station && air.isLive(prior.target)){
+      selectLive(prior.target);
+    }else if(window.OrysaRadio.station!==room.station)window.OrysaRadio.tuneLive(room.station);
+    liveStatus();
+    decorateAll();
+  });
   apply(JSON.parse(box.dataset.together||"null"),now());
   decorateAll();
 })();

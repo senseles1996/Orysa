@@ -23,6 +23,12 @@ class RadioPageTests(unittest.TestCase):
                 status, headers, html = self.a.request("GET", url)
                 self.assertEqual(status, 200, url)
                 self.assertEqual(html.count("/static/radio.js?"), 1)
+                version = headers["x-orysa-view"][0]
+                self.assertLess(html.index("/static/radio-navigation.js?v=" + version),
+                                html.index('<script src="/static/app.js?v=' + version))
+                self.assertGreater(html.index("/static/radio-room.js?v=" + version),
+                                   html.index("/static/radio.js?v=" + version))
+                self.assertEqual(headers["x-frame-options"], ["DENY"])
                 self.assertEqual(html.count("/static/together-music.js?"), 1)
                 csp = headers["content-security-policy"][0]
                 allowed = csp.split("media-src 'self' blob: ")[1].split(";")[0].split()
@@ -38,8 +44,24 @@ class RadioPageTests(unittest.TestCase):
             for client,path in ((guest,"/?feed=all"),(self.a,"/watch"),(self.a,"/calls")):
                 _,headers,html = client.request("GET",path)
                 self.assertNotIn("/static/radio.js", html)
+                self.assertNotIn("x-orysa-view", headers)
+                self.assertNotIn("/static/radio-navigation.js", html)
                 self.assertNotIn(self.stream, headers["content-security-policy"][0])
             fetch.assert_not_called()
+
+    def test_profile_alias_only_resolves_the_signed_in_viewer(self):
+        request = {"X-Orysa-Resolve": "profile", "Accept": "application/json"}
+        path = "/me?tab=wardrobe&piece=sweater"
+        status, headers, raw = self.a.request("GET", path, headers=request)
+        self.assertEqual(status, 200)
+        self.assertIn("no-store", headers["cache-control"][0])
+        target = "/profile/archive0#piece=sweater"
+        self.assertEqual(json.loads(raw), {"profile": target})
+        status, headers, _ = self.a.request("GET", path)
+        self.assertEqual((status, headers["location"]), (303, [target]))
+        status, headers, _ = Client(self.a.port).request("GET", path, headers=request)
+        self.assertEqual((status, headers["location"]), (303, ["/login#piece=sweater"]))
+        self.assertNotIn("x-orysa-view", headers)
 
     def test_region_or_now_playing_only(self):
         result = {"stations": [], "stale": True}

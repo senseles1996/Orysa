@@ -65,6 +65,86 @@ class TogetherTests(unittest.TestCase):
         self.assertEqual(status, 200, raw)
         return json.loads(raw)["together"]
 
+    def radio_state(self, client, code=200, path=None):
+        chat = path or (self.reverse if client is self.b else self.path)
+        status, headers, raw = client.request("GET", chat + "/together", headers={"Accept": "application/json"})
+        self.assertEqual(status, code, raw)
+        self.assertIn("no-store", headers["cache-control"][0])
+        data = json.loads(raw)
+        if code != 200:
+            self.assertNotIn("together", data)
+            return None
+        self.assertEqual(set(data), {"together"})
+        return data["together"]
+
+    def test_away_from_chat_refreshes_only_joined_live_radio_without_read_receipts(self):
+        for invitation in (INVITE, dict(RADIO, station="tide", client_id="score")):
+            room = self.post(self.a, invitation, 201)
+            self.assertIsNone(self.radio_state(self.a))
+            self.act(self.a, room, "end")
+        host = self.post(self.a, RADIO, 201)
+        self.assertEqual(self.radio_state(self.a)["session"], host["session"])
+        self.assertIsNone(self.radio_state(self.b))
+        self.assertIsNone(self.radio_state(self.c))
+        both = self.act(self.b, host, "join")
+        tuned = self.act(self.a, both, "tune", station="ltbr")
+        self.act(self.a, tuned, "listening", station="ltbr", listener="f" * 32, active=True)
+        self.assertEqual(self.a.post_json(self.path, {"body": "Непрочитане повідомлення"})[0], 201)
+
+        def receipts():
+            return [self.db.execute(f"SELECT id,read_at FROM {table} ORDER BY id").fetchall()
+                    for table in ("messages", "notifications")]
+
+        before = receipts()
+        self.assertIsNone(before[0][-1][1])
+        state = self.radio_state(self.b)
+        self.assertEqual(state["station"], "ltbr")
+        self.assertTrue(state["peerListening"])
+        self.assertEqual(state["version"], tuned["version"])
+        self.assertNotIn("Непрочитане", json.dumps(state, ensure_ascii=False))
+        self.assertEqual(receipts(), before)
+        self.act(self.b, state, "leave")
+        self.assertIsNone(self.radio_state(self.b))
+        self.assertFalse(self.radio_state(self.a)["peerJoined"])
+
+    def test_away_from_chat_rechecks_access_lock_and_block(self):
+        self.radio_state(Client(self.a.port), 401)
+        for name in ("archive0", "no_such_user", "orysa_assistant"):
+            self.radio_state(self.a, 403, "/messages/" + name)
+        host = self.post(self.a, RADIO, 201)
+        with self.db:
+            self.db.execute("UPDATE users SET restricted_until='2099-01-01' WHERE id=?", (self.ids[0],))
+        self.radio_state(self.a, 403)
+        with self.db:
+            self.db.execute("UPDATE users SET restricted_until=NULL WHERE id=?", (self.ids[0],))
+        hide = dict(action="hide", kind="direct", target=self.ids[1])
+        self.assertEqual(self.a.post_json("/messages/inbox/organize", hide)[0], 200)
+        self.radio_state(self.a, 423)
+        self.assertEqual(self.a.post_json("/messages/lock/password", {"password": "test-chat-archive"})[0], 200)
+        self.assertEqual(self.radio_state(self.a)["id"], host["id"])
+        self.assertEqual(self.a.post_json("/messages/lock/close")[0], 200)
+        self.radio_state(self.a, 423)
+        self.assertEqual(self.a.post_json("/users/archive1/block")[0], 200)
+        self.radio_state(self.b, 403)
+
+    def test_away_from_chat_drops_changed_deleted_cleared_and_expired_invites(self):
+        for action in ("edit", "delete", "clear", "expire"):
+            host = self.post(self.a, dict(RADIO, client_id=action), 201)
+            self.act(self.b, host, "join")
+            if action == "expire":
+                with patch.object(rooms, "clock", return_value=host["expires"] + 60_000):
+                    self.assertIsNone(self.radio_state(self.a))
+                    self.assertIsNone(self.radio_state(self.b))
+                continue
+            if action == "clear":
+                clear = dict(action="delete", kind="direct", target=self.ids[1], through=host["id"])
+                self.assertEqual(self.a.post_json("/messages/inbox/organize", clear)[0], 200)
+            else:
+                path = f"{self.path}/{host['id']}/{action}"
+                self.assertEqual(self.a.post_json(path, {"body": "Інший текст"})[0], 200)
+            self.assertIsNone(self.radio_state(self.a))
+            self.assertIsNone(self.radio_state(self.b))
+
     def test_consent_clock_control_leave_and_return(self):
         with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:
             host = self.post(self.a, INVITE, 201)
@@ -335,6 +415,7 @@ class TogetherTests(unittest.TestCase):
         with self.db:
             radio_library.withdraw_approved(self.db, station)
         self.assertIsNone(self.poll(self.b))
+        self.assertIsNone(self.radio_state(self.b))
         self.act(self.a, tuned, "tune", 409, station="midnight")
         self.post(self.a, invite, 400)
         self.post(self.b, RADIO, 201)
@@ -360,6 +441,7 @@ class TogetherTests(unittest.TestCase):
             radio_library.withdraw_approved(self.db, station)
         for client in (self.a, self.b):
             self.assertIsNone(self.poll(client))
+            self.assertIsNone(self.radio_state(client))
         self.act(self.a, tuned, "listening", 409, **tab)
         self.act(self.b, tuned, "join", 409)
         self.post(self.a, RADIO, 409)

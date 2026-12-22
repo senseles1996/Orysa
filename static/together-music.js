@@ -280,6 +280,8 @@
       }
       fill();
       run.timer=setInterval(fill,290);
+      // A playing score outlives the view. Its own pause/destroy clears the timer.
+      window.OrysaNavigation?.retainInterval(run.timer);
     }
     function sync(positionMs) {
       if (!active) return;

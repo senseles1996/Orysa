@@ -51,7 +51,7 @@ class RailwayReleaseTest(TestCase):
         request.assert_any_call(release.BASE + "/static/showroom.js?release=abc", timeout=10)
 
     def test_stale_radio_or_shared_player_blocks_release(self):
-        for stale in ("radio.js", "radio-player.js", "radio-library.js", "radio.css", "chat-together.js", "chat-together.css",
+        for stale in ("radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js", "radio.css", "chat-together.js", "chat-together.css",
                       "together-music.js", "together-video.js"):
             def respond(url, timeout):
                 if "/static/" in url:

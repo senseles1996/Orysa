@@ -272,3 +272,13 @@ body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden
   .radio-sheet .radio-titlebar h2 {font-size:20px}
 }
 @media(hover:hover){.radio-sheet :is(.radio-choice,.radio-pick,.radio-mix):hover{background:var(--fluid-tint)}}
+
+/* The owner's Studio tabs occupy the middle of the first row. Keep the
+   player below the bell and out of the avatar and tab hit areas. */
+body.world-profile.pm-own:not(.in-loft) .topbar .radio-mini {
+  position:absolute;inset-inline-end:max(12px,env(safe-area-inset-right));top:calc(100% + 4px);
+  color:#fff;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)
+}
+body.world-profile.pm-own .topbar .radio-mini[data-state=idle] {background:#14101d99}
+body.world-profile.pm-own .topbar .radio-mini .radio-launch span {display:block;max-width:min(126px,32vw)}
+.radio-mini.radio-with-friend .radio-launch svg {width:23px;stroke-width:1.85}

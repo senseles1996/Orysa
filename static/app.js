@@ -1,4 +1,10 @@
 "use strict";
+// A new page can run this script again while the radio keeps its document.
+// Keep the page's state private and expose the shared API at the end.
+(() => {
+const pageReferrer = window.OrysaNavigation?.referrer ?? document.referrer;
+const pageMain = document.querySelector("main");
+
 /* Orysa: інтерактивність стрічки + власний WebGL-рендер 3D-аватара.
    Без зовнішніх бібліотек: модель збирається з примітивів (сфери, циліндри,
    коробки, тори). Пізніше цей шар можна замінити на glTF-моделі. */
@@ -250,6 +256,9 @@ function watchChatReceipt(path, kind, id, status, onResult) {
     window.addEventListener(type, check, {signal:events.signal});
   }
   document.addEventListener("visibilitychange", check, {signal:events.signal});
+  window.addEventListener("pagehide", event => {
+    if (!event.persisted) stop();
+  }, {signal:events.signal});
   check();
   return stop;
 }
@@ -264,6 +273,7 @@ function showChatReceipt(box, state) {
 }
 
 function lockConversation() {
+  if (pageMain && !pageMain.isConnected) return;
   if (!document.querySelector("main.chat-inbox,.conversation,.chat-gallery")) return;
   document.querySelector(".conversation")?.dispatchEvent(new Event("chatdenied"));
   if (document.querySelector('meta[name="orysa-chat-until"]')) {
@@ -1527,23 +1537,30 @@ const assetV = (() => {
 const versioned = (path) => assetV ? `${path}?v=${assetV}` : path;
 // Спільний запит для постерів і профілю, щоб обидва показували те саме обличчя.
 let heroChunk = null;
-// If one chunk fails, a fast retry must reuse its still-loading sibling.
-const pendingAvatarScripts = new Map();
+// A retry or a new page must reuse a still-loading chunk. face-morphs.js
+// declares globals and cannot be evaluated twice in the same document.
+const pendingAvatarScripts = window.orysaPendingAvatarScripts instanceof Map
+  ? window.orysaPendingAvatarScripts : (window.orysaPendingAvatarScripts = new Map());
+function loadScript(src) {
+  if (!pendingAvatarScripts.has(src)) {
+    const pending = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => {
+        s.remove();
+        reject(new Error("3D script unavailable"));
+      };
+      document.head.appendChild(s);
+    }).finally(() => pendingAvatarScripts.delete(src));
+    pendingAvatarScripts.set(src, pending);
+  }
+  return pendingAvatarScripts.get(src);
+}
 const loadAvatarChunks = () => {
   if (!heroChunk) {
     // Морфи обличчя потрібні лише разом із 3D-людиною: обидва чанки
     // ліниво й паралельно, звичайні сторінки їх не тягнуть.
-    const loadScript = (src) => {
-      if (!pendingAvatarScripts.has(src)) {
-        const pending = new Promise((resolve, reject) => {
-          const s = document.createElement("script");
-          s.src = src; s.onload = resolve; s.onerror = reject;
-          document.head.appendChild(s);
-        }).finally(() => pendingAvatarScripts.delete(src));
-        pendingAvatarScripts.set(src, pending);
-      }
-      return pendingAvatarScripts.get(src);
-    };
     heroChunk = Promise.all([
       window.OrysaAvatar3D
         ? Promise.resolve() : loadScript(versioned("/static/avatar3d.js")),
@@ -2036,8 +2053,8 @@ function initLookStudio() {
   const save = document.querySelector('form[action="/looks/save"]')?.closest("section");
   if (!save || !entries.length) {
     const back = document.querySelector('main a[href="/looks"]');
-    if (back && document.referrer && history.length > 1) {
-      const from = new URL(document.referrer);
+    if (back && pageReferrer && history.length > 1) {
+      const from = new URL(pageReferrer, location.origin);
       if (from.origin === location.origin && from.pathname === "/looks") {
         back.addEventListener("click", event => {
           if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
@@ -2574,8 +2591,10 @@ const initHeroAvatar = (canvas, cfg, existingPoster = null) => {
     canvas.parentElement.prepend(skyline);
   }
   loadAvatarChunks()
-    .then(() => window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
+    .then(() => canvas.isConnected && window.OrysaAvatar3D.mountAvatar3D(canvas, { ...cfg }))
     .then((viewer) => {
+      if (!canvas.isConnected) return viewer?.stop?.();
+      if (viewer.stop) window.addEventListener("orysa:depart", viewer.stop, {once:true});
       window.OrysaApplyFaceShape(viewer, cfg);
       if (viewer.setConfig && !viewer._faceShapeWrapped) {
         viewer._faceShapeWrapped = true;
@@ -2691,7 +2710,6 @@ if ("IntersectionObserver" in window) {
 /* Базові 3D-речі маркетплейсу: ліниво, лише видимі, рух — у чанку. */
 const itemCanvases = document.querySelectorAll("canvas[data-item-3d]");
 if (itemCanvases.length) {
-  let itemChunk = null;
   const startedItems = new WeakSet();
   const failedItems = new WeakMap();
   const posters = new WeakMap();
@@ -2718,21 +2736,8 @@ if (itemCanvases.length) {
     if (error) target.append(error);
   }
   function loadItemChunk() {
-    if (!itemChunk && window.OrysaAvatar3D?.mountItem3D) itemChunk = Promise.resolve();
-    if (!itemChunk) {
-      itemChunk = new Promise((resolve, reject) => {
-        const s = document.createElement("script");
-        s.src = versioned("/static/avatar3d.js");
-        s.onload = resolve;
-        s.onerror = () => {
-          s.remove();
-          itemChunk = null;
-          reject(new Error("3D script unavailable"));
-        };
-        document.head.appendChild(s);
-      });
-    }
-    return itemChunk;
+    return window.OrysaAvatar3D?.mountItem3D
+      ? Promise.resolve() : loadScript(versioned("/static/avatar3d.js"));
   }
   function dressAvatar(trigger, source) {
     const uk = document.documentElement.lang === "uk";
@@ -2862,9 +2867,14 @@ if (itemCanvases.length) {
     canvas.setAttribute("aria-busy", "true");
     loadItemChunk()
       .then(() => {
+        if (!canvas.isConnected) return;
         const item = JSON.parse(canvas.getAttribute("data-item-3d"));
         item.src = versioned(item.src);
         return window.OrysaAvatar3D.mountItem3D(canvas, item);
+      })
+      .then(viewer => {
+        if (!canvas.isConnected) return viewer?.stop?.();
+        if (viewer?.stop) window.addEventListener("orysa:depart", viewer.stop, {once:true});
       })
       .catch(() => {
         showPoster(canvas);
@@ -5078,8 +5088,8 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   back.setAttribute("aria-label", market ? T.fitMarket : T.fitBack);
   back.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   back.addEventListener("click", event => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !document.referrer) return;
-    const previous = new URL(document.referrer);
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !pageReferrer) return;
+    const previous = new URL(pageReferrer, location.origin);
     if (previous.origin === location.origin && previous.pathname === back.pathname && history.length > 1) {
       event.preventDefault();
       history.back();
@@ -6435,11 +6445,14 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
         else schedule();
       });
   };
-  function resume(event) {
+  function stopPoll() {
     clearTimeout(pollTimer);
     pollInFlight?.abort();
     pollInFlight = null;
     pendingCall = false;
+  }
+  function resume(event) {
+    stopPoll();
     pollDelay = 5000;
     if (!document.hidden && event?.type !== "offline") poll();
     else {
@@ -6448,6 +6461,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
     }
   }
   document.addEventListener("visibilitychange", resume);
+  addEventListener("pagehide", stopPoll);
   addEventListener("online", resume);
   addEventListener("offline", resume);
   addEventListener("pageshow", e => { if (e.persisted) resume(); });
@@ -6941,6 +6955,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       if (!r.ok) throw new Error("http " + r.status);
       return r.text();
     }).then(function (htmlText) {
+      if (!pager.isConnected) return;
       var doc = new DOMParser().parseFromString(htmlText, "text/html");
       var added = 0;
       const watchFeed = feed;
@@ -6971,7 +6986,7 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
       var newPager = doc.querySelector(".pager");
       pager.innerHTML = newPager ? newPager.innerHTML : "";
       if (!watchFeed) {
-        try { history.replaceState(null, "", url.pathname + url.search); }
+        try { history.replaceState(history.state, "", url.pathname + url.search); }
         catch (e) { /* адреса не критична */ }
       }
       loading = false;
@@ -7095,8 +7110,8 @@ document.querySelectorAll('input[type="number"]:not([inputmode])')
   const peopleLabel = nav.dataset.peopleLabel;
 
   // A contextual return link preserves filters without hijacking Search.
-  if (path.startsWith("/profile/") && document.referrer) {
-    const source = new URL(document.referrer);
+  if (path.startsWith("/profile/") && pageReferrer) {
+    const source = new URL(pageReferrer, location.origin);
     if (source.origin === location.origin && source.pathname === "/people") {
       const back = document.createElement("a");
       back.className = "people-back";
@@ -7718,6 +7733,7 @@ function chatDraftSuffix(node) {
       }
       const result = await postJson("/messages/inbox/organize",payload,AbortSignal.timeout(10000));
       if (result.ok !== true) throw new Error();
+      if (!pageMain?.isConnected) return true;
       if (action === "delete") forgetDraft(href);
       if (fromThread || !form || !main.classList.contains("chat-inbox")) {
         if (action === "hide") {
@@ -7731,12 +7747,14 @@ function chatDraftSuffix(node) {
       }
       return true;
     } catch (e) {
+      if (!pageMain?.isConnected) return false;
       if (e.status === 409) showToast(t("Є нові повідомлення. Онови чат і підтвердь видалення ще раз.",
         "New messages arrived. Refresh the chat before confirming again."),"error");
       else showToast(t("Зміну не підтверджено. Онови список чатів.","Change not confirmed. Refresh your chats."),"error");
       return false;
     } finally { editing = false; }
   };
+  window.addEventListener("orysa:depart", () => { delete window.orysaChatActions; }, {once:true});
   if (!form) return;
   const input = form.querySelector('input[name="q"]');
   const main = form.parentElement;
@@ -8085,7 +8103,11 @@ function chatDraftSuffix(node) {
   });
   // Refresh only the conversation lists. Keep the open composer, keyboard
   // focus, scroll position and local filter intact. Never cross sessions.
-  let version = form.dataset.snapshot, refreshing = false;
+  let version = form.dataset.snapshot, refreshing = null;
+  window.addEventListener("pagehide", () => {
+    refreshing?.abort();
+    refreshing = null;
+  });
   function removeEntry(href) {
     const row = rows.find(entry => entry.link.pathname === href);
     if (!row) return location.replace(listPath);
@@ -8102,16 +8124,19 @@ function chatDraftSuffix(node) {
     if (!editing) refreshLists(detail.inbox);
   });
   async function refreshLists(stamp) {
-    if (!stamp || stamp === version || refreshing || document.hidden ||
+    if (!main.isConnected || !stamp || stamp === version || refreshing || document.hidden ||
         document.querySelector("dialog[open]")) return;
     if (main.querySelector(".inbox-star[data-busy]")) return;
     const revision = favoriteRevision;
-    refreshing = true;
+    const request = refreshing = new AbortController();
+    const deadline = setTimeout(() => request.abort(), 8000);
     try {
-      const response = await fetch(listPath,{cache:"no-store",redirect:"error",headers:{"X-Requested-With":"fetch"},signal:AbortSignal.timeout(8000)});
+      const response = await fetch(listPath,{cache:"no-store",redirect:"error",headers:{"X-Requested-With":"fetch"},signal:request.signal});
+      if (request !== refreshing) return;
       if (response.status === 423) return lockConversation();
       if (!response.ok) return;
       const next = new DOMParser().parseFromString(await response.text(),"text/html");
+      if (request !== refreshing) return;
       const account = '.bottom-nav a[href^="/profile/"]';
       const nextForm = next.querySelector("main .chat-search");
       const nextVersion = nextForm?.dataset.snapshot;
@@ -8154,7 +8179,10 @@ function chatDraftSuffix(node) {
       }
       version = nextVersion;
     } catch { /* Retry on the next successful poll. */ }
-    finally { refreshing = false; }
+    finally {
+      clearTimeout(deadline);
+      if (request === refreshing) refreshing = null;
+    }
   }
   function render() {
     const query = normalize(input.value);
@@ -8216,9 +8244,11 @@ function chatDraftSuffix(node) {
     main.classList.add("inbox-private");
     const head = main.querySelector(".screen-head");
     head.prepend(folder);
-    document.addEventListener("DOMContentLoaded",() => {
+    const setTitle = () => {
       head.querySelector("h1").textContent = t("Приховані","Hidden chats");
-    });
+    };
+    if (document.readyState === "complete") setTitle();
+    else document.addEventListener("DOMContentLoaded", setTitle, {once:true});
     const hint = make("p","inbox-hint",t("Чати залишаються тут і після нових повідомлень. Натисни замок, щоб закрити доступ.",
       "These chats stay here when new messages arrive. Tap the lock to secure them."));
     head.after(hint);
@@ -10063,7 +10093,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
   });
   function schedule(ms) {
     clearTimeout(timer);
-    if (!group && !document.hidden && reachable) timer = setTimeout(tick, ms);
+    if (box.isConnected && !group && !document.hidden && reachable) timer = setTimeout(tick, ms);
   }
   function refreshSent(id) {
     activeChat();
@@ -10200,7 +10230,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     else rememberIncoming(incoming);
   }
   async function tick() {
-    if (document.hidden || group || !reachable) return;
+    if (!box.isConnected || document.hidden || group || !reachable) return;
     if (polling) { again = true; return; }
     const request = polling = new AbortController();
     const deadline = setTimeout(() => request.abort(), 8000);
@@ -10212,6 +10242,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       const response = await fetch(path + "/poll?" + cursor + "&revision=" + (box.dataset.revision || 0), {
         signal: request.signal, cache:"no-store", credentials: "same-origin", headers: {"X-Requested-With": "fetch"}
       });
+      if (request !== polling) return;
       if (response.status === 423) return lockConversation();
       if (response.status === 401 || response.status === 403) box.dispatchEvent(new Event("chatdenied"));
       if (!response.ok) throw new Error(response.status);
@@ -10259,10 +10290,14 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       }
     }
   }
-  function reconnect() {
+  function stopPolling() {
+    clearTimeout(timer);
     polling?.abort();
     polling = null;
     again = false;
+  }
+  function reconnect() {
+    stopPolling();
     delay = 4000;
     fastRetryUsed = false;
     reachable = navigator.onLine;
@@ -10299,6 +10334,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     for (const file of box.querySelectorAll(".chat-file")) file.removeAttribute("href");
   });
   document.addEventListener("visibilitychange", reconnect);
+  window.addEventListener("pagehide", stopPolling);
   window.addEventListener("pageshow", e => { if (e.persisted) reconnect(); });
   window.addEventListener("online", reconnect);
   window.addEventListener("offline", reconnect);
@@ -10415,7 +10451,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       refresh.removeAttribute("aria-busy");
     }
     async function read(sent = false, allowRetry = true, background = false) {
-      if (!reachable || document.hidden || filtered) return;
+      if (!box.isConnected || !reachable || document.hidden || filtered) return;
       pause();
       retryOnRecovery = false;
       const request = pending = new AbortController();
@@ -10425,6 +10461,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         const response = await fetch(background ? url + (topic ? "&revision=" : "?revision=") + box.dataset.revision : url, {
           cache:"no-store", redirect:"error", credentials:"same-origin", signal:request.signal, headers:{"X-Requested-With":"fetch"}
         });
+        if (request !== pending) return;
         if (response.status === 423) return lockConversation();
         if (response.status === 204) return;
         if (!response.ok) {
@@ -10529,6 +10566,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         body, topic: group ? topic : undefined, reply_to: target, quote_text: receipt.part || "", client_message_id: receipt.id, after: live ? last : undefined,
         silent: receipt.silent, send_at: receipt.send_at
       }, outgoing.signal);
+      if (!form.isConnected) return;
       if (!result.ok || !result.id) throw new Error(T.requestError);
       markUncertain("");
       if (revision === draftRevision && input.value === body) {
@@ -10574,6 +10612,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       }
       refreshSent(result.id);
     } catch (error) {
+      if (!form.isConnected) return;
       const follow = live && nearLatest();
       // Refusing a retry says nothing about delivery of the original attempt.
       if (error?.rejected && !retrying) {
@@ -11618,3 +11657,21 @@ function worldIcon(name) {
   const svg = name=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name==='more'?3:1.38}" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`;
   return svg(name);
 }
+
+// Shared by the deferred page scripts and the on-demand 3D tools.
+Object.assign(window, {
+  T, csrfToken, postJson, isWriteRefusal, showToast, confirmSheet, offsetInView,
+  newMessageId, chatExcerpt, lockConversation, watchChatReceipt, showChatReceipt,
+  bindVideoCover, bindStoryDraft, worldIcon, revealCoat, orysaNativeShell,
+  assetV, versioned, loadAvatarChunks, M, Geometry, hexRgb, shade, buildAvatar,
+  avatarToGltf, makeAvatarPoster, paintIdentity, initPosters, initAvatarCanvas,
+  avatarCanvases, itemCanvases, watchFeed, studioCoats, studioModelId,
+  studioRunwayCast, studioRoster, studioNames, stylePieces, addGarmentPicture,
+  setupWardrobe, bindWardrobeEditor
+});
+// The asynchronous viewer replaces these values after initialisation.
+Object.defineProperties(window, {
+  editorViewer: {configurable: true, get: () => editorViewer},
+  editorConfig: {configurable: true, get: () => editorConfig}
+});
+})();

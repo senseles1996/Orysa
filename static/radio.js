@@ -25,6 +25,7 @@
     trash:'<path d="M4 6h16M9 6V3h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7"/>',
     edit:'<path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1ZM14 6l4 4"/>',
     speed:'<path d="M14 2 4 14h7l-1 8 10-12h-7Z"/>',
+    duo:'<circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 14 0v1M16 4a3.5 3.5 0 0 1 0 7m2 3q4 1 4 6"/>',
     wave:'<path d="M3 10v4m4-9v14m5-17v20m5-16v12m4-9v6"/>',
     play:'<path d="M7 4.5v15L20 12Z" fill="currentColor"/>',
     pause:'<path stroke-width="4" d="M8 5v14m8-14v14"/>',
@@ -311,6 +312,7 @@
   }
   let locked=false, id="", state="idle", audio=null, engine=null, timer, metadata, generation=0;
   let shared=false, buffering=false, audioEvents=null, slowTimer=0;
+  let traveling=false,sharedMini=false,startPromise=null,metadataDue=0;
   let elapsed=0, since=0;
   const active=()=>state==="playing"||state==="loading";
   const position=()=>elapsed+(since?performance.now()-since:0);
@@ -361,8 +363,9 @@
     paintStation();
     air.tint(strip,id);
     systemPlayer();
-    strip.hidden=shared||!!chat&&!id;
-    share.hidden=!together||!isLive(id);
+    strip.hidden=shared&&!sharedMini||!!chat&&!id;
+    strip.classList.toggle("radio-with-friend",shared&&sharedMini);
+    share.hidden=shared||!together||!isLive(id);
     dismiss.hidden=!id;
     toggle.hidden=!id;
     remove.hidden=!chat||!id;
@@ -370,8 +373,9 @@
     const caption=state==="loading"?t("Підключення…","Connecting…"):
       state==="error"?t("Спробуй ще раз","Try again"):state==="playing"?t("Грає","Playing"):t("Поновити","Resume");
     const action=active()?t("Зупинити","Stop"):t("Увімкнути","Play");
-    glyph(launcher,"wave",current?[label,current,caption].join(" · "):label);
-    if(current) add(launcher,"span","",chat?current+" · "+caption:current);
+    const heading=shared?t("Разом · Повернутися до чату","Together · Return to chat"):label;
+    glyph(launcher,shared?"duo":"wave",current?[heading,current,caption].join(" · "):label);
+    if(current)add(launcher,"span","",(shared?t("Разом · ","Together · "):"")+current+(chat?" · "+caption:""));
     if(current)glyph(toggle,active()?"pause":"play",action+" "+current);
     for(const [track,btn] of Object.entries(buttons)){
       const playing=track===id && active();
@@ -387,7 +391,7 @@
   }
   function stop(reuse=false){
     generation++;
-    buffering=false;
+    buffering=false;startPromise=null;metadataDue=0;
     elapsed=position();since=0;
     clearTimeout(timer);clearTimeout(metadata);clearTimeout(slowTimer);
     titleText="";
@@ -408,6 +412,10 @@
     stop();id="";state="idle";elapsed=0;paint();
     try{sessionStorage.removeItem(key);}catch{}
   }
+  function scheduleMetadata(ticket,delay){
+    metadataDue=performance.now()+delay;
+    metadata=setTimeout(()=>nowPlaying(ticket),delay);
+  }
   async function nowPlaying(ticket){
     if(ticket!==generation)return;
     let delay=15000;
@@ -425,11 +433,25 @@
       }
     }catch{} // Losing metadata should never interrupt music.
     finally{
-      if(ticket===generation)metadata=setTimeout(()=>nowPlaying(ticket),delay);
+      if(ticket===generation)scheduleMetadata(ticket,delay);
+    }
+  }
+  function watchAudio(ticket,fail){
+    audioEvents=new AbortController();
+    const options={signal:audioEvents.signal};
+    audio.addEventListener("error",()=>{if(audio?.error)fail();},options);
+    audio.addEventListener("ended",()=>{if(audio?.ended)fail();},options);
+    audio.addEventListener("pause",()=>{if(ticket===generation&&audio?.paused&&state==="playing")pause();},options);
+    for(const type of ["waiting","playing"]){
+      audio.addEventListener(type,()=>{
+        if(ticket!==generation)return;
+        buffering=type==="waiting";
+        if(state==="playing")paint();
+      },options);
     }
   }
   async function play(track,restoring=false,forChat=false){
-    if(locked||document.hidden||!Object.hasOwn(tracks,track))return;
+    if(traveling||locked||document.hidden||!Object.hasOwn(tracks,track))return;
     if(document.querySelector(".incoming-call,.note-studio[open],.call-panel[open]"))return;
     if(id===track && active())return pause();
     stop(isLive(track));
@@ -455,26 +477,17 @@
           }
         },3500);
         audio??=add(document.body,"audio","radio-audio");
-        audioEvents=new AbortController();
-        const options={signal:audioEvents.signal};
         audio.preload="none";
         audio.src=channels[track].stream;
-        audio.addEventListener("error",()=>{if(audio?.error)fail();},options);
-        audio.addEventListener("ended",()=>{if(audio?.ended)fail();},options);
-        audio.addEventListener("pause",()=>{if(ticket===generation&&audio?.paused&&state==="playing")pause();},options);
-        for(const type of ["waiting","playing"]){
-          audio.addEventListener(type,()=>{
-            if(ticket!==generation)return;
-            buffering=type==="waiting";
-            if(state==="playing")paint();
-          },options);
-        }
-        await audio.play();
+        watchAudio(ticket,fail);
+        startPromise=audio.play();
+        await startPromise;
         if(ticket!==generation)return;
         if(!channels[track].community)nowPlaying(ticket);
       }else{
         engine=window.OrysaMusic.create(track);
-        await engine.unlock();
+        startPromise=engine.unlock();
+        await startPromise;
         if(ticket!==generation)return;
         engine.play(elapsed);
         since=performance.now();
@@ -487,8 +500,11 @@
     }
   }
   for(const [track,button] of Object.entries(buttons))button.onclick=()=>play(track);
-  toggle.onclick=()=>play(id);
-  remove.onclick=clear;
+  toggle.onclick=()=>play(id,false,shared);
+  remove.onclick=()=>{
+    if(shared)document.dispatchEvent(new Event("orysa:radio-dismiss"));
+    else clear();
+  };
   for(const type of ["play","volumechange"]){
     document.addEventListener(type,({target})=>{
       if(target!==audio&&target instanceof HTMLMediaElement&&!target.paused&&!target.muted&&target.volume>0)pause();
@@ -502,16 +518,64 @@
     else if(detail.incoming?.length)interrupt();
   });
   if(chat){
-    new MutationObserver(()=>{
+    const panels=new MutationObserver(()=>{
       if(document.querySelector(".note-studio[open],.call-panel[open]"))pause();
-    }).observe(document.body,{subtree:true,attributeFilter:["open"]});
+    });
+    panels.observe(document.body,{subtree:true,attributeFilter:["open"]});
+    window.addEventListener("orysa:depart",()=>panels.disconnect());
     const lock=()=>{locked=true;root.close();clear();};
     document.addEventListener("orysa:chat-locked",lock);
     document.querySelector(".conversation")?.addEventListener("chatdenied",lock);
   }
-  // Server-rendered navigation replaces the document. Transfer a short-lived
-  // playback intent in this tab only. Never store URLs, credentials or chat IDs.
+  // Keep the decoder and its original play promise alive even if a link is
+  // tapped during buffering. Only UI, timers and event handlers change owners.
+  window.addEventListener("orysa:depart",()=>{
+    traveling=true;
+    generation++;
+    audioEvents?.abort();
+    hintLink?.remove();
+    request?.abort();
+    window.OrysaPlayback={account,id,state,selected,titleText,audio,engine,elapsed,since,
+      shared,buffering,startPromise,metadataDue,queue:library.currentQueue()};
+    // Late results belonging to the old UI must not control the new owner.
+    audio=engine=startPromise=null;
+    state="idle";
+  });
+  async function adopt(prior){
+    ({id,state,selected,titleText,audio,engine,elapsed,since,shared,buffering,startPromise}=prior);
+    if(prior.account!==account || id&&!Object.hasOwn(tracks,id) || shared&&!window.OrysaTravelRoom){
+      shared=false;
+      clear();
+      return;
+    }
+    if(prior.queue)library.resumeQueue(prior.queue);
+    const ticket=generation;
+    const fail=()=>{if(ticket===generation)pause("error");};
+    if(audio)watchAudio(ticket,fail);
+    if(audio?.error||audio?.ended)return fail();
+    if(state==="playing"&&audio?.paused)return pause();
+    paint();
+    if(state==="loading"){
+      timer=setTimeout(fail,22000);
+      try{
+        await startPromise;
+        if(ticket!==generation)return;
+        clearTimeout(timer);
+        if(engine){engine.play(elapsed);since=performance.now();}
+        state="playing";
+        paint();
+      }catch(err){
+        if(ticket===generation)pause(err.name==="NotAllowedError"?"blocked":"error");
+        return;
+      }
+    }
+    if(state==="playing"&&audio&&!channels[id].community)
+      scheduleMetadata(ticket,Math.max(500,prior.metadataDue-performance.now()));
+  }
+  // A full reload or an incompatible screen can only transfer a brief private
+  // playback intent. Never store stream URLs, credentials or chat identifiers.
   window.addEventListener("pagehide",()=>{
+    if(traveling)return;
     const resume=state==="playing"||state==="loading";
     stop();
     hintLink?.remove();hintLink=null;
@@ -548,6 +612,9 @@
   window.addEventListener("pageshow",event=>{if(event.persisted)restore(true);});
   window.OrysaRadio=Object.freeze({
     open,pause:interrupt,
+    get portable(){return !locked&&!!id;},
+    get shared(){return shared;},
+    showSharedMini(on){sharedMini=on;paint();},
     get station(){return selected;},
     get liveState(){
       if(!isLive(id))return "idle";
@@ -567,7 +634,7 @@
       }
     },
     shareLive(){
-      shared=true;
+      shared=true;sharedMini=false;
       library.resetQueue();
       paint();
     },
@@ -577,5 +644,8 @@
       clear();
     }
   });
-  restore();
+  const prior=window.OrysaPlayback;
+  delete window.OrysaPlayback;
+  if(prior)adopt(prior);
+  else restore();
 })();
