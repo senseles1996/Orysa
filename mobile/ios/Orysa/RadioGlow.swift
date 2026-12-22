@@ -94,8 +94,8 @@ final class RadioGlow: UIView, WKScriptMessageHandler {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (index, wave) in waves.enumerated() {
-            let width = min(246, bounds.width * 0.65)
-            wave.bounds = CGRect(x: 0, y: 0, width: width, height: bounds.height * 1.45)
+            let width = bounds.width * 1.32
+            wave.bounds = CGRect(x: 0, y: 0, width: width, height: bounds.height * 2.1)
             let offset: CGFloat = index == 0 ? 0 : (index == 1 ? -22 : 22)
             wave.position = CGPoint(x: bounds.midX + offset, y: bounds.midY + 3)
             let tint = index == 2 ? accent : station
