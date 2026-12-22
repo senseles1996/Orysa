@@ -299,6 +299,11 @@
       t("Запросити слухати разом","Invite to listen live");
     view(false);
     root.showModal();
+    // A closed dialog has no scroll box. Reset only once it is visible.
+    root.scrollTop=0;
+    requestAnimationFrame(()=>{
+      if(root.open && !home.hidden) root.scrollTop=0;
+    });
     // Detect a reserved system strip only in portrait home-screen mode.
     if(navigator.standalone){
       let hint=home.querySelector(".radio-inset-note");
