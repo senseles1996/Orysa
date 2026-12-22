@@ -279,3 +279,14 @@ body.direct-chat .together-bar:not(.local-music)::before {animation:none;opacity
   }
   @keyframes duet-ring {to{box-shadow:-2px 1px 0 #bf8aff,2px -1px 0 #62e9ef,0 0 17px #966bff88}}
 }
+
+@media(prefers-reduced-motion:no-preference){
+  body.direct-chat .radio-sky i {
+    transform-origin:center calc(var(--sky-edge) * .55 + 15px);
+    transform:scaleY(calc(1 + var(--beat,0) * 1.35));
+    opacity:calc(.68 + var(--beat,0) * .32)
+  }
+  body.direct-chat .radio-sky {
+    filter:brightness(calc(1 + var(--beat,0) * .45))
+  }
+}

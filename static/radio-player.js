@@ -104,6 +104,51 @@
     return {color:hueColor(hue),accent:hueColor(hue+48+(hash%60))};
   }
   let lastGlow="";
+  // Read a parallel tap, leaving the audible path and its gain untouched.
+  function followBass(ctx,source){
+    const motion=matchMedia("(prefers-reduced-motion: reduce)");
+    let analyser,frame,previous=0,level=0,target;
+    function reset(){
+      target?.style.removeProperty("--beat");
+      target=null;
+      level=0;
+    }
+    function sample(now){
+      frame=requestAnimationFrame(sample);
+      if(now-previous<32)return;
+      previous=now;
+      if(document.hidden || motion.matches || ctx.state!=="running"){reset();return;}
+      const sky=document.querySelector(".radio-sky:not([hidden])");
+      if(target!==sky){reset();target=sky;}
+      if(!target)return;
+      analyser.getByteFrequencyData(bins);
+      let power=0;
+      for(let i=low;i<=high;i++)power+=bins[i]**2;
+      const bass=Math.sqrt(power/(high-low+1))/255;
+      const intensity=Math.max(0,(bass-.22)/.78)**2;
+      level+=(intensity-level)*(intensity>level ? .78 : .19);
+      target.style.setProperty("--beat",level.toFixed(3));
+    }
+    let low,high,bins;
+    try{
+      analyser=ctx.createAnalyser();
+      analyser.fftSize=ctx.sampleRate>60000?4096:2048;
+      analyser.smoothingTimeConstant=.12;
+      analyser.minDecibels=-85;
+      analyser.maxDecibels=-10;
+      const hz=ctx.sampleRate/analyser.fftSize;
+      low=Math.max(1,Math.ceil(32/hz));
+      high=Math.max(low,Math.floor(155/hz));
+      bins=new Uint8Array(high+1);
+      source.connect(analyser);
+      frame=requestAnimationFrame(sample);
+    }catch{return ()=>{};}
+    return ()=>{
+      cancelAnimationFrame(frame);
+      reset();
+      try{source.disconnect(analyser);}catch{}
+    };
+  }
   function visualize(id,playing,track=""){
     const show=playing && id && !document.hidden;
     sky.hidden=!show;
@@ -146,5 +191,5 @@
       try{session.setActionHandler(action,fn);}catch{}
     }
   }
-  window.OrysaStations=Object.freeze({stations,keys,isLive,step,tint,credit,swipe,visualize,media});
+  window.OrysaStations=Object.freeze({stations,keys,isLive,step,tint,credit,swipe,visualize,media,followBass});
 })();

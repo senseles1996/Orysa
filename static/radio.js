@@ -390,6 +390,33 @@
       "Tap play to resume sound."):"";
     if(shared)document.dispatchEvent(new Event("orysa:live-status"));
   }
+  function releaseMeter(el){
+    const meter=el.orysaMeter;
+    if(!meter)return;
+    meter.detach?.();
+    meter.ctx.close().catch(()=>{});
+    delete el.orysaMeter;
+  }
+  // Prepare during the play gesture. Never route an opaque stream through
+  // Web Audio: browsers would replace its samples with silence.
+  function prepareMeter(el){
+    if(!window.AudioContext || !air.followBass || matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    try{
+      const meter=el.orysaMeter??={ctx:new AudioContext()};
+      meter.ctx.resume().catch(()=>{});
+      el.crossOrigin="anonymous";
+    }catch{}
+  }
+  function attachMeter(el){
+    const meter=el.orysaMeter;
+    if(!meter || meter.source || meter.ctx.state!=="running")return;
+    try{
+      const source=meter.ctx.createMediaElementSource(el);
+      source.connect(meter.ctx.destination);
+      meter.source=source;
+      meter.detach=air.followBass(meter.ctx,source);
+    }catch{} // Visualization is optional.
+  }
   function stop(reuse=false){
     generation++;
     buffering=false;startPromise=null;metadataDue=0;
@@ -400,6 +427,7 @@
     if(audio){
       audio.pause();
       if(!reuse){
+        releaseMeter(audio);
         audio.removeAttribute("src");audio.load();audio.remove();audio=null;
       }
     }
@@ -479,11 +507,29 @@
         },3500);
         audio??=add(document.body,"audio","radio-audio");
         audio.preload="none";
+        if(forChat || document.body.classList.contains("direct-chat"))prepareMeter(audio);
         audio.src=channels[track].stream;
-        watchAudio(ticket,fail);
-        startPromise=audio.play();
+        // A network/CORS failure can precede rejection of play(). Defer
+        // error handling until the unanalysed retry has been attempted.
+        let probing=!!audio.crossOrigin;
+        watchAudio(ticket,()=>{if(!probing)fail();});
+        startPromise=audio.play().catch(error=>{
+          if(!probing || ticket!==generation || !audio || traveling ||
+             error.name==="NotAllowedError" || error.name==="AbortError")throw error;
+          probing=false;
+          audioEvents.abort();
+          releaseMeter(audio);
+          audio.removeAttribute("src");audio.load();audio.remove();
+          audio=add(document.body,"audio","radio-audio");
+          audio.preload="none";
+          audio.src=channels[track].stream;
+          watchAudio(ticket,fail);
+          return audio.play();
+        });
         await startPromise;
+        probing=false;
         if(ticket!==generation)return;
+        attachMeter(audio);
         if(!channels[track].community)nowPlaying(ticket);
       }else{
         engine=window.OrysaMusic.create(track);
@@ -552,7 +598,7 @@
     if(prior.queue)library.resumeQueue(prior.queue);
     const ticket=generation;
     const fail=()=>{if(ticket===generation)pause("error");};
-    if(audio)watchAudio(ticket,fail);
+    if(audio){watchAudio(ticket,fail);attachMeter(audio);}
     if(audio?.error||audio?.ended)return fail();
     if(state==="playing"&&audio?.paused)return pause();
     paint();
