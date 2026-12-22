@@ -47,6 +47,7 @@ import chat_organization
 import chat_lock
 import pearl_duels
 import chat_four
+import chat_boards
 import watch_together
 import sealed_chat
 import experiments
@@ -83,8 +84,9 @@ _TAB_MODULES = {
     "marketplace": "clear-shop", "shop": "clear-shop",
     "settings": "clear-settings",
 }
+_CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), "clear-feed", "clear-nav", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
+                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
 
@@ -2834,7 +2836,7 @@ def ensure_ai_assistant(db_path: str) -> None:
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA + chat_lock.SCHEMA
-                           + chat_four.SCHEMA + watch_together.SCHEMA + radio_library.SCHEMA)
+                           + chat_four.SCHEMA + chat_boards.SCHEMA + watch_together.SCHEMA + radio_library.SCHEMA)
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -5522,7 +5524,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/duel", path)
             if m:
                 return self.action_duel(m[1].lower())
-            m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/(four|together)", path)
+            m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/(four|board|together)", path)
             if m:
                 return self.action_together(m[1].lower(), m[2])
             if path == "/messages/inbox/organize":
@@ -6287,7 +6289,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
         if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
-            assets += ("video-notes", "duel-chat", "chat-gallery", "chat-four", "chat-together")
+            assets += ("video-notes", "duel-chat", "chat-gallery", "chat-four", "chat-together", *_CHAT_EXTRAS)
         if section == "messages" and re.fullmatch(r"/messages(?:/[A-Za-z0-9_]+)?", current_path):
             assets += ("chat-portraits",)
         if body_class == "call-page":
@@ -11770,6 +11772,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 chat_spaces.cancel_pending(conn, user["id"], target["id"])
                 pearl_duels.close_pair(conn, user["id"], target["id"])
                 chat_four.close_pair(conn, user["id"], target["id"])
+                chat_boards.close_pair(conn, user["id"], target["id"])
                 watch_together.close_pair(conn, user["id"], target["id"])
                 # Блокування також прибирає взаємні підписки.
                 conn.execute(
@@ -15300,14 +15303,17 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not self._chat_allowed(conn, user, "direct", pid):
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
             floor = chat_organization.state(conn, uid, pid)[1]
-            if kind == "four":
-                scope = f"four:{pid}"
+            if kind in ("four", "board"):
+                games = chat_boards if kind == "board" else chat_four
+                scope = f"{kind}:{pid}"
                 if action == "invite":
                     if not data.get("client_message_id"):
                         raise ValueError
-                    if not self._claim_message(conn, uid, scope, data, f"four:{data.get('rematch')}"):
+                    identity = (json.dumps([data.get("game"), data.get("options")], sort_keys=True)
+                                if kind == "board" else f"four:{data.get('rematch')}")
+                    if not self._claim_message(conn, uid, scope, data, identity):
                         return
-                state = chat_four.change(conn, uid, pid, floor, data)
+                state = games.change(conn, uid, pid, floor, data)
                 if action == "invite":
                     self._finish_message(conn, uid, scope, data, state["id"])
                 if action in ("move", "close"):
@@ -15547,6 +15553,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 status = chat_organization.organize(conn, uid, target, kind, action, through)
                 if status == 200 and action == "delete" and previous != through:
                     chat_four.close_pair(conn, uid, target)
+                    chat_boards.close_pair(conn, uid, target)
                     watch_together.close_pair(conn, uid, target)
                 if status == 200 and action == "hide":
                     chat_lock.close(conn, self._chat_session(viewer))
@@ -16027,7 +16034,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 rows = list(reversed(found[:100]))
             current = not search_q and not saved_only and before_id is None and around is None
             matches = pearl_duels.cards(conn, viewer["id"], partner["id"], [r["id"] for r in rows], int(time.time()))
-            four_cards = chat_four.cards(conn, uid, pid, [r["id"] for r in rows], floor)
+            card_ids = [r["id"] for r in rows]
+            four_cards = chat_four.cards(conn, uid, pid, card_ids, floor)
+            board_cards = chat_boards.cards(conn, uid, pid, card_ids, floor)
             room = watch_together.snapshot(conn, uid, pid, floor) if current else None
             batch = [m["id"] for m in rows if m["sender_id"] == pid and not m["read_at"]] if current or reading else []
             first_unread = batch[0] if batch else None
@@ -16361,6 +16370,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-four-cards="{esc(json.dumps(four_cards, separators=(',', ':')))}"
+                 data-board-cards="{esc(json.dumps(board_cards, separators=(',', ':')))}"
                  data-together="{esc(json.dumps(room, separators=(',', ':')))}"
                  data-inbox-id="{pid}" data-hidden="{int(hidden)}" data-cleared-through="{floor}"
                  data-last-id="{rows[-1]["id"] if rows else 0}"
@@ -16957,12 +16967,12 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn.execute("DELETE FROM messages WHERE id=?", (mid,))
         # Drop the content fingerprint but prevent an old request from re-creating it.
         conn.execute("UPDATE message_requests SET fingerprint=NULL"
-                     " WHERE sender_id=? AND scope IN (?,?,?,?) AND scheduled=0 AND message_id=?",
-                     (uid, f"dm:{pid}", f"duel:{pid}", f"four:{pid}", f"together:{pid}", mid))
+                     " WHERE sender_id=? AND scope IN (?,?,?,?,?) AND scheduled=0 AND message_id=?",
+                     (uid, f"dm:{pid}", f"duel:{pid}", f"four:{pid}", f"board:{pid}", f"together:{pid}", mid))
         # Simultaneous invites can bind both players' request keys to one message.
         conn.execute("UPDATE message_requests SET fingerprint=NULL"
-                     " WHERE sender_id=? AND scope IN (?,?,?) AND scheduled=0 AND message_id=?",
-                     (pid, f"duel:{uid}", f"four:{uid}", f"together:{uid}", mid))
+                     " WHERE sender_id=? AND scope IN (?,?,?,?) AND scheduled=0 AND message_id=?",
+                     (pid, f"duel:{uid}", f"four:{uid}", f"board:{uid}", f"together:{uid}", mid))
         if msg["voice_name"] or msg["attach_name"]:
             scope = "voice" if msg["voice_name"] else "circle" if msg["attach_kind"] == "circle" else "attach"
             conn.execute("UPDATE message_requests SET fingerprint=NULL WHERE sender_id=? AND scope=? AND message_id=?",
@@ -17011,6 +17021,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         if private_delete:
             with conn:
                 chat_organization.remove_for_me(conn, uid, pid, message_id)
+                conn.execute("UPDATE chat_boards SET status='closed',revision=revision+1"
+                             " WHERE message_id=? AND status='active'", (message_id,))
                 self._note_change(conn, uid, pid, message_id)
             conn.close()
             self.server.wakeups.notify(uid, b"m")
@@ -17033,7 +17045,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         elif (msg["sender_id"] != uid or msg["voice_name"] or msg["attach_name"] or msg["world_share"]
               or msg["forwarded_label"] is not None
               or conn.execute("SELECT 1 FROM pearl_duels WHERE message_id=?", (message_id,)).fetchone()
-              or conn.execute("SELECT 1 FROM chat_four WHERE message_id=?", (message_id,)).fetchone()):
+              or conn.execute("SELECT 1 FROM chat_four WHERE message_id=?", (message_id,)).fetchone()
+              or conn.execute("SELECT 1 FROM chat_boards WHERE message_id=?", (message_id,)).fetchone()):
             conn.close()
             return self._error("Можна змінювати лише власний текст.", HTTPStatus.FORBIDDEN)
         with conn:
@@ -17109,8 +17122,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 revision, changes = self._changes_since(conn, viewer["id"], partner["id"], revision, floor)
                 updates = {}
                 if changes:
-                    updates["four_cards"] = chat_four.cards(conn, viewer["id"], partner["id"],
-                                                          [r["id"] for r in changes if not r["deleted"]], floor)
+                    ids = [r["id"] for r in changes if not r["deleted"]]
+                    updates["four_cards"] = chat_four.cards(conn, viewer["id"], partner["id"], ids, floor)
+                    updates["board_cards"] = chat_boards.cards(conn, viewer["id"], partner["id"], ids, floor)
                 return self._send_json({**private_state, **updates, "revision": revision, "changes": changes, "messages": []})
             if self.deliver_scheduled(conn, now_iso(), (partner["id"], viewer["id"])):
                 self.server.wakeups.notify(partner["id"], b"m")
@@ -17198,6 +17212,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             card_ids = [r["id"] for r in rows] + [r["id"] for r in changes if not r["deleted"]]
             matches = pearl_duels.cards(conn, viewer["id"], partner["id"], card_ids, int(time.time()))
             four_cards = chat_four.cards(conn, viewer["id"], partner["id"], card_ids, floor)
+            board_cards = chat_boards.cards(conn, viewer["id"], partner["id"], card_ids, floor)
             four = chat_four.snapshot(conn, viewer["id"], partner["id"], floor)
             room = watch_together.snapshot(conn, viewer["id"], partner["id"], floor)
         typing = bool(typing_row) and typing_row["updated_at"] > (
@@ -17205,7 +17220,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         ).isoformat(timespec="seconds")
         self._send_json({**private_state, "ok": True, "typing": typing, "online": online, "listening": listening_state,
                          "apple_cue": apple_cue, "duels": matches,
-                         "together": room, "four": four, "four_cards": four_cards,
+                         "together": room, "four": four, "four_cards": four_cards, "board_cards": board_cards,
                          "ringing": ringing["id"] if ringing else None,
                          "revision": revision, "changes": changes,
                          "read_through": read_through, "messages": [
@@ -20953,8 +20968,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     (user["email"],))
             # Каскад прибирає сесії, дописи, коментарі, повідомлення,
             # інвентар, власні спільноти тощо.
-            conn.execute("DELETE FROM message_requests WHERE scope IN (?,?,?,?)",
-                         (f"dm:{user['id']}", f"duel:{user['id']}", f"four:{user['id']}", f"together:{user['id']}"))
+            conn.execute("DELETE FROM message_requests WHERE scope IN (?,?,?,?,?)",
+                         (f"dm:{user['id']}", f"duel:{user['id']}", f"four:{user['id']}",
+                          f"board:{user['id']}", f"together:{user['id']}"))
             conn.execute("UPDATE chat_groups SET revision=revision+1 WHERE id IN"
                          " (SELECT chat_id FROM chat_group_members WHERE user_id=?)", (user["id"],))
             conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))

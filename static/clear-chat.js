@@ -1994,7 +1994,7 @@ function chatMusicCard(content, link, t) {
       dialog.close();
       enterSelect(row);
     });
-    if (mine && original && !readOnly && !row.matches(".duel-row,.four-row") && !row.querySelector(".forwarded-from")) {
+    if (mine && original && !readOnly && !row.matches(".duel-row,.four-row,.ob-row") && !row.querySelector(".forwarded-from")) {
       command("edit", t("Редагувати","Edit"), () => {
         const edit = element("textarea","");
         edit.value = original;
