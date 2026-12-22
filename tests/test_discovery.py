@@ -188,3 +188,14 @@ class DiscoveryTest(unittest.TestCase):
             with patch.object(discovery, "_read", return_value=feed(item("https://mezha.ua/news/test/"))):
                 self.tech.refresh()
             self.assertEqual({c["source"] for c in discovery.edition()["items"]}, {"NASA", "Межа"})
+
+    def test_channel_moods_only_annotate_published_copy(self):
+        channel = discovery._Channel("UCLA_DiR1FfKNvjuUpBHmylQ", "NASA", "en", "science")
+        channel.due = discovery.time.monotonic() + 300
+        channel.cards = [{"link": "https://www.youtube.com/watch?v=Ab_00000001",
+                          "date": datetime.now(timezone.utc).isoformat(),
+                          "title": "Space art · Натхнення і космос"}]
+        with patch.object(discovery, "_catalog", (channel,)):
+            card, = discovery.video_edition()["items"]
+        self.assertCountEqual(card["moods"], ["inspired", "curious"])
+        self.assertNotIn("moods", channel.cards[0])

@@ -210,3 +210,97 @@
     }
   }).observe(feed, {childList:true});
 })();
+
+// The selected mood only travels with this Watch queue. No saved profile.
+(() => {
+  const tab = document.querySelector('.watch-page .watch-tabs a[aria-current="page"]');
+  if (!tab) return;
+  const query = new URL(tab.href).searchParams;
+  const mode = query.get("mode");
+  if (mode !== "foryou" && mode !== "channels" || !window.HTMLDialogElement) return;
+  const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
+  const choices = [
+    ["calm", t("Спокій", "Calm"), t("Природа й подорожі", "Nature & travel"), "M2 9q5-5 10 0t10 0M2 15q5-5 10 0t10 0"],
+    ["energy", t("Драйв", "Energy"), t("Музика, танці й спорт", "Music, dance & sports"), "M14 2 4 14h7l-1 8 10-12h-7z"],
+    ["curious", t("Цікавість", "Curiosity"), t("Наука й відкриття", "Science & discovery"), "M12 2a10 10 0 1 0 .01 0M16 8l-2.5 5.5L8 16l2.5-5.5z"],
+    ["inspired", t("Натхнення", "Inspiration"), t("Стиль і культура", "Style & culture"), "M10 4q0 8 8 9-8 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6"],
+    ["", t("Звичайна добірка", "Standard mix"), "", "M3 12h3q3 0 3-4V5m0 14v-3q0-4 3-4h2q3 0 3 4v3m0-14v3q0 4 3 4h1"]
+  ];
+  let active = choices.find(([key]) => key === query.get("mood")) || choices.at(-1);
+  function element(tag, name, text) {
+    const el = document.createElement(tag);
+    el.className = "mood-" + name;
+    if (text) el.textContent = text;
+    if (tag === "button") el.type = "button";
+    return el;
+  }
+  function symbol(path) {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const line = document.createElementNS(icon.namespaceURI, "path");
+    line.setAttribute("d", path);
+    icon.append(line);
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+  }
+  const open = element("button", "open");
+  open.setAttribute("aria-haspopup", "dialog");
+  function labelButton() {
+    open.dataset.mood = active[0];
+    open.replaceChildren(symbol(active[3]), active[0] ? active[1] : t("Настрій", "Mood"), symbol("M6 9l6 6 6-6"));
+  }
+  labelButton();
+  const dialog = element("dialog", "picker");
+  const title = element("h2", "title", t("Під настрій", "Pick a mood"));
+  title.id = "mood-title";
+  dialog.setAttribute("aria-labelledby", title.id);
+  const close = element("button", "close", "×");
+  close.setAttribute("aria-label", t("Закрити", "Close"));
+  const hint = element("p", "hint", t("Покажемо схожі відео першими в цій добірці.", "Matching videos will play first in this mix."));
+  const grid = element("div", "grid");
+  dialog.append(title, close, hint, grid);
+  for (const choice of choices) {
+    const [key, label, description, path] = choice;
+    const link = element("a", "choice");
+    link.dataset.mood = key;
+    if (choice === active) link.setAttribute("aria-current", "true");
+    const url = new URL("/watch", location.origin);
+    url.searchParams.set("mode", mode);
+    if (key) url.searchParams.set("mood", key);
+    if (mode === "foryou" && new URLSearchParams(location.search).has("studio")) url.searchParams.set("studio", "1");
+    link.href = url.href;
+    if (key) link.append(symbol(path));
+    link.append(element("strong", "label", label));
+    if (description) link.append(element("small", "note", description));
+    link.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      dialog.close();
+      if (choice === active) return event.preventDefault();
+      if (mode !== "channels") return;
+      // Channel cards are already local. Keep the current topic and avoid
+      // fetching the edition again when switching the mood.
+      event.preventDefault();
+      history.replaceState(history.state, "", link.href);
+      tab.href = link.href;
+      const forYou = document.querySelector('.watch-tabs a[href*="mode=foryou"]');
+      if (forYou) forYou.href = "/watch?mode=foryou" + (key ? "&mood=" + key : "");
+      grid.querySelector("[aria-current]")?.removeAttribute("aria-current");
+      link.setAttribute("aria-current", "true");
+      active = choice;
+      labelButton();
+      document.dispatchEvent(new Event("orysa:channel-mood"));
+    };
+    grid.append(link);
+  }
+  open.onclick = () => dialog.showModal();
+  close.onclick = () => dialog.close();
+  dialog.onclick = event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  };
+  if (mode === "channels") document.querySelector(".channel-topics").prepend(open);
+  else document.body.append(open);
+  document.body.append(dialog);
+})();

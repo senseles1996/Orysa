@@ -476,6 +476,16 @@
         playing = close;
       };
       article.append(play);
+      if (document.querySelector('meta[name="csrf-token"]')) {
+        const invite = document.createElement("button");
+        invite.type = "button";
+        invite.className = "news-invite";
+        invite.textContent = label("Дивитися разом", "Watch together");
+        invite.onclick = () => {
+          if (window.orysaWatchTogether?.({kind:"youtube",url:item.link,title:item.title})) playing?.();
+        };
+        article.append(invite);
+      }
     }
 
     function render(items) {

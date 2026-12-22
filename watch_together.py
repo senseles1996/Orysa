@@ -112,6 +112,10 @@ def _title(conn, station):
     return live["name"] + " · Прямий ефір" if live else None
 
 
+STUDIO_FILMS = {"solar-pulse", "lunar-passage", "sofia-feed", "northern-lights"}
+CLIP_INVITE = "🎬 Подивімося відео в Orysa разом"
+
+
 def _state(conn, uid, pid, floor, now):
     row = conn.execute("""
         SELECT t.*, m.body, r.station AS tuned, r.version AS tuned_at_version,
@@ -130,7 +134,13 @@ def _state(conn, uid, pid, floor, now):
     if not row:
         return None
     video = row["kind"] == "youtube"
-    if video:
+    # The existing schema has one video slot. A tagged reference cannot
+    # collide with an 11-character YouTube ID. Never expose it as an embed.
+    clip = video and row["media"].startswith("clip:")
+    if clip:
+        if row["body"] != CLIP_INVITE:
+            return None
+    elif video:
         try:
             if parse_youtube(row["body"].strip()) != (row["media"], row["start_ms"]):
                 return None
@@ -150,6 +160,8 @@ def _state(conn, uid, pid, floor, now):
                  playing=bool(row["playing"]), position=row["position_ms"] + elapsed,
                  startsAt=row["updated_ms"] if row["playing"] and row["updated_ms"] > now else None,
                  now=now, expires=row["expires_ms"])
+    if clip:
+        state.update(kind="clip", video=None, clip=row["media"][5:])
     if not video and row["media"] not in SCORES:
         # Keep the invitation and its receipt immutable. Only the current
         # selection changes. Withdrawing either station retires the session.
@@ -190,6 +202,12 @@ def _invite(conn, uid, pid, floor, data, now, current):
                                 AND cleared_through>=?)""", (mid, floor, uid, pid, pid, uid, uid, pid, uid, mid)).fetchone()
             if not row or row["body"].strip() != data["url"]:
                 raise LookupError
+    elif kind == "clip" and mid is None:
+        clip = data.get("clip")
+        if not isinstance(clip, str) or (clip not in STUDIO_FILMS and
+                                        not re.fullmatch(r"post:[1-9][0-9]{0,17}", clip)):
+            raise ValueError
+        media, start, body = "clip:" + clip, 0, CLIP_INVITE
     elif kind == "radio" and mid is None:
         if data.keys() - {"action", "kind", "station", "client_id", "client_message_id", "csrf_token"}:
             raise ValueError
@@ -224,7 +242,8 @@ def _invite(conn, uid, pid, floor, data, now, current):
     conn.execute("""INSERT INTO dm_together
         (low_id,high_id,message_id,host_id,kind,media,start_ms,session,version,low_joined,
          high_joined,playing,position_ms,updated_ms,expires_ms) VALUES(?,?,?,?,?,?,?,?,1,?,?,0,?,?,?)""",
-        (*sorted((uid, pid)), mid, uid, kind, media, start, session, int(uid < pid), int(uid > pid),
+        (*sorted((uid, pid)), mid, uid, "youtube" if kind == "clip" else kind, media, start, session,
+         int(uid < pid), int(uid > pid),
          start, now, now + WAIT_MS))
     conn.execute("""INSERT INTO message_requests(sender_id,scope,client_id,message_id,fingerprint)
                     VALUES(?,?,?,?,?)""", (uid, scope, key, mid, session))
@@ -344,7 +363,7 @@ def change(conn, uid, pid, floor, data):
     # gesture is already playing, so it reports its position immediately.
     # While the deadline is in the future _state holds the position still.
     anchor = now
-    if action == "play" and state["kind"] == "youtube" and data.get("countdown") is True:
+    if action == "play" and state["kind"] in ("youtube", "clip") and data.get("countdown") is True:
         anchor += VIDEO_COUNTDOWN_MS
     elif action == "seek" and state["startsAt"] is not None:
         anchor = state["startsAt"]

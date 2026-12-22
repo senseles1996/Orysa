@@ -36,13 +36,39 @@
   external.rel = "external noopener noreferrer";
   const next = button("channel-next", t("Далі →", "Next →"));
   head.append(source, close);
-  footer.append(external, next);
+  footer.append(external);
+  if (!live) {
+    const together = button("channel-together", t("Разом", "Together"));
+    together.setAttribute("aria-label", t("Дивитися разом", "Watch together"));
+    together.onclick = async () => {
+      if (!selected || together.disabled) return;
+      const item = selected;
+      together.disabled = true;
+      try {
+        const accepted = await window.orysaWatchTogether?.({kind:"youtube", url:item.link, title:item.title});
+        if (accepted && selected === item) dialog.close();
+      } finally {
+        together.disabled = false;
+      }
+    };
+    footer.append(together);
+    external.setAttribute("aria-label", t("Відкрити на YouTube", "Open on YouTube"));
+    next.setAttribute("aria-label", t("Далі", "Next"));
+    next.replaceChildren(make("span", "channel-text", next.textContent));
+  }
+  footer.append(next);
   dialog.setAttribute("aria-labelledby", title.id);
   dialog.append(head, screen, title, footer);
   document.body.append(dialog);
   let selected, items = [], topic = "all";
+  let mood = new URLSearchParams(location.search).get("mood");
+  const defaults = {calm:"nature", energy:"music", curious:"science", inspired:"culture"};
   function current() {
-    return items.filter(c => topic === "all" || (topic === "uk" ? c.lang === "uk" : c.topic === topic));
+    const matches = items.filter(c => topic === "all" || (topic === "uk" ? c.lang === "uk" : c.topic === topic));
+    if (live || !Object.hasOwn(defaults, mood)) return matches;
+    // Keep the original editorial order for ties. Topic filters always win.
+    const score = item => (item.moods?.includes(mood) ? 2 : 0) + Number(item.topic === defaults[mood]);
+    return matches.sort((a,b) => score(b) - score(a));
   }
   function play(item) {
     if (!dialog.showModal || innerWidth < 224 || innerHeight < 245) {
@@ -54,6 +80,7 @@
     source.textContent = item.source;
     external.href = item.link;
     external.textContent = live ? t("Ефір на каналі ↗","Channel live ↗") : "YouTube ↗";
+    if (!live) external.replaceChildren(make("span", "channel-text", external.textContent));
     next.hidden = current().length < 2;
     const frame = document.createElement("iframe");
     frame.title = item.title;
@@ -147,7 +174,7 @@
     }
     notice.textContent = visible.length ? "" : pending ? t("Завантажуємо відео…","Loading videos…") :
       t("Поки немає нових відео. Спробуй іншу тему.","No recent videos here. Try another topic.");
-    for (const chip of filters.children) chip.setAttribute("aria-pressed", String(chip.dataset.topic === topic));
+    for (const chip of filters.querySelectorAll(".channel-chip")) chip.setAttribute("aria-pressed", String(chip.dataset.topic === topic));
   }
   for (const [key, name] of Object.entries(topics)) {
     const chip = button("channel-chip",name);
@@ -163,6 +190,11 @@
     };
     filters.append(chip);
   }
+  document.addEventListener("orysa:channel-mood", () => {
+    mood = new URLSearchParams(location.search).get("mood");
+    draw();
+    root.scrollTop = 0;
+  });
   const fresh = button("channel-fresh", t("Оновити добірку ↑", "Refresh videos ↑"));
   fresh.hidden = true;
   filters.after(fresh);

@@ -252,5 +252,91 @@
     };
   }
 
-  window.OrysaVideo = Object.freeze({create});
+  // The session clock measures viewing time from the beginning of the cut.
+  // Only local gestures go back to the room. Ignore our own corrections.
+  function local(mount, info, initial, handlers) {
+    const video = document.createElement("video");
+    const start = info.trimStart || 0, speed = info.speed || 1;
+    let pending = initial, active = true, playing = false, seeking = null, ended = false;
+    const time = () => Math.max(0, (video.currentTime - start) * 1000 / speed);
+    const end = () => info.trimEnd > start ? Math.min(video.duration, info.trimEnd) : video.duration;
+    function seek(ms, tolerance = .08) {
+      pending = ms;
+      if (!video.readyState || !validTime(ms)) return;
+      const next = Math.max(start, Math.min(start + ms * speed / 1000, end() - .02));
+      if (Math.abs(video.currentTime - next) > tolerance) {
+        seeking = next;
+        video.currentTime = next;
+      }
+    }
+    function finish() {
+      if (!active || ended) return;
+      ended = true;
+      playing = false;
+      video.pause();
+      handlers.onStatus("ended");
+    }
+    video.playsInline = video.muted = video.controls = true;
+    video.className = "together-clip";
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      video.playbackRate = speed;
+      seek(pending);
+    };
+    video.onratechange = () => { if (video.playbackRate !== speed) video.playbackRate = speed; };
+    video.onplay = () => {
+      if (!active || !handlers.canPlay()) {
+        playing = false;
+        video.pause();
+        return;
+      }
+      ended = false;
+      if (!playing) handlers.onControl("play", time());
+      playing = true;
+    };
+    video.onplaying = () => handlers.onStatus("playing");
+    video.onwaiting = () => handlers.onStatus("buffering");
+    video.onpause = () => {
+      if (video.ended) return finish();
+      if (playing && !video.seeking) handlers.onControl("pause", time());
+      playing = false;
+    };
+    video.onseeked = () => {
+      const correction = seeking !== null && Math.abs(video.currentTime - seeking) < .35;
+      seeking = null;
+      if (video.currentTime < start - .01) return seek(0, 0);
+      if (video.currentTime >= end()) return finish();
+      if (!correction) handlers.onControl("seek", time());
+    };
+    video.ontimeupdate = () => { if (video.currentTime >= end()) finish(); };
+    video.onended = finish;
+    video.onerror = () => { if (active) handlers.onStatus("error"); };
+    video.src = info.src;
+    mount.replaceChildren(video);
+    return {
+      seek,
+      play(ms) {
+        playing = true;
+        ended = false;
+        seek(ms);
+        video.play().catch(error => {
+          if (active && playing && error.name !== "AbortError") {
+            playing = false;
+            handlers.onStatus("blocked");
+          }
+        });
+      },
+      pause(ms) { playing = false; video.pause(); seek(ms); },
+      sync(ms) { if (playing && !video.seeking && !video.paused) seek(ms, .95 * speed); },
+      destroy() {
+        active = playing = false;
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+        video.remove();
+      }
+    };
+  }
+
+  window.OrysaVideo = Object.freeze({create, local});
 })();

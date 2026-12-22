@@ -93,3 +93,32 @@ class WatchVideosTest(unittest.TestCase):
         self.conn.execute("INSERT INTO group_members(group_id,user_id,joined_at) VALUES(?,?,?)",
                           (group, self.viewer, self.stamp))
         self.assertEqual(self.ids(), [clip])
+
+    def test_watch_moods_respect_visibility_and_age(self):
+        ocean = self.post()
+        music = self.post()
+        hidden = self.post(author=self.sharer)
+        self.conn.execute("UPDATE users SET is_private=1 WHERE id=?", (self.sharer,))
+        self.conn.execute("UPDATE posts SET body='#Карпати і природа' WHERE id IN (?, ?)",
+                          (ocean, hidden))
+        self.conn.execute("UPDATE posts SET body='#Dance music' WHERE id=?", (music,))
+        self.conn.execute("UPDATE users SET age_band='16-17' WHERE id=?", (self.viewer,))
+        self.assertEqual(self.ids(mode="foryou", mood="calm"), [ocean, music])
+        self.assertEqual(self.ids(mode="foryou", mood="energy"), [music, ocean])
+        self.assertEqual(self.ids(mode="latest", mood="calm"), [music, ocean])
+        self.conn.execute("UPDATE users SET age_band='18+' WHERE id=?", (self.viewer,))
+        self.conn.execute("INSERT INTO user_prefs(user_id, personalization) VALUES (?,0)", (self.viewer,))
+        self.assertEqual(self.ids(mode="foryou", mood="calm"), [ocean, music])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM post_impressions").fetchone()[0], 0)
+
+    def test_mood_stream_keeps_the_ordinary_queue(self):
+        ids = [self.post() for _ in range(12)]
+        self.conn.execute("UPDATE posts SET body='Космос і наука' WHERE id=?", (ids[0],))
+        first = self.ids(mode="foryou", limit=5, lookahead=True)
+        second = self.ids(mode="foryou", mood="curious", limit=5, lookahead=True)
+        self.assertEqual(second[0], ids[0])
+        for start, mood in [(first, ""), (second, "curious")]:
+            more = self.ids(mode="foryou", mood=mood, limit=5, offset=4, lookahead=True)
+            self.assertFalse(set(start[:4]).intersection(more))
+        modes = self.conn.execute("SELECT DISTINCT mode FROM post_impressions").fetchall()
+        self.assertCountEqual([row[0] for row in modes], ["watch", "watch_mix"])

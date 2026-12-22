@@ -1,0 +1,62 @@
+/* Keep free effects separate from coins and inventory, including on small phones. */
+.live-free-gifts {border-bottom:1px solid var(--border,#8883);padding:4px 0 12px;margin-bottom:10px}
+.broadcast-sheet:has(.gift-review:not([hidden])) .live-free-gifts {display:none}
+.live-free-label,.live-free-list {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.live-free-label {font-size:.77rem;color:var(--muted);flex-wrap:wrap}
+.live-free-label strong {font-size:.89rem;color:var(--text)}
+.live-free-list {margin-top:8px}
+.live-free-gift {
+  display:grid;justify-items:center;gap:3px;min-width:0;flex:1;border:0;border-radius:17px;padding:7px 1px;
+  font:550 .74rem/1.2 system-ui;cursor:pointer;color:var(--text);background:var(--surface-2);
+  background:radial-gradient(ellipse at 50% 0%,#b08aff1e,transparent),var(--surface-2);
+}
+.live-free-gift:disabled {opacity:.48;cursor:default}
+.live-free-status:not(:empty) {font-size:.84rem;margin-top:8px}
+.live-charm {--color:#bd89fc;display:grid;place-items:center;position:relative;color:var(--color);width:32px;height:32px}
+.live-charm[data-kind=comet] {--color:#eba63c}
+.live-charm[data-kind=heart] {--color:#ff5c8b}
+.live-charm[data-kind=wave] {--color:#34c3da}
+.live-charm svg {width:100%;height:100%;filter:drop-shadow(0 1px 6px color-mix(in srgb,var(--color) 42%,transparent))}
+.live-applause {
+  position:absolute;z-index:4;inset:51% 8% auto;pointer-events:none;
+  display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;color:white
+}
+.live-applause-pill {
+  display:flex;max-width:100%;box-sizing:border-box;align-items:center;gap:8px;border:1px solid #f4d8ff40;
+  border-radius:40px;background:linear-gradient(118deg,#291d47ed,#0d0b1eed);
+  box-shadow:0 7px 20px #10052255;padding:4px 17px 4px 7px;font-size:.9rem
+}
+.live-applause-pill strong {text-overflow:ellipsis;overflow:hidden;white-space:nowrap;min-width:0}
+.live-applause-pill :is(.live-charm,span:last-child) {flex:none}
+.live-applause-pill span:last-child {font-size:.82rem;color:#f1d8ff}
+.live-applause .live-charm {width:42px;height:42px}
+@media (prefers-reduced-motion:no-preference) {
+  .live-free-gift:not(:disabled):active {transform:scale(.96)}
+  .live-applause-pill {animation:live-charm-pop 2.2s cubic-bezier(.18,.8,.24,1) both}
+  .live-applause .live-charm svg {animation:live-charm-spin 1.15s ease-in-out both}
+  .live-applause .live-charm i {
+    position:absolute;background:var(--color);width:5px;height:5px;border-radius:50%;
+    animation:live-charm-glitter 1.2s .12s ease-out both
+  }
+  .live-applause i:nth-of-type(1) {--ray:35deg}
+  .live-applause i:nth-of-type(2) {--ray:94deg}
+  .live-applause i:nth-of-type(3) {--ray:140deg}
+  .live-applause i:nth-of-type(4) {--ray:190deg}
+  .live-applause i:nth-of-type(5) {--ray:236deg}
+  .live-applause i:nth-of-type(6) {--ray:315deg}
+  @keyframes live-charm-pop {
+    0% {opacity:0;transform:translateY(22px) scale(.8)}
+    15%,83% {opacity:1;transform:none}
+    100% {opacity:0;transform:translateY(-10px)}
+  }
+  @keyframes live-charm-spin {
+    0% {transform:rotate(-25deg) scale(.6)}
+    40% {transform:rotate(12deg) scale(1.18)}
+    75% {transform:rotate(-7deg)}
+    100% {transform:none}
+  }
+  @keyframes live-charm-glitter {
+    from {opacity:1;transform:rotate(var(--ray)) translateY(14px) scale(1.3)}
+    to {opacity:0;transform:rotate(var(--ray)) translateY(47px) scale(.2)}
+  }
+}

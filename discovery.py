@@ -12,6 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 
 import telegram_news
+import reco
 
 _lock = threading.Lock()
 MAX_AGE = timedelta(days=10)
@@ -344,5 +345,7 @@ def video_edition():
                 if card["date"] < cutoff or card["link"] in seen:
                     continue
                 seen.add(card["link"])
-                entries.append(dict(card, topic=feed.topic))
+                entries.append(dict(card, topic=feed.topic,
+                                    moods=[key for key in reco.MOODS
+                                           if reco.mood_match(key, card["title"])]))
         return {"items": entries, "pending": pending, "retryAfter": delay}
