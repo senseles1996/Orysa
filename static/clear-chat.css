@@ -2028,3 +2028,49 @@ body.direct-chat dialog.radio-sheet .radio-titlebar button.radio-icon {
   padding:0;touch-action:manipulation;transform:none;scale:1;transition:background-color .14s ease
 }
 @media(max-height:500px){body.direct-chat dialog.music-invite[open]{--invite-top:max(6px,env(safe-area-inset-top));gap:4px;padding-block:6px}}
+
+/* Keep the keyboard-safe sheet compact, including both shared activities. */
+body.direct-chat dialog.chat-tools[open]:has(.dm-shortcuts) {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 6px;
+  padding:7px 10px 2px;align-content:start;
+}
+body.direct-chat dialog.chat-tools[open] > * {grid-column:1/-1;min-width:0}
+body.direct-chat dialog.chat-tools:has(.dm-shortcuts) .sheet-head {
+  grid-row:1;justify-self:end;margin:0;padding:0;
+}
+body.direct-chat dialog.chat-tools:has(.dm-shortcuts) .sheet-head:not(:has(.hidden-lock-now)) h2 {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
+}
+body.direct-chat dialog.chat-tools:has(.dm-shortcuts) .chat-search {
+  grid-row:1;margin:0;margin-inline-end:48px;
+}
+body.direct-chat dialog.chat-tools:has(.dm-shortcuts) .sheet-head:has(.hidden-lock-now) {
+  justify-self:stretch;
+}
+body.direct-chat dialog.chat-tools:has(.hidden-lock-now) .chat-search {
+  grid-row:2;margin:0;
+}
+body.direct-chat dialog.chat-tools .dm-shortcuts > .dm-item {
+  padding:5px 2px;gap:3px;min-height:48px;
+}
+body.direct-chat dialog.chat-tools[open] > :is(.together-open,.radio-shortcut) {
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;
+  justify-content:start;gap:1px 8px;min-height:46px;margin:0;padding:6px 8px;
+  background:var(--fluid-tint);border:0;border-radius:15px;white-space:normal;
+  color:var(--dm-ink);text-align:start;font:600 .87rem/1.2 system-ui
+}
+body.direct-chat dialog.chat-tools[open]:has(.together-open):has(.radio-shortcut) > :is(.together-open,.radio-shortcut) {
+  grid-column:span 1;
+}
+body.direct-chat dialog.chat-tools :is(.together-open,.radio-shortcut) > svg {
+  grid-row:1/3;color:var(--dm-accent);
+}
+body.direct-chat dialog.chat-tools :is(.together-open,.radio-shortcut) small {
+  grid-column:2;color:var(--dm-muted);margin:0;text-align:start;
+  font:450 .71rem/1.2 system-ui;overflow-wrap:anywhere;
+}
+body.direct-chat dialog.chat-tools .world-invite {padding-block:4px}
+body.direct-chat dialog.chat-tools .world-invite img {height:42px;width:42px}
+body.direct-chat dialog.chat-tools .chat-manage-row:not([hidden]) {margin:0;row-gap:3px}
+body.direct-chat dialog.chat-tools .chat-manage-row .dm-item {min-height:44px}
+body.direct-chat dialog.chat-tools > a[href$="#block"] {margin:0 auto}

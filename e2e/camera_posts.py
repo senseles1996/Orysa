@@ -39,7 +39,8 @@ def check(port):
         for path in ("/", "/groups/fashion"):
             page.goto(url+path)
             if path == "/":
-                page.locator(".composer-open").click()
+                page.locator(".fluid-plus").click()
+                page.locator('#fluid-create [data-create="post"]').click()
             form = page.locator(".composer-form")
             form.locator("[name=body]").fill("Тест")
             launch = form.locator(".composer-camera")
