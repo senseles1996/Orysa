@@ -88,7 +88,17 @@ def run(port):
             a.wait_for_url(base + dest)
             marker = "#reply-box" if dest == thread else f'.bottom-nav a[href="{dest}"][aria-current="page"]'
             expect(a.locator(marker)).to_be_visible()
-            expect(a.locator(".radio-mini-toggle:visible, .together-play:visible")).to_have_count(1)
+            if dest == profile:
+                # On a profile the player takes exactly one slot next to the menu.
+                expect(a.locator(".radio-mini button:visible")).to_have_count(1)
+                for selector in (".radio-launch", "#pm-studio-tab", "[data-account]", '.topbar a[href="/notifications"]'):
+                    assert a.locator(selector).first.evaluate("""el=>{
+                        const r=el.getBoundingClientRect();
+                        return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+                          && r.bottom<=document.querySelector('header.topbar').getBoundingClientRect().bottom;
+                    }"""), selector
+            else:
+                expect(a.locator(".radio-mini-toggle:visible, .together-play:visible")).to_have_count(1)
             uninterrupted(a, sent, expected)
 
         draft = "Зустрінемося ввечері?"

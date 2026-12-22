@@ -69,10 +69,10 @@ class FittingSessionTests(unittest.TestCase):
                 querySelector(s){return s==='h1'?{after:a=>result=a.href}:null;},
                 querySelectorAll(){return [claim];}
               };
-              const document={
+              const document=Object.assign(new EventTarget(),{
                 documentElement:{lang:'uk'},createElement:()=>({}),
                 querySelector:s=>s==='main.container'?main:null
-              };
+              });
               vm.runInNewContext(src,{document,location:{pathname:'/missions',hash},URL});
               if(result)assert.equal(claim.action,'/missions/first_post/claim'+hash);
               return result;

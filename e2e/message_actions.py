@@ -41,6 +41,8 @@ def check(port):
 
         a.on("request", lambda req: attempts.append(req.post_data_json["client_message_id"])
              if req.method == "POST" and req.url == endpoint else None)
+        # Force the manual retry path even when the automatic receipt check is fast.
+        a.route(endpoint + "/receipt", lambda route: route.abort("failed"))
         a.route(endpoint, lose_ack, times=1)
         field.fill("Доброго ранку")
         field.press("Enter")
@@ -50,6 +52,7 @@ def check(port):
         a.locator(".confirm-sheet .btn-primary").click()
         expect(field).to_have_value("")
         assert len(attempts) == 2 and attempts[0] == attempts[1]
+        a.unroute(endpoint + "/receipt")
         expect(b.locator(".bubble-row")).to_have_count(1, timeout=10000)
         a.locator(".bubble > p").click()
         a.locator('.dm-more').click()

@@ -18,7 +18,7 @@ class StudioReturnTest(unittest.TestCase):
             async function check(cancel) {
                 const editor=Object.assign(new EventTarget(),{
                     querySelector:()=>({}),classList:{add(){}},hidden:false});
-                const mine={},location={hash:'#studio'},ownerKey='1',look=0,state={};
+                const mine={},location={hash:'#studio'},ownerKey='1',look=0,state={},openOnLoad=false;
                 const build=()=>{},compose=()=>{},showProfile=()=>{},t=x=>x,icon=()=>{};
                 let collection={active:{id:'first'}},busy=false,capture=null,privateMode=false;
                 let shelf,previous,draft={},paused=false,loaded=false,disposed=false,resolvePanel;

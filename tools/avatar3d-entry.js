@@ -38,9 +38,7 @@ const FILES = {
 const SCENES = {
   studio: [0xffe3cf, 0xbcc8ff, 0xff9e7a],
   sunset: [0xffb37a, 0xff7a59, 0x8b6ff0],
-  forest: [0xd8ffd8, 0x6fbf8f, 0xffe3cf],
   neon: [0x8b6ff0, 0xff4fa3, 0x4fc3ff],
-  space: [0x9fc3ff, 0xff9e7a, 0xffffff],
 };
 
 // Only commit to a horizontal turn once the gesture leaves the tap area.

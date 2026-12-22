@@ -90,10 +90,11 @@ def check(port):
         expect(room.locator(".pm-badge")).to_be_visible(timeout=10000)
         expect(room.locator(".pm-figure img")).to_have_attribute("src", re.compile("runway-9[.]webp"))
         expect(room.locator(".pm-figure.live canvas")).to_be_visible(timeout=20000)
-        assert room.locator(".pm-badge").evaluate("""e => {
-          const a=e.getBoundingClientRect(), b=document.querySelector('.pm-credit').getBoundingClientRect();
-          return a.bottom <= b.top || b.bottom <= a.top;
-        }""")
+        expect(room.locator(".pm-credit")).to_have_count(0)
+        assert '/help/3d-studio' in owner.request("GET", "/help")[2]
+        article = owner.request("GET", "/help/3d-studio")[2]
+        assert "Digital Reality Lab" in article and 'href="/static/scans-LICENSE.txt"' in article
+        assert "HSRD-100" in owner.request("GET", "/static/scans-LICENSE.txt")[2]
         room.locator("[data-loft-back]").click()
         expect(room.locator(".pm-set")).to_be_hidden()
         expect(room.locator(".loft-choose")).to_be_visible()

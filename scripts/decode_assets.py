@@ -9,6 +9,9 @@ root = pathlib.Path(__file__).resolve().parent.parent
 src = root / "assets-b64"
 if src.exists():
     for f in src.rglob("*.b64"):
+        if f == src / "static" / "room-places.webp.b64":
+            # Retain the retired scene atlas in git, outside the public site.
+            continue
         out = root / f.relative_to(src).with_suffix("")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(base64.b64decode(f.read_bytes()))

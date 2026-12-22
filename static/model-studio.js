@@ -260,13 +260,6 @@
     </div>
     <button class="pm-play" type="button"></button>
     <output class="pm-state" role="status"></output>`;
-  const credit=document.createElement('a');
-  credit.href='/static/scans-LICENSE.txt';
-  credit.className='pm-credit';
-  credit.textContent='3D · Digital Reality Lab';
-  credit.target='_blank';
-  credit.rel='noopener';
-  wrap.append(credit);
   if(inline) {
     if (preview||cover||roomDraft) {
       profile.classList.add('pm-preview');
@@ -338,6 +331,18 @@
     const observer=new ResizeObserver(measure);
     observer.observe(glass);
     editor.addEventListener('studioshown',measure);
+    // The portrait sheet can be taller than the next landscape viewport.
+    // Interpolating those insets would collapse the canvas to zero on turn.
+    let resizeFrame;
+    window.addEventListener('resize',()=>{
+      if(editor.hidden)return;
+      editor.classList.add('pm-resizing');
+      measure();
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame=requestAnimationFrame(()=>{
+        resizeFrame=requestAnimationFrame(()=>editor.classList.remove('pm-resizing'));
+      });
+    });
     measure();
   }
   const find=s=>wrap.querySelector(s);
@@ -403,14 +408,12 @@
   // The cover, room and fitting camera have independent lifetimes. Only the
   // editor writes to a saveable draft. Keep room choices across a fitting.
   const guides=find('.pm-guides'), pins=[...guides.querySelectorAll('[data-guide]')];
-  if(inline) {
-    const symbols={
-      light:'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
-      frame:'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M12 8a2 2 0 1 0 0 4 2 2 0 1 0 0-4M8 17c0-4 8-4 8 0',
-      scene:'M4 4h16v16H4zM4 17l5-6 4 4 3-3 4 5M15 8h.01'
-    };
-    for(const b of pins)b.insertAdjacentHTML('beforeend',icon(symbols[b.dataset.guide]));
-  }
+  const symbols={
+    light:'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+    frame:'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M12 8a2 2 0 1 0 0 4 2 2 0 1 0 0-4M8 17c0-4 8-4 8 0',
+    scene:'M4 4h16v16H4zM4 17l5-6 4 4 3-3 4 5M15 8h.01'
+  };
+  for(const b of pins)b.insertAdjacentHTML('beforeend',icon(symbols[b.dataset.guide]));
   const land=find('.pm-land');
   const backdrop=document.createElement('span');
   backdrop.className='pm-place room-art';
@@ -525,25 +528,47 @@
   }
   let finger=null;
   touch.onpointerdown=e=>{
-    if (!e.isPrimary||e.button ||busy) return;
+    // A second finger belongs to the browser's pinch gesture.
+    if(!e.isPrimary){finger=null;return;}
+    if(e.button||busy)return;
     touch.setPointerCapture(e.pointerId);
     finger={x:e.clientX,y:e.clientY,start:e.timeStamp,angle:draft.angle,id:e.pointerId};
   };
   touch.onpointermove=e=>{
     if(busy) return;
     if(finger && finger.id===e.pointerId){
-      if(Math.hypot(e.clientX-finger.x,e.clientY-finger.y)>5)finger.dragged=true;
-      if(finger.dragged)turn(finger.angle+(e.clientX-finger.x)*.67);
+      // Lock the direction once. The inline cover still scrolls with the page.
+      const dx=e.clientX-finger.x,dy=e.clientY-finger.y;
+      if(!finger.axis && Math.hypot(dx,dy)>7)
+        finger.axis=!inline && Math.abs(dy)>1.3*Math.abs(dx)?'frame':'turn';
+      if(finger.axis==='turn')turn(finger.angle+dx*.67);
     }
     else if(e.pointerType==='mouse') viewer?.gaze(e.offsetX/touch.clientWidth*2-1);
   };
   touch.onpointerup=e=>{
-    if(!finger||finger.id!==e.pointerId||finger.dragged||busy||paused||e.timeStamp-finger.start>360)return;
+    if(!finger||finger.id!==e.pointerId||busy)return;
+    const {axis,x,y,start}=finger;
+    finger=null;
+    if(axis==='frame') {
+      const dy=e.clientY-y;
+      if(Math.abs(dy)<Math.max(38,Math.abs(e.clientX-x)*1.2))return;
+      const next=draft.frame-Math.sign(dy);
+      if(!frames[next])return;
+      draft.frame=next;
+      frameScene();
+      syncButtons();
+      syncGuides();
+      find('.pm-announcement').textContent=group.frame+' · '+frames[next];
+      return;
+    }
+    if(axis||paused||e.timeStamp-start>360)return;
     const box=touch.getBoundingClientRect();
     viewer?.react?.(Math.max(-1,Math.min(1,2*(e.clientX-box.left)/box.width-1)));
   };
   touch.onpointerleave=()=>viewer?.gaze(0);
-  touch.onlostpointercapture=()=>{finger=null;};
+  touch.onpointercancel=touch.onlostpointercapture=e=>{
+    if(finger?.id===e.pointerId)finger=null;
+  };
   touch.ondblclick=()=>turn(0);
   touch.onkeydown=e=>{
     if(busy) return;
@@ -564,7 +589,6 @@
   let costume;
   const costumes=()=>[0,1].map(i=>costume(draft,i,wardrobeItems));
   function compose() {
-    credit.hidden=privateMode||draft.model<=7;
     wrap.classList.toggle('pm-person',privateMode);
     wrap.classList.toggle('pm-empty',privateMode&&!draft.id);
     frameScene();

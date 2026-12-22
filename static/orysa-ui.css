@@ -131,11 +131,12 @@ body:has(#fluid-create[open]) {overflow:hidden}
    outside the scrolling list and above the device's home indicator. */
 html:has(.fluid-thread[open]) {overflow:hidden}
 dialog.fluid-thread {
-  position:fixed;inset:auto 0 0;margin:0 auto;box-sizing:border-box;
-  height:var(--thread-height,65dvh);min-height:min(236px,92dvh);max-height:96dvh;
+  position:fixed;inset:auto 0 var(--thread-keyboard,0px);margin:0 auto;box-sizing:border-box;
+  height:var(--thread-height,65dvh);min-height:min(236px,92dvh,var(--thread-room,92dvh));
+  max-height:min(96dvh,var(--thread-room,96dvh));
   width:min(100%,620px);max-width:100vw;overflow:hidden;
   background:var(--surface-solid);color:var(--text);border:0;border-radius:28px 28px 0 0;
-  box-shadow:var(--fluid-depth);padding:0 0 env(safe-area-inset-bottom)
+  box-shadow:var(--fluid-depth);padding:0 0 max(0px,env(safe-area-inset-bottom) - var(--thread-keyboard,0px))
 }
 .fluid-thread[open] {display:grid;grid-template-rows:auto minmax(0,1fr)}
 .fluid-thread::backdrop {background:#09081266}
@@ -146,6 +147,11 @@ dialog.fluid-thread {
 .fluid-thread .thread-grip {width:52%;height:32px;position:absolute;top:0;touch-action:none;background:none}
 .fluid-thread .thread-grip i {width:40px;height:4px;border-radius:4px;background:var(--muted);opacity:.62}
 .fluid-thread .thread-exit {position:absolute;inset-inline-end:14px;top:16px;font:400 24px/1 system-ui;background:var(--fluid-tint);border-radius:50%;width:44px;height:44px}
+.fluid-thread.thread-tight > header {min-height:46px}
+.fluid-thread.thread-tight .thread-grip {height:44px;justify-content:start;padding-inline:14px;inset-inline-start:0;width:25%}
+.fluid-thread.thread-tight .thread-exit {top:1px}
+.fluid-thread.thread-tight h2 {margin:0;font-size:.94rem}
+.fluid-thread.thread-tight .thread-entry {padding-block:4px}
 .fluid-thread > p {text-align:center;margin:auto;padding:20px}
 dialog.fluid-thread .thread-card.card {outline:none;display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0;padding:0;margin:0;border:0;border-radius:0;box-shadow:none;background:none;backdrop-filter:none}
 .thread-card .comments {margin:0;padding:18px;gap:18px}

@@ -1,0 +1,124 @@
+"""Rotate a phone with a private GLB open. No personal files or GPU required."""
+from pathlib import Path
+from shutil import which
+from tempfile import TemporaryDirectory
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+
+from chat_flow import register, social_app
+from test_personal_format import AVATAR_JS
+
+
+def check(port):
+    url = f"http://127.0.0.1:{port}"
+    owner = register(port, "studio_rotation")
+    settings = dict(social_app.model_studio.DEFAULT, active=1, model=14, scene=2, frame=0)
+    assert owner.post_json("/model/save", {"settings": settings, "revision": 0})[0] == 200
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
+                                     args=["--disable-webgl"])
+        page = browser.new_page(viewport={"width": 390, "height": 844}, locale="uk-UA",
+                                is_mobile=True, has_touch=True, reduced_motion="reduce",
+                                service_workers="block")
+        page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in owner.cookies.items()])
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url + "/profile/studio_rotation")
+        expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
+        expect(page.locator(".pm-credit")).to_have_count(0)
+        page.evaluate("async () => {" + AVATAR_JS + """
+            const owner = document.querySelector('#world-room').dataset.scan;
+            const api = await import('/static/personal-store.js');
+            const [id] = await api.addAvatars(owner, [{name:'Test', buffer:avatar('Test')}]);
+            await api.setActive(owner, {id, frame:0, angle:0, scene:2, light:1, motion:0});
+        }""")
+        page.goto(url + "/me?tab=studio")
+        studio = page.locator("#portrait-editor")
+        stage = studio.locator(".pm-set")
+        canvas = studio.locator(".pm-person .pm-figure.live canvas")
+        expect(canvas).to_be_visible(timeout=20000)
+        cdp = page.context.new_cdp_session(page)
+
+        def swipe(dx, dy):
+            box = canvas.bounding_box()
+            x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+            for i in range(5):
+                cdp.send("Input.dispatchTouchEvent", {
+                    "type": "touchMove" if i else "touchStart",
+                    "touchPoints": [{"x": x + dx * i / 4, "y": y + dy * i / 4}],
+                })
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+        for width, height in [(844, 390), (568, 320), (390, 844)]:
+            insets = {"left": 53, "right": 53, "bottom": 21} if width == 844 else {}
+            cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": insets})
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_function("""([w,h]) => {
+                const stage = document.querySelector('#portrait-editor .pm-set');
+                const canvas = stage.querySelector('canvas');
+                return stage.clientWidth === w && stage.clientHeight === h &&
+                    Math.abs(canvas.width / canvas.height - canvas.clientWidth / canvas.clientHeight) < .01;
+            }""", arg=[width, height])
+            expect(stage).to_have_attribute("data-scene", "2")
+            image = stage.locator(".pm-land").evaluate("el => getComputedStyle(el).backgroundImage")
+            if width > height:
+                assert "penthouse-wide.webp" in image
+                actor = canvas.bounding_box()
+                panel = studio.locator(".pm-panel").bounding_box()
+                camera = studio.locator(".pm-camera").bounding_box()
+                assert actor["height"] >= .75 * height, actor
+                assert actor["x"] >= insets.get("left", 0)
+                assert actor["y"] + actor["height"] <= camera["y"] + 1
+                assert camera["x"] + camera["width"] <= panel["x"] + 1
+                assert abs(actor["x"] + (actor["width"] - camera["width"]) / 2 - camera["x"]) < 1
+                expect(studio.locator(".pm-pin")).to_be_in_viewport(ratio=.98)
+                # Check the actual rendered rig as well as the CSS dimensions.
+                top, bottom = canvas.evaluate("""c => {
+                    const col = c.getContext('2d').getImageData(c.width / 2, 0, 1, c.height).data;
+                    const rows = Array.from({length:c.height}, (_,y) => y).filter(y => col[y*4 + 3]);
+                    return [rows[0] / c.height, rows.at(-1) / c.height];
+                }""")
+                assert 0 < top < .12 and .90 < bottom < 1, (top, bottom)
+                if width == 844:
+                    studio.locator(".pm-expand").tap()
+                    assert canvas.bounding_box()["height"] >= actor["height"]
+                    studio.locator(".pm-expand").tap()
+            else:
+                assert "world-loft.webp" in image
+            swipe(4, -75)
+            expect(stage).to_have_attribute("data-frame", "1")
+            expect(stage.locator(".pm-touch")).to_have_attribute("aria-valuenow", "0")
+            swipe(0, 75)
+            expect(stage).to_have_attribute("data-frame", "0")
+        swipe(60, 3)
+        expect(stage.locator(".pm-touch")).not_to_have_attribute("aria-valuenow", "0")
+        expect(stage).to_have_attribute("data-frame", "0")
+        # With transitions enabled, the first painted frame after rotation must
+        # already use the new layout instead of animating from a zero-height box.
+        page.emulate_media(reduced_motion="no-preference")
+        for width, height in [(844, 390), (390, 844)]:
+            page.evaluate("""() => {
+                window.firstStudioFrame = null;
+                addEventListener('resize', () => requestAnimationFrame(() => {
+                    const p = document.querySelector('#portrait-editor .pm-plane');
+                    window.firstStudioFrame = [p.clientWidth, p.clientHeight];
+                }), {once:true});
+            }""")
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_function("() => window.firstStudioFrame")
+            w, h = page.evaluate("window.firstStudioFrame")
+            assert w > .4 * width and h > .4 * height, (width, height, w, h)
+        assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as folder:
+        server = social_app.make_server("127.0.0.1", 0, str(Path(folder) / "test.db"))
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            check(server.server_port)
+        finally:
+            server.shutdown()
+            server.server_close()

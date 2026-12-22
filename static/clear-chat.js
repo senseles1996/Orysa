@@ -1758,6 +1758,62 @@ function chatMusicCard(content, link, t) {
     });
   }
 
+  async function chooseDelete(rows) {
+    if (group) {
+      const prompt = t("Видалити повідомлення для всіх учасників?","Delete for everyone in this chat?");
+      return await confirmSheet(prompt, t("Видалити","Delete")) ? "both" : null;
+    }
+    const canDeleteBoth = rows.every(row => row.matches(".mine"));
+    const prompt = rows.length === 1
+      ? t("Видалити повідомлення?", "Delete this message?")
+      : t("Видалити вибрані повідомлення?", "Delete the selected messages?");
+    return new Promise(resolve => {
+      const sheet = element("dialog", "confirm-sheet dm-delete");
+      const actions = element("div","confirm-sheet-row");
+      sheet.setAttribute("aria-label", prompt);
+      sheet.append(element("strong","",prompt));
+      if (!canDeleteBoth) sheet.append(element("p","",
+        t("У співрозмовника все залишиться.", "The other person will keep their copy.")));
+      sheet.append(actions);
+      function finish(scope) {
+        if (!sheet.isConnected) return;
+        document.removeEventListener("orysa:chat-locked", dismiss);
+        box.removeEventListener("chatdenied", dismiss);
+        window.removeEventListener("pagehide", dismiss);
+        sheet.close();
+        sheet.remove();
+        resolve(scope);
+      }
+      const dismiss = () => finish(null);
+      function choice(scope, label, style) {
+        const button = element("button","btn " + style,label);
+        button.type = "button";
+        if (scope) button.dataset.scope = scope;
+        button.onclick = () => finish(scope);
+        actions.append(button);
+        return button;
+      }
+      choice("me",t("Видалити для себе","Delete for me"),"btn-secondary");
+      if (canDeleteBoth) choice("both",t("Видалити для обох","Delete for both"),"btn-primary");
+      const cancel = choice(null,T.cancel,"btn-secondary");
+      document.addEventListener("orysa:chat-locked", dismiss);
+      box.addEventListener("chatdenied", dismiss);
+      window.addEventListener("pagehide", dismiss);
+      sheet.addEventListener("cancel", e => { e.preventDefault(); dismiss(); });
+      sheet.addEventListener("click", e => { if (e.target === sheet && outsidePanel(sheet,e)) dismiss(); });
+      document.body.append(sheet);
+      sheet.showModal();
+      cancel.focus({preventScroll:true});
+    });
+  }
+  function removeMessage(id) {
+    const change = {id,deleted:true};
+    update(change);
+    syncPin([change]);
+  }
+  function forwardSource(row) {
+    return {kind:group ? "group" : "direct", id:Number(row.id.slice(4))};
+  }
   function openCommands(row) {
     const options = row.querySelector(".chat-options");
     if (!options || options.open) return;
@@ -1823,6 +1879,7 @@ function chatMusicCard(content, link, t) {
       const result = await postJson(path + "/" + id + "/" + action, data);
       if (!result.ok) throw new Error(T.requestError);
       dialog.close();
+      if (!group && action === "delete") removeMessage(id);
       if (action === "save") {
         row.dataset.saved = result.saved ? "1" : "0";
         if (!result.saved && document.querySelector(".saved-return")) return location.reload();
@@ -1832,7 +1889,7 @@ function chatMusicCard(content, link, t) {
       }
     }
     function command(name, label, handler) {
-      const button = makeButton(label, name);
+      const button = makeButton(label, name === "delete-me" ? "delete" : name);
       button.dataset.command = name;
       button.onclick = () => run(handler);
       if (!original && name === "save" && row.dataset.saved === "1") {
@@ -1840,7 +1897,8 @@ function chatMusicCard(content, link, t) {
         button.replaceChildren(icon("save"), t("Збережено","Saved"));
       }
       const primary = name === (original ? "copy" : "save");
-      (primary ? quick : extra).append(button);
+      if (name.startsWith("delete")) extra.insertBefore(button,extra.children[2] || null);
+      else (primary ? quick : extra).append(button);
     }
     function formView(label, control, submit, ...fields) {
       release();
@@ -1910,11 +1968,11 @@ function chatMusicCard(content, link, t) {
           const button = contact(source);
           const key = newMessageId();
           button.onclick = () => run(async () => {
-            if (!await confirmSheet(t("Переслати текст до чату з ","Forward text to ") +
+            if (!await confirmSheet(t("Переслати текст із підписом автора до чату з ","Forward text with attribution to ") +
                 source.querySelector(".author-name").textContent.trim() + "?", t("Переслати","Forward"))) return;
             if (textNode(row)?.dataset.rawBody !== original || !row.isConnected) throw new Error();
             const target = source.pathname + (source.pathname.startsWith("/chats/") ? "/messages" : "");
-            const result = await postJson(target, {body:original,client_message_id:key});
+            const result = await postJson(target, {body:original,client_message_id:key,forward_from:forwardSource(row)});
             if (!result.ok || !result.id) throw new Error();
             dialog.close();
             showToast(t("Переслано","Forwarded"));
@@ -1936,7 +1994,7 @@ function chatMusicCard(content, link, t) {
       dialog.close();
       enterSelect(row);
     });
-    if (mine && original && !readOnly && !row.matches(".duel-row,.four-row")) {
+    if (mine && original && !readOnly && !row.matches(".duel-row,.four-row") && !row.querySelector(".forwarded-from")) {
       command("edit", t("Редагувати","Edit"), () => {
         const edit = element("textarea","");
         edit.value = original;
@@ -1946,11 +2004,12 @@ function chatMusicCard(content, link, t) {
         setupFormat(edit);
       });
     }
-    const hasMedia = !!row.querySelector(".chat-photo, .chat-file, audio, .voice-note, .chat-circle");
-    if ((original || hasMedia) && (mine || box.dataset.owner === "1")) {
-      command("delete", group ? t("Видалити для всіх","Delete for everyone") : t("Видалити для обох","Delete for both"), async () => {
-        if (await confirmSheet(t("Видалити повідомлення для всіх учасників?","Delete this message for everyone?"),
-            t("Видалити","Delete"))) await change("delete");
+    if (!group || mine || box.dataset.owner === "1") {
+      const label = group ? t("Видалити для всіх","Delete for everyone")
+        : mine ? t("Видалити","Delete") : t("Видалити для себе","Delete for me");
+      command(group || mine ? "delete" : "delete-me", label, async () => {
+        const scope = await chooseDelete([row]);
+        if (scope && row.isConnected) await change("delete",group ? {} : {scope});
       });
     }
     if (!mine && !group) command("report",t("Поскаржитися","Report"),() => {
@@ -1974,7 +2033,7 @@ function chatMusicCard(content, link, t) {
   }
   // Множинний вибір повідомлень: у цьому режимі тапи по бульбашках лише
   // позначають рядки, а панель знизу діє на всі позначені одразу —
-  // копіювати тексти, переслати їх в інший чат або видалити власні.
+  // копіювати тексти, переслати їх в інший чат або видалити.
   let selectBar = null;
   function selectedRows() {
     return [...box.querySelectorAll(".bubble-row.msg-selected")];
@@ -1999,7 +2058,7 @@ function chatMusicCard(content, link, t) {
     selectBar.querySelector('[data-act="copy"]').disabled = !hasTexts;
     selectBar.querySelector('[data-act="forward"]').disabled = !hasTexts;
     selectBar.querySelector('[data-act="delete"]').disabled =
-      !rows.some(row => row.matches(".mine") || box.dataset.owner === "1");
+      !rows.length || (!!group && box.dataset.owner !== "1" && rows.some(row => !row.matches(".mine")));
   }
   function toggleSelect(row) {
     row.classList.toggle("msg-selected");
@@ -2051,31 +2110,25 @@ function chatMusicCard(content, link, t) {
       return;
     }
     if (act === "delete") {
-      const own = rows.filter(row => row.matches(".mine") || box.dataset.owner === "1");
-      if (!own.length) return;
-      if (!await confirmSheet(t("Видалити вибрані повідомлення?", "Delete the selected messages?"),
-          t("Видалити", "Delete"))) return;
+      if (!rows.length || selectBar.querySelector('[data-act="delete"]').disabled) return;
+      const scope = await chooseDelete(rows);
+      if (!scope) return;
+      exitSelect();
       let failed = false;
-      for (const row of own) {
+      for (const row of rows) {
         try {
-          const result = await postJson(path + "/" + Number(row.id.slice(4)) + "/delete", {});
+          const id = Number(row.id.slice(4));
+          const result = await postJson(path + "/" + id + "/delete", group ? {} : {scope});
           if (!result.ok) failed = true;
+          else if (!group) removeMessage(id);
         } catch { failed = true; }
       }
-      exitSelect();
       box.dispatchEvent(new Event("chatrefresh"));
       showToast(failed ? T.requestError : t("Видалено", "Deleted"), failed ? "error" : undefined);
       return;
     }
     if (act === "forward") {
-      if (!texts.length) return;
-      const joined = Array.from(texts.join("\n"));
-      const limit = editor.maxLength > 0 ? editor.maxLength : joined.length;
-      const parts = [];
-      for (let at=0; at<joined.length; at+=limit) {
-        const part = joined.slice(at,at+limit).join("").trim();
-        if (part) parts.push(part);
-      }
+      if (!texts.length || texts.length !== rows.length) return;
       const dialog = element("dialog", "dm-sheet");
       dialog.setAttribute("aria-label", t("Переслати", "Forward"));
       const head = element("div", "dm-sheet-head");
@@ -2104,23 +2157,24 @@ function chatMusicCard(content, link, t) {
       const field = filterPeople(roster);
       for (const source of destinations) {
         const button = contact(source);
-        // Reuse the same receipt for each chunk after a partial upload.
+        // Keep each original author and reuse the receipt after a partial upload.
         const keys = [];
         let done = 0;
         button.onclick = async () => {
           if (dialog.hasAttribute("aria-busy")) return;
-          if (!await confirmSheet(t("Переслати вибрані до чату з ", "Forward selected to ") +
+          if (!await confirmSheet(t("Переслати вибрані з іменами авторів до чату з ", "Forward selected with attribution to ") +
               source.querySelector(".author-name").textContent.trim() + "?",
               t("Переслати", "Forward"))) return;
           const target = source.pathname + (source.pathname.startsWith("/chats/") ? "/messages" : "");
           dialog.setAttribute("aria-busy","true");
           close.disabled = true;
           try {
-            for (; done < parts.length; done++) {
+            for (; done < texts.length; done++) {
               if (rows.some((row,i) => !row.isConnected || textNode(row)?.dataset.rawBody !== texts[i])) throw new Error();
-              feedback.textContent = t("Надсилання… ", "Sending… ") + (done+1) + " / " + parts.length;
+              feedback.textContent = t("Надсилання… ", "Sending… ") + (done+1) + " / " + texts.length;
               keys[done] ??= newMessageId();
-              const result = await postJson(target, {body:parts[done],client_message_id:keys[done]},AbortSignal.timeout(30000));
+              const result = await postJson(target, {body:texts[done],client_message_id:keys[done],
+                forward_from:forwardSource(rows[done])},AbortSignal.timeout(30000));
               if (!result.ok || !result.id) throw new Error();
             }
             dialog.close();

@@ -1634,7 +1634,7 @@ class SocialNetworkTest(unittest.TestCase):
         _, _, body = user.request("GET", "/avatar")
         self.assertIn("Кімната / сцена", body)
         self.assertIn("Неонове місто", body)
-        self.assertIn("Космос", body)
+        self.assertNotIn("Космос", body)
         # Епічна сцена заблокована, доки її не відкрито з ящика
         import copy
         config = {
@@ -1656,6 +1656,67 @@ class SocialNetworkTest(unittest.TestCase):
         config["scene"] = "studio"
         status, _, _ = user.post_json("/avatar/save", {"avatar": config})
         self.assertEqual(status, 200)
+
+    def test_retired_scenes_preserve_outfits_and_reject_new_writes(self):
+        user, _ = self.register("scene_owner", "Сцени")
+        uid = self._seed_coins("scene_owner")
+        status, _, body = user.request("GET", "/api/v1/catalog/avatar")
+        self.assertEqual(status, 200)
+        active = {s["value"] for s in json.loads(body)["data"]["scene"]}
+        self.assertEqual(active, {"studio", "penthouse", "riviera", "sunset",
+                                  "neon", "dawn_studio", "warm_paper", "plum_night",
+                                  "wardrobe_room", "balcony"})
+        self.assertEqual(active, set(social_app.ITEM_RARITY["scene"]))
+        retired = social_app.catalogs.RETIRED_SCENES
+        self.assertEqual(len(retired), 17)
+        expected = dict(social_app.DEFAULT_AVATAR, top="shirt", hair_style="bun",
+                        face_width=1.03, build=.96)
+        for key in retired:
+            with self.subTest(scene=key):
+                config = dict(expected, scene=key)
+                self.assertIsNone(social_app.validate_avatar_config(config))
+                row = {"avatar_config": json.dumps(config)}
+                self.assertEqual(social_app.avatar_config_of(row), expected)
+
+        legacy = dict(expected, scene="forest")
+        now = social_app.now_iso()
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("UPDATE users SET avatar_config=? WHERE id=?",
+                         (json.dumps(legacy), uid))
+            conn.execute("INSERT INTO inventory(user_id,field,value,source,acquired_at)"
+                         " VALUES(?, 'scene','forest','shop',?)", (uid, now))
+            conn.execute("INSERT INTO crates(user_id,source,created_at,opened_at,"
+                         " reward_field,reward_value,reward_rarity)"
+                         " VALUES(?, 'mission', ?, ?, 'scene','forest','rare')", (uid, now, now))
+            look = conn.execute("INSERT INTO saved_looks(user_id,name,config,created_at)"
+                                " VALUES (?, 'Старий образ', ?, ?)",
+                                (uid, json.dumps(legacy), now)).lastrowid
+            edition = conn.execute(
+                "INSERT INTO limited_editions(creator_id,field,value,title,edition_size,"
+                " price_coins,created_at) VALUES(?, 'scene','forest','LegacyRoom',10,500,?)",
+                (uid, now)).lastrowid
+        for path in ("/avatar", "/profile/scene_owner", "/shop?cat=rooms", "/missions",
+                     "/collections", f"/looks/{look}", "/marketplace?cat=rooms",
+                     "/search?q=LegacyRoom&tab=things"):
+            status, _, body = user.request("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertFalse('data-piece="forest"' in body, path)
+            self.assertFalse("<strong>LegacyRoom</strong>" in body, path)
+        _, _, body = user.request("GET", "/api/avatar/scene_owner")
+        self.assertEqual(json.loads(body)["avatar"], expected)
+        self.assertEqual(user.post_json("/avatar/save", {"avatar": legacy})[0], 400)
+        self.assertEqual(user.post_json("/shop/buy", {"field": "scene", "value": "forest"})[0], 400)
+        self.assertEqual(user.post_json(f"/marketplace/editions/{edition}/buy")[0], 404)
+        status, _, body = user.post_json(f"/looks/{look}/apply")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["avatar"], expected)
+        self.assertEqual(json.loads(body)["missing_items"], [])
+        status, _, body = user.post_json("/avatar/save", {
+            "avatar": dict(expected, scene="riviera"), "previous": expected})
+        self.assertEqual(status, 200, body)
+        with sqlite3.connect(self.db_path) as conn:
+            self.assertTrue(conn.execute("SELECT 1 FROM inventory WHERE user_id=?"
+                                         " AND field='scene' AND value='forest'", (uid,)).fetchone())
 
     def test_group_events_and_contest(self):
         owner, _ = self.register("event_owner", "Організатор")
@@ -4045,9 +4106,9 @@ class SocialNetworkTest(unittest.TestCase):
         user, _ = self.register("dance_user", "Танцівник")
         _, _, body = user.request("GET", "/avatar")
         self.assertIn("Пульс Orysa", body)
-        self.assertIn("Кільце світанку", body)
+        self.assertNotIn("Кільце світанку", body)
         self.assertIn("Світанкова студія", body)
-        # common room is free starter; mythic locked without owning
+        # Active common rooms are free starters, archived rooms are not granted.
         with sqlite3.connect(self.db_path) as conn:
             uid = conn.execute("SELECT id FROM users WHERE username="
                                "'dance_user'").fetchone()[0]

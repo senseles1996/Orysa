@@ -146,7 +146,7 @@ class CallFullscreenSourceTest(unittest.TestCase):
         # Одна кнопка камери під час голосового дзвінка: додати трек і
         # перепогодити offer, не завершуючи дзвінок.
         self.assertIn("call-upgrade", self.calls_js)
-        self.assertIn("connection.addTrack(track, stream)", self.calls_js)
+        self.assertRegex(self.calls_js, r"connection\.addTrack\(track,\s*stream\)")
         self.assertIn('signal("offer"', self.calls_js)
 
     def test_calls_js_autostarts_from_entry_point(self):

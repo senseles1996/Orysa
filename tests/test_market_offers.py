@@ -189,6 +189,29 @@ if __name__ == "__main__":
 
 
 class CancelListingTest(MarketOffersTest):
+    def test_retired_scene_refunds_existing_offer_without_reopening_sales(self):
+        seller = self.register("roomseller")
+        buyer = self.register("roombuyer")
+        listing, item = self.seed_listing("roomseller")
+        self.fund("roombuyer")
+        endpoint = f"/marketplace/listings/{listing}"
+        status, _, body = buyer.post_json(endpoint + "/offer", {"price_coins": 700})
+        self.assertEqual(status, 201, body)
+        offer = f'/marketplace/offers/{json.loads(body)["id"]}'
+        self.assertEqual(self.balance("roombuyer"), 4300)
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("UPDATE limited_editions SET field='scene', value='space_station'"
+                         " WHERE id=(SELECT edition_id FROM edition_items WHERE id=?)", (item,))
+        for client, action in ((buyer, "/withdraw"), (seller, "/decline")):
+            status, _, body = client.request("GET", "/marketplace")
+            self.assertEqual(status, 200)
+            self.assertTrue(offer + action in body)
+            self.assertFalse(offer + "/accept" in body or offer + "/counter" in body)
+        self.assertEqual(seller.post_json(offer + "/accept", {})[0], 403)
+        self.assertEqual(buyer.post_json(endpoint + "/buy", {})[0], 404)
+        self.assertEqual(buyer.post_json(offer + "/withdraw", {})[0], 200)
+        self.assertEqual(self.balance("roombuyer"), 5000)
+
     def test_cancel_refunds_offers(self):
         seller = self.register("cancelseller")
         buyer = self.register("cancelbuyer")

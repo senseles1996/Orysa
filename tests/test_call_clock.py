@@ -37,7 +37,7 @@ class CallClockTests(unittest.TestCase):
                                src.indexOf('function setupConversation()'));
           async function run(action,success,leave) {
             let resolve,events=[],pagehide;
-            const ctx={ringing:true,accept:{},decline:{},generation:0,busy:false,
+            const ctx={ringing:true,accept:{},acceptVoice:{},decline:{},generation:0,busy:false,
               callId:9,accepting:false,uk:false,AbortController,setTimeout,clearTimeout,
               pauseIncoming(){},say(){},setBusy(v){ctx.busy=v},T:{},
               api:()=>new Promise(done=>resolve=done),
@@ -48,6 +48,7 @@ class CallClockTests(unittest.TestCase):
               navigator:{sendBeacon(){events.push('beacon')}},Blob,csrf:''};
             vm.runInNewContext(answer+hide,ctx);
             ctx.answerIncoming(action);
+            assert(ctx.accept.disabled && ctx.acceptVoice.disabled && ctx.decline.disabled);
             if(leave)pagehide();
             assert.deepEqual(events,[]);
             resolve({ok:success,id:9,status:'accepted'});

@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'mobile-check-*']
-    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/radio_navigation.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'e2e/radio_library.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/world_profile.py', 'e2e/profile_photo.py', 'e2e/chat_authors.py', 'e2e/feed_compact.py', 'e2e/studio_rotation.py', 'tests/test_chat_authors.py', 'tests/test_message_delete.py', 'tests/test_profile_photo.py', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/radio_navigation.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'e2e/radio_library.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
   pull_request:
-    paths: ['*.py', 'static/**', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/radio_navigation.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'e2e/radio_library.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/world_profile.py', 'e2e/profile_photo.py', 'e2e/chat_authors.py', 'e2e/feed_compact.py', 'e2e/studio_rotation.py', 'tests/test_chat_authors.py', 'tests/test_message_delete.py', 'tests/test_profile_photo.py', 'e2e/mobile_clients.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/radio_navigation.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'e2e/radio_library.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
 permissions:
   contents: read
 jobs:
@@ -41,3 +41,32 @@ jobs:
           python e2e/radio_tuning.py
           python e2e/radio_library.py
       - run: python e2e/mobile_clients.py
+
+  profile-feed-chat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.55.0 websockets==16.0
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python scripts/decode_assets.py
+      - name: Verify message visibility, author attribution and profile photo access
+        run: |
+          python -m unittest discover -s tests -p 'test_message_delete.py'
+          python -m unittest discover -s tests -p 'test_chat_authors.py'
+          python -m unittest discover -s tests -p 'test_profile_photo.py'
+          python -m unittest discover -s tests -p 'test_app.py' -k 'retired_scenes'
+      - name: Check mobile layouts and interactions on disposable accounts
+        run: |
+          python e2e/chat_authors.py
+          python e2e/world_profile.py
+          python e2e/profile_photo.py
+          python e2e/feed_compact.py
+          python e2e/studio_rotation.py

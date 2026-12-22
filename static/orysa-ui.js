@@ -281,6 +281,21 @@
     number.textContent=count?.textContent||'';
     const grip=panel.querySelector('.thread-grip');
     const stop=new AbortController();
+    // Mobile browsers can move and shrink the visual viewport without
+    // changing dvh. Keep the input and the grip in its visible portion.
+    const viewport=window.visualViewport;
+    if(viewport){
+      const fit=()=>{
+        if(viewport.scale>1)return;
+        const inset=Math.max(0,innerHeight-viewport.height-viewport.offsetTop);
+        panel.style.setProperty('--thread-keyboard',Math.ceil(inset)+'px');
+        panel.style.setProperty('--thread-room',Math.floor(viewport.height)+'px');
+        panel.classList.toggle('thread-tight',viewport.height<310);
+      };
+      fit();
+      viewport.addEventListener('resize',fit,{signal:stop.signal});
+      viewport.addEventListener('scroll',fit,{signal:stop.signal,passive:true});
+    }
     const sizes=[35,65,96];
     let size=1,start=null,card;
     const resize=index=>{
@@ -342,6 +357,7 @@
         view.querySelector('.bottom-nav a[href^="/profile/"]')?.getAttribute('href')!==account.getAttribute('href'))throw Error();
       for(const form of card.querySelectorAll('form.comment-form')){
         const parent=form.elements.parent_id?.value;
+        form.elements.body.enterKeyHint='send';
         form.elements.body.value=(!parent&&inline)?inline.value:drafts.get(id+':'+(parent||''))||'';
         if(parent&&form.elements.body.value)form.closest('details').open=true;
       }

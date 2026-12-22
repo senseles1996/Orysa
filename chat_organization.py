@@ -31,6 +31,7 @@ MEDIA_KIND = """CASE
     WHEN voice_name IS NOT NULL AND COALESCE(attach_kind,'')!='music' THEN 'voice'
     END"""
 PAIR = "((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))"
+VISIBLE = "NOT EXISTS (SELECT 1 FROM dm_hides h WHERE h.user_id=? AND h.message_id=messages.id)"
 VISIBLE_ALERT = """(n.kind!='message' OR NOT EXISTS (
     SELECT 1 FROM dm_inbox d WHERE d.user_id=n.user_id AND d.peer_id=n.actor_id
       AND (d.hidden=1 OR n.message_id<=d.cleared_through)))"""
@@ -42,6 +43,28 @@ def state(conn, uid, pid):
     return (bool(row[0]), row[1]) if row else (False, 0)
 
 
+def removed(conn, uid, mid):
+    return conn.execute("SELECT 1 FROM dm_hides WHERE user_id=? AND message_id=?",
+                        (uid, mid)).fetchone() is not None
+
+
+def remove_for_me(conn, uid, pid, mid):
+    """Called in the mutation transaction after checking pair and current access.
+
+    Keep the other person's text, saved copy, unread state and media intact.
+    Local receipt keys still prevent retries from recreating a sent message.
+    """
+    conn.execute("INSERT INTO dm_hides(user_id,message_id) VALUES (?,?)", (uid, mid))
+    for table in ("message_saves", "hidden_media", "dm_live_listeners"):
+        conn.execute(f"DELETE FROM {table} WHERE user_id=? AND message_id=?", (uid, mid))
+    conn.execute("DELETE FROM notifications WHERE user_id=? AND kind='message' AND message_id=?",
+                 (uid, mid))
+    scopes = [f"{key}:{pid}" for key in ("dm", "voice", "attach", "circle", "duel", "music", "four", "together")]
+    conn.execute("""UPDATE message_requests SET fingerprint=NULL
+        WHERE sender_id=? AND scheduled=0 AND message_id=? AND scope IN (?,?,?,?,?,?,?,?)""",
+        (uid, mid, *scopes))
+
+
 def media(conn, uid, pid, kind, before):
     floor = state(conn, uid, pid)[1]
     rows = conn.execute(f"""
@@ -49,11 +72,12 @@ def media(conn, uid, pid, kind, before):
                {MEDIA_KIND} AS category
         FROM messages m LEFT JOIN hidden_media h ON h.message_id=m.id AND h.user_id=?
         WHERE m.id>? AND m.id<? AND {PAIR}
+          AND NOT EXISTS (SELECT 1 FROM dm_hides d WHERE d.user_id=? AND d.message_id=m.id)
           AND (m.attach_name IS NOT NULL OR m.voice_name IS NOT NULL)
           AND (CASE WHEN ?='hidden' THEN h.message_id IS NOT NULL AND ({MEDIA_KIND}) IS NOT NULL
                     ELSE h.message_id IS NULL AND ({MEDIA_KIND})=? END)
         ORDER BY m.id DESC LIMIT 25""",
-        (uid, floor, before, uid, pid, pid, uid, kind, kind)).fetchall()
+        (uid, floor, before, uid, pid, pid, uid, uid, kind, kind)).fetchall()
     items = [{"id": r["id"], "kind": r["category"], "mine": r["sender_id"] == uid,
               "created_at": r["created_at"], "name": r["attach_label"] or "",
               "bytes": r["attach_size"] or 0, "seconds": r["voice_seconds"] or 0} for r in rows[:24]]
@@ -63,8 +87,8 @@ def media(conn, uid, pid, kind, before):
 def set_media(conn, uid, pid, mid, hidden):
     floor = state(conn, uid, pid)[1]
     if mid <= floor or not conn.execute(
-            f"SELECT 1 FROM messages WHERE id=? AND {PAIR} AND ({MEDIA_KIND}) IS NOT NULL",
-            (mid, uid, pid, pid, uid)).fetchone():
+            f"SELECT 1 FROM messages WHERE id=? AND {PAIR} AND {VISIBLE} AND ({MEDIA_KIND}) IS NOT NULL",
+            (mid, uid, pid, pid, uid, uid)).fetchone():
         return False
     conn.execute("INSERT OR IGNORE INTO hidden_media(user_id,message_id) VALUES (?,?)" if hidden
                  else "DELETE FROM hidden_media WHERE user_id=? AND message_id=?", (uid, mid))
@@ -72,7 +96,8 @@ def set_media(conn, uid, pid, mid, hidden):
 
 
 def latest(conn, uid, pid):
-    return conn.execute(f"SELECT max(id) FROM messages WHERE {PAIR}", (uid, pid, pid, uid)).fetchone()[0] or 0
+    return conn.execute(f"SELECT max(id) FROM messages WHERE {PAIR} AND {VISIBLE}",
+                        (uid, pid, pid, uid, uid)).fetchone()[0] or 0
 
 
 def organize(conn, uid, target, kind, action, through):

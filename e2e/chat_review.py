@@ -125,11 +125,14 @@ def check(port):
                 return res;
             };
         }""")
+        # Exercise manual retry while automatic delivery checks are also offline.
+        page.route(base + direct + "/receipt", lambda route: route.abort("failed"))
         send.tap()
         expect(send).to_have_text("Повторити")
         with page.expect_response(lambda r:r.url.endswith("/attach")) as response:
             send.tap()
         assert response.value.json()["replayed"]
+        page.unroute(base + direct + "/receipt")
         expect(review).to_be_hidden()
         expect(page.locator(".chat-photo")).to_have_count(1,timeout=12000)
         expect(field).to_have_value("Ранкова чернетка " + direct)

@@ -447,38 +447,27 @@ DANCES = [{'id': 'dance_pulse',
   'rarity': 'міфічна, лише за активність',
   'style': 'шоу'}]
 
-ROOMS = [{'label': 'Світанкова студія',
-  'rarity': 'common',
-  'scene': 'Циклорама, велике вікно, перші промені'},
- {'label': 'Теплий папір', 'rarity': 'common', 'scene': "Мінімалізм #FAF6F0, м'яка тінь"},
- {'label': 'Сливова ніч', 'rarity': 'common', 'scene': 'Темна сцена, ірисова підсвітка підлоги'},
- {'label': 'Гардеробна', 'rarity': 'rare', 'scene': 'Вішала з одягом, дзеркало з лампами'},
- {'label': 'Балкон над містом', 'rarity': 'rare', 'scene': 'Ранкове місто внизу, перила, рослина'},
- {'label': "Кав'ярня", 'rarity': 'rare', 'scene': 'Столик, чашка, вікно з дощем'},
- {'label': 'Бібліотека', 'rarity': 'rare', 'scene': 'Полиці, драбина, тепле світло лампи'},
- {'label': 'Сад на даху', 'rarity': 'epic', 'scene': 'Зелень, гірлянди, світанок'},
- {'label': 'Пляж на світанку', 'rarity': 'epic', 'scene': 'Пісок, море, парасоля'},
- {'label': 'Гірська тераса', 'rarity': 'epic', 'scene': "Сосни, туман у долині, дерев'яний настил"},
- {'label': 'Українська хата',
-  'rarity': 'epic',
-  'scene': 'Піч, рушник, глиняний посуд, тепле вікно'},
- {'label': 'Японський сад', 'rarity': 'epic', 'scene': 'Каміння, клен, бамбук, тиша'},
- {'label': 'Північне сяйво', 'rarity': 'epic', 'scene': 'Сніг, хатинка, зелене небо'},
- {'label': 'Пустельний оазис', 'rarity': 'epic', 'scene': 'Дюни, пальми, золота година'},
- {'label': 'Космічна станція',
-  'rarity': 'legendary',
-  'scene': "Ілюмінатор, Земля, м'яке синє світло"},
- {'label': 'Неоновий Токіо',
-  'rarity': 'legendary',
-  'scene': 'Вулиця, вивіски без брендів, мокрий асфальт'},
- {'label': 'Замок на світанку', 'rarity': 'legendary', 'scene': "Кам'яна тераса, прапори, туман"},
- {'label': 'Підводний купол', 'rarity': 'legendary', 'scene': 'Скло, риби, синьо-зелене світло'},
- {'label': 'Сцена турніру',
-  'rarity': 'legendary',
-  'scene': 'Подіум, кільце образу світиться, глядачі силуетами'},
- {'label': 'Кільце світанку',
-  'rarity': 'mythic',
-  'scene': 'Аватар у гігантському кільці образу над хмарами, сонце сходить'}]
+ROOMS = [
+    {"id": "dawn_studio", "label": "Світанкова студія", "rarity": "common",
+     "scene": "Циклорама, велике вікно, перші промені"},
+    {"id": "warm_paper", "label": "Теплий папір", "rarity": "common",
+     "scene": "Мінімалізм #FAF6F0, м'яка тінь"},
+    {"id": "plum_night", "label": "Сливова ніч", "rarity": "common",
+     "scene": "Темна сцена, ірисова підсвітка підлоги"},
+    {"id": "wardrobe_room", "label": "Гардеробна", "rarity": "rare",
+     "scene": "Вішала з одягом, дзеркало з лампами"},
+    {"id": "balcony", "label": "Балкон над містом", "rarity": "rare",
+     "scene": "Ранкове місто внизу, перила, рослина"},
+]
+
+# These keys are only for reading old outfits and transaction records.
+# The two space IDs were separate options backed by the same image.
+RETIRED_SCENES = frozenset({
+    "forest", "space", "cafe", "library", "roof_garden", "beach_dawn",
+    "mountain_terrace", "ukrainian_house", "japanese_garden", "aurora_room",
+    "desert_oasis", "space_station", "neon_tokyo", "castle_dawn",
+    "underwater_dome", "tournament_stage", "dawn_ring",
+})
 
 # Контент першого дня (№63): 50 ідей-підказок композера й порожніх
 # станів. Жодних фейкових користувачів: підказка — одна дія на екран.

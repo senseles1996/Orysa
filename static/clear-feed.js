@@ -7,6 +7,82 @@
   const localCopy = uk || document.documentElement.lang === "en";
   const label = (ua, en) => uk ? ua : en;
   const main = home.parentElement;
+  // A sideways stroke on the mode strip switches feeds. Leave screen edges
+  // to iOS, overflow to native scrolling and all media gestures untouched.
+  const modes = [...home.querySelectorAll('a[href^="/?feed="]')];
+  const active = modes.findIndex(link => link.hasAttribute("aria-current"));
+  let start;
+  home.addEventListener("touchstart", event => {
+    const point = event.touches[0];
+    start = event.touches.length === 1 && active >= 0 &&
+      point.clientX > 24 && point.clientX < innerWidth - 24 &&
+      home.scrollWidth <= home.clientWidth ? point : null;
+  }, {passive:true});
+  home.addEventListener("touchcancel", () => { start = null; });
+  home.addEventListener("touchend", event => {
+    if (!start) return;
+    const dx = event.changedTouches[0].clientX - start.clientX;
+    const dy = event.changedTouches[0].clientY - start.clientY;
+    start = null;
+    if (Math.abs(dx) < Math.max(48, Math.abs(dy) * 2)) return;
+    event.preventDefault();
+    if (editor.open || hasDraft() || main.querySelector(".comment-form input[name=body]:not(:placeholder-shown)")) return;
+    const forward = getComputedStyle(home).direction === "rtl" ? 1 : -1;
+    modes[active + Math.sign(dx) * forward]?.click();
+  }, {passive:false});
+
+  function feedBounds() {
+    const viewport = window.visualViewport;
+    const bar = document.querySelector(".topbar")?.getBoundingClientRect();
+    const dock = document.querySelector("nav.bottom-nav")?.getBoundingClientRect();
+    const top = Math.max(viewport?.offsetTop || 0, bar?.bottom || 0);
+    const end = viewport ? viewport.offsetTop + viewport.height : innerHeight;
+    const bottom = Math.min(end, dock?.top > innerHeight / 2 ? dock.top : innerHeight);
+    return {top, bottom};
+  }
+  // Place the native menus on the side with room, also on short text posts.
+  let openMenu;
+  function placeMenu() {
+    if (!openMenu?.open) return;
+    const box = openMenu.querySelector("summary").getBoundingClientRect();
+    const {top,bottom} = feedBounds();
+    const above = box.top - top;
+    const below = bottom - box.bottom;
+    openMenu.classList.toggle("feed-below", below > above);
+    openMenu.style.setProperty("--menu-height", Math.max(88, Math.max(above, below) - 16) + "px");
+  }
+  main.addEventListener("toggle", event => {
+    const menu = event.target;
+    if (!menu.matches(".post-actions > :is(.reaction-menu,.share-menu)")) return;
+    if (menu.open) {
+      if (openMenu && openMenu !== menu) openMenu.open = false;
+      openMenu = menu;
+      placeMenu();
+    } else if (openMenu === menu) openMenu = null;
+  }, true);
+  window.addEventListener("resize", placeMenu);
+  main.addEventListener("pointerdown", event => {
+    if (openMenu && !openMenu.contains(event.target)) openMenu.open = false;
+  });
+  main.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !openMenu?.open || event.defaultPrevented) return;
+    openMenu.open = false;
+    openMenu.querySelector("summary").focus({preventScroll:true});
+  });
+
+  // Only reposition a focused reply if the keyboard or dock covers it.
+  function keepReplyVisible() {
+    const entry = document.activeElement?.closest("article.post > .comment-form");
+    if (!entry || window.visualViewport?.scale > 1) return;
+    const rect = entry.getBoundingClientRect();
+    const {top,bottom} = feedBounds();
+    const dy = rect.bottom > bottom - 8 ? rect.bottom - bottom + 8 : Math.min(0, rect.top - top - 8);
+    if (dy) scrollBy({top:dy, behavior:"instant"});
+  }
+  main.addEventListener("focusin", event => {
+    if (event.target.matches("article.post > .comment-form input")) requestAnimationFrame(keepReplyVisible);
+  });
+  window.visualViewport?.addEventListener("resize", keepReplyVisible);
   const form = editor.querySelector(".composer-form");
   const controls = form.elements;
   const field = name => controls.namedItem(name);
@@ -18,6 +94,7 @@
   const title = editor.querySelector(".composer-prompt");
   const publishText = submit.textContent;
   const body = field("body");
+  const hasDraft = () => body.value.trim() || upload.files.length || field("poll_question").value.trim();
   const isVideo = () => {
     const file = upload.files?.[0];
     return Boolean(file && (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name)));
@@ -104,8 +181,7 @@
     submit.textContent = scheduled ? label("Запланувати", "Schedule") :
       draft ? label("Зберегти", "Save draft") : publishText;
     title.textContent = editor.open ? label("Новий допис", "New post")
-      : (body.value.trim() || upload.files.length || field("poll_question").value.trim())
-      ? label("Продовжити", "Resume") : label("Допис", "Post");
+      : hasDraft() ? label("Продовжити", "Resume") : label("Допис", "Post");
   }
   // An unchecked HTML checkbox is otherwise absent, which the server treats as consent.
   form.addEventListener("formdata", event => {
@@ -132,10 +208,3 @@
   window.addEventListener("pageshow", refresh);
   refresh();
 })();
-
-// With autoplay off and no poster from the server, start on a still frame.
-// bindVideoCover observes visibility and respects Save-Data and slow networks.
-if (matchMedia("(prefers-reduced-motion: reduce)").matches && typeof bindVideoCover === "function") {
-  document.querySelectorAll("main > article.post video.post-video:not([poster]):not([data-cover-at])")
-    .forEach(video => bindVideoCover(video, Number(video.dataset.trimStart) || 0.001));
-}

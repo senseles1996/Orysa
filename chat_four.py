@@ -66,6 +66,7 @@ def _describe(row, uid, now):
 
 _QUERY = """SELECT g.*, m.sender_id FROM chat_four g JOIN messages m ON m.id=g.message_id
     WHERE g.low_id=? AND g.high_id=? AND g.message_id>?"""
+_VISIBLE = _QUERY + " AND NOT EXISTS (SELECT 1 FROM dm_hides h WHERE h.user_id=? AND h.message_id=m.id)"
 
 
 def _mid(value):
@@ -75,16 +76,16 @@ def _mid(value):
 
 
 def _find(conn, uid, pid, floor, mid):
-    row = conn.execute(_QUERY + " AND g.message_id=?",
-                       (*sorted((uid, pid)), floor, _mid(mid))).fetchone()
+    row = conn.execute(_VISIBLE + " AND g.message_id=?",
+                       (*sorted((uid, pid)), floor, uid, _mid(mid))).fetchone()
     if not row:
         raise LookupError
     return row
 
 
 def snapshot(conn, uid, pid, floor):
-    row = conn.execute(_QUERY + " ORDER BY g.message_id DESC LIMIT 1",
-                       (*sorted((uid, pid)), floor)).fetchone()
+    row = conn.execute(_VISIBLE + " ORDER BY g.message_id DESC LIMIT 1",
+                       (*sorted((uid, pid)), floor, uid)).fetchone()
     return _describe(row, uid, int(time.time()))
 
 
@@ -92,8 +93,8 @@ def cards(conn, uid, pid, ids, floor):
     if not ids:
         return []
     now = int(time.time())
-    query = _QUERY + " AND g.message_id IN (" + ",".join("?" * len(ids)) + ")"
-    return [_describe(row, uid, now) for row in conn.execute(query, (*sorted((uid, pid)), floor, *ids))]
+    query = _VISIBLE + " AND g.message_id IN (" + ",".join("?" * len(ids)) + ")"
+    return [_describe(row, uid, now) for row in conn.execute(query, (*sorted((uid, pid)), floor, uid, *ids))]
 
 
 def close_pair(conn, uid, pid):
@@ -120,7 +121,7 @@ def change(conn, uid, pid, floor, data):
         existing = conn.execute(_QUERY + " AND g.status='active'", (*pair, 0)).fetchone()
         if existing:
             if existing["expires"] > now and existing["message_id"] > floor:
-                return _describe(existing, uid, now)
+                return _describe(_find(conn, uid, pid, floor, existing["message_id"]), uid, now)
             conn.execute("UPDATE chat_four SET status=? WHERE message_id=?",
                          ("expired" if existing["expires"] <= now else "closed", existing["message_id"]))
         created = datetime.now(timezone.utc).isoformat(timespec="seconds")

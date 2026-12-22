@@ -273,12 +273,35 @@ body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden
 }
 @media(hover:hover){.radio-sheet :is(.radio-choice,.radio-pick,.radio-mix):hover{background:var(--fluid-tint)}}
 
-/* The owner's Studio tabs occupy the middle of the first row. Keep the
-   player below the bell and out of the avatar and tab hit areas. */
-body.world-profile.pm-own:not(.in-loft) .topbar .radio-mini {
-  position:absolute;inset-inline-end:max(12px,env(safe-area-inset-right));top:calc(100% + 4px);
-  color:#fff;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)
-}
-body.world-profile.pm-own .topbar .radio-mini[data-state=idle] {background:#14101d99}
-body.world-profile.pm-own .topbar .radio-mini .radio-launch span {display:block;max-width:min(126px,32vw)}
+/* The waveform opens the full player. Keep the avatar clear even when
+   a track title or a two-person session is active. */
 .radio-mini.radio-with-friend .radio-launch svg {width:23px;stroke-width:1.85}
+body.world-profile .topbar .radio-mini {
+  position:relative;display:grid;width:44px;height:44px;place-items:center;
+  flex:0 0 44px;margin:0;background:none;box-shadow:none;color:white
+}
+body.world-profile .topbar .radio-mini :is(.radio-launch span,.radio-mini-toggle) {display:none}
+body.world-profile .topbar .radio-mini .radio-launch {
+  width:44px;height:44px;padding:0;gap:0;display:grid;place-items:center;
+  color:inherit;border-radius:50%;filter:drop-shadow(0 1px 3px #17111d7d)
+}
+body.world-profile .topbar .radio-mini .radio-launch svg {width:22px;height:22px}
+body.world-profile .topbar .radio-mini:not([data-state=idle])::before {
+  content:"";position:absolute;inset:4px;z-index:-1;border-radius:50%;
+  background:linear-gradient(140deg,#130f1de3,#150f20b8);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--radio-color) 58%,transparent)
+}
+body.world-profile .topbar .radio-mini[data-state=playing]::after {inset:4px;border-radius:50%}
+body.world-profile.in-loft .topbar .radio-mini {display:none}
+body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch {
+  inset-inline-start:calc(50% - 42px);top:calc(7px + env(safe-area-inset-top));
+}
+[dir=rtl] body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch {
+  left:auto;right:calc(50% - 42px);transform:translateX(50%)
+}
+@media(max-width:380px){
+  body.loft-ready.pm-own:not(.in-loft,.pm-editing):has(#world-room) header.topbar {padding-inline:6px}
+  body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch button {
+    padding-inline:clamp(3px,calc(15vw - 45px),11px);font-size:clamp(11.5px,3.55vw,13px)
+  }
+}

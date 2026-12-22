@@ -121,11 +121,12 @@ def _state(conn, uid, pid, floor, now):
         FROM dm_together t JOIN messages m ON m.id=t.message_id
         LEFT JOIN dm_live_tuning r ON r.message_id=t.message_id
         WHERE t.low_id=? AND t.high_id=? AND t.message_id>? AND t.expires_ms>?
+          AND NOT EXISTS (SELECT 1 FROM dm_hides h WHERE h.message_id=t.message_id AND h.user_id=?)
           AND ((m.sender_id=t.low_id AND m.recipient_id=t.high_id)
             OR (m.sender_id=t.high_id AND m.recipient_id=t.low_id))
           AND NOT EXISTS (SELECT 1 FROM dm_inbox d WHERE d.user_id=? AND d.peer_id=?
                           AND d.cleared_through>=t.message_id)
-        """, (pid, now, *sorted((uid, pid)), floor, now, pid, uid)).fetchone()
+        """, (pid, now, *sorted((uid, pid)), floor, now, uid, pid, uid)).fetchone()
     if not row:
         return None
     video = row["kind"] == "youtube"
@@ -184,8 +185,9 @@ def _invite(conn, uid, pid, floor, data, now, current):
             row = conn.execute("""SELECT body FROM messages WHERE id=? AND id>?
                 AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
                 AND voice_name IS NULL AND attach_name IS NULL AND world_share=0
+                AND NOT EXISTS (SELECT 1 FROM dm_hides h WHERE h.message_id=messages.id AND h.user_id=?)
                 AND NOT EXISTS (SELECT 1 FROM dm_inbox WHERE user_id=? AND peer_id=?
-                                AND cleared_through>=?)""", (mid, floor, uid, pid, pid, uid, pid, uid, mid)).fetchone()
+                                AND cleared_through>=?)""", (mid, floor, uid, pid, pid, uid, uid, pid, uid, mid)).fetchone()
             if not row or row["body"].strip() != data["url"]:
                 raise LookupError
     elif kind == "radio" and mid is None:

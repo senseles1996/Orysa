@@ -17,7 +17,7 @@ def check(port):
     settings=dict(model_studio.DEFAULT,active=1,model=8,frame=2,angle=-30)
     assert user.post_json("/model/save",{"settings":settings,"revision":0})[0]==200
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(executable_path=which('chromium'),args=['--disable-webgl'])
+        browser=pw.chromium.launch(executable_path=which('chromium') or which('google-chrome'),args=['--disable-webgl'])
         page=browser.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True,
                               locale="uk-UA",service_workers="block",reduced_motion="reduce")
         errors=[]
@@ -60,7 +60,7 @@ def check(port):
 
         # Deep link overrides the saved portrait. Switching tools keeps the view.
         camera(0,0)
-        for number in (8,9,10,11,12,7,1,3,5,4,6,2):
+        for number in model_studio.ACTIVE_MODELS:
             tab('cast')
             studio.locator(f'.pm-roster [data-value="{number}"]').click()
             expect(studio.locator('.pm-figure.live:not([aria-busy]) canvas')).to_be_visible(timeout=30000)

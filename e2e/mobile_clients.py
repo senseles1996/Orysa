@@ -452,11 +452,10 @@ def verify_daily(page, base, name, writes, errors):
         page.wait_for_function("""([w,h])=>{
             if(innerWidth!==w||innerHeight!==h)return false;
             const rect=s=>document.querySelector(s)?.getBoundingClientRect();
-            const art=rect('.miso-placed canvas'),label=rect('#world-room .pm-set:not([hidden]) .pm-credit');
+            const art=rect('.miso-placed canvas');
             const button=document.querySelector('.miso-open'),r=button.getBoundingClientRect();
             return art.width>0 && art.bottom<=h && button.contains(document.elementFromPoint(
-                r.x+r.width/2,r.y+r.height/2)) && (!label?.width || label.bottom<=art.top ||
-                label.right<=art.left || label.left>=art.right || label.top>=art.bottom);
+                r.x+r.width/2,r.y+r.height/2)) && !document.querySelector('#world-room .pm-credit');
         }""",arg=[w,h],timeout=5000)
     page.goto(base + "/me?tab=world")
     expect(page.locator(".miso-placed canvas")).to_be_visible()
@@ -707,9 +706,10 @@ def verify_riviera(browser, server, device, name):
     compare.tap()
     expect(rack.locator('.wc-location').last).to_have_attribute("data-scene","riviera")
     expect(rack.locator('.wc-save')).to_be_enabled()
-    rack.locator('[data-piece="forest"]').tap()
+    expect(rack.locator('[data-piece="forest"], [data-piece="space"], [data-piece="space_station"]')).to_have_count(0)
+    rack.locator('[data-piece="balcony"]').tap()
     expect(rack.locator('.wc-save')).to_be_disabled()
-    expect(rack.locator('.wc-location').last).to_have_attribute("data-scene","forest")
+    expect(rack.locator('.wc-location').last).to_have_attribute("data-scene","balcony")
     compare.tap()
     expect(rack.locator('.wc-buy')).to_be_hidden()
     rack.locator('[data-piece="riviera"]').tap()

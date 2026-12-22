@@ -45,7 +45,9 @@ def check(tmp, port):
         errors, requests = [], []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("request", lambda request: requests.append(request.url))
-        page.goto(url)
+        # Signed-out visitors enter through the landing page at /.
+        feed = url + "/?feed=all"
+        page.goto(feed)
         video = page.locator("video[data-cover-at]")
         expect(video).to_have_attribute("preload", "none")
         video.scroll_into_view_if_needed()
@@ -86,7 +88,7 @@ def check(tmp, port):
             return draw.call(this, source, ...args);
           };
         """)
-        delayed.goto(url)
+        delayed.goto(feed)
         target = delayed.locator("video[data-cover-at]")
         target.scroll_into_view_if_needed()
         expect(target).to_have_attribute("poster", re.compile("^data:image/jpeg"), timeout=10000)
@@ -112,13 +114,13 @@ def check(tmp, port):
         }""")
         page.add_init_script("Object.defineProperty(navigator, 'connection', {value:{saveData:true}})")
         requests.clear()
-        page.goto(url + "/?page=2")
+        page.goto(feed + "&page=2")
         video.scroll_into_view_if_needed()
         expect(video).to_be_in_viewport()
         page.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         assert url + post["image_url"] not in requests
         assert user.post_json("/posts", {"repost_of": post["id"]})[0] == 201
-        page.goto(url)
+        page.goto(feed)
         repost = page.locator("article.post").first
         expect(repost.locator(".repost-embed video[data-cover-at]")).to_have_count(1)
         expect(repost.locator(".post-look")).to_have_count(0)

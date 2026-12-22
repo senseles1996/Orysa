@@ -1156,9 +1156,7 @@ function buildAvatar(cfg, time) {
   const scenes = {
     studio: { podium: [0.86, 0.90, 0.98], accent: [0.72, 0.78, 0.90] },
     sunset: { podium: [0.98, 0.72, 0.45], accent: [0.85, 0.45, 0.35] },
-    forest: { podium: [0.45, 0.72, 0.45], accent: [0.25, 0.5, 0.3] },
     neon: { podium: [0.2, 0.15, 0.4], accent: [0.9, 0.25, 0.85] },
-    space: { podium: [0.12, 0.14, 0.3], accent: [0.55, 0.75, 1] },
   };
   if (!scenes[cfg.scene] && cfg.scene) {
     let h = 0; for (const ch of cfg.scene) h = (h * 31 + ch.charCodeAt(0)) % 360;
@@ -1174,20 +1172,9 @@ function buildAvatar(cfg, time) {
   g.cylinder(0.62, 0.62, 0.012, scene.accent, { y: 0.006, sx: 1, sz: 0.72 });
   if (cfg.scene === "sunset") {
     g.sphere(0.42, [1, 0.62, 0.25], { x: -1.15, y: 2.6, z: -1.2 });
-  } else if (cfg.scene === "forest") {
-    for (const x of [-1.2, 1.25]) {
-      g.cylinder(0.07, 0.09, 0.7, [0.4, 0.28, 0.18], { x, y: 0.35, z: -0.7 });
-      g.sphere(0.42, [0.22, 0.55, 0.3], { x, y: 1.05, z: -0.7, sy: 1.25 });
-    }
   } else if (cfg.scene === "neon") {
     g.torus(1.05, 0.035, [0.25, 0.85, 1], { y: 1.9, z: -0.85 });
     g.torus(1.05, 0.03, [0.95, 0.3, 0.9], { y: 0.12, rx: Math.PI / 2 });
-  } else if (cfg.scene === "space") {
-    g.sphere(0.34, [0.65, 0.8, 1], { x: 1.2, y: 2.9, z: -1.1 });
-    g.torus(0.5, 0.045, [0.85, 0.75, 0.45], { x: 1.2, y: 2.9, z: -1.1, rx: 1.2 });
-    for (const [x, y] of [[-1.2, 3.2], [-0.8, 2.4], [0.9, 1.6], [-1.3, 1.4]]) {
-      g.sphere(0.045, [1, 1, 1], { x, y, z: -1.2 });
-    }
   }
 
   // Взуття
@@ -1666,6 +1653,15 @@ const studioRunwayCast = Object.freeze({2:8,3:10,4:13,6:14});
 function paintIdentity(canvas) {
   paintPosterFallback(canvas);
   canvas.classList.add("poster-ready");
+  const portrait = canvas.dataset.picture;
+  if (portrait) {
+    const image = new Image();
+    image.onload = () => {
+      if (canvas.isConnected && canvas.dataset.picture === portrait) paintPosterImage(canvas, image);
+    };
+    image.src = portrait;
+    return;
+  }
   const number = studioModelId(Number(canvas.dataset.studioPreview));
   if (!studioRoster.includes(number)) return;
   const image = new Image();
@@ -6517,7 +6513,7 @@ if (document.addEventListener) document.addEventListener("submit", (event) => {
   poll();
 })();
 
-// Decode only visible, custom covers. Never seek the actual player: the
+// Decode only visible covers. Never seek the actual player: the
 // chosen frame belongs to the original, not the trimmed playback timeline.
 function bindVideoCover(video, at = Number(video.dataset.coverAt)) {
   const connection = navigator.connection;
@@ -9909,14 +9905,39 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const row = batch?.getElementById(key) || document.getElementById(key);
     return row?.matches(".bubble-row") && (box.contains(row) || batch?.contains(row)) ? row : null;
   }
+  function quotedAuthor(row) {
+    if (!row) return "";
+    return group ? row.querySelector(".bubble > span.muted")?.textContent :
+      (row.classList.contains("mine") ? box.dataset.selfName : box.dataset.peerName);
+  }
+  function quoteCard(target, author, label) {
+    const card = document.createElement("div");
+    card.className = "quote-preview";
+    if (author) {
+      const name = document.createElement("strong");
+      name.className = "quote-author";
+      name.dir = "auto";
+      name.textContent = author;
+      card.append(name);
+    }
+    const block = document.createElement("blockquote");
+    block.className = "bubble-quote";
+    block.dataset.replyTo = String(target);
+    block.textContent = label;
+    card.append(block);
+    return card;
+  }
   function linkQuote(container, original, label) {
+    const author = container.previousElementSibling?.matches(".quote-author") ?
+      container.previousElementSibling.textContent : "";
+    const description = [T.chatOriginal,author,label].filter(Boolean).join(" · ");
     if (!original) {
       const id = Number(container.dataset.replyTo);
       if (!group && Number.isSafeInteger(id) && id > 0) {
         const link = document.createElement("a");
         link.href = path + "?around=" + id + "#msg-" + id;
         link.textContent = label;
-        link.setAttribute("aria-label", T.chatOriginal + " · " + label);
+        link.setAttribute("aria-label", description);
         container.replaceChildren(link);
       } else container.textContent = label;
       return;
@@ -9924,7 +9945,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const link = document.createElement("a");
     link.href = "#" + original.id;
     link.textContent = label;
-    link.setAttribute("aria-label", T.chatOriginal + " · " + label);
+    link.setAttribute("aria-label", description);
     link.addEventListener("click", event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
       event.preventDefault();
@@ -9949,7 +9970,8 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     if (focus || !filtered || id) saveReply();
     preview.hidden = !id;
     const original = messageRow(Number(id));
-    linkQuote(quote, original, id ? T.chatReply + " · " + (fragment || excerpt(original) || "#" + id) : "");
+    linkQuote(quote, original, id ? (quotedAuthor(original) || T.chatReply) + " · " +
+      (fragment || excerpt(original) || "#" + id) : "");
     const url = new URL(location.href);
     if (id) url.searchParams.set("reply", id);
     else url.searchParams.delete("reply");
@@ -10038,18 +10060,16 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       answerRow(row);
     }
   });
-  function addQuote(row, id, replyId, batch, part, remoteExcerpt) {
+  function addQuote(row, id, replyId, batch, part, remoteExcerpt, author) {
     const target = sentQuotes.get(id) ?? replyId;
     sentQuotes.delete(id);
     if (!Number.isSafeInteger(target) || target >= id || row.querySelector(".bubble-quote")) return;
     const original = messageRow(target, batch);
     const label = part || excerpt(original) || remoteExcerpt;
     if (!label) return;
-    const block = document.createElement("blockquote");
-    block.className = "bubble-quote";
-    block.dataset.replyTo = String(target);
-    linkQuote(block, original, label);
-    row.querySelector(".bubble").prepend(block);
+    const card = quoteCard(target,author || quotedAuthor(original),label);
+    linkQuote(card.lastElementChild, original, label);
+    row.querySelector(".bubble").prepend(card);
   }
   if (live && !location.hash && !params.get("reply") &&
       performance.getEntriesByType("navigation")[0]?.type !== "back_forward") {
@@ -10065,7 +10085,7 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     const {id, deleted} = event.detail;
     const original = messageRow(id);
     for (const block of box.querySelectorAll('.bubble-quote[data-reply-to="' + id + '"]')) {
-      if (deleted) block.remove();
+      if (deleted) (block.closest(".quote-preview") || block).remove();
       else if (original) linkQuote(block, original, excerpt(original));
       else if (event.detail.edited) linkQuote(block, null, (event.detail.body || T.chatOriginal).slice(0,120));
     }
@@ -10198,9 +10218,16 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     answer.href = "?reply=" + m.id + "#reply-box";
     answer.setAttribute("aria-label", T.chatReply);
     answer.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 6 6 6M3 10h10q8 0 8 10"/></svg>';
+    if (m.forwarded) {
+      const name = document.createElement("span");
+      name.className = "forwarded-from";
+      name.dir = "auto";
+      name.textContent = m.forwarded;
+      bubble.append(name);
+    }
     bubble.append(p, time, answer);
     row.append(bubble);
-    addQuote(row, m.id, m.reply_to_id, batch, m.quote_text, m.original);
+    addQuote(row, m.id, m.reply_to_id, batch, m.quote_text, m.original, m.original_author);
     return row;
   }
   function receive(data) {
@@ -10403,14 +10430,19 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
         const bubble = document.createElement("div");
         bubble.className = mine ? "bubble bubble-mine" : "bubble";
         item.append(bubble);
-        for (const selector of ["span.muted","blockquote.bubble-quote","p","span.msg-edited",
+        for (const selector of ["span.muted","span.forwarded-from","div.quote-preview","p","span.msg-edited",
                                  "span.bubble-time","span.bubble-reactions"]) {
           const source = row.querySelector(".bubble > " + selector);
           if (!source) continue;
           const [tag, cls] = selector.split(".");
           const field = document.createElement(tag);
           if (cls) field.className = cls;
-          if (tag === "blockquote") field.dataset.replyTo = source.dataset.replyTo;
+          if (cls === "quote-preview") {
+            const block = source.querySelector("blockquote");
+            if (block) bubble.append(quoteCard(block.dataset.replyTo,source.querySelector(".quote-author")?.textContent,block.textContent));
+            continue;
+          }
+          if (cls === "forwarded-from") field.dir = "auto";
           field.textContent = source.textContent;
           bubble.append(field);
         }
@@ -11025,7 +11057,25 @@ if (typeof window !== "undefined") window.addEventListener?.("hashchange", showC
 function prepareFeedCards(root) {
   if (!document.querySelector("main > .feed-tabs, main > .guest-feed-title")) return;
   const uk = document.documentElement.lang === "uk";
+  const home = document.querySelector("main > .home-filters");
   for (const post of root.querySelectorAll("article.card.post")) {
+    if (home) {
+      // The feed waits for a tap to play. Give visible clips without a
+      // server or Studio poster a still frame, including on subsequent pages.
+      for (const video of post.querySelectorAll("video.post-video")) {
+        video.playsInline = true;
+        if (!video.poster && !video.dataset.coverAt) {
+          bindVideoCover(video, Number(video.dataset.trimStart) || 0.001);
+        }
+      }
+      const group = post.querySelector(".post-meta > .group-chip");
+      if (group) {
+        group.title = (uk ? "Спільнота " : "Community ") + group.textContent.trim();
+        group.setAttribute("aria-label", group.title);
+      }
+      const reply = post.querySelector(":scope > .comment-form input[name=body]");
+      if (reply) reply.enterKeyHint = "send";
+    }
     const caption = post.querySelector(":scope > .post-body");
     const media = caption?.nextElementSibling;
     if (media?.matches("img.post-image, video.post-video, .video-wrap, .duet-pair")) {
@@ -11152,8 +11202,13 @@ function bindPostPhotos(root) {
       }
       tap = {x,y,origin,time:performance.now(),timer:setTimeout(() => {
         tap = null;
-        if (!document.hidden && Math.abs(scrollY-origin.top)<3 && document.elementFromPoint(x,y) === photo &&
-            !document.querySelector("dialog[open]")) openPhoto(origin);
+        // A canceled smooth scroll can still deliver its last few pixels
+        // after the touch click. Use the same tolerance as the viewer drag.
+        if (!document.hidden && Math.abs(scrollY-origin.top)<=6 && document.elementFromPoint(x,y) === photo &&
+            !document.querySelector("dialog[open]")) {
+          if (scrollY !== origin.top) window.scrollTo(origin);
+          openPhoto(origin);
+        }
       },350)};
     }
     function openPhoto(origin) {

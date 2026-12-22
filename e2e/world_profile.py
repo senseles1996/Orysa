@@ -36,8 +36,8 @@ def check(port, db):
         assert status == 200 and close["image_url"] not in html and 'class="loft-cover"' not in html
         assert 'class="loft-closet"' not in html
     with sync_playwright() as pw:
-        engine = pw.chromium.launch(executable_path=which("chromium"),args=["--disable-webgl"])
-        page = engine.new_page(locale="uk-UA",viewport={"width":390,"height":844},service_workers="block")
+        engine = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),args=["--disable-webgl"])
+        page = engine.new_page(has_touch=True,locale="uk-UA",viewport={"width":390,"height":844},service_workers="block")
         errors = []
         page.on("pageerror",lambda err:errors.append(str(err)))
         page.context.add_cookies([{"name":key,"value":value,"url":base} for key,value in alice.cookies.items()])
@@ -57,7 +57,24 @@ def check(port, db):
         page.keyboard.press("Escape")
         expect(account).to_be_focused()
         expect(page.locator(".loft-menu[open]")).to_have_count(0)
-        page.locator('[data-kind=video]').click()
+        # Horizontal swipes switch only the local filters, never the page.
+        # A regular tap still opens the selected photo.
+        bar = page.locator(".loft-filters")
+        bar.scroll_into_view_if_needed()
+        rect = bar.bounding_box()
+        y = rect["y"] + rect["height"] / 2
+        cdp = page.context.new_cdp_session(page)
+        for start, finish, kind in ((258, 110, "video"), (110, 258, "all")):
+            for event, x in (("touchStart", start), ("touchMove", finish), ("touchEnd", None)):
+                pts = [] if x is None else [{"x": x, "y": y}]
+                cdp.send("Input.dispatchTouchEvent", {"type":event,"touchPoints":pts})
+            expect(bar.locator(f'[data-kind="{kind}"]')).to_have_attribute("aria-pressed", "true")
+            expect(page.locator(".loft-dialog[open]")).to_have_count(0)
+            assert page.url.endswith("/profile/alice")
+        cdp.detach()
+        bar.locator('[data-kind=all]').focus()
+        page.keyboard.press("ArrowRight")
+        expect(bar.locator('[data-kind=video]')).to_be_focused()
         expect(page.locator("#gallery .loft-tile:visible")).to_have_count(0)
         expect(page.locator(".loft-empty")).to_be_visible()
         page.locator('[data-kind=all]').click()

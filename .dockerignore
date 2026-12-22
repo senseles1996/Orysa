@@ -20,3 +20,7 @@ turnserver.conf
 media-review/
 .venv-media/
 tools/runway/Unreal/
+
+# Archived low-resolution scene atlas. Never serve it from the deployed image.
+assets-b64/static/room-places.webp.b64
+static/room-places.webp

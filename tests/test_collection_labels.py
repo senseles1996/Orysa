@@ -18,7 +18,8 @@ class CollectionLabelsTest(unittest.TestCase):
         translated = localize_text_nodes(original, 'en')
         self.assertNotRegex(translated, '[а-яА-Яіїєґ]')
         self.assertIn('<strong>15 of 64</strong> items collected (23%)', translated)
-        self.assertIn('<strong>Café</strong>', translated)
+        self.assertIn('<strong>City balcony</strong>', translated)
+        self.assertNotIn('<strong>Café</strong>', translated)
         self.assertIn('<h2>Міфічні речі</h2>', localize_text_nodes(original, 'uk'))
         self.assertIn('15 з 64', localize_text_nodes(original, 'uk'))
 

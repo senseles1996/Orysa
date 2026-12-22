@@ -275,10 +275,11 @@
   back.onclick=()=>view(false);
   root.addEventListener("close",()=>{cancel();prepare();});
 
-  const strip=add(chat||nav,"section","radio-mini");
+  const profile=document.querySelector("body.world-profile .topbar .loft-top:has([data-account])");
+  const strip=add(chat||profile||nav,"section","radio-mini");
   air.swipe(strip,dir=>{if(isLive(id))step(dir);});
   strip.setAttribute("aria-label",label);
-  if(!chat)nav.prepend(strip);
+  if(!chat)(profile||nav).prepend(strip);
   const launcher=add(strip,"button","radio-launch");
   launcher.setAttribute("aria-haspopup","dialog");
   const share=add(strip,"button","radio-share",t("Разом","Together"));

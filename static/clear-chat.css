@@ -944,8 +944,15 @@ body:is(.direct-chat,.group-chat) .dm-sheet .dm-reactions .dm-item {
   width:auto; flex:1; min-width:0; min-height:44px; border-radius:40px; font-size:1.48rem;
   justify-content:center; padding:0; font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
 }
-body:is(.direct-chat,.group-chat) .bubble-actions [data-command=delete].dm-item,
-body.direct-chat .bubble-actions [data-command=delete] svg {color:var(--dm-danger);}
+body:is(.direct-chat,.group-chat) .bubble-actions [data-command^=delete].dm-item,
+body.direct-chat .bubble-actions [data-command^=delete] svg {color:var(--dm-danger);}
+.confirm-sheet.dm-delete {max-height:calc(100dvh - 32px - env(safe-area-inset-bottom));overflow:auto}
+.dm-delete strong {font-size:1.07rem}
+.dm-delete p {font-size:.92rem;color:var(--muted);margin:5px 0 0}
+.dm-delete .confirm-sheet-row {grid-template-columns:1fr;gap:7px;margin-top:16px}
+.dm-delete .confirm-sheet-row .btn {border-radius:16px}
+.dm-delete .btn[data-scope=both] {background:light-dark(#ac2043,#852a40);color:#fff;border:0;box-shadow:none}
+.dm-delete .btn:not([data-scope]) {border:none;background:none;color:var(--text);box-shadow:none}
 body:is(.direct-chat,.group-chat) .bubble-actions .dm-item:is(:hover,:focus-visible),
 body:is(.direct-chat,.group-chat) .dm-item:hover, body.direct-chat .dm-contact:hover {background:var(--dm-tint);}
 body:is(.direct-chat,.group-chat) .dm-sheet .bubble-actions .dm-action-form {display:grid; gap:12px; padding:6px; width:100%; margin:0;}
@@ -1024,6 +1031,22 @@ body.group-chat .conversation .bubble > .msg-edited:empty,body.group-chat .conve
 body.group-chat .bubble-quote {padding:5px 10px;background:#8480df33;border-inline-start:3px solid var(--dm-accent);margin:4px 0;font-size:.88rem;}
 body.group-chat .bubble-quote a {color:inherit;}
 body.group-chat .bubble-mine .bubble-quote {border-color:white;}
+.conversation .quote-preview {
+  position:relative;padding:5px 9px;margin:0 0 5px;border-inline-start:3px solid var(--dm-accent);
+  border-radius:9px;background:color-mix(in srgb,var(--dm-accent) 12%,transparent);
+}
+.conversation .bubble-mine .quote-preview {background:rgb(22 8 58 / .27);border-color:#e5d5ff}
+.conversation :is(.quote-author,.forwarded-from) {
+  display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:.8rem;line-height:1.35;font-weight:650;color:var(--dm-accent);
+}
+.conversation .forwarded-from {margin-bottom:3px}
+.conversation .bubble-mine :is(.quote-author,.forwarded-from) {color:#f1e5ff}
+body:is(.direct-chat,.group-chat) main .conversation .quote-preview .bubble-quote {
+  margin:0;padding:0;border:0;background:transparent;opacity:1;line-height:1.35;
+}
+.conversation .quote-preview .bubble-quote a {padding:0}
+.conversation .quote-preview .bubble-quote a::before {content:"";position:absolute;inset:0}
 .group-chat .pinned-banner {display:flex;align-items:center;padding:10px 15px;gap:10px;background:var(--dm-glass);border-radius:12px}
 .group-chat .pinned-banner svg,.group-chat .dm-item svg {flex:none;width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .group-chat .pinned-banner a {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--text);}

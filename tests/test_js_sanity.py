@@ -105,8 +105,12 @@ class JsSanityTest(unittest.TestCase):
 
     def test_app_client_double_tap_guards(self):
         source = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
-        # Лайк/реакція/закладка/підписка захищені від подвійного дотику.
-        self.assertEqual(source.count("guarded(button, async"), 4)
+        # Check each protected action, including chat favorites, independently.
+        for action in ("button.dataset.like", "button.dataset.reaction",
+                       "button.dataset.bookmark", "button.dataset.requested",
+                       'postJson("/messages/favorites/set"'):
+            with self.subTest(action=action):
+                self.assertRegex(source, r"guarded\(button, async \(\) => \{[^}]{0,300}" + re.escape(action))
         self.assertIn('button.setAttribute("aria-disabled", "true")', source)
         # Голосовий запис і push не стартують двічі.
         self.assertIn("if (starting || stopping) return;", source)

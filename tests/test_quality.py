@@ -868,8 +868,17 @@ class MessagePollTest(unittest.TestCase):
         js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
         self.assertIn("def api_message_poll", app)
         self.assertIn("data-poll-user", app)
-        self.assertIn("/poll?after=", js)
-        self.assertIn("p.textContent = m.body", js)
+        self.assertIn('readOnly ? "changes_only=1" : "after=" + last', js)
+        self.assertIn('fetch(path + "/poll?" + cursor + "&revision="', js)
+        start = js.index("function makeRow(m, batch)")
+        row = js[start:js.index("function receive(data)", start)]
+        self.assertIn("p.textContent = m.body", row)
+        self.assertIn("name.textContent = m.forwarded", row)
+        self.assertIn("m.original_author", row)
+        quote = js[js.index("function quoteCard("):js.index("function linkQuote(")]
+        self.assertIn("name.textContent = author", quote)
+        self.assertIn("block.textContent = label", quote)
+        self.assertNotRegex(row + quote, r"\.innerHTML\s*=\s*(?:m\.|author\b|label\b)")
 
 class StoriesApiSafetyTest(unittest.TestCase):
     def test_stories_and_api_visibility(self):

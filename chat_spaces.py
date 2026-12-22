@@ -71,7 +71,9 @@ def inbox_stamp(conn, uid):
 
 def mark_direct_read(conn, viewer, sender, after, through, timestamp):
     conn.execute("""UPDATE messages SET read_at=? WHERE sender_id=? AND recipient_id=?
-                    AND id>? AND id<=? AND read_at IS NULL""",
+                    AND id>? AND id<=? AND read_at IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM dm_hides h WHERE h.user_id=messages.recipient_id
+                                    AND h.message_id=messages.id)""",
                  (timestamp, sender, viewer, after, through))
     conn.execute("""UPDATE notifications SET read_at=? WHERE user_id=? AND actor_id=?
                     AND kind='message' AND message_id>? AND message_id<=? AND read_at IS NULL""",
