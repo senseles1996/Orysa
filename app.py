@@ -6353,6 +6353,7 @@ class SocialHandler(BaseHTTPRequestHandler):
 <meta property="og:description" content="{esc(t("tagline"))}">
 <meta name="twitter:card" content="summary">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="{esc(APP_NAME)}">
 <title>{esc(title)} · {esc(APP_NAME)}</title>

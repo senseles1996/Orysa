@@ -325,17 +325,20 @@ body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch {
 
 /* Extend color through the standalone status inset, keeping controls in
    their existing safe area. The central cutout remains system-owned. */
-@media(max-width:760px) and (orientation:portrait) and (forced-colors:none){
+@media (max-width:760px) and (forced-colors:none),
+       (display-mode:standalone) and (forced-colors:none) {
   body .radio-sky:not([hidden]) {
-    width:100%;height:calc(var(--sky-edge) + 96px);
+    /* Anchor the layer to both viewport edges without a half-pixel shift.
+       Fade only below the status area, even with a tall sensor housing. */
+    inset:0 0 auto;transform:none;width:auto;
+    height:calc(var(--sky-edge) + 96px);
+    -webkit-mask-image:linear-gradient(black calc(var(--sky-edge) + 12px),transparent);
+    mask-image:linear-gradient(black calc(var(--sky-edge) + 12px),transparent);
+    background:linear-gradient(110deg,#8768eb66,#ec82bd66);
     background:
-      radial-gradient(ellipse 48% 74% at 28% 16%,color-mix(in srgb,var(--radio-color) 52%,transparent),transparent),
-      radial-gradient(ellipse 52% 78% at 73% 20%,color-mix(in srgb,var(--radio-accent) 50%,transparent),transparent),
-      linear-gradient(110deg,color-mix(in srgb,var(--radio-color) 18%,transparent),color-mix(in srgb,var(--radio-accent) 16%,transparent));
-  }
-  body.direct-chat:has(.together-bar:not([hidden]) .pair-album:not([data-track=youtube])) .radio-sky:not([hidden]){
-    background:radial-gradient(ellipse 56% 76% at 28% 18%,color-mix(in srgb,var(--radio-color) 62%,transparent),transparent),
-      radial-gradient(ellipse 58% 80% at 75% 18%,color-mix(in srgb,var(--radio-accent) 56%,transparent),transparent)
+      radial-gradient(ellipse 64% 84% at 18% 12%,color-mix(in srgb,var(--radio-color) 48%,transparent),transparent),
+      radial-gradient(ellipse 64% 84% at 82% 12%,color-mix(in srgb,var(--radio-accent) 48%,transparent),transparent),
+      linear-gradient(110deg,color-mix(in srgb,var(--radio-color) 32%,transparent),color-mix(in srgb,var(--radio-accent) 32%,transparent));
   }
   body .radio-sky::before,body .radio-sky::after {
     width:92%;left:4%;top:calc(var(--sky-edge)*.64 - 38px)
