@@ -96,7 +96,7 @@
   wave();
   const next=add(controls,"button","radio-next");
   glyph(next,"next",t("Наступна станція","Next station"));
-  const buttons={};
+
   function step(dir){
     if(shared){
       document.dispatchEvent(new CustomEvent("orysa:tune-radio",{detail:dir}));
@@ -132,17 +132,11 @@
     document.dispatchEvent(new CustomEvent("orysa:invite-radio",{detail:selected}));
   };
   if(together) add(home,"p","radio-note radio-invite-note",t(
-    "Обоє бачать, хто слухає. Пауза діє лише в тебе.",
+    "Пауза зупиняє звук лише в тебе.",
     "Both can see who's listening. Pause affects only you."));
-  const sounds=add(home,"h3","",t("Музика Orysa","Orysa music"));
-  for(const id of ["dusk","bloom","tide"]){
-    const row=buttons[id]=add(home,"button","radio-row");
-    row.dataset.sound=id;
-    add(row,"i","radio-art").setAttribute("aria-hidden","true");
-    const details=add(row,"span","radio-copy");
-    add(details,"strong","",tracks[id][0]);
-    add(details,"small","",tracks[id][1]);
-    add(row,"span","radio-action");
+  if(together){
+    const sendLink=add(home,"button","radio-send-link",t("Поділитися посиланням","Share a link"));
+    sendLink.onclick=()=>{root.close();document.dispatchEvent(new Event("orysa:radio-links"));};
   }
   const message=add(home,"div","radio-message");
   message.setAttribute("role","status");
@@ -158,7 +152,7 @@
   add(home,"p","radio-note",t("Гортай станції свайпом або стрілками. Під час прослуховування пристрій з’єднується зі станцією.",
     "Swipe or use the arrows to tune. Listening connects your device to the station."));
   const library=window.OrysaRadioLibrary({air,add,glyph,icon,t,root,home,back,close,title,dial,
-    anchor:sounds,selected:()=>selected,refresh:paintStation,homeView:()=>view(false),
+    anchor:browse,selected:()=>selected,refresh:paintStation,homeView:()=>view(false),
     choose:station=>{
       if(station===id&&active())paintStation();
       else play(station);
@@ -391,13 +385,6 @@
     glyph(launcher,shared?"duo":"wave",current?[heading,current,caption].join(" · "):label);
     if(current)add(launcher,"span","",(shared?t("Разом · ","Together · "):"")+current+(chat?" · "+caption:""));
     if(current)glyph(toggle,active()?"pause":"play",action+" "+current);
-    for(const [track,btn] of Object.entries(buttons)){
-      const playing=track===id && active();
-      btn.setAttribute("aria-pressed",String(playing));
-      const title=(playing?t("Зупинити","Stop"):t("Увімкнути","Play"))+" "+tracks[track][0];
-      btn.lastElementChild.innerHTML=icon(playing?"pause":"play");
-      btn.setAttribute("aria-label",title);
-    }
     message.textContent=state==="error"?t("Звук недоступний. Спробуй ще раз або обери іншу станцію.",
       "Audio unavailable. Try again or choose another station."):state==="blocked"?t("Натисни ▶, щоб поновити звук.",
       "Tap play to resume sound."):"";
@@ -560,7 +547,6 @@
       if(ticket===generation)pause(error.name==="NotAllowedError"||restoring?"blocked":"error");
     }
   }
-  for(const [track,button] of Object.entries(buttons))button.onclick=()=>play(track);
   toggle.onclick=()=>play(id,false,shared);
   remove.onclick=()=>{
     if(shared)document.dispatchEvent(new Event("orysa:radio-dismiss"));

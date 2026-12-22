@@ -452,3 +452,26 @@ body.direct-chat:has(.together-bar:not([hidden]) .pair-album[data-track=live]) .
 body .radio-sky.wave-live:not([hidden]) {
  background:linear-gradient(180deg,#14386c50,#26205426 56%,transparent);filter:none
 }
+
+/* One live tuner, with the same cyan and violet light as the chat. */
+dialog.radio-sheet .radio-titlebar {margin-bottom:9px}
+dialog.radio-sheet .radio-titlebar h2 {font-size:20px}
+dialog.radio-sheet .radio-feature {
+  border-radius:24px;padding:14px 16px;gap:7px;
+  background:radial-gradient(ellipse at 72% -12%,#52ede77a,transparent 59%),
+    radial-gradient(ellipse at 8% 105%,color-mix(in srgb,var(--radio-color) 45%,transparent),transparent 68%),
+    linear-gradient(130deg,#101c37,#191632 68%,#383064);
+  box-shadow:inset 0 0 0 1px #ffffff1c
+}
+dialog.radio-sheet .radio-feature::before,dialog.radio-sheet .radio-feature::after {
+  inset:auto -14% 30% -14%;height:52%;aspect-ratio:auto;
+  background:none;border-top:1px solid #73fffdb0;border-radius:50%;
+  transform:rotate(-9deg);animation:none;filter:drop-shadow(0 0 5px #4beafa);
+  mask-image:linear-gradient(90deg,transparent 25%,#000 75%);pointer-events:none
+}
+dialog.radio-sheet .radio-feature::after {transform:rotate(9deg);border-color:#c4a9ff;bottom:24%}
+dialog.radio-sheet .radio-capsule {background:#10173177;box-shadow:inset 0 0 0 1px #ffffff26}
+dialog.radio-sheet .radio-invite {border-radius:17px;background:linear-gradient(105deg,#8eeae6,#acccff 55%,#c9bbff);color:#111832}
+dialog.radio-sheet .radio-send-link {width:100%;min-height:44px;color:var(--link);font:600 14px system-ui;background:transparent}
+dialog.radio-sheet .radio-invite-note {margin:6px 0 0;text-align:center;font-size:12px}
+dialog.radio-sheet .radio-browse {border-radius:17px;margin-top:8px}

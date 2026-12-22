@@ -104,7 +104,7 @@
     hub.scrollTop=0;
   }
   close.onclick=()=>hub.close();
-  back.onclick=()=>panel==="station"?music():home();
+  back.onclick=()=>panel==="station"?radioLinks():panel==="radio-links"?music():home();
   hub.onclose=()=>{if(!hub.open){stopPreview();panel="";}};
   hub.addEventListener("click",e=>{
     if(e.target!==hub)return;
@@ -162,7 +162,7 @@
       const draft=document.getElementById("reply-box")?.value.trim()||"";
       if(room)options();else youtube(possibleVideo(draft)?draft:"");
     });
-    card("radio",t("Музика","Music"),t("Три настрої й радіо","3 moods & radio"),()=>music());
+    card("radio",t("Музика","Music"),t("Радіо наживо · слухати разом","Live radio · listen together"),()=>music());
     window.OrysaBoards.offer?.({hub,body,view,warning});
     if(musicOption) {
       const more=el(body,"button","pair-other");
@@ -220,62 +220,16 @@
     };
   }
   function music(){
-    view("music",t("Музика разом","Music together"));
-    if(window.OrysaRadio){
-      const together=el(body,"button","pair-live-invite");
-      together.innerHTML=icon("radio");
-      const text=el(together,"span","");
-      const selected=window.OrysaRadio.station;
-      air.tint(together,selected);
-      el(text,"strong","",air.stations[selected].name);
-      el(text,"small","",t("Обрати станцію · Слухати або запросити","Choose a station · Listen or invite"));
-      together.insertAdjacentHTML("beforeend",icon("next"));
-      together.onclick=()=>{stopPreview();hub.close();window.OrysaRadio.open();};
-    }
-    el(body,"p","pair-help",t("Музика Orysa · спільний старт і пауза","Orysa music · shared playback and pause"));
-    const list=el(body,"div","pair-stations");
-    let selected="dusk", sampleBtn;
-    function select(key){
-      selected=key;
-      list.querySelectorAll("[data-station]").forEach(btn=>btn.setAttribute("aria-pressed",String(btn.dataset.station===key)));
-    }
-    for(const [key,[label,desc]] of Object.entries(stations)){
-      const row=el(list,"div","pair-station");
-      const choice=el(row,"button","pair-choice");
-      choice.dataset.station=key;
-      const art=el(choice,"i","pair-album");
-      art.dataset.track=key;
-      const copy=el(choice,"span","");
-      el(copy,"strong","",label);
-      el(copy,"small","",desc);
-      choice.onclick=()=>{select(key);if(sampleBtn&&sampleBtn!==hear) stop();};
-      const hear=el(row,"button","pair-icon");
-      glyph(hear,"play",t("Послухати ","Preview ")+label);
-      function stop(){
-        stopPreview();
-        if(sampleBtn)glyph(sampleBtn,"play",sampleBtn.dataset.caption);
-        sampleBtn=null;
-      }
-      hear.dataset.caption=hear.title;
-      hear.onclick=async()=>{
-        const already=sampleBtn===hear;
-        stop();select(key);
-        if(already)return;
-        if(player) { warning.textContent=t("Спочатку вийди зі спільного сеансу.","Leave the current session first.");return; }
-        window.OrysaRadio?.pause();
-        const engine=preview=window.OrysaMusic.create(key);
-        sampleBtn=hear;
-        glyph(hear,"pause",t("Зупинити","Stop"));
-        try{await engine.unlock();if(preview===engine) engine.play(0);}
-        catch{if(preview===engine){stop(); warning.textContent=t("Не вдалося ввімкнути звук.","Sound unavailable.");}}
-      };
-    }
-    select("dusk");
-    const button=inviteButton(()=>room?options():invitation({kind:"radio",station:selected}));
-    button.textContent=room?t("До поточного сеансу","Current session"):t("Запросити слухати разом","Invite to listen");
-    const live=el(body,"details","pair-live");
-    el(live,"summary","",t("Поділитися посиланням на радіо","Share a radio link")).insertAdjacentHTML("beforeend",icon("next"));
-    const rows=el(live,"div","pair-links");
+    if(!window.OrysaRadio)return radioLinks();
+    stopPreview();
+    hub.close();
+    window.OrysaRadio.open();
+  }
+  document.addEventListener("orysa:radio-links",radioLinks);
+  function radioLinks(){
+    if(locked||busy||document.hidden)return;
+    view("radio-links",t("Поділитися радіо","Share radio"));
+    const rows=el(body,"div","pair-links");
     for(const [url,label] of links){
       const line=el(rows,"div","pair-link");
       external(line,url,label);
@@ -283,12 +237,6 @@
       glyph(share,"send",t("Поділитися · ","Share · ")+label);
       share.onclick=()=>shareStation(url);
     }
-    live.ontoggle=()=>{
-      if(live.open) {
-        if(sampleBtn)sampleBtn.click();
-        live.scrollIntoView({block:"nearest"});
-      }
-    };
   }
   function inviteLive(station){
     if(locked||busy||document.hidden||!air?.isLive(station))return;
