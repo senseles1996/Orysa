@@ -4,6 +4,7 @@ from shutil import which
 import sys
 import tempfile
 import threading
+from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -67,16 +68,9 @@ def check_tabs(port):
         expect(page.locator(".bottom-nav, .collection-preview")).to_have_count(0)
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in owner.cookies.items()])
         page.goto(base + "/")
-        sections = page.locator(".feed-sections")
-        expect(sections).to_have_attribute("aria-expanded", "false")
+        expect(page.locator(".feed-sections")).to_be_hidden()
         expect(shortcuts.first).to_be_hidden()
         assert page.locator("article.post").first.bounding_box()["y"] < 180
-        sections.click()
-        expect(shortcuts.first).to_be_visible()
-        shortcuts.first.press("Escape")
-        expect(sections).to_be_focused()
-        expect(shortcuts.first).to_be_hidden()
-        sections.click()
         filters = page.locator(".feed-tabs a")
         filters.first.press("End")
         expect(filters.last).to_be_focused()
@@ -99,21 +93,25 @@ def check_tabs(port):
             expect(post).to_contain_text("Весняний образ")
             expect(post.locator(".post-look-canvas")).to_be_hidden()
             assert post.evaluate("el => el.getBoundingClientRect().right <= innerWidth")
-            assert page.evaluate("""[...document.querySelectorAll('.home-links a')].every(a => {
+            assert page.evaluate("""[...document.querySelectorAll('.home-filters a')].every(a => {
                 const r = a.getBoundingClientRect();
                 return r.width >= 44 && r.height >= 44 && r.bottom < innerHeight &&
                   a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
             })"""), width
         page.set_viewport_size({"width":390, "height":844})
-        for path in ("/studio", "/live"):
-            if not shortcuts.first.is_visible():
-                sections.click()
-            with page.expect_navigation() as response:
-                page.locator(f'.home-links a[href="{path}"]').click()
-            assert response.value.ok and page.url.startswith(base + path.split("#")[0]), (path, page.url)
-            page.go_back()
+        for source, target in [
+            ('.home-filters a[href="/?feed=news"]', '/?feed=news'),
+            ('.news-modes a[href="/live"]', '/live'),
+            ('.live-switch a[href="/watch"]', '/watch'),
+            ('.watch-live', '/live'),
+            ('.live-switch a[href="/?feed=news"]', '/?feed=news'),
+            ('.home-filters a[href="/?feed=all"]', '/?feed=all'),
+        ]:
+            page.locator(source).click()
+            page.wait_for_url(base + target)
+            expect(page.locator(".bottom-nav")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), target
         expect(tabs).to_have_count(4)
-        expect(shortcuts).to_have_count(2)
         expect(page.locator('.topbar a[href="/shop"], .topbar a[href="/search"]')).to_have_count(0)
         for target in ("/search", "/messages", "/profile/lilia_demo", "/"):
             page.locator(f'.bottom-nav a[href="{target}"]').click()
@@ -140,7 +138,7 @@ def check_tabs(port):
         page.goto(base + "/profile/lilia_demo")
         clutter = page.locator(".world-tabs, #world-wardrobe, #world-posts, .badges, article.post:visible, .look-card")
         expect(clutter).to_have_count(0)
-        expect(page.locator(".profile-stats span")).to_have_count(2)
+        expect(page.locator(".profile-stats a")).to_have_count(3)
         expect(page.locator(".profile-editors a")).to_have_count(2)
         page.locator("[data-account]").click()
         page.locator("[data-edit-profile]").click()
@@ -199,7 +197,9 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, str(Path(tmp) / "test.db"))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            check_tabs(server.server_port)
+            with patch.object(social_app.discovery, "edition", return_value={
+                    "items": [], "pending": False, "retryAfter": 1800}):
+                check_tabs(server.server_port)
         finally:
             server.shutdown()
             server.server_close()
