@@ -1401,7 +1401,6 @@ body.direct-chat .chat-tools .dm-shortcuts .dm-item:active {background:var(--flu
 body.direct-chat .bubble:has(.dm-popover[open]) p:has(.chat-photo)::after {
   box-shadow:inset 0 0 0 2px #e1c3ffb3,inset 0 0 18px #9167ec26
 }
-body:is(.direct-chat,.group-chat) .conversation:has(.dm-popover[open]) .bubble-row:not(:has(.dm-popover[open])) {opacity:.54}
 body:is(.direct-chat,.group-chat) main .conversation .dm-sheet.dm-popover:not(.dm-expanded) {
   width:354px;overflow:auto;padding:0;border:0;border-radius:0;box-shadow:none;
   background:none;backdrop-filter:none;-webkit-backdrop-filter:none
@@ -1904,7 +1903,7 @@ body.direct-chat .chat-tools .chat-manage-row:not([hidden]) + a[href$="#block"] 
 
 /* Focus the selected message without duplicating private media or moving the scroll anchor. */
 body:is(.direct-chat,.group-chat) .conversation:has(.dm-popover[open]) .bubble-row:not(:has(.dm-popover[open])) {
-  filter:blur(6px);opacity:.46
+  opacity:.32
 }
 body:is(.direct-chat,.group-chat) .dm-popover::backdrop {background:#100e251f}
 .conversation .bubble.dm-focused {translate:var(--focus-shift);scale:var(--focus-zoom);transform-origin:center;z-index:2}
@@ -1967,13 +1966,40 @@ body:is(.direct-chat,.group-chat) .dm-popover.dm-vertical .dm-extra .dm-item {fl
 .dm-vertical.dm-popover:focus {outline:none}
 .dm-vertical.dm-popover .dm-item:focus:not(:focus-visible) {outline:none}
 @media(prefers-reduced-motion:no-preference) {
-  .conversation .bubble-row {transition:filter .18s,opacity .18s}
+  .conversation .bubble-row {transition:opacity .18s}
   .conversation .bubble:has(.chat-options) {transition:translate .23s ease-out,scale .23s ease-out}
   .dm-vertical .dm-rail {animation:dm-rail-in .22s cubic-bezier(.2,.85,.35,1.2)}
   @keyframes dm-rail-in {from{opacity:0;transform:translateY(-7px) scale(.93)}}
 }
-.conversation:has(.dm-vertical[open]) :is(.chat-day,.chat-unread) {filter:blur(6px);opacity:.4}
+.conversation:has(.dm-vertical[open]) :is(.chat-day,.chat-unread) {opacity:.32}
 body:has(.dm-vertical[open]) .message-form :is(.chat-jump,.quote-return) {visibility:hidden}
 body:is(.direct-chat,.group-chat) .dm-vertical.dm-actions-open .bubble-actions .dm-extra [data-command=select] {
   margin-top:4px;border-top:1px solid var(--fluid-edge);border-radius:0 0 17px 17px
+}
+
+/* Keep the conversation sharp and lift the selected message above nearby rows. */
+body:is(.direct-chat,.group-chat) .conversation .bubble-row:has(.dm-focused) {position:relative;z-index:3}
+body:is(.direct-chat,.group-chat) main .conversation .bubble.dm-focused {
+  box-shadow:0 0 0 1px #a7bcff8c,0 0 18px #9382ff40,0 5px 16px #0c10252e;
+  background-color:light-dark(#f2f1ff,#383752)
+}
+body:is(.direct-chat,.group-chat) main .conversation .bubble.dm-focused > p {
+  text-shadow:0 0 8px light-dark(#6b47d32b,#d9cdff59)
+}
+body:is(.direct-chat,.group-chat) main .conversation .bubble-mine.dm-focused {background-color:#603897}
+body:is(.direct-chat,.group-chat) main .message-form textarea[name=body] {color-scheme:inherit}
+:root[data-theme=dark] body:is(.direct-chat,.group-chat) .message-form textarea[name=body] {color-scheme:dark}
+@media (max-width:600px) {
+  body:is(.direct-chat,.group-chat) main .message-form:has(textarea[name=body]:focus) {
+    row-gap:2px;padding-top:3px
+  }
+  body:is(.direct-chat,.group-chat) .message-form:has(textarea[name=body]:focus) .chat-reply:not([hidden]) {
+    height:34px;min-height:34px;border-radius:10px;background:var(--dm-glass)
+  }
+  body:is(.direct-chat,.group-chat) .message-form:has(textarea[name=body]:focus) .chat-reply a {
+    font-size:13px;line-height:34px
+  }
+  body:is(.direct-chat,.group-chat) .message-form:has(textarea[name=body]:focus) .chat-reply button {
+    min-height:34px;height:34px;width:44px;font-size:19px
+  }
 }
