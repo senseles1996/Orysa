@@ -46,6 +46,8 @@ def run(port):
         gallery.value.set_files([])
         expect(page.locator("#profile-publish")).to_be_visible()
         page.locator("#profile-publish header button").tap()
+        expect(page.locator(".profile-picture")).to_be_visible()
+        page.locator(".profile-picture").tap(trial=True)
         with page.expect_file_chooser() as story:
             page.locator(".loft-story-add").tap()
         story.value.set_files([])
