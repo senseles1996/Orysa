@@ -298,6 +298,19 @@
       t("Запросити слухати разом","Invite to listen live");
     view(false);
     root.showModal();
+    // Detect a reserved system strip only in portrait home-screen mode.
+    if(navigator.standalone){
+      let hint=home.querySelector(".radio-inset-note");
+      if(!hint)hint=add(home,"p","radio-note radio-inset-note","");
+      hint.style.paddingTop="env(safe-area-inset-top, 0px)";
+      const inset=parseFloat(getComputedStyle(hint).paddingTop);
+      hint.style.removeProperty("padding-top");
+      const gap=screen.height-window.innerHeight;
+      hint.hidden=!(innerHeight>innerWidth && inset===0 && gap>=20 && gap<=100);
+      hint.textContent=hint.hidden?"":t(
+        "iOS залишила "+gap+" px над плеєром. Спробуй додати Orysa з Safari на початковий екран ще раз.",
+        "iOS reserved "+gap+" px above the player. Try adding Orysa to the Home Screen again from Safari.");
+    }
     library.load();
     prepare();
   }

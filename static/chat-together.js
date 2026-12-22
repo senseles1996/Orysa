@@ -228,14 +228,9 @@
       const selected=window.OrysaRadio.station;
       air.tint(together,selected);
       el(text,"strong","",air.stations[selected].name);
-      el(text,"small","",room?t("До поточного сеансу","Current session"):t("Запросити слухати ефір удвох","Invite to listen live"));
+      el(text,"small","",t("Обрати станцію · Слухати або запросити","Choose a station · Listen or invite"));
       together.insertAdjacentHTML("beforeend",icon("next"));
-      together.onclick=()=>inviteLive(selected);
-      const solo=el(body,"button","pair-other pair-radio-open");
-      solo.innerHTML=icon("radio");
-      el(solo,"span","",t("Обрати станцію","Choose a station"));
-      solo.insertAdjacentHTML("beforeend",icon("next"));
-      solo.onclick=()=>{stopPreview();hub.close();window.OrysaRadio.open();};
+      together.onclick=()=>{stopPreview();hub.close();window.OrysaRadio.open();};
     }
     el(body,"p","pair-help",t("Музика Orysa · спільний старт і пауза","Orysa music · shared playback and pause"));
     const list=el(body,"div","pair-stations");
