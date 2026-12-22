@@ -1685,30 +1685,63 @@ function chatMusicCard(content, link, t) {
     function place() {
       if (!dialog.open || !dialog.classList.contains("dm-popover")) return;
       const rect = bubble.getBoundingClientRect();
-      // Measure at rest, even while the message eases down.
-      const shift = parseFloat(getComputedStyle(bubble).translate.split(" ")[1]) || 0;
-      rect.y -= shift;
+      // Recover the resting centre even halfway through the opening transition.
+      const offset = getComputedStyle(bubble).translate.split(" ").map(parseFloat);
+      const cx = rect.left+rect.width/2-(offset[0]||0);
+      const cy = rect.top+rect.height/2-(offset[1]||0);
       const style = getComputedStyle(dialog);
       const gap = side => 10 + (parseFloat(style.getPropertyValue("--dm-safe-" + side)) || 0);
       const vx = viewport?.offsetLeft || 0, vy = viewport?.offsetTop || 0;
-      const left = vx + gap("left"), top = vy + gap("top");
+      const left = vx + gap("left");
+      let top = vy + gap("top");
       const right = vx + (viewport?.width || innerWidth) - gap("right");
-      const bottom = vy + (viewport?.height || innerHeight) - gap("bottom");
-      dialog.style.maxHeight = Math.min(322,bottom-top) + "px";
-      dialog.style.maxWidth = (right-left) + "px";
+      let bottom = vy + (viewport?.height || innerHeight) - gap("bottom");
+      const header = document.querySelector(".conversation-head")?.getBoundingClientRect();
+      const composer = document.querySelector(".message-form")?.getBoundingClientRect();
+      if (header && composer && composer.top-header.bottom>300) {
+        top = Math.max(top,header.bottom+4);
+        bottom = Math.min(bottom,composer.top-4);
+      }
+      const expanded = dialog.classList.contains("dm-expanded");
+      const onLeft = dialog.dataset.edge === "left";
+      const clamp = (n,min,max) => Math.max(min, Math.min(max,n));
+      const room = Math.max(1,bottom-top);
+      dialog.style.maxHeight = room+"px";
+      dialog.style.maxWidth = (right-left)+"px";
+      dialog.style.setProperty("--rail-room",room+"px");
       const w = dialog.offsetWidth, h = dialog.offsetHeight;
-      const x = bubble.classList.contains("bubble-mine") ? rect.right-w : rect.left;
-      const above = rect.top-top >= h+8 || (bottom-rect.bottom < h+8 && rect.top-top > bottom-rect.bottom);
-      const join = !above && !dialog.classList.contains("dm-expanded") &&
-        !bubble.querySelector("img,video,audio") && !bubble.closest(".ob-row");
-      dialog.classList.toggle("dm-joined",join);
-      const y = above ? rect.top-h-8 : rect.bottom+(join ? (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 6) : 8);
-      dialog.dataset.above = String(above);
-      dialog.style.left = Math.max(left,Math.min(x,right-w)) + "px";
-      dialog.style.top = Math.max(top,Math.min(y,bottom-h)) + "px";
-      dialog.style.transformOrigin = (above ? "center bottom" : "center top");
+      const mid = clamp(cy+24,top+h/2,bottom-h/2);
+      dialog.style.left = (onLeft ? left : right-w)+"px";
+
+      dialog.style.transformOrigin = onLeft ? "left center" : "right center";
+      // Leave the conversation at its exact scroll position. Reserve the side
+      // column even with a full-width picture or a narrow split-screen window.
+      const reserved = (expanded ? 68 : w)+8;
+      const minX = left+6+(onLeft ? reserved : 0);
+      const maxX = right-6-(onLeft ? 0 : reserved);
+      const zoom = Math.min(1,Math.max(1,maxX-minX)/Math.max(1,bubble.offsetWidth));
+      const half = bubble.offsetWidth*zoom/2;
+      const halfY = Math.min(room/2,bubble.offsetHeight*zoom/2);
+      const x = clamp(cx,minX+half,maxX-half);
+      const y = clamp(cy+24,top+halfY,bottom-halfY);
+      let panelTop = mid-h/2;
+      if (expanded) {
+        const below = y+halfY+8, above = y-halfY-8;
+        const down = bottom-below >= above-top;
+        const space = down ? bottom-below : above-top;
+        if (space >= Math.min(h,180)) {
+          dialog.style.maxHeight = Math.min(room,space)+"px";
+          panelTop = down ? below : above-dialog.offsetHeight;
+        }
+      }
+      dialog.style.top=panelTop+"px";
+      bubble.style.setProperty("--focus-shift",(x-cx)+"px "+(y-cy)+"px");
+      bubble.style.setProperty("--focus-zoom",String(zoom));
+      bubble.classList.add("dm-focused");
     }
     const observer = window.ResizeObserver && new ResizeObserver(place);
+    const edgeObserver = new MutationObserver(place);
+    edgeObserver.observe(dialog,{attributes:true,attributeFilter:["data-edge","class"]});
     observer?.observe(dialog);
     observer?.observe(bubble);
     window.addEventListener("resize",place);
@@ -1716,6 +1749,10 @@ function chatMusicCard(content, link, t) {
     viewport?.addEventListener("scroll",place);
     function release() {
       observer?.disconnect();
+      edgeObserver.disconnect();
+      bubble.classList.remove("dm-focused");
+      bubble.style.removeProperty("--focus-shift");
+      bubble.style.removeProperty("--focus-zoom");
       window.removeEventListener("resize",place);
       viewport?.removeEventListener("resize",place);
       viewport?.removeEventListener("scroll",place);
@@ -1730,7 +1767,7 @@ function chatMusicCard(content, link, t) {
   // A touch can slide across emoji before committing. Leaving the strip
   // cancels the pick. Mouse and keyboard still use native button activation.
   function glideReactions(strip, row) {
-    let pointer, hot, startX, origin, scrolling;
+    let pointer, hot, startY, origin, scrolling;
     function highlight(button) {
       hot?.classList.remove("is-pointed");
       hot = button;
@@ -1748,8 +1785,8 @@ function chatMusicCard(content, link, t) {
     strip.addEventListener("pointerdown", e => {
       if (!e.isPrimary) return clear();
       if (e.pointerType !== "touch" || !e.target.closest("button")) return;
-      startX=e.clientX;
-      origin=strip.scrollLeft;
+      startY=e.clientY;
+      origin=strip.scrollTop;
       scrolling=false;
       pointer = e.pointerId;
       strip.setPointerCapture(pointer);
@@ -1757,12 +1794,12 @@ function chatMusicCard(content, link, t) {
     });
     strip.addEventListener("pointermove",e=>{
       if (e.pointerId!==pointer) return;
-      const delta=startX-e.clientX;
-      if (Math.abs(delta)>12 && (delta>0 ? origin+strip.clientWidth<strip.scrollWidth-1 : origin>1))
+      const delta=startY-e.clientY;
+      if (Math.abs(delta)>12 && (delta>0 ? origin+strip.clientHeight<strip.scrollHeight-1 : origin>1))
         scrolling=true;
       if (!scrolling) return track(e);
       highlight(null);
-      strip.scrollLeft=origin+delta;
+      strip.scrollTop=origin+delta;
     });
     strip.addEventListener("pointercancel",clear);
     strip.addEventListener("lostpointercapture",clear);
@@ -1853,6 +1890,7 @@ function chatMusicCard(content, link, t) {
     const extra = element("div","dm-extra");
     const more = makeButton("","more");
     more.classList.add("dm-more");
+    more.textContent="+";
     more.title = t("Ще","More");
     more.setAttribute("aria-label",more.title);
     const back = makeButton("","back");
@@ -2063,11 +2101,11 @@ function chatMusicCard(content, link, t) {
     // Keep the preference local. Only a deliberate drag changes the saved side.
     const key = "orysa.reaction.side";
     const side = element("select","dm-side");
-    side.setAttribute("aria-label",t("Розташування трьох крапок","More button position"));
+    side.setAttribute("aria-label",t("Бік панелі реакцій","Reaction panel side"));
     for (const [value,label] of [
       ["auto",t("Автоматично","Automatic")],["left",t("Ліворуч","Left")],
       ["right",t("Праворуч","Right")],["both",t("З обох боків","Both sides")]
-    ]) side.add(new Option("•••  "+label,value));
+    ]) side.add(new Option(t("Панель · ","Panel · ")+label,value));
     try { side.value = localStorage.getItem(key) || "auto"; } catch {}
     const autoLeft = touchX > 0 ? touchX < innerWidth/2 : !mine;
     const second = more.cloneNode(true);
@@ -2075,8 +2113,8 @@ function chatMusicCard(content, link, t) {
       side.value = mode;
       more.remove(); second.remove();
       const left = mode==="left" || (mode==="auto" && autoLeft);
-      if (left || mode==="both") rail.prepend(more);
-      else rail.append(more);
+      dialog.dataset.edge = left ? "left" : "right";
+      rail.append(more);
       if (mode==="both") rail.append(second);
       if (save) {
         try { localStorage.setItem(key, mode); } catch {}
@@ -2084,7 +2122,7 @@ function chatMusicCard(content, link, t) {
     }
     layout(side.value || "auto");
     side.onchange = () => layout(side.value,true);
-    extra.prepend(side);
+    extra.append(side);
     for (const dots of [more,second]) {
       let drag, suppressUntil=0;
       dots.onclick = e => {
@@ -2112,9 +2150,8 @@ function chatMusicCard(content, link, t) {
       };
       dots.onpointermove = e => {
         if (drag?.id!==e.pointerId || !drag.ready) return;
-        const r=rail.getBoundingClientRect();
-        dots.style.translate=Math.max(r.left+22-drag.center,
-          Math.min(r.right-22-drag.center,e.clientX-drag.x))+"px 0";
+        dots.style.translate=Math.max(22-drag.center,
+          Math.min(innerWidth-22-drag.center,e.clientX-drag.x))+"px 0";
       };
       dots.onpointerup = e => {
         if (drag?.id!==e.pointerId) return;
@@ -2122,11 +2159,11 @@ function chatMusicCard(content, link, t) {
         clearDrag();
         if (!moved) return;
         suppressUntil=performance.now()+600;
-        const r=rail.getBoundingClientRect();
-        layout(e.clientX<r.left+r.width/2?"left":"right",true);
+        layout(e.clientX<innerWidth/2?"left":"right",true);
       };
       dots.onpointercancel=dots.onlostpointercapture=clearDrag;
     }
+    dialog.classList.add("dm-vertical");
     dialog.tabIndex=-1;
     dialog.setAttribute("autofocus","");
     for (const item of quick.children) {
