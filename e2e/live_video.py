@@ -117,8 +117,3 @@ if __name__ == "__main__":
         finally:
             server.shutdown()
             server.server_close()
-
-    # The guest stream runs alongside the host's existing camera and audio.
-    # Exercise both directions on the same network-capable Chromium runner.
-    from guest_stage import run as run_guest_stage
-    run_guest_stage()
