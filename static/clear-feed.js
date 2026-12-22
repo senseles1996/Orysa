@@ -2,11 +2,12 @@
 (() => {
   const home = document.querySelector("main > .home-filters");
   const editor = document.querySelector(".feed-actions details.composer");
-  if (!home || !editor || location.pathname !== "/") return;
+  if (!home || location.pathname !== "/") return;
   const uk = document.documentElement.lang === "uk";
   const localCopy = uk || document.documentElement.lang === "en";
   const label = (ua, en) => uk ? ua : en;
   const main = home.parentElement;
+  let hasDraft = () => false;
   // A sideways stroke on the mode strip switches feeds. Leave screen edges
   // to iOS, overflow to native scrolling and all media gestures untouched.
   const modes = [...home.querySelectorAll('a[href^="/?feed="]')];
@@ -26,10 +27,17 @@
     start = null;
     if (Math.abs(dx) < Math.max(48, Math.abs(dy) * 2)) return;
     event.preventDefault();
-    if (editor.open || hasDraft() || main.querySelector(".comment-form input[name=body]:not(:placeholder-shown)")) return;
+    if (editor?.open || hasDraft() || main.querySelector(".comment-form input[name=body]:not(:placeholder-shown)")) return;
     const forward = getComputedStyle(home).direction === "rtl" ? 1 : -1;
     modes[active + Math.sign(dx) * forward]?.click();
   }, {passive:false});
+
+  const news = main.querySelector("#news-feed");
+  if (news) {
+    mountNews(news);
+    return;
+  }
+  if (!editor) return;
 
   function feedBounds() {
     const viewport = window.visualViewport;
@@ -94,7 +102,7 @@
   const title = editor.querySelector(".composer-prompt");
   const publishText = submit.textContent;
   const body = field("body");
-  const hasDraft = () => body.value.trim() || upload.files.length || field("poll_question").value.trim();
+  hasDraft = () => body.value.trim() || upload.files.length || field("poll_question").value.trim();
   const isVideo = () => {
     const file = upload.files?.[0];
     return Boolean(file && (file.type.startsWith("video/") || /\.(mp4|webm)$/i.test(file.name)));
@@ -102,7 +110,6 @@
   if (uk) {
     home.setAttribute("aria-label", "Режим стрічки");
     home.querySelector('[href="/?feed=following"]').textContent = "Підписки";
-    home.querySelector('[href="/?feed=all"]').textContent = "Нові";
     const live = main.querySelector('.home-links a[href="/live"]');
     if (live) live.lastChild.textContent = "Наживо";
   }
@@ -218,161 +225,192 @@
   }
   if (document.querySelector(".fluid-plus")) main.classList.add("quiet-feed");
 
+  // Keep the fashion and photo feature separate from news and subscriptions.
   const params = new URLSearchParams(location.search);
-  if (params.get("feed") === "following" || Number(params.get("page") || 1) !== 1) return;
-  const collection = [
-    ["world-loft", "Світло на стіні", "Злови тінь від вікна. Торкнись найсвітлішої ділянки в камері й трохи затемни кадр. Що залишиться в силуеті?",
-      "Window light", "Find a window shadow. Tap the brightest spot in your camera and lower the exposure a little. What stays in silhouette?"],
-    ["miso-aurora", "Колір сьогоднішнього вечора", "Обери один відтінок і знайди його тричі за вечір. Покажи найменш очікувану знахідку.",
-      "Tonight’s color", "Pick one color and find it three times tonight. Share the most unexpected match."],
-    ["penthouse", "Місто без назви", "Покажи місто через відображення у склі. Залиш за кадром вивіски й адреси. Чи впізнають його друзі?",
-      "A city without a name", "Show a city reflected in glass. Leave signs and addresses out of frame. Will your friends recognize it?"],
-    ["miso-moon", "Пісня з минулого", "Яка пісня миттєво повертає тебе в конкретний день? Опиши цей день одним реченням.",
-      "A song from the past", "Which song brings back a particular day? Tell the story of that day in one sentence."],
-    ["miso-lagoon", "П’ять секунд тиші", "Зніми коротке відео без музики. Залиш у ньому тільки звук води, вітру або кроків.",
-      "Five quiet seconds", "Film a short clip without music. Keep just the sound of water, wind or footsteps."],
-    ["miso-amber", "На рівні очей", "Спробуй зняти улюбленця з висоти його очей. Залиш трохи простору там, куди він дивиться.",
-      "At eye level", "Photograph a pet at its eye level. Leave a little space in the direction it’s looking."],
-    ["miso-nebula", "Лист у майбутнє", "Яку дрібницю з цього тижня хочеш запам’ятати через рік? Напиши собі кілька слів.",
-      "A note to the future", "Which small detail from this week do you want to remember a year from now? Write yourself a note."]
-  ];
-  const now = new Date();
-  const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000;
+  if (params.has("before") || Number(params.get("page") || 1) !== 1 ||
+      params.get("feed") === "following" || (posts.length && params.get("feed") !== "foryou")) return;
   const rail = document.createElement("section");
   rail.className = "orysa-editions";
   rail.setAttribute("aria-label", label("Добірка Orysa", "Orysa picks"));
-  const count = posts.length < 3 ? 3 : 1;
-  for (let n = 0; n < count; n++) {
-    const offset = params.get("feed") === "all" ? 3 : 0;
-    const [asset, uaTitle, uaText, enTitle, enText] = collection[(day + offset + n) % collection.length];
-    const card = document.createElement("article");
-    const art = new Image();
-    art.alt = "";
-    art.loading = "lazy";
-    art.onerror = () => art.remove();
-    art.src = "/static/" + asset + ".webp";
-    const tag = document.createElement("small");
-    tag.textContent = label("Orysa  ·  Ідея дня", "Orysa  ·  Daily idea") + (count > 1 ? "   " + (n+1) + "/" + count : "");
-    const title = document.createElement("h2");
-    title.textContent = label(uaTitle, enTitle);
-    const copy = document.createElement("p");
-    copy.textContent = label(uaText, enText);
-    const respond = document.createElement("button");
-    respond.type = "button";
-    respond.textContent = label("Створити допис", "Create post") + "  ↗";
-    respond.onclick = () => {
-      if (!hasDraft() && !body.value) {
-        body.value = title.textContent + " — ";
-        body.dispatchEvent(new Event("input", {bubbles:true}));
-      }
-      editor.open = true;
-      editor.scrollIntoView({block:"start"});
-      body.focus({preventScroll:true});
-    };
-    card.append(art, tag, title, copy, respond);
-    rail.append(card);
-  }
-  if (posts.length) posts[Math.min(2, posts.length - 1)].after(rail);
-  else {
-    (main.querySelector(":scope > .stories-row") || home).after(rail);
-    const empty = main.querySelector(":scope > .empty-state");
-    if (empty) empty.remove();
-  }
+  const collection = [
+    ["world-loft", label("Світло на стіні", "Window light")],
+    ["penthouse", label("Місто у відображенні", "City reflections")],
+    ["riviera", label("День на узбережжі", "A day on the coast")]
+  ];
+  const now = new Date();
+  const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000;
+  const [asset, ideaText] = collection[day % collection.length];
+  const card = document.createElement("article");
+  const art = new Image();
+  art.alt = "";
+  art.loading = "lazy";
+  art.onerror = () => card.remove();
+  art.src = "/static/" + asset + ".webp";
+  const tag = document.createElement("small");
+  tag.textContent = label("Ідея для фото", "Photo idea");
+  const heading = document.createElement("h2");
+  heading.textContent = ideaText;
+  const respond = document.createElement("button");
+  respond.type = "button";
+  respond.textContent = label("Створити допис", "Create post") + "  ↗";
+  respond.onclick = () => {
+    if (!hasDraft() && !body.value) {
+      body.value = ideaText + " — ";
+      body.dispatchEvent(new Event("input", {bubbles:true}));
+    }
+    editor.open = true;
+    editor.scrollIntoView({block:"start"});
+    body.focus({preventScroll:true});
+  };
+  card.append(art, tag, heading, respond);
   const film = document.createElement("article");
   film.className = "edition-film";
   const clip = document.createElement("video");
   const caption = document.createElement("small");
   clip.controls = clip.playsInline = true;
   clip.preload = "none";
-  const gallery = [
-    ["miso-aurora","miso-aurora",label("Місо · Сяйво","Miso · Aurora")],
-    ["sofia-feed","wardrobe-ss27",label("Orysa · Силует у русі","Orysa · Silhouette in motion")],
-    ["miso-lantern","miso-lantern",label("Місо · Вечірні вогні","Miso · Evening lights")]
-  ];
-  let current = -1;
-  function rotateFilm() {
-    const slot = (Math.floor(Date.now()/21600000) + (params.get("feed")==="all" ? 1 : 0)) % gallery.length;
-    if (slot === current || !clip.paused || clip.seeking || document.pictureInPictureElement === clip ||
-        film.contains(document.activeElement) || (current >= 0 && (Math.abs(rail.scrollLeft)>8 ||
-        (clip.currentTime>0 && !clip.ended)))) return;
-    current = slot;
-    const [scene, poster, title] = gallery[slot];
-    clip.poster = "/static/" + poster + ".webp";
-    clip.src = "/static/" + scene + ".mp4";
-    caption.textContent = title;
-    clip.setAttribute("aria-label", title);
-  }
-  rotateFilm();
+  clip.poster = "/static/wardrobe-ss27.webp";
+  clip.src = "/static/sofia-feed.mp4";
+  caption.textContent = label("Orysa · Силует у русі","Orysa · Silhouette in motion");
+  clip.setAttribute("aria-label", caption.textContent);
   clip.onerror = () => { if (clip.error) film.remove(); };
   film.append(clip, caption);
-  rail.firstElementChild.after(film);
+  rail.append(card, film);
+  if (posts.length) posts[Math.min(2, posts.length - 1)].after(rail);
+  else {
+    (main.querySelector(":scope > .stories-row") || home).after(rail);
+    main.querySelector(":scope > .empty-state")?.remove();
+  }
   const observer = new IntersectionObserver(([entry]) => {
     if (!entry.isIntersecting && document.pictureInPictureElement !== clip) clip.pause();
   });
   observer.observe(clip);
-  let timer, pending, due = 0, signature = "";
-  function schedule(ms) {
-    clearTimeout(timer);
-    due = Date.now() + ms;
-    if (!document.hidden && rail.isConnected) timer = setTimeout(refreshNews, ms);
-  }
-  async function refreshNews() {
-    if (pending || document.hidden || !rail.isConnected) return;
-    rotateFilm();
-    const controller = pending = new AbortController();
-    const limit = setTimeout(() => controller.abort(), 9000);
-    try {
-      const response = await fetch("/api/discovery", {signal:pending.signal,cache:"no-store"});
-      if (!response.ok) throw Error("news");
-      const {items} = await response.json();
-      if (!rail.isConnected) return;
-      if (!items.length) return schedule(30000);
-      const picks = [items[0], items.slice(1).find(i => i.video) || items[1]].filter(Boolean);
-      const key = JSON.stringify(picks);
-      if (signature !== key) {
-        if (rail.contains(document.activeElement) || Math.abs(rail.scrollLeft)>8 || !clip.paused)
-          return schedule(60000);
-        const cards = picks.map(item => {
-          const card = document.createElement("article");
-          card.className = "edition-news";
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && document.pictureInPictureElement !== clip) clip.pause();
+  });
+  window.addEventListener("pagehide", () => { observer.disconnect(); clip.pause(); });
+  window.addEventListener("pageshow", () => observer.observe(clip));
+
+  // News has its own vertical timeline. Never move the item being read.
+  function mountNews(root) {
+    const list = root.querySelector(".news-list");
+    const state = root.querySelector(".news-state");
+    const update = root.querySelector(".news-update");
+    const locale = document.documentElement.lang;
+    const format = new Intl.DateTimeFormat(locale, {
+      day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"
+    });
+    let next, timer, request, signature = "", due = 0, away = false;
+    const button = () => {
+      update.hidden = false;
+      update.textContent = next ? label("↑  Нові публікації", "↑  New stories") :
+        label("Спробувати ще", "Try again");
+    };
+    function render(items) {
+      const nodes = document.createDocumentFragment();
+      for (const item of items) {
+        const article = document.createElement("article");
+        const link = document.createElement("a");
+        link.href = item.link;
+        link.target = "_blank";
+        link.rel = "external noopener noreferrer";
+        const meta = document.createElement("div");
+        meta.className = "news-meta";
+        const source = document.createElement("strong");
+        source.textContent = item.source;
+        const time = document.createElement("time");
+        time.dateTime = item.date;
+        time.textContent = format.format(new Date(item.date));
+        meta.append(source, time);
+        if (item.video) {
+          const badge = document.createElement("span");
+          badge.textContent = label("▷ Відео", "▷ Video");
+          meta.append(badge);
+        }
+        const heading = document.createElement("h2");
+        heading.lang = item.lang;
+        heading.dir = "auto";
+        heading.textContent = item.title;
+        if (item.image) {
           const image = new Image();
           image.alt = "";
-          image.loading = "lazy";
-          image.src = item.image || "/static/world-loft.webp";
+          image.loading = nodes.childElementCount < 2 ? "eager" : "lazy";
+          image.decoding = "async";
           image.onerror = () => image.remove();
-          const source = document.createElement("small");
-          source.textContent = "NASA  ·  " + new Date(item.date).toLocaleDateString(document.documentElement.lang);
-          const title = document.createElement("h2");
-          title.lang = "en";
-          title.textContent = item.title;
-          const link = document.createElement("a");
-          link.href = item.link;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer external";
-          link.textContent = (item.video ? label("Відео NASA", "NASA video") : label("Читати новину","Read story")) + "  ↗";
-          card.append(image, source, title, link);
-          return card;
-        });
-        rail.querySelectorAll(".edition-news").forEach(card => card.remove());
-        rail.prepend(cards[0]);
-        if (cards[1]) film.after(cards[1]);
-        signature = key;
+          image.src = item.image;
+          link.append(image);
+        }
+        link.append(meta, heading);
+        article.append(link);
+        nodes.append(article);
       }
-      schedule(1800000);
-    } catch { schedule(120000); }
-    finally { clearTimeout(limit); pending = null; }
+      list.replaceChildren(nodes);
+      signature = JSON.stringify(items);
+      next = null;
+      update.hidden = true;
+      state.hidden = true;
+    }
+    function schedule(ms) {
+      clearTimeout(timer);
+      due = Date.now() + ms;
+      if (root.isConnected && !document.hidden && !away) timer = setTimeout(refresh, ms);
+    }
+    function receive(data) {
+      const {items, pending, retryAfter} = data;
+      if (items.length) {
+        if (JSON.stringify(items) !== signature) {
+          if (!signature || (scrollY < 48 && !list.contains(document.activeElement))) render(items);
+          else { next = items; button(); }
+        } else {
+          next = null;
+          update.hidden = true;
+        }
+      } else if (!signature) {
+        state.hidden = false;
+        state.textContent = pending ? label("Завантажуємо новини…", "Loading news…") :
+          label("Новини тимчасово недоступні.", "News is temporarily unavailable.");
+        if (!pending) button();
+      }
+      schedule(1000 * Math.min(1800, Math.max(3, retryAfter || (pending ? 5 : 60))));
+    }
+    async function refresh() {
+      if (request || away || document.hidden || !root.isConnected) return;
+      const controller = request = new AbortController();
+      const limit = setTimeout(() => controller.abort(), 10000);
+      try {
+        const r = await fetch("/api/discovery", {signal:controller.signal, cache:"no-store"});
+        if (!r.ok) throw Error("news");
+        const data = await r.json();
+        if (root.isConnected && controller === request) receive(data);
+      } catch {
+        if (controller === request) receive({items:[],retryAfter:60});
+      } finally {
+        clearTimeout(limit);
+        if (controller === request) request = null;
+      }
+    }
+    update.onclick = () => {
+      if (next) {
+        render(next);
+        window.scrollTo({top:0,behavior:"instant"});
+        list.querySelector("a")?.focus({preventScroll:true});
+      } else {
+        update.hidden = true;
+        state.textContent = label("Завантажуємо новини…", "Loading news…");
+        refresh();
+      }
+    };
+    const resume = () => schedule(Math.max(0, due - Date.now()));
+    document.addEventListener("visibilitychange", () => document.hidden ? clearTimeout(timer) : resume());
+    window.addEventListener("online", refresh);
+    window.addEventListener("pagehide", () => {
+      away = true;
+      clearTimeout(timer);
+      request?.abort();
+      request = null;
+    });
+    window.addEventListener("pageshow", () => { away = false; resume(); });
+    receive(JSON.parse(root.dataset.edition));
+    delete root.dataset.edition;
   }
-  function resume() { rotateFilm(); schedule(Math.max(0,due-Date.now())); }
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { clearTimeout(timer); if (document.pictureInPictureElement !== clip) clip.pause(); }
-    else resume();
-  });
-  window.addEventListener("pagehide", () => {
-    clearTimeout(timer);
-    observer.disconnect();
-    pending?.abort();
-    clip.pause();
-  });
-  window.addEventListener("pageshow", () => { observer.observe(clip); resume(); });
-  refreshNews();
 })();

@@ -2,7 +2,7 @@
 from shutil import which
 import tempfile
 import threading
-import time
+from unittest.mock import patch
 from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
 import discovery
@@ -11,10 +11,15 @@ import discovery
 def check(port):
     base = f"http://127.0.0.1:{port}"
     user = register(port, "profile_test")
-    discovery._next = time.monotonic() + 600
-    discovery._cards = [{"title": "Space & Earth", "link": "https://www.nasa.gov/",
-                         "date": "2026-10-11T00:00:00Z", "video": False}]
-    with sync_playwright() as pw:
+    stories = [{"title": f"Космічні телескопи та далекі галактики · {i}",
+                "source":"Межа", "lang":"uk", "link":f"https://mezha.ua/news/example-{i}/",
+                "date":"2026-12-22T09:11:00+00:00", "video":False} for i in range(12)]
+    stories[1] = dict(stories[1], title="Earth & Moon", lang="en", source="NASA",
+                      link="https://www.nasa.gov/article/earth/", image="/static/world-loft.webp")
+    stories[2] = dict(stories[2], title="Earth from space", lang="en", source="NASA · YouTube",
+                      link="https://www.youtube.com/watch?v=VsuJ_HCfFUQ", video=True)
+    edition = {"items":stories, "retryAfter":1800}
+    with patch.object(discovery, "edition", return_value=edition) as news, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
                                      args=["--disable-webgl"])
         page = browser.new_page(viewport={"width":390, "height":844}, has_touch=True,
@@ -42,11 +47,82 @@ def check(port):
             assert chooser.value.element.evaluate("e=>e.form.action").endswith(["/posts","/stories"][index])
             chooser.value.set_files([])
             page.keyboard.press("Escape")
-        page.goto(base + "/")
-        expect(page.locator(".edition-news h2")).to_have_text("Space & Earth")
-        expect(page.locator(".edition-film video")).to_have_attribute("preload", "none")
-        page.goto(base + "/?feed=following")
-        expect(page.locator(".orysa-editions")).to_have_count(0)
+        requests = []
+        page.on("request", lambda r: requests.append(r.url))
+        for mode in ("all","foryou","following"):
+            page.goto(base + "/?feed=" + mode)
+            expect(page.locator("#news-feed, .edition-news")).to_have_count(0)
+            expect(page.locator('[src*="miso-"],[poster*="miso-"]')).to_have_count(0)
+            if mode == "following":
+                expect(page.locator(".orysa-editions")).to_have_count(0)
+            else:
+                expect(page.locator(".edition-film video")).to_have_attribute("preload", "none")
+        assert not any("/api/discovery" in url or "miso-" in url for url in requests)
+        assert not news.called
+        page.locator('.home-filters a[href="/?feed=news"]').tap()
+        expect(page.locator(".home-filters [aria-current]")).to_have_text("Новини")
+        expect(page.locator(".stories-row,.hero-people,article.post,.orysa-editions,.feed-actions,.home-links")).to_have_count(0)
+        articles = page.locator("#news-feed article")
+        expect(articles).to_have_count(len(stories))
+        expect(articles.nth(1).locator("h2")).to_have_text("Earth & Moon")
+        expect(articles.nth(1).locator("a")).to_have_attribute("href", stories[1]["link"])
+        expect(articles.nth(2).locator(".news-meta span")).to_contain_text("Відео")
+        expect(articles.nth(2).locator("a")).to_have_attribute("href", stories[2]["link"])
+        assert not any("youtube.com" in url for url in requests)
+        for w in (320,360,375,390,414,430,768):
+            page.set_viewport_size({"width":w,"height":740})
+            page.wait_for_function("""width => {
+              const nav = document.querySelector(".home-filters");
+              if (innerWidth !== width || !nav) return false;
+              const links = [...nav.querySelectorAll('a')];
+              return nav.scrollWidth <= nav.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth &&
+                links.length === 5 && links.every(link => {
+                  const r = link.getBoundingClientRect();
+                  return r.width>=44 && r.height>=44 && r.x>=0 && r.right<=innerWidth &&
+                         link.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                });
+            }""", arg=w, timeout=1800)
+            assert articles.evaluate_all("""rows=>rows.every((row,i)=>!i ||
+                row.getBoundingClientRect().top>=rows[i-1].getBoundingClientRect().bottom-1)""")
+        page.set_viewport_size({"width":390, "height":740})
+        page.evaluate("scrollTo({top:550,behavior:'instant'})")
+        y = page.evaluate("scrollY")
+        assert y > 100
+        edition["items"] = [dict(stories[0], title="Свіже оновлення", link="https://mezha.ua/news/new/"), *stories]
+        page.evaluate("dispatchEvent(new Event('online'))")
+        update = page.locator(".news-update")
+        expect(update).to_be_visible()
+        expect(articles).to_have_count(12)
+        assert abs(page.evaluate("scrollY") - y) <= 2
+        update.tap()
+        expect(articles.first).to_contain_text("Свіже оновлення")
+        expect(articles).to_have_count(13)
+        page.evaluate("scrollTo({top:510,behavior:'instant'})")
+        anchor = articles.nth(5).locator("a")
+        before = anchor.bounding_box()["y"]
+        page.locator('.bottom-nav a[href="/search"]').tap()
+        page.wait_for_url(base + "/search")
+        edition["items"] = [dict(stories[0], title="Ще один заголовок", link="https://mezha.ua/news/later/"),
+                            *edition["items"]]
+        page.locator('.bottom-nav a[href="/"]').tap()
+        page.wait_for_url(base + "/?feed=news")
+        expect(articles).to_have_count(14)
+        page.wait_for_function("""before => Math.abs(
+            document.querySelectorAll('#news-feed article a')[6].getBoundingClientRect().y - before
+        ) < 3""", arg=before)
+        page.locator('.home-filters a[href="/?feed=following"]').tap()
+        expect(page.locator("#news-feed")).to_have_count(0)
+        # A cold visit should fill automatically, including for signed-out visitors.
+        guest = browser.new_page(viewport={"width":320, "height":568}, has_touch=True, is_mobile=True,
+                                 locale="uk-UA", service_workers="block")
+        guest.on("pageerror", lambda e: errors.append(str(e)))
+        edition.update(items=[], pending=True, retryAfter=3)
+        guest.goto(base + "/?feed=news")
+        expect(guest.locator(".news-state")).to_be_visible()
+        edition.update(items=stories, pending=False, retryAfter=1800)
+        expect(guest.locator("#news-feed article")).to_have_count(12, timeout=7500)
+        expect(guest.locator(".news-state")).to_be_hidden()
+        expect(guest.locator(".home-filters a")).to_have_count(3)
         assert not errors, errors
         browser.close()
 

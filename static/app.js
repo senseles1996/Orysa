@@ -2256,6 +2256,10 @@ function initFeedHome() {
     revealControl(tabs, link);
   });
   const uk = document.documentElement.lang === "uk";
+  if (tabs && document.getElementById("news-feed")) {
+    tabs.classList.add("home-filters");
+    return;
+  }
   const rail = document.createElement("nav");
   rail.className = "home-links";
   rail.setAttribute("aria-label", uk ? "Розділи Orysa" : "Explore Orysa");

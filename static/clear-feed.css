@@ -1,11 +1,11 @@
 /* Signed-in feed. Filters are destinations, tools are actions. */
 main.container > nav.feed-tabs.home-filters {
   display: flex; align-items: center; justify-content: space-between;
-  inline-size: 100%; min-height: 46px; padding: 0; gap: 8px;
+  inline-size: 100%; min-height: 44px; padding: 0; gap: 2px;
   border: 0; border-radius: 0; box-shadow: none; background: none;
 }
 main > .feed-tabs.home-filters a.chip {
-  position: relative; flex: 0 0 auto; min-width: 44px; gap: 4px; padding-inline: 2px;
+  position: relative; flex: 0 0 auto; min-width: 44px; min-height: 44px; justify-content: center; gap: 4px; padding-inline: 2px;
   color: var(--muted); font-size: .9375rem; line-height: 1.3; font-weight: 600;
   border: 0; border-radius: 0; background: none; box-shadow: none;
 }
@@ -199,7 +199,7 @@ main .composer-form select[name=audience] {
 main .composer-form .composer-actions button { font-size: .9375rem; padding-inline: 15px; }
 main .composer-form #post-counter { order: 3; flex-basis: 100%; text-align: end; font-size: .75rem; }
 @media (max-width: 370px) {
-  main > .feed-tabs.home-filters a.chip { font-size: .875rem; }
+  main > .feed-tabs.home-filters a.chip { font-size: clamp(.78rem,3.65vw,.875rem); padding-inline: 1px; }
   main .feed-actions .composer:not([open]) .composer-prompt { font-size: .8125rem; }
   main .composer-form .composer-actions button { padding-inline: 12px; font-size: .875rem; }
 }
@@ -227,5 +227,53 @@ main.quiet-feed .feed-actions > details.composer[open] {flex-basis:100%;width:10
 .orysa-editions .edition-film video {display:block;width:100%;height:clamp(280px,44vh,440px);object-fit:contain;background:#151121}
 .orysa-editions .edition-film::after {display:none}
 .orysa-editions .edition-film small {position:absolute;inset:14px auto auto 14px;pointer-events:none}
-.orysa-editions .edition-news a {display:inline-flex;align-items:center;min-height:44px;color:#cef4ff;font-weight:650}
-.orysa-editions .edition-news h2 {overflow-wrap:anywhere}
+
+/* Keep a full-size tap target when the video label folds away. */
+@media (max-width:420px) {
+  main.container > .feed-tabs.home-filters .chip-watch span {display:none}
+  main.container > .feed-tabs.home-filters .chip-watch svg {width:21px;height:21px;margin:0}
+}
+.news-page #news-feed {padding-block:4px 32px;position:relative}
+#news-feed .news-state {font-size:.93rem;color:var(--muted);text-align:center;padding:24px 0}
+#news-feed .news-notice {
+  position:sticky;top:calc(var(--topbar-h,56px) + 12px);z-index:4;height:0;
+  display:flex;justify-content:center;overflow:visible
+}
+#news-feed .news-list:empty {padding-top:48px}
+#news-feed .news-update:not([hidden]) {
+  position:absolute;top:0;display:block;margin:0;
+  min-height:44px;padding:0 18px;border:0;border-radius:24px;
+  background:linear-gradient(105deg,#b8eaff,#e6c2ff);color:#241631;
+  box-shadow:0 4px 16px #15122533;font:650 .9rem system-ui
+}
+#news-feed .news-list article {position:relative;margin:0;padding:0;border:0;background:none;box-shadow:none}
+#news-feed .news-list article + article {border-block-start:1px solid color-mix(in srgb,var(--muted) 22%,transparent)}
+#news-feed article a {
+  display:flex;flex-direction:column;gap:7px;min-height:60px;padding:15px 2px 16px;
+  color:var(--text);text-decoration:none;overflow-wrap:anywhere
+}
+#news-feed article:first-child a {padding-top:9px}
+#news-feed .news-meta {
+  display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;
+  color:var(--muted);font:500 .78rem/1.35 system-ui
+}
+#news-feed .news-meta strong {font-weight:680;color:var(--link)}
+#news-feed .news-meta span {font-weight:600}
+#news-feed .news-meta::after {
+  content:"";width:15px;height:15px;margin-inline-start:auto;background:currentColor;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 13L13 3M4 3h9v9' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+#news-feed h2 {
+  margin:0;padding:0;color:inherit;font:640 clamp(1.04rem,4.5vw,1.27rem)/1.26 system-ui;
+  text-wrap:pretty;letter-spacing:-.02em
+}
+#news-feed article img {
+  width:100%;aspect-ratio:2.12;object-fit:cover;background:var(--surface-2);
+  margin-bottom:4px;border-radius:18px
+}
+#news-feed article:has(img) h2 {font-size:clamp(1.15rem,5vw,1.45rem)}
+#news-feed article a:focus-visible {outline:2px solid var(--link);outline-offset:2px;border-radius:12px}
+@media (prefers-reduced-motion:no-preference) {
+  #news-feed article a {transition:opacity .15s,transform .16s}
+  #news-feed article a:active {transform:scale(.985);opacity:.78}
+}

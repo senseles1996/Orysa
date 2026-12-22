@@ -73,7 +73,9 @@ def check_voice_privacy(page):
     expect(preview).to_have_attribute("src", original)
     assert len(uploads) == 1
     uploads.clear()
-    # Simulate the server accepting one upload but losing its acknowledgement.
+    # Lose both the upload response and the follow-up receipt, so the
+    # sender can still exercise manual replay with the same client ID.
+    page.route("**/messages/maks_demo/receipt", lambda route: route.abort("failed"))
     page.evaluate("""() => {
         const originalFetch = window.fetch;
         window.voicePosts = 0;
@@ -245,6 +247,10 @@ def check(port):
               return r;
             };
         }""")
+        # Simulate both a lost POST response and a receipt service outage.
+        # When a receipt does arrive, chat_recovery.py checks that the
+        # obsolete retry prompt is dismissed and no duplicate is sent.
+        page.route(path + "/receipt", lambda route: route.abort("failed"))
         field.fill("Вже вдома")
         send.click()
         expect(page.locator("body")).to_have_attribute("data-committed", "201")
@@ -259,6 +265,7 @@ def check(port):
         expect(confirm).to_be_visible()
         confirm.locator(".btn-secondary").click()
         assert len(sent) == 5
+        page.unroute(path + "/receipt")
         field.fill("Нова чернетка")
         page.reload()
         expect(status).to_be_empty()

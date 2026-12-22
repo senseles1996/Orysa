@@ -6276,7 +6276,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         assets = {"world-profile": ("world-profile", "world-closet", "model-studio"),
                   "watch-page": ("world-feed",),
                   "call-page": ("call-fullscreen",)}.get(body_class, ())
-        module = "clear-feed" if current_path == "/" and user is not None else _TAB_MODULES.get(section)
+        module = ("clear-feed" if current_path == "/" and (user is not None or body_class == "news-page")
+                  else _TAB_MODULES.get(section))
         assets = ("clear-nav", *assets) + ((module,) if module else ())
         query = getattr(self, "query", {})
 
@@ -8278,9 +8279,25 @@ class SocialHandler(BaseHTTPRequestHandler):
               </div>
             </details>"""
 
+    def _feed_tabs(self, feed_mode: str, lang: str, *, guest: bool = False) -> str:
+        uk = lang == "uk"
+        def tab(value: str, label: str) -> str:
+            cls = "chip selected" if feed_mode == value else "chip"
+            current = ' aria-current="page"' if feed_mode == value else ""
+            return f'<a class="{cls}" href="/?feed={value}"{current}>{label}</a>'
+        latest = tab("all", "Усі" if uk else "All")
+        links = latest if guest else (
+            tab("foryou", self._t("for_you", lang)) + latest
+            + tab("following", "Підписки" if uk else self._t("following_tab", lang)))
+        links += tab("news", "Новини" if uk else "News")
+        watch = "Відео" if uk else "Watch"
+        return (f'<nav class="feed-tabs" aria-label="{"Режим стрічки" if uk else "Feed mode"}">'
+                + links + f'<a class="chip chip-watch" href="/watch" aria-label="{watch}">'
+                + f'{icon("play")}<span>{watch}</span></a></nav>')
+
     def page_feed(self) -> None:
         feed_mode = self.query.get("feed", ["all"])[0]
-        if feed_mode not in ("all", "following", "foryou"):
+        if feed_mode not in ("all", "following", "foryou", "news"):
             feed_mode = "all"
         page = self._page_number()
         per_page = 20
@@ -8290,6 +8307,19 @@ class SocialHandler(BaseHTTPRequestHandler):
             if (viewer is None and self.query.get("world") != ["sofia"]
                     and not {"before", "page", "feed"} & self.query.keys()):
                 return self._send_html(self._page(APP_NAME, "", body_class="arrival-page"))
+            if feed_mode == "news":
+                # This view has its own cache. Do not query posts, stories or recommendations.
+                lang = self._language(viewer)
+                title = "Новини" if lang == "uk" else "News"
+                loading = "Завантажуємо новини…" if lang == "uk" else "Loading news…"
+                initial = json.dumps(discovery.edition(), ensure_ascii=False, separators=(",", ":"))
+                content = (self._feed_tabs(feed_mode, lang, guest=viewer is None)
+                           + f'<section id="news-feed" aria-labelledby="news-heading" data-edition="{esc(initial)}">'
+                           + f'<h1 id="news-heading" class="visually-hidden">{title}</h1>'
+                           + '<div class="news-notice"><button class="news-update" type="button" hidden></button></div>'
+                           + '<div class="news-list"></div>'
+                           + f'<p class="news-state" role="status">{loading}</p></section>')
+                return self._send_html(self._page(title, content, viewer, body_class="news-page"))
             if feed_mode == "following" and viewer is None:
                 return self._redirect("/login")
             mode = {"all": "latest", "following": "following",
@@ -8369,17 +8399,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                      f'{self._day1_hint(lang)}</p>'
                      '<p><a class="btn btn-primary" href="/people">'
                      'Знайти людей</a></p></section>']
-        tabs = ""
-        if viewer is not None:
-            def tab(value: str, label: str) -> str:
-                cls = "chip selected" if feed_mode == value else "chip"
-                current = ' aria-current="page"' if feed_mode == value else ""
-                return (f'<a class="{cls}" href="/?feed={value}"{current}>'
-                        f'{label}</a>')
-            tabs = ('<nav class="feed-tabs" aria-label="Feed mode">'
-                    + tab("foryou", t("for_you")) + tab("all", t("latest"))
-                    + tab("following", t("following_tab"))
-                    + f'<a class="chip chip-watch" href="/watch">{icon("play")} {"Відео" if lang == "uk" else "Watch"}</a></nav>')
+        tabs = self._feed_tabs(feed_mode, lang) if viewer is not None else ""
         pager = '<nav class="pager" aria-label="Сторінки стрічки">'
         if page > 1:
             pager += f'<a class="btn btn-secondary" href="/?feed={feed_mode}&page={page - 1}">{t("newer")}</a>'

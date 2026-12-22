@@ -404,7 +404,7 @@
     try {
       const entry = JSON.parse(sessionStorage.getItem(key));
       if (entry?.owner === owner && Date.now() - entry.time < 1800000 &&
-          ['all','foryou','following'].includes(entry.mode) &&
+          ['all','foryou','following','news'].includes(entry.mode) &&
           Number.isSafeInteger(entry.page) && entry.page >= 1) return entry;
     } catch {}
   };
@@ -440,9 +440,11 @@
   write(null);
   if (!location.hash && entry?.pending === location.pathname + location.search &&
       entry.mode === mode && Date.now() - entry.requested < 15000 &&
-      /^post-\d+$/.test(entry.post) && Number.isFinite(entry.offset)) {
-    const post = document.getElementById(entry.post);
-    if (post?.matches('article.post')) {
+      Number.isFinite(entry.offset)) {
+    const post = mode === 'news'
+      ? [...document.querySelectorAll('#news-feed article a')].find(link => link.href === entry.story)?.closest('article')
+      : /^post-\d+$/.test(entry.post) && document.getElementById(entry.post);
+    if (post && post.matches('article.post, #news-feed article')) {
       const offset = Math.min(innerHeight / 2, Math.max(64 - post.offsetHeight, entry.offset));
       // Use layout coordinates, independent of the card entrance animation.
       const align = () => scrollBy({top:offsetInView(post) - offset, behavior:'instant'});
@@ -465,13 +467,15 @@
     scrollTo({top:0, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   });
   window.addEventListener('pagehide', () => {
-    const post = scrollY > 96 && Array.from(document.querySelectorAll('main article.post[id]'))
+    const selector = mode === 'news' ? '#news-feed article' : 'main article.post[id]';
+    const post = scrollY > 96 && Array.from(document.querySelectorAll(selector))
       .find(node => {
         const r = node.getBoundingClientRect();
         return r.bottom > 90 && r.top < innerHeight - 60;
       });
     const page = Number(post?.dataset?.feedPage || new URLSearchParams(location.search).get('page')) || 1;
     if (!post && mode === 'all' && page === 1) return write(null);
-    write({owner, mode, page, time:Date.now(), post:post?.id, offset:post ? offsetInView(post) : 0});
+    const story = mode === 'news' && post ? post.querySelector('a')?.href : undefined;
+    write({owner, mode, page, time:Date.now(), post:post?.id, story, offset:post ? offsetInView(post) : 0});
   });
 })();

@@ -2004,11 +2004,20 @@ body:is(.direct-chat,.group-chat) main .message-form textarea[name=body] {color-
   }
 }
 
-body:is(.direct-chat,.group-chat) main .conversation dialog.dm-text-mode.dm-vertical[open] {
-  overflow:visible;animation:none;transform:none;contain:none
+/* Keep the message and menu inside the native modal's paint bounds.
+   Geometry must update synchronously, including in reduced-motion mode. */
+body:is(.direct-chat,.group-chat) main .conversation dialog.dm-text-mode.dm-vertical.dm-popover[open] {
+  display:flex;align-items:center;justify-content:flex-start;flex-direction:row;
+  width:100%;height:var(--rail-room);overflow:hidden;animation:none;transform:none;contain:none;transition-property:none
+}
+body:is(.direct-chat,.group-chat) .dm-text-mode.dm-vertical[open] .bubble-actions {
+  position:static;flex:0 0 68px;width:68px;animation:none;margin:0;transition-property:none
+}
+body:is(.direct-chat,.group-chat) .dm-text-mode.dm-vertical.dm-actions-open .bubble-actions .dm-extra {
+  position:absolute;transition-property:none
 }
 dialog.dm-text-mode .dm-text-preview {
-  position:absolute;box-sizing:border-box;width:max-content;min-width:0;
+  position:absolute;box-sizing:border-box;width:max-content;min-width:0;transition-property:none;
   padding:10px 14px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;
   white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;
   font:500 16px/1.38 system-ui;letter-spacing:normal;

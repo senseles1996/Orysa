@@ -86,6 +86,8 @@ def run(port):
                 selector = ".chat-back" if dest == inbox else f'.bottom-nav a[href="{dest}"]'
                 a.locator(selector).tap()
             a.wait_for_url(base + dest)
+            if dest == feed:
+                expect(a.locator('.home-filters [href="/?feed=all"]')).to_have_attribute("aria-current", "page")
             marker = "#reply-box" if dest == thread else f'.bottom-nav a[href="{dest}"][aria-current="page"]'
             expect(a.locator(marker)).to_be_visible()
             if dest == profile:
@@ -123,8 +125,17 @@ def run(port):
             return stable && fallback && one!==two && getComputedStyle(s).pointerEvents==="none"
                 && getComputedStyle(s,"::before").animationName==="none";
         }""",first)
-        for destination in (inbox, feed, profile):
+        for destination in (inbox, feed):
             visit(destination, [first])
+        edition = {"items": [dict(title="Земля з орбіти", source="NASA", date="2026-12-22T12:00:00Z",
+                                  lang="uk", link="https://www.nasa.gov/article/earth/")], "retryAfter":1800}
+        with patch("discovery.edition", return_value=edition):
+            a.locator('.home-filters a[href="/?feed=news"]').tap()
+            expect(a.locator("#news-feed h2")).to_have_text("Земля з орбіти")
+            uninterrupted(a, sent, [first])
+            visit(feed, [first], back=True)
+        print("News with uninterrupted audio verified", flush=True)
+        visit(profile, [first])
         a.locator(".radio-launch").tap()
         expect(a.locator(".radio-source")).to_have_text(STATIONS[first]["name"])
         expect(a.locator(".radio-toggle")).to_have_attribute("aria-pressed", "true")

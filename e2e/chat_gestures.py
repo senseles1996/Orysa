@@ -28,6 +28,11 @@ def check(port):
                                filename="clip.mp4",file_type="video/mp4",file_bytes=clip)[0] == 201
     gid = json.loads(peer.post_json("/chats", {"title":"Група", "usernames":"tap_owner"})[2])["id"]
     assert peer.post_json(f"/chats/{gid}/messages",{"body":"Текст у групі"})[0] == 201
+    for i in range(18):
+        assert peer.post_json(f"/chats/{gid}/messages", {"body":f"Рядок {i}"})[0] == 201
+    long_text = "Читаю повідомлення в чаті 👋 " * 32
+    assert peer.post_json(f"/chats/{gid}/messages", {"body":long_text + "||таємниця||"})[0] == 201
+    assert owner.post_json(f"/chats/{gid}/messages", {"body":"Моя відповідь"})[0] == 201
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),args=["--disable-webgl"])
         page = browser.new_page(locale="uk-UA", is_mobile=True, has_touch=True, viewport={"width":390,"height":844},
@@ -58,7 +63,7 @@ def check(port):
             assert not page.evaluate("getSelection().toString()")
             expect(sheet.locator(".dm-extra")).to_be_hidden()
             expect(sheet).to_be_in_viewport(ratio=.99)
-            assert sheet.bounding_box()["width"] <= 72
+            assert sheet.locator(".bubble-actions").bounding_box()["width"] <= 72
             assert sheet.evaluate("""d => {
                 const strip = d.querySelector('.dm-reactions');
                 const r = strip.getBoundingClientRect();
@@ -69,15 +74,32 @@ def check(port):
                         b => b.scrollWidth <= b.clientWidth+1 && b.clientHeight <= 46);
             }""")
             expect(page.locator(".message-form")).to_be_visible()
+        preview = sheet.locator(".dm-text-preview")
+        def check_text(message):
+            expect(preview).to_have_text(message)
+            expect(preview).to_be_in_viewport(ratio=.99)
+            # A visible overflow child can disappear when the native dialog
+            # is composited. Check bounds as well as the actual painted target.
+            assert preview.evaluate("""p => {
+                const d = p.closest('dialog'), box = d.getBoundingClientRect();
+                const r = p.getBoundingClientRect();
+                const controls = d.querySelector('.bubble-actions').getBoundingClientRect();
+                const menu = d.querySelector('.dm-extra').getBoundingClientRect();
+                return r.left > controls.right && r.right <= box.right + 1 &&
+                    r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.height >= 40 &&
+                    (!menu.height || (menu.top > r.bottom && menu.bottom <= box.bottom + 1)) &&
+                    document.elementFromPoint(r.left+r.width/2, r.top+r.height/2) === p;
+            }""")
         text_sample = page.locator(".bubble > p").first
         hold(text_sample)
         dots = sheet.locator(".dm-more")
-        panel=sheet.bounding_box()
-        msg=text_sample.bounding_box()
+        panel=sheet.locator(".bubble-actions").bounding_box()
+        check_text("Утримайте повідомлення")
+        msg=preview.bounding_box()
         assert panel["x"] < 24 and 180 < msg["y"] < 410, (panel,msg)
         assert panel["x"]+panel["width"] <= msg["x"] < 120
-        assert page.locator(".bubble-row:not(:has(.dm-focused))").first.evaluate("r=>getComputedStyle(r).filter")=="blur(6px)"
-        assert page.locator(".bubble.dm-focused").evaluate("b=>getComputedStyle(b).boxShadow")!="none"
+        assert page.locator(".bubble-row:not(:has(.dm-sheet[open]))").first.evaluate("r=>getComputedStyle(r).filter")=="blur(6px)"
+        assert preview.evaluate("b=>getComputedStyle(b).boxShadow")!="none"
         dots.tap()
         expect(sheet.locator('[data-command="select"]')).to_have_text("Обрати")
         expect(sheet.locator('[data-command="quote"],[data-command="report"],.dm-side')).to_have_count(0)
@@ -243,9 +265,31 @@ def check(port):
             expect(sheet).to_have_count(0)
             assert abs(page.evaluate("scrollY")-before) < 2
         page.goto(base + f"/chats/{gid}")
-        hold(page.locator(".bubble > p").first)
+        messages = page.locator(".bubble > p")
+        expect(messages).to_have_count(21)
+        # Check both ends of a scrolling conversation, including a viewport
+        # resize with the menu open and a scrollable long preview.
+        page.set_viewport_size({"width":320, "height":568})
+        for node, text in [(messages.first,"Текст у групі"), (messages.nth(-2),long_text+"•••")]:
+            node.evaluate('e=>e.scrollIntoView({block:"center",behavior:"instant"})')
+            hold(node, reveal=False)
+            check_text(text)
+            dots.tap()
+            expect(sheet.locator(".dm-extra")).to_be_visible()
+            check_text(text)
+            if text == long_text+"•••":
+                assert preview.evaluate("p => p.scrollHeight > p.clientHeight")
+            page.touchscreen.tap(315, 80)
+            expect(sheet).to_have_count(0)
+        hold(messages.last)
+        check_text("Моя відповідь")
+        dots.tap()
+        expect(sheet.locator(".dm-extra")).to_be_visible()
+        page.set_viewport_size({"width":844,"height":390})
+        expect(sheet).to_be_in_viewport(ratio=.99)
+        check_text("Моя відповідь")
         sheet.locator(".dm-reactions button").last.tap()
-        expect(page.locator(".bubble-reactions")).to_contain_text("😻")
+        expect(page.locator(".mine .bubble-reactions")).to_contain_text("😻")
         assert not errors, errors
         browser.close()
 

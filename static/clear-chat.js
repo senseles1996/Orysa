@@ -1693,6 +1693,7 @@ function chatMusicCard(content, link, t) {
   function anchorActions(dialog, bubble, message) {
     // Keep text inside the modal layer. Moving the source can clip it
     // against the scrolling conversation when the keyboard collapses.
+    const controls = dialog.querySelector(".bubble-actions");
     const preview=message ? element("div","dm-text-preview",message) : null;
     if(preview){
       preview.dir="auto";
@@ -1717,9 +1718,15 @@ function chatMusicCard(content, link, t) {
       let bottom = vy + (viewport?.height || innerHeight) - gap("bottom");
       const header = document.querySelector(".conversation-head")?.getBoundingClientRect();
       const composer = document.querySelector(".message-form")?.getBoundingClientRect();
-      if (header && composer && composer.top-header.bottom>300) {
-        top = Math.max(top,header.bottom+4);
-        bottom = Math.min(bottom,composer.top-4);
+      if (header && composer) {
+        const chatTop = Math.max(top,header.bottom+4);
+        const chatBottom = Math.min(bottom,composer.top-4);
+        // During keyboard transitions the layout and visual viewports can
+        // temporarily disagree. Use the intersection only if it still fits.
+        if (chatBottom-chatTop > 300) {
+          top = chatTop;
+          bottom = chatBottom;
+        }
       }
       const expanded = dialog.classList.contains("dm-actions-open");
       const clamp = (n,min,max) => Math.max(min, Math.min(max,n));
@@ -1727,15 +1734,15 @@ function chatMusicCard(content, link, t) {
       dialog.style.maxHeight = room+"px";
       dialog.style.maxWidth = (right-left)+"px";
       dialog.style.setProperty("--rail-room",room+"px");
-      const w = dialog.offsetWidth, h = dialog.offsetHeight;
-      const mid = top+room/2;
-      const panelTop = mid-h/2;
       dialog.style.left = left+"px";
-      dialog.style.top = panelTop+"px";
       dialog.style.transformOrigin = "left center";
-      const minX=left+w+10, maxX=right-6;
+      // Text and controls must both lie inside the native dialog. Keeping
+      // a preview outside a narrow rail relies on overflow painting and
+      // makes the entire message disappear if the modal layer is clipped.
+      const minX=left+controls.offsetWidth+10, maxX=right-6;
       const available=Math.max(1,maxX-minX);
       if(preview){
+        dialog.style.top=top+"px";
         const menu=dialog.querySelector(".dm-extra");
         let reserve=0;
         if(expanded&&menu){
@@ -1745,17 +1752,18 @@ function chatMusicCard(content, link, t) {
         const limit=Math.max(1,room-reserve-12);
         preview.style.maxWidth=available+"px";
         preview.style.maxHeight=limit+"px";
-        const start=top+clamp(room*.39-preview.offsetHeight/2,0,limit-preview.offsetHeight);
-        preview.style.left=(minX-left-dialog.clientLeft)+"px";
-        preview.style.top=(start-panelTop-dialog.clientTop)+"px";
+        const start=clamp(room*.39-preview.offsetHeight/2,0,limit-preview.offsetHeight);
+        preview.style.left=(minX-left)+"px";
+        preview.style.top=start+"px";
         if(expanded&&menu){
           const menuTop=start+preview.offsetHeight+8;
-          menu.style.left=minX+"px";
+          menu.style.left=(minX-left)+"px";
           menu.style.top=menuTop+"px";
-          menu.style.maxHeight=Math.max(1,bottom-menuTop)+"px";
+          menu.style.maxHeight=Math.max(1,room-menuTop)+"px";
         }
         return;
       }
+      dialog.style.top=(top+(room-dialog.offsetHeight)/2)+"px";
       const zoom=Math.min(1,available/Math.max(1,bubble.offsetWidth));
       const halfY=Math.min(room/2,bubble.offsetHeight*zoom/2);
       const x=minX+bubble.offsetWidth*zoom/2;
@@ -1779,6 +1787,8 @@ function chatMusicCard(content, link, t) {
     edgeObserver.observe(dialog,{attributes:true,attributeFilter:["class"]});
     observer?.observe(dialog);
     observer?.observe(bubble);
+    observer?.observe(controls);
+    if (preview) observer?.observe(preview);
     window.addEventListener("resize",place);
     viewport?.addEventListener("resize",place);
     viewport?.addEventListener("scroll",place);
@@ -1945,7 +1955,7 @@ function chatMusicCard(content, link, t) {
       dialog.remove();
     }, {once:true});
     dialog.addEventListener("click", event => {
-      if (event.target === dialog && outsidePanel(dialog,event)) dialog.close();
+      if (event.target === dialog && (dialog.classList.contains("dm-text-mode") || outsidePanel(dialog,event))) dialog.close();
     });
     async function run(action) {
       if (dialog.hasAttribute("aria-busy")) return;

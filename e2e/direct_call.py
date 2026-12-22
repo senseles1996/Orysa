@@ -37,13 +37,13 @@ def check_idle_video_controls(browser):
             page.set_content("""<!doctype html>
             <html lang="uk"><body class="call-page"><main class="container">
             <section class="card call-card" data-call-target="peer"
-                     data-mode="video" data-remote-video data-busy>
+                     data-mode="video" data-remote-video data-busy data-connection="connected">
               <h1 class="call-name">Абонент</h1>
               <div class="call-stage"><video id="call-remote"></video></div>
               <p id="call-status">На зв'язку</p>
               <div class="call-actions">
                 <button class="btn btn-secondary call-device" id="call-audio">Мікрофон</button>
-                <button class="btn btn-secondary call-playback">Увімкнути звук</button>
+                <button class="btn btn-secondary call-playback" hidden>Увімкнути звук</button>
                 <button class="btn btn-secondary" id="call-hangup">Завершити</button>
               </div>
             </section></main><nav class="bottom-nav"></nav></body></html>""")
@@ -56,7 +56,7 @@ def check_idle_video_controls(browser):
             mic = page.locator("#call-audio")
             hangup = page.locator("#call-hangup")
             playback = page.locator(".call-playback")
-            for control in (hangup, playback):
+            def assert_reachable(control):
                 expect(control).to_be_in_viewport(ratio=.99)
                 # Sample before mouse movement: merely clicking could wake
                 # the layer and mask the regression.
@@ -65,9 +65,18 @@ def check_idle_video_controls(browser):
                     return getComputedStyle(b).opacity === '1'
                       && b.contains(document.elementFromPoint(
                         r.left + r.width / 2, r.top + r.height / 2));
-                }"""), "Critical action is obscured in idle video"
+                }"""), "Critical action is obscured"
+            assert_reachable(hangup)
             assert mic.evaluate("""b => getComputedStyle(b).opacity === '0'
                 && getComputedStyle(b).pointerEvents === 'none'""")
+            # A sound retry is an interruption that must wake the entire UI.
+            playback.evaluate("b => b.hidden = false")
+            expect(mic).to_have_css("opacity", "1")
+            assert_reachable(playback)
+            assert_reachable(hangup)
+            playback.evaluate("b => b.hidden = true")
+            page.wait_for_function("""() => document.querySelector('.call-card')
+                .classList.contains('controls-idle')""", timeout=6000)
             # Keyboard users can reveal and operate the secondary controls.
             page.keyboard.press("Tab")
             expect(mic).to_be_focused()
@@ -108,6 +117,9 @@ def check(port):
             json={"status":"accepted", "id":12, "ok":True}))
         page.add_init_script("""
           Object.defineProperty(navigator, 'connection', {value:{saveData:true}});
+          window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor(...args) { super(...args); window.outgoingPeer = this; }
+          };
           window.streams = [];
           const devices = navigator.mediaDevices;
           const get = devices.getUserMedia.bind(devices);
@@ -128,7 +140,21 @@ def check(port):
         expect(local).to_be_hidden()
         expect(page.locator("#call-remote")).to_be_hidden()
         upgrade = page.locator(".call-upgrade")
+        # Video upgrade becomes available only once the voice connection is up.
+        expect(upgrade).to_be_hidden()
+        page.wait_for_function("() => !!window.outgoingPeer?.onconnectionstatechange")
+        page.evaluate("""() => {
+          Object.defineProperty(outgoingPeer, 'connectionState', {value:'connected'});
+          outgoingPeer.dispatchEvent(new Event('connectionstatechange'));
+        }""")
         expect(upgrade).to_have_accessible_name("Увімкнути відео")
+        # A cached page may resume without restarting the call or recapturing audio.
+        page.evaluate("""() => {
+          window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}));
+          window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+        }""")
+        expect(hangup).to_be_visible()
+        assert page.evaluate("streams.length === 1 && streams[0].getAudioTracks()[0].readyState === 'live'")
         for width in (320, 390, 768):
             page.set_viewport_size({"width": width, "height": 568})
             centers = []
@@ -660,7 +686,7 @@ def check(port):
           const schedule = window.setTimeout;
           window.deadlines = 0;
           window.setTimeout = (fn, ms, ...rest) => {
-            if (ms === 18000) { window.deadlines++; ms = 800; }
+            if (ms === 90000) { window.deadlines++; ms = 800; }
             return schedule(fn, ms, ...rest);
           };
           window.RTCPeerConnection = class extends RTCPeerConnection {
