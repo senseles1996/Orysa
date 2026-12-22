@@ -322,3 +322,34 @@ body.loft-ready.pm-own:not(.in-loft,.pm-editing) .pm-switch {
     padding-inline:clamp(3px,calc(15vw - 45px),11px);font-size:clamp(11.5px,3.55vw,13px)
   }
 }
+
+/* Extend color through the standalone status inset, keeping controls in
+   their existing safe area. The central cutout remains system-owned. */
+@media(max-width:760px) and (orientation:portrait) and (forced-colors:none){
+  body .radio-sky:not([hidden]) {
+    width:100%;height:calc(var(--sky-edge) + 96px);
+    background:
+      radial-gradient(ellipse 48% 74% at 28% 16%,color-mix(in srgb,var(--radio-color) 52%,transparent),transparent),
+      radial-gradient(ellipse 52% 78% at 73% 20%,color-mix(in srgb,var(--radio-accent) 50%,transparent),transparent),
+      linear-gradient(110deg,color-mix(in srgb,var(--radio-color) 18%,transparent),color-mix(in srgb,var(--radio-accent) 16%,transparent));
+  }
+  body.direct-chat:has(.together-bar:not([hidden]) .pair-album:not([data-track=youtube])) .radio-sky:not([hidden]){
+    background:radial-gradient(ellipse 56% 76% at 28% 18%,color-mix(in srgb,var(--radio-color) 62%,transparent),transparent),
+      radial-gradient(ellipse 58% 80% at 75% 18%,color-mix(in srgb,var(--radio-accent) 56%,transparent),transparent)
+  }
+  body .radio-sky::before,body .radio-sky::after {
+    width:92%;left:4%;top:calc(var(--sky-edge)*.64 - 38px)
+  }
+}
+body.direct-chat .conversation-head .radio-mini:not([data-state=idle]){
+  background:transparent;box-shadow:none;color:var(--dm-ink);margin-top:1px
+}
+body.direct-chat .conversation-head .radio-mini[data-state=playing]::after {content:none}
+body.direct-chat .conversation-head .radio-mini .radio-remove {color:var(--dm-muted)}
+body.direct-chat .conversation-head .radio-mini .radio-mini-toggle {
+  color:var(--dm-ink)
+}
+body.direct-chat .conversation-head .radio-mini .radio-mini-toggle::before {
+  background:color-mix(in srgb,var(--radio-color) 22%,transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--radio-color) 55%,transparent),0 0 12px color-mix(in srgb,var(--radio-color) 30%,transparent)
+}
