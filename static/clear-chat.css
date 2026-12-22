@@ -2022,3 +2022,31 @@ dialog.dm-text-mode .dm-text-preview.is-own {
 body:is(.direct-chat,.group-chat) dialog.dm-text-mode::backdrop {
   background:#090a214a;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)
 }
+
+/* Keep the close control outside the scrolling form and independent of its height. */
+body.direct-chat dialog.music-invite[open] {
+  --invite-top:max(12px,env(safe-area-inset-top),min(9svh,74px));
+  --invite-bottom:max(12px,env(safe-area-inset-bottom));
+  position:fixed;inset:calc(var(--invite-offset,0px) + var(--invite-top)) 0 auto;
+  margin:0 auto;box-sizing:border-box;padding:12px 15px 15px;
+  width:min(92vw,390px);height:fit-content;
+  max-height:calc(var(--invite-height,100dvh) - var(--invite-top) - var(--invite-bottom));
+  display:flex;flex-direction:column;align-items:stretch;gap:10px;overflow:hidden;
+  animation:none;transition:none;-webkit-text-size-adjust:100%;text-size-adjust:100%
+}
+body.direct-chat dialog.music-invite .music-share-head {flex:0 0 46px;min-width:0}
+.music-invite-content {
+  display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;
+  align-content:start;gap:10px;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px
+}
+body.direct-chat .music-invite-content .music-url {box-sizing:border-box;font-size:max(16px,1rem)}
+body.direct-chat .music-invite-content .music-choices {min-height:44px;padding:3px}
+body.direct-chat .music-invite-content .music-send {min-height:48px;padding:10px 14px}
+body.direct-chat .music-invite-content .music-local {gap:7px;justify-content:center}
+body.direct-chat dialog .music-share-head button.music-cancel,
+body.direct-chat dialog.together-hub .pair-top button.pair-icon,
+body.direct-chat dialog.radio-sheet .radio-titlebar button.radio-icon {
+  flex:0 0 46px;width:46px;height:46px;min-height:46px;box-sizing:border-box;
+  padding:0;touch-action:manipulation;transform:none;scale:1;transition:background-color .14s ease
+}
+@media(max-height:500px){body.direct-chat dialog.music-invite[open]{--invite-top:max(6px,env(safe-area-inset-top));gap:4px;padding-block:6px}}

@@ -711,6 +711,13 @@ function appleShareGuide(link,t) {
   title.textContent = t("SharePlay на iPhone","SharePlay on iPhone");
   const close = document.createElement("button");
   close.className = "music-cancel";
+    // Retain the initial hit target while WebKit dismisses the keyboard.
+    close.addEventListener("pointerdown",event=>{
+      if(!event.isPrimary||event.button!==0)return;
+      event.preventDefault();
+      try{close.setPointerCapture(event.pointerId);}catch{}
+    });
+
   close.setAttribute("aria-label",T.close);
   close.textContent = "×";
   close.onclick = () => dialog.close();
@@ -2443,10 +2450,20 @@ function chatMusicCard(content, link, t) {
   menu.querySelector(".attach-options").append(option,file);
   option.onclick = () => {
     menu.open = false;
-    const dialog = node("dialog","music-share");
+    if(document.querySelector("dialog.music-share[open],dialog.song-upload[open]"))return;
+    document.activeElement?.blur();
+    const dialog = node("dialog","music-share music-invite");
     dialog.setAttribute("aria-label",together);
     const head = node("div","music-share-head");
     const cancel = node("button","music-cancel","×");
+    cancel.autofocus=true;
+    // Retain the initial hit target while WebKit dismisses the keyboard.
+    cancel.addEventListener("pointerdown",event=>{
+      if(!event.isPrimary||event.button!==0)return;
+      event.preventDefault();
+      try{cancel.setPointerCapture(event.pointerId);}catch{}
+    });
+
     cancel.setAttribute("aria-label",T.close);
     head.append(node("strong","",together),cancel);
     const choices = node("div","music-choices");
@@ -2526,9 +2543,15 @@ function chatMusicCard(content, link, t) {
       if (pasteLink(e.clipboardData?.getData("text/plain") || "")) e.preventDefault();
     };
     paste.onclick = async () => {
+      if(busy||paste.disabled)return;
+      const provider=service, initial=field.value;
+      const current=()=>dialog.open&&!busy&&service===provider&&field.value===initial;
+      paste.disabled=true;
       try {
-        if (pasteLink(await navigator.clipboard.readText())) return;
-      } catch {}
+        const value=await navigator.clipboard.readText();
+        if(!current()||pasteLink(value))return;
+      } catch {} finally {paste.disabled=false;}
+      if(!current())return;
       field.focus();
       notice.textContent = t("Встав посилання в поле.","Paste the link into the field.");
     };
@@ -2559,9 +2582,26 @@ function chatMusicCard(content, link, t) {
     const links = node("div","music-shortcuts");
     links.append(source);
     if (navigator.clipboard?.readText) links.append(paste);
-    dialog.append(head,choices,help,links,field,notice,send,local);
+    const content=node("div","music-invite-content");
+    content.append(choices,help,links,field,notice,send,local);
+    dialog.append(head,content);
     document.body.append(dialog);
+    // Only the body scrolls. Keyboard changes must not recenter the close target.
+    const viewport=window.visualViewport;
+    function fitInvite(){
+      if(!dialog.open||viewport?.scale>1)return;
+      const height=Math.floor(viewport?.height||innerHeight);
+      dialog.style.setProperty("--invite-height",height+"px");
+      dialog.style.setProperty("--invite-offset",(viewport?.offsetTop||0)+"px");
+    }
+    dialog.addEventListener("close",()=>{
+      viewport?.removeEventListener("resize",fitInvite);
+      viewport?.removeEventListener("scroll",fitInvite);
+    },{once:true});
     dialog.showModal();
+    fitInvite();
+    viewport?.addEventListener("resize",fitInvite);
+    viewport?.addEventListener("scroll",fitInvite);
   };
 
   file.onchange = () => {
@@ -2570,6 +2610,7 @@ function chatMusicCard(content, link, t) {
     if (!track) return;
     const limit = t("MP3, M4A (AAC) або WAV · до 10 МБ і 10 хв","MP3, M4A (AAC) or WAV · up to 10 MB and 10 min");
     if (!track.size || track.size > 10*1024*1024) return showToast(limit,"error");
+    if(document.querySelector("dialog.song-upload[open]"))return;
     const dialog = node("dialog","song-upload");
     dialog.setAttribute("aria-label",together);
     const title = node("strong","",track.name.replace(/\.[^.]+$/,"") || t("Музика","Music"));

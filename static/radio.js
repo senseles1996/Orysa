@@ -66,6 +66,13 @@
   const close=add(titleBar,"button","radio-icon");
   glyph(close,"close",t("Закрити","Close"));
   close.onclick=()=>root.close();
+    // Retain the initial hit target while WebKit dismisses the keyboard.
+    close.addEventListener("pointerdown",event=>{
+      if(!event.isPrimary||event.button!==0)return;
+      event.preventDefault();
+      try{close.setPointerCapture(event.pointerId);}catch{}
+    });
+
   root.onclick=e=>{
     if(e.target!==root)return;
     const r=root.getBoundingClientRect();

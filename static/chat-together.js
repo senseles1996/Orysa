@@ -104,6 +104,13 @@
     hub.scrollTop=0;
   }
   close.onclick=()=>hub.close();
+    // Retain the initial hit target while WebKit dismisses the keyboard.
+    close.addEventListener("pointerdown",event=>{
+      if(!event.isPrimary||event.button!==0)return;
+      event.preventDefault();
+      try{close.setPointerCapture(event.pointerId);}catch{}
+    });
+
   back.onclick=()=>panel==="station"?radioLinks():panel==="radio-links"?music():home();
   hub.onclose=()=>{if(!hub.open){stopPreview();panel="";}};
   hub.addEventListener("click",e=>{
