@@ -369,3 +369,37 @@ body:has(dialog.radio-sheet[open]) .conversation-head .radio-mini {visibility:hi
 body.direct-chat .conversation-head:has(.together-bar.pair-broadcast:not([hidden])) .radio-mini.radio-with-friend {
   display:none;
 }
+
+/* Shared live radio uses the same visual row as solo playback. */
+body.direct-chat .conversation-head .together-bar.pair-broadcast {
+  padding:0;margin:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none
+}
+body.direct-chat .conversation-head .together-bar.pair-broadcast::before,
+body.direct-chat .conversation-head .together-bar.pair-broadcast::after,
+.pair-broadcast .pair-about .pair-album,
+.together-bar .pair-listeners,
+.pair-broadcast.on-air .pair-info .pair-live-song,
+.together-bar.pair-broadcast.on-air.duet .pair-info small:first-of-type::before {display:none}
+.pair-broadcast .pair-line {gap:0;min-width:0}
+.pair-broadcast .pair-about {gap:5px;padding:0 4px;min-height:44px;overflow:hidden}
+.pair-broadcast.on-air .pair-info {display:flex;align-items:center;gap:6px}
+.pair-broadcast.on-air .pair-info strong {font:640 12px/1.3 system-ui;min-width:0;flex:1}
+.pair-broadcast.on-air .pair-info small:first-of-type {flex:none;color:var(--dm-accent);font-size:12px}
+.pair-broadcast.on-air.duet .pair-listeners:has(b+b) {display:flex;flex:none;padding-left:5px}
+.pair-listeners b {display:grid;place-items:center;width:18px;height:18px;margin-left:-5px;border:1px solid #22213a;border-radius:50%;font:700 10px system-ui;color:white;background:#7055b8}
+.pair-listeners b+b {background:#157b88}
+body.direct-chat .pair-broadcast .pair-icon.together-play {background:radial-gradient(circle,#61ebfd42 0 41%,#8fefff99 44%,transparent 48%);box-shadow:none;color:var(--dm-ink)}
+@media(max-width:374px){
+  .pair-broadcast.on-air.duet .pair-listeners:has(b+b){display:none}
+}
+@media(forced-colors:none){
+  body.direct-chat .radio-sky:not([hidden]) i::before,
+  body.direct-chat .radio-sky:not([hidden]) i::after {
+    top:calc(var(--sky-edge) * .74);height:36px;
+    background:linear-gradient(90deg,var(--radio-color),#74ffff 32%,white 53%,#bb9eff 72%,var(--radio-accent))
+  }
+  body.direct-chat .radio-sky:not([hidden]) i {opacity:calc(.87 + var(--beat,0)*.13);filter:drop-shadow(0 0 4px #64ecff)}
+  body.direct-chat .radio-sky:not([hidden])::before {
+    background:radial-gradient(ellipse at 32% 55%,#22e7ffab,transparent 48%),radial-gradient(ellipse at 68% 60%,var(--radio-accent),transparent 52%)
+  }
+}

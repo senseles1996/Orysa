@@ -333,6 +333,12 @@
   const desc=el(track,"small","");
   const song=el(track,"small","pair-live-song");
   song.hidden=true;
+  const listeners=el(info,"span","pair-listeners");
+  listeners.setAttribute("aria-hidden","true");
+  const names=document.querySelector("[data-self-name][data-peer-name]")?.dataset;
+  for(const name of [names?.selfName,names?.peerName||peer]){
+    if(name)el(listeners,"b","",Array.from(name.trim())[0]||"");
+  }
   const play=el(row,"button","pair-icon together-play");
   const nextStation=el(row,"button","pair-icon pair-next-station");
   glyph(nextStation,"next",t("Наступна станція для обох","Next station for both"));
@@ -457,10 +463,14 @@
         room.peerListening ? playing?t("Слухаєте разом","Listening together"):
           t(person+" слухає",person+" is listening"):
         playing?t("Ти слухаєш","You're listening"):local?t("На паузі","Paused"):t("Запрошення в ефір","Live invitation");
-      if(desc.textContent!==line)desc.textContent=line;
+      const compact=playing&&!tuneTarget;
+      dock.classList.toggle("on-air",compact);
+      const caption=compact?(room.peerListening?t("Разом","Together"):t("Ефір","Live")):line;
+      if(desc.textContent!==caption)desc.textContent=caption;
       desc.classList.remove("pair-countdown");
       const title=playing&&!tuneTarget?window.OrysaRadio.liveTitle:"";
       song.hidden=!title;
+      info.title=[heading.textContent,line,title,t("Керування сеансом","Session controls")].filter(Boolean).join(" · ");
       if(song.textContent!==title)song.textContent=title;
       return;
     }
