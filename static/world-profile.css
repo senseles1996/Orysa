@@ -693,7 +693,8 @@ body.pm-editing #world-room button.miso-floor,
 .miso .miso-pane h2 {margin:9px 0 12px}
 .miso-view {width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
 .miso-view::before {content:"";position:absolute;bottom:4%;left:9%;width:82%;height:19%;translate:var(--step,0%) 0;
-  background:radial-gradient(ellipse,#2c190dc4,transparent 69%);opacity:.68}
+  background:radial-gradient(ellipse 28% 25% at 49% 54%,#291609bd,transparent),
+    radial-gradient(ellipse 49% 47% at 56% 49%,#30201992,transparent);opacity:.74}
 .miso .miso-view::before {opacity:.34}
 .miso-view :is(canvas,img),.miso-cat>img {position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain}
 .miso-view.live img {visibility:hidden}

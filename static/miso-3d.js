@@ -52,7 +52,7 @@ function coatMaterial(cat,renderer) {
   const style={value:0},phase={value:0},blink={value:0},alert={value:0},gaze={value:[0,0]};
   cat.traverse(obj=>{
     if(!obj.isMesh||!obj.material.map)return;
-    obj.material.map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+    obj.material.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     obj.material.onBeforeCompile=shader=>{
       shader.uniforms.uCoat=style;
       shader.uniforms.uWave=phase;
@@ -97,7 +97,15 @@ function coatMaterial(cat,renderer) {
           float detail=1.-smoothstep(.95,3.1,fwidth(fine));
           float tuft=.052*sin(strand*101.+vFur.y*21.+sin(strandFlow))+.092*detail*sin(fine);
           float roots=.78+.075*cos(21.*vFur.y+strand*4.);
+          // Vary fibre length across locks. Filter the finer layer separately
+          // so it fades at room scale and stays anchored during animation.
+          float fibre=fine*1.73+3.2*sin(11.*strandFlow+vFur.y*23.);
+          float resolved=1.-smoothstep(.65,2.7,fwidth(fibre));
+          float tips=resolved*pow(.5+.5*cos(fibre),6.);
+          float locks=ruff*(1.-face);
           diffuseColor.rgb*=mix(1.,roots+tuft,ruff);
+          diffuseColor.rgb*=1.+locks*(.19*tips-.035*resolved);
+
           // The single atlas includes the eyes. Anchor the iris, silhouette and
           // catchlights to the two eye sockets in *bind* coordinates so they
           // remain aligned through head turns, the sleep clip and coat changes.
@@ -134,10 +142,10 @@ function coatMaterial(cat,renderer) {
             }
           }`)
         .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-          normal=normalize(mix(normal,normalize(vRuff),ruff*.80));`)
+          normal=normalize(mix(normal,normalize(vRuff),ruff*.72));`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
           float edge=1.-abs(dot(normal,normalize(vViewPosition)));
-          float silk=edge*edge*(.019+.125*fur);
+          float silk=edge*edge*(.015+.115*fur+locks*(.025+.16*tips));
           if(uCoat!=3.)totalEmissiveRadiance+=vec3(1.,.87,.72)*silk;
           if(uCoat==5.)totalEmissiveRadiance+=vec3(.39,.81,1.)*edge*edge*.15;
           if(uCoat>=6.&&uCoat<=8.){
@@ -531,7 +539,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     camera.position.set(0,.69+.16*zoom-.1*resting,2.12+.68*zoom+.08*resting);
     camera.lookAt(0,.371+.145*zoom-(detail ? .145 : .06)*resting,0);
     const light=!detail&&hero.querySelector('.pm-set:not([hidden])')?.dataset.light;
-    fill.color.setHex(stageLight?stageLight[0]:detail?0xfff6ec:light==='0'?0xdfeeff:light==='2'?0xffc7e7:0xffe0c0);
+    fill.color.setHex(stageLight?stageLight[0]:detail?0xe6efff:light==='0'?0xdfeeff:light==='2'?0xffc7e7:0xffe0c0);
     live.rim.color.setHex(stageLight?stageLight[1]:0xffe8c8);
     live.rim.intensity=stageLight?3.3:2.45+gold*(.85+.45*Math.cos(6*age));
     if(gold)live.rim.color.setHex(0xffc65e);
@@ -714,10 +722,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
       scene.add(source);
       return source;
     }
-    light(-3,5,4,0xfff4e4,2.21);
-    const fill=light(4,1,3,0xfff6ec,1.48);
+    light(-3,5,4,0xfff4e4,2.52);
+    const fill=light(4,1,3,0xfff6ec,1.13);
     const rim=light(-1,3,-5,0xffe8c8,2.45);
-    light(0,-4,0,0xffeedc,.76);
+    light(0,-4,0,0xffeedc,.46);
     const parts=['earL','earR','tail2','tail3','neck2','head','frontUprL','frontLwrL','frontHorselinkL'].map(name=>{
       const bone=cat.getObjectByName(name);
       return {bone,rest:bone.quaternion.clone()};
