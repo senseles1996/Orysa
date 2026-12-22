@@ -2,6 +2,7 @@
 // never grants this tab consent to load an external video or start sound.
 (() => {
   "use strict";
+  window.OrysaBoards = Object.create(null);
   const box = document.querySelector(".direct-chat .conversation[data-poll-user]");
   const menu = document.querySelector(".message-form .attach-menu");
   const duel = menu?.querySelector(".duel-option");
@@ -162,6 +163,7 @@
       if(room)options();else youtube(possibleVideo(draft)?draft:"");
     });
     card("radio",t("Музика","Music"),t("Три настрої й радіо","3 moods & radio"),()=>music());
+    window.OrysaBoards.offer?.({hub,body,view,warning});
     if(musicOption) {
       const more=el(body,"button","pair-other");
       more.innerHTML=icon("music");

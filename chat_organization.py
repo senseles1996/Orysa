@@ -59,9 +59,9 @@ def remove_for_me(conn, uid, pid, mid):
         conn.execute(f"DELETE FROM {table} WHERE user_id=? AND message_id=?", (uid, mid))
     conn.execute("DELETE FROM notifications WHERE user_id=? AND kind='message' AND message_id=?",
                  (uid, mid))
-    scopes = [f"{key}:{pid}" for key in ("dm", "voice", "attach", "circle", "duel", "music", "four", "together")]
+    scopes = [f"{key}:{pid}" for key in ("dm", "voice", "attach", "circle", "duel", "music", "four", "board", "together")]
     conn.execute("""UPDATE message_requests SET fingerprint=NULL
-        WHERE sender_id=? AND scheduled=0 AND message_id=? AND scope IN (?,?,?,?,?,?,?,?)""",
+        WHERE sender_id=? AND scheduled=0 AND message_id=? AND scope IN (?,?,?,?,?,?,?,?,?)""",
         (uid, mid, *scopes))
 
 
@@ -133,8 +133,8 @@ def organize(conn, uid, target, kind, action, through):
     conn.execute("DELETE FROM notifications WHERE user_id=? AND actor_id=? AND kind='message' AND message_id<=?",
                  (uid, target, last))
     # Keep the idempotency keys but never replay the old content or scheduled IDs.
-    scopes = [f"{key}:{target}" for key in ("dm","voice","attach","circle","duel","music","four","together")]
+    scopes = [f"{key}:{target}" for key in ("dm","voice","attach","circle","duel","music","four","board","together")]
     conn.execute("""UPDATE message_requests SET fingerprint=NULL
-        WHERE sender_id=? AND scheduled=0 AND message_id<=? AND scope IN (?,?,?,?,?,?,?,?)""",
+        WHERE sender_id=? AND scheduled=0 AND message_id<=? AND scope IN (?,?,?,?,?,?,?,?,?)""",
         (uid, last, *scopes))
     return 200
