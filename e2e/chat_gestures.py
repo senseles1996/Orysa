@@ -63,12 +63,33 @@ def check(port):
                 const strip = d.querySelector('.dm-reactions');
                 const r = strip.getBoundingClientRect();
                 const q = d.querySelector('.dm-quick').getBoundingClientRect();
-                return r.bottom < q.top && r.width <= 355 && r.width >= 290 &&
+                return r.bottom < q.top && r.width <= 355 && r.width >= 205 && d.querySelector(".dm-rail").clientWidth >= 290 &&
                     parseFloat(getComputedStyle(strip).borderRadius) >= 30 &&
                     [...d.querySelectorAll('.dm-quick .dm-item')].every(
                         b => b.scrollWidth <= b.clientWidth+1 && b.clientHeight <= 46);
             }""")
             expect(page.locator(".message-form")).to_be_visible()
+        text_sample = page.locator(".bubble > p").first
+        hold(text_sample)
+        dots = sheet.locator(".dm-more")
+        expect(sheet.locator(".dm-rail > .dm-more:first-child")).to_have_count(1)
+        x,y = start(dots)
+        page.wait_for_timeout(400)
+        point("Move",330,y)
+        point("End")
+        expect(sheet.locator(".dm-rail > .dm-more:last-child")).to_have_count(1)
+        expect(sheet.locator(".dm-extra")).to_be_hidden()
+        page.keyboard.press("Escape")
+        page.reload()
+        hold(text_sample)
+        expect(sheet.locator(".dm-rail > .dm-more:last-child")).to_have_count(1)
+        for mode in ("both","left","auto"):
+            dots.first.tap()
+            sheet.locator(".dm-side").select_option(mode)
+            sheet.locator(".dm-back").tap()
+            expect(dots).to_have_count(2 if mode=="both" else 1)
+            expect(sheet.locator(".dm-rail > .dm-more:first-child")).to_have_count(1)
+        page.keyboard.press("Escape")
         video = page.locator(".note-disc video")
         for selector in (".chat-photo", ".note-disc .note-playback", ".bubble > p"):
             node = page.locator(selector).first

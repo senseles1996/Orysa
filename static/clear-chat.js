@@ -1685,6 +1685,9 @@ function chatMusicCard(content, link, t) {
     function place() {
       if (!dialog.open || !dialog.classList.contains("dm-popover")) return;
       const rect = bubble.getBoundingClientRect();
+      // Measure at rest, even while the message eases down.
+      const shift = parseFloat(getComputedStyle(bubble).translate.split(" ")[1]) || 0;
+      rect.y -= shift;
       const style = getComputedStyle(dialog);
       const gap = side => 10 + (parseFloat(style.getPropertyValue("--dm-safe-" + side)) || 0);
       const vx = viewport?.offsetLeft || 0, vy = viewport?.offsetTop || 0;
@@ -1696,7 +1699,11 @@ function chatMusicCard(content, link, t) {
       const w = dialog.offsetWidth, h = dialog.offsetHeight;
       const x = bubble.classList.contains("bubble-mine") ? rect.right-w : rect.left;
       const above = rect.top-top >= h+8 || (bottom-rect.bottom < h+8 && rect.top-top > bottom-rect.bottom);
-      const y = above ? rect.top-h-8 : rect.bottom+8;
+      const join = !above && !dialog.classList.contains("dm-expanded") &&
+        !bubble.querySelector("img,video,audio") && !bubble.closest(".ob-row");
+      dialog.classList.toggle("dm-joined",join);
+      const y = above ? rect.top-h-8 : rect.bottom+(join ? (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 6) : 8);
+      dialog.dataset.above = String(above);
       dialog.style.left = Math.max(left,Math.min(x,right-w)) + "px";
       dialog.style.top = Math.max(top,Math.min(y,bottom-h)) + "px";
       dialog.style.transformOrigin = (above ? "center bottom" : "center top");
@@ -1723,7 +1730,7 @@ function chatMusicCard(content, link, t) {
   // A touch can slide across emoji before committing. Leaving the strip
   // cancels the pick. Mouse and keyboard still use native button activation.
   function glideReactions(strip, row) {
-    let pointer, hot;
+    let pointer, hot, startX, origin, scrolling;
     function highlight(button) {
       hot?.classList.remove("is-pointed");
       hot = button;
@@ -1741,17 +1748,28 @@ function chatMusicCard(content, link, t) {
     strip.addEventListener("pointerdown", e => {
       if (!e.isPrimary) return clear();
       if (e.pointerType !== "touch" || !e.target.closest("button")) return;
+      startX=e.clientX;
+      origin=strip.scrollLeft;
+      scrolling=false;
       pointer = e.pointerId;
       strip.setPointerCapture(pointer);
       track(e);
     });
-    strip.addEventListener("pointermove",track);
+    strip.addEventListener("pointermove",e=>{
+      if (e.pointerId!==pointer) return;
+      const delta=startX-e.clientX;
+      if (Math.abs(delta)>12 && (delta>0 ? origin+strip.clientWidth<strip.scrollWidth-1 : origin>1))
+        scrolling=true;
+      if (!scrolling) return track(e);
+      highlight(null);
+      strip.scrollLeft=origin+delta;
+    });
     strip.addEventListener("pointercancel",clear);
     strip.addEventListener("lostpointercapture",clear);
     strip.addEventListener("pointerup", e => {
       if (pointer !== e.pointerId) return;
       track(e);
-      const pick = hot;
+      const pick = scrolling ? null : hot;
       clear();
       handled = {row,held:true,at:performance.now()};
       pick?.click();
@@ -1814,7 +1832,7 @@ function chatMusicCard(content, link, t) {
   function forwardSource(row) {
     return {kind:group ? "group" : "direct", id:Number(row.id.slice(4))};
   }
-  function openCommands(row) {
+  function openCommands(row, touchX) {
     const options = row.querySelector(".chat-options");
     if (!options || options.open) return;
     const id = Number(row.id.slice(4)), mine = row.matches(".mine");
@@ -1846,7 +1864,7 @@ function chatMusicCard(content, link, t) {
       dialog.scrollTop = 0;
       (value ? back : more).focus({preventScroll:true});
     }
-    more.onclick = () => expand(true);
+
     back.onclick = () => expand(false);
     dialog.addEventListener("cancel", e => {
       if (!dialog.classList.contains("dm-expanded")) return;
@@ -1918,14 +1936,29 @@ function chatMusicCard(content, link, t) {
       const button = makeButton(emoji);
       if (!group) describe(button, emoji, row.dataset.dmReaction === emoji);
       else button.setAttribute("aria-label",meanings[emojis.indexOf(emoji)]);
-      button.onclick = () => run(() => group ? change("react", {emoji}) : react(row, emoji));
+      button.onclick = () => run(async () => {
+        const from=button.getBoundingClientRect();
+        const adding=button.getAttribute("aria-pressed")!=="true";
+        if (group) await change("react",{emoji});
+        else await react(row, emoji);
+        if (!adding || !row.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const to=(row.querySelector(".reaction-chip") || row.querySelector(".bubble")).getBoundingClientRect();
+        const flight=element("span","dm-flight",emoji);
+        flight.setAttribute("aria-hidden","true");
+        document.body.append(flight);
+        flight.animate([{transform:"translate("+from.left+"px,"+from.top+"px)"},
+          {transform:"translate("+to.left+"px,"+to.top+"px) scale(.56)",opacity:0}],
+          {duration:260,easing:"ease-out"}).finished.finally(()=>flight.remove());
+      });
       reactions.append(button);
     }
     const reply = element("a","dm-item",T.chatReply);
     reply.prepend(icon("reply"));
     reply.href = "?reply=" + id + "#reply-box";
     reply.onclick = () => dialog.close();
-    list.append(reactions,quick,extra);
+    const rail = element("div","dm-rail");
+    rail.append(reactions);
+    list.append(rail,quick,extra);
     if (!readOnly) quick.append(reply);
     if (original) {
       if (!readOnly) command("quote", t("Цитувати фрагмент","Quote part"), () => {
@@ -2027,7 +2060,79 @@ function chatMusicCard(content, link, t) {
         showToast(t("Скаргу надіслано","Report submitted"));
       },category);
     });
-    if (extra.childElementCount) quick.append(more);
+    // Keep the preference local. Only a deliberate drag changes the saved side.
+    const key = "orysa.reaction.side";
+    const side = element("select","dm-side");
+    side.setAttribute("aria-label",t("Розташування трьох крапок","More button position"));
+    for (const [value,label] of [
+      ["auto",t("Автоматично","Automatic")],["left",t("Ліворуч","Left")],
+      ["right",t("Праворуч","Right")],["both",t("З обох боків","Both sides")]
+    ]) side.add(new Option("•••  "+label,value));
+    try { side.value = localStorage.getItem(key) || "auto"; } catch {}
+    const autoLeft = touchX > 0 ? touchX < innerWidth/2 : !mine;
+    const second = more.cloneNode(true);
+    function layout(mode,save=false) {
+      side.value = mode;
+      more.remove(); second.remove();
+      const left = mode==="left" || (mode==="auto" && autoLeft);
+      if (left || mode==="both") rail.prepend(more);
+      else rail.append(more);
+      if (mode==="both") rail.append(second);
+      if (save) {
+        try { localStorage.setItem(key, mode); } catch {}
+      }
+    }
+    layout(side.value || "auto");
+    side.onchange = () => layout(side.value,true);
+    extra.prepend(side);
+    for (const dots of [more,second]) {
+      let drag, suppressUntil=0;
+      dots.onclick = e => {
+        if (e.detail && performance.now()<suppressUntil) return;
+        expand(true);
+      };
+      function clearDrag() {
+        clearTimeout(drag?.timer);
+        drag=null;
+        dots.style.removeProperty("translate");
+        dots.classList.remove("dragging");
+      }
+      dots.oncontextmenu = e => e.preventDefault();
+      dots.onpointerdown = e => {
+        if (!e.isPrimary || e.button) return;
+        suppressUntil=0;
+        dots.setPointerCapture(e.pointerId);
+        const r=dots.getBoundingClientRect();
+        drag={id:e.pointerId,x:e.clientX,center:r.left+r.width/2};
+        drag.timer=setTimeout(()=>{
+          drag.ready=true;
+          dots.classList.add("dragging");
+          navigator.vibrate?.(8);
+        },350);
+      };
+      dots.onpointermove = e => {
+        if (drag?.id!==e.pointerId || !drag.ready) return;
+        const r=rail.getBoundingClientRect();
+        dots.style.translate=Math.max(r.left+22-drag.center,
+          Math.min(r.right-22-drag.center,e.clientX-drag.x))+"px 0";
+      };
+      dots.onpointerup = e => {
+        if (drag?.id!==e.pointerId) return;
+        const moved=drag.ready && Math.abs(e.clientX-drag.x)>24;
+        clearDrag();
+        if (!moved) return;
+        suppressUntil=performance.now()+600;
+        const r=rail.getBoundingClientRect();
+        layout(e.clientX<r.left+r.width/2?"left":"right",true);
+      };
+      dots.onpointercancel=dots.onlostpointercapture=clearDrag;
+    }
+    dialog.tabIndex=-1;
+    dialog.setAttribute("autofocus","");
+    for (const item of quick.children) {
+      item.title=item.textContent.trim();
+      item.setAttribute("aria-label",item.title);
+    }
     dialog.showModal();
     const release = anchorActions(dialog,row.querySelector(".bubble"));
   }
@@ -2229,18 +2334,18 @@ function chatMusicCard(content, link, t) {
     press = null;
     clearTap();
   }
-  function showMenu(row) {
+  function showMenu(row, touchX) {
     if (!row.isConnected || selectBar || document.hidden || document.querySelector("dialog[open]")) return;
     window.getSelection()?.removeAllRanges();
     row.querySelector(".chat-circle-video")?.pause();
-    openCommands(row);
+    openCommands(row,touchX);
   }
   function hold(start) {
     if (start !== press || start.moved || start.held) return;
     start.held = true;
     clearTap();
     handled = start;
-    showMenu(start.row);
+    showMenu(start.row,start.x);
   }
   function tap(info, event) {
     const {row,media,menu} = info;
@@ -2253,14 +2358,14 @@ function chatMusicCard(content, link, t) {
       react(row,"❤️",true).catch(() => showToast(T.requestError,"error"));
       return;
     }
-    if (menu?.classList.contains("media-reactions")) return showMenu(row);
+    if (menu?.classList.contains("media-reactions")) return showMenu(row,x);
     first = {row,media,x,y,at,timer:setTimeout(() => {
       first = null;
       if (!row.isConnected || selectBar || document.hidden || document.querySelector("dialog[open]")) return;
       // Programmatic activation takes the same immediate path as the keyboard.
       if (media) {
         if (media.isConnected) media.click();
-      } else showMenu(row);
+      } else showMenu(row,x);
     },340)};
   }
   window.addEventListener("pagehide",reset);
@@ -2328,7 +2433,7 @@ function chatMusicCard(content, link, t) {
     if (info.media && !pointer) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (!pointer || info.menu) showMenu(info.row);
+    if (!pointer || info.menu) showMenu(info.row,event.clientX);
     else tap(info,event);
   },true);
   box.addEventListener("contextmenu", event => {
@@ -2336,7 +2441,7 @@ function chatMusicCard(content, link, t) {
     if (!info || selectBar) return;
     event.preventDefault();
     if (press) hold(press);
-    else { clearTap(); showMenu(info.row); }
+    else { clearTap(); showMenu(info.row,event.clientX); }
   });
   box.addEventListener("dragstart", event => { if (surface(event.target)) event.preventDefault(); });
   box.addEventListener("selectstart", event => {
