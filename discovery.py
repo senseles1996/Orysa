@@ -1,4 +1,5 @@
 """Shared public RSS and Atom reader. Viewers never supply an upstream URL."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -222,6 +223,7 @@ class _Feed:
 
 
 class _Videos(_Feed):
+    age = MAX_AGE
     limit = 256_000
 
     def __init__(self, channel, source, lang, max_cards):
@@ -245,7 +247,7 @@ class _Videos(_Feed):
                 continue
             try:
                 date = datetime.fromisoformat(item.findtext("{*}published", "").replace("Z", "+00:00"))
-                if not date.tzinfo or not now - MAX_AGE <= date <= now + timedelta(minutes=15):
+                if not date.tzinfo or not now - self.age <= date <= now + timedelta(minutes=15):
                     continue
             except (ValueError, OverflowError):
                 continue
@@ -293,3 +295,54 @@ def photo(key):
         for feed in _feeds:
             if key in feed.images:
                 return feed.images[key]
+
+# This catalogue is separate from the time-sensitive news edition. No key,
+# viewer identity or arbitrary URLs are passed to a publisher.
+class _Channel(_Videos):
+    age = timedelta(days=45)
+
+    def __init__(self, channel, source, lang, topic):
+        super().__init__(channel, source, lang, 5)
+        self.topic = topic
+
+
+_catalog = (
+    _Channel("UCbNaKxi1j-Q5jWZDpJZp56g", "Ukraїner", "uk", "culture"),
+    _Channel("UCwmZiChSryoWQCZMIQezgTg", "BBC Earth", "en", "nature"),
+    _Channel("UCpzZB5rRJ0W7KzjVvfbMxew", "Суспільне Культура", "uk", "culture"),
+    _Channel("UC4eYXhJI4-7wSWc8UNRwD4A", "NPR Music", "en", "music"),
+    _Channel("UCioz7pLeEpBNrFfwHb2m-pA", "Клятий раціоналіст", "uk", "science"),
+    _Channel("UCsooa4yRKGN_zEE8iknghZA", "TED-Ed", "en", "science"),
+    _Channel("UCKwyN6Zgf3foTk1FWaEE-ZA", "Суспільне Документалістика", "uk", "culture"),
+    _Channel("UC3I2GFN_F8WudD_2jUZbojA", "KEXP", "en", "music"),
+    _Channel("UCQwVj4PyS5leCgEJY4I2t1Q", "DW Українською", "uk", "world"),
+    _Channel("UCLA_DiR1FfKNvjuUpBHmylQ", "NASA", "en", "science"),
+)
+_workers = ThreadPoolExecutor(max_workers=3, thread_name_prefix="channels")
+
+
+def video_edition():
+    """Interleave publishers. One slow channel never holds up the page."""
+    now = time.monotonic()
+    cutoff = (datetime.now(timezone.utc) - _Channel.age).isoformat()
+    with _lock:
+        for feed in _catalog:
+            if not feed.loading and now >= feed.due:
+                feed.loading = True
+                _workers.submit(feed.refresh)
+        pending = any(feed.loading for feed in _catalog)
+        delay = 3 if pending else max(1, round(min(feed.due for feed in _catalog) - now))
+        # Keep order stable between responses, including ties. Never modify
+        # the cached cards for another viewer or include arbitrary embed HTML.
+        entries = []
+        seen = set()
+        for index in range(max(len(feed.cards) for feed in _catalog)):
+            for feed in _catalog:
+                if index >= len(feed.cards):
+                    continue
+                card = feed.cards[index]
+                if card["date"] < cutoff or card["link"] in seen:
+                    continue
+                seen.add(card["link"])
+                entries.append(dict(card, topic=feed.topic))
+        return {"items": entries, "pending": pending, "retryAfter": delay}

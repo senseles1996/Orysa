@@ -201,6 +201,70 @@ def check(port):
         page.locator('.news-modes a[href="/live"]').tap()
         expect(page.locator(".live-grid")).to_be_visible()
         expect(page.locator(".live-public a")).to_have_count(2)
+        # Duplicate links and out-of-order items should yield a single dated timeline.
+        lead = edition["items"][0]
+        older = dict(lead, link="https://mincult.gov.ua/news/open/", title="Відкриття",
+                     date="2026-12-20T08:15:00+00:00")
+        edition["items"] = [older, lead, stories[2], lead]
+        page.goto(base + "/?feed=news")
+        expect(articles).to_have_count(3)
+        expect(articles.locator("h2")).to_have_text([lead["title"], stories[2]["title"], older["title"]])
+        expect(page.locator(".news-day:visible")).to_have_count(2)
+        expect(articles.first.locator(".news-mark")).to_have_text("МУ")
+        favorite = articles.first.locator(".news-follow")
+        channels = page.locator('[data-topic="channels"]')
+        for w in (320, 390):
+            page.set_viewport_size({"width":w, "height":740})
+            assert page.locator(".news-modes").evaluate("bar => bar.scrollWidth <= bar.clientWidth + 1")
+            assert favorite.evaluate("""b => {
+                const r = b.getBoundingClientRect();
+                return r.width >= 44 && r.height >= 44 && r.right <= innerWidth &&
+                    b.contains(document.elementFromPoint(r.x + 22,r.y + 22));
+            }""")
+        channels.tap()
+        expect(page.locator("#news-feed article:visible")).to_have_count(3)
+        favorite.tap()
+        expect(articles.last.locator(".news-follow")).to_have_attribute("aria-pressed", "true")
+        channels.tap()
+        expect(page.locator("#news-feed article:visible")).to_have_count(2)
+        expect(page.locator("#news-feed details[open]:visible")).to_have_count(2)
+        page.reload()
+        expect(channels).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#news-feed article:visible")).to_have_count(2)
+        page.evaluate("scrollTo({top:410,behavior:'instant'})")
+        position = articles.first.locator(".news-story").bounding_box()["y"]
+        page.locator('.bottom-nav a[href="/search"]').tap()
+        page.wait_for_url(base + "/search")
+        page.locator('.bottom-nav a[href="/"]').tap()
+        page.wait_for_url(base + "/?feed=news&topic=channels")
+        expect(page.locator("#news-feed article:visible")).to_have_count(2)
+        page.wait_for_function("""y => Math.abs(
+            document.querySelector('.news-story').getBoundingClientRect().y - y
+        ) < 3""", arg=position)
+        page.evaluate("scrollTo({top:0,behavior:'instant'})")
+        guest.context.add_cookies([{"name":"lang","value":"en","url":base}])
+        guest.goto(base + "/?feed=news&topic=channels")
+        expect(guest.locator('[data-topic="channels"]')).to_have_attribute("aria-label","Favorite channels")
+        assert guest.locator(".news-modes").evaluate("bar => bar.scrollWidth <= bar.clientWidth + 1")
+        expect(guest.locator("#news-feed article:visible")).to_have_count(3)
+        # A partial refresh cannot replace articles with a blank favorites screen.
+        edition.update(items=[stories[2]], pending=True)
+        with page.expect_response(base + "/api/discovery"):
+            page.evaluate("dispatchEvent(new Event('online'))")
+        expect(page.locator("#news-feed details[open]:visible")).to_have_count(2)
+        expect(update).to_be_hidden()
+        articles.first.locator("summary").tap()
+        edition.update(items=[stories[0], lead, stories[2], older], pending=False)
+        page.evaluate("dispatchEvent(new Event('online'))")
+        expect(update).to_be_visible()
+        update.tap()
+        expect(articles).to_have_count(4)
+        expect(articles.nth(1).locator("details p").first).to_be_hidden()
+        expect(articles.last.locator("details p").first).to_be_visible()
+        articles.nth(1).locator(".news-follow").tap()
+        expect(page.locator("#news-feed article:visible")).to_have_count(4)
+        expect(page.locator('[data-topic="all"]')).to_have_attribute("aria-pressed","true")
+        expect(articles.last.locator(".news-follow")).to_have_attribute("aria-pressed","false")
         assert not errors, errors
         browser.close()
 

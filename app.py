@@ -87,7 +87,7 @@ _TAB_MODULES = {
 }
 _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
-                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
+                   (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
                    for ext in ("css", "js"))
 
 
@@ -4866,6 +4866,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         # HTTP/1.1 may carry a different session, cookie or language next time.
         self._viewer_id = None
         self._lang_memo = None
+        self._news_embeds = self._channel_thumbs = False
+        self._radio_view = self._radio_page = False
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         self.query = parse_qs(parsed.query)
@@ -5654,6 +5656,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/posts/(\d+)/completion", path)
             if m:
                 return self.action_completion(int(m.group(1)))
+            if path == "/settings/interests":
+                return self.action_personalization()
             if path == "/settings/interests/reset":
                 return self.action_reset_interests()
             if path == "/appeals":
@@ -5785,6 +5789,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct or view else "'none'"
         if not view and getattr(self, "_news_embeds", False):
             frames = "https://www.youtube-nocookie.com"
+        thumbs = " https://i.ytimg.com" if getattr(self, "_channel_thumbs", False) else ""
         if view:
             self.send_header("X-Orysa-View", static_version())
         # Only reviewed streams can play. The crowdsourced directory cannot
@@ -5795,7 +5800,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             # blob: потрібен GLTFLoader для вбудованих текстур власних
             # glTF-моделей; зовнішні джерела й далі заборонені.
-            "default-src 'self'; img-src 'self' data: blob:; "
+            f"default-src 'self'; img-src 'self' data: blob:{thumbs}; "
             f"media-src 'self' blob:{radio}; style-src 'self' 'sha256-{_NAV_HASH}'; "
             "script-src 'self' 'wasm-unsafe-eval' 'inline-speculation-rules'; "
             f"connect-src 'self' blob:{self._livekit_csp()}; "
@@ -6285,6 +6290,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         module = ("clear-feed" if current_path == "/" and (user is not None or body_class == "news-page")
                   else _TAB_MODULES.get(section))
         assets = ("clear-nav", *assets) + ((module,) if module else ())
+        if current_path == "/live" or getattr(self, "_channel_thumbs", False):
+            assets += ("channel-player",)
+            self._news_embeds = True
         query = getattr(self, "query", {})
 
         if current_path == "/" and query.get("world") == ["sofia"]:
@@ -7215,7 +7223,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                      offset: int = 0, mode: str = "latest",
                      group_id: int | None = None,
                      before_id: int | None = None, *,
-                     video_only: bool = False) -> tuple[list, dict]:
+                     video_only: bool = False, lookahead: bool = False) -> tuple[list, dict]:
         """Дописи стрічки. mode: latest | following | foryou (ранжування).
 
         Ранжування «Для вас» прозоре: лайки й коментарі, бонус за підписку
@@ -7355,12 +7363,13 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._why = {}
         if mode == "foryou" and viewer_id and author_id is None \
                 and group_id is None:
-            posts = self._rank_foryou(conn, posts, viewer_id, limit, offset)
+            posts = self._rank_foryou(conn, posts, viewer_id, limit, offset,
+                                       lookahead=lookahead, video_only=video_only)
         comments_by_post: dict[int, list] = {p["id"]: [] for p in posts}
         if video_only:
             # Watch renders comment counts and authors only. Embedded posts
             # have already passed the visibility check in _watch_window.
-            self._record_views(conn, posts, viewer_id)
+            self._record_views(conn, posts[:limit - int(lookahead)], viewer_id)
             self._post_pictures(conn, viewer_id, posts, comments_by_post)
             return posts, comments_by_post
         if posts:
@@ -7384,7 +7393,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             for row in rows:
                 comments_by_post[row["post_id"]].append(row)
         posts = self._hide_blocked_embeds(conn, posts, viewer_id)
-        self._record_views(conn, posts, viewer_id)
+        self._record_views(conn, posts[:limit - int(lookahead)], viewer_id)
         self._polls = self._attach_polls(conn, posts, viewer_id)
         self._reactions = self._attach_reactions(conn, posts, viewer_id)
         self._collaborators = self._attach_collaborators(
@@ -7414,8 +7423,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             result[row["post_id"]].append(row)
         return result
 
+    @staticmethod
+    def _personalizes(conn, user_id):
+        return conn.execute(
+            "SELECT 1 FROM users u LEFT JOIN user_prefs p ON p.user_id = u.id"
+            " WHERE u.id = ? AND u.age_band = '18+' AND COALESCE(p.personalization, 1) = 1",
+            (user_id,)).fetchone() is not None
+
     def _rank_foryou(self, conn: sqlite3.Connection, posts: list,
-                     viewer_id: int, limit: int, offset: int) -> list:
+                     viewer_id: int, limit: int, offset: int, *,
+                     lookahead=False, video_only=False) -> list:
         """Етап 1 рекомендацій: прозорий скоринг + MMR (reco.py).
 
         Оптимізуємо задоволеність (збереження/додивлення/підписки),
@@ -7423,50 +7440,56 @@ class SocialHandler(BaseHTTPRequestHandler):
         """
         if not posts:
             return posts
-        viewer = conn.execute(
-            "SELECT age_band FROM users WHERE id = ?",
-            (viewer_id,)).fetchone()
-        personalization = conn.execute(
-            "SELECT personalization FROM user_prefs WHERE user_id = ?",
-            (viewer_id,)).fetchone()
-        use_profile = (viewer is not None and viewer["age_band"] == "18+"
-                       and (personalization is None
-                            or personalization[0]))
+        now = datetime.now(timezone.utc)
+        mode = "watch" if video_only else "foryou"
+        personalize = self._personalizes(conn, viewer_id)
+        # Reuse recent page positions to continue a ranked stream. Applying
+        # the offset again after demoting page one used to skip a whole page.
+        history = conn.execute(
+            "SELECT post_id, mode, position FROM post_impressions"
+            " WHERE user_id = ? AND created_at >= ?"
+            " ORDER BY created_at DESC, id DESC LIMIT 1000",
+            (viewer_id, (now - timedelta(days=7)).isoformat())).fetchall() if personalize else []
+        seen_ids: dict[int, int] = {}
+        stream = []
+        for row in history:
+            pid = row["post_id"]
+            seen_ids[pid] = seen_ids.get(pid, 0) + 1
+            if row["mode"] == mode and len(stream) < offset:
+                stream.append(row)
+        skip = offset
+        if (offset and len(stream) == offset and all(
+                row["position"] == offset - i - 1 for i, row in enumerate(stream))):
+            previous = {row["post_id"] for row in stream}
+            posts = [post for post in posts if post["id"] not in previous]
+            skip = 0
+        if not posts:
+            return []
+
         profile = reco.UserProfile()
-        if use_profile:
-            now = datetime.now(timezone.utc)
+        if personalize:
             for row in conn.execute(
-                    "SELECT kind, key, weight, updated_at"
-                    " FROM user_interests WHERE user_id = ?",
-                    (viewer_id,)):
+                    "SELECT kind, key, weight, updated_at FROM user_interests"
+                    " WHERE user_id = ? AND updated_at >= ?"
+                    " ORDER BY updated_at DESC LIMIT 512",
+                    (viewer_id, (now - timedelta(days=180)).isoformat())):
                 try:
                     updated = datetime.fromisoformat(row["updated_at"])
                     days = max(0.0, (now - updated).total_seconds() / 86400)
-                except ValueError:
-                    days = 0.0
+                except (TypeError, ValueError):
+                    continue
                 weight = reco.decay(row["weight"], days)
                 if row["kind"] == "tag":
                     profile.tag_weights[row["key"]] = weight
                 elif row["kind"] == "style":
                     profile.style_weights[row["key"]] = weight
-        profile.followed_authors = {row[0] for row in conn.execute(
-            "SELECT following_id FROM follows WHERE follower_id = ?",
-            (viewer_id,))}
+                elif row["kind"] == "author" and row["key"].isdecimal():
+                    profile.author_weights[int(row["key"])] = weight
+        profile.followed_authors = {post["author_id"] for post in posts if post["author_followed"]}
+        author_ids = list({post["author_id"] for post in posts})
         profile.close_friends = {row[0] for row in conn.execute(
-            "SELECT friend_id FROM close_friends WHERE owner_id = ?",
-            (viewer_id,))}
-        # №83: бачене за 7 днів не повторюємо, крім підписок/збережених/
-        # власних; якщо свіжих кандидатів замало — чесно показуємо решту.
-        seen_ids = {row[0] for row in conn.execute(
-            "SELECT DISTINCT post_id FROM post_impressions"
-            " WHERE user_id = ? AND created_at"
-            " >= date('now', '-7 days')", (viewer_id,))}
-        unseen = [post for post in posts
-                  if post["id"] not in seen_ids
-                  or post["author_id"] == viewer_id
-                  or post["author_followed"] or post["saved_by_me"]]
-        if len(unseen) >= limit:
-            posts = unseen
+            "SELECT friend_id FROM close_friends WHERE owner_id = ?"
+            f" AND friend_id IN ({','.join('?' for _ in author_ids)})", [viewer_id, *author_ids])}
         ids = [post["id"] for post in posts]
         placeholders = ",".join("?" for _ in ids)
         tags_by_post: dict[int, set] = {pid: set() for pid in ids}
@@ -7478,17 +7501,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             f"SELECT post_id, COUNT(*) AS c FROM bookmarks"
             f" WHERE post_id IN ({placeholders}) GROUP BY post_id", ids)}
         impressions = {row["post_id"]: row["c"] for row in conn.execute(
-            f"SELECT post_id, COUNT(*) AS c FROM post_impressions"
-            f" WHERE post_id IN ({placeholders}) GROUP BY post_id", ids)}
+            f"SELECT i.post_id, COUNT(*) AS c FROM post_impressions i"
+            f" JOIN posts p ON p.id = i.post_id WHERE i.user_id != p.author_id"
+            f" AND i.post_id IN ({placeholders}) GROUP BY i.post_id", ids)}
         completions = {row["post_id"]: row["a"] for row in conn.execute(
             f"SELECT post_id, AVG(fraction) AS a FROM post_completions"
             f" WHERE post_id IN ({placeholders}) GROUP BY post_id", ids)}
-        author_ids = list({post["author_id"] for post in posts})
         followers = {row["following_id"]: row["c"] for row in conn.execute(
             "SELECT following_id, COUNT(*) AS c FROM follows"
             f" WHERE following_id IN ({','.join('?' for _ in author_ids)})"
             " GROUP BY following_id", author_ids)}
-        now = datetime.now(timezone.utc)
         by_id = {}
         reco_posts = []
         for post in posts:
@@ -7508,10 +7530,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                 completion=completions.get(post["id"], 0.0) or 0.0,
                 author_followers=followers.get(post["author_id"], 0)))
         ranked = reco.rank(profile, reco_posts,
-                           limit=min(len(reco_posts), offset + limit),
+                           limit=min(len(reco_posts), skip + limit),
                            seen_ids=seen_ids)
-        page = ranked[offset:offset + limit]
+        page = ranked[skip:skip + limit]
         self._why = {post.id: reasons for post, _score, reasons in page}
+        if not personalize:
+            return [by_id[post.id] for post, _s, _r in page]
         # Покази — не критичні: GET стрічки ніколи не чекає write-lock
         # і не падає на піку. Зайнята база — показ просто пропускаємо.
         try:
@@ -7522,10 +7546,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     conn.executemany(
                     "INSERT INTO post_impressions"
                     " (user_id, post_id, mode, position, created_at)"
-                    " VALUES (?, ?, 'foryou', ?, ?)",
-                    [(viewer_id, post.id, position, stamp)
-                     for position, (post, _s, _r) in enumerate(page)
-                     if post.author_id != viewer_id])
+                    " VALUES (?, ?, ?, ?, ?)",
+                    [(viewer_id, post.id, mode, offset + position, stamp)
+                     for position, (post, _s, _r) in enumerate(page[:limit - int(lookahead)])])
             finally:
                 conn.execute("PRAGMA busy_timeout = 5000")
         except sqlite3.Error:
@@ -7534,26 +7557,25 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def _learn_interests(self, conn: sqlite3.Connection, user_id: int,
                          post_id: int, weight: float) -> None:
-        """Сигнал інтересу за тегами допису (не для неповнолітніх)."""
-        viewer = conn.execute(
-            "SELECT age_band FROM users WHERE id = ?", (user_id,)).fetchone()
-        if viewer is None or viewer["age_band"] != "18+":
+        """Враховуємо й дописи без хештегів. Скидання видаляє обидва типи сигналів."""
+        if not self._personalizes(conn, user_id):
             return
-        pref = conn.execute(
-            "SELECT personalization FROM user_prefs WHERE user_id = ?",
-            (user_id,)).fetchone()
-        if pref is not None and not pref[0]:
+        rows = conn.execute(
+            "SELECT p.author_id, t.tag FROM posts p LEFT JOIN post_tags t ON t.post_id = p.id"
+            " WHERE p.id = ? AND p.author_id != ? AND p.status = 'published' AND p.held = 0",
+            (post_id, user_id)).fetchall()
+        if not rows:
             return
-        tags = [row["tag"] for row in conn.execute(
-            "SELECT tag FROM post_tags WHERE post_id = ?", (post_id,))]
         stamp = now_iso()
+        signals = [("author", str(rows[0]["author_id"]))]
+        signals.extend(("tag", row["tag"]) for row in rows if row["tag"])
         conn.executemany(
             "INSERT INTO user_interests (user_id, kind, key, weight,"
-            " updated_at) VALUES (?, 'tag', ?, ?, ?)"
+            " updated_at) VALUES (?, ?, ?, ?, ?)"
             " ON CONFLICT(user_id, kind, key) DO UPDATE SET"
             " weight = MIN(5.0, weight + excluded.weight),"
             " updated_at = excluded.updated_at",
-            [(user_id, tag, weight, stamp) for tag in tags])
+            [(user_id, kind, key, weight, stamp) for kind, key in signals])
 
     def _record_views(self, conn: sqlite3.Connection, posts: list,
                       viewer_id: int | None) -> None:
@@ -7854,7 +7876,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             "cache_age": 3600})
 
     def serve_static(self, name: str) -> None:
-        if name in ("sofia-feed.mp4", "northern-lights.mp4", "ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4"):
+        if name in ("sofia-feed.mp4", "northern-lights.mp4", "solar-pulse.mp4", "lunar-passage.mp4",
+                    "ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4"):
             clip = STATIC_DIR / name
             if not clip.is_file():
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
@@ -8466,7 +8489,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn, viewer["id"] if viewer else None,
                 limit=per_page + 1,
                 offset=0 if before_id else (page - 1) * per_page,
-                mode=mode, before_id=before_id)
+                mode=mode, before_id=before_id, lookahead=True)
             _vid = viewer["id"] if viewer else 0
             story_authors = conn.execute(
                 """
@@ -8814,7 +8837,7 @@ class SocialHandler(BaseHTTPRequestHandler):
     def page_watch(self) -> None:
         """Вертикальна стрічка відео з гортанням по одному ролику."""
         mode = self.query.get("mode", ["foryou"])[0]
-        if mode not in ("foryou", "following", "latest"):
+        if mode not in ("foryou", "following", "latest", "channels"):
             mode = "foryou"
         page = self._page_number()
         per_page = 10
@@ -8822,9 +8845,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             if mode == "following" and viewer is None:
                 return self._redirect("/login")
-            posts, _ = self._fetch_posts(
-                conn, viewer["id"] if viewer else None,
-                limit=per_page + 1, offset=(page - 1) * per_page, mode=mode, video_only=True)
+            posts, learn = [], False
+            if mode != "channels":
+                posts, _ = self._fetch_posts(
+                    conn, viewer["id"] if viewer else None,
+                    limit=per_page + 1, offset=(page - 1) * per_page, mode=mode,
+                    video_only=True, lookahead=True)
+                learn = viewer is not None and self._personalizes(conn, viewer["id"])
             # Gate the avatar and gift action separately for shared group posts.
             authors = sorted({row["author_id"] for row in posts[:per_page]})
             visible_profiles = set()
@@ -8854,7 +8881,25 @@ class SocialHandler(BaseHTTPRequestHandler):
                 + tab("foryou", t("for_you"))
                 + (tab("following", "Підписки" if uk else t("following_tab")) if viewer else "")
                 + tab("latest", "Нові" if uk else t("latest"))
-                + f'<a class="watch-live" href="/live">{"Ефіри" if uk else "Live"}</a></nav>')
+                + tab("channels", "Канали" if uk else "Channels")
+                + f'<a class="watch-live" href="/live" aria-label="{"Ефіри" if uk else "Live"}">'
+                + '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" '
+                  'stroke-width="1.8"><circle cx="12" cy="12" r="2" fill="currentColor"/>'
+                  '<path d="M7.8 7.8a6 6 0 0 0 0 8.4m8.4 0a6 6 0 0 0 0-8.4M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/></svg>'
+                + f'<span>{"Ефіри" if uk else "Live"}</span></a></nav>')
+        if mode == "channels":
+            self._channel_thumbs = True
+            title = "Відеоканали" if uk else "Video channels"
+            content = tabs + f"""
+              <section class="channels" data-channel-list>
+                <h1 class="visually-hidden">{title}</h1>
+                <div class="channel-topics" role="group" aria-label="{"Теми" if uk else "Topics"}"></div>
+                <div class="channel-cards"></div>
+                <div class="channel-status" role="status">{"Завантажуємо відео…" if uk else "Loading videos…"}</div>
+                <button class="channel-retry" type="button" hidden>{"Спробувати ще" if uk else "Try again"}</button>
+                <noscript><a href="/?feed=news">{"Новини" if uk else "News"}</a></noscript>
+              </section>"""
+            return self._send_html(self._page(title, content, viewer, body_class="watch-page"))
         slides = []
         for post in posts:
             hue = avatar_hue(post["username"])
@@ -8903,8 +8948,9 @@ class SocialHandler(BaseHTTPRequestHandler):
             else:
                 bookmark = (f'<a class="rail-btn watch-save" href="/login" '
                             f'aria-label="{t("save_post")}">{icon("bookmark")}</a>')
+            signal = ' data-learn-watch' if learn and post["author_id"] != viewer["id"] else ''
             slides.append(f"""
-            <section class="slide" data-hue="{hue}" id="slide-{post["id"]}">
+            <section class="slide" data-hue="{hue}" id="slide-{post["id"]}"{signal}>
               {media}{playback}
               <div class="slide-info">
                 <div class="watch-byline">
@@ -8927,16 +8973,26 @@ class SocialHandler(BaseHTTPRequestHandler):
         # Small communities start with the studio reel. Keep subscriptions and
         # chronological results personal, never interleave a synthetic post.
         if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query):
-            clips = [("northern-lights", "Північне сяйво" if uk else "Northern Lights"),
-                     ("sofia-feed", "Силует у русі" if uk else "Silhouette in motion")]
-            for clip, title in clips:
+            clips = [
+                ("solar-pulse", "Спалах на Сонці" if uk else "Solar flare", "NASA/SDO", "14701"),
+                ("northern-lights", "Північне сяйво" if uk else "Northern Lights", "Orysa Studio", ""),
+                ("lunar-passage", "Зворотний бік Місяця" if uk else "Far side of the Moon", "NASA Goddard", "14938"),
+                ("sofia-feed", "Силует у русі" if uk else "Silhouette in motion", "Orysa Studio", ""),
+            ]
+            for clip, title, author, svs in clips:
+                if svs and not (STATIC_DIR / (clip + ".mp4")).is_file():
+                    continue
+                credit = (f'<a class="film-credit" href="https://svs.gsfc.nasa.gov/{svs}/" '
+                          f'target="_blank" rel="noopener noreferrer external">{author} ↗</a>'
+                          if svs else f'<span class="film-credit">{author}</span>')
                 slides.append(f"""
                 <section class="slide" id="slide-orysa-{clip}" data-studio-film>
                   <video class="post-image post-video" playsinline muted loop preload="none"
                          aria-label="{title}" data-autoplay-video src="/static/{clip}.mp4"></video>
                   {self._watch_controls(uk)}
                   <div class="slide-info">
-                    <span class="film-credit">Orysa Studio</span>
+                    {credit}
+                    <a class="film-more" href="/watch?mode=channels">{"Більше відео" if uk else "More videos"} {icon("play")}</a>
                     <p class="slide-body">{title}</p>
                   </div>
                   <div class="slide-rail">
@@ -12018,7 +12074,15 @@ class SocialHandler(BaseHTTPRequestHandler):
         if self._post_visible(conn, user["id"], post_id) is None:
             conn.close()
             return self._error("Допис не знайдено.", HTTPStatus.NOT_FOUND)
-        with conn:
+        if not self._personalizes(conn, user["id"]):
+            conn.close()
+            return self._send_json({"ok": True})
+        # Only the first crossing counts. A loop, page reload or parallel
+        # request must not credit the same completion again.
+        with immediate(conn):
+            previous = conn.execute(
+                "SELECT fraction FROM post_completions WHERE user_id = ? AND post_id = ?",
+                (user["id"], post_id)).fetchone()
             conn.execute(
                 "INSERT INTO post_completions (user_id, post_id, fraction,"
                 " created_at) VALUES (?, ?, ?, ?)"
@@ -12026,10 +12090,29 @@ class SocialHandler(BaseHTTPRequestHandler):
                 " fraction = MAX(fraction, excluded.fraction),"
                 " created_at = excluded.created_at",
                 (user["id"], post_id, fraction, now_iso()))
-            if fraction >= 0.8:
+            if fraction >= 0.8 and (not previous or previous["fraction"] < 0.8):
                 self._learn_interests(conn, user["id"], post_id, 0.5)
         conn.close()
         self._send_json({"ok": True})
+
+    def action_personalization(self) -> None:
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        enabled = str(data.get("enabled", ""))
+        if user["age_band"] != "18+" or enabled not in ("0", "1"):
+            conn.close()
+            return self._error("Недоступне налаштування.", HTTPStatus.BAD_REQUEST)
+        with conn:
+            conn.execute(
+                "INSERT INTO user_prefs (user_id, personalization) VALUES (?, ?)"
+                " ON CONFLICT(user_id) DO UPDATE SET personalization = excluded.personalization",
+                (user["id"], int(enabled)))
+        conn.close()
+        if self._wants_json():
+            return self._send_json({"ok": True, "enabled": enabled == "1"})
+        self._redirect("/settings#interests")
 
     def action_reset_interests(self) -> None:
         ctx = self._authed_write()
@@ -12037,13 +12120,14 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
         conn, user, _ = ctx
         with conn:
-            conn.execute("DELETE FROM user_interests WHERE user_id = ?",
-                         (user["id"],))
+            conn.execute("DELETE FROM user_interests WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM post_completions WHERE user_id = ?", (user["id"],))
+            conn.execute("DELETE FROM post_impressions WHERE user_id = ?", (user["id"],))
         conn.close()
         if self._wants_json():
             self._send_json({"ok": True})
         else:
-            self._back("/settings")
+            self._redirect("/settings#interests")
 
     def action_create_appeal(self) -> None:
         ctx = self._authed_write()
@@ -12825,6 +12909,41 @@ class SocialHandler(BaseHTTPRequestHandler):
         else:
             self._redirect("/me?tab=world" if data.get("destination") == "world" else "/")
 
+    def _interest_controls(self, viewer, prefs, less_count):
+        uk = self._language(viewer) == "uk"
+        label = lambda ua, en: ua if uk else en
+        adult = viewer["age_band"] == "18+"
+        enabled = adult and prefs["personalization"]
+        state = label("Увімкнено", "On") if enabled else label("Вимкнено", "Off")
+        title = label("Рекомендації у стрічці", "Feed recommendations")
+        caption = label("Для добірки «Для вас» враховуємо вподобання, збереження й перегляд щонайменше 80% ролика.",
+                        "For You uses likes, saves and videos you watched at least 80% of.") if enabled else label(
+            "Стрічка враховує підписки, популярність і свіжість дописів.",
+            "The feed uses follows, popularity and recency.")
+        controls = ""
+        if adult:
+            csrf = f'<input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">'
+            toggle = label("Вимкнути персоналізацію", "Turn off personalization") if enabled else label(
+                "Увімкнути персоналізацію", "Turn on personalization")
+            reset = label("Скинути рекомендації", "Reset recommendations")
+            note = label("Скидання очистить вивчені інтереси та історію показів для рекомендацій. Лайки, закладки й підписки залишаться.",
+                         "Reset clears learned interests and recommendation history. Likes, bookmarks and follows stay.")
+            controls = f"""
+              <form method="post" action="/settings/interests" class="form">{csrf}
+                <input type="hidden" name="enabled" value="{0 if enabled else 1}">
+                <button type="submit" class="btn btn-secondary">{toggle}</button>
+              </form>
+              <form method="post" action="/settings/interests/reset" class="form" data-confirm="{reset}?">{csrf}
+                <p class="muted" id="reset-info">{note}</p>
+                <button type="submit" class="btn btn-secondary" aria-describedby="reset-info">{reset}</button>
+              </form>"""
+        hidden = label(f"Приховано авторів у добірці «Для вас» — {less_count}.",
+                       f"Hidden authors in For You — {less_count}.") if less_count else ""
+        return f"""<section class="card" id="interests" data-setting-note="{state}">
+          <h2>{icon("home")} {title}</h2>
+          <p class="muted">{caption} {hidden}</p>{controls}
+        </section>"""
+
     def page_settings(self) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -13254,12 +13373,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <button type="submit" class="btn btn-primary">{self._p('Зберегти')}</button>
           </form>
         </section>
-        <section class="card" id="interests">
-          <h2>{icon('home')} {self._p('Ваша стрічка — під вашим контролем')}</h2>
-          <p class="muted">Режим «Для вас» можна будь-коли замінити на
-             «Найновіші» або «За підписками» вкладками над стрічкою.
-             Авторів, яких ви попросили показувати менше: {less_count}.</p>
-        </section>
+        {self._interest_controls(viewer, prefs, less_count)}
         <p class="muted app-version">Orysa {APP_VERSION}{' · ' + esc(BUILD_COMMIT_SHA[:7]) if BUILD_COMMIT_SHA != "unknown" else ""}</p>"""
         self._send_html(self._page("Налаштування", content, viewer))
 
@@ -20088,6 +20202,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     " created_at) VALUES (?, ?, ?)",
                     (user["id"], post_id, now_iso()))
                 if cur.rowcount:
+                    self._learn_interests(conn, user["id"], post_id, 0.3)
                     self._notify(conn, post["author_id"], user["id"], "like",
                                  post_id=post_id)
             else:
@@ -23227,7 +23342,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             for live in lives) or (
             '<section class="card empty empty-state">'
             f'<span class="empty-ring" aria-hidden="true">{icon("ring", "icon empty-icon")}</span>'
-            f'<p>{self._p("Зараз ніхто не в ефірі. Почніть першим!")}</p></section>')
+            f'<p>{"Зараз немає ефірів спільноти Orysa" if uk else "No Orysa community streams right now"}</p></section>')
         # Hash only the already filtered public-facing cards. No member controls,
         # private room details or session tokens are part of a directory refresh.
         revision = hashlib.blake2b(items.encode("utf-8"), digest_size=12).hexdigest()
@@ -23271,6 +23386,11 @@ class SocialHandler(BaseHTTPRequestHandler):
         {f'<nav class="live-rings" aria-label="Live">{ring_row}</nav>' if ring_row else ''}
         <section class="discover-grid live-grid" data-revision="{revision}" data-viewer="{esc(audience)}">{items}</section>
         {controls}
+        <section class="channel-live" aria-labelledby="broadcasts">
+          <h2 id="broadcasts">{"Трансляції" if uk else "Broadcasts"} <small>YouTube</small></h2>
+          <div class="broadcast-list"></div>
+          <noscript>YouTube</noscript>
+        </section>
         <section class="live-public">
           <h2>{"Канали та розклад" if uk else "Channels and schedules"}</h2>
           <a href="https://www.youtube.com/@SuspilneNews/streams" target="_blank" rel="noopener noreferrer external">
@@ -23677,6 +23797,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_json(result)
 
     def api_discovery(self) -> None:
+        if self.query.get("videos") == ["1"]:
+            return self._send_json(discovery.video_edition())
         if "image" in self.query:
             data = discovery.photo(self.query["image"][0])
             if not data:

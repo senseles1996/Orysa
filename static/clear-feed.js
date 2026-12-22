@@ -297,9 +297,8 @@
     const state = root.querySelector(".news-state");
     const update = root.querySelector(".news-update");
     const locale = document.documentElement.lang;
-    const format = new Intl.DateTimeFormat(locale, {
-      day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"
-    });
+    const clock = new Intl.DateTimeFormat(locale, {hour:"2-digit", minute:"2-digit"});
+    const calendar = new Intl.DateTimeFormat(locale, {day:"numeric", month:"long"});
     let next, timer, request, signature = "", due = 0, away = false;
     const button = () => {
       update.hidden = false;
@@ -307,6 +306,26 @@
         label("Спробувати ще", "Try again");
     };
     const modeBar = root.querySelector(".news-modes");
+    const all = modeBar.querySelector('[data-topic="all"]');
+    all.textContent = label("Усі", "All");
+    const star = '<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" ' +
+      'stroke-linejoin="round"><path d="m12 2.7 3 6 6.6 1-4.8 4.7 1.1 6.6-5.9-3.1L6.1 21l1.1-6.6-4.8-4.7 6.6-1Z"/></svg>';
+    const channels = document.createElement("button");
+    channels.type = "button";
+    channels.dataset.topic = "channels";
+    channels.title = label("Обрані канали", "Favorite channels");
+    channels.setAttribute("aria-label", channels.title);
+    channels.innerHTML = star;
+    all.after(channels);
+
+    // Device-local preferences, separate for each profile and for signed-out readers.
+    const owner = document.querySelector('body > nav.bottom-nav:not([data-guest]) a[href^="/profile/"]');
+    const preferenceKey = "orysa:news:channels:" + (owner?.pathname || "guest");
+    const favorites = new Set();
+    try {
+      const saved = JSON.parse(localStorage.getItem(preferenceKey));
+      if (Array.isArray(saved)) for (const name of saved) if (typeof name === "string") favorites.add(name);
+    } catch {}
     const topics = [...modeBar.querySelectorAll("button")];
     const requested = new URL(location.href).searchParams.get("topic");
     let topic = topics.some(b => b.dataset.topic === requested) ? requested : "all";
@@ -322,29 +341,74 @@
     function filter() {
       for (const b of topics) b.setAttribute("aria-pressed",String(b.dataset.topic === topic));
       let count = 0;
+      let lastDay;
       for (const row of list.children) {
+        const chosen = favorites.has(row.dataset.source);
+        row.querySelector(".news-follow").setAttribute("aria-pressed", String(chosen));
         row.hidden = topic === "full" ? !row.hasAttribute("data-full") :
+          topic === "channels" ? !chosen :
           topic === "video" && !row.hasAttribute("data-video");
-        if (!row.hidden) count++;
+        if (row.hidden) continue;
+        const day = row.querySelector(".news-day");
+        day.hidden = day.dateTime === lastDay;
+        lastDay = day.dateTime;
+        count++;
       }
       if (list.children.length) {
         state.hidden = count !== 0;
-        if (!count) state.textContent = topic === "video" ?
+        if (!count) state.textContent = topic === "channels" ?
+          label("В обраних каналах поки немає новин", "No recent news from your favorite channels") : topic === "video" ?
           label("Відеоновин поки немає", "No video news yet") :
           label("Повні тексти ще не надійшли", "Full stories haven’t arrived yet");
       }
     }
-    topics.forEach(b => b.addEventListener("click", () => {
-      if (b.dataset.topic === topic) return;
-      topic = b.dataset.topic;
+    function setTopic(value) {
+      topic = value;
       playing?.();
       const url = new URL(location.href);
       if (topic === "all") url.searchParams.delete("topic");
       else url.searchParams.set("topic",topic);
       history.replaceState(history.state, "", url.href);
       filter();
+    }
+    topics.forEach(b => b.addEventListener("click", () => {
+      if (b.dataset.topic === topic) return;
+      if (b === channels && !favorites.size) {
+        showToast(label("Позначте зірочкою канал, щоб бачити його тут", "Star a channel to see it here"));
+        return;
+      }
+      setTopic(b.dataset.topic);
     }));
-    filter();
+    if (topic === "channels" && !favorites.size) setTopic("all");
+    else filter();
+
+    function followButton(source) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "news-follow";
+      button.title = label("Обраний канал", "Favorite channel") + " · " + source;
+      button.setAttribute("aria-label", button.title);
+      button.innerHTML = star;
+      button.onclick = () => {
+        if (favorites.has(source)) favorites.delete(source);
+        else favorites.add(source);
+        try {
+          localStorage.setItem(preferenceKey, JSON.stringify([...favorites]));
+        } catch {
+          showToast(label("Зміни діятимуть до перезавантаження", "Changes will last until reload"));
+        }
+        if (topic === "channels" && !favorites.size) {
+          setTopic("all");
+          button.scrollIntoView({block:"nearest"});
+          return;
+        }
+        if (topic === "channels" && list.querySelector("iframe")?.closest("article").dataset.source === source)
+          playing?.();
+        filter();
+        if (button.closest("article").hidden) channels.focus({preventScroll:true});
+      };
+      return button;
+    }
 
     // Share the publisher's URL, never the feed URL or the embedded player.
     let sharing = false;
@@ -416,24 +480,45 @@
 
     function render(items) {
       playing?.();
+      const collapsed = new Set([...list.querySelectorAll("details:not([open])")]
+        .map(details => details.closest("article").querySelector(".news-story").href));
       const nodes = document.createDocumentFragment();
       for (const item of items) {
         const article = document.createElement("article");
+        article.dataset.source = item.source;
+        const date = new Date(item.date);
+        const day = document.createElement("time");
+        day.className = "news-day";
+        day.dateTime = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,10);
+        day.textContent = calendar.format(date);
+        const card = document.createElement("div");
+        card.className = "news-card";
+        article.append(day, card);
         const link = linkTo(item.link,"");
         link.className = "news-story";
         const meta = document.createElement("div");
         meta.className = "news-meta";
+        const mark = document.createElement("b");
+        mark.className = "news-mark";
+        mark.setAttribute("aria-hidden", "true");
+        const words = item.source.split(" · ")[0].trim().replace(/^@/, "").split(/\s+/);
+        mark.textContent = (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0,2)).toUpperCase();
+        mark.dataset.tone = [...item.source].reduce((n,c) => (n * 31 + c.codePointAt(0)) % 7, 0);
         const source = document.createElement("strong");
         source.textContent = item.source;
+        const byline = document.createElement("div");
+        byline.className = "news-when";
         const time = document.createElement("time");
         time.dateTime = item.date;
-        time.textContent = format.format(new Date(item.date));
-        meta.append(source, time);
+        time.textContent = clock.format(date);
+        time.title = day.textContent + " · " + time.textContent;
+        byline.append(time);
+        meta.append(mark, source, byline);
         if (item.video) {
           article.dataset.video = "";
           const badge = document.createElement("span");
           badge.textContent = label("Відео","Video");
-          meta.append(badge);
+          byline.append(badge);
         }
         const heading = document.createElement("h2");
         heading.lang = item.lang;
@@ -450,7 +535,7 @@
           link.append(image);
         }
         link.append(heading);
-        article.append(link, shareButton(item));
+        card.append(link, followButton(item.source), shareButton(item));
         const paragraphs = item.body?.length ? item.body : item.summary ? [item.summary] : [];
         if (paragraphs.length) {
           const full = !!item.body?.length;
@@ -458,7 +543,7 @@
           content.className = "news-text";
           if (full) {
             article.dataset.full = "";
-            content.open = true;
+            content.open = !collapsed.has(link.href);
             const title = document.createElement("summary");
             title.textContent = label("Повний текст","Full story");
             const minutes = Math.ceil(paragraphs.join(" ").trim().split(/\s+/).length / 200);
@@ -483,15 +568,15 @@
               linkTo("https://creativecommons.org/licenses/by/4.0/",item.license));
             content.append(credit);
           }
-          article.append(content);
+          card.append(content);
           if (!full) {
             const more = linkTo(item.link,label("Читати в джерелі","Read at source"));
             more.className = "news-original";
-            article.append(more);
+            card.append(more);
           }
         }
         const video = /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(item.link);
-        if (item.video && video) attachPlayer(article,item,video[1]);
+        if (item.video && video) attachPlayer(card,item,video[1]);
         nodes.append(article);
       }
       list.replaceChildren(nodes);
@@ -506,11 +591,19 @@
       if (root.isConnected && !document.hidden && !away) timer = setTimeout(refresh, ms);
     }
     function receive(data) {
-      const {items, pending, retryAfter} = data;
-      if (items.length) {
+      const {pending, retryAfter} = data;
+      const seen = new Set();
+      const items = data.items.filter(item => {
+        if (typeof item?.source !== "string" || !item.source.trim() || !item.link ||
+            !Number.isFinite(Date.parse(item.date)) || seen.has(item.link)) return false;
+        seen.add(item.link);
+        return true;
+      }).sort((a,b) => Date.parse(b.date) - Date.parse(a.date));
+      // While sources are still loading, keep a complete edition on screen.
+      if (items.length && !(pending && signature && state.hidden)) {
         if (JSON.stringify(items) !== signature) {
-          if (!signature || (!playing && !list.querySelector("details:not([open])") &&
-              (scrollY < 48 || state.hidden === false) && !list.contains(document.activeElement))) render(items);
+          if (!signature || (!playing && !sharing && !list.querySelector("details:not([open])") &&
+              (!state.hidden || (!pending && scrollY < 48)) && !list.contains(document.activeElement))) render(items);
           else { next = items; button(); }
         } else {
           next = null;

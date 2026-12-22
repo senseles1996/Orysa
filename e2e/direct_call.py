@@ -95,6 +95,71 @@ def check_idle_video_controls(browser):
             page.close()
 
 
+def check_android_service(browser, base, client):
+    """Simulate the native message port while ICE has no remote answer."""
+    page = browser.new_page(user_agent="Mozilla/5.0 Android OrysaAndroid/1", locale="uk-UA",
+                            viewport={"width": 360, "height": 780}, service_workers="block")
+    page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in client.cookies.items()])
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.set_default_timeout(6000)
+    page.route(base + "/calls", lambda r: r.fulfill(json={"id": 81}))
+    status = {"id": 81, "caller": "friend_demo", "status": "ringing", "mode": "audio"}
+    page.route(base + "/calls/81", lambda r: r.fulfill(json=status))
+    page.route(base + "/calls/81/*", lambda r: r.fulfill(json={"ok": True, "id": 81, "status": "accepted"}))
+    page.route(base + "/calls/signal", lambda r: r.fulfill(json={"signals": []}))
+    page.add_init_script("""(() => {
+      window.service = [];
+      window.bindService = () => {
+        const {port1, port2} = new MessageChannel();
+        port1.onmessage = e => service.push(e.data);
+        window.dispatchEvent(new MessageEvent('message',{data:'orysa-call-state', ports:[port2]}));
+      };
+      window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor() { super({iceServers:[]}); }
+      };
+      const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async opts => {
+        if (location.search) await new Promise(resolve => window.grant = resolve);
+        return window.media = await get(opts);
+      };
+    })()""")
+    path = base + "/calls/friend_demo"
+    mic = page.locator("#call-audio")
+    hangup = page.locator("#call-hangup")
+    page.goto(path)
+    expect(mic).to_be_visible()
+    page.evaluate("bindService()")
+    page.wait_for_function("() => service.length === 1")
+    assert page.evaluate("service[0] === 'ended' && media.active")
+    hangup.click()
+    assert page.evaluate("service.join() === 'ended' && !media.active")
+    # A newly accepted outgoing call needs the service before the first answer.
+    status["status"] = "accepted"
+    page.locator("#call-start").click()
+    page.wait_for_function("() => service.at(-1) === 'connected'")
+    expect(page.locator(".call-card[data-connection], .call-elapsed")).to_have_count(0)
+    hangup.click()
+    page.wait_for_function("() => service.at(-1) === 'ended'")
+    assert page.evaluate("service.join() === 'ended,connected,ended' && !media.active")
+    # Incoming acceptance alone cannot start a microphone service. The local
+    # capture must also be ready, even if the next status read hasn't arrived.
+    status["status"] = "ringing"
+    page.goto(path + "?incoming=81")
+    page.evaluate("bindService()")
+    page.locator('[data-answer="accept"]').click()
+    page.wait_for_function("() => !!window.grant && service.length > 0")
+    assert page.evaluate("service.join() === 'ended' && !window.media")
+    page.evaluate("grant()")
+    page.wait_for_function("() => service.at(-1) === 'connected'")
+    expect(page.locator(".call-card[data-connection], .call-elapsed")).to_have_count(0)
+    hangup.click()
+    page.wait_for_function("() => service.at(-1) === 'ended'")
+    assert page.evaluate("service.join() === 'ended,connected,ended' && !media.active")
+    assert not errors, errors
+    page.close()
+
+
 def check(port):
     a, b = register(port, "caller_demo"), register(port, "friend_demo")
     for client, name in [(a, "friend_demo"), (b, "caller_demo")]:
@@ -105,6 +170,7 @@ def check(port):
         browser = pw.chromium.launch(executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"), args=[
             "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         check_idle_video_controls(browser)
+        check_android_service(browser, base, a)
         page = browser.new_page(locale="uk-UA", viewport={"width": 320, "height": 568},
                                 reduced_motion="reduce", service_workers="block")
         page.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in a.cookies.items()])
@@ -814,6 +880,87 @@ def check(port):
         assert page.evaluate("offers.length === 2")
         hangup.click()
         assert page.evaluate("stalledPeer.signalingState === 'closed'")
+        page.goto(path)
+        # An established call may lose its network and microphone while a
+        # phone is suspended. Use real negotiated SDP and fake capture devices.
+        # Simulate only the OS transitions, permission answer and ICE state.
+        page.evaluate(stalled_setup)
+        page.evaluate("""() => {
+          window.callAudio = Object.assign(new EventTarget(), {type:'auto', state:'active'});
+          Object.defineProperty(navigator, 'audioSession', {value:callAudio});
+          window.micPermission = 'granted';
+          const query = navigator.permissions.query.bind(navigator.permissions);
+          navigator.permissions.query = options => options.name === 'microphone' ?
+              Promise.resolve({state:micPermission}) : query(options);
+          window.park = hidden => {
+            Object.defineProperty(document, 'hidden', {value:hidden, configurable:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+          };
+          window.currentMic = () => stalledPeer.getSenders().find(s=>s.track?.kind === 'audio').track;
+          window.loseMic = () => {
+            const track = currentMic();
+            track.stop();
+            track.dispatchEvent(new Event('ended'));
+          };
+          window.report = (value, notify=true) => {
+            Object.defineProperty(stalledPeer, 'connectionState', {value, configurable:true});
+            if (notify) stalledPeer.onconnectionstatechange();
+          };
+          window.sessionState = state => {
+            callAudio.state = state;
+            callAudio.dispatchEvent(new Event('statechange'));
+          };
+        }""")
+        page.evaluate(RELEASE_CREATE)
+        wait_answer(1)
+        assert page.evaluate("callAudio.type === 'play-and-record' && streams.length === 1")
+        page.evaluate("""() => {
+          report('connected');
+          const schedule = window.setTimeout;
+          window.rearmed = 0;
+          window.outages = 0;
+          window.setTimeout = (fn, ms, ...args) => {
+            if (ms === 35000) window.rearmed++;
+            if (ms === 90000) window.outages++;
+            return schedule(fn, ms, ...args);
+          };
+          park(true);
+          report('failed', false);
+          window.jump += 45000;
+          park(false);
+        }""")
+        wait_answer(2)
+        assert page.evaluate("rearmed === 0 && outages === 1 && offers[0] !== offers[1]")
+        page.evaluate("""() => {
+          report('connected', false);
+          document.dispatchEvent(new Event('resume'));
+        }""")
+        expect(page.locator(".call-card")).to_have_attribute("data-connection", "connected")
+        assert page.evaluate("streams.length === 1 && currentMic().enabled")
+        # Some phones report 'ended' *after* the app returns to foreground.
+        page.evaluate("park(true); park(false); loseMic()")
+        expect(mic).to_have_attribute("data-state", "on", timeout=7000)
+        assert page.evaluate("streams.length === 2 && currentMic().enabled")
+        page.evaluate("sessionState('interrupted'); loseMic()")
+        expect(mic).to_have_attribute("data-state", "lost")
+        assert page.evaluate("streams.length === 2")
+        page.evaluate("sessionState('active')")
+        expect(mic).to_have_attribute("data-state", "on", timeout=7000)
+        assert page.evaluate("streams.length === 3 && currentMic().enabled")
+        # A new permission prompt must never be requested on return.
+        page.evaluate("window.micPermission='prompt'; park(true); loseMic(); park(false)")
+        page.wait_for_timeout(1800)
+        expect(mic).to_have_attribute("data-state", "lost")
+        assert page.evaluate("streams.length === 3")
+        mic.click()
+        expect(mic).to_have_attribute("data-state", "on")
+        mic.click()
+        expect(mic).to_have_attribute("data-state", "paused")
+        page.evaluate("window.micPermission='granted'; park(true); loseMic(); park(false)")
+        page.wait_for_timeout(1800)
+        assert page.evaluate("streams.length === 4 && !currentMic().enabled && rearmed === 0")
+        hangup.click()
+        assert page.evaluate("callAudio.type === 'auto' && streams.every(s => !s.active)")
         page.goto(path)
         # A permanent refusal must not be replayed after a connectivity event.
         end_requests = []

@@ -6,6 +6,8 @@ CC0 — пріоритет для всього, що користувач мож
 
 | Асет | Файл | Автор/джерело | URL | Дата | Ліцензія | Експорт/перепродаж |
 |---|---|---|---|---|---|---|
+| Спалах на Сонці | `assets-b64/static/solar-pulse.mp4.b64.part*` | NASA/SDO, 03.10.2024, SDO_10-03-24_X9_131_4k, вертикальний фрагмент, без звуку | [SVS 14701](https://svs.gsfc.nasa.gov/14701/) | 2026-12-22 | [NASA SVS](https://science.nasa.gov/svs/svs-faq/), public domain | Для перегляду з атрибуцією, поза магазином |
+| Зворотний бік Місяця | `assets-b64/static/lunar-passage.mp4.b64.part*` | NASA Goddard, візуалізація Moon_Phases_Near_Far_VERT_Small, перекодовано без звуку | [SVS 14938](https://svs.gsfc.nasa.gov/14938/) | 2026-12-22 | [NASA SVS](https://science.nasa.gov/svs/svs-faq/), public domain | Для перегляду з атрибуцією, поза магазином |
 | Звук заставки Orysa | `static/arrival.mp3` | Оригінальний синтез для Orysa, без семплів | — | 2026-12-20 | Власний звук проєкту | У складі застосунку |
 | Світанок Orysa | `static/arrival.webp`, `static/arrival-wide.webp` | OpenAI Image, вигадані персонажі | — | 2026-12-20 | Умови використання OpenAI для результатів генерації | У складі застосунку |
 | Марко · обличчя та мініатюра | assets-b64/marko-* | OpenAI Image, проєкція на SS27 Raw Edge та рендер Orysa | — | 2026-12-20 | згенерований портрет, умови базової моделі без змін | окремий перепродаж моделі не передбачено |

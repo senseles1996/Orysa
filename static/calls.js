@@ -5,15 +5,28 @@
   "use strict";
   var card = document.querySelector("[data-call-target]");
   if (!card) return;
-  if (navigator.userAgent?.includes("OrysaAndroid/")) {
+  // Android must start the microphone service while the activity is visible.
+  // Acceptance plus live capture is enough. ICE can still be negotiating and
+  // the UI must not claim the participants can already hear each other.
+  const android = navigator.userAgent?.includes("OrysaAndroid/");
+  let serviceActive = false, reportService;
+  function holdAndroidCall(active) {
+    if (!android || active === serviceActive) return;
+    if (active && !stream?.getAudioTracks().some(track => track.readyState === "live")) return;
+    serviceActive = active;
+    reportService?.();
+  }
+  if (android) {
     window.addEventListener("message", function bindCall(event) {
       if (event.data !== "orysa-call-state" || event.source || !event.ports.length) return;
       window.removeEventListener("message", bindCall);
       const port = event.ports[0];
-      const update = () => port.postMessage(card.hasAttribute("data-connection") ? "connected" : "ended");
-      new MutationObserver(update).observe(card, {attributes:true, attributeFilter:["data-connection"]});
-      document.addEventListener("visibilitychange", update);
-      update();
+      reportService = () => {
+        try { port.postMessage(serviceActive ? "connected" : "ended"); }
+        catch { /* The native activity may already have detached the port. */ }
+      };
+      document.addEventListener("visibilitychange", reportService);
+      reportService();
     });
   }
   var target = card.getAttribute("data-call-target");
@@ -220,7 +233,36 @@
   // побажання, не exact: браузер без підтримки просто їх ігнорує.
   var AUDIO = { echoCancellation: true, noiseSuppression: true,
                 autoGainControl: true };
+  // Where available, tell the OS this is two-way call audio. Don't disturb
+  // other audio before a call, after a permission denial or after hangup.
+  let releaseAudioSession, interrupted = false;
+  function useCallAudio() {
+    try {
+      const session = navigator.audioSession;
+      if (!session || releaseAudioSession) return;
+      const previous = session.type;
+      const changed = () => {
+        if (session.state === "interrupted") {
+          interrupted = true;
+          rememberMic();
+        } else if (interrupted) {
+          interrupted = false;
+          restoreMic();
+        }
+      };
+      session.type = "play-and-record";
+      releaseAudioSession = () => {
+        interrupted = false;
+        try {
+          session.removeEventListener?.("statechange", changed);
+          if (session.type === "play-and-record") session.type = previous;
+        } catch { /* The browser may revoke the audio session. */ }
+      };
+      session.addEventListener?.("statechange", changed);
+    } catch { /* Standard WebRTC remains available without Audio Session. */ }
+  }
   function media(mine) {
+    useCallAudio();
     var constraints = mode === "video"
       ? { audio: AUDIO, video: { facingMode: "user" } }
       : { audio: AUDIO, video: false }; // голос і аватар-режим без камери
@@ -511,6 +553,7 @@
     };
   }
 
+  let rememberMic, restoreMic, checkMic;
   // Keep pause state per device, including across a physical disconnection.
   function deviceControl(kind, names) {
     var video = kind === "video";
@@ -538,24 +581,39 @@
     }
     // Only recover a previously active microphone interrupted by the OS.
     // Never infer permission from local storage or re-enable a muted device.
-    let suspendedMic;
-    document.addEventListener("visibilitychange", async function () {
-      if (document.hidden) {
-        if (!video && !pending && !paused && sender?.track?.enabled &&
+    let suspendedMic, resumeUntil = 0, confirmed = false;
+    if (!video) {
+      rememberMic = () => {
+        confirmed = false;
+        resumeUntil = 0;
+        if (!pending && !paused && sender?.track?.enabled &&
             sender.track.readyState === "live") suspendedMic = sender.track;
-        cancelPermission();
-        return;
-      }
-      const old = suspendedMic;
-      suspendedMic = null;
-      if (!old || old !== sender?.track || old.readyState !== "ended" || paused || pending) return;
-      const current = generation, ticket = attempt;
-      try {
-        const permission = await navigator.permissions.query({name:"microphone"});
-        if (permission.state === "granted" && current === generation && ticket === attempt &&
-            sender?.track === old && !paused && !pending && !document.hidden && pc &&
-            pc.connectionState !== "closed") button.click();
-      } catch { /* Unsupported permission query: keep the manual reconnect control. */ }
+      };
+      // An OS interruption may deliver 'ended' just after visibilitychange.
+      // Allow a short grace period, but only after the peer is still in the call.
+      restoreMic = () => {
+        if (suspendedMic && !document.hidden && !interrupted && !resumeUntil)
+          resumeUntil = Date.now() + 8000;
+      };
+      checkMic = async (accepted = false) => {
+        const old = suspendedMic;
+        if (!old || !resumeUntil || interrupted || document.hidden) return;
+        if (Date.now() > resumeUntil) { suspendedMic = null; return; }
+        if (accepted) confirmed = true;
+        if (!confirmed || old !== sender?.track || old.readyState !== "ended" || paused || pending) return;
+        suspendedMic = null;
+        const current = generation, ticket = attempt;
+        try {
+          const permission = await navigator.permissions.query({name:"microphone"});
+          if (permission.state === "granted" && current === generation && ticket === attempt &&
+              Date.now() <= resumeUntil && sender?.track === old && !paused && !pending &&
+              !document.hidden && !interrupted && pc && pc.connectionState !== "closed") button.click();
+        } catch { /* Keep the manual reconnect control on unsupported browsers. */ }
+      };
+    }
+    document.addEventListener("visibilitychange", function () {
+      if (!video) document.hidden ? rememberMic() : restoreMic();
+      if (document.hidden) cancelPermission();
     });
     var preview = video && document.getElementById("call-local");
     let alternate, switching, failedCamera, scan = 0;
@@ -735,11 +793,13 @@
         if (sender && sender.track === track) {
           update();
           say(names.lost);
+          if (!video) checkMic();
         }
       }, {once:true});
     }
     button.addEventListener("click", async function () {
       if (!sender || pending) return;
+      suspendedMic = null;
       var old = sender.track;
       if (old.readyState !== "ended") {
         paused = !paused;
@@ -791,6 +851,8 @@
       }
     });
     return function bind(next) {
+      suspendedMic = null;
+      resumeUntil = 0;
       clearTimeout(permissionTimer);
       permissionTimer = null;
       attempt++;
@@ -831,9 +893,11 @@
     })
   };
   function startConnectDeadline(mine) {
-    if (!connectTimer && pc.connectionState !== "connected") {
+    // Accepted status continues to arrive throughout an outage. Never let
+    // the initial 35 s admission timer cut short an established call's grace.
+    if (!wasConnected && !connectTimer && pc.connectionState !== "connected") {
       connectTimer = setTimeout(function () {
-        if (mine !== generation || !pc || pc.connectionState === "connected") return;
+        if (mine !== generation || wasConnected || !pc || pc.connectionState === "connected") return;
         endCall(true);
         say(uk ? "Медіаз’єднання не встановлено. Перевірте мережу та спробуйте ще раз." :
           "Media connection failed. Check your network and try again.");
@@ -901,13 +965,8 @@
         if (wasConnected) restartAt = Date.now() + (caller ? 1500 : 5000);
         // A backgrounded phone may suspend both JS and the network.
         // Give both peers time to recover, bounded even if one disappears.
-        const deadline = Date.now() + 90000;
-        disconnectTimer = setTimeout(function expire() {
+        disconnectTimer = setTimeout(function () {
           if (mine !== generation || !pc || pc.connectionState === "connected") return;
-          if (wasConnected && Date.now() < deadline && document.hidden) {
-            disconnectTimer = setTimeout(expire, 5000);
-            return;
-          }
           endCall(true);
           say(T.failed);
         }, wasConnected ? 90000 : 6000);
@@ -1063,6 +1122,7 @@
     peerDevices?.close();
     peerDevices = null;
     upgradeRequest?.cancel();
+    holdAndroidCall(false);
     card.removeAttribute("data-connection");
     notice("");
     window.orysaCallDescriptions?.stop(pc);
@@ -1100,6 +1160,8 @@
     lipTimer = null;
     if (lipCtx) lipCtx.close().catch(function () {});
     lipCtx = null;
+    releaseAudioSession?.();
+    releaseAudioSession = null;
     window.dispatchEvent(new CustomEvent("orysa:speaking", {detail: 0}));
     card.removeAttribute("data-local-video");
     card.removeAttribute("data-remote-video");
@@ -1249,6 +1311,8 @@
             return;
           }
           if (data.status !== "accepted" || !pc) return;
+          holdAndroidCall(true);
+          if (wasConnected) checkMic(true);
           startConnectDeadline(mine);
           if (restartAt) return restartIce(pc);
           // Only the caller retries a stalled first connection, and only
@@ -1299,20 +1363,27 @@
     function restore() {
       if (document.hidden || mine !== generation) return;
       if (wasConnected && pc) {
+        // A frozen document can miss a state event while ICE changes paths.
+        // Reconcile the current transport before draining signals or retrying.
+        if ((!disconnectTimer && ["disconnected", "failed"].includes(pc.connectionState)) ||
+            (disconnectTimer && pc.connectionState === "connected")) pc.onconnectionstatechange();
+        restoreMic();
         nextSignalCheck = 0;
         pollSignals();
       }
       if (wasConnected && disconnectTimer && pc?.signalingState === "stable" && !makingRestart)
-        restartAt = Date.now() + (isCaller ? 1 : 3500);
+        restartAt = Date.now() + (isCaller ? 0 : 3500);
       resume();
     }
     window.addEventListener("pageshow", restore);
     window.addEventListener("online", restore);
+    document.addEventListener("resume", restore);
     document.addEventListener("visibilitychange", restore);
     window.addEventListener("orysa:call", checkStatus);
     stopWatching = function () {
       window.removeEventListener("orysa:call", checkStatus);
       window.removeEventListener("online", restore);
+      document.removeEventListener("resume", restore);
       document.removeEventListener("visibilitychange", restore);
       window.removeEventListener("pageshow", restore);
       if (inFlight) inFlight.abort();
@@ -1341,6 +1412,8 @@
       }
       stream = s;
       peer(turn);
+      // Incoming calls reached begin() through a verified /accept response.
+      if (!isCaller) holdAndroidCall(true);
       if (hangup) hangup.hidden = false;
       startPolling(!isCaller);
       if (isCaller) say(T.calling);

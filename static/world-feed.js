@@ -74,6 +74,27 @@
     seek.step = "0.01";
     const start = Number(video.dataset.trimStart) || 0;
     const limit = Number(video.dataset.trimEnd) || Infinity;
+    // Count the union of actual playback ranges inside the edit. A drag
+    // to the last frame, loading a poster or looping a short segment is
+    // not a completion. The server marks only eligible account/post pairs.
+    if (slide.hasAttribute("data-learn-watch")) {
+      const id = slide.querySelector("button[data-like]")?.dataset.like;
+      function measurePlayback() {
+        if (!id || document.hidden || video.error) return;
+        const end = Math.min(limit, video.duration);
+        if (!Number.isFinite(end) || end <= start) return;
+        const played = video.played;
+        let duration = 0;
+        for (let i = 0; i < played.length; i++) {
+          duration += Math.max(0, Math.min(end, played.end(i)) - Math.max(start, played.start(i)));
+        }
+        const fraction = duration / (end - start);
+        if (fraction < 0.8) return;
+        video.removeEventListener("timeupdate", measurePlayback);
+        postJson("/posts/" + id + "/completion", {fraction:Math.min(1, fraction)}).catch(() => {});
+      }
+      video.addEventListener("timeupdate", measurePlayback);
+    }
     const bar = slide.querySelector(".watch-progress");
     const time = document.createElement("span");
     time.className = "watch-time";

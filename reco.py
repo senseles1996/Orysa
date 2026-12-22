@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 # Ваги компонентів (стартова точка для A/B, не догма).
 W_AFFINITY = 3.0
+W_AUTHOR = 1.5  # bounded below topical affinity, even after many interactions
 W_STYLE = 1.2  # стиль образу: окремо від тегів, щоб не тонув у tanh(tag+style)
 W_QUALITY = 2.5
 W_GIFTS = 0.8  # стеля: подарунки платні, гроші не купують ранг
@@ -58,6 +59,7 @@ class UserProfile:
     less_authors: set[int] = field(default_factory=set)
     less_tags: set[str] = field(default_factory=set)
     less_styles: set[str] = field(default_factory=set)
+    author_weights: dict[int, float] = field(default_factory=dict)
 
 
 def decay(weight: float, days: float, half_life_days: float = 30.0) -> float:
@@ -175,6 +177,7 @@ def score(user: UserProfile, post: Post,
         seen_count = getattr(post, "seen_count", 0) or 0
     parts = {
         "affinity": W_AFFINITY * affinity(user, post),
+        "author": W_AUTHOR * math.tanh(user.author_weights.get(post.author_id, 0.0)),
         "style": W_STYLE * style_affinity(user, post),
         "quality": W_QUALITY * quality(post),
         "gifts": W_GIFTS * gift_signal(post),
@@ -188,7 +191,8 @@ def score(user: UserProfile, post: Post,
 
 
 REASONS = {
-    "affinity": "Схоже на теми, які ти зберігав",
+    "affinity": "Схоже на теми, які тебе цікавлять",
+    "author": "Ти вже цікавився дописами цього автора",
     "style": "Образ у стилі, який тобі подобається",
     "quality": "Люди зберігають і додивляються це",
     "gifts": "Автору дарують подарунки за такі дописи",
@@ -228,7 +232,7 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
     ``seen_ids`` — що глядач уже бачив: множина id (кожен = 1 показ)
     або словник ``{post_id: кількість показів}``. Бачене демотується
     штрафом W_SEEN, а не ховається: якщо всі кандидати бачені,
-    стрічка все одно повертається (у порядку скору). Якщо задано і
+    стрічка все одно повертається. Якщо задано і
     ``seen_ids``, і ``post.seen_count`` — береться максимум, не сума
     (це ті самі покази з двох джерел, не різні).
     """
@@ -251,20 +255,29 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
     scored = [(p, *score(user, p, seen_count=effective_seen(p)))
               for p in candidates]  # (post, total, parts)
     selected: list[tuple[Post, float, dict]] = []
-    author_counts: dict[int, int] = {}
+    # Keep the best match against *any* earlier selection incrementally.
+    # Each pair is compared once, even deep into a page of candidates.
+    redundancy: dict[int, float] = {}
     while scored and len(selected) < limit:
-        best, best_value = None, -math.inf
-        for item in scored:
-            post, total, _ = item
-            if author_counts.get(post.author_id, 0) >= AUTHOR_CAP_PER_10 and len(selected) < 10:
-                continue
-            redundancy = max((_similarity(post, s[0]) for s in selected), default=0.0)
-            value = MMR_LAMBDA * total - (1 - MMR_LAMBDA) * redundancy * 5
-            if value > best_value:
-                best, best_value = item, value
-        if best is None:  # усі впираються в кап автора — послабити
-            best = max(scored, key=lambda i: i[1])
+        recent = [s[0].author_id for s in selected[-9:]]
+        previous = selected[-1][0] if selected else None
+
+        def priority(item):
+            post, total, parts = item
+            overlap = redundancy.get(post.id, 0.0)
+            if previous:
+                overlap = max(overlap, _similarity(post, previous))
+                redundancy[post.id] = overlap
+            # Prefer fresh choices before falling back to repeats. Apply
+            # the author cap to each rolling ten and relax it for tiny feeds.
+            return (
+                parts["seen"] == 0,
+                recent.count(post.author_id) < AUTHOR_CAP_PER_10,
+                not previous or previous.author_id != post.author_id,
+                MMR_LAMBDA * total - (1 - MMR_LAMBDA) * overlap * 5,
+            )
+
+        best = max(scored, key=priority)
         scored.remove(best)
         selected.append(best)
-        author_counts[best[0].author_id] = author_counts.get(best[0].author_id, 0) + 1
     return [(p, total, explain(parts)) for p, total, parts in selected]
