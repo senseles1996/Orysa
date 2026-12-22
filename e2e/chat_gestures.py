@@ -76,7 +76,7 @@ def check(port):
         msg=text_sample.bounding_box()
         assert panel["x"] < 24 and 180 < msg["y"] < 410, (panel,msg)
         assert panel["x"]+panel["width"] <= msg["x"] < 120
-        assert page.locator(".bubble-row:not(:has(.dm-focused))").first.evaluate("r=>getComputedStyle(r).filter")=="none"
+        assert page.locator(".bubble-row:not(:has(.dm-focused))").first.evaluate("r=>getComputedStyle(r).filter")=="blur(6px)"
         assert page.locator(".bubble.dm-focused").evaluate("b=>getComputedStyle(b).boxShadow")!="none"
         dots.tap()
         expect(sheet.locator('[data-command="select"]')).to_have_text("Обрати")

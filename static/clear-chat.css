@@ -1903,7 +1903,7 @@ body.direct-chat .chat-tools .chat-manage-row:not([hidden]) + a[href$="#block"] 
 
 /* Focus the selected message without duplicating private media or moving the scroll anchor. */
 body:is(.direct-chat,.group-chat) .conversation:has(.dm-popover[open]) .bubble-row:not(:has(.dm-popover[open])) {
-  opacity:.32
+  filter:blur(6px);opacity:.46
 }
 body:is(.direct-chat,.group-chat) .dm-popover::backdrop {background:#100e251f}
 .conversation .bubble.dm-focused {translate:var(--focus-shift);scale:var(--focus-zoom);transform-origin:center;z-index:2}
@@ -1966,12 +1966,12 @@ body:is(.direct-chat,.group-chat) .dm-popover.dm-vertical .dm-extra .dm-item {fl
 .dm-vertical.dm-popover:focus {outline:none}
 .dm-vertical.dm-popover .dm-item:focus:not(:focus-visible) {outline:none}
 @media(prefers-reduced-motion:no-preference) {
-  .conversation .bubble-row {transition:opacity .18s}
+  .conversation .bubble-row {transition:filter .18s,opacity .18s}
   .conversation .bubble:has(.chat-options) {transition:translate .23s ease-out,scale .23s ease-out}
   .dm-vertical .dm-rail {animation:dm-rail-in .22s cubic-bezier(.2,.85,.35,1.2)}
   @keyframes dm-rail-in {from{opacity:0;transform:translateY(-7px) scale(.93)}}
 }
-.conversation:has(.dm-vertical[open]) :is(.chat-day,.chat-unread) {opacity:.32}
+.conversation:has(.dm-vertical[open]) :is(.chat-day,.chat-unread) {filter:blur(6px);opacity:.4}
 body:has(.dm-vertical[open]) .message-form :is(.chat-jump,.quote-return) {visibility:hidden}
 body:is(.direct-chat,.group-chat) .dm-vertical.dm-actions-open .bubble-actions .dm-extra [data-command=select] {
   margin-top:4px;border-top:1px solid var(--fluid-edge);border-radius:0 0 17px 17px

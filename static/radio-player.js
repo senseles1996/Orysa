@@ -85,12 +85,38 @@
   sky.append(document.createElement("i"));
   document.body.append(sky);
   let current="",cover=[],lastTitle="",owns=false;
-  function visualize(id,playing){
+  // Deterministic local colour, never send the song name to the native bridge.
+  function hueColor(hue) {
+    const channel=n=>{
+      const k=(n+hue/30)%12;
+      const value=.69-.27*Math.max(-1,Math.min(k-3,9-k,1));
+      return Math.round(value*255).toString(16).padStart(2,"0");
+    };
+    return "#"+channel(0)+channel(8)+channel(4);
+  }
+  function songColors(id,track){
+    const base=stations[id]||colors[id]||stations.midnight;
+    if(!track)return base;
+    let hash=0;
+    for(const ch of track.trim().normalize().toLowerCase())
+      hash=(Math.imul(hash,31)+ch.codePointAt(0))>>>0;
+    const hue=(Math.imul(hash,2654435761)>>>0)%360;
+    return {color:hueColor(hue),accent:hueColor(hue+48+(hash%60))};
+  }
+  let lastGlow="";
+  function visualize(id,playing,track=""){
     const show=playing && id && !document.hidden;
     sky.hidden=!show;
-    if(show)tint(sky,id);
+    const theme=show?songColors(id,track):null;
+    const key=theme?theme.color+theme.accent:"";
+    if(lastGlow===key)return;
+    lastGlow=key;
+    if(theme){
+      sky.style.setProperty("--radio-color",theme.color);
+      sky.style.setProperty("--radio-accent",theme.accent);
+    }
     try{
-      window.webkit?.messageHandlers?.orysaRadio?.postMessage(show?(stations[id]||colors[id]).color:"");
+      window.webkit?.messageHandlers?.orysaRadio?.postMessage(theme?.color||"");
     }catch{} // Native glow is optional.
   }
   function media(id,track,controls){

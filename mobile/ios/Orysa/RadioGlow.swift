@@ -5,7 +5,7 @@ import WebKit
 /// WebKit retains this handler. It owns no reference back to the web view or browser.
 final class RadioGlow: UIView, WKScriptMessageHandler {
     private let routes: Routes
-    private let waves = [CAShapeLayer(), CAShapeLayer(), CAShapeLayer()]
+    private let waves = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
     private var foreground = false
     private var station: UIColor?
 
@@ -16,13 +16,11 @@ final class RadioGlow: UIView, WKScriptMessageHandler {
         accessibilityElementsHidden = true
         clipsToBounds = true
         for (index, wave) in waves.enumerated() {
-            wave.fillColor = nil
-            wave.lineCap = .round
-            wave.lineWidth = index == 0 ? 1.6 : 1.1
-            wave.opacity = index == 0 ? 0.75 : 0
-            wave.shadowOffset = .zero
-            wave.shadowOpacity = 0.95
-            wave.shadowRadius = 3
+            wave.type = .radial
+            wave.startPoint = CGPoint(x: 0.5, y: 0.5)
+            wave.endPoint = CGPoint(x: 1, y: 1)
+            wave.locations = [0, 0.48, 1]
+            wave.opacity = index == 0 ? 0.55 : 0
             layer.addSublayer(wave)
         }
     }
@@ -87,34 +85,40 @@ final class RadioGlow: UIView, WKScriptMessageHandler {
             return
         }
         isHidden = false
-        // Open arcs leave the system area untouched. Keep even the outer pulse
-        // inside the middle of the display, away from the clock and indicators.
-        let arcs = UIBezierPath()
-        for side: CGFloat in [-1, 1] {
-            let x = bounds.midX + side * 43
-            let y = bounds.midY
-            arcs.move(to: CGPoint(x: x + side * 10, y: y - 17))
-            arcs.addCurve(to: CGPoint(x: x + side * 10, y: y + 17),
-                          controlPoint1: CGPoint(x: x + side * 26, y: y - 10),
-                          controlPoint2: CGPoint(x: x + side * 26, y: y + 10))
-        }
+        // The top inset belongs to our view. Keep status items readable
+        // with a feathered falloff at both ends of the island.
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
+        station.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
+        let accent = UIColor(hue: (hue + 0.15).truncatingRemainder(dividingBy: 1),
+                             saturation: 0.62, brightness: 1, alpha: 1)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (index, wave) in waves.enumerated() {
-            wave.frame = bounds
-            wave.path = arcs.cgPath
-            wave.strokeColor = station.cgColor
-            wave.shadowColor = station.cgColor
+            let width = min(246, bounds.width * 0.65)
+            wave.bounds = CGRect(x: 0, y: 0, width: width, height: bounds.height * 1.45)
+            let offset: CGFloat = index == 0 ? 0 : (index == 1 ? -22 : 22)
+            wave.position = CGPoint(x: bounds.midX + offset, y: bounds.midY + 3)
+            let tint = index == 2 ? accent : station
+            let next = [tint.cgColor, tint.withAlphaComponent(0.74).cgColor,
+                        tint.withAlphaComponent(0).cgColor]
+            if !UIAccessibility.isReduceMotionEnabled, let old = wave.presentation()?.colors {
+                let blend = CABasicAnimation(keyPath: "colors")
+                blend.fromValue = old
+                blend.toValue = next
+                blend.duration = 1.8
+                wave.add(blend, forKey: "blend")
+            }
+            wave.colors = next
             if index == 0 { continue }
             if UIAccessibility.isReduceMotionEnabled { wave.removeAllAnimations(); continue }
             if wave.animation(forKey: "pulse") != nil { continue }
             let scale = CABasicAnimation(keyPath: "transform.scale")
-            scale.fromValue = 1
-            scale.toValue = 1.17
+            scale.fromValue = 0.62
+            scale.toValue = 1.42
             let fade = CAKeyframeAnimation(keyPath: "opacity")
             fade.values = [0, 0.62, 0.25, 0]
             let pulse = CAAnimationGroup()
-            pulse.duration = 2.4
+            pulse.duration = 6
             scale.duration = pulse.duration
             fade.duration = pulse.duration
             pulse.animations = [scale, fade]

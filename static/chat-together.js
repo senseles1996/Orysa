@@ -442,6 +442,7 @@
     clearTimeout(launch);
     videoState="";
     player?.destroy();
+    if(player && listening && room?.kind!=="youtube")air.visualize(null,false);
     player=null;listening=false;local="";muted=false;
     mount.hidden=alert.hidden=true;
     mount.replaceChildren();alert.replaceChildren();
@@ -645,6 +646,7 @@
       const remaining=sample-now();
       if(remaining>0){
         if(listening || videoState==="playing")player.pause(pos);
+        if(listening && room.kind!=="youtube")air.visualize(null,false);
         listening=false;
         launch=setTimeout(()=>{align(null);status();},Math.ceil(remaining));
         return;
@@ -658,6 +660,7 @@
       if(!listening && room.kind==="youtube") player.seek(pos);
       else player.pause(pos);
     }
+    if(listening!==room.playing && room.kind!=="youtube")air.visualize(room.station,room.playing);
     listening=room.playing;
   }
   function apply(next,start,consent=false,audio=null){
