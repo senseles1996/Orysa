@@ -1,0 +1,100 @@
+"""Public room reactions with isolated sessions and no currency."""
+import json
+import tempfile
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+
+from test_app import Client, social_app
+import live_gifts
+
+
+class LiveGiftTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = tmp.name + "/test.db"
+        server = social_app.make_server("127.0.0.1", 0, self.db)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.host, self.fan, self.audience, self.anon = [Client(server.server_port) for _ in range(4)]
+        for client, name in zip((self.host, self.fan, self.audience), ("singer", "anastasia", "seagull")):
+            status, _, _ = client.request("POST", "/register", data={
+                "username": name, "display_name": name, "password": "temporary123",
+                "date_of_birth": "1990-01-01", "rules_accepted": "1"})
+            self.assertEqual(status, 303)
+        code, _, body = self.host.post_json("/live/start", {"title": "Sunset"})
+        self.assertEqual(code, 201)
+        self.path = "/live/" + str(json.loads(body)["id"]) + "/gifts"
+        self.data = {"kind": "wave", "nonce": "one_unique_request"}
+        self.conn = social_app.connect(self.db)
+        self.addCleanup(self.conn.close)
+
+    def read(self, user, suffix=""):
+        code, _, body = user.request("GET", self.path + suffix, headers={"Accept":"application/json"})
+        return code, json.loads(body)
+
+    def test_free_rooms_do_not_charge_or_notify(self):
+        self.assertEqual(self.read(self.anon)[0], 401)
+        self.assertEqual(self.fan.post_json(self.path, self.data, csrf=False)[0], 403)
+        self.assertEqual(self.host.post_json(self.path, self.data)[0], 404)
+        self.assertEqual(self.fan.post_json(self.path, dict(self.data, kind="premium"))[0], 400)
+        tables = ("wallets", "live_chat", "animated_gifts", "notifications")
+        def counts():
+            return [[tuple(row) for row in self.conn.execute("SELECT * FROM " + table)] for table in tables]
+        before = counts()
+        with patch.object(live_gifts, "_clock", return_value=1700000000000):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(lambda _: self.fan.post_json(self.path, self.data), [0, 1]))
+            self.assertEqual(sorted(result[0] for result in results), [200, 201])
+            self.assertEqual(self.fan.post_json(self.path, dict(self.data, kind="heart"))[0], 409)
+            code, headers, _ = self.fan.post_json(self.path, dict(self.data, nonce="second_request"))
+            self.assertEqual(code, 429)
+            self.assertIn("retry-after", headers)
+            received = self.read(self.host)[1]["events"]
+            self.assertEqual(received, self.read(self.audience)[1]["events"])
+            self.assertEqual(len(received), 1)
+            self.assertEqual(received[0]["kind"], "wave")
+            self.assertEqual(received[0]["name"], "anastasia")
+            self.assertTrue(self.read(self.fan)[1]["events"][0]["mine"])
+            self.assertEqual(self.read(self.host, "?after=" + str(received[0]["id"]))[1]["events"], [])
+        with patch.object(live_gifts, "_clock", return_value=1700000020000):
+            self.assertEqual(self.read(self.host)[1]["events"], [])
+        self.assertEqual(counts(), before)
+
+    def test_room_audience_and_block_changes(self):
+        self.host.post_json("/settings/privacy", {"is_private":"1"})
+        self.assertEqual(self.fan.post_json(self.path, self.data)[0], 404)
+        self.assertEqual(self.read(self.fan)[0], 404)
+        self.host.post_json("/settings/privacy", {"is_private":"0"})
+        self.fan.post_json("/settings/privacy", {"is_private":"1"})
+        self.assertEqual(self.fan.post_json(self.path, self.data)[0], 201)
+        self.assertEqual(self.read(self.audience)[1]["events"][0]["name"], "")
+        self.audience.post_json("/users/anastasia/block")
+        self.assertEqual(self.read(self.audience)[1]["events"], [])
+        self.host.post_json("/users/anastasia/block")
+        self.assertEqual(self.read(self.host)[1]["events"], [])
+        self.assertEqual(self.fan.post_json(self.path, self.data)[0], 404)
+        self.assertEqual(self.read(self.fan)[0], 404)
+        self.host.post_json("/live/stop")
+        self.assertEqual(self.read(self.host)[0], 404)
+        self.assertEqual(self.audience.post_json(self.path, self.data)[0], 404)
+
+    def test_moderated_or_underage_accounts_cannot_send(self):
+        with self.conn:
+            self.conn.execute("UPDATE users SET restricted_until='2099-01-01' WHERE username='anastasia'")
+            self.conn.execute("UPDATE users SET age_band='16-17' WHERE username='seagull'")
+        self.assertEqual(self.fan.post_json(self.path, self.data)[0], 403)
+        self.assertEqual(self.audience.post_json(self.path, self.data)[0], 404)
+        self.assertEqual(self.read(self.audience)[0], 404)
+        self.assertEqual(self.read(self.host)[1]["events"], [])
+
+    def test_burst_limit_resets_only_after_the_window(self):
+        for i in range(9):
+            with patch.object(live_gifts, "_clock", return_value=1700000000000 + 4200*i):
+                response = self.fan.post_json(self.path, dict(self.data, nonce="gift_number_" + str(i)))
+                self.assertEqual(response[0], 201 if i < 8 else 429)
+        with patch.object(live_gifts, "_clock", return_value=1700000061000):
+            self.assertEqual(self.fan.post_json(self.path, self.data)[0], 201)

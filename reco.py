@@ -14,6 +14,7 @@ exploration для нових авторів, MMR-різноманіття, по
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
@@ -30,6 +31,19 @@ W_VELOCITY = 2.0  # штраф за підозру на накрутку, не �
 W_SEEN = 3.5  # перший показ; повтори додають, але зі стелею (див. seen_signal)
 MMR_LAMBDA = 0.7  # 1 = лише скор, 0 = лише різноманіття
 AUTHOR_CAP_PER_10 = 2
+
+# Classify visible video descriptions, never the viewer.
+MOODS = {
+    "calm": re.compile(r"\b(?:природ|спок|релакс|океан|море|ліс|гори|карпат|дощ|подорож|сяйв|тиша|calm|relax|nature|ocean|sea\b|forest|mountain|rain|sunset|travel|ambient|asmr)", re.I),
+    "energy": re.compile(r"\b(?:драйв|енергі|музик|танц|танок|концерт|спорт|футбол|тренуван|спалах|energy|dance|music|concert|sport|football|workout|festival|beat|rock\b)", re.I),
+    "curious": re.compile(r"\b(?:цікав|наук|космо|історі|відкритт|місяц|експеримент|технолог|чому|дослід|curious|science|space|history|discovery|moon|experiment|tech|why\b|how\b|nasa)", re.I),
+    "inspired": re.compile(r"\b(?:натхнен|мистецтв|стиль|силует|культур|дизайн|малю|мода|творч|кіно|архітектур|inspir|art\b|artist|style|culture|design|draw|fashion|creativ|cinema|architect)", re.I),
+}
+
+
+def mood_match(mood: str, caption: str) -> bool:
+    pattern = MOODS.get(mood)
+    return bool(pattern and pattern.search(caption or ""))
 
 
 @dataclass
@@ -226,6 +240,7 @@ def _similarity(a: Post, b: Post) -> float:
 
 def rank(user: UserProfile, posts: list[Post], limit: int = 20,
          seen_ids: Collection[int] | Mapping[int, int] | None = None,
+         preferred: Collection[int] = (),
          ) -> list[tuple[Post, float, list[str]]]:
     """Фільтри контролю користувача -> скоринг -> MMR-різноманіття.
 
@@ -271,6 +286,7 @@ def rank(user: UserProfile, posts: list[Post], limit: int = 20,
             # Prefer fresh choices before falling back to repeats. Apply
             # the author cap to each rolling ten and relax it for tiny feeds.
             return (
+                post.id in preferred and recent.count(post.author_id) < AUTHOR_CAP_PER_10,
                 parts["seen"] == 0,
                 recent.count(post.author_id) < AUTHOR_CAP_PER_10,
                 not previous or previous.author_id != post.author_id,

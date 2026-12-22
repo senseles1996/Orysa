@@ -20,7 +20,7 @@
   const positions=new Map(), timers=new Set(), frames=new Set();
   const stable=new Set(["radio-navigation","radio-player","radio-library","together-music"]);
   const files=new Set(["app","clear-nav","world-profile","world-closet","model-studio",
-    "clear-feed","clear-search","clear-chat","clear-shop","connections","clear-settings","passkeys",
+    "clear-feed","watch-friends","clear-search","clear-chat","clear-shop","connections","clear-settings","passkeys",
     "together-video","video-notes","duel-chat","chat-gallery","chat-four","chat-together",
     "chat-boards","chat-cards","chat-fleet","chat-adventures","chat-moments",
     "chat-portraits","orysa-ui","radio","radio-room",...stable]);
