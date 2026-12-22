@@ -58,13 +58,13 @@ def check(port):
             assert not page.evaluate("getSelection().toString()")
             expect(sheet.locator(".dm-extra")).to_be_hidden()
             expect(sheet).to_be_in_viewport(ratio=.99)
-            assert sheet.bounding_box()["height"] < 150
+            assert sheet.bounding_box()["width"] <= 72
             assert sheet.evaluate("""d => {
                 const strip = d.querySelector('.dm-reactions');
                 const r = strip.getBoundingClientRect();
                 const q = d.querySelector('.dm-quick').getBoundingClientRect();
-                return r.bottom < q.top && r.width <= 355 && r.width >= 205 && d.querySelector(".dm-rail").clientWidth >= 290 &&
-                    parseFloat(getComputedStyle(strip).borderRadius) >= 30 &&
+                return q.bottom < r.top && r.width <= 62 && r.height >= 44 &&
+                    strip.scrollHeight >= 264 && d.querySelector(".dm-more").textContent === "+" &&
                     [...d.querySelectorAll('.dm-quick .dm-item')].every(
                         b => b.scrollWidth <= b.clientWidth+1 && b.clientHeight <= 46);
             }""")
@@ -72,23 +72,23 @@ def check(port):
         text_sample = page.locator(".bubble > p").first
         hold(text_sample)
         dots = sheet.locator(".dm-more")
-        expect(sheet.locator(".dm-rail > .dm-more:first-child")).to_have_count(1)
+        expect(sheet).to_have_attribute("data-edge","left")
         x,y = start(dots)
         page.wait_for_timeout(400)
         point("Move",330,y)
         point("End")
-        expect(sheet.locator(".dm-rail > .dm-more:last-child")).to_have_count(1)
+        expect(sheet).to_have_attribute("data-edge","right")
         expect(sheet.locator(".dm-extra")).to_be_hidden()
         page.keyboard.press("Escape")
         page.reload()
         hold(text_sample)
-        expect(sheet.locator(".dm-rail > .dm-more:last-child")).to_have_count(1)
+        expect(sheet).to_have_attribute("data-edge","right")
         for mode in ("both","left","auto"):
             dots.first.tap()
             sheet.locator(".dm-side").select_option(mode)
             sheet.locator(".dm-back").tap()
             expect(dots).to_have_count(2 if mode=="both" else 1)
-            expect(sheet.locator(".dm-rail > .dm-more:first-child")).to_have_count(1)
+            expect(sheet).to_have_attribute("data-edge","right" if mode=="both" else "left")
         page.keyboard.press("Escape")
         video = page.locator(".note-disc video")
         for selector in (".chat-photo", ".note-disc .note-playback", ".bubble > p"):
@@ -168,13 +168,13 @@ def check(port):
         buttons = sheet.locator(".dm-reactions button")
         before = len(posts)
         x,y = start(buttons.first)
-        point("Move",x,y+85)
+        point("Move",x+110,y)
         point("End")
         expect(sheet).to_be_visible()
         assert len(posts) == before
         x,y = start(buttons.first)
         target = buttons.nth(2).bounding_box()
-        point("Move", target["x"]+target["width"]/2, y)
+        point("Move", target["x"]+target["width"]/2, target["y"]+target["height"]/2)
         point("End")
         expect(page.locator(".bubble:has(.chat-photo) .reaction-chip")).to_have_text("😂 1")
         assert len(posts) == before+1
@@ -240,10 +240,8 @@ def check(port):
             hold(node, reveal=False)
             bounds = node.bounding_box()
             panel = sheet.bounding_box()
-            assert abs(bounds["y"] - (top if index == 0 else bottom)["y"]) < 2
-            gap = (panel["y"] - bounds["y"] - bounds["height"] if index == 0
-                   else bounds["y"] - panel["y"] - panel["height"])
-            assert 6 <= gap <= 10, (index, bounds, panel)
+            assert (panel["x"]+panel["width"] <= bounds["x"] or
+                    bounds["x"]+bounds["width"] <= panel["x"]), (bounds,panel)
             page.keyboard.press("Escape")
             expect(sheet).to_have_count(0)
             assert abs(page.evaluate("scrollY")-before) < 2
