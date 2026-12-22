@@ -26,13 +26,14 @@ def check(tmp, port):
     assert author.post_multipart("/posts", fields={"body": "Вечір", "group_slug": "orysa"},
                                  file_field="image", filename="photo.png",
                                  file_bytes=(ROOT / "static/icon-192.png").read_bytes())[0] == 201
-    clip = tmp / "sea.mp4"
+    # VP8 is available even on Chromium builds without an H.264 decoder.
+    clip = tmp / "sea.webm"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
-                    "color=blue:s=320x180:d=1", "-c:v", "libx264", "-threads", "1",
+                    "color=blue:s=320x180:d=1", "-c:v", "libvpx", "-threads", "1",
                     str(clip)], check=True)
     status, _, raw = author.post_multipart("/posts", fields={"body": ""}, file_field="image",
                                           filename=clip.name, file_bytes=clip.read_bytes(),
-                                          file_type="video/mp4")
+                                          file_type="video/webm")
     assert status == 201, raw
     asset = url + json.loads(raw)["image_url"]
     with sync_playwright() as pw:
@@ -43,10 +44,25 @@ def check(tmp, port):
         page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in author.cookies.items()])
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
+        # Make preview eligibility independent of the CI host's network estimate.
+        page.add_init_script("""Object.defineProperty(navigator, 'connection', {
+            value:{saveData:false, effectiveType:'4g'}
+        })""")
         page.goto(url)
         first, second = page.locator("article.post").first, page.locator("article.post").nth(1)
         player = first.locator("video.post-video")
+        player.scroll_into_view_if_needed()
+        expect(player).to_be_in_viewport()
         expect(player).to_have_attribute("poster", re.compile("^data:image/jpeg"), timeout=10000)
+        assert player.evaluate("""async v => {
+            const image = new Image();
+            image.src = v.poster;
+            await image.decode();
+            const context = document.createElement('canvas').getContext('2d');
+            context.drawImage(image, 0, 0, 1, 1);
+            const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+            return b > 200 && r < 30 && g < 30;
+        }""")
         assert player.evaluate("v => v.paused && v.playsInline && !v.currentTime && v.preload === 'none'")
         expect(second.locator(".group-chip")).to_have_accessible_name("Спільнота Orysa")
         expect(second.locator(".group-chip")).to_have_attribute("href", "/groups/orysa")
