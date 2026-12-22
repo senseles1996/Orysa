@@ -88,6 +88,76 @@
   sky.hidden=true;
   sky.append(document.createElement("i"));
   document.body.append(sky);
+  // Two light ribbons share a single audio envelope. Keep the last frame's
+  // palette on a rapid retune, including while the next stream buffers.
+  const ribbon=document.createElement("canvas");
+  sky.append(ribbon);
+  const ink=ribbon.getContext("2d");
+  const still=matchMedia("(prefers-reduced-motion: reduce)");
+  const palettes=[
+    ["#32dafa","#31ffe0","#b194ff"],["#48acff","#56ffef","#ba89ff"],
+    ["#47fde2","#49ccff","#e6a3ff"],["#9279ff","#51fff6","#6dbeff"],
+    ["#3cbcff","#62ffe7","#d787ff"],["#45eefa","#85baff","#9981ff"],
+    ["#719bff","#3afad4","#bdadff"],["#36ffdd","#43ceff","#a885ff"]
+  ];
+  let frameId=0,phase=0,prev=0,pulse=0,from=[],to=[],shown=[],start=0,velocity=1;
+  const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+  function paintWave(now){
+    frameId=0;
+    if(sky.hidden||document.hidden||!ink)return;
+    if(!still.matches)frameId=requestAnimationFrame(paintWave);
+    if(!still.matches&&now-prev<31)return;
+    const dt=Math.min(65,now-prev);
+    prev=now;
+    const w=ribbon.clientWidth,h=ribbon.clientHeight;
+    if(!w||!h)return;
+    const d=Math.min(2,window.devicePixelRatio||1);
+    if(ribbon.width!==Math.round(w*d)||ribbon.height!==Math.round(h*d)){
+      ribbon.width=Math.round(w*d);ribbon.height=Math.round(h*d);
+    }
+    ink.setTransform(d,0,0,d,0,0);
+    ink.clearRect(0,0,w,h);
+    const k=still.matches?1:Math.min(1,Math.max(0,(now-start)/1450));
+    const ease=k*k*(3-2*k);
+    shown=to.map((c,i)=>c.map((v,j)=>Math.round(from[i][j]+(v-from[i][j])*ease)));
+    const color=(i,a)=>"rgba("+shown[i].join(",")+","+a+")";
+    const b=still.matches?0:pulse;
+    if(!still.matches)phase+=dt*(.00125*velocity+.003*b);
+    const y=Math.max(22,h-44);
+    for(let i=0;i<3;i++){
+      const x=w*([.19,.59,.83][i]+.095*Math.sin(phase*.61+i*2));
+      ink.save();ink.translate(x,y-14+10*Math.sin(phase*.74+i));ink.scale(w*.37,54+b*17);
+      const halo=ink.createRadialGradient(0,0,0,0,0,1);
+      halo.addColorStop(0,color(i,.58+b*.25));halo.addColorStop(.47,color(i,.25+b*.15));halo.addColorStop(1,color(i,0));
+      ink.fillStyle=halo;ink.fillRect(-1,-1,2,2);ink.restore();
+    }
+    const line=ink.createLinearGradient(0,0,w,0);
+    line.addColorStop(0,color(0,.5));line.addColorStop(.27,"#aeffff");line.addColorStop(.56,color(1,1));line.addColorStop(.82,"#eee3ff");line.addColorStop(1,color(2,.65));
+    for(let n=0;n<2;n++){
+      ink.beginPath();
+      for(let x=0;x<=w+3;x+=3){
+        const u=x/w, a=u*10+(n?-1:1)*phase+n*1.9;
+        const crest=(n?7:11)+b*(n?9:14);
+        ink.lineTo(x,y+crest*(Math.sin(a)*.78+.31*Math.sin(a*1.69+phase*.4)));
+      }
+      ink.strokeStyle=line;ink.globalAlpha=n?.57:.97;
+      ink.shadowColor=color(n,1);ink.shadowBlur=(7+9*b)*d;
+      ink.lineWidth=(n?.8:1.25)+b*.75;ink.stroke();
+    }
+    ink.shadowBlur=0;ink.globalAlpha=1;
+  }
+  function tuneWave(index,theme){
+    cancelAnimationFrame(frameId);
+    if(!ink||!theme){pulse=0;return;}
+    sky.classList.add("wave-live");
+    velocity=.85+.075*index;
+    const accent=rgb(theme.accent);
+    to=palettes[index%palettes.length].map((hex,i)=>rgb(hex).map((v,j)=>i===2?Math.round(.88*v+.12*accent[j]):v));
+    from=shown.length?shown:to;
+    start=performance.now();
+    frameId=requestAnimationFrame(paintWave);
+  }
+  still.addEventListener?.("change",()=>{if(!sky.hidden&&!frameId)frameId=requestAnimationFrame(paintWave);});
   let current="",cover=[],lastTitle="",owns=false;
   // Deterministic local colour, never send the song name to the native bridge.
   function hueColor(hue) {
@@ -133,11 +203,11 @@
   // Read a parallel tap, leaving the audible path and its gain untouched.
   function followBass(ctx,source){
     const motion=matchMedia("(prefers-reduced-motion: reduce)");
-    let analyser,frame,previous=0,level=0,target;
+    let analyser,frame,previous=0,level=0,average=0,target;
     function reset(){
       target?.style.removeProperty("--beat");
       target=null;
-      level=0;
+      level=0;average=0;pulse=0;
     }
     function sample(now){
       frame=requestAnimationFrame(sample);
@@ -151,8 +221,11 @@
       let power=0;
       for(let i=low;i<=high;i++)power+=bins[i]**2;
       const bass=Math.sqrt(power/(high-low+1))/255;
-      const intensity=Math.max(0,(bass-.22)/.78)**2;
+      average+=(bass-average)*(bass>average?.075:.032);
+      const onset=Math.max(0,bass-average-.025);
+      const intensity=Math.min(1,Math.max(0,bass-.20)*.34+onset*4.8);
       level+=(intensity-level)*(intensity>level ? .78 : .19);
+      pulse=level;
       target.style.setProperty("--beat",level.toFixed(3));
     }
     let low,high,bins;
@@ -175,7 +248,8 @@
       try{source.disconnect(analyser);}catch{}
     };
   }
-  function visualize(id,playing,track=""){
+  function visualize(id,playing,track="",pending=false){
+    if(pending&&id&&!sky.hidden&&!document.hidden){pulse=0;return;}
     const show=playing && id && !document.hidden;
     sky.hidden=!show;
     const theme=show?songColors(id,track):null;
@@ -183,6 +257,7 @@
     if(lastGlow!==key||theme&&!document.documentElement.style.getPropertyValue("--air-left"))syncStatus(theme);
     if(lastGlow===key)return;
     lastGlow=key;
+    tuneWave(Math.max(0,keys.indexOf(id)),theme);
     if(theme){
       const n=Math.max(0,keys.indexOf(id));
       sky.style.setProperty("--air-x",(22+(n*17)%58)+"%");

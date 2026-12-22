@@ -332,14 +332,14 @@
   const position=()=>elapsed+(since?performance.now()-since:0);
   function systemPlayer(){
     const playing=state==="playing"&&!buffering;
-    air.visualize(id,playing,titleText);
+    air.visualize(id,playing,titleText,state==="loading"||buffering);
     air.media(playing?id:null,titleText,{
       pause:()=>pause(),play:()=>{if(!active())play(id,false,shared);},
       nexttrack:()=>step(1),previoustrack:()=>step(-1)
     });
   }
   document.addEventListener("visibilitychange",()=>{
-    air.visualize(id,state==="playing"&&!buffering,titleText);
+    air.visualize(id,state==="playing"&&!buffering,titleText,state==="loading"||buffering);
     prepare();
   });
   function paintStation(){
