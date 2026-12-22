@@ -93,13 +93,15 @@ def run(port):
         expect(mini).to_be_hidden()
         page.locator(".chat-more").tap()
         page.locator(".radio-shortcut").tap()
-        page.locator("[data-sound=dusk]").tap()
+        # Restore the local stream fixture after the failed connection.
+        deny = False
+        play.tap()
         expect(mini).to_have_attribute("data-state","playing")
         close.tap()
         page.locator(".chat-more").tap()
         page.locator(".together-open:visible").tap()
         page.locator("[data-activity=radio]").tap()
-        page.locator(".pair-radio-open").tap()
+        expect(sheet.locator(".radio-invite")).to_be_visible()
         expect(sheet).to_be_visible()
         close.tap()
         expect(page.locator("#reply-box")).to_have_value("Моя чернетка")
