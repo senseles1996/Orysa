@@ -109,8 +109,12 @@ def run(port):
         assert not sent and not received and not now.called
         sheet.locator(".radio-toggle").click()
         expect(a.locator(".radio-sheet")).to_be_hidden()
-        a.locator(".radio-mini .radio-launch").tap()
         tuned(a, second)
+        # The swipe fixture can suppress a synthetic tap. Click the actual launcher
+        # after the mini player has settled and check that the catalog reopened.
+        a.locator(".radio-mini .radio-launch").click()
+        expect(sheet).to_be_visible()
+        expect(source).to_be_in_viewport()
         expect(sheet.locator(".radio-track")).to_have_text("On air " + second)
         feature = sheet.locator(".radio-feature")
         meter = feature.locator(".radio-bars i").first
@@ -197,8 +201,9 @@ def run(port):
         a.route(STATIONS[unavailable]["stream"], lambda route: route.fulfill(status=503), times=1)
         sheet.locator(".radio-toggle").tap()
         expect(a.locator(".radio-sheet")).to_be_hidden()
-        a.locator(".radio-mini .radio-launch").tap()
         expect(mini).to_have_attribute("data-state", "error")
+        a.locator(".radio-mini .radio-launch").click()
+        expect(sheet).to_be_visible()
         swipe(a, touch=True)
         tuned(a, following)
         print("Swipe to skip an unavailable station verified")
