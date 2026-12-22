@@ -94,12 +94,6 @@
   sky.append(ribbon);
   const ink=ribbon.getContext("2d");
   const still=matchMedia("(prefers-reduced-motion: reduce)");
-  const palettes=[
-    ["#32dafa","#31ffe0","#b194ff"],["#48acff","#56ffef","#ba89ff"],
-    ["#47fde2","#49ccff","#e6a3ff"],["#9279ff","#51fff6","#6dbeff"],
-    ["#3cbcff","#62ffe7","#d787ff"],["#45eefa","#85baff","#9981ff"],
-    ["#719bff","#3afad4","#bdadff"],["#36ffdd","#43ceff","#a885ff"]
-  ];
   let frameId=0,phase=0,prev=0,pulse=0,from=[],to=[],shown=[],start=0,velocity=1;
   const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
   function paintWave(now){
@@ -132,7 +126,7 @@
       ink.fillStyle=halo;ink.fillRect(-1,-1,2,2);ink.restore();
     }
     const line=ink.createLinearGradient(0,0,w,0);
-    line.addColorStop(0,color(0,.5));line.addColorStop(.27,"#aeffff");line.addColorStop(.56,color(1,1));line.addColorStop(.82,"#eee3ff");line.addColorStop(1,color(2,.65));
+    line.addColorStop(0,color(0,.5));line.addColorStop(.27,color(0,1));line.addColorStop(.56,color(1,1));line.addColorStop(.82,color(2,1));line.addColorStop(1,color(2,.65));
     for(let n=0;n<2;n++){
       ink.beginPath();
       for(let x=0;x<=w+3;x+=3){
@@ -146,13 +140,14 @@
     }
     ink.shadowBlur=0;ink.globalAlpha=1;
   }
-  function tuneWave(index,theme){
+  function tuneWave(index,theme,trackTheme){
     cancelAnimationFrame(frameId);
     if(!ink||!theme){pulse=0;return;}
     sky.classList.add("wave-live");
     velocity=.85+.075*index;
-    const accent=rgb(theme.accent);
-    to=palettes[index%palettes.length].map((hex,i)=>rgb(hex).map((v,j)=>i===2?Math.round(.88*v+.12*accent[j]):v));
+    const left=rgb(theme.color),right=rgb(theme.accent),track=rgb(trackTheme.color);
+    const mid=left.map((v,i)=>Math.round(.35*v+.35*right[i]+.16*track[i]+.14*255));
+    to=[left,mid,right];
     from=shown.length?shown:to;
     start=performance.now();
     frameId=requestAnimationFrame(paintWave);
@@ -188,9 +183,9 @@
       style.removeProperty("--air-right");
       return;
     }
-    if(!(navigator.standalone||matchMedia("(display-mode: standalone)").matches))return;
     style.setProperty("--air-left",theme.color);
     style.setProperty("--air-right",theme.accent);
+    if(!(navigator.standalone||matchMedia("(display-mode: standalone)").matches))return;
     if(!/^#[0-9a-f]{6}$/i.test(theme.color)||!/^#[0-9a-f]{6}$/i.test(theme.accent))return;
     const channels=[1,3,5].map(i=>Math.round((parseInt(theme.color.slice(i,i+2),16)+parseInt(theme.accent.slice(i,i+2),16))*.23));
     statusMeta??=document.createElement("meta");
@@ -252,12 +247,13 @@
     if(pending&&id&&!sky.hidden&&!document.hidden){pulse=0;return;}
     const show=playing && id && !document.hidden;
     sky.hidden=!show;
-    const theme=show?songColors(id,track):null;
-    const key=theme?id+theme.color+theme.accent:"";
+    const trackTheme=show?songColors(id,track):null;
+    const theme=show?(stations[id]||trackTheme):null;
+    const key=theme?id+theme.color+theme.accent+trackTheme.color:"";
     if(lastGlow!==key||theme&&!document.documentElement.style.getPropertyValue("--air-left"))syncStatus(theme);
     if(lastGlow===key)return;
     lastGlow=key;
-    tuneWave(Math.max(0,keys.indexOf(id)),theme);
+    tuneWave(Math.max(0,keys.indexOf(id)),theme,trackTheme);
     if(theme){
       const n=Math.max(0,keys.indexOf(id));
       sky.style.setProperty("--air-x",(22+(n*17)%58)+"%");
