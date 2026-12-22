@@ -74,11 +74,15 @@ def check(port):
         dots = sheet.locator(".dm-more")
         panel=sheet.bounding_box()
         msg=text_sample.bounding_box()
-        assert panel["x"]>300 and 180 < msg["y"] < 410, (panel,msg)
+        assert panel["x"] < 24 and 180 < msg["y"] < 410, (panel,msg)
+        assert panel["x"]+panel["width"] <= msg["x"] < 120
+        assert page.locator(".bubble-row:not(:has(.dm-focused))").first.evaluate("r=>getComputedStyle(r).filter")=="none"
+        assert page.locator(".bubble.dm-focused").evaluate("b=>getComputedStyle(b).boxShadow")!="none"
         dots.tap()
         expect(sheet.locator('[data-command="select"]')).to_have_text("Обрати")
         expect(sheet.locator('[data-command="quote"],[data-command="report"],.dm-side')).to_have_count(0)
         assert sheet.locator(".dm-extra").bounding_box()["y"] > msg["y"]+msg["height"]
+        assert sheet.locator(".dm-extra").bounding_box()["x"] >= panel["x"]+panel["width"]
         dots.tap()
         page.keyboard.press("Escape")
         video = page.locator(".note-disc video")

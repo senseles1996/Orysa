@@ -1714,14 +1714,14 @@ function chatMusicCard(content, link, t) {
       const w = dialog.offsetWidth, h = dialog.offsetHeight;
       const mid = top+room/2;
       const panelTop = mid-h/2;
-      dialog.style.left = (right-w)+"px";
+      dialog.style.left = left+"px";
       dialog.style.top = panelTop+"px";
-      dialog.style.transformOrigin = "right center";
-      const minX=left+6, maxX=right-w-12;
+      dialog.style.transformOrigin = "left center";
+      const minX=left+w+10, maxX=right-6;
       const available=Math.max(1,maxX-minX);
       const zoom=Math.min(1,available/Math.max(1,bubble.offsetWidth));
       const halfY=Math.min(room/2,bubble.offsetHeight*zoom/2);
-      const x=(minX+maxX)/2;
+      const x=minX+bubble.offsetWidth*zoom/2;
       let y=clamp(top+room*.39,top+halfY,bottom-halfY);
       if (expanded) {
         const menu=dialog.querySelector(".dm-extra");
@@ -1730,7 +1730,7 @@ function chatMusicCard(content, link, t) {
         y=Math.max(top+halfY,Math.min(y,bottom-needed-halfY-10));
         const start=Math.min(y+halfY+10,bottom-needed);
         menu.style.maxHeight=(bottom-start)+"px";
-        menu.style.left=(x-menu.offsetWidth/2)+"px";
+        menu.style.left=minX+"px";
         menu.style.top=start+"px";
       }
       bubble.style.setProperty("--focus-shift",(x-cx)+"px "+(y-cy)+"px");
