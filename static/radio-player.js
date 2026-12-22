@@ -103,6 +103,28 @@
     const hue=(Math.imul(hash,2654435761)>>>0)%360;
     return {color:hueColor(hue),accent:hueColor(hue+48+(hash%60))};
   }
+  // Older home-screen installations can reserve an opaque status strip.
+  // Offer a matching solid statusMeta where the OS accepts theme-color.
+  let statusMeta;
+  function syncStatus(theme){
+    const style=document.documentElement.style;
+    if(!theme){
+      statusMeta?.remove();
+      style.removeProperty("--air-left");
+      style.removeProperty("--air-right");
+      return;
+    }
+    if(!(navigator.standalone||matchMedia("(display-mode: standalone)").matches))return;
+    style.setProperty("--air-left",theme.color);
+    style.setProperty("--air-right",theme.accent);
+    if(!/^#[0-9a-f]{6}$/i.test(theme.color)||!/^#[0-9a-f]{6}$/i.test(theme.accent))return;
+    const channels=[1,3,5].map(i=>Math.round((parseInt(theme.color.slice(i,i+2),16)+parseInt(theme.accent.slice(i,i+2),16))*.23));
+    statusMeta??=document.createElement("meta");
+    statusMeta.name="theme-color";
+    statusMeta.dataset.radioTint="";
+    statusMeta.content="#"+channels.map(c=>c.toString(16).padStart(2,"0")).join("");
+    if(!statusMeta.isConnected)document.head.insertBefore(statusMeta,document.head.querySelector('meta[name="theme-color"]'));
+  }
   let lastGlow="";
   // Read a parallel tap, leaving the audible path and its gain untouched.
   function followBass(ctx,source){
@@ -154,6 +176,7 @@
     sky.hidden=!show;
     const theme=show?songColors(id,track):null;
     const key=theme?theme.color+theme.accent:"";
+    if(lastGlow!==key||theme&&!document.documentElement.style.getPropertyValue("--air-left"))syncStatus(theme);
     if(lastGlow===key)return;
     lastGlow=key;
     if(theme){

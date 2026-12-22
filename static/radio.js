@@ -489,6 +489,7 @@
     id=track;
     const ticket=generation;
     state="loading";
+    if(chat&&root.open&&!restoring&&!forChat)root.close();
     paint();
     if(!forChat)document.dispatchEvent(new Event("orysa:radio-play"));
     for(const media of document.querySelectorAll("audio,video")){

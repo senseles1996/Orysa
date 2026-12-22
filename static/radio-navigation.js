@@ -81,8 +81,10 @@
     }
     for(const node of sheets.values())node.remove();
     document.title=doc.title;
-    document.head.querySelectorAll("meta:not([charset])").forEach(el=>el.remove());
-    document.head.append(...doc.head.querySelectorAll("meta:not([charset])"));
+    // Keep the installed app's viewport and status bar stable during audio navigation.
+    const pageMeta='meta:not([charset],[name="viewport"],[name="apple-mobile-web-app-capable"],[name="apple-mobile-web-app-status-bar-style"],[name="mobile-web-app-capable"],[data-radio-tint])';
+    document.head.querySelectorAll(pageMeta).forEach(el=>el.remove());
+    document.head.append(...doc.head.querySelectorAll(pageMeta));
     attributes(document.documentElement,doc.documentElement);
     attributes(document.body,doc.body);
     for(const node of [...document.body.childNodes]){
