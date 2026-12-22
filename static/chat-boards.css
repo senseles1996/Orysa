@@ -109,3 +109,26 @@ body.direct-chat main .conversation .ob-row .bubble > .bubble-time {color:#ddd5f
   }
 }
 .ob-panel .ob-paper {display:block;width:100%;height:auto;aspect-ratio:8/5;background:#fffaf1;border-radius:12px;user-select:none;-webkit-touch-callout:none}
+
+.together-hub .ob-resume-list {display:flex;gap:8px;overflow:auto;scroll-snap-type:x proximity;padding:2px 0 9px}
+.ob-resume-list:empty {display:none}
+.together-hub button.ob-resume-btn {
+  display:grid;gap:3px;flex:0 0 auto;justify-items:start;text-align:start;
+  padding:10px 15px;border-radius:18px;scroll-snap-align:start;
+  background:var(--pair-tint);box-shadow:inset 0 0 0 1px var(--fluid-edge)
+}
+.together-hub button.ob-resume-btn[data-ready=true] {
+  background:linear-gradient(110deg,#42dfbc24,#7886ff26);box-shadow:inset 0 0 0 1px #49dac655
+}
+.ob-resume-btn small {font-size:12px;color:var(--dm-accent)}
+.ob-state {display:flex;align-items:center;gap:7px;flex-wrap:wrap;font:600 12px/1.3 system-ui;color:#e2dcff;margin:1px 0 7px}
+.ob-state span {display:flex;align-items:center;gap:6px}
+.ob-state span::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.ob-state[data-ready=true] span {color:#86f9e0}
+.ob-panel .ob-again {margin-inline-start:auto;padding:0 12px;min-height:40px;border:0;border-radius:15px;color:#151530;font-weight:700;background:linear-gradient(112deg,#90f4df,#c8b4ff)}
+.ob-state strong {font-variant-numeric:tabular-nums}
+.ob-panel .ob-help {flex-wrap:wrap}
+.ob-panel .ob-help span {flex:1 1 95px}
+.ob-panel .ob-help button {min-height:40px}
+.ob-panel .ob-puzzle .ob-tile.ob-suggest {outline:3px solid #7affee;outline-offset:-4px;z-index:2}
+.ob-panel .ob-puzzle .ob-tile.ob-suggest::after {background:#6efaff33}

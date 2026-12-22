@@ -136,6 +136,10 @@
   if(first && first!==duel)first.after(duel);
   // The same launcher replaces the old single game entry. The game and
   // shared music pickers still own all of their menus and permissions.
+  window.OrysaBoards.restart=game=>{
+    if(!locked&&!busy&&box.isConnected&&!document.hidden&&!hub.open)
+      window.OrysaBoards.offer?.({hub,body,view,warning},game);
+  };
   function home(){
     view("home",title);
     el(body,"p","pair-with",peer);

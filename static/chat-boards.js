@@ -29,6 +29,27 @@
   }
   const request = data => postJson(path, data, AbortSignal.timeout(12000));
   const failed = t("Немає відповіді. Спробуй ще раз.","No response. Please try again.");
+  function myMove(s) {
+    const b=s.board;
+    if(!b||s.status!=="active")return false;
+    if(s.game==="fleet")return b.turn;
+    if(s.game==="race"||s.game==="detective")return b.pick===null;
+    return s.game==="puzzle"||b.turn===null||b.turn===s.me;
+  }
+  function summary(s){
+    const b=s.board;
+    if(s.status==="active"){
+      if(s.game==="puzzle")return t("Збираємо разом","Solve together");
+      if(s.game==="race"||s.game==="detective")return myMove(s)?t("Твій вибір","Your pick"):t("Вибір прийнято","Pick saved");
+      return myMove(s)?t("Твій хід","Your turn"):t("Хід друга","Their turn");
+    }
+    if(s.game==="sketch")return t("Малюнок готовий","Drawing complete");
+    if(s.game==="puzzle")return t("Зібрано разом","Solved together");
+    if(s.game==="detective")return b.lives?t("Справу розкрито","Case solved"):t("Спроби вичерпано","Out of tries");
+    const result=s.game==="race"?b.scores[s.me]-b.scores[1-s.me]:b.winner==null?0:b.winner===s.me?1:-1;
+    return result===0?t("Нічия","Draw"):result>0?t("Твоя перемога","You won"):t("Перемога друга","They won");
+  }
+  let refreshShelf=()=>{};
   function remember(s, force = false) {
     if (blocked || !s || deleted.has(s.id) || !games[s.game] || !box.isConnected) return;
     const old = known.get(s.id);
@@ -46,6 +67,7 @@
         old.board?.photo === s.board?.photo) return;
     s.until = Date.now() + s.remaining * 1000;
     known.set(s.id, s);
+    refreshShelf();
     const folded = previous?.classList.contains("ob-folded") || (!old && s.status === "complete");
     const panel = document.createElement("div");
     panel.className = "ob-panel";
@@ -66,6 +88,15 @@
     if (s.game === "puzzle") {
       const n = s.board.scores[0] + s.board.scores[1];
       el(head, "span", "ob-count", n+" / "+s.board.tiles.length);
+    }
+    const status=el(panel,"div","ob-state");
+    status.dataset.ready=String(myMove(s));
+    el(status,"span","",summary(s));
+    if(!active){
+      const scores=s.game==="race"?s.board.scores:s.game==="deberts"?s.board.score:null;
+      if(scores)el(status,"strong","",scores[s.me]+" : "+scores[1-s.me]);
+      const again=el(status,"button","ob-again",["sketch","puzzle","detective"].includes(s.game)?t("Ще раз","Again"):t("Реванш","Rematch"));
+      again.onclick=()=>{if(!blocked&&panel.isConnected)games.restart?.(s.game);};
     }
     const body = el(panel, "div", "ob-body");
     const note = el(panel, "div", "ob-note");
@@ -160,6 +191,24 @@
       return;
     }
     el(foot,"span","",t("Поміняй дві частини місцями.","Tap two pieces to swap them."));
+    const hint=el(foot,"button","ob-hint",t("Підказка","Hint"));
+    hint.onclick=()=>{
+      if(pending.has(s.id))return;
+      const index=pick?Number(pick.dataset.slot):tiles.findIndex((v,i)=>v!==i);
+      if(index<0)return;
+      const target=tiles.indexOf(index);
+      pick?.setAttribute("aria-pressed","false");
+      pick=field.children[index];
+      pick.setAttribute("aria-pressed","true");
+      field.querySelectorAll(".ob-suggest").forEach(n=>n.classList.remove("ob-suggest"));
+      for(const i of [index,target])field.children[i].classList.add("ob-suggest");
+      foot.firstChild.textContent=t("Торкнися другої підсвіченої частини.","Tap the other highlighted piece.");
+    };
+    field.addEventListener("click",event=>{
+      if(!event.target.closest(".ob-tile"))return;
+      foot.firstChild.textContent=t("Поміняй дві частини місцями.","Tap two pieces to swap them.");
+      field.querySelectorAll(".ob-suggest").forEach(n=>n.classList.remove("ob-suggest"));
+    },true);
     const preview = el(foot,"button","ob-preview",t("Зразок","Preview"));
     preview.setAttribute("aria-pressed","false");
     preview.onclick = () => {
@@ -167,6 +216,7 @@
       preview.setAttribute("aria-pressed",String(on));
       preview.textContent = on ? t("До гри","Play") : t("Зразок","Preview");
       field.inert = on;
+      hint.disabled=on;
       if (on) field.style.backgroundImage = 'url("' + src + '")';
     };
   };
@@ -221,7 +271,7 @@
       add(e);id=null;send({points});
     };
   };
-  games.offer = ({hub,body,view,warning}) => {
+  games.offer = ({hub,body,view,warning},restart) => {
     function setup(game) {
       const [title, desc] = labels[game];
       view("board",title);
@@ -301,6 +351,32 @@
         } finally { opening = submit.disabled = false; }
       };
     }
+    if(restart&&Object.hasOwn(labels,restart))return setup(restart);
+    const shelf=el(body,"div","ob-resume-list");
+    body.prepend(shelf);
+    let stamp="";
+    refreshShelf=()=>{
+      if(!shelf.isConnected)return;
+      const rounds=[...known.values()].filter(s=>s.status==="active"&&s.board&&s.until>Date.now()&&box.contains(document.getElementById("msg-"+s.id)))
+        .sort((a,b)=>Number(myMove(b))-Number(myMove(a))||b.id-a.id);
+      const next=rounds.map(s=>s.id+"."+s.revision).join(",");
+      if(next===stamp)return;
+      stamp=next;shelf.replaceChildren();
+      for(const s of rounds){
+        const btn=el(shelf,"button","ob-resume-btn");
+        btn.dataset.ready=String(myMove(s));
+        el(btn,"strong","",labels[s.game][0]);
+        el(btn,"small","",summary(s)+" ›");
+        btn.onclick=()=>{
+          const row=document.getElementById("msg-"+s.id);
+          if(blocked||!row||!box.contains(row))return;
+          hub.close();
+          row.querySelector('.ob-fold[aria-expanded="false"]')?.click();
+          requestAnimationFrame(()=>row.scrollIntoView({block:"center"}));
+        };
+      }
+    };
+    refreshShelf();
     const quick = el(body,"div","ob-quick");
     const puzzle = el(quick,"button","ob-feature",labels.puzzle[0]);
     puzzle.dataset.activity = "puzzle";
@@ -326,6 +402,7 @@
     if (!detail.deleted) return;
     deleted.add(detail.id);
     known.delete(detail.id);
+    refreshShelf();
     for (const state of known.values()) if (state.board?.photo === detail.id) remember(state,true);
     for (const img of document.querySelectorAll('.ob-choice img[src="/attach/'+detail.id+'"]')) {
       if (img.parentElement.getAttribute("aria-pressed")==="true") img.closest(".ob-images").firstChild.click();
@@ -335,6 +412,7 @@
   function clear() {
     blocked = true;
     known.clear();
+    refreshShelf();
     box.querySelectorAll(".ob-panel").forEach(p=>p.remove());
     document.querySelectorAll(".ob-images").forEach(el=>el.remove());
   }
