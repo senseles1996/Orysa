@@ -149,3 +149,26 @@ body.direct-chat main .conversation .bubble .pair-invite {display:flex;align-ite
  .pair-about .pair-playing:not([data-track=youtube]) {animation:pair-spin 9s linear infinite}
  @keyframes pair-spin {to{transform:rotate(360deg)}}
 }
+.together-hub .pair-live-invite {
+  width:100%;min-height:68px;padding:11px 14px;gap:13px;
+  background:radial-gradient(ellipse at 96% -5%,#956ad2,transparent 70%),linear-gradient(120deg,#201942,#513282);
+  color:#fff;border-radius:20px;text-align:start
+}
+.pair-live-invite span {display:grid;gap:3px;flex:1;min-width:0}
+.pair-live-invite strong {font-size:16px}
+.pair-live-invite small {font:500 13px/1.35 system-ui;color:#f1defc}
+.pair-live-invite svg {flex:none}
+.pair-broadcast .pair-info small {color:var(--dm-accent);font-weight:630}
+.pair-broadcast .pair-info .pair-live-song {font-weight:450;color:var(--dm-muted)}
+.pair-about .pair-album[data-track=midnight] {
+  background:radial-gradient(circle at 78% 12%,#db9bff,transparent 65%),linear-gradient(145deg,#6544a6,#292151);
+  display:grid;place-items:center;animation:none
+}
+.pair-album[data-track=midnight]::after {
+  content:'';height:17px;width:3px;border-radius:4px;background:white;
+  box-shadow:5px 0 0 -0.5px #fff,-5px 0 0 -0.5px #fff,10px 0 0 -1px #ffcfed,-10px 0 0 -1px #ffcfed
+}
+@media(prefers-reduced-motion:no-preference){
+  .pair-playing[data-track=midnight]::after {animation:pair-live-wave .7s ease-in-out infinite alternate}
+  @keyframes pair-live-wave {to {transform:scaleY(.58);box-shadow:5px 0 #fff,-5px 0 #fff,10px 0 #ffcfed,-10px 0 #ffcfed}}
+}

@@ -98,3 +98,9 @@ body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden
   @keyframes radio-wave {to{transform:scaleY(.58)}}
   .radio-sheet button:active,.radio-mini button:active {scale:.96}
 }
+.radio-sheet .radio-invite {
+  width:100%;min-height:48px;gap:9px;margin:10px 0 0;
+  color:#241731;background:var(--fluid-orbit,linear-gradient(105deg,#aeeedc,#d6baff,#ffbad6));font:700 14px/1.3 system-ui
+}
+.radio-mini .radio-share {font:650 13px system-ui;color:var(--dm-accent);padding-inline:8px}
+.radio-shortcut small {font-size:12px;color:var(--dm-muted);margin-inline-start:auto}

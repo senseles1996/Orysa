@@ -134,7 +134,7 @@ def directory(region):
 
 
 def _song():
-    data = _get(_NOW_PLAYING, 65536, 3)
+    data = _get(_NOW_PLAYING, 65536, 5)
     for key in ("now_playing", "song", "text"):
         if not isinstance(data, dict) or key not in data:
             raise ValueError

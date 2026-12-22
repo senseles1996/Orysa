@@ -14,6 +14,7 @@ import watch_together as rooms
 VIDEO = "Xz_18-04ax9"
 LINK = "https://www.youtube.com/watch?v=" + VIDEO + "&t=1m2s&si=private"
 INVITE = dict(action="invite", kind="youtube", url=LINK, client_id="watch-1")
+RADIO = dict(action="invite", kind="radio", station="midnight", client_id="radio-1")
 
 
 class SourceTests(unittest.TestCase):
@@ -202,6 +203,87 @@ class TogetherTests(unittest.TestCase):
             clock.return_value = live["expires"]
             self.assertIsNone(self.poll(self.b))
             self.act(self.a, live, "pause", 409)
+
+    def test_live_radio_presence_requires_playback_and_is_independent(self):
+        host = self.post(self.a, RADIO, 201)
+        self.assertEqual(host["station"], "midnight")
+        self.assertFalse(host["playing"] or host["peerListening"])
+        body = self.db.execute("SELECT body FROM messages WHERE id=?", (host["id"],)).fetchone()[0]
+        self.assertEqual(body, "Midnight Radio · Прямий ефір")
+        tab = dict(listener="a" * 32, active=True)
+        guest = self.poll(self.b)
+        self.assertFalse(guest["peerListening"] or guest["joined"])
+        self.act(self.b, guest, "listening", 409, **tab)
+        self.act(self.a, host, "listening", **tab)
+        guest = self.poll(self.b)
+        self.assertTrue(guest["peerListening"])
+        self.assertNotIn(tab["listener"], json.dumps(guest))
+        both = self.act(self.b, guest, "join")
+        self.assertTrue(both["peerListening"])
+        # The host can still report presence if the guest joins in flight.
+        updated = self.act(self.a, host, "listening", **tab)
+        self.assertEqual(updated["version"], both["version"])
+        self.assertFalse(updated["peerListening"])
+        self.act(self.b, both, "listening", **tab)
+        self.assertTrue(self.poll(self.a)["peerListening"])
+        for action in ("play", "pause", "seek"):
+            self.act(self.a, both, action, 400, position=0)
+        # Stopping on one tab cannot silence another tab or the other user.
+        self.act(self.a, both, "listening", listener="b" * 32, active=True)
+        self.act(self.a, both, "listening", listener=tab["listener"], active=False)
+        self.assertTrue(self.poll(self.b)["peerListening"])
+        self.act(self.a, both, "listening", listener="b" * 32, active=False)
+        self.assertFalse(self.poll(self.b)["peerListening"])
+        self.assertTrue(self.poll(self.a)["peerListening"])
+        left = self.act(self.b, both, "leave")
+        self.assertFalse(self.poll(self.a)["peerListening"])
+        self.act(self.b, both, "listening", 409, **tab)
+        self.act(self.a, left, "listening", **tab)
+        self.assertIsNone(self.act(self.a, left, "end"))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM dm_live_listeners").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM messages").fetchone()[0], 1)
+
+    def test_live_radio_presence_timeout_and_room_renewal(self):
+        with patch.object(rooms, "clock", return_value=1_800_000_000_000) as clock:
+            host = self.post(self.b, RADIO, 201)
+            tab = dict(listener="0" * 32, active=True)
+            clock.return_value = host["expires"] - 10
+            renewed = self.act(self.b, host, "listening", **tab)
+            clock.return_value += 10_000
+            self.assertTrue(self.poll(self.a)["peerListening"])
+            renewed = self.act(self.b, renewed, "listening", **tab)
+            clock.return_value += rooms.LISTENING_MS - 1
+            self.assertTrue(self.poll(self.a)["peerListening"])
+            clock.return_value += 1
+            self.assertFalse(self.poll(self.a)["peerListening"])
+            clock.return_value = renewed["expires"]
+            self.assertIsNone(self.poll(self.a))
+            self.act(self.b, renewed, "listening", 409, **tab)
+            new = self.post(self.b, dict(RADIO, client_id="radio-2"), 201)
+            self.assertFalse(self.poll(self.a)["peerListening"])
+            self.act(self.b, dict(new, session=host["session"]), "listening", 409, **tab)
+
+    def test_live_radio_validates_tab_membership_and_station(self):
+        tab = dict(listener="f" * 32, active=True)
+        song = self.post(self.a, dict(RADIO, station="dusk", client_id="score"), 201)
+        self.assertNotIn("peerListening", song)
+        self.act(self.a, song, "listening", 400, **tab)
+        self.act(self.a, song, "end")
+        room = self.post(self.a, RADIO, 201)
+        self.act(self.c, room, "listening", 409, **tab)
+        for invalid in ("z" * 32, "", "a" * 33, True, [], None):
+            self.act(self.a, room, "listening", 400, listener=invalid, active=True)
+        for invalid in (None, 1, "false", []):
+            self.act(self.a, room, "listening", 400, listener=tab["listener"], active=invalid)
+        self.act(self.a, dict(room, version=room["version"] + 1), "listening", 409, **tab)
+        for n in range(rooms.MAX_LISTENERS_PER_USER):
+            self.act(self.a, room, "listening", listener=f"{n:032x}", active=True)
+        self.act(self.a, room, "listening", 409, **tab)
+        self.act(self.a, room, "listening", listener="0" * 32, active=True)
+        self.assertTrue(self.poll(self.b)["peerListening"])
+        self.assertEqual(self.b.post_json("/users/archive0/block")[0], 200)
+        self.act(self.a, room, "listening", 403, **tab)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM dm_live_listeners").fetchone()[0], 0)
 
     def test_auth_hidden_chat_and_block(self):
         self.post(Client(self.a.port), INVITE, 401)

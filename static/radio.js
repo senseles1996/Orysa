@@ -1,4 +1,5 @@
-// One private player per tab. A chat invitation never starts this player.
+// One player per tab. Only an explicit tap can turn private playback into
+// a shared live session in the open conversation.
 // The external directory supplies text and UUIDs only, never media URLs.
 (() => {
   "use strict";
@@ -69,6 +70,18 @@
   link(text,"radio-source","https://midnightradio.cloud/","Midnight Radio");
   const song=add(text,"span","radio-track",t("Натисни, щоб слухати","Tap to listen"));
   const buttons={midnight:add(card,"button","radio-toggle")};
+  const together=chat?.querySelector(".together-bar");
+  const invite=add(home,"button","radio-invite");
+  invite.insertAdjacentHTML("afterbegin",icon("wave"));
+  const inviteLabel=add(invite,"span","");
+  invite.hidden=!together;
+  invite.onclick=()=>{
+    root.close();
+    document.dispatchEvent(new Event("orysa:invite-radio"));
+  };
+  if(together) add(home,"p","radio-note",t(
+    "Тільки після запрошення співрозмовник побачить у цьому чаті, коли ти слухаєш Midnight Radio.",
+    "Only after you invite them can this person see when you are listening to Midnight Radio in this chat."));
   add(home,"h3","",t("Музика Orysa","Orysa music"));
   for(const id of ["dusk","bloom","tide"]){
     const row=buttons[id]=add(home,"button","radio-row");
@@ -89,8 +102,8 @@
   add(hint,"strong","",t("Знайти станцію","Find a station"));
   add(hint,"small","",t("Каталог Radio Browser · зовнішні посилання","Radio Browser directory · external links"));
   browse.insertAdjacentHTML("beforeend",icon("next"));
-  add(home,"p","radio-note",t("Звук чуєш лише ти. Під час ефіру пристрій з’єднується з Midnight Radio.",
-    "Only you hear this. Live audio connects your device to Midnight Radio."));
+  add(home,"p","radio-note",t("Кнопка ▶ вмикає звук лише в тебе. Під час ефіру пристрій з’єднується з Midnight Radio.",
+    "Play starts audio only for you. Live audio connects your device to Midnight Radio."));
 
   const directory=add(root,"div","radio-directory");
   const fields=add(directory,"div","radio-fields");
@@ -176,30 +189,42 @@
   if(!chat)nav.prepend(strip);
   const launcher=add(strip,"button","radio-launch");
   launcher.setAttribute("aria-haspopup","dialog");
+  const share=add(strip,"button","radio-share",t("Разом","Together"));
+  share.setAttribute("aria-haspopup","dialog");
+  share.onclick=()=>{open();invite.focus();};
   const toggle=add(strip,"button","radio-mini-toggle");
   const remove=add(strip,"button","radio-remove");
   glyph(remove,"close",t("Вимкнути радіо","Turn off radio"));
   function open(){
     if(locked||root.open)return;
+    if(shared){
+      document.dispatchEvent(new Event("orysa:radio-controls"));
+      return;
+    }
+    inviteLabel.textContent=together&&!together.hidden?t("До поточного сеансу","Current session"):
+      t("Запросити слухати разом","Invite to listen live");
     view(false);
     root.showModal();
   }
   launcher.onclick=open;
   const tools=document.querySelector(chat && document.body.matches(".group-chat")?"dialog.group-options":"dialog.chat-tools");
   if(chat && tools){
-    const entry=add(tools,"button","dm-item radio-shortcut",t("Радіо для себе","Personal radio"));
+    const entry=add(tools,"button","dm-item radio-shortcut",together?label:t("Радіо для себе","Personal radio"));
+    if(together)add(entry,"small","",t("Для себе або вдвох","Solo or together"));
     entry.insertAdjacentHTML("afterbegin",icon("wave"));
     const after=tools.querySelector(".together-open")||tools.querySelector(".sheet-head");
     if(after)after.after(entry);
     entry.onclick=()=>{tools.close();open();};
   }
   let locked=false, id="", state="idle", audio=null, engine=null, timer, metadata, generation=0;
+  let shared=false, buffering=false;
   let elapsed=0, since=0;
   const active=()=>state==="playing"||state==="loading";
   const position=()=>elapsed+(since?performance.now()-since:0);
   function paint(){
     const current=id && tracks[id][0];
-    strip.hidden=!!chat&&!id;
+    strip.hidden=shared||!!chat&&!id;
+    share.hidden=!together||id!=="midnight";
     dismiss.hidden=!id;
     toggle.hidden=!id;
     remove.hidden=!chat||!id;
@@ -223,11 +248,13 @@
     message.textContent=state==="error"?t("Звук недоступний. Спробуй ще раз або обери іншу станцію.",
       "Audio unavailable. Try again or choose another station."):state==="blocked"?t("Натисни ▶, щоб поновити звук.",
       "Tap play to resume sound."):state==="loading"?caption:"";
+    if(shared)document.dispatchEvent(new Event("orysa:live-status"));
   }
   function stop(){
     generation++;
+    buffering=false;
     elapsed=position();since=0;
-    clearTimeout(timer);clearInterval(metadata);
+    clearTimeout(timer);clearTimeout(metadata);
     song.textContent=t("Натисни, щоб слухати","Tap to listen");
     if(audio){
       const old=audio;
@@ -245,15 +272,24 @@
     try{sessionStorage.removeItem(key);}catch{}
   }
   async function nowPlaying(ticket){
-    if(document.hidden||ticket!==generation)return;
+    if(ticket!==generation)return;
+    let delay=15000;
     try{
+      if(document.hidden)return;
       const r=await fetch("/api/radio?now=midnight",{headers:{Accept:"application/json"},signal:AbortSignal.timeout(8000)});
       if(!r.ok)return;
       const data=await r.json();
-      if(ticket===generation && data.title)song.textContent=data.title;
+      if(ticket===generation && data.title){
+        song.textContent=data.title;
+        delay=35000;
+        if(shared)document.dispatchEvent(new Event("orysa:live-status"));
+      }
     }catch{} // Losing metadata should never interrupt music.
+    finally{
+      if(ticket===generation)metadata=setTimeout(()=>nowPlaying(ticket),delay);
+    }
   }
-  async function play(track,restoring=false){
+  async function play(track,restoring=false,forChat=false){
     if(locked||document.hidden||!Object.hasOwn(tracks,track))return;
     if(document.querySelector(".incoming-call,.note-studio[open],.call-panel[open]"))return;
     if(id===track && active())return pause();
@@ -263,7 +299,7 @@
     const ticket=generation;
     state="loading";
     paint();
-    document.dispatchEvent(new Event("orysa:radio-play"));
+    if(!forChat)document.dispatchEvent(new Event("orysa:radio-play"));
     for(const media of document.querySelectorAll("audio,video")){
       if(!media.paused&&!media.muted&&!media.srcObject)media.pause();
     }
@@ -279,11 +315,17 @@
         audio.addEventListener("error",fail);
         audio.addEventListener("ended",fail);
         audio.addEventListener("pause",()=>{if(ticket===generation)pause();});
+        for(const type of ["waiting","playing"]){
+          audio.addEventListener(type,()=>{
+            if(ticket!==generation)return;
+            buffering=type==="waiting";
+            if(shared)document.dispatchEvent(new Event("orysa:live-status"));
+          });
+        }
         song.textContent=tracks.midnight[1];
         await audio.play();
         if(ticket!==generation)return;
         nowPlaying(ticket);
-        metadata=setInterval(()=>nowPlaying(ticket),45000);
       }else{
         engine=window.OrysaMusic.create(track);
         await engine.unlock();
@@ -327,7 +369,7 @@
     const resume=state==="playing"||state==="loading";
     stop();
     try{
-      if(id&&!locked)sessionStorage.setItem(key,JSON.stringify({account,id,resume,elapsed,at:Date.now()}));
+      if(id&&!locked&&!shared)sessionStorage.setItem(key,JSON.stringify({account,id,resume,elapsed,at:Date.now()}));
       else sessionStorage.removeItem(key);
     }catch{}
   });
@@ -352,6 +394,26 @@
     paint();
   }
   window.addEventListener("pageshow",event=>{if(event.persisted)restore(true);});
-  window.OrysaRadio=Object.freeze({open,pause:interrupt});
+  window.OrysaRadio=Object.freeze({
+    open,pause:interrupt,
+    get liveState(){
+      if(id!=="midnight")return "idle";
+      if(state==="playing" && (buffering||audio?.paused))return "loading";
+      return state;
+    },
+    get liveTitle(){return id==="midnight" && state==="playing" ? song.textContent : "";},
+    playLive(){
+      if(id!=="midnight"||!active())play("midnight",false,true);
+    },
+    shareLive(){
+      shared=true;
+      paint();
+    },
+    stopSharing(){
+      if(!shared)return;
+      shared=false;
+      clear();
+    }
+  });
   restore();
 })();
