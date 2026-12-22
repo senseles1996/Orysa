@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS live_guest_links (
     UNIQUE(ticket, peer)
 );
 CREATE INDEX IF NOT EXISTS idx_live_guest_link_expiry ON live_guest_links(expires);
+CREATE TRIGGER IF NOT EXISTS live_guest_end AFTER UPDATE OF ended_at ON live_sessions
+    WHEN NEW.ended_at IS NOT NULL
+BEGIN
+    DELETE FROM live_guest_seats WHERE live_id=NEW.id;
+END;
 """
 
 
@@ -149,7 +154,7 @@ def _exchange(h, conn, live, user, data):
         # Recheck both relationships on every sync, including the host
         # ↔ audience edge. A new block means the producer must drop that link.
         links = conn.execute(
-            "SELECT u.*,l.peer,l.offer,l.answer FROM live_guest_links l JOIN users u "
+            "SELECT u.*,l.peer,l.offer FROM live_guest_links l JOIN users u "
             "ON u.id=l.audience WHERE l.ticket=? AND l.expires>?", (ticket, now)).fetchall()
         valid = []
         for link in links:

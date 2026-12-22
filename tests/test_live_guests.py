@@ -89,7 +89,8 @@ class GuestStage(unittest.TestCase):
 
     def test_reserved_host_slot_and_private_signals(self):
         ticket, token = self.join()
-        peer = lambda n: f"guest-device-id-{n}"
+        def peer(n):
+            return f"guest-device-id-{n}"
         for n in (2,3,4,5,6,0):
             self.query(n, "watch", ticket, peer=peer(n), sdp="v=0\r\n",
                        status=429 if n == 6 else 200)
@@ -125,3 +126,8 @@ class GuestStage(unittest.TestCase):
         self.assertNotIn("seat", self.query(0))
         self.assertEqual(201,self.users[0].post_json("/live/start", {"title":"New"})[0])
         self.query(1, "publish", ticket, publisher=token, status=403)
+        conn = app.connect(self.db)
+        try:
+            self.assertIsNone(conn.execute("SELECT 1 FROM live_guest_seats WHERE ticket=?", (ticket,)).fetchone())
+        finally:
+            conn.close()

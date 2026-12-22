@@ -87,10 +87,13 @@ def check(port, negotiation_only):
                 allPeers.some(p => p.localDescription && p.remoteDescription && p.signalingState === "stable");
             }""", timeout=13000)
             if not negotiation_only:
+                page.wait_for_function("()=>document.querySelector('.guest-screen').videoWidth>0", timeout=16000)
+                if page.locator(".guest-screen").evaluate("v=>v.muted || v.paused"):
+                    page.locator(".guest-sound").click()
                 page.wait_for_function("""() => {
                   const video = document.querySelector('.guest-screen');
-                  return video.videoWidth > 0 && !video.muted && !video.paused;
-                }""", timeout=16000)
+                  return !video.muted && !video.paused;
+                }""", timeout=5000)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert c.evaluate("tracks.length === 0")
         if not negotiation_only:

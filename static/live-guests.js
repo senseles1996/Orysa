@@ -104,12 +104,16 @@
     } else if (invited) {
       note(t("Ведучий запрошує тебе в ефір. Трансляцію можуть бачити ведучий і до чотирьох глядачів. За прямого з’єднання їм може бути видно твою IP-адресу.",
         "The host invited you. The host and up to four viewers can receive your stream. Direct links may reveal your IP address."));
+      note(t("Відео й звук ведучого вмикаються окремо у вікні ефіру.",
+        "You can turn on the host’s video and sound separately in the room."));
       action("audio", t("Вийти з мікрофоном", "Join with mic"),() => publish(mine,"audio"),true);
       action("video", t("З камерою і мікрофоном", "Join with camera and mic"),() => publish(mine,"video"));
     } else if (live && mine?.ticket !== seat.ticket) {
       note("@"+seat.username+" · "+(seat.state === "video" ? t("Відео", "Video") : t("Аудіо", "Audio")));
-      note(t("Камера й мікрофон залишаться вимкненими. За прямого з’єднання гість може бачити твою IP-адресу.",
-        "You will not share camera or mic. A direct link may reveal your IP address to the guest."));
+      note(t("Перегляд гостя не вмикає камеру чи мікрофон. За прямого з’єднання гість може бачити твою IP-адресу.",
+        "Watching the guest does not activate your camera or mic. A direct link may reveal your IP address to the guest."));
+      if (host) note(t("Щоб гість почув тебе, увімкни камеру й мікрофон ведучого.",
+        "For the guest to hear you, turn on your host camera and mic."));
       action("watch", t("Підключитися до гостя", "Watch guest"),() => listen(seat),true);
     } else if (live) {
       note(t("Ти в ефірі з іншої вкладки", "You are live in another tab"));
@@ -287,11 +291,20 @@
       const pc = peerFor(s,s.peer);
       pc.addTransceiver("audio",{direction:"recvonly"});
       if (seat.state === "video") pc.addTransceiver("video",{direction:"recvonly"});
+      const play = () => {
+        if (session !== s) return;
+        video.play().catch(e => {
+          if (session !== s || e.name !== "NotAllowedError") return;
+          video.muted = true;
+          video.play().catch(audioLabel);
+          audioLabel();
+        });
+      };
       pc.ontrack = event => {
         if (session !== s) return;
         video.srcObject.addTrack(event.track);
-        event.track.onunmute = () => { if (session === s) video.play().catch(audioLabel); };
-        video.play().catch(audioLabel);
+        event.track.onunmute = play;
+        play();
       };
       const sdp = await description(pc,await pc.createOffer());
       if (session !== s) return;
