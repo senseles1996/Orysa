@@ -83,7 +83,7 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
   const context = canvas.getContext('webgl2', { alpha:true, antialias:true });
   const cpu = context ? null : software(canvas,wide);
   const renderer = context && new WebGLRenderer({canvas, context, alpha:true, antialias:true});
-  const h = Math.min(preview?1152:wide?1392:1728, Math.max(900, Math.round(innerHeight*Math.min(devicePixelRatio,2)*1.48/3)*3));
+  const h = Math.min(preview?1440:wide?1800:2304, Math.max(900, Math.round(innerHeight*Math.min(devicePixelRatio,3)*1.48/3)*3));
   let aspect=wide?.68:1/3;
   renderer?.setSize(Math.round(h*aspect),h,false);
   if(wide)canvas.classList.add('studio-action');
