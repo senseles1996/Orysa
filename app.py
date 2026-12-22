@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import realtime
 import listening
+import news_digest
 import radio_directory
 import radio_stations
 import radio_library
@@ -4996,6 +4997,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/ready": self.ready,
             "/oembed": self.api_oembed,
             "/api/feed": self.api_feed,
+            "/api/news-digest": self.api_news_digest,
             "/api/v1/feed": self.api_v1_feed,
             "/api/v1/me": self.api_v1_me,
             "/api/v1/notifications": self.api_v1_notifications,
@@ -18907,6 +18909,12 @@ class SocialHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "revoked": True})
         else:
             self._redirect("/settings")
+
+    def api_news_digest(self) -> None:
+        with connect(self.db_path) as conn:
+            if self.current_user(conn) is None:
+                return self._send_json({"ok": False}, 401)
+        self._send_json(news_digest.snapshot(), extra_headers=[("Cache-Control", "no-store")])
 
     def api_feed(self) -> None:
         mode = self.query.get("mode", ["latest"])[0]

@@ -278,4 +278,108 @@
     const empty = main.querySelector(":scope > .empty-state");
     if (empty) empty.remove();
   }
+
+  // First-party features. No player or third-party request until the reader
+  // chooses a clip or leaves for the original publisher.
+  const make = (tag, text) => {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    return node;
+  };
+  const features = [
+    ["sofia-feed", "wardrobe-ss27", "Силует у русі", "Silhouette in motion"],
+    ["miso-aurora", "miso-aurora", "Місо під полярним сяйвом", "Miso under the aurora"],
+    ["miso-lantern", "miso-lantern", "Місо й вечірні вогні", "Miso at dusk"]
+  ];
+  const shots = [
+    ["arrival-wide", "На порозі нового світу", "A new world awaits"],
+    ["wardrobe-collection", "Деталі колекції", "Collection details"],
+    ["penthouse", "Після заходу сонця", "After sunset"],
+    ["world-loft", "Світло великого міста", "City lights"]
+  ];
+  const feature = make("section"), digest = make("section");
+  feature.className = "edition-studio";
+  digest.className = "edition-news";
+  digest.hidden = true;
+  const offset = params.get("feed") === "all" ? 1 : 0;
+  const position = () => {
+    const d = new Date();
+    return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()) / 21600000) + offset;
+  };
+  let shown = -1;
+  function curate() {
+    const slot = position();
+    const playing = feature.querySelector("video");
+    if (slot === shown || (playing && (!playing.paused || document.pictureInPictureElement === playing)) ||
+        feature.contains(document.activeElement)) return;
+    shown = slot;
+    const [clip, poster, ua, en] = features[slot % features.length];
+    const [photo, titleUa, titleEn] = shots[slot % shots.length];
+    const img = new Image();
+    img.loading = "lazy";
+    img.src = "/static/" + photo + ".webp";
+    img.alt = label(titleUa,titleEn);
+    const movie = make("video");
+    movie.controls = true;
+    movie.playsInline = true;
+    movie.preload = "none";
+    movie.poster = "/static/" + poster + ".webp";
+    movie.src = "/static/" + clip + ".mp4";
+    movie.setAttribute("aria-label", label(ua,en));
+    const piece = (media, kind, title) => {
+      const figure = make("figure");
+      const cap = make("figcaption");
+      cap.append(make("small", "Orysa Studio  ·  " + kind), make("strong", title));
+      figure.append(media, cap);
+      return figure;
+    };
+    feature.replaceChildren(piece(img,label("Фото","Photo"),img.alt),piece(movie,label("Відео","Video"),label(ua,en)));
+  }
+  curate();
+  if (posts.length > 3) posts[Math.min(5, posts.length-1)].after(feature);
+  else rail.after(feature);
+  feature.after(digest);
+  let fetching, due = 0, revision = "";
+  async function refreshDigest() {
+    if (!main.isConnected || document.hidden) return;
+    curate();
+    if (fetching || Date.now() < due || digest.contains(document.activeElement)) return;
+    const task = fetching = new AbortController();
+    const limit = setTimeout(() => task.abort(), 7000);
+    due = Date.now() + 180000;
+    try {
+      const response = await fetch("/api/news-digest", {signal:task.signal,cache:"no-store"});
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!main.isConnected || task.signal.aborted) return;
+      due = Date.now() + (data.refreshing ? 12000 : 900000);
+      const key = JSON.stringify(data.items);
+      if (revision === key || digest.contains(document.activeElement)) return;
+      revision = key;
+      const list = make("div");
+      for (const item of data.items.slice(0,3)) {
+        const a = make("a");
+        a.href = item.url;
+        a.rel = "external noopener noreferrer";
+        a.target = "_blank";
+        const date = new Date(item.published*1000);
+        const stamp = date.toLocaleDateString(document.documentElement.lang || "uk", {day:"numeric", month:"short"});
+        const title = make("strong",item.title);
+        title.lang = "en";
+        a.append(make("small", item.source + "  ·  " + stamp + "  ↗"), title);
+        list.append(a);
+      }
+      digest.replaceChildren(make("h2", label("Новини космосу","Space news")), list);
+      digest.hidden = !list.children.length;
+    } catch { /* Keep the previous headlines on a brief outage. */ }
+    finally { clearTimeout(limit); if (fetching === task) fetching = null; }
+  }
+  refreshDigest();
+  const clock = setInterval(refreshDigest, 15000);
+  document.addEventListener("visibilitychange", refreshDigest);
+  window.addEventListener("pageshow", refreshDigest);
+  window.addEventListener("pagehide", event => {
+    fetching?.abort();
+    if (!event.persisted) clearInterval(clock);
+  });
 })();

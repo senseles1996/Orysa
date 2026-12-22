@@ -525,8 +525,26 @@
       pending = false;
       update();
     }
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) cancelPermission();
+    // Only recover a previously active microphone interrupted by the OS.
+    // Never infer permission from local storage or re-enable a muted device.
+    let suspendedMic;
+    document.addEventListener("visibilitychange", async function () {
+      if (document.hidden) {
+        if (!video && !pending && !paused && sender?.track?.enabled &&
+            sender.track.readyState === "live") suspendedMic = sender.track;
+        cancelPermission();
+        return;
+      }
+      const old = suspendedMic;
+      suspendedMic = null;
+      if (!old || old !== sender?.track || old.readyState !== "ended" || paused || pending) return;
+      const current = generation, ticket = attempt;
+      try {
+        const permission = await navigator.permissions.query({name:"microphone"});
+        if (permission.state === "granted" && current === generation && ticket === attempt &&
+            sender?.track === old && !paused && !pending && !document.hidden && pc &&
+            pc.connectionState !== "closed") button.click();
+      } catch { /* Unsupported permission query: keep the manual reconnect control. */ }
     });
     var preview = video && document.getElementById("call-local");
     let alternate, switching, failedCamera, scan = 0;
@@ -874,7 +892,8 @@
           if (mine !== generation || !pc || pc.connectionState === "connected") return;
           endCall(true);
           say(T.failed);
-        }, wasConnected ? 18000 : 6000);
+        // Both peers need the same grace period, including the visible peer.
+        }, wasConnected ? 90000 : 6000);
       } else if (pc.connectionState === "failed" ||
                  pc.connectionState === "closed") {
         endCall(true);
@@ -1255,17 +1274,28 @@
     // Replace only a stale, read-only status request. Never interrupt an
     // offer or a signal read, which can consume queued peer messages.
     function resume() {
-      if (document.hidden || negotiating || mine !== generation) return;
+      if (document.hidden || mine !== generation) return;
+      if (pc && wasConnected) {
+        nextSignalCheck = 0;
+        pollSignals();
+        if (disconnectTimer && !makingRestart && pc.signalingState === "stable" &&
+            ["failed","disconnected"].includes(pc.connectionState)) {
+          restartAt = Date.now() + (isCaller ? 0 : 3000);
+        }
+      }
+      if (negotiating) return;
       if (inFlight) inFlight.abort();
       inFlight = null;
       checkStatus();
     }
     window.addEventListener("online", resume);
+    window.addEventListener("pageshow", resume);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("orysa:call", checkStatus);
     stopWatching = function () {
       window.removeEventListener("orysa:call", checkStatus);
       window.removeEventListener("online", resume);
+      window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", resume);
       if (inFlight) inFlight.abort();
     };
@@ -1545,7 +1575,8 @@
   updateChoices();
   // Закриття вкладки під час дзвінка: сервер дізнається одразу,
   // а не після таймауту пропущеного.
-  window.addEventListener("pagehide", function () {
+  window.addEventListener("pagehide", function (event) {
+    if (event.persisted && wasConnected && pc) return;
     // Until /accept succeeds this tab cannot end a call another device owns.
     if (ringing) {
       if (accepting) leftDuringAccept = true;

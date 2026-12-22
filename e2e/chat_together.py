@@ -1,4 +1,5 @@
 """Two local users play a match and share audio and video. All external requests are intercepted."""
+import json
 from pathlib import Path
 from shutil import which
 import tempfile
@@ -129,10 +130,17 @@ def run(port):
         print("Seven alternating moves, reload and four-in-a-row win verified", flush=True)
 
         choose(a, "radio", ".attach-plus")
-        expect(a.locator(".together-hub [data-station]")).to_have_count(3)
+        expect(a.locator(".radio-sheet .radio-invite")).to_be_visible()
+        expect(a.locator(".radio-sheet .radio-feature")).to_have_attribute("data-station", "midnight")
+        a.locator(".radio-send-link").tap()
         expect(a.locator(".together-hub .pair-links a[rel~='noreferrer']")).to_have_count(3)
-        a.locator('[data-station="dusk"]').tap()
-        room = submit(a, ".together-invite", "invite")
+        a.keyboard.press("Escape")
+        # Existing shared scores still play, but are no longer in the catalog.
+        status, _, raw = owner.post_json("/messages/pair_guest/together", {
+            "action": "invite", "kind": "radio", "station": "dusk", "client_id":"old_score"})
+        assert status == 200
+        room = json.loads(raw)["together"]
+        a.locator(".together-join:visible").tap()
         assert room["station"] == "dusk" and not room["playing"] and not room["peerJoined"]
         expect(a.locator(".together-play")).to_be_hidden()
         assert not any(requests.values())
@@ -156,7 +164,7 @@ def run(port):
         expect(text).to_have_value(draft)
         assert not any(requests.values())
         choose(a,"radio")
-        a.locator(".pair-live summary").tap()
+        a.locator(".radio-send-link").tap()
         a.locator(".pair-share").last.tap()
         expect(b.locator(".pair-station-link")).to_have_count(0)
         a.locator(".pair-send-station").tap()
