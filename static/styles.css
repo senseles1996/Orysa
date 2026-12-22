@@ -7994,3 +7994,17 @@ body.in-loft #world-room .world-room[data-scene][data-preview="penthouse"]::befo
   inset:0;transform:none;width:auto;height:auto;
   background:var(--room-image) var(--room-focus)/cover no-repeat;
 }
+
+/* Keep the sticky conversation header translucent independently of playback. */
+body:is(.direct-chat,.group-chat) main#main .conversation-head {
+  background:color-mix(in srgb,var(--bg) 54%,transparent);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 36%,transparent),color-mix(in srgb,var(--bg) 54%,transparent));
+  -webkit-backdrop-filter:blur(3px) saturate(120%);
+  backdrop-filter:blur(3px) saturate(120%);
+  box-shadow:none;
+}
+@media (prefers-reduced-transparency:reduce),(forced-colors:active) {
+  body:is(.direct-chat,.group-chat) main#main .conversation-head {
+    background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+}

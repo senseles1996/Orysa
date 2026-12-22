@@ -404,12 +404,6 @@ body.direct-chat .pair-broadcast .pair-icon.together-play {background:radial-gra
   }
 }
 
-/* The header stays in the scrolling conversation. Keep text legible under glass. */
-body.direct-chat .conversation-head.conversation-head:has(.pair-broadcast:not([hidden]),.radio-mini:not([hidden])) {
-  background:color-mix(in srgb,var(--bg) 74%,transparent);
-  -webkit-backdrop-filter:blur(10px) saturate(135%);
-  backdrop-filter:blur(10px) saturate(135%);
-}
 .pair-listeners b,.pair-listeners b+b {
   width:21px;height:21px;overflow:hidden;margin-left:-6px;box-sizing:border-box;
   background:radial-gradient(circle at 50% 34%,#fff 0 19%,transparent 21%),
@@ -449,9 +443,6 @@ body.direct-chat .conversation-head.conversation-head:has(.pair-broadcast:not([h
     to {transform:translate(18%,21%) skewX(23deg);opacity:.54}
   }
 }
-@media(prefers-reduced-transparency:reduce),(forced-colors:active){
-  body.direct-chat .conversation-head.conversation-head:has(.pair-broadcast:not([hidden]),.radio-mini:not([hidden])) {background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none}
-}
 
 /* A transparent canvas replaces the fixed SVG paths when available. */
 .radio-sky canvas {position:absolute;inset:0;width:100%;height:calc(var(--sky-edge) + 44px);pointer-events:none}
@@ -460,13 +451,4 @@ body.direct-chat:has(.conversation-head) .radio-sky.wave-live:not([hidden]),
 body.direct-chat:has(.together-bar:not([hidden]) .pair-album[data-track=live]) .radio-sky.wave-live:not([hidden]),
 body .radio-sky.wave-live:not([hidden]) {
  background:linear-gradient(180deg,#14386c50,#26205426 56%,transparent);filter:none
-}
-@media (forced-colors:none){
- @media not (prefers-reduced-transparency:reduce){
- body.direct-chat main .conversation-head.conversation-head:has(.pair-broadcast:not([hidden]),.radio-mini:not([hidden])) {
-   background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 36%,transparent),color-mix(in srgb,var(--bg) 54%,transparent));
-   -webkit-backdrop-filter:blur(3px) saturate(120%);backdrop-filter:blur(3px) saturate(120%);
-   box-shadow:none
- }
-}
 }
