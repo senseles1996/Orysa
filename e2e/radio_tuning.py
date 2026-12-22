@@ -108,6 +108,9 @@ def run(port):
         expect(a.locator(".radio-audio")).to_have_count(0)
         assert not sent and not received and not now.called
         sheet.locator(".radio-toggle").click()
+        expect(a.locator(".radio-sheet")).to_be_hidden()
+        a.locator(".chat-more").tap()
+        a.locator(".radio-shortcut").tap()
         tuned(a, second)
         expect(sheet.locator(".radio-track")).to_have_text("On air " + second)
         feature = sheet.locator(".radio-feature")
@@ -194,6 +197,9 @@ def run(port):
         following = stations[(stations.index(unavailable) + 1) % len(stations)]
         a.route(STATIONS[unavailable]["stream"], lambda route: route.fulfill(status=503), times=1)
         sheet.locator(".radio-toggle").tap()
+        expect(a.locator(".radio-sheet")).to_be_hidden()
+        a.locator(".chat-more").tap()
+        a.locator(".radio-shortcut").tap()
         expect(mini).to_have_attribute("data-state", "error")
         swipe(a, touch=True)
         tuned(a, following)

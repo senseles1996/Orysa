@@ -107,7 +107,7 @@ def run(port):
         a.locator(".radio-shortcut").tap()
         a.locator(".radio-toggle").tap()
         close = a.locator(".radio-titlebar button").last
-        close.tap()
+        expect(a.locator(".radio-sheet")).to_be_hidden()
         observe(a)
         sky=a.locator(".radio-sky")
         expect(sky).to_be_visible()

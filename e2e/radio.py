@@ -97,7 +97,7 @@ def run(port):
         deny = False
         play.tap()
         expect(mini).to_have_attribute("data-state","playing")
-        close.tap()
+        expect(sheet).to_be_hidden()
         page.locator(".chat-more").tap()
         page.locator(".together-open:visible").tap()
         page.locator("[data-activity=radio]").tap()

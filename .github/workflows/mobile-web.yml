@@ -52,12 +52,13 @@ jobs:
       - name: Verify radio navigation and interruptions with local audio
         run: |
           python -m unittest discover -s tests -p 'test_radio_*.py'
-          python e2e/radio.py
-          python e2e/radio_navigation.py
-          python e2e/live_radio.py
-          python e2e/radio_tuning.py
-          python e2e/radio_library.py
-      - run: python e2e/mobile_clients.py
+          failed=0
+          for check in radio radio_navigation live_radio radio_tuning radio_library; do
+            python "e2e/$check.py" || failed=1
+          done
+          exit "$failed"
+      - if: ${{ !cancelled() }}
+        run: python e2e/mobile_clients.py
 
   profile-feed-chat:
     runs-on: ubuntu-24.04

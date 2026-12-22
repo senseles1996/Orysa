@@ -79,6 +79,9 @@ def run(port):
         a.locator(".chat-more").tap()
         a.locator(".radio-shortcut").tap()
         a.locator(".radio-toggle").tap()
+        expect(a.locator(".radio-sheet")).to_be_hidden()
+        a.locator(".chat-more").tap()
+        a.locator(".radio-shortcut").tap()
         playing(a)
         expect(b.locator(".together-bar")).to_be_hidden()
         assert host_streams and not guest_streams and not actions
