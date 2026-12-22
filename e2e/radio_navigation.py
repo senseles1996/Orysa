@@ -109,6 +109,20 @@ def run(port):
         close = a.locator(".radio-titlebar button").last
         close.tap()
         observe(a)
+        sky=a.locator(".radio-sky")
+        expect(sky).to_be_visible()
+        assert sky.evaluate("""(s,id)=>{
+            const paint=title=>{
+                OrysaStations.visualize(id,true,title);
+                return s.style.getPropertyValue("--radio-color");
+            };
+            const one=paint("Перший трек"),two=paint("Другий трек");
+            const stable=paint("Перший трек")===one;
+            const fallback=paint("")===OrysaStations.stations[id].color;
+            paint("On air "+id);
+            return stable && fallback && one!==two && getComputedStyle(s).pointerEvents==="none"
+                && getComputedStyle(s,"::before").animationName==="none";
+        }""",first)
         for destination in (inbox, feed, profile):
             visit(destination, [first])
         a.locator(".radio-launch").tap()
@@ -121,6 +135,7 @@ def run(port):
         assert not received
         a.locator(".radio-mini-toggle").tap()
         expect(a.locator(".radio-audio")).to_have_count(0)
+        expect(sky).to_be_hidden()
         a.locator(".radio-mini-toggle").tap()
         observe(a)
         assert sent == [first, first]

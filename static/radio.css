@@ -167,31 +167,48 @@ body:is(.direct-chat,.group-chat) .conversation-head:has(.radio-mini:not([hidden
   box-shadow:0 0 0 1px var(--radio-color),0 0 10px var(--radio-color);
   opacity:.55;
 }
-/* Viewport-fit=cover only exposes the top safe area on certain iPhones.
-   The overlay draws light there without covering the clock or trapping taps. */
+/* Paint only the app surface. In a browser without a top inset the
+   light starts at the chat header. No simulated system cutout. */
+@property --radio-color {syntax:"<color>";inherits:true;initial-value:#80ddff}
+@property --radio-accent {syntax:"<color>";inherits:true;initial-value:#75efca}
 .radio-sky,.radio-sky * {pointer-events:none}
 .radio-sky[hidden] {display:none!important}
 .radio-sky {
-  position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:1050;width:166px;
-  height:clamp(0px,calc((env(safe-area-inset-top,0px) - 53px)*100),env(safe-area-inset-top,0px));
-  overflow:hidden;
+  --sky-edge:env(safe-area-inset-top,0px);
+  position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:1050;
+  width:min(100%,640px);height:calc(var(--sky-edge) + 72px);overflow:hidden;
+  mask-image:linear-gradient(black 0%,black 32%,transparent 100%);
+  -webkit-mask-image:linear-gradient(black 0%,black 32%,transparent 100%);
 }
-.radio-sky i,.radio-sky i:before,.radio-sky i:after {
-  content:"";position:absolute;inset:10px 16px 9px;border-radius:60px;
-  box-shadow:0 0 12px var(--radio-color);border:1.5px solid var(--radio-color);
+.radio-sky i,.radio-sky::before,.radio-sky::after {
+  content:"";position:absolute;left:13%;width:74%;height:78px;
+  top:calc(var(--sky-edge)*.56 - 39px);border-radius:50%;
+  background:radial-gradient(ellipse 38% 66% at 35% 45%,var(--radio-color),transparent 98%),
+    radial-gradient(ellipse 36% 60% at 68% 52%,var(--radio-accent),transparent 98%);
+  filter:blur(10px);opacity:.48;transform-origin:center;
 }
-.radio-sky i:before,.radio-sky i:after {inset:-1px;opacity:0;box-shadow:none}
-@media(orientation:landscape),(min-width:600px){.radio-sky {display:none}}
+.radio-sky i {height:55px;top:calc(var(--sky-edge)*.56 - 28px);opacity:.55;transform:scaleX(.73)}
+.radio-sky::after {opacity:0}
+@media(prefers-reduced-motion:no-preference) {
+  .radio-sky {transition:--radio-color 1.8s ease,--radio-accent 1.8s ease}
+  .radio-sky::before,.radio-sky::after {animation:sky-spread 6s ease-out infinite}
+  .radio-sky::after {animation-delay:-3s}
+  @keyframes sky-spread {
+    0% {opacity:0;transform:scale(.55,.5)}
+    24% {opacity:.6}
+    100% {opacity:0;transform:translateY(14px) scale(1.55,1.8)}
+  }
+}
+@media(forced-colors:active){.radio-sky{display:none}}
 @media(prefers-reduced-motion:no-preference) {
   .is-playing .radio-bars i {animation-name:radio-meter;animation-duration:.72s;animation-iteration-count:infinite;animation-direction:alternate}
   @keyframes radio-meter {0%{transform:scaleY(.24)}45%{transform:scaleY(1)}68%{transform:scaleY(.45)}100%{transform:scaleY(.86)}}
   .radio-feature.is-playing::before {animation:radio-orbit 5.5s ease-in-out infinite alternate}
   @keyframes radio-orbit {to {transform:translate(-12px,8px) scaleX(1.28) rotate(38deg)}}
-  .radio-sky i::before,.radio-sky i::after,.radio-mini[data-state=playing]::after,
+  .radio-mini[data-state=playing]::after,
   .radio-feature.is-playing .radio-capsule::after,.pair-broadcast:has(.pair-playing)::after {
     animation:radio-ripple 1.95s cubic-bezier(.3,.07,.4,.9) infinite;
   }
-  .radio-sky i::after {animation-delay:-.97s;border-color:var(--radio-accent)}
   @keyframes radio-ripple {0%{opacity:0}22%{opacity:.69}100%{opacity:0;transform:scale(1.07,1.31)}}
 }
 @media(prefers-reduced-motion:reduce){.radio-capsule,.radio-mini,.together-bar.pair-broadcast{transition:none!important}}
