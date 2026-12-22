@@ -242,3 +242,40 @@ body.direct-chat .together-bar .pair-mount {border-radius:18px}
   .together-bar:has(.pair-playing) .pair-eq i:nth-child(4) {animation-delay:-.18s}
   @keyframes pair-eq {from{transform:scaleY(.42)}to{transform:scaleY(1)}}
 }
+
+/* Aurora stays in the app viewport. Only local playback reveals radio-sky. */
+body.direct-chat:has(.together-bar:not([hidden]) .pair-album:not([data-track=youtube])) .radio-sky {
+  height:calc(var(--sky-edge) + 98px);
+  background:radial-gradient(ellipse at 28% 0%,color-mix(in srgb,var(--radio-color) 26%,transparent),transparent 65%),
+    radial-gradient(ellipse at 76% 0%,color-mix(in srgb,var(--radio-accent) 28%,transparent),transparent 62%)
+}
+body.direct-chat .radio-sky i {
+  inset:0;width:100%;height:100%;transform:none;filter:none;background:none;opacity:.75
+}
+body.direct-chat .radio-sky i::before,body.direct-chat .radio-sky i::after {
+  content:"";position:absolute;top:calc(var(--sky-edge) * .55);left:-10%;width:120%;height:30px;
+  background:linear-gradient(90deg,var(--radio-color),white,var(--radio-accent));
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 30' preserveAspectRatio='none'%3E%3Cpath d='M0 15 Q50 38 100 15 T200 15 T300 15 T400 15' fill='none' stroke='black'/%3E%3C/svg%3E") center/100% 100% no-repeat
+}
+body.direct-chat .radio-sky i::after {transform:scaleY(-.65);opacity:.75}
+body.direct-chat main .conversation-head:has(.together-bar:not([hidden]).local-music) .chat-portrait {
+  border-radius:50%;box-shadow:-2px -1px 0 #62e9ef,2px 1px 0 #bf8aff,0 0 13px #58dfff66
+}
+body.direct-chat .together-bar.local-music .together-play {
+  box-shadow:inset 0 0 0 1px #8de9ed99,inset 0 0 14px #55e0fc44,0 0 15px #60ddf64d
+}
+body.direct-chat .together-bar:not(.local-music)::before {animation:none;opacity:.15}
+.together-bar.duet .pair-info small:first-of-type::before {
+  content:"";display:inline-block;width:21px;height:13px;vertical-align:-2px;margin-inline-end:4px;
+  background:radial-gradient(circle at 7px 50%,#82f1ed 5px,#30284e 5.5px,transparent 6.5px),
+    radial-gradient(circle at 15px 50%,#dc9dff 5px,transparent 6px)
+}
+@media(prefers-reduced-motion:no-preference){
+  body.direct-chat .radio-sky i::before {animation:duet-wave 4s ease-in-out infinite alternate}
+  body.direct-chat .radio-sky i::after {animation:duet-wave 3s ease-in-out infinite alternate-reverse}
+  @keyframes duet-wave {from{translate:-6% 0}to{translate:6% 3px}}
+  body.direct-chat main .conversation-head:has(.together-bar:not([hidden]).local-music) .chat-portrait {
+    animation:duet-ring 2s ease-in-out infinite alternate
+  }
+  @keyframes duet-ring {to{box-shadow:-2px 1px 0 #bf8aff,2px -1px 0 #62e9ef,0 0 17px #966bff88}}
+}
