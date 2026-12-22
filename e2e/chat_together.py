@@ -129,6 +129,7 @@ def run(port):
         print("Seven alternating moves, reload and four-in-a-row win verified", flush=True)
 
         choose(a, "radio", ".attach-plus")
+        a.locator(".radio-send-link").tap()
         expect(a.locator(".together-hub [data-station]")).to_have_count(3)
         expect(a.locator(".together-hub .pair-links a[rel~='noreferrer']")).to_have_count(3)
         a.locator('[data-station="dusk"]').tap()
@@ -156,7 +157,7 @@ def run(port):
         expect(text).to_have_value(draft)
         assert not any(requests.values())
         choose(a,"radio")
-        a.locator(".pair-live summary").tap()
+        a.locator(".radio-send-link").tap()
         a.locator(".pair-share").last.tap()
         expect(b.locator(".pair-station-link")).to_have_count(0)
         a.locator(".pair-send-station").tap()

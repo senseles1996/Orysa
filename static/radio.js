@@ -142,7 +142,7 @@
     "Пауза зупиняє звук лише в тебе.",
     "Both can see who's listening. Pause affects only you."));
   if(together){
-    const sendLink=add(home,"button","radio-send-link",t("Поділитися посиланням","Share a link"));
+    const sendLink=add(home,"button","radio-send-link",t("Музика удвох та посилання","Music together and links"));
     sendLink.onclick=()=>{root.close();document.dispatchEvent(new Event("orysa:radio-links"));};
   }
   const message=add(home,"div","radio-message");

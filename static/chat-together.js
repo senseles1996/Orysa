@@ -241,6 +241,19 @@
   function radioLinks(){
     if(locked||busy||document.hidden)return;
     view("radio-links",t("Поділитися радіо","Share radio"));
+    const mixes=el(body,"div","pair-stations");
+    for(const [station,[title,genre]] of Object.entries(stations)){
+      const line=el(mixes,"div","pair-station");
+      const choice=el(line,"button","pair-choice",title+" · "+genre);
+      choice.dataset.station=station;
+      choice.onclick=()=>{
+        if (room) return options();
+        view("station",title);
+        el(body,"p","pair-help",t("Коли друг приєднається, увімкни музику для обох.",
+          "Once your friend joins, start the music for both of you."));
+        inviteButton(()=>invitation({kind:"radio",station}));
+      };
+    }
     const rows=el(body,"div","pair-links");
     for(const [url,label] of links){
       const line=el(rows,"div","pair-link");
