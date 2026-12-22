@@ -1965,6 +1965,7 @@ function chatMusicCard(content, link, t) {
     reply.prepend(icon("reply"));
     reply.href = "?reply=" + id + "#reply-box";
     reply.onclick = () => dialog.close();
+    if(row.querySelector(".note-disc"))dialog.classList.add("circle-actions");
     const rail = element("div","dm-rail");
     rail.append(reactions);
     list.append(rail,quick,extra);
@@ -2317,6 +2318,11 @@ function chatMusicCard(content, link, t) {
     start.at = performance.now();
     if (cancelled || start.held) {
       handled = start;
+      if (!start.held && !selectBar && start.media?.matches(".note-playback") &&
+          event.clientX-start.x>=68 && Math.abs(event.clientY-start.y)<35 &&
+          start.row.isConnected && !document.hidden) {
+        start.row.dispatchEvent(new CustomEvent("circle-reply",{bubbles:true}));
+      }
       return clearTap();
     }
     if (event.pointerType === "mouse") return;

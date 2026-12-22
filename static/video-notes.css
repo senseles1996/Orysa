@@ -294,3 +294,37 @@ body.direct-chat dialog.note-studio [hidden] {display:none}
   body.direct-chat .note-studio header,.note-studio .note-meter {margin:0}
   .note-studio .note-lens {width:min(100%,38dvh)}
 }
+
+/* Video notes and their in-chat continuation share a single progress value. */
+body.direct-chat main .conversation span.note-disc,body.direct-chat .note-float {
+  --voice:0;
+  padding:3px;box-sizing:border-box;border-radius:50%;
+  background:conic-gradient(#64eee1,#a49aff calc(var(--progress,0turn)*.66),#ffa2d5 var(--progress,0turn),#ada5dc40 0);
+  box-shadow:0 0 0 1px #abcfff45,0 0 calc(6px + var(--voice)*22px) rgba(91,226,245,calc(.1 + var(--voice)*.65));
+}
+body.direct-chat .conversation .note-disc .note-playback {
+  touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+body.direct-chat main .conversation span.note-disc:not(.note-active) {margin-bottom:6px}
+body.direct-chat main .conversation span.note-disc:not(.note-active) .note-controls {
+  inset:auto auto 9px 50%;translate:-50% 0;width:auto;height:auto;display:flex;
+  background:#090e23a8;border-radius:18px;padding:4px 9px;pointer-events:none
+}
+body.direct-chat main .conversation span.note-disc:not(.note-active) .note-controls :is(button,input){display:none}
+body.direct-chat main .conversation span.note-disc:not(.note-active) .note-duration {padding:0}
+body.direct-chat main .conversation span.note-disc.note-active .note-controls {background:#12152bbb}
+body.direct-chat .note-float[hidden]{display:none}
+body.direct-chat .note-float {
+  position:fixed;z-index:65;right:max(14px,env(safe-area-inset-right));width:clamp(96px,27vw,120px);aspect-ratio:1;
+  margin:0;isolation:isolate;
+}
+.note-float button {display:grid;place-items:center;padding:0;border:none;border-radius:50%;color:white;background:#17192c;cursor:pointer}
+.note-float .note-return,.note-float canvas {display:block;width:100%;height:100%;border-radius:50%}
+.note-float .note-stop {position:absolute;right:-8px;top:-7px;width:40px;height:40px;font:22px/1 system-ui;background:radial-gradient(circle,#18192def 52%,transparent 55%)}
+body.direct-chat .circle-actions .dm-rail .dm-reactions {max-height:min(40dvh,260px);overflow-y:auto;overscroll-behavior:contain}
+@media(prefers-reduced-motion:no-preference){
+  body.direct-chat main .conversation span.note-disc {transition:scale .24s cubic-bezier(.2,.76,.3,1);transform-origin:center}
+  body.direct-chat main .conversation span.note-disc:has(.note-playback.playing){scale:1.055}
+  .note-float:not([hidden]){animation:note-arrive .2s ease-out}
+  @keyframes note-arrive {from{opacity:0;scale:.86;translate:0 7px}}
+}

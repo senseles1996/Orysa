@@ -16692,6 +16692,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Файл завеликий (максимум 10 МБ).",
                                HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         ext = Path(original_name or "").suffix.lstrip(".").lower()
+        circle_reply = None
         if str(data.get("circle") or "") in ("1", "true", "on"):
             # Uploads can outlive the original page or the five-minute grant.
             # Do not return a receipt to a chat that locked while reading the body.
@@ -16699,7 +16700,15 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.close()
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
             scope = f"circle:{partner['id']}"
+            raw_reply = str(data.get("reply_to") or "")
+            if raw_reply:
+                if not re.fullmatch(r"[1-9][0-9]{0,18}", raw_reply) or int(raw_reply) >= 2**63:
+                    conn.close()
+                    return self._error("Невірна відповідь.", HTTPStatus.BAD_REQUEST)
+                circle_reply = int(raw_reply)
             fingerprint = hashlib.sha256(payload).hexdigest()
+            if circle_reply:
+                fingerprint = hashlib.sha256(f"{fingerprint}:{circle_reply}".encode()).hexdigest()
             # A successful upload with a lost response needs no new encoder.
             # This lookup is read-only. Concurrent uploads still contend for
             # the same receipt inside the final message transaction.
@@ -16734,6 +16743,16 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not self._chat_allowed(conn, user, "direct", partner["id"]):
                 conn.close()
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
+            if circle_reply:
+                uid, pid = user["id"], partner["id"]
+                source = conn.execute(
+                    "SELECT 1 FROM messages WHERE id=? AND attach_kind='circle' AND attach_name IS NOT NULL"
+                    " AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))",
+                    (circle_reply, uid, pid, pid, uid)).fetchone()
+                if (not source or circle_reply <= chat_organization.state(conn, uid, pid)[1]
+                        or chat_organization.removed(conn, uid, circle_reply)):
+                    conn.close()
+                    return self._error("Відео недоступне.", HTTPStatus.NOT_FOUND)
             if not self._claim_message(conn, user["id"], scope, data, fingerprint):
                 return
         elif ext in ATTACH_IMAGE_EXTS:
@@ -16788,9 +16807,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 cursor = conn.execute(
                     "INSERT INTO messages (sender_id, recipient_id, body,"
                     " attach_name, attach_kind, attach_label, attach_size,"
-                    " created_at) VALUES (?, ?, '', ?, ?, ?, ?, ?)",
+                    " created_at, reply_to_id) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)",
                     (user["id"], partner["id"], attach_name, kind, label,
-                     len(stored), now_iso()))
+                     len(stored), now_iso(), circle_reply))
                 self._finish_message(conn, user["id"], scope, data, cursor.lastrowid)
                 conn.execute("DELETE FROM typing_state WHERE user_id = ? AND partner_id = ?",
                              (user["id"], partner["id"]))

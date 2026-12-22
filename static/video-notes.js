@@ -43,16 +43,103 @@
   });
   window.addEventListener("pagehide", () => pauseAll());
   document.addEventListener("visibilitychange", () => { if (document.hidden) pauseAll(); });
+  // Mirror only the currently playing frame. The authenticated media element
+  // stays in its original row, with a single decoder and playback position.
+  const floating=document.createElement("aside");
+  floating.className="note-float";
+  floating.hidden=true;
+  const jump=button("note-return","");
+  jump.setAttribute("aria-label",t("Повернутися до відео","Return to video"));
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=224;
+  const ctx=canvas.getContext("2d");
+  const dismiss=button("note-stop","×");
+  dismiss.setAttribute("aria-label",t("Зупинити відео","Stop video"));
+  jump.append(canvas);
+  floating.append(jump,dismiss);
+  document.body.append(floating);
+  const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
+  const header=document.querySelector(".conversation-head");
+  const composer=document.querySelector(".message-form");
+  let active=null,raf=0,last=0,context,level=0;
+  const meters=new WeakMap();
+  function monitor(video){
+    if(reducedMotion.matches || !window.AudioContext)return;
+    try{
+      context??=new AudioContext();
+      if(context.state==="suspended")context.resume().catch(()=>{});
+      if(context.state!=="running"||meters.has(video))return;
+      const analyser=context.createAnalyser();
+      analyser.fftSize=512;
+      const source=context.createMediaElementSource(video);
+      source.connect(context.destination);
+      source.connect(analyser);
+      meters.set(video,{source,analyser,samples:new Uint8Array(512)});
+    }catch{} // Playback remains available without level metering.
+  }
+  function releaseFloat(video){
+    if(active!==video)return;
+    cancelAnimationFrame(raf);
+    floating.hidden=true;
+    ctx?.clearRect(0,0,224,224);
+    video.parentElement?.style.removeProperty("--voice");
+    active=null;level=0;
+  }
+  function draw(now){
+    const video=active;
+    if(!video)return;
+    if(video.paused||video.ended||document.hidden||playbackDenied||!chat.contains(video)||!chat.isConnected){
+      video.pause();releaseFloat(video);return;
+    }
+    raf=requestAnimationFrame(draw);
+    if(now-last<40)return;
+    last=now;
+    const wrap=video.parentElement;
+    const rect=video.getBoundingClientRect();
+    const top=Math.max(0,header?.getBoundingClientRect().bottom||0);
+    const bottom=Math.min(innerHeight,composer?.getBoundingClientRect().top||innerHeight);
+    const outside=rect.bottom<top+12||rect.top>bottom-12;
+    if(active!==video)return;
+    const meter=meters.get(video);
+    let rms=0;
+    if(meter&&!reducedMotion.matches&&!video.muted){
+      meter.analyser.getByteTimeDomainData(meter.samples);
+      for(const v of meter.samples)rms+=((v-128)/128)**2;
+      rms=Math.min(1,Math.sqrt(rms/512)*6);
+    }
+    level+=(rms-level)*(rms>level?.68:.22);
+    const surface=outside?floating:wrap;
+    surface.style.setProperty("--voice",level.toFixed(2));
+    if(video.duration>0)surface.style.setProperty("--progress",video.currentTime/video.duration+"turn");
+    if(!outside||!ctx||bottom-top<144){floating.hidden=true;return;}
+    if(video.readyState<2){floating.hidden=true;return;}
+    floating.style.top=Math.round(top+12)+"px";
+    const size=Math.min(video.videoWidth,video.videoHeight);
+    if(!size){floating.hidden=true;return;}
+    ctx.drawImage(video,(video.videoWidth-size)/2,(video.videoHeight-size)/2,size,size,0,0,224,224);
+    floating.hidden=false;
+  }
+  jump.onclick=()=>active?.scrollIntoView({block:"center",behavior:reducedMotion.matches?"instant":"smooth"});
+  dismiss.onclick=()=>active?.pause();
+  window.addEventListener("pagehide",event=>{
+    if(event.persisted)return;
+    if(active)releaseFloat(active);
+    context?.close().catch(()=>{});
+    context=null;
+    floating.remove();
+  });
+  window.addEventListener("pageshow",()=>{if(chat.isConnected&&!floating.isConnected)document.body.append(floating);});
   const observer = window.IntersectionObserver && new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
       if (!target.isConnected || playbackDenied) continue;
       if (isIntersecting && target.preload === "none") target.preload = "metadata";
-      if (!isIntersecting) target.pause();
+      // Playback outside the viewport continues in the floating player.
     }
   });
   function denyPlayback() {
     playbackDenied = true;
     observer?.disconnect();
+    if(active)releaseFloat(active);
     pauseAll();
     for (const video of chat.querySelectorAll(selector)) {
       video.removeAttribute("src");
@@ -129,7 +216,8 @@
       const text = failed ? label : "";
       if (action.textContent !== text) action.textContent = text;
       seek.disabled = playbackDenied || !length;
-      if (duration.textContent !== caption) duration.textContent = caption;
+      const shownTime = !pos && video.paused && length ? clock(Math.max(1,Math.round(length))) : caption;
+      if (duration.textContent !== shownTime) duration.textContent = shownTime;
       seek.value = String(Math.round(1000 * fraction));
       seek.setAttribute("aria-valuetext", caption);
       wrap.style.setProperty("--progress", fraction + "turn");
@@ -163,7 +251,15 @@
     video.addEventListener("waiting", () => {
       if (!video.paused) action.setAttribute("aria-busy","true");
     });
-    video.addEventListener("play", () => wrap.classList.add("note-active"));
+    video.addEventListener("play", () => {
+      if(video.paused||playbackDenied)return;
+      wrap.classList.add("note-active");
+      if(active)releaseFloat(active);
+      active=video;
+      raf=requestAnimationFrame(draw);
+    });
+    video.addEventListener("playing",()=>monitor(video));
+    for(const event of ["pause","ended","error","emptied"])video.addEventListener(event,()=>releaseFloat(video));
     video.addEventListener("ended", () => wrap.classList.remove("note-active"));
     for (const event of ["timeupdate","durationchange","play","seeked","ended"]) video.addEventListener(event,sync);
     for (const event of ["playing","pause"]) video.addEventListener(event,() => {
@@ -179,6 +275,7 @@
         video.load();
       }
       action.setAttribute("aria-busy","true");
+      monitor(video);
       video.play().catch(err => {
         if (err.name !== "AbortError") fail();
       });
@@ -196,7 +293,7 @@
     for (const record of records) {
       for (const node of record.addedNodes) visitClips(node,enhance);
       for (const node of record.removedNodes) visitClips(node,video => {
-        if (!video.isConnected) { video.pause(); observer?.unobserve(video); }
+        if (!video.isConnected) { video.pause(); releaseFloat(video); meters.get(video)?.source.disconnect(); meters.delete(video); observer?.unobserve(video); }
       });
     }
   }).observe(chat,{childList:true,subtree:true});
@@ -547,6 +644,7 @@
     const body = new FormData();
     body.append("csrf_token",menu.dataset.csrf);
     body.append("circle","1");
+    if(circleReply)body.append("reply_to",circleReply);
     body.append("client_message_id",receipt);
     body.append("file",clip);
     const controller = inFlight = new AbortController();
@@ -785,6 +883,15 @@
     clear();
     if (sheet.open) sheet.close();
   }
+  let circleReply="";
+  chat.addEventListener("circle-reply",event=>{
+    const row=event.target.closest(".bubble-row");
+    if(!row||!row.querySelector(selector)||sheet.open||document.hidden||playbackDenied||
+       !/^msg-[1-9]\d*$/.test(row.id)||document.querySelector("dialog[open]"))return;
+    circleReply=row.id.slice(4);
+    $("strong").textContent=t("Відеовідповідь","Video reply");
+    shortcut.click();
+  });
   trigger.onclick = shortcut.onclick = event => {
     opener = event.currentTarget === shortcut ? shortcut : menu.querySelector("summary");
     menu.open = false;
@@ -821,6 +928,8 @@
   };
   sheet.onclose = () => {
     if (sheet.open) return;
+    circleReply="";
+    $("strong").textContent=title;
     clear();
     opener?.focus({preventScroll:true});
   };
