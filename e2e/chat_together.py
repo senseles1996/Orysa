@@ -138,7 +138,7 @@ def run(port):
         # Existing shared scores still play, but are no longer in the catalog.
         status, _, raw = owner.post_json("/messages/pair_guest/together", {
             "action": "invite", "kind": "radio", "station": "dusk", "client_id":"old_score"})
-        assert status == 200
+        assert status == 201
         room = json.loads(raw)["together"]
         a.locator(".together-join:visible").tap()
         assert room["station"] == "dusk" and not room["playing"] and not room["peerJoined"]
