@@ -403,3 +403,52 @@ body.direct-chat .pair-broadcast .pair-icon.together-play {background:radial-gra
     background:radial-gradient(ellipse at 32% 55%,#22e7ffab,transparent 48%),radial-gradient(ellipse at 68% 60%,var(--radio-accent),transparent 52%)
   }
 }
+
+/* The header stays in the scrolling conversation. Keep text legible under glass. */
+body.direct-chat .conversation-head.conversation-head:has(.pair-broadcast:not([hidden]),.radio-mini:not([hidden])) {
+  background:color-mix(in srgb,var(--bg) 74%,transparent);
+  -webkit-backdrop-filter:blur(10px) saturate(135%);
+  backdrop-filter:blur(10px) saturate(135%);
+}
+.pair-listeners b,.pair-listeners b+b {
+  width:21px;height:21px;overflow:hidden;margin-left:-6px;box-sizing:border-box;
+  background:radial-gradient(circle at 50% 34%,#fff 0 19%,transparent 21%),
+    radial-gradient(ellipse 40% 43% at 50% 97%,#fff 0 94%,transparent 99%),#7251ac
+}
+.pair-listeners b+b {background-color:#14798a}
+.pair-listeners b img {width:100%;height:100%;object-fit:cover;display:block}
+@media(max-width:374px){
+  .pair-broadcast.on-air.duet .pair-listeners:has(b+b){display:flex}
+  .pair-broadcast.on-air.duet .pair-info small:first-of-type {position:absolute;clip-path:inset(50%);width:1px;height:1px}
+}
+@media(forced-colors:none){
+  body.direct-chat:has(.together-bar:not([hidden]) .pair-album[data-track=live]) .radio-sky:not([hidden]),
+  body.direct-chat:has(.conversation-head) .radio-sky:not([hidden]) {
+    background:
+      radial-gradient(ellipse 31% 51% at var(--air-x,42%) 29%,#68fff6a6,transparent),
+      radial-gradient(ellipse 51% 73% at 82% 13%,color-mix(in srgb,var(--air-edge,#a087ff) 65%,transparent),transparent),
+      radial-gradient(ellipse 58% 76% at 12% 19%,color-mix(in srgb,var(--air-base,#4edcf7) 58%,transparent),transparent),
+      linear-gradient(115deg,color-mix(in srgb,var(--radio-color) 24%,transparent),#15326c55,color-mix(in srgb,var(--radio-accent) 28%,transparent));
+    -webkit-mask-image:linear-gradient(black calc(var(--sky-edge) + 6px),transparent calc(var(--sky-edge) + 76px));
+    mask-image:linear-gradient(black calc(var(--sky-edge) + 6px),transparent calc(var(--sky-edge) + 76px))
+  }
+  body.direct-chat .radio-sky:not([hidden]) i::before,
+  body.direct-chat .radio-sky:not([hidden]) i::after {
+    height:42px;top:calc(var(--sky-edge)*.78 - 3px);
+    background:linear-gradient(100deg,var(--radio-color),#70ffff 23%,white 44%,#89fffe 60%,#dabaff 81%,var(--radio-accent))
+  }
+}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+  body.direct-chat .radio-sky:not([hidden])::after {
+    animation:orysa-ribbon var(--air-cycle,5s) ease-in-out infinite alternate;
+    background:linear-gradient(113deg,transparent 15%,var(--air-base) 34%,#49fff6 48%,var(--air-edge) 63%,transparent 85%);
+    height:70px;filter:blur(17px)
+  }
+  @keyframes orysa-ribbon {
+    from {transform:translate(-16%,5%) skewX(-24deg);opacity:.27}
+    to {transform:translate(18%,21%) skewX(23deg);opacity:.54}
+  }
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  body.direct-chat .conversation-head.conversation-head:has(.pair-broadcast:not([hidden]),.radio-mini:not([hidden])) {background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none}
+}

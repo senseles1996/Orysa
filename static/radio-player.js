@@ -69,11 +69,15 @@
     bg.addColorStop(0,accent);bg.addColorStop(.56,color);bg.addColorStop(1,"#19132f");
     ctx.fillStyle=bg;ctx.fillRect(0,0,256,256);
     ctx.strokeStyle="#ffffff70";ctx.lineWidth=1.5;
+    const variant=Math.max(0,keys.indexOf(id));
     for(let i=0;i<11;i++){
-      ctx.beginPath();ctx.arc(210,48,24+i*15,0,Math.PI*2);ctx.stroke();
+      ctx.beginPath();ctx.arc(128+94*Math.cos(variant*2.4),128+94*Math.sin(variant*2.4),24+i*15,0,Math.PI*2);ctx.stroke();
     }
     ctx.lineWidth=13;ctx.lineCap="round";ctx.strokeStyle="#100d1e";
-    [10,24,40,18,52,33,13].forEach((h,i)=>{
+        const patterns=[[16,34,57,73,57,34,16],[60,30,14,30,60,30,14],[12,22,32,42,52,62,72],[25,58,25,12,25,58,25],
+      [14,70,18,50,18,70,14],[65,53,42,30,20,14,8],[12,24,68,68,68,24,12],[28,47,65,14,65,47,28]];
+    ctx.lineWidth=17;
+    patterns[variant%patterns.length].forEach((h,i)=>{
       ctx.beginPath();ctx.moveTo(56+i*24,128-h);ctx.lineTo(56+i*24,128+h);ctx.stroke();
     });
     return [{src:canvas.toDataURL("image/png"),sizes:"256x256",type:"image/png"}];
@@ -175,11 +179,16 @@
     const show=playing && id && !document.hidden;
     sky.hidden=!show;
     const theme=show?songColors(id,track):null;
-    const key=theme?theme.color+theme.accent:"";
+    const key=theme?id+theme.color+theme.accent:"";
     if(lastGlow!==key||theme&&!document.documentElement.style.getPropertyValue("--air-left"))syncStatus(theme);
     if(lastGlow===key)return;
     lastGlow=key;
     if(theme){
+      const n=Math.max(0,keys.indexOf(id));
+      sky.style.setProperty("--air-x",(22+(n*17)%58)+"%");
+      sky.style.setProperty("--air-cycle",(4.4+n*.43)+"s");
+      sky.style.setProperty("--air-base",stations[id]?.color||theme.color);
+      sky.style.setProperty("--air-edge",stations[id]?.accent||theme.accent);
       sky.style.setProperty("--radio-color",theme.color);
       sky.style.setProperty("--radio-accent",theme.accent);
     }
@@ -200,6 +209,7 @@
       return;
     }
     owns=true;
+    try{session.playbackState="playing";}catch{}
     const title=track||stations[id].name;
     if(id!==current||title!==lastTitle){
       try{

@@ -15981,7 +15981,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._redirect("/messages")
             if not self._dm_partner(conn, viewer, username):
                 return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
-            avatar = self._chat_face(partner, self._chat_portraits(conn, viewer, [partner]))
+            dm_portraits = self._chat_portraits(conn, viewer, [partner, viewer])
+            avatar = self._chat_face(partner, dm_portraits)
+            listener_photo = dm_portraits.get(viewer["username"], ("", ""))[1]
             search_q = (self.query.get("q", [""])[0] or "").strip()[:100]
             before_raw = self.query.get("before", [""])[0]
             before_id = int(before_raw) if before_raw.isdecimal() and len(before_raw) <= 18 else None
@@ -16374,7 +16376,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-around="{around or ''}" data-earlier="{earlier or ''}" data-later="{later or ''}"
                  data-deferred-read="{first_unread if deferred and first_unread else ''}"
                  data-reading="{int(reading)}" data-pending-id="{pending or ''}" data-pending-count="{pending_count}"
-                 data-self-name="{esc(viewer["display_name"])}" data-peer-name="{esc(partner["display_name"])}"
+                 data-self-photo="{esc(listener_photo)}" data-self-name="{esc(viewer["display_name"])}" data-peer-name="{esc(partner["display_name"])}"
                  data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-four-cards="{esc(json.dumps(four_cards, separators=(',', ':')))}"

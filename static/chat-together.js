@@ -335,9 +335,14 @@
   song.hidden=true;
   const listeners=el(info,"span","pair-listeners");
   listeners.setAttribute("aria-hidden","true");
-  const names=document.querySelector("[data-self-name][data-peer-name]")?.dataset;
-  for(const name of [names?.selfName,names?.peerName||peer]){
-    if(name)el(listeners,"b","",Array.from(name.trim())[0]||"");
+  for(const src of [box.dataset.selfPhoto,header.querySelector(".chat-portrait img")?.getAttribute("src")]){
+    const badge=el(listeners,"b","");
+    if(!src)continue;
+    const photo=el(badge,"img","");
+    photo.alt="";
+    photo.loading="lazy";
+    photo.addEventListener("error",()=>photo.remove(),{once:true});
+    photo.src=src;
   }
   const play=el(row,"button","pair-icon together-play");
   const nextStation=el(row,"button","pair-icon pair-next-station");
