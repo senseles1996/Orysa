@@ -260,7 +260,7 @@
       sky.style.setProperty("--air-cycle",(4.4+n*.43)+"s");
       sky.style.setProperty("--air-base",stations[id]?.color||theme.color);
       sky.style.setProperty("--air-edge",stations[id]?.accent||theme.accent);
-      sky.style.setProperty("--radio-color",theme.color);
+      sky.style.setProperty("--radio-color",trackTheme.color);
       sky.style.setProperty("--radio-accent",theme.accent);
     }
     try{

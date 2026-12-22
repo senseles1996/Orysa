@@ -114,7 +114,7 @@
     selected=target;
     // A deliberate swipe can skip an unavailable stream in one gesture.
     // Paused listeners and silent previews still require an explicit play.
-    if(isLive(id)&&(active()||state==="error"))play(selected);
+    if(isLive(id)&&(active()||state==="error"))play(selected,false,false,true);
     else{
       if(isLive(id)){id=selected;state="paused";}
       paint();
@@ -486,7 +486,7 @@
       },options);
     }
   }
-  async function play(track,restoring=false,forChat=false){
+  async function play(track,restoring=false,forChat=false,keepCatalog=false){
     if(traveling||locked||document.hidden||!Object.hasOwn(tracks,track))return;
     if(document.querySelector(".incoming-call,.note-studio[open],.call-panel[open]"))return;
     if(id===track && active())return pause();
@@ -496,7 +496,7 @@
     id=track;
     const ticket=generation;
     state="loading";
-    if(chat&&root.open&&!restoring&&!forChat)root.close();
+    if(chat&&root.open&&!restoring&&!forChat&&!keepCatalog)root.close();
     paint();
     if(!forChat)document.dispatchEvent(new Event("orysa:radio-play"));
     for(const media of document.querySelectorAll("audio,video")){

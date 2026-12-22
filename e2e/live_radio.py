@@ -42,7 +42,7 @@ def run(port):
     mp3 = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                                    "sine=frequency=220:duration=90", "-f", "mp3", "pipe:1"])
     errors, actions = [], []
-    together = "Слухаєте разом"
+    together = "Разом"
     draft = "Музика на вечір"
     with sync_playwright() as pw, patch("radio_directory.now_playing", return_value={"title": "Night walk"}), \
             patch("radio_directory.directory") as directory:
@@ -80,8 +80,7 @@ def run(port):
         a.locator(".radio-shortcut").tap()
         a.locator(".radio-toggle").tap()
         expect(a.locator(".radio-sheet")).to_be_hidden()
-        a.locator(".chat-more").tap()
-        a.locator(".radio-shortcut").tap()
+        a.locator(".radio-mini .radio-launch").tap()
         playing(a)
         expect(b.locator(".together-bar")).to_be_hidden()
         assert host_streams and not guest_streams and not actions

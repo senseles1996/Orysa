@@ -109,8 +109,7 @@ def run(port):
         assert not sent and not received and not now.called
         sheet.locator(".radio-toggle").click()
         expect(a.locator(".radio-sheet")).to_be_hidden()
-        a.locator(".chat-more").tap()
-        a.locator(".radio-shortcut").tap()
+        a.locator(".radio-mini .radio-launch").tap()
         tuned(a, second)
         expect(sheet.locator(".radio-track")).to_have_text("On air " + second)
         feature = sheet.locator(".radio-feature")
@@ -143,7 +142,7 @@ def run(port):
         tuned(b, third)
         for page in (a, b):
             bar = page.locator(".together-bar")
-            expect(bar.locator(".pair-info")).to_contain_text("Слухаєте разом", timeout=12000)
+            expect(bar.locator(".pair-info")).to_contain_text("Разом", timeout=12000)
             expect(bar.locator(".pair-next-station")).to_be_in_viewport()
             expect(page.locator("#reply-box")).to_be_in_viewport()
             assert bar.evaluate("el => el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth")
@@ -152,7 +151,7 @@ def run(port):
             tuned(page, fourth)
             expect(page.locator(".pair-info strong")).to_have_text(STATIONS[fourth]["name"])
             expect(page.locator(".pair-live-song")).to_have_text("On air " + fourth)
-            expect(page.locator(".pair-info")).to_contain_text("Слухаєте разом", timeout=12000)
+            expect(page.locator(".pair-info")).to_contain_text("Разом", timeout=12000)
         b.locator(".together-play").tap()
         expect(b.locator(".radio-audio")).to_have_count(0)
         assert submit(a, ".pair-next-station", "tune")["station"] == fifth
@@ -175,7 +174,7 @@ def run(port):
         assert first_change == STATIONS[stations[5]]["stream"]
         for page in (a,b):
             tuned(page, stations[8])
-            expect(page.locator(".pair-info")).to_contain_text("Слухаєте разом", timeout=12000)
+            expect(page.locator(".pair-info")).to_contain_text("Разом", timeout=12000)
         a.locator(".pair-info").tap()
         a.locator(".pair-station-list summary").tap()
         assert submit(a, f'.pair-pick-station[data-station="{fifth}"]', "tune")["station"] == fifth
@@ -198,8 +197,7 @@ def run(port):
         a.route(STATIONS[unavailable]["stream"], lambda route: route.fulfill(status=503), times=1)
         sheet.locator(".radio-toggle").tap()
         expect(a.locator(".radio-sheet")).to_be_hidden()
-        a.locator(".chat-more").tap()
-        a.locator(".radio-shortcut").tap()
+        a.locator(".radio-mini .radio-launch").tap()
         expect(mini).to_have_attribute("data-state", "error")
         swipe(a, touch=True)
         tuned(a, following)

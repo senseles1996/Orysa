@@ -148,7 +148,7 @@ def run(port):
         assert submit(b, ".together-join", "join")["station"] == first
         observe(b)
         for page in (a, b):
-            expect(page.locator(".pair-info")).to_contain_text("Слухаєте разом", timeout=12000)
+            expect(page.locator(".pair-info")).to_contain_text("Разом", timeout=12000)
         for destination in (inbox, feed, profile):
             visit(destination, [first, first])
         # Away from the thread, refresh listening without fetching messages
@@ -178,11 +178,11 @@ def run(port):
             observe(page)
         visit(feed, [first, first, second], back=True)
         uninterrupted(b, received, [first, second])
-        expect(b.locator(".pair-info")).to_contain_text("Слухаєте разом", timeout=12000)
+        expect(b.locator(".pair-info")).to_contain_text("Разом", timeout=12000)
         a.locator(".radio-launch").tap()
         a.wait_for_url(base + thread)
         expect(a.locator(".pair-info strong")).to_have_text(STATIONS[second]["name"])
-        expect(a.locator(".pair-info")).to_contain_text("Слухаєте разом", timeout=12000)
+        expect(a.locator(".pair-info")).to_contain_text("Разом", timeout=12000)
         expect(a.locator(".together-play")).to_be_visible()
         uninterrupted(a, sent, [first, first, second])
         for destination in (inbox, feed):

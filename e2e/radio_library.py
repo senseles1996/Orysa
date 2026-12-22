@@ -45,7 +45,8 @@ def run(port, db_path):
         streams.append(stations[req.url])
         return route.fulfill(content_type="audio/mpeg", body=mp3)
 
-    with sync_playwright() as pw, patch("urllib.request.OpenerDirector.open", side_effect=AssertionError) as upstream, \
+    with sync_playwright() as pw, patch("news_digest.snapshot", return_value={"items":[]}), \
+            patch("urllib.request.OpenerDirector.open", side_effect=AssertionError) as upstream, \
             patch("radio_directory.now_playing", side_effect=lambda code: {"title": "On air " + code}) as now:
         # A preconnect hint can bypass request interception. Prevent external DNS as well.
         browser = pw.chromium.launch(executable_path=which("google-chrome") or which("chromium"),
