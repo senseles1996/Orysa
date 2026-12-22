@@ -148,6 +148,52 @@
   const portrait = meta.querySelector(".profile-picture");
   meta.prepend(identity);
   if (portrait) identity.append(portrait);
+  const publish = document.getElementById("profile-publish");
+  if (publish && owner) {
+    const editor = publish.querySelector("details.composer");
+    const form = editor.querySelector("form.composer-form");
+    const fields = form.elements;
+    const plus = (cls, name, action) => {
+      const button = make("button", cls, "+");
+      button.type = "button";
+      button.title = name;
+      button.setAttribute("aria-label", name);
+      button.addEventListener("click", action);
+      return button;
+    };
+    bar.prepend(plus("loft-post-add", label("Новий допис","New post"), () => {
+      editor.open = true;
+      publish.showModal();
+      if (!fields.image.files.length && !fields.body.value && !fields.poll_question.value) fields.image.click();
+    }));
+    publish.querySelector("header button").onclick = () => publish.close();
+    if (portrait) {
+      const frame = make("div", "loft-story-frame");
+      portrait.replaceWith(frame);
+      frame.append(portrait, plus("loft-story-add", label("Додати історію","Add story"),
+        () => document.querySelector("#profile-story input[type=file]").click()));
+    }
+    const updateStatus = () => {
+      const scheduled = fields.status.value === "scheduled";
+      fields.publish_at.required = scheduled;
+      fields.publish_at.disabled = !scheduled;
+      fields.publish_at.closest("label").hidden = !scheduled;
+      form.querySelector("button[type=submit]").textContent = scheduled ? label("Запланувати","Schedule")
+        : fields.status.value === "draft" ? label("Зберегти чернетку","Save draft") : label("Опублікувати","Publish");
+    };
+    fields.status.addEventListener("change", updateStatus);
+    fields.publish_at.addEventListener("invalid", () => fields.publish_at.closest("details").open = true);
+    updateStatus();
+    form.addEventListener("formdata", event => {
+      if (fields.image.files[0]?.type.startsWith("video/")) {
+        event.formData.set("duets_allowed", fields.duets_allowed.checked ? "1" : "0");
+      }
+      if (fields.status.value === "scheduled" && fields.publish_at.value) {
+        const date = new Date(fields.publish_at.value);
+        if (Number.isFinite(date.getTime())) event.formData.set("publish_at", date.toISOString());
+      }
+    });
+  }
   identity.append(copy);
   copy.append(name);
   if (handle) copy.append(handle);

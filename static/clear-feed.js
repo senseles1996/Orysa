@@ -207,4 +207,75 @@
   form.addEventListener("reset", () => queueMicrotask(refresh));
   window.addEventListener("pageshow", refresh);
   refresh();
+
+  // Keep the native editor for the dock and deep links. The story preview
+  // lives in its form, so only the file label may be hidden.
+  const storyForm = main.querySelector("form.story-add");
+  if (storyForm) {
+    const row = storyForm.closest(".stories-row");
+    document.body.append(storyForm);
+    if (row && !row.querySelector("a.story-ring")) row.hidden = true;
+  }
+  if (document.querySelector(".fluid-plus")) main.classList.add("quiet-feed");
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("feed") === "following" || Number(params.get("page") || 1) !== 1) return;
+  const collection = [
+    ["world-loft", "Світло на стіні", "Злови тінь від вікна. Торкнись найсвітлішої ділянки в камері й трохи затемни кадр. Що залишиться в силуеті?",
+      "Window light", "Find a window shadow. Tap the brightest spot in your camera and lower the exposure a little. What stays in silhouette?"],
+    ["miso-aurora", "Колір сьогоднішнього вечора", "Обери один відтінок і знайди його тричі за вечір. Покажи найменш очікувану знахідку.",
+      "Tonight’s color", "Pick one color and find it three times tonight. Share the most unexpected match."],
+    ["penthouse", "Місто без назви", "Покажи місто через відображення у склі. Залиш за кадром вивіски й адреси. Чи впізнають його друзі?",
+      "A city without a name", "Show a city reflected in glass. Leave signs and addresses out of frame. Will your friends recognize it?"],
+    ["miso-moon", "Пісня з минулого", "Яка пісня миттєво повертає тебе в конкретний день? Опиши цей день одним реченням.",
+      "A song from the past", "Which song brings back a particular day? Tell the story of that day in one sentence."],
+    ["miso-lagoon", "П’ять секунд тиші", "Зніми коротке відео без музики. Залиш у ньому тільки звук води, вітру або кроків.",
+      "Five quiet seconds", "Film a short clip without music. Keep just the sound of water, wind or footsteps."],
+    ["miso-amber", "На рівні очей", "Спробуй зняти улюбленця з висоти його очей. Залиш трохи простору там, куди він дивиться.",
+      "At eye level", "Photograph a pet at its eye level. Leave a little space in the direction it’s looking."],
+    ["miso-nebula", "Лист у майбутнє", "Яку дрібницю з цього тижня хочеш запам’ятати через рік? Напиши собі кілька слів.",
+      "A note to the future", "Which small detail from this week do you want to remember a year from now? Write yourself a note."]
+  ];
+  const now = new Date();
+  const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000;
+  const rail = document.createElement("section");
+  rail.className = "orysa-editions";
+  rail.setAttribute("aria-label", label("Добірка Orysa", "Orysa picks"));
+  const count = posts.length < 3 ? 3 : 1;
+  for (let n = 0; n < count; n++) {
+    const offset = params.get("feed") === "all" ? 3 : 0;
+    const [asset, uaTitle, uaText, enTitle, enText] = collection[(day + offset + n) % collection.length];
+    const card = document.createElement("article");
+    const art = new Image();
+    art.alt = "";
+    art.loading = "lazy";
+    art.onerror = () => art.remove();
+    art.src = "/static/" + asset + ".webp";
+    const tag = document.createElement("small");
+    tag.textContent = label("Orysa  ·  Ідея дня", "Orysa  ·  Daily idea") + (count > 1 ? "   " + (n+1) + "/" + count : "");
+    const title = document.createElement("h2");
+    title.textContent = label(uaTitle, enTitle);
+    const copy = document.createElement("p");
+    copy.textContent = label(uaText, enText);
+    const respond = document.createElement("button");
+    respond.type = "button";
+    respond.textContent = label("Створити допис", "Create post") + "  ↗";
+    respond.onclick = () => {
+      if (!hasDraft() && !body.value) {
+        body.value = title.textContent + " — ";
+        body.dispatchEvent(new Event("input", {bubbles:true}));
+      }
+      editor.open = true;
+      editor.scrollIntoView({block:"start"});
+      body.focus({preventScroll:true});
+    };
+    card.append(art, tag, title, copy, respond);
+    rail.append(card);
+  }
+  if (posts.length) posts[Math.min(2, posts.length - 1)].after(rail);
+  else {
+    (main.querySelector(":scope > .stories-row") || home).after(rail);
+    const empty = main.querySelector(":scope > .empty-state");
+    if (empty) empty.remove();
+  }
 })();

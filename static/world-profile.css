@@ -1315,3 +1315,18 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
   .picture-dialog[open] {animation:picture-in .23s cubic-bezier(.2,.72,.32,1)}
   @keyframes picture-in {from {opacity:0;transform:translateY(14px) scale(.98)}}
 }
+
+.loft-ready .loft-top .loft-post-add {font:400 30px/1 system-ui;min-width:44px;min-height:44px;color:inherit}
+.loft-story-frame {position:relative;flex:0 0 44px;width:44px;isolation:isolate;pointer-events:auto}
+#world-room .loft-story-add {position:absolute;right:-6px;bottom:-6px;z-index:2;width:24px;height:24px;display:grid;place-content:center;border:2px solid #171327;border-radius:50%;font:600 18px/1 system-ui;color:#16142a;background:linear-gradient(125deg,#86f9fa,#d5baff);padding:0;pointer-events:auto}
+.loft-story-add::after {content:"";position:absolute;inset:-9px}
+#profile-publish {width:min(94vw,540px);max-height:85dvh;overflow:auto;overscroll-behavior:contain;padding:0 14px 16px;background:#191829;color:#faf9ff;border:1px solid #ffffff26;border-radius:24px;margin:auto}
+#profile-publish::backdrop {background:#06041ab8;backdrop-filter:blur(10px)}
+#profile-publish > header {position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;background:#191829;z-index:5;min-height:54px}
+#profile-publish > header button {border:0;background:#ffffff10;color:inherit;width:44px;height:44px;border-radius:50%;font-size:24px}
+#profile-publish .composer > summary,#profile-publish [hidden] {display:none!important}
+#profile-publish :is(input,textarea,select) {font-size:16px;max-width:100%}
+@media(prefers-reduced-motion:no-preference){
+ #profile-publish[open] {animation:loft-compose-in .26s cubic-bezier(.2,.8,.3,1)}
+ @keyframes loft-compose-in {from{opacity:0;transform:translateY(16px) scale(.98)}}
+}

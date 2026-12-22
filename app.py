@@ -8201,6 +8201,81 @@ class SocialHandler(BaseHTTPRequestHandler):
         return (f'<fieldset class="starter-looks"><legend>{esc(i18n.phrase("Обери 3D-аватар", lang))}</legend>'
                 f'{"".join(options)}</fieldset>')
 
+    def _post_composer(self, viewer, lang):
+        t = lambda key: self._t(key, lang)
+        return f"""
+            <details class="card composer composer-collapsed">
+              <summary class="composer-open">{self._mini_avatar(viewer, "avatar-mini-sm")}
+                <span class="composer-prompt">{t("whats_new")}?</span>
+                {icon("camera", "icon composer-cam")}</summary>
+              <p class="muted composer-hint">{self._p('Ідея дня')}:
+                {self._day1_hint(lang)}</p>
+              <div class="composer-row">
+                {self._mini_avatar(viewer)}
+                <form method="post" action="/posts" class="composer-form"
+                      enctype="multipart/form-data">
+                  <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
+                  <textarea name="body" rows="3" maxlength="{LIMITS["post"]}"
+                            placeholder="{t("whats_new")}, {esc(viewer["display_name"])}?"
+                            aria-label="{t("post_text")}" data-counter="post-counter"></textarea>
+                  <div class="composer-media">
+                    <label class="btn btn-secondary file-btn">{t("photo_video")}
+                      <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
+                             data-image-preview="composer-preview">
+                    </label>
+                    <input type="text" name="image_alt" maxlength="{LIMITS["image_alt"]}"
+                           placeholder="{t("image_alt_placeholder")}"
+                           aria-label="{t("image_alt_label")}">
+                  </div>
+                  <img id="composer-preview" class="composer-preview" alt="" hidden>
+                  <details class="poll-composer">
+                    <summary>{t("add_poll")}</summary>
+                    <input type="text" name="poll_question" maxlength="200"
+                           placeholder="{t("poll_question")}" aria-label="{t("poll_question")}">
+                    <input type="text" name="poll_option_1" maxlength="80"
+                           placeholder="{t("poll_option")} 1" aria-label="{t("poll_option")} 1">
+                    <input type="text" name="poll_option_2" maxlength="80"
+                           placeholder="{t("poll_option")} 2" aria-label="{t("poll_option")} 2">
+                    <input type="text" name="poll_option_3" maxlength="80"
+                           placeholder="{t("poll_option")} 3 ({t("optional")})" aria-label="{t("poll_option")} 3">
+                    <input type="text" name="poll_option_4" maxlength="80"
+                           placeholder="{t("poll_option")} 4 ({t("optional")})" aria-label="{t("poll_option")} 4">
+                  </details>
+                  <details class="composer-more">
+                    <summary>{self._p('Ще можливості')}</summary>
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="duets_allowed" value="1" checked>
+                    Дозволити дуети з моїм відео
+                  </label>
+                  <label>Субтитри / транскрипт відео
+                    <textarea name="captions" rows="2" maxlength="4000"
+                              placeholder="Текстова розшифровка мовлення у відео"></textarea>
+                  </label>
+                  <label>Коли публікувати
+                    <select name="status">
+                      <option value="published">Зараз</option>
+                      <option value="draft">Чернетка</option>
+                      <option value="scheduled">За розкладом</option>
+                    </select>
+                  </label>
+                  <label>Час публікації (для розкладу)
+                    <input type="datetime-local" name="publish_at">
+                  </label>
+                  <label>Аудиторія
+                    <select name="audience">
+                      <option value="public">Для всіх</option>
+                      <option value="close">Лише близькі друзі</option>
+                    </select>
+                  </label>
+                  </details>
+                  <div class="composer-actions">
+                    <span class="muted" id="post-counter">0 / {LIMITS["post"]}</span>
+                    <button type="submit" class="btn btn-primary">{t("publish")}</button>
+                  </div>
+                </form>
+              </div>
+            </details>"""
+
     def page_feed(self) -> None:
         feed_mode = self.query.get("feed", ["all"])[0]
         if feed_mode not in ("all", "following", "foryou"):
@@ -8278,78 +8353,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         lang = self._language(viewer)
         t = lambda key: self._t(key, lang)  # noqa: E731
         if viewer is not None:
-            composer = f"""
-            <details class="card composer composer-collapsed">
-              <summary class="composer-open">{self._mini_avatar(viewer, "avatar-mini-sm")}
-                <span class="composer-prompt">{t("whats_new")}?</span>
-                {icon("camera", "icon composer-cam")}</summary>
-              <p class="muted composer-hint">{self._p('Ідея дня')}:
-                {self._day1_hint(lang)}</p>
-              <div class="composer-row">
-                {self._mini_avatar(viewer)}
-                <form method="post" action="/posts" class="composer-form"
-                      enctype="multipart/form-data">
-                  <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-                  <textarea name="body" rows="3" maxlength="{LIMITS["post"]}"
-                            placeholder="{t("whats_new")}, {esc(viewer["display_name"])}?"
-                            aria-label="{t("post_text")}" data-counter="post-counter"></textarea>
-                  <div class="composer-media">
-                    <label class="btn btn-secondary file-btn">{t("photo_video")}
-                      <input type="file" name="image" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm"
-                             data-image-preview="composer-preview">
-                    </label>
-                    <input type="text" name="image_alt" maxlength="{LIMITS["image_alt"]}"
-                           placeholder="{t("image_alt_placeholder")}"
-                           aria-label="{t("image_alt_label")}">
-                  </div>
-                  <img id="composer-preview" class="composer-preview" alt="" hidden>
-                  <details class="poll-composer">
-                    <summary>{t("add_poll")}</summary>
-                    <input type="text" name="poll_question" maxlength="200"
-                           placeholder="{t("poll_question")}" aria-label="{t("poll_question")}">
-                    <input type="text" name="poll_option_1" maxlength="80"
-                           placeholder="{t("poll_option")} 1" aria-label="{t("poll_option")} 1">
-                    <input type="text" name="poll_option_2" maxlength="80"
-                           placeholder="{t("poll_option")} 2" aria-label="{t("poll_option")} 2">
-                    <input type="text" name="poll_option_3" maxlength="80"
-                           placeholder="{t("poll_option")} 3 ({t("optional")})" aria-label="{t("poll_option")} 3">
-                    <input type="text" name="poll_option_4" maxlength="80"
-                           placeholder="{t("poll_option")} 4 ({t("optional")})" aria-label="{t("poll_option")} 4">
-                  </details>
-                  <details class="composer-more">
-                    <summary>{self._p('Ще можливості')}</summary>
-                  <label class="checkbox-row">
-                    <input type="checkbox" name="duets_allowed" value="1" checked>
-                    Дозволити дуети з моїм відео
-                  </label>
-                  <label>Субтитри / транскрипт відео
-                    <textarea name="captions" rows="2" maxlength="4000"
-                              placeholder="Текстова розшифровка мовлення у відео"></textarea>
-                  </label>
-                  <label>Коли публікувати
-                    <select name="status">
-                      <option value="published">Зараз</option>
-                      <option value="draft">Чернетка</option>
-                      <option value="scheduled">За розкладом</option>
-                    </select>
-                  </label>
-                  <label>Час публікації (для розкладу)
-                    <input type="datetime-local" name="publish_at">
-                  </label>
-                  <label>Аудиторія
-                    <select name="audience">
-                      <option value="public">Для всіх</option>
-                      <option value="close">Лише близькі друзі</option>
-                    </select>
-                  </label>
-                  </details>
-                  <div class="composer-actions">
-                    <span class="muted" id="post-counter">0 / {LIMITS["post"]}</span>
-                    <button type="submit" class="btn btn-primary">{t("publish")}</button>
-                  </div>
-                </form>
-              </div>
-            </details>"""
+            composer = self._post_composer(viewer, lang)
             heading = f'<h1 class="visually-hidden">{t("feed")}</h1>'
         else:
             composer = f'<h1 class="visually-hidden guest-feed-title">{t("feed")}</h1>'
@@ -11581,11 +11585,26 @@ class SocialHandler(BaseHTTPRequestHandler):
                   {self._tr("logout", viewer)}</button>
               </form>
             </section>"""
+        publish_panel = ""
+        if is_own and not profile["is_ai"]:
+            publish_panel = f"""
+            <dialog id="profile-publish" aria-labelledby="publish-title">
+              <header><strong id="publish-title">{self._p('Новий допис')}</strong>
+              <button type="button" aria-label="{self._p('Закрити')}" autofocus>×</button></header>
+              {self._post_composer(viewer, self._language(viewer))}
+              <a class="btn btn-secondary" href="/drafts">{self._p('Чернетки')}</a>
+              <a class="btn btn-secondary" href="/studio">{self._p('Відеостудія')}</a>
+            </dialog>
+            <form id="profile-story" method="post" action="/stories" enctype="multipart/form-data">
+              <input type="hidden" name="csrf_token" value="{esc(viewer['csrf_token'])}">
+              <input hidden type="file" name="image" required data-autosubmit-form
+                     accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm">
+            </form>"""
         self._send_html(self._page(
             profile["display_name"],
             header + more_section + looks_section + ratings_section
             + badges_section
-            + gifts_section + edit_form + '<h2 id="world-posts">Дописи</h2>' + cards,
+            + gifts_section + edit_form + '<h2 id="world-posts">Дописи</h2>' + cards + publish_panel,
             viewer, body_class="world-profile"))
 
     def _profile_ratings(self, profile: sqlite3.Row) -> str:

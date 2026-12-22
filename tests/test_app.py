@@ -600,6 +600,20 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 303)
         self.assertEqual(headers["location"][0], "/login")
 
+    def test_profile_creation_controls_are_private(self):
+        owner, _ = self.register("creator_demo", "Автор")
+        reader, _ = self.register("reader_demo", "Читач")
+        for client in (owner, reader, Client(self.port)):
+            status, _, page = client.request("GET", "/profile/creator_demo")
+            self.assertEqual(status, 200)
+            for marker in ('id="profile-publish"', 'id="profile-story"', 'class="composer-form"'):
+                self.assertEqual(page.count(marker), int(client is owner))
+            if client is owner:
+                self.assertIn('action="/stories"', page)
+                self.assertIn('href="/drafts"', page)
+                self.assertIn('name="publish_at"', page)
+                self.assertIn('name="duets_allowed"', page)
+
     def test_feed_modes_pagination_and_watch(self):
         star, _ = self.register("feed_star", "Зірка")
         quiet, _ = self.register("feed_quiet", "Тихий")

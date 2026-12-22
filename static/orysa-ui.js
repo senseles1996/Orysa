@@ -176,6 +176,8 @@
       location.assign(video?'/#new-video':'/#compose');
       return;
     }
+    const modal=composer.closest('#profile-publish');
+    if(modal&&!modal.open)modal.showModal();
     composer.open=true;
     composer.scrollIntoView({block:'start',behavior:'instant'});
     const input=composer.querySelector('input[type=file][name=image]');
@@ -189,7 +191,7 @@
     } else composer.querySelector('textarea[name=body]')?.focus({preventScroll:true});
   }
   function story(){
-    let input=document.querySelector('input[data-autosubmit-form]');
+    let input=document.querySelector('form[action="/stories"] input[data-autosubmit-form]');
     if(!input){
       const form=document.createElement('form');
       form.method='post';form.action='/stories';form.enctype='multipart/form-data';
@@ -211,6 +213,7 @@
     ['story',t('Історія','Story'),t('Фото чи відео на 24 години','Photo or video for 24 hours'),'M12 3a9 9 0 1 1-9 9M4 7l.2-.3M7 4l.3-.2M8 12h8m-4-4v8',story],
     ['video',t('Відео','Video'),t('Завантажити відео у стрічку','Add a video to your feed'),'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3M10 8l6 4-6 4z',()=>compose(true)],
     ['live',t('Прямий ефір','Live'),t('Налаштувати трансляцію','Set up a broadcast'),'M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8m-2-4a2 2 0 1 1-4 0 2 2 0 1 1 4 0',live],
+    ['studio',t('Відеостудія','Video studio'),t('Монтаж відео','Edit video'),'M3 5h18v14H3zM3 10h18M8 5l-2 5m8-5-2 5m8-5-2 5',()=>location.assign('/studio')],
     ['model',t('3D-студія','3D studio'),t('Створити образ персонажа','Style your avatar'),'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10',()=>location.assign('/model')]
   ];
   for(const [key,title,sub,path,run] of actions){
@@ -221,6 +224,7 @@
     sheet.append(item);
   }
   dock.querySelector('a[href="/search"]').after(trigger);
+  document.querySelector(".feed-actions")?.closest("main")?.classList.add("quiet-feed");
   document.body.append(sheet);
   trigger.onclick=()=>{sheet.showModal();trigger.setAttribute('aria-expanded','true');};
   sheet.onclose=()=>trigger.setAttribute('aria-expanded','false');

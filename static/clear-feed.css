@@ -203,3 +203,23 @@ main .composer-form #post-counter { order: 3; flex-basis: 100%; text-align: end;
   main .feed-actions .composer:not([open]) .composer-prompt { font-size: .8125rem; }
   main .composer-form .composer-actions button { padding-inline: 12px; font-size: .875rem; }
 }
+
+body > form.story-add > label, main.quiet-feed .feed-actions > .feed-sections,
+main.quiet-feed .feed-actions:not(:has(details.composer[open])),
+main.quiet-feed .stories-row[hidden] {display:none!important}
+main.quiet-feed .feed-actions > details.composer[open] {flex-basis:100%;width:100%}
+.orysa-editions {display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:12px 0 18px}
+.orysa-editions > article {box-sizing:border-box;isolation:isolate;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:flex-start;flex:0 0 91%;scroll-snap-align:start;min-height:280px;border-radius:24px;padding:18px;color:white;background:radial-gradient(ellipse at 75% 5%,#59d6cc,transparent 48%),linear-gradient(140deg,#754586,#16182f)}
+.orysa-editions > article:only-child {flex-basis:100%}
+.orysa-editions img,.orysa-editions article::after {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.orysa-editions article::after {content:"";z-index:-1;background:linear-gradient(#09082147,transparent 18%,#08081ccf 56%,#0b0b22fc)}
+.orysa-editions small {margin-bottom:auto;padding:6px 10px;border-radius:20px;background:#100e29ad;color:#fff;font-weight:600}
+.orysa-editions h2 {font-size:clamp(1.2rem,5vw,1.6rem);letter-spacing:-.03em;margin:46px 0 5px;color:inherit;text-shadow:0 1px 6px #000}
+.orysa-editions p {margin:0 0 14px;font-size:.94rem;line-height:1.4;color:#f5f4ff}
+.orysa-editions button {min-height:44px;border:0;padding:0 16px;border-radius:24px;color:#181331;background:linear-gradient(115deg,#a4f4ff,#e1c4ff);font-weight:700}
+@media(prefers-reduced-motion:no-preference) {
+ .orysa-editions img {transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+ .orysa-editions article:is(:active,:focus-within) img {transform:scale(1.05)}
+ .orysa-editions button {transition:transform .16s}
+ .orysa-editions button:active {transform:scale(.96)}
+}
