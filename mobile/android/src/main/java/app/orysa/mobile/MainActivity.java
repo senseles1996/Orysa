@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
     private PermissionRequest pending;
     private ValueCallback<Uri[]> chooser;
     private boolean failed, inCall;
+    private int navigationId, attempts;
     private WebMessagePort callPort;
 
     private void setCall(boolean active) {
@@ -169,6 +170,7 @@ public final class MainActivity extends Activity {
         }
 
         @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
+            navigationId++;
             cancelMedia();
             detachCall();
             failed = false;
@@ -179,6 +181,7 @@ public final class MainActivity extends Activity {
         @Override public void onPageFinished(WebView view, String url) {
             progress.setVisibility(View.GONE);
             if (!failed && routes.trusted(url)) {
+                attempts = 0;
                 retryUrl = url;
                 attachCall();
             }
@@ -186,11 +189,27 @@ public final class MainActivity extends Activity {
         }
 
         @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError error) {
-            if (req.isForMainFrame()) recover(req);
+            if (!req.isForMainFrame()) return;
+            recover(req);
+            int code = error.getErrorCode();
+            if (code == ERROR_HOST_LOOKUP || code == ERROR_CONNECT || code == ERROR_TIMEOUT ||
+                    code == ERROR_IO) retryEntry(req);
         }
 
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse res) {
             if (req.isForMainFrame() && res.getStatusCode() >= 500) recover(req);
+        }
+
+        private void retryEntry(WebResourceRequest req) {
+            String url = req.getUrl().toString();
+            String path = req.getUrl().getPath();
+            if (!"GET".equals(req.getMethod()) || !routes.trusted(url) || attempts >= 3 ||
+                    !("/".equals(path) || "/messages".equals(path) || "/login".equals(path))) return;
+            int page = navigationId;
+            web.postDelayed(() -> {
+                if (failed && page == navigationId && url.equals(retryUrl) && !isFinishing()
+                        && !isDestroyed() && hasWindowFocus()) load(url);
+            }, 1500L << attempts++);
         }
 
         private void recover(WebResourceRequest req) {

@@ -4,6 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell input keyevent 82
+# Emulator boot can finish before the first working network is available.
+adb shell svc wifi enable
+for i in {1..20}; do
+    if adb shell dumpsys connectivity | grep -F 'VALIDATED' >/dev/null; then break; fi
+    sleep 2
+done
 adb install -t build/Orysa-debug.apk
 component='app.orysa.mobile/.MainActivity'
 for attempt in 1 2; do
@@ -19,7 +25,7 @@ for attempt in 1 2; do
             exit 0
         fi
         # A short connectivity failure is recoverable. Reopen only this read-only route.
-        if grep -q 'Спробувати ще' build/view.xml; then break; fi
+        if grep -q 'Спробувати ще' build/view.xml && (( i >= 4 )); then break; fi
     done
 done
 adb exec-out screencap -p >build/login.png
