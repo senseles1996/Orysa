@@ -1,4 +1,4 @@
-"""Formatting, partial quotes and live group changes on isolated user sessions."""
+"""Formatting, reply previews and live group changes on isolated user sessions."""
 import json
 import os
 import tempfile
@@ -47,17 +47,15 @@ def check(port):
             spoiler.click()
             incoming.locator("strong").click()
             bob.locator('.dm-more').click()
-            bob.locator('[data-command="quote"]').click()
-            part = bob.locator(".quote-selection")
-            part.evaluate("el => el.setSelectionRange(9,14)")
-            bob.locator(".dm-action-form button[type=submit]").click()
+            expect(bob.locator('[data-command="quote"],[data-command="report"]')).to_have_count(0)
+            bob.locator('.dm-quick a').click()
             expect(bob.locator(".chat-reply")).to_contain_text("12:00")
             field_b = bob.locator(".message-form textarea[name=body]")
             field_b.fill("Чудово")
             field_b.press("Enter")
-            expect(alice.locator(".bubble-quote a")).to_have_text("12:00", timeout=13000)
+            expect(alice.locator(".bubble-quote a")).to_contain_text("12:00", timeout=13000)
             alice.reload()
-            expect(alice.locator(".bubble-quote a")).to_have_text("12:00")
+            expect(alice.locator(".bubble-quote a")).to_contain_text("12:00")
             alice.locator(".bubble > p").last.click()
             alice.locator('.dm-more').click()
             alice.locator('[data-command="save"]').click()

@@ -1249,6 +1249,12 @@ REACTION_EMOJIS = {
 }
 
 
+CHAT_REACTIONS = frozenset(REACTION_EMOJIS).union({
+    "😍", "🥰", "😘", "🥹", "🤣", "😊", "😎", "🤔", "😱", "😡", "🤯", "🤗",
+    "😴", "🙈", "👍", "👎", "🫶", "🙏", "💯", "🎉", "✨", "💜", "💔", "😻",
+})
+
+
 # Місії: прогрес рахується з реальної активності, нагорода — нагородний
 # ящик із косметичною річчю. Жодного платного азарту: ящики не продаються,
 # вміст і ймовірності прозорі й показані користувачу до відкриття.
@@ -17298,7 +17304,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, user, data = ctx
         partner = self._dm_partner(conn, user, username)
         emoji = str(data.get("emoji") or "❤️")
-        if partner is None or emoji not in REACTION_EMOJIS:
+        if partner is None or emoji not in CHAT_REACTIONS:
             conn.close()
             return self._error("Недоступно.", HTTPStatus.FORBIDDEN)
         conn.execute("BEGIN IMMEDIATE")
@@ -18054,7 +18060,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         body = str(data.get("body") or "").strip()
         emoji = str(data.get("emoji") or "")
         if ((operation == "edit" and not 1 <= len(body) <= LIMITS["message"])
-                or (operation == "react" and emoji not in REACTION_EMOJIS)):
+                or (operation == "react" and emoji not in CHAT_REACTIONS)):
             conn.close()
             return self._error("Недоступно.", HTTPStatus.BAD_REQUEST)
         saved = data.get("saved") is True

@@ -54,7 +54,7 @@ def check(port):
             page.wait_for_timeout(650)
             point("End")
             expect(sheet).to_be_visible()
-            expect(sheet.locator(".dm-reactions button")).to_have_count(6)
+            expect(sheet.locator(".dm-reactions button")).to_have_count(30)
             assert not page.evaluate("getSelection().toString()")
             expect(sheet.locator(".dm-extra")).to_be_hidden()
             expect(sheet).to_be_in_viewport(ratio=.99)
@@ -72,23 +72,14 @@ def check(port):
         text_sample = page.locator(".bubble > p").first
         hold(text_sample)
         dots = sheet.locator(".dm-more")
-        expect(sheet).to_have_attribute("data-edge","left")
-        x,y = start(dots)
-        page.wait_for_timeout(400)
-        point("Move",330,y)
-        point("End")
-        expect(sheet).to_have_attribute("data-edge","right")
-        expect(sheet.locator(".dm-extra")).to_be_hidden()
-        page.keyboard.press("Escape")
-        page.reload()
-        hold(text_sample)
-        expect(sheet).to_have_attribute("data-edge","right")
-        for mode in ("both","left","auto"):
-            dots.first.tap()
-            sheet.locator(".dm-side").select_option(mode)
-            sheet.locator(".dm-back").tap()
-            expect(dots).to_have_count(2 if mode=="both" else 1)
-            expect(sheet).to_have_attribute("data-edge","right" if mode=="both" else "left")
+        panel=sheet.bounding_box()
+        msg=text_sample.bounding_box()
+        assert panel["x"]>300 and 180 < msg["y"] < 410, (panel,msg)
+        dots.tap()
+        expect(sheet.locator('[data-command="select"]')).to_have_text("Обрати")
+        expect(sheet.locator('[data-command="quote"],[data-command="report"],.dm-side')).to_have_count(0)
+        assert sheet.locator(".dm-extra").bounding_box()["y"] > msg["y"]+msg["height"]
+        dots.tap()
         page.keyboard.press("Escape")
         video = page.locator(".note-disc video")
         for selector in (".chat-photo", ".note-disc .note-playback", ".bubble > p"):
@@ -163,21 +154,23 @@ def check(port):
                     return r.right - (el === stamp ? pad : 0) <= face.left || r.bottom <= face.top;
                 });
             }""")
-        # Move the finger from one emoji to another. Cancel outside the strip.
+        # Scroll like a wheel. Only a deliberate tap commits.
         hold(photo)
         buttons = sheet.locator(".dm-reactions button")
         before = len(posts)
-        x,y = start(buttons.first)
-        point("Move",x+110,y)
+        x,y=start(buttons.nth(4))
+        for dy in range(10,181,10):
+            point("Move",x,y-dy)
+            page.wait_for_timeout(18)
         point("End")
-        expect(sheet).to_be_visible()
+        page.wait_for_timeout(850)
+        assert sheet.locator(".dm-reactions").evaluate("s=>s.scrollTop") > 80
         assert len(posts) == before
-        x,y = start(buttons.first)
-        target = buttons.nth(2).bounding_box()
-        point("Move", target["x"]+target["width"]/2, target["y"]+target["height"]/2)
-        point("End")
-        expect(page.locator(".bubble:has(.chat-photo) .reaction-chip")).to_have_text("😂 1")
-        assert len(posts) == before+1
+        buttons.last.tap()
+        expect(page.locator(".bubble:has(.chat-photo) .reaction-chip")).to_have_text("😻 1")
+        assert len(posts)==before+1
+        page.reload()
+        expect(page.locator(".bubble:has(.chat-photo) .reaction-chip")).to_have_text("😻 1")
         # A tall screenshot is cropped only in the thread, with no extra footer.
         portrait = subprocess.check_output(["ffmpeg","-v","error","-f","lavfi","-i",
             "color=s=320x720","-frames:v","1","-c:v","png","-threads","1","-f","image2pipe","pipe:1"])
@@ -204,8 +197,8 @@ def check(port):
             assert 53 <= rect["y"] and rect["y"] + rect["height"] <= height-33
             sheet.locator(".dm-more").tap()
             expect(sheet.locator(".dm-extra")).to_be_visible()
-            expect(sheet.locator(".dm-quick")).to_be_hidden()
-            sheet.locator(".dm-back").tap()
+            expect(sheet.locator(".dm-quick")).to_be_visible()
+            sheet.locator(".dm-more").tap()
             expect(buttons.first).to_be_visible()
             page.keyboard.press("Escape")
         thumb.tap()
@@ -247,8 +240,8 @@ def check(port):
             assert abs(page.evaluate("scrollY")-before) < 2
         page.goto(base + f"/chats/{gid}")
         hold(page.locator(".bubble > p").first)
-        sheet.locator(".dm-reactions button").nth(2).tap()
-        expect(page.locator(".bubble-reactions")).to_contain_text("😂")
+        sheet.locator(".dm-reactions button").last.tap()
+        expect(page.locator(".bubble-reactions")).to_contain_text("😻")
         assert not errors, errors
         browser.close()
 

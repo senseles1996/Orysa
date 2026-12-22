@@ -220,7 +220,7 @@ class ChatPolishTest(unittest.TestCase):
         self.assertIn(".chat-photo-link", css)
         # Множинний вибір повідомлень.
         self.assertIn("enterSelect", clear_js)
-        self.assertIn("Вибрати повідомлення", clear_js)
+        self.assertIn('t("Обрати","Select")', clear_js)
         # Клавіатура: вміст перебудовується, а не перекривається.
         self.assertIn("interactive-widget=resizes-content", app_py)
         self.assertIn("positionComposer", app_js)
