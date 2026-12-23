@@ -52,13 +52,28 @@ def check(port, root):
         expect(friend).to_contain_text("@clipguest")
         assert not sends
         assert owner.locator(".watch-friends").evaluate("d=>d.scrollWidth<=d.clientWidth")
-        friend.tap()
+        # A second tap while the first request is pending must not send twice.
+        friend.evaluate("button=>{button.click();button.click()}")
         owner.wait_for_url(base+"/messages/clipguest")
         expect(owner.locator(".together-clip")).to_be_visible()
+        media = []
+        guest.on("request", lambda r: media.append(r.url) if r.resource_type == "media" else None)
         guest.goto(base+"/messages/cliphost")
+        card = guest.locator(".pair-clip")
+        expect(card).to_be_visible()
+        expect(card).to_contain_text("cliphost")
+        expect(card).to_contain_text("0:18")
+        expect(card).to_contain_text("Дивитися разом")
+        expect(guest.locator(".bubble:has(.pair-clip) > p")).to_be_hidden()
+        assert card.evaluate("b=>b.scrollWidth<=b.clientWidth")
+        assert not media and sends == ["invite"]
         expect(guest.locator(".together-clip")).to_have_count(0)
-        guest.locator(".together-join").tap()
+        guest.locator("#reply-box").fill("Моя чернетка")
+        card.tap()
         expect(guest.locator(".together-clip")).to_be_visible()
+        expect(card).to_contain_text("Керування")
+        expect(guest.locator("#reply-box")).to_have_value("Моя чернетка")
+        assert sends == ["invite", "join"]
         owner.locator(".together-play").tap()
         for page in (owner,guest):
             page.wait_for_function("()=>{const v=document.querySelector('.together-clip');return v&&!v.paused&&v.currentTime>1.2}")
@@ -70,9 +85,26 @@ def check(port, root):
         guest.locator(".together-clip").evaluate("v=>v.currentTime=8")
         owner.wait_for_function("()=>Math.abs(document.querySelector('.together-clip').currentTime-8)<.4")
         assert sends == ["invite","join","play","pause","seek"], sends
+
+        # A failed native seek on a paused clip used to leave the guest
+        # stuck at the wrong frame forever (the version never advanced).
+        guest.route("**/together", lambda r: r.abort("connectionfailed")
+                    if r.request.method == "POST" else r.fallback(), times=1)
+        with guest.expect_event("requestfailed", predicate=lambda r: r.url.endswith("/together")):
+            guest.locator(".together-clip").evaluate("v=>v.currentTime=14")
+        guest.wait_for_function("()=>Math.abs(document.querySelector('.together-clip').currentTime-8)<.4")
+        assert abs(clock(guest)-clock(owner)) < .4
+        assert sends == ["invite","join","play","pause","seek","seek"], sends
         owner.reload()
         expect(owner.locator(".together-clip")).to_have_count(0)
         expect(owner.locator(".together-join")).to_be_visible()
+        expect(owner.locator(".pair-clip")).to_contain_text("Повернутися")
+        guest.locator(".together-end").tap()
+        guest.locator(".together-confirm").tap()
+        expect(card).to_have_count(0)
+        expect(guest.locator(".together-clip")).to_have_count(0)
+        expect(guest.locator(".bubble > p").filter(has_text="Подивімося відео")).to_be_visible()
+        expect(guest.locator("#reply-box")).to_have_value("Моя чернетка")
         assert not errors, errors
         browser.close()
 

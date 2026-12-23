@@ -126,6 +126,34 @@ body.direct-chat main .conversation .bubble .pair-invite {display:flex;align-ite
  gap:7px;min-height:42px;text-align:start;font:650 14px/1.25 system-ui;color:inherit;
  border-radius:14px;padding:8px 11px;margin:6px 0;background:color-mix(in srgb,currentColor 11%,transparent);border:0;cursor:pointer}
 .pair-invite svg {flex:none}
+/* An active clip replaces the generated invitation copy. Removing the
+   button automatically restores the original message in the transcript. */
+body.direct-chat main .conversation .bubble > p:has(+ .pair-clip) {display:none!important}
+body.direct-chat main .conversation .bubble .pair-clip {
+  justify-content:flex-start;gap:10px;width:fit-content;max-width:100%;
+  padding:10px 11px;margin:2px 0 0;border-radius:17px;
+  background:linear-gradient(115deg,#70d5ff24,#af98ff2e 60%,#f391da1f);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 12%,transparent)
+}
+.pair-clip-art,.pair-album[data-track=clip] {
+  color:#231c48;background:linear-gradient(130deg,#8decfa,#c6baff 58%,#ffbae9)
+}
+.pair-clip-art {display:grid;place-items:center;flex:none;width:39px;height:39px;border-radius:50%}
+.pair-clip-art svg {width:20px;height:20px}
+.pair-clip-copy {display:grid;min-width:0;gap:3px}
+.pair-clip-caption {font:500 12px/1.3 system-ui;opacity:.84;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pair-clip-action {font:680 14px/1.25 system-ui;overflow-wrap:anywhere}
+.pair-clip-time {flex:none;white-space:nowrap;font:600 12px/1.4 system-ui;font-variant-numeric:tabular-nums;opacity:.88}
+@media (max-width:359px){
+  body.direct-chat main .conversation .bubble .pair-clip {padding:8px;gap:7px}
+  .pair-clip-art {width:32px;height:32px}
+  .pair-clip-action {font-size:13px}
+}
+.pair-clip:disabled {opacity:.7}
+.pair-clip:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.pair-album[data-track=clip]::after {content:"";position:absolute;inset:30% 27% 30% 38%;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%)}
+body.direct-chat .together-bar.pair-cinema .pair-eq {display:none}
+body.direct-chat .together-bar.pair-cinema .together-join {color:#231c48;background:linear-gradient(110deg,#a1e5ff,#dbc1ff)}
 @media (min-width:680px){body.direct-chat dialog.together-hub {margin:auto}}
 @media (max-width:359px){
  .together-hub .pair-card {padding:11px 9px;min-height:132px}
@@ -146,7 +174,7 @@ body.direct-chat main .conversation .bubble .pair-invite {display:flex;align-ite
  .pair-card .pair-art,.together-hub button {transition:scale .2s}
  .pair-card:is(:hover,:focus-visible) .pair-art {scale:1.06}
  .together-hub button:active {scale:.977}
- .pair-about .pair-playing:not([data-track=youtube]) {animation:pair-spin 9s linear infinite}
+ .pair-about .pair-playing:not([data-track=youtube],[data-track=clip]) {animation:pair-spin 9s linear infinite}
  @keyframes pair-spin {to{transform:rotate(360deg)}}
 }
 .together-hub .pair-live-invite {
