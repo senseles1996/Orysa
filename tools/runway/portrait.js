@@ -93,7 +93,8 @@ export function zones(mesh,num) {
   }
   mesh.geometry.setAttribute('portraitZones',new BufferAttribute(weights,2));
 }
-export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0,features}) {
+export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0,features,contour}) {
+  const crown=mesh.material.uniforms.modelID.value===13;
   const pos=mesh.geometry.attributes.position, base=mesh.userData.base;
   mesh.material.uniforms.dye.value.fromArray(pigments[tone]||pigments[0]);
   mesh.material.uniforms.hairDye.value.fromArray(hairDyes[hair]||hairDyes[0]);
@@ -118,8 +119,45 @@ export function sculpt(mesh, {body=0,jaw=0,face=0,tone=0,hair=0,features}) {
            lowerLip*.45*spot(0,-.036,.012,.007)+chin*.5*spot(0,-.051,.018,.014));
       dy=mask*((y-cy)*length*.009*head-.0004*chin*spot(0,-.05,.02,.014));
     }
-    pos.setXYZ(v,x*(1+width)+dx,y+dy,z*(1+body*.011*torso+jaw*.004*lower)+dz);
+    pos.setXYZ(v,x*(1+width)+dx,(crown?crownHeight(x,y,z):y)+dy,z*(1+body*.011*torso+jaw*.004*lower)+dz);
   }
+  if(features&&contour)refinePortrait(mesh,contour);
   pos.needsUpdate=true;
   mesh.userData.fitted=Boolean(body || jaw || face || features);
+}
+
+// The uppermost hair patch in scan 13 was cut level during capture.
+// Reshape only the crown, with a smooth fade below the cropped patch.
+// Use original coordinates so UV seam twins move together on every fit.
+function crownHeight(x,y,z){
+  if(y<=.965)return y;
+  const radius=((x-.009)/.033)**2+((z-.024)/.046)**2;
+  const cap=.9805-.006*Math.min(1.45,radius);
+  // Smooth quadratic cap. Continue with slope .04 to preserve vertex order.
+  const d=Math.max(0,y-cap+.005);
+  return y-48*Math.min(d,.010)**2-.96*Math.max(0,d-.010);
+}
+function refinePortrait(mesh,controls){
+  if(!Array.isArray(controls)||controls.length!==6||
+    !controls.every(v=>Number.isInteger(v)&&Math.abs(v)<=10))return;
+  const id=mesh.material.uniforms.modelID.value;
+  const eyeY=({8:.928,9:.933,10:.916,13:.923,14:.921})[id];
+  if(!eyeY)return;
+  const [width,brow,nose,lip,chin,cheek]=controls;
+  const rest=mesh.userData.base,pos=mesh.geometry.attributes.position;
+  const scale=id>=13?1.27:1;
+  for(let k=0;k<rest.length;k+=3){
+    const x=rest[k]-centers[id],ax=Math.abs(x),y=(rest[k+1]-eyeY)/scale;
+    if(ax>.061||y<-.068||y>.034||rest[k+2]<=.006)continue;
+    const face=ramp(.006,.039,rest[k+2])*ramp(.061,.046,ax)*
+      ramp(-.068,-.054,y)*ramp(.034,.024,y);
+    const spot=(cx,cy,rx,ry)=>Math.exp(-(((ax-cx)/rx)**2+((y-cy)/ry)**2));
+    const eye=spot(.016,0,.012,.008),mouth=spot(0,-.033,.017,.008);
+    const pad=spot(.027,-.016,.014,.015);
+    pos.array[k]+=face*(Math.sign(x)*(ax-.016)*width*.012*eye+
+      x*chin*.009*spot(.012,-.049,.018,.009));
+    pos.array[k+1]+=face*scale*(brow*.00021*spot(.017,.012,.014,.006)
+      -nose*.00024*spot(0,-.019,.008,.010)+lip*(y+.033)*.023*mouth);
+    pos.array[k+2]+=face*(lip*.00014*mouth+cheek*.00026*pad);
+  }
 }
