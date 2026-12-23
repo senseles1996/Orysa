@@ -574,6 +574,7 @@
     const card=add(panel,"div","mflight-card");
     const c=canvas.getContext("2d"), layer=document.createElement("canvas");
     const sprites=[],history=[];
+    let trailTick=0;
     let level=unlocked(),game,kind=0,aim=null,drag=null,lastAim=null;
     let width,height,density,scale,top,bottom,world=0,time=0,next=0,dirty=true,frame=0,last=0,acc=0;
     function changeHint(msg){if(hint.textContent!==msg)hint.textContent=msg;}
@@ -719,6 +720,7 @@
       acc=0;
       lastAim=aim;
       history.length=0;
+      trailTick=0;
       game.launch(aim.vx,aim.vy,kind);
       clearTouch();status();dirty=true;
     }
@@ -775,6 +777,12 @@
       }
       c.globalAlpha=1;
       ellipse(c,sx,floor+2,50,8,"#2a1f4477");
+      if(flying&&!flying.gone){
+        const lift=clamp((floor-flying.y)/300,0,1);
+        c.globalAlpha=.42-.29*lift;
+        ellipse(c,flying.x+lift*10,floor+1,21+lift*12,4+lift*2,"#211838");
+        c.globalAlpha=1;
+      }
       const vx=aim?.vx||0,vy=aim?.vy||0;
       const px=sx-86*vx/maxSpeed,py=sy-86*vy/maxSpeed;
       function fork(side){
@@ -833,8 +841,8 @@
           }
         }
       }
-      history.forEach(([x,y],i)=>{
-        c.globalAlpha=.56*(i+1)/history.length;
+      history.forEach(([x,y,born],i)=>{
+        c.globalAlpha=.65*clamp(1-(time-born)/.4,0,1);
         ellipse(c,x,y,2+i*.29,2+i*.29,"#fff7c7");
       });c.globalAlpha=1;
       if(flying&&!flying.gone){
@@ -879,11 +887,15 @@
           acc+=elapsed;
           while(acc>=dt&&game.cat){
             game.step();acc-=dt;
-            if(!reduced&&game.cat&&!game.cat.gone&&time>next){
-              history.push([game.cat.x,game.cat.y]);if(history.length>16)history.shift();
-              next=time+.026;
+            // Sample the physics clock at 40 Hz, independently of redraws.
+            if(!reduced&&game.cat&&!game.cat.gone&&++trailTick%3===0){
+              history.push([game.cat.x,game.cat.y,time-acc]);
             }
           }
+          dirty=true;
+        }
+        if(history.length){
+          while(history.length&&time-history[0][2]>=.4)history.shift();
           dirty=true;
         }
         for(let i=sprites.length-1;i>=0;i--){

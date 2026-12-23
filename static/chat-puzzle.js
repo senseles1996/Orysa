@@ -10,15 +10,21 @@
   // Magnetic pull toward the nearest unlocked tile centre. Hit testing stays
   // on the stationary cells so this never changes the user's intended pair.
   games.snapPiece=(cell,over,dx,dy)=>{
+    let pull=0;
     if(over){
       const src=cell.getBoundingClientRect(),dest=over.getBoundingClientRect();
-      const x=dest.left-src.left-dx,y=dest.top-src.top-dy;
-      const radius=Math.max(12,Math.min(src.width,src.height)*.49);
-      const pull=Math.max(0,1-Math.hypot(x,y)/radius);
+      const x=dest.left-src.left+(dest.width-src.width)/2-dx;
+      const y=dest.top-src.top+(dest.height-src.height)/2-dy;
+      // A short capture zone and a smooth approach, even for long narrow
+      // crops. Passing over a cell boundary never changes the hit target.
+      const d=Math.hypot(x/Math.max(20,src.width),y/Math.max(20,src.height));
+      const k=Math.max(0,Math.min(1,(.54-d)/.42));
+      pull=k*k*(3-2*k);
       dx+=x*pull;dy+=y*pull;
     }
     cell.style.setProperty("--dx",dx+"px");
     cell.style.setProperty("--dy",dy+"px");
+    return {dx,dy,pull};
   };
   function clear(){
     privatePhotos.clear();positions.clear();confirmed=decoded=null;
@@ -255,10 +261,12 @@
       preview.setAttribute("aria-pressed",String(show));
       preview.textContent=show?t("До гри","Play"):t("Зразок","Preview");
       hint.disabled=show||busy;
-      numbers.disabled=show;
+      numbers.disabled=show||busy;
+      preview.disabled=busy;
       hint.hidden=preview.hidden=numbers.hidden=done;
-      plus.disabled=view.zoom>=3;
-      minus.disabled=view.zoom===0;
+      plus.disabled=busy||view.zoom>=3;
+      minus.disabled=busy||view.zoom===0;
+      pan.disabled=busy;
       pan.hidden=!view.zoom||done||show;
       if(!view.zoom)view.pan=false;
       pan.setAttribute("aria-pressed",String(!!view.pan));
@@ -303,6 +311,7 @@
       }
     };
     function zoom(change){
+      cancel();
       view.zoom=Math.min(3,Math.max(0,view.zoom+change));
       if(!view.zoom){view.x=view.y=.5;}
       else if(view.pick!==null){
@@ -339,14 +348,36 @@
       board.classList.add("pz-loaded");
       update();
     }
+    // Animate just the two faces and their labels. Slots, hit areas and
+    // piece IDs remain stationary until the authoritative board arrives.
+    function exchange(a,b){
+      if(reduced)return ()=>{};
+      const from=cells[a],to=cells[b];
+      const p=from.getBoundingClientRect(),q=to.getBoundingClientRect();
+      const dx=q.left-p.left,dy=q.top-p.top;
+      function slide(cell,x,y,z){
+        cell.style.zIndex=z;
+        const offset=`translate3d(${x}px,${y}px,0)`;
+        cell.firstChild.style.transform=offset+" translateY(-1px) scale(.965)";
+        cell.lastChild.style.transform=offset;
+      }
+      slide(from,dx,dy,5);slide(to,-dx,-dy,4);
+      return ()=>{
+        for(const cell of [from,to]){
+          cell.style.zIndex="";
+          cell.firstChild.style.transform=cell.lastChild.style.transform="";
+        }
+      };
+    }
     async function swap(a,b){
-      if(busy||done||view.preview||a===b||tiles[a]===a||tiles[b]===b)return;
+      if(!root.isConnected||busy||done||view.preview||a===b||tiles[a]===a||tiles[b]===b)return;
       busy=true;view.pick=null;suggestion=[];
       update();
+      const reset=exchange(a,b);
       const data={a,b};
       if(tiles.length>=30)data.expect=[tiles[a],tiles[b]];
       try{await move(data);}
-      finally{if(root.isConnected){busy=false;update();}}
+      finally{if(root.isConnected){reset();busy=false;update();}}
     }
     function pick(i){
       if(done||busy||view.preview||!picture||tiles[i]===i)return;
@@ -363,9 +394,13 @@
       cell.setAttribute("aria-label",t("Місце ","Slot ")+(index+1)+t(", частинка ",", piece ")+(piece+1));
       if(last?.includes(index)&&!reduced)cell.classList.add("pz-last");
       el(cell,"canvas","pz-face").setAttribute("aria-hidden","true");
-      el(cell,"span","pz-id",String(piece+1)).setAttribute("aria-hidden","true");
+      const label=el(cell,"span","pz-id",String(piece+1));
+      label.setAttribute("aria-hidden","true");
+      if(!reduced)label.style.transition="transform .15s ease";
       cell.onclick=e=>{
-        if(blockClick&&e.detail){blockClick=false;return;}
+        // A browser may synthesise a click after losing capture. Only a new
+        // primary press can arm another tap; keyboard activation stays usable.
+        if(drag||(blockClick&&(e.detail||e.pointerType)))return;
         pick(index);
       };
       cell.onkeydown=e=>{
@@ -377,58 +412,83 @@
         }
       };
     }
-    function cancel(){
+    function cancel(suppress=true){
       if(!drag)return;
-      cancelAnimationFrame(frame);
-      drag.cell.classList.remove("pz-drag");
-      drag.cell.style.removeProperty("--dx");
-      drag.cell.style.removeProperty("--dy");
+      if(suppress)blockClick=true;
+      cancelAnimationFrame(frame);frame=0;
+      const {cell}=drag;
+      cell.classList.remove("pz-drag");
+      cell.style.removeProperty("--dx");
+      cell.style.removeProperty("--dy");
+      cell.firstChild.style.transform=cell.firstChild.style.boxShadow="";
+      cell.lastChild.style.transform="";
+      cell.lastChild.style.transition=reduced?"":"transform .15s ease";
       drag.over?.classList.remove("pz-target");drag=null;
     }
     // Auto-pan the magnified board as a dragged piece approaches its edge.
-    function position(){
+    function position(releasing=false){
       if(!root.isConnected||!drag?.moved)return;
       const {x,y,cell}=drag, box=viewport.getBoundingClientRect();
-      const speed=(v,min,max)=>v<min+25?-9:v>max-25?9:0;
-      const dx=speed(x,box.left,box.right),dy=speed(y,box.top,box.bottom);
-      const sx=viewport.scrollLeft,sy=viewport.scrollTop;
-      if(view.zoom){viewport.scrollBy(dx,dy);}
       const next=document.elementFromPoint(x,y)?.closest(".pz-cell:enabled");
       const over=next?.parentElement===board&&next!==cell?next:null;
-      games.snapPiece(cell,over,x-drag.x0+viewport.scrollLeft-drag.sx,y-drag.y0+viewport.scrollTop-drag.sy);
+      const {dx,dy,pull}=games.snapPiece(cell,over,x-drag.x0+viewport.scrollLeft-drag.sx,y-drag.y0+viewport.scrollTop-drag.sy);
+      const lift=reduced?0:1-pull;
+      const offset=`translate3d(${dx}px,${dy}px,0)`;
+      // Lean away from the grip point, then settle flat as the two centres
+      // line up. The shrinking shadow gives a depth cue under a fingertip.
+      cell.firstChild.style.transform=offset+` perspective(440px) rotateX(${drag.rx*lift}deg) rotateY(${drag.ry*lift}deg) scale(${1+.07*lift})`;
+      cell.firstChild.style.boxShadow=`0 0 0 2px #fff0c4,0 2px 0 #856f5e,0 ${4+8*lift}px ${5+11*lift}px #07071fa6`;
+      cell.lastChild.style.transform=offset;
       if(over!==drag.over){
         drag.over?.classList.remove("pz-target");
         drag.over=over;over?.classList.add("pz-target");
       }
-      cancelAnimationFrame(frame);
-      if(sx!==viewport.scrollLeft||sy!==viewport.scrollTop)frame=requestAnimationFrame(position);
+      if(!view.zoom||releasing)return;
+      // Scroll once per display frame, never once per pointer event or on
+      // release. Otherwise the last finger lift can move the intended slot.
+      const speed=(v,min,max)=>Math.max(-1,Math.min(1,v<min+32?(v-min-32)/32:v>max-32?(v-max+32)/32:0));
+      const vx=speed(x,box.left,box.right),vy=speed(y,box.top,box.bottom);
+      drag.vx=vx;drag.vy=vy;
+      if(!frame&&(vx||vy))frame=requestAnimationFrame(now=>{
+        frame=0;
+        if(!drag||!root.isConnected)return;
+        const step=Math.min(32,now-(drag.time??now-16))*0.48;
+        drag.time=now;
+        const sx=viewport.scrollLeft,sy=viewport.scrollTop;
+        viewport.scrollBy(drag.vx*step,drag.vy*step);
+        if(sx!==viewport.scrollLeft||sy!==viewport.scrollTop)position();
+      });
     }
     board.onpointerdown=e=>{
+      if(!e.isPrimary){cancel();return;}
       const cell=e.target.closest(".pz-cell:enabled");
-      if(!cell||busy||drag||!e.isPrimary||e.button!==0||view.preview||view.pan||!picture)return;
+      if(!cell||busy||drag||e.button!==0||view.preview||!picture)return;
       blockClick=false;
-      drag={cell,id:e.pointerId,x0:e.clientX,y0:e.clientY,sx:viewport.scrollLeft,sy:viewport.scrollTop};
+      if(view.pan)return;
+      const box=cell.getBoundingClientRect();
+      drag={cell,id:e.pointerId,x0:e.clientX,y0:e.clientY,sx:viewport.scrollLeft,sy:viewport.scrollTop,
+        rx:5+8*((e.clientY-box.top)/box.height-.5),ry:10*(.5-(e.clientX-box.left)/box.width)};
       cell.setPointerCapture(e.pointerId);
     };
     board.onpointermove=e=>{
       if(e.pointerId!==drag?.id)return;
       if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<7)return;
       drag.moved=true;drag.x=e.clientX;drag.y=e.clientY;
-      drag.cell.classList.add("pz-drag");position();
+      drag.cell.classList.add("pz-drag");drag.cell.lastChild.style.transition="none";position();
     };
     board.onpointerup=e=>{
       if(e.pointerId!==drag?.id)return;
-      if(drag.moved){drag.x=e.clientX;drag.y=e.clientY;position();}
+      if(drag.moved){drag.x=e.clientX;drag.y=e.clientY;position(true);}
       const {cell,moved,over}=drag;
-      cancel();
+      cancel(!!moved);
       if(!moved)return;
-      blockClick=true;
       if(over)swap(+cell.dataset.slot,+over.dataset.slot);
     };
     board.onpointercancel=board.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancel();};
     preview.onclick=()=>{cancel();view.preview=!view.preview;paint();};
     numbers.onclick=()=>{view.numbers=!view.numbers;update();};
     hint.onclick=()=>{
+      cancel();
       const start=view.pick??tiles.findIndex((v,i)=>v!==i);
       if(start<0)return;
       view.pick=start;view.piece=tiles[start];
