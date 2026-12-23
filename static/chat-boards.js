@@ -509,6 +509,8 @@
       else cover.innerHTML=artwork(game);
       el(intro,"strong","",desc);
       if(arena.rules[game])el(body,"p","arena-guide",arena.rules[game]);
+      const objective=arena.goal?.(game);
+      if(objective)el(body,"p","arena-mission",t("Соло · ","Solo · ")+objective);
       const filter = new URLSearchParams(location.search);
       if (box.dataset.around || filter.get("q") || filter.get("before") || filter.get("saved")==="1") {
         const link = el(body,"a","pair-external",t("Відкрити поточну розмову","Open current chat"));
