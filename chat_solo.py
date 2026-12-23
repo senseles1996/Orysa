@@ -4,6 +4,7 @@ import math
 import secrets
 import threading
 import time
+from typing import NamedTuple
 
 import chat_boards as boards
 import chat_cards
@@ -112,6 +113,13 @@ def _move(game, state, move):
         state["turn"] = 0
 
 
+class SoloSport(NamedTuple):
+    """Server-selected rules carried by the authenticated practice ticket."""
+    game: str
+    level: str
+    long_set: bool
+
+
 class Practice:
     def __init__(self):
         self.lock = threading.Lock()
@@ -135,7 +143,13 @@ class Practice:
                     raise ValueError
                 state = chat_pool_drills.new(opts["level"])
             elif game in SPORTS:
-                state = boards.live_card()
+                level = opts.get("level", "club")
+                long_set = opts.get("longSet", False)
+                if (set(opts) - {"live", "level", "longSet"} or opts.get("live", True) is not True
+                        or level not in ("rookie", "club", "master") or type(long_set) is not bool
+                        or (long_set and game != "tennis")):
+                    raise ValueError
+                state = dict(boards.live_card(), level=level, limit=11 if long_set else 5)
             else:
                 state = (boards.chat_pool.new(game, opts.get("mode", "quick")) if game == "pool"
                          else boards.RULES[game].new(game))
@@ -196,4 +210,4 @@ class Practice:
             if not item or item[0] != (uid, pid) or item[3] not in SPORTS or now-item[1] >= TTL:
                 raise LookupError
             self.items[mid] = (item[0], now, *item[2:])
-            return item[3]
+            return SoloSport(item[3], item[4]["level"], item[4]["limit"] == 11)

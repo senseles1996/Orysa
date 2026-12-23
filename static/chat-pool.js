@@ -287,105 +287,165 @@
     return c;
   }
 
-  // Cue centre against expanded spheres and the inner edge of each rail.
-  function trace(balls,dx,dy,mouth,origin=balls[0]){
-    const [cx,cy]=origin;
-    const sx=dx>0?W-R:R, sy=dy>0?H-R:R;
-    const tx=dx?(sx-cx)/dx:Infinity, ty=dy?(sy-cy)/dy:Infinity;
-    let distance=Math.min(tx,ty), hit=null;
-    for(const p of balls.slice(1))if(p&&p!==origin){
-      const x=p[0]-cx,y=p[1]-cy, along=x*dx+y*dy;
-      const gap=4*R*R-(x*dy-y*dx)**2;
-      if(gap<0||along<=0)continue;
-      const step=Math.max(0,along-Math.sqrt(gap));
-      if(step<distance){distance=step;hit=p;}
+  // A lower bound for the first event. A soft shot can stop before any of
+  // these planes or circles. Include side pockets even on a rail-parallel ray.
+  function trace(balls,dx,dy,mouth){
+    const [cx,cy]=balls[0];
+    const tx=dx?((dx>0?W-R:R)-cx)/dx:Infinity;
+    const ty=dy?((dy>0?H-R:R)-cy)/dy:Infinity;
+    let distance=Math.min(tx,ty);
+    function test([x,y],radius){
+      x-=cx;y-=cy;
+      const along=x*dx+y*dy,gap=radius*radius-(x*dy-y*dx)**2;
+      if(gap>=0&&along>=0)distance=Math.min(distance,Math.max(0,along-Math.sqrt(gap)));
     }
-    const x=cx+dx*distance,y=cy+dy*distance;
-    const pocket=!hit&&pockets.find(([px,py])=>Math.hypot(x-px,y-py)<=mouth);
-    return {x,y,hit,pocket,rx:tx<ty?-dx:dx,ry:tx<ty?dy:-dy};
+    for(let i=1;i<balls.length;i++)if(balls[i])test(balls[i],2*R);
+    for(const pocket of pockets)test(pocket,mouth);
+    return {x:cx+dx*distance,y:cy+dy*distance,distance};
   }
 
-  // Time and speed of the first encounter. Integrate the same discrete
-  // cloth drag as chat_pool, including the fraction of the contact tick.
-  const dragLoss=157/144;
-  const distance=(k,v)=>k*(v-(k-1)*dragLoss/2)/144;
-  const range=v=>distance(Math.ceil(v/dragLoss),v);
-  function approach(balls,shot,power,side,top){
-    const speed=(45+5.75*power)/Math.sqrt(1+.12*(side*side+top*top)/10000);
-    const reach=Math.hypot(shot.x-balls[0][0],shot.y-balls[0][1]);
-    const run=range(speed);
-    if(reach>=run)return {short:run};
-    const a=speed+dragLoss/2;
-    const elapsed=Math.floor((a-Math.sqrt(Math.max(0,a*a-288*dragLoss*reach)))/dragLoss);
-    const v=speed-elapsed*dragLoss;
-    return {speed,elapsed,v,remaining:Math.max(0,1/144-(reach-distance(elapsed,speed))/v)};
+  // Use the server's 144 Hz order. It tests a pocket BEFORE clamping a
+  // cushion, keeping the full tangential travel of that tick. Even a tiny
+  // error at the first bank can miss the second one by a ball's width.
+  const hz=144,dragLoss=157/hz,bounce=.82;
+  function path(x,y,vx,vy,maxBanks=2){
+    return {x,y,vx,vy,maxBanks,points:[[x,y]],banks:[],stopped:false,pocket:null};
   }
-  // Split the incoming velocity into the normal and tangent of the cushion.
-  function bankGuide(balls,dx,dy,shot,power,side,top,mouth){
-    const leg=approach(balls,shot,power,side,top);
-    if(leg.short!=null)return leg;
-    if(shot.hit||shot.pocket)return null;
-    const {speed,elapsed,v}=leg;
-    const wallX=shot.rx!==dx,sign=wallX?Math.sign(dx):-Math.sign(dy);
-    const vn=(wallX?dx:dy)*v,vt=(wallX?dy:dx)*v*sign;
-    const available=Math.sqrt(vt*vt+(1-.82**2)*vn*vn);
-    const spin=.62*speed*side/100*.997**elapsed;
-    const impulse=Math.sign(spin)*Math.min(Math.abs(spin)*2/7,.19*Math.abs(vn));
-    const tangent=sign*Math.min(available,Math.max(-available,vt+impulse));
-    const normal=-.82*vn;
-    const after=Math.hypot(normal,tangent);
-    if(after<dragLoss)return null;
-    const ux=(wallX?normal:tangent)/after,uy=(wallX?tangent:normal)/after;
-    const next=trace(balls,ux,uy,mouth,[shot.x,shot.y]);
-    const d=Math.min(66,range(after-dragLoss),Math.hypot(next.x-shot.x,next.y-shot.y));
-    return {x:shot.x+ux*d,y:shot.y+uy*d};
+  function cushion(p,spin){
+    for(let axis=0;axis<2;axis++){
+      const pos=axis?'y':'x',v=axis?'vy':'vx',t=axis?'vx':'vy';
+      const bound=(axis?H:W)-R;
+      const out=p[pos]<R?-1:p[pos]>bound?1:0;
+      if(!out)continue;
+      p[pos]=out<0?R:bound;
+      if(out*p[v]<=0)continue;
+      if(spin){
+        const sign=axis?-out:out,vn=p[v],vt=p[t]*sign;
+        const available=Math.sqrt(vt*vt+(1-bounce*bounce)*vn*vn);
+        const impulse=Math.sign(spin.side)*Math.min(Math.abs(spin.side)*2/7,.19*Math.abs(vn));
+        const transfer=Math.min(available-vt,Math.max(-available-vt,impulse));
+        p[t]+=sign*transfer;
+        spin.side=.55*(spin.side-2.5*transfer);
+        spin.top=spin.slip=0;
+      }
+      p[v]*=-bounce;
+      // A brush against a pocket jaw changes direction but doesn't count
+      // as a bank in the Academy. Don't put a cushion marker on a pocket.
+      const gap=axis?Math.min(p.x,W-p.x):Math.min(p.y,Math.abs(p.y-H/2),H-p.y);
+      if(gap>=18){
+        if(p.banks.length===p.maxBanks)return false;
+        p.banks.push([p.x,p.y,axis,out]);
+      }
+      p.points.push([p.x,p.y]);
+    }
+    return true;
   }
-
-  // Two outgoing branches only. The server alone resolves combinations,
-  // subsequent banks and scores. Never project a stop beyond an obstacle.
-  function splitGuide(balls,dx,dy,shot,power,side,top,mouth){
-    const leg=approach(balls,shot,power,side,top);
-    if(leg.short!=null||!shot.hit)return leg;
-    const {elapsed,v,remaining}=leg;
-    const [ox,oy]=shot.hit,nx=(ox-shot.x)/(2*R),ny=(oy-shot.y)/(2*R);
-    const normal=v*Math.max(0,dx*nx+dy*ny);
-    const transfer=normal*(1+.965)/2;
-    const obstacles=balls.slice(1).filter(p=>p&&p!==shot.hit);
-    function branch(x,y,vx,vy,slip){
-      const points=[[x,y]];
-      let dt=remaining;
-      for(let tick=elapsed;tick<576;tick++){
-        const fromX=x,fromY=y;
-        x+=vx*dt;y+=vy*dt;dt=1/144;
-        if(Math.min(x,W-x)<=mouth){
-          const pocket=pockets.find(([px,py])=>(x-px)**2+(y-py)**2<=mouth**2);
-          if(pocket)return {points,x,y,pocket};
-        }
-        if(x<R||x>W-R||y<R||y>H-R)
-          return {points,x:Math.min(W-R,Math.max(R,x)),y:Math.min(H-R,Math.max(R,y))};
-        for(const p of obstacles)if((x-p[0])**2+(y-p[1])**2<(2*R)**2)
-          return {points,x:fromX,y:fromY};
-        // Residual follow/draw rolls in over several ticks. Save the curve,
-        // then draw the constant-heading part as one straight segment.
-        if(slip){
-          points.push([x,y]);
-          const push=Math.sign(slip)*Math.min(Math.abs(slip),1280/144);
-          vx+=nx*push;vy+=ny*push;slip-=push;
-        }
-        const speed=Math.hypot(vx,vy);
-        if(speed<=dragLoss){
-          if(!slip)return {points,x,y,stopped:true};
-          vx=vy=0;
-        }else{
-          vx*=1-dragLoss/speed;vy*=1-dragLoss/speed;
+  function travel(p,mouth,spin){
+    if(p.stopped||p.pocket)return true;
+    p.x+=p.vx/hz;p.y+=p.vy/hz;
+    if(Math.min(p.x,W-p.x)<=mouth){
+      for(const pocket of pockets){
+        if((p.x-pocket[0])**2+(p.y-pocket[1])**2<=mouth*mouth){
+          p.pocket=pocket;
+          return true;
         }
       }
-      return {points,x,y};
     }
-    return {
-      object:branch(ox,oy,nx*transfer,ny*transfer,0),
-      cue:branch(shot.x,shot.y,dx*v-nx*transfer,dy*v-ny*transfer,2/7*normal*top/100*.996**elapsed)
-    };
+    return cushion(p,spin);
+  }
+  function slow(p,spin){
+    if(p.pocket||p.stopped)return;
+    if(spin){
+      spin.side*=.997;spin.top*=.996;
+      if(spin.slip){
+        p.points.push([p.x,p.y]);
+        const push=Math.sign(spin.slip)*Math.min(Math.abs(spin.slip),1280/hz);
+        p.vx+=spin.nx*push;p.vy+=spin.ny*push;spin.slip-=push;
+      }
+    }
+    const speed=Math.hypot(p.vx,p.vy);
+    if(speed<=dragLoss){
+      p.stopped=!spin?.slip;
+      p.vx=p.vy=0;
+    }else{
+      p.vx*=1-dragLoss/speed;p.vy*=1-dragLoss/speed;
+    }
+  }
+
+  // Rewind one partial tick to the contact normal, then apply the exchanged
+  // velocities over the rest of the same tick, just like chat_pool._contact.
+  function strike(cue,hit,spin){
+    const [x,y]=hit,dx=x-cue.x,dy=y-cue.y;
+    const {vx,vy}=cue,dot=vx*dx+vy*dy;
+    const gap=(2*R)**2-dx*dx-dy*dy;
+    const rewind=dot>0?gap/(Math.sqrt(dot*dot+(vx*vx+vy*vy)*gap)+dot):0;
+    if(!(rewind>0&&rewind<=1/hz))return null;
+    const nx=(dx+vx*rewind)/(2*R),ny=(dy+vy*rewind)/(2*R);
+    const normal=vx*nx+vy*ny,transfer=normal*(1+.965)/2;
+    spin.slip=(2/7)*spin.top*normal;spin.nx=nx;spin.ny=ny;
+    spin.top=0;spin.side*=.92;
+    const object=path(x,y,nx*transfer,ny*transfer);
+    cue.x-=vx*rewind;cue.y-=vy*rewind;
+    const after=path(cue.x,cue.y,vx-object.vx,vy-object.vy,2-cue.banks.length);
+    for(const p of [after,object]){
+      p.x+=p.vx*rewind;p.y+=p.vy*rewind;
+    }
+    return {cue:after,object,hit};
+  }
+
+  function shotGuide(balls,dx,dy,ray,power,side,top,mouth){
+    const speed=(45+5.75*power)/Math.sqrt(1+.12*(side*side+top*top)/10000);
+    const ticks=Math.ceil(speed/dragLoss),run=ticks*(speed-(ticks-1)*dragLoss/2)/hz;
+    if(run<ray.distance)return {short:run};
+    const spin={side:.62*speed*side/100,top:top/100,slip:0};
+    const incoming=path(...balls[0],dx*speed,dy*speed);
+    const result={incoming};
+    let cue=incoming,object;
+    // Follow only the first pair. A rack, kiss or second collision ends
+    // both predictions before either can imply a pot through a blocker.
+    const near=(p,x,y)=>!p.pocket&&(p.x-x)**2+(p.y-y)**2<(2*R)**2;
+    function blocker(p){
+      for(let i=1;i<balls.length;i++){
+        const ball=balls[i];
+        if(ball&&ball!==result.hit&&near(p,ball[0],ball[1]))return ball;
+      }
+      return null;
+    }
+    for(let tick=0;tick<576;tick++){
+      const ax=cue.x,ay=cue.y,bx=object?.x,by=object?.y;
+      if(!travel(cue,mouth,spin)||object&&!travel(object,mouth))break;
+      const obstacle=!object&&blocker(cue);
+      if(obstacle){
+        const split=strike(cue,obstacle,spin);
+        if(!split)break;
+        Object.assign(result,split);
+        ({cue,object}=split);
+        if(!cushion(cue,spin)||!cushion(object))break;
+      }
+      if(object){
+        const kiss=!object.pocket&&near(cue,object.x,object.y)&&
+            (cue.vx-object.vx)*(object.x-cue.x)+(cue.vy-object.vy)*(object.y-cue.y)>0;
+        const a=blocker(cue),b=blocker(object);
+        if(kiss||a||b){
+          if(kiss||a){
+            cue.x=obstacle?incoming.x:ax;cue.y=obstacle?incoming.y:ay;cue.stopped=false;
+          }
+          if(kiss||b){object.x=bx??result.hit[0];object.y=by??result.hit[1];object.stopped=false;}
+          break;
+        }
+        slow(object);
+      }
+      slow(cue,spin);
+      if((cue.stopped||cue.pocket)&&(!object||object.stopped||object.pocket))break;
+    }
+    // A ball at rest can still be hit by the other after our bank limit
+    // or a combination. Don't draw a final stop until both paths are known.
+    if(object&&(!(cue.stopped||cue.pocket)||!(object.stopped||object.pocket))){
+      cue.stopped=object.stopped=false;
+    }
+    // Keep the previous single-bank API for callers measuring the reflection angle.
+    [result.x,result.y]=incoming.points[2]||[incoming.x,incoming.y];
+    return result;
   }
 
   // A hard bank appears in a replay as a reversal of the incoming normal
@@ -412,7 +472,7 @@
     return hits;
   }
   if(typeof window==='undefined'&&typeof module!=='undefined'){
-    module.exports={bankGuide,splitGuide,bankContacts,trace,decode};return;
+    module.exports={bankGuide:shotGuide,splitGuide:shotGuide,bankContacts,trace,decode};return;
   }
 
   function decode(frames,count){
@@ -909,26 +969,37 @@
       ctx.beginPath();ctx.moveTo(-3.8,-3.25);ctx.lineTo(0,0);ctx.lineTo(-3.8,3.25);ctx.stroke();
       ctx.restore();
     }
-    function preview(path,color,isCue){
-      const {x,y,points,stopped,pocket}=path;
+    function preview(path,color,isCue,incoming=false){
+      const {x,y,points,stopped,pocket,banks}=path;
       const [u,v]=points[0], [a,b]=points.at(-1);
-      const travel=Math.hypot(x-u,y-v);
-      if(travel<4)return;
+      if(!banks.length&&Math.hypot(x-u,y-v)<4)return;
       ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
       ctx.beginPath();ctx.moveTo(u,v);
       for(let i=1;i<points.length;i++)ctx.lineTo(...points[i]);
       ctx.lineTo(x,y);
       ctx.strokeStyle='#07233387';ctx.lineWidth=3.1;ctx.stroke();
-      ctx.strokeStyle=color;ctx.lineWidth=isCue?1.7:1.45;
-      if(!isCue)ctx.setLineDash([4.6,3.3]);
+      ctx.strokeStyle=color;ctx.lineWidth=incoming?1.25:isCue?1.7:1.45;
+      if(!isCue)ctx.setLineDash(incoming?[5,3.6]:[4.6,3.3]);
       ctx.stroke();ctx.setLineDash([]);
+      // Small lights against the cushion connect the centre line to the
+      // surface that the ball will touch. Leave the pocket mouths clear.
+      for(const [px,py,axis,out] of banks){
+        const sx=axis?0:out,sy=axis?out:0;
+        const ex=px+sx*(R-1),ey=py+sy*(R-1);
+        ctx.strokeStyle=color;ctx.lineWidth=2.7;
+        ctx.beginPath();ctx.moveTo(ex-5*sy,ey-5*sx);ctx.lineTo(ex+5*sy,ey+5*sx);ctx.stroke();
+        circle(ctx,px,py,3.6,'#062834');
+        halo(px,py,3.6,color);
+        circle(ctx,px,py,1.3,color);
+      }
       if(Math.hypot(x-a,y-b)>27){
         const angle=Math.atan2(y-b,x-a);
-        const back=pocket?16:stopped?11:4;
+        const back=incoming||pocket?Math.hypot(x-a,y-b)*.46:stopped?11:4;
         arrow(x-Math.cos(angle)*back,y-Math.sin(angle)*back,angle,color);
       }
       if(stopped){
-        if(isCue){
+        if(incoming)mark(x,y);
+        else if(isCue){
           circle(ctx,x,y,R,'#7feefe63');
           halo(x,y,R,color);
           circle(ctx,x,y,2.2,'#042636');circle(ctx,x,y,1.3,'#ffffff');
@@ -937,9 +1008,9 @@
       ctx.restore();
     }
     // Distance to the practice target, in ball diameters. Place the readout
-    // in a clear margin only. A bank or combination has no reliable endpoint.
+    // in a clear margin only. Do not cover any part of a bank shot.
     function cueDistance(shot,{cue,object}){
-      if(!cue.stopped||drill.chapter>3)return;
+      if(!cue.stopped||drill.chapter>3||shot.banks.length||cue.banks.length||object.banks.length)return;
       const [gx,gz,r]=drill.zone;
       const gap=Math.hypot(gx-cue.x,gz-cue.y);
       const label=t('До центру','To centre')+'  ≈ '+(gap/(2*R)).toFixed(1).replace('.',t(',','.'))+' ⌀';
@@ -959,39 +1030,32 @@
     }
     function guide(){
       const dx=Math.sin(angle*DEG),dz=-Math.cos(angle*DEG);
-      const shot=trace(rack,dx,dz,mouth);
-      plane(9);ctx.save();
+      const shot=shotGuide(rack,dx,dz,trace(rack,dx,dz,mouth),+power.value,side,top,mouth);
+      plane(9.4);ctx.save();
       ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
-      ctx.setLineDash([5,3.6]);
-      const bank=(shot.hit?splitGuide:bankGuide)(rack,dx,dz,shot,+power.value,side,top,mouth);
-      if(bank?.short!=null){
-        const x=cx+dx*bank.short,z=cz+dz*bank.short;
+      if(shot.short!=null){
+        const x=cx+dx*shot.short,z=cz+dz*shot.short;
+        ctx.setLineDash([5,3.6]);
         line(cx,cz,x,z,'#ffd499');
         ctx.setLineDash([]);mark(x,z);
         ctx.restore();return;
       }
-      line(cx,cz,shot.x,shot.y,shot.pocket?'#ffab91':'#fff9d9ef');
-      ctx.setLineDash([]);
-      const length=Math.hypot(shot.x-cx,shot.y-cz);
-      if(length>40)arrow(cx+dx*length*.54,cz+dz*length*.54,Math.atan2(dz,dx),'#fff9e6');
-      mark(shot.x,shot.y);
-      let target=null,scratch=shot.pocket;
-      if(shot.hit){
-        const illegal=nine&&shot.hit!==b.balls[lowest];
-        const color=illegal?'#ff806e':'#ffdb79';
-        target=illegal?null:bank.object.pocket;
-        scratch=bank.cue.pocket;
-        preview(bank.object,color,false);
-        preview(bank.cue,scratch&&!free?'#ff806e':'#8ef4ff',true);
-        halo(...shot.hit,R+2.3,color);
-      }else if(bank){
-        line(shot.x,shot.y,bank.x,bank.y,'#b7fff4db');
+      const {hit,incoming,cue,object}=shot;
+      const scratch=(cue||incoming).pocket;
+      const illegal=nine&&hit!==b.balls[lowest];
+      const color=illegal?'#ff806e':'#ffdb79';
+      preview(incoming,incoming.pocket?'#ffab91':'#fff9e6',false,true);
+      if(hit){
+        mark(incoming.x,incoming.y);
+        preview(object,color,false);
+        preview(cue,scratch&&!free?'#ff806e':'#8ef4ff',true);
+        halo(...hit,R+2.3,color);
       }
       ctx.restore();
       plane(7);
-      if(target)halo(...target,14.3,'#88ffd7');
-      if(scratch)halo(...scratch,14.3,free&&shot.hit?'#88ffd7':'#ff826c');
-      if(drill&&bank?.cue)cueDistance(shot,bank);
+      if(!illegal&&object?.pocket)halo(...object.pocket,14.3,'#88ffd7');
+      if(scratch)halo(...scratch,14.3,free&&hit?'#88ffd7':'#ff826c');
+      if(drill&&cue)cueDistance(incoming,shot);
     }
     function stick(ball,a,distance){
       plane(9.4);ctx.save();
@@ -1028,7 +1092,6 @@
         paintGoal();
         if(!current)shotTrace(active?(compare?previous:null):frames);
       }
-      if(!current&&mine&&!sent)guide();
       if(current&&!reduced.matches){
         // Contact glints follow recorded rail positions rather than the cue.
         plane(5.8);
@@ -1061,7 +1124,11 @@
         circle(ctx,p[0]+2.5,p[1]+2.5,13.5,shadow);
       }
       ctx.globalAlpha=1;
-      if(!current&&mine&&!sent)stick(balls[0],angle,R+3+power.value*.19);
+      if(!current&&mine&&!sent){
+        stick(balls[0],angle,R+3+power.value*.19);
+        // The reflected path can run back under the shaft. Keep it legible.
+        guide();
+      }
       if(current&&clock<0)stick(balls[0],last.angle,R+(1-(1+clock/.17)**2)*last.power*.28);
       if(current&&clock>0&&!reduced.matches){
         // Reconstruct the last 58 ms of travel. Use replay keyframes so the

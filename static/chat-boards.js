@@ -14,7 +14,7 @@
     sky: [t("Хмарна варта","Sky Patrol"),t("3 на 3 · одночасні залпи","3 vs 3 · simultaneous volleys")],
     pool: [t("Більярд","Pool"), t("5 режимів · пул і піраміда","5 modes · pool and pyramid")],
     hockey: [t("Аерохокей","Air hockey"), t("Наживо · до 5 голів","Live · first to 5 goals")],
-    tennis: [t("Настільний теніс","Table tennis"), t("Наживо · до 5 очок","Live · first to 5 points")],
+    tennis: [t("Настільний теніс","Table tennis"), t("Соло до 5 або 11 · удвох до 5","Solo to 5 or 11 · versus to 5")],
     tower: [t("Вежа маяка","Beacon House"), t("Наввипередки · 12 поверхів","Race · 12 floors")],
     penalty: [t("Пенальті","Penalty kicks"), t("По 5 ударів","5 kicks each")],
     puzzle: [t("Пазл","Puzzle"), t("Від 9 до 50 частин","9 to 50 pieces")],
@@ -733,6 +733,12 @@
       if(window.Orysa3D)window.Orysa3D.miniature(cover,game);
       else cover.innerHTML=artwork(game);
       el(intro,"strong","",desc);
+      const club=options.live&&window.OrysaSports?.club;
+      let soloSettings;
+      if(club){
+        intro.remove();
+        soloSettings=club.menu({body,game,el,t,canInvite:!!grid&&!hall&&!grid.classList.contains("practice-list")});
+      }
       let poolTabs;
       if(game==="pool"){
         const tabs=el(body,"div","pc-tabs");
@@ -811,8 +817,8 @@
           }
           switchMode(false);
         };
-      }else if(arena.rules[game])el(body,"p","arena-guide",arena.rules[game]);
-      const objective=game!=="pool"&&arena.goal?.(game);
+      }else if(!club&&arena.rules[game])el(body,"p","arena-guide",arena.rules[game]);
+      const objective=game!=="pool"&&!club&&arena.goal?.(game);
       if(objective)el(body,"p","arena-mission",t("Соло · ","Solo · ")+objective);
       const filter = new URLSearchParams(location.search);
       if (box.dataset.around || filter.get("q") || filter.get("before") || filter.get("saved")==="1") {
@@ -837,7 +843,7 @@
         if(opening||blocked||puzzle&&!puzzle.ready(true))return;
         opening=solo.disabled=true;
         try{
-          const res=await request({action:"solo",game,options});
+          const res=await request({action:"solo",game,options:soloSettings?{...options,...soloSettings()}:options});
           if(blocked||!hub.open||!solo.isConnected)return;
           puzzle?.bind(res.board.id);
           hub.close();
