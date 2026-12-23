@@ -325,11 +325,18 @@
       viewport.scrollTop=y*surface.offsetHeight-viewport.clientHeight/2;
       positionMap();
     }
+    function focusSelection(){
+      view.x=(view.pick%cols+.5)/cols;
+      view.y=(Math.floor(view.pick/cols)+.5)/rows;
+    }
     function layout(){
       if(!root.isConnected){resize.disconnect();return;}
       root.classList.toggle("pz-wide",root.clientWidth>root.clientHeight*1.23&&root.clientWidth>460);
       const w=viewport.clientWidth-14,h=viewport.clientHeight-14;
       if(w<=0||h<=0)return;
+      // Rotation can clamp scrollTop before the resize callback. Restore
+      // the selected slot in board coordinates rather than stale pixels.
+      if(view.zoom&&view.pick!==null&&!view.preview)focusSelection();
       const width=Math.min(w,h*ratio)*(1+view.zoom*.55);
       restoring=true;
       board.style.width=Math.floor(width)+"px";
@@ -351,10 +358,6 @@
       cancel();
       view.zoom=Math.min(3,Math.max(0,view.zoom+change));
       if(!view.zoom){view.x=view.y=.5;}
-      else if(view.pick!==null){
-        view.x=(view.pick%cols+.5)/cols;
-        view.y=(Math.floor(view.pick/cols)+.5)/rows;
-      }
       layout();update();
     }
     plus.onclick=()=>zoom(1);
