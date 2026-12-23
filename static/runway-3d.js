@@ -258,10 +258,21 @@ function prepare(mesh){
     }
     float wet =`);
   m.uniforms.scanCut={value:0};
+  m.uniforms.smileFold={value:new Float32Array(2)};
   m.uniforms.scanLids={value:new Float32Array([-1,-1])};
   // One closure per eye on a captured smile or wink. A negative value
   // falls back to the shared idle blink for an unrecorded portrait.
-  m.fragmentShader='uniform float scanCut; uniform vec2 scanLids;\n'+m.fragmentShader
+  m.fragmentShader='uniform float scanCut; uniform vec2 scanLids, smileFold;\n'+m.fragmentShader
+    // A shallow crease in socket space follows each side of the smile.
+    // Fade it out below pixel resolution and leave the iris untouched.
+    .replace('float aperture =', `
+      float outer = (vUV.x < .125 ? -1. : 1.) * eye.x;
+      float tension = vUV.x < .125 ? smileFold.x : smileFold.y;
+      float nearEye = (1.-smoothstep(.17,.52,fwidth(eye.x)));
+      float fold = exp(-22.*pow(abs(eye.y-.46-.28*(outer-1.)),2.))
+        * smoothstep(.86,1.19,outer)*(1.-smoothstep(1.2,1.8,outer));
+      albedo *= 1.-.075*tension*fold*nearEye;
+      float aperture =`)
     .replace('float curve =', 'float recorded = vUV.x < .125 ? scanLids.x : scanLids.y; float closure = recorded < 0. ? blink : recorded; float curve =')
     .replaceAll('curve,blink)', 'curve,closure)')
     .replace('.28,blink)', '.28,closure)')
@@ -974,6 +985,8 @@ function faceFollow(actor,time,blink,moving){
     bones[54+i].rotateX(-lift*(i?.9:1));
     if(natural)bones[56+i].rotateX(.077*blink);
     const lip=bones[58+i].quaternion.x,brow=bones[54+i].quaternion.x,lid=bones[56+i].quaternion.x;
+    const folds=actor.mesh.material.uniforms.smileFold;
+    if(folds)folds.value[i]=Math.min(1,Math.max(0,-lip*10));
     const lids=actor.mesh.material.uniforms.scanLids;
     if(lids)lids.value[i]=actor.emotes?Math.min(1,Math.max(0,lid*10.47)):-1;
     bones[60+i].rotation.x=lip*1.1;
@@ -5014,7 +5027,35 @@ function Du({root:s,idle:e,motion:t,frames:n,emotes:i},r){if(![3,4,5,6,7].includ
       weights[j]=top*(1-locks)*neck*(1-ramp(.815,.85,y));
       continue;
     }
-}if(e>7){let d=e-8,p=Math.abs(t[i]-Ou[e]),g=Ge([-.012,-.02,0,-.015,-.01][d],[-.043,-.048,-.015,-.041,-.039][d],c),_=[.776,.707,.89,.6,.793][d],m=g*Ge(_-.016,_+.046,a)*(1-Ge(.068,.107,p)),f=Ge(.039,.058,p)*Ge(.8,.863,a)*(1-Ge(.064,.1,p)),b=e===11?1-Ge(.889,.923,a):1,T=e===10?0:b*Math.max(f,m,Ge(.947,.976,a));n[r+1]=T;let M=[.636,.582,.534,.379,.536][d],R=Ge(.08,.119,o)*Ge(e===12?.654:e===8?.472:.493,e===12?.68:e===8?.493:.53,a),w=1-Ge(.789,.848,a)*(1-Ge(.022,.06,p));n[r]=(1-T)*Math.max(Ge(M-.014,M+.017,a),R)*w*(1-Ge(.806,.848,a));continue}if(e===7){let d=s.geometry.attributes.uv,p=d.getX(r/2)*1024,g=d.getY(r/2)*2048;if(g>1536){n[r+1]=Math.max(Ge(.943,.976,a),Ge(.025,.054,o),1-Ge(.008,.027,c));continue}n[r]=N_(p,g);let _=mr(g,[[48,331],[67,285],[104,273],[159,249],[195,278],[233,262]]);n[r+1]=(1-Ge(193,233,g))*(p>525?1:Math.max(1-Ge(48,72,g),1-Ge(_-8,_+5,p),Ge(336+g*.22,344+g*.22,p)));continue}let l=Ge(.068,.094,o),h=Ge(.475,.514,a)*(1-Ge(.779,.828,a))*(1-Ge(.762,.8,a)*(1-Ge(.017,.06,o)));n[r]=Math.max(h,l*Ge(.491,.553,a)*(1-Ge(.773,.81,a)));let u=e===3?.962:.952;n[r+1]=Math.max(Ge(u,u+.017,a),Ge(.907,.945,a)*Math.max(Ge(.041,.057,o),1-Ge(-.008,.009,c)))}s.geometry.setAttribute("portraitZones",new mt(n,2))}function zu(s,{body:e=0,jaw:t=0,face:n=0,tone:i=0,hair:r=0,features:o}){let a=s.geometry.attributes.position,c=s.userData.base;s.material.uniforms.dye.value.fromArray(Uu[i]||Uu[0]),s.material.uniforms.hairDye.value.fromArray(Fu[r]||Fu[0]);for(let l=0;l<a.count;l++){let h=3*l,u=c[h],d=c[h+1],p=c[h+2],g=Ge(.847,.876,d)*(1-Ge(.888,.922,d)),_=Ge(.84,.9,d)*(1-Ge(.961,1,d)),m=Ge(.06,.43,d)*(1-Ge(.732,.857,d)),f=e*.012*m+n*.012*_+t*.013*g,b=0,T=0,M=0;if(o&&d>.835){let[R,w,C,N,v,S,I,F]=o,G=s.material.uniforms.modelID.value,z=[0,.921,.949,.939,.943,.941,.944,.943,.928,.933,.916,.925,.906,.923,.921][G],H=Ou[G],B=u-H,K=(ne,ce,Me,ee)=>Math.exp(-(((Math.abs(B)-ne)/Me)**2+((d-z-ce*(G>=13?1.27:1))/ee)**2)),V=Ge(.006,.039,p);b=V*B*(w*.011*K(.031,-.019,.023,.023)+C*.016*K(.016,0,.012,.009)+N*.024*K(.015,-.033,.012,.012)+v*.027*K(.005,-.018,.008,.008)),M=V*54e-5*(S*K(0,-.016,.009,.016)+w*.47*K(.023,-.013,.018,.015)+F*.45*K(0,-.036,.012,.007)+I*.5*K(0,-.051,.018,.014)),T=V*((d-z)*R*.009*_-4e-4*I*K(0,-.05,.02,.014))}a.setXYZ(l,u*(1+f)+b,d+T,p*(1+e*.011*m+t*.004*g)+M)}a.needsUpdate=!0,s.userData.fitted=!!(e||t||n||o)}// Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
+}if(e>7){let d=e-8,p=Math.abs(t[i]-Ou[e]),g=Ge([-.012,-.02,0,-.015,-.01][d],[-.043,-.048,-.015,-.041,-.039][d],c),_=[.776,.707,.89,.6,.793][d],m=g*Ge(_-.016,_+.046,a)*(1-Ge(.068,.107,p)),f=Ge(.039,.058,p)*Ge(.8,.863,a)*(1-Ge(.064,.1,p)),b=e===11?1-Ge(.889,.923,a):1,T=e===10?0:b*Math.max(f,m,Ge(.947,.976,a));n[r+1]=T;let M=[.636,.582,.534,.379,.536][d],R=Ge(.08,.119,o)*Ge(e===12?.654:e===8?.472:.493,e===12?.68:e===8?.493:.53,a),w=1-Ge(.789,.848,a)*(1-Ge(.022,.06,p));n[r]=(1-T)*Math.max(Ge(M-.014,M+.017,a),R)*w*(1-Ge(.806,.848,a));continue}if(e===7){let d=s.geometry.attributes.uv,p=d.getX(r/2)*1024,g=d.getY(r/2)*2048;if(g>1536){n[r+1]=Math.max(Ge(.943,.976,a),Ge(.025,.054,o),1-Ge(.008,.027,c));continue}n[r]=N_(p,g);let _=mr(g,[[48,331],[67,285],[104,273],[159,249],[195,278],[233,262]]);n[r+1]=(1-Ge(193,233,g))*(p>525?1:Math.max(1-Ge(48,72,g),1-Ge(_-8,_+5,p),Ge(336+g*.22,344+g*.22,p)));continue}let l=Ge(.068,.094,o),h=Ge(.475,.514,a)*(1-Ge(.779,.828,a))*(1-Ge(.762,.8,a)*(1-Ge(.017,.06,o)));n[r]=Math.max(h,l*Ge(.491,.553,a)*(1-Ge(.773,.81,a)));let u=e===3?.962:.952;n[r+1]=Math.max(Ge(u,u+.017,a),Ge(.907,.945,a)*Math.max(Ge(.041,.057,o),1-Ge(-.008,.009,c)))}s.geometry.setAttribute("portraitZones",new mt(n,2))}
+// Apply the six normalized scan controls after the existing broad face fit.
+// All masks use the unmodified bind pose so reapplying a look never drifts.
+// Keep controls independent from skinning, blinks and the recorded motion.
+function refinePortrait(mesh,controls){
+  if(!Array.isArray(controls)||controls.length!==6||
+    !controls.every(v=>Number.isInteger(v)&&Math.abs(v)<=10))return;
+  const id=mesh.material.uniforms.modelID.value;
+  const eyeY=({8:.928,9:.933,10:.916,13:.923,14:.921})[id];
+  if(!eyeY)return;
+  const [width,brow,nose,lip,chin,cheek]=controls;
+  const rest=mesh.userData.base,pos=mesh.geometry.attributes.position;
+  const scale=id>=13?1.27:1;
+  for(let k=0;k<rest.length;k+=3){
+    const x=rest[k]-Ou[id],ax=Math.abs(x),y=(rest[k+1]-eyeY)/scale;
+    if(ax>.061||y<-.068||y>.034||rest[k+2]<=.006)continue;
+    const face=scanEase(.006,.039,rest[k+2])*scanEase(.061,.046,ax)*
+      scanEase(-.068,-.054,y)*scanEase(.034,.024,y);
+    const spot=(cx,cy,rx,ry)=>Math.exp(-(((ax-cx)/rx)**2+((y-cy)/ry)**2));
+    const eye=spot(.016,0,.012,.008),mouth=spot(0,-.033,.017,.008);
+    const pad=spot(.027,-.016,.014,.015);
+    pos.array[k]+=face*(Math.sign(x)*(ax-.016)*width*.012*eye+
+      x*chin*.009*spot(.012,-.049,.018,.009));
+    pos.array[k+1]+=face*scale*(brow*.00021*spot(.017,.012,.014,.006)
+      -nose*.00024*spot(0,-.019,.008,.010)+lip*(y+.033)*.023*mouth);
+    pos.array[k+2]+=face*(lip*.00014*mouth+cheek*.00026*pad);
+  }
+}
+function zu(s,{body:e=0,jaw:t=0,face:n=0,tone:i=0,hair:r=0,features:o,contour}){let a=s.geometry.attributes.position,c=s.userData.base;s.material.uniforms.dye.value.fromArray(Uu[i]||Uu[0]),s.material.uniforms.hairDye.value.fromArray(Fu[r]||Fu[0]);for(let l=0;l<a.count;l++){let h=3*l,u=c[h],d=c[h+1],p=c[h+2],g=Ge(.847,.876,d)*(1-Ge(.888,.922,d)),_=Ge(.84,.9,d)*(1-Ge(.961,1,d)),m=Ge(.06,.43,d)*(1-Ge(.732,.857,d)),f=e*.012*m+n*.012*_+t*.013*g,b=0,T=0,M=0;if(o&&d>.835){let[R,w,C,N,v,S,I,F]=o,G=s.material.uniforms.modelID.value,z=[0,.921,.949,.939,.943,.941,.944,.943,.928,.933,.916,.925,.906,.923,.921][G],H=Ou[G],B=u-H,K=(ne,ce,Me,ee)=>Math.exp(-(((Math.abs(B)-ne)/Me)**2+((d-z-ce*(G>=13?1.27:1))/ee)**2)),V=Ge(.006,.039,p);b=V*B*(w*.011*K(.031,-.019,.023,.023)+C*.016*K(.016,0,.012,.009)+N*.024*K(.015,-.033,.012,.012)+v*.027*K(.005,-.018,.008,.008)),M=V*54e-5*(S*K(0,-.016,.009,.016)+w*.47*K(.023,-.013,.018,.015)+F*.45*K(0,-.036,.012,.007)+I*.5*K(0,-.051,.018,.014)),T=V*((d-z)*R*.009*_-4e-4*I*K(0,-.05,.02,.014))}a.setXYZ(l,u*(1+f)+b,d+T,p*(1+e*.011*m+t*.004*g)+M)}if(o&&contour)refinePortrait(s,contour);a.needsUpdate=!0,s.userData.fitted=!!(e||t||n||o)}// Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
 // Evaluate diffuse and rim lighting per vertex to keep the CPU path usable.
 // Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
 // Evaluate diffuse and rim lighting per vertex to keep the CPU path usable.

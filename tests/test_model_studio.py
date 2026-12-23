@@ -430,6 +430,14 @@ class ProfileModelTest(unittest.TestCase):
 
 
 class FaceSettingsTest(unittest.TestCase):
+    def test_contour_requires_scan_and_six_bounded_controls(self):
+        original = dict(model_studio.DEFAULT, features=[0]*8)
+        self.assertTrue(model_studio.is_model(original))
+        self.assertTrue(model_studio.is_model(dict(original, contour=[-10, 10]*3)))
+        self.assertFalse(model_studio.is_model(dict(model_studio.DEFAULT, contour=[0]*6)))
+        for bad in ([], [0]*478, [0]*7, [0]*5, [11]*6, [-11]*6, [True]*6, [0.5]*6, None):
+            self.assertFalse(model_studio.is_model(dict(original, contour=bad)))
+
     def test_bounds_and_capture_dependencies(self):
         base = dict(model_studio.DEFAULT, features=[-10, 10]*4)
         self.assertTrue(model_studio.is_model(base))

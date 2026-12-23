@@ -150,13 +150,20 @@ def run(port):
         review = scan.locator(".scan-review")
         angles = review.locator(".scan-angle")
 
+        def dots():
+            return live.locator('.scan-points').evaluate("""c => c.getContext('2d')
+                .getImageData(0,0,c.width,c.height).data.some(channel=>channel>0)""")
+
         def capture():
             expect(live).to_have_attribute('data-step', '1')
+            assert dots()
             p.evaluate("angle=1")
             expect(live).to_have_attribute('data-step', '2')
             p.evaluate("angle=-1")
             expect(review).to_be_visible(timeout=12000)
             expect(angles).to_have_count(3)
+            assert not dots()
+            expect(review.locator("#scan-review-note")).to_contain_text("478")
             assert p.evaluate("cameras.every(c=>!c.active) && urls.size===3")
             assert scan.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
 
@@ -171,6 +178,7 @@ def run(port):
         review.locator(".scan-apply").tap()
         expect(scan).to_have_count(0)
         assert p.evaluate("urls.size===0 && hasPatch && shape.features.length===8 && shape.features[1]===3")
+        assert p.evaluate("shape.contour.length===6 && shape.contour.every(n=>Number.isInteger(n)&&Math.abs(n)<=10)")
         previous = p.evaluate("JSON.stringify(shape)")
         p.locator(".pm-scan").tap()
         scan.locator(".pm-replace").tap()
@@ -184,7 +192,7 @@ def run(port):
         assert not any('/model/save' in url or '/upload' in url for url in writes), writes
         p.locator(".pm-scan").tap()
         scan.locator(".pm-forget").tap()
-        assert p.evaluate("!hasPatch && !shape.features")
+        assert p.evaluate("!hasPatch && !shape.features && !shape.contour")
         # With a single imported flat frame no camera opens, and no temporary
         # source URL survives rejection.
         assert p.evaluate("""async () => {

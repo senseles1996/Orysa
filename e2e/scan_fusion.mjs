@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const asset=file=>readFileSync(new URL('../static/'+file,import.meta.url));
-const code=asset('portrait-scan.js').toString('base64');
-const {faceLayout,faceTriangles,transferFace}=await import('data:text/javascript;base64,'+code);
+const code=Buffer.from(asset('portrait-scan.js').toString()+'\nexport {metrics}').toString('base64');
+const {faceLayout,faceTriangles,transferFace,metrics}=await import('data:text/javascript;base64,'+code);
 const {refs,triangles}=JSON.parse(asset('face-atlas.json'));
 
 // A curved source, two opposing head rotations, and a line-pair pattern
@@ -62,3 +62,13 @@ assert.deepEqual(fit(layout,sides.map(v=>({...v,frame:frame(100,9)}))),base,'obs
 const flipped=points.map(([x,y,z])=>[720-x,y,z]);
 assert.deepEqual(fit(layout,[{points:flipped,frame:sides[0].frame}]),base,'occluded mesh');
 console.log('Checked cheek detail, feature stability and lighting for '+refs.length+' avatar layouts.');
+
+// Atlas positions are in tenths of a pixel. The active neutral portraits
+// must not saturate the new controls or change with capture resolution.
+for(const id of [8,9,10,13,14]){
+  const raw=refs[id-1].map(([x,y,z])=>({x:x/4096,y:y/4096,z:z/4096}));
+  const {contour}=metrics(raw,4096,4096);
+  assert.equal(contour.length,6);
+  assert.ok(contour.every(n=>Number.isInteger(n)&&Math.abs(n)<10),'clipped portrait '+id);
+  assert.deepEqual(contour,metrics(raw,2048,2048).contour);
+}

@@ -40,7 +40,21 @@ function metrics(points,w,h) {
     (length(98,327)/width-.23)*136,((p[234][2]+p[454][2]-2*p[1][2])/width-.85)*32,
     (length(1,152)/height-.37)*84,(length(152,17)/height-.18)*84
   ].map(n=>clamp(n));
-  return {p,yaw,pitch,roll,features,face:clamp((width/height-.84)*38),
+  // Bilateral measures in the upright face frame. Width/height ratios
+  // remove camera distance. The lip gap is excluded to suppress jaw motion.
+  const pair=(a,b,c,d)=>(length(a,b)+length(c,d))*.5;
+  const control=(ratio,neutral,gain)=>clamp((ratio-neutral)*gain);
+  // Centre near the five active atlas layouts, retaining headroom for
+  // individual differences even at the edges of the fitted roster.
+  const contour=[
+    control(pair(33,133,362,263)/width,.19,160),
+    control(pair(105,159,334,386)/height,.13,145),
+    control(length(168,2)/height,.295,106),
+    control((length(0,13)+length(14,17))/height,.105,122),
+    control(length(148,377)/width,.19,90),
+    control(((p[234][2]-p[50][2])+(p[454][2]-p[280][2]))/(2*width),.43,42)
+  ];
+  return {p,yaw,pitch,roll,features,contour,face:clamp((width/height-.84)*38),
     jaw:clamp((length(172,397)/width-.82)*39)};
 }
 
@@ -370,6 +384,7 @@ function stableShape(samples,best) {
   if(usable.length<3)return best;
   const median=get=>usable.map(get).sort((a,b)=>a-b)[Math.floor(usable.length/2)];
   return {face:median(s=>s.face),jaw:median(s=>s.jaw),
+    contour:best.contour.map((_,i)=>median(s=>s.contour[i])),
     features:best.features.map((_,i)=>median(s=>s.features[i]))};
 }
 
@@ -442,7 +457,11 @@ function recordedMotion(samples) {
 function upright(raw,w,h) {
   const xyz=raw.map(p=>[p.x*w,p.y*h,p.z*w]);
   const diff=(i,j)=>xyz[i].map((n,k)=>n-xyz[j][k]);
-  const unit=a=>a.map(n=>n/Math.hypot(...a));
+  const unit=a=>{
+    const norm=Math.hypot(...a);
+    if(!Number.isFinite(norm)||norm<1e-5)throw Error('missing');
+    return a.map(n=>n/norm);
+  };
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const side=unit(diff(263,33)),normal=unit(cross(side,diff(152,10)));
@@ -462,6 +481,7 @@ function combineViews(poses) {
     return clamp(front+.25*(clamp(left-front,6)+clamp(right-front,6)));
   };
   return {face:blend(v=>v.face),jaw:blend(v=>v.jaw),
+    contour:poses[0][0].contour.map((_,i)=>blend(v=>v.contour[i])),
     features:poses[0][0].features.map((_,i)=>blend(v=>v.features[i]))};
 }
 
@@ -550,7 +570,7 @@ async function thumbnail({frame,points:p}) {
   } finally {small.width=small.height=0;}
 }
 
-export async function guidedScan(video,num,versioned,signal,update) {
+export async function guidedScan(video,num,versioned,signal,update,drawPoints=()=>{}) {
   const frame=canvas(720,900),probe=canvas(112,128);
   const ctx=frame.getContext('2d',{willReadFrequently:true});
   const views=[[],[],[]],w=frame.width,h=frame.height;
@@ -600,6 +620,7 @@ export async function guidedScan(video,num,versioned,signal,update) {
         if(!['missing','close'].includes(error.message))throw error;
         issue=error.message==='missing'?'missing':'closer';
       }
+      drawPoints(sample?.p,w,h);
       if(issue==='missing') {
         lost ||= performance.now();
         if(step>0 && performance.now()-lost>2100) {
@@ -622,7 +643,7 @@ export async function guidedScan(video,num,versioned,signal,update) {
         best.frame.getContext('2d').drawImage(frame,0,0);
         best.score=score;best.points=sample.p;
       }
-      samples.push({face:shape.face,jaw:shape.jaw,features:shape.features,offset:pose.offset});
+      samples.push({face:shape.face,jaw:shape.jaw,features:shape.features,contour:shape.contour,offset:pose.offset});
       const held=Math.min(samples.length/5,(now-started)/460,1);
       update(step,'still',held);
       if(held<1)continue;
@@ -640,7 +661,7 @@ export async function guidedScan(video,num,versioned,signal,update) {
     signal.throwIfAborted();
     const blobs=await Promise.all(winners.map(thumbnail));
     signal.throwIfAborted();
-    return {patch,settings:combineViews(views),previews:blobs.map(blob=>URL.createObjectURL(blob))};
+    return {patch,settings:combineViews(views),pointCount:front.points.length,previews:blobs.map(blob=>URL.createObjectURL(blob))};
   } finally {
     frame.width=probe.width=0;
     for(const {frame} of winners)frame.width=frame.height=0;
@@ -707,16 +728,16 @@ export async function scan(file,num,versioned,signal,progress) {
         copy.getContext('2d').drawImage(frame,0,0);
         best={...result,score,frame:copy};bestScore=score;
       }
-      samples.push({score,face:result.face,jaw:result.jaw,features:result.features,
+      samples.push({score,face:result.face,jaw:result.jaw,features:result.features,contour:result.contour,
         angles:[result.yaw,result.pitch,result.roll,0],shape});
     }
     if(!best)throw Error(failure);
     if(samples.filter(Boolean).length<total*.65)throw Error('missing');
     if(Math.abs(best.yaw)>.38||Math.abs(best.roll)>.58)throw Error('angle');
-    const {face,jaw,features}=movie?stableShape(samples,best):best;
+    const {face,jaw,features,contour}=movie?stableShape(samples,best):best;
     const patch=await texture(best.frame,best.p,num,await atlas(versioned('/static/face-atlas.json'),signal));
     signal.throwIfAborted();
-    const settings={face,jaw,features};
+    const settings={face,jaw,features,contour};
     if(movie)Object.assign(settings,recordedMotion(samples));
     return {patch,settings};
   } finally {
