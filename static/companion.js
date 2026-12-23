@@ -62,14 +62,18 @@ export function install(root,hero,t,paint) {
   let model,restTimer;
   inspect(false);
   const stats=node('div','miso-stats',home);
-  const needs=['food','energy','mood'].map((key,i)=>{
-    const label=node('label','',stats,[t('Ситість','Food'),t('Енергія','Energy'),t('Настрій','Mood')][i]);
+  const needs=['food','energy','mood','health','love'].map((key,i)=>{
+    const label=node('label','',stats,[t('Ситість','Food'),t('Енергія','Energy'),t('Настрій','Mood'),t('Здоров’я','Health'),t('Любов','Love')][i]);
     const count=node('b','',label);
     const bar=node('progress','',label);
     bar.max=100;
+    // Health and love are server needs since Stage 3; responses from older
+    // servers simply fall back to their neutral starts (90 / 70).
+    const fallback={health:90,love:70}[key];
     return pet=>{
-      bar.value=pet[key];
-      count.textContent=pet[key];
+      const value=Number.isFinite(pet[key])?pet[key]:fallback;
+      bar.value=value;
+      count.textContent=value;
     };
   });
   const bond=node('div','miso-bond',home);
@@ -437,6 +441,14 @@ export function install(root,hero,t,paint) {
   const ball=node('button','miso-ball',field);
   const bath=node('button','miso-bath',care);
   care.insertBefore(bath,play);
+  // Stage 3 care: affection (server "pet" action) and healing (server
+  // "heal" action) join the same care row — pure care, no rewards.
+  const cuddleBtn=node('button','miso-cuddle',care);
+  const healBtn=node('button','miso-heal',care);
+  care.insertBefore(cuddleBtn,play);
+  care.insertBefore(healBtn,play);
+  cuddleBtn.onclick=()=>{if(!busy&&!data.pet.rest)claim('pet');};
+  healBtn.onclick=()=>{if(!busy&&!data.pet.rest)claim('heal');};
   const routine=node('div','miso-routine',home);
   care.before(routine);
   const status=node('b','',routine);
@@ -478,6 +490,8 @@ export function install(root,hero,t,paint) {
   const sponge='<svg aria-hidden="true" viewBox="0 0 48 40"><g transform="rotate(-14 24 22)"><rect fill="#e89754" x="3" y="11" width="42" height="25" rx="9"/><rect fill="#fee39a" x="3" y="8" width="42" height="22" rx="9"/><path stroke="#e7b26b" stroke-width="4" stroke-linecap="round" d="M12 18h1m7 5h1m2-9h1m8 6h1"/></g><circle cx="33" cy="7" r="5" fill="#96dcff"/><circle cx="41" cy="15" r="3" fill="#82d7f2"/></svg>';
   const towel='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#8290d7" d="M6 9Q9 5 17 7L46 10L41 35L4 32Z"/><path fill="#ccf4f3" d="M4 8L34 4L38 32L6 35Z"/><path stroke="#6dc6ce" stroke-width="2" d="M6 27L37 24M6 30L37 27"/></svg>';
   const yarn='<svg aria-hidden="true" viewBox="0 0 48 40"><circle cx="24" cy="20" r="17" fill="#bb5577"/><path fill="none" stroke="#ffbb99" stroke-width="3.8" d="M11 12L32 33M9 19L24 36M16 7L37 28M22 5L39 22M10 25L18 33M29 5L39 15"/><path fill="none" stroke="#ffead0" stroke-width="2.4" d="M13 32Q14 13 36 9M16 34Q17 16 38 12"/></svg>';
+  const heart='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#e56b8c" d="M24 37C11 27 6 20 6 13 6 6 11 2 17 2c4 0 7 2 7 2s3-2 7-2c6 0 11 4 11 11 0 7-5 14-18 24Z"/></svg>';
+  const tea='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#7fb6d9" d="M8 14h26v8c0 8-5 13-13 13S8 30 8 22Z"/><path fill="none" stroke="#7fb6d9" stroke-width="3.4" d="M34 16c5-1 8 2 8 6s-3 7-8 6"/><path fill="none" stroke="#cfe8f7" stroke-width="2.6" stroke-linecap="round" d="M15 8c0-3 3-3 3-6M24 8c0-3 3-3 3-6"/></svg>';
   function labelCare(button,icon,label){
     button.innerHTML=icon;
     node('span','',button,label);
@@ -507,6 +521,14 @@ export function install(root,hero,t,paint) {
     labelCare(bath,sponge,t('Чистота ','Clean ')+clean+'%');
     bath.title=t('Купання · чистота Місо','Bath · Miso cleanliness');
     bath.disabled=!!data.pet.rest;
+    const love=Number.isFinite(data.pet.love)?data.pet.love:70;
+    labelCare(cuddleBtn,heart,t('Пестощі · любов ','Affection · love ')+love+'%');
+    cuddleBtn.title=t('Погладити Місо','Pet Miso');
+    cuddleBtn.disabled=!!data.pet.rest;
+    const health=Number.isFinite(data.pet.health)?data.pet.health:90;
+    labelCare(healBtn,tea,t('Здоров’я ','Health ')+health+'%');
+    healBtn.title=t('Лікування · теплий чай і ковдра','Healing · warm tea and a blanket');
+    healBtn.disabled=!!data.pet.rest||health>=80;
   }
   function cuddle(){
     if(recall('cuddle')!==data.day){
@@ -1125,6 +1147,14 @@ export function install(root,hero,t,paint) {
       else if(action==='bath'&&!result.replay){
         msg.textContent=t('М’яка й пухнаста шерстка!','All soft and fluffy!');
         model?.express('reunion');sound.purr();
+      }
+      else if(action==='pet'&&!result.replay){
+        msg.textContent=t('Місо муркотить від задоволення','Miso purrs happily');
+        sound.purr();
+      }
+      else if(action==='heal'&&!result.replay){
+        msg.textContent=t('Теплий чай і ковдра — Місо одужує','Warm tea and a blanket — Miso is recovering');
+        sound.purr();
       }
       else if(result.replay)msg.textContent=t('Уже отримано','Already claimed');
       else if(result.prize) {

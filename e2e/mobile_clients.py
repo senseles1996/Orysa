@@ -359,7 +359,11 @@ def verify_daily(page, base, name, writes, errors):
         pet.locator(".miso-ball").tap()
     expect(pet.locator(".miso-msg")).to_contain_text("зловив")
     expect(pet.locator("header strong")).to_have_text("510 OC")
-    expect(pet.locator(".miso-stats progress")).to_have_count(3)
+    stats = pet.locator(".miso-stats label")
+    expect(stats).to_have_count(5)
+    expect(pet.locator(".miso-stats progress")).to_have_count(5)
+    for need in ("Ситість", "Енергія", "Настрій", "Здоров’я", "Любов"):
+        expect(stats.filter(has_text=need)).to_have_count(1)
     expect(pet.locator(".miso-tracks,.miso-puzzle")).to_have_count(0)
     pet.locator(".miso-bay").tap()
     expect(game).to_have_attribute("data-game","bay")
