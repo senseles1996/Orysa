@@ -78,7 +78,7 @@
           const message=frame.winner===me?t("Твоя перемога","You won"):t("Суперник переміг","Opponent won");
           state("complete",message);again.hidden=false;
           modal.dataset.status="complete";
-          game.destroy();close();result(stage,display,message);
+          game.destroy();close();result(stage,display,message);stage.award?.(frame);
           if(!s.solo)box.dispatchEvent(new Event("chatrefresh"));
         }else if(active){
           state("live",t("Наживо · до 5","Live · first to 5"));
