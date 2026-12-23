@@ -1018,6 +1018,11 @@ export function install(root,hero,t,paint) {
     nap.textContent=resting?t('Розбудити','Wake up'):t('Спати','Sleep');
     nap.setAttribute('aria-pressed',String(resting));
     model?.setSleep(resting);
+    // Автономна поведінка (Етап 2, дія 5): серверне pet.activity вмикає
+    // базову анімацію заняття, якщо рендерер уже вміє setActivity (зона
+    // Codex). Optional chaining: старий рендерер без методу не падає,
+    // а відповіді без activity дають null — поведінка як зараз (idle).
+    model?.setActivity?.(data.pet.activity?.kind || null);
     feed.disabled=resting||(fed&&pet.food>=85);
     invite.disabled=play.disabled=resting;
     renderRoute(resting);
