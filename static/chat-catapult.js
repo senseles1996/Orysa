@@ -680,6 +680,7 @@
       if(stars){
         read();saved[level]=Math.max(stars,saved[level]);
         try{if(key)localStorage.setItem(key,JSON.stringify(saved));}catch{/* In memory until close. */}
+        stage.award?.({cleared:saved.filter(Boolean).length});
         sound("won",{});
       }else stage.sound?.("miss");
       showPanel(stars?level===count-1?t("Усі 60 рівнів пройдено!","All 60 levels complete!"):
