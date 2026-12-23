@@ -4117,7 +4117,7 @@ MISO_LOVE_FLOOR = 30
 
 
 def _miso_cold_times(uid, clean0, updated_at, stamp, anchor):
-    """Моменти застуд у вікні (updated_at, stamp] — детерміновано.
+    """Моменти застуд у вікні (max(updated_at, anchor), stamp] — детерміновано.
 
     clean0 — чистота на момент updated_at; вона спадає -1/30 хв, тож
     момент падіння нижче 30 відомий точно. Далі — одна перевірка на добу,
@@ -4130,7 +4130,10 @@ def _miso_cold_times(uid, clean0, updated_at, stamp, anchor):
     else:
         low_from = updated_at + (clean0 - 30) * 1800
     times = []
+    # Не списуємо вдруге дні, уже враховані до попереднього повернення.
     t = low_from + 86400
+    if t <= anchor:
+        t += ((anchor - t) // 86400 + 1) * 86400
     while t <= stamp:
         if _miso_rng(f"miso-cold:{uid}:{t // 86400}")() < 0.6:
             times.append(t)
@@ -4160,9 +4163,10 @@ def miso_state(conn, uid, stamp, anchor=None):
         # довіра ніколи не обнуляється, скільки б власника не було.
         love = max(MISO_LOVE_FLOOR,
                    row["love"] - (stamp // 21600 - start // 21600))
+        health = row["health"]
     if anchor is None:
         # Якір хронології життя — та сама мітка, від якої журнал «прокручує»
-        # відсутність власника; daily_state передає її явно ДО синхронізації
+        # відсутність власника; daily_state отримує початкову мітку від синхронізації
         # журналу, щоб перший запит після повернення встиг показати welcome.
         meta = conn.execute(
             "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
@@ -4173,13 +4177,13 @@ def miso_state(conn, uid, stamp, anchor=None):
             anchor = row["updated_at"]
         else:
             anchor = stamp
-    if row:
-        # Здоров'я: мінус лише за застуди вікна (див. _miso_cold_times);
-        # наступна дія догляду запише це значення назад у рядок, тож
-        # кожна застуда рахується рівно один раз.
-        health = max(MISO_HEALTH_FLOOR,
-                     row["health"] - 10 * len(_miso_cold_times(
-                         uid, row["clean"], row["updated_at"], stamp, anchor)))
+        # До синхронізації показуємо наслідки ще не врахованих застуд.
+        # Після неї daily_state передає старий якір лише для привітання,
+        # а зміна здоров'я вже записана разом із міткою журналу.
+        if row:
+            health = max(MISO_HEALTH_FLOOR,
+                         health - 10 * len(_miso_cold_times(
+                             uid, row["clean"], row["updated_at"], stamp, anchor)))
     tz_row = conn.execute(
         "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
     return dict(food=food, energy=energy, mood=mood, clean=clean,
@@ -4442,7 +4446,22 @@ def miso_journal_sync(conn, uid, stamp):
     Вікно однієї синхронізації обмежене 3 добами. Повторні виклики з тим
     самим stamp нічого не додають: мітка рухається лише вперед.
     """
-    own_txn = not conn.in_transaction
+    if conn.in_transaction:
+        # apply_daily уже володіє транзакцією і відповідає за її завершення.
+        return _miso_journal_sync_locked(conn, uid, stamp)
+    meta = conn.execute(
+        "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+        (uid,)).fetchone()
+    if meta is not None and stamp - meta["generated_until"] < 1800:
+        return meta["generated_until"]
+    # Поки запит чекав на запис, інший запит міг створити мітку або
+    # заповнити цей проміжок. Під блокуванням читаємо мітку заново.
+    with immediate(conn):
+        return _miso_journal_sync_locked(conn, uid, stamp)
+
+
+def _miso_journal_sync_locked(conn, uid, stamp):
+    """Повертає якір до оновлення, щоб лише перший запит показав привітання."""
     meta = conn.execute(
         "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
         (uid,)).fetchone()
@@ -4457,13 +4476,12 @@ def miso_journal_sync(conn, uid, stamp):
         conn.execute(
             "INSERT INTO world_miso_journal_meta(user_id,generated_until)"
             " VALUES(?,?)", (uid, anchor))
-        start = anchor
     else:
-        start = meta["generated_until"]
-    if stamp - start < 1800:
-        return
-    origin = start  # Якір відсутності — до обрізки вікна (див. нижче).
-    start = max(start, stamp - 3 * 86400)
+        anchor = meta["generated_until"]
+    if stamp - anchor < 1800:
+        return anchor
+    origin = anchor  # Якір відсутності — до обрізки вікна (див. нижче).
+    start = max(anchor, stamp - 3 * 86400)
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
     pet = miso_state(conn, uid, stamp)
     tz_row = conn.execute(
@@ -4473,6 +4491,9 @@ def miso_journal_sync(conn, uid, stamp):
         row["sleep_until"] if row else 0,
         tz_row["tz_offset_minutes"] if tz_row else 0)
     if row:
+        if pet["health"] != row["health"]:
+            conn.execute("UPDATE world_miso SET health=? WHERE user_id=?",
+                         (pet["health"], uid))
         # Застуди цього вікна — ті самі моменти, що й мінус здоров'я в
         # miso_state: журнал чесно показує, коли Місо захворів.
         events += [(at, "sneeze") for at in _miso_cold_times(
@@ -4489,8 +4510,7 @@ def miso_journal_sync(conn, uid, stamp):
         " (SELECT id FROM world_miso_journal WHERE user_id=?"
         "  ORDER BY at DESC, id DESC LIMIT ?)",
         (uid, uid, MISO_JOURNAL_KEEP))
-    if own_txn:
-        conn.commit()
+    return anchor
 
 
 def miso_journal_list(conn, uid, limit=20):
@@ -4556,21 +4576,7 @@ def care_for_miso(conn, uid, pet, action, stamp):
 def daily_state(conn, uid, day, stamp=None):
     if stamp is None:
         stamp = int(datetime.fromisoformat(now_iso()).timestamp())
-    # Якір відсутності фіксуємо ДО синхронізації журналу: синхронізація
-    # посуває generated_until до stamp, і welcome-активність повернення
-    # інакше ніколи не встигла б показатись.
-    anchor_row = conn.execute(
-        "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
-        (uid,)).fetchone()
-    if anchor_row is not None:
-        anchor = anchor_row["generated_until"]
-    else:
-        miso_row = conn.execute(
-            "SELECT updated_at FROM world_miso WHERE user_id=?", (uid,)).fetchone()
-        anchor = miso_row["updated_at"] if miso_row else stamp
-    # Повернення власника — момент, коли сервер «прокручує» життя Місо
-    # без гравця в журнал. Дешевий no-op, доки не минуло 30 хв.
-    miso_journal_sync(conn, uid, stamp)
+    anchor = miso_journal_sync(conn, uid, stamp)
     row = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
     today = row and row["day"] == day
     days = row["care_days"] if row else 0

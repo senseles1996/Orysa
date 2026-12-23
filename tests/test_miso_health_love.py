@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app as social_app
@@ -133,6 +134,39 @@ class MisoHealthLoveTests(unittest.TestCase):
         pet = self.seed(health=90, clean=25, updated_at=updated)
         self.assertEqual(pet["health"], max(20, 90 - 10 * len(colds)))
         self.assertTrue(pet["sick"] or pet["health"] >= 60)
+
+    def test_cold_persists_across_refresh_and_healing(self):
+        start = self.stamp - 14 * DAY
+        before = self.seed(health=90, clean=25, updated_at=start)
+        self.assertLess(before["health"], 60)
+        clock = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(self.stamp))
+        with patch.object(social_app, "now_iso", return_value=clock):
+            first = self.apply("state", before)
+            again = self.apply("state", before)
+            self.assertEqual(first["journal"], again["journal"])
+            for result in (first, again):
+                self.assertEqual(result["pet"]["health"], before["health"])
+                self.assertEqual(result["pet"]["wish"]["action"], "heal")
+            healed = self.apply("heal", again["pet"])
+            self.assertEqual(healed["pet"]["health"], before["health"] + 25)
+            self.assertEqual(self.apply("state", healed["pet"])["pet"], healed["pet"])
+
+    def test_cold_window_excludes_previously_processed_days(self):
+        start = self.stamp - 14 * DAY
+        end = self.stamp + 7 * DAY
+        all_times = social_app._miso_cold_times(self.uid, 25, start, end, start)
+        new_times = social_app._miso_cold_times(self.uid, 25, start, end, self.stamp)
+        self.assertEqual(new_times, [t for t in all_times if t > self.stamp])
+
+    def test_rolled_back_sync_cannot_leave_a_health_penalty(self):
+        self.seed(health=90, clean=25, updated_at=self.stamp - 14 * DAY)
+        self.conn.execute("BEGIN IMMEDIATE")
+        social_app.miso_journal_sync(self.conn, self.uid, self.stamp)
+        sql = "SELECT health FROM world_miso WHERE user_id=?"
+        self.assertLess(self.conn.execute(sql, (self.uid,)).fetchone()[0], 90)
+        self.conn.rollback()
+        self.assertEqual(self.conn.execute(sql, (self.uid,)).fetchone()[0], 90)
+        self.assertEqual(social_app.miso_journal_list(self.conn, self.uid), [])
 
     def test_health_floor_holds(self):
         pet = self.seed(health=25, clean=20,
