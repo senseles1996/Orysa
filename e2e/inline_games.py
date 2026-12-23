@@ -130,6 +130,8 @@ def run(port):
         assert first["board"]["tiles"][0] == 0
         synced("puzzle",1,start["id"])
         solve(first)
+        for page in pages:
+            expect(page.locator(".ob-again")).to_have_css("color","rgb(21, 21, 48)")
         for player,stamp in zip(players,initial):
             expect(player).to_have_attribute("data-state","playing")
             expect(player).to_have_attribute("data-started",stamp)

@@ -124,7 +124,7 @@ body.direct-chat main .conversation .ob-row .bubble > .bubble-time {color:#ddd5f
 .ob-state span {display:flex;align-items:center;gap:6px}
 .ob-state span::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .ob-state[data-ready=true] span {color:#86f9e0}
-.ob-panel .ob-again {margin-inline-start:auto;padding:0 12px;min-height:40px;border:0;border-radius:15px;color:#151530;font-weight:700;background:linear-gradient(112deg,#90f4df,#c8b4ff)}
+body.direct-chat .conversation .ob-panel button.ob-again {margin-inline-start:auto;padding:0 12px;min-height:40px;border:0;border-radius:15px;color:#151530;font-weight:700;background:linear-gradient(112deg,#90f4df,#c8b4ff)}
 .ob-state strong {font-variant-numeric:tabular-nums}
 .ob-panel .ob-help {flex-wrap:wrap}
 .ob-panel .ob-help span {flex:1 1 95px}
