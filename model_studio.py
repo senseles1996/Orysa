@@ -50,6 +50,12 @@ def is_model(value):
             return False
     value = {k:v for k,v in value.items() if k not in ("upper","lower","vest","base")}
     extra = {"features":8}
+    # Compact shape controls only. The same ownership and age gates as the
+    # original scan apply because detail is invalid without features.
+    if "contour" in value:
+        if "features" not in value:
+            return False
+        extra["contour"] = 6
     if value.get("motion")==5:
         if "gesture" not in value:
             return False
@@ -58,7 +64,7 @@ def is_model(value):
         if name not in value:
             continue
         data=value[name]
-        limit=10 if name=="features" else 100
+        limit=10 if name in ("features", "contour") else 100
         if (not isinstance(data,list) or len(data)!=size or
                 any(type(n) is not int or abs(n)>limit or (name=="emotes" and n<0) for n in data)):
             return False

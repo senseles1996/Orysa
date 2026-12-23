@@ -1,5 +1,5 @@
 // Grab3D Maine Coon Cat (CC0 1.0) • https://grab3d.com/models/animals/maine-coon-cat/
-// Orysa mobile mesh, baked coat atlas, original skin and five motion clips.
+// Orysa mobile mesh, baked coat atlas, all 55 joints and five unabridged source motion clips.
 // One renderer moves between the room and care panel. The still is the same
 // model, rendered locally for loading, context loss and devices without WebGL2.
 // A transient overlay on top of the active idle cycle. The renderer calls

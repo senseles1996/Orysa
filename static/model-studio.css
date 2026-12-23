@@ -1146,6 +1146,7 @@ body.loft-ready.in-loft #world-room.pm-active .pm-set .pm-badge {
   background:radial-gradient(ellipse,#3d374d,#242138);
   box-shadow:0 0 36px #b7b4ff19
 }
+.pm-scanner .scan-orbit .scan-points,
 .pm-scanner .scan-orbit video {
   position:absolute;inset:0;object-fit:cover;height:100%;width:100%;
   transform:scaleX(-1);clip-path:ellipse(45.5% 46.5%);border-radius:50%;pointer-events:none

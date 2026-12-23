@@ -1190,8 +1190,8 @@
       </div>`:''}
       <div class="scan-new" ${draft.features?'hidden':''}>
         <div class="scan-about">
-          <p>${t('Тримайте телефон на рівні очей. Поверніться до світла. Камера зніме три ракурси, які можна буде переглянути.',
-            'Hold the phone at eye level and face the light. Review three camera angles before applying.')}</p>
+          <p>${t('Тримайте телефон на рівні очей. Поверніться до світла. Перевірте три ракурси перед перенесенням рис на 3D-модель.',
+            'Hold the phone at eye level and face the light. Review three angles before mapping your face to the 3D model.')}</p>
           <div class="scan-policy">${icon('M12 3l8 3v5c0 5-4 9-8 11-4-2-8-6-8-11V6zM8.5 12l2.4 2.4 4.6-5')}
             <span>${t('Кадри й точки залишаються на пристрої. Після збереження інші бачитимуть риси й рухи. «GLB з фото» міститиме текстуру.',
             'Frames and landmarks stay on your device. Saving shares proportions and motion. “GLB with photo” includes your texture.')}</span></div>
@@ -1210,6 +1210,7 @@
         <div class="scan-stages" aria-hidden="true">${angles.map(x=>`<span>${x}</span>`).join('')}</div>
         <div class="scan-orbit">
           <video playsinline muted autoplay disablepictureinpicture aria-hidden="true"></video>
+          <canvas class="scan-points" width="480" height="600" aria-hidden="true"></canvas>
           <svg viewBox="0 0 240 300" aria-hidden="true">
             <ellipse class="scan-track" cx="120" cy="150" rx="114" ry="144" pathLength="100"/>
             <ellipse class="scan-fill" cx="120" cy="150" rx="114" ry="144" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
@@ -1271,7 +1272,7 @@
     if(forget)forget.onclick=()=>{
       setFace(null);remember=false;guestView=false;
       draft.face=draft.jaw=0;
-      delete draft.features;
+      delete draft.features;delete draft.contour;
       if(draft.emotes) {
         delete draft.emotes;delete draft.gesture;
         if(draft.motion===5)draft.motion=0;
@@ -1354,7 +1355,24 @@
       start.hidden=true;
       output.textContent=t('Камера недоступна. Виберіть фото або відео.','Camera unavailable. Choose a photo or video.');
     }
+    const mesh=modal.querySelector('.scan-points');
+    const pen=mesh.getContext('2d');
+    // Match the scanner’s central 4:5 crop. Only the preview is mirrored.
+    function points(frame,w,h){
+      if(!pen)return;
+      pen.clearRect(0,0,mesh.width,mesh.height);
+      if(!frame)return;
+      pen.fillStyle='rgba(171,255,234,.78)';
+      pen.beginPath();
+      for(const [x,y] of frame){
+        const u=mesh.width*x/w,v=mesh.height*y/h;
+        pen.moveTo(u+1.65,v);
+        pen.arc(u,v,1.65,0,Math.PI*2);
+      }
+      pen.fill();
+    }
     function release(){
+      points();
       if(!video.srcObject)return;
       video.srcObject.getTracks().forEach(track=>track.stop());
       video.srcObject=null;
@@ -1438,9 +1456,14 @@
         signal.throwIfAborted();
         const result=source?await api.scan(source,draft.model,versioned,signal,(i,n)=>{
           output.textContent=(n===1?t('Визначаємо риси…','Mapping your face…'):t('Зчитуємо міміку','Reading expressions')+' · '+i+' / '+n);
-        }):await api.guidedScan(video,draft.model,versioned,signal,guide);
+        }):await api.guidedScan(video,draft.model,versioned,signal,guide,points);
         if(!source) {
           clearTimeout(timer);
+          if(Number.isInteger(result.pointCount)){
+            modal.querySelector('#scan-review-note').textContent=result.pointCount+
+              t(' точок · 3 ракурси. Торкніться фото й перевірте очі, губи та контур.',
+                ' points · 3 angles. Tap a photo to check your eyes, lips and face outline.');
+          }
           const apply=await reviewFrames(result.previews||[],signal);
           signal.throwIfAborted();
           if(!apply) {
@@ -1459,6 +1482,7 @@
           delete draft.emotes; delete draft.gesture;
           if(draft.motion===5)draft.motion=0;
         }
+        delete draft.contour;
         Object.assign(draft,result.settings,{frame:2,angle:0});
         tab=draft.emotes?'motion':'shape';
         paused=false;
@@ -1622,7 +1646,7 @@
       if(config.motion===5)config.motion=0;
       delete config.gesture;delete config.emotes;
     }
-    if(!active)delete config.features;
+    if(!active){delete config.features;delete config.contour;}
     state.textContent=t('Зберігаємо…','Saving…');
     try {
       const response=await postJson('/model/save',{settings:config,revision:Number(editor.dataset.revision)});
