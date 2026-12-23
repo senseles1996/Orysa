@@ -10040,6 +10040,13 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     else if (group && !filtered) refreshGroup();
     else location.reload();
   });
+  // A removed or unavailable photo leaves the original author's initial in place.
+  box.addEventListener("error", event => {
+    if (event.target.matches?.(".forwarded-avatar > img")) event.target.remove();
+  }, true);
+  for (const picture of box.querySelectorAll(".forwarded-avatar > img")) {
+    if (picture.complete && !picture.naturalWidth) picture.remove();
+  }
   if (group) return;
   let last = Number(box.dataset.lastId) || 0;
   // On a fresh Back navigation the DOM already contains the unread rows.
@@ -10162,17 +10169,35 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
     answer.href = "?reply=" + m.id + "#reply-box";
     answer.setAttribute("aria-label", T.chatReply);
     answer.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 6 6 6M3 10h10q8 0 8 10"/></svg>';
-    if (m.forwarded) {
-      const name = document.createElement("span");
-      name.className = "forwarded-from";
-      name.dir = "auto";
-      name.textContent = m.forwarded;
-      bubble.append(name);
-    }
+    if (m.forwarded) bubble.append(forwardCaption(m));
     bubble.append(p, time, answer);
     row.append(bubble);
     addQuote(row, m.id, m.reply_to_id, batch, m.quote_text, m.original, m.original_author);
     return row;
+  }
+  function forwardCaption(m) {
+    const label = document.createElement("span");
+    label.className = "forwarded-from";
+    label.dir = "auto";
+    if (m.forwarded_initial) {
+      const avatar = document.createElement("span");
+      avatar.className = "forwarded-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = m.forwarded_initial;
+      if (/^\/profile-photo\/[a-f0-9]{32}\.jpg$/.test(m.forwarded_picture)) {
+        const picture = document.createElement("img");
+        picture.alt = "";
+        picture.loading = "lazy";
+        picture.src = m.forwarded_picture;
+        avatar.append(picture);
+      }
+      label.append(avatar);
+    }
+    const name = document.createElement("span");
+    name.className = "forwarded-caption";
+    name.textContent = m.forwarded;
+    label.append(name);
+    return label;
   }
   function receive(data) {
     const follow = nearLatest();
@@ -10379,6 +10404,15 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
           const source = row.querySelector(".bubble > " + selector);
           if (!source) continue;
           const [tag, cls] = selector.split(".");
+          if (cls === "forwarded-from") {
+            const avatar = source.querySelector(".forwarded-avatar");
+            bubble.append(forwardCaption({
+              forwarded: source.querySelector(".forwarded-caption")?.textContent ?? source.textContent,
+              forwarded_initial: avatar?.textContent,
+              forwarded_picture: avatar?.querySelector("img")?.getAttribute("src")
+            }));
+            continue;
+          }
           const field = document.createElement(tag);
           if (cls) field.className = cls;
           if (cls === "quote-preview") {
@@ -10386,7 +10420,6 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
             if (block) bubble.append(quoteCard(block.dataset.replyTo,source.querySelector(".quote-author")?.textContent,block.textContent));
             continue;
           }
-          if (cls === "forwarded-from") field.dir = "auto";
           field.textContent = source.textContent;
           bubble.append(field);
         }

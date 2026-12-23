@@ -15,6 +15,23 @@
     race: [t("Мініперегони","Mini race"), t("6 секторів · оберіть маневр","6 sections · pick a manoeuvre")],
     detective: [t("Детектив","Detective"), t("Одна справа · різні підказки","One case · different clues")]
   };
+  // Local artwork for the nine-game shelf. No user content in SVG markup.
+  const art = {
+    puzzle:'<g transform="rotate(-9 36 28)"><rect x="15" y="8" width="43" height="40" rx="8" fill="#38275b"/><path fill="#ffe1ac" d="M15 26V15q0-7 7-7h13v7a5 5 0 1 1 0 7v5h-7a5 5 0 1 0-7 0Z"/><path fill="#eab6ff" d="M15 29h10a3.5 3.5 0 1 1 0-4v4h10v6a5 5 0 1 0 0 7v6H22q-7 0-7-7Z"/><path fill="#ff829b" d="M37 30h6a5 5 0 1 0 8 0h7v11q0 7-7 7H37V38a3.5 3.5 0 1 1 0-2Z"/><path fill="#a7ffdf" transform="rotate(14 52 15)" d="M42 4h14q6 0 6 6v13h-7a4 4 0 1 1-6 0h-7v-6a4 4 0 1 0 0-7Z"/></g>',
+    sketch:'<g transform="rotate(8 35 28)"><rect x="13" y="8" width="42" height="39" rx="6" fill="#feecd6"/><path d="M21 23c17-23 3 23 13 11s10-5 10 2" fill="none" stroke="#bc5c91" stroke-linecap="round" stroke-width="3.5"/></g><g transform="rotate(38 48 26)"><rect x="43" y="2" width="11" height="33" rx="3" fill="#ffbb54"/><path d="M43 35h11l-5.5 11Z" fill="#ffddad"/><path d="M46 41h5l-2.5 5Z" fill="#543153"/><path d="M43 9h11" stroke="#5d3671" stroke-width="4"/><path d="M46 12v21" stroke="#fff1bc" stroke-width="2"/></g>',
+    fleet:'<g fill="#b1f7ff"><path d="M8 26h56l-12 13H23Z"/><path d="M18 24v-6h9l4-8h10v8h8l4 6ZM36 13V5h2v8Z"/></g><path d="M7 26h57l-4 4H11" fill="#fff"/><path stroke="#39668b" stroke-width="3" d="M25 33h4m4 0h4m4 0h4m-12-18h6"/><path fill="none" stroke="#51f1e1" stroke-width="3" stroke-linecap="round" d="M6 40q6-6 12 0t12 0t12 0t12 0t12 0M15 46q5-4 10 0t10 0t10 0t10 0"/>',
+    race:'<path stroke="#ffd59b" stroke-width="2" stroke-linecap="round" d="M4 22h14M8 28h12M2 35h14"/><path fill="#25183e" d="m13 27 11-4 9-10h15l9 11 11 5v9H13Z"/><path fill="#ff7864" d="m12 25 12-4 8-10h18l10 13 8 3 1 8H11Z"/><path fill="#351f48" d="m29 22 6-8h5v8Zm14-8h5l7 8H43Z"/><path fill="#ffda99" d="m11 27 54-2 4 5H11Z"/><g fill="#352344" stroke="#ffdfb5" stroke-width="3"><circle cx="23" cy="36" r="6"/><circle cx="56" cy="36" r="6"/></g><path stroke="#ffa297" stroke-width="2" stroke-linecap="round" d="M17 45h46"/>',
+    detective:'<g transform="rotate(-10 34 25)"><rect x="14" y="8" width="34" height="38" rx="5" fill="#f9d79e"/><path stroke="#ba875e" stroke-width="2" d="M20 17h20M20 23h11M20 29h14M20 35h6"/></g><path stroke="#342447" stroke-linecap="round" stroke-width="8" d="m45 31 13 13"/><circle cx="38" cy="24" r="13" stroke="#fff3bc" stroke-width="4" fill="#382749"/><path fill="none" stroke="#abfff3" stroke-linecap="round" stroke-width="3" d="M32 24q0-6 6-6M52 38l6 6"/>'
+  };
+  function artwork(game) {
+    let drawing=art[game];
+    if(game==="durak" || game==="deberts"){
+      const suit=game==="durak" ? '<path d="M36 15C34 19 25 24 28 30q3 4 7 0l-2 6h6l-2-6q4 4 7 0c3-6-6-11-8-15Z" fill="#213352"/>' :
+        '<path d="m36 15 8 11-8 11-8-11Z" fill="#d23959"/>';
+      drawing='<rect transform="rotate(-20 35 42)" fill="#fcaf68" stroke="#fff1dd" stroke-width="2" x="16" y="8" width="28" height="38" rx="5"/><g transform="translate(6) rotate(12 36 25)"><rect fill="#fff9ee" x="21" y="5" width="30" height="42" rx="5"/>'+suit+'</g>';
+    }
+    return '<svg aria-hidden="true" focusable="false" viewBox="0 0 72 54">'+drawing+'</svg>';
+  }
   const images = {journey:"arrival",loft:"world-loft",moon:"miso-collection"};
   const photoURL = opt => opt.photo ? "/attach/" + opt.photo : "/static/" + images[opt.image] + ".webp";
   const known = new Map(), pending = new Set(), deleted = new Set();
@@ -49,7 +66,21 @@
     const result=s.game==="race"?b.scores[s.me]-b.scores[1-s.me]:b.winner==null?0:b.winner===s.me?1:-1;
     return result===0?t("Нічия","Draw"):result>0?t("Твоя перемога","You won"):t("Перемога друга","They won");
   }
-  let refreshShelf=()=>{};
+  let paintShelf=()=>{};
+  function refreshShelf(){
+    const rounds=[...known.values()].filter(s=>s.status==="active" && s.board && s.until>Date.now() &&
+      box.contains(document.getElementById("msg-"+s.id)))
+      .sort((a,b)=>Number(myMove(b))-Number(myMove(a))||b.id-a.id);
+    box.dispatchEvent(new CustomEvent("boardturn",{detail:rounds.some(myMove)}));
+    paintShelf(rounds);
+  }
+  function resume(s,hub){
+    const row=document.getElementById("msg-"+s.id);
+    if(blocked||!row||!box.contains(row))return;
+    hub.close();
+    row.querySelector('.ob-fold[aria-expanded="false"]')?.click();
+    requestAnimationFrame(()=>row.scrollIntoView({block:"center"}));
+  }
   function remember(s, force = false) {
     if (blocked || !s || deleted.has(s.id) || !games[s.game] || !box.isConnected) return;
     const old = known.get(s.id);
@@ -190,7 +221,55 @@
       foot.textContent = t("Зібрано разом! ","Solved together! ") + scores[s.me] + " + " + scores[1-s.me] + " = " + tiles.length;
       return;
     }
-    el(foot,"span","",t("Поміняй дві частини місцями.","Tap two pieces to swap them."));
+    // A drag and a two-tap swap must result in the same single server move.
+    // Keep the board model untouched until the authenticated response arrives.
+    let drag=null, suppressClick=false;
+    function cancelDrag(){
+      if(!drag)return;
+      drag.tile.classList.remove("ob-drag");
+      drag.over?.classList.remove("ob-drop");
+      drag=null;
+    }
+    function targetAt(e){
+      const tile=document.elementFromPoint(e.clientX,e.clientY)?.closest(".ob-tile:enabled");
+      return tile && tile.parentElement===field && tile!==drag.tile ? tile : null;
+    }
+    field.addEventListener("pointerdown",e=>{
+      const tile=e.target.closest(".ob-tile:enabled");
+      if(!tile||drag||!e.isPrimary||e.button!==0||pending.has(s.id)||field.inert)return;
+      suppressClick=false;
+      drag={id:e.pointerId,tile,x:e.clientX,y:e.clientY};
+      tile.setPointerCapture(e.pointerId);
+    });
+    field.addEventListener("pointermove",e=>{
+      if(e.pointerId!==drag?.id)return;
+      if(!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<9)return;
+      drag.moved=true;
+      drag.tile.classList.add("ob-drag");
+      const tile=targetAt(e);
+      if(tile!==drag.over){
+        drag.over?.classList.remove("ob-drop");
+        drag.over=tile;
+        tile?.classList.add("ob-drop");
+      }
+    });
+    field.addEventListener("pointerup",e=>{
+      if(e.pointerId!==drag?.id)return;
+      const {tile,moved}=drag;
+      const to=moved && targetAt(e);
+      cancelDrag();
+      if(!moved)return;
+      suppressClick=true;
+      if(!to||field.inert||pending.has(s.id))return;
+      pick?.setAttribute("aria-pressed","false");
+      pick=null;
+      move({a:Number(tile.dataset.slot),b:Number(to.dataset.slot)});
+    });
+    for(const type of ["pointercancel","lostpointercapture"]){
+      field.addEventListener(type,e=>{if(e.pointerId===drag?.id)cancelDrag();});
+    }
+    const instructions=t("Перетягни фрагмент або торкнися двох.","Drag a piece or tap two to swap.");
+    el(foot,"span","",instructions);
     const hint=el(foot,"button","ob-hint",t("Підказка","Hint"));
     hint.onclick=()=>{
       if(pending.has(s.id))return;
@@ -205,8 +284,13 @@
       foot.firstChild.textContent=t("Торкнися другої підсвіченої частини.","Tap the other highlighted piece.");
     };
     field.addEventListener("click",event=>{
+      if(suppressClick && event.detail){
+        suppressClick=false;
+        event.stopPropagation();
+        return;
+      }
       if(!event.target.closest(".ob-tile"))return;
-      foot.firstChild.textContent=t("Поміняй дві частини місцями.","Tap two pieces to swap them.");
+      foot.firstChild.textContent=instructions;
       field.querySelectorAll(".ob-suggest").forEach(n=>n.classList.remove("ob-suggest"));
     },true);
     const preview = el(foot,"button","ob-preview",t("Зразок","Preview"));
@@ -271,12 +355,15 @@
       add(e);id=null;send({points});
     };
   };
-  games.offer = ({hub,body,view,warning},restart) => {
+  games.offer = ({hub,body,view,warning,grid},restart) => {
     function setup(game) {
       const [title, desc] = labels[game];
       view("board",title);
       const options = {};
-      el(body,"p","pair-help",desc);
+      const intro=el(body,"div","ob-intro");
+      intro.dataset.activityArt=game;
+      el(intro,"span","ob-cover").innerHTML=artwork(game);
+      el(intro,"strong","",desc);
       const filter = new URLSearchParams(location.search);
       if (box.dataset.around || filter.get("q") || filter.get("before") || filter.get("saved")==="1") {
         const link = el(body,"a","pair-external",t("Відкрити поточну розмову","Open current chat"));
@@ -353,49 +440,42 @@
     }
     if(restart&&Object.hasOwn(labels,restart))return setup(restart);
     const shelf=el(body,"div","ob-resume-list");
-    body.prepend(shelf);
-    let stamp="";
-    refreshShelf=()=>{
+    grid.before(shelf);
+    const entries=new Map();
+    for(const game of ["puzzle","race","fleet","detective","sketch","durak","deberts"]){
+      const [name,desc]=labels[game];
+      const btn=el(grid,"button","pair-card ob-entry");
+      btn.dataset.activity=btn.dataset.activityArt=game;
+      btn.title=desc;
+      el(btn,"span","pair-art").innerHTML=artwork(game);
+      el(btn,"strong","",name);
+      btn.onclick=()=>{
+        const open=[...known.values()].find(s=>s.game===game && s.status==="active" && s.board &&
+          s.until>Date.now() && box.contains(document.getElementById("msg-"+s.id)));
+        if(open)resume(open,hub);else setup(game);
+      };
+      entries.set(game,btn);
+    }
+    let stamp=null;
+    paintShelf=rounds=>{
       if(!shelf.isConnected)return;
-      const rounds=[...known.values()].filter(s=>s.status==="active"&&s.board&&s.until>Date.now()&&box.contains(document.getElementById("msg-"+s.id)))
-        .sort((a,b)=>Number(myMove(b))-Number(myMove(a))||b.id-a.id);
       const next=rounds.map(s=>s.id+"."+s.revision).join(",");
       if(next===stamp)return;
       stamp=next;shelf.replaceChildren();
+      for(const [name,btn] of entries){
+        const state=rounds.find(s=>s.game===name);
+        btn.classList.toggle("ob-ready",!!state&&myMove(state));
+        btn.setAttribute("aria-label",labels[name][0]+", "+(state?summary(state):labels[name][1]));
+      }
       for(const s of rounds){
         const btn=el(shelf,"button","ob-resume-btn");
         btn.dataset.ready=String(myMove(s));
         el(btn,"strong","",labels[s.game][0]);
         el(btn,"small","",summary(s)+" ›");
-        btn.onclick=()=>{
-          const row=document.getElementById("msg-"+s.id);
-          if(blocked||!row||!box.contains(row))return;
-          hub.close();
-          row.querySelector('.ob-fold[aria-expanded="false"]')?.click();
-          requestAnimationFrame(()=>row.scrollIntoView({block:"center"}));
-        };
+        btn.onclick=()=>resume(s,hub);
       }
     };
     refreshShelf();
-    const quick = el(body,"div","ob-quick");
-    const puzzle = el(quick,"button","ob-feature",labels.puzzle[0]);
-    puzzle.dataset.activity = "puzzle";
-    puzzle.onclick = () => setup("puzzle");
-    const more = el(quick,"button","ob-more",t("Ще 6 ігор  ›","6 more games  ›"));
-    more.dataset.activity = "boards";
-    more.onclick = () => {
-      view("boards",t("Ігри в чаті","Chat games"));
-      const list = el(body,"div","ob-list");
-      for (const [game,[name,desc]] of Object.entries(labels)) {
-        if (game === "puzzle") continue;
-        const button = el(list,"button","ob-entry");
-        button.dataset.activity = game;
-        const copy = el(button,"span","");
-        el(copy,"strong","",name);
-        el(copy,"small","",desc);
-        button.onclick = () => setup(game);
-      }
-    };
   };
   box.addEventListener("chatupdate",({detail}) => (detail.board_cards || []).forEach(s => remember(s)));
   box.addEventListener("messagechange",({detail}) => {
@@ -413,6 +493,7 @@
     blocked = true;
     known.clear();
     refreshShelf();
+    paintShelf=()=>{};
     box.querySelectorAll(".ob-panel").forEach(p=>p.remove());
     document.querySelectorAll(".ob-images").forEach(el=>el.remove());
   }

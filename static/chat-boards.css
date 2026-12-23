@@ -1,26 +1,19 @@
 /* One message per game. The board stays in the scrollable history, below media. */
-.together-hub .ob-quick,.together-hub .ob-sizes {
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:9px
+.together-hub .ob-sizes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:9px}
+.together-hub .ob-sizes button {min-height:50px;gap:9px;border-radius:17px;background:var(--pair-tint)}
+[data-activity-art=puzzle] {--ob-sky:#c36f98;--ob-night:#653261}
+[data-activity-art=sketch] {--ob-sky:#ec9468;--ob-night:#73324d}
+[data-activity-art=fleet] {--ob-sky:#218eb3;--ob-night:#13386a}
+[data-activity-art=durak] {--ob-sky:#389984;--ob-night:#104842}
+[data-activity-art=deberts] {--ob-sky:#d35873;--ob-night:#621d47}
+[data-activity-art=race] {--ob-sky:#a65375;--ob-night:#45224e}
+[data-activity-art=detective] {--ob-sky:#bf8b54;--ob-night:#50304c}
+.together-hub :is(.ob-entry,.ob-cover) {
+  background:radial-gradient(ellipse at 42% 0%,var(--ob-sky),transparent 88%),var(--ob-night)
 }
-.together-hub .ob-quick button,.together-hub .ob-sizes button {
-  min-height:50px;gap:9px;border-radius:17px;background:var(--pair-tint)
-}
-.together-hub .ob-quick .ob-feature {color:#fff;background:linear-gradient(120deg,#6a4baf,#965089)}
-.ob-feature::before,.ob-entry::before {
-  content:"";display:block;flex:none;width:32px;height:32px;border-radius:10px;background:#3c3569 url(/static/miso-moon.webp) 50%/cover
-}
-.ob-feature::before {transform:rotate(-7deg);box-shadow:inset 0 0 0 1px #fff4}
-.together-hub button.ob-entry {width:100%;gap:12px;padding:8px 4px;text-align:start}
-.ob-entry + .ob-entry {border-top:1px solid var(--fluid-edge)}
-.ob-entry span {display:grid;gap:2px;flex:1;min-width:0}
-.ob-entry small {font:500 13px/1.3 system-ui;color:var(--dm-muted)}
-.ob-entry::after {content:"›";font-size:22px}
-.ob-entry::before {display:grid;place-items:center;color:white;font:700 18px system-ui}
-.ob-entry[data-activity=fleet]::before {content:"⚓︎";background:#135977}
-.ob-entry[data-activity=durak]::before {content:"♠";background:#215d57}
-.ob-entry[data-activity=deberts]::before {content:"♦";background:#953f65}
-.ob-entry[data-activity=race]::before {content:"⚑";background:#6749ac}
-.ob-entry[data-activity=detective]::before {content:"?";background:#83543d}
+.together-hub .ob-intro {display:flex;align-items:center;margin-block:12px;gap:12px;font:580 15px/1.35 system-ui}
+.together-hub .ob-cover {width:64px;height:56px;border-radius:15px;display:grid;place-items:center;flex:none}
+.together-hub :is(.ob-entry,.ob-cover) svg {width:100%;height:100%;max-height:58px;filter:drop-shadow(0 4px 4px #1a082b50)}
 .ob-images {display:flex;gap:7px;overflow-x:auto;padding:5px 3px;scroll-snap-type:x proximity}
 .together-hub .ob-images .ob-choice {
   border-radius:16px;overflow:hidden;flex:0 0 calc((100% - 17px)/3);aspect-ratio:1;
@@ -77,6 +70,10 @@ body.direct-chat main .conversation .ob-row .bubble > .bubble-time {color:#ddd5f
   position:absolute;width:calc(var(--size)*100%);height:calc(var(--size)*100%);max-width:none;max-height:none;
   object-fit:cover;pointer-events:none;border-radius:0;user-select:none
 }
+.ob-puzzle .ob-tile:enabled {touch-action:none;cursor:grab;user-select:none;-webkit-touch-callout:none}
+.ob-puzzle .ob-tile.ob-drag {cursor:grabbing;opacity:.7;outline:2px solid #ffe5ae;outline-offset:-3px}
+.ob-puzzle .ob-tile.ob-drop {outline:3px solid #86f9e0;outline-offset:-4px;z-index:2}
+.ob-puzzle .ob-tile.ob-drop::after {background:#66fed833}
 .ob-puzzle .ob-tile:enabled::after {
   content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 1px #2a174bc2,inset 0 0 0 2px #ffffff47
 }
@@ -93,18 +90,20 @@ body.direct-chat main .conversation .ob-row .bubble > .bubble-time {color:#ddd5f
 }
 /* Leave the full player exposed even with a two-line draft on small phones. */
 @media (max-height:770px) and (min-width:310px) {
-  .direct-chat:has(.pair-mount:not([hidden])) .ob-panel[data-game=puzzle]:not(.ob-folded):has(.ob-puzzle) {
+  .direct-chat:has(.pair-mount:not([hidden])) .ob-panel[data-game=puzzle][data-status=active]:not(.ob-folded):has(.ob-puzzle) {
     display:grid;grid-template-columns:minmax(160px,1fr) minmax(80px,30%);gap:2px 7px;align-items:center;
     padding-top:5px
   }
-  .direct-chat:has(.pair-mount:not([hidden])) .ob-panel[data-game=puzzle]:not(.ob-folded) {
+  .direct-chat:has(.pair-mount:not([hidden])) .ob-panel[data-game=puzzle][data-status=active]:not(.ob-folded) {
     .ob-body:not([hidden]) {display:contents}
     .ob-puzzle {grid-column:1;grid-row:1/3;width:min(100%,clamp(160px,100dvh - 494px,216px))}
-    .ob-head:has(+ .ob-body .ob-puzzle) {display:grid;grid-template-columns:1fr auto;gap:0}
+    .ob-state {display:none}
+    .ob-head {display:grid;grid-template-columns:1fr auto;gap:0}
     .ob-head .ob-fold {grid-column:1/3;min-height:30px;font-size:14px}
     .ob-count {text-align:center;margin:0}
     .ob-help {display:grid;gap:6px;margin-top:0;font-size:11.5px;text-align:center}
     .ob-help button {padding:0 3px}
+    .ob-help span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
     .ob-note {grid-column:1/-1}
   }
 }
@@ -125,7 +124,7 @@ body.direct-chat main .conversation .ob-row .bubble > .bubble-time {color:#ddd5f
 .ob-state span {display:flex;align-items:center;gap:6px}
 .ob-state span::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .ob-state[data-ready=true] span {color:#86f9e0}
-.ob-panel .ob-again {margin-inline-start:auto;padding:0 12px;min-height:40px;border:0;border-radius:15px;color:#151530;font-weight:700;background:linear-gradient(112deg,#90f4df,#c8b4ff)}
+body.direct-chat .conversation .ob-panel button.ob-again {margin-inline-start:auto;padding:0 12px;min-height:40px;border:0;border-radius:15px;color:#151530;font-weight:700;background:linear-gradient(112deg,#90f4df,#c8b4ff)}
 .ob-state strong {font-variant-numeric:tabular-nums}
 .ob-panel .ob-help {flex-wrap:wrap}
 .ob-panel .ob-help span {flex:1 1 95px}
