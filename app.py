@@ -24003,6 +24003,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if mode not in ("audio", "video", "avatar"):
             mode = "audio"
         name = str(data.get("to") or "").strip().lstrip("@")
+        # Reserve the line atomically: two simultaneous callers must not
+        # both pass the busy check before either inserts a ringing row.
+        conn.execute("BEGIN IMMEDIATE")
         callee = conn.execute(
             "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
             (name,)).fetchone()
@@ -24033,11 +24036,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             return self._error("Забагато дзвінків. Зачекайте трохи.",
                                HTTPStatus.TOO_MANY_REQUESTS,
                                [("Retry-After", "600")])
+        self._expire_rings(conn, user["id"], callee["id"])
         busy = conn.execute(
             "SELECT 1 FROM calls WHERE status IN ('ringing', 'accepted')"
             " AND (caller_id IN (?, ?) OR callee_id IN (?, ?)) LIMIT 1",
             (user["id"], callee["id"], user["id"], callee["id"])).fetchone()
         if busy:
+            conn.commit()  # Keep any missed calls even if the other line is still in use.
             conn.close()
             return self._error("Лінія зайнята.", HTTPStatus.CONFLICT)
         with conn:
@@ -24052,15 +24057,30 @@ class SocialHandler(BaseHTTPRequestHandler):
                          "status": "ringing"}, HTTPStatus.CREATED)
 
     def _call_row(self, conn, call_id: int, user_id: int):
-        return conn.execute(
+        sql = (
             "SELECT c.*, cu.username AS caller_username,"
             " cu.display_name AS caller_name,"
             " tu.username AS callee_username,"
             " tu.display_name AS callee_name"
             " FROM calls c JOIN users cu ON cu.id = c.caller_id"
             " JOIN users tu ON tu.id = c.callee_id"
-            " WHERE c.id = ? AND (c.caller_id = ? OR c.callee_id = ?)",
-            (call_id, user_id, user_id)).fetchone()
+            " WHERE c.id = ? AND (c.caller_id = ? OR c.callee_id = ?)")
+        params = (call_id, user_id, user_id)
+        call = conn.execute(sql, params).fetchone()
+        # An offline recipient never polls /calls/incoming. Only take a
+        # write lock on a status read when this invitation actually expired.
+        if call and call["status"] == "ringing" and call["created_at"] < self._ring_cutoff():
+            with conn:
+                self._expire_rings(conn, user_id)
+            call = conn.execute(sql, params).fetchone()
+        return call
+
+    def _expire_rings(self, conn, first, second=None):
+        conn.execute(
+            "UPDATE calls SET status='missed', ended_at=?"
+            " WHERE status='ringing' AND created_at < ?"
+            " AND (caller_id IN (?, ?) OR callee_id IN (?, ?))",
+            (now_iso(), self._ring_cutoff(), first, second, first, second))
 
     def api_call_status(self, call_id: int) -> None:
         with connect(self.db_path) as conn:
@@ -24267,6 +24287,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         if ctx is None:
             return
         conn, user, data = ctx
+        # Serialize answers with hangup, timeout and other signed-in devices.
+        if action in ("accept", "decline"):
+            conn.execute("BEGIN IMMEDIATE")
         call = self._call_row(conn, call_id, user["id"])
         if call is None:
             conn.close()
@@ -24363,6 +24386,11 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
             if viewer is None:
                 return self._redirect("/login")
+            if conn.execute(
+                    "SELECT 1 FROM calls WHERE status='ringing' AND created_at < ?"
+                    " AND (caller_id=? OR callee_id=?) LIMIT 1",
+                    (self._ring_cutoff(), viewer["id"], viewer["id"])).fetchone():
+                self._expire_rings(conn, viewer["id"])
             rows = conn.execute(
                 "SELECT c.*, u.username, u.display_name FROM calls c"
                 " JOIN users u ON u.id = CASE WHEN c.caller_id = ?"

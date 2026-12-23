@@ -36,6 +36,7 @@
   var pc = null, stream = null, callId = null, mode = "audio";
   var pollTimer = null, waitTimer = null, busy = false, generation = 0;
   var disconnectTimer = null, connectTimer = null, stopWatching = null;
+  const reconnectWindowMs = 90000;
   var caller = false, wasConnected = false, restartAt = 0, nextSignalCheck = 0;
   var makingRestart = false, restartRetried = false;
   var qualityTimer = null, qualityEl = null, pipBtn = null;
@@ -581,31 +582,37 @@
     }
     // Only recover a previously active microphone interrupted by the OS.
     // Never infer permission from local storage or re-enable a muted device.
-    let suspendedMic, resumeUntil = 0, confirmed = false;
+    let suspendedMic, resumeUntil = 0, recoveryUntil = 0, confirmed = false;
     if (!video) {
       rememberMic = () => {
         confirmed = false;
-        resumeUntil = 0;
         if (!pending && !paused && sender?.track?.enabled &&
-            sender.track.readyState === "live") suspendedMic = sender.track;
+            sender.track.readyState === "live") {
+          suspendedMic = sender.track;
+          resumeUntil = recoveryUntil = 0;
+        }
       };
       // An OS interruption may deliver 'ended' just after visibilitychange.
-      // Allow a short grace period, but only after the peer is still in the call.
+      // Only recognize a new loss during the first eight seconds. Once observed,
+      // let the server confirm the same call through a slower network handoff.
       restoreMic = () => {
-        if (suspendedMic && !document.hidden && !interrupted && !resumeUntil)
-          resumeUntil = Date.now() + 8000;
+        if (!suspendedMic || document.hidden || interrupted || resumeUntil) return;
+        const now = Date.now();
+        recoveryUntil = now + reconnectWindowMs;
+        resumeUntil = suspendedMic.readyState === "ended" ? recoveryUntil : now + 8000;
       };
       checkMic = async (accepted = false) => {
         const old = suspendedMic;
         if (!old || !resumeUntil || interrupted || document.hidden) return;
         if (Date.now() > resumeUntil) { suspendedMic = null; return; }
+        if (old.readyState === "ended") resumeUntil = recoveryUntil;
         if (accepted) confirmed = true;
         if (!confirmed || old !== sender?.track || old.readyState !== "ended" || paused || pending) return;
         suspendedMic = null;
         const current = generation, ticket = attempt;
         try {
           const permission = await navigator.permissions.query({name:"microphone"});
-          if (permission.state === "granted" && current === generation && ticket === attempt &&
+          if (permission.state === "granted" && confirmed && current === generation && ticket === attempt &&
               Date.now() <= resumeUntil && sender?.track === old && !paused && !pending &&
               !document.hidden && !interrupted && pc && pc.connectionState !== "closed") button.click();
         } catch { /* Keep the manual reconnect control on unsupported browsers. */ }
@@ -852,7 +859,8 @@
     });
     return function bind(next) {
       suspendedMic = null;
-      resumeUntil = 0;
+      resumeUntil = recoveryUntil = 0;
+      confirmed = false;
       clearTimeout(permissionTimer);
       permissionTimer = null;
       attempt++;
@@ -969,7 +977,7 @@
           if (mine !== generation || !pc || pc.connectionState === "connected") return;
           endCall(true);
           say(T.failed);
-        }, wasConnected ? 90000 : 6000);
+        }, wasConnected ? reconnectWindowMs : 6000);
       } else if (pc.connectionState === "failed" ||
                  pc.connectionState === "closed") {
         endCall(true);
@@ -1308,6 +1316,7 @@
           if (["ended", "missed", "declined"].includes(data.status)) {
             endCall(false);
             if (data.status === "declined") say(T.declined);
+            if (isCaller && data.status === "missed") say(uk ? "Немає відповіді." : "No answer.");
             return;
           }
           if (data.status !== "accepted" || !pc) return;
