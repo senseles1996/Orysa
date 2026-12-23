@@ -238,7 +238,13 @@
       if (items.length && pending && cards.length < items.length) return;
       if (!cards.length && !pending) throw Error();
       failures = 0;
-      if (items.map(c=>c.id).join() !== cards.map(c=>c.id).join()) {
+      // A publisher can correct the caption or reclassify an existing clip.
+      const changed = items.length !== cards.length || cards.some((card, i) => {
+        const previous = items[i];
+        return ["id","title","source","topic","lang","date"].some(key => previous[key] !== card[key])
+          || JSON.stringify(previous.moods) !== JSON.stringify(card.moods);
+      });
+      if (changed) {
         staged = cards;
         if (!items.length || (!dialog.open && root.scrollTop < 20 && !list.contains(document.activeElement))) apply();
         else fresh.hidden = false;
@@ -249,7 +255,7 @@
       }
       if (current().length) notice.textContent = "";
     } catch {
-      if (request !== controller) return;
+      if (request !== controller || !active()) return;
       wait = Math.min(300000, 15000 * 2**Math.min(failures++, 5));
       notice.textContent = t("Не вдалося оновити відео.","Could not refresh videos.");
       retry.hidden = false;
