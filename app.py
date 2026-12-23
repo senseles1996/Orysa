@@ -2189,6 +2189,18 @@ CREATE TABLE IF NOT EXISTS world_miso (
     wins INTEGER NOT NULL, revision INTEGER NOT NULL,
     updated_at INTEGER NOT NULL, sleep_until INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS world_miso_journal (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'life',
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_miso_journal_user_at
+    ON world_miso_journal(user_id, at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS world_miso_journal_meta (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    generated_until INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS world_choices (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     item TEXT NOT NULL CHECK (item IN ('coat','like','bookmark')),
@@ -4092,6 +4104,195 @@ def miso_state(conn, uid, stamp):
                 wish=miso_wish(food, energy, mood, clean, rest))
 
 
+# ---------------------------------------------------------------------------
+# Журнал життя Місо: тепла історія замість докорів (бриф улюбленців, розд. 3).
+# Два джерела записів: реальні дії догляду (source='care', пише care_for_miso)
+# і «життя без гравця» (source='life') — детермінована подієва симуляція, яку
+# сервер «прокручує» при поверненні власника від мітки generated_until.
+# Жоден запис не дорікає: голод і втома описані діями самої тваринки
+# (запасна миска, дрімота на сонці), а довга відсутність — очікуванням
+# і радістю повернення, ніколи провиною.
+# ---------------------------------------------------------------------------
+MISO_JOURNAL_TEXT = {
+    # Життя без гравця.
+    "sleep_night": ("Спав усю ніч і бачив сни про рибку",
+                    "Slept all night and dreamed of fish"),
+    "sleep": ("Дрімав і тихенько муркотів уві сні",
+              "Napped and purred softly in his sleep"),
+    "sun_nap": ("Задрімав на сонці біля вікна",
+                "Dozed off in a sunbeam by the window"),
+    "morning": ("Прокинувся, потягнувся й умився",
+                "Woke up, stretched and washed his face"),
+    "window": ("Довго дивився у вікно. Здається, мріяв",
+               "Watched the window for a long while, daydreaming"),
+    "play_ball": ("Грався м'ячиком сам — і переміг",
+                  "Played with his ball on his own — and won"),
+    "found_toy": ("Знайшов під диваном старий м'ячик",
+                  "Found an old ball under the sofa"),
+    "groom": ("Доглядав за собою: вичесав шерсть до блиску",
+              "Groomed himself until his coat shone"),
+    "bowl": ("Поїв із запасної миски й запив водою",
+             "Ate from his spare bowl and drank some water"),
+    "daydream": ("Спостерігав за світом і думав про щось своє",
+                 "Watched the world and thought his own thoughts"),
+    "waited": ("Чекав на тебе — дрімав біля дверей",
+               "Waited for you, napping by the door"),
+    "welcome": ("Зрадів твоєму поверненню!",
+                "Was overjoyed that you came back!"),
+    # Реальні дії догляду.
+    "care_feed": ("Смачний сніданок: Місо поїв досита й муркотів",
+                  "A tasty meal: Miso ate his fill and purred"),
+    "care_snack": ("Отримав перекус і задоволено облизався",
+                   "Got a snack and licked his whiskers happily"),
+    "care_play": ("Ви гралися разом — Місо ганявся за м'ячиком",
+                  "You played together — Miso chased the ball"),
+    "care_fetch": ("Ще одна спільна гра: м'ячик переможено",
+                   "Another game together: the ball was defeated"),
+    "care_bath": ("Купання: чистий, пухнастий і зовсім не ображений",
+                  "Bath time: clean, fluffy and not offended at all"),
+    "care_sleep": ("Ти вклав Місо спати",
+                   "You tucked Miso in for a sleep"),
+    "care_wake": ("Місо прокинувся й солодко потягнувся",
+                  "Miso woke up and stretched sweetly"),
+}
+MISO_CARE_JOURNAL = {
+    "feed": "care_feed", "snack": "care_snack", "play": "care_play",
+    "fetch": "care_fetch", "bath": "care_bath", "sleep": "care_sleep",
+    "wake": "care_wake",
+}
+# Бриф: не більше 8 записів «життя» на добу, щоб журнал не став спамом.
+MISO_JOURNAL_DAILY_CAP = 8
+MISO_JOURNAL_KEEP = 200
+
+
+def _miso_rng(seed_text):
+    """Детермінований потік чисел [0,1) від SHA-256(seed:лічильник).
+
+    Той самий seed дає ту саму історію на будь-якому пристрої й у будь-якому
+    процесі — без random, чий ряд для рядкових seed залежить від реалізації.
+    """
+    counter = [0]
+
+    def next_float():
+        digest = hashlib.sha256(f"{seed_text}:{counter[0]}".encode()).digest()
+        counter[0] += 1
+        return int.from_bytes(digest[:8], "big") / 2**64
+
+    return next_float
+
+
+def miso_journal_events(uid, start, end, energy, food, sleep_until, tz_offset):
+    """Чиста детермінована генерація «життя без гравця» для вікна [start, end).
+
+    Крок 30–90 хв ігрового часу (бриф: подієва симуляція, не покадрова).
+    Вид події узгоджений із часом доби за годинником власника (tz_offset —
+    хвилини), сном улюбленця та його потребами: вночі й уві сні — сон,
+    при низькій енергії — дрімота, при низькій ситості — запасна миска.
+    Довга відсутність (>= 6 год) додає очікування й радість повернення.
+    """
+    rnd = _miso_rng(f"miso-life:{uid}:{start}")
+    events, per_day = [], {}
+    t = start
+    while t < end:
+        t += 1800 + int(rnd() * 3600)
+        if t >= end:
+            break
+        local = datetime.fromtimestamp(t, timezone.utc) + timedelta(minutes=tz_offset)
+        day_key = local.date().isoformat()
+        if per_day.get(day_key, 0) >= MISO_JOURNAL_DAILY_CAP:
+            continue
+        if rnd() < 0.2:
+            continue  # Не кожен відрізок часу — історія.
+        hour = local.hour
+        roll = rnd()
+        if hour >= 23 or hour < 5:
+            kind = "sleep_night"
+        elif t < sleep_until:
+            kind = "sleep"
+        elif energy < 35 and roll < 0.6:
+            kind = "sun_nap" if 9 <= hour <= 17 else "sleep"
+        elif food < 35 and roll < 0.5:
+            kind = "bowl"
+        elif hour < 9:
+            kind = ("morning", "window", "groom")[int(rnd() * 3)]
+        elif hour <= 17:
+            kind = ("sun_nap", "window", "play_ball", "found_toy",
+                    "groom", "daydream")[int(rnd() * 6)]
+        else:
+            kind = ("window", "play_ball", "groom",
+                    "daydream")[int(rnd() * 4)]
+        events.append((t, kind))
+        per_day[day_key] = per_day.get(day_key, 0) + 1
+    if end - start >= 6 * 3600 and events:
+        # Очікування — всередині вікна, радість — у момент повернення.
+        # Це особливі записи повернення, тож денний ліміт звичайних
+        # моментів їх не стосується (як і welcome нижче).
+        events.append((start + (end - start) // 2, "waited"))
+        events.append((end, "welcome"))
+        events.sort()
+    return events
+
+
+def miso_journal_sync(conn, uid, stamp):
+    """Доганяє журнал до stamp: генерує «життя» від мітки generated_until.
+
+    Вікно однієї синхронізації обмежене 3 добами. Повторні виклики з тим
+    самим stamp нічого не додають: мітка рухається лише вперед.
+    """
+    own_txn = not conn.in_transaction
+    meta = conn.execute(
+        "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+        (uid,)).fetchone()
+    if meta is None:
+        # Перший облік: якір — момент останньої дії догляду (історія до
+        # початку обліку не вигадується), а далі у цьому ж виклику журнал
+        # доганяє сьогодення від якоря. Новий улюбленець якоря не має —
+        # його вікно порожнє.
+        row = conn.execute(
+            "SELECT updated_at FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+        anchor = row["updated_at"] if row else stamp
+        conn.execute(
+            "INSERT INTO world_miso_journal_meta(user_id,generated_until)"
+            " VALUES(?,?)", (uid, anchor))
+        start = anchor
+    else:
+        start = meta["generated_until"]
+    if stamp - start < 1800:
+        return
+    start = max(start, stamp - 3 * 86400)
+    row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+    pet = miso_state(conn, uid, stamp)
+    tz_row = conn.execute(
+        "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
+    events = miso_journal_events(
+        uid, start, stamp, pet["energy"], pet["food"],
+        row["sleep_until"] if row else 0,
+        tz_row["tz_offset_minutes"] if tz_row else 0)
+    conn.executemany(
+        "INSERT INTO world_miso_journal(user_id,kind,source,at) VALUES(?,?,'life',?)",
+        [(uid, kind, at) for at, kind in events])
+    conn.execute(
+        "UPDATE world_miso_journal_meta SET generated_until=? WHERE user_id=?",
+        (stamp, uid))
+    conn.execute(
+        "DELETE FROM world_miso_journal WHERE user_id=? AND id NOT IN"
+        " (SELECT id FROM world_miso_journal WHERE user_id=?"
+        "  ORDER BY at DESC, id DESC LIMIT ?)",
+        (uid, uid, MISO_JOURNAL_KEEP))
+    if own_txn:
+        conn.commit()
+
+
+def miso_journal_list(conn, uid, limit=20):
+    rows = conn.execute(
+        "SELECT kind, source, at FROM world_miso_journal WHERE user_id=?"
+        " ORDER BY at DESC, id DESC LIMIT ?", (uid, limit)).fetchall()
+    return [dict(kind=row["kind"], source=row["source"], at=row["at"],
+                 ua=MISO_JOURNAL_TEXT[row["kind"]][0],
+                 en=MISO_JOURNAL_TEXT[row["kind"]][1])
+            for row in rows if row["kind"] in MISO_JOURNAL_TEXT]
+
+
 def care_for_miso(conn, uid, pet, action, stamp):
     food, energy, mood, clean = pet["food"], pet["energy"], pet["mood"], pet["clean"]
     if action in ("feed", "snack"):
@@ -4114,11 +4315,21 @@ def care_for_miso(conn, uid, pet, action, stamp):
         " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
         (uid, food, energy, mood, clean, 0, pet["revision"] + 1, stamp,
          stamp + 600 if action == "sleep" else 0))
+    # Реальні дії догляду теж стають записами журналу життя — історія
+    # складається і з того, що власник робив разом із Місо.
+    journal_kind = MISO_CARE_JOURNAL.get(action)
+    if journal_kind:
+        conn.execute(
+            "INSERT INTO world_miso_journal(user_id,kind,source,at)"
+            " VALUES(?,?,?,?)", (uid, journal_kind, "care", stamp))
 
 
 def daily_state(conn, uid, day, stamp=None):
     if stamp is None:
         stamp = int(datetime.fromisoformat(now_iso()).timestamp())
+    # Повернення власника — момент, коли сервер «прокручує» життя Місо
+    # без гравця в журнал. Дешевий no-op, доки не минуло 30 хв.
+    miso_journal_sync(conn, uid, stamp)
     row = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
     today = row and row["day"] == day
     days = row["care_days"] if row else 0
@@ -4129,6 +4340,7 @@ def daily_state(conn, uid, day, stamp=None):
     owned.update(item["key"] for item in journey["awards"] if item["slot"] == "decor" and item["owned"])
     return {
         "day": day, "balance": coin_balance(conn, uid), "pet": miso_state(conn, uid, stamp),
+        "journal": miso_journal_list(conn, uid),
         "journey": journey, "wardrobes": pet_wardrobes(conn, uid),
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),
         "spin": row["spin"] if today else 0, "sectors": WORLD_SPIN, "care": WORLD_CARE,
@@ -4212,7 +4424,11 @@ def apply_daily(conn, uid, data):
         care_for_miso(conn, uid, pet, action, stamp)
         if gained:
             state["journey"] = journey_state(conn, uid, day)
-        return dict(state, ok=True, earned=0, gained=gained, pet=miso_state(conn, uid, stamp))
+        # state знято до дії: журнал у відповіді освіжаємо, щоб власник
+        # одразу бачив новий запис про щойно зроблену турботу.
+        return dict(state, ok=True, earned=0, gained=gained,
+                    journal=miso_journal_list(conn, uid),
+                    pet=miso_state(conn, uid, stamp))
     amount, prize = 0, ""
     if action in ("feed", "play", "spin"):
         flag = {"feed": "fed", "play": "played", "spin": "spin"}[action]
