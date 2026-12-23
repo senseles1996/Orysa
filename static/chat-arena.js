@@ -98,7 +98,10 @@
       // Material, resonant frequency and decay for each playing surface.
       const [hit,wall,decay]=({
         hockey:[620,355,.09], tennis:[855,530,.065], pool:[1120,690,.056],
-        tower:[185,124,.19], penalty:[158,465,.16], sky:[122,91,.24]
+        tower:[185,124,.19], penalty:[158,465,.16], sky:[122,91,.24],
+        puzzle:[660,880,.08], fleet:[112,235,.21], race:[142,215,.16],
+        durak:[410,312,.045], deberts:[490,370,.05], sketch:[710,570,.045],
+        detective:[590,380,.11]
       })[current?.s.game]||[410,214,.12];
       const tone=kind==="strike"?hit:wall;
       play(tone,64,decay,0,.19,"sine");play(tone*5,tone,.055,0,.042,"triangle");
@@ -178,7 +181,7 @@
     title.textContent=label[0];
     title.title=label[0];
     modal.dataset.solo=String(!!s.solo);
-    help.hidden=!rules[s.game];audio.hidden=!full||s.game==="puzzle";
+    help.hidden=!rules[s.game];audio.hidden=false;
     hints(!!previous&&!info.hidden);
     const old=(["hockey","tennis"].includes(s.game)&&!b.live)||(s.game==="tower"&&!b.quick);
     info.textContent=rules[(old?"old":"")+s.game]||"";
@@ -204,6 +207,28 @@
     }
     if(!display)display=games.play.layout({modal,head,title,add,t});
     if(!previous)display.start(s);
+    // Only acknowledge a new server revision, never a reopened old result.
+    if(previous&&!full&&previous.s.revision<s.revision){
+      const oldBoard=previous.s.board;
+      let cue="strike";
+      if(s.game==="fleet"&&b.last){
+        const [player,index]=b.last;
+        const mark=(player===s.me?b.target:b.mine)[index];
+        cue=mark==="o"?"bump":player===s.me?"strike":"miss";
+      }else if(s.game==="detective"){
+        cue=b.lives<oldBoard.lives?"miss":b.trail.length>oldBoard.trail.length?"goal":"bump";
+      }else if(s.game==="race"){
+        cue=b.lap===oldBoard.lap?"bump":b.last?.gain[s.me]>b.last?.gain[1-s.me]?"goal":"strike";
+      }else if(s.game==="puzzle"){
+        cue=b.tiles.some((v,i)=>v===i&&oldBoard.tiles[i]!==i)?"bump":"strike";
+      }
+      if(s.status==="complete"){
+        const lost=s.game==="detective"?!b.lives:s.game==="race"?b.scores[s.me]<b.scores[1-s.me]:
+          b.winner!=null&&b.winner!==s.me;
+        cue=lost?"miss":"goal";
+      }
+      sound(cue);
+    }
     if(continuous)return;
     const stage=entry.stage=add(modal,"div",full?"arena-stage":"arena-classic ob-panel");
     stage.dataset.game=s.game;
