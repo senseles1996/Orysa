@@ -29,10 +29,11 @@ def run(port):
             if game=="pool":
                 # Home z=315. Project from the physical table plane, including
                 # the camera elevation and the position of the cue ball centre.
-                wide = r["width"] > r["height"]
+                width,height=page.locator(".pool-canvas").evaluate("c=>[c.width/2,c.height/2]")
+                wide = width > height
                 lift = 9.4*math.cos(math.radians(70))
-                x,y = ((.5-105/464,.5-lift/272) if wide else
-                       (.5,.5+(105*math.sin(math.radians(70))-lift)/442))
+                x,y = ((.5-105/width,.5-lift/height) if wide else
+                       (.5,.5+(105*math.sin(math.radians(70))-lift)/height))
                 dx,dy = (-.13,0) if wide else (0,.14)
             else:
                 x,y,dx,dy=.46,.37,.145,.03
