@@ -4,8 +4,8 @@
   "use strict";
   const rad=Math.PI/180, {cos,sin,min,max,sqrt}=Math;
   const solids=new Map();
-  function mesh(type,round) {
-    const key=type+":"+round;
+  function mesh(type,round,detail) {
+    const key=type+":"+round+":"+detail;
     if(solids.has(key))return solids.get(key);
     const vertices=[], triangles=[];
     function vertex(x,y,z,nx,ny,nz) {
@@ -35,9 +35,9 @@
         }
       }
     }else if(type==="sphere"){
-      const n=20;
-      for(let j=0;j<=10;j++){
-        const a=j*Math.PI/10, y=cos(a);
+      const n=detail, rings=n/2;
+      for(let j=0;j<=rings;j++){
+        const a=j*Math.PI/rings, y=cos(a);
         for(let i=0;i<n;i++){
           const b=i*2*Math.PI/n,x=sin(a)*cos(b),z=sin(a)*sin(b);
           vertex(x,y,z,x,y,z);
@@ -45,7 +45,7 @@
         }
       }
     }else{
-      const n=24;
+      const n=detail;
       for(let i=0;i<n;i++){
         const x=cos(i*2*Math.PI/n),z=sin(i*2*Math.PI/n);
         vertex(x,-1,z,0,-1,0);
@@ -63,7 +63,7 @@
     solids.set(key,result);
     return result;
   }
-  const scratch=new Float32Array(6*240);
+  const scratch=new Float32Array(6*32*17);
   const resize=typeof ResizeObserver==="function" && new ResizeObserver(entries=>{
     for(const {target} of entries) if(target.clientWidth && target.clientHeight) target.paintBoard?.();
   });
@@ -118,7 +118,10 @@
       }
     }
     function drawPart({type,x,y,z,dx,dy,dz,tint,o}){
-      const shape=mesh(type,type==="box"&&o.round?min(.85,max(.06,Math.round(20*o.round/min(dx,dy,dz))/20)):0);
+      // Reserve the fine mesh for visible silhouettes, not tiny decorations.
+      const radius=zoom*(type==="sphere"?max(dx,dy,dz):max(dx,dz));
+      const detail=type==="box"?0:radius>=48?32:radius<9?12:type==="sphere"?20:24;
+      const shape=mesh(type,type==="box"&&o.round?min(.85,max(.06,Math.round(20*o.round/min(dx,dy,dz))/20)):0,detail);
       const X=(o.rx||0)*rad,Y=(o.ry||0)*rad,Z=(o.rz||0)*rad;
       const sx=sin(X),cx=cos(X),sy=sin(Y),cy=cos(Y),sz=sin(Z),cz=cos(Z);
       const m=basis,v=shape.v,p=scratch;
