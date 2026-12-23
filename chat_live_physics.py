@@ -4,7 +4,7 @@ The positive Z end belongs to player 0. Players send targets in *their own*
 camera view, with X from -1 to 1 and Z from 0 (forward) to 1 (back).
 All distances including collision radii use the 3D court's world units.
 """
-from math import cos, hypot, isfinite, sin
+from math import cos, hypot, isfinite, sin, sqrt
 
 HZ = 120
 _DT = 1 / HZ
@@ -41,7 +41,7 @@ def new(game):
 
 def _ready(s):
     s.update(countdown=1.2, launch=True, rally=0, slow=0, landed=False,
-             first_bounce=False, hitter=s['serve'], ai=None)
+             first_bounce=False, hitter=s['serve'], ai=None, topspin=0.)
     s['ball'] = dict(x=0., z=0., y=.176, vx=0., vz=0., vy=0., spin=0., angle=0.)
     if s['game'] == 'tennis':
         _toss(s)
@@ -106,13 +106,25 @@ def _ai_target(s, player):
             aim, depth = .45*cos(phase*.48), .72
     elif vz > .65:
         # Guard a little in front of goal, react late to a bank shot.
-        lead = _clamp((3.54-z)/vz, 0., .23)
-        aim = _clamp(x+lead*vx, -1.58, 1.58) + .28*sin(phase)
-        # Offset the mallet to steer returns away from the opposing guard.
+        # Aim where the FRONT of the bat intercepts the puck. A fast
+        # diagonal shot can otherwise move past the edge of the striker.
+        lane_z = .54+4.32*.66
+        lead = _clamp((lane_z-_BAT-_PUCK-z)/vz, 0., .32)
+        intercept = x+lead*vx
+        # Bisect the incoming and desired directions at the striking face.
+        # Keep a bounded positioning error, larger at full puck speed.
         guard = s["players"][1-player]["x"]*side
         lane = -.68 if guard >= 0 else .68
-        aim += _clamp((aim-lane)*(_BAT+_PUCK)/max(1., z+_END), -.18, .18)
-        depth = .81 if z < 2.05 else .66
+        incoming = vx/hypot(vx, vz)
+        outgoing = (lane-intercept)/hypot(lane-intercept, z+lead*vz+_END)
+        offset = _clamp((incoming-outgoing)*.5, -.42, .42)*(_BAT+_PUCK)
+        error = (.10+.01*min(16., hypot(vx, vz)))*sin(phase)
+        aim = _clamp(intercept+offset, -1.85, 1.85) + error
+        depth = .81 if z < .45 else .66
+        # Commit to a through stroke on a slow return. Keep defending
+        # against fast bank shots instead of chasing them up the table.
+        if vz < 8. and z+vz*.16 > lane_z-_BAT-_PUCK and z < lane_z:
+            depth = .39
     elif z > .1 and vz > -2.2:
         aim, depth = x + .22*sin(phase), (z-.7)/4.32
     else:
@@ -126,7 +138,7 @@ def _move(s, i, target, bot):
     p = s['players'][i]
     if target is None:
         p.update(vx=0., vz=0.)
-        return
+        return (0., 0.)
     width, front, back, speed = _BOUNDS[s['game']]
     dx = _sign(i)*target[0]*width - p['x']
     dz = _sign(i)*(front+target[1]*(back-front)) - p['z']
@@ -146,6 +158,7 @@ def _move(s, i, target, bot):
     vx, vz = swing(dx, p['vx']), swing(dz, p['vz'])
     limit = min(1., (6.15 if bot else speed)/max(1.e-9, hypot(vx, vz)))
     p.update(x=p['x']+dx*scale, z=p['z']+dz*scale, vx=vx*limit, vz=vz*limit)
+    return (dx*scale, dz*scale)
 
 
 def _impact(s, nx, nz, vx=0., vz=0., who=None):
@@ -172,7 +185,7 @@ def _impact(s, nx, nz, vx=0., vz=0., who=None):
         _event(s, 'bump')
 
 
-def _hockey(s):
+def _hockey(s, travel=((0., 0.), (0., 0.))):
     b = s['ball']
     # Rolling drag is small. A slight curve survives a glancing blow.
     spin = b['spin']*.006*_DT
@@ -182,13 +195,39 @@ def _hockey(s):
     b['z'] += b['vz']*_DT
     for i, p in enumerate(s['players']):
         x, z = b['x']-p['x'], b['z']-p['z']
-        dist = hypot(x,z)
-        if dist >= _BAT+_PUCK:
+        radius = _BAT+_PUCK
+        # Swept circle contact. The bat can travel farther than the puck
+        # in a single tick. Its actual displacement differs from swing speed.
+        dx = b['vx']*_DT-travel[i][0]
+        dz = b['vz']*_DT-travel[i][1]
+        if abs(x)>radius+abs(dx) or abs(z)>radius+abs(dz):
             continue
-        nx, nz = (x/dist, z/dist) if dist else (0., -_sign(i))
-        b['x'] = p['x']+nx*(_BAT+_PUCK)
-        b['z'] = p['z']+nz*(_BAT+_PUCK)
+        dot = x*dx+z*dz
+        distance2 = dx*dx+dz*dz
+        gap = radius*radius-x*x-z*z
+        disc = dot*dot+gap*distance2
+        back = (dot+sqrt(disc))/distance2 if distance2 and disc >= 0 else -1.
+        if 0. <= back <= 1.:
+            # Rewind to the incoming contact, even if a glancing swipe
+            # has already separated both discs by the end of this tick.
+            nx, nz = (x-dx*back)/radius, (z-dz*back)/radius
+            b['x'] -= b['vx']*_DT*back
+            b['z'] -= b['vz']*_DT*back
+        elif gap > 0:
+            # Initial overlap after a squeeze against the rail.
+            back = 0.
+            dist = hypot(x,z)
+            nx, nz = (x/dist, z/dist) if dist else (0., -_sign(i))
+        else:
+            continue
         _impact(s, nx, nz, p['vx'], p['vz'], i)
+        b['x'] += b['vx']*_DT*back
+        b['z'] += b['vz']*_DT*back
+        # A speed-limited puck cannot always outrun a full-speed striker.
+        penetration = radius-(b['x']-p['x'])*nx-(b['z']-p['z'])*nz
+        if penetration > 0:
+            b['x'] += penetration*nx
+            b['z'] += penetration*nz
     if abs(b['x']) > _WIDTH-_PUCK:
         sign = 1 if b['x'] > 0 else -1
         b['x'] = sign*(_WIDTH-_PUCK)
@@ -226,6 +265,9 @@ def _return_ball(s, i, contact):
     # Relative forward motion controls pace. A lateral cut both turns the
     # shot and curves it in flight. Contact near the rim increases the risk.
     drive = _clamp(-side*p['vz'], -5., 11.)
+    # Brushing forward gives a low, kicking rebound. A retreating blade
+    # checks the ball. Keep this separate from the lateral cut.
+    topspin = drive/(11. if drive > 0 else 5.)
     speed = _clamp(8.72 + .12*s['rally'] + .32*drive, 7.6, 12.8)
     depth = 2.05 + .055*drive
     duration = (abs(b['z']) + depth)/speed
@@ -235,18 +277,22 @@ def _return_ball(s, i, contact):
     flight = (abs(b['z'])+4.6)/speed
     b.update(vx=(target-b['x'])/flight-.5*twist*flight, vz=-side*speed, spin=twist,
              vy=(_BALL-b['y'])/duration+.5*_GRAVITY*duration)
-    s.update(landed=False, hitter=i, rally=s['rally']+1)
+    s.update(landed=False, hitter=i, rally=s['rally']+1, topspin=topspin)
     _event(s, 'strike', i)
+
+
+def _flight(b, dt):
+    b['x'] += (b['vx']+.5*b['spin']*dt)*dt
+    b['vx'] += b['spin']*dt
+    b['z'] += b['vz']*dt
+    b['y'] += (b['vy']-.5*_GRAVITY*dt)*dt
+    b['vy'] -= _GRAVITY*dt
 
 
 def _tennis(s):
     b = s['ball']
     old_z = b['z']
-    b['x'] += (b['vx']+.5*b['spin']*_DT)*_DT
-    b['vx'] += b['spin']*_DT
-    b['z'] += b['vz']*_DT
-    b['y'] += (b['vy']-.5*_GRAVITY*_DT)*_DT
-    b['vy'] -= _GRAVITY*_DT
+    _flight(b, _DT)
     hitter = s['hitter']
     other = 1-hitter
     # Evaluate the parabola at the net, not at the end of the tick.
@@ -259,6 +305,12 @@ def _tennis(s):
         _point(s, hitter if s['landed'] else other)
         return
     if b['y'] <= _BALL and b['vy'] < 0:
+        # Solve for the instant of contact. An edge shot can land in and
+        # leave the table again before the end of the same simulation tick.
+        depth = _BALL-b['y']
+        hit_speed = sqrt(max(0., b['vy']**2-2*_GRAVITY*depth))
+        remaining = min(_DT, 2*depth/(hit_speed-b['vy']))
+        _flight(b, -remaining)
         b['y'] = _BALL
         own = b['z']*_sign(hitter) >= 0
         if s['landed']:
@@ -269,11 +321,14 @@ def _tennis(s):
             return
         s['landed'] = not own
         s['first_bounce'] = False
-        b['vy'] = min(7.25, -b['vy']*(.91 if own else .79))
+        spin = s.get('topspin', 0.)
+        b['vy'] = min(7.25, -b['vy']*(.91 if own else .79-.065*spin))
         b['vx'] += b['spin']*.043
         b['spin'] *= .74
-        b['vz'] *= .985
+        b['vz'] *= .985 + .055*spin
+        s['topspin'] = 0.
         _event(s, 'bump')
+        _flight(b, remaining)
     if s['landed']:
         p = s['players'][other]
         along = (p['z']-b['z'])*_sign(other)
@@ -308,8 +363,9 @@ def step(state, seconds, targets, bot=None):
     hockey = state['game']=='hockey'
     for _ in range(count):
         state['tick'] += 1
+        travel = []
         for i in (0,1):
-            _move(state, i, _ai_target(state, i) if bot == i else targets[i], bot == i)
+            travel.append(_move(state, i, _ai_target(state, i) if bot == i else targets[i], bot == i))
         if state['countdown'] > 0:
             state['countdown'] = max(0., round(state['countdown']*HZ-1)/HZ)
             if state['launch'] and not hockey:
@@ -320,7 +376,7 @@ def step(state, seconds, targets, bot=None):
         b = state['ball']
         b['angle'] = (b['angle'] + _DT*b['spin']) % 6.28318530718
         if hockey:
-            _hockey(state)
+            _hockey(state, travel)
         else:
             _tennis(state)
         if state['done']:

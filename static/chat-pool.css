@@ -91,3 +91,88 @@
 .pool-mode[data-mode=nine] {--felt:#ceabff}
 .pool-mode[data-mode=nine]::before {content:"9";color:#211829;font:900 11px system-ui;background:radial-gradient(circle,#fff 35%,transparent 38%),linear-gradient(#eee 20%,#ffc53f 20% 80%,#ccc 80%)}
 @media(max-width:360px){.pool-modes{grid-template-columns:repeat(2,1fr)}}
+
+/* Spin selector and academy. All fine controls stay outside the playing surface. */
+.pool-stage .pool-actions {grid-template-columns:44px 42px 52px 42px minmax(0,1fr);gap:4px}
+.pool-stage.pool-wide .pool-actions {grid-template-columns:1fr 48px 1fr}
+.pool-stage.pool-wide .pool-nudge:first-of-type {grid-column:1}
+.pool-stage.pool-wide .pool-tip {grid-column:1;grid-row:2}
+.pool-stage.pool-wide .pool-shoot {grid-column:2/4;grid-row:2}
+.pool-stage .pool-tools .pool-tip {display:grid;place-items:center;min-height:42px}
+.pool-stage .pool-tip[aria-expanded=true] {box-shadow:inset 0 0 0 1px #ffdc8d}
+.pool-stage .pc-ball {
+  --px:50%;--py:50%;position:relative;display:block;width:29px;aspect-ratio:1;flex:none;
+  border:0;padding:0;border-radius:50%;touch-action:none;user-select:none;
+  background:radial-gradient(ellipse at 33% 22%,white 0 4%,#fff7dc 13%,#eae5cf 42%,#a5acae 70%,#646a72 88%);
+  box-shadow:inset -2px -2px 4px #32415d73,0 3px 6px #0006
+}
+.pool-stage .pc-ball::after {
+  content:"";position:absolute;left:var(--px);top:var(--py);translate:-50% -50%;
+  width:18%;height:18%;background:#e23541;box-shadow:0 0 0 1px white,0 1px 3px #35112488;border-radius:50%
+}
+.pool-stage .pc-pad::before {
+  content:"";position:absolute;inset:10%;border-radius:50%;border:1px dashed #35445375;
+  background:linear-gradient(#26395850,#26395850) center/1px 100% no-repeat,linear-gradient(#26395850,#26395850) center/100% 1px no-repeat
+}
+.pool-stage .pc-spin {
+  z-index:4;position:absolute;bottom:5px;left:50%;transform:translateX(-50%);
+  background:linear-gradient(145deg,#22394a,#101a29 75%);border:1px solid #fff3;
+  padding:12px;width:min(96%,345px);border-radius:20px;display:flex;align-items:center;gap:14px;
+  box-shadow:0 12px 46px #000a;max-height:97%;overflow:auto
+}
+.pool-stage .pc-spin[hidden] {display:none}
+.pool-stage .pc-pad {width:42%;cursor:crosshair}
+.pool-stage .pc-adjust {flex:1;display:grid;grid-template-columns:1fr 1fr;gap:6px;text-align:center}
+.pool-stage .pc-adjust :is(strong,output) {grid-column:1/-1}
+.pool-stage .pc-vector {color:#90f1d5;font-size:12px;line-height:1.5;min-height:36px}
+.pool-stage .pc-adjust button {min-height:42px;font-size:12px;font-weight:700;border-radius:12px;background:#fff1}
+.pool-stage button.pc-accept,.pool-stage .pool-tools button.pc-next {background:#ffe1a7;color:#35222a}
+.pool-stage .pc-end {display:flex;align-items:center;gap:8px}
+.pool-stage .pc-stars {font-size:20px;color:#ffda86;letter-spacing:2px}
+.pool-stage .pc-end button {flex:1;min-height:43px}
+.pool-stage.pool-wide .pc-end {flex-wrap:wrap}
+.pool-stage.pool-wide .pc-stars {width:100%;text-align:center}
+.pool-stage.pool-wide .pool-tools {max-height:100%;overflow:auto;align-content:safe center}
+.together-hub :is(.pc-training,.pc-match,.ob-intro,.ob-starts button)[hidden] {display:none!important}
+.together-hub .pc-tabs,.pc-training .pc-chapter,.pc-training .pc-progress,.pc-training .pc-rack,.pc-training .pc-levels {
+  display:grid;gap:6px;align-items:center;text-align:center
+}
+.together-hub .pc-tabs {grid-template-columns:repeat(2,1fr);padding:4px;margin:6px 0;border-radius:16px;background:#07102275}
+.together-hub :is(.pc-training,.pc-tabs) button {
+  font:650 13px/1.18 system-ui;min-height:42px;border-radius:12px;min-width:0;touch-action:manipulation;
+  padding:3px;color:#d2e0ed;background:transparent;border:1px solid transparent;cursor:pointer
+}
+.together-hub .pc-tabs button[aria-pressed=true] {background:#285961;color:#c3fff0;border-color:#8eead345}
+.together-hub .pc-training {
+  background:radial-gradient(ellipse at 95% 0%,#205450aa,transparent 60%),#122437;
+  color:#f0f9ff;margin:9px 0;padding:12px;border-radius:18px;font:520 13px/1.4 system-ui
+}
+.pc-training .pc-progress {grid-template-columns:auto 1fr auto;color:#8dedd4;font-variant-numeric:tabular-nums}
+.pc-training .pc-progress strong:last-child {color:#ffd58c}
+.pc-training .pc-chapter {grid-template-columns:42px minmax(0,1fr) 42px;margin-block:6px}
+.together-hub .pc-chapter button {font-size:24px}
+.together-hub .pc-chapter button:disabled {opacity:.28}
+.pc-training .pc-levels {grid-template-columns:repeat(5,1fr);gap:4px}
+.together-hub .pc-levels button {font-size:16px;background:#ffffff09;min-height:54px}
+.together-hub .pc-levels small {display:block;font-size:10px;color:#ffdd91;margin-top:4px}
+.together-hub .pc-levels button[aria-pressed=true] {background:#266055;border-color:#9effd9;color:#fff}
+.pc-training .pc-tip {font-size:13px;line-height:1.4;margin:10px 0;color:#c5d3e2}
+.pc-training .pc-rack {grid-template-columns:repeat(4,1fr);margin-block:6px}
+.together-hub .pc-cue {position:relative;overflow:hidden;background:#0003;font-size:10px}
+.together-hub .pc-cue::before {
+  content:"";display:block;width:95%;height:7px;margin:4px auto;border-radius:2px;
+  background:linear-gradient(#fff6,#0000 45%,#0006),linear-gradient(90deg,#8ce3df 3%,#ffe4b2 4% 38%,#daa556 39% 42%,var(--wrap) 42% 80%,#ffd378 81% 86%,var(--wrap) 86%)
+}
+.together-hub .pc-cue:disabled {opacity:.6}
+.together-hub .pc-cue[aria-pressed=true] {border-color:#f7cf80}
+.pc-training .pc-finish {display:block;font-size:12px;color:#e9d3b0}
+@media(prefers-reduced-motion:no-preference){
+  .pool-stage .pc-spin,.pool-stage .pc-end,.pc-training .pc-level {animation:pool-enter .2s ease-out}
+  @keyframes pool-enter {from{opacity:0;translate:0 5px}to{opacity:1;translate:0 0}}
+}
+.pool-stage .pool-tools button.pc-camera {
+  background:#192f3e;color:#b4e9e7;font-size:12px;min-height:34px;min-width:42px;
+  touch-action:manipulation
+}
+.pool-stage .pool-tools .pool-replay {min-height:34px}
+.pool-stage .pool-tools .pc-end[hidden],.pool-stage .pool-tools .pool-actions[hidden] {display:none}

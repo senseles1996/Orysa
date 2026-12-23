@@ -16,7 +16,7 @@
     w.box(0,-.47,0,6.65,.62,11.46,'#172543',{round:.13,edge:true,metal:.7});
     w.box(0,-.24,0,6.50,.16,11.27,satin,steel);
     w.box(0,-.10,0,6.44,.18,11.22,'#121d3e',varnish);
-    w.box(0,-.026,0,6,.045,10.80,'#164165');
+    w.box(0,-.026,0,6,.045,10.80,'#123252');
     for(const side of [-1,1]){
       const color=side>0?ice:pink;
       w.box(side*3.14,.038,0,.28,.31,11.14,carbon,steel);
@@ -34,8 +34,15 @@
         w.cylinder(wing*1.225,.28,side*5.43,.083,.03,color);
         w.cylinder(wing*3.11,.118,side*5.48,.18,.29,'#7087ab',steel);
         w.cylinder(wing*3.11,.274,side*5.48,.081,.03,carbon);
+        w.box(wing*3.11,.296,side*5.48,.107,.012,.021,satin,{ry:wing*side*42});
+        // Flush fasteners sit outside the striking surface.
+        for(const z of [.56,4.98]){
+          w.cylinder(wing*3.155,.22,side*z,.065,.052,'#8096b5',steel);
+          w.cylinder(wing*3.155,.25,side*z,.032,.014,carbon);
+        }
       }
       w.box(0,-.047,side*5.64,2.28,.061,.54,'#050815');
+      for(let i=-5;i<=5;i++)w.box(i*.184,-.01,side*5.65,.035,.038,.31,'#4e5a75',steel);
       w.box(0,.006,side*5.89,2.38,.153,.12,color);
       for(const x of [-2.29,2.29]){
         w.box(x,-.456,side*5.72,1.62,.3,.062,'#354369',varnish);
@@ -51,14 +58,18 @@
       const z=side*2.71;
       w.box(0,-.355,z,6.02,.39,5.40,carbon,varnish);
       w.box(0,-.151,z,6.04,.09,5.40,'#c69562');
-      w.box(0,-.059,z,6.08,.111,5.4,'#13448b',varnish);
+      w.box(0,-.059,z,6.08,.111,5.4,'#0b3977',varnish);
       w.box(0,0,z,.029,.016,5.3,'#d9faff');
       w.box(0,.002,side*5.31,5.95,.016,.075,'#f4ffff');
+      // Brushed aluminium edge protectors and a recessed front apron.
+      w.box(0,-.372,side*5.416,3.74,.18,.016,'#21365d',steel);
       for(const wing of [-1,1]){
         w.box(wing*2.94,0,z,.074,.016,5.32,'#dcf8ff');
         w.box(wing*2.54,-.97,side*4.84,.21,1.37,.21,'#334572',steel);
         w.box(wing*2.54,-1.71,side*4.84,.33,.16,.33,'#151625',varnish);
         w.box(wing*2.58,-.42,side*5.411,.57,.087,.027,'#76baff');
+        w.box(wing*2.93,-.285,side*5.421,.18,.42,.042,satin,varnish);
+        w.cylinder(wing*2.93,-.30,side*5.45,.039,.018,carbon,{rx:90});
         w.box(wing*1.78,-.96,side*4.84,1.67,.09,.12,'#496186',{rz:wing*-32});
         w.cylinder(wing*2.54,-.94,side*4.95,.06,.037,'#adc6de',{rx:90});
       }
@@ -67,6 +78,10 @@
       w.box(x,.12,0,.146,1.04,.15,'#112041',steel);
       w.box(x,.68,0,.158,.065,.152,'#abccdf');
       w.box(x*.966,-.29,0,.41,.15,.31,'#91a6c9',steel);
+      w.cylinder(x,.29,0,.094,.24,'#40649b',steel);
+      w.cylinder(x,.29,.096,.06,.09,'#ccdeef',{rx:90,...steel});
+      w.box(x*.985,.019,0,.31,.063,.31,'#15213c',steel);
+      w.box(x*.995,-.49,0,.18,.29,.14,'#192649',varnish);
     }
     w.box(0,.315,0,6.19,.55,.024,'#0c1733');
     w.box(0,.613,0,6.34,.057,.055,'#efffff');
@@ -135,6 +150,22 @@
     }
     function details(c){
       const [cx,cy]=xy(0,0,0), vertical=Math.sin(angle*Math.PI/180);
+      // Bake the long softbox reflection and cushion shadows once. Keeping
+      // them beneath all lines preserves the contrast of the playing area.
+      const skim=c.createLinearGradient(...xy(-3,0,-4.2),...xy(3,0,.25));
+      for(const [p,alpha] of [[0,0],[.18,.04],[.19,.1],[.39,.075],[.46,.025],[1,0]])
+        skim.addColorStop(p,'rgba(173,224,255,'+alpha+')');
+      c.fillStyle=skim;
+      c.fillRect(cx-2.91*k,cy-5.25*k*vertical,5.82*k,10.5*k*vertical);
+      for(const dir of [-1,1]){
+        const edge=hockey?3:2.89;
+        const shade=c.createLinearGradient(cx+dir*edge*k,0,cx+dir*(edge-.67)*k,0);
+        shade.addColorStop(0,hockey?'#010b23a8':'#08183c42');
+        shade.addColorStop(.24,hockey?'#010b2359':'#08183c25');
+        shade.addColorStop(1,'#010b2300');
+        c.fillStyle=shade;
+        c.fillRect(cx+dir*edge*k,cy-5.25*k*vertical,-dir*.67*k,10.5*k*vertical);
+      }
       if(hockey){
         const ring=(x,z,r,col)=>{
           c.strokeStyle=col;c.lineWidth=k*.035;
@@ -150,6 +181,10 @@
           for(const x of [-1.84,1.84]){
             ring(x,side*3.47,.509,tone+'8a');
             disc(c,...xy(x,0,side*3.47),.08*k,.08*k*vertical,tone);
+            for(const dir of [-1,1]){
+              line(c,tone+'cc',k*.025,xy(x+.42*dir,0,side*3.47),xy(x+.59*dir,0,side*3.47));
+              line(c,tone+'cc',k*.025,xy(x,0,side*3.47+.42*dir),xy(x,0,side*3.47+.59*dir));
+            }
           }
           c.strokeStyle=tone;c.lineWidth=k*.041;
           c.beginPath();
@@ -163,6 +198,11 @@
           disc(c,...xy(i*.188,0,j*.191),.014*k,.014*k*vertical,'#b8fff83a');
         line(c,'#8fcdff94',.035*k,xy(-2.95,0,0),xy(2.95,0,0));
         ring(0,0,1.14,'#b9f2ffac');ring(0,0,1.03,'#9adeed61');
+        for(let i=0;i<24;i++){
+          const theta=i*Math.PI/12, dx=Math.cos(theta), dz=Math.sin(theta);
+          const r=i%3?1.22:1.29;
+          line(c,i%3?'#a0cce161':'#cdf3ff9c',k*.022,xy(1.18*dx,0,1.18*dz),xy(r*dx,0,r*dz));
+        }
         for(const x of [-.239,.239])ring(x,0,.423,'#c6f7ffce');
       }else{
         for(const sign of [-1,1]){
@@ -172,6 +212,8 @@
           glow(c,...xy(2.24,0,sign*4.2),4.65*k,4.3*k*vertical,'#07145955');
           c.restore();
           glow(c,...xy(2.54*sign,-1.82,4.84),.94*k,.23*k,'#03071fbc');
+          // A narrow cast shadow on each half beneath the tension posts.
+          glow(c,...xy(3.1*sign,0,.11),.29*k,.47*k*vertical,'#0208259c');
         }
         const net='#a9c5d450';
         for(let i=1;i<=6;i++)line(c,net,.48,xy(-3.08,.076*i,0),xy(3.08,.076*i,0));

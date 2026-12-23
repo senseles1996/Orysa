@@ -118,6 +118,28 @@
       const kind=event.kind==='goal'&&event.by!==me?'miss':event.kind;
       root.sound?.(kind);
     }
+    // Sample positions from authoritative ticks. A stroke or bank inside a
+    // network frame splits the path at the reported contact, including for
+    // the trail. Free flight in tennis is a parabola through the endpoints.
+    function ballAt(tick,index){
+      const a=history[index].s,b=history[index+1]?.s||a;
+      let start=a.tick,end=b.tick,from=a.ball,to=b.ball;
+      const hit=b.event;
+      const contact=hit&&hit.kind!=='goal'&&hit.tick>start&&hit.tick<=end;
+      if(contact&&tick<hit.tick){
+        end=hit.tick;to=hit;
+      }else if(contact&&hit.tick<end){
+        start=hit.tick;from=hit;
+      }
+      const f=end>start?clamp((tick-start)/(end-start),0,1):0;
+      let x=lerp(from.x,to.x,f),y=lerp(from.y,to.y,f);
+      if(!hockey&&!contact&&!a.countdown&&!b.countdown){
+        const bend=.5*f*(1-f)*(end-start)/120;
+        x+=(from.vx-to.vx)*bend;
+        y+=(from.vy-to.vy)*bend;
+      }
+      return [x*side,lerp(from.z,to.z,f)*side,y];
+    }
     function render(now){
       raf=0;
       if(closed||!ready||!frame.isConnected)return;
@@ -130,23 +152,27 @@
       if(newest){
         const estimate=latest.tick+(now-newest.time)/tickMs-4.4;
         cursor=active?clamp(Math.max(cursor,estimate),history[0].s.tick,latest.tick):latest.tick;
-        while(history.length>1&&history[1].s.tick<=cursor)history.shift();
+        while(history.length>1&&history[1].s.tick<=cursor-10)history.shift();
       }
-      const a=history[0]?.s,b=history[1]?.s||a;
+      let index=0;
+      while(history[index+1]?.s.tick<=cursor)index++;
+      const a=history[index]?.s,b=history[index+1]?.s||a;
       const f=a&&a!==b?clamp((cursor-a.tick)/(b.tick-a.tick),0,1):0;
-      const ball=[0,0,hockey ? .176 : .87];
+      const ball=a?ballAt(cursor,index):[0,0,hockey ? .176 : .87];
       let opponent={x:0,z:-4.56},twist=0;
+      trail.length=0;
       if(a){
         onContact(a.event,now);onContact(b.event,now);
-        const hit=b.event;
-        const bounce=hit&&hit.kind!=='goal'&&hit.tick>a.tick&&hit.tick<b.tick;
-        for(const [i,key] of ['x','z','y'].entries()){
-          // Split at the actual point of impact so a bank cannot cut a
-          // corner when the wall was reached between two network frames.
-          const pos=!bounce?lerp(a.ball[key],b.ball[key],f):
-            cursor<hit.tick?lerp(a.ball[key],hit[key],(cursor-a.tick)/(hit.tick-a.tick)):
-            lerp(hit[key],b.ball[key],(cursor-hit.tick)/(b.tick-hit.tick));
-          ball[i]=pos*(i===2?1:side);
+        if(!reduced&&active&&!a.countdown){
+          // Fixed 75 ms exposure, independent of phone refresh rate.
+          // A late packet never duplicates the same ball seven times.
+          let sample=0;
+          for(let i=7;i>0;i--){
+            const tick=cursor-i*9/7;
+            if(tick<history[0].s.tick)continue;
+            while(history[sample+1]?.s.tick<=tick)sample++;
+            if(!history[sample].s.countdown)trail.push(ballAt(tick,sample));
+          }
         }
         const da=b.ball.angle-a.ball.angle;
         twist=a.ball.angle+Math.atan2(Math.sin(da),Math.cos(da))*f+ball[1]*(hockey ? .68 : 3);
@@ -163,8 +189,9 @@
       if(Math.abs(self.x)>1.7)localGrip=-Math.sign(self.x);
       if(Math.abs(opponent.x)>1.7)peerGrip=-Math.sign(opponent.x);
       const life=flash?clamp((now-flash.start)/240,0,1):1;
-      const swing=i=>a?.event?.kind==='strike'&&a.event.by===i&&!reduced?
-        Math.sin(Math.PI*clamp((cursor-a.event.tick)/22,0,1)):0;
+      const impact=b?.event?.tick<=cursor?b.event:a?.event;
+      const swing=i=>impact?.kind==='strike'&&impact.by===i&&!reduced?
+        Math.sin(Math.PI*clamp((cursor-impact.tick)/22,0,1)):0;
       // Follow a sweeping hand before contact as well as on a return.
       const blade=(athlete,direction)=>clamp((-direction*athlete.vz+.32*Math.abs(athlete.vx))/20,0,.66);
       forehand=lerp(forehand,!hockey&&!reduced&&active&&b?blade(b.players[me],side):0,1-Math.exp(-dt*29));
@@ -174,10 +201,6 @@
       const focus=pressed!==null||held.size?[self.x,self.z]:null;
       court.paint({players,ball,twist,focus,tail:trail,
         flash:life<1?[flash.x,flash.z,life]:null});
-      if(!reduced&&active&&latest?.countdown===0){
-        trail.push(ball);
-        if(trail.length>7)trail.shift();
-      }else trail.length=0;
       if(active||life<1)request();
     }
     function update(snapshot,running=true){
@@ -206,7 +229,7 @@
       if(snapshot.done)onContact(snapshot.event,now);
       if(history.at(-1)?.s.tick===snapshot.tick)history.pop();
       history.push({s:snapshot,time:now});
-      if(history.length>10)history.shift();
+      if(history.length>18)history.shift();
       frame.classList.toggle('live-running',active);
       request();
     }
