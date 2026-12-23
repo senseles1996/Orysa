@@ -209,7 +209,53 @@
     const {box,cylinder:disc,sphere}=view;
     const ivory="#ffedcf",gold="#e7ac50",navy="#132139",mint="#60e7c8",ruby="#ce3151";
     const brass={metal:.8,rough:.24}, satin={round:.09,rough:.35};
-    if(key==="four"){
+    if(key==="pool"){
+      view.camera({width:8.7,elevation:29,yaw:22});
+      for(const [x,y,z,c] of [[-1.46,-.18,-1.27,"#ffbd31"],[1.36,-.18,-1.28,"#1496ea"],[0,-.18,1.15,"#202138"]]){
+        sphere(x,y,z,1.36,c,{rough:.18,metal:.37});
+        disc(x+.334,y+.64,z+1,.63,.16,ivory,{rx:57,ry:19});
+      }
+      for(const y of [.30,.81]){
+        disc(.40,y,2.49-(y-.33)*.65,.23,.07,navy,{rx:57,ry:19});
+        disc(.417,y+.024,2.53-(y-.33)*.65,.091,.08,ivory,{rx:57,ry:19});
+      }
+    }else if(key==="hockey"){
+      view.camera({width:8.4,elevation:32,yaw:24});
+      for(const [x,z,c] of [[-1.41,-.53,"#fd3866"],[1.65,.47,"#39dcff"]]){
+        disc(x,-.54,z,1.48,.47,c,brass);disc(x,-.27,z,1.30,.08,ivory);
+        disc(x,-.13,z,1.23,.21,c);disc(x,.25,z,.62,.84,c);
+        view.ellipsoid(x,.65,z,.64,.4,.64,c,brass);
+      }
+      disc(.24,-.6,2.25,.74,.29,navy);disc(.24,-.43,2.25,.64,.07,gold);
+    }else if(key==="tennis"){
+      view.camera({width:8.6,elevation:45,yaw:-30});
+      box(.05,-.4,1.57,.74,.49,3.19,"#edaa70",satin);
+      box(.05,-.10,2.21,.16,.15,1.78,navy);
+      disc(.05,-.51,-.77,2.07,.21,navy);
+      disc(.05,-.32,-.77,2.09,.19,ivory);
+      disc(.05,-.14,-.77,2.05,.22,"#d62447",{rough:.79});
+      sphere(1.19,.8,.18,.82,"#fffaf0");
+    }else if(key==="tower"){
+      view.camera({width:9.5,elevation:19,yaw:35});
+      for(let i=0;i<4;i++){
+        const y=i*1.42-2.49,x=i===3?.92:0;
+        box(x,y,0,2.98,1.22,2.86,i%2?"#185171":"#6d385e",satin);
+        for(const j of [-1,0,1]){
+          const light=(i+j)%2?gold:"#b2effe";
+          box(x+.84*j,y,1.46,.59,.68,.07,light);
+          box(x+1.51,y,.84*j,.07,.68,.59,light);
+        }
+        box(x,y+.56,0,3.33,.21,3.24,ivory);
+      }
+      box(.92,3.1,0,.13,.99,.13,gold);
+    }else if(key==="penalty"){
+      view.camera({width:8.7,elevation:29,yaw:15});
+      sphere(0,0,0,2.42,"#fffceb",{rough:.7});
+      for(let i=0;i<12;i++){
+        const h=1-(i+.5)/6,a=i*2.3999632,k=sqrt(1-h*h);
+        disc(2.32*k*sin(a),2.32*h,2.32*k*cos(a),.77,.15,navy,{rx:Math.acos(h)/rad,ry:a/rad});
+      }
+    }else if(key==="four"){
       view.camera({width:9.2,elevation:16,yaw:-26});
       box(0,0,0,5.45,3.9,.48,"#5144a1",satin);
       for(let j=0;j<3;j++)for(let i=0;i<4;i++){

@@ -1,0 +1,469 @@
+// Two people play asynchronously. Each serve, bank, bounce and miss is replayed
+// from one server snapshot. A frame or a replay never submits a game action.
+(() => {
+  'use strict';
+  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+  const steel={metal:.66,rough:.24}, varnish={round:.02,edge:true,metal:.22,rough:.28};
+  const ice='#63fff2', pink='#ff5e85', carbon='#10172e', satin='#a3b4db';
+  function add(parent,tag,cls,label=''){
+    const el=document.createElement(tag);
+    if(tag==='button')el.type='button';
+    el.className=cls;el.textContent=label;parent.append(el);
+    return el;
+  }
+
+  function hockeyTable(w){
+    w.box(0,-.47,0,6.65,.62,11.46,'#172543',{round:.13,edge:true,metal:.7});
+    w.box(0,-.24,0,6.50,.16,11.27,satin,steel);
+    w.box(0,-.10,0,6.44,.18,11.22,'#121d3e',varnish);
+    w.box(0,-.026,0,6,.045,10.80,'#164165');
+    for(const side of [-1,1]){
+      const color=side>0?ice:pink;
+      w.box(side*3.14,.038,0,.28,.31,11.14,carbon,steel);
+      w.box(side*3.14,.19,0,.23,.04,11.04,'#485d82');
+      w.box(side*3.20,.22,0,.06,.034,10.92,satin);
+      for(const z of [-2.77,2.77]){
+        w.box(side*3.06,.222,z,.066,.032,5.35,z>0?ice:pink);
+        for(let i=-1;i<=1;i++)
+          w.box(side*3.16,.235,z+i*.21,.22,.03,.096,z>0?ice:pink,{ry:side*27});
+      }
+      for(const wing of [-1,1]){
+        w.box(wing*2.19,.038,side*5.54,2.08,.31,.28,carbon,steel);
+        w.box(wing*2.19,.204,side*5.54,2.08,.043,.135,color);
+        w.cylinder(wing*1.225,.112,side*5.43,.14,.32,satin,steel);
+        w.cylinder(wing*1.225,.28,side*5.43,.083,.03,color);
+        w.cylinder(wing*3.11,.118,side*5.48,.18,.29,'#7087ab',steel);
+        w.cylinder(wing*3.11,.274,side*5.48,.081,.03,carbon);
+      }
+      w.box(0,-.047,side*5.64,2.28,.061,.54,'#050815');
+      w.box(0,.006,side*5.89,2.38,.153,.12,color);
+      for(const x of [-2.29,2.29]){
+        w.box(x,-.456,side*5.72,1.62,.3,.062,'#354369',varnish);
+        w.box(x,-.453,side*5.76,1.54,.177,.042,carbon);
+        for(let i=-3;i<=3;i++)w.box(x+.183*i,-.45,side*5.784,.115,.05,.02,color);
+      }
+    }
+  }
+
+  function tennisTable(w){
+    // Competition blue halves with birch core, protective edging and steel frame.
+    for(const side of [-1,1]){
+      const z=side*2.71;
+      w.box(0,-.355,z,6.02,.39,5.40,carbon,varnish);
+      w.box(0,-.151,z,6.04,.09,5.40,'#c69562');
+      w.box(0,-.059,z,6.08,.111,5.4,'#13448b',varnish);
+      w.box(0,0,z,.029,.016,5.3,'#d9faff');
+      w.box(0,.002,side*5.31,5.95,.016,.075,'#f4ffff');
+      for(const wing of [-1,1]){
+        w.box(wing*2.94,0,z,.074,.016,5.32,'#dcf8ff');
+        w.box(wing*2.54,-.97,side*4.84,.21,1.37,.21,'#334572',steel);
+        w.box(wing*2.54,-1.71,side*4.84,.33,.16,.33,'#151625',varnish);
+        w.box(wing*2.58,-.42,side*5.411,.57,.087,.027,'#76baff');
+        w.box(wing*1.78,-.96,side*4.84,1.67,.09,.12,'#496186',{rz:wing*-32});
+        w.cylinder(wing*2.54,-.94,side*4.95,.06,.037,'#adc6de',{rx:90});
+      }
+    }
+    for(const x of [-3.16,3.16]){
+      w.box(x,.12,0,.146,1.04,.15,'#112041',steel);
+      w.box(x,.68,0,.158,.065,.152,'#abccdf');
+      w.box(x*.966,-.29,0,.41,.15,.31,'#91a6c9',steel);
+    }
+    w.box(0,.315,0,6.19,.55,.024,'#0c1733');
+    w.box(0,.613,0,6.34,.057,.055,'#efffff');
+  }
+
+  function mallet(w,x,z,side,lift){
+    const color=side>0?ice:pink, edge=side>0?'#047590':'#9f1746';
+    w.cylinder(x,lift+.078,z,.51,.14,carbon,steel);
+    w.cylinder(x,lift+.164,z,.515,.05,color);
+    w.cylinder(x,lift+.232,z,.49,.099,edge,steel);
+    w.cylinder(x,lift+.302,z,.441,.05,color,steel);
+    w.cylinder(x,lift+.331,z,.357,.018,edge);
+    w.cylinder(x,lift+.44,z,.196,.32,carbon);
+    w.ellipsoid(x,lift+.588,z,.256,.113,.256,color,steel);
+    w.cylinder(x,lift+.69,z,.119,.02,edge);
+  }
+  function paddle(w,x,z,side,sweep,grip){
+    const angle=grip*(51-sweep*11),a=angle*Math.PI/180;
+    const y=.87+.22*sweep;
+    const bat=(d,r,h,color)=>w.cylinder(x,y,z+d*side,r,h,color,{rx:80*side,rz:angle});
+    const handle=(d,len,rad,color)=>{
+      w.cylinder(x+d*Math.sin(a),y-d*Math.cos(a),z,rad,len,color,{rz:angle});
+    };
+    handle(.86,.93,.151,'#c79556');
+    handle(.895,.762,.159,'#19233d');
+    handle(.642,.063,.162,'#c8996e');
+    handle(1.18,.043,.166,'#f5ca87');
+    handle(1.284,.073,.177,side>0?ice:pink);
+    bat(0,.586,.153,'#fad18c');
+    bat(-.091,.574,.047,'#151a2d');
+    bat(.084,.571,.044,side>0?'#eb2650':'#252942');
+    bat(.113,.486,.012,side>0?'#e32349':'#283356');
+  }
+
+  // Transparent moving objects are rendered separately. Only the small moving
+  // layer changes during a rally. The table and markings are baked on resize.
+  function surface(host,hockey){
+    const canvas=add(host,'canvas','rally-table');
+    canvas.setAttribute('aria-hidden','true');
+    const ctx=canvas.getContext('2d');
+    const perspective=.215, shift=.04;
+    let width,height,base,parts,w,k,angle;
+    function make(density,shadows){
+      const target=document.createElement('canvas');
+      const scene=window.Orysa3D.scene(target,{pixelWidth:width,pixelHeight:height,
+        density,minDensity:density,width:width/k,elevation:angle,yaw:0,shadows});
+      return [target,scene];
+    }
+    function xy(x,y,z){
+      const rad=angle*Math.PI/180;
+      return [width/2+k*x,height/2+k*(Math.sin(rad)*z-Math.cos(rad)*y)];
+    }
+    function line(c,color,size,...points){
+      c.beginPath();c.strokeStyle=color;c.lineWidth=size;
+      points.forEach(([x,y])=>c.lineTo(x,y));c.stroke();
+    }
+    function disc(c,x,y,rx,ry,col){
+      c.fillStyle=col;c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fill();
+    }
+    function glow(c,x,y,rx,ry,col){
+      c.save();c.translate(x,y);c.scale(rx,ry);
+      const gradient=c.createRadialGradient(0,0,0,0,0,1);
+      gradient.addColorStop(0,col);gradient.addColorStop(1,col.slice(0,7)+'00');
+      c.fillStyle=gradient;c.fillRect(-1,-1,2,2);c.restore();
+    }
+    function details(c){
+      const [cx,cy]=xy(0,0,0), vertical=Math.sin(angle*Math.PI/180);
+      if(hockey){
+        const ring=(x,z,r,col)=>{
+          c.strokeStyle=col;c.lineWidth=k*.035;
+          c.beginPath();c.ellipse(...xy(x,0,z),k*r,k*r*vertical,0,0,Math.PI*2);c.stroke();
+        };
+        for(const side of [-1,1]){
+          const tone=side>0?ice:pink;
+          const [x1,y1]=xy(-2.99,0,side*5.37);
+          const shade=c.createLinearGradient(cx,y1,cx,cy);
+          shade.addColorStop(0,tone+'45');shade.addColorStop(1,'#080e3300');
+          c.fillStyle=shade;c.fillRect(x1,y1,5.98*k,cy-y1);
+          line(c,tone+'a2',k*.028,xy(-2.97,0,side*2.61),xy(2.97,0,side*2.61));
+          for(const x of [-1.84,1.84]){
+            ring(x,side*3.47,.509,tone+'8a');
+            disc(c,...xy(x,0,side*3.47),.08*k,.08*k*vertical,tone);
+          }
+          c.strokeStyle=tone;c.lineWidth=k*.041;
+          c.beginPath();
+          c.ellipse(...xy(0,0,side*5.36),1.32*k,1.32*k*vertical,0,side>0?Math.PI:0,side>0?2*Math.PI:Math.PI);
+          c.stroke();
+          glow(c,...xy(0,0,side*5.55),2.4*k,.65*k,tone+'5a');
+          for(const x of [-3.07,3.07])
+            glow(c,...xy(x,.21,side*2.71),.41*k,3.4*k*vertical,tone+'47');
+        }
+        for(let i=-15;i<=15;i++)for(let j=-27;j<=27;j++)
+          disc(c,...xy(i*.188,0,j*.191),.014*k,.014*k*vertical,'#b8fff83a');
+        line(c,'#8fcdff94',.035*k,xy(-2.95,0,0),xy(2.95,0,0));
+        ring(0,0,1.14,'#b9f2ffac');ring(0,0,1.03,'#9adeed61');
+        for(const x of [-.239,.239])ring(x,0,.423,'#c6f7ffce');
+      }else{
+        for(const sign of [-1,1]){
+          c.save();
+          c.beginPath();c.rect(cx-2.97*k,cy,5.94*k,5.35*k*vertical*sign);c.clip();
+          glow(c,...xy(-1.4,0,sign*2.86),4.75*k,3.7*k*vertical,'#45b6ff5d');
+          glow(c,...xy(2.24,0,sign*4.2),4.65*k,4.3*k*vertical,'#07145955');
+          c.restore();
+          glow(c,...xy(2.54*sign,-1.82,4.84),.94*k,.23*k,'#03071fbc');
+        }
+        const net='#a9c5d450';
+        for(let i=1;i<=6;i++)line(c,net,.48,xy(-3.08,.076*i,0),xy(3.08,.076*i,0));
+        for(let i=-34;i<=34;i++)line(c,net,.48,xy(i*.089,.05,0),xy(i*.089,.57,0));
+        const shade=c.createLinearGradient(0,cy,0,cy+.43*k);
+        shade.addColorStop(0,'#01082377');shade.addColorStop(1,'#04092300');
+        c.fillStyle=shade;c.fillRect(cx-3*k,cy,6*k,.43*k);
+      }
+    }
+    function size(){
+      width=host.clientWidth;height=host.clientHeight;
+      if(width<2||height<2)return false;
+      const ratio=height/width;
+      angle=clamp(Math.asin(clamp((ratio*7.48-1.45)/12,0,1))*180/Math.PI,27,hockey?65:54);
+      const a=angle*Math.PI/180;
+      k=Math.min(width/7.48,height/(12*Math.sin(a)+2.6*Math.cos(a)+.4));
+      // Project the entire depth-tested scene, including painted court
+      // markings and the shot guide, through a common vanishing point.
+      canvas.style.transform='translateY('+(-shift*100)+'%) matrix3d(1,0,0,0,0,1,0,'+
+        (-perspective/height)+',0,0,1,0,0,0,0,1)';
+      let table;
+      [base,table]=make(2,true);
+      [parts,w]=make(1.55,false);
+      if(!table||!w)return false;
+      (hockey?hockeyTable:tennisTable)(table);
+      table.draw();
+      const bg=base.getContext('2d');
+      bg.setTransform(base.width/width,0,0,base.height/height,0,0);
+      details(bg);
+      canvas.width=base.width;canvas.height=base.height;
+      ctx.setTransform(base.width/width,0,0,base.height/height,0,0);
+      return true;
+    }
+
+    function paint(frame){
+      if(!w)return;
+      ctx.clearRect(0,0,width,height);
+      ctx.drawImage(base,0,0,width,height);
+      const {players,ball,guide,tail,flash}=frame;
+      const [x,z,h]=ball;
+      if(guide){
+        ctx.save();
+        const route=guide.map(([x,z,h])=>xy(x,h,z));
+        ctx.setLineDash([2.5,5]);ctx.lineCap='round';
+        line(ctx,'#1321469d',3.6,...route);
+        line(ctx,'#fff1b9',1.95,...route);
+        ctx.restore();
+        const [gx,gz,gh]=guide.at(-1);
+        for(const r of [.24,.125]){
+          ctx.beginPath();ctx.arc(...xy(gx,gh,gz),k*r,0,Math.PI*2);
+          ctx.lineWidth=1.6;ctx.strokeStyle='#fff29f';ctx.stroke();
+        }
+      }
+      for(let i=0;i<tail.length;i++){
+        const [tx,tz,th]=tail[i];
+        const r=(i+1)*k*.012;
+        disc(ctx,...xy(tx,th,tz),r,r,hockey?'#ffe49d5e':'#ffe7a67d');
+      }
+      if(flash){
+        const [fx,fz,life]=flash;
+        ctx.beginPath();ctx.arc(...xy(fx,0,fz),k*(.19+.46*life),0,Math.PI*2);
+        ctx.lineWidth=2.2;ctx.strokeStyle='rgba(255,240,174,'+(1-life)+')';ctx.stroke();
+      }
+      w.clear();
+      for(const [px,pz,side,swing,grip] of players){
+        glow(ctx,...xy(px+.068,.015,pz+.1),k*.85,k*.55,hockey?'#041228f7':'#021337ac');
+        if(hockey)mallet(w,px,pz,side,swing*.103);
+        else paddle(w,px,pz,side,swing,grip);
+      }
+      glow(ctx,...xy(x,0,z),k*.34,k*.163,'#021331be');
+      glow(ctx,...xy(x,h,z),k*.48,k*.48,'#ffb32864');
+      if(hockey){
+        w.cylinder(x,.095,z,.236,.152,'#7a3921',steel);
+        w.cylinder(x,.174,z,.237,.072,'#ffd471',steel);
+        w.cylinder(x,.217,z,.151,.025,'#fb8736');
+        w.box(x,.244,z,.248,.015,.048,'#fff9b0',{ry:z*53});
+      }else{
+        w.sphere(x,h,z,.147,'#ffb332',{rough:.18});
+        w.sphere(x-.042,h+.086,z+.082,.047,'#fffcc1');
+      }
+      w.draw();
+      ctx.drawImage(parts,0,0,width,height);
+    }
+    function aimAt(clientX,clientY){
+      const box=host.getBoundingClientRect();
+      const scale=1+perspective*((clientY-box.top)/box.height-.5+shift);
+      const x=(clientX-box.left-box.width/2)/scale;
+      return Math.round(clamp(x/(k*2.54),-1,1)*100);
+    }
+    return {size,paint,aimAt,canvas};
+  }
+
+  function play(root,s,send,t){
+    root.classList.add('rally-game');
+    const b=s.board,last=b.last,hockey=s.game==='hockey',mine=b.turn===s.me&&s.status==='active';
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const lane=hockey?4.08:5.04, floor=hockey ? .176 : .147, ready=hockey ? floor : .807;
+    const host=add(root,'div','rally-host');
+    const table=surface(host,hockey);
+    const panel=add(root,'div','rally-panel');
+    const pressure=add(panel,'div','rally-pressure');
+    function gauge(index,cls){
+      const meter=add(pressure,'div',cls);
+      for(let i=0;i<b.target;i++)add(meter,'i',i<b.pressure[index]?'filled':'');
+      meter.setAttribute('role','img');
+      meter.setAttribute('aria-label',(index===s.me?t('Твій тиск','Your pressure'):t('Тиск суперника','Rival pressure'))+' '+b.pressure[index]+'/'+b.target);
+    }
+    gauge(s.me,'rally-home');
+    const result=last&&last.result!=='return';
+    const gain=last?' +'+last.gain:'';
+    add(pressure,'strong',!last?'':last.by===s.me?'rally-home':'rally-away',
+      result?(last.by===s.me?t('Твоє очко','Your point'):t('Очко друга','Rival point')):t('Тиск','Pressure')+gain);
+    gauge(1-s.me,'rally-away');
+
+    const opts=add(panel,'div','rally-options');
+    const aimBar=add(opts,'label','rally-aimbar');
+    add(aimBar,'span','',t('Приціл','Aim'));
+    const aim=add(aimBar,'input','rally-aim');
+    Object.assign(aim,{type:'range',min:-100,max:100,step:1,value:0});
+    const styles=add(opts,'div','rally-style');
+    styles.setAttribute('role','group');
+    styles.setAttribute('aria-label',hockey?t('Рикошет','Bank shot'):t('Обертання','Spin'));
+    const controls=add(panel,'div','rally-controls');
+    const timing=add(controls,'div','rally-timing');
+    const hint=add(timing,'div','rally-hint',t('Влуч у зелену зону','Hit in the green zone'));
+    const track=add(timing,'div','rally-track');
+    const zone=add(track,'div','rally-zone'), marker=add(track,'i','rally-marker');
+    const hit=add(controls,'button','rally-hit',b.rally?t('Удар','Strike'):t('Подати','Serve'));
+    hit.setAttribute('aria-description',hint.textContent);
+    const replay=add(opts,'button','rally-replay',t('↻ Повтор','↻ Replay'));
+    replay.hidden=!last;
+    styles.hidden=aimBar.hidden=controls.hidden=!mine;
+    const waiting=add(opts,'span','rally-wait',b.done?t('Останній розіграш','Final rally'):t('Хід друга','Friend’s turn'));
+    waiting.hidden=mine;
+    let spin=0, power=b.contact, pending=false, playback=false, raf=0, start=0, duration=0;
+    const side=last?.by===s.me?1:-1, unit=side*.03;
+    const path=(last?.path||[]).map(([ms,x,z,h])=>[ms/1000,x*unit,z*unit,floor+.03*h]);
+    const bumps=path.slice(1,-1).filter(p=>hockey||p[3]===floor);
+    let progress=0,hold=0;
+    function sample(f){
+      let i=1;
+      while(i<path.length-1&&path[i][0]<f)i++;
+      const a=path[i-1],z=path[i],r=clamp((f-a[0])/(z[0]-a[0]),0,1);
+      return [1,2,3].map(k=>a[k]+(z[k]-a[k])*r);
+    }
+    function preview(){
+      const end=Math.round(Number(aim.value)*(hockey ? .28 : .77));
+      if(hockey){
+        const points=[[.03*b.at,lane,ready]];
+        if(spin){
+          const wall=spin*92, f=(wall-b.at)/(2*wall-end-b.at);
+          points.push([.03*wall,lane-9.6*f,ready]);
+        }
+        points.push([.03*end,-5.52,ready]);
+        return points;
+      }
+      return Array.from({length:25},(_,i)=>{
+        const f=i/24,u=(f-.25)*2;
+        const x=b.at+(end-b.at)*f+56*spin*f*(1-f);
+        const height=f>=.75?88*(u-1)*(2-u):b.rally?(1-f/.75)*(22+92*f/.75):
+          f<.25?22*(1-16*f*f):128*u*(1-u);
+        return [.03*x,lane-10.08*f,floor+.03*height];
+      });
+    }
+    function player(x,sign,swing=0){
+      const grip=x===0?sign:-Math.sign(x);
+      const offset=grip*(hockey ? .49 : .72)*(1-swing);
+      return [clamp(x+offset,-2.40,2.40),sign*(lane+(hockey ? .57 : .45)-.36*swing),sign,swing,grip];
+    }
+    function draw(){
+      if(playback||b.done&&last){
+        const f=playback?progress:1;
+        const ball=sample(f);
+        const striker=player(path[0][1],side,f<.24?Math.sin(Math.PI*f/.24):0);
+        const end=path.at(-1)[1];
+        const receiver=player(result?(end>0?-1.8:1.8):end,-side);
+        receiver[0]*=f*(2-f);
+        const tail=[];
+        if(f<1)for(let i=8;i>0;i--)tail.push(sample(f-.009*i));
+        const bounce=bumps.find(([t])=>f>=t&&f<t+.18);
+        const pulse=bounce||f<.16&&path[0];
+        const flash=pulse?[pulse[1],pulse[2],(f-pulse[0])/.18]:
+          playback&&result&&f===1?[ball[0],hockey?ball[1]:-lane*side,hold]:null;
+        table.paint({players:[striker,receiver],ball,tail,flash});
+      }else{
+        const sign=mine?1:-1,x=.03*b.at*sign;
+        const players=[player(x,sign),player(last&&!result?path[0][1]:0,-sign)];
+        table.paint({players,ball:[x,lane*sign,ready],guide:mine?preview():null,tail:[]});
+      }
+    }
+
+    function margin(){return b.window-3*Math.abs(spin)-Math.floor(Math.abs(aim.value)/25);}
+    function update(){
+      zone.style.left=(b.contact-margin())+'%';
+      zone.style.width=2*margin()+'%';
+      for(const el of styles.children)el.setAttribute('aria-pressed',String(Number(el.dataset.spin)===spin));
+      if(!playback)draw();
+    }
+    const names=hockey?[t('Лівий борт','Bank left'),t('Прямо','Direct'),t('Правий борт','Bank right')]:
+      [t('↶ Ліворуч','↶ Left'),t('Прямо','Direct'),t('Праворуч ↷','Right ↷')];
+    names.forEach((name,i)=>{
+      const el=add(styles,'button','',name);
+      el.dataset.spin=i-1;
+      el.onclick=()=>{spin=i-1;update();};
+    });
+    function point(e){
+      aim.value=table.aimAt(e.clientX,e.clientY);
+      update();
+    }
+    if(mine){
+      let flick;
+      aim.oninput=update;
+      table.canvas.onpointerdown=e=>{
+        if(!pending&&e.isPrimary&&e.button===0){
+          const box=host.getBoundingClientRect();
+          flick=!playback&&e.clientY>box.top+box.height/2?e:null;
+          table.canvas.setPointerCapture(e.pointerId);point(e);
+        }
+      };
+      table.canvas.onpointermove=e=>{
+        if(!pending&&table.canvas.hasPointerCapture(e.pointerId))point(e);
+      };
+      table.canvas.onpointerup=e=>{
+        if(!flick||e.pointerId!==flick.pointerId)return;
+        const dy=flick.clientY-e.clientY;
+        if(e.timeStamp-flick.timeStamp<480&&dy>Math.max(52,.17*host.clientHeight)
+            &&dy>Math.abs(flick.clientX-e.clientX)){
+          point(e);hit.click();
+        }
+        flick=null;
+      };
+      table.canvas.onpointercancel=()=>{flick=null;};
+      host.classList.add('rally-active');
+    }
+    const cycle=Math.max(1600,2540-100*b.rally);
+    function request(){
+      if(!raf&&!pending&&(playback||mine))raf=requestAnimationFrame(frame);
+    }
+    function frame(now){
+      raf=0;
+      if(!host.isConnected||!host.clientWidth||!host.clientHeight||pending)return;
+      if(playback){
+        const previous=progress;
+        progress=clamp((now-start)/duration,0,1);
+        hold=clamp((now-start-duration)/295,0,1);
+        if(bumps.some(([t])=>previous<t&&progress>=t))root.sound?.('bump');
+        if(result&&previous<1&&progress===1)root.sound?.(last.by===s.me?'goal':'miss');
+        if(progress===1&&(!result||hold===1)){
+          playback=false;start=now;
+          hit.disabled=replay.disabled=false;
+        }
+        draw();
+      }
+      if(mine&&!playback){
+        const phase=((now-start)/cycle+.25)%1;
+        power=Math.round(100-Math.abs(phase*200-100));
+        const on=Math.abs(power-b.contact)<=margin();
+        if(!reduced)marker.style.left=power+'%';
+        else if(track.classList.contains('rally-ready')!==on)
+          hint.textContent=on?t('Удар зараз','Strike now'):t('Зачекай…','Wait…');
+        track.classList.toggle('rally-ready',on);
+      }
+      request();
+    }
+    function watch(ms){
+      playback=hit.disabled=replay.disabled=true;
+      start=performance.now();progress=0;duration=ms;
+      request();
+    }
+    hit.onclick=async()=>{
+      if(!mine||pending||playback)return;
+      pending=hit.disabled=replay.disabled=true;
+      root.sound?.('strike');
+      try{await send({aim:Number(aim.value),spin,power});}
+      finally{
+        if(root.isConnected){
+          pending=hit.disabled=replay.disabled=false;
+          request();
+        }
+      }
+    };
+    replay.onclick=()=>{if(!pending&&!playback&&last)watch(1500);};
+    if(reduced){marker.hidden=true;hint.textContent=t('Зачекай…','Wait…');}
+    if(last&&!reduced)watch(915-50*last.gain);
+    else start=performance.now();
+    const observer=new ResizeObserver(()=>{
+      if(!host.isConnected){observer.disconnect();return;}
+      root.classList.toggle('rally-flat',root.clientWidth>=500&&root.clientHeight<440);
+      root.classList.toggle('rally-short',root.clientHeight<365);
+      if(table.size()){update();request();}
+    });
+    observer.observe(root);observer.observe(host);
+  }
+  const games=window.OrysaBoards??={};
+  games.hockey=games.tennis=play;
+})();

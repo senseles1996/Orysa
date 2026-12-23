@@ -1,0 +1,72 @@
+/* Amber pool. Only the playing surface captures drag, the controls stay native. */
+.pool-stage.pool-stage {
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  gap:6px;box-sizing:border-box;width:100%;height:100%;min-height:0;min-width:0;
+  background:radial-gradient(ellipse at 50% 33%,#1e373c,#101823 67%,#101221);
+  color:#fffae9;font:560 13px/1.25 system-ui;white-space:normal
+}
+.pool-stage .pool-deck {
+  display:flex;align-items:center;justify-content:center;min-height:0;min-width:0;
+  box-sizing:border-box;position:relative
+}
+.pool-stage canvas.pool-canvas {
+  display:block;flex:none;touch-action:none;cursor:crosshair;-webkit-tap-highlight-color:transparent;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  filter:drop-shadow(0 5px 8px #0006)
+}
+.pool-stage .pool-tools {
+  box-sizing:border-box;display:grid;gap:3px;align-content:center;padding:0 10px 5px;
+  color:#ffeec9;min-width:0;text-align:start;font-variant-numeric:tabular-nums
+}
+.pool-stage .pool-tools button {
+  box-sizing:border-box;padding:0;border:0;border-radius:13px;background:#ffffff12;
+  color:#fff5e0;font:670 14px/1.15 system-ui;min-width:0;min-height:40px;
+  touch-action:manipulation;cursor:pointer;box-shadow:inset 0 0 0 1px #fff1
+}
+.pool-stage .pool-tools button:disabled {cursor:default;opacity:.49}
+.pool-stage .pool-info {display:flex;align-items:center;gap:7px;min-height:25px}
+.pool-stage .pool-message {flex:1;min-width:0;color:#d1e1de;font:520 12px/1.25 system-ui}
+.pool-stage .pool-tools .pool-replay {
+  min-height:31px;padding:2px 4px;font-size:12px;color:#ffdfa0;
+  background:transparent;box-shadow:none;flex:none
+}
+.pool-stage .pool-tools [hidden] {display:none}
+.pool-stage .pool-gauge {
+  display:flex;align-items:center;gap:9px;color:#f6dfb8;font:640 12px/1.2 system-ui;
+  box-sizing:border-box;min-width:0;margin:0
+}
+.pool-stage .pool-gauge output {text-align:end;min-width:36px}
+.pool-stage input.pool-power {
+  display:block;flex:1;min-width:0;width:100%;height:32px;min-height:0;cursor:pointer;
+  margin:0;padding:0;border:none;appearance:none;-webkit-appearance:none;direction:ltr;
+  background:linear-gradient(90deg,#54dbc2,#f6d074 78%,#ff916c) left center / var(--pool-level) 6px no-repeat,
+    linear-gradient(#42515b,#42515b) center/100% 6px no-repeat;
+  box-shadow:none;border-radius:0;touch-action:pan-y
+}
+.pool-stage input.pool-power::-webkit-slider-thumb {
+  appearance:none;-webkit-appearance:none;width:20px;height:20px;border-radius:50%;
+  background:linear-gradient(#fff9df,#f5ce8c);border:2px solid #ffecbb;box-shadow:0 2px 4px #0007
+}
+.pool-stage input.pool-power::-moz-range-thumb {
+  width:17px;height:17px;border-radius:50%;background:#f5ce8c;border:2px solid #ffecbb
+}
+.pool-stage input.pool-power:disabled {opacity:.6;cursor:default}
+.pool-stage .pool-actions {display:grid;align-items:center;grid-template-columns:44px 56px 44px 1fr;gap:5px}
+.pool-stage .pool-actions .pool-nudge {font-size:21px;font-weight:550}
+.pool-stage .pool-angle {text-align:center;white-space:nowrap;font-size:13px;color:#fff5d8}
+.pool-stage .pool-tools .pool-shoot {
+  background:linear-gradient(114deg,#ffedb9,#f1bb75);color:#281b1a;font-size:16px;
+  margin-inline-start:5px;box-shadow:inset 0 1px #ffffffe0,0 2px 5px #020a1438
+}
+.pool-stage.pool-wide {
+  grid-template-columns:minmax(0,1fr) clamp(162px,25%,232px);grid-template-rows:minmax(0,1fr)
+}
+.pool-stage.pool-wide .pool-tools {gap:6px;padding:0 8px 0 0}
+.pool-stage.pool-wide .pool-info {flex-wrap:wrap;gap:3px}
+.pool-stage.pool-wide .pool-message {flex-basis:100%}
+.pool-stage.pool-wide .pool-actions {grid-template-columns:1fr 55px 1fr}
+.pool-stage.pool-wide .pool-shoot {margin:0;grid-column:1/-1}
+.pool-stage :is(button,input,canvas):focus-visible {outline:2px solid #f3cd74;outline-offset:1px}
+@media (prefers-reduced-motion:no-preference){
+  .pool-stage .pool-tools button:enabled:active {transform:scale(.965)}
+}

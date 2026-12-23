@@ -1,0 +1,275 @@
+// Beacon House. The crane carries some lateral momentum into the drop.
+// The server decides support, damage, points and whose turn is next.
+(()=>{
+  "use strict";
+  const games=window.OrysaBoards;
+  if(!games)return;
+  const {sin,cos,PI,min,max}=Math, TAU=2*PI, fall=Math.sqrt(2*1.52/9.81), STEP=.92;
+  function add(parent,tag,cls,text=""){
+    const item=document.createElement(tag);
+    if(tag==="button")item.type="button";
+    item.className=cls;item.textContent=text;parent.append(item);return item;
+  }
+  function horizon(canvas,w,h){
+    canvas.width=w;canvas.height=h;
+    const g=canvas.getContext("2d");
+    let seed=442;
+    const rand=()=>((seed=seed*16807%2147483647)/2147483647);
+    const sky=g.createLinearGradient(0,0,0,h),sunX=.76*w,sunY=h*.28;
+    for(const [s,c] of [[0,"#313469"],[.19,"#b76792"],[.33,"#ff936e"],[.42,"#ffc28e"],[.422,"#cb8c94"],[.56,"#70689b"],[.74,"#344b77"],[1,"#122337"]])sky.addColorStop(s,c);
+    g.fillStyle=sky;g.fillRect(0,0,w,h);
+    const r=min(w,h)*.105, halo=g.createRadialGradient(sunX,sunY,r,sunX,sunY,r*3.6);
+    halo.addColorStop(0,"#ffbe70a8");halo.addColorStop(1,"#f59b7300");
+    g.fillStyle=halo;g.fillRect(0,0,w,h);
+    g.beginPath();g.arc(sunX,sunY,r,0,TAU);g.fillStyle="#fff2cd";g.fill();
+    for(let i=0;i<62;i++){
+      const x=rand()*w,y=rand()*.20*h;
+      g.fillStyle="#ffefd8a8";g.fillRect(x,y,1+rand(),1+rand());
+    }
+    for(let k=0;k<4;k++){
+      const y=h*(.338+k*.029);
+      g.fillStyle=["#91538265","#78477691","#4e416ea0","#303562"][k];
+      g.beginPath();g.moveTo(0,y);
+      for(let i=0;i<45;i++){
+        const u=i/44;
+        g.lineTo(u*w,y+h*(sin(u*10+k*3)*.024+sin(u*17-k*3)*.024+rand()*.012));
+      }
+      g.lineTo(w,h*.432);g.lineTo(0,h*.432);g.fill();
+    }
+    // Distant lights and the reflection broken by small surface waves.
+    for(let i=0;i<90;i++){
+      const x=rand()*w,y=h*(.43-rand()*.042);
+      g.fillStyle="#383960";g.fillRect(x,y,rand()*w*.022,h*.432-y);
+      g.fillStyle="#ffce8d";g.fillRect(x+1,y+3,2.2,2.2);
+    }
+    for(let i=0;i<1850;i++){
+      const x=rand()*w,depth=rand(),y=(.432+.568*depth)*h;
+      g.fillStyle=Math.abs(x-sunX)<w*(.03+.15*depth)*rand()?"#ffdba572":rand()>.5?"#ffdce326":"#111e4921";
+      g.fillRect(x,y,(.006+rand()*.062)*w,.65+depth*2);
+    }
+    // Small lighthouse across the bay, with a hazy lantern reflection.
+    const unit=min(w,h)/390;
+    g.save();g.translate(w*.098,h*.457);g.scale(unit,unit);
+    g.fillStyle="#423756";g.beginPath();g.ellipse(0,0,33,6,0,0,TAU);g.fill();
+    for(let i=0;i<5;i++){
+      const y=-i*9, r=8.8-i;
+      g.fillStyle=i%2?"#9c4246":"#ffcca1";
+      g.beginPath();g.moveTo(-r,y);g.lineTo(1-r,y-9);g.lineTo(r-1,y-9);g.lineTo(r,y);g.fill();
+    }
+    g.fillStyle="#302a48";g.fillRect(-9,-47,18,3);g.fillRect(-6,-56,12,9);
+    g.beginPath();g.moveTo(-9,-56);g.lineTo(0,-64);g.lineTo(9,-56);g.fill();
+    const ray=g.createLinearGradient(0,-51,107,-51);
+    ray.addColorStop(0,"#ffde92bc");ray.addColorStop(1,"#fff3a500");g.fillStyle=ray;
+    g.beginPath();g.moveTo(0,-52);g.lineTo(107,-82);g.lineTo(107,-52);g.fill();
+    g.fillStyle="#fff5bd";g.fillRect(-4,-55,8,7);
+    for(let i=0;i<30;i++){
+      g.fillStyle="rgba(255,193,99,"+(.77-i/40)+")";
+      g.fillRect(-6+Math.sin(i*3.17)*9,9+i*2,3+Math.sin(i*1.47)*3,1);
+    }
+    g.restore();
+    for(let k=0;k<2;k++){
+      g.fillStyle=k?"#192742":"#112540";
+      g.fillRect(0,h*(.84+k*.055),w,h*.22);
+      for(let i=0;i<12;i++){
+        const x=w*i/11,y=h*(.86+k*.08-rand()*.20);
+        g.fillRect(x,y,w*.12,h);
+        g.fillStyle="#ffb98596";
+        for(let j=0;j<4;j++)for(let a=0;a<8;a++)if(rand()>.47)g.fillRect(x+w*j*.023,y+9+a*15,w*.012,6);
+        g.fillStyle=k?"#111d38":"#192742";
+      }
+    }
+  }
+  function module(view,x,y,z,owner,rich=true,rotation=0){
+    const a=rotation*PI/180, sn=sin(a),cs=cos(a);
+    const put=(u,v,d,W,H,D,c,opts)=>view.box(x+cs*u-sn*v,y+sn*u+cs*v,z+d,W,H,D,c,{rz:rotation,...opts});
+    const bright=owner?"#e99565":"#60c8d0";
+    const trim=owner?"#854051":"#126477";
+    put(0,0,0,2.32,.85,2.32,trim);
+    put(0,-.395,0,2.4,.11,2.4,"#232540");
+    put(0,.388,0,2.4,.123,2.4,"#ffddac",{round:.026,edge:true});
+    put(0,.455,0,2.27,.02,2.27,bright);
+    put(0,.47,0,2.02,.02,2.02,trim);
+    if(rich){
+      for(const i of [-1,1])for(const j of [-1,1])put(.92*i,.488,.92*j,.104,.043,.104,"#ffe1a3");
+      put(0,.486,0,.38,.022,.38,bright);
+    }
+    for(const side of [0,1]){
+      const wall=(u,v,depth,w,h,d,c)=>side?put(-depth,v,u,d,h,w,c):put(u,v,depth,w,h,d,c);
+      wall(0,0,1.165,2.21,.62,.038,"#10253c");
+      for(let i=-2;i<=2;i++){
+        const color=(i+owner+2)%3===1?"#ffbc61":i===1?"#8ec2d4":"#385a79";
+        wall(i*.423,0,1.192,.388,.533,.024,color);
+        if(rich){
+          wall(i*.423+.056,.115,1.207,.263,.239,.01,color==="#ffbc61"?"#fff0a5":"#6799bc");
+          wall(i*.423,-.101,1.211,.393,.032,.014,"#253852");
+        }
+      }
+      wall(0,.291,1.21,2.30,.064,.036,bright);
+    }
+  }
+  games.tower=(root,s,send,t)=>{
+    root.classList.add("tw-game");
+    const b=s.board,turn=s.me===b.turn&&!b.done,previous=b.last;
+    const frame=add(root,"div","tw-frame");
+    const sky=add(frame,"canvas","tw-sky"),fixed=add(frame,"canvas","tw-fixed"),motion=add(frame,"canvas","tw-moving");
+    const stamp=add(frame,"div","tw-stamp");
+    add(stamp,"span","",t("Хід ","Turn ")+min(b.count+1,12)+" / 12");
+    add(stamp,"span","",t("Поверхи · ","Floors · ")+b.levels.length);
+    const outcome=add(frame,"div","tw-result");
+    const controls=add(root,"div","tw-controls");
+    const hint=add(controls,"span","tw-hint");
+    const meter=add(controls,"div","tw-meter");
+    meter.setAttribute("aria-hidden","true");
+    const needle=add(meter,"div","tw-needle");
+    const drop=add(controls,"button","tw-drop",t("Опустити","Drop floor"));
+    const replay=add(controls,"button","tw-replay",t("Повтор","Replay"));
+    const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let start=performance.now(),width=0,height=0,base,arm,raf=0,playing=false,ready=false,fired=false,phase=0,lastTime=0;
+    const world=window.Orysa3D;
+    const old=previous?[...b.levels,...previous.lost].slice(0,-1):[];
+    const anchor=(levels)=>levels.at(-1)||[0,0];
+    const center=(levels)=>levels.length*STEP;
+    const side=(Math.floor(b.count/2)+b.seed)%2;
+    function rate(n){return 1.30+.11*Math.floor(n/2);}
+    function drawBase(levels){
+      if(!base)return;
+      base.clear();
+      const [cx,cz]=anchor(levels);
+      const y=-center(levels);
+      const by=(v)=>y+v;
+      const {box,cylinder}=base;
+      if(y>-8){
+        cylinder(-cx,by(-.83),-cz,2.11,.64,"#213757");
+        cylinder(-cx,by(-.49),-cz,2.19,.099,"#ba8462",{metal:.63});
+        cylinder(-cx,by(-.394),-cz,2.22,.1,"#263b5a");
+        for(let j=0;j<24;j++){
+          const angle=TAU*j/24;
+          cylinder(2.10*cos(angle)-cx,by(-.30),2.10*sin(angle)-cz,.042,.12,"#ffe5a9");
+        }
+        box(-cx,by(-.194),-cz,2.74,.38,2.74,"#38334e",{round:.08,edge:true});
+        box(-cx,by(-.04),-cz,2.44,.09,2.44,"#ffcb89");
+      }
+      levels.forEach(([x,z,o],n)=>{
+        if(n>=levels.length-10)module(base,x-cx,by(.46+n*STEP),z-cz,o);
+      });
+      if(b.done&&levels===b.levels){
+        // Commission the beacon once both builders have made six drops.
+        cylinder(0,.18,0,.76,.32,"#15243c",{metal:.41});
+        cylinder(0,.66,0,.52,.72,"#ffce66");
+        cylinder(0,1.09,0,.78,.14,"#b64842");
+        for(let i=0;i<8;i++){
+          const a=i*PI/4;
+          cylinder(.572*cos(a),.65,.572*sin(a),.042,.9,"#2a3851");
+        }
+        base.ellipsoid(0,1.20,0,.66,.34,.66,"#c5533d",{metal:.42});
+        cylinder(0,1.69,0,.037,.71,"#263551");
+        base.sphere(0,2.04,0,.087,"#ffdb77");
+      }
+      base.draw();
+    }
+    function controlsState(wait){
+      ready=!wait&&turn&&!fired;
+      drop.hidden=!turn;
+      drop.disabled=!ready;
+      replay.hidden=!previous;
+      replay.disabled=wait||fired;
+      meter.hidden=!turn||wait;
+      hint.textContent=wait?t("Приземлення…","Landing…"):b.done?t("Будівництво завершено","Construction complete"):
+        turn?t("Влуч у світлу зону по центру","Hit the bright centre zone"):t("Друг керує краном","Friend at the controls");
+    }
+    function result(){
+      if(!previous)return;
+      const n=previous.lost.length;
+      outcome.textContent=n?t("Обвал · ","Collapse · ")+n:previous.points===3?t("Точно в центр · +3","Perfect · +3"):t("Стійко · +","Stable · +")+previous.points;
+    }
+    function settle(){
+      playing=false;start=performance.now();
+      controlsState(false);drawBase(b.levels);result();
+      if(arm){arm.clear();arm.draw();}
+    }
+    function loop(now){
+      if(!root.isConnected)return;
+      if(!arm||now-lastTime<31){raf=requestAnimationFrame(loop);return;}
+      lastTime=now;
+      const elapsed=(now-start)*.001;
+      if(playing){
+        const time=min(elapsed,fall),p=previous,angle=TAU*p.phase/4096;
+        const coords=[0,0];
+        coords[p.axis]=1.81*(sin(angle)+.09*rate(b.count-1)*cos(angle)*time);
+        const y=.46+1.52-4.905*time*time;
+        arm.clear();
+        if(elapsed<=fall){
+          module(arm,coords[0],y,coords[1],p.player);
+        }else if(!p.lost.length||elapsed>fall+.84){
+          root.sound?.(p.lost.length?"miss":p.points===3?"goal":"bump");
+          settle();
+          if(turn)raf=requestAnimationFrame(loop);
+          return;
+        }else{
+          if(previous.lost.length>1&&ready===false&&outcome.textContent===""){
+            drawBase(b.levels);outcome.textContent=t("Втрата рівноваги","Off balance");
+          }
+          const dt=elapsed-fall,dir=coords[p.axis]<0?-1:1;
+          const [x,z]=anchor(b.levels);
+          p.lost.forEach(([u,v,o],i)=>{
+            const dx=dir*dt*dt*(3.6+i*.6);
+            module(arm,u-x+dx,.46+i*STEP-5.1*dt*dt,v-z+dt*1.25,o,false,-dir*dt*(83+i*4));
+          });
+        }
+      }else if(turn&&!fired){
+        phase=Math.floor(4096*((b.seed/4096+elapsed*rate(b.count)*(reduce?.52:1)/TAU)%1));
+        const a=phase*TAU/4096;
+        const target=sin(a)+.09*rate(b.count)*cos(a)*fall;
+        const x=side?0:1.81*sin(a),z=side?1.81*sin(a):0;
+        needle.style.left=50+44*target+"%";
+        arm.clear();
+        module(arm,x,1.98,z,s.me,false);
+        for(const off of [-.77,.77]){
+          arm.box(x+off,2.98,z,.034,.93,.034,"#f8d89b");
+          arm.box(x+off,2.52,z,.165,.16,.37,"#e0a447");
+        }
+        arm.box(x,3.64,z,.33,.30,.32,"#dd8e38",{metal:.54,round:.06});
+        arm.cylinder(x,3.64,z+.17,.108,.054,"#293649",{rx:90});
+        arm.box(x,3.45,z,2.08,.17,.29,"#ffbb50");
+        arm.box(x,8.42,z,.059,9.94,.059,"#161b39");
+        for(let i=-4;i<=4;i+=2)arm.box(x+i*.204,3.46,z+.15,.206,.17,.029,"#4d3540",{rz:22});
+      }else return;
+      arm.draw();raf=requestAnimationFrame(loop);
+    }
+    function refresh(){
+      const w=frame.clientWidth,h=frame.clientHeight;
+      if(!root.isConnected){resize.disconnect();return;}
+      if(w<1||h<1||w===width&&h===height)return;
+      width=w;height=h;const d=min(2,devicePixelRatio||1,Math.sqrt(520000/w/h));
+      horizon(sky,Math.round(w*d),Math.round(h*d));
+      const camera={width:max(7.25,w/h*7.8),elevation:25,yaw:-39,density:1};
+      base=world.scene(fixed,{...camera,pixelWidth:Math.round(w*d),pixelHeight:Math.round(h*d)});
+      const r=min(d,Math.sqrt(173000/w/h));
+      arm=world.scene(motion,{...camera,pixelWidth:Math.round(w*r),pixelHeight:Math.round(h*r)});
+      drawBase(playing?old:b.levels);
+    }
+    function repeat(){
+      if(!previous||fired)return;
+      cancelAnimationFrame(raf);
+      start=performance.now();playing=true;outcome.textContent="";
+      drawBase(old);controlsState(true);
+      raf=requestAnimationFrame(loop);
+    }
+    function place(){
+      if(!ready)return;
+      fired=true;ready=false;drop.disabled=replay.disabled=true;
+      hint.textContent=t("Відпускаємо…","Releasing…");
+      root.sound?.("strike");send({phase});
+    }
+    frame.onclick=place;drop.onclick=place;replay.onclick=repeat;
+    if(!world){hint.textContent=t("Не вдалося відкрити сцену","Scene unavailable");drop.disabled=true;return;}
+    const resize=new ResizeObserver(refresh);
+    resize.observe(frame);
+    refresh();
+    if(previous&&!reduce)repeat();
+    else{
+      settle();
+      if(turn)raf=requestAnimationFrame(loop);
+    }
+  };
+})();

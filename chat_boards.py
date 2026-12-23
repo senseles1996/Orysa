@@ -8,6 +8,10 @@ import chat_adventures
 import chat_cards
 import chat_fleet
 import chat_sketch
+import chat_penalty
+import chat_pool
+import chat_rally
+import chat_tower
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chat_boards (
@@ -28,9 +32,11 @@ CREATE INDEX IF NOT EXISTS idx_board_photo ON chat_boards(photo_id) WHERE photo_
 """
 TTL = 86400
 NAMES = {"sketch": "Домалюй", "puzzle": "Пазл", "fleet": "Морський бій", "durak": "Дурень", "deberts": "Деберц",
-         "race": "Мініперегони", "detective": "Детектив"}
+         "race": "Мініперегони", "detective": "Детектив", "pool": "Більярд", "hockey": "Аерохокей",
+         "tennis": "Настільний теніс", "tower": "Вежа маяка", "penalty": "Пенальті"}
 RULES = {"sketch": chat_sketch, "fleet": chat_fleet, "durak": chat_cards, "deberts": chat_cards,
-         "race": chat_adventures, "detective": chat_adventures}
+         "race": chat_adventures, "detective": chat_adventures, "pool": chat_pool, "hockey": chat_rally,
+         "tennis": chat_rally, "tower": chat_tower, "penalty": chat_penalty}
 
 
 def _number(value, start=1, stop=2**63):
@@ -154,7 +160,7 @@ def change(conn, uid, pid, floor, data):
     game, state, status = row["game"], json.loads(row["data"]), "closed"
     player = int(uid != row["sender_id"])
     # Two private choices in the same round may cross on the wire.
-    simultaneous = (game in ("race", "detective") and action == "move" and
+    simultaneous = (game in ("race", "detective", "penalty") and action == "move" and
                     revision + 1 == row["revision"] and state["picks"][player] is None and
                     state["picks"][1-player] is not None)
     if row["revision"] != revision and not simultaneous:
