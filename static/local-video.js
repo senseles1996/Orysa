@@ -105,7 +105,7 @@ export function editVideo(input, uk, workerUrl) {
         dt.items.add(result);
         input.files=dt.files;
         if(input.files[0]?.size!==result.size)throw Error();
-        input.dispatchEvent(new Event("change",{bubbles:true}));
+        input.dispatchEvent(new CustomEvent("change",{bubbles:true,detail:{orysaVideoReady:true}}));
         close();
       }catch{status.textContent=t("Не вдалося прикріпити відео","Could not attach video")}
       return;

@@ -51,7 +51,10 @@ def check(port):
         choose("video")
         with page.expect_file_chooser() as picker:
             page.locator(".fluid-video").click()
-        assert picker.value.element.get_attribute("accept") == "video/mp4,video/webm"
+        accepts = "video/mp4,video/webm"
+        if picker.value.element.get_attribute("data-local-mov"):
+            accepts += ",video/quicktime,.mov"
+        assert picker.value.element.get_attribute("accept") == accepts
         picker.value.set_files([])
         body = page.locator("details.composer textarea[name=body]")
         body.fill("Тест чернетки")
