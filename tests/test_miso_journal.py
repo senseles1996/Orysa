@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -109,6 +110,72 @@ class MisoJournalSyncTests(unittest.TestCase):
             " ON CONFLICT(user_id) DO UPDATE SET updated_at=excluded.updated_at",
             (self.uid, updated_at))
         self.conn.commit()
+
+    def race_profile(self):
+        # Pause at the first BEGIN, after the optimistic read and immediately
+        # before taking the SQLite writer lock. A second profile finishes in
+        # that gap. No sleeps, thread scheduling assumptions or mock database.
+        winners = []
+
+        def before_write(sql):
+            if not winners and sql.startswith("BEGIN"):
+                with closing(social_app.connect(self.db_path)) as other:
+                    state = social_app.daily_state(other, self.uid, "2031-01-05", self.stamp)
+                    # Reproduce a request's normal commit on the old code too.
+                    other.commit()
+                    winners.append(state)
+
+        self.conn.set_trace_callback(before_write)
+        try:
+            result = social_app.daily_state(self.conn, self.uid, "2031-01-05", self.stamp)
+        finally:
+            self.conn.set_trace_callback(None)
+        self.assertEqual(len(winners), 1)
+        self.assertFalse(self.conn.in_transaction)
+        self.assertEqual(result["journal"], winners[0]["journal"])
+        return winners[0], result
+
+    def test_simultaneous_first_profiles_create_one_watermark(self):
+        first, second = self.race_profile()
+        self.assertEqual(first["journal"], [])
+        rows = self.conn.execute(
+            "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+            (self.uid,)).fetchall()
+        self.assertEqual([row[0] for row in rows], [self.stamp])
+
+    def test_simultaneous_return_generates_once_and_greets_once(self):
+        self.conn.execute(
+            "INSERT INTO world_miso_journal_meta(user_id,generated_until) VALUES(?,?)",
+            (self.uid, self.stamp - 5 * 3600))
+        self.conn.commit()
+        first, second = self.race_profile()
+        self.assertTrue(first["journal"])
+        self.assertEqual(first["pet"]["activity"]["kind"], "welcome")
+        self.assertNotEqual(second["pet"]["activity"]["kind"], "welcome")
+        count = self.conn.execute(
+            "SELECT COUNT(*) FROM world_miso_journal WHERE user_id=?",
+            (self.uid,)).fetchone()[0]
+        self.assertEqual(count, len(first["journal"]))
+
+    def test_first_profile_commits_and_fresh_read_stays_read_only(self):
+        social_app.miso_journal_sync(self.conn, self.uid, self.stamp)
+        self.assertFalse(self.conn.in_transaction)
+        with closing(social_app.connect(self.db_path)) as reader:
+            reader.execute("PRAGMA query_only = ON")
+            social_app.miso_journal_sync(reader, self.uid, self.stamp + 1799)
+            self.assertFalse(reader.in_transaction)
+
+    def test_caller_transaction_owns_both_watermark_and_entries(self):
+        self.seed_pet(self.stamp - 5 * 3600)
+        self.conn.execute("BEGIN IMMEDIATE")
+        social_app.miso_journal_sync(self.conn, self.uid, self.stamp)
+        self.assertTrue(self.conn.in_transaction)
+        self.assertTrue(social_app.miso_journal_list(self.conn, self.uid))
+        self.conn.rollback()
+        self.assertEqual(social_app.miso_journal_list(self.conn, self.uid), [])
+        self.assertIsNone(self.conn.execute(
+            "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+            (self.uid,)).fetchone())
 
     def test_first_fetch_only_sets_the_watermark(self):
         state = social_app.daily_state(self.conn, self.uid, "2031-01-05", self.stamp)
