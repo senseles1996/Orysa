@@ -79,10 +79,13 @@
           const message=frame.winner===me?t("Твоя перемога","You won"):t("Суперник переміг","Opponent won");
           state("complete",message);again.hidden=false;
           modal.dataset.status="complete";
-          game.destroy();close();result(stage,display,message);stage.award?.(frame);
+          game.destroy();close();result(stage,display,message);
+          stage.sport?.offerReplay();
+          stage.award?.(frame);
           if(!s.solo)box.dispatchEvent(new Event("chatrefresh"));
         }else if(active){
-          state("live",t("Наживо · до 5","Live · first to 5"));
+          state("live",frame.rally>=2?
+            t("Серія · ","Rally · ")+frame.rally:t("Наживо · до 5","Live · first to 5"));
         }else state("waiting",s.solo?t("Пауза","Paused"):t("Чекаємо на друга","Waiting for friend"));
       };
       ws.onclose=e=>{
