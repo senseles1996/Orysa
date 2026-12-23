@@ -70,3 +70,24 @@
 @media (prefers-reduced-motion:no-preference){
   .pool-stage .pool-tools button:enabled:active {transform:scale(.965)}
 }
+
+.pool-modes {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:10px 0}
+.pool-modes .pool-mode {
+  --felt:#42e0ba;display:grid;justify-items:center;align-content:center;gap:6px;
+  min-height:68px;border-radius:15px;background:#142331;color:#f8f6ee;
+  border:1px solid #ffffff24;padding:6px 1px;font:650 13px system-ui;touch-action:manipulation
+}
+.pool-mode[data-mode=eight] {--felt:#67c5ff}
+.pool-mode[data-mode=pyramid] {--felt:#95dc87}
+.pool-modes .pool-mode[aria-pressed=true] {border-color:var(--felt);box-shadow:inset 0 -10px 22px -14px var(--felt)}
+.pool-mode::before {
+  content:"";display:grid;place-items:center;width:24px;height:24px;border-radius:50%;
+  background:radial-gradient(circle at 30% 23%,#fff 2%,#ffcf53 19%,#b0690f 68%,#4f2104);
+  box-shadow:0 4px 6px #0008
+}
+.pool-mode[data-mode=eight]::before {content:"8";color:#151625;font:900 11px system-ui;background:radial-gradient(circle,#fbf8e9 36%,transparent 39%),radial-gradient(circle at 30% 20%,#9498ad,#191926 35%,#030309)}
+.pool-mode[data-mode=pyramid]::before {background:radial-gradient(circle at 30% 23%,#fff,#ff6054 20%,#a71930 65%,#510b20)}
+
+.pool-mode[data-mode=nine] {--felt:#ceabff}
+.pool-mode[data-mode=nine]::before {content:"9";color:#211829;font:900 11px system-ui;background:radial-gradient(circle,#fff 35%,transparent 38%),linear-gradient(#eee 20%,#ffc53f 20% 80%,#ccc 80%)}
+@media(max-width:360px){.pool-modes{grid-template-columns:repeat(2,1fr)}}
