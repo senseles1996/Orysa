@@ -532,6 +532,7 @@
       next.hidden=!drill.stars||drill.level===30;
       retry.onclick=()=>root.startDrill?.(drill.level);
       next.onclick=()=>root.startDrill?.(drill.level+1);
+      games.tapButtons?.(result);
       gauge.hidden=actions.hidden=true;
     }
     let elevation=cameraAngle,tilt=Math.sin(elevation*Math.PI/180),cy=Math.cos(elevation*Math.PI/180);

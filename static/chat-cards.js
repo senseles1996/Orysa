@@ -329,6 +329,7 @@
       t("Усі карти відбито", "All covered") : t("Можеш підкинути", "Throw in?");
     else prompt = t("Торкнися карти", "Tap a card to play");
     const actions = add(shell, "div", "oc-actions");
+    window.OrysaBoards.tapButtons?.(actions);
     const status=add(actions, "span", "", prompt);
     status.setAttribute("role","status");
     function select(c){

@@ -68,6 +68,13 @@
     return stop;
   };
 
+  // Controls exposed as soon as a shot ends can receive pointerup while
+  // the UA still suppresses synthetic clicks following a fast swipe.
+  games.tapButtons=bar=>games.touchTrack(bar,"button",source=>({
+    preview({over,drag}){return !drag&&over===source?source:null;},
+    clear(){}
+  }));
+
   function guideDisc(grid){
     const stop=games.touchTrack(grid,"button[data-column]",()=>{
       let lane,landing;
