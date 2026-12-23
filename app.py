@@ -23,6 +23,8 @@ import radio_directory
 import radio_stations
 import radio_library
 import round_video
+import media_bucket
+from contextlib import closing
 import gzip
 import hashlib
 import hmac
@@ -103,7 +105,8 @@ def static_version() -> str:
     if _static_version_cache[1] and now - _static_version_cache[0] < 1.0:
         return _static_version_cache[1]
     parts = []
-    for name in ("styles.css", "app.js", "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
+    for name in ("styles.css", "app.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
+                 "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
                  "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
@@ -139,7 +142,7 @@ def _media_derived_exists(path: Path) -> bool:
     hit = _media_probe_cache.get(key)
     if hit is not None and now - hit[0] < (5.0 if hit[1] else 1.0):
         return hit[1]
-    exists = path.is_file()
+    exists = path.is_file() or media_bucket.lookup(path) is not None
     if key not in _media_probe_cache:
         while len(_media_probe_cache) >= 512:
             _media_probe_cache.pop(next(iter(_media_probe_cache)))
@@ -6481,7 +6484,8 @@ class SocialHandler(BaseHTTPRequestHandler):
 <a href="/trust">{self._p('Довіра')}</a> · <a href="/rules">{self._p('Правила')}</a> ·
 <a href="/pricing">{self._p('Ціни')}</a> · <a href="/beta">{self._p('Бета')}</a> · <a href="/referrals">{self._p('Запрошення')}</a></footer>
 {bottom_nav}
-{before_app}<script src="/static/app.js?v={static_version()}" defer></script>{js}
+{before_app}<script src="/static/app.js?v={static_version()}" defer></script>
+<script src="/static/phone-video.js?v={static_version()}" defer></script>{js}
 </body>
 </html>"""
 
@@ -7811,7 +7815,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         дописів/історій/голосових, вкладень і фото профілю."""
         free_mb = self._disk_free_mb()
         min_free = _env_int("DISK_MIN_FREE_MB", 256)
-        if free_mb is not None and free_mb < min_free:
+        if free_mb is not None and (free_mb - min_free) * 1024 * 1024 < incoming_bytes:
             return ("На сервері закінчується місце. Завантаження "
                     "тимчасово недоступні, команда вже знає.")
         try:
@@ -7843,7 +7847,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                     try:
                         used += (upload_dir / name).stat().st_size
                     except OSError:
-                        pass
+                        stored = media_bucket.lookup(upload_dir / name)
+                        if stored is not None:
+                            used += stored.size
             if used + incoming_bytes > quota_mb * 1024 * 1024:
                 return (f"Досягнуто ліміту медіа ({quota_mb} МБ). "
                         "Видаліть старі дописи або зверніться в підтримку.")
@@ -8092,8 +8098,12 @@ class SocialHandler(BaseHTTPRequestHandler):
                         return self._error("Файл не знайдено.",
                                            HTTPStatus.NOT_FOUND)
         target = Path(self.upload_dir) / name
+        stored = None
         if not target.is_file():
-            return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+            if post is not None:
+                stored = media_bucket.lookup(target)
+            if stored is None:
+                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
         content_type = {".png": "image/png", ".jpg": "image/jpeg",
                         ".gif": "image/gif", ".webp": "image/webp",
                         ".mp4": "video/mp4", ".webm": "video/webm",
@@ -8109,10 +8119,23 @@ class SocialHandler(BaseHTTPRequestHandler):
         # Браузер власника кешує так само довго (immutable).
         media_cache = ("private, no-store" if media_sensitive else
                        "private, max-age=31536000, immutable")
+        if stored is not None:
+            return self._serve_range(stored, content_type, "private, no-store")
         return self._serve_range(target, content_type, media_cache)
 
-    def _serve_range(self, target: Path, content_type: str, media_cache: str) -> None:
-        size = target.stat().st_size
+    def _serve_range(self, target: Path | media_bucket.StoredVideo, content_type: str,
+                     media_cache: str) -> None:
+        if isinstance(target, media_bucket.StoredVideo):
+            size = target.size
+        else:
+            try:
+                size = target.stat().st_size
+            except FileNotFoundError:
+                # A verified upload can switch to private storage between is_file and stat.
+                stored = media_bucket.lookup(target)
+                if stored is None:
+                    return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+                target, size, media_cache = stored, stored.size, "private, no-store"
         headers = [("Cache-Control", media_cache),
                    ("Content-Disposition", "inline"),
                    ("Accept-Ranges", "bytes")]
@@ -8139,30 +8162,51 @@ class SocialHandler(BaseHTTPRequestHandler):
         self._send_file_slice(target, 0, size, content_type,
                               HTTPStatus.OK, headers)
 
-    def _send_file_slice(self, target: Path, start: int, length: int,
-                         content_type: str, status: int,
+    def _send_file_slice(self, target: Path | media_bucket.StoredVideo, start: int,
+                         length: int, content_type: str, status: int,
                          headers: list[tuple[str, str]]) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(length))
-        self._security_headers()
-        for key, value in headers:
-            self.send_header(key, value)
-        self.end_headers()
-        if self.command == "HEAD":
-            return
-        remaining = length
-        with target.open("rb") as fh:
-            fh.seek(start)
+        remote = isinstance(target, media_bucket.StoredVideo)
+        stream = None
+        if self.command != "HEAD":
+            try:
+                stream = target.open_slice(start, length) if remote else target.open("rb")
+            except Exception:
+                if remote:
+                    return self._error("Відео тимчасово недоступне.", HTTPStatus.SERVICE_UNAVAILABLE)
+                stored = media_bucket.lookup(target)
+                if stored is not None:
+                    return self._serve_range(stored, content_type, "private, no-store")
+                return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(length))
+            self._security_headers()
+            for key, value in headers:
+                self.send_header(key, value)
+            self.end_headers()
+            if stream is None:
+                return
+            if not remote:
+                stream.seek(start)
+            remaining = length
             while remaining > 0:
-                chunk = fh.read(min(65536, remaining))
+                chunk = stream.read(min(65536, remaining))
                 if not chunk:
+                    self.close_connection = True
                     break
-                try:
-                    self.wfile.write(chunk)
-                except (BrokenPipeError, ConnectionResetError):
-                    return
+                self.wfile.write(chunk)
                 remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+        except Exception:
+            # Headers have already been sent. Never append an error page to video.
+            self.close_connection = True
+            if not remote:
+                raise
+        finally:
+            if stream is not None:
+                stream.close()
 
     def page_offline(self) -> None:
         content = """
@@ -19652,7 +19696,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f"Текст допису: 1–{LIMITS['post']} символів або медіа")
         risk = moderation.classify_text(body)
         held = 1 if risk["action"] == "hold" else 0
-        with conn:
+        with closing(conn), conn:
             cursor = conn.execute(
                 "INSERT INTO posts (author_id, body, image_name,"
                 " media_kind, media_width, media_height, held,"
@@ -19667,9 +19711,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                  1 if user["is_ai"] else 0, now_iso()))
             post_id = cursor.lastrowid
             if media is not None:
-                conn.execute(
+                claimed = conn.execute(
                     "UPDATE media_uploads SET status = 'consumed'"
-                    " WHERE id = ?", (media["id"],))
+                    " WHERE id = ? AND status = 'uploaded'", (media["id"],))
+                if not claimed.rowcount:
+                    conn.rollback()
+                    return self._problem(HTTPStatus.CONFLICT, "bad-media",
+                                         "Медіа вже додано до допису")
+                if media["kind"] == "video" and media_bucket.enabled_for_new():
+                    conn.execute(
+                        "INSERT INTO media_jobs(post_id, source_name, kind, created_at)"
+                        " VALUES (?, ?, ?, ?)",
+                        (post_id, media["media_name"], media_bucket.JOB_KIND, now_iso()))
             if not held:
                 for tag in extract_hashtags(body):
                     conn.execute(
@@ -19678,7 +19731,6 @@ class SocialHandler(BaseHTTPRequestHandler):
                 self._notify_mentions(conn, user["id"], body, post_id)
             response = {"data": {"id": post_id, "held_for_review": bool(held)}}
             self._api_store_idempotent(conn, user["id"], key, response)
-        conn.close()
         self._send_json(response, HTTPStatus.CREATED)
 
     def api_v1_comments(self, post_id: int) -> None:
@@ -25206,8 +25258,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 if media_kind == "video" and image_name:
                     conn.execute(
                         "INSERT INTO media_jobs(post_id, source_name,"
-                        " created_at) VALUES (?, ?, ?)",
-                        (cursor.lastrowid, image_name, now_iso()))
+                        " kind, created_at) VALUES (?, ?, ?, ?)",
+                        (cursor.lastrowid, image_name,
+                         media_bucket.JOB_KIND if media_bucket.enabled_for_new() else "video",
+                         now_iso()))
                 if poll_question:
                     poll_cursor = conn.execute(
                         "INSERT INTO polls (post_id, question) VALUES (?, ?)",

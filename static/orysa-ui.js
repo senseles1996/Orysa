@@ -186,7 +186,7 @@
       const restore=()=>{input.accept=original;input.removeEventListener('cancel',restore);input.removeEventListener('change',restore);};
       input.addEventListener('change',restore);
       input.addEventListener('cancel',restore);
-      input.accept='video/mp4,video/webm';
+      input.accept=input.dataset.localMov ? 'video/mp4,video/webm,video/quicktime,.mov' : 'video/mp4,video/webm';
       input.click();
     } else composer.querySelector('textarea[name=body]')?.focus({preventScroll:true});
   }
