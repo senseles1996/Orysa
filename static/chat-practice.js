@@ -14,13 +14,88 @@
     return el;
   };
   let serial=9000000000000;
+
+  // Ordinary taps keep the native click. Only after the finger starts
+  // sliding do we take capture and submit the final legal choice ourselves.
+  games.touchTrack=(surface,selector,grab)=>{
+    let held,dragged=false;
+    function track(e){
+      const x=e.clientX,y=e.clientY,dx=x-held.x,dy=y-held.y;
+      if(!dragged&&Math.hypot(dx,dy)>7){
+        dragged=true;
+        if(e.type==="pointermove")surface.setPointerCapture(e.pointerId);
+      }
+      const over=document.elementFromPoint(x,y)?.closest(selector);
+      return held.actions.preview({x,y,dx,dy,drag:dragged,time:e.timeStamp,
+        over:surface.contains(over)?over:null});
+    }
+    function stop(){
+      if(!held)return;
+      const {actions}=held;
+      held=null;
+      actions.clear();
+    }
+    surface.addEventListener("pointerdown",e=>{
+      if(held||!e.isPrimary||e.button!==0||surface.closest('[aria-busy="true"]'))return;
+      dragged=false;
+      const source=e.target.closest(selector);
+      if(!source||!surface.contains(source)||source.disabled)return;
+      const actions=grab(source);
+      if(!actions)return;
+      source.setPointerCapture(e.pointerId);
+      held={id:e.pointerId,x:e.clientX,y:e.clientY,actions};
+      track(e);
+    });
+    surface.addEventListener("pointermove",e=>{if(e.pointerId===held?.id)track(e);});
+    surface.addEventListener("pointerup",e=>{
+      if(e.pointerId!==held?.id)return;
+      const choice=track(e);
+      stop();
+      if(dragged&&choice?.isConnected&&!choice.disabled&&!choice.closest('[aria-busy="true"]'))choice.click();
+    });
+    // Some touch engines follow the drag with a delayed compatibility click.
+    surface.addEventListener("click",e=>{
+      if(dragged&&e.isTrusted&&(e.pointerType||e.detail)){
+        e.preventDefault();e.stopImmediatePropagation();
+      }
+    },true);
+    for(const kind of ["pointercancel","lostpointercapture"])
+      surface.addEventListener(kind,e=>{
+        if(e.pointerId===held?.id&&(kind==="pointercancel"||!surface.hasPointerCapture(e.pointerId)))stop();
+      });
+    return stop;
+  };
+
+  function guideDisc(grid){
+    const stop=games.touchTrack(grid,"button[data-column]",()=>{
+      let lane,landing;
+      function clear(){
+        lane?.classList.remove("disc-lane");
+        landing?.classList.remove("disc-landing");
+        lane=landing=null;
+      }
+      return {clear,preview({over}){
+        if(over===lane)return lane;
+        clear();
+        if(!over||over.disabled)return;
+        lane=over;
+        landing=Array.from(lane.children).reverse().find(cell=>!cell.dataset.disc&&!cell.childElementCount);
+        lane.classList.add("disc-lane");
+        landing?.classList.add("disc-landing");
+        return lane;
+      }};
+    });
+    grid.closest("dialog")?.addEventListener("close",stop,{once:!grid.matches(".four-board")});
+  }
+  const fourGrid=document.querySelector(".four-panel .four-board");
+  if(fourGrid)guideDisc(fourGrid);
   games.practiceOther=(game,t=text)=>{
     if(!["four","duel"].includes(game))return;
     const four=game==="four";
     const title=four?t("Чотири в ряд","Four in a row"):t("Рикошет","Ricochet");
     games.arena.rules[game]=four?
-      t("Торкнися стовпця, щоб опустити свою бірюзову фішку. Збери чотири в ряд по горизонталі, вертикалі або діагоналі. Рахунок показує найдовший ряд кожного.",
-        "Tap a column to drop a mint disc. Line up four across, down or diagonally. The score shows each player's longest line."):
+      t("Проведи пальцем по полю й відпусти над стовпцем, щоб опустити бірюзову фішку. Збери чотири в ряд по горизонталі, вертикалі або діагоналі. Рахунок показує найдовший ряд кожного.",
+        "Slide across the board and release over a column to drop a mint disc. Line up four across, down or diagonally. The score shows each player's longest line."):
       t("Веди пунктир і відпусти. Під час польоту затисни палець і відпусти для одного поштовху. Ви з ботом маєте по шість кульок на однакових рифах. Мушля дає 30 очок, кожна збережена кулька дає 50.",
         "Aim and release. Hold in flight and release for one nudge. You and the bot have six shots each on matching reefs. A shell catch earns 30 points and a spare shot earns 50.");
     const s={id:-(++serial),game,solo:true,status:"active",me:0,revision:0,board:{scores:[0,0]}};
@@ -175,6 +250,7 @@
     board.dir="ltr";
     const art=rackArt(board);
     const grid=add(board,"div","practice-slots");
+    guideDisc(grid);
     const cells=new Uint8Array(42), slots=[],columns=[];
     const labels=add(board,"div","practice-labels");
     labels.setAttribute("aria-hidden","true");
@@ -216,7 +292,10 @@
       latest.classList.add("practice-last");
       const chip=add(latest,"i","practice-disc");
       chip.dataset.side=player;
-      chip.style.setProperty("--drop",-(1+Math.floor(slot/7))*120+"%");
+      const fall=1+Math.floor(slot/7);
+      chip.style.setProperty("--drop",-fall*120+"%");
+      chip.style.setProperty("--fall",Math.sqrt(fall)*142+"ms");
+      chip.style.setProperty("--rebound",-fall*3+"%");
       const source=art[player];
       if(source){
         const icon=add(chip,"canvas","");
@@ -257,8 +336,8 @@
       again.hidden=true;
       update(0,0,"you");
       title.textContent=t("Хід 1 / 42","Move 1 / 42");
-      hint.textContent=t("Твоя фішка — бірюзова. Торкнися стовпця, щоб зібрати чотири в ряд.",
-        "You play mint. Tap a column to line up four discs.");
+      hint.textContent=t("Веди фішку по полю й відпусти над стовпцем. Збери чотири в ряд.",
+        "Slide and release over a column. Line up four discs.");
       refresh();
     }
     again.onclick=start;
@@ -396,7 +475,7 @@
       const used=shots[side].length;
       title.textContent=(side?t("Бот","Bot"):t("Ти","You"))+"  ·  "+t("Постріл ","Shot ")+(used+1)+" / 6";
       hint.textContent=side?t("Бот прицілюється…","Bot aiming…"):
-        t("Збери перлини. Наведи пунктир і відпусти.","Collect the pearls. Aim and release.");
+        t("Наведи пунктир і відпусти. Поверни палець на старт, щоб скасувати.","Aim and release. Slide back to the launcher to cancel.");
       fire.disabled=!!side;
       fire.textContent=launch;
       update(...scores,side?"bot":"you");

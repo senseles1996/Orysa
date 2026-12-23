@@ -9,8 +9,9 @@
   const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
   const arena=games.arena;
   const extended=["pool","hockey","tennis","tower","penalty"];
-  const big=s=>extended.includes(s.game)||s.game==="puzzle"&&s.board?.tiles.length>=30;
+  const big=s=>s.game==="sky"||extended.includes(s.game)||s.game==="puzzle"&&s.board?.tiles.length>=30;
   const labels = {
+    sky: [t("Хмарна варта","Sky Patrol"),t("3 на 3 · одночасні залпи","3 vs 3 · simultaneous volleys")],
     pool: [t("Більярд","Pool"), t("Забий 4 із 7 куль","Pot 4 of 7 balls")],
     hockey: [t("Аерохокей","Air hockey"), t("Наживо · до 5 голів","Live · first to 5 goals")],
     tennis: [t("Настільний теніс","Table tennis"), t("Наживо · до 5 очок","Live · first to 5 points")],
@@ -61,7 +62,7 @@
     if(b.live)return true;
     if(b.parallel)return !b.done;
     if(s.game==="fleet")return b.turn;
-    if(s.game==="race"||s.game==="detective"||s.game==="penalty")return b.pick===null;
+    if(s.game==="race"||s.game==="detective"||s.game==="penalty"||s.game==="sky")return b.pick===null;
     return s.game==="puzzle"||b.turn===null||b.turn===s.me;
   }
   function summary(s){
@@ -72,7 +73,7 @@
       if(s.solo&&s.bot)return t("Хід бота","Bot playing");
       if(s.solo&&s.game==="puzzle")return t("Соло","Solo");
       if(s.game==="puzzle")return t("Зібрано ","Solved ")+b.scores.reduce((a,b)=>a+b,0)+"/"+b.tiles.length;
-      if(s.game==="race"||s.game==="detective"||s.game==="penalty")return myMove(s)?t("Твій вибір","Your pick"):t("Вибір прийнято","Pick saved");
+      if(s.game==="race"||s.game==="detective"||s.game==="penalty"||s.game==="sky")return myMove(s)?t("Твій вибір","Your pick"):t("Вибір прийнято","Pick saved");
       return myMove(s)?t("Твій хід","Your turn"):t("Хід друга","Their turn");
     }
     if(s.solo&&s.game==="tower")return b.scores[0]+t(" з 36 очок"," out of 36");
@@ -143,7 +144,7 @@
     status.dataset.ready=String(myMove(s));
     el(status,"span","",summary(s));
     if(!active){
-      const scores=s.game==="race"||extended.includes(s.game)?s.board.scores:s.game==="deberts"?s.board.score:null;
+      const scores=s.game==="race"||s.game==="sky"||extended.includes(s.game)?s.board.scores:s.game==="deberts"?s.board.score:null;
       if(scores)el(status,"strong","",scores[s.me]+" : "+scores[1-s.me]);
       const again=el(status,"button","ob-again",["sketch","puzzle","detective"].includes(s.game)?t("Ще раз","Again"):t("Реванш","Rematch"));
       again.onclick=()=>{if(!blocked&&panel.isConnected)games.restart?.(s.game);};
@@ -280,9 +281,8 @@
       if(!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<9)return;
       drag.moved=true;
       drag.tile.classList.add("ob-drag");
-      drag.tile.style.setProperty("--dx",e.clientX-drag.x+"px");
-      drag.tile.style.setProperty("--dy",e.clientY-drag.y+"px");
       const tile=targetAt(e);
+      games.snapPiece(drag.tile,tile,e.clientX-drag.x,e.clientY-drag.y);
       if(tile!==drag.over){
         drag.over?.classList.remove("ob-drop");
         drag.over=tile;
@@ -426,13 +426,29 @@
       };
     }
     if(!mine)return;
-    function add(e){
+    function add(e,immediate=true){
       const rect=paper.getBoundingClientRect();
       const unit=n=>Math.max(0,Math.min(255,Math.round(255*n)));
       const x=unit((e.clientX-rect.left)/rect.width),y=unit((e.clientY-rect.top)/rect.height);
-      if(x===points.at(-2)&&y===points.at(-1))return;
-      if(points.length>=128)points=points.filter((_,i)=>i%4<2);
+      if(x===points.at(-2)&&y===points.at(-1)){
+        if(immediate){repaint();paint(s.me,points);}
+        return;
+      }
+      // Keep corners when simplifying a long finger stroke to 64 vertices.
+      // Merge the point with the smallest triangle instead of repeatedly
+      // decimating the oldest half of the line.
+      if(points.length>=128){
+        let best=Infinity,index=2;
+        for(let i=2;i<points.length-2;i+=2){
+          const a=points[i]-points[i-2],b=points[i+1]-points[i-1];
+          const c=points[i+2]-points[i],d=points[i+3]-points[i+1];
+          const cost=Math.abs(a*d-b*c)+Math.max(0,-a*c-b*d)+.002*(a*a+b*b+c*c+d*d);
+          if(cost<best){best=cost;index=i;}
+        }
+        points.splice(index,2);
+      }
       points.push(x,y);
+      if(!immediate)return;
       repaint();
       paint(s.me,points);
     }
@@ -440,7 +456,11 @@
       if(angled||id!==null||e.button!==0||pending.has(s.id))return;
       id=e.pointerId; paper.setPointerCapture(id); points=[]; add(e);
     };
-    paper.onpointermove=e=>{if(e.pointerId===id)add(e);};
+    paper.onpointermove=e=>{
+      if(e.pointerId!==id)return;
+      for(const sample of e.getCoalescedEvents?.()||[])add(sample,false);
+      add(e);
+    };
     paper.onpointercancel=paper.onlostpointercapture=e=>{
       if(e.pointerId!==id)return;
       id=null;repaint();
@@ -476,6 +496,7 @@
       setTimeout(()=>play("solo-bot"),wait);
     }
   }
+  let flightId=0;
   games.offer = ({hub,body,view,warning,grid},restart) => {
     function setup(game) {
       const [title, desc] = labels[game];
@@ -552,6 +573,32 @@
       };
     }
     if(restart&&Object.hasOwn(labels,restart))return setup(restart);
+    const featured=el(body,"div","sky-features");
+    grid.before(featured);
+    const flight=el(featured,"button","sky-feature sky-flight");
+    flight.dataset.catPlay="catapult";
+    games.flightArt?.(flight);
+    el(flight,"strong","",t("Політ Місо","Miso in Flight"));
+    el(flight,"small","",t("60 рівнів","60 levels"));
+    flight.onclick=()=>{
+      if(!games.catapult||blocked||!hub.open)return;
+      hub.close();
+      const s={id:--flightId,game:"catapult",solo:true,status:"active",me:0,revision:0,board:{}};
+      arena.practice({s,full:true,ready:true,label:[flight.querySelector("strong").textContent],summary:"",move(){}});
+    };
+    const sky=el(featured,"button","sky-feature sky-battle");
+    sky.dataset.catPlay="sky";
+    window.Orysa3D?.miniature(el(sky,"span",""),"sky");
+    el(sky,"strong","",labels.sky[0]);
+    el(sky,"small","",hall?t("3 на 3 · бот","3 vs 3 · bot"):t("3 на 3 · удвох","3 vs 3 · duel"));
+    sky.onclick=()=>{
+      const match=[...known.values()].find(s=>s.game==="sky"&&s.status==="active"&&s.board&&s.until>Date.now()&&box.contains(document.getElementById("msg-"+s.id)));
+      if(match&&!grid.classList.contains("practice-list"))resume(match,hub);else setup("sky");
+    };
+    if(hall){
+      const care=el(featured,"a","sky-care",t("Догляд за Місо","Care for Miso")+"  ›");
+      care.href="/me?tab=world&pet=miso";
+    }
     const shelf=el(body,"div","ob-resume-list");
     grid.before(shelf);
     const entries=new Map();
@@ -568,6 +615,7 @@
       soloMenu.setAttribute("aria-pressed",String(on));
       soloMenu.textContent=on?t("← Ігри удвох","← Two players"):t("Грати самому","Play solo");
       grid.classList.toggle("practice-list",on);
+      sky.querySelector("small").textContent=on?t("3 на 3 · бот","3 vs 3 · bot"):t("3 на 3 · удвох","3 vs 3 · duel");
       shelf.hidden=on;
     };
     for(const game of [...extended,"puzzle","race","fleet","detective","sketch","durak","deberts"]){

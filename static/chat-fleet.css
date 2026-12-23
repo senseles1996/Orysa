@@ -26,6 +26,22 @@
   box-shadow:inset 0 1px 0 #c8f0ff29;cursor:pointer;touch-action:manipulation
 }
 .ob-body .ob-fleet .fleet-grid button.fleet-cell:disabled {cursor:default}
+.ob-body .ob-fleet .fleet-grid button.fleet-cell:enabled {
+  touch-action:none;user-select:none;-webkit-touch-callout:none;cursor:crosshair
+}
+.ob-body .ob-fleet .fleet-area .fleet-grid button.fleet-cell.fleet-line {
+  background-color:#5cfbdd31
+}
+.ob-body .ob-fleet .fleet-area .fleet-grid button.fleet-cell.fleet-lock {
+  background:radial-gradient(circle,#fffacd 9%,transparent 11% 39%,#ffed8f 40% 45%,#a5ffc535 46%);
+  box-shadow:inset 0 0 0 2px #fffac3,0 0 12px #fff6b552
+}
+.ob-fleet .fleet-aim {
+  position:absolute;top:4px;left:4px;z-index:2;pointer-events:none;
+  min-width:2em;padding:5px 9px;border-radius:10px;background:#ffefad;
+  color:#0a233c;box-shadow:0 2px 13px #07132175;font:800 16px/1.1 system-ui
+}
+.ob-fleet .fleet-aim.fleet-right {left:auto;right:4px}
 .ob-fleet .fleet-grid .fleet-cell::before,.ob-fleet .fleet-grid .fleet-cell:is([data-mark=x],[data-mark=h])::after {
   position:absolute;content:"";border-radius:50%;inset:44%;background:#bdedff66
 }

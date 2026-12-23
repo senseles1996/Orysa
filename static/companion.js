@@ -81,7 +81,7 @@ export function install(root,hero,t,paint) {
   reply.setAttribute('role','status');
   invite.hidden=true;
   invite.onclick=()=>{
-    if(busy||!model||!ball.hidden)return;
+    if(busy||!model||home.classList.contains('tossing'))return;
     dlg.close();
     model.call(data.days);
   };
@@ -102,7 +102,7 @@ export function install(root,hero,t,paint) {
   outfit();
 
   import(versioned('/static/miso-3d.js')).then(({mountMiso})=>{
-    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t,onPet});
+    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t,onPet,onStroke:cuddle});
     outfit();
     model.setSleep(!!data.pet.rest);
     invite.hidden=room.hidden||!!hero.querySelector('.pm-set:not([hidden],[data-frame="0"])');
@@ -111,6 +111,9 @@ export function install(root,hero,t,paint) {
     const photo=node('img','',portrait);
     photo.alt=t('Мейн-кун','Maine Coon');
     photo.src=versioned('/static/miso.webp');
+    portrait.disabled=false;
+    portrait.setAttribute('aria-label',t('Погладити Місо','Pet Miso'));
+    portrait.onclick=onPet;
   });
   const mood=node('h2','',home);
   mood.setAttribute('aria-live','polite');
@@ -143,7 +146,7 @@ export function install(root,hero,t,paint) {
   }
   function welcome(visit){
     if(!dlg.open||document.hidden||home.hidden||!panel.hidden||data.pet.rest||
-       endGame||opening||loading||!ball.hidden)return;
+       endGame||opening||loading||home.classList.contains('tossing'))return;
     // Compare server days only after refreshing the pet. Changing the
     // device clock or returning to care after a round cannot trigger it.
     const previous=visit&&recall('day');
@@ -177,6 +180,7 @@ export function install(root,hero,t,paint) {
   // action or a reward, and moving the portrait to the fitting room stops it.
   function onPet(){
     if(home.hidden||portrait.parentNode!==field||data.pet.rest||busy||home.classList.contains('tossing'))return;
+    cuddle();
     if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
     const heart=node('span','miso-love',field,'♥');
     heart.setAttribute('aria-hidden','true');
@@ -186,7 +190,7 @@ export function install(root,hero,t,paint) {
   }
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
-  feed.onclick=()=>claim(data.fed?'snack':'feed');
+  feed.onclick=()=>{if(!busy&&!data.pet.rest)claim(data.fed?'snack':'feed');};
   const journey=node('div','pet-journey',home);
   const track=node('details','pet-rank',journey);
   const title=node('summary','',track);
@@ -412,7 +416,7 @@ export function install(root,hero,t,paint) {
         const [{playGame},{create}]=await Promise.all([
           import(versioned('/static/pet-games.js')),import(versioned('/static/'+file+'.js'))
         ]);
-        if(!dlg.open||home.hidden||!ball.hidden||busy||data.pet.rest)return;
+        if(!dlg.open||home.hidden||home.classList.contains('tossing')||busy||data.pet.rest)return;
         if(!model)throw Error();
         clearMoment();
         inspect(false);
@@ -431,52 +435,330 @@ export function install(root,hero,t,paint) {
   stats.after(care);
   care.after(journey);
   const ball=node('button','miso-ball',field);
-  let throws=0;
-  function stopGame() {
-    home.classList.remove('tossing');
-    ball.hidden=true;
+  const bath=node('button','miso-bath',care);
+  care.insertBefore(bath,play);
+  const routine=node('div','miso-routine',home);
+  care.before(routine);
+  const status=node('b','',routine);
+  const instruction=node('span','',routine);
+  const exitCare=node('button','miso-stop',field,'×');
+  exitCare.setAttribute('aria-label',t('Завершити','Finish'));
+  const spa=node('button','miso-spa',field);
+  const toy=node('span','miso-toy',dlg);
+  toy.setAttribute('aria-hidden','true');
+  const sound=careSound(node,field,t);
+  const reduced=matchMedia('(prefers-reduced-motion:reduce)');
+  const fish='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#ef8f70" d="M14 18Q29 0 45 19Q31 39 14 23L3 31Q8 20 3 9Z"/><path fill="#ffe3bc" d="M14 22Q29 25 45 19Q31 39 14 23Z"/><circle fill="#4d2444" cx="35" cy="17" r="2.3"/><path fill="none" stroke="#ffdbac" stroke-width="2.7" d="M24 11Q18 19 24 29M29 10Q23 19 29 29"/></svg>';
+  const sponge='<svg aria-hidden="true" viewBox="0 0 48 40"><g transform="rotate(-14 24 22)"><rect fill="#e89754" x="3" y="11" width="42" height="25" rx="9"/><rect fill="#fee39a" x="3" y="8" width="42" height="22" rx="9"/><path stroke="#e7b26b" stroke-width="4" stroke-linecap="round" d="M12 18h1m7 5h1m2-9h1m8 6h1"/></g><circle cx="33" cy="7" r="5" fill="#96dcff"/><circle cx="41" cy="15" r="3" fill="#82d7f2"/></svg>';
+  const towel='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#8290d7" d="M6 9Q9 5 17 7L46 10L41 35L4 32Z"/><path fill="#ccf4f3" d="M4 8L34 4L38 32L6 35Z"/><path stroke="#6dc6ce" stroke-width="2" d="M6 27L37 24M6 30L37 27"/></svg>';
+  const yarn='<svg aria-hidden="true" viewBox="0 0 48 40"><circle cx="24" cy="20" r="17" fill="#bb5577"/><path fill="none" stroke="#ffbb99" stroke-width="3.8" d="M11 12L32 33M9 19L24 36M16 7L37 28M22 5L39 22M10 25L18 33M29 5L39 15"/><path fill="none" stroke="#ffead0" stroke-width="2.4" d="M13 32Q14 13 36 9M16 34Q17 16 38 12"/></svg>';
+  function labelCare(button,icon,label){
+    button.innerHTML=icon;
+    node('span','',button,label);
+  }
+  // The coat and daily cuddle are entirely cosmetic, like the local bests.
+  // Never let a device clock or a bath grant XP, currency or a care day.
+  function freshness(){
+    const washed=Number(recall('bathAt'));
+    return washed>0&&Number.isFinite(washed)?
+      Math.max(20,100-Math.floor(Math.max(0,Date.now()-washed)/1800000)):68;
+  }
+  function routineStatus(){
+    const clean=freshness();
+    const washed=recall('bathDay')===data.day, loved=recall('cuddle')===data.day;
+    const done=[data.fed,data.played,washed,loved].filter(Boolean).length;
+    status.textContent=done===4?t('День разом ✓','Together ✓'):t('Турбота ','Care ')+done+'/4';
+    status.dataset.complete=String(done===4);
+    instruction.textContent=data.pet.rest?t('Потягни вгору, щоб розбудити','Slide up to wake Miso'):
+      !feed.disabled?t('Перетягни рибку до Місо','Drag the fish to Miso'):
+      !washed||clean<45?t('Вимий і витри лапки','Wash and dry those paws'):
+      !data.played?t('Кинь Місо м’ячик','Toss the ball to Miso'):
+      !loved?t('Погладь Місо','Give Miso a pat'):
+      t('Потягни «Спати» вниз для сну','Pull Sleep down for a nap');
+    labelCare(bath,sponge,t('Чистота ','Clean ')+clean+'%');
+    bath.title=t('Купання · чистота на цьому пристрої','Bath · cleanliness on this device');
+    bath.disabled=!!data.pet.rest;
+  }
+  function cuddle(){
+    if(recall('cuddle')!==data.day){
+      remember('cuddle',data.day);
+      routineStatus();
+    }
+    sound.purr();
+  }
+  const follow=(x,y)=>model?.follow(x,y);
+  const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+  function aim(e){
+    const rect=field.getBoundingClientRect();
+    const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height;
+    follow(clamp(2*x-1,-1,1),clamp(2*y-1,-1,1));
+    return {x,y};
+  }
+  function showTool(e,svg){
+    if(toy.hidden){
+      toy.innerHTML=svg;
+      toy.hidden=false;
+    }
+    const area=dlg.getBoundingClientRect();
+    toy.style.left=(e.clientX-area.left+dlg.scrollLeft)+'px';
+    toy.style.top=(e.clientY-area.top+dlg.scrollTop)+'px';
+  }
+  function resetTouch(){
+    toy.hidden=true;
+    scene.style.removeProperty('filter');
+    delete field.dataset.accept;
+    delete field.dataset.drag;
+    follow();
+  }
+  // Capture at the tool, keeping the portrait's swipe-to-rotate independent.
+  // Preserve native taps, keyboard activation and the static poster fallback.
+  let active=null;
+  function handleDrag(button,drag,release,initial=false){
+    let suppress=false;
+    button.addEventListener('pointerdown',e=>{
+      if(active||busy||button.disabled||!e.isPrimary||e.button!==0)return;
+      suppress=false;
+      button.setPointerCapture(e.pointerId);
+      active={id:e.pointerId,button,x:e.clientX,y:e.clientY,at:e.timeStamp};
+      if(initial)drag(e,active);
+    });
+    button.addEventListener('pointermove',e=>{
+      if(active?.button!==button||active.id!==e.pointerId)return;
+      if(!initial&&!suppress&&Math.hypot(e.clientX-active.x,e.clientY-active.y)<7)return;
+      suppress=true;
+      drag(e,active);
+    });
+    button.addEventListener('pointerup',e=>{
+      if(active?.button!==button||active.id!==e.pointerId)return;
+      const last=active;
+      active=null;
+      if(suppress||initial)release(e,last);
+      resetTouch();
+    });
+    const cancel=e=>{
+      if(active?.button===button&&active.id===e.pointerId){
+        active=null;
+        resetTouch();
+        if(button===ball)toss();
+      }
+    };
+    button.addEventListener('pointercancel',cancel);
+    button.addEventListener('lostpointercapture',cancel);
+    button.addEventListener('click',e=>{
+      if((suppress||initial)&&e.detail){e.preventDefault();e.stopImmediatePropagation();}
+    },true);
+  }
+  function nearCat(e){
+    const r=portrait.getBoundingClientRect();
+    return Math.hypot((e.clientX-r.left)/r.width-.5,(e.clientY-r.top)/r.height-.51)<.46;
+  }
+  handleDrag(feed,e=>{
+    aim(e);
+    showTool(e,fish);
+    field.dataset.drag='fish';
+    field.toggleAttribute('data-accept',nearCat(e));
+  },e=>{
+    if(nearCat(e))feed.click();
+    else instruction.textContent=t('Відпусти рибку над котиком','Release the fish over Miso');
+  });
+  function shade(e,start){
+    return clamp((e.clientY-start.y)*(data.pet.rest?-1:1)/Math.min(94,field.clientHeight*.55),0,1);
+  }
+  handleDrag(nap,(e,start)=>{
+    const amount=shade(e,start);
+    field.dataset.drag='shade';
+    scene.style.filter='brightness('+(data.pet.rest?.5+.5*amount:1-.55*amount)+')';
+  },(e,start)=>{if(shade(e,start)>.55)nap.click();});
+
+  let throws=0,frame=0;
+  function stopGame(){
+    cancelAnimationFrame(frame);
+    frame=0;
+    active=null;
+    resetTouch();
+    home.classList.remove('tossing','bathing');
+    ball.hidden=exitCare.hidden=spa.hidden=true;
+    spa.replaceChildren();
+    delete spa.dataset.step;
+    portrait.inert=false;
     nap.disabled=false;
     throws=0;
     model?.play(false);
   }
-  function toss() {
-    const left=[1,0,2][throws];
-    if(throws&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
-      const x=ball.offsetLeft,y=ball.offsetTop;
-      requestAnimationFrame(()=>{
-        if(ball.hidden)return;
-        const dx=x-ball.offsetLeft,dy=y-ball.offsetTop;
-        ball.animate([{transform:'translate('+dx+'px,'+dy+'px)'},
-          {transform:'translate('+dx/2+'px,'+(dy/2-48)+'px) rotate(155deg)'},
-          {transform:'rotate(320deg)'}],{duration:360,easing:'ease-out'});
-      });
-    }
-    model?.play(true,[1,-1,0][throws]);
-    ball.style.left=['12%','88%','50%'][left];
-    ball.style.top=['72%','59%','82%'][left];
-    ball.setAttribute('aria-label',t('М’ячик','Ball')+' '+(throws+1)+'/3');
-    mood.textContent=t('Торкнись м’ячика · ','Tap the ball · ')+(throws+1)+'/3';
-  }
-  play.onclick=()=>{
-    if(busy)return;
+  function enter(kind){
     clearMoment();
     inspect(false);
     msg.textContent='';
     home.classList.add('tossing');
+    home.classList.toggle('bathing',kind==='bath');
     nap.disabled=invite.disabled=feed.disabled=play.disabled=true;
+    exitCare.hidden=false;
+    portrait.inert=true;
+    dlg.scrollTop=0;
+  }
+  exitCare.onclick=()=>{
+    const back=ball.hidden?bath:play;
+    stopGame();draw();
+    back.focus({preventScroll:true});
+  };
+  // Each spot changes under the finger. Segment hits also count when touch
+  // events are sparse, without treating two separate touches as one swipe.
+  function bubbles(){
+    spa.dataset.step='soap';
+    for(const [x,y] of [[.34,.45],[.48,.46],[.61,.5],[.36,.63],[.52,.64],[.66,.64]]){
+      const spot=node('span','miso-foam',spa);
+      spot.style.left=x*100+'%';
+      spot.style.top=y*100+'%';
+      spot.setAttribute('aria-hidden','true');
+    }
+    bathPrompt();
+  }
+  function bathPrompt(){
+    const soap=spa.dataset.step==='soap';
+    const label=soap?t('Проведи губкою по цятках','Scrub the spots'):t('Витри піну рушником','Wipe off the foam');
+    const n=spa.querySelectorAll('[data-foam]').length;
+    mood.textContent=label+' · '+(soap?n:6-n)+'/6';
+    spa.setAttribute('aria-label',mood.textContent);
+  }
+  function cleanSpot(spot){
+    const soap=spa.dataset.step==='soap';
+    if(spa.hidden||spot.hasAttribute('data-foam')===soap)return;
+    spot.toggleAttribute('data-foam',soap);
+    if(!soap)spot.hidden=true;
+    sound.note(soap?520:850,soap?880:560);
+    if(soap&&spa.querySelectorAll('[data-foam]').length===6){
+      spa.dataset.step='dry';
+      if(active)active.phase='finished';
+    }else if(!soap&&!spa.querySelector('[data-foam]')){
+      remember('bathAt',String(Date.now()));
+      remember('bathDay',data.day);
+      stopGame();draw();
+      msg.textContent=t('М’яка й пухнаста шерстка!','All soft and fluffy!');
+      model?.express('reunion');
+      sound.purr();
+      bath.focus({preventScroll:true});
+      return;
+    }
+    bathPrompt();
+  }
+  function scrub(e,hand){
+    if(hand.phase==='finished')return;
+    const soap=spa.dataset.step==='soap';
+    const x=e.clientX,y=e.clientY;
+    aim(e);
+    showTool(e,soap?sponge:towel);
+    const dx=x-hand.x,dy=y-hand.y;
+    for(const spot of spa.querySelectorAll(soap?':not([data-foam])':'[data-foam]')){
+      const r=spot.getBoundingClientRect(),sx=r.x+r.width/2-hand.x,sy=r.y+r.height/2-hand.y;
+      const portion=clamp((sx*dx+sy*dy)/(dx*dx+dy*dy||1),0,1);
+      if(Math.hypot(sx-dx*portion,sy-dy*portion)<25)cleanSpot(spot);
+    }
+    hand.x=x;hand.y=y;
+  }
+  handleDrag(spa,scrub,()=>{},true);
+  spa.onclick=()=>{
+    const spot=spa.querySelector(spa.dataset.step==='soap'?':not([data-foam])':'[data-foam]');
+    if(spot)cleanSpot(spot);
+  };
+  bath.onclick=()=>{
+    if(busy||active||data.pet.rest)return;
+    enter('bath');
+    model?.play(false);
+    spa.hidden=false;
+    bubbles();
+    spa.focus({preventScroll:true});
+  };
+
+  function placeBall(x,y){
+    ball.style.left=(100*x)+'%';
+    ball.style.top=(100*y)+'%';
+    follow(2*x-1,2*y-1);
+  }
+  function toss(){
+    model?.play(true,[1,-1,0][throws]);
+    placeBall([.86,.14,.43][throws],[.62,.72,.21][throws]);
+    ball.style.rotate='0deg';
+    ball.setAttribute('aria-label',t('М’ячик','Ball')+' '+(throws+1)+'/3');
+    mood.textContent=t('Кинь м’ячик до лапок · ','Flick the ball to the paws · ')+(throws+1)+'/3';
+  }
+  function catchBall(){
+    frame=0;
+    sound.note(330+throws*100,690+throws*100);
+    model?.catchToy();
+    if(++throws===3) {
+      stopGame();
+      draw();
+      claim(data.played?'fetch':'play');
+      play.focus({preventScroll:true});
+    }else toss();
+  }
+  function throwBall(x,y,vx,vy){
+    const w=field.clientWidth,h=field.clientHeight;
+    const rx=22/w,ry=22/h;
+    let last=performance.now(),age=0,angle=0;
+    const caught=()=>Math.hypot((x-.5)*w,(y-.73)*h)<Math.min(h*.23,44);
+    if(caught())return catchBall();
+    if(reduced.matches)return toss();
+    function fly(now){
+      // Integrate delayed frames in short collision steps. Backgrounding the
+      // app cancels the shot instead of advancing it while the player is away.
+      let remaining=Math.min((now-last)/1000,.2);
+      last=now;
+      while(remaining>0){
+        const dt=Math.min(remaining,1/120);
+        remaining-=dt;
+        age+=dt;
+        vy+=3.8*dt;
+        x+=vx*dt;y+=vy*dt;
+        angle+=vx*dt*w/22;
+        if(caught())return catchBall();
+        if(x<rx||x>1-rx){vx*=-.74;x=clamp(x,rx,1-rx);}
+        if(y<ry||y>1-ry){
+          if(Math.abs(vy)>.65)sound.note(205,115);
+          y=clamp(y,ry,1-ry);
+          vy*=-.63;vx*=.86;
+        }
+      }
+      placeBall(x,y);
+      ball.style.rotate=angle+'rad';
+      if(age<1.75)frame=requestAnimationFrame(fly);
+      else{
+        frame=0;
+        toss();
+        mood.textContent=t('Спробуй ближче до лапок','Try a little closer to the paws');
+      }
+    }
+    frame=requestAnimationFrame(fly);
+  }
+  handleDrag(ball,(e,hand)=>{
+    cancelAnimationFrame(frame);frame=0;
+    const {x,y}=aim(e);
+    placeBall(clamp(x,.07,.93),clamp(y,.14,.87));
+    const dt=Math.max(10,e.timeStamp-hand.at)/1000;
+    hand.vx=clamp((e.clientX-hand.x)/dt/field.clientWidth,-2.8,2.8);
+    hand.vy=clamp((e.clientY-hand.y)/dt/field.clientHeight,-3.5,3.5);
+    hand.x=e.clientX;hand.y=e.clientY;hand.at=e.timeStamp;
+  },(e,hand)=>{
+    const {x,y}=aim(e),speed=e.timeStamp-hand.at>95?0:1;
+    throwBall(clamp(x,.07,.93),clamp(y,.14,.87),hand.vx*speed,hand.vy*speed);
+  });
+  play.onclick=()=>{
+    if(busy||active||data.pet.rest)return;
+    enter('ball');
     ball.hidden=false;
     toss();
     ball.focus({preventScroll:true});
   };
   ball.onclick=()=>{
-    if(busy)return;
-    if(++throws===3) {
-      stopGame();
-      draw();
-      claim(data.played?'fetch':'play');
-    } else toss();
+    if(busy||frame||ball.hidden)return;
+    const x=ball.offsetLeft/field.clientWidth,y=ball.offsetTop/field.clientHeight;
+    if(reduced.matches)return catchBall();
+    // A tap or keyboard activation assists with aiming, using the same arc.
+    const duration=.43;
+    throwBall(x,y,(.5-x)/duration,(.73-y)/duration-1.9*duration);
   };
   stopGame();
+
   const progress=node('p','',home);
   const box=node('button','miso-case',home);
   box.onclick=()=>claim('case');
@@ -585,7 +867,7 @@ export function install(root,hero,t,paint) {
   async function openWardrobe(initial){
     if(opening||busy||!dlg.open||!panel.hidden)return;
     clearMoment();
-    if(!ball.hidden){stopGame();draw();}
+    if(home.classList.contains('tossing')){stopGame();draw();}
     opening=true;
     try{
       if(!wardrobe){
@@ -672,7 +954,7 @@ export function install(root,hero,t,paint) {
   function select(active) {
     clearMoment();
     resetWardrobe();
-    if(!ball.hidden){stopGame();draw();}
+    if(home.classList.contains('tossing')){stopGame();draw();}
     if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
     panes.forEach(({tab,panel},i)=>{
       tab.setAttribute('aria-pressed',String(active===i));
@@ -714,8 +996,9 @@ export function install(root,hero,t,paint) {
     affection.textContent=rank+' · '+days+(next?' / '+next:'')+t(' дн.',' days');
     meter.max=next||30;
     meter.value=days;
-    feed.textContent=fed?(pet.food>=85?t('Ситий ✓','Fed ✓'):t('Перекус','Snack')):t('Годувати','Feed')+' +'+care+' OC';
-    play.textContent=played?t('Ще раз','Play again'):t('М’ячик','Ball')+' +'+care+' OC';
+    labelCare(feed,fish,fed?(pet.food>=85?t('Ситий ✓','Fed ✓'):t('Перекус','Snack')):t('Годувати','Feed')+' +'+care+' OC');
+    labelCare(play,yarn,played?t('Ще раз','Play again'):t('М’ячик','Ball')+' +'+care+' OC');
+    routineStatus();
     progress.textContent=!available?t('Усі вази зібрано. Кейси залишаться на майбутнє.','Collection complete. Cases stay in reserve.'):
       cases?t('У кейсі одна нова ваза. Шанс кожної — 1 з ','One new vase. Chance per vase is 1 in ')+available+'.':
       t('Годуй і грай. Днів догляду до кейса — ','Feed and play. Care days until next case — ')+until+
@@ -751,9 +1034,15 @@ export function install(root,hero,t,paint) {
   }
   function scheduleWake(){
     clearTimeout(restTimer);
-    if(data.pet.rest)restTimer=setTimeout(()=>{
-      if(!busy&&!document.hidden)run(visit);
-    },1000*Math.min(dlg.open?60:600,data.pet.rest)+250);
+    // Refresh an open, idle portrait on the energy clock. Sleep keeps
+    // its existing minute countdown, and hidden pages never poll.
+    if(document.hidden||(!data.pet.rest&&!dlg.open))return;
+    const delay=data.pet.rest?Math.min(dlg.open?60:600,data.pet.rest):300;
+    restTimer=setTimeout(()=>{
+      if(document.hidden||(!dlg.open&&!data.pet.rest))return;
+      if(busy||active||endGame||(dlg.open&&home.hidden)||home.classList.contains('tossing'))scheduleWake();
+      else run(visit);
+    },1000*delay+250);
   }
   const refresh=async()=>accept(await postJson('/world/daily',{action:'state'}));
   async function visit(){
@@ -784,7 +1073,13 @@ export function install(root,hero,t,paint) {
           {duration:1250,easing:'cubic-bezier(.2,.7,.15,1)'}).finished.catch(()=>{});
       }
       accept(result);
-      if(action==='wake'&&!result.stale&&!result.expired)welcome(true);
+      if(!result.stale&&!result.expired&&!result.replay&&dlg.open&&!home.hidden){
+        if(action==='wake'){welcome(true);sound.note(330,660,.34);}
+        if(action==='sleep')sound.note(440,220,.6);
+        if(action==='feed'||action==='snack'){
+          sound.note(225,150,.1);sound.note(335,185,.14,.12);sound.note(495,795,.23,.31);
+        }
+      }
       if(result.expired)msg.textContent=t('Почався новий день. Обери дію ще раз.','A new day started. Try again.');
       else if(result.stale)msg.textContent=t('Стан Місо оновлено. Спробуй ще раз.','Miso was updated. Try again.');
       else if(action==='fetch'&&gameName&&!result.replay)msg.textContent=gameName+t(' · зіграно',' · played');
@@ -833,18 +1128,79 @@ export function install(root,hero,t,paint) {
     run(visit);
   };
   document.addEventListener('visibilitychange',()=>{
-    if(!document.hidden&&!busy&&!endGame&&ball.hidden&&(dlg.open||data.pet.rest))run(visit);
+    if(document.hidden){
+      active=null;resetTouch();sound.close();
+      if(!ball.hidden){cancelAnimationFrame(frame);frame=0;toss();}
+    }
+    if(!document.hidden&&!busy&&!endGame&&!home.classList.contains('tossing')&&(dlg.open||data.pet.rest))run(visit);
+    else scheduleWake();
   });
   dlg.addEventListener('close',()=>{
+    active=null;resetTouch();sound.close();
     clearMoment();
     resetWardrobe();
     endGame?.();
     endGame=null;
-    if(!ball.hidden){stopGame();draw();}
+    if(home.classList.contains('tossing')){stopGame();draw();}
     if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
   });
   window.addEventListener('hashchange',()=>{if(location.hash!=='#world-room'&&dlg.open)dlg.close();});
   select(0);
   draw();
   scheduleWake();
+  // Consume the owner-only shortcut once, including after a soft navigation.
+  const entry=new URL(location.href);
+  if(entry.hash==='#world-room'&&entry.searchParams.get('pet')==='miso'){
+    entry.searchParams.delete('pet');
+    history.replaceState(history.state,'',entry);
+    launch.click();
+  }
+}
+
+// All pet sounds are short envelopes created after a deliberate user gesture.
+// Closing care releases the context, including on phones with a context cap.
+function careSound(node,field,t){
+  let audio;
+  const button=node('button','miso-audio',field);
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  button.hidden=!Audio;
+  button.setAttribute('aria-label',t('Звуки Місо','Miso sounds'));
+  function icon(){
+    button.setAttribute('aria-pressed',String(!!audio));
+    button.innerHTML='<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M3 9h4l5-5v16l-5-5H3zM'+(audio?'16 9q3 3 0 6m3-10q7 7 0 14':'16 9l6 6m0-6-6 6')+'"/></svg>';
+  }
+  function close(){
+    audio?.close().catch(()=>{});
+    audio=null;
+    icon();
+  }
+  function note(from,to,duration=.16,offset=0,amplitude=.05){
+    if(audio?.state!=='running')return;
+    const start=audio.currentTime+offset;
+    const voice=audio.createOscillator(),level=audio.createGain();
+    voice.frequency.setValueAtTime(from,start);
+    voice.frequency.exponentialRampToValueAtTime(to,start+duration);
+    level.gain.setValueAtTime(0,start);
+    level.gain.linearRampToValueAtTime(amplitude,start+.009);
+    level.gain.exponentialRampToValueAtTime(.0001,start+duration);
+    voice.connect(level).connect(audio.destination);
+    voice.start(start);voice.stop(start+duration+.01);
+  }
+  let lastPurr=-1;
+  function purr(){
+    if(!audio||audio.currentTime-lastPurr<.84)return;
+    lastPurr=audio.currentTime;
+    for(let i=0;i<18;i++)note(148+i,84,.066,i*.044,.08*Math.sin((i+1)*Math.PI/19));
+  }
+  button.onclick=async()=>{
+    if(audio)return close();
+    try{
+      audio=new Audio();
+      await audio.resume();
+      lastPurr=-1;
+      icon();purr();
+    }catch{close();}
+  };
+  icon();
+  return {purr,note,close};
 }

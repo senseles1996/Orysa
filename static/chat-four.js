@@ -92,10 +92,12 @@
           table.cylinder(x,y,.069,.422,.035,recess,face);
         }
         const phase=motion&&panel.open&&!document.hidden ?
-          Math.min(1,(now-start)/(220+fall*28)) : 1;
-        // Gravity through the chute and a short damped rebound at contact.
-        const lift=phase<.8 ? fall*(1-(phase/.8)**2) :
-          Math.max(0,.115*Math.sin((phase-.8)*Math.PI*5));
+          Math.min(1,(now-start)/(142*Math.sqrt(fall))) : 1;
+        // At constant gravity time to impact scales with √height. After
+        // the impact, recover 1/6 of the speed and 1/36 of the height.
+        const elapsed=phase*4/3;
+        const lift=elapsed<1 ? fall*(1-elapsed**2) :
+          Math.max(0,fall*(elapsed-1)*(4/3-elapsed));
         for(const [i,disc] of pieces.entries()){
           if(!disc)continue;
           const x=i%7-3, y=2.5-Math.floor(i/7)+(i===last?lift:0);
@@ -221,8 +223,8 @@
       t('Завершити гру','End game');
     if (active) {
       const when=new Date(s.until).toLocaleString(t('uk-UA','en-US'),{weekday:'short',hour:'2-digit',minute:'2-digit'});
-      hint.textContent=mine ? t('Торкнися стовпця, щоб опустити фішку. Збери чотири в ряд.',
-        'Tap a column to drop a disc. Connect four to win.') :
+      hint.textContent=mine ? t('Веди пальцем по полю й відпусти над стовпцем. Збери чотири в ряд.',
+        'Slide and release over a column. Connect four to win.') :
         t('Можеш повернутися в чат. Хід суперника до ','Return to chat anytime. Their move is due by ')+when+'.';
       expiry=setTimeout(()=>{
         if (shown===s && panel.open && !pending) send({action:'open',id:s.id});

@@ -142,9 +142,10 @@
     const gain=(b.last?.gain[me]||0)-(b.last?.gain[1-me]||0);
     // The moving camera keeps both competitors in frame. Only server-confirmed
     // scores and *revealed* manoeuvres affect the motion.
-    function paint(f){
+    function paint(f,steer=0,throttle=0){
       w.clear();
-      w.camera({density:f<1 ? 1 : 2,shadows:f===1});
+      const paused=f===1&&!steer&&!throttle;
+      w.camera({density:paused?2:1,shadows:paused});
       speedway(w,sector,f%1,b.lap===end);
       const eased=f*f*(3-2*f), flash=Math.sin(Math.PI*f);
       for(const i of [0,1]){
@@ -155,23 +156,45 @@
         const action=b.last?.picks[player];
         const turn=action===1?lane*13*Math.sin(2*Math.PI*f):0;
         const z=lane*(1.25-(action===2 ? .27 : 0)*flash);
-        coupe(w,x,z,turn,i?'#e82d51':'#10b9ad',i?'#fff0b8':'#d2fffb',action===0?flash:0);
+        const slip=i?0:steer,boost=i?0:throttle;
+        coupe(w,x+boost*.49,z+slip*.23,turn-slip*12,i?'#e82d51':'#10b9ad',i?'#fff0b8':'#d2fffb',
+          Math.max(boost,action===0?flash:0));
       }
       w.draw();
     }
     const rect=canvas.getBoundingClientRect();
-    if(!advance||matchMedia('(prefers-reduced-motion: reduce)').matches||
-       document.hidden||!rect.width||rect.bottom<0||rect.top>innerHeight)return paint(1);
-    const started=performance.now();
-    let last=-Infinity;
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return paint(1);
+    const started=performance.now(),animate=advance&&rect.width&&rect.bottom>0&&rect.top<innerHeight;
+    let last=started-50,raf=0;
+    // The local car settles toward the finger with damped steering. This
+    // preview never moves the score marker or reveals a sealed rival pick.
+    const wheel={value:0,v:0,target:0},gas={value:0,v:0,target:0};
+    function settle(axis,dt){
+      const offset=axis.value-axis.target,c=axis.v+30*offset,decay=Math.exp(-30*dt);
+      axis.value=axis.target+(offset+c*dt)*decay;
+      axis.v=(axis.v-c*dt*30)*decay;
+      if(Math.abs(axis.value-axis.target)<.01&&Math.abs(axis.v)<.25){
+        axis.value=axis.target;axis.v=0;
+      }
+    }
     function frame(now){
+      raf=0;
       if(!canvas.isConnected)return;
-      const f=Math.min(1,Math.max(0,(now-started)/750));
-      if(document.hidden||!canvas.getClientRects().length||f===1)return paint(1);
-      if(now-last>32){paint(f);last=now;}
-      requestAnimationFrame(frame);
+      const f=animate?Math.min(1,Math.max(0,(now-started)/750)):1;
+      if(document.hidden||!canvas.getClientRects().length)return paint(1);
+      if(now-last>30||f===1){
+        const dt=Math.min(.05,Math.max(0,(now-last)/1000));
+        settle(wheel,dt);settle(gas,dt);
+        paint(f,wheel.value,gas.value);last=now;
+      }
+      if(f<1||wheel.value!==wheel.target||gas.value!==gas.target)raf=requestAnimationFrame(frame);
     }
     frame(started);
+    return (steer,power)=>{
+      wheel.target=steer;
+      gas.target=power;
+      if(!raf)raf=requestAnimationFrame(frame);
+    };
   }
 
   window.OrysaBoards.race = (root, s, move, t) => {
@@ -183,7 +206,7 @@
     const result = !lead ? t('Нічия!','Dead heat!') :
       lead > 0 ? t('Твоя перемога!','You win!') : t('Суперник попереду','Rival wins');
     const road = b.track[b.lap];
-    const row = root.closest('.ob-row') || root;
+    const row = root.closest('.ob-row,.arena-room') || root;
     const advance = b.last && displays.get(row)?.lap === b.lap - 1;
     displays.set(row, {lap:b.lap});
     const head = add(card, 'div', 'adv-head', done ? result : roads[road]+' · '+moves[road]+' +1');
@@ -198,13 +221,14 @@
       part.title = description;
       icon(part, ['straight','bend','tunnel'][section]);
     });
-    raceView(card,b,me,advance);
+    const drive=raceView(card,b,me,advance);
     const scores = add(card, 'div', 'adv-road');
     scores.setAttribute('aria-live','polite');
     const limit = done ? Math.max(...b.scores) : b.track.length*5;
     for (const player of [me, other]) {
       const lane = add(scores, 'div', 'adv-lane');
-      const label = add(lane, 'div', 'adv-driver', player === me ? t('Ти','You') : t('Друг','Rival'));
+      const label = add(lane, 'div', 'adv-driver', player === me ? t('Ти','You') :
+        s.solo ? t('Бот','Bot') : t('Друг','Rival'));
       if (b.last) add(label,'small','',moves[b.last.picks[player]]+' +'+b.last.gain[player]);
       const car = add(add(lane,'div','adv-asphalt'), 'div', 'adv-car');
       add(car,'span','adv-lights');
@@ -220,12 +244,34 @@
     const options = choices(card, s, move, moves, [t('б’є обгін','beats pass'), t('б’є газ','beats gas'),
       t('б’є дрифт','beats drift')], 'adv-trio');
     options.children[road].classList.add('adv-bonus');
+    const circuit=card.querySelector('.adv-track')||scores;
+    if(b.pick===null){
+      circuit.classList.add('adv-drive');
+      const direction=[t('праворуч','right'),t('вниз','down'),t('вгору','up')];
+      direction.forEach((text,i)=>add(options.children[i],'small','adv-stroke',text));
+      window.OrysaBoards.touchTrack(card,'.adv-drive',()=>{
+        let target;
+        const scale=Math.max(44,circuit.clientWidth*.21);
+        function clear(){
+          target?.classList.remove('adv-pick');
+          drive?.(0,0);
+        }
+        return {clear,preview({dx,dy}){
+          target?.classList.remove('adv-pick');
+          const pick=Math.abs(dy)>Math.abs(dx)?(dy<0?2:1):dx>0?0:-1;
+          target=Math.hypot(dx,dy)>21?options.children[pick]:null;
+          target?.classList.add('adv-pick');
+          drive?.(Math.max(-1,Math.min(1,dy/scale)),Math.max(0,Math.min(1,dx/scale)));
+          return target;
+        }};
+      });
+    }
     const next = b.track[b.lap+1];
     if (next !== undefined) {
       add(card,'div','adv-next',t('Далі · ','Next · ')+roads[next]+' · '+moves[next]+' +1');
     }
     add(card, 'div', 'adv-note', b.pick !== null ? t('Хід приховано до вибору друга.', 'Your move stays hidden until your friend picks.') :
-      t('+2 за сектор, ще +2 за вдалий маневр.', '+2 per sector, +2 for beating their move.'));
+      t('Проведи по трасі. +2 за сектор, ще +2 за вдалий маневр.', 'Swipe the track. +2 per sector, +2 for beating their move.'));
   };
 
   const brass='#efb557', silver='#b0cadb', steel={metal:.68,rough:.22};
@@ -311,7 +357,7 @@
     const canvas=card.querySelector('.adv-desk');
     strip.append(canvas);
     const badges=[];
-    let selected=null;
+    let selected=null,hover=null;
     function paint(){
       w.clear();
       if(step===3)recovered(w,b.case);
@@ -320,7 +366,7 @@
         w.box(0,y,0,13,.12,10,['#734641','#17233e','#242338'][step]);
         for(let i=0;i<4;i++){
           const row=b.rows[i], x=(i-1.5)*2.88;
-          const active=i===selected||b.pick===i||b.answer===i;
+          const active=i===(hover??selected)||b.pick===i||b.answer===i;
           const matched=card.querySelector('.adv-match[data-slot="'+i+'"]');
           badges[i].classList.toggle('adv-lit',!!matched||active);
           badges[i].setAttribute('aria-pressed',String(selected===i));
@@ -341,6 +387,16 @@
       badge.onclick=()=>{selected=selected===i?null:i;paint();};
       badges.push(badge);
     });
+    function preview(i){
+      if(i!==hover){hover=i;paint();}
+    }
+    window.OrysaBoards.touchTrack(strip,'.adv-object',()=>({
+      preview({over,drag}){
+        if(drag)preview(over?badges.indexOf(over):null);
+        return over;
+      },
+      clear(){preview(null);}
+    }));
     return paint;
   }
 
@@ -419,5 +475,35 @@
     }
     compare(previous?.step === step && previous.on);
     clue.onclick = () => compare(clue.getAttribute('aria-pressed') !== 'true');
+    if(s.board.pick===null){
+      clue.classList.add('adv-lens');
+      const gesture=t('Потягни лупу на відповідь.', 'Drag the lens to your answer.');
+      clue.title=gesture;
+      const original=tip.textContent;
+      tip.textContent=gesture+' '+original;
+      window.OrysaBoards.touchTrack(card,'.adv-clue,.adv-pairs button',source=>{
+        if(source!==clue)return;
+        const origin=card.getBoundingClientRect();
+        const lens=add(card,'span','adv-glass');
+        icon(lens,'glass');
+        lens.hidden=true;
+        let target;
+        return {
+          preview({x,y,drag,over}){
+            if(!drag)return over===clue?clue:null;
+            lens.hidden=false;
+            lens.style.transform='translate('+(x-origin.left-18)+'px,'+(y-origin.top-46)+'px)';
+            target?.classList.remove('adv-pick');
+            target=over!==clue&&options.contains(over)?over:null;
+            target?.classList.add('adv-pick');
+            return target;
+          },
+          clear(){
+            target?.classList.remove('adv-pick');
+            lens.remove();
+          }
+        };
+      });
+    }
   };
 })();

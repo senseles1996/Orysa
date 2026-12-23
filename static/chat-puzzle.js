@@ -7,6 +7,19 @@
   const chat=document.querySelector(".direct-chat .conversation[data-poll-user]");
   const privatePhotos=new Map(), positions=new Map();
   let confirmed=null,decoded=null;
+  // Magnetic pull toward the nearest unlocked tile centre. Hit testing stays
+  // on the stationary cells so this never changes the user's intended pair.
+  games.snapPiece=(cell,over,dx,dy)=>{
+    if(over){
+      const src=cell.getBoundingClientRect(),dest=over.getBoundingClientRect();
+      const x=dest.left-src.left-dx,y=dest.top-src.top-dy;
+      const radius=Math.max(12,Math.min(src.width,src.height)*.49);
+      const pull=Math.max(0,1-Math.hypot(x,y)/radius);
+      dx+=x*pull;dy+=y*pull;
+    }
+    cell.style.setProperty("--dx",dx+"px");
+    cell.style.setProperty("--dy",dy+"px");
+  };
   function clear(){
     privatePhotos.clear();positions.clear();confirmed=decoded=null;
     document.querySelectorAll(".pz-file").forEach(n=>n.value="");
@@ -380,10 +393,9 @@
       const dx=speed(x,box.left,box.right),dy=speed(y,box.top,box.bottom);
       const sx=viewport.scrollLeft,sy=viewport.scrollTop;
       if(view.zoom){viewport.scrollBy(dx,dy);}
-      cell.style.setProperty("--dx",x-drag.x0+viewport.scrollLeft-drag.sx+"px");
-      cell.style.setProperty("--dy",y-drag.y0+viewport.scrollTop-drag.sy+"px");
       const next=document.elementFromPoint(x,y)?.closest(".pz-cell:enabled");
       const over=next?.parentElement===board&&next!==cell?next:null;
+      games.snapPiece(cell,over,x-drag.x0+viewport.scrollLeft-drag.sx,y-drag.y0+viewport.scrollTop-drag.sy);
       if(over!==drag.over){
         drag.over?.classList.remove("pz-target");
         drag.over=over;over?.classList.add("pz-target");
@@ -406,6 +418,7 @@
     };
     board.onpointerup=e=>{
       if(e.pointerId!==drag?.id)return;
+      if(drag.moved){drag.x=e.clientX;drag.y=e.clientY;position();}
       const {cell,moved,over}=drag;
       cancel();
       if(!moved)return;

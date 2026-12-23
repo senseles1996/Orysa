@@ -248,6 +248,18 @@
         box(x,y+.56,0,3.33,.21,3.24,ivory);
       }
       box(.92,3.1,0,.13,.99,.13,gold);
+    }else if(key==="sky"){
+      view.camera({width:8.2,elevation:15,yaw:-18});
+      for(const k of [-1,1]){
+        const x=1.75*k,y=.52*k,c=k===1?ruby:mint;
+        disc(x,y-1.1,0,1.52,.74,"#644b83");
+        disc(x,y-.68,0,1.59,.24,c);
+        sphere(x,y+.5,0,1.23,ivory);
+        view.ellipsoid(x,y+.57,1,.93,.65,.42,navy,brass);
+        for(const j of [-1,1])sphere(x+j*.32,y+.63,1.38,.15,c);
+        disc(x,y+1.97,0,.07,.65,navy);
+        sphere(x,y+2.25,0,.24,c);
+      }
     }else if(key==="penalty"){
       view.camera({width:8.7,elevation:29,yaw:15});
       sphere(0,0,0,2.42,"#fffceb",{rough:.7});

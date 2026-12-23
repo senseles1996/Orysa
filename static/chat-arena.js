@@ -8,12 +8,14 @@
   const t=(uk,en)=>document.documentElement.lang==="uk"?uk:en;
   const peer=document.querySelector(".conversation-head .author-name")?.textContent.trim()||"@"+box.dataset.pollUser;
   const rules={
-    pool:t("Прицілься, вибери силу й бий. Забий чотири з семи куль. Якщо в лузу падає біла, забиті кольорові кулі за цей удар дістануться супернику.","Aim, set the power and shoot. Pot four of seven balls. On a scratch, your opponent gets the colours pocketed on that shot."),
+    catapult:t("Потягни палець назад і відпусти, щоб запустити котика. Торкнися в польоті для особливого прийому. Розбий усі ліхтарі й звільни світлячків.","Drag back and release to launch a cat. Tap in flight for a special move. Break all lanterns to free the fireflies."),
+    sky:t("Обери свого пілота й заряд. Проведи пальцем по небу в напрямку пострілу, далі — сильніше. Відпусти для залпу. Команди стріляють одночасно. Вітер зносить заряди, а після п’ятого раунду вода підіймається. Виграє команда з більшим запасом енергії.","Pick your pilot and charge. Swipe across the sky towards the target, further for more power. Release to fire. Both teams launch together. Watch the wind and rising tide after round five. Most remaining energy wins."),
+    pool:t("Відтягни пальцем білу кулю й відпусти. Поверни палець до кулі, щоб скасувати удар. Забий чотири з семи куль. Якщо в лузу падає біла, забиті кольорові кулі за цей удар дістануться супернику.","Pull the cue ball back and release. Return to the ball to cancel. Pot four of seven balls. On a scratch, your opponent gets the colours pocketed on that shot."),
     hockey:t("Тримай біту пальцем на своїй половині столу. Відбивай шайбу в русі або бий від борта. Перші п’ять голів приносять перемогу.","Drag your striker on your half. Strike through the puck or bank it off the wall. First to five goals."),
     tennis:t("Веди ракетку пальцем за м’ячем. Рух уперед додає сили, убік — обертання. Гра до п’яти очок.","Move the racket under the ball. Push forward for speed or brush sideways for spin. First to five points."),
-    tower:t("Натисни на поле, щоб відпустити поверх. За точний центр отримуєш 3 очки, за стійкий край — 1. Кожен будує свою вежу, маєш 12 спроб.","Tap to release each floor. A centred drop earns 3 points, a stable edge earns 1. Build your own tower in 12 drops."),
+    tower:t("Торкнись поля для скидання. Зсунь палець перед відпусканням, щоб підштовхнути блок убік. За точний центр отримуєш 3 очки, за стійкий край — 1. Кожен будує свою вежу, маєш 12 спроб.","Tap to drop or slide sideways before release to nudge the floor. A centred drop earns 3 points, a stable edge earns 1. Build your own tower in 12 drops."),
     puzzle:t("Перетягни дві частини, щоб поміняти їх місцями, або торкнися однієї, а потім другої. Правильні частини закріплюються.","Drag to swap two pieces or tap them in sequence. Correct pieces lock into place."),
-    penalty:t("Проведи від м’яча до воріт. Довжина та швидкість задають силу, дуга — закрутку. Або прицілься й натисни «Удар!». У захисті перетягни воротаря й натисни «Стрибок!». По п’ять спроб, потім до переваги.","Swipe from the ball to shoot. Speed and distance set power, a curved stroke adds spin. Or tap to aim and shoot. Drag the keeper and confirm the dive. Five kicks each, then sudden death."),
+    penalty:t("Проведи від м’яча до воріт. Довжина та швидкість задають силу, дуга — закрутку. Або прицілься й натисни «Удар!». Швидкий свайп — стрибок воротаря. Повільний рух — прицілювання. По п’ять спроб, потім до переваги.","Swipe from the ball to shoot. Speed and distance set power, a curved stroke adds spin. Or tap to aim and shoot. Flick to dive or drag slowly to aim. Five kicks each, then sudden death."),
     oldhockey:t("Наведи шайбу пальцем. Обери прямий удар або рикошет і влуч у зелену зону. П’ять поділок тиску або невдалий прийом суперника дають гол. Гра до трьох.","Aim the puck. Pick a straight or bank shot and time it in the green zone. Five pressure marks or a missed return mean a goal. First to three."),
     oldtennis:t("Обери напрямок і обертання. Натисни або проведи вгору, коли позначка в зеленій зоні. Набери п’ять поділок тиску або змусь суперника помилитися на прийомі. Гра до трьох очок.","Set aim and spin. Tap or swipe up in the green zone. Earn five pressure marks or force a missed return to score. First to three points."),
     oldtower:t("По черзі опускайте поверхи з крана. Врахуй інерцію та баланс верхніх поверхів. Точний центр дає 3 очки, близько до центру — 2, стійкий край — 1. За обвал — 0. У кожного шість спроб.","Take turns releasing floors. Allow for inertia and the weight of the upper floors. Score 3 at centre, 2 nearby, 1 for a stable edge, 0 for collapse. Six drops each."),
@@ -67,7 +69,7 @@
   note.setAttribute("role","alert");
   let current=null,queued=null,ctx=null,enabled=false,display=null;
   const coach=player(t("Бот","Bot"),"","arena-peer arena-coach");
-  const individual=["sketch","tower","detective","puzzle"];
+  const individual=["sketch","tower","detective","puzzle","catapult"];
   const mute=()=>{
     glyph(audio,enabled?"sound":"mute",enabled?t("Вимкнути звуки","Mute sounds"):t("Увімкнути звуки","Enable sounds"));
     audio.setAttribute("aria-pressed",String(enabled));
@@ -130,6 +132,14 @@
   modal.oncancel=e=>{e.preventDefault();leave();};
   modal.onclose=()=>{if(!modal.open&&current)leave();};
   back.onclick=leave;
+  // On touch screens a fast tap after a fling may not synthesize a click.
+  // Consume only a tap ending inside Back to avoid activating the layer below.
+  back.addEventListener("touchend",event=>{
+    if(event.touches.length||event.changedTouches.length!==1||!event.cancelable)return;
+    const touch=event.changedTouches[0];
+    if(!back.contains(document.elementFromPoint(touch.clientX,touch.clientY)))return;
+    event.preventDefault();leave();
+  },{passive:false});
   again.onclick=()=>{
     const game=current?.s.game;
     leave();
@@ -142,6 +152,8 @@
     const previous=current;
     const b=s.board;
     const continuous=previous && (b.live&&previous.live&&s.status==="active"||
+      s.game==="sky"&&s.status==="active"&&previous.s.revision<s.revision&&
+        b.round===previous.s.board.round&&!b.pick&&!previous.s.board.pick||
       b.parallel&&previous.s.board.count===b.count&&previous.s.status===s.status);
     if(continuous){
       Object.assign(entry,{stage:previous.stage,live:previous.live});
@@ -187,6 +199,7 @@
     if(!full)stage.setAttribute("aria-label",label[0]);
     stage.dataset.status=s.status;
     if(full){
+      stage.audio=()=>enabled&&ctx?.state==="running"&&!document.hidden&&modal.open&&stage.isConnected?ctx:null;
       stage.sound=kind=>{if(stage.isConnected)sound(kind);};
       if(b.live&&s.status==="active"){
         entry.live=games.play.connect({stage,s,t,modal,score,status,again,box,self,other:s.solo?coach:other});

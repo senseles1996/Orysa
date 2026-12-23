@@ -108,6 +108,10 @@ def exercise(browser, width, height, video=0):
     confirm.tap()
     dive, = page.evaluate("moves")
     assert set(dive)=={"x","y"} and dive["x"]>65
+    render(1, state)
+    assert not swipe(start=(.5,.43), target=(.77,.3), duration=.13, cancel=True)
+    flick, = swipe(start=(.5,.43), target=(.77,.3), duration=.13)
+    assert set(flick)=={"x","y"} and flick["x"]>65
     chat_penalty.move("penalty", state, 1, dive)
     render(0, state)
     page.wait_for_timeout(850)

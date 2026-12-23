@@ -94,7 +94,7 @@ _TAB_MODULES = {
 }
 _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-arena", "chat-tower",
                 "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
-                "chat-boards", "chat-moments")
+                "chat-sky", "chat-catapult", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
                    (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
@@ -11381,6 +11381,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         room = self.query.get("room", [""])[0]
         if tab == "world" and room in ("aura", "riviera", "penthouse"):
             fragment = "?room=" + room + fragment
+        if tab == "world" and self.query.get("pet", [""])[0] == "miso":
+            fragment = "?pet=miso#world-room"
         if tab == "studio" and re.fullmatch(r"[1-9][0-9]?", look):
             number = model_studio.RETIRED_MODELS.get(int(look), int(look))
             if number in model_studio.ACTIVE_MODELS:
@@ -16331,7 +16333,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if viewer is None:
                 return
             title = "Грати самому" if self._language(viewer) == "uk" else "Play solo"
-            content = f"""<section class="together-hub practice-hall" data-practice-hall>
+            content = f"""<section class="together-hub practice-hall" data-practice-hall data-cat-user="{int(viewer['id'])}">
                 <div class="pair-top"><a href="/messages" aria-label="{self._p('Повідомлення')}">‹</a>
                 <h1>{title}</h1></div>
                 <div class="pair-warning" role="alert"></div><div class="practice-body"></div>
@@ -17053,7 +17055,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                  data-deferred-read="{first_unread if deferred and first_unread else ''}"
                  data-reading="{int(reading)}" data-pending-id="{pending or ''}" data-pending-count="{pending_count}"
                  data-self-photo="{esc(listener_photo)}" data-self-name="{esc(viewer["display_name"])}" data-peer-name="{esc(partner["display_name"])}"
-                 data-poll-user="{quote(partner["username"])}" data-revision="{revision}" data-wait="{int(can_wait)}"
+                 data-poll-user="{quote(partner["username"])}" data-cat-user="{int(uid)}" data-revision="{revision}" data-wait="{int(can_wait)}"
                  data-duels="{esc(json.dumps(matches, separators=(',', ':')))}"
                  data-four-cards="{esc(json.dumps(four_cards, separators=(',', ':')))}"
                  data-board-cards="{esc(json.dumps(board_cards, separators=(',', ':')))}"

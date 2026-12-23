@@ -129,7 +129,19 @@ def _move(s, i, target, bot):
     # Displacement per simulation step is bounded even if a client teleports
     # its pointer mid-shot or delivers a batch of targets after a stall.
     scale = min(1., (6.15 if bot else speed)*_DT/max(1.e-9, hypot(dx, dz)))
-    p.update(x=p['x']+dx*scale, z=p['z']+dz*scale, vx=dx*scale*HZ, vz=dz*scale*HZ)
+    # Targets arrive less often than simulation ticks. Preserve a short,
+    # bounded swing through contact, including the ticks between samples.
+    # Reversing direction immediately cancels the previous stroke.
+    def swing(delta, old):
+        velocity = delta*scale*HZ
+        if velocity*old < 0 or abs(velocity) >= abs(old):
+            return velocity
+        carry = old*.68 + velocity*.32
+        return carry if abs(carry) > .05 else 0.
+
+    vx, vz = swing(dx, p['vx']), swing(dz, p['vz'])
+    limit = min(1., (6.15 if bot else speed)/max(1.e-9, hypot(vx, vz)))
+    p.update(x=p['x']+dx*scale, z=p['z']+dz*scale, vx=vx*limit, vz=vz*limit)
 
 
 def _impact(s, nx, nz, vx=0., vz=0., who=None):
