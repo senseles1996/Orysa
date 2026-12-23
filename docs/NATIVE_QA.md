@@ -35,7 +35,7 @@ node --check scripts/native_qa/probe.js
 
 ### Android
 
-Потрібні JDK 21, Gradle 8.13, Android SDK з Platform 36 та Build Tools 36.0.0, Android Emulator і Platform Tools. Налаштуйте `ANDROID_HOME`, додайте `platform-tools` і `emulator` до `PATH`. У Device Manager Android Studio створіть окремий чистий емулятор із WebView. Для відповідності CI виберіть Pixel 2, Android API 35, Google APIs, x86_64 на x86-хості. На Apple Silicon виберіть сумісний ARM-образ. Дочекайтеся повного завантаження та розблокуйте екран.
+Потрібні JDK 21, Gradle 8.13, Android SDK з Platform 36 та Build Tools 36.0.0, Android Emulator і Platform Tools. Налаштуйте `ANDROID_HOME`, додайте `platform-tools` і `emulator` до `PATH`. У Device Manager Android Studio створіть окремий чистий емулятор із WebView. Для відповідності CI виберіть Pixel 2 зі змодельованим екраном 720×1440 при 320 dpi, Android API 35, Google APIs, x86_64 на x86-хості. На Apple Silicon виберіть сумісний ARM-образ. Дочекайтеся повного завантаження та розблокуйте екран.
 
 ```bash
 adb devices
@@ -61,7 +61,7 @@ command -v xcodegen || brew install xcodegen
 python scripts/native_qa/run.py ios
 ```
 
-Сценарій вибирає найновіше доступне середовище iOS із профілем iPhone. У ньому створює новий симулятор `Orysa QA`, встановлює Debug-збірку без підпису та після перевірки вимикає й видаляє саме цей симулятор. Фізичний iPhone не використовується.
+Сценарій віддає перевагу iOS 18 з профілем iPhone 16. За відсутності iOS 18 бере найновіше доступне середовище із профілем iPhone. У ньому створює новий симулятор `Orysa QA`, встановлює Debug-збірку без підпису та після перевірки вимикає й видаляє саме цей симулятор. Фізичний iPhone не використовується.
 
 ## Ізоляція та діагностика
 

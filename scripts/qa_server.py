@@ -64,14 +64,19 @@ def seed(app, db):
     return ids
 
 
-def create_lab(root, port):
+def create_lab(root, port, *, access=None, bind="127.0.0.1"):
+    if access is None and bind != "127.0.0.1":
+        raise ValueError("Native bootstrap requires loopback")
     db, media = data_directory(root)
     sys.path.insert(0, str(ROOT))
     import app
-    server = app.make_server("127.0.0.1", port, db, media)
+    if access:
+        os.environ["COOKIE_SECURE"] = "1"
+    server = app.make_server(bind, port, db, media)
     ids = seed(app, db)
-    authority = f"127.0.0.1:{server.server_port}"
-    paths = ["/qa-start/" + secrets.token_urlsafe(32) for _ in ids]
+    authority = access.host if access else f"127.0.0.1:{server.server_port}"
+    ws = ("wss://" if access else "ws://") + authority
+    paths = [] if access else ["/qa-start/" + secrets.token_urlsafe(32) for _ in ids]
     pending = dict(zip(paths, ids))
     expires = time.monotonic() + 600
     guard = threading.Lock()
@@ -85,7 +90,7 @@ def create_lab(root, port):
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Robots-Tag", "noindex, nofollow")
             self.send_header("Content-Security-Policy",
-                             "connect-src 'self' ws://" + authority + "; img-src 'self' data: blob:; "
+                             "connect-src 'self' " + ws + "; img-src 'self' data: blob:; "
                              "media-src 'self' data: blob:; frame-src 'none'; form-action 'self'; "
                              "frame-ancestors 'none'; worker-src 'self' blob:")
             super().end_headers()
@@ -102,18 +107,28 @@ def create_lab(root, port):
             self.end_headers()
 
         def _dispatch(self, method):
-            if self.headers.get("Host") != authority:
-                return self.finish_request_qa(403)
             if self.path == "/health" and method == "GET":
                 return self.finish_request_qa(200)
+            if self.headers.get("Host") != authority:
+                return self.finish_request_qa(403)
+            if access and self.headers.get("X-Forwarded-Proto") != "https":
+                return self.finish_request_qa(403)
             now = time.monotonic()
             with guard:
                 uid = pending.pop(self.path, None) if self.command == "GET" and now < expires else None
                 allowed = sessions.get(self._session_cookie_value(), 0) > now
+            if access and self.path == "/lab":
+                if self.command == "GET":
+                    return access.form(self)
+                uid = access.authenticate(self, ids)
+                if uid is None:
+                    return self.finish_request_qa(403)
             if uid is not None:
                 with contextlib.closing(app.connect(db)) as conn:
                     token, _ = app.create_session(conn, uid, "Orysa Lab")
                 with guard:
+                    for old in [k for k, t in sessions.items() if t <= now]:
+                        del sessions[old]
                     sessions[token] = now + 3600
                 return self.finish_request_qa(303, token)
             if not allowed or self.path.startswith("/qa-start/"):
@@ -121,6 +136,8 @@ def create_lab(root, port):
             super()._dispatch(method)
 
     server.RequestHandlerClass = LabHandler
+    if access:
+        return server, None
     return server, {"base_url": "http://" + authority, "entry_path": paths[0],
                     "second_path": paths[1]}
 

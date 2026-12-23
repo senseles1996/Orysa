@@ -136,9 +136,11 @@ def android(project, output, serial):
 
                 monitor(read, capture, output)
             finally:
-                adb("uninstall", BUNDLE)
+                if target in command("adb", "devices").decode().split():
+                    adb("uninstall", BUNDLE, timeout=90)
         finally:
-            adb("reverse", "--remove", socket)
+            if target in command("adb", "devices").decode().split():
+                adb("reverse", "--remove", socket)
 
 
 def simulator(devices):
@@ -154,7 +156,11 @@ def simulator(devices):
                 candidates.append((parts, kind, runtime))
     if not candidates:
         raise RuntimeError("Install an iOS 16+ runtime with at least one available iPhone simulator")
-    return max(candidates)[1:]
+    # Prefer iOS 18 for the current product baseline. Use a recent phone in
+    # that runtime when several types (including SE) ship on the runner.
+    preferred = [item for item in candidates if item[0][0] == 18]
+    return max(preferred or candidates, key=lambda c: (
+        c[0], "iPhone-16" in c[1], "SE" not in c[1], c[1]))[1:]
 
 
 def ios(project, output):
@@ -162,6 +168,7 @@ def ios(project, output):
         return command("xcrun", "simctl", *args, **kwargs)
 
     kind, runtime = simulator(json.loads(sim("list", "devices", "available", "-j"))["devices"])
+    print("Selected", kind, runtime, flush=True)
     command(sys.executable, "../prepare.py", "ios", cwd=project, build=True)
     command("xcodegen", "generate", cwd=project, build=True)
     command("xcodebuild", "-quiet", "-project", "Orysa.xcodeproj", "-scheme", "Orysa",
@@ -171,14 +178,17 @@ def ios(project, output):
     app = project / "build/Derived/Build/Products/Debug-iphonesimulator/Orysa.app"
     device = sim("create", "Orysa QA", kind, runtime).decode().strip()
     try:
-        sim("bootstatus", device, "-b", timeout=240)
-        sim("install", device, app, timeout=120)
-        home = Path(sim("get_app_container", device, BUNDLE, "data").decode().strip()) / "tmp"
+        print("Booting disposable simulator", flush=True)
+        sim("bootstatus", device, "-b", timeout=420)
+        print("Installing simulator build", flush=True)
+        sim("install", device, app, timeout=360)
+        home = Path(sim("get_app_container", device, BUNDLE, "data", timeout=90).decode().strip()) / "tmp"
         home.mkdir(exist_ok=True)
         marker = home / "native-status"
         with server(project.parents[1]) as (_, entry):
             (home / "native-entry").write_bytes(entry)
-            sim("launch", device, BUNDLE)
+            sim("launch", device, BUNDLE, timeout=120)
+            print("Launched installed QA app", flush=True)
 
             def capture():
                 path = project / "academy.png"

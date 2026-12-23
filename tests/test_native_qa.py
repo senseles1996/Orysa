@@ -39,6 +39,10 @@ class NativeQA(unittest.TestCase):
         runtime = "com.apple.CoreSimulator.SimRuntime.iOS-18-3"
         self.assertEqual(run.simulator({runtime: [dict(isAvailable=True, deviceTypeIdentifier=model)]}),
                          (model, runtime))
+        latest = "com.apple.CoreSimulator.SimRuntime.iOS-26-1"
+        phone = dict(isAvailable=True, deviceTypeIdentifier=model)
+        self.assertEqual(run.simulator({runtime: [phone], latest: [phone]}), (model, runtime))
+        self.assertEqual(run.simulator({latest: [phone]}), (model, latest))
 
     def test_marker_must_prove_completion(self):
         with tempfile.TemporaryDirectory() as tmp, patch("time.sleep"):

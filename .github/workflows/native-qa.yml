@@ -48,10 +48,14 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_2
-          ram-size: 2048M
+          ram-size: 3072M
           cores: 2
-          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -no-metrics
-          script: python3 scripts/native_qa/run.py android
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader -feature -Vulkan -camera-back none -camera-front none -no-metrics
+          script: |
+            adb shell wm size 720x1440
+            adb shell wm density 320
+            adb shell input keyevent 82
+            python3 scripts/native_qa/run.py android
       - uses: actions/upload-artifact@v4
         if: always()
         with:
