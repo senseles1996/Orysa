@@ -11,7 +11,7 @@ on:
       ios_host:
         description: macOS image for the disposable simulator
         type: choice
-        options: [macos-15-intel, macos-26]
+        options: [macos-15-intel, macos-26-intel, macos-26]
         default: macos-15-intel
   push:
     branches: ['qa/native-lab-run', 'qa/native-lab-intel']
@@ -83,7 +83,7 @@ jobs:
 
   ios:
     if: github.event_name == 'push' || inputs.platform != 'android'
-    runs-on: ${{ inputs.ios_host || (github.ref_name == 'qa/native-lab-intel' && 'macos-15-intel' || 'macos-26') }}
+    runs-on: ${{ inputs.ios_host || (github.ref_name == 'qa/native-lab-intel' && 'macos-15-intel' || 'macos-26-intel') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6

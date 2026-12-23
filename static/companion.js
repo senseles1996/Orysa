@@ -441,6 +441,32 @@ export function install(root,hero,t,paint) {
   care.before(routine);
   const status=node('b','',routine);
   const instruction=node('span','',routine);
+  // Журнал життя: окрема тиха секція під діями догляду — тепла історія
+  // того, що Місо робив без власника і разом із ним (дані сервера:
+  // data.journal, найновіші першими). Головний екран нею не перевантажуємо.
+  const lifeJournal=node('section','miso-journal',home);
+  node('h3','',lifeJournal,t('Журнал життя','Life journal'));
+  const lifeList=node('ul','',lifeJournal);
+  const lifeEmpty=node('p','miso-journal-empty',lifeJournal,
+    t('Поки що тихо. Записи з’являться, коли Місо поживе трохи без тебе — або після першої турботи разом.',
+      'Quiet for now. Entries appear once Miso has lived a little without you — or after your first care together.'));
+  function journalWhen(at){
+    const d=new Date(at*1000),now=new Date();
+    const hm=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    if(d.toDateString()===now.toDateString())return t('сьогодні','today')+' · '+hm;
+    if(new Date(now-864e5).toDateString()===d.toDateString())return t('вчора','yesterday')+' · '+hm;
+    return d.toLocaleDateString([],{day:'numeric',month:'short'})+' · '+hm;
+  }
+  function renderJournal(){
+    const entries=Array.isArray(data.journal)?data.journal:[];
+    lifeList.replaceChildren(...entries.map(entry=>{
+      const item=node('li','',lifeList);
+      node('time','',item,journalWhen(entry.at));
+      node('span','',item,t(entry.ua,entry.en));
+      return item;
+    }));
+    lifeEmpty.hidden=entries.length>0;
+  }
   const exitCare=node('button','miso-stop',field,'×');
   exitCare.setAttribute('aria-label',t('Завершити','Finish'));
   const spa=node('button','miso-spa',field);
@@ -1010,6 +1036,7 @@ export function install(root,hero,t,paint) {
       t('. Пропуски нічого не скидають.','. Missed days do not reset progress.');
     box.textContent=cases&&available?t('Відкрити кейс','Open case')+' · '+cases:t('Днів догляду · ','Care days · ')+days;
     box.disabled=!cases||!available;
+    renderJournal();
     turn.disabled=!!spin;
     turn.textContent=spin?t('Сьогодні +','Today +')+spin+' OC':t('Обертати безкоштовно','Spin for free');
     wheel.style.setProperty('--counter',(spin?90*data.sectors.indexOf(spin):0)+'deg');

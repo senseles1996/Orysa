@@ -24,18 +24,32 @@ final class NativeQA {
         web.evaluateJavascript(PROBE, ignored -> poll(web));
     }
 
+    private static void record(WebView web, String label) {
+        try {
+            Files.write(new File(web.getContext().getFilesDir(), "native-status").toPath(),
+                    label.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException error) {
+            throw new IllegalStateException("Cannot save local QA status", error);
+        }
+    }
+
     private static void poll(WebView web) {
         web.postDelayed(() -> web.evaluateJavascript("window.__orysaQA", value -> {
             if (value != null && value.matches("\"[a-z0-9:]+\"") && !value.equals(previous)) {
                 previous = value;
                 String label = value.substring(1, value.length() - 1);
-                try {
-                    Files.write(new File(web.getContext().getFilesDir(), "native-status").toPath(),
-                            label.getBytes(StandardCharsets.UTF_8));
-                } catch (IOException error) {
-                    throw new IllegalStateException("Cannot save local QA status", error);
+                if (label.startsWith("ok:")) {
+                    // DOM completion can precede the next composited WebView frame.
+                    web.postVisualStateCallback(1, new WebView.VisualStateCallback() {
+                        @Override public void onComplete(long id) {
+                            web.postOnAnimation(() -> web.postOnAnimation(() -> record(web, label)));
+                        }
+                    });
+                    web.invalidate();
+                    return;
                 }
-                if (label.startsWith("ok:") || label.startsWith("fail:")) return;
+                record(web, label);
+                if (label.startsWith("fail:")) return;
             }
             poll(web);
         }), 250);

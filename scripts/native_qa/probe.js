@@ -75,9 +75,13 @@
         return c && c.width > 100 && c.height > 100 && visible(c);
       });
       await press("shot", room + " .pool-shoot");
-      await wait("stars", () => arena.dataset.status === "complete" &&
-        arena.querySelector(".pc-stars")?.textContent === "★★★" && visible(arena.querySelector(".pc-next")));
-      await delay(1500);
+      const finished = () => arena.dataset.status === "complete" &&
+        visible(arena.querySelector(".pc-stars")) && arena.querySelector(".pc-stars").textContent === "★★★" &&
+        visible(arena.querySelector(".pc-next"));
+      await wait("stars", finished);
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      await delay(3500);
+      if (!finished()) throw Error();
       if (broken) throw Error();
       window.__orysaQA = "ok:" + games.length;
     }
