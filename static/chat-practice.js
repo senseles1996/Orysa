@@ -138,14 +138,24 @@
       self.classList.toggle("arena-lit",turn==="you");
       coach?.classList.toggle("arena-lit",turn==="bot");
     }
-    function finish(a,b,draw=false){
+    function finish(a,b,draw=false,moves){
       const result=draw||a===b?t("Нічия","Draw"):a>b?t("Твоя перемога!","You won!"):t("Бот переміг","Bot won");
       update(a,b,"over",result);
       title.textContent=result;
       again.hidden=false;
       stage.sound?.(a>=b?"goal":"miss");
+      if(!draw&&a>b)stage.award?.({winner:0,scores:[a,b],moves});
     }
     return {field,controls,title,hint,again,update,finish};
+  }
+
+  function roundPicker(title,label,names,selected){
+    const control=add(title.parentNode,"select","practice-choice");
+    control.setAttribute("aria-label",label);
+    names.forEach((name,index)=>{add(control,"option","",name).value=index;});
+    control.value=String(selected);
+    title.before(control);
+    return control;
   }
 
   // All 69 four-cell lines, generated once for move evaluation and highlighting.
@@ -161,7 +171,7 @@
     for(let i=35+col;i>=0;i-=7)if(!cells[i])return i;
     return -1;
   }
-  function fourBot(cells){
+  function fourBot(cells,lookahead){
     // Look for wins, forced blocks and forks. Three plies give an explicit
     // upper bound on work on a phone, with no asynchronous search to cancel.
     function search(player,depth,alpha,beta){
@@ -196,7 +206,7 @@
       const slot=lowest(cells,col);
       if(slot<0)continue;
       cells[slot]=2;
-      const value=search(1,2,-Infinity,Infinity);
+      const value=search(1,lookahead,-Infinity,Infinity);
       cells[slot]=0;
       if(value>best){best=value;choice=col;}
     }
@@ -246,6 +256,8 @@
 
   games.four=(stage,s,_move,t)=>{
     const {field,title,hint,again,update,finish}=room(stage,s,t);
+    const level=roundPicker(title,t("Суперник","Opponent"),[
+      t("Новачок","Rookie"),t("Тактик","Tactician"),t("Майстер","Expert")],2);
     const board=add(field,"div","practice-four");
     board.dir="ltr";
     const art=rackArt(board);
@@ -286,6 +298,7 @@
       const slot=lowest(cells,col);
       if(slot<0)return;
       cells[slot]=player;
+      level.disabled=true;
       n++;
       latest?.classList.remove("practice-last");
       latest=slots[slot];
@@ -318,20 +331,21 @@
       refresh();
       if(!turn){
         for(const i of win||[])slots[i].classList.add("practice-win");
-        finish(...score,!win);
+        finish(...score,!win,Math.ceil(n/2));
         hint.textContent=win?t("Чотири поспіль","Four in a row"):t("Поле заповнене","Board full");
       }else{
         stage.sound?.(player===1?"strike":"bump");
         update(...score,turn===1?"you":"bot");
         title.textContent=t("Хід ","Move ")+(n+1)+" / 42";
         if(turn===2)delay=setTimeout(()=>{
-          if(stage.isConnected)place(fourBot(cells),2);
+          if(stage.isConnected)place(fourBot(cells,+level.value),2);
         },470);
       }
     }
     function start(){
       clearTimeout(delay);
       cells.fill(0);turn=1;n=0;
+      level.disabled=false;
       slots.forEach(slot=>{slot.replaceChildren();slot.className="practice-slot";});
       again.hidden=true;
       update(0,0,"you");
@@ -371,6 +385,9 @@
     const launch=t("Постріл","Shoot"), push=t("Поштовх","Nudge");
     const shots=[[],[]],scores=[0,0],complete=[false,false];
     const duel={reef:0,shots:[]};
+    const reefs=[0,1,4];
+    const choice=roundPicker(title,t("Вибери риф","Choose reef"),[
+      t("Лагуна","Lagoon"),t("Риф","Reef"),t("Глибини","Deep sea")],0);
     let side=0,round=0,pointer=null,flight=false,between=true,frame=0,stamp=0,timer,virtualHeight;
     const world={
       t,duel,reduced,rank:1,size:0,mode:"run",
@@ -412,6 +429,7 @@
       if(flight)frame=requestAnimationFrame(tick);
     }
     duel.onAim=shot=>{
+      choice.disabled=true;
       if(!flight){
         flight=true;
         stamp=performance.now();
@@ -484,13 +502,15 @@
         if(stage.isConnected)game.keyDown({key:"Enter"});
       },reduced?120:490);
     }
-    function start(){
+    function start(selected=round%reefs.length){
       if(!virtualHeight)return;
       clearTimeout(timer);
       flight=false;cancelAnimationFrame(frame);
       shots[0]=[];shots[1]=[];
       scores.fill(0);complete.fill(false);
-      duel.reef=[0,1,4][round++%3];
+      round=selected+1;
+      choice.value=String(selected);choice.disabled=false;
+      duel.reef=reefs[selected];
       again.hidden=true;fire.hidden=false;
       prepare(0);
     }
@@ -521,8 +541,12 @@
       e.preventDefault();game.keyDown(e);game.paint();
     };
     fire.onclick=()=>{if(canPlay())game.keyDown({key:"Enter"});};
-    again.onclick=start;
-    const resize=new ResizeObserver(()=>{size();if(!round)start();});
+    choice.onchange=()=>{if(!choice.disabled&&!flight)start(+choice.value);};
+    again.onclick=()=>start();
+    const resize=new ResizeObserver(()=>{
+      if(pointer!==null)release();
+      size();if(!round)start();
+    });
     resize.observe(sea);
     const dispose=new MutationObserver(()=>{
       if(stage.isConnected)return;

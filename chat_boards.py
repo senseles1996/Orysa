@@ -162,6 +162,7 @@ def change(conn, uid, pid, floor, data):
             if existing:
                 conn.execute("UPDATE chat_boards SET status='expired' WHERE message_id=?", (existing["message_id"],))
             state, photo = (_puzzle(conn, uid, pid, floor, options) if game == "puzzle"
+                            else (chat_pool.new(game, options.get("mode", "quick")), None) if game == "pool"
                             else (RULES[game].new(game), None))
             if game in ("tennis", "hockey") and options.get("live") is True:
                 state = live_card()

@@ -48,7 +48,8 @@
     const eye=(.80*h-ground+.11*near)/(near-unit);
     const scale=depth=>unit*z/(z-depth);
     const at=(x,y,d=0)=>[w/2+x*scale(d),ground+(eye-y)*scale(d)-eye*unit];
-    return {w,h,unit,eye,at,scale,ground};
+    const turfEnd=z*(1-unit/(unit+(h-ground)/eye));
+    return {w,h,unit,eye,at,scale,ground,turfEnd};
   }
   function stadium(ctx,c){
     const {w,h,at,unit:u,ground}=c;
@@ -109,13 +110,16 @@
     const ribbon=base-u*.49;
     ctx.fillStyle=gradient(ctx.createLinearGradient(0,ribbon,w,ribbon),"#1e7388","#063061","#172967","#1e7394");
     ctx.fillRect(0,ribbon,w,base-ribbon+2);
-    ctx.font="850 "+max(8,u*.24)+"px system-ui";
+    ctx.save();
+    ctx.beginPath();ctx.rect(0,ribbon,w,base-ribbon);ctx.clip();
+    ctx.font="bold "+max(7,u*.22)+"px system-ui,sans-serif";
     ctx.fillStyle="#e2ffffcf";ctx.textAlign="center";
     for(let i=-2;i<=2;i++)ctx.fillText(i%2?"✦  ORYSA  ✦":"A R E N A",w*.5+i*u*2.5,base-u*.155);
-    ctx.fillStyle=gradient(ctx.createLinearGradient(0,base,0,h),"#259557","#118657","#075346");
+    ctx.restore();
+    ctx.fillStyle=gradient(ctx.createLinearGradient(0,base,0,h),"#399958","#117455","#09463b");
     ctx.fillRect(0,base,w,h-base);
     for(let i=-10;i<=10;i+=2){
-      line(ctx,[at(i,0,-4),at(i+1,0,-4),at(i+1,0,11.6),at(i,0,11.6)],"#aff0851c",0);
+      line(ctx,[at(i,0,-4),at(i+1,0,-4),at(i+1,0,c.turfEnd),at(i,0,c.turfEnd)],"#aff0851c",0);
     }
     for(let i=-3;i<12;i+=3)line(ctx,[at(-24,0,i),at(24,0,i),at(24,0,i+1.5),at(-24,0,i+1.5)],"#baed810d",0);
     // Short blades breaking up the turf, progressively larger near the camera.
@@ -124,57 +128,84 @@
       ctx.fillStyle=random()<.5?"#d6ffb51c":"#031c2e1c";
       ctx.fillRect(x,y,.6+random(),random()*(y-base)/(h-base)*2+.65);
     }
-    for(const z of [0,5.5])line(ctx,[at(-10,0,z),at(10,0,z)],"#faffebc9",max(1,c.scale(z)*.031));
+    for(const z of [0,5.5]){
+      const a=at(-10,0,z), b=at(10,0,z);
+      line(ctx,[a,b],"#23593980",max(2,c.scale(z)*.067));
+      line(ctx,[a,b],"#faffebde",max(1,c.scale(z)*.038));
+    }
     const [sx,sy]=at(0,0,11);
     oval(ctx,sx,sy,c.scale(11)*.112,c.scale(11)*.029,"#e9ffe7");
     line(ctx,[at(-3.8,0,.03),at(3.8,0,.03),at(3.8,0,-2.1),at(-3.8,0,-2.1)],"#063b4888",0);
     for(const side of [-1,1]){
       line(ctx,[at(side*3.72,0,0),at(side*3.72+side*.9,0,2.25)],"#072b3b65",u*.12);
+      line(ctx,[at(side*3.72,0,0),at(side*3.72-side*.73,0,1.61)],"#092e412b",u*.10);
+      oval(ctx,...at(side*3.72,0),u*.21,u*.085,"#021c27a0");
     }
     const vignette=ctx.createRadialGradient(w*.5,h*.5,min(w,h)*.20,w*.5,h*.5,hypot(w,h)*.54);
     ctx.fillStyle=gradient(vignette,"#05142c00","#0312236e");
     ctx.fillRect(0,0,w,h);
   }
 
-  function goal(ctx,c,ripple){
+  // A short outward impulse followed by smaller, opposite oscillations.
+  // The wave reaches distant knots later, and tension fixes the front seam.
+  function flex(impact,age,radius=0){
+    const phase=age-.082*radius;
+    return phase<=0?0:impact.force*sin(phase*PI/.142)*Math.exp(-7.8*phase-1.15*radius*radius);
+  }
+  function goal(ctx,c,impact=null,age=0){
     const {at,unit:u}=c;
-    // Rear mesh bows into the impact point, side meshes follow its edge.
-    function mesh(x,y){
-      const dent=ripple ? ripple.wave*Math.exp(-((x-ripple.x)**2+(y-ripple.y)**2)*1.2) : 0;
-      return at(x,y,-1.86+y*.28-dent);
+    function mesh(x,y,z){
+      if(!impact||y===0||z===0)return at(x,y,z);
+      const [ix,iy,iz]=impact.point, [nx,ny,nz]=impact.normal;
+      const d2=(x-ix)**2+(y-iy)**2+(z-iz)**2;
+      if(d2>4.8)return at(x,y,z);
+      const offset=flex(impact,age,Math.sqrt(d2))*clamp(-z/.26);
+      return at(x+nx*offset,y+ny*offset,z+nz*offset);
     }
+    // Project each knot once. Side and roof strands join the rear mesh
+    // exactly, even for high shots or contact near either upright.
     ctx.lineJoin="round";
-    const net=(p)=>line(ctx,p,"#e0fbff8a",max(.55,u*.014));
-    for(let i=0;i<=38;i++){
-      const x=3.66*(i/19-1), p=[at(x,2.44)];
-      for(let j=13;j>=0;j--)p.push(mesh(x,j*2.44/13));
-      net(p);
-    }
+    const net=(p)=>line(ctx,p,"#e0fbff83",max(.55,u*.014));
+    const rear=[];
     for(let j=0;j<=13;j++){
-      const y=j*2.44/13,p=[at(-3.66,y)];
-      for(let i=0;i<=38;i++)p.push(mesh(3.66*(i/19-1),y));
-      net([...p,at(3.66,y)]);
+      const y=j*2.44/13, row=[];
+      for(let i=0;i<=38;i++)row.push(mesh(3.66*(i/19-1),y,-1.86+y*.28));
+      rear.push(row);
     }
-    for(let i=1;i<=6;i++){
-      const z=-i/6;
-      net([at(-3.66,0,z*1.86),at(-3.66,2.44,z*1.18),at(3.66,2.44,z*1.18),at(3.66,0,z*1.86)]);
+    const ribs=[];
+    for(let i=0;i<7;i++){
+      const rib=[];
+      const knot=(x,y)=>mesh(x,y,(-1.86+y*.28)*i/7);
+      for(let j=0;j<13;j++)rib.push(knot(-3.66,j*2.44/13));
+      for(let q=0;q<=38;q++)rib.push(knot(3.66*(q/19-1),2.44));
+      for(let j=12;j>=0;j--)rib.push(knot(3.66,j*2.44/13));
+      if(i)net(rib);
+      ribs.push(rib);
     }
+    for(let j=0;j<=13;j++)net([...ribs.map(p=>p[j]),...rear[j],...ribs.map(p=>p[64-j]).reverse()]);
+    for(let i=0;i<=38;i++)net([...rear.map(row=>row[i]),...ribs.map(p=>p[13+i]).reverse()]);
     const posts=[at(-3.72,0),at(-3.72,2.5),at(3.72,2.5),at(3.72,0)];
     line(ctx,posts.map(([x,y])=>[x+1,y+1]),"#163444",u*.17);
     line(ctx,posts,"#adc3d3",u*.132);
     line(ctx,posts.map(([x,y])=>[x-.018*u,y-.02*u]),"#f9feff",u*.086);
+    for(const side of [-1,1]){
+      const x=side*3.72;
+      line(ctx,[at(x,0),at(x,.1)],"#7999ac",u*.14);
+      line(ctx,[at(x,.1),at(x,.14)],"#d6eaff",u*.14);
+      halo(ctx,...at(x,2.5),u*.37,"#f3fdff55");
+    }
   }
 
   // Orthographic close-ups of the articulated meshes are composited at their
   // perspective depths. Mesh detail is higher for the close-up striker.
-  function figures(){
+  function figures(goalSize,kickSize){
     function model(size,width){
       const tile=document.createElement("canvas");
       const world=window.Orysa3D?.scene(tile,{pixelWidth:size,pixelHeight:size,
         density:1,minDensity:1,elevation:2,width,shadows:false});
       return {world,tile,width};
     }
-    const goalie=model(348,3.70), kicker=model(536,2.2);
+    const goalie=model(goalSize,3.70), kicker=model(kickSize,2.2);
     if(!goalie.world||!kicker.world){
       // A missing optional mesh layer must not disable aiming or playback.
       return (ctx,c,keeper,hip,lean,arms,legs)=>{
@@ -289,22 +320,30 @@
     oval(ctx,0,0,r,r,g);
     ctx.restore();
   }
-  function goalkeeper(draw,ctx,c,dive,t,land,positioning=false){
+  function goalkeeper(draw,ctx,c,dive,t,land,positioning=false,save=false){
     const [dx,dy]=dive, dir=dx<0?-1:1, extent=clamp(Math.abs(dx)/2.75);
     const travel=ease(t), fall=ease(land);
+    // Recoil through the wrists after a parry. Push off before the reach
+    // and compress into the landing instead of holding a mid-air pose.
+    const recoil=save?sin(PI*clamp(land*2.9)):0;
+    const spring=sin(PI*clamp((land-.9)/.47))*extent;
     // While aiming, move on the line with planted feet. The actual dive only
     // appears when both players have made their choices.
     const angle=positioning ? dx*.058 : dir*mix(1.16*extent,1.51*extent,fall)*travel;
-    const hipX=positioning ? dx*.78 : dx*.623*travel+dir*.15*extent*fall;
+    const hipX=positioning ? dx*.78 : dx*.623*travel+dir*.18*extent*fall;
     const height=clamp(dy-.52+.28*extent,.40,1.64);
     const hipY=positioning ? .84+.12*(dy-1.2) :
-      mix(.865,mix(height,.24+.25*(1-extent),fall),travel)+.15*sin(travel*PI);
+      mix(.865,mix(height,.25+.43*(1-extent),fall),travel)+.15*sin(travel*PI)
+        -.072*sin(PI*clamp(t*3))+.068*spring;
     const hip=[hipX,hipY,.29], arms=[],legs=[];
     shadow(ctx,c,hipX,max(0,hipY-.86),.29,.85+extent*travel);
     for(const side of [-1,1]){
       const lead=side===dir;
       const hand=vec([side*.663,positioning ? .19+.40*(dy-1.2) : .19,.094],
         [dx-hipX+(lead ? .03 : -.26)*dir, mix(dy,.24,fall)-hipY+(lead?0:.17),.155],travel);
+      hand[0]-=dir*.16*recoil;
+      hand[1]+=.083*recoil;
+      hand[2]-=.17*recoil;
       const shoulder=[side*.225*cos(angle)+.49*sin(angle),.49*cos(angle)-side*.225*sin(angle),0];
       const elbow=vec(shoulder,hand,.55);
       elbow[0]+=.095*side*(1-travel);
@@ -394,18 +433,59 @@
   function flight({velocity:[vx,vy,vz],ax=0},time){
     return [vx*time+.5*ax*time*time,max(.11,.11+vy*time-4.905*time*time),11+vz*time];
   }
-  function path(last,elapsed){
-    const {velocity:[,,vz],seconds:t,result}=last;
+  // Follow the resolved shot past the goal line. A curling ball can meet
+  // the sides or roof before the sloped back. Solve once for the ball skin.
+  function netImpact(last){
+    const speed=-last.velocity[2];
+    let lo=last.seconds, hi=lo+1.9/speed;
+    for(let i=0;i<12;i++){
+      const mid=(lo+hi)/2, [x,y,z]=flight(last,mid);
+      if(Math.abs(x)>=3.55||y>=2.33||z<=-1.75+.28*y)hi=mid;
+      else lo=mid;
+    }
+    const [x,y,z]=flight(last,hi);
+    const normal=Math.abs(x)>=3.55?[Math.sign(x),0,0]:y>=2.33?[0,1,0]:[0,0,-1];
+    return {time:hi,point:[x,y,z],normal,force:clamp(speed*.037,.52,1.25)};
+  }
+  function bouncedHeight(y,vy,dt){
+    // A damped secondary bounce on grass, with .11 m clearance for the ball.
+    for(let i=0;i<3;i++){
+      const speed=Math.sqrt(vy*vy+19.62*max(0,y-.11));
+      const hit=(vy+speed)/9.81;
+      if(dt<hit)return y+vy*dt-4.905*dt*dt;
+      dt-=hit;y=.11;vy=.46*speed;
+    }
+    return .11;
+  }
+  function path(last,elapsed,impact){
+    const {velocity:[vx,vy,vz],seconds:t,result}=last;
     if(elapsed<=t)return flight(last,max(0,elapsed));
     const [x,y,z]=flight(last,t), f=elapsed-t;
-    if(result==="save")return [x,y,z+.04];
-    if(result==="post")return [x-5*Math.sign(x)*f,max(.11,y+f-4.905*f*f),z+11*f];
+    const exit=(1-Math.exp(-1.27*f))/1.27;
+    if(result==="save"){
+      const dir=Math.sign(x)||Math.sign(last.keeper[0])||1;
+      const lateral=(vx+(last.ax||0)*t)*.17-dir*vz*.071;
+      return [x+lateral*exit,bouncedHeight(y,1.15+.17*(vy-9.81*t),f),z-vz*.28*exit];
+    }
+    if(result==="post"){
+      const bar=y>=2.33;
+      const kickX=bar ? .22*vx : -Math.sign(x)*4;
+      const kickY=bar?-3.4:1.62+.25*(vy-9.81*t);
+      return [x+kickX*exit,bouncedHeight(y,kickY,f),z-vz*.51*exit];
+    }
     if(result==="miss")return flight(last,elapsed);
-    // The ball drives into the mesh, then drops back onto the grass.
-    const depth=1.86-y*.28, impact=depth/-vz;
-    if(f<=impact)return flight(last,elapsed);
-    const back=f-impact, [netX,netY]=flight(last,t+impact);
-    return [netX,max(.11,netY-2.5*back-4.905*back*back),-depth+min(1.1,4*back)-.64*sin(PI*clamp(back/.12))];
+    if(!impact||elapsed<=impact.time)return flight(last,elapsed);
+    const [px,py,pz]=impact.point,[nx,ny,nz]=impact.normal;
+    const dt=elapsed-impact.time;
+    const push=flex(impact,min(dt,.142));
+    const release=max(0,dt-.142), spring=1-Math.exp(-6*release);
+    return [px+nx*(push-.67*spring),
+      bouncedHeight(py,-1.8-ny,release)+ny*push,
+      pz+nz*(push-.86*spring)-(nz?0:.34*spring)];
+  }
+  if(typeof window==="undefined"&&typeof module!=="undefined"){
+    module.exports={netImpact,flight,path,flex};
+    return;
   }
   function crosshair(ctx,c,pick,shoot,locked){
     const {x,y}=pick;
@@ -511,7 +591,8 @@
     replay.hidden=!last;
     const confirm=make(controls,"button","op-confirm",shoot?t("Удар!","Kick!"):t("Стрибок!","Dive!"));
     confirm.hidden=!active;
-    const sprite=figures();
+    const impact=last?.result==="goal"?netImpact(last):null;
+    let sprite;
     const ctx=canvas.getContext("2d",{alpha:false});
     const turf=document.createElement("canvas");
     const ready=document.createElement("canvas");
@@ -573,25 +654,25 @@
     }
     function moment(elapsed){
       const {seconds,keeper}=last;
-      const pos=path(last,elapsed);
+      const pos=path(last,elapsed,impact);
       const progress=clamp(elapsed/seconds);
       const after=max(0,elapsed-seconds);
       const dive=keeper.slice();
       if(last.result==="save"){
-        const capture=path(last,seconds);
+        const capture=flight(last,seconds);
         dive[0]=capture[0];dive[1]=capture[1];
       }
-      goalkeeper(sprite,ctx,c,dive,progress,last.result==="save"?0:after/.42);
+      goalkeeper(sprite,ctx,c,dive,progress,after/.42,false,last.result==="save");
       if(elapsed<.18){
         ctx.save();
         ctx.globalAlpha=1-ease((elapsed-.03)/.15);
         striker(sprite,ctx,c,clamp(1+elapsed/.51),elapsed/.2);
         ctx.restore();
       }
-      const roll=clamp(elapsed,0,seconds+.1);
+      const roll=clamp(elapsed,0,seconds)+after*(impact ? .18 : .42);
       if(last.spin && elapsed>0 && after<.12 && !reduced){
         const tail=[];
-        for(let i=0;i<=12;i++)tail.push(c.at(...path(last,max(0,elapsed-(12-i)*.009))));
+        for(let i=0;i<=12;i++)tail.push(c.at(...path(last,max(0,elapsed-(12-i)*.009),impact)));
         line(ctx,tail,"#98ffef97",max(1.5,c.unit*.055));
       }
       football(ctx,c,pos,.46+roll*21,.23+roll*(last.spin||0)*.235);
@@ -609,10 +690,8 @@
         root.sound?.(last.result==="goal"?"goal":last.result==="miss"?"miss":"bump");
       }
       ctx.drawImage(turf,0,0,c.w,c.h);
-      const impact=path(last,last.seconds);
-      goal(ctx,c,last.result==="goal"&&after>0?{
-        x:impact[0],y:impact[1],wave:.88*sin(clamp((after-.04)/.19)*PI)
-      }:null);
+      if(impact&&elapsed>impact.time)goal(ctx,c,impact,elapsed-impact.time);
+      else goal(ctx,c);
       moment(elapsed);
       frame=requestAnimationFrame(drawReplay);
     }
@@ -640,6 +719,10 @@
       if(c && c.w===w&&c.h===h)return;
       c=camera(w,h);
       const density=min(2,max(1,window.devicePixelRatio||1),Math.sqrt(1350000/(w*h)));
+      // Match the tiny goalie in the distance to its actual display size.
+      // Keep the close-up striker sharper, bounded by the old pixel budget.
+      sprite=figures(clamp(Math.ceil(3.7*c.scale(.29)*density),124,348),
+        clamp(Math.ceil(2.2*c.scale(11.13)*density),240,536));
       ready.width=turf.width=canvas.width=Math.round(w*density);
       ready.height=turf.height=canvas.height=Math.round(h*density);
       for(const plane of [ctx,back,readyCtx])plane.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);

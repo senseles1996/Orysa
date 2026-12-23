@@ -220,6 +220,27 @@
         emit("rest",{});
       }
     }
+    // Trace the centre against the same capsules as the contact solver.
+    // Stop at first contact. Subsequent destruction depends on the chosen skill.
+    function preview(vx,vy){
+      const dots=[];
+      let x=sx,y=sy;
+      for(let tick=1;tick<=230;tick++){
+        if(y<floor-22)vx+=wind*dt;
+        vy+=g*dt;
+        x+=vx*dt;y+=vy*dt;
+        if(x>W||x<0)break;
+        const hit=y>=floor-21||all.some(p=>{
+          const u=x-p.x,v=y-p.y,r=p.r+21;
+          if(p.gone||Math.abs(u)>r+Math.abs(p.dx)||Math.abs(v)>r+Math.abs(p.dy))return false;
+          const k=p.half?clamp((u*p.dx+v*p.dy)/(p.half*p.half),-1,1):0;
+          return (u-k*p.dx)**2+(v-k*p.dy)**2<=r*r;
+        });
+        if(hit||tick%7===0)dots.push({x,y,hit});
+        if(hit)break;
+      }
+      return dots;
+    }
     function launch(vx,vy,kind){
       if(cat||shots>=limit||!targets)return;
       shots++;clock=waiting=0;
@@ -235,7 +256,7 @@
       if(cat.kind===2){cat.vx*=.21;cat.vy=710;cat.inv*=.33;}
       emit("skill",cat);
     }
-    return {all,step,launch,skill,wind,bonus,initial,get limit(){return limit;},
+    return {all,preview,step,launch,skill,wind,bonus,initial,get limit(){return limit;},
       get cat(){return cat;},get remaining(){return targets;},get shots(){return shots;},
       get stars(){
         if(targets)return 0;
@@ -553,6 +574,7 @@
     const card=add(panel,"div","mflight-card");
     const c=canvas.getContext("2d"), layer=document.createElement("canvas");
     const sprites=[],history=[];
+    let trailTick=0;
     let level=unlocked(),game,kind=0,aim=null,drag=null,lastAim=null;
     let width,height,density,scale,top,bottom,world=0,time=0,next=0,dirty=true,frame=0,last=0,acc=0;
     function changeHint(msg){if(hint.textContent!==msg)hint.textContent=msg;}
@@ -659,6 +681,7 @@
       if(stars){
         read();saved[level]=Math.max(stars,saved[level]);
         try{if(key)localStorage.setItem(key,JSON.stringify(saved));}catch{/* In memory until close. */}
+        stage.award?.({cleared:saved.filter(Boolean).length});
         sound("won",{});
       }else stage.sound?.("miss");
       showPanel(stars?level===count-1?t("Усі 60 рівнів пройдено!","All 60 levels complete!"):
@@ -697,6 +720,7 @@
       acc=0;
       lastAim=aim;
       history.length=0;
+      trailTick=0;
       game.launch(aim.vx,aim.vy,kind);
       clearTouch();status();dirty=true;
     }
@@ -753,6 +777,12 @@
       }
       c.globalAlpha=1;
       ellipse(c,sx,floor+2,50,8,"#2a1f4477");
+      if(flying&&!flying.gone){
+        const lift=clamp((floor-flying.y)/300,0,1);
+        c.globalAlpha=.42-.29*lift;
+        ellipse(c,flying.x+lift*10,floor+1,21+lift*12,4+lift*2,"#211838");
+        c.globalAlpha=1;
+      }
       const vx=aim?.vx||0,vy=aim?.vy||0;
       const px=sx-86*vx/maxSpeed,py=sy-86*vy/maxSpeed;
       function fork(side){
@@ -789,10 +819,12 @@
       }
       if(!flying){
         if(aim?.speed>=68){
-          for(let n=1;n<=32;n++){
-            const sec=n*.06;
-            const x=sx+vx*sec+game.wind*sec*(sec+dt)/2,y=sy+vy*sec+g*sec*(sec+dt)/2;
-            if(y>floor-17||x>W)break;
+          const dots=aim.dots??=game.preview(vx,vy);
+          for(const {x,y,hit} of dots){
+            if(hit){
+              c.save();c.strokeStyle="#ffe791";c.lineWidth=3;
+              c.beginPath();c.arc(x,y,21,0,2*Math.PI);c.stroke();c.restore();
+            }
             ellipse(c,x,y,5,5,"#39223992");ellipse(c,x,y,3.7,3.7,"#ffffeb");
           }
         }else if(!game.shots&&!drag){
@@ -809,8 +841,8 @@
           }
         }
       }
-      history.forEach(([x,y],i)=>{
-        c.globalAlpha=.56*(i+1)/history.length;
+      history.forEach(([x,y,born],i)=>{
+        c.globalAlpha=.65*clamp(1-(time-born)/.4,0,1);
         ellipse(c,x,y,2+i*.29,2+i*.29,"#fff7c7");
       });c.globalAlpha=1;
       if(flying&&!flying.gone){
@@ -855,11 +887,15 @@
           acc+=elapsed;
           while(acc>=dt&&game.cat){
             game.step();acc-=dt;
-            if(!reduced&&game.cat&&!game.cat.gone&&time>next){
-              history.push([game.cat.x,game.cat.y]);if(history.length>16)history.shift();
-              next=time+.026;
+            // Sample the physics clock at 40 Hz, independently of redraws.
+            if(!reduced&&game.cat&&!game.cat.gone&&++trailTick%3===0){
+              history.push([game.cat.x,game.cat.y,time-acc]);
             }
           }
+          dirty=true;
+        }
+        if(history.length){
+          while(history.length&&time-history[0][2]>=.4)history.shift();
           dirty=true;
         }
         for(let i=sprites.length-1;i>=0;i--){

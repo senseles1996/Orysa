@@ -213,6 +213,8 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
     next.hidden=false;
     next.focus({preventScroll:true});
   }
+  const fixedStep=1/120;
+  let accumulator=0;
   function run(){
     if(pending||closed||mode==='run')return;
     next.hidden=true;
@@ -227,6 +229,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
       goldSeen=rankAtStart===3;
       if(!complete)progress(0);
     }
+    accumulator=0;
     game.start(resume);
     last=performance.now();raf=requestAnimationFrame(tick);
   }
@@ -235,7 +238,11 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
     if(now-last<15){raf=requestAnimationFrame(tick);return;}
     let dt=Math.min(.09,(now-last)/1000);last=now;
     if(remaining>0&&(remaining-=dt)<=0)hint.textContent='';
-    while(dt>0&&life&&!reached){game.step(Math.min(dt,.016));dt-=.016;}
+    accumulator+=dt;
+    while(accumulator+1e-10>=fixedStep&&life&&!reached){
+      game.step(fixedStep);
+      accumulator-=fixedStep;
+    }
     game.paint();
     if(reached){reached=false;finish();}
     else if(!life)stop('end');

@@ -127,6 +127,25 @@
       backdrop.width=canvas.width;backdrop.height=canvas.height;
       backdrop.getContext("2d").drawImage(canvas,0,0);
     }
+    // The flag reads the same signed wind as the trajectory and the replay.
+    function streamer(field,wind,tick){
+      const x=X(400),ground=Y(field[100]),top=ground-scale*55;
+      const strength=Math.abs(wind)/48,direction=wind<0?-1:1;
+      line([[x,ground],[x,top]],"#293351",3.4*scale);
+      line([[x+scale,ground],[x+scale,top]],"#fff0c4",1.2*scale);
+      circle(x,top,2.4*scale,"#fff6ce");
+      function edge(i){
+        const u=i/10,flutter=Math.sin(tick*(3+strength*6)-u*7)*strength*u*5;
+        return [x+direction*u*(6+strength*36)*scale,
+          top+(3+22*(1-strength)*u*u+flutter)*scale];
+      }
+      for(let i=0;i<10;i++){
+        const [a,b]=edge(i),[c,d]=edge(i+1);
+        ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);
+        ctx.lineTo(c,d+(12-i)*scale);ctx.lineTo(a,b+(13-i)*scale);
+        ctx.closePath();ctx.fillStyle=i<3||i>5?"#f69456":"#fff4cb";ctx.fill();
+      }
+    }
     function terrain(field){
       const [,,,stone,deep,edge]=colors,curve=field.map((v,i)=>[X(4*i),Y(v)]);
       ctx.save();
@@ -232,6 +251,7 @@
       if(!backdrop)horizon();
       ctx.drawImage(backdrop,0,0,w,h);
       const before=time!==null&&time<peak;
+      streamer(before?last.field:b.field,time!==null?last.wind:b.wind,tick);
       terrain(before?last.field:b.field);
       for(let i=0;i<6;i++){
         let p=b.pilots[i];
@@ -249,6 +269,10 @@
     }
     const resize=new ResizeObserver(()=>{
       if(!root.isConnected){resize.disconnect();return;}
+      if(drag&&(map.clientWidth!==w||map.clientHeight!==h)){
+        [angle,power]=drag.old;
+        pilot=drag.pilot;drag=null;show();
+      }
       w=map.clientWidth;h=map.clientHeight;
       if(!w||!h)return;
       const d=Math.min(2,devicePixelRatio||1,Math.sqrt(1000000/w/h));
@@ -273,18 +297,18 @@
     canvas.onpointerdown=e=>{
       if(!ready||busy||started!==null||drag||!e.isPrimary||e.button!==0)return;
       canvas.setPointerCapture(e.pointerId);
-      const r=canvas.getBoundingClientRect();
+      const r=canvas.getBoundingClientRect(),oldPilot=pilot;
       let min=31*scale+10;
       for(const i of heroes){
         const [x,y]=b.pilots[i],d=Math.hypot(e.clientX-r.left-X(x),e.clientY-r.top-Y(y));
         if(d<min){pilot=i;min=d;}
       }
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:[angle,power]};show();
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:[angle,power],pilot:oldPilot};show();
     };
     canvas.onpointermove=e=>{if(drag?.id===e.pointerId)aim(e);};
     canvas.onpointercancel=canvas.onlostpointercapture=e=>{
       if(drag?.id!==e.pointerId)return;
-      [angle,power]=drag.old;drag=null;show();
+      [angle,power]=drag.old;pilot=drag.pilot;drag=null;show();
     };
     canvas.onpointerup=e=>{
       if(drag?.id!==e.pointerId)return;

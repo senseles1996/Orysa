@@ -12,7 +12,7 @@
   const big=s=>s.game==="sky"||extended.includes(s.game)||s.game==="puzzle"&&s.board?.tiles.length>=30;
   const labels = {
     sky: [t("Хмарна варта","Sky Patrol"),t("3 на 3 · одночасні залпи","3 vs 3 · simultaneous volleys")],
-    pool: [t("Більярд","Pool"), t("Забий 4 із 7 куль","Pot 4 of 7 balls")],
+    pool: [t("Більярд","Pool"), t("5 режимів · пул і піраміда","5 modes · pool and pyramid")],
     hockey: [t("Аерохокей","Air hockey"), t("Наживо · до 5 голів","Live · first to 5 goals")],
     tennis: [t("Настільний теніс","Table tennis"), t("Наживо · до 5 очок","Live · first to 5 points")],
     tower: [t("Вежа маяка","Beacon House"), t("Наввипередки · 12 поверхів","Race · 12 floors")],
@@ -25,7 +25,7 @@
     race: [t("Мініперегони","Mini race"), t("6 секторів · оберіть маневр","6 sections · pick a manoeuvre")],
     detective: [t("Детектив","Detective"), t("Одна справа · різні підказки","One case · different clues")]
   };
-  // Local artwork for the nine-game shelf. No user content in SVG markup.
+  // Local artwork for the game shelf. No user content in SVG markup.
   const art = {
     puzzle:'<g transform="rotate(-9 36 28)"><rect x="15" y="8" width="43" height="40" rx="8" fill="#38275b"/><path fill="#ffe1ac" d="M15 26V15q0-7 7-7h13v7a5 5 0 1 1 0 7v5h-7a5 5 0 1 0-7 0Z"/><path fill="#eab6ff" d="M15 29h10a3.5 3.5 0 1 1 0-4v4h10v6a5 5 0 1 0 0 7v6H22q-7 0-7-7Z"/><path fill="#ff829b" d="M37 30h6a5 5 0 1 0 8 0h7v11q0 7-7 7H37V38a3.5 3.5 0 1 1 0-2Z"/><path fill="#a7ffdf" transform="rotate(14 52 15)" d="M42 4h14q6 0 6 6v13h-7a4 4 0 1 1-6 0h-7v-6a4 4 0 1 0 0-7Z"/></g>',
     sketch:'<g transform="rotate(8 35 28)"><rect x="13" y="8" width="42" height="39" rx="6" fill="#feecd6"/><path d="M21 23c17-23 3 23 13 11s10-5 10 2" fill="none" stroke="#bc5c91" stroke-linecap="round" stroke-width="3.5"/></g><g transform="rotate(38 48 26)"><rect x="43" y="2" width="11" height="33" rx="3" fill="#ffbb54"/><path d="M43 35h11l-5.5 11Z" fill="#ffddad"/><path d="M46 41h5l-2.5 5Z" fill="#543153"/><path d="M43 9h11" stroke="#5d3671" stroke-width="4"/><path d="M46 12v21" stroke="#fff1bc" stroke-width="2"/></g>',
@@ -425,6 +425,62 @@
         render();
       };
     }
+    // Animate only on request. Replay saved vertices in order, at constant
+    // speed along the paper, without rebuilding a 3D model for each frame.
+    if(done&&lines.length){
+      help.classList.add("ob-sketch-tools");
+      const replay=el(help,"button","ob-retrace",t("Повтор","Replay"));
+      const tilt=help.querySelector(".ob-angle");
+      const paths=lines.map(([player,line])=>{
+        const length=[0];
+        for(let i=2;i<line.length;i+=2)length.push(length.at(-1)+
+          Math.hypot(line[i]-line[i-2],(line[i+1]-line[i-1])*.625));
+        return {player,line,length};
+      });
+      const travel=paths.reduce((n,p)=>n+p.length.at(-1),0);
+      const speed=Math.max(.4,travel/6900);
+      let frame=0;
+      function stop(){
+        cancelAnimationFrame(frame);frame=0;
+        replay.textContent=t("Повтор","Replay");
+        if(tilt)tilt.disabled=false;
+        render();
+      }
+      replay.onclick=()=>{
+        if(frame){stop();return;}
+        const start=performance.now();
+        const paperBase=relief([],false);
+        if(tilt)tilt.disabled=true;
+        paper.classList.remove("ob-angled");
+        replay.textContent=t("Завершити","Finish");
+        function draw(now){
+          if(!paper.isConnected)return;
+          if(document.hidden||root.hidden){stop();return;}
+          ctx.clearRect(0,0,256,256);
+          if(paperBase)ctx.drawImage(paperBase,0,0,255,255);
+          let ms=now-start;
+          for(const {player,line,length} of paths){
+            const duration=length.at(-1)/speed;
+            if(ms>=duration){
+              paint(player,line);ms-=duration+95;
+              if(ms>=0)continue;
+            }else{
+              const d=ms*speed,j=length.findIndex(n=>n>d);
+              if(j<1)paint(player,line);
+              else{
+                const k=(d-length[j-1])/(length[j]-length[j-1]);
+                const part=line.slice(0,2*j);
+                part.push(part.at(-2)*(1-k)+line[2*j]*k,part.at(-1)*(1-k)+line[2*j+1]*k);
+                paint(player,part);
+              }
+            }
+            frame=requestAnimationFrame(draw);return;
+          }
+          stop();
+        }
+        frame=requestAnimationFrame(draw);
+      };
+    }
     if(!mine)return;
     function add(e,immediate=true){
       const rect=paper.getBoundingClientRect();
@@ -453,7 +509,7 @@
       paint(s.me,points);
     }
     paper.onpointerdown=e=>{
-      if(angled||id!==null||e.button!==0||pending.has(s.id))return;
+      if(angled||id!==null||e.isPrimary===false||e.button!==0||pending.has(s.id))return;
       id=e.pointerId; paper.setPointerCapture(id); points=[]; add(e);
     };
     paper.onpointermove=e=>{
@@ -470,25 +526,58 @@
       add(e);id=null;send({points});
     };
   };
-  function practice(s){
+  // Keep only the round id for a shot interrupted by a reload. Recovery
+  // uses the same authenticated solo-open endpoint, never submits it twice.
+  const pendingDrill=box.dataset.catUser?"orysa:pool:pending:"+box.dataset.catUser+":"+path:null;
+  function interrupted(){
+    try{
+      const id=Number(pendingDrill&&sessionStorage.getItem(pendingDrill));
+      return Number.isSafeInteger(id)&&id<0?id:null;
+    }catch{return null;}
+  }
+  function forgetShot(id){
+    try{if(interrupted()===id)sessionStorage.removeItem(pendingDrill);}catch{}
+  }
+  function practice(s,attempt){
     if(blocked||!box.isConnected)return;
     let busy=false;
+    const drill=s.game==="pool"&&s.board.mode==="drill";
+    function receive(board){
+      if(blocked)return;
+      if(arena.isOpen(s.id))practice(board);
+      else if(drill&&board.status==="complete")games.poolClub.record(board.board.drill);
+      if(drill)forgetShot(s.id);
+    }
     async function play(action,move){
       if(busy||blocked||!arena.isOpen(s.id))return;
       busy=true;
       try{
+        if(drill&&pendingDrill){
+          try{sessionStorage.setItem(pendingDrill,String(s.id));}catch{}
+        }
         const next=await request({action,id:s.id,revision:s.revision,move});
-        if(arena.isOpen(s.id))practice(next.board);
+        receive(next.board);
       }catch(error){
         if(blocked||!arena.isOpen(s.id))return;
         if([401,403,423].includes(error.status))return clear();
         try{
           const current=await request({action:"solo-open",id:s.id});
-          if(arena.isOpen(s.id))practice(current.board);
+          receive(current.board);
         }catch{arena.error(s.id,t("Відкрий гру заново.","Open a new game."));}
       }finally{busy=false;}
     }
-    arena.practice({s,move:data=>play("solo-move",data),full:big(s)||s.game==="puzzle",
+    async function startDrill(level){
+      if(busy||blocked||!arena.isOpen(s.id))return;
+      busy=true;
+      try{
+        const next=await request({action:"solo",game:"pool",options:{mode:"drill",level}});
+        if(!blocked&&arena.isOpen(s.id))practice(next.board,level===s.board.drill.level?s.board.last:null);
+      }catch(error){
+        if([401,403,423].includes(error.status))return clear();
+        arena.error(s.id,t("Не вдалося відкрити вправу. Спробуй ще раз.","Could not start the drill. Try again."));
+      }finally{busy=false;}
+    }
+    arena.practice({s,startDrill,attempt,move:data=>play("solo-move",data),full:big(s)||s.game==="puzzle",
       summary:summary(s),label:labels[s.game],ready:myMove(s)});
     if(s.bot){
       const frames=s.board.last?.frames;
@@ -497,6 +586,50 @@
     }
   }
   let flightId=0;
+  // Derive every level from medal records. There is no independent XP
+  // counter to increment twice on rematches or when reopening a result.
+  function collection(body,featured,buttons){
+    const panel=el(body,"details","ob-collection");
+    featured.before(panel);
+    const summary=el(panel,"summary","ob-collection-head");
+    const seal=el(summary,"strong","ob-seal");
+    const caption=el(summary,"span","ob-collection-copy");
+    const rank=el(caption,"strong","");
+    const bar=el(caption,"span","ob-rank-track");
+    const fill=el(bar,"span","");
+    const total=el(summary,"span","ob-rank-count");
+    el(panel,"p","",t("Кожні 6 медалей дають рівень. Прогрес зберігається в цьому браузері.",
+      "Earn a level every 6 medals. Progress is saved in this browser."));
+    const list=el(panel,"div","ob-collection-list");
+    const rows=[];
+    for(const [key,btn] of buttons){
+      const row=el(list,"button","ob-goal");
+      const marks=el(row,"span","ob-marks");
+      marks.setAttribute("aria-hidden","true");
+      for(let i=0;i<3;i++)el(marks,"i","");
+      const copy=el(row,"span","ob-goal-copy");
+      el(copy,"strong","",btn.querySelector("strong").textContent);
+      const task=el(copy,"small","");
+      row.onclick=()=>btn.click();
+      rows.push({key,row,task});
+    }
+    games.refreshCollection=()=>{
+      if(!panel.isConnected)return;
+      let earned=0;
+      for(const {key,row,task} of rows){
+        const medal=arena.best(key);
+        row.dataset.medals=medal;
+        task.textContent=arena.goal(key);
+        earned+=medal;
+      }
+      const limit=rows.length*3,level=1+Math.floor(earned/6);
+      rank.textContent=t("Мої нагороди · Рівень ","My medals · Level ")+level;
+      seal.textContent=level;
+      total.textContent=earned+" / "+limit;
+      fill.style.width=(earned===limit?100:earned%6*100/6)+"%";
+    };
+    games.refreshCollection();
+  }
   games.offer = ({hub,body,view,warning,grid},restart) => {
     function setup(game) {
       const [title, desc] = labels[game];
@@ -508,7 +641,87 @@
       if(window.Orysa3D)window.Orysa3D.miniature(cover,game);
       else cover.innerHTML=artwork(game);
       el(intro,"strong","",desc);
-      if(arena.rules[game])el(body,"p","arena-guide",arena.rules[game]);
+      let poolTabs;
+      if(game==="pool"){
+        const tabs=el(body,"div","pc-tabs");
+        const match=el(tabs,"button","",t("Матч","Match"));
+        const academy=el(tabs,"button","",t("Академія · 30","Academy · 30"));
+        const table=el(body,"div","pc-match");
+        const training=el(body,"div","pc-training");
+        const modes=el(table,"div","pool-modes");
+        const rules=el(table,"p","arena-guide");
+        const mission=el(table,"p","arena-mission");
+        const choices=[
+          ["quick",t("Швидка","Quick"),t("7 куль · до 4","7 balls · first to 4")],
+          ["eight",t("Пул · 8","8-ball"),t("Суцільні та смугасті","Solids and stripes")],
+          ["nine",t("Пул · 9","9-ball"),t("Від найменшої до 9","Lowest first, 9 wins")],
+          ["pyramid",t("Піраміда","Pyramid"),t("Червоний биток · до 8","Red cue ball · first to 8")],
+          ["free",t("Вільна піраміда","Free pyramid"),t("Будь-який биток після розбою · до 8","Any cue ball after the break · first to 8")]
+        ];
+        for(const [mode,name,detail] of choices){
+          const button=el(modes,"button","pool-mode",name);
+          button.dataset.mode=mode;
+          button.onclick=()=>{
+            options.mode=mode;
+            mission.textContent=t("Соло · ","Solo · ")+arena.goal(game,mode);
+            for(const item of modes.children)item.setAttribute("aria-pressed",String(item===button));
+            intro.querySelector("strong").textContent=detail;
+            rules.textContent=arena.rules[mode==="quick"?"pool":mode];
+          };
+        }
+        modes.firstElementChild.click();
+        poolTabs=(buttons,solo,submit)=>{
+          let level=1;
+          const single=!submit.isConnected||!submit.parentNode;
+          const label=solo.textContent;
+          const switchMode=drill=>{
+            if(opening)return;
+            match.setAttribute("aria-pressed",String(!drill));
+            academy.setAttribute("aria-pressed",String(drill));
+            training.hidden=!drill;
+            table.hidden=drill;
+            intro.hidden=drill;
+            submit.hidden=drill;
+            buttons.classList.toggle("ob-just-solo",single||drill);
+            if(drill){
+              options.mode="drill";
+              options.level=level;
+              solo.textContent=t("Почати вправу ","Start drill ")+level;
+            }else{
+              delete options.level;
+              modes.querySelector('[aria-pressed=true]').click();
+              solo.textContent=label;
+            }
+          };
+          match.onclick=()=>switchMode(false);
+          academy.onclick=()=>switchMode(true);
+          games.poolClub.academy(training,el,t,n=>{
+            level=n;
+            if(options.mode==="drill")switchMode(true);
+          });
+          const recovery=interrupted();
+          if(recovery){
+            const resume=el(training,"button","pc-resume",t("Відновити перервану вправу","Resume interrupted drill"));
+            resume.onclick=async()=>{
+              if(opening||blocked)return;
+              opening=resume.disabled=true;
+              try{
+                const res=await request({action:"solo-open",id:recovery});
+                if(blocked||!hub.open||!resume.isConnected)return;
+                if(res.board?.game!=="pool"||!res.board.board?.drill)throw new Error();
+                hub.close();practice(res.board);forgetShot(recovery);
+              }catch(err){
+                if(err.status===409){forgetShot(recovery);resume.remove();}
+                if([401,403,423].includes(err.status))return clear();
+                warning.textContent=err.status===409?t("Час вправи минув.","Drill expired."):failed;
+              }finally{opening=resume.disabled=false;}
+            };
+          }
+          switchMode(false);
+        };
+      }else if(arena.rules[game])el(body,"p","arena-guide",arena.rules[game]);
+      const objective=game!=="pool"&&arena.goal?.(game);
+      if(objective)el(body,"p","arena-mission",t("Соло · ","Solo · ")+objective);
       const filter = new URLSearchParams(location.search);
       if (box.dataset.around || filter.get("q") || filter.get("before") || filter.get("saved")==="1") {
         const link = el(body,"a","pair-external",t("Відкрити поточну розмову","Open current chat"));
@@ -526,6 +739,7 @@
         submit.remove();buttons.classList.add("ob-just-solo");
         solo.textContent=t("Почати гру","Start game");
       }
+      poolTabs?.(buttons,solo,submit);
       let attempt;
       solo.onclick=async()=>{
         if(opening||blocked||puzzle&&!puzzle.ready(true))return;
@@ -540,7 +754,7 @@
         finally{opening=solo.disabled=false;}
       };
       submit.onclick = async () => {
-        if (opening || blocked || deleted.has(options.photo)||puzzle&&!puzzle.ready(false)) return;
+        if (options.mode==="drill" || opening || blocked || deleted.has(options.photo)||puzzle&&!puzzle.ready(false)) return;
         const key = JSON.stringify(options);
         if (attempt?.key !== key) attempt = {key,id:newMessageId()};
         opening = submit.disabled = true;
@@ -637,6 +851,13 @@
     }
     // Keep keyboard order consistent with the visual order of the shelf.
     grid.prepend(...extended.map(game=>entries.get(game)));
+    if(hall){
+      const buttons=new Map(entries);
+      buttons.set("catapult",flight);
+      buttons.set("sky",sky);
+      for(const key of ["four","duel"])buttons.set(key,grid.querySelector('[data-activity="'+key+'"]'));
+      collection(body,featured,buttons);
+    }
     let stamp=null;
     paintShelf=rounds=>{
       if(!shelf.isConnected)return;

@@ -79,9 +79,11 @@
       }
     }
   }
-  function module(view,x,y,z,owner,rich=true,rotation=0){
+  function module(view,x,y,z,owner,rich=true,rotation=0,axis=0){
     const a=rotation*PI/180, sn=sin(a),cs=cos(a);
-    const put=(u,v,d,W,H,D,c,opts)=>view.box(x+cs*u-sn*v,y+sn*u+cs*v,z+d,W,H,D,c,{rz:rotation,...opts});
+    const put=(u,v,d,W,H,D,c,opts)=>axis
+      ?view.box(x+u,y+cs*v-sn*d,z+sn*v+cs*d,W,H,D,c,{rx:rotation,...opts})
+      :view.box(x+cs*u-sn*v,y+sn*u+cs*v,z+d,W,H,D,c,{rz:rotation,...opts});
     const bright=owner?"#e99565":"#60c8d0";
     const trim=owner?"#854051":"#126477";
     put(0,0,0,2.32,.85,2.32,trim);
@@ -107,6 +109,69 @@
       wall(0,.291,1.21,2.30,.064,.036,bright);
     }
   }
+  // Same equal-mass contact test as chat_tower.support. Keep the critical
+  // joint and its load projection so that a failure can tip on the right edge.
+  function balance(stack){
+    const load=[0,0];
+    let weak={margin:Infinity};
+    for(let i=stack.length-1;i>=0;i--){
+      const a=stack[i],b=stack[i-1]||[0,0],n=stack.length-i;
+      load[0]+=a[0];load[1]+=a[1];
+      for(let axis=0;axis<2;axis++){
+        const lo=max(a[axis],b[axis])-1.2,hi=min(a[axis],b[axis])+1.2;
+        const c=load[axis]/n,margin=min(c-lo,hi-c);
+        if(margin<weak.margin){
+          const sign=hi-c<c-lo?1:-1;
+          weak={margin,i,axis,sign,edge:sign>0?hi:lo,x:load[0]/n,z:load[1]/n};
+        }
+      }
+      if(weak.margin<.025)break;
+    }
+    return weak;
+  }
+
+  // Pivot the unsupported floors together for the first instant. Each floor
+  // then carries its own tangential velocity into a ballistic arc. Sample at
+  // absolute replay time to keep pauses, slow frames and retries consistent.
+  function topple(stack,first){
+    const {axis,sign,edge}=balance(stack);
+    const pieces=stack.slice(first).map((p,i)=>({
+      q:sign*(p[axis]-edge),h:(i+.5)*STEP,point:p
+    }));
+    const inertia=pieces.reduce((total,p)=>total+p.q**2+p.h**2+(2.4**2+STEP**2)/12,0);
+    const impulse=9.81*fall*max(0,pieces.at(-1).q);
+    const speed=.55+min(1.7,impulse/inertia);
+    const accel=9.81*max(0,pieces.reduce((sum,p)=>sum+p.q,0))/inertia;
+    // Let go before the lowest centre drops below the pivot and its
+    // horizontal velocity would reverse back into the surviving wall.
+    const limit=.75*Math.atan2(pieces[0].h,pieces[0].q);
+    const release=min(.24,2*limit/(speed+Math.sqrt(speed*speed+2*accel*limit)));
+    return (view,elapsed,origin)=>{
+      const t=min(release,elapsed),dt=elapsed-t,angle=t*(speed+.5*accel*t),omega=speed+accel*t;
+      const c=cos(angle),s=sin(angle);
+      for(const {q,h,point} of pieces){
+        const out=c*q+s*h,up=c*h-s*q;
+        const lateral=edge+sign*(out+omega*up*dt);
+        const y=up-omega*out*dt-4.905*dt*dt;
+        const rotation=(axis?1:-1)*sign*(angle+omega*dt)*180/PI;
+        module(view,(axis?point[0]:lateral)-origin[0],y,
+          (axis?lateral:point[1])-origin[1],point[2],false,rotation,axis);
+      }
+    };
+  }
+
+  function chips(view,x,z,time,failed){
+    // A short spray of brass and plaster from the joint. Use the impact
+    // speed to set the launch impulse and the same gravity as the crane.
+    for(let i=0;i<12;i++){
+      const a=i*TAU/12,dx=cos(a),dz=sin(a),v=9.81*fall*(.18+.045*(i%4));
+      const y=.05+v*time-4.905*time*time;
+      if(y<=0)continue;
+      const d=1.17/max(Math.abs(dx),Math.abs(dz))+time*v*(failed?2.3:1.55);
+      const r=(.043+.012*(i%3))*min(1,y*8);
+      view.box(x+d*dx,y,z+d*dz,r*1.5,r,r,i%2?"#ffb143":"#fff1cd",{rx:i*32+time*350,rz:time*265});
+    }
+  }
   games.tower=(root,s,send,t)=>{
     root.classList.add("tw-game");
     const b=s.board,turn=s.me===b.turn&&!b.done,previous=b.last;
@@ -116,6 +181,7 @@
     add(stamp,"span","",t("Хід ","Turn ")+min(b.count+1,12)+" / 12");
     add(stamp,"span","",t("Поверхи · ","Floors · ")+b.levels.length);
     const outcome=add(frame,"div","tw-result");
+    outcome.setAttribute("role","status");
     const controls=add(root,"div","tw-controls");
     const hint=add(controls,"span","tw-hint");
     const meter=add(controls,"div","tw-meter");
@@ -128,10 +194,18 @@
     const world=window.Orysa3D;
     let hold=null,nudge=0;
     const old=previous?[...b.levels,...previous.lost].slice(0,-1):[];
+    const collapse=previous?.lost.length?topple([...b.levels,...previous.lost],b.levels.length):null;
+    let contacted=false;
     const anchor=(levels)=>levels.at(-1)||[0,0];
     const center=(levels)=>levels.length*STEP;
     const side=(Math.floor(b.count/2)+b.seed)%2;
     function rate(n){return b.quick?2.24+.17*Math.floor(n/2):1.30+.11*Math.floor(n/2);}
+    function landing(offset){
+      const top=anchor(b.levels);
+      const point=[top[0],top[1]];
+      point[side]=Number((top[side]+(Math.abs(offset)<.085?0:offset)).toFixed(4));
+      return balance([...b.levels,point]);
+    }
     function drawBase(levels){
       if(!base)return;
       base.clear();
@@ -182,6 +256,10 @@
       if(!previous)return;
       const n=previous.lost.length;
       outcome.textContent=n?t("Обвал · ","Collapse · ")+n:previous.points===3?t("Точно в центр · +3","Perfect · +3"):t("Стійко · +","Stable · +")+previous.points;
+      if(n)outcome.textContent+=t(" · опора "," · joint ")+(b.levels.length+1);
+      else if(Number.isFinite(previous.margin)){
+        outcome.textContent+=t(" · запас "," · margin ")+Math.round(previous.margin/1.2*100)+"%";
+      }
     }
     function settle(){
       playing=false;start=performance.now();
@@ -201,21 +279,31 @@
         arm.clear();
         if(elapsed<=fall){
           module(arm,coords[0],y,coords[1],p.player);
-        }else if(!p.lost.length||elapsed>fall+.84){
-          root.sound?.(p.lost.length?"miss":p.points===3?"goal":"bump");
-          settle();
-          if(turn)raf=requestAnimationFrame(loop);
-          return;
         }else{
-          if(previous.lost.length>1&&ready===false&&outcome.textContent===""){
-            drawBase(b.levels);outcome.textContent=t("Втрата рівноваги","Off balance");
+          const dt=elapsed-fall;
+          if(!contacted){
+            contacted=true;
+            root.sound?.(collapse?"miss":p.points===3?"goal":"bump");
+            if(collapse&&p.lost.length>1)drawBase(b.levels);
           }
-          const dt=elapsed-fall,dir=coords[p.axis]<0?-1:1;
-          const [x,z]=anchor(b.levels);
-          p.lost.forEach(([u,v,o],i)=>{
-            const dx=dir*dt*dt*(3.6+i*.6);
-            module(arm,u-x+dx,.46+i*STEP-5.1*dt*dt,v-z+dt*1.25,o,false,-dir*dt*(83+i*4));
-          });
+          if(reduce||dt>(collapse ? .84 : .35)){
+            settle();
+            if(turn)raf=requestAnimationFrame(loop);
+            return;
+          }
+          if(collapse){
+            collapse(arm,dt,anchor(b.levels));
+            chips(arm,0,0,dt,true);
+          }else{
+            // Restitution ≈ 0.22. Rock on the lower edge, then settle exactly
+            // at the server position (including its perfect-centre snap).
+            const [x,z]=anchor(old),[u,v]=anchor(b.levels);
+            const lift=max(0,dt*(.22*9.81*fall-4.905*dt));
+            const angle=(p.axis?1:-1)*coords[p.axis]*.09*sin(23*dt)*Math.exp(-12*dt);
+            const y=.46*cos(angle)+1.2*Math.abs(sin(angle))+lift;
+            module(arm,u-x,y,v-z,p.player,true,angle*180/PI,p.axis);
+            chips(arm,u-x,v-z,dt,false);
+          }
         }
       }else if(turn&&!fired){
         phase=Math.floor(4096*((b.seed/4096+elapsed*rate(b.count)*(reduce?.52:1)/TAU)%1));
@@ -224,6 +312,30 @@
         const x=side?0:1.81*sin(a),z=side?1.81*sin(a):0;
         needle.style.left=max(1,min(99,50+44*target))+"%";
         arm.clear();
+        if(hold){
+          const offset=Math.abs(target*1.81)<.085?0:target*1.81;
+          const {margin,i,x:mx,z:mz,edge,axis}=landing(offset);
+          const tint=margin<.025?"#ff5965":margin<.2?"#ffc35c":"#65f4cd";
+          // Project the footprint after momentum and the current swipe.
+          const dx=side?0:offset,dz=side?offset:0;
+          for(const edge of [-1.2,1.2]){
+            arm.box(dx+edge,.056,dz,.043,.04,2.4,tint);
+            arm.box(dx,.056,dz+edge,2.4,.04,.043,tint);
+          }
+          // Project the load and the nearest support edge onto the roof.
+          // This remains visible even when the weak floor is below the camera.
+          const [ax,az]=anchor(b.levels);
+          const u=mx-ax,v=mz-az,d=edge-(axis?mz:mx);
+          const reach=max(.025,Math.abs(d));
+          arm.box(u+(axis?0:d/2),.095,v+(axis?d/2:0),axis ? .04 : reach,.035,axis?reach:.04,tint);
+          arm.box(u+(axis?0:d),.095,v+(axis?d:0),axis ? .36 : .045,.05,axis ? .045 : .36,tint);
+          arm.cylinder(u,.10,v,.135,.055,"#162540");
+          arm.cylinder(u,.14,v,.092,.044,tint);
+          const state=margin<.025?t("Ризик обвалу","Collapse risk"):
+            margin<.2?t("На межі","Near the edge"):t("Стійко","Stable");
+          const message=state+t(" · опора "," · joint ")+(i+1);
+          if(hint.textContent!==message)hint.textContent=message;
+        }
         module(arm,x,1.98,z,s.me,false);
         for(const off of [-.77,.77]){
           arm.box(x+off,2.98,z,.034,.93,.034,"#f8d89b");
@@ -247,12 +359,12 @@
       base=world.scene(fixed,{...camera,pixelWidth:Math.round(w*d),pixelHeight:Math.round(h*d)});
       const r=min(d,Math.sqrt(173000/w/h));
       arm=world.scene(motion,{...camera,pixelWidth:Math.round(w*r),pixelHeight:Math.round(h*r)});
-      drawBase(playing?old:b.levels);
+      drawBase(playing&&!(collapse&&contacted)?old:b.levels);
     }
     function repeat(){
       if(!previous||fired)return;
       cancelAnimationFrame(raf);
-      start=performance.now();playing=true;outcome.textContent="";
+      start=performance.now();playing=true;contacted=false;outcome.textContent="";
       drawBase(old);controlsState(true);
       raf=requestAnimationFrame(loop);
     }

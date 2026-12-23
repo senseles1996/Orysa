@@ -8,18 +8,18 @@ import time
 import chat_boards as boards
 import chat_cards
 import chat_penalty
+import chat_pool_drills
 
 SPORTS = ("hockey", "tennis")
 TTL = 1800
 RNG = secrets.SystemRandom()
 
 
-def _pool_shot(balls):
-    """Choose a visible cut toward one of six pockets, with a little inaccuracy."""
-    x, y = balls[0]
-    candidates = []
-    for i, ball in enumerate(balls[1:], 1):
-        if not ball:
+def _pool_cuts(balls, targets, cue, free):
+    """Yield pocket lines for one striker, penalising blocked paths."""
+    x, y = balls[cue]
+    for i, ball in enumerate(balls):
+        if not ball or i == cue or (targets is not None and i not in targets):
             continue
         u, v = ball
         for px in (0, 240):
@@ -30,24 +30,42 @@ def _pool_shot(balls):
                 length = max(1., math.hypot(dx, dy))
                 alignment = (nx*dx + ny*dy)/length
                 cost = length + dist + (1-alignment)*440
-                for j, other in enumerate(balls[1:], 1):
-                    if not other or j == i:
+                for j, other in enumerate(balls):
+                    if not other or j == i or j == cue:
                         continue
                     a, b = other[0]-x, other[1]-y
                     if 0 < a*dx+b*dy < length**2 and abs(a*dy-b*dx)/length < 16:
                         cost += 600
-                candidates.append((cost, dx, dy, length+dist))
-    _, dx, dy, dist = min(candidates)
-    if not any(b is None for b in balls):
+                    if free:
+                        a, b = other[0]-u, other[1]-v
+                        if 0 < a*nx+b*ny < dist and abs(a*ny-b*nx) < 16:
+                            cost += 600
+                yield cost, dx, dy, length+dist, cue
+
+
+def _pool_shot(balls, targets=None, *, free=False):
+    """Choose a visible cut toward one of six pockets, with a little inaccuracy."""
+    if not free and all(balls):
         return dict(angle=RNG.randint(-12, 12) % 3600, power=89)
+    cues = (i for i, ball in enumerate(balls) if ball) if free else (0,)
+    _, dx, dy, dist, cue = min(cut for i in cues for cut in _pool_cuts(balls, targets, i, free))
     angle = math.degrees(math.atan2(dx, -dy))
-    return dict(angle=round(10*angle+RNG.uniform(-11, 11)) % 3600,
+    shot = dict(angle=round(10*angle+RNG.uniform(-11, 11)) % 3600,
                 power=min(90, int(30+dist/11)))
+    if free:
+        shot["cue"] = cue
+    return shot
 
 
 def _bot(game, state):
     if game == "pool":
-        return _pool_shot(state["balls"])
+        targets = None
+        if state.get("mode") == "nine":
+            targets = {next(i for i, ball in enumerate(state["balls"]) if i and ball)}
+        elif state.get("mode") == "eight":
+            targets = {i for i in range(9, 16) if state["balls"][i]} or {8}
+        free = state.get("mode") == "free" and state["last"] is not None
+        return _pool_shot(state["balls"], targets, free=free)
     # Use the bot's public view only, including the same fog of war as a human.
     view = boards.RULES[game].view(game, state, 1)
     if game == "fleet":
@@ -72,6 +90,9 @@ def _bot(game, state):
 
 
 def _move(game, state, move):
+    if game == "pool" and state.get("mode") == "drill":
+        chat_pool_drills.move(state, move)
+        return
     if game == "puzzle":
         boards._swap(state, 0, move)
         return
@@ -109,10 +130,15 @@ class Practice:
                 state, photo = boards._puzzle(conn, uid, pid, floor, opts, solo=True)
                 if photo:
                     state["photo"] = photo
+            elif game == "pool" and opts.get("mode") == "drill":
+                if set(opts) != {"mode", "level"}:
+                    raise ValueError
+                state = chat_pool_drills.new(opts["level"])
             elif game in SPORTS:
                 state = boards.live_card()
             else:
-                state = boards.RULES[game].new(game)
+                state = (boards.chat_pool.new(game, opts.get("mode", "quick")) if game == "pool"
+                         else boards.RULES[game].new(game))
                 if game in ("fleet", "pool", "sketch", "tower"):
                     state["turn"] = 0
                 if game == "tower":

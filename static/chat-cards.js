@@ -68,19 +68,105 @@
     world.draw();
   }
 
+  const motion=()=>!matchMedia("(prefers-reduced-motion:reduce)").matches &&
+    !matchMedia("(forced-colors:active)").matches;
+  const center=(rect,x=.5,y=.5)=>({x:rect.left+rect.width*x,y:rect.top+rect.height*y});
+  const inside=(area,x,y)=>x>=area.left&&x<=area.right&&y>=area.top&&y<=area.bottom;
+  function position(node,table){
+    if(!table.width||!table.height)return;
+    const p=center(node.getBoundingClientRect());
+    return {x:(p.x-table.left)/table.width,y:(p.y-table.top)/table.height};
+  }
+  // A chat row survives panel replacement. Solo games use the arena dialog.
+  // Only remember public table faces and positions, never either player's hand.
+  const scenes=new WeakMap();
+
+  function replay(shell,felt,stats,s,previous,scene,card,faces,hand) {
+    if(!shell.isConnected||document.hidden||!motion()||!shell.animate)return;
+    const room=shell.getBoundingClientRect(), table=felt.getBoundingClientRect();
+    if(!table.width||!table.height)return;
+    const b=s.board, middle=center(table), rival=center(table,.85,.5);
+    const local=previous?.turn===s.me;
+    const from=local ? (previous.release?center(table,previous.release.x,previous.release.y):center(room,.5,.85)) : rival;
+    const h=Math.min(70,table.height*.54), w=h*.68;
+    const point=(p,angle=0,scale=1,tilt=0)=>`perspective(380px) translate3d(${p.x-middle.x}px,${p.y-middle.y}px,0) rotateZ(${angle}deg) rotateX(${tilt}deg) scale(${scale})`;
+    // Travel above the clipping rectangle of the felt. The real hand stays
+    // interactive, including while collecting a trick or dealing a follow-up.
+    function fly(c,frames,duration,delay=0){
+      const ghost=card(shell,c);
+      ghost.classList.add("oc-fly");
+      ghost.setAttribute("aria-hidden","true");
+      Object.assign(ghost.style,{left:middle.x-room.left-w/2+"px",top:middle.y-room.top-h/2+"px",
+        width:w+"px",height:h+"px",animation:"none",pointerEvents:"none"});
+      const flight=ghost.animate(frames,{duration,delay,fill:"both",easing:"ease-in-out"});
+      flight.oncancel=flight.onfinish=()=>ghost.remove();
+    }
+    const launch=(target,angle,duration=1)=>[
+      {transform:point(from,local?-11:18,local?1:.7,local?20:54),offset:0},
+      {transform:point({x:(from.x+target.x)/2,y:(from.y+target.y)/2-17},-angle,1.09,-13),offset:.4*duration},
+      {transform:point(target,angle,1,2),offset:.74*duration}
+    ];
+    for(const [c,item] of faces){
+      const spot=position(item,table), target=center(table,spot.x,spot.y);
+      scene.table.push({c,...spot});
+      if(!previous||previous.table.some(p=>p.c===c))continue;
+      const angle=item.previousElementSibling?.classList.contains("oc-card")?5:0;
+      const scale=` scale(${item.offsetWidth/w},${item.offsetHeight/h})`;
+      fly(c,[...launch(target,angle+4),{transform:point(target,angle)+scale}],265);
+      item.animate([{opacity:0},{opacity:0}],265);
+    }
+    if(!previous||!previous.table.length||b.table.length)return;
+    if(s.game==="deberts"){
+      if(b.last[0]!==previous.table[0].c||b.last.length!==2)return;
+      // The winner keeps the lead, including on zero-point tricks. The
+      // match winner on trick nine can be different from the trick winner.
+      const badge=stats.children[b.turn===s.me?1:2], score=center(badge.getBoundingClientRect());
+      const lead={x:middle.x-w*.43,y:middle.y-3}, reply={x:middle.x+w*.43,y:middle.y+3};
+      const collect=[
+        {transform:point(middle,-5,.93),offset:.69,opacity:1},
+        {transform:point(score,9,.48,38),opacity:0}
+      ];
+      const start=previous.table[0];
+      fly(b.last[0],[{transform:point(center(table,start.x,start.y))},{transform:point(lead,-8),offset:.25},
+        {transform:point(lead,-8),offset:.53},...collect],520);
+      fly(b.last[1],[...launch(reply,7,.51),
+        {transform:point(reply,7),offset:.53},...collect],520);
+      badge.animate([{transform:"scale(1)"},{transform:"scale(1.11)",color:"#ffda98"},{transform:"scale(1)"}],
+        {delay:390,duration:230});
+    }else{
+      // A new attacker means the old attack was beaten. Otherwise the
+      // defender took the cards, even if the server ended the round early.
+      const taken=b.attacker===previous.attacker;
+      const own=taken&&b.attacker!==s.me;
+      const end=own?center(room,.5,.8):taken?rival:center(table,.1,.36);
+      previous.table.forEach(({c,x,y},i)=>{
+        const item=own&&hand.get(c);
+        const rect=item&&item.getBoundingClientRect();
+        const dest=rect&&inside(room,rect.left,rect.top)?center(rect):end;
+        fly(c,[{transform:point(center(table,x,y),i%2?5:0,.8)},
+          {transform:point(middle,i%2?-5:4,.9,-12),offset:.41,opacity:1},
+          {transform:point(dest,taken?10:-26,.55,50),opacity:0}],305,i*12);
+      });
+    }
+  }
+
   // A card can be placed on the felt, flicked towards it or pulled back
   // into the hand. A failed gesture has no effect on the actual deck.
-  function throwCards(shell,hand,felt) {
+  function throwCards(shell,hand,felt,scene) {
     window.OrysaBoards.touchTrack(hand,"button.oc-card",source=>{
+      if(scene.sent)return;
       const origin=source.getBoundingClientRect(),room=shell.getBoundingClientRect();
       const table=felt.getBoundingClientRect();
-      const inside=(area,x,y)=>x>=area.left&&x<=area.right&&y>=area.top&&y<=area.bottom;
-      const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
-      let ghost,previous,vx=0,vy=0;
+      const still=!motion();
+      let ghost,previous,vx=0,vy=0,retreat=false;
       return {
         preview({x,y,dx,dy,time,drag,over}) {
+          const tx=Math.max(table.left-x,Math.min(0,table.right-x));
+          const ty=Math.max(table.top-y,Math.min(0,table.bottom-y));
           if(previous){
             const dt=time-previous.time;
+            const mx=x-previous.x,my=y-previous.y;
+            if(Math.hypot(mx,my)>1)retreat=tx*mx+ty*my<0;
             if(dt>0){
               const damping=Math.exp(-dt/45);
               vx=vx*damping+(1-damping)*(x-previous.x)/dt;
@@ -102,8 +188,10 @@
           ghost.style.transform="translate("+dx+"px,"+(dy-12)+"px) rotate("+tilt+"deg)";
           // Project the decaying release velocity just far enough for a
           // short deliberate flick. Never throw across the screen edge.
-          const toward=(x-table.left-table.width/2)*vx+(y-table.top-table.height/2)*vy<0;
-          const flick=toward&&Math.hypot(dx,dy)>26&&Math.hypot(vx,vy)>.55&&
+          // Also require the finger's displacement to be toward the nearest
+          // edge. A reversal can still have residual forward velocity.
+          const toward=tx*vx+ty*vy>0&&tx*dx+ty*dy>0;
+          const flick=toward&&!retreat&&Math.hypot(dx,dy)>26&&Math.hypot(vx,vy)>.55&&
             [35,70,105].some(ms=>inside(table,x+ms*vx,y+ms*vy));
           const ready=inside(table,x,y)||(flick&&inside(room,x,y));
           felt.classList.toggle("oc-ready",ready);
@@ -112,17 +200,36 @@
         clear(){
           source.classList.remove("oc-held");
           felt.classList.remove("oc-ready");
-          ghost?.remove();
+          if(!ghost)return;
+          if(still||!ghost.animate){ghost.remove();return;}
+          scene.release=position(ghost,table);
+          // touchTrack submits a successful drop synchronously after clear().
+          // Otherwise coast back, including on pointercancel or lost capture.
+          queueMicrotask(()=>{
+            const accepted=scene.sent;
+            if(!accepted)delete scene.release;
+            const returnTo=accepted?ghost.style.transform+" scale(.93)":"translate(0,0) rotate(0deg)";
+            const settle=ghost.animate([{transform:ghost.style.transform},{transform:returnTo,opacity:0}],
+              {duration:accepted?240:165,easing:"ease-out"});
+            settle.onfinish=settle.oncancel=()=>ghost.remove();
+          });
         }
       };
     });
   }
 
   function cards(root, s, move, t) {
-    const b = s.board, durak = s.game === "durak";
+    const b = s.board, durak = s.game === "durak", animate=motion();
     const done = s.status === "complete", mine = b.turn === s.me;
     const shell = add(root, "div", "ob-cards");
     shell.dataset.deck = s.game;
+    const host=root.closest(".ob-row,dialog")||root;
+    const before=scenes.get(host);
+    const previous=before&&before.id===s.id&&before.game===s.game&&before.me===s.me&&
+      before.revision+1===s.revision?before:null;
+    const scene={id:s.id,game:s.game,me:s.me,revision:s.revision,turn:b.turn,attacker:b.attacker,table:[]};
+    const faces=new Map(),buttons=new Map();
+    scenes.set(host,scene);
     const trump = b.up ? label(b.up) : suits[b.trump];
     const stats = add(shell, "div", "oc-stats");
     add(stats, "span", "oc-trump", t("Козир ", "Trump ") + trump);
@@ -142,22 +249,37 @@
       item.classList.toggle("oc-red", "HD".includes(c[1]));
       add(item, "span", "", c[0] === "T" ? "10" : c[0]);
       add(item, "span", "oc-suit", suits[c[1]]);
+      if(!button&&parent!==shell){
+        faces.set(c,item);
+        if((previous&&shell.animate)||!animate)item.style.animation="none";
+      }
       if (button) {
+        buttons.set(c,item);
         const columns = durak ? 6 : 5;
         const i = parent.childElementCount-1;
         const width = Math.min(columns,b.hand.length-i+i%columns);
         const offset = i%columns-(width-1)/2;
         item.style.setProperty("--oc-tilt", offset*2+"deg");
         item.style.setProperty("--oc-rise", Math.abs(offset)*1.35+"px");
-        if (!s.revision) {
+        if (!s.revision&&animate) {
           item.classList.add("oc-deal");
           item.style.setProperty("--oc-delay", i*24+"ms");
         }
         item.setAttribute("aria-label", label(c));
         item.disabled = !b.legal.includes(c);
         item.classList.toggle("oc-unavailable", mine && item.disabled);
-        item.onclick = () => move({play:c});
+        item.onclick = () => {
+          if(item.disabled||!item.isConnected||scene.sent)return;
+          scene.sent=true;
+          if(!scene.release&&motion())scene.release=position(item,felt.getBoundingClientRect());
+          const request=move({play:c});
+          const reset=()=>{
+            if(scenes.get(host)===scene){scene.sent=false;delete scene.release;}
+          };
+          request?.then?.(reset,reset);
+        };
       }
+      return item;
     }
     if (durak) {
       for (let i = 0; i < b.table.length; ++i) {
@@ -170,7 +292,8 @@
     } else {
       if (b.last.length) {
         const last = add(felt, "div", "oc-last");
-        add(last, "span", "", t("Взятка", "Last trick"));
+        const won=(b.table.length?1-b.turn:b.turn)===s.me;
+        add(last, "span", "", won?t("Твоя взятка","Your trick"):t("Взятка суперника","Their trick"));
         add(last, "span", "", b.last.map(label).join("  ") + "  +" + b.points);
       }
       if (b.table.length) card(felt, b.table[0]);
@@ -190,6 +313,9 @@
     else prompt = t("Змахни карту на стіл", "Flick a card onto the table");
     const actions = add(shell, "div", "oc-actions");
     add(actions, "span", "", prompt).setAttribute("role", "status");
+    if(animate&&shell.animate)requestAnimationFrame(()=>{
+      replay(shell,felt,stats,s,previous,scene,card,faces,buttons);
+    });
     if (done) return;
     if (b.legal.includes("take")) {
       add(actions, "button", "oc-option", t("Беру", "Take")).onclick = () => move({play:"take"});
@@ -201,7 +327,7 @@
     const hand = add(shell, "div", durak ? "oc-hand" : "oc-hand oc-deberts");
     hand.dir = "ltr";
     for (const c of b.hand) card(hand, c, true);
-    if(mine)throwCards(shell,hand,felt);
+    if(mine)throwCards(shell,hand,felt,scene);
 
     const about = add(shell, "button", "oc-about", durak ?
       t("Як грати в підкидного?", "Throw-in rules") :
