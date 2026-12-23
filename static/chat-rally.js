@@ -4,7 +4,19 @@
   'use strict';
   const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
   const steel={metal:.66,rough:.24}, varnish={round:.02,edge:true,metal:.22,rough:.28};
-  const ice='#63fff2', pink='#ff5e85', carbon='#10172e', satin='#a3b4db';
+  // A finish belongs to a single mounted court. Changing the live table
+  // never recolours a replay or a second table on the same page.
+  const finishes={
+    classic:{home:'#63fff2',away:'#ff5e85',alloy:'#a3b4db',frame:'#10172e',rail:'#32476b',
+      bed:'#0b1835',cloth:'#09667a',band:'#e5ac77',handle:'#0b263d',face:['#ff3959','#1b5689'],
+      trim:['#ffb790','#88eaff'],edge:['#057e99','#ba1444'],led:['#ff858a','#87edff']},
+    aurora:{home:'#57ffd4',away:'#b49aff',alloy:'#d4f5ff',frame:'#072334',rail:'#56819b',
+      bed:'#041832',cloth:'#113b7a',band:'#8cbec7',handle:'#10344a',face:['#08c89b','#8251c7'],
+      trim:['#c0fff8','#ffdaff'],edge:['#008568','#4e33af'],led:['#62ffcf','#d2aeff']},
+    solar:{home:'#ffd38a',away:'#ff7297',alloy:'#ffd193',frame:'#321322',rail:'#aa6761',
+      bed:'#210e21',cloth:'#741f39',band:'#e7a16e',handle:'#490e29',face:['#f29636','#eb436c'],
+      trim:['#fff2c5','#ffcdab'],edge:['#ae5110','#b51047'],led:['#ffdb9e','#ff82af']}
+  };
   function add(parent,tag,cls,label=''){
     const el=document.createElement(tag);
     if(tag==='button')el.type='button';
@@ -12,16 +24,17 @@
     return el;
   }
 
-  function hockeyTable(w){
+  function hockeyTable(w,finish,panelLift){
+    const {home:ice,away:pink,alloy:satin,frame:carbon}=finish;
     // Separate aluminium chassis, elastomer bumper, and recessed light strips.
-    w.box(0,-.47,0,6.68,.62,11.50,'#101631',{round:.15,edge:true,metal:.7});
+    w.box(0,-.47,0,6.68,.62,11.50,finish===finishes.classic?'#101631':carbon,{round:.15,edge:true,metal:.7});
     w.box(0,-.24,0,6.61,.13,11.42,satin,steel);
     w.box(0,-.11,0,6.58,.206,11.40,'#142142',varnish);
-    w.box(0,-.026,0,6,.045,10.80,'#0b1835');
+    w.box(0,-.026,0,6,.045,10.80,finish.bed);
     for(const side of [-1,1]){
       const color=side>0?ice:pink;
       w.box(side*3.16,.052,0,.32,.31,11.14,carbon,steel);
-      w.box(side*3.18,.189,0,.247,.07,11.04,'#32476b',steel);
+      w.box(side*3.18,.189,0,.247,.07,11.04,finish.rail,steel);
       w.box(side*3.28,.226,0,.04,.034,10.92,satin,steel);
       for(const z of [-2.77,2.77]){
         const tone=z>0?ice:pink;
@@ -31,7 +44,7 @@
           w.box(side*3.185,.246,z+i*.133,.105,.014,.065,tone,{ry:side*Math.sign(z)*31});
         }
         for(const dir of [-1,1])
-          w.box(side*3.18,.244,z+dir*1.245,.03,.03,1.51,'#7289a4',steel);
+          w.box(side*3.18,.244,z+dir*1.245,.03,.03,1.51,finish.alloy,steel);
       }
       for(const wing of [-1,1]){
         w.box(wing*2.19,.05,side*5.57,2.08,.33,.34,carbon,steel);
@@ -53,9 +66,10 @@
       }
       w.box(0,-.047,side*5.64,2.28,.061,.54,'#020614');
       for(let i=-6;i<=6;i++)w.box(i*.155,.005,side*5.55,.016,.038,.26,'#4c5a74',steel);
-      w.box(0,.01,side*5.84,2.53,.15,.38,'#273551',varnish);
-      w.box(0,.099,side*5.84,2.38,.04,.293,'#020616',varnish);
-      w.box(0,.106,side*6.014,2.42,.042,.032,color);
+      const rise=side<0?panelLift:0;
+      w.box(0,.01+rise/2,side*5.84,2.53,.15+rise,.38,'#273551',varnish);
+      w.box(0,.099+rise,side*5.84,2.38,.04,.293,'#020616',varnish);
+      w.box(0,.106+rise,side*6.014,2.42,.042,.032,color);
       for(const x of [-2.29,2.29]){
         w.box(x,-.456,side*5.72,1.62,.3,.062,'#354369',varnish);
         w.box(x,-.453,side*5.76,1.54,.177,.042,carbon);
@@ -64,25 +78,26 @@
     }
   }
 
-  function tennisTable(w){
+  function tennisTable(w,finish){
+    const {alloy:satin,frame:carbon}=finish;
     // Porcelain lines stop at the playing surface, above the maple edge.
     for(const side of [-1,1]){
       const z=side*2.71;
-      w.box(0,-.355,z,6.08,.39,5.40,'#101d39',varnish);
-      w.box(0,-.151,z,6.11,.09,5.40,'#e5ac77');
-      w.box(0,-.059,z,6.12,.111,5.4,'#09667a',{rough:.62});
+      w.box(0,-.355,z,6.08,.39,5.40,carbon,varnish);
+      w.box(0,-.151,z,6.11,.09,5.40,finish.band);
+      w.box(0,-.059,z,6.12,.111,5.4,finish.cloth,{rough:.62});
       w.box(0,0,z,.026,.016,5.3,'#e2ffff');
       w.box(0,.002,side*5.33,6,.016,.078,'#f4ffff');
-      w.box(0,-.357,side*5.419,4.05,.25,.042,'#203959',steel);
+      w.box(0,-.357,side*5.419,4.05,.25,.042,finish.rail,steel);
       w.box(0,-.357,side*5.449,3.9,.19,.026,'#050c22');
       w.box(0,-.56,side*5.393,5.68,.042,.056,'#8bafcf',steel);
       w.box(0,-1.12,side*4.78,5.14,.14,.17,'#274963',steel);
       for(const wing of [-1,1]){
         w.box(wing*2.96,0,z,.078,.016,5.32,'#e6ffff');
-        w.box(wing*3.045,-.09,z,.07,.18,5.41,'#10263a',steel);
-        w.box(wing*3.096,-.276,z,.035,.084,5.12,'#bb926b',steel);
+        w.box(wing*3.045,-.09,z,.07,.18,5.41,carbon,steel);
+        w.box(wing*3.096,-.276,z,.035,.084,5.12,finish.band,steel);
         w.box(wing*3.047,-.018,side*5.23,.11,.11,.37,'#ffc777',steel);
-        w.box(wing*2.54,-.97,side*4.84,.21,1.37,.21,'#334572',steel);
+        w.box(wing*2.54,-.97,side*4.84,.21,1.37,.21,finish.rail,steel);
         w.box(wing*2.54,-1.52,side*4.84,.266,.32,.267,'#0a1730',varnish);
         w.cylinder(wing*2.54,-1.70,side*4.84,.19,.13,'#536b86',steel);
         w.cylinder(wing*2.54,-1.79,side*4.84,.197,.065,'#0e1421');
@@ -91,13 +106,13 @@
           w.box(wing*(2.23+j*.122),-.39,side*5.426,.045,.13,.031,'#486586',{rz:-24*wing});
         w.box(wing*2.93,-.285,side*5.421,.18,.42,.042,satin,varnish);
         w.cylinder(wing*2.93,-.30,side*5.45,.039,.018,carbon,{rx:90});
-        w.box(wing*1.78,-.96,side*4.84,1.67,.09,.12,'#496186',{rz:wing*-32});
+        w.box(wing*1.78,-.96,side*4.84,1.67,.09,.12,finish.rail,{rz:wing*-32});
         w.cylinder(wing*2.54,-.94,side*4.95,.06,.037,'#adc6de',{rx:90});
       }
     }
     for(const x of [-3.16,3.16]){
       w.cylinder(x,.12,0,.083,1.04,'#182e45',steel);
-      w.cylinder(x,.635,0,.105,.08,'#ffc785',steel);
+      w.cylinder(x,.635,0,.105,.08,finish.band,steel);
       w.cylinder(x,.697,0,.083,.06,'#395979',steel);
       w.cylinder(x,.736,0,.045,.017,'#d9ecff',steel);
       w.box(x*.966,-.29,0,.41,.15,.31,'#91a6c9',steel);
@@ -110,13 +125,14 @@
     w.box(0,.613,0,6.34,.057,.055,'#efffff');
   }
 
-  function mallet(w,x,z,side,lift){
-    const color=side>0?ice:pink, edge=side>0?'#057e99':'#ba1444';
+  function mallet(w,x,z,side,lift,finish){
+    const {alloy:satin,frame:carbon}=finish;
+    const color=side>0?finish.home:finish.away, edge=finish.edge[side>0?0:1];
     const layer=(h,r,d,tone,mat=steel)=>w.cylinder(x,lift+h,z,r,d,tone,mat);
     layer(.056,.486,.097,carbon);
     layer(.122,.515,.066,edge);
     layer(.172,.514,.042,color);
-    layer(.214,.502,.045,carbon);
+    layer(.214,.502,.045,finish===finishes.classic?carbon:satin);
     layer(.245,.471,.02,color);
     layer(.27,.433,.044,edge);
     layer(.293,.365,.018,'#0a1122');
@@ -131,10 +147,22 @@
     w.ellipsoid(x,lift+.568,z,.278,.125,.278,edge,steel);
     layer(.661,.209,.039,color);
     layer(.685,.157,.029,carbon);
-    layer(.71,.084,.024,edge);
-    layer(.732,.041,.022,'#eeffff');
+    if(finish===finishes.classic){
+      layer(.71,.084,.024,edge);
+      layer(.732,.041,.022,'#eeffff');
+    }else{
+      // Faceted silver prism or a rose-gold sun set into the palm rest.
+      layer(.71,.126,.024,satin);
+      if(finish===finishes.solar){
+        layer(.728,.093,.012,edge);
+        layer(.741,.055,.016,color);
+      }else{
+        w.box(x,lift+.732,z,.155,.023,.155,carbon,{ry:45});
+        w.box(x,lift+.748,z,.082,.014,.082,color,{ry:45});
+      }
+    }
   }
-  function paddle(w,x,z,side,sweep,grip){
+  function paddle(w,x,z,side,sweep,grip,finish){
     // All plies, the neck and the flared handle share the same blade basis.
     // The contact centre stays on the simulation's .87 plane during a stroke.
     const angle=grip*(56-sweep*16),a=angle*Math.PI/180;
@@ -151,27 +179,65 @@
     const handle=(d,len,rad,color)=>w.cylinder(...centre(d),rad,len,color,{rx:pitch-90,rz:angle});
     const stripe=(d,dx,depth,width,len,color)=>w.box(...centre(d,dx,depth),
       width,len,.018,color,{rx:pitch-90,rz:angle});
-    const rubber=side>0?'#ff3959':'#1b5689';
-    const trim=side>0?'#ffb790':'#88eaff';
+    const index=side>0?0:1,rubber=finish.face[index],trim=finish.trim[index];
     handle(.84,.88,.139,'#dda668');
     handle(.68,.28,.146,'#553323');
-    handle(1.02,.60,.159,'#0b263d');
-    handle(1.26,.122,.174,'#deb276');
+    handle(1.02,.60,.159,finish.handle);
+    handle(1.26,.122,.174,finish.band);
     handle(1.29,.046,.178,'#392922');
     stripe(.98,0,.157,.091,.55,'#f3c578');
     for(const wing of [-1,1])stripe(.98,wing*.09,.132,.024,.53,trim);
-    bat(0,.586,.149,'#fee3a9');
+    bat(0,.586,.149,finish===finishes.classic?'#fee3a9':finish.alloy);
     bat(.008,.589,.029,'#844f2d');
     bat(-.09,.575,.039,'#101725');
     bat(.089,.579,.04,'#10162a');
+    if(finish!==finishes.classic)bat(.103,.572,.025,trim);
     bat(.114,.561,.031,rubber);
-    // Impressed twin circles and a pair of small grooves turn with the face.
-    const stamp=(dx,d,rad,color)=>w.cylinder(...centre(.26,dx,d),rad,.008,color,{rx:pitch,rz:angle,rough:.84});
-    for(const wing of [-1,1]){
-      stamp(wing*.076,.134,.088,trim);
-      stamp(wing*.076,.144,.051,rubber);
-      stripe(.40,wing*.062,.132,.095,.028,trim);
+    if(finish!==finishes.classic){
+      // Flush inlays follow the local rubber, including on a backhand.
+      if(finish===finishes.solar){
+        bat(.136,.224,.007,trim);
+        bat(.142,.185,.006,rubber);
+        bat(.147,.109,.006,trim);
+        for(let i=0;i<8;i++){
+          const phi=i*Math.PI/4;
+          w.box(...centre(.33*Math.cos(phi),.33*Math.sin(phi),.14),
+            .033,.13,.009,trim,{rx:pitch-90,rz:angle+i*45});
+        }
+      }else{
+        for(let i=-3;i<=3;i++){
+          stripe(0,.095*i,.133,.038,.17+.155*(3-Math.abs(i)),trim);
+        }
+      }
+    }else{
+      // Impressed twin circles and a pair of small grooves turn with the face.
+      const stamp=(dx,d,rad,color)=>w.cylinder(...centre(.26,dx,d),rad,.008,color,{rx:pitch,rz:angle,rough:.84});
+      for(const wing of [-1,1]){
+        stamp(wing*.076,.134,.088,trim);
+        stamp(wing*.076,.144,.051,rubber);
+        stripe(.40,wing*.062,.132,.095,.028,trim);
+      }
     }
+    // Project both tangents with the same camera as the blade. This keeps
+    // the textured rubber attached as the player changes grip. Only the
+    // small cached sprite is shaded, once for each distinct wrist pose.
+    return (sprite,elevation,scale)=>{
+      const c=sprite.getContext('2d'),s=Math.sin(elevation),v=Math.cos(elevation);
+      const [u,y,depth]=centre(0,0,.13);
+      c.save();c.translate(sprite.width/2,sprite.height/2);c.scale(scale,scale);
+      c.transform(cx,-v*sx,st*sx,v*cx*st+s*ct,u,depth*s-y*v);
+      c.beginPath();c.arc(0,0,.553,0,Math.PI*2);c.clip();
+      const inset=c.createRadialGradient(-.26,-.31,.01,0,0,.57);
+      inset.addColorStop(0,trim+'8b');inset.addColorStop(.49,rubber+'62');
+      inset.addColorStop(.79,rubber+'08');inset.addColorStop(1,'#0e05174c');
+      c.fillStyle=inset;c.fillRect(-.56,-.56,1.12,1.12);
+      c.fillStyle='#fff9eb38';
+      for(let j=-8;j<=8;j++)for(let i=-8;i<=8;i++)
+        c.fillRect(.066*i+(j%2)*.033,.066*j,.017,.017);
+      c.lineWidth=.02;c.strokeStyle=trim+'b1';c.stroke();
+      c.beginPath();c.arc(0,0,.489,-2.91+sx,-.29+sx);
+      c.strokeStyle=trim+'74';c.lineWidth=.012;c.stroke();c.restore();
+    };
   }
 
   // In the receiver's coordinates, predict the first table bounce only.
@@ -194,13 +260,17 @@
 
   // Transparent moving objects are rendered separately. Only the small moving
   // layer changes during a rally. The table and markings are baked on resize.
-  function surface(host,hockey,live=false){
+  function surface(host,hockey,live=false,skin='classic'){
+    const finish=skin==='aurora'||skin==='solar'?finishes[skin]:finishes.classic;
+    const themed=finish!==finishes.classic,solar=finish===finishes.solar;
+    const {home:ice,away:pink,alloy}=finish;
+    host.dataset.finish=themed?skin:'classic';
     const canvas=add(host,'canvas','rally-table');
     canvas.setAttribute('aria-hidden','true');
     const ctx=canvas.getContext('2d');
     const perspective=.215, shift=.04;
     const sprites=new Map();
-    let width,height,base,parts,w,k,angle;
+    let width,height,base,parts,w,k,angle,panelLift;
     function make(density,shadows){
       const target=document.createElement('canvas');
       const scene=window.Orysa3D.scene(target,{pixelWidth:width,pixelHeight:height,
@@ -227,7 +297,86 @@
     function farPanel(){
       // Place the far score strip above the racket's highest swing,
       // including the shallow projection used by the video dock.
-      return height/2-k*(5.4*Math.sin(angle*Math.PI/180)+1.10);
+      const view=angle*Math.PI/180;
+      const clearance=Math.min(height/(2*k)-.21,5.21*Math.sin(view)+.87*Math.cos(view)+.80);
+      return height/2-k*Math.max(5.4*Math.sin(view)+1.10,clearance);
+    }
+    // Bake the print in table coordinates. The playfield can rotate or
+    // become very shallow in the video dock without stretching its decals.
+    function laminate(c,vertical,side){
+      c.save();
+      c.translate(width/2,height/2);
+      c.scale(k*side,k*vertical*side);
+      c.beginPath();c.rect(-2.91,0,5.82,5.28);c.clip();
+      const tone=side>0?ice:pink;
+      if(solar){
+        // Hammered red lacquer with a stepped brass sunburst. Keep the
+        // rays out of the return lane and the two goal openings.
+        glow(c,2.7,4.9,3.8,4.7,'#ff954147');
+        glow(c,-2.8,.6,3.6,3.7,'#fb46672e');
+        for(const wing of [-1,1]){
+          c.save();c.scale(wing,1);c.translate(3,5.4);
+          const sun=c.createRadialGradient(0,0,.55,0,0,3.7);
+          sun.addColorStop(0,'#ffe5a493');sun.addColorStop(.39,'#f9b87045');sun.addColorStop(1,'#ef985100');
+          for(let i=0;i<24;i++){
+            const a=(i+.5)*Math.PI/48;
+            const at=r=>[-r*Math.cos(a),-r*Math.sin(a)];
+            line(c,sun,i%3 ? .012 : .036,at(.64),at(i%3?2.32:3.4));
+          }
+          for(const r of [.61,.69,.97,1.52,1.57,2.18,2.92]){
+            c.beginPath();c.arc(0,0,r,Math.PI,1.5*Math.PI);
+            c.lineWidth=r===.69 ? .045 : .015;c.strokeStyle=sun;c.stroke();
+          }
+          c.restore();
+        }
+      }else{
+        // The folds are laid down only at resize. Short, hand-spaced
+        // streaks keep the luminous edge visible over the blue lacquer.
+        glow(c,-2.1,3.52,4.2,3.5,'#00efb835');
+        glow(c,2.3,1.5,3.4,3.25,'#657cff4c');
+        const curtain=c.createLinearGradient(-3,0,3,0);
+        for(const [p,col] of [[0,'#71ffeb3a'],[.18,'#23ffd4bf'],[.48,'#8ee5fd68'],
+                               [.72,'#6197ffb9'],[1,'#c876ff80']])curtain.addColorStop(p,col);
+        for(let j=0;j<42;j++){
+          const t=j/41;
+          c.globalAlpha=(1-t)**2*(j===0 ? .84 : .16);
+          c.lineWidth=j===0 ? .02 : .044;c.strokeStyle=curtain;c.beginPath();
+          c.moveTo(-3,4.91-.55*t);
+          c.bezierCurveTo(-1.66,4.26-2.41*t,-2.09,1.32-.63*t,-.27,1.84-.52*t);
+          c.bezierCurveTo(1.58,2.34-.29*t,1.49,3.82-2.13*t,3,1.09-1.5*t);
+          c.stroke();
+        }
+        c.globalAlpha=1;
+        for(let j=1;j<=99;j++){
+          const x=2.98*Math.sin(j*38.1),y=2.8+2.26*Math.cos(j*4.62);
+          disc(c,x,y,.014,.014,alloy+(j%3?'4b':'94'));
+        }
+      }
+      // Hairline foil interrupted at the middle line and the net.
+      for(const wing of [-1,1]){
+        line(c,alloy+'79',.018,[wing*2.78,.28],[wing*2.78,4.66],[wing*2.32,5.12],[wing*1.71,5.12]);
+        line(c,tone+'a2',.039,[wing*2.78,.28],[wing*2.78,.83]);
+      }
+      c.restore();
+    }
+    function crest(c,cx,cy,vertical){
+      c.save();c.translate(cx,cy);c.scale(k,k*vertical);
+      if(solar){
+        for(let i=0;i<24;i++){
+          c.rotate(Math.PI/12);
+          line(c,alloy+'bd',i%2 ? .018 : .034,[0,.515],[0,i%2 ? .704 : .89]);
+        }
+        c.strokeStyle=alloy+'df';c.lineWidth=.043;
+        c.beginPath();c.arc(0,0,.41,0,Math.PI*2);c.stroke();
+        disc(c,0,0,.27,.27,ice+'8c');
+      }else{
+        for(let i=0;i<8;i++){
+          c.rotate(Math.PI/4);const r=i%2 ? .94 : .62;
+          line(c,i%2?ice+'c5':pink+'cf',.035,[-.13,.298],[0,r],[.13,.298]);
+        }
+        disc(c,0,0,.15,.15,alloy+'a7');
+      }
+      c.restore();
     }
     function details(c){
       const [cx,cy]=xy(0,0,0), vertical=Math.sin(angle*Math.PI/180);
@@ -261,6 +410,7 @@
         }
         for(const side of [-1,1]){
           const tone=side>0?ice:pink;
+          if(themed)laminate(c,vertical,side);
           c.save();
           const [x1,y1]=xy(-2.99,0,side*5.34);
           c.beginPath();c.rect(x1,y1,5.98*k,cy-y1);c.clip();
@@ -270,6 +420,7 @@
           // Recessed perimeter channels and diagonal end-zone inlays.
           for(const wing of [-1,1]){
             glow(c,...xy(wing*2.98,0,side*3.58),1.45*k,3.18*k*vertical,tone+'34');
+            if(themed)continue;
             const at=(x,z)=>xy(wing*x,0,side*z);
             line(c,tone+'99',k*.022,at(2.85,.12),at(2.85,4.65),at(2.31,5.19),at(1.58,5.19));
             line(c,tone+'57',k*.024,at(2.75,3.9),at(2.75,4.6),at(2.27,5.09),at(1.81,5.09));
@@ -290,7 +441,7 @@
             }
           }
           line(c,tone+'90',k*.025,xy(-2.84,0,side*2.76),xy(2.84,0,side*2.76));
-          disc(c,...xy(0,0,side*5.38),1.30*k,1.30*k*vertical,'#0718388e');
+          disc(c,...xy(0,0,side*5.38),1.30*k,1.30*k*vertical,solar?'#290414c9':'#0718388e');
           glow(c,...xy(0,0,side*5.38),1.47*k,1.33*k*vertical,tone+'55');
           ring(0,side*5.38,1.31,tone,.045);
           ring(0,side*5.38,1.415,tone+'81',.016);
@@ -303,8 +454,8 @@
         }
         const enamel=c.createLinearGradient(cx,cy-1.31*k*vertical,cx,cy+1.31*k*vertical);
         enamel.addColorStop(0,pink+'ca');enamel.addColorStop(.5,'#c8d8ff9c');enamel.addColorStop(1,ice+'ca');
-        glow(c,cx,cy,1.9*k,1.86*k*vertical,'#235ec47e');
-        disc(c,cx,cy,1.15*k,1.15*k*vertical,'#05132fa1');
+        glow(c,cx,cy,1.9*k,1.86*k*vertical,solar?'#e0643368':'#235ec47e');
+        disc(c,cx,cy,1.15*k,1.15*k*vertical,solar?'#280824da':'#05132fa1');
         ring(0,0,1.16,enamel,.039);ring(0,0,1.069,'#afbeff58',.018);
         for(const d of [-1,1]){
           line(c,'#bcdcff83',.026*k,xy(1.18*d,0,0),xy(2.97*d,0,0));
@@ -315,7 +466,8 @@
           const r=i%4?1.279:1.368;
           line(c,enamel,i%4?k*.016:k*.035,xy(1.213*dx,0,1.213*dz),xy(r*dx,0,r*dz));
         }
-        for(const dir of [-1,1])ring(.313*dir,0,.423,dir>0?ice+'93':pink+'a0',.079);
+        if(themed)crest(c,cx,cy,vertical);
+        else for(const dir of [-1,1])ring(.313*dir,0,.423,dir>0?ice+'93':pink+'a0',.079);
       }else{
         // The floor sits behind the opaque meshes. Keep the margins clear
         // for the player's hand, with dim light reflecting from the apron.
@@ -331,8 +483,8 @@
           line(c,'#fcd99a7d',k*.022,strip(1.67,0),strip(3.10,0),strip(3.47,.37),strip(3.47,.78));
           for(let i=0;i<3;i++){
             const start=1.72+i*.435;
-            line(c,'#8bd3ff9e',k*.048,strip(start,.095),strip(start+.34,.095));
-            glow(c,...strip(start+.17,.12),.8*k,.63*k,'#6bbdff55');
+            line(c,themed?pink+'b7':'#8bd3ff9e',k*.048,strip(start,.095),strip(start+.34,.095));
+            glow(c,...strip(start+.17,.12),.8*k,.63*k,themed?pink+'53':'#6bbdff55');
           }
           const edge=c.createLinearGradient(cx,boardY+.66*k,cx,cy+6.4*k*vertical);
           edge.addColorStop(0,'#8cddec48');edge.addColorStop(.28,'#75d9fb0f');
@@ -350,17 +502,19 @@
           line(c,flood,k*.009,[cx+dx,boardY],[cx+dx,cy+height*.5]);
         }
         glow(c,cx,cy+.36*k,k*4.8,k*(5.95*vertical+1.3),'#02081cff');
-        glow(c,cx,cy+.26*k,k*5.4,k*(6.34*vertical+1.9),'#0c8d9855');
+        glow(c,cx,cy+.26*k,k*5.4,k*(6.34*vertical+1.9),themed?ice+'38':'#0c8d9855');
         c.restore();
         for(const sign of [-1,1]){
           c.save();
           c.beginPath();c.rect(cx-2.92*k,cy,5.84*k,5.29*k*vertical*sign);c.clip();
           const coat=c.createLinearGradient(cx,cy,cx,cy+5.29*k*vertical*sign);
-          coat.addColorStop(0,'#09385cbc');coat.addColorStop(.46,'#01647955');
-          coat.addColorStop(1,'#06345a77');
+          coat.addColorStop(0,solar?'#290617e3':'#09385cbc');
+          coat.addColorStop(.46,solar?'#a0182e64':'#01647955');
+          coat.addColorStop(1,solar?'#240514b3':'#06345a77');
           c.fillStyle=coat;c.fillRect(cx-3*k,cy,6*k,sign*5.31*k*vertical);
-          glow(c,...xy(-1.49,0,sign*3.54),4.65*k,3.73*k*vertical,'#20f9d742');
-          glow(c,...xy(2.24,0,sign*3.42),4.65*k,4.3*k*vertical,'#0d206872');
+          glow(c,...xy(-1.49,0,sign*3.54),4.65*k,3.73*k*vertical,solar?'#ff783542':'#20f9d742');
+          glow(c,...xy(2.24,0,sign*3.42),4.65*k,4.3*k*vertical,solar?'#32041c72':'#0d206872');
+          if(themed)laminate(c,vertical,sign);
           // Fine woven finish, deterministic on every resize.
           const weave=c.createLinearGradient(cx-3*k,0,cx+3*k,0);
           weave.addColorStop(0,'#e8fff912');weave.addColorStop(.46,'#affbe908');
@@ -389,7 +543,7 @@
           for(const wing of [-1,1]){
             const strip=c.createLinearGradient(cx,cy,cx,cy+sign*5.4*k*vertical);
             strip.addColorStop(0,'#cbd7e6');strip.addColorStop(.44,'#fff0c2');
-            strip.addColorStop(1,'#cd8232');
+            strip.addColorStop(1,themed?alloy:'#cd8232');
             line(c,strip,k*.022,xy(3.054*wing,0,sign*.13),xy(3.054*wing,0,sign*5.33));
             // End-line chevrons are outside active rubber.
             for(let j=0;j<3;j++){
@@ -405,7 +559,7 @@
         for(let i=-34;i<=34;i++)line(c,net,.56,xy(i*.089,.05,0),xy(i*.089,.57,0));
         line(c,'#bce3e886',k*.023,xy(-3.08,.03,0),xy(3.08,.03,0));
         line(c,'#ffffffeb',Math.max(.85,k*.024),xy(-3.08,.625,0),xy(3.08,.625,0));
-        for(const x of [-3.05,3.05])line(c,'#f5c385c9',k*.046,xy(x,.04,0),xy(x,.606,0));
+        for(const x of [-3.05,3.05])line(c,themed?alloy+'e2':'#f5c385c9',k*.046,xy(x,.04,0),xy(x,.606,0));
         const shade=c.createLinearGradient(0,cy,0,cy+.46*k);
         shade.addColorStop(0,'#010823aa');shade.addColorStop(.52,'#01112d56');shade.addColorStop(1,'#04092300');
         c.fillStyle=shade;c.fillRect(cx-3*k,cy,6*k,.46*k);
@@ -427,7 +581,11 @@
       sprites.clear();
       if(!live)[parts,w]=make(1.55,false);
       if(!table||(!live&&!w))return false;
-      (hockey?hockeyTable:tennisTable)(table);
+      // The far mallet's cap projects above the goal at shallow angles.
+      // Raise only the fascia behind that goal, never the collision rail.
+      panelLift=Math.max(0,.67+.24/Math.cos(a)-.88*Math.tan(a));
+      if(hockey)hockeyTable(table,finish,panelLift);
+      else tennisTable(table,finish);
       table.draw();
       const bg=base.getContext('2d');
       bg.setTransform(base.width/width,0,0,base.height/height,0,0);
@@ -448,8 +606,10 @@
         const n=clamp(Math.ceil(d*k*canvas.width/width),24,224);
         const model=window.Orysa3D.scene(sprite,{width:d,elevation:angle,yaw:0,
           pixelWidth:n,pixelHeight:n,density:1,shadows:false});
-        build(model,0,0,0);
-        model.draw();sprites.set(key,sprite);
+        const shade=build(model,0,0,0);
+        model.draw();
+        if(shade)shade(sprite,angle*Math.PI/180,n/d);
+        sprites.set(key,sprite);
       }
       const [u,v]=xy(x,y,z),side=k*d;
       ctx.drawImage(sprite,u-side/2,v-side/2,side,side);
@@ -461,6 +621,17 @@
       ctx.drawImage(base,0,0,width,height);
       const {players,ball,guide,tail,flash,focus,twist}=frame;
       const [x,z,h]=ball;
+      // A moving reflection on the brushed rails follows the closest
+      // piece. It is driven by the replayable pose, not a second timer.
+      if(themed&&!frame.reduced&&Math.abs(x)>1.78&&Math.abs(z)<5.34){
+        const side=Math.sign(x),depth=hockey ? .22 : 0;
+        const [a,b]=xy(side*(hockey?3.18:3.053),depth,z);
+        const py=k*Math.sin(angle*Math.PI/180)*Math.min(.58,5.34-Math.abs(z));
+        ctx.save();ctx.globalAlpha=clamp(Math.abs(x)-1.78,0,1);
+        glow(ctx,a,b,.38*k,1.6*py,solar?'#adfff9b6':'#ffe8b4b3');
+        line(ctx,'#fffbe3',Math.max(1,k*.032),[a,b-py*.55],[a,b+py*.55]);
+        ctx.restore();
+      }
       if(hockey){
         // The live score is camera-relative. The near strip is always ours.
         // Turn-based matches have their own three-point scoreboard.
@@ -471,7 +642,7 @@
           const goals=frame.scores?.[dir>0?0:1]||0;
           for(let i=0;i<5;i++){
             const lit=i<goals;
-            const [u,v]=xy(dir*(i-2)*.441,.122,dir*5.84);
+            const [u,v]=xy(dir*(i-2)*.441,.122+(dir<0?panelLift:0),dir*5.84);
             if(lit)glow(ctx,u,v,k*.49,k*.29,color+'ce');
             const a=[u-.108*k,v],b=[u+.108*k,v];
             line(ctx,lit?color:color+'83',Math.max(2.15,k*sy*.164),a,b);
@@ -486,8 +657,8 @@
             const [tx,tz,th]=tail[i]||ball;
             const next=xy(tx,th,tz),weight=i/tail.length;
             ctx.globalAlpha=.08+.33*weight;
-            line(ctx,'#ff8a29',k*.286*weight,prev,next);
-            line(ctx,'#fff6a1',k*.085*weight,prev,next);
+            line(ctx,solar?'#66fff1':'#ff8a29',k*.286*weight,prev,next);
+            line(ctx,solar?'#b1ffff':'#fff6a1',k*.085*weight,prev,next);
             prev=next;
           }
         }
@@ -497,13 +668,21 @@
         const sy=Math.sin(angle*Math.PI/180);
         ctx.save();ctx.lineCap='round';
         if(frame.scores){
-          for(const side of [-1,1]){
-            const lit=frame.scores[side>0?0:1],accent=side>0?'#ff858a':'#87edff';
-            const [u,v]=side>0?xy(0,-.36,5.46):[width/2,farPanel()];
-            for(let i=0;i<5;i++){
-              const cx=u+(i-2)*.54*k;
-              if(i<lit)glow(ctx,cx,v,.49*k,.162*k,accent+'ae');
-              line(ctx,i<lit?accent:'#738fa980',k*.066,[cx-.156*k,v],[cx+.156*k,v]);
+          const long=frame.limit===11;
+          const deuce=long&&Math.min(...frame.scores)>=10;
+          // At deuce use the two slots beyond 10 for advantage and victory.
+          // Repeated ties clear these slots. The HUD keeps the exact totals.
+          const slots=long?(deuce?12:11):5;
+          const spacing=2.7/slots,half=.288*spacing*k;
+          for(const index of [0,1]){
+            const points=frame.scores[index],accent=finish.led[index];
+            const lit=deuce?10+Math.max(0,points-frame.scores[1-index]):points;
+            const [u,v]=index===0?xy(0,-.36,5.46):[width/2,farPanel()];
+            for(let i=0;i<slots;i++){
+              const cx=u+(i-(slots-1)/2)*spacing*k;
+              const tone=deuce&&i>=10?'#ffe4a3':accent;
+              if(i<lit)glow(ctx,cx,v,spacing*.9*k,.162*k,tone+'ae');
+              line(ctx,i<lit?tone:'#738fa980',k*.066,[cx-half,v],[cx+half,v]);
             }
           }
         }
@@ -545,7 +724,7 @@
       for(let i=0;i<tail.length;i++){
         const [tx,tz,th]=tail[i];
         const r=(i+1)*k*.012;
-        disc(ctx,...xy(tx,th,tz),r,r,hockey?'#ffe49d5e':'#ffe7a67d');
+        disc(ctx,...xy(tx,th,tz),r,r,solar?'#cdffff7e':hockey?'#ffe49d5e':'#ffe7a67d');
       }
       if(flash){
         const [fx,fz,life,fy=0,kind]=flash;
@@ -554,6 +733,28 @@
         // Locate the wave on the receiving surface. A table bounce is
         // foreshortened, a racket strike sits above the cloth.
         ctx.save();ctx.globalAlpha=1-life;
+        if(kind==='strike'&&themed&&!frame.reduced){
+          // The flash is sampled from the authoritative impact. It follows
+          // the same short envelope in a live rally and a paused replay.
+          ctx.save();ctx.translate(u,v);
+          if(hockey)ctx.scale(1,Math.sin(angle*Math.PI/180));
+          const radius=k*(.38+.67*life*(2-life));
+          ctx.rotate(life*.31);
+          if(solar){
+            for(let i=0;i<12;i++){
+              ctx.rotate(Math.PI/6);
+              line(ctx,'#ffe6bb',k*.027,[radius,0],[radius+k*.22*(1-life),0]);
+            }
+          }else{
+            for(const color of [ice,pink]){
+              ctx.rotate(Math.PI);
+              ctx.lineWidth=.041*k;ctx.strokeStyle=color;
+              ctx.beginPath();ctx.arc(0,0,radius,0,2.38);ctx.stroke();
+              glow(ctx,radius,0,.23*k,.18*k,color+'d6');
+            }
+          }
+          ctx.restore();
+        }
         if(kind==='bump'&&hockey){
           const rail=Math.abs(Math.abs(fx)-2.763)<.002;
           const px=Math.sign(fx)*1.225,pz=Math.sign(fz)*5.43;
@@ -627,14 +828,14 @@
               ctx.ellipse(u,v,r,r*Math.sin(angle*Math.PI/180),0,0,2*Math.PI);ctx.stroke();
               ctx.restore();
             }
-            piece('m'+side,2,px,swing*.042,pz,(scene,s,y,t)=>mallet(scene,s,t,side,y));
+            piece('m'+side,2,px,swing*.042,pz,(scene,s,y,t)=>mallet(scene,s,t,side,y,finish));
           }
           else{
             const pose=live?Math.round(swing*5)/5:swing;
             const wrist=live?Math.round(grip*3)/3:grip;
             glow(ctx,...xy(px+.52*wrist,.02,pz+.32),.63*k,.32*k,'#00182c7a');
             piece('p'+side+','+wrist+','+pose,3.25,px,0,pz,
-              (scene,u,y,v)=>paddle(scene,u,v,side,pose,wrist));
+              (scene,u,y,v)=>paddle(scene,u,v,side,pose,wrist,finish));
           }
         }]);
       }
@@ -642,7 +843,7 @@
       // shadow meets the landing point precisely at the bounce.
       if(hockey){
         glow(ctx,...xy(x,0,z),k*.35,k*.185,'#021331df');
-        glow(ctx,...xy(x,.012,z+.084),k*.4,k*.25,'#ffb32840');
+        glow(ctx,...xy(x,.012,z+.084),k*.4,k*.25,solar?'#73ffff5a':'#ffb32840');
       }else{
         const lift=clamp(h-.147,0,2.8);
         const [sx,sy]=xy(x+.086*lift,0,z+.13*lift);
@@ -657,33 +858,33 @@
             const next=xy(tx,ty,tz);
             next[0]+=s*.14*k*(1-weight);
             ctx.globalAlpha=.18+.47*weight;
-            line(ctx,'#ffcb5f',k*.096*weight,prev,next);
+            line(ctx,solar?'#a3ffef':'#ffcb5f',k*.096*weight,prev,next);
             prev=next;
           }
         }
         ctx.restore();
       }
-      glow(ctx,...xy(x,h,z),k*.48,k*.48,'#ffb32864');
+      glow(ctx,...xy(x,h,z),k*.48,k*.48,solar?'#54ffe37a':'#ffb32864');
       const rotation=live?(Math.round(twist*12/Math.PI)+240)%24:0;
       actors.push([z,()=>piece('b'+rotation,hockey ? .87 : .44,x,hockey?0:h,z,(scene,u,y,v)=>{
         const phi=rotation*Math.PI/12;
         if(hockey){
-          scene.cylinder(u,.068,v,.236,.109,'#501724',steel);
-          scene.cylinder(u,.132,v,.237,.038,'#ff7434',steel);
-          scene.cylinder(u,.175,v,.236,.054,'#ffe58b',steel);
-          scene.cylinder(u,.21,v,.188,.023,'#f86613');
-          scene.cylinder(u,.226,v,.119,.014,'#6a2420');
+          scene.cylinder(u,.068,v,.236,.109,solar?'#052c44':'#501724',steel);
+          scene.cylinder(u,.132,v,.237,.038,solar?'#0abbbe':'#ff7434',steel);
+          scene.cylinder(u,.175,v,.236,.054,solar?'#c8fffc':'#ffe58b',steel);
+          scene.cylinder(u,.21,v,.188,.023,solar?'#11cec0':'#f86613');
+          scene.cylinder(u,.226,v,.119,.014,solar?'#073b54':'#6a2420');
           // An off-centre index makes glancing spin distinguishable from
           // a head-on strike, even when travelling in the opposite direction.
           // Positive server spin turns +X toward +Z, opposite the mesh yaw.
           scene.box(u,.246,v,.173,.022,.05,'#fffbd7',{ry:live?-rotation*15:z*53});
           if(live)scene.cylinder(u+.15*Math.cos(phi),.236,v+.15*Math.sin(phi),.028,.025,'#fffbd7');
         }else{
-          scene.sphere(u,y,v,.147,'#ffd149',{rough:.24});
+          scene.sphere(u,y,v,.147,solar?'#b0ffff':'#ffd149',{rough:.24});
           // A thin equatorial inlay turns with the simulated ball. Its
           // back face is hidden by the depth buffer, even on the far side.
           if(live){
-            scene.cylinder(u,y,v,.148,.033,'#944327',{rx:90,ry:rotation*15,rough:.55});
+            scene.cylinder(u,y,v,.148,.033,solar?'#096a84':'#944327',{rx:90,ry:rotation*15,rough:.55});
             scene.sphere(u+.13*Math.sin(phi),y+.048,v+.13*Math.cos(phi),.027,'#fffddb');
           }
           scene.sphere(u-.054,y+.125,v+.053,.032,'#ffffdc');

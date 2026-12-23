@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main, 'mobile-check-*']
-    paths: ['*.py', 'static/**', 'e2e/world_profile.py', 'e2e/profile_photo.py', 'e2e/chat_authors.py', 'e2e/feed_compact.py', 'e2e/studio_rotation.py', 'tests/test_chat_authors.py', 'tests/test_message_delete.py', 'tests/test_profile_photo.py', 'e2e/mobile_clients.py', 'e2e/pool_academy.py', 'e2e/arcade_hall.py', 'e2e/finger_sports.py', 'tests/test_pool_*.py', 'tests/test_sport_refinement.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/radio_navigation.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'e2e/radio_library.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/world_profile.py', 'e2e/profile_photo.py', 'e2e/chat_authors.py', 'e2e/feed_compact.py', 'e2e/studio_rotation.py', 'tests/test_chat_authors.py', 'tests/test_message_delete.py', 'tests/test_profile_photo.py', 'e2e/mobile_clients.py', 'e2e/pool_academy.py', 'e2e/arcade_hall.py', 'e2e/finger_sports.py', 'e2e/club_circuit.py', 'e2e/pool_banks.py', 'e2e/court_finishes.py', 'e2e/pool-preview.cjs', 'e2e/sports-core.cjs', 'e2e/tennis-studio.cjs', 'tests/test_sports_tiers.py', 'tests/test_arena_stream.py', 'tests/test_pool_*.py', 'tests/test_sport_refinement.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/radio_navigation.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'e2e/radio_library.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
   pull_request:
-    paths: ['*.py', 'static/**', 'e2e/world_profile.py', 'e2e/profile_photo.py', 'e2e/chat_authors.py', 'e2e/feed_compact.py', 'e2e/studio_rotation.py', 'tests/test_chat_authors.py', 'tests/test_message_delete.py', 'tests/test_profile_photo.py', 'e2e/mobile_clients.py', 'e2e/pool_academy.py', 'e2e/arcade_hall.py', 'e2e/finger_sports.py', 'tests/test_pool_*.py', 'tests/test_sport_refinement.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/radio_navigation.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'e2e/radio_library.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
+    paths: ['*.py', 'static/**', 'e2e/world_profile.py', 'e2e/profile_photo.py', 'e2e/chat_authors.py', 'e2e/feed_compact.py', 'e2e/studio_rotation.py', 'tests/test_chat_authors.py', 'tests/test_message_delete.py', 'tests/test_profile_photo.py', 'e2e/mobile_clients.py', 'e2e/pool_academy.py', 'e2e/arcade_hall.py', 'e2e/finger_sports.py', 'e2e/club_circuit.py', 'e2e/pool_banks.py', 'e2e/court_finishes.py', 'e2e/pool-preview.cjs', 'e2e/sports-core.cjs', 'e2e/tennis-studio.cjs', 'tests/test_sports_tiers.py', 'tests/test_arena_stream.py', 'tests/test_pool_*.py', 'tests/test_sport_refinement.py', 'e2e/circle_delivery.py', 'e2e/chat_gallery.py', 'e2e/chat_together.py', 'e2e/radio.py', 'e2e/radio_navigation.py', 'e2e/live_radio.py', 'e2e/radio_tuning.py', 'e2e/radio_library.py', 'tests/test_radio_*.py', 'tests/test_chat_four.py', 'tests/test_watch_together.py', '.github/workflows/mobile-web.yml']
 permissions:
   contents: read
 jobs:
@@ -33,6 +33,17 @@ jobs:
           python -m unittest discover -s tests -p 'test_sport_refinement.py'
           python e2e/pool_academy.py
           python e2e/finger_sports.py
+      - name: Compare bank predictions, sets, solo rules and local court rewards
+        run: |
+          python -m unittest discover -s tests -p 'test_sports_tiers.py'
+          python -m unittest discover -s tests -p 'test_arena_stream.py'
+          node e2e/pool-preview.cjs
+          node e2e/sports-core.cjs
+          node e2e/arcade-medals.cjs
+          node e2e/tennis-studio.cjs
+          python e2e/pool_banks.py
+          python e2e/court_finishes.py
+          python e2e/club_circuit.py
       - name: Verify private chat games and shared playback with two local accounts
         run: |
           python -m unittest discover -s tests -p 'test_chat_four.py'

@@ -86,6 +86,22 @@ class ArenaSocket(unittest.TestCase):
         return connect(self.base.replace("http:", "ws:")+"/api/arena", origin=origin or self.base,
                        additional_headers=headers, proxy=None, open_timeout=4, close_timeout=1)
 
+    def test_solo_ticket_owns_level_and_format_on_reconnect(self):
+        for game, options in (("tennis", {"longSet": 1}), ("hockey", {"longSet": True}),
+                              ("tennis", {"level": "cheat"}), ("hockey", {"level": []}),
+                              ("hockey", {"limit": 1}), ("tennis", {"live": 0})):
+            self.post("solo", game=game, options=options, status=400)
+        for game, level, long_set in (("tennis", "master", True), ("hockey", "rookie", False)):
+            board = self.post("solo", game=game, options={"level": level, "longSet": long_set})
+            for _ in range(2):
+                with self.stream(self.a) as ws:
+                    ws.send(json.dumps(dict(peer="", id=board["id"], csrf=self.a.csrf(),
+                                            level="club", longSet=not long_set)))
+                    frame = json.loads(ws.recv(timeout=2))["frame"]
+                    self.assertEqual((frame["level"], frame["limit"]), (level, 11 if long_set else 5))
+                    self.assertEqual(frame["game"], game)
+                    self.assertEqual(frame["scores"], [0, 0])
+
     def test_guards(self):
         from websockets.exceptions import InvalidStatus, ConnectionClosed
         for client, origin, expected in [(None, None, 401), (self.a,"https://example.org",403)]:
