@@ -21,6 +21,24 @@ def check(page, base):
     node('[data-activity="pool"]').tap()
     node(".ob-solo").tap()
     expect(node(".pool-shoot")).to_be_enabled()
+    # Keep this test offline. The dock changes the shape of the table even
+    # with the phone upright. Controls stay below it and aim follows rotation.
+    page.route("https://www.youtube-nocookie.com/**",
+               lambda route: route.fulfill(content_type="text/html", body="<body>Offline test</body>"))
+    node(".arena-video").tap()
+    node(".arena-link").fill("https://youtu.be/abcdefghijk")
+    node(".arena-load").tap()
+    expect(node(".arena-film iframe")).to_be_visible()
+    canvas = node(".pool-canvas")
+    expect(canvas).to_have_attribute("width", "928")
+    rect = canvas.bounding_box()
+    assert rect["width"] > 240 and rect["width"] > rect["height"]
+    expect(node(".pool-shoot")).to_be_in_viewport(ratio=.98)
+    page.touchscreen.tap(rect["x"]+.7*rect["width"], rect["y"]+.48*rect["height"])
+    angle = float(node(".pool-angle").inner_text().rstrip("°"))
+    assert min(angle, 360-angle) < 3
+    node(".arena-video").tap()
+    expect(canvas).to_have_attribute("width", "568")
     touch = page.context.new_cdp_session(page)
 
     def finger(selector, index):

@@ -1142,9 +1142,12 @@
         if(force){power.value=force.old;force=null;update();}
       }
       boundsKey=size;
-      const next=root.clientWidth>root.clientHeight*1.17;
-      root.classList.toggle('pool-wide',next);
+      const sidePanel=root.clientWidth>root.clientHeight*1.17;
+      root.classList.toggle('pool-wide',sidePanel);
       if(!deck.clientWidth||!deck.clientHeight)return;
+      // A video above the table can leave a wide playing area on a portrait
+      // phone. Turn the cloth independently and keep the controls below it.
+      const next=sidePanel||deck.clientWidth>deck.clientHeight*1.12;
       if(!back||next!==wide){
         wide=next;width=wide?464:284;
         height=elevation===70?(wide?278:446):(wide?222:346);
