@@ -11,11 +11,11 @@ const crown=helper(runtime,'crownHeight');
 assert.equal(crown,helper(read('tools/runway/portrait.js'),'crownHeight'));
 const height=Function('return '+crown)();
 for(let x=-.05;x<.055;x+=.003){
-  let last=.974;
-  for(let y=.9741;y<.984;y+=.0001){
+  let last=.964;
+  for(let y=.9641;y<.984;y+=.0001){
     const h=height(x,y,.024);
-    assert.ok(h>last && Math.abs(y-h)<.00431);
-    if(y<=.975)assert.equal(h,y);
+    assert.ok(h>last && Math.abs(y-h)<.012);
+    if(y<=.965)assert.equal(h,y);
     last=h;
   }
 }

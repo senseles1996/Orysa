@@ -5035,10 +5035,12 @@ function Du({root:s,idle:e,motion:t,frames:n,emotes:i},r){if(![3,4,5,6,7].includ
 // Reshape only the crown, with a smooth fade below the cropped patch.
 // Use original coordinates so UV seam twins move together on every fit.
 function crownHeight(x,y,z){
-  if(y<=.975)return y;
-  const t=Math.min(1,(y-.975)/.0075);
-  const radius=((x-.009)/.028)**2+((z-.024)/.046)**2;
-  return y+t*t*(3-2*t)*(.0022-.0065*Math.min(1,radius));
+  if(y<=.965)return y;
+  const radius=((x-.009)/.033)**2+((z-.024)/.046)**2;
+  const cap=.9805-.006*Math.min(1.45,radius);
+  // Smooth quadratic cap. Continue with slope .04 to preserve vertex order.
+  const d=Math.max(0,y-cap+.005);
+  return y-48*Math.min(d,.010)**2-.96*Math.max(0,d-.010);
 }
 function refinePortrait(mesh,controls){
   if(!Array.isArray(controls)||controls.length!==6||
