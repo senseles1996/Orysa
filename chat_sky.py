@@ -63,6 +63,9 @@ def _flight(state, shot):
             vy = -max(83, vy*.66)
             y = surface-6
             skipped = True
+            # Keep the exact bounce in the sparse replay, even between samples.
+            if step % 5:
+                path.append([round(x), round(y)])
             impact = None
         elif y >= surface-4 or hit:
             impact = True
