@@ -2187,6 +2187,8 @@ CREATE TABLE IF NOT EXISTS world_miso (
     food INTEGER NOT NULL, energy INTEGER NOT NULL, mood INTEGER NOT NULL,
     clean INTEGER NOT NULL DEFAULT 80,
     health INTEGER NOT NULL DEFAULT 90, love INTEGER NOT NULL DEFAULT 70,
+    char_play INTEGER NOT NULL DEFAULT 50, char_calm INTEGER NOT NULL DEFAULT 50,
+    char_bond INTEGER NOT NULL DEFAULT 50, stage_seen TEXT NOT NULL DEFAULT '',
     wins INTEGER NOT NULL, revision INTEGER NOT NULL,
     updated_at INTEGER NOT NULL, sleep_until INTEGER NOT NULL
 );
@@ -2893,6 +2895,17 @@ def init_db(db_path: str) -> None:
             conn.execute(
                 "ALTER TABLE world_miso ADD COLUMN love INTEGER NOT NULL DEFAULT 70")
             conn.commit()
+        # Міграція для баз до Етапу 4: осі характеру стартують нейтрально
+        # (50/50/50), а базова стадія життя ще не зафіксована ('') — перший
+        # daily_state мовчки запише поточну стадію без свята заднім числом.
+        for column, ddl in (
+                ("char_play", "ALTER TABLE world_miso ADD COLUMN char_play INTEGER NOT NULL DEFAULT 50"),
+                ("char_calm", "ALTER TABLE world_miso ADD COLUMN char_calm INTEGER NOT NULL DEFAULT 50"),
+                ("char_bond", "ALTER TABLE world_miso ADD COLUMN char_bond INTEGER NOT NULL DEFAULT 50"),
+                ("stage_seen", "ALTER TABLE world_miso ADD COLUMN stage_seen TEXT NOT NULL DEFAULT ''")):
+            if column not in miso_columns:
+                conn.execute(ddl)
+                conn.commit()
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -4104,6 +4117,125 @@ def miso_wish(food, energy, mood, clean, rest, health=100, love=100):
 
 
 # ---------------------------------------------------------------------------
+# Ріст і характер Місо (Етап 4, дії 8-9).
+#
+# Стадії життя за брифом прив'язані до рівнів: малюк 1-4, юніор 5-9,
+# дорослий 10-19, мудрий 20+ (далі не старіє й не слабшає). Рівень тут —
+# не лише XP подорожі: score = xp + 25 * дні догляду, тож щоденна турбота
+# теж рухає ріст, а рівень стадії = 1 + score // 100 (як рівень подорожі
+# від XP). Наявні акаунти нічого не втрачають і нікуди не «стрибають»
+# заднім числом: стадія чесно виводиться з їхнього фактичного прогресу,
+# а перший daily_state мовчки фіксує її в stage_seen як базову — свято
+# й запис у журналі бувають лише за переходи ПІСЛЯ цього моменту.
+#
+# Характер — три осі (грайливість, спокій, прив'язаність), 5..95,
+# нейтраль 50. Кожна дія догляду зсуває свою вісь угору, а дві інші —
+# на крок униз, тож характер — це саме СТИЛЬ догляду, а не сума балів:
+# усі три осі одночасно максимальними не бувають. Без догляду осі дуже
+# повільно (1/добу) повертаються до нейтралі. Вплив на життя — легкий і
+# лише всередині спільного детермінованого ядра: грайливий (play >= 65)
+# частіше обирає гру м'ячиком замість вікна/мрій, спокійний (calm >= 65)
+# іноді міняє гру на дрімоту; той самий генератор годує і журнал, і
+# pet.activity, тож екран і журнал не розходяться.
+# ---------------------------------------------------------------------------
+MISO_STAGES = (
+    ("baby", "Малюк", "Baby", 1),
+    ("junior", "Юніор", "Junior", 5),
+    ("adult", "Дорослий", "Adult", 10),
+    ("wise", "Мудрий", "Wise", 20),
+)
+MISO_STAGE_INDEX = {kind: i for i, (kind, *_rest) in enumerate(MISO_STAGES)}
+MISO_CARE_DAY_SCORE = 25
+
+
+def miso_stage(conn, uid):
+    """Стадія життя з сукупного прогресу: XP подорожі + дні догляду."""
+    jrow = conn.execute(
+        "SELECT xp FROM world_journey WHERE user_id=?", (uid,)).fetchone()
+    drow = conn.execute(
+        "SELECT care_days FROM world_daily WHERE user_id=?", (uid,)).fetchone()
+    xp = jrow["xp"] if jrow else 0
+    days = drow["care_days"] if drow else 0
+    score = xp + MISO_CARE_DAY_SCORE * days
+    level = 1 + score // 100
+    idx = 0
+    for i, (_kind, _ua, _en, min_level) in enumerate(MISO_STAGES):
+        if level >= min_level:
+            idx = i
+    kind, ua, en, _min_level = MISO_STAGES[idx]
+    if idx + 1 < len(MISO_STAGES):
+        next_kind, next_ua, next_en, next_level = MISO_STAGES[idx + 1]
+        floor_score = (MISO_STAGES[idx][3] - 1) * 100
+        next_score = (next_level - 1) * 100
+        progress = round((score - floor_score) / (next_score - floor_score), 3)
+        nxt = dict(kind=next_kind, ua=next_ua, en=next_en)
+    else:
+        progress, nxt = 1.0, None  # Мудрий далі не старіє.
+    return dict(kind=kind, ua=ua, en=en, level=level, score=score,
+                progress=progress, next=nxt, celebration=False)
+
+
+def _miso_character_axes(row, stamp):
+    """Осі характеру на момент stamp: збережені значення, повільно
+    (1 за добу) підтягнуті до нейтралі 50 від останньої дії догляду."""
+    if not row:
+        return 50, 50, 50
+    days = max(0, (stamp - row["updated_at"]) // 86400)
+
+    def regress(value):
+        if value > 50:
+            return max(50, value - days)
+        return min(50, value + days)
+
+    return (regress(row["char_play"]), regress(row["char_calm"]),
+            regress(row["char_bond"]))
+
+
+def miso_character(play, calm, bond):
+    """Людський ярлик характеру з комбінації осей (поріг виразності 62)."""
+    axes = (("play", play, "Грайливий", "Playful"),
+            ("calm", calm, "Спокійний", "Calm"),
+            ("bond", bond, "Ніжний", "Gentle"))
+    strong = [axis for axis in axes if axis[1] >= 62]
+    strong.sort(key=lambda axis: -axis[1])
+    if not strong:
+        return dict(play=play, calm=calm, bond=bond, kind="balanced",
+                    ua="Збалансований", en="Balanced")
+    return dict(play=play, calm=calm, bond=bond, kind=strong[0][0],
+                ua=" і ".join(axis[2] for axis in strong[:2]),
+                en=" and ".join(axis[3] for axis in strong[:2]))
+
+
+def _miso_stage_transition(conn, uid, pet, stamp):
+    """Фіксує базову стадію або святкує перехід (журнал + celebration).
+
+    Викликається з daily_state ПІСЛЯ синхронізації журналу. Перший виклик
+    для наявного улюбленця лише записує поточну стадію в stage_seen —
+    жодного свята заднім числом. Справжній перехід додає рівно один
+    запис stage_<kind> у журнал і ставить celebration у відповіді.
+    """
+    row = conn.execute(
+        "SELECT stage_seen FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+    if row is None:
+        return
+    stage = pet["stage"]
+    seen = row["stage_seen"]
+    if seen == stage["kind"]:
+        return
+    own_txn = not conn.in_transaction
+    if seen and MISO_STAGE_INDEX.get(seen, -1) < MISO_STAGE_INDEX[stage["kind"]]:
+        conn.execute(
+            "INSERT INTO world_miso_journal(user_id,kind,source,at)"
+            " VALUES(?,?,?,?)", (uid, f"stage_{stage['kind']}", "life", stamp))
+        stage["celebration"] = True
+    conn.execute(
+        "UPDATE world_miso SET stage_seen=? WHERE user_id=?",
+        (stage["kind"], uid))
+    if own_txn:
+        conn.commit()
+
+
+# ---------------------------------------------------------------------------
 # Здоров'я Місо (Етап 3, дія 6): здоров'я саме не спадає. Воно падає лише
 # від довгого ігнорування інших потреб: шерсть, брудна понад добу
 # (чистота < 30), дає щоденний детермінований шанс легкої застуди
@@ -4182,13 +4314,17 @@ def miso_state(conn, uid, stamp, anchor=None):
                          uid, row["clean"], row["updated_at"], stamp, anchor)))
     tz_row = conn.execute(
         "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
+    char_play, char_calm, char_bond = _miso_character_axes(row, stamp)
     return dict(food=food, energy=energy, mood=mood, clean=clean,
                 health=health, love=love, sick=health < 60,
                 revision=revision, rest=rest,
+                stage=miso_stage(conn, uid),
+                character=miso_character(char_play, char_calm, char_bond),
                 wish=miso_wish(food, energy, mood, clean, rest, health, love),
                 activity=miso_activity(
                     uid, stamp, energy, food, clean, sleep_until,
-                    tz_row["tz_offset_minutes"] if tz_row else 0, anchor))
+                    tz_row["tz_offset_minutes"] if tz_row else 0, anchor,
+                    play=char_play, calm=char_calm))
 
 
 # ---------------------------------------------------------------------------
@@ -4250,6 +4386,13 @@ MISO_JOURNAL_TEXT = {
                       "Miso gently stepped away — enough petting for now"),
     "care_heal": ("Одужав! Теплий чай, м'яка ковдра й сон зробили свою справу",
                   "All better! Warm tea, a soft blanket and sleep did their work"),
+    # Етап 4: переходи стадій життя — свято, а не бухгалтерія.
+    "stage_junior": ("Місо підріс: тепер він юніор! Нові звички, той самий характер",
+                     "Miso grew up: a junior now! New habits, same character"),
+    "stage_adult": ("Місо став дорослим! Впевнений, красивий і по-своєму мудрий",
+                    "Miso is all grown up! Confident, handsome and wise in his own way"),
+    "stage_wise": ("Місо — мудрий. Його спокій і досвід — окраса дому",
+                   "Miso is wise now. His calm and experience grace the whole home"),
 }
 MISO_CARE_JOURNAL = {
     "feed": "care_feed", "snack": "care_snack", "play": "care_play",
@@ -4277,7 +4420,8 @@ def _miso_rng(seed_text):
     return next_float
 
 
-def miso_journal_events(uid, start, end, energy, food, sleep_until, tz_offset):
+def miso_journal_events(uid, start, end, energy, food, sleep_until, tz_offset,
+                        play=50, calm=50):
     """Чиста детермінована генерація «життя без гравця» для вікна [start, end).
 
     Крок 30–90 хв ігрового часу (бриф: подієва симуляція, не покадрова).
@@ -4285,6 +4429,10 @@ def miso_journal_events(uid, start, end, energy, food, sleep_until, tz_offset):
     хвилини), сном улюбленця та його потребами: вночі й уві сні — сон,
     при низькій енергії — дрімота, при низькій ситості — запасна миска.
     Довга відсутність (>= 6 год) додає очікування й радість повернення.
+    Характер (Етап 4) впливає легко й лише на денні вибори: грайливий
+    (play >= 65) частіше грається м'ячиком, спокійний (calm >= 65) іноді
+    міняє гру на дрімоту. Нейтральні осі (50) потік _miso_rng не чіпають —
+    історія лишається байт-в-байт тією самою, що й до Етапу 4.
     """
     rnd = _miso_rng(f"miso-life:{uid}:{start}")
     events, per_day = [], {}
@@ -4317,6 +4465,10 @@ def miso_journal_events(uid, start, end, energy, food, sleep_until, tz_offset):
         else:
             kind = ("window", "play_ball", "groom",
                     "daydream")[int(rnd() * 4)]
+        if play >= 65 and kind in ("window", "daydream") and rnd() < 0.5:
+            kind = "play_ball"  # Грайливий характер тягне до м'ячика.
+        elif calm >= 65 and kind == "play_ball" and rnd() < 0.3:
+            kind = "sun_nap" if 9 <= hour <= 17 else "sleep"
         events.append((t, kind))
         per_day[day_key] = per_day.get(day_key, 0) + 1
     if end - start >= 6 * 3600 and events:
@@ -4370,7 +4522,8 @@ _MISO_ACTIVITY_FROM_JOURNAL = {
 }
 
 
-def _miso_life_timeline(uid, start, end, energy, food, sleep_until, tz_offset):
+def _miso_life_timeline(uid, start, end, energy, food, sleep_until, tz_offset,
+                        play=50, calm=50):
     """Інтервали життя [seg_start, seg_end) з kind для вікна від start.
 
     Спільне ядро хронології журналу й активності: події беруться з
@@ -4382,7 +4535,8 @@ def _miso_life_timeline(uid, start, end, energy, food, sleep_until, tz_offset):
     """
     horizon = end + 72 * 3600
     events = [(at, kind) for at, kind in miso_journal_events(
-        uid, start, horizon, energy, food, sleep_until, tz_offset)
+        uid, start, horizon, energy, food, sleep_until, tz_offset,
+        play=play, calm=calm)
         if kind in _MISO_ACTIVITY_FROM_JOURNAL]
     if not events:
         local = datetime.fromtimestamp(start, timezone.utc) + timedelta(minutes=tz_offset)
@@ -4397,7 +4551,7 @@ def _miso_life_timeline(uid, start, end, energy, food, sleep_until, tz_offset):
 
 
 def miso_activity(uid, stamp, energy, food, clean=100, sleep_until=0,
-                  tz_offset=0, anchor=None):
+                  tz_offset=0, anchor=None, play=50, calm=50):
     """Чим Місо займається у момент stamp: {kind, since, until, ua, en}.
 
     Пріоритет правил — як у miso_wish, зверху вниз: серверний сон, радість
@@ -4413,7 +4567,7 @@ def miso_activity(uid, stamp, energy, food, clean=100, sleep_until=0,
     local = datetime.fromtimestamp(stamp, timezone.utc) + timedelta(minutes=tz_offset)
     hour = local.hour
     segments = _miso_life_timeline(uid, anchor, stamp, energy, food,
-                                   sleep_until, tz_offset)
+                                   sleep_until, tz_offset, play=play, calm=calm)
     seg = segments[-1]
     for candidate in segments:
         if candidate[0] <= stamp and (candidate[1] is None or stamp < candidate[1]):
@@ -4471,7 +4625,8 @@ def miso_journal_sync(conn, uid, stamp):
     events = miso_journal_events(
         uid, start, stamp, pet["energy"], pet["food"],
         row["sleep_until"] if row else 0,
-        tz_row["tz_offset_minutes"] if tz_row else 0)
+        tz_row["tz_offset_minutes"] if tz_row else 0,
+        play=pet["character"]["play"], calm=pet["character"]["calm"])
     if row:
         # Застуди цього вікна — ті самі моменти, що й мінус здоров'я в
         # miso_state: журнал чесно показує, коли Місо захворів.
@@ -4506,6 +4661,10 @@ def miso_journal_list(conn, uid, limit=20):
 def care_for_miso(conn, uid, pet, action, stamp):
     food, energy, mood, clean = pet["food"], pet["energy"], pet["mood"], pet["clean"]
     health, love = pet.get("health", 90), pet.get("love", 70)
+    character = pet.get("character") or {}
+    char_play = character.get("play", 50)
+    char_calm = character.get("calm", 50)
+    char_bond = character.get("bond", 50)
     journal_kind = MISO_CARE_JOURNAL.get(action)
     if action in ("feed", "snack"):
         food = min(100, food + 40)
@@ -4536,14 +4695,33 @@ def care_for_miso(conn, uid, pet, action, stamp):
         # без валюти й XP, як купання. Запис care_heal і є «одужав».
         health = min(100, health + 25)
         mood = min(100, mood + 3)
+    # Характер (Етап 4, дія 9): стиль догляду зсуває свою вісь угору,
+    # а дві інші — на крок униз (лише коли зсув справді стався: зупинені
+    # пестощі характеру не формують). Межі 5..95 — характер завжди
+    # лишається «про Місо», а не карикатурою.
+    nudge = {"feed": ("bond", 2), "snack": ("bond", 1),
+             "play": ("play", 3), "fetch": ("play", 3),
+             "bath": ("calm", 2), "sleep": ("calm", 3), "wake": ("calm", 1),
+             "pet": ("bond", 3), "heal": ("bond", 2)}.get(action)
+    if nudge and journal_kind != "care_pet_stop":
+        axis, delta = nudge
+        axes = {"play": char_play, "calm": char_calm, "bond": char_bond}
+        axes[axis] = min(95, axes[axis] + delta)
+        if delta >= 2:
+            for other in axes:
+                if other != axis:
+                    axes[other] = max(5, axes[other] - 1)
+        char_play, char_calm, char_bond = axes["play"], axes["calm"], axes["bond"]
     # Keep historical wins intact for existing pets. New rows start at zero.
     conn.execute(
-        "INSERT INTO world_miso(user_id,food,energy,mood,clean,health,love,wins,revision,updated_at,sleep_until)"
-        " VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+        "INSERT INTO world_miso(user_id,food,energy,mood,clean,health,love,char_play,char_calm,char_bond,wins,revision,updated_at,sleep_until)"
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
         " food=excluded.food,energy=excluded.energy,mood=excluded.mood,clean=excluded.clean,"
         " health=excluded.health,love=excluded.love,"
+        " char_play=excluded.char_play,char_calm=excluded.char_calm,char_bond=excluded.char_bond,"
         " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
-        (uid, food, energy, mood, clean, health, love, 0, pet["revision"] + 1, stamp,
+        (uid, food, energy, mood, clean, health, love,
+         char_play, char_calm, char_bond, 0, pet["revision"] + 1, stamp,
          stamp + 600 if action == "sleep" else 0))
     # Реальні дії догляду теж стають записами журналу життя — історія
     # складається і з того, що власник робив разом із Місо.
@@ -4579,9 +4757,13 @@ def daily_state(conn, uid, day, stamp=None):
         "SELECT value FROM inventory WHERE user_id=? AND field='decor'", (uid,))}
     journey = journey_state(conn, uid, day)
     owned.update(item["key"] for item in journey["awards"] if item["slot"] == "decor" and item["owned"])
+    pet = miso_state(conn, uid, stamp, anchor=anchor)
+    # Етап 4: базова стадія фіксується мовчки, справжній перехід стадії
+    # стає записом журналу й святом у цій самій відповіді.
+    _miso_stage_transition(conn, uid, pet, stamp)
     return {
         "day": day, "balance": coin_balance(conn, uid),
-        "pet": miso_state(conn, uid, stamp, anchor=anchor),
+        "pet": pet,
         "journal": miso_journal_list(conn, uid),
         "journey": journey, "wardrobes": pet_wardrobes(conn, uid),
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),

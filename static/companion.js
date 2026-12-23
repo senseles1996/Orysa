@@ -76,6 +76,11 @@ export function install(root,hero,t,paint) {
       count.textContent=value;
     };
   });
+  // Стадія життя й характер (Етап 4) — окремі елементи ПОЗА блоком
+  // потреб .miso-stats: там рівно п'ять смуг, і e2e це перевіряє.
+  const stageLine=node('div','miso-stage-line',home);
+  const stageTag=node('span','miso-stage-tag',stageLine);
+  const charTag=node('span','miso-char-tag',stageLine);
   const bond=node('div','miso-bond',home);
   const affection=node('span','',bond);
   const meter=node('progress','',bond);
@@ -1028,6 +1033,20 @@ export function install(root,hero,t,paint) {
     mood.textContent=fed&&played?t('Місо муркоче','Miso is purring'):t('Привіт, я Місо','Hi, I’m Miso');
     const pet=data.pet;
     needs.forEach(update=>update(pet));
+    // Стадія життя: серверне pet.stage; у старих відповідях без нього
+    // стадію чесно виводимо з рівня подорожі за тими самими порогами.
+    const stageKinds=['baby','junior','adult','wise'];
+    const stageNames={baby:t('Малюк','Baby'),junior:t('Юніор','Junior'),
+      adult:t('Дорослий','Adult'),wise:t('Мудрий','Wise')};
+    const journeyLevel=data.journey?.level||1;
+    const fallbackStage=stageKinds[journeyLevel>=20?3:journeyLevel>=10?2:journeyLevel>=5?1:0];
+    const stage=pet.stage||{kind:fallbackStage,progress:0,next:null};
+    stageTag.textContent=t('Стадія · ','Stage · ')+stageNames[stage.kind]+
+      (stage.next?t(' · до стадії «',' · to stage “')+stageNames[stage.next.kind]+'» · '+
+        Math.round((stage.progress||0)*100)+'%':'');
+    // Характер: серверний ярлик із трьох осей; без pet.character ховаємо.
+    if(pet.character){charTag.hidden=false;charTag.textContent=t('Характер · ','Character · ')+t(pet.character.ua,pet.character.en);}
+    else charTag.hidden=true;
     const resting=!!pet.rest;
     if(resting)mood.textContent=t('Місо спить · ще ','Miso is sleeping · ')+Math.ceil(pet.rest/60)+t(' хв',' min left');
     else if(pet.wish&&pet.wish.kind==='cuddle'&&pet.mood>=90)mood.textContent=t('Місо в захваті','Miso is delighted');
@@ -1036,6 +1055,8 @@ export function install(root,hero,t,paint) {
     else if(pet.energy<30)mood.textContent=t('Місо хоче подрімати','Miso needs a nap');
     else if(pet.mood<55)mood.textContent=t('Місо хоче гратися','Miso wants to play');
     else if(pet.mood>=90)mood.textContent=t('Місо в захваті','Miso is delighted');
+    // Свято переходу стадії — поверх звичайного підпису настрою.
+    if(stage.celebration&&!resting)mood.textContent=t('Місо підріс: ','Miso grew up: ')+stageNames[stage.kind]+'!';
     field.toggleAttribute('data-asleep',resting);
     nap.textContent=resting?t('Розбудити','Wake up'):t('Спати','Sleep');
     nap.setAttribute('aria-pressed',String(resting));

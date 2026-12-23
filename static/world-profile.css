@@ -724,6 +724,9 @@ body:not(.in-loft) #world-room.pm-active button.miso-floor {
   body.in-loft #world-room .loft-hero.aura-wide:has(button.miso-floor:not([hidden])) .pm-set:not(:has(.pm-duo)) .pm-plane {translate:3vw 0}
 }
 /* Care, friendship and coat previews share the existing room companion. */
+.miso .miso-stage-line {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font:600 12px system-ui;color:#655041;margin:10px auto 0}
+.miso .miso-stage-line span {background:#f3ece2;border-radius:999px;padding:4px 11px}
+.miso .miso-stage-line .miso-char-tag {background:#e2ede4;color:#235243}
 .miso .miso-bond {display:flex;align-items:center;justify-content:center;gap:11px;font:600 12px system-ui;color:#655041;margin:14px auto 5px}
 .miso .miso-bond progress {width:28%;height:7px;accent-color:#356351;border:0;border-radius:6px;overflow:hidden;background:#dfd6cc}
 .miso .miso-bond progress::-webkit-progress-bar {background:#dfd6cc}
