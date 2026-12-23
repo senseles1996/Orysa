@@ -31,7 +31,13 @@
     switch(game){
       case "hockey":return lead(2,4);
       case "tennis":return lead(3,5);
-      case "pool":return lead(2,4);
+      case "pool":{
+        if(b.mode==="nine")return [win?Math.max(1,3-(b.fouls?.[me]||0)):0,[1,2,3],
+          t("Переможи","Win"),t("Виграй із максимум одним фолом","Win with at most one foul"),t("Виграй без фолів","Win without fouls")];
+        const spec=lead(2,4);
+        if(b.mode==="eight")spec[0]=win?Math.max(1,margin):0;
+        return spec;
+      }
       case "penalty":return lead(2,3);
       case "race":return lead(3,6);
       case "deberts":return lead(20,50);
@@ -55,8 +61,8 @@
       case "catapult":return [b.cleared,[1,20,60],...[1,20,60].map(n=>t("Пройди рівнів · ","Levels cleared · ")+n)];
     }
   }
-  function goal(game){
-    const spec=challenge(game);
+  function goal(game,mode){
+    const spec=challenge(game,{mode});
     if(!spec)return "";
     const rank=best(game);
     return (rank?ranks[rank]+" · ":"")+(rank===3?t("Усі три рівні пройдено","All three tiers cleared"):
@@ -95,6 +101,9 @@
     deberts:t("Зіграй дев’ять взяток. Ходи в масть, стеж за козирями й бережи сильні карти для дорогих взяток.","Play nine tricks. Follow suit, track the trumps and save strong cards for valuable tricks."),
     catapult:t("Потягни палець назад і відпусти, щоб запустити котика. Торкнися в польоті для особливого прийому. Розбий усі ліхтарі й звільни світлячків.","Drag back and release to launch a cat. Tap in flight for a special move. Break all lanterns to free the fireflies."),
     sky:t("Обери свого пілота й заряд. Проведи пальцем по небу в напрямку пострілу, далі — сильніше. Відпусти для залпу. Команди стріляють одночасно. Вітер зносить заряди, а після п’ятого раунду вода підіймається. Виграє команда з більшим запасом енергії.","Pick your pilot and charge. Swipe across the sky towards the target, further for more power. Release to fire. Both teams launch together. Watch the wind and rising tide after round five. Most remaining energy wins."),
+    nine:t("Клубна дев’ятка. Спочатку влуч у кулю з найменшим номером. Можна забити 9 комбінацією. За промах, неправильний контакт або биток у лузі хід переходить, а забита 9 повертається.","Club nine-ball. Hit the lowest number first. A legal combination on 9 wins. Missing, hitting the wrong ball or scratching passes the turn and respots a sunk 9."),
+    eight:t("Клубна вісімка. Забий свою групу, потім окремим ударом чорну 8. Рання 8 або 8 разом із битком — поразка. Чужі кулі зараховуються супернику. Після фолу хід переходить.","Club eight-ball. Clear your group, then pot the 8 on a separate shot. An early 8 or scratching on it loses. Opposing balls count for your rival. A scratch passes the turn."),
+    pyramid:t("Клубна піраміда. Відтягни червоний биток і відпусти. Вузькі лузи, 15 білих куль. Виграє перший, хто заб’є 8. Якщо впаде биток, білі з цього удару отримує суперник.","Club pyramid. Pull back the red cue ball and release. Narrow pockets, 15 whites, first to 8. On a scratch your opponent gets the whites potted on that shot."),
     pool:t("Відтягни пальцем білу кулю й відпусти. Поверни палець до кулі, щоб скасувати удар. Забий чотири з семи куль. Якщо в лузу падає біла, забиті кольорові кулі за цей удар дістануться супернику.","Pull the cue ball back and release. Return to the ball to cancel. Pot four of seven balls. On a scratch, your opponent gets the colours pocketed on that shot."),
     hockey:t("Тримай біту пальцем на своїй половині столу. Відбивай шайбу в русі або бий від борта. Перші п’ять голів приносять перемогу.","Drag your striker on your half. Strike through the puck or bank it off the wall. First to five goals."),
     tennis:t("Веди ракетку пальцем за м’ячем. Рух уперед додає сили, убік — обертання. Гра до п’яти очок.","Move the racket under the ball. Push forward for speed or brush sideways for spin. First to five points."),
@@ -259,14 +268,15 @@
     current=entry;
     modal.dataset.game=s.game;modal.dataset.revision=String(s.revision);
     modal.dataset.mid=String(s.id);modal.dataset.status=s.status;
-    title.textContent=label[0];
+    const variant=s.game==="pool"&&["eight","nine","pyramid"].includes(b.mode)?b.mode:null;
+    title.textContent=variant==="nine"?t("Пул · 9","9-ball"):variant==="eight"?t("Пул · 8","8-ball"):variant==="pyramid"?t("Піраміда","Pyramid"):label[0];
     title.title=label[0];
     modal.dataset.solo=String(!!s.solo);
     help.hidden=!rules[s.game];audio.hidden=false;
     hints(!!previous&&!info.hidden);
     const old=(["hockey","tennis"].includes(s.game)&&!b.live)||(s.game==="tower"&&!b.quick);
-    const mission=s.solo?goal(s.game):"";
-    info.textContent=(rules[(old?"old":"")+s.game]||"")+(mission?" "+mission:"");
+    const mission=s.solo?goal(s.game,b.mode):"";
+    info.textContent=(rules[variant||(old?"old":"")+s.game]||"")+(mission?" "+mission:"");
     if(s.solo){
       modal.dataset.rank=best(s.game);
       if(previous&&previous.s.status==="active"&&s.status==="complete")trophy(s.game,b,s.me);
@@ -351,7 +361,7 @@
       window.Orysa3D?.miniature(art,s.game);
       const middle=add(launch,"span","arena-copy");
       add(middle,"strong","",s.status==="complete"?t("Переглянути","View result"):t("Грати","Play"));
-      add(middle,"small","",s.board.scores[s.me]+" : "+s.board.scores[1-s.me]+"  ·  "+entry.label[1]);
+      add(middle,"small","",s.board.scores[s.me]+" : "+s.board.scores[1-s.me]+"  ·  "+(s.game==="pool"&&s.board.mode==="nine"?t("Пул · 9","9-ball"):s.game==="pool"&&s.board.mode==="eight"?t("Пул · 8","8-ball"):s.game==="pool"&&s.board.mode==="pyramid"?t("Піраміда","Pyramid"):entry.label[1]));
       glyph(add(launch,"span","arena-chev"),"expand",t("Розгорнути","Expand"));
     }else{
       glyph(launch,"expand",t("На весь екран","Full screen"));
