@@ -44,13 +44,15 @@ function metrics(points,w,h) {
   // remove camera distance. The lip gap is excluded to suppress jaw motion.
   const pair=(a,b,c,d)=>(length(a,b)+length(c,d))*.5;
   const control=(ratio,neutral,gain)=>clamp((ratio-neutral)*gain);
+  // Centre near the five active atlas layouts, retaining headroom for
+  // individual differences even at the edges of the fitted roster.
   const contour=[
-    control(pair(33,133,362,263)/width,.218,180),
-    control(pair(105,159,334,386)/height,.073,205),
-    control(length(168,2)/height,.245,110),
-    control((length(0,13)+length(14,17))/height,.085,175),
-    control(length(148,377)/width,.29,76),
-    control(((p[234][2]-p[50][2])+(p[454][2]-p[280][2]))/(2*width),.27,46)
+    control(pair(33,133,362,263)/width,.19,160),
+    control(pair(105,159,334,386)/height,.13,145),
+    control(length(168,2)/height,.295,106),
+    control((length(0,13)+length(14,17))/height,.105,122),
+    control(length(148,377)/width,.19,90),
+    control(((p[234][2]-p[50][2])+(p[454][2]-p[280][2]))/(2*width),.43,42)
   ];
   return {p,yaw,pitch,roll,features,contour,face:clamp((width/height-.84)*38),
     jaw:clamp((length(172,397)/width-.82)*39)};
