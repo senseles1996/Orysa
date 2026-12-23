@@ -2185,6 +2185,7 @@ CREATE TABLE IF NOT EXISTS world_pet_wear (
 CREATE TABLE IF NOT EXISTS world_miso (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     food INTEGER NOT NULL, energy INTEGER NOT NULL, mood INTEGER NOT NULL,
+    clean INTEGER NOT NULL DEFAULT 80,
     wins INTEGER NOT NULL, revision INTEGER NOT NULL,
     updated_at INTEGER NOT NULL, sleep_until INTEGER NOT NULL
 );
@@ -2862,6 +2863,13 @@ def init_db(db_path: str) -> None:
         conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA + chat_lock.SCHEMA
                            + chat_four.SCHEMA + chat_boards.SCHEMA + watch_together.SCHEMA + radio_library.SCHEMA
                            + live_guests.SCHEMA + live_gifts.SCHEMA)
+        # Міграція для баз, створених до серверної чистоти Місо: наявні
+        # улюбленці стартують із нейтрального значення 80, як нові.
+        miso_columns = {row["name"] for row in conn.execute("PRAGMA table_info(world_miso)")}
+        if "clean" not in miso_columns:
+            conn.execute(
+                "ALTER TABLE world_miso ADD COLUMN clean INTEGER NOT NULL DEFAULT 80")
+            conn.commit()
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -4037,12 +4045,14 @@ def advance_journey(conn, uid, day, journey, data):
     return stage["xp"]
 
 
-def miso_wish(food, energy, mood, rest):
+def miso_wish(food, energy, mood, clean, rest):
     # One active wish, derived only from the server-side needs in miso_state.
     # Every surface (room, journal, notifications, guests) reads the wish from
     # here, so the pet never asks for two things at once or contradicts itself.
     # The kind names the unmet need; action names the care action that answers
     # it (None while sleeping, "cuddle" for the client-side daily pat).
+    # Priority follows the brief: basic survival first (eat, sleep), then
+    # hygiene (bath), then play, then affection.
     if rest:
         return dict(kind="sleeping", action=None,
                     ua="Місо спить", en="Miso is sleeping")
@@ -4052,6 +4062,9 @@ def miso_wish(food, energy, mood, rest):
     if energy < 30:
         return dict(kind="sleep", action="sleep",
                     ua="Місо хоче подрімати", en="Miso wants a nap")
+    if clean < 45:
+        return dict(kind="bath", action="bath",
+                    ua="Місо хоче купатись", en="Miso wants a bath")
     if mood < 55:
         return dict(kind="play", action="play",
                     ua="Місо хоче гратися", en="Miso wants to play")
@@ -4061,7 +4074,7 @@ def miso_wish(food, energy, mood, rest):
 
 def miso_state(conn, uid, stamp):
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
-    food, energy, mood, revision, rest = 65, 75, 70, 0, 0
+    food, energy, mood, clean, revision, rest = 65, 75, 70, 80, 0, 0
     if row:
         # Count time boundaries so frequent play cannot reset passive needs.
         start = min(stamp, row["updated_at"])
@@ -4069,28 +4082,37 @@ def miso_state(conn, uid, stamp):
         rest = max(0, row["sleep_until"] - stamp)
         food = max(20, row["food"] - (stamp // 900 - start // 900))
         mood = max(20, row["mood"] - (stamp // 1200 - start // 1200))
+        # Cleanliness fades slowest of all: -1 per 30 minutes, same floor
+        # of 20 as the other needs, so a pet can get grubby but never dies.
+        clean = max(20, row["clean"] - (stamp // 1800 - start // 1800))
         energy = min(100, row["energy"] + stamp // 300 - start // 300 + asleep // 15)
         revision = row["revision"]
-    return dict(food=food, energy=energy, mood=mood, revision=revision, rest=rest,
-                wish=miso_wish(food, energy, mood, rest))
+    return dict(food=food, energy=energy, mood=mood, clean=clean,
+                revision=revision, rest=rest,
+                wish=miso_wish(food, energy, mood, clean, rest))
 
 
 def care_for_miso(conn, uid, pet, action, stamp):
-    food, energy, mood = pet["food"], pet["energy"], pet["mood"]
+    food, energy, mood, clean = pet["food"], pet["energy"], pet["mood"], pet["clean"]
     if action in ("feed", "snack"):
         food = min(100, food + 40)
         mood = min(100, mood + 5)
+        clean = max(20, clean - 3)  # Eating is a messy business.
     elif action in ("play", "fetch"):
         food = max(20, food - 3)
         energy = max(0, energy - 8)
         mood = min(100, mood + 12)
+        clean = max(20, clean - 5)  # Play and walks grub the coat up faster.
+    elif action == "bath":
+        clean = 100
+        mood = min(100, mood + 3)
     # Keep historical wins intact for existing pets. New rows start at zero.
     conn.execute(
-        "INSERT INTO world_miso(user_id,food,energy,mood,wins,revision,updated_at,sleep_until)"
-        " VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
-        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,"
+        "INSERT INTO world_miso(user_id,food,energy,mood,clean,wins,revision,updated_at,sleep_until)"
+        " VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,clean=excluded.clean,"
         " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
-        (uid, food, energy, mood, 0, pet["revision"] + 1, stamp,
+        (uid, food, energy, mood, clean, 0, pet["revision"] + 1, stamp,
          stamp + 600 if action == "sleep" else 0))
 
 
@@ -4175,13 +4197,17 @@ def apply_daily(conn, uid, data):
             return dict(state, ok=True, stale=True)
         # Reuse the existing, once-per-day play credit. XP and care commit together.
         action = "fetch" if state["played"] else "play"
-    if action in ("sleep", "wake", "snack", "fetch"):
+    if action in ("sleep", "wake", "snack", "fetch", "bath"):
         revision = data.get("revision")
         if type(revision) is not int or revision != pet["revision"]:
             return dict(state, ok=True, stale=True)
         if ((action == "sleep" and pet["rest"]) or (action == "wake" and not pet["rest"])
                 or (action == "snack" and (not state["fed"] or pet["food"] >= 85))
-                or (action == "fetch" and not state["played"])):
+                or (action == "fetch" and not state["played"])
+                # A bath is pure care: no currency, XP or care day (same rule
+                # the local bath always had), and pointless while asleep or
+                # already spotless.
+                or (action == "bath" and (pet["rest"] or pet["clean"] >= 100))):
             return dict(state, ok=True, replay=True)
         care_for_miso(conn, uid, pet, action, stamp)
         if gained:
