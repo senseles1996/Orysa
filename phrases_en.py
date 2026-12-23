@@ -6,6 +6,10 @@
 """
 
 PHRASES_EN: dict[str, str] = {
+    "Ігри наживо тимчасово недоступні.": "Live games are temporarily unavailable.",
+    "Перевірте хід.": "Check your move.",
+    "Почніть нову партію.": "Start a new game.",
+    "Грати самому": "Play solo",
     "Новий допис": "New post",
     "Відеостудія": "Video studio",
     'Джерела 3D-сканів і ліцензія CC BY 4.0': '3D scan credits and CC BY 4.0 license',
