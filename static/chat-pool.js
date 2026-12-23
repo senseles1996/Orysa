@@ -254,7 +254,7 @@
       if(last?.potted.length)return t('Забито ','Potted ')+last.potted.map(i=>'❶❷❸❹❺❻❼'[i-1]).join(' ');
       if(!active)return t('Партію завершено','Game over');
       if(!mine)return t('Перемагає перший із 4 кулями','First to pot 4 wins');
-      return t('Наведи дотиком або відтягни білу','Tap to aim or pull back on white');
+      return t('Відтягни білу й відпусти для удару','Pull white back and release to shoot');
     };
     function update(){
       const playing=!!current;
@@ -489,14 +489,27 @@
     canvas.onpointerdown=e=>{
       if(!ready()||!e.isPrimary||e.button!==0)return;
       const pull=Math.hypot(...vector(e))<18;
-      drag={id:e.pointerId,pull};
+      drag={id:e.pointerId,pull,x:e.clientX,y:e.clientY,angle,power:power.value};
       canvas.setPointerCapture(e.pointerId);
       if(!pull)dragAim(e);
     };
     canvas.onpointermove=dragAim;
-    canvas.onpointerup=canvas.onlostpointercapture=canvas.onpointercancel=e=>{
-      if(e.pointerId===drag?.id)drag=null;
-    };
+    function end(e,cancel){
+      if(e.pointerId!==drag?.id)return;
+      const p=drag;
+      if(!cancel)dragAim(e);
+      drag=null;
+      if(!ready())return;
+      if(!cancel&&!p.pull)return;
+      // A pull has a dead zone. Moving back to the ball cancels it even if
+      // the finger previously passed the release threshold.
+      if(!cancel&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>=14&&Math.hypot(...vector(e))>=19){
+        hit();return;
+      }
+      power.value=p.power;aim(p.angle);
+    }
+    canvas.onpointerup=e=>end(e,false);
+    canvas.onlostpointercapture=canvas.onpointercancel=e=>end(e,true);
     update();
     if(!replay.hidden&&!reduced.matches&&played.get(s.id)!==s.revision){
       played.set(s.id,s.revision);

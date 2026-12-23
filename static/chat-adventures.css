@@ -101,6 +101,26 @@
   display:block;pointer-events:none;width:100%;height:auto;aspect-ratio:2.04;
   min-width:0;border-radius:11px;background:linear-gradient(175deg,#373759,#090f23);
 }
+.ob-body .ob-adventure :is(canvas.adv-drive,.adv-road.adv-drive,button.adv-lens) {
+  pointer-events:auto;touch-action:none;cursor:grab;user-select:none;-webkit-touch-callout:none
+}
+.ob-body .ob-adventure .adv-options button.adv-pick {
+  background:var(--adv-accent);color:#112234;
+  box-shadow:0 0 0 2px #fffff2,0 4px 13px #0004
+}
+.adv-options .adv-stroke {font:600 11px/1.4 system-ui;opacity:.84}
+.ob-body .ob-adventure .adv-evidence button.adv-object {
+  touch-action:none;user-select:none;-webkit-touch-callout:none
+}
+.ob-body .adv-case {position:relative}
+.arena-classic .ob-adventure.adv-case > .adv-glass {grid-column:auto}
+.ob-body .adv-case .adv-options .adv-pick span {color:#312448}
+.adv-case .adv-glass:not([hidden]) {
+  position:absolute;left:0;top:0;display:grid;place-items:center;
+  pointer-events:none;width:36px;height:36px;z-index:2;border-radius:50%;
+  background:#fff4c7;color:#402347;box-shadow:0 6px 14px #180f3588
+}
+.adv-case .adv-glass svg {width:25px;height:25px}
 .adv-race:has(.adv-track) .adv-road {
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0 8px;gap:7px;
 }

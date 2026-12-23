@@ -257,7 +257,7 @@ async function fitGear(api,cat,url,signal){
   return outfits;
 }
 
-export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,onPet}) {
+export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,onPet,onStroke}) {
   const lifetime=new AbortController();
   const {signal}=lifetime;
   let context;
@@ -280,6 +280,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   // arcade game freezes the pose, and repeated pickups do not restart it.
   let reaction=0,reactionAge=1,patTime=0;
   let stroke=null,strokeTimer;
+  const toy={x:0,y:0,tx:0,ty:0,swat:-1};
   const hint=t('Затримай палець на голівці й проведи вбік','Hold Miso’s head, then stroke sideways');
   let moment=null;
   function express(kind){
@@ -387,7 +388,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     render();
   }
   function pet() {
-    if(!live||playing||sleeping)return;
+    if(playing||sleeping)return;
     stopStroke();
     onPet?.();
     patTime=clock()+1.45;
@@ -430,6 +431,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     const now=clock();
     if(!stroke){
       stroke={start:now,side:0};
+      onStroke?.();
       tip.textContent=t('Мур-р-р…','Purr…');
       tip.setAttribute('data-purring','');
       patTime=0;
@@ -471,7 +473,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
       e.preventDefault();turn(e.key==='ArrowLeft'?-.4:.4);
     }
   };
-  portrait.onclick=e=>{if(e.detail===0)pet();};
+  portrait.onclick=e=>{if(!live||e.detail===0)pet();};
   wake();
 
   function render(now=performance.now()) {
@@ -560,8 +562,13 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     const focus=still||sleeping||greeting||game||playing?0:
       ease((time+6.3-cuteTime)/.42)*ease((cuteTime-time)/.7);
     const scan=still||sleeping?0:Math.sin(time*.91+.6*Math.sin(time*.55));
-    const gazeX=game?Math.max(-1,Math.min(1,chase.look||chase.speed)):scan*.62;
-    const gazeY=game ? .12+Math.max(0,chase.jump)*.09 : .085*Math.cos(time*1.8);
+    // Smooth the target on the render clock. Touch events do not create
+    // another frame loop, and opening a game releases the toy immediately.
+    const hunting=detail&&!fitting&&!game&&!sleeping&&!still;
+    toy.x+=((hunting?toy.tx:0)-toy.x)*blend;
+    toy.y+=((hunting?toy.ty:0)-toy.y)*blend;
+    const gazeX=game?Math.max(-1,Math.min(1,chase.look||chase.speed)):scan*.62*(1-Math.abs(toy.x))+toy.x;
+    const gazeY=game ? .12+Math.max(0,chase.jump)*.09 : .085*Math.cos(time*1.8)-.12*toy.y;
     gaze[0]+=((still?0:gazeX*.125*(1-attention))-gaze[0])*blend;
     gaze[1]+=((still?0:gazeY*(1-attention)+gold*.13)-gaze[1])*blend;
     // Uneven intervals and a slower affectionate blink after a tap.
@@ -590,6 +597,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
       }else if(!approach&&!retreat&&!coming){
         // Let him make eye contact in the default three-quarter portrait;
         // dragging to inspect the coat still gives a full turn.
+        head.rotateY(.37*toy.x);
+        neck.rotateX(.2*toy.y);
         const turnToViewer=Math.max(0,Math.cos(angle))*(1-lean);
         const idle=1-attention;
         head.rotateY(idle*(-.32*Math.sin(angle)*turnToViewer+.074*scan)-.43*Math.sin(angle)*attention);
@@ -605,6 +614,15 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
           neck.rotateX(-(.19+.025*Math.sin(phase*8))*purr);
           tail.bone.rotateX(.31*purr);
           tip.bone.rotateY(.46*Math.sin(phase*4.6-.45)*purr);
+        }
+        const reach=time-toy.swat;
+        if(hunting&&reach>=0&&reach<.53){
+          const [upper,elbow,wrist]=live.foreleg;
+          const catchBeat=ease(reach/.13)*ease((.53-reach)/.36);
+          upper.rotateX(-.28*catchBeat);
+          elbow.rotateX(-.18*catchBeat);
+          wrist.rotateX(.41*catchBeat);
+          head.rotateZ(-.08*catchBeat);
         }
         if(moment){
           // On first gold the near forepaw reaches forward, curls once,
@@ -699,7 +717,9 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     canvas.remove();
     view.classList.remove('live');
     dress(outfit);
-    portrait.disabled=true;
+    portrait.disabled=false;
+    portrait.title=t('Погладити Місо','Pet Miso');
+    portrait.setAttribute('aria-label',portrait.title);
     tip.textContent=t('Фото 3D-моделі','3D model preview');
   }
   async function init() {
@@ -775,6 +795,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   init().catch(fallback);
   return {
     refresh,call,setSleep,dispose,express,
+    follow(x=0,y=0){toy.tx=x;toy.ty=y;},
+    catchToy(){toy.swat=clock();},
     player:{
       id:'miso',name:t('Місо','Miso'),anchor:.757,legacyKeys:{meadow:'orysa:meadow:v1:'},
       width:'var(--miso-size)',aspect:1.25,

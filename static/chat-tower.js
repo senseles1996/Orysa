@@ -126,6 +126,7 @@
     const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
     let start=performance.now(),width=0,height=0,base,arm,raf=0,playing=false,ready=false,fired=false,phase=0,lastTime=0;
     const world=window.Orysa3D;
+    let hold=null,nudge=0;
     const old=previous?[...b.levels,...previous.lost].slice(0,-1):[];
     const anchor=(levels)=>levels.at(-1)||[0,0];
     const center=(levels)=>levels.length*STEP;
@@ -175,7 +176,7 @@
       replay.disabled=wait||fired;
       meter.hidden=!turn||wait;
       hint.textContent=wait?t("Приземлення…","Landing…"):b.done?t("Будівництво завершено","Construction complete"):
-        turn?t("Влуч у світлу зону по центру","Hit the bright centre zone"):t("Друг керує краном","Friend at the controls");
+        turn&&b.quick?t("Проведи вбік для поштовху й відпусти","Slide sideways to nudge and release"):turn?t("Влуч у світлу зону по центру","Hit the bright centre zone"):t("Друг керує краном","Friend at the controls");
     }
     function result(){
       if(!previous)return;
@@ -195,7 +196,7 @@
       if(playing){
         const time=min(elapsed,fall),p=previous,angle=TAU*p.phase/4096;
         const coords=[0,0];
-        coords[p.axis]=1.81*(sin(angle)+.09*rate(b.count-1)*cos(angle)*time);
+        coords[p.axis]=1.81*(sin(angle)+.09*rate(b.count-1)*cos(angle)*time)+(p.nudge||0)*.007*time;
         const y=.46+1.52-4.905*time*time;
         arm.clear();
         if(elapsed<=fall){
@@ -219,9 +220,9 @@
       }else if(turn&&!fired){
         phase=Math.floor(4096*((b.seed/4096+elapsed*rate(b.count)*(reduce?.52:1)/TAU)%1));
         const a=phase*TAU/4096;
-        const target=sin(a)+.09*rate(b.count)*cos(a)*fall;
+        const target=sin(a)+.09*rate(b.count)*cos(a)*fall+nudge*.007*fall/1.81;
         const x=side?0:1.81*sin(a),z=side?1.81*sin(a):0;
-        needle.style.left=50+44*target+"%";
+        needle.style.left=max(1,min(99,50+44*target))+"%";
         arm.clear();
         module(arm,x,1.98,z,s.me,false);
         for(const off of [-.77,.77]){
@@ -259,9 +260,31 @@
       if(!ready)return;
       fired=true;ready=false;drop.disabled=replay.disabled=true;
       hint.textContent=t("Відпускаємо…","Releasing…");
-      root.sound?.("strike");send(b.parallel?{phase,index:b.count}:{phase});
+      const data=b.parallel?{phase,index:b.count}:{phase};
+      if(nudge)data.nudge=nudge;
+      root.sound?.("strike");send(data);
     }
-    frame.onpointerdown=e=>{if(e.isPrimary&&e.button===0)place();};frame.onclick=e=>{if(!e.detail)place();};drop.onclick=place;replay.onclick=repeat;
+    frame.onpointerdown=e=>{
+      if(!ready||!e.isPrimary||e.button!==0||hold)return;
+      if(!b.quick){place();return;}
+      hold={id:e.pointerId,x:e.clientX};
+      frame.setPointerCapture(e.pointerId);
+      drop.disabled=replay.disabled=true;
+    };
+    frame.onpointermove=e=>{
+      if(hold?.id!==e.pointerId)return;
+      const delta=e.clientX-hold.x;
+      nudge=Math.abs(delta)<6?0:Math.round(max(-100,min(100,delta*420/width)));
+    };
+    frame.onpointerup=e=>{
+      if(e.pointerId!==hold?.id)return;
+      frame.onpointermove(e);hold=null;place();
+    };
+    frame.onpointercancel=frame.onlostpointercapture=e=>{
+      if(e.pointerId!==hold?.id)return;
+      hold=null;nudge=0;controlsState(false);
+    };
+    frame.onclick=e=>{if(!e.detail)place();};drop.onclick=place;replay.onclick=repeat;
     if(!world){hint.textContent=t("Не вдалося відкрити сцену","Scene unavailable");drop.disabled=true;return;}
     const resize=new ResizeObserver(refresh);
     resize.observe(frame);

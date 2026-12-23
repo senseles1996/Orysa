@@ -1,5 +1,5 @@
 .tw-game {display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:0 5px;max-width:680px}
-.tw-frame {min-height:0;position:relative;overflow:hidden;border-radius:24px;background:#262b4a;cursor:pointer;touch-action:manipulation}
+.tw-frame {min-height:0;position:relative;overflow:hidden;border-radius:24px;background:#262b4a;cursor:pointer;touch-action:none;user-select:none}
 .tw-frame canvas {display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .tw-stamp {position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;font-size:13px}
 .tw-stamp span,.tw-result:not(:empty) {background:#171c39cc;border-radius:18px;padding:7px 12px;box-shadow:inset 0 1px #ffffff29}

@@ -195,7 +195,7 @@ export function create(world){
   let path;
   let w,h,wide,scale,left,top,depth=0,time=0,remainder=0,points,life,ammo,streak,total,objects,remaining;
   let angle,ball,holding,pending,delay,petJump,trail,sparks,misses,combo,stars;
-  let focus=null,charged=false;
+  let focus=null,charged=false,retract=false,extended=false;
   let duelTicks=0,shotTick=0,shot,locked=false,restoring=false,settled=null;
   // Pauses, rendering, thinking time and the network cannot move a duel's
   // shell or jellyfish. Their only clock is the cumulative flight ticks.
@@ -300,6 +300,13 @@ export function create(world){
   const aimX=x=>duel?clamp(Math.round(x),0,W):x;
   function aim(p){
     const x=(w*p.x-left)/scale-W/2,y=(h*p.y-top)/scale-START;
+    // Pull back over the launcher to put away a prepared shot. A short
+    // tap on the launcher itself still fires straight ahead.
+    if(duel){
+      const reach=Math.hypot(x,y);
+      extended ||= reach>54;
+      retract=extended&&reach<31;
+    }
     angle=heading(clamp(Math.atan2(x,Math.max(25,y)),-1.32,1.32));
   }
   function fire(){
@@ -446,16 +453,35 @@ export function create(world){
     c.restore();
   }
   function guide(){
+    if(holding&&retract){
+      oval(c,W/2,START,29,29,'#ff8aa522');
+      c.strokeStyle='#ff97b0';c.lineWidth=3;c.stroke();
+      return;
+    }
     const copy=objects.map(o=>({...o})),b=focus?{...ball}:launch(angle,!!duel);
     if(focus)redirect(b,aimX(focus.x));
+    const steer=duel&&(holding||focus);
+    if(steer&&focus){
+      // Show the actual initial impulse, including the horizontal cap.
+      const x=b.x+b.vx*.105,y=b.y+b.vy*.105;
+      line(c,'#082744aa',5,b.x,b.y,x,y);
+      line(c,'#ffeffe',2,b.x,b.y,x,y);
+      oval(c,x,y,4,4,'#ff9ce1');
+    }
     let first;
     for(let i=1;i<=112;i++){
+      const banks=b.banks;
       const done=advance(b,copy,clock(i),o=>{if(o.type==='pearl'&&!first)first=o;});
+      if(steer&&banks!==b.banks){
+        // Mark each predicted contact, even when it falls between dots.
+        oval(c,b.x,b.y,7,7,'#0e3548c9');c.strokeStyle='#90ffe6';c.lineWidth=1.7;c.stroke();
+        oval(c,b.x,b.y,2.8,2.8,'#efffff');
+      }
       if(i%5===0){
         const r=(holding||focus?3.5:2.8)*(1-i/200);
         oval(c,b.x,b.y,r,r,b.banks?'#81fff7':'#fff7cb');
       }
-      if(done||b.banks>(focus?ball.banks:0)+1||first)break;
+      if(done||b.banks>(focus?ball.banks:0)+(steer?2:1)||first)break;
     }
     if(first){
       oval(c,first.x,first.y,26,26,'#fff4b412');c.strokeStyle='#fffdda';c.lineWidth=1.4;c.stroke();
@@ -649,13 +675,13 @@ export function create(world){
     const speed=wide||!run||reduced||(duel&&!ball)?0:Math.cos(clock()*tide())*.56;
     world.place(px,foot-jump*unit*.05,speed,jump,0,0,ball?ball.x/W-.5:Math.sin(angle));
   }
-  function cancel(){holding=false;focus=null;}
+  function cancel(){holding=retract=extended=false;focus=null;}
   return {
     id:'bay',recordId:'ricochet',title:t('Перлинний рикошет','Pearl Ricochet'),kicker:t('РИФ','REEF'),
     controls:t('Наведи й відпусти. Стрілки для прицілу, Enter для пострілу та поштовху.',
       'Aim and release. Arrows to aim, Enter to shoot and nudge.'),
-    instructions:duel?t('Наведи пунктир і відпусти. У польоті затисни й відпусти для поштовху. Збери всі перлини за шість пострілів.',
-      'Aim and release. Hold and release in flight to nudge. Collect all the pearls in six shots.'):
+    instructions:duel?t('Наведи пунктир і відпусти. Поверни палець на старт, щоб скасувати. У польоті затисни й відпусти для поштовху. Збери всі перлини за шість пострілів.',
+      'Aim and release. Slide back to the launcher to cancel. Hold and release in flight to nudge. Collect all the pearls in six shots.'):
       t('Наведи пунктир на золоті перлини й відпусти. Відбивай кульку від стінок. Затисни в польоті, щоб уповільнити час. Відпусти для поштовху. Мушля внизу повертає спійману кульку.',
       'Aim the dotted line at gold pearls and release. Bank off the walls. Hold in flight to slow time. Release to nudge. Catch it in the shell to recover your shot.'),
     tip:duel?t('Мушля +30 · кожна збережена кулька +50','Shell +30 · each spare shot +50'):
@@ -673,12 +699,17 @@ export function create(world){
         if(ball.kick&&ball.age>=.08)focus={x:(w*p.x-left)/scale,left:1.4};
         return;
       }
+      extended=retract=false;
       holding=true;aim(p);
     },
     move(p){if(holding)aim(p);else if(focus)focus.x=(w*p.x-left)/scale;},
     up(p){
       if(focus)nudge((w*p.x-left)/scale);
-      else if(holding){holding=false;aim(p);fire();}
+      else if(holding){
+        aim(p);
+        if(retract)return cancel();
+        holding=false;fire();
+      }
     },
     keyDown(e){
       if(replay||delay||holding||locked)return;

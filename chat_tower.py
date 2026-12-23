@@ -69,6 +69,9 @@ def move(game, state, player, data):
     phase = data.get("phase") if isinstance(data, dict) else None
     if type(phase) is not int or not 0 <= phase < 4096:
         raise ValueError
+    nudge = data.get("nudge", 0)
+    if type(nudge) is not int or abs(nudge) > 100 or (nudge and not state.get("quick")):
+        raise ValueError
     levels = state["levels"]
     axis = (state["count"] // 2 + state["seed"]) % 2
     base = levels[-1][:2] if levels else [0., 0.]
@@ -79,6 +82,7 @@ def move(game, state, player, data):
     # drives the crane and the replay on both phones.
     center = base[:]
     delta = 1.81 * (math.sin(a) + .09 * rate * math.cos(a) * FALL)
+    delta += nudge*.007*FALL
     if abs(delta) < .085:
         delta = 0.
     center[axis] = round(center[axis] + delta, 4)
@@ -90,6 +94,8 @@ def move(game, state, player, data):
     state["scores"][player] += points
     state["last"] = dict(phase=phase, axis=axis, player=player, lost=lost,
                          points=points, margin=round(margin, 3))
+    if nudge:
+        state["last"]["nudge"] = nudge
     state["count"] += 1
     state["turn"] = 1 - player
     if state["count"] == ROUNDS:

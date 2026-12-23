@@ -525,7 +525,7 @@
     function details(){
       if(b.done)hint.textContent=result;
       else if(!active)hint.textContent=t("Вибір зафіксовано · ","Locked · ")+direction();
-      else if(!shoot)hint.textContent=t("Перетягни воротаря й натисни «Стрибок!»","Drag the keeper and press Dive!");
+      else if(!shoot)hint.textContent=t("Швидкий свайп — стрибок воротаря","Flick for a keeper dive");
       else if(aim.spin)hint.textContent=(aim.spin>0?t("Закрутка праворуч","Right curl"):t("Закрутка ліворуч","Left curl"))+" · "+Math.abs(aim.spin)+"%";
       else if(aim.power>67)hint.textContent=t("Сильний удар летить вище й ширше.","Hard shots fly higher and wider.");
       else if(aim.power<34)hint.textContent=t("Слабкий удар летить нижче.","Soft shots drop lower.");
@@ -766,7 +766,11 @@
       pointer=null;
       if(cancelled||(p.swipe&&!p.release))Object.assign(aim,p.original);
       refresh();
-      if(p.swipe&&p.release&&!cancelled)commit();
+      // Fast sweeps dive immediately. Slower drags still allow fine tuning.
+      const [x,y]=point(event);
+      const dive=!shoot&&hypot(x-p.x,y-p.y)>=max(24,min(c.w,c.h)*.14)
+        &&event.timeStamp-p.start<=205&&x>=0&&y>=0&&x<=c.w&&y<=c.h;
+      if(!cancelled&&(p.swipe&&p.release||dive))commit();
     }
     canvas.onpointerup=e=>finish(e,false);
     canvas.onlostpointercapture=canvas.onpointercancel=e=>finish(e,true);

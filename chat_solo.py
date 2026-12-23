@@ -78,6 +78,8 @@ def _move(game, state, move):
     if game in SPORTS:
         raise ValueError
     engine = boards.RULES[game]
+    if game == "sky":
+        engine.move(game, state, 1, engine.bot(state))
     if game in ("penalty", "race", "detective"):
         # Commit before the human choice is applied. In detective both clues
         # are available to the single player, who supplies the solution.

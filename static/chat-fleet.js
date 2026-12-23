@@ -84,13 +84,20 @@ function renderFleetSea(sea, cells, mine, impact, phase) {
     }
   }
   if(phase<1){
-    const miss=cells[impact]==='o', radius=.09+phase*.50;
-    for(let i=0;i<7;i++){
-      const angle=i*2*Math.PI/7;
-      const x=impact%6-2.5+radius*Math.cos(angle);
-      const z=Math.floor(impact/6)-2.5+radius*Math.sin(angle);
-      const h=(miss ? .03 : .35)+(3+i%3)*phase*(1-phase);
-      sea.sphere(x,h,z,(.07+.018*(i%3))*(1-phase),miss?'#d0faff':i%2?'#ffb536':'#ffe7ae');
+    const miss=cells[impact]==='o', cx=impact%6-2.5, cz=Math.floor(impact/6)-2.5;
+    // Two crests travel through the water as spray arcs up and falls back.
+    // Stagger the flight times so the tallest droplets land last.
+    for(let i=0;i<14;i++){
+      const angle=i*2*Math.PI/14;
+      const dx=Math.cos(angle),dz=Math.sin(angle);
+      const r=.14+phase*.71;
+      if(Math.abs(cx+dx*r)<3&&Math.abs(cz+dz*r)<3)
+        box(cx+dx*r,.02,cz+dz*r,r*.32,.022,(1-phase)*.065,foam,{ry:90-angle*180/Math.PI});
+      const duration=.68+.08*(i%5), time=phase/duration;
+      if(time>=1)continue;
+      const radius=.08+phase*(.44+.13*(i%3));
+      const h=(miss ? .03 : .35)+4.8*duration*duration*time*(1-time);
+      sea.sphere(cx+dx*radius,h,cz+dz*radius,(.069+.013*(i%3))*(1-time),miss?'#d0faff':i%2?'#ffb536':'#ffe7ae');
     }
   }
   return sea.draw();
@@ -142,7 +149,35 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
   const last = b.last && b.last[1];
   const fired = b.last && b.last[0] === s.me;
   const result = b.last ? coord(last) + ' · ' + marks[(fired ? b.target : b.mine)[last]] : '';
+  const reticle = add(area,'span','fleet-aim');
+  reticle.hidden=true;
+  reticle.setAttribute('aria-hidden','true');
+  const disarm=window.OrysaBoards.touchTrack(grid,'.fleet-cell',()=>{
+    let selected;
+    const clear=()=>{
+      selected=null;
+      reticle.hidden=true;
+      for(const part of grid.children)part.classList.remove('fleet-line','fleet-lock');
+    };
+    return {clear,preview({over}){
+      if(selected===over)return selected;
+      clear();
+      if(!over||over.disabled)return;
+      selected=over;
+      const index=Number(over.dataset.cell);
+      for(let j=0;j<6;j++){
+        grid.children[6*j+index%6].classList.add('fleet-line');
+        grid.children[6*Math.floor(index/6)+j].classList.add('fleet-line');
+      }
+      over.classList.add('fleet-lock');
+      reticle.textContent=coord(index);
+      reticle.hidden=false;
+      reticle.classList.toggle('fleet-right',index%6<3);
+      return selected;
+    }};
+  });
   function show(mine,opening=false) {
+    disarm();
     const shoot = !mine && b.turn && s.status === 'active';
     target.setAttribute('aria-pressed', String(!mine));
     own.setAttribute('aria-pressed', String(mine));
@@ -156,7 +191,7 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
       const start=performance.now();
       function render(now){
         if(!area.isConnected)return;
-        const phase=animate&&!document.hidden&&area.clientWidth ? Math.min(1,(now-start)/370) : 1;
+        const phase=animate&&!document.hidden&&area.clientWidth ? Math.min(1,Math.max(0,(now-start)/500)) : 1;
         try {
           const visible=renderFleetSea(sea,cells,mine,last,phase);
           if(phase<1 && visible)burst=requestAnimationFrame(render);
@@ -177,7 +212,7 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
       ? b.winner === s.me ? t('Перемога!', 'You win!') : t('Флот втрачено', 'Fleet lost')
       : b.turn ? t('Твій хід', 'Your turn') : t('Хід суперника', 'Their turn');
     const note = b.turn && mine && b.winner == null ? t('Відкрий «Ціль»', 'Open Target')
-      : result || (shoot ? t('Влучиш — стріляй ще!', 'Hit to fire again!') : t('Флоти готові', 'Fleets ready'));
+      : result || (shoot ? t('Наведи пальцем і відпусти', 'Slide to aim, release to fire') : t('Флоти готові', 'Fleets ready'));
     hint.textContent = status + ' · ' + note;
   }
   target.onclick = () => show(false);

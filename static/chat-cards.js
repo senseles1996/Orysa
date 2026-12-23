@@ -68,6 +68,56 @@
     world.draw();
   }
 
+  // A card can be placed on the felt, flicked towards it or pulled back
+  // into the hand. A failed gesture has no effect on the actual deck.
+  function throwCards(shell,hand,felt) {
+    window.OrysaBoards.touchTrack(hand,"button.oc-card",source=>{
+      const origin=source.getBoundingClientRect(),room=shell.getBoundingClientRect();
+      const table=felt.getBoundingClientRect();
+      const inside=(area,x,y)=>x>=area.left&&x<=area.right&&y>=area.top&&y<=area.bottom;
+      const still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+      let ghost,previous,vx=0,vy=0;
+      return {
+        preview({x,y,dx,dy,time,drag,over}) {
+          if(previous){
+            const dt=time-previous.time;
+            if(dt>0){
+              const damping=Math.exp(-dt/45);
+              vx=vx*damping+(1-damping)*(x-previous.x)/dt;
+              vy=vy*damping+(1-damping)*(y-previous.y)/dt;
+            }
+          }
+          previous={x,y,time};
+          if(!drag)return over===source?source:null;
+          if(!ghost){
+            ghost=add(shell,"span","oc-card oc-fly");
+            ghost.classList.toggle("oc-red",source.classList.contains("oc-red"));
+            for(const part of source.children)ghost.append(part.cloneNode(true));
+            ghost.setAttribute("aria-hidden","true");
+            Object.assign(ghost.style,{left:origin.left-room.left+"px",top:origin.top-room.top+"px",
+              height:origin.height+"px",width:origin.width+"px"});
+            source.classList.add("oc-held");
+          }
+          const tilt=still?0:Math.min(16,Math.max(-16,10*vx));
+          ghost.style.transform="translate("+dx+"px,"+(dy-12)+"px) rotate("+tilt+"deg)";
+          // Project the decaying release velocity just far enough for a
+          // short deliberate flick. Never throw across the screen edge.
+          const toward=(x-table.left-table.width/2)*vx+(y-table.top-table.height/2)*vy<0;
+          const flick=toward&&Math.hypot(dx,dy)>26&&Math.hypot(vx,vy)>.55&&
+            [35,70,105].some(ms=>inside(table,x+ms*vx,y+ms*vy));
+          const ready=inside(table,x,y)||(flick&&inside(room,x,y));
+          felt.classList.toggle("oc-ready",ready);
+          return ready?source:null;
+        },
+        clear(){
+          source.classList.remove("oc-held");
+          felt.classList.remove("oc-ready");
+          ghost?.remove();
+        }
+      };
+    });
+  }
+
   function cards(root, s, move, t) {
     const b = s.board, durak = s.game === "durak";
     const done = s.status === "complete", mine = b.turn === s.me;
@@ -131,13 +181,13 @@
     if (done) prompt = b.winner === null ? t("Нічия", "Draw") :
       b.winner === s.me ? t("Твоя перемога!", "You won!") : t("Перемога суперника", "Opponent won");
     else if (!mine) prompt = t("Хід суперника", "Their turn");
-    else if (!durak) prompt = b.table.length ? t("Відповідай на хід", "Follow the lead") : t("Зроби хід", "Lead a card");
+    else if (!durak) prompt = b.table.length ? t("Відповідай на хід", "Follow the lead") : t("Змахни карту на стіл", "Flick a card onto the table");
     else if (b.attacker !== s.me) prompt = b.legal.length === 1 ?
       t("Немає чим бити", "No cover") : t("Відбий або забери", "Cover or take");
     else if (b.taking) prompt = t("Суперник бере", "They take");
     else if (b.table.length) prompt = b.legal.length === 1 ?
       t("Усі карти відбито", "All covered") : t("Можеш підкинути", "Throw in?");
-    else prompt = t("Вибери карту", "Choose a card");
+    else prompt = t("Змахни карту на стіл", "Flick a card onto the table");
     const actions = add(shell, "div", "oc-actions");
     add(actions, "span", "", prompt).setAttribute("role", "status");
     if (done) return;
@@ -151,6 +201,7 @@
     const hand = add(shell, "div", durak ? "oc-hand" : "oc-hand oc-deberts");
     hand.dir = "ltr";
     for (const c of b.hand) card(hand, c, true);
+    if(mine)throwCards(shell,hand,felt);
 
     const about = add(shell, "button", "oc-about", durak ?
       t("Як грати в підкидного?", "Throw-in rules") :

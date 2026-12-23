@@ -29,6 +29,7 @@
     frame.append(host,count);root.append(frame);
     const court=window.OrysaRally.surface(host,hockey,true);
     const held=new Set(),history=[],trail=[];
+    let forehand=0;
     let wide=false,ready=false,closed=false,active=false,pressed=null;
     let local=null,goal=null,dirty=false,nextSend=0,lastInput=-Infinity;
     let raf=0,stamp=0,cursor=0,latest=null,lastEvent=0,flash=null;
@@ -164,7 +165,12 @@
       const life=flash?clamp((now-flash.start)/240,0,1):1;
       const swing=i=>a?.event?.kind==='strike'&&a.event.by===i&&!reduced?
         Math.sin(Math.PI*clamp((cursor-a.event.tick)/22,0,1)):0;
-      const players=[[self.x,self.z,1,swing(me),localGrip],[opponent.x,opponent.z,-1,swing(1-me),peerGrip]];
+      // Follow a sweeping hand before contact as well as on a return.
+      const blade=(athlete,direction)=>clamp((-direction*athlete.vz+.32*Math.abs(athlete.vx))/20,0,.66);
+      forehand=lerp(forehand,!hockey&&!reduced&&active&&b?blade(b.players[me],side):0,1-Math.exp(-dt*29));
+      const away=!hockey&&!reduced&&active&&b?blade(b.players[1-me],-side):0;
+      const players=[[self.x,self.z,1,Math.max(forehand,swing(me)),localGrip],
+        [opponent.x,opponent.z,-1,Math.max(away,swing(1-me)),peerGrip]];
       const focus=pressed!==null||held.size?[self.x,self.z]:null;
       court.paint({players,ball,twist,focus,tail:trail,
         flash:life<1?[flash.x,flash.z,life]:null});
