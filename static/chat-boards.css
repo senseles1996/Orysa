@@ -90,11 +90,11 @@ body.direct-chat main .conversation .ob-row .bubble > .bubble-time {color:#ddd5f
 }
 /* Leave the full player exposed even with a two-line draft on small phones. */
 @media (max-height:770px) and (min-width:310px) {
-  .direct-chat:has(.pair-mount:not([hidden])) .ob-panel[data-game=puzzle][data-status=active]:not(.ob-folded):has(.ob-puzzle) {
+  .direct-chat:has(.pair-mount:not([hidden])) .conversation .ob-panel[data-game=puzzle][data-status=active]:not(.ob-folded):has(.ob-puzzle) {
     display:grid;grid-template-columns:minmax(160px,1fr) minmax(80px,30%);gap:2px 7px;align-items:center;
     padding-top:5px
   }
-  .direct-chat:has(.pair-mount:not([hidden])) .ob-panel[data-game=puzzle][data-status=active]:not(.ob-folded) {
+  .direct-chat:has(.pair-mount:not([hidden])) .conversation .ob-panel[data-game=puzzle][data-status=active]:not(.ob-folded) {
     .ob-body:not([hidden]) {display:contents}
     .ob-puzzle {grid-column:1;grid-row:1/3;width:min(100%,clamp(160px,100dvh - 494px,216px))}
     .ob-state {display:none}

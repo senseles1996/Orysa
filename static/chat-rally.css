@@ -1,0 +1,97 @@
+/* The court has its own height budget. Rotating the device moves the
+   controls beside the court, without re-creating the current shot. */
+.arena-stage.rally-game {
+  display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:stretch;
+  width:100%;height:100%;max-width:940px;min-width:0;min-height:0;overflow:hidden;
+  --home:#6cf8ea;--away:#ff7293;
+  font:600 13px/1.25 system-ui;color:#f4f8ff;user-select:none;-webkit-user-select:none
+}
+.rally-game .rally-host {
+  position:relative;min-height:0;min-width:0;isolation:isolate;overflow:clip;
+  background:radial-gradient(ellipse at 50% 27%,#263b66a6,transparent 70%);
+  border-radius:22px
+}
+.rally-game .rally-host::before {
+  content:"";position:absolute;inset:7% 9% 0;border-radius:50%;
+  background:radial-gradient(ellipse at 50% 0,#fe5c8b1c,transparent 53%),
+             radial-gradient(ellipse at 50% 95%,#71fff125,transparent 50%)
+}
+.rally-game[data-game=tennis] .rally-host::before {
+  background:radial-gradient(ellipse at 50% 53%,#1d7bb84d,transparent 70%)
+}
+.rally-game canvas.rally-table {
+  position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none
+}
+.rally-game .rally-active canvas { cursor:crosshair }
+.rally-game .rally-panel {
+  width:min(100%,540px);justify-self:center;display:grid;gap:8px;
+  padding:4px 7px;min-width:0;align-self:center
+}
+.rally-game :is(.rally-pressure,.rally-options,.rally-style,.rally-controls,.rally-aimbar) {
+  display:flex;align-items:center;gap:8px;min-width:0
+}
+.rally-game .rally-pressure {
+  margin:0 3px;color:#e4ecff;font-size:12px;gap:12px;justify-content:center
+}
+.rally-game .rally-pressure div {
+  display:flex;gap:4px;flex:1;color:var(--home);transform:skewX(-15deg)
+}
+.rally-game .rally-pressure div.rally-away { color:var(--away);flex-direction:row-reverse }
+.rally-game strong.rally-home { color:var(--home) }
+.rally-game strong.rally-away { color:var(--away) }
+.rally-game .rally-pressure i {
+  flex:1;height:7px;border-radius:1.5px;background:color-mix(in srgb,currentColor 22%,#1b2138)
+}
+.rally-game .rally-pressure .filled { background:currentColor;box-shadow:0 0 10px currentColor }
+.rally-game .rally-options { flex-wrap:wrap;gap:5px 12px }
+.rally-game .rally-aimbar { flex:1;color:#b9cce8;gap:13px;padding-left:3px;font-size:12px }
+.rally-game .rally-aim {
+  display:block;flex:1;min-width:0;width:0;height:38px;
+  cursor:ew-resize;accent-color:var(--home);padding:0;margin:0;background:none
+}
+.rally-game .rally-style {
+  order:2;flex:0 0 100%;gap:3px;padding:3px;border:1px solid #8ea8e52e;border-radius:14px;background:#161f37
+}
+.rally-game .rally-style button {
+  flex:1;min-width:0;height:36px;border-radius:10px;white-space:nowrap;
+  color:#c1cde4;font-size:clamp(11px,3.2vw,13px);font-weight:700
+}
+.rally-game .rally-style button[aria-pressed=true] {
+  background:#35507b;color:#f9fbff;box-shadow:inset 0 1px 0 #deecff36,0 2px 5px #080f1e9e
+}
+.rally-game .rally-wait { order:-1;margin-right:auto;color:#b9cce8 }
+.rally-game .rally-replay {
+  padding:0 12px;height:38px;font-weight:700;color:#d7e7ff;background:#202e47;border-radius:12px
+}
+.rally-game .rally-controls { gap:16px;padding:4px 0 }
+.rally-game .rally-hit {
+  padding:0 18px;min-width:34%;height:54px;border-radius:17px;
+  background:linear-gradient(#c1fff8,var(--home));border-bottom:3px solid #33b6b4;
+  color:#052034;font:800 17px/1 system-ui;box-shadow:0 3px 17px #52ffe21c
+}
+.rally-game button:disabled { opacity:.5;cursor:default }
+.rally-game button:active:enabled { transform:translateY(1px);filter:brightness(.9) }
+.rally-game .rally-timing { flex:1;min-width:0 }
+.rally-game .rally-hint { font-size:clamp(11px,3.3vw,13px);text-align:center;margin-bottom:9px;color:#d2deef }
+.rally-game .rally-track {
+  height:13px;position:relative;background:#30425f;border-radius:10px;margin:0 4px;box-shadow:inset 0 2px 2px #0b173b70
+}
+.rally-game .rally-zone {
+  position:absolute;top:0;bottom:0;border-radius:6px;
+  background:linear-gradient(to right,#249775 34%,#75f8b5 34% 66%,#249775 66%)
+}
+.rally-game .rally-ready .rally-zone { box-shadow:0 0 9px #36f3b580;filter:brightness(1.22) }
+.rally-game .rally-marker {
+  position:absolute;width:5px;top:-5px;bottom:-5px;border-radius:4px;background:#fff;
+  transform:translateX(-50%);box-shadow:0 1px 3px 1px #0e1935c4
+}
+.rally-game.rally-flat { grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) min(45%,370px) }
+.rally-flat .rally-panel { max-height:100%;overflow:auto }
+.rally-short .rally-panel { gap:4px;padding:2px }
+.rally-short .rally-hit { height:44px;font-size:15px;padding:0 10px }
+.rally-short .rally-style button { height:32px;font-size:11px }
+.rally-short .rally-replay,.rally-short .rally-aim { height:33px }
+.rally-short .rally-hint { font-size:11px }
+.rally-short .rally-controls { gap:9px }
+.rally-short .rally-replay { padding:0 7px }
+.rally-short .rally-aimbar { gap:7px }

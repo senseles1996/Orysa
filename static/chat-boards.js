@@ -6,7 +6,14 @@
   if (!box || !games || document.querySelector('[data-face="assistant"].chat-face')) return;
   const path = "/messages/" + encodeURIComponent(box.dataset.pollUser) + "/board";
   const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
+  const arena=games.arena;
+  const extended=["pool","hockey","tennis","tower","penalty"];
   const labels = {
+    pool: [t("Більярд","Pool"), t("Забий 4 із 7 куль","Pot 4 of 7 balls")],
+    hockey: [t("Аерохокей","Air hockey"), t("До 3 голів","First to 3 goals")],
+    tennis: [t("Настільний теніс","Table tennis"), t("До 3 очок","First to 3 points")],
+    tower: [t("Вежа маяка","Beacon House"), t("По 6 поверхів","6 drops each")],
+    penalty: [t("Пенальті","Penalty kicks"), t("По 5 ударів","5 kicks each")],
     puzzle: [t("Пазл","Puzzle"), t("Зберіть фото вдвох","Solve a photo together")],
     sketch: [t("Домалюй","Draw together"),t("24 лінії по черзі","Take turns drawing 24 strokes")],
     fleet: [t("Морський бій","Sea battle"), t("4 кораблі · поле 6 × 6","4 ships · 6 × 6")],
@@ -50,14 +57,14 @@
     const b=s.board;
     if(!b||s.status!=="active")return false;
     if(s.game==="fleet")return b.turn;
-    if(s.game==="race"||s.game==="detective")return b.pick===null;
+    if(s.game==="race"||s.game==="detective"||s.game==="penalty")return b.pick===null;
     return s.game==="puzzle"||b.turn===null||b.turn===s.me;
   }
   function summary(s){
     const b=s.board;
     if(s.status==="active"){
       if(s.game==="puzzle")return t("Збираємо разом","Solve together");
-      if(s.game==="race"||s.game==="detective")return myMove(s)?t("Твій вибір","Your pick"):t("Вибір прийнято","Pick saved");
+      if(s.game==="race"||s.game==="detective"||s.game==="penalty")return myMove(s)?t("Твій вибір","Your pick"):t("Вибір прийнято","Pick saved");
       return myMove(s)?t("Твій хід","Your turn"):t("Хід друга","Their turn");
     }
     if(s.game==="sketch")return t("Малюнок готовий","Drawing complete");
@@ -78,6 +85,7 @@
     const row=document.getElementById("msg-"+s.id);
     if(blocked||!row||!box.contains(row))return;
     hub.close();
+    if(extended.includes(s.game))return arena.expect(s.id);
     row.querySelector('.ob-fold[aria-expanded="false"]')?.click();
     requestAnimationFrame(()=>row.scrollIntoView({block:"center"}));
   }
@@ -112,6 +120,7 @@
     const fold = el(head, "button", "ob-fold", labels[s.game][0]);
     const active = s.status === "active";
     if (!s.board) {
+      arena.close(s.id);
       fold.disabled = true;
       el(head,"span","ob-count",s.status === "closed" ? t("Закрито","Closed") : t("Час вийшов","Expired"));
       return;
@@ -124,7 +133,7 @@
     status.dataset.ready=String(myMove(s));
     el(status,"span","",summary(s));
     if(!active){
-      const scores=s.game==="race"?s.board.scores:s.game==="deberts"?s.board.score:null;
+      const scores=s.game==="race"||extended.includes(s.game)?s.board.scores:s.game==="deberts"?s.board.score:null;
       if(scores)el(status,"strong","",scores[s.me]+" : "+scores[1-s.me]);
       const again=el(status,"button","ob-again",["sketch","puzzle","detective"].includes(s.game)?t("Ще раз","Again"):t("Реванш","Rematch"));
       again.onclick=()=>{if(!blocked&&panel.isConnected)games.restart?.(s.game);};
@@ -137,7 +146,8 @@
       fold.setAttribute("aria-expanded", String(!value));
       body.hidden = value;
     }
-    collapse(folded);
+    const full=extended.includes(s.game);
+    collapse(folded && !full);
     fold.onclick = () => collapse(!body.hidden);
     if (active) {
       const close = el(head,"button","ob-stop","×");
@@ -167,9 +177,14 @@
           remember(next, true);
           const hint = row.querySelector(".ob-note");
           if (hint && next.status === "active" && (err.status === 409 || next.revision === s.revision))
-            hint.textContent = t("Поле оновлено. Повтори хід.","Board updated. Try your move again.");
+            arena.error(s.id,hint.textContent=t("Поле оновлено. Повтори хід.","Board updated. Try your move again."));
         } catch {
-          note.textContent = failed;
+          // A transport failure can leave the local controls locked. Rebuild
+          // the last known revision. A late write cannot be applied twice.
+          if(!blocked&&panel.isConnected&&known.get(s.id)===s)remember(s,true);
+          const banner=row.querySelector(".ob-note");
+          if(banner)banner.textContent=failed;
+          arena.error(s.id,failed);
           box.dispatchEvent(new Event("chatrecovered"));
         }
       } finally {
@@ -177,7 +192,9 @@
         panel.removeAttribute("aria-busy");
       }
     }
-    games[s.game](body, s, move => send("move", move), t);
+    const move=data=>send("move",data);
+    if(!full)games[s.game](body,s,move,t);
+    arena.bind({s,body,panel,move,full,summary:summary(s),label:labels[s.game],ready:myMove(s)});
     if (focus !== null) {
       const next = panel.querySelector('[data-slot="' + focus + '"]:enabled') ||
         (focus !== "fold" && body.querySelector("button:enabled")) || fold;
@@ -433,6 +450,7 @@
       if(window.Orysa3D)window.Orysa3D.miniature(cover,game);
       else cover.innerHTML=artwork(game);
       el(intro,"strong","",desc);
+      if(arena.rules[game])el(body,"p","arena-guide",arena.rules[game]);
       const filter = new URLSearchParams(location.search);
       if (box.dataset.around || filter.get("q") || filter.get("before") || filter.get("saved")==="1") {
         const link = el(body,"a","pair-external",t("Відкрити поточну розмову","Open current chat"));
@@ -485,7 +503,8 @@
           let res = await request({action:"invite",game,options,client_message_id:attempt.id});
           if (res.replayed) res = await request({action:"open",id:res.id});
           if (blocked || !box.isConnected) return;
-          if (submit.isConnected && hub.open) hub.close();
+          const foreground=submit.isConnected&&hub.open;
+          if (foreground) hub.close();
           const row = document.getElementById("msg-"+res.board.id);
           if (row) {
             remember(res.board);
@@ -502,6 +521,7 @@
           } else {
             box.dispatchEvent(new CustomEvent("chatattachment",{detail:res.board.id}));
           }
+          if(foreground&&extended.includes(game))arena.expect(res.board.id);
         } catch (err) {
           if (submit.isConnected) warning.textContent = err.rejected ? err.message : failed;
         } finally { opening = submit.disabled = false; }
@@ -511,7 +531,7 @@
     const shelf=el(body,"div","ob-resume-list");
     grid.before(shelf);
     const entries=new Map();
-    for(const game of ["puzzle","race","fleet","detective","sketch","durak","deberts"]){
+    for(const game of [...extended,"puzzle","race","fleet","detective","sketch","durak","deberts"]){
       const [name,desc]=labels[game];
       const btn=el(grid,"button","pair-card ob-entry");
       btn.dataset.activity=btn.dataset.activityArt=game;
@@ -520,6 +540,7 @@
       if(window.Orysa3D)window.Orysa3D.miniature(illustration,game);
       else illustration.innerHTML=artwork(game);
       el(btn,"strong","",name);
+      if(game==="pool")el(btn,"small","",desc);
       btn.onclick=()=>{
         const open=[...known.values()].find(s=>s.game===game && s.status==="active" && s.board &&
           s.until>Date.now() && box.contains(document.getElementById("msg-"+s.id)));
@@ -527,6 +548,8 @@
       };
       entries.set(game,btn);
     }
+    // Keep keyboard order consistent with the visual order of the shelf.
+    grid.prepend(...extended.map(game=>entries.get(game)));
     let stamp=null;
     paintShelf=rounds=>{
       if(!shelf.isConnected)return;
@@ -551,6 +574,7 @@
   box.addEventListener("chatupdate",({detail}) => (detail.board_cards || []).forEach(s => remember(s)));
   box.addEventListener("messagechange",({detail}) => {
     if (!detail.deleted) return;
+    arena.close(detail.id);
     deleted.add(detail.id);
     known.delete(detail.id);
     refreshShelf();
@@ -562,6 +586,7 @@
   });
   function clear() {
     blocked = true;
+    arena.clear();
     known.clear();
     refreshShelf();
     paintShelf=()=>{};

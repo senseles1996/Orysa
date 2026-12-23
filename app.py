@@ -90,7 +90,8 @@ _TAB_MODULES = {
     "marketplace": "clear-shop", "shop": "clear-shop",
     "settings": "clear-settings",
 }
-_CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-boards", "chat-moments")
+_CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-arena", "chat-tower",
+                "chat-pool", "chat-rally", "chat-penalty", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
                    (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")

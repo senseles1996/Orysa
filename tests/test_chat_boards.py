@@ -137,3 +137,42 @@ class ChatBoardTests(unittest.TestCase):
         for player in (0, 1):
             board = self.post(player, "open", id=mid)["board"]["board"]
             self.assertEqual((board["lap"], board["last"]["picks"], board["pick"]), (2, [0, 1], None))
+
+    def test_penalty_dive_is_sealed_and_each_pair_resolves_once(self):
+        game = self.post(0, "invite", 201, game="penalty", client_message_id="arena-penalty")["board"]
+        mid = game["id"]
+        dive, shot = {"x": 5, "y": 70}, {"x": 90, "y": 65, "power": 50}
+        self.post(1, "move", id=mid, revision=0, move=dive)
+        self.assertEqual(self.post(0, "open", id=mid)["board"]["board"], game["board"])
+        self.post(1, "move", 409, id=mid, revision=1, move=dive)
+        result = self.post(0, "move", id=mid, revision=0, move=shot)["board"]
+        self.assertEqual(result["board"]["shot"], 1)
+        self.assertEqual(result["board"]["scores"], [1,0])
+        self.post(0, "move", 409, id=mid, revision=0, move=shot)
+
+        def play(player):
+            return self.post(player,"move", id=mid, revision=2, move=shot if player else dive)["board"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(play, (0,1)))
+        self.assertCountEqual([r["revision"] for r in results],[3,4])
+        for player in (0,1):
+            board = self.post(player,"open",id=mid)["board"]["board"]
+            self.assertEqual(board["scores"],[1,1])
+            self.assertEqual(board["shot"],2)
+            self.assertIsNone(board["pick"])
+
+    def test_arena_turns_access_and_duplicate_invites(self):
+        for game,move in (("pool",dict(angle=0,power=85)),("tower",dict(phase=4053)),
+                          ("tennis",dict(aim=70,power=50,spin=1)),("hockey",dict(aim=0,power=50,spin=-1))):
+            with self.subTest(game=game):
+                mid = self.post(0,"invite",201,game=game,client_message_id="arena-"+game)["id"]
+                self.assertEqual(self.post(1,"invite",game=game,client_message_id="join-"+game)["id"],mid)
+                self.post(2,"open",409,id=mid)
+                self.post(0,"move",409,id=mid,revision=0,move=move)
+                self.post(1,"move",400,id=mid,revision=0,move={"winner":1})
+                result = self.post(1,"move",id=mid,revision=0,move=move)["board"]
+                self.assertEqual(result["revision"],1)
+                self.post(1,"move",409,id=mid,revision=0,move=move)
+                self.assertEqual(self.post(0,"open",id=mid)["board"]["board"],result["board"])
+                self.post(1,"close",id=mid,revision=1)
+                self.assertIsNone(self.post(0,"open",id=mid)["board"]["board"])

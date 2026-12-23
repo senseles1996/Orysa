@@ -46,7 +46,7 @@ def run(port):
         b = chat(peer, "andrii", 390, 844)
         pages = (a,b)
         a.locator(".pair-gamepad").tap()
-        expect(a.locator(".pair-grid button")).to_have_count(9)
+        expect(a.locator(".pair-grid button")).to_have_count(14)
         # Check actual raster output even with WebGL disabled.
         def rendered(page, selector, count=1):
             page.wait_for_function("""([selector, count]) => {
@@ -57,7 +57,7 @@ def run(port):
                     return data.some((value,i)=>i%4===3 && value!==0);
                 });
             }""", arg=[selector, count])
-        rendered(a,".pair-grid .game-miniature",9)
+        rendered(a,".pair-grid .game-miniature",14)
         a.locator(".pair-top button:visible").last.tap()
         draft = "Уже бачу, де твій шматочок!"
         a.locator("#reply-box").fill(draft)
@@ -66,7 +66,7 @@ def run(port):
         def select(page, activity):
             page.locator(".chat-more").tap()
             page.locator(".together-open:visible").tap()
-            expect(page.locator(".pair-grid [data-activity]")).to_have_count(9)
+            expect(page.locator(".pair-grid [data-activity]")).to_have_count(14)
             assert page.locator(".together-hub").evaluate("n=>n.scrollWidth<=n.clientWidth+1")
             if activity == "puzzle":
                 page.wait_for_timeout(350)

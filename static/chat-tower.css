@@ -1,0 +1,22 @@
+.tw-game {display:grid;grid-template-rows:minmax(0,1fr) auto;gap:10px;padding:0 5px;max-width:680px}
+.tw-frame {min-height:0;position:relative;overflow:hidden;border-radius:24px;background:#262b4a;cursor:pointer;touch-action:manipulation}
+.tw-frame canvas {display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.tw-stamp {position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;font-size:13px}
+.tw-stamp span,.tw-result:not(:empty) {background:#171c39cc;border-radius:18px;padding:7px 12px;box-shadow:inset 0 1px #ffffff29}
+.tw-result {position:absolute;bottom:14px;left:50%;transform:translateX(-50%);white-space:nowrap;color:#fff6d9}
+.tw-controls {align-items:center;justify-content:center;display:flex;flex-wrap:wrap;gap:10px;padding:0 7px 4px}
+.tw-hint {flex:0 0 100%;font-size:14px;text-align:center;color:#ebedef}
+.tw-meter {width:100%;margin:0 5px 4px;position:relative;height:9px;border-radius:8px;
+background:linear-gradient(to right,#da696c 0 21%,#a9898e 21% 38%,#f5b96c 38% 48%,#fffbd7 48% 52%,#f5b96c 52% 62%,#a9898e 62% 79%,#da696c 79% 100%)}
+.tw-needle {position:absolute;top:-5px;width:6px;height:19px;background:#fff;border:1px solid #3c334f;border-radius:6px;transform:translateX(-50%);box-shadow:0 0 9px #fff8}
+.tw-controls button {min-height:48px;border-radius:18px;font:700 16px system-ui}
+.tw-controls .tw-drop {background:linear-gradient(120deg,#ffdd99,#ff9a7b);color:#311d36;flex:auto}
+.tw-controls .tw-replay {background:#252c49;color:white;padding:0 19px}
+.tw-controls button:disabled {opacity:.6}
+@media(orientation:landscape) and (max-height:530px){
+  .tw-game {max-width:100%;grid-template-columns:minmax(0,1fr) 34%;grid-template-rows:minmax(0,1fr)}
+  .tw-controls {align-content:center;gap:15px}
+  .tw-controls button {width:100%}
+  .tw-stamp {top:5px;left:6px;right:6px;font-size:11px}
+  .tw-result {bottom:4px;font-size:12px}
+}
