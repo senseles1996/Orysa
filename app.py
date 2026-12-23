@@ -4037,6 +4037,28 @@ def advance_journey(conn, uid, day, journey, data):
     return stage["xp"]
 
 
+def miso_wish(food, energy, mood, rest):
+    # One active wish, derived only from the server-side needs in miso_state.
+    # Every surface (room, journal, notifications, guests) reads the wish from
+    # here, so the pet never asks for two things at once or contradicts itself.
+    # The kind names the unmet need; action names the care action that answers
+    # it (None while sleeping, "cuddle" for the client-side daily pat).
+    if rest:
+        return dict(kind="sleeping", action=None,
+                    ua="Місо спить", en="Miso is sleeping")
+    if food < 45:
+        return dict(kind="eat", action="feed",
+                    ua="Місо хоче їсти", en="Miso wants a snack")
+    if energy < 30:
+        return dict(kind="sleep", action="sleep",
+                    ua="Місо хоче подрімати", en="Miso wants a nap")
+    if mood < 55:
+        return dict(kind="play", action="play",
+                    ua="Місо хоче гратися", en="Miso wants to play")
+    return dict(kind="cuddle", action="cuddle",
+                ua="Місо хоче пестощів", en="Miso wants a cuddle")
+
+
 def miso_state(conn, uid, stamp):
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
     food, energy, mood, revision, rest = 65, 75, 70, 0, 0
@@ -4049,7 +4071,8 @@ def miso_state(conn, uid, stamp):
         mood = max(20, row["mood"] - (stamp // 1200 - start // 1200))
         energy = min(100, row["energy"] + stamp // 300 - start // 300 + asleep // 15)
         revision = row["revision"]
-    return dict(food=food, energy=energy, mood=mood, revision=revision, rest=rest)
+    return dict(food=food, energy=energy, mood=mood, revision=revision, rest=rest,
+                wish=miso_wish(food, energy, mood, rest))
 
 
 def care_for_miso(conn, uid, pet, action, stamp):

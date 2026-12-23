@@ -469,12 +469,12 @@ export function install(root,hero,t,paint) {
     const done=[data.fed,data.played,washed,loved].filter(Boolean).length;
     status.textContent=done===4?t('День разом ✓','Together ✓'):t('Турбота ','Care ')+done+'/4';
     status.dataset.complete=String(done===4);
-    instruction.textContent=data.pet.rest?t('Торкнись «Розбудити»','Tap Wake up'):
-      !feed.disabled?t('Торкнись рибки, щоб погодувати Місо','Tap the fish to feed Miso'):
+    instruction.textContent=data.pet.rest?t('Потягни вгору, щоб розбудити','Slide up to wake Miso'):
+      !feed.disabled?t('Перетягни рибку до Місо','Drag the fish to Miso'):
       !washed||clean<45?t('Вимий і витри лапки','Wash and dry those paws'):
-      !data.played?t('Зіграй з Місо в м’яч','Toss the ball to Miso'):
+      !data.played?t('Кинь Місо м’ячик','Toss the ball to Miso'):
       !loved?t('Погладь Місо','Give Miso a pat'):
-      t('Торкнись «Спати» для сну','Tap Sleep for a nap');
+      t('Потягни «Спати» вниз для сну','Pull Sleep down for a nap');
     labelCare(bath,sponge,t('Чистота ','Clean ')+clean+'%');
     bath.title=t('Купання · чистота на цьому пристрої','Bath · cleanliness on this device');
     bath.disabled=!!data.pet.rest;
@@ -559,7 +559,7 @@ export function install(root,hero,t,paint) {
     field.toggleAttribute('data-accept',nearCat(e));
   },e=>{
     if(nearCat(e))feed.click();
-    else instruction.textContent=t('Торкнись рибки','Tap the fish');
+    else instruction.textContent=t('Відпусти рибку над котиком','Release the fish over Miso');
   });
   function shade(e,start){
     return clamp((e.clientY-start.y)*(data.pet.rest?-1:1)/Math.min(94,field.clientHeight*.55),0,1);
@@ -615,7 +615,7 @@ export function install(root,hero,t,paint) {
   }
   function bathPrompt(){
     const soap=spa.dataset.step==='soap';
-    const label=soap?t('Торкнись цяток','Tap the spots'):t('Торкнись піни','Tap the foam');
+    const label=soap?t('Проведи губкою по цятках','Scrub the spots'):t('Витри піну рушником','Wipe off the foam');
     const n=spa.querySelectorAll('[data-foam]').length;
     mood.textContent=label+' · '+(soap?n:6-n)+'/6';
     spa.setAttribute('aria-label',mood.textContent);
@@ -628,6 +628,7 @@ export function install(root,hero,t,paint) {
     sound.note(soap?520:850,soap?880:560);
     if(soap&&spa.querySelectorAll('[data-foam]').length===6){
       spa.dataset.step='dry';
+      if(active)active.phase='finished';
     }else if(!soap&&!spa.querySelector('[data-foam]')){
       remember('bathAt',String(Date.now()));
       remember('bathDay',data.day);
@@ -641,7 +642,7 @@ export function install(root,hero,t,paint) {
     bathPrompt();
   }
   function scrub(e,hand){
-    hand.spots??=new Set();
+    if(hand.phase==='finished')return;
     const soap=spa.dataset.step==='soap';
     const x=e.clientX,y=e.clientY;
     aim(e);
@@ -650,18 +651,11 @@ export function install(root,hero,t,paint) {
     for(const spot of spa.querySelectorAll(soap?':not([data-foam])':'[data-foam]')){
       const r=spot.getBoundingClientRect(),sx=r.x+r.width/2-hand.x,sy=r.y+r.height/2-hand.y;
       const portion=clamp((sx*dx+sy*dy)/(dx*dx+dy*dy||1),0,1);
-      if(Math.hypot(sx-dx*portion,sy-dy*portion)<25)hand.spots.add(spot);
+      if(Math.hypot(sx-dx*portion,sy-dy*portion)<25)cleanSpot(spot);
     }
     hand.x=x;hand.y=y;
   }
-  // The final spot closes the bath on pointerup. A compatibility click at
-  // the old coordinates could otherwise start the care tool now underneath.
-  spa.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
-  // Soap or dry on release only. A cancelled brush cannot complete care.
-  handleDrag(spa,scrub,(e,hand)=>{
-    scrub(e,hand);
-    for(const spot of hand.spots)cleanSpot(spot);
-  },true);
+  handleDrag(spa,scrub,()=>{},true);
   spa.onclick=()=>{
     const spot=spa.querySelector(spa.dataset.step==='soap'?':not([data-foam])':'[data-foam]');
     if(spot)cleanSpot(spot);
@@ -675,29 +669,6 @@ export function install(root,hero,t,paint) {
     spa.focus({preventScroll:true});
   };
 
-  // While the 3D scene redraws, a browser can drop the synthesized click
-  // after a swipe. Commit the next tap directly, keeping scrolling intact.
-  for(const button of [play,bath]){
-    let start,moved;
-    const displaced=t=>Math.hypot(start.clientX-t.clientX,start.clientY-t.clientY)>10;
-    button.addEventListener('touchstart',e=>{
-      moved=false;
-      start=e.touches.length===1?e.touches[0]:null;
-    },{passive:true});
-    button.addEventListener('touchmove',e=>{
-      if(start&&e.touches.length===1&&displaced(e.touches[0]))moved=true;
-    },{passive:true});
-    button.addEventListener('touchcancel',()=>{start=null;});
-    button.addEventListener('touchend',e=>{
-      const to=e.changedTouches[0];
-      if(!start||e.touches.length||start.identifier!==to.identifier||!e.cancelable)return;
-      const tap=!moved&&!displaced(to);
-      start=null;
-      e.preventDefault();
-      if(tap)button.click();
-    },{passive:false});
-  }
-
   function placeBall(x,y){
     ball.style.left=(100*x)+'%';
     ball.style.top=(100*y)+'%';
@@ -708,7 +679,7 @@ export function install(root,hero,t,paint) {
     placeBall([.86,.14,.43][throws],[.62,.72,.21][throws]);
     ball.style.rotate='0deg';
     ball.setAttribute('aria-label',t('М’ячик','Ball')+' '+(throws+1)+'/3');
-    mood.textContent=t('Торкнись м’ячика · ','Tap the ball · ')+(throws+1)+'/3';
+    mood.textContent=t('Кинь м’ячик до лапок · ','Flick the ball to the paws · ')+(throws+1)+'/3';
   }
   function catchBall(){
     frame=0;
@@ -1008,6 +979,8 @@ export function install(root,hero,t,paint) {
     needs.forEach(update=>update(pet));
     const resting=!!pet.rest;
     if(resting)mood.textContent=t('Місо спить · ще ','Miso is sleeping · ')+Math.ceil(pet.rest/60)+t(' хв',' min left');
+    else if(pet.wish&&pet.wish.kind==='cuddle'&&pet.mood>=90)mood.textContent=t('Місо в захваті','Miso is delighted');
+    else if(pet.wish)mood.textContent=t(pet.wish.ua,pet.wish.en);
     else if(pet.food<45)mood.textContent=t('Місо зголоднів','Miso is hungry');
     else if(pet.energy<30)mood.textContent=t('Місо хоче подрімати','Miso needs a nap');
     else if(pet.mood<55)mood.textContent=t('Місо хоче гратися','Miso wants to play');
