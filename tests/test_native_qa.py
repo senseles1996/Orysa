@@ -35,6 +35,10 @@ class NativeQA(unittest.TestCase):
             run.emulator(devices + "emulator-5556\tdevice\n", None)
         with self.assertRaises(RuntimeError):
             run.emulator("emulator-5554\toffline\n", None)
+        with patch.object(run, "command", return_value=b"emulator-5554\toffline\n"):
+            self.assertFalse(run.connected("emulator-5554"))
+        with patch.object(run, "command", return_value=devices.encode()):
+            self.assertTrue(run.connected("emulator-5554"))
         model = "com.apple.CoreSimulator.SimDeviceType.iPhone-15"
         runtime = "com.apple.CoreSimulator.SimRuntime.iOS-18-3"
         self.assertEqual(run.simulator({runtime: [dict(isAvailable=True, deviceTypeIdentifier=model)]}),

@@ -99,6 +99,21 @@ def emulator(devices, serial):
     raise RuntimeError("Select one booted Android emulator with --serial emulator-NNNN")
 
 
+def connected(target):
+    devices = command("adb", "devices").decode()
+    return bool(re.search(rf"^{re.escape(target)}\s+device\s*$", devices, re.M))
+
+
+def cleanup(action, *args, **kwargs):
+    active_error = sys.exc_info()[0] is not None
+    try:
+        action(*args, **kwargs)
+    except subprocess.SubprocessError as error:
+        if not active_error:
+            raise
+        print("Cleanup also failed:", type(error).__name__, flush=True)
+
+
 def android(project, output, serial):
     target = emulator(command("adb", "devices").decode(), serial)
 
@@ -124,6 +139,8 @@ def android(project, output, serial):
 
                 def read():
                     if not adb("shell", "pidof", BUNDLE, check=False).strip():
+                        if not connected(target):
+                            raise RuntimeError("Android emulator disconnected from adb")
                         raise RuntimeError("QA application stopped")
                     return adb("shell", "run-as", BUNDLE, "cat", "files/native-status",
                                check=False).decode()
@@ -136,11 +153,11 @@ def android(project, output, serial):
 
                 monitor(read, capture, output)
             finally:
-                if target in command("adb", "devices").decode().split():
-                    adb("uninstall", BUNDLE, timeout=90)
+                if connected(target):
+                    cleanup(adb, "uninstall", BUNDLE, timeout=90)
         finally:
-            if target in command("adb", "devices").decode().split():
-                adb("reverse", "--remove", socket)
+            if connected(target):
+                cleanup(adb, "reverse", "--remove", socket)
 
 
 def simulator(devices):
@@ -197,8 +214,10 @@ def ios(project, output):
 
             monitor(lambda: marker.read_text() if marker.exists() else "", capture, output)
     finally:
-        sim("shutdown", device, check=False, timeout=90)
-        sim("delete", device, timeout=90)
+        try:
+            cleanup(sim, "shutdown", device, check=False, timeout=90)
+        finally:
+            cleanup(sim, "delete", device, timeout=90)
 
 
 def main():
