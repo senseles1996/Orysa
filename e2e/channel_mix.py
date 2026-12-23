@@ -3,7 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
-html = """<html lang="uk"><body class="watch-page">
+html = """<html lang="uk"><meta name="viewport" content="width=device-width,initial-scale=1"><body class="watch-page">
 <nav class="watch-tabs"><a aria-current="page" href="/watch?mode=channels"></a></nav>
 <section data-channel-list><div class="channel-topics"></div>
 <div class="channel-cards"></div><div class="channel-status"></div>
@@ -25,6 +25,14 @@ with sync_playwright() as pw:
             r.abort()
         page.route("**/*", route)
         page.goto("https://test.invalid/watch?mode=channels")
+        page.set_default_timeout(4000)
+        page.add_style_tag(path=root/"static"/"world-feed.css")
+        # The fixture omits the full site header and shared layout stylesheet.
+        page.add_style_tag(content="""
+            .watch-tabs {position:static!important}
+            .channel-topics {display:flex;overflow:auto}
+            .channel-card {display:block}
+        """)
         for script in ["world-feed.js","channel-player.js"]:
             page.add_script_tag(path=root/"static"/script)
         cards = page.locator(".channel-card strong")
@@ -42,6 +50,10 @@ with sync_playwright() as pw:
         page.locator('[data-topic="all"]').tap()
         mix.select_option("")
         expect(cards).to_have_text(list("120345"))
+        mix.select_option("curious")
+        choose("energy")
+        expect(mix).to_have_value("")
+        expect(cards).to_have_text(list("501234"))
         choose("")
         expect(mix).to_have_count(0)
         expect(cards).to_have_text(list("012345"))
