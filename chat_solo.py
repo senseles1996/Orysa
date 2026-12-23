@@ -14,12 +14,12 @@ TTL = 1800
 RNG = secrets.SystemRandom()
 
 
-def _pool_shot(balls):
+def _pool_shot(balls, targets=None):
     """Choose a visible cut toward one of six pockets, with a little inaccuracy."""
     x, y = balls[0]
     candidates = []
     for i, ball in enumerate(balls[1:], 1):
-        if not ball:
+        if not ball or (targets is not None and i not in targets):
             continue
         u, v = ball
         for px in (0, 240):
@@ -47,7 +47,12 @@ def _pool_shot(balls):
 
 def _bot(game, state):
     if game == "pool":
-        return _pool_shot(state["balls"])
+        targets = None
+        if state.get("mode") == "nine":
+            targets = {next(i for i, ball in enumerate(state["balls"]) if i and ball)}
+        elif state.get("mode") == "eight":
+            targets = {i for i in range(9, 16) if state["balls"][i]} or {8}
+        return _pool_shot(state["balls"], targets)
     # Use the bot's public view only, including the same fog of war as a human.
     view = boards.RULES[game].view(game, state, 1)
     if game == "fleet":
@@ -112,7 +117,8 @@ class Practice:
             elif game in SPORTS:
                 state = boards.live_card()
             else:
-                state = boards.RULES[game].new(game)
+                state = (boards.chat_pool.new(game, opts.get("mode", "quick")) if game == "pool"
+                         else boards.RULES[game].new(game))
                 if game in ("fleet", "pool", "sketch", "tower"):
                     state["turn"] = 0
                 if game == "tower":
