@@ -77,12 +77,14 @@ def _wall(p):
     for axis, limit in ((0, WIDTH), (1, LENGTH)):
         if p[axis] < RADIUS:
             p[axis] = RADIUS
-            p[axis+2] = BOUNCE * abs(p[axis+2])
-            reflected = True
+            if p[axis+2] < 0:
+                p[axis+2] *= -BOUNCE
+                reflected = True
         elif p[axis] > limit-RADIUS:
             p[axis] = limit-RADIUS
-            p[axis+2] = -BOUNCE * abs(p[axis+2])
-            reflected = True
+            if p[axis+2] > 0:
+                p[axis+2] *= -BOUNCE
+                reflected = True
     return reflected
 
 
