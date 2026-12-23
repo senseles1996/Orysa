@@ -25,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import video_archive
 import media_bucket
+import studio_films
 
 DB = os.environ.get("DATABASE_PATH", "orysa.db")
 UPLOADS = Path(os.environ.get("UPLOAD_DIR", "uploads"))
@@ -193,6 +194,7 @@ def main() -> int:
     conn.commit()
     video_archive.drain(conn, UPLOADS, process, ffmpeg, ffprobe)
     conn.close()
+    studio_films.sync_archive(UPLOADS)
     print(f"оброблено завдань: {len(jobs)}")
     return 0
 

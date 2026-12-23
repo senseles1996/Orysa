@@ -10,13 +10,20 @@ from __future__ import annotations
 import os
 import re
 
+import media_bucket
+import studio_films
+
 
 def _env(name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
-def video_provider() -> dict:
+def video_provider(upload_dir=None) -> dict:
     """Bunny Stream для доставки, R2 для оригіналів (SCALE.md)."""
+    if media_bucket.enabled_for_new():
+        verified = studio_films.recently_verified(upload_dir)
+        return {"delivery": "app", "originals": "railway-bucket", "ready": verified,
+                "verification": "studio-archive" if verified else "pending"}
     bunny = bool(_env("BUNNY_STREAM_LIBRARY_ID")
                  and _env("BUNNY_STREAM_API_KEY"))
     r2 = bool(_env("R2_ACCOUNT_ID") and _env("R2_ACCESS_KEY_ID")
@@ -64,7 +71,7 @@ def database_provider() -> dict:
         "ready": bool(url)}
 
 
-def provider_status() -> dict:
+def provider_status(upload_dir=None) -> dict:
     """Статус для /ready й власника: без секретів, лише готовність."""
-    return {"video": video_provider(), "live": live_provider(),
+    return {"video": video_provider(upload_dir), "live": live_provider(),
             "database": database_provider()}

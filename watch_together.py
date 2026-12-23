@@ -10,6 +10,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 import radio_library
+from studio_films import FILMS
 
 
 SCHEMA = """
@@ -112,7 +113,7 @@ def _title(conn, station):
     return live["name"] + " · Прямий ефір" if live else None
 
 
-STUDIO_FILMS = {"solar-pulse", "lunar-passage", "sofia-feed", "northern-lights"}
+STUDIO_FILMS = frozenset(FILMS)
 CLIP_INVITE = "🎬 Подивімося відео в Orysa разом"
 
 
