@@ -90,7 +90,7 @@ dialog.channel-dialog {
 .channel-head .channel-close {flex:none;background:none;width:44px;height:44px;font-size:1.8rem;line-height:1;color:white;padding:0}
 .channel-dialog .channel-title {font-size:1.1rem;line-height:1.3;letter-spacing:-.02em;overflow-wrap:anywhere;margin:16px 16px 4px}
 .channel-screen iframe {border:0;display:block;width:100%;min-height:200px;aspect-ratio:16/9;background:#080812}
-.channel-foot a,.channel-foot button {display:flex;align-items:center;text-decoration:none;font-size:.9rem;font-weight:650;min-height:44px}
+.channel-foot a,.channel-foot button {display:flex;align-items:center;text-decoration:none;font-size:.9rem;font-weight:650;min-height:44px;min-width:44px;transition-property:background-color,color,opacity}
 .channel-foot a {color:#c1daff}
 .channel-foot .channel-next {background:#e1ccff;color:#201936;padding:9px 18px;border-radius:25px;white-space:nowrap}
 .channel-foot {padding-bottom:14px}
