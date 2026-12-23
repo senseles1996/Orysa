@@ -20,13 +20,18 @@
     host.setAttribute('role','application');
     const title=hockey?t('Аерохокей','Air hockey'):t('Настільний теніс','Table tennis');
     const tool=hockey?t('біту','mallet'):t('ракетку','paddle');
-    host.setAttribute('aria-label',title+'. '+t('Рухай '+tool+' пальцем або клавішами WASD чи стрілками.',
-      'Move your '+tool+' by dragging, using WASD or the arrow keys.'));
+    host.setAttribute('aria-label',title+'. '+t('Торкнися поля, щоб спрямувати '+tool+'. Змахни для удару. Також діють WASD і стрілки.',
+      'Tap to position your '+tool+'. Flick to strike. WASD and arrow keys also work.'));
     host.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight W A S D');
     const count=document.createElement('span');
     count.className='live-count';count.hidden=true;
     count.setAttribute('aria-hidden','true');
-    frame.append(host,count);root.append(frame);
+    const hint=document.createElement('span');
+    hint.className='live-hint';
+    hint.textContent=hockey?t('Дотик — перехоплення · Змах — удар','Tap to intercept · Flick to strike'):
+      t('Дотик — прийом · Змах убік — гвинт','Tap to return · Flick sideways for spin');
+    hint.hidden=true;
+    frame.append(host,count,hint);root.append(frame);
     const court=window.OrysaRally.surface(host,hockey,true);
     const held=new Set(),history=[],trail=[];
     let forehand=0;
@@ -34,11 +39,14 @@
     let local=null,goal=null,dirty=false,nextSend=0,lastInput=-Infinity;
     let raf=0,stamp=0,cursor=0,latest=null,lastEvent=0,flash=null;
     let serveIndex=0,localGrip=1,peerGrip=-1;
+    function cancelPreview(){
+      const id=pressed?.id;
+      pressed=null;
+      if(id!=null&&host.hasPointerCapture(id))host.releasePointerCapture(id);
+    }
     function reset(){
-      held.clear();
-      if(pressed!==null&&host.hasPointerCapture(pressed))host.releasePointerCapture(pressed);
-      pressed=null;dirty=false;goal=null;lastInput=-Infinity;
-      frame.classList.remove('live-touch');
+      held.clear();cancelPreview();
+      dirty=false;goal=null;lastInput=-Infinity;
     }
     function request(){
       if(!raf&&!closed&&ready)raf=requestAnimationFrame(render);
@@ -55,43 +63,59 @@
         sendTarget(lastInput);request();
       }
     }
-    function follow(e){
+    function point(e){
       const rect=host.getBoundingClientRect();
       // In landscape the table turns with the device. The local player's
       // half stays nearest their hand, on the right edge of the screen.
       const px=wide?rect.bottom-e.clientY:e.clientX-rect.left;
       const py=wide?e.clientX-rect.left:e.clientY-rect.top;
-      const lift=e.pointerType==='touch'?Math.min(18,host.clientHeight*.033):0;
-      const [x,z]=court.pick(px,py-lift,hockey ? .31 : .87);
-      setTarget(x,z);
+      // No vertical offset: the hand is already gone when the bat arrives.
+      return court.pick(px,py,hockey ? .31 : .87);
+    }
+    function preview(e){
+      const p=pressed;
+      const [x,z]=point(e);
+      // A tap is an absolute interception point. A flick anywhere on the
+      // court is relative to the current bat, never to the touch-down point.
+      // Only displacement matters. Holding longer cannot charge a shot.
+      const length=Math.hypot(e.clientX-p.px,e.clientY-p.py);
+      const dx=x-p.x,dz=z-p.z;
+      const reach=hockey?2.5:1.9;
+      const gain=Math.min(1.6,reach/Math.max(.001,Math.hypot(dx,dz)));
+      p.target=length<9?[clamp(p.x,-width,width),clamp(p.z,front,back)]:
+        [clamp(p.fromX+dx*gain,-width,width),clamp(p.fromZ+dz*gain,front,back)];
+      request();
     }
     host.onpointerdown=e=>{
-      if(!active||!ready||e.button!==0||!e.isPrimary||pressed!==null)return;
+      if(!active||!ready||!local||e.button!==0||!e.isPrimary||pressed!==null)return;
       e.preventDefault();
-      held.clear();pressed=e.pointerId;
+      held.clear();
+      const [x,z]=point(e);
+      pressed={id:e.pointerId,x,z,px:e.clientX,py:e.clientY,fromX:local.x,fromZ:local.z};
       host.focus({preventScroll:true});
-      host.setPointerCapture(pressed);
-      frame.classList.add('live-touch');
-      follow(e);
+      host.setPointerCapture(e.pointerId);
+      preview(e);
     };
     host.onpointermove=e=>{
-      if(active&&pressed===e.pointerId)follow(e);
+      if(active&&pressed?.id===e.pointerId)preview(e);
     };
-    function release(e){
-      if(pressed!==e.pointerId)return;
-      pressed=null;frame.classList.remove('live-touch');
-    }
     host.onpointerup=e=>{
-      if(active&&pressed===e.pointerId)follow(e);
-      release(e);
+      if(pressed?.id!==e.pointerId)return;
+      if(active&&ready){
+        preview(e);
+        setTarget(...pressed.target);
+      }
+      cancelPreview();
     };
-    host.onpointercancel=host.onlostpointercapture=release;
+    host.onpointercancel=host.onlostpointercapture=e=>{
+      if(pressed?.id===e.pointerId)cancelPreview();
+    };
     host.onkeydown=e=>{
       if(!active||!keys[e.code]||e.metaKey||e.ctrlKey||e.altKey||pressed!==null)return;
       e.preventDefault();held.add(e.code);request();
     };
     host.onkeyup=e=>held.delete(e.code);
-    host.onblur=()=>held.clear();
+    host.onblur=()=>{held.clear();cancelPreview();};
     host.oncontextmenu=e=>e.preventDefault();
     function input(dt,now){
       if(!active||!local)return;
@@ -198,7 +222,9 @@
       const away=!hockey&&!reduced&&active&&b?blade(b.players[1-me],-side):0;
       const players=[[self.x,self.z,1,Math.max(forehand,swing(me)),localGrip],
         [opponent.x,opponent.z,-1,Math.max(away,swing(1-me)),peerGrip]];
-      const focus=pressed!==null||held.size?[self.x,self.z]:null;
+      // Keep the destination visible during the bat's independent travel.
+      const focus=pressed?.target||(goal&&now-lastInput<300?[goal.x,goal.z]:null);
+      hint.hidden=!active||serveIndex!==0||!a?.countdown||!!goal||!!pressed;
       court.paint({players,ball,twist,focus,tail:trail,
         flash:life<1?[flash.x,flash.z,life]:null});
       if(active||life<1)request();
@@ -236,7 +262,7 @@
     function resize(){
       if(closed)return;
       const w=frame.clientWidth,h=frame.clientHeight;
-      ready=false;
+      ready=false;cancelPreview();
       if(!w||!h)return;
       wide=w>h*1.22;
       frame.classList.toggle('live-wide',wide);

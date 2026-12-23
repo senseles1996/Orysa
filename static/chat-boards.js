@@ -304,7 +304,7 @@
     for(const type of ["pointercancel","lostpointercapture"]){
       field.addEventListener(type,e=>{if(e.pointerId===drag?.id)cancelDrag();});
     }
-    const instructions=t("Перетягни фрагмент або торкнися двох.","Drag a piece or tap two to swap.");
+    const instructions=t("Торкнися двох частин для обміну.","Tap two pieces to swap.");
     el(foot,"span","",instructions);
     const hint=el(foot,"button","ob-hint",t("Підказка","Hint"));
     hint.onclick=()=>{
@@ -482,6 +482,68 @@
       };
     }
     if(!mine)return;
+    // The draft is local to this turn. Submit a single ordinary stroke so
+    // previous clients, replays and multiplayer limits need no new protocol.
+    const status=help.querySelector("span"), original=status.textContent;
+    const tilt=help.querySelector(".ob-angle");
+    const mode=el(help,"button","ob-nodes",t("Точки","Points"));
+    const undo=el(help,"button","ob-undo","↶");
+    const commit=el(help,"button","ob-commit",t("Готово","Done"));
+    undo.setAttribute("aria-label",t("Прибрати останню точку","Undo last point"));
+    status.setAttribute("role","status");
+    let nodes=null;
+    // At most 16 anchors, four samples per segment, 61 of 64 allowed vertices.
+    function curve(){
+      const result=nodes[0].slice();
+      const sample=x=>Math.min(255,Math.max(0,Math.round(x)));
+      for(let i=1;i<nodes.length;i++){
+        const b=nodes[i-1],c=nodes[i],a=nodes[i-2]||b,d=nodes[i+1]||c;
+        for(let k=1;k<=4;k++){
+          const u=k/4,v=1-u;
+          for(let j=0;j<2;j++){
+            const x=b[j],y=c[j];
+            result.push(sample(x*v*v*(1+2*u)+y*u*u*(1+2*v)+
+              .5*u*v*((y-a[j])*v+(x-d[j])*u)));
+          }
+        }
+      }
+      return result;
+    }
+    function showDraft(){
+      const active=!!nodes;
+      mode.setAttribute("aria-pressed",String(active));
+      undo.hidden=commit.hidden=!active;
+      undo.disabled=commit.disabled=!nodes?.length;
+      if(tilt)tilt.disabled=active;
+      status.textContent=!active?original:nodes.length?
+        t("Точки ","Points ")+nodes.length+"/16":t("Познач вигин дотиками","Tap to shape a curve");
+      repaint();
+      if(!nodes?.length)return;
+      paint(s.me,curve());
+      ctx.save();
+      ctx.setTransform(1,0,0,1,0,0);
+      for(const [x,y] of nodes){
+        ctx.beginPath();ctx.arc(x*paper.width/255,y*paper.height/255,8,0,Math.PI*2);
+        ctx.fillStyle="#fff";ctx.fill();ctx.lineWidth=4;ctx.strokeStyle="#186f74";ctx.stroke();
+      }
+      ctx.restore();
+    }
+    mode.setAttribute("aria-pressed","false");
+    undo.hidden=commit.hidden=true;
+    mode.onclick=()=>{
+      if(id!==null||pending.has(s.id))return;
+      if(angled)tilt.click();
+      nodes=nodes?null:[];
+      showDraft();
+    };
+    undo.onclick=()=>{
+      if(nodes&&id===null){nodes.pop();showDraft();}
+    };
+    commit.onclick=()=>{
+      if(!nodes?.length||id!==null||pending.has(s.id))return;
+      const stroke=curve();
+      nodes=[];showDraft();paint(s.me,stroke);send({points:stroke});
+    };
     function add(e,immediate=true){
       const rect=paper.getBoundingClientRect();
       const unit=n=>Math.max(0,Math.min(255,Math.round(255*n)));
@@ -510,20 +572,29 @@
     }
     paper.onpointerdown=e=>{
       if(angled||id!==null||e.isPrimary===false||e.button!==0||pending.has(s.id))return;
-      id=e.pointerId; paper.setPointerCapture(id); points=[]; add(e);
+      id=e.pointerId; paper.setPointerCapture(id); points=[];
+      if(!nodes)add(e);
     };
     paper.onpointermove=e=>{
-      if(e.pointerId!==id)return;
+      if(e.pointerId!==id||nodes)return;
       for(const sample of e.getCoalescedEvents?.()||[])add(sample,false);
       add(e);
     };
     paper.onpointercancel=paper.onlostpointercapture=e=>{
       if(e.pointerId!==id)return;
-      id=null;repaint();
+      id=null;showDraft();
     };
     paper.onpointerup=e=>{
       if(e.pointerId!==id)return;
-      add(e);id=null;send({points});
+      id=null;
+      if(nodes){
+        const rect=paper.getBoundingClientRect();
+        if(e.clientX<rect.left||e.clientY<rect.top||e.clientX>rect.right||e.clientY>rect.bottom)return;
+        add(e,false);
+        if(nodes.length<16&&(!nodes.length||nodes.at(-1).some((v,i)=>v!==points[i])))nodes.push(points);
+        showDraft();return;
+      }
+      add(e);send({points});
     };
   };
   // Keep only the round id for a shot interrupted by a reload. Recovery

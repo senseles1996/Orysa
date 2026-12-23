@@ -35,7 +35,7 @@
       last=now;sample=null;
     }
     function close(){
-      clearInterval(timer);clearTimeout(retry);
+      clearInterval(timer);clearTimeout(retry);sample=null;
       if(socket){socket.onclose=socket.onmessage=socket.onopen=null;socket.close();socket=null;}
     }
     function offline(){
@@ -72,6 +72,7 @@
         seen=performance.now();failures=0;
         const display=frame.scores[me]+" : "+frame.scores[1-me];
         if(score.textContent!==display)score.textContent=display;
+        if(!active)sample=null;
         latest=frame;game.update(frame,active);
         if(frame.done){
           done=true;

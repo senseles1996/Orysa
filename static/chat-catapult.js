@@ -546,8 +546,8 @@
     const reset=add(toolbar,"button","mflight-reset","↻");
     reset.setAttribute("aria-label",t("Почати рівень спочатку","Restart level"));
     const field=add(root,"div","mflight-field"),canvas=add(field,"canvas","mflight-canvas");
-    const canvasHint=t("Потягни назад і відпусти. Торкнися в польоті для прийому. Клавіші зі стрілками змінюють напрямок та силу, пробіл запускає котика.",
-      "Pull back and release. Tap in flight for a special move. Arrow keys adjust angle and strength, space launches the cat.");
+    const canvasHint=t("Торкнися цілі й натисни «Політ». Торкнися поля у польоті для прийому. Клавіші зі стрілками змінюють напрямок та силу, пробіл запускає котика.",
+      "Tap a target, then Fly. Tap the field in flight for a special move. Arrow keys adjust angle and strength, space launches the cat.");
     canvas.setAttribute("aria-label",canvasHint);canvas.tabIndex=0;
     canvas.setAttribute("aria-keyshortcuts","ArrowUp ArrowDown ArrowLeft ArrowRight Space Enter");
     const air=add(field,"span","mflight-air");
@@ -556,12 +556,54 @@
     const bonusHint=add(quest,"span","");
     const lower=add(root,"div","mflight-controls");
     const hint=add(lower,"div","mflight-hint");
+    // The scales are tap targets. The side buttons cover every angle and
+    // launch speed in the campaign fixtures, even on a narrow screen.
+    const trim=add(lower,"div","mflight-trim");
+    function dial(name,title,lo,hi,format){
+      const row=add(trim,"div","mflight-dial");
+      const minus=add(row,"button","mflight-less","−");
+      const scale=add(row,"button","mflight-"+name);
+      const plus=add(row,"button","mflight-more","+");
+      minus.setAttribute("aria-label",title+" −");
+      plus.setAttribute("aria-label",title+" +");
+      let current;
+      function set(next){
+        if(drag||game.cat||!panel.hidden)return;
+        const a=aim||lastAim;
+        const value=clamp(next,lo,hi);
+        setVector(name==="angle"?value/100:a?.angle??.39,name==="speed"?value:a?.speed??409);
+        status();
+      }
+      minus.onclick=()=>set(current-1);
+      plus.onclick=()=>set(current+1);
+      scale.onclick=e=>{
+        const r=scale.getBoundingClientRect();
+        if(!e.detail||!r.width)return;
+        set(Math.round(lo+(hi-lo)*(e.clientX-r.left)/r.width));
+      };
+      return (value,disabled)=>{
+        current=Math.round(value);
+        const label=title+" "+format(value);
+        if(scale.textContent!==label){
+          scale.textContent=label;
+          scale.style.setProperty("--fill",100*(value-lo)/(hi-lo)+"%");
+        }
+        scale.disabled=disabled;
+        minus.disabled=disabled||current<=lo;
+        plus.disabled=disabled||current>=hi;
+      };
+    }
+    const angleDial=dial("angle",t("Кут","Angle"),-23,142,v=>(v*1.8/pi).toFixed(1)+"°");
+    const speedDial=dial("speed",t("Сила","Power"),68,maxSpeed,v=>(v*100/maxSpeed).toFixed(1)+"%");
+    const fly=add(trim,"button","mflight-fly",t("Політ","Fly"));
+    fly.onclick=()=>{if(!drag)shoot();};
     const crew=add(lower,"div","mflight-crew");
     const choices=catNames.map((name,i)=>{
       const el=add(crew,"button","mflight-choice");
       const image=add(el,"canvas","");image.width=image.height=100;image.setAttribute("aria-hidden","true");
       image.getContext("2d").drawImage(portraits[i][0],0,0,100,100);
       add(el,"b","",name);add(el,"small","",powers[i]);
+      el.setAttribute("aria-label",name+" · "+powers[i]);
       el.onclick=()=>{
         if(!panel.hidden)return;
         if(game.cat){if(kind===i)activate();return;}
@@ -578,9 +620,15 @@
     let level=unlocked(),game,kind=0,aim=null,drag=null,lastAim=null;
     let width,height,density,scale,top,bottom,world=0,time=0,next=0,dirty=true,frame=0,last=0,acc=0;
     function changeHint(msg){if(hint.textContent!==msg)hint.textContent=msg;}
+    function setVector(angle,speed){
+      aim={speed,angle,vx:speed*Math.cos(angle),vy:-speed*Math.sin(angle)};
+      dirty=true;
+    }
     function showPower(){
-      changeHint(t("Сила ","Power ")+Math.round((aim?.speed||0)/maxSpeed*100)+"% · "+
-        (drag?t("Відпусти для запуску","Release to launch"):t("Пробіл для запуску","Space to launch")));
+      const a=aim||lastAim;
+      angleDial((a?.angle??.39)*100,!!game.cat);
+      speedDial(a?.speed??409,!!game.cat);
+      fly.disabled=!!game.cat||!aim||aim.speed<68||!!drag;
     }
     function status(){
       const left=game.limit-game.shots;
@@ -592,7 +640,7 @@
           t("Торкнися в польоті для прийому","Tap during flight for a special move");
       }
       stage.dataset.shots=game.shots;stage.dataset.targets=game.remaining;
-      stage.dataset.phase=!panel.hidden?"menu":game.cat?"flight":drag?"aim":"ready";
+      stage.dataset.phase=!panel.hidden?"menu":game.cat?"flight":drag||aim?"aim":"ready";
       const score=(game.initial-game.remaining)+" / "+game.initial+"   ·   "+t("Спроб ","Shots ")+left;
       if(tally.textContent!==score)tally.textContent=score;
       const inAir=game.cat&&!game.cat.spent&&!game.cat.gone;
@@ -601,10 +649,10 @@
         el.setAttribute("aria-pressed",String(i===kind));
         el.classList.toggle("mflight-ready",!!inAir&&kind===i);
       });
+      showPower();
       if(game.cat)changeHint(inAir?moveHints[kind]:t("Котик у польоті…","In flight…"));
-      else if(drag||aim)showPower();
-      else changeHint(game.shots?t("Потягни й відпусти. Спробуй іншого котика!","Pull and release. Try a different cat!"):
-        t("Потягни назад і відпусти. Розбий ліхтарі!","Pull back and release. Break the lanterns!"));
+      else if(aim)changeHint(t("Уточни дугу або торкнися рогатки для скасування","Fine-tune the arc or tap the sling to cancel"));
+      else changeHint(t("Торкнися цілі, потім — «Політ»","Tap a target, then Fly"));
     }
     function burst(type,p){
       if(type==="rest"){
@@ -626,9 +674,10 @@
         }
       }
     }
-    function clearTouch(){
+    function clearTouch(restore=false){
       const id=drag?.id;
-      drag=aim=null;
+      aim=restore?(drag?drag.old:aim):null;
+      drag=null;
       if(id!==undefined&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     }
     function showPanel(heading){
@@ -728,26 +777,60 @@
       if(!game.cat||!panel.hidden)return;
       game.skill();status();dirty=true;
     }
+    // Aim toward the tapped point with the selected power. Sample the
+    // launch velocity needed at each possible flight time using the same
+    // discrete gravity and wind as course(). Choose the first reachable arc.
+    function point(e){
+      const r=canvas.getBoundingClientRect();
+      const dx=(e.clientX-r.left)/scale-sx,dy=(e.clientY-r.top)/scale+top-sy;
+      if(dx<=0||Math.hypot(dx,dy)<34){aim=null;return;}
+      const speed=aim?.speed??lastAim?.speed??409;
+      let best=Infinity,angle=0;
+      for(let i=1;i<=230;i++){
+        const sec=i*dt;
+        const vx=dx/sec-game.wind*(sec+dt)/2,vy=dy/sec-g*(sec+dt)/2;
+        const error=Math.hypot(vx,vy)-speed;
+        if(Math.abs(error)<best){
+          best=Math.abs(error);
+          angle=clamp(Math.atan2(-vy,vx),-.23,1.425);
+        }
+        if(error<=0)break;
+      }
+      setVector(Math.round(angle*100)/100,speed);
+    }
     function pull(e){
       const dx=drag.x-e.clientX,dy=drag.y-e.clientY;
+      if(Math.hypot(dx,dy)<9){aim=drag.old;dirty=true;showPower();return;}
+      drag.moved=true;
       const angle=clamp(Math.atan2(-dy,dx),-.23,1.425);
       const speed=dx<=0?0:maxSpeed*clamp(Math.hypot(dx,dy)/Math.min(112,width*.184),0,1);
-      aim={speed,angle,vx:speed*Math.cos(angle),vy:-speed*Math.sin(angle)};
-      showPower();dirty=true;
+      setVector(angle,speed);
+      showPower();
     }
     canvas.onpointerdown=e=>{
-      if(!panel.hidden||!e.isPrimary||e.button!==0||drag)return;
-      if(game.cat){activate();return;}
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY};
-      canvas.setPointerCapture(e.pointerId);aim=null;status();dirty=true;
+      if(!panel.hidden||!e.isPrimary||e.button!==0||drag||!scale)return;
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:aim,cat:game.cat};
+      canvas.setPointerCapture(e.pointerId);status();dirty=true;
     };
-    canvas.onpointermove=e=>{if(e.pointerId===drag?.id)pull(e);};
+    canvas.onpointermove=e=>{if(e.pointerId===drag?.id&&!drag.cat)pull(e);};
     canvas.onpointerup=e=>{
       if(e.pointerId!==drag?.id)return;
-      pull(e);shoot();clearTouch();status();dirty=true;
+      if(drag.cat){
+        const same=drag.cat===game.cat;
+        drag=null;
+        if(same)activate();else status();
+        return;
+      }
+      pull(e);
+      const moved=drag.moved,previous=drag.old;
+      drag=null;
+      if(!moved)point(e);
+      else if(aim!==previous&&aim?.speed>=68)shoot();
+      else aim=previous;
+      status();dirty=true;
     };
     canvas.onpointercancel=canvas.onlostpointercapture=e=>{
-      if(e.pointerId===drag?.id){clearTouch();status();dirty=true;}
+      if(e.pointerId===drag?.id){clearTouch(true);status();dirty=true;}
     };
     canvas.onkeydown=e=>{
       if(!panel.hidden||drag||!["ArrowUp","ArrowDown","ArrowRight","ArrowLeft","Enter"," "].includes(e.key))return;
@@ -757,7 +840,7 @@
       let angle=aim?.angle??lastAim?.angle??.395,speed=aim?.speed??lastAim?.speed??409;
       angle=clamp(angle+(e.key==="ArrowUp"?.028:e.key==="ArrowDown"?-.028:0),-.23,1.425);
       speed=clamp(speed+(e.key==="ArrowLeft"?-12:e.key==="ArrowRight"?12:0),70,maxSpeed);
-      aim={speed,angle,vx:speed*Math.cos(angle),vy:-speed*Math.sin(angle)};
+      setVector(angle,speed);
       if(e.key===" "||e.key==="Enter")shoot();
       status();dirty=true;
     };
@@ -820,6 +903,9 @@
       if(!flying){
         if(aim?.speed>=68){
           const dots=aim.dots??=game.preview(vx,vy);
+          if(lastAim?.dots&&lastAim!==aim){
+            for(const {x,y} of lastAim.dots)ellipse(c,x,y,2.7,2.7,"#f9cba488");
+          }
           for(const {x,y,hit} of dots){
             if(hit){
               c.save();c.strokeStyle="#ffe791";c.lineWidth=3;
@@ -829,9 +915,6 @@
           }
         }else if(!game.shots&&!drag){
           const offset=reduced?0:Math.sin(time*4)*6;
-          const x=sx-84+offset,y=sy+51-offset*.5;
-          line(c,"#37234677",10,x+35,y-18,x,y,x+10,y-25);
-          line(c,"#fff7e1",6,x+35,y-18,x,y,x+10,y-25);line(c,"#fff7e1",6,x,y,x+25,y+6);
           for(const lamp of game.all)if(lamp.type==="lamp"){
             const a=lamp.x,b=lamp.y-36-offset;
             if(level<2){
@@ -908,12 +991,12 @@
       frame=requestAnimationFrame(tick);
     }
     const resize=new ResizeObserver(()=>{
-      if(drag&&width!==Math.min(field.clientWidth,Math.round(field.clientHeight*W/396))){clearTouch();status();}
+      if(drag&&(height!==field.clientHeight||width!==Math.min(field.clientWidth,Math.round(field.clientHeight*W/396)))){clearTouch(true);status();}
       size();
     });
     const visibility=()=>{
       last=0;
-      if(document.hidden){clearTouch();status();dirty=true;}
+      if(document.hidden){clearTouch(true);status();dirty=true;}
       else if(!frame&&stage.isConnected)frame=requestAnimationFrame(tick);
     };
     const dispose=new MutationObserver(()=>{

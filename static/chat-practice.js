@@ -94,10 +94,10 @@
     const four=game==="four";
     const title=four?t("Чотири в ряд","Four in a row"):t("Рикошет","Ricochet");
     games.arena.rules[game]=four?
-      t("Проведи пальцем по полю й відпусти над стовпцем, щоб опустити бірюзову фішку. Збери чотири в ряд по горизонталі, вертикалі або діагоналі. Рахунок показує найдовший ряд кожного.",
-        "Slide across the board and release over a column to drop a mint disc. Line up four across, down or diagonally. The score shows each player's longest line."):
-      t("Веди пунктир і відпусти. Під час польоту затисни палець і відпусти для одного поштовху. Ви з ботом маєте по шість кульок на однакових рифах. Мушля дає 30 очок, кожна збережена кулька дає 50.",
-        "Aim and release. Hold in flight and release for one nudge. You and the bot have six shots each on matching reefs. A shell catch earns 30 points and a spare shot earns 50.");
+      t("Торкнись стовпця, щоб опустити бірюзову фішку. Збери чотири в ряд по горизонталі, вертикалі або діагоналі. Рахунок показує найдовший ряд кожного.",
+        "Tap a column to drop a mint disc. Line up four across, down or diagonally. The score shows each player's longest line."):
+      t("Торкнись цілі й натисни «Постріл» або змахни пальцем. У польоті торкнись поля для поштовху. Ви з ботом маєте по шість кульок на однакових рифах. Мушля дає 30 очок, кожна збережена кулька дає 50.",
+        "Tap to aim, then Shoot, or flick to launch. Tap in flight to nudge once. You and the bot have six shots each on matching reefs. A shell catch earns 30 points and a spare shot earns 50.");
     const s={id:-(++serial),game,solo:true,status:"active",me:0,revision:0,board:{scores:[0,0]}};
     games.arena.practice({s,full:true,label:[title],ready:true,summary:t("Твій хід","Your turn"),move(){}});
   };
@@ -266,7 +266,26 @@
     const cells=new Uint8Array(42), slots=[],columns=[];
     const labels=add(board,"div","practice-labels");
     labels.setAttribute("aria-hidden","true");
-    let n=0,turn=1,latest,delay;
+    let n=0,turn=1,latest,delay,prior;
+    // Replay just the final decision. Never promise a win for delaying a loss.
+    function review(){
+      if(!prior)return;
+      const wins=(i,side)=>lines.some(row=>row.includes(i)&&row.every(j=>j===i||prior[j]===side));
+      let block=null;
+      for(const col of order){
+        const i=lowest(prior,col);
+        if(i<0)continue;
+        if(wins(i,1))return {col,i,win:true};
+        prior[i]=1;
+        const exposed=order.some(c=>{
+          const j=lowest(prior,c);
+          return j>=0&&wins(j,2);
+        });
+        prior[i]=0;
+        if(!exposed&&!block)block={col,i};
+      }
+      return block;
+    }
     for(let col=0;col<7;col++){
       const button=add(grid,"button","practice-column");
       button.dataset.column=col;
@@ -297,6 +316,7 @@
       if(!stage.isConnected||player!==turn||col<0||col>6)return;
       const slot=lowest(cells,col);
       if(slot<0)return;
+      if(player===1)prior=cells.slice();
       cells[slot]=player;
       level.disabled=true;
       n++;
@@ -333,6 +353,14 @@
         for(const i of win||[])slots[i].classList.add("practice-win");
         finish(...score,!win,Math.ceil(n/2));
         hint.textContent=win?t("Чотири поспіль","Four in a row"):t("Поле заповнене","Board full");
+        const alternative=win&&player===2&&review();
+        if(alternative){
+          const number=alternative.col+1;
+          slots[alternative.i].classList.add("practice-review");
+          hint.textContent=alternative.win?
+            t("Можна було виграти ходом у стовпець ","A winning move was available in column ")+number+".":
+            t("Стовпець ","Column ")+number+t(" рятував від негайної поразки."," would have prevented the immediate loss.");
+        }
       }else{
         stage.sound?.(player===1?"strike":"bump");
         update(...score,turn===1?"you":"bot");
@@ -344,14 +372,14 @@
     }
     function start(){
       clearTimeout(delay);
-      cells.fill(0);turn=1;n=0;
+      cells.fill(0);turn=1;n=0;prior=null;
       level.disabled=false;
       slots.forEach(slot=>{slot.replaceChildren();slot.className="practice-slot";});
       again.hidden=true;
       update(0,0,"you");
       title.textContent=t("Хід 1 / 42","Move 1 / 42");
-      hint.textContent=t("Веди фішку по полю й відпусти над стовпцем. Збери чотири в ряд.",
-        "Slide and release over a column. Line up four discs.");
+      hint.textContent=t("Торкнися стовпця, щоб опустити фішку. Збери чотири в ряд.",
+        "Tap a column to drop a disc. Line up four discs.");
       refresh();
     }
     again.onclick=start;
@@ -425,6 +453,7 @@
       const delta=Math.min(.08,(now-stamp)/1000);
       stamp=now;
       game.step(delta*(side?2.2:1));
+      if(!between&&!side)game.updateAction(fire);
       game.paint();
       if(flight)frame=requestAnimationFrame(tick);
     }
@@ -438,7 +467,7 @@
       }
       fire.textContent=side?launch:push;
       if(side)hint.textContent=t("Кулька бота в польоті","Bot shot in flight");
-      fire.disabled=!!side||shot.length>1;
+      fire.disabled=true;
     };
     function release(){
       if(pointer!==null&&pitch.hasPointerCapture(pointer))pitch.releasePointerCapture(pointer);
@@ -493,7 +522,7 @@
       const used=shots[side].length;
       title.textContent=(side?t("Бот","Bot"):t("Ти","You"))+"  ·  "+t("Постріл ","Shot ")+(used+1)+" / 6";
       hint.textContent=side?t("Бот прицілюється…","Bot aiming…"):
-        t("Наведи пунктир і відпусти. Поверни палець на старт, щоб скасувати.","Aim and release. Slide back to the launcher to cancel.");
+        t("Торкнись цілі й натисни «Постріл» або змахни пальцем.","Tap to aim, then Shoot, or flick to launch.");
       fire.disabled=!!side;
       fire.textContent=launch;
       update(...scores,side?"bot":"you");
@@ -535,7 +564,9 @@
       pointer=null;
       game.up(point(e));game.paint();
     };
-    pitch.onlostpointercapture=pitch.onpointercancel=e=>{if(pointer===e.pointerId)release();};
+    pitch.onlostpointercapture=pitch.onpointercancel=e=>{if(pointer===e.pointerId){release();game.paint();}};
+    const blur=()=>{if(pointer!==null){release();game.paint();}};
+    window.addEventListener("blur",blur);
     pitch.onkeydown=e=>{
       if(!canPlay()||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Enter"," "].includes(e.key))return;
       e.preventDefault();game.keyDown(e);game.paint();
@@ -551,6 +582,7 @@
     const dispose=new MutationObserver(()=>{
       if(stage.isConnected)return;
       clearTimeout(timer);cancelAnimationFrame(frame);
+      window.removeEventListener("blur",blur);
       resize.disconnect();dispose.disconnect();
     });
     dispose.observe(stage.parentElement,{childList:true});

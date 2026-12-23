@@ -144,3 +144,7 @@ body.direct-chat dialog.four-panel[open]:has(.practice-local) {justify-content:s
 }
 .practice-layout .practice-choice:focus-visible {outline:2px solid #ffdb97}
 .practice-layout .practice-choice:disabled {opacity:.85;cursor:default}
+
+.practice-four .practice-slot.practice-review {
+  outline:3px dashed #ffe699;outline-offset:-3px;border-radius:50%;z-index:2
+}

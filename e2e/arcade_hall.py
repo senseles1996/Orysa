@@ -12,6 +12,88 @@ GAMES = ("pool", "hockey", "tennis", "tower", "penalty", "puzzle", "race", "flee
          "detective", "sketch", "durak", "deberts", "sky", "catapult", "four", "duel")
 
 
+def check_taps(page, room, game, base):
+    # No mouse events, drags or sustained touches. Inspect actual moves at the
+    # server boundary so cached highlights alone cannot satisfy the tests.
+    def move(action):
+        with page.expect_response(lambda r: r.url == base+"/play" and r.request.method == "POST"
+                                  and r.request.post_data_json["action"] == "solo-move") as reply:
+            action()
+        assert reply.value.ok, reply.value.status
+        return reply.value.request.post_data_json["move"]
+
+    def tap_at(target, x, y):
+        box = target.bounding_box()
+        page.touchscreen.tap(box["x"]+box["width"]*x, box["y"]+box["height"]*y)
+
+    if game == "sketch":
+        room.locator(".ob-nodes").tap()
+        paper = room.locator(".ob-paper")
+        for x, y in [(.15, .6), (.42, .2), (.59, .7), (.86, .4)]:
+            tap_at(paper, x, y)
+        room.locator(".ob-undo").tap()
+        expect(room.locator(".ob-help")).to_contain_text("3/16")
+        points = move(room.locator(".ob-commit").tap)["points"]
+        assert len(points) == 18 and all(0 <= v <= 255 for v in points), points
+    elif game == "puzzle":
+        expect(room.locator(".pz-loaded")).to_be_visible()
+        room.locator(".pz-zoom-in").tap()
+        room.locator(".pz-zoom-in").tap()
+        overview = room.locator(".pz-map")
+        tap_at(overview, .07, .07)
+        window = room.locator(".pz-window")
+        start = window.evaluate("el=>el.scrollLeft+el.scrollTop")
+        tap_at(overview, .93, .93)
+        assert window.evaluate("el=>el.scrollLeft+el.scrollTop") > start + 20
+        room.locator(".pz-zoom-out").tap()
+        room.locator(".pz-zoom-out").tap()
+        expect(overview).to_be_hidden()
+        pieces = room.locator(".pz-cell:enabled")
+        pieces.first.tap()
+        expect(room.locator('.pz-cell[aria-pressed="true"]')).to_have_count(1)
+        move(pieces.nth(1).tap)
+    elif game == "four":
+        room.locator(".practice-column").nth(3).tap()
+        expect(room.locator('.practice-disc[data-side="1"]')).to_have_count(1)
+    elif game == "race":
+        choice = room.locator(".adv-bonus")
+        pick = int(choice.get_attribute("data-slot"))
+        assert move(choice.tap) == {"pick": pick}
+        expect(room.locator(".adv-note")).to_contain_text("траса +1")
+    elif game == "detective":
+        room.locator(".adv-object").first.tap()
+        expect(room.locator(".adv-note").last).to_contain_text("/2")
+        room.locator(".adv-clue").tap()
+        expect(room.locator(".adv-match")).to_have_count(2)
+    elif game == "fleet":
+        precise = room.locator(".fleet-precision")
+        precise.tap()
+        cells = room.locator(".fleet-cell:enabled")
+        cells.nth(2).tap()
+        expect(precise).to_have_text("Вогонь C1")
+        cells.nth(2).tap()
+        expect(room.locator(".fleet-locked")).to_have_count(0)
+        cells.nth(7).tap()
+        expect(precise).to_have_text("Вогонь B2")
+        assert move(precise.tap) == {"cell": 7}
+    elif game in ("deberts", "durak"):
+        # A defender with no legal cover has to take the trick first.
+        expect(room.locator(".oc-study, .oc-actions button.oc-option").first).to_be_visible()
+        if not room.locator(".oc-study").count():
+            assert move(room.locator(".oc-actions button.oc-option").first.tap)["play"] in ("take", "pass")
+            return
+        room.locator(".oc-study").tap()
+        first = room.locator(".oc-hand button:enabled").first
+        first.tap()
+        expect(room.locator(".oc-picked")).to_have_count(1)
+        first.tap()
+        expect(room.locator(".oc-confirm")).to_be_hidden()
+        first.tap()
+        label = first.get_attribute("aria-label")
+        code = label[:-1].replace("10", "T") + "CDHS"["♣♦♥♠".index(label[-1])]
+        assert move(room.locator(".oc-confirm").tap) == {"play": code}
+
+
 def exercise(browser, profile, user, base, width, height):
     page = browser.new_page(**{**profile, "viewport": {"width": width, "height": height},
                                "screen": {"width": width, "height": height}, "locale": "uk-UA", "has_touch": True,
@@ -53,6 +135,7 @@ def exercise(browser, profile, user, base, width, height):
           const stage = document.querySelector('.arena-room[open] .arena-stage, .arena-room[open] .arena-classic');
           return stage && stage.childElementCount && stage.clientWidth>100 && stage.clientHeight>60;
         }""")
+        check_taps(page, room, game, base)
         for btn in [room.locator(".arena-back"), room.locator(".arena-help")]:
             if btn.is_visible():
                 rect = btn.bounding_box()

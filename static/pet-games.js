@@ -56,6 +56,10 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
   const meter=node('div','night-line',stage);
   const fill=node('div','',meter);
   const hint=node('div','night-hint',stage);
+  const action=node('button','night-action',stage,t('Стрибок','Jump'));
+  action.onclick=()=>{
+    if(!closed&&pointer===null&&mode==='run')game.keyDown({key:game.id==='bay'?'Enter':' '});
+  };
   const card=node('div','night-card',stage);
   const medal=node('div','night-medal',card);
   medal.setAttribute('aria-hidden','true');
@@ -140,6 +144,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
     // height zero for one frame. Never initialize a physics field at 0 × 0.
     const ready=stage.clientWidth>0&&stage.clientHeight>0;
     if(!ready&&paint)return;
+    if(pointer!==null){pointer=null;game.cancel();}
     const w=ready?stage.clientWidth:Math.max(1,innerWidth);
     const h=ready?stage.clientHeight:Math.max(1,innerHeight);
     const ratio=Math.min(1.6,devicePixelRatio);
@@ -231,6 +236,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
     }
     accumulator=0;
     game.start(resume);
+    game.updateAction?.(action);
     last=performance.now();raf=requestAnimationFrame(tick);
   }
   function tick(now){
@@ -244,6 +250,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
       accumulator-=fixedStep;
     }
     game.paint();
+    game.updateAction?.(action);
     if(reached){reached=false;finish();}
     else if(!life)stop('end');
     else raf=requestAnimationFrame(tick);
@@ -254,6 +261,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
   }
   field.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0||mode!=='run'||pointer!==null)return;
+    field.focus({preventScroll:true});
     field.setPointerCapture(e.pointerId);
     pointer=e.pointerId;game.down(position(e));
   };

@@ -405,11 +405,16 @@
     message.setAttribute('role','status');
     const replay=el(info,'button','pool-replay',t('↻ Повтор','↻ Replay'));
     replay.hidden=!last||last.frames.length<2;
-    const gauge=el(controls,'label','pool-gauge');
-    el(gauge,'span','',t('Сила','Power'));
+    const gauge=el(controls,'div','pool-gauge');
+    gauge.dir='ltr';
+    el(gauge,'span','pc-force-label',t('Сила','Power'));
+    const softer=el(gauge,'button','pc-force-step','−');
+    softer.setAttribute('aria-label',t('Зменшити силу на 1%','Reduce power by 1%'));
     const power=el(gauge,'input','pool-power');
     power.type='range';power.min=1;power.max=100;power.value=85;power.step=1;
     power.setAttribute('aria-label',t('Сила удару','Shot power'));
+    const harder=el(gauge,'button','pc-force-step','+');
+    harder.setAttribute('aria-label',t('Збільшити силу на 1%','Increase power by 1%'));
     const readout=el(gauge,'output','');
     const actions=el(controls,'div','pool-actions');
     actions.dir='ltr';
@@ -460,7 +465,7 @@
     }
     tip.onclick=()=>{
       if(!panel.hidden){closePad();return;}
-      if(!ready()||drag)return;
+      if(!ready()||drag||force)return;
       panel.hidden=false;showTip(side,top);pad.focus({preventScroll:true});
     };
     panel.onkeydown=e=>{
@@ -505,6 +510,18 @@
     right.setAttribute('aria-label',t('Повернути праворуч на пів градуса','Turn right by half a degree'));
     const shoot=el(actions,'button','pool-shoot',t('Удар','Shoot'));
     const drill=b.mode==='drill'?b.drill:null;
+    const previous=drill&&active&&root.attempt?.frames?.length?
+      decode(root.attempt.frames,b.balls.length):null;
+    let compare=!!previous,review;
+    if(previous){
+      review=el(info,'button','pc-review',t('Слід','Trail'));
+      review.setAttribute('aria-label',t('Слід попереднього удару','Previous shot trail'));
+      review.setAttribute('aria-pressed','true');
+      review.onclick=()=>{
+        compare=!compare;
+        review.setAttribute('aria-pressed',String(compare));paint();
+      };
+    }
     let result;
     if(drill&&!active){
       result=el(controls,'div','pc-end');
@@ -521,7 +538,7 @@
     const camera=el(info,'button','pc-camera',elevation+'°');
     camera.setAttribute('aria-label',t('Змінити ракурс столу','Change table angle'));
     camera.onclick=()=>{
-      if(drag||aiming)return;
+      if(drag||aiming||force)return;
       if(!panel.hidden)closePad(false);
       elevation=elevation===70?46:70;
       cameraAngle=elevation;
@@ -562,7 +579,7 @@
       const shot=root.attempt;
       angle=shot.angle;power.value=shot.power;side=shot.side||0;top=shot.top||0;
     }
-    let wide=false,width=0,height=0,back,drag=null,sent=false;
+    let wide=false,width=0,height=0,back,drag=null,force=null,sent=false;
     let animation=0,current=null,clock=0,begin=0,savedPower=power.value;
     const frames=last?decode(last.frames,b.balls.length):[];
     const idleText=()=>{
@@ -570,7 +587,10 @@
       if(drill){
         if(active)return t(...drill.objective);
         const prize=root.unlocked?t(' · Новий кий · ',' · New cue · ')+finishName(t,equipped):'';
-        return t(...drill.result)+prize;
+        if(!drill.stars||prize)return t(...drill.result)+prize;
+        const [x,z]=b.balls[0],gap=Math.hypot(x-drill.zone[0],z-drill.zone[1]);
+        const distance=(gap/(2*R)).toFixed(1).replace('.',t(',','.'));
+        return t(...drill.result)+' · '+distance+' ⌀';
       }
       if(nine)return active?(last?.foul?t('Фол · ','Foul · '):'')+t('Перший контакт · ','Hit first · ')+lowest:t('Дев’ятка в лузі','9 ball down');
       if(eight){
@@ -595,7 +615,7 @@
       if(last?.potted.length)return t('Забито ','Potted ')+last.potted.map(i=>'❶❷❸❹❺❻❼'[i-1]).join(' ');
       if(!active)return t('Партію завершено','Game over');
       if(!mine)return t('Перемагає перший із 4 кулями','First to pot 4 wins');
-      return t('Відтягни білу й відпусти для удару','Pull white back and release to shoot');
+      return t('Торкнися столу для прицілу, шкали для сили','Tap the table to aim, the bar for power');
     };
     function update(){
       const playing=!!current;
@@ -603,7 +623,9 @@
       message.textContent=playing?t('Удар у повторі','Shot replay'):idleText();
       if(result)result.hidden=playing;
       showTip(playing?last.side||0:side,playing?last.top||0:top);
-      for(const control of [left,right,power,shoot,tip])control.disabled=!mine||playing||sent;
+      for(const control of [left,right,power,shoot,tip,softer,harder])control.disabled=!mine||playing||sent;
+      softer.disabled||=+power.value<=1;
+      harder.disabled||=+power.value>=100;
       replay.disabled=sent;
       replay.textContent=playing?t('Пропустити','Skip'):t('↻ Повтор','↻ Replay');
       const strength=playing?last.power:+power.value;
@@ -653,6 +675,39 @@
       ctx.fillStyle='#ffe485';
       ctx.beginPath();ctx.moveTo(16,0);ctx.lineTo(23,-4);ctx.lineTo(22,0);ctx.lineTo(23,4);
       ctx.closePath();ctx.fill();ctx.restore();
+    }
+    // Only draw paths received in actual academy replays. On a retry the
+    // player can change one variable while comparing the preceding run.
+    function shotTrace(path){
+      if(!path?.length)return;
+      plane(9.4);
+      ctx.save();
+      ctx.lineCap='round';ctx.lineJoin='round';
+      for(const index of [1,0]){
+        ctx.beginPath();
+        let prev=null;
+        for(const frame of path){
+          const p=frame.balls[index];
+          if(!p)break;
+          if(prev)ctx.lineTo(...p);else ctx.moveTo(...p);
+          prev=p;
+        }
+        ctx.lineWidth=1.25;
+        ctx.strokeStyle=index?'#ffd677a8':'#adf8ffb5';
+        ctx.setLineDash(index?[2,3]:[5,3]);
+        ctx.stroke();
+      }
+      const finish=path.at(-1).balls[0];
+      if(finish){
+        ctx.setLineDash([]);
+        halo(...finish,R+1.7,'#adf8ffba');
+        const [x,z]=drill.zone;
+        if(Math.hypot(finish[0]-x,finish[1]-z)>R){
+          ctx.setLineDash([1,3]);
+          line(...finish,x,z,'#d0ffe9b3');
+        }
+      }
+      ctx.restore();
     }
     function guide(){
       const dx=Math.sin(angle*DEG),dz=-Math.cos(angle*DEG);
@@ -716,7 +771,10 @@
       const balls=current?.balls||rack;
       ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,width,height);
       ctx.drawImage(back,0,0,width,height);
-      if(drill)paintGoal();
+      if(drill){
+        paintGoal();
+        if(!current)shotTrace(active?(compare?previous:null):frames);
+      }
       if(!current&&mine&&!sent)guide();
       plane(1.5);
       for(const p of balls)if(p){
@@ -767,6 +825,7 @@
       if(boundsKey&&boundsKey!==size){
         if(drag){if(cue!==drag.cue)selectBall(drag.cue);angle=drag.angle;power.value=drag.power;drag=null;update();}
         if(aiming){position(aiming.side,aiming.top);aiming=null;}
+        if(force){power.value=force.old;force=null;update();}
       }
       boundsKey=size;
       const next=root.clientWidth>root.clientHeight*1.17;
@@ -793,10 +852,9 @@
       update();paint();
     }
     function play(){
-      if(frames.length<2||sent)return;
+      if(frames.length<2||sent||force||drag)return;
       if(current){stop();return;}
       if(!panel.hidden)closePad(false);
-      drag=null;
       savedPower=power.value;
       power.value=last.power;
       begin=performance.now();
@@ -840,12 +898,12 @@
     replay.onclick=play;
     const ready=()=>mine&&!current&&!sent&&panel.hidden;
     function aim(a){
-      if(!ready())return;
+      if(!ready()||force)return;
       angle=(a+3600)%3600;update();paint();
     }
     async function hit(){
-      if(!ready())return;
-      sent=true;drag=null;update();
+      if(!ready()||drag||force)return;
+      sent=true;update();
       try{
         const move={angle,power:+power.value};
         if(canSelect)move.cue=cue;
@@ -860,6 +918,40 @@
     left.onclick=()=>aim(angle-stepAngle);
     right.onclick=()=>aim(angle+stepAngle);
     power.oninput=()=>{update();paint();};
+    function setForce(v){
+      power.value=Math.round(Math.min(100,Math.max(1,v)));
+      power.oninput();
+    }
+    softer.onclick=()=>{if(ready()&&!force&&!drag)setForce(+power.value-1);};
+    harder.onclick=()=>{if(ready()&&!force&&!drag)setForce(+power.value+1);};
+    // The bar serves both hands. Tapping sets only power. A short upward
+    // cue stroke here uses travel, never dwell time, and keeps the aim.
+    function adjustForce(e){
+      if(e.pointerId!==force?.id)return;
+      const r=power.getBoundingClientRect();
+      const up=force.y-e.clientY;
+      force.shoot=up>=28&&up>Math.abs(e.clientX-force.x)*1.6;
+      const ratio=(e.clientX-r.left-10)/Math.max(1,r.width-20);
+      setForce(force.shoot?(up-18)*1.25:1+ratio*99);
+    }
+    power.onpointerdown=e=>{
+      if(!ready()||!e.isPrimary||e.button!==0||drag||force)return;
+      e.preventDefault();
+      force={id:e.pointerId,x:e.clientX,y:e.clientY,old:power.value};
+      power.setPointerCapture(e.pointerId);adjustForce(e);
+    };
+    power.onpointermove=adjustForce;
+    power.onpointerup=e=>{
+      if(e.pointerId!==force?.id)return;
+      adjustForce(e);
+      const shootNow=force.shoot;
+      force=null;
+      if(shootNow)hit();
+    };
+    power.onpointercancel=power.onlostpointercapture=e=>{
+      if(e.pointerId!==force?.id)return;
+      const old=force.old;force=null;setForce(old);
+    };
     canvas.onkeydown=e=>{
       if(!ready())return;
       const amount=e.shiftKey?50:stepAngle;
@@ -897,7 +989,7 @@
     }
     canvas.onpointerdown=e=>{
       if(!panel.hidden){closePad();return;}
-      if(!ready()||!e.isPrimary||e.button!==0||drag)return;
+      if(!ready()||!e.isPrimary||e.button!==0||drag||force)return;
       const [dx,dz]=vector(e),oldCue=cue,oldAngle=angle;
       if(canSelect){
         let index=cue,best=13;

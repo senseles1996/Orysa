@@ -579,6 +579,15 @@
     const feedback=make(field,"div","op-feedback");
     feedback.setAttribute("role","status");
     const result=last?(last.shooter===me?t("Твій удар","Your kick"):t("Удар суперника","Their kick"))+" · "+outcome[last.result]:"";
+    const curl=make(panel,"div","op-curl");
+    curl.setAttribute("role","group");
+    curl.setAttribute("aria-label",t("Закрутка","Curl"));
+    curl.hidden=!shoot||!active;
+    const curlLeft=make(curl,"button","op-curl-left","↶");
+    const curlReset=make(curl,"button","op-curl-reset");
+    const curlRight=make(curl,"button","op-curl-right","↷");
+    curlLeft.setAttribute("aria-label",t("Закрутити ліворуч","Curl left"));
+    curlRight.setAttribute("aria-label",t("Закрутити праворуч","Curl right"));
     const rangeArea=make(panel,"div","op-range");
     const powerLabel=make(rangeArea,"label","op-power");
     const value=make(powerLabel,"span","op-value");
@@ -606,11 +615,18 @@
     function details(){
       if(b.done)hint.textContent=result;
       else if(!active)hint.textContent=t("Вибір зафіксовано · ","Locked · ")+direction();
-      else if(!shoot)hint.textContent=t("Швидкий свайп — стрибок воротаря","Flick for a keeper dive");
+      else if(!shoot)hint.textContent=t("Торкнися воріт і натисни «Стрибок!»","Tap the goal, then Dive!");
       else if(aim.spin)hint.textContent=(aim.spin>0?t("Закрутка праворуч","Right curl"):t("Закрутка ліворуч","Left curl"))+" · "+Math.abs(aim.spin)+"%";
       else if(aim.power>67)hint.textContent=t("Сильний удар летить вище й ширше.","Hard shots fly higher and wider.");
       else if(aim.power<34)hint.textContent=t("Слабкий удар летить нижче.","Soft shots drop lower.");
-      else hint.textContent=t("Проведи м’яч до воріт по прямій чи дузі.","Swipe to the goal, straight or curved.");
+      else hint.textContent=t("Торкнися воріт або змахни від м’яча.","Tap the goal or flick from the ball.");
+      if(!curl.hidden){
+        const name=t("Закрутка","Curl");
+        curlLeft.setAttribute("aria-pressed",String(aim.spin<0));
+        curlRight.setAttribute("aria-pressed",String(aim.spin>0));
+        curlReset.textContent=name+(aim.spin?" "+(aim.spin>0?"+":"")+aim.spin+"%":"");
+        curlReset.setAttribute("aria-label",curlReset.textContent+" · "+t("Скинути","Reset"));
+      }
       power.value=aim.power??50;
       value.textContent=t("Сила ","Power ")+power.value+"%";
       power.style.setProperty("--power",power.value+"%");
@@ -625,7 +641,7 @@
       cancelAnimationFrame(frame);
       feedback.hidden=!last || b.done;
       feedback.textContent=result;
-      if(pointer?.swipe&&pointer.length>4){
+      if(active&&shoot&&(pointer?.swipe&&pointer.length>4||aim.spin)){
         feedback.hidden=false;
         const sim=preview(aim);
         const [dx,dy]=flight(sim,sim.seconds);
@@ -717,6 +733,10 @@
       const w=canvas.clientWidth,h=canvas.clientHeight;
       if(!w||!h||!ctx||!back||!readyCtx||!root.isConnected)return;
       if(c && c.w===w&&c.h===h)return;
+      if(pointer){
+        cancelAnimationFrame(dragFrame);dragFrame=0;
+        Object.assign(aim,pointer.original);pointer=null;details();
+      }
       c=camera(w,h);
       const density=min(2,max(1,window.devicePixelRatio||1),Math.sqrt(1350000/(w*h)));
       // Match the tiny goalie in the distance to its actual display size.
@@ -744,15 +764,24 @@
       aim.power=Number(power.value);
       details();idle();
     };
-    function commit(){
-      if(!root.isConnected)return;
-      idle();
+    function spinBy(step){
+      if(pointer||confirm.disabled)return;
+      aim.spin=step?clamp(aim.spin+step,-100,100):0;
+      details();idle();
+    }
+    curlLeft.onclick=()=>spinBy(-20);
+    curlReset.onclick=()=>spinBy(0);
+    curlRight.onclick=()=>spinBy(20);
+    async function commit(){
+      if(!root.isConnected||pointer||confirm.disabled)return;
+      confirm.disabled=true;idle();
       const choice={x:aim.x,y:aim.y};
       if(shoot){
         choice.power=aim.power;
         if(aim.spin)choice.spin=aim.spin;
       }
-      send(choice);
+      try{await send(choice);}
+      finally{if(root.isConnected)confirm.disabled=false;}
     }
     confirm.onclick=commit;
     function adjust(x,y){
@@ -826,14 +855,14 @@
       if(root.isConnected){details();idle();}
     }
     canvas.onpointerdown=e=>{
-      if(!c||e.button!==0||pointer)return;
+      if(!c||e.button!==0||!e.isPrimary||pointer||confirm.disabled)return;
       const [x,y]=point(e);
       canvas.setPointerCapture(e.pointerId);
       const [bx,by]=c.at(0,.11,11);
       const swipe=shoot&&hypot(x-bx,y-by)<clamp(.24*c.scale(11),23,44);
       pointer={id:e.pointerId,x,y,swipe,original:{...aim},start:e.timeStamp,
         reference:max(1,by-c.at(0,1.205)[1]),length:0,area:0,lastX:x,lastY:y,trail:[[x,y]]};
-      if(!swipe)aim.spin=0;
+      // A target tap changes just the aim. Preserve the chosen curl and power.
       aimAt(e);refresh();
     };
     canvas.onpointermove=e=>{

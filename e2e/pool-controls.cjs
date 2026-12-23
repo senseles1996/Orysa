@@ -46,7 +46,7 @@ function mount(board,attempt){
       shot=>moves.push(shot),(uk,en)=>en);
   return root;
 }
-const pointer=(clientX,clientY)=>({pointerId:13,isPrimary:true,button:0,clientX,clientY});
+const pointer=(clientX,clientY)=>({pointerId:13,isPrimary:true,button:0,clientX,clientY,preventDefault:noop});
 function project(canvas,angle,d){
   const [cx,cz]=first.balls[0],x=cx-120+d,z=cz-210;
   const [u,v]=width>height?[-z,x]:[x,z];
@@ -86,7 +86,22 @@ for([width,height] of [[390,844],[844,390],[320,568],[667,375]]){
     element('pc-retry').onclick();assert.equal(level,1);
     element('pc-next').onclick();assert.equal(level,2);
     mount(first,result.last);
-    assert.equal(+element('pool-power').value,52);
+    const bar=element('pool-power');
+    assert.equal(+bar.value,52);
+    moves=[];
+    bar.onpointerdown(pointer(69,103));
+    bar.onpointermove(pointer(69,43));
+    bar.onpointercancel(pointer(69,43));
+    bar.onpointerup(pointer(69,43));
+    assert.equal(+bar.value,52);
+    bar.onpointerdown(pointer(69,103));
+    bar.onpointerup(pointer(69,103));
+    assert.equal(+bar.value,51);
+    assert.deepEqual(moves,[]);
+    bar.onpointerdown(pointer(69,103));
+    bar.onpointerup(pointer(69,43));
+    bar.onlostpointercapture(pointer(69,43));
+    assert.deepEqual(moves,[{angle:2700,power:53}]);
   }
 }
 moves=[];

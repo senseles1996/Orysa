@@ -229,6 +229,19 @@
       before.revision+1===s.revision?before:null;
     const scene={id:s.id,game:s.game,me:s.me,revision:s.revision,turn:b.turn,attacker:b.attacker,table:[]};
     const faces=new Map(),buttons=new Map();
+    scene.study=!!(before?.study&&before.id===s.id&&before.game===s.game&&before.me===s.me);
+    let pick=null,confirm;
+    function describe(c){
+      const trump=c[1]===b.trump;
+      if(!durak){
+        const points=({J:trump?20:2,"9":trump?14:0,A:11,T:10,K:4,Q:3})[c[0]]||0;
+        return label(c)+(trump?t(" · козир"," · trump"):"")+" · "+points+t(" очк."," pts");
+      }
+      if(b.attacker===s.me)return label(c)+(b.table.length?t(" · збіг за рангом"," · matching rank"):
+        trump?t(" · вихід козирем"," · trump lead"):t(" · перший хід"," · lead"));
+      const lead=b.table[b.table.length-1];
+      return label(c)+(lead[1]===c[1]?t(" · старша за "," · outranks "):t(" · козир б’є "," · trumps "))+label(lead);
+    }
     scenes.set(host,scene);
     const trump = b.up ? label(b.up) : suits[b.trump];
     const stats = add(shell, "div", "oc-stats");
@@ -270,6 +283,10 @@
         item.classList.toggle("oc-unavailable", mine && item.disabled);
         item.onclick = () => {
           if(item.disabled||!item.isConnected||scene.sent)return;
+          if(scene.study){
+            select(pick===c?null:c);
+            return;
+          }
           scene.sent=true;
           if(!scene.release&&motion())scene.release=position(item,felt.getBoundingClientRect());
           const request=move({play:c});
@@ -304,15 +321,39 @@
     if (done) prompt = b.winner === null ? t("Нічия", "Draw") :
       b.winner === s.me ? t("Твоя перемога!", "You won!") : t("Перемога суперника", "Opponent won");
     else if (!mine) prompt = t("Хід суперника", "Their turn");
-    else if (!durak) prompt = b.table.length ? t("Відповідай на хід", "Follow the lead") : t("Змахни карту на стіл", "Flick a card onto the table");
+    else if (!durak) prompt = b.table.length ? t("Відповідай на хід", "Follow the lead") : t("Торкнися карти", "Tap a card to play");
     else if (b.attacker !== s.me) prompt = b.legal.length === 1 ?
       t("Немає чим бити", "No cover") : t("Відбий або забери", "Cover or take");
     else if (b.taking) prompt = t("Суперник бере", "They take");
     else if (b.table.length) prompt = b.legal.length === 1 ?
       t("Усі карти відбито", "All covered") : t("Можеш підкинути", "Throw in?");
-    else prompt = t("Змахни карту на стіл", "Flick a card onto the table");
+    else prompt = t("Торкнися карти", "Tap a card to play");
     const actions = add(shell, "div", "oc-actions");
-    add(actions, "span", "", prompt).setAttribute("role", "status");
+    const status=add(actions, "span", "", prompt);
+    status.setAttribute("role","status");
+    function select(c){
+      if(pick)buttons.get(pick).classList.remove("oc-picked");
+      pick=c;
+      confirm.hidden=!c;
+      if(c)buttons.get(c).classList.add("oc-picked");
+      status.textContent=c?describe(c):scene.study?t("Обери карту для розбору","Pick a card to study"):prompt;
+    }
+    if(!done&&mine&&b.hand.some(c=>b.legal.includes(c))){
+      const study=add(actions,"button","oc-option oc-study",t("Розбір","Study"));
+      confirm=add(actions,"button","oc-option oc-confirm",t("Зіграти","Play"));
+      study.setAttribute("aria-pressed",String(scene.study));
+      study.onclick=()=>{
+        scene.study=!scene.study;
+        study.setAttribute("aria-pressed",String(scene.study));
+        select(null);
+      };
+      confirm.onclick=()=>{
+        if(!pick||scene.sent)return;
+        scene.study=false;
+        try{buttons.get(pick).click();}finally{scene.study=true;}
+      };
+      select(null);
+    }
     if(animate&&shell.animate)requestAnimationFrame(()=>{
       replay(shell,felt,stats,s,previous,scene,card,faces,buttons);
     });

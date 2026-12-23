@@ -61,6 +61,8 @@ def check(pw, server, gpu):
     bath.tap()
     spa = pet.locator(".miso-spa")
     expect(spa).to_have_attribute("data-step", "soap")
+    drag(session, point(spa, .34, .45), point(spa, .61, .5), cancel=True)
+    expect(spa.locator("[data-foam]")).to_have_count(0)
     for phase in ("soap", "dry"):
         for y in (.45, .64):
             drag(session, point(spa, .23, y), point(spa, .55, y), point(spa, .77, y))
@@ -94,6 +96,10 @@ def check(pw, server, gpu):
     page.set_viewport_size({"width": 740, "height": 360})
     bath.tap()
     expect(spa).to_be_in_viewport()
+    # Soap the whole coat with separate taps, even with a short viewport.
+    for index in range(6):
+        page.touchscreen.tap(*point(spa.locator(".miso-foam").nth(index)))
+    expect(spa).to_have_attribute("data-step", "dry")
     pet.locator(".miso-stop").tap()
     expect(spa).to_be_hidden()
     pet.locator(".miso-x").tap()

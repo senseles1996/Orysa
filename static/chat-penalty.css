@@ -139,3 +139,26 @@
 @container penalty (max-height: 270px) and (max-width: 499px) {
   .op-penalty .op-attempts {display:none}
 }
+/* Each arrow sets 20 percentage points of curl. The centre clears it. */
+.op-penalty .op-curl {
+  display:grid;grid-template-columns:minmax(44px,1fr) minmax(0,2fr) minmax(44px,1fr);
+  justify-self:stretch;gap:3px;border-radius:14px;background:#0614237d;
+}
+.op-penalty .op-curl button {
+  border-radius:12px;min-height:44px;color:var(--op-tint);font:660 22px/1 system-ui;
+  background:#6cecd008;touch-action:manipulation;padding:0;
+}
+.op-penalty .op-curl button.op-curl-reset {
+  color:#eef8ff;font-size:12px;line-height:1.2;font-variant-numeric:tabular-nums;
+}
+.op-penalty .op-curl button[aria-pressed=true] {background:#3de9bf32;box-shadow:inset 0 0 0 1px #49fad977}
+.op-penalty .op-curl button:active {background:#3de9bf55}
+.op-penalty .op-confirm:disabled {opacity:.56}
+@container penalty (max-height: 385px) and (max-width: 499px) {
+  .op-penalty .op-curl {grid-column:1/-1}
+  .op-penalty .op-curl button {min-height:38px}
+}
+@container penalty (max-height: 320px) {
+  .op-penalty .op-curl button {min-height:36px}
+  .op-penalty .op-panel:has(.op-curl:not([hidden])) .op-hint {display:none}
+}

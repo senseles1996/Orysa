@@ -26,10 +26,11 @@
     const map=el(root,"div","sky-map"),canvas=el(map,"canvas","sky-field");
     const ctx=canvas.getContext("2d");
     canvas.tabIndex=0;
-    canvas.setAttribute("aria-label",t("Проведи пальцем для залпу. Клавіші напрямків регулюють кут і силу, Enter для пострілу.","Swipe to launch. Use arrow keys to set angle and power, Enter to fire."));
+    canvas.setAttribute("aria-label",t("Торкнися цілі або змахни для прицілу. Натисни «Залп». Клавіші напрямків регулюють кут і силу, Enter для пострілу.","Tap a target or swipe to aim. Tap Fire to launch. Use arrow keys to set angle and power, Enter to fire."));
     root.style.setProperty("--sky-team",side[me]);
     const hud=el(map,"div","sky-hud"),round=el(hud,"span","sky-round");
     const wind=el(hud,"span","sky-wind"),hint=el(map,"span","sky-hint");
+    const tuning=el(root,"div","sky-tuning");
     const tray=el(root,"div","sky-powers");
     const heroes=b.pilots.map((p,i)=>p[2]&&Math.floor(i/3)===me?i:-1).filter(i=>i>=0);
     let pilot=heroes.length?heroes[b.round%heroes.length]:3*me,charge=0,power=61,angle=me?141:39;
@@ -41,6 +42,39 @@
     const descriptions=[
       t("Глибока вирва","Deep crater"),t("Сильне відкидання","Heavy push"),t("Один відскок","One bounce")
     ];
+    // Display elevation relative to the player's home edge. Both sides can
+    // address every legal server angle, including backward shots.
+    const elevation=()=>me?180-angle:angle;
+    function dial(name,label,lo,hi,unit,get,set){
+      const row=el(tuning,"div","sky-dial");
+      const less=el(row,"button","sky-less","−");
+      const dial=el(row,"button","sky-"+name);
+      const more=el(row,"button","sky-more","+");
+      less.setAttribute("aria-label",label+" −");
+      more.setAttribute("aria-label",label+" +");
+      function change(next){
+        if(!ready||busy||drag||started!==null)return;
+        set(clamp(next,lo,hi));
+        show(descriptions[charge]);
+      }
+      less.onclick=()=>change(get()-1);
+      more.onclick=()=>change(get()+1);
+      dial.onclick=e=>{
+        const r=dial.getBoundingClientRect();
+        if(e.detail&&r.width)change(Math.round(lo+(hi-lo)*(e.clientX-r.left)/r.width));
+      };
+      return block=>{
+        const v=get();
+        dial.textContent=v+unit;
+        dial.setAttribute("aria-label",label+" "+v+unit);
+        dial.style.setProperty("--fill",100*(v-lo)/(hi-lo)+"%");
+        dial.disabled=block;
+        less.disabled=block||v<=lo;
+        more.disabled=block||v>=hi;
+      };
+    }
+    const angleDial=dial("angle",t("Кут","Angle"),-45,225,"°",elevation,v=>angle=me?180-v:v);
+    const powerDial=dial("power",t("Сила","Power"),1,100,"%",()=>power,v=>power=v);
     const pilots=el(tray,"button","sky-switch");
     const choices=[t("Комета","Comet"),t("Вихор","Gust"),t("Скіп","Skip")].map((label,i)=>{
       const button=el(tray,"button","sky-choice",label);
@@ -55,7 +89,7 @@
     replay.hidden=!last;
     pilots.onclick=()=>{pilot=heroes[(heroes.indexOf(pilot)+1)%heroes.length];show();};
     function launch(){
-      if(!ready||busy||started!==null)return;
+      if(!ready||busy||started!==null||drag)return;
       busy=true;drag=null;show();
       root.sound?.("strike");move({pilot,charge,angle,power});
     }
@@ -71,6 +105,7 @@
         c.setAttribute("aria-pressed",String(charge===i));
         c.disabled=block;
       }
+      angleDial(block);powerDial(block);
       pilots.disabled=block||heroes.length<2;
       pilots.textContent=t("Пілот ","Pilot ")+(pilot%3+1);
       fire.disabled=block;
@@ -81,8 +116,8 @@
       hint.textContent=replaying?t("Залп обох команд","Both volleys"):
         b.done?(b.winner==null?t("Нічия","Draw"):b.winner===me?t("Перемога!","Victory!"):t("Суперник переміг","Rival wins")):
         busy?t("Надсилаємо…","Launching…"):b.pick?t("Заряд готовий · чекаємо на суперника","Locked in · waiting for rival"):
-        drag||message?(message||descriptions[charge])+"  ·  "+Math.min(angle,180-angle)+"°  ·  "+power+"%":
-        t("Проведи пальцем у напрямку пострілу","Swipe in the direction of fire");
+        drag||message?(message||descriptions[charge])+"  ·  "+elevation()+"°  ·  "+power+"%":
+        t("Торкнися цілі, потім — «Залп»","Tap a target, then Fire");
       request();
     }
     function replayShot(){
@@ -195,16 +230,40 @@
       line([[-3,-13],[1,-14]],"#ffffffa6",2);
       ctx.restore();
     }
+    function speed(){return [580,505,620][charge]*(.22+.78*power/100);}
     function prediction(){
-      const a=angle*pi/180,v=[580,505,620][charge]*(.22+.0078*power);
+      const a=angle*pi/180,v=speed();
       let [x,y]=b.pilots[pilot],vx=Math.cos(a)*v,vy=-Math.sin(a)*v;
       y-=12;
       const c=side[me];
+      let bounced=false;
+      // Keep a short forecast. Stop on pilots too. Skip has one bounce,
+      // governed by the same restitution and terrain rules as chat_sky.py.
       for(let i=0;i<161;i++){
         vx+=b.wind/100;vy+=3.5;x+=vx/100;y+=vy/100;
-        if(x<0||x>800||y>=b.water||y>=b.field[Math.round(x/4)]-4)break;
+        if(x<0||x>800||y>=b.water)break;
+        const hit=b.pilots.some(([u,v,hp],j)=>j!==pilot&&hp&&(x-u)**2+(y-v)**2<17**2);
+        const cell=x/4,lo=Math.floor(cell);
+        const ground=b.field[cell-lo===.5&&lo%2===0?lo:Math.round(cell)];
+        if(hit||y>=ground-4){
+          if(!hit&&charge===2&&vy>0&&!bounced){
+            bounced=true;vx*=.82;vy=-Math.max(83,vy*.66);y=ground-6;
+            circle(X(x),Y(y),6*scale,"#fff4a6");
+          }else{
+            circle(X(x),Y(y),6*scale,c);
+            circle(X(x),Y(y),3*scale,"#182443");
+            break;
+          }
+        }
         if(i%6===4)circle(X(x),Y(y),scale*(3-i*.009),i<82?c:"#fff7dbb5");
       }
+    }
+    function tide(){
+      if(b.round<5||b.done)return;
+      const y=Y(b.water-22);
+      ctx.save();ctx.setLineDash([5,5]);
+      line([[0,y],[w,y]],"#c8fbffe0",1.5);
+      ctx.restore();
     }
     function volley(time){
       for(const [i,f] of last.flights.entries()){
@@ -263,7 +322,7 @@
         pilotArt(p,i,tick,time===null&&!b.done);
       }
       if(time!==null)volley(time);
-      else if(!b.done)prediction();
+      else if(!b.done){prediction();tide();}
       water(before?last.water:b.water,tick);
       if(time!==null||!reduced&&!b.done&&now<idleAt)request();
     }
@@ -286,6 +345,7 @@
     function aim(e){
       const dx=e.clientX-drag.x,dy=drag.y-e.clientY;
       const dist=Math.hypot(dx,dy);
+      if(dist>9)drag.moved=true;
       drag.ok=dist>=18;
       if(!drag.ok){[angle,power]=drag.old;show();return;}
       let degrees=Math.atan2(dy/sy,dx*800/w)*180/pi;
@@ -298,25 +358,47 @@
       if(!ready||busy||started!==null||drag||!e.isPrimary||e.button!==0)return;
       canvas.setPointerCapture(e.pointerId);
       const r=canvas.getBoundingClientRect(),oldPilot=pilot;
-      let min=31*scale+10;
+      let min=31*scale+10,selected=false;
       for(const i of heroes){
         const [x,y]=b.pilots[i],d=Math.hypot(e.clientX-r.left-X(x),e.clientY-r.top-Y(y));
-        if(d<min){pilot=i;min=d;}
+        if(d<min){pilot=i;min=d;selected=true;}
       }
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:[angle,power],pilot:oldPilot};show();
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:[angle,power],pilot:oldPilot,selected};show();
     };
     canvas.onpointermove=e=>{if(drag?.id===e.pointerId)aim(e);};
     canvas.onpointercancel=canvas.onlostpointercapture=e=>{
       if(drag?.id!==e.pointerId)return;
       [angle,power]=drag.old;pilot=drag.pilot;drag=null;show();
     };
+    function tapAim(e){
+      const r=canvas.getBoundingClientRect(),[px,py]=b.pilots[pilot];
+      const dx=(e.clientX-r.left)*800/w-px,dy=(e.clientY-r.top-Y(py-12))/sy;
+      const v=speed();
+      let best=Infinity;
+      // Solve for the lower arc at the chosen power without altering it.
+      // A target beyond reach gives the closest arc; cover still blocks it.
+      for(let i=1;i<=400;i++){
+        const dt=i/100;
+        const vx=dx/dt-b.wind*(dt+.01)/2,vy=dy/dt-350*(dt+.01)/2;
+        const error=Math.hypot(vx,vy)-v;
+        if(Math.abs(error)<best){
+          let degrees=Math.atan2(-vy,vx)*180/pi;
+          if(degrees< -90)degrees+=360;
+          angle=clamp(Math.round(degrees),-45,225);best=Math.abs(error);
+        }
+        if(error<=0)break;
+      }
+    }
     canvas.onpointerup=e=>{
       if(drag?.id!==e.pointerId)return;
-      aim(e);const fire=drag.ok;drag=null;
-      if(fire)launch();else show();
+      aim(e);
+      if(!drag.moved&&!drag.selected)tapAim(e);
+      if(drag.moved&&!drag.ok)pilot=drag.pilot;
+      drag=null;
+      show(descriptions[charge]);
     };
     canvas.onkeydown=e=>{
-      if(!ready||busy||started!==null||drag)return;
+      if(!ready||busy||started!==null||drag||e.repeat)return;
       if(e.key==="ArrowUp")power=Math.min(100,power+2);
       else if(e.key==="ArrowDown")power=Math.max(1,power-2);
       else if(e.key==="ArrowLeft")angle=Math.min(225,angle+1);

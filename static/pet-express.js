@@ -321,6 +321,11 @@ export function create(world){
     }
     const run=world.mode==='run',jump=run?height():0;
     const x=run?cx+lane*gap:(w>h&&h<=540?.76*w:cx);
+    if(run&&Math.abs(aim-lane)>.08){
+      const dest=cx+aim*gap;
+      rect(c,'#133047b0',dest-gap*.25,floor-2,gap*.5,6);
+      rect(c,'#9ffff2',dest-gap*.24,floor,gap*.48,2);
+    }
     board(x,floor-jump*gap*ringHeight,jump,run);
     for(const p of points){
       const value='+'+p.gain;
@@ -452,23 +457,25 @@ export function create(world){
     origin=lane;aim=dest;slide=0;
   }
   function shift(direction){steer(aim+direction);}
-  function move(p){
+  function commit(p){
     if(!drag)return;
     const x=(p.x-drag.x)*w,y=(p.y-drag.y)*h;
-    if(Math.max(Math.abs(x),Math.abs(y))<21)return;
-    // A single diagonal gesture can line up the board and jump. Consume
-    // each axis at most once so a long flick cannot skip the desired lane.
-    if(Math.abs(x)>=21&&!drag.turned){
-      shift(Math.sign(x));drag.turned=true;
+    drag=null;
+    // Resolve a flick once, on release, so cancellation has no effect.
+    if(Math.max(Math.abs(x),Math.abs(y))<21){
+      // Match the perspective of the visible lane at this depth.
+      const depth=clamp((p.y*h-top)/(floor-top),.28,1);
+      steer(Math.round((p.x*w-cx)/(gap*depth)));
+      return;
     }
-    if(-y>=21&&!drag.jumped){hop();drag.jumped=true;}
-    drag.moved=true;
+    if(Math.abs(x)>=21)shift(Math.sign(x));
+    if(-y>=21)hop();
   }
   return {
     id:'express',title:t('Неоновий експрес','Neon Express'),kicker:t('НІЧНЕ МІСТО','NIGHT CITY'),
     controls:t('Торкнись колії або керуй стрілками. Вгору — стрибок.','Tap a lane or use the arrows. Up to jump.'),
-    instructions:t('Торкнись колії з рибкою. Змахни вгору, щоб перестрибнути бар’єр або пролетіти крізь кільце за бонус. Об’їжджай потяги з хрестом.',
-      'Tap the lane with a fish. Swipe up to clear a barrier or fly through a hoop for a bonus. Dodge trains marked ×.'),
+    instructions:t('Торкнись колії з рибкою. Натисни «Стрибок» або змахни вгору біля бар’єра чи кільця. Об’їжджай потяги з хрестом.',
+      'Tap the lane with a fish. Tap Jump or flick up at a barrier or hoop. Dodge trains marked ×.'),
     tip:t('8 рибок поспіль вмикають турбо','8 fish in a row unlock turbo'),
     stage:()=>names[zone%3],summary:()=>t('Рибок · ','Fish · ')+fish+t(' · Кілець · ',' · Hoops · ')+rings,
     layout(width,height){
@@ -477,8 +484,7 @@ export function create(world){
     },
     reset,paint,step,
     start(resume){if(!resume)world.announce(t('8 рибок поспіль → турбо','8 fish in a row → turbo'),3);},
-    down(p){drag={x:p.x,y:p.y};},move,
-    up(p){move(p);if(drag&&!drag.moved)steer(Math.round((p.x*w-cx)/gap));drag=null;},
+    down(p){drag=p;},move(){},up:commit,
     cancel(){drag=null;},
     keyDown(e){
       if(e.repeat)return;

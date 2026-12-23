@@ -119,7 +119,42 @@ def exercise(page, base, width, height):
     retry = start(room.locator(".pc-retry"), 1)
     assert retry["id"] != session["id"]
     expect(room.locator(".pc-end")).to_have_count(0)
+    # Compare the previous server replay, tweak power and repeat using taps only.
+    review = room.locator(".pc-review")
+    expect(review).to_have_attribute("aria-pressed", "true")
+    review.tap()
+    expect(review).to_have_attribute("aria-pressed", "false")
+    review.tap()
+    power = room.locator(".pool-power")
+    power.tap(position=dict(x=power.bounding_box()["width"]*.52, y=20))
+    force = int(power.input_value())
+    assert 50 <= force <= 55, force
+    room.locator(".pc-force-step").first.tap()
+    expect(power).to_have_value(str(force - 1))
+    room.locator(".pc-force-step").last.tap()
+    expect(power).to_have_value(str(force))
+    assert len(moves) == 1
+    if os.environ.get("ARENA_SHOTS"):
+        page.screenshot(path=str(Path(os.environ["ARENA_SHOTS"])/f"pool-retry-{width}.png"))
     room.locator(".pool-shoot").tap()
+    assert moves[1] == dict(angle=moves[0]["angle"], power=force), moves
+    expect(room.locator(".pc-next")).to_be_visible()
+    # The optional upward flick on the gauge should work through a native
+    # range control on touch screens and preserve the same locked aim.
+    start(room.locator(".pc-retry"), 1)
+    bar = power.bounding_box()
+    touch = page.context.new_cdp_session(page)
+    try:
+        for dy in (0, 24, 60):
+            touch.send("Input.dispatchTouchEvent", dict(
+                type="touchMove" if dy else "touchStart",
+                touchPoints=[dict(id=7, x=bar["x"] + bar["width"]*.25, y=bar["y"] + 20 - dy)]))
+        assert len(moves) == 2
+        with page.expect_response(lambda r: is_action(r.request, "solo-move")):
+            touch.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+    finally:
+        touch.detach()
+    assert moves[2] == dict(angle=moves[0]["angle"], power=53), moves
     expect(room.locator(".pc-next")).to_be_visible()
     start(room.locator(".pc-next"), 2)
     room.locator(".arena-back").tap()
@@ -128,7 +163,7 @@ def exercise(page, base, width, height):
     page.locator(".pc-tabs button").last.tap()
     expect(page.locator(".pc-progress:visible strong").first).to_have_text("1 / 30")
     expect(page.locator(".pc-progress:visible strong").last).to_have_text("3 / 90 ★")
-    assert len(moves) == 2, moves
+    assert len(moves) == 3, moves
     assert not errors, errors
     print(f"Pool Academy {width}×{height} passed", flush=True)
 

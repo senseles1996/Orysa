@@ -21,7 +21,7 @@
  padding:3px 12px;color:#ffe3a9;background:#ffd49612;font:650 14px/1.15 system-ui;border-radius:16px;text-decoration:none}
 .sky-care::before{content:"";width:34px;height:34px;border-radius:50%;background:url(/static/miso.webp) center/cover}
 [data-activity-art=sky]{--ob-sky:#6387cc;--ob-night:#493074}
-.arena-stage[data-game=sky]{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:6px;max-width:1200px;overflow:hidden;
+.arena-stage[data-game=sky]{display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:6px;max-width:1200px;overflow:hidden;
  container:sky / size;--sky-team:#7affdf}
 .sky-map {position:relative;border-radius:21px;overflow:hidden;isolation:isolate}
 .sky-map canvas {display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair;user-select:none}
@@ -45,4 +45,32 @@
  .sky-map .sky-hint {bottom:2px;font-size:11px;padding:4px 8px}
  .sky-map :is(.sky-round,.sky-wind) {padding:4px 7px;font-size:11px}
  .sky-hud {top:3px}
+}
+
+.sky-tuning {
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+ width:min(100%,625px);justify-self:center;
+}
+.sky-dial {
+ display:grid;grid-template-columns:44px minmax(0,1fr) 44px;
+ background:#effaff0e;border-radius:15px;overflow:hidden;
+}
+.sky-dial button {
+ min-height:44px;min-width:0;color:white;font:620 20px/1 system-ui;
+ touch-action:manipulation;
+}
+.sky-dial :is(.sky-angle,.sky-power) {
+ font:650 14px/1 system-ui;font-variant-numeric:tabular-nums;padding-bottom:6px;
+ background:linear-gradient(to right,var(--sky-team) var(--fill),#fff2 var(--fill)) center bottom 6px/100% 3px no-repeat;
+}
+.sky-dial button:active:not(:disabled){background-color:#effaff18}
+.sky-dial button:disabled {opacity:.56}
+@container sky (height<385px) {
+ .sky-dial button {min-height:39px}
+ .sky-powers button {min-width:0}
+}
+@container sky (height<230px) and (width>520px) {
+ .sky-tuning {grid-template-columns:repeat(2, minmax(0, 1fr));gap:3px}
+ .sky-map .sky-hint {display:none}
+ .sky-hud {font-size:10px}
 }

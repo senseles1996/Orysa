@@ -133,6 +133,8 @@ def run(port):
         start("deberts")
         card = room.locator(".oc-hand button:enabled").first
         expect(card).to_be_visible()
+        # Let the bot’s opening lead land before checking the drag preview.
+        expect(room.locator(".oc-fly")).to_have_count(0)
         label = card.get_attribute("aria-label")
         code = label[:-1].replace("10", "T") + "CDHS"["♣♦♥♠".index(label[-1])]
         for event in ("Cancel", "End"):

@@ -47,6 +47,31 @@ const {create} = await import('data:text/javascript;base64,' + source.toString('
 const sky = new Proxy({}, {get(_, k) {
   return k.includes('Gradient') ? () => ({addColorStop(){}}) : () => {};
 }});
+// Holding a pointer in flight cannot slow time or perform a nudge.
+// A release after the shot ends cannot spend another turn.
+function duration(hold){
+  const shots = [];
+  const duel = {reef:0, shots, onShot(shot){ shots.push(shot); }};
+  const game = create({duel,sky,rank:1,t:a=>a,size:156,status(){},announce(){}});
+  game.layout(390,844);
+  game.reset();
+  game.start(false);
+  const point = {x:.5,y:.5};
+  game.down({x:.5,y:.4});
+  game.up(point); // a flick launches in one motion
+  let ticks=0;
+  while(!shots.length&&ticks<1200){
+    if(hold&&ticks===12)game.down(point);
+    game.step(1/120);
+    ticks++;
+  }
+  game.resumeDuel();
+  if(hold)game.up({x:.9,y:.5});
+  game.step(11);
+  assert.deepEqual(shots,[[0]]);
+  return ticks;
+}
+assert.equal(duration(true),duration(false));
 const scenarios = [[0,12,65],[-960],[153,24,360],[1217,18,0],[-1320],[0]];
 for (const reef of [0,1,4]) for (const fps of [30,60,120,144]) {
   const shots = [];
@@ -61,6 +86,11 @@ for (const reef of [0,1,4]) for (const fps of [30,60,120,144]) {
     const [a,tick,x] = input;
     const p = {x:.5+142*scale*Math.sin(a/1000)/w, y:(top+(32+142*Math.cos(a/1000))*scale)/h};
     game.down(p); game.up(p);
+    game.step(.18);
+    assert.equal(shots.length,i);
+    // The aim stays put on cancellation and spends no shot.
+    game.down({x:.15,y:.45}); game.move({x:.7,y:.61}); game.cancel();
+    game.keyDown({key:'Enter'});
     if (tick) {
       for (let j=0;j<tick;j++) game.step(1/120);
       const to = {x:.5+(x-180)*scale/w, y:.65};

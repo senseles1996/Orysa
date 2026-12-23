@@ -161,6 +161,8 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
   const tabs = add(fleet, 'div', 'fleet-switch');
   const target = add(tabs, 'button', '', t('Ціль', 'Target') + ' · ' + b.enemyLeft);
   const own = add(tabs, 'button', '', t('Мій флот', 'My fleet') + ' · ' + b.ownLeft);
+  const precise = add(tabs,'button','fleet-precision',t('Приціл','Aim'));
+  let aiming=false,locked=null;
   const area = add(fleet, 'div', 'fleet-area');
   const grid = add(area, 'div', 'fleet-grid');
   let sea, burst;
@@ -226,6 +228,10 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
   function show(mine,opening=false,returnToFleet=false) {
     disarm();
     const shoot = !mine && b.turn && s.status === 'active';
+    locked=null;
+    precise.hidden=!shoot;
+    precise.setAttribute('aria-pressed',String(aiming));
+    precise.textContent=aiming?t('Скасувати','Cancel'):t('Приціл','Aim');
     target.setAttribute('aria-pressed', String(!mine));
     own.setAttribute('aria-pressed', String(mine));
     grid.setAttribute('aria-label', (mine ? own : target).textContent);
@@ -238,14 +244,23 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
       if (i === last && fired !== mine) cell.classList.add('fleet-last');
       cell.setAttribute('aria-label', coord(i) + ' · ' + (mark === '-' && mine ? marks['.'] : marks[mark]));
       cell.disabled = !shoot || mark !== '-';
-      if (!cell.disabled) cell.onclick = () => move({cell:i});
+      if (!cell.disabled) cell.onclick = () => {
+        if(!aiming)return move({cell:i});
+        const same=locked===i;
+        if(locked!==null)grid.children[locked].classList.remove('fleet-locked');
+        locked=same?null:i;
+        if(!same)cell.classList.add('fleet-locked');
+        precise.textContent=same?t('Скасувати','Cancel'):t('Вогонь ','Fire ')+coord(i);
+        hint.textContent=same?t('Обери ціль','Pick a target'):
+          coord(i)+t(' · Зміни ціль або підтвердь постріл',' · Change target or confirm shot');
+      };
     });
     const status = b.winner != null
       ? b.winner === s.me ? t('Перемога!', 'You win!') : t('Флот втрачено', 'Fleet lost')
       : b.turn ? t('Твій хід', 'Your turn') : t('Хід суперника', 'Their turn');
     const note = b.turn && mine && b.winner == null ? t('Відкрий «Ціль»', 'Open Target')
-      : result || (shoot ? t('Наведи пальцем і відпусти', 'Slide to aim, release to fire') : t('Флоти готові', 'Fleets ready'));
-    hint.textContent = status + ' · ' + note;
+      : result || (shoot ? t('Торкнися клітинки', 'Tap a cell to fire') : t('Флоти готові', 'Fleets ready'));
+    hint.textContent = aiming&&shoot?t('Обери ціль. Повторний дотик знімає приціл.','Pick a target. Tap again to deselect.'):status + ' · ' + note;
     if(sea) {
       area.classList.add('fleet-depth');
       cancelAnimationFrame(burst);
@@ -277,6 +292,15 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
       render(start);
     }
   }
+  precise.onclick=()=>{
+    if(locked!==null){
+      const cell=locked;
+      locked=null;
+      return move({cell});
+    }
+    aiming=!aiming;
+    show(false);
+  };
   target.onclick = () => show(false);
   own.onclick = () => show(true);
   // A miss passes the turn, so immediately showing the next board hid the

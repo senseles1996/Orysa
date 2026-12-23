@@ -187,7 +187,15 @@
     const meter=add(controls,"div","tw-meter");
     meter.setAttribute("aria-hidden","true");
     const needle=add(meter,"div","tw-needle");
+    const left=add(controls,"button","tw-push","←");
     const drop=add(controls,"button","tw-drop",t("Опустити","Drop floor"));
+    const right=add(controls,"button","tw-push","→");
+    left.setAttribute("aria-label",t("Збільшити поштовх ліворуч","Increase left nudge"));
+    right.setAttribute("aria-label",t("Збільшити поштовх праворуч","Increase right nudge"));
+    const pushLabel=add(controls,"span","tw-force");
+    pushLabel.setAttribute("role","status");
+    left.onclick=()=>adjust(-25);
+    right.onclick=()=>adjust(25);
     const replay=add(controls,"button","tw-replay",t("Повтор","Replay"));
     const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
     let start=performance.now(),width=0,height=0,base,arm,raf=0,playing=false,ready=false,fired=false,phase=0,lastTime=0;
@@ -242,15 +250,30 @@
       }
       base.draw();
     }
+    function adjust(delta){
+      if(!ready||!b.quick||hold)return;
+      nudge=max(-100,min(100,nudge+delta));
+      showNudge();
+    }
+    function showNudge(){
+      const label=nudge?(nudge<0?"← ":"→ ")+Math.abs(nudge)+"%":"";
+      if(pushLabel.textContent!==label)pushLabel.textContent=label;
+      left.disabled=!ready||!!hold||nudge<=-100;
+      right.disabled=!ready||!!hold||nudge>=100;
+      pushLabel.hidden=!turn||!ready||!nudge;
+    }
     function controlsState(wait){
       ready=!wait&&turn&&!fired;
+      hint.style.color="";
       drop.hidden=!turn;
+      left.hidden=right.hidden=!turn||!b.quick;
+      showNudge();
       drop.disabled=!ready;
       replay.hidden=!previous;
       replay.disabled=wait||fired;
       meter.hidden=!turn||wait;
       hint.textContent=wait?t("Приземлення…","Landing…"):b.done?t("Будівництво завершено","Construction complete"):
-        turn&&b.quick?t("Проведи вбік для поштовху й відпусти","Slide sideways to nudge and release"):turn?t("Влуч у світлу зону по центру","Hit the bright centre zone"):t("Друг керує краном","Friend at the controls");
+        turn&&b.quick?t("Стрілки задають поштовх","Tap arrows to set a nudge"):turn?t("Влуч у світлу зону по центру","Hit the bright centre zone"):t("Друг керує краном","Friend at the controls");
     }
     function result(){
       if(!previous)return;
@@ -268,7 +291,7 @@
     }
     function loop(now){
       if(!root.isConnected)return;
-      if(!arm||now-lastTime<31){raf=requestAnimationFrame(loop);return;}
+      if(!arm||now-lastTime<15){raf=requestAnimationFrame(loop);return;}
       lastTime=now;
       const elapsed=Math.max(0,now-start)*(b.quick&&playing?.00152:.001);
       if(playing){
@@ -312,7 +335,8 @@
         const x=side?0:1.81*sin(a),z=side?1.81*sin(a):0;
         needle.style.left=max(1,min(99,50+44*target))+"%";
         arm.clear();
-        if(hold){
+        // Keep the exact footprint and critical joint visible between taps.
+        {
           const offset=Math.abs(target*1.81)<.085?0:target*1.81;
           const {margin,i,x:mx,z:mz,edge,axis}=landing(offset);
           const tint=margin<.025?"#ff5965":margin<.2?"#ffc35c":"#65f4cd";
@@ -333,8 +357,12 @@
           arm.cylinder(u,.14,v,.092,.044,tint);
           const state=margin<.025?t("Ризик обвалу","Collapse risk"):
             margin<.2?t("На межі","Near the edge"):t("Стійко","Stable");
-          const message=state+t(" · опора "," · joint ")+(i+1);
-          if(hint.textContent!==message)hint.textContent=message;
+          const points=margin<.025?0:!offset?3:Math.abs(offset)<=.49?2:1;
+          const message=state+t(" · опора "," · joint ")+(i+1)+(points?" · +"+points:"");
+          if(hint.textContent!==message){
+            hint.textContent=message;
+            hint.style.color=tint;
+          }
         }
         module(arm,x,1.98,z,s.me,false);
         for(const off of [-.77,.77]){
@@ -353,6 +381,7 @@
       const w=frame.clientWidth,h=frame.clientHeight;
       if(!root.isConnected){resize.disconnect();return;}
       if(w<1||h<1||w===width&&h===height)return;
+      cancelPress();
       width=w;height=h;const d=min(2,devicePixelRatio||1,Math.sqrt(520000/w/h));
       horizon(sky,Math.round(w*d),Math.round(h*d));
       const camera={width:b.quick?max(9.65,w/h*9.4):max(7.25,w/h*7.8),elevation:25,yaw:-39,density:1};
@@ -370,31 +399,39 @@
     }
     function place(){
       if(!ready)return;
-      fired=true;ready=false;drop.disabled=replay.disabled=true;
+      fired=true;ready=false;drop.disabled=replay.disabled=true;showNudge();
+      hint.style.color="";
       hint.textContent=t("Відпускаємо…","Releasing…");
       const data=b.parallel?{phase,index:b.count}:{phase};
       if(nudge)data.nudge=nudge;
       root.sound?.("strike");send(data);
     }
+    function cancelPress(){
+      if(!hold)return;
+      const {id,previous}=hold;
+      nudge=previous;hold=null;
+      if(frame.hasPointerCapture?.(id))frame.releasePointerCapture(id);
+      controlsState(false);
+    }
     frame.onpointerdown=e=>{
       if(!ready||!e.isPrimary||e.button!==0||hold)return;
-      if(!b.quick){place();return;}
-      hold={id:e.pointerId,x:e.clientX};
+      hold={id:e.pointerId,x:e.clientX,previous:nudge};
       frame.setPointerCapture(e.pointerId);
       drop.disabled=replay.disabled=true;
+      showNudge();
     };
     frame.onpointermove=e=>{
-      if(hold?.id!==e.pointerId)return;
+      if(hold?.id!==e.pointerId||!b.quick)return;
       const delta=e.clientX-hold.x;
-      nudge=Math.abs(delta)<6?0:Math.round(max(-100,min(100,delta*420/width)));
+      nudge=Math.abs(delta)<8?hold.previous:Math.round(max(-100,min(100,delta*420/width)));
+      showNudge();
     };
     frame.onpointerup=e=>{
       if(e.pointerId!==hold?.id)return;
       frame.onpointermove(e);hold=null;place();
     };
     frame.onpointercancel=frame.onlostpointercapture=e=>{
-      if(e.pointerId!==hold?.id)return;
-      hold=null;nudge=0;controlsState(false);
+      if(e.pointerId===hold?.id)cancelPress();
     };
     frame.onclick=e=>{if(!e.detail)place();};drop.onclick=place;replay.onclick=repeat;
     if(!world){hint.textContent=t("Не вдалося відкрити сцену","Scene unavailable");drop.disabled=true;return;}
