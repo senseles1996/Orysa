@@ -92,7 +92,7 @@ _TAB_MODULES = {
     "marketplace": "clear-shop", "shop": "clear-shop",
     "settings": "clear-settings",
 }
-_CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-arena", "chat-tower",
+_CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "sports-core", "chat-arena", "chat-tower",
                 "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
                 "chat-sky", "chat-catapult", "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
