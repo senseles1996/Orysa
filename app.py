@@ -54,6 +54,7 @@ import pearl_duels
 import chat_four
 import chat_boards
 import watch_together
+import studio_films
 import sealed_chat
 import experiments
 import migrations
@@ -7878,7 +7879,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         ok = checks["db"] == "ok" and checks["uploads"] == "ok"
         self._send_json({"ok": ok, "app": APP_NAME, "checks": checks,
                          "disk_free_mb": free_mb,
-                         "providers": providers.provider_status()},
+                         "providers": providers.provider_status(self.upload_dir)},
                         HTTPStatus.OK if ok
                         else HTTPStatus.SERVICE_UNAVAILABLE)
 
@@ -7928,8 +7929,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             "cache_age": 3600})
 
     def serve_static(self, name: str) -> None:
-        if name in ("sofia-feed.mp4", "northern-lights.mp4", "solar-pulse.mp4", "lunar-passage.mp4",
-                    "ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4"):
+        if ((name.endswith(".mp4") and name[:-4] in studio_films.FILMS)
+                or name in ("ss27-motion.mp4", "arrival.mp3", "miso-lantern.mp4", "miso-aurora.mp4")):
             clip = STATIC_DIR / name
             if not clip.is_file():
                 return self._error("Файл не знайдено.", HTTPStatus.NOT_FOUND)
@@ -9076,20 +9077,16 @@ class SocialHandler(BaseHTTPRequestHandler):
         # Small communities start with the studio reel. Keep subscriptions and
         # chronological results personal, never interleave a synthetic post.
         if mode == "foryou" and page == 1 and ((not has_next and len(slides) < 4) or "studio" in self.query):
-            clips = [
-                ("solar-pulse", "Спалах на Сонці" if uk else "Solar flare", "NASA/SDO", "14701"),
-                ("northern-lights", "Північне сяйво" if uk else "Northern Lights", "Orysa Studio", ""),
-                ("lunar-passage", "Зворотний бік Місяця" if uk else "Far side of the Moon", "NASA Goddard", "14938"),
-                ("sofia-feed", "Силует у русі" if uk else "Silhouette in motion", "Orysa Studio", ""),
-            ]
             first = {"calm": "northern-lights", "energy": "solar-pulse",
                      "curious": "lunar-passage", "inspired": "sofia-feed"}.get(mood)
-            for clip, title, author, svs in clips:
-                if svs and not (STATIC_DIR / (clip + ".mp4")).is_file():
+            for clip, film in studio_films.FILMS.items():
+                if not (STATIC_DIR / (clip + ".mp4")).is_file():
                     continue
-                credit = (f'<a class="film-credit" href="https://svs.gsfc.nasa.gov/{svs}/" '
+                title = esc(film.uk if uk else film.en)
+                author = esc(film.author)
+                credit = (f'<a class="film-credit" href="{esc(film.source)}" '
                           f'target="_blank" rel="noopener noreferrer external">{author} ↗</a>'
-                          if svs else f'<span class="film-credit">{author}</span>')
+                          if film.source else f'<span class="film-credit">{author}</span>')
                 slides.append(f"""
                 <section class="slide" id="slide-orysa-{clip}" data-studio-film>
                   <video class="post-image post-video" playsinline muted loop preload="none"
