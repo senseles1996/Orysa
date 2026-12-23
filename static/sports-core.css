@@ -163,3 +163,10 @@
  .practice-hall .club-menu+.ob-starts {margin:6px 0 0}
  .practice-hall .club-menu+.ob-starts button {min-height:44px}
 }
+
+@media (orientation:landscape) and (min-width:550px) and (max-height:345px){
+ .practice-hall .club-menu {row-gap:3px;padding:6px 9px}
+ .practice-hall .club-hero {min-height:94px}
+ .practice-hall .club-menu+.ob-starts {margin-top:4px}
+ .practice-hall .club-format-note {grid-area:7/2/9/3}
+}

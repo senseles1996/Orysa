@@ -61,13 +61,15 @@ def run(port, browser):
 
     login(user)
     pick("tennis")
-    for w, h in ((320, 568), (700, 350), (390, 844)):
+    for w, h in ((320, 568), (568, 320), (700, 350), (844, 390), (390, 844)):
         page.set_viewport_size(dict(width=w, height=h))
         locate(".club-format button").last.tap()
         locate('.club-skin[data-skin=solar]').tap()
         expect(locate('.club-skin[data-skin=classic]')).to_have_attribute("aria-pressed", "true")
         expect(locate(".club-menu")).to_have_attribute("data-preview", "solar")
         expect(locate(".ob-solo")).to_be_in_viewport(ratio=.99)
+        expect(locate("body > nav.bottom-nav")).to_be_hidden()
+        expect(locate("body > header.topbar")).to_be_hidden()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
     with patch.object(physics, "step", point):
         finish("tennis", "rookie", True, "classic", True)

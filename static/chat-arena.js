@@ -156,7 +156,11 @@
       const photo=add(circle,"img","");
       photo.alt="";photo.onerror=()=>photo.remove();photo.src=src;
     }
-    add(person,"b","",name);
+    const label=add(person,"b","",name);
+    if(!src)person.setLabel=text=>{
+      label.textContent=text;
+      circle.textContent=Array.from(text)[0].toUpperCase();
+    };
     return person;
   }
   const self=player(t("Ти","You"),box.dataset.selfPhoto,"arena-me");
@@ -292,9 +296,8 @@
     if(s.game==="pool")info.textContent+=" "+t("Натисни на биток біля кнопок прицілу, щоб вибрати точку удару.","Tap the ball beside the aim controls to set tip position.");
     note.textContent="";
     const single=s.solo&&individual.includes(s.game);
-    coach.querySelector("b").textContent=s.solo&&b.live&&b.level?
-      window.OrysaSports.club.levelName(b.level,t):t("Бот","Bot");
-    coach.querySelector(".arena-photo").textContent=coach.querySelector("b").textContent[0];
+    const rival=s.solo&&b.live&&b.level&&window.OrysaSports?.club?.levelName(b.level,t);
+    coach.setLabel(rival||t("Бот","Bot"));
     coach.hidden=!s.solo||single;other.hidden=!!s.solo;
     const scores=b.scores||b.score;
     score.textContent=Array.isArray(scores)?scores[s.me]+" : "+scores[1-s.me]:
