@@ -168,8 +168,11 @@ def _impact(s, nx, nz, vx=0., vz=0., who=None):
     if normal >= 0:
         return
     slip = (b['vz']-vz)*nx-(b['vx']-vx)*nz-b['spin']*_PUCK
-    drag = _clamp(slip*.117, -1.55, 1.55)
     impulse = -normal*(1.92 if who is None else 1.86)
+    # Tangential friction cannot exceed a fraction of the normal impulse.
+    # A feather-light graze must not brake a fast puck like a full hit.
+    friction = min(1.55, .19*impulse)
+    drag = _clamp(slip*.117, -friction, friction)
     b['vx'] += impulse*nx + drag*nz
     b['vz'] += impulse*nz - drag*nx
     b['spin'] = _clamp(b['spin']+drag*2/_PUCK, -34., 34.)
@@ -199,12 +202,48 @@ def _bank(s, axis, sign, limit):
     b["z"] += b["vz"]*back
 
 
+def _post_contact(s, side, start):
+    """Find the first crossing of the expanded round post, including grazes."""
+    b = s['ball']
+    px = 1.225 if b['x'] >= 0 else -1.225
+    pz = 5.43*side
+    r = _PUCK+.14
+    x, z = start[0]-px, start[1]-pz
+    dx, dz = b['x']-start[0], b['z']-start[1]
+    norm2 = dx*dx+dz*dz
+    towards = -(x*dx+z*dz)
+    outside = x*x+z*z-r*r
+    if outside > 0:
+        if towards <= 0:
+            return
+        det = towards*towards-norm2*outside
+        if det <= 0:
+            return
+        # Smaller quadratic root in a form stable near a grazing contact.
+        u = outside/(towards+sqrt(det))
+        if u > 1:
+            return
+        x += dx*u
+        z += dz*u
+        # The outer flank of the post is partly hidden behind the end rail.
+        # Let the flat bank handle a puck that reached that rail first.
+        if x*px > 0 and (pz+z)*side > _END-_PUCK:
+            return
+    elif (x+dx)**2+(z+dz)**2 >= r*r and towards <= 0:
+        return
+    dist = hypot(x, z)
+    nx, nz = (x/dist, z/dist) if dist else (0., -side)
+    b['x'], b['z'] = px+nx*r, pz+nz*r
+    _impact(s, nx, nz)
+
+
 def _hockey(s, travel=((0., 0.), (0., 0.))):
     b = s['ball']
     # Rolling drag is small. A slight curve survives a glancing blow.
     spin = b['spin']*.006*_DT
     b['vx'], b['vz'] = (.9991*b['vx'] - spin*b['vz'], .9991*b['vz'] + spin*b['vx'])
     b['spin'] *= .988
+    start = b['x'], b['z']
     b['x'] += b['vx']*_DT
     b['z'] += b['vz']*_DT
     for i, p in enumerate(s['players']):
@@ -242,22 +281,20 @@ def _hockey(s, travel=((0., 0.), (0., 0.))):
         if penetration > 0:
             b['x'] += penetration*nx
             b['z'] += penetration*nz
+    # Two banks in one tick must be resolved in time order. Near a corner
+    # the end rail can be first, changing the side-rail approach angle.
+    if abs(b['x']) > _WIDTH-_PUCK and abs(b['z']) > _END-_PUCK:
+        dx, dz = b['x']-start[0], b['z']-start[1]
+        if ((abs(b['z'])-_END+_PUCK)*abs(dx) >
+                (abs(b['x'])-_WIDTH+_PUCK)*abs(dz)):
+            _bank(s, 'z', 1 if b['z'] > 0 else -1, _END-_PUCK)
     if abs(b['x']) > _WIDTH-_PUCK:
         sign = 1 if b['x'] > 0 else -1
         _bank(s, 'x', sign, _WIDTH-_PUCK)
     # The posts protrude beyond the flat rail. Test their full front arc.
     if abs(b['z']) > 5.43-(_PUCK+.14):
         sign = 1 if b['z'] > 0 else -1
-        # Circular metal goalposts leave a narrower opening for the puck's
-        # centre. A graze reflects along the post normal, not an axis.
-        post_x = 1.225 if b['x'] >= 0 else -1.225
-        x, z = b['x']-post_x, b['z']-5.43*sign
-        dist = hypot(x,z)
-        if 0 < dist < _PUCK+.14:
-            nx,nz = x/dist,z/dist
-            b['x'] = post_x+nx*(_PUCK+.14)
-            b['z'] = 5.43*sign+nz*(_PUCK+.14)
-            _impact(s, nx, nz)
+        _post_contact(s, sign, start)
         if abs(b['x']) >= 1.12 and abs(b['z']) > _END-_PUCK:
             _bank(s, 'z', sign, _END-_PUCK)
         elif abs(b['z']) > 5.56:
@@ -280,11 +317,16 @@ def _return_ball(s, i, contact):
     # Brushing forward gives a low, kicking rebound. A retreating blade
     # checks the ball. Keep this separate from the lateral cut.
     topspin = drive/(11. if drive > 0 else 5.)
-    speed = _clamp(8.72 + .12*s['rally'] + .32*drive, 7.6, 12.8)
+    # A passive block retains some incoming pace and lateral slip. An
+    # off-centre hit loses energy to the blade instead of gaining free speed.
+    edge = min(1., (contact/(.59+_BALL))**2)
+    carry = .125*(_clamp(abs(b['vz']), 6., 13.)-9.)
+    speed = _clamp(8.72 + .12*s['rally'] + .32*drive + carry - .65*edge, 7.6, 12.8)
     depth = 2.05 + .055*drive
     duration = (abs(b['z']) + depth)/speed
-    twist = _clamp(p['vx']*.65 + contact*4., -9., 9.)
-    target = -.52*p['x'] + contact*3.18 + .17*p['vx']
+    twist = _clamp(p['vx']*.65 + contact*4. + .16*b['spin'], -9., 9.)
+    impact_x = b['x']-contact
+    target = -.52*impact_x + contact*3.18 + .17*p['vx'] + .045*_clamp(b['vx'], -6., 6.)
     # Aim at the far baseline, with the first bounce at the chosen depth.
     flight = (abs(b['z'])+4.6)/speed
     b.update(vx=(target-b['x'])/flight-.5*twist*flight, vz=-side*speed, spin=twist,
@@ -301,7 +343,7 @@ def _flight(b, dt):
     b['vy'] -= _GRAVITY*dt
 
 
-def _blade_entry(b, player, side, travel):
+def _blade_entry(b, player, side, travel, window=1.):
     """Earliest blade contact within one step (as a fraction back from now).
 
     Intersect the depth window with the swept disc on the vertical plane.
@@ -310,13 +352,13 @@ def _blade_entry(b, player, side, travel):
     """
     along = (player['z']-b['z'])*side
     depth = (b['vz']*_DT-travel[1])*side
-    lo, hi = 0., 1.
+    lo, hi = 0., window
     if abs(depth) < 1.e-10:
         if not -.12 <= along <= .255:
             return None
     else:
         a, z = (-.12-along)/depth, (.255-along)/depth
-        lo, hi = max(0., min(a,z)), min(1., max(a,z))
+        lo, hi = max(0., min(a,z)), min(window, max(a,z))
         if lo > hi:
             return None
     x, y = b['x']-player['x'], b['y']-.87
@@ -334,6 +376,25 @@ def _blade_entry(b, player, side, travel):
     return entry if entry >= max(lo, (-dot-sqrt(disc))/length) else None
 
 
+def _receive(s, other, travel, window=1.):
+    """Resolve the first legal hit, including a short post-bounce window."""
+    b, p = s['ball'], s['players'][other]
+    back = _blade_entry(b, p, _sign(other), travel, window)
+    if back is None:
+        return False
+    dt = back*_DT
+    # A low scoop after a second bounce or a rescue after going out cannot
+    # steal a point. Test the physical contact before rewinding the state.
+    if (b['y']-dt*(b['vy']+.5*_GRAVITY*dt) < _BALL-1e-9
+            or abs(b['x']-dt*(b['vx']-.5*b['spin']*dt)) > _WIDTH+_BALL
+            or abs(b['z']-dt*b['vz']) > _END+_BALL):
+        return False
+    _flight(b, -dt)
+    _return_ball(s, other, b['x']-(p['x']-back*travel[0]))
+    _flight(b, dt)
+    return True
+
+
 def _tennis(s, travel=((0., 0.), (0., 0.))):
     b = s['ball']
     landed = s['landed']
@@ -345,7 +406,12 @@ def _tennis(s, travel=((0., 0.), (0., 0.))):
     since_net = b['z']/b['vz'] if b['vz'] else 0.
     net_height = b['y'] - since_net*(b['vy']+.5*_GRAVITY*since_net)
     if old_z*b['z'] <= 0 and net_height <= .64+_BALL:
+        _flight(b, -since_net)
         _point(s, other)
+        return
+    # A return can precede the second bounce or the ball leaving the court
+    # in the same tick. Judge the order by physical time, not by frame end.
+    if landed and _receive(s, other, travel[other]):
         return
     if abs(b['x']) > _WIDTH+_BALL or abs(b['z']) > _END+_BALL:
         _point(s, hitter if s['landed'] else other)
@@ -375,20 +441,8 @@ def _tennis(s, travel=((0., 0.), (0., 0.))):
         s['topspin'] = 0.
         _event(s, 'bump')
         _flight(b, remaining)
-    if s['landed']:
-        p = s['players'][other]
-        # A ball bouncing in this tick cannot be returned before landing.
-        if not landed:
-            if (-.12 <= (p['z']-b['z'])*_sign(other) <= .255
-                    and hypot(b['x']-p['x'], b['y']-.87) < .59+_BALL):
-                _return_ball(s, other, b['x']-p['x'])
-            return
-        back = _blade_entry(b, p, _sign(other), travel[other])
-        if back is not None:
-            _flight(b, -back*_DT)
-            offset = b['x']-(p['x']-back*travel[other][0])
-            _return_ball(s, other, offset)
-            _flight(b, back*_DT)
+        if s['landed']:
+            _receive(s, other, travel[other], remaining/_DT)
 
 
 def _number(value):

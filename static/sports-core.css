@@ -1,0 +1,74 @@
+/* Sports share the same scoreline, replay controls and accessible hit areas. */
+.arena-room:is([data-game=hockey],[data-game=tennis],[data-game=pool]) .arena-strip {
+  padding-block:4px 6px;
+  background:linear-gradient(90deg,transparent,#08162d70 32%,#09132888 68%,transparent);
+  border-block:1px solid #daeeff12;
+}
+.arena-room:is([data-game=hockey],[data-game=tennis],[data-game=pool]) .arena-score {
+  font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.08em;
+}
+.arena-room:is([data-game=hockey],[data-game=tennis]) .arena-status {
+  font-size:11px;letter-spacing:.025em;
+}
+.arena-room:is([data-game=hockey],[data-game=tennis])[data-connection=live] .arena-status::before {
+  content:"";display:inline-block;width:6px;height:6px;border-radius:50%;
+  vertical-align:2px;background:#73f5c7;box-shadow:0 0 9px #55faca88;margin-inline-end:5px;
+}
+.arena-room:is([data-game=hockey],[data-game=tennis]) .arena-peer .arena-photo {
+  background:linear-gradient(132deg,#8f4060,#422348);
+}
+.arena-room[data-game=tennis] .arena-me .arena-photo {background:linear-gradient(135deg,#bc3c44,#5d1833)}
+.arena-room[data-game=tennis] .arena-peer .arena-photo {background:linear-gradient(135deg,#324e7c,#121528)}
+.arena-room button.sport-rate,.arena-room button.sport-review,
+.arena-room .sport-controls button {
+  touch-action:manipulation;min-height:44px;min-width:48px;padding:0 10px;
+  color:#e2f5ff;border:1px solid #a3dcff40;border-radius:16px;
+  background:#18334c;font:680 14px/1 system-ui;
+}
+.arena-room .arena-strip>.sport-rate {
+  position:absolute;left:6px;top:50%;transform:translateY(-50%);
+  min-height:39px;min-width:54px;border-radius:20px;
+}
+.arena-room .arena-strip:has(>.sport-rate:not([hidden])) .arena-me {visibility:hidden}
+.arena-room button.sport-review {
+  margin:14px auto 0;padding:0 20px;background:#8ae4fa;color:#082744;
+  border-color:#98dffa;font-size:15px;box-shadow:0 4px 26px #1ba1daa3;
+}
+.arena-room .sport-film {
+  display:grid;grid-template-rows:minmax(0,1fr) auto;gap:4px;
+  position:absolute;inset:0;min-height:0;min-width:0;background:#091326;
+}
+.arena-room .sport-controls {
+  display:flex;align-items:center;gap:6px;margin:auto;
+  width:min(100%,740px);padding:2px;direction:ltr;z-index:2;
+}
+.arena-room .sport-controls button {flex:none;padding:0 8px;font-size:13px}
+.arena-room .sport-controls .sport-pause {width:70px}
+.arena-room button.sport-rate[aria-pressed=true] {color:#0a243c;background:#a3effd}
+.arena-room .sport-timeline {
+  flex:1;min-width:38px;width:0;height:44px;cursor:pointer;margin:0;
+  padding:0;accent-color:#94efce;touch-action:none;direction:ltr
+}
+@media(max-height:515px) {
+  .arena-room:is([data-game=hockey],[data-game=tennis],[data-game=pool]) .arena-strip {padding-block:0;border:0}
+  .arena-room button.sport-review {margin:4px auto 0}
+}
+@media(max-width:365px){
+  .arena-room .sport-controls{gap:3px}
+  .arena-room .sport-controls button{padding:0 5px}
+}
+
+/* Spill from the far and near lamps fades past both goal lines. */
+.arena-room .live-sport .rally-host::before {content:none}
+.arena-room .live-sport .rally-host {
+  --far-light:#e5518621;--near-light:#1bddf52b;
+  background:radial-gradient(ellipse at 50% 10%,var(--far-light),transparent 44%),
+    radial-gradient(ellipse at 50% 90%,var(--near-light),transparent 44%),
+    linear-gradient(90deg,#05112180,transparent 14% 86%,#05112180);
+}
+.arena-room[data-game=tennis] .live-sport .rally-host {
+  --far-light:#76a6f643;--near-light:#069fb427
+}
+@media (orientation:portrait) and (max-height:650px) {
+  .arena-room .live-sport .live-hint {bottom:2px}
+}

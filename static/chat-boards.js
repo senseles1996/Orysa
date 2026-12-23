@@ -660,12 +660,21 @@
         arena.error(s.id,t("Не вдалося відкрити вправу. Спробуй ще раз.","Could not start the drill. Try again."));
       }finally{busy=false;}
     }
-    arena.practice({s,startDrill,attempt,move:data=>play("solo-move",data),full:big(s)||s.game==="puzzle",
-      summary:summary(s),label:labels[s.game],ready:myMove(s)});
+    const entry={s,startDrill,attempt,move:data=>play("solo-move",data),full:big(s)||s.game==="puzzle",
+      summary:summary(s),label:labels[s.game],ready:myMove(s)};
+    arena.practice(entry);
     if(s.bot){
       const frames=s.board.last?.frames;
       const wait=frames?450+1000*frames.at(-1)[0]/144:560;
-      setTimeout(()=>play("solo-bot"),wait);
+      // A slowed-down shot can outlast the normal delay. Never interrupt
+      // its last impacts or send a stale bot turn after closing the table.
+      setTimeout(async()=>{
+        if(s.game==="pool"){
+          await entry.stage?.sport?.settled();
+          if(!entry.stage?.isConnected)return;
+        }
+        play("solo-bot");
+      },wait);
     }
   }
   let flightId=0;

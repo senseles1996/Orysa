@@ -152,7 +152,8 @@
       const kind=event.kind==='goal'&&event.by!==me?'miss':event.kind;
       const velocity=latest.ball;
       const speed=Math.hypot(velocity.vx,velocity.vy,velocity.vz);
-      root.sound?.(kind,event.kind==='goal'?1:clamp(speed/(hockey?17:13),.3,1));
+      const pan=side*(wide?event.z/5.4:event.x/3);
+      root.sound?.(kind,event.kind==='goal'?1:clamp(speed/(hockey?17:13),.3,1),pan);
     }
     // Sample positions from authoritative ticks. A stroke or bank inside a
     // network frame splits the path at the reported contact, including for
@@ -211,7 +212,7 @@
           }
         }
         const da=b.ball.angle-a.ball.angle;
-        twist=a.ball.angle+Math.atan2(Math.sin(da),Math.cos(da))*f+ball[1]*(hockey ? .68 : 3);
+        twist=a.ball.angle+Math.atan2(Math.sin(da),Math.cos(da))*f+(hockey?(me===1?Math.PI:0):ball[1]*3);
         const u=a.players[1-me],v=b.players[1-me];
         opponent={x:lerp(u.x,v.x,f)*side,z:lerp(u.z,v.z,f)*side};
         const remaining=lerp(a.countdown,b.countdown,f);
@@ -241,8 +242,15 @@
       // Keep the destination visible during the bat's independent travel.
       const focus=pressed?.target||(goal&&now-lastInput<300?[goal.x,goal.z]:null);
       hint.hidden=!active||serveIndex!==0||!a?.countdown||!!goal||!!pressed;
-      court.paint({players,ball,twist,focus,tail:trail,
-        flash:life<1?[flash.x,flash.z,life,flash.y,flash.kind]:null});
+      const pose={players,ball,twist,focus,tail:trail,time:now,reduced,
+        scores:a?[a.scores[me],a.scores[1-me]]:null,spin:a?.ball.spin||0,
+        incoming:!hockey&&active&&a&&!a.countdown?{
+          vx:a.ball.vx*side,vy:a.ball.vy,vz:a.ball.vz*side,spin:a.ball.spin*side,
+          dt:(cursor-a.tick)/120,reduced,landed:a.event?.kind==='bump'&&a.event.z*side>0
+        }:null,
+        flash:life<1?[flash.x,flash.z,life,flash.y,flash.kind]:null};
+      court.paint(pose);
+      if(active&&a&&!a.countdown)root.sport?.record(cursor*tickMs,pose);
       if(active||life<1)request();
     }
     function update(snapshot,running=true){
@@ -266,9 +274,16 @@
           if(!snapshot.done)lastEvent=snapshot.event?.tick||0;
         }
       }
+      if(!snapshot.done&&(!enabled||!active||total!==serveIndex||snapshot.tick-latest.tick>24))
+        root.sport?.clear();
       active=enabled;serveIndex=total;latest=snapshot;
       // The transport replaces a finished court with a result immediately.
-      if(snapshot.done)onContact(snapshot.event,now);
+      if(snapshot.done){
+        onContact(snapshot.event,now);
+        const b=snapshot.ball;
+        root.sport?.finish(snapshot.tick*tickMs,[side*b.x,side*b.z,b.y],
+          [snapshot.scores[me],snapshot.scores[1-me]]);
+      }
       if(history.at(-1)?.s.tick===snapshot.tick)history.pop();
       history.push({s:snapshot,time:now});
       if(history.length>18)history.shift();

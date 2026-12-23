@@ -105,7 +105,7 @@ class _CueSpin:
             self.pending -= change
 
 
-def _contact(a, b, spin=None):
+def _contact(a, b, spin=None, impacts=None, step=0):
     dx, dy = b[0]-a[0], b[1]-a[1]
     square = dx*dx + dy*dy
     if square >= (2*RADIUS)**2:
@@ -131,6 +131,17 @@ def _contact(a, b, spin=None):
     approach = vx*nx + vy*ny
     if approach <= 0:
         return False
+    # An optional, bounded audio track. A rack can transmit several impulses
+    # in a single simulation tick. Keep its loudest contact in each 28 ms
+    # window and locate it at the touching surfaces, before separation.
+    if impacts is not None and approach >= 18:
+        beat = [step, round(10*(a[0]-a[2]*rewind+RADIUS*nx)),
+                round(10*(a[1]-a[3]*rewind+RADIUS*ny)), round(approach)]
+        if impacts and step-impacts[-1][0] < 4:
+            if beat[3] > impacts[-1][3]:
+                impacts[-1] = beat
+        elif len(impacts) < 24:
+            impacts.append(beat)
     if spin:
         spin.strike(a, nx, ny, approach)
     impulse = approach*(1+CONTACT)*.5
@@ -165,7 +176,7 @@ def _wall(p, spin=None):
 
 
 def _simulate(balls, angle, power, pocket=POCKET, contacts=None, *, side=0, top=0,
-              events=None, free=False):
+              events=None, free=False, impacts=None):
     # The fastest ball moves less than one radius per step. No client
     # timestamps, coordinates, pocket counts or velocities are accepted.
     p = [list(xy)+[0., 0.] if xy else None for xy in balls]
@@ -229,7 +240,7 @@ def _simulate(balls, angle, power, pocket=POCKET, contacts=None, *, side=0, top=
                 continue
             for j in range(i+1, len(p)):
                 b = p[j]
-                if b and _contact(a, b, spin if i == 0 else None):
+                if b and _contact(a, b, spin if i == 0 else None, impacts, step):
                     if events is not None:
                         events.append(["hit", i, j])
                     if i == 0 and contacts is not None and not contacts:
@@ -288,17 +299,17 @@ def move(game, state, player, data):
         layout = layout.copy()
         layout[0], layout[cue] = layout[cue], layout[0]
     events = [] if mode == "drill" else None
-    contacts = []
+    contacts, impacts = [], []
     target = next((i for i, p in enumerate(state["balls"]) if i and p), None)
     balls, potted, frames = _simulate(layout, angle, power,
                                       12.5 if mode in ("pyramid", "free") else POCKET, contacts,
-                                      side=side, top=top, events=events, free=free)
+                                      side=side, top=top, events=events, free=free, impacts=impacts)
     scratch = 0 in potted
     colors = [i for i in potted if i]
     beneficiary = 1-player if scratch else player
     state["balls"] = balls
     state["last"] = dict(player=player, angle=angle, power=power,
-                         scratch=scratch, potted=colors, frames=frames)
+                         scratch=scratch, potted=colors, frames=frames, impacts=impacts)
     if "side" in data or "top" in data:
         state["last"].update(side=side, top=top)
     if events is not None:

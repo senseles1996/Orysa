@@ -176,89 +176,14 @@
     audio.setAttribute("aria-pressed",String(enabled));
   };
   mute();
-  // Modal resonances (Hz), audible tail (ms), contact noise and pitch drop.
-  // Generate each mono sample only on first use. Nothing streams from a CDN.
-  const materials={
-    cue:[565,1920,3570,108,.46,.15], ivory:[1880,2860,4170,84,.2,.04],
-    cushion:[211,448,945,119,.53,.23], pocket:[134,364,720,180,.64,.35],
-    puck:[730,1730,3190,100,.41,.03], rail:[478,1160,2440,111,.37,.08],
-    paddle:[613,1400,2630,100,.28,.14], bounce:[899,1835,2420,89,.2,.13],
-    leather:[98,203,480,197,.55,.56], glove:[145,320,650,142,.8,.29],
-    post:[520,1124,2360,470,.13,.015], timber:[202,361,785,203,.42,.12],
-    pulley:[580,890,1330,91,.24,.31], tile:[875,1410,2370,100,.34,.06],
-    disc:[390,740,1180,127,.48,.17], pearl:[965,1618,2240,253,.11,.02],
-    splash:[208,349,750,263,.86,.37], salvo:[92,172,376,304,.7,.41],
-    motor:[124,244,486,223,.33,-.49], shutter:[932,1853,3772,74,.72,.25],
-    card:[314,723,1286,116,.94,.14], pencil:[976,1840,2812,137,.97,.1],
-    snap:[714,1040,1930,82,.36,.08], soft:[375,498,720,125,.18,.05],
-    chime:[660,1320,1976,310,.035,0]
-  };
-  const contacts={
-    pool:["cue","ivory"],tennis:["paddle","bounce"],hockey:["puck","rail"],
-    tower:["pulley","timber"],penalty:["leather","glove"],sky:["salvo","splash"],
-    duel:["pearl","tile"],four:["disc","tile"],puzzle:["tile","snap"],
-    fleet:["salvo","splash"],race:["motor","cushion"],detective:["shutter","snap"],
-    durak:["card","card"],deberts:["card","card"],sketch:["pencil","pencil"]
-  };
-  const buffers=new Map(),playedAt=new Map();
-  function sample(name){
-    if(buffers.has(name))return buffers.get(name);
-    const [lo,mid,hi,ms,noise,bend]=materials[name],rate=ctx.sampleRate;
-    const clip=ctx.createBuffer(1,Math.ceil(rate*ms/1000),rate);
-    const samples=clip.getChannelData(0);
-    const sliding=name==="card"||name==="pencil",rumble=name==="splash"||name==="salvo";
-    let seed=lo*1193+hi,slow=0,fast=0;
-    for(let i=0;i<samples.length;i++){
-      const time=i/rate,u=i/samples.length;
-      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-      const white=seed/2147483648-1;
-      fast+=.56*(white-fast);slow+=.115*(white-slow);
-      const strike=sliding?Math.sin(u*Math.PI)**2:Math.exp(-u*(rumble?5:22));
-      const texture=(rumble?slow*2.7:fast-slow)*strike;
-      const phase=2*Math.PI*time*(1-bend*u*.5);
-      const modes=.6*Math.sin(lo*phase)+.29*Math.sin(mid*phase)*Math.exp(-u*3)
-        +.19*Math.sin(hi*phase)*Math.exp(-u*7);
-      const fade=Math.min(1,time*2200,(samples.length-i-1)/48);
-      samples[i]=fade*((1-noise)*modes*Math.exp(-u*5.8)+noise*texture);
-    }
-    buffers.set(name,clip);return clip;
-  }
-  function sound(kind,intensity=.8){
+  const mixer=window.OrysaSports?.audio();
+  function sound(kind,intensity,pan){
     if(!ctx||!enabled||document.hidden||!modal.open||ctx.state!=="running")return;
-    const game=current?.s.game,now=ctx.currentTime;
-    const force=Number.isFinite(intensity)?Math.max(0,Math.min(1,intensity)):.8;
-    if(!force||now-(playedAt.get(kind)??-1)<.027)return;
-    playedAt.set(kind,now);
-    const play=(name,level=1,delay=0,rate=1)=>{
-      const src=ctx.createBufferSource(),gain=ctx.createGain();
-      src.buffer=sample(name);
-      src.playbackRate.value=rate*(.95+force*.06);
-      gain.gain.value=level*(.12+.39*force);
-      src.connect(gain).connect(ctx.destination);
-      src.start(now+delay);
-    };
-    const pair=contacts[game]||["snap","soft"];
-    if(kind==="goal"||kind==="miss"){
-      if(game==="pool"){play("pocket");play("ivory",.51,.048,.82);}
-      if(game==="tower")play("timber");
-      if(kind==="goal"){
-        play("chime",.34,.035);play("chime",.29,.115,1.5);
-      }else play("soft",.56,.025,.73);
-    }else if(kind==="rail"||kind==="post"){
-      play(kind==="rail"&&game==="pool"?"cushion":kind);
-    }else{
-      const name=kind==="preview"?"soft":pair[kind==="strike"?0:1];
-      play(name,1,0,game==="deberts"?.86:1);
-      if(name==="card")play("snap",.33,.074);
-      if(name==="timber")play("timber",.28,.061,.84);
-      if(name==="shutter")play("shutter",.45,.051,.74);
-    }
-    if((kind==="strike"||kind==="goal")&&!matchMedia("(prefers-reduced-motion: reduce)").matches)
-      navigator.vibrate?.(kind==="goal"?20:9);
+    mixer?.play(ctx,current?.s.game,kind,intensity,pan);
   }
   function quiet(){
     const old=ctx;
-    ctx=null;enabled=false;mute();buffers.clear();playedAt.clear();
+    ctx=null;enabled=false;mute();mixer?.reset();
     old?.close().catch(()=>{});
   }
   audio.onclick=async()=>{
@@ -284,6 +209,7 @@
     delete modal.dataset.rank;
     if(entry){
       entry.live?.destroy();
+      entry.stage?.sport?.destroy();
       if(!entry.full && !entry.s.solo && entry.panel.isConnected){
         entry.panel.insertBefore(entry.body,entry.panel.querySelector(".ob-note"));
         entry.body.hidden=entry.panel.classList.contains("ob-folded");
@@ -320,6 +246,13 @@
     if(current&&current.s.id!==s.id&&!sameAcademy)leave();
     const previous=current;
     const b=s.board;
+    // A completed live match also triggers a chat refresh. Rebinding the
+    // message must not discard the local replay or resume a stale match.
+    if(!s.solo&&b.live&&previous?.s.id===s.id&&previous.s.game===s.game&&
+       modal.dataset.connection==="complete"&&previous.stage?.querySelector(".sport-review")){
+      Object.assign(previous,{panel,body,launch:entry.launch});
+      return;
+    }
     const continuous=previous && (b.live&&previous.live&&s.status==="active"||
       s.game==="sky"&&s.status==="active"&&previous.s.revision<s.revision&&
         b.round===previous.s.board.round&&!b.pick&&!previous.s.board.pick||
@@ -328,6 +261,7 @@
       Object.assign(entry,{stage:previous.stage,live:previous.live});
     }else{
       previous?.live?.destroy();
+      previous?.stage?.sport?.destroy();
       previous?.stage.remove();
     }
     current=entry;
@@ -338,6 +272,7 @@
     title.textContent=variant==="free"?t("Вільна піраміда","Free pyramid"):variant==="nine"?t("Пул · 9","9-ball"):variant==="eight"?t("Пул · 8","8-ball"):variant==="pyramid"?t("Піраміда","Pyramid"):label[0];
     if(drill)title.textContent=t("Академія","Academy");
     title.title=title.textContent;
+    if(s.game==="tennis")title.textContent=t("Теніс","Table tennis");
     modal.dataset.solo=String(!!s.solo);
     help.hidden=!rules[s.game];audio.hidden=false;
     hints(!!previous&&!info.hidden);
@@ -433,7 +368,10 @@
         if(s.solo&&current?.stage===stage&&stage.isConnected)trophy(s.game,board,s.me);
       };
       stage.audio=()=>enabled&&ctx?.state==="running"&&!document.hidden&&modal.open&&stage.isConnected?ctx:null;
-      stage.sound=(kind,force)=>{if(stage.isConnected)sound(kind,force);};
+      stage.sound=(kind,force,pan)=>{if(stage.isConnected)sound(kind,force,pan);};
+      if(["pool","hockey","tennis"].includes(s.game)){
+        stage.sport=window.OrysaSports?.mount(stage,{game:s.game,t,bar});
+      }
       if(b.live&&s.status==="active"){
         entry.live=games.play.connect({stage,s,t,modal,score,status,again,box,self,other:s.solo?coach:other});
       }else if(b.live){
