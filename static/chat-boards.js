@@ -508,8 +508,30 @@
       if(window.Orysa3D)window.Orysa3D.miniature(cover,game);
       else cover.innerHTML=artwork(game);
       el(intro,"strong","",desc);
-      if(arena.rules[game])el(body,"p","arena-guide",arena.rules[game]);
-      const objective=arena.goal?.(game);
+      if(game==="pool"){
+        const modes=el(body,"div","pool-modes");
+        const rules=el(body,"p","arena-guide");
+        const mission=el(body,"p","arena-mission");
+        const choices=[
+          ["quick",t("Швидка","Quick"),t("7 куль · до 4","7 balls · first to 4")],
+          ["eight",t("Пул · 8","8-ball"),t("Суцільні та смугасті","Solids and stripes")],
+          ["nine",t("Пул · 9","9-ball"),t("Від найменшої до 9","Lowest first, 9 wins")],
+          ["pyramid",t("Піраміда","Pyramid"),t("15 куль · до 8","15 balls · first to 8")]
+        ];
+        for(const [mode,name,detail] of choices){
+          const button=el(modes,"button","pool-mode",name);
+          button.dataset.mode=mode;
+          button.onclick=()=>{
+            options.mode=mode;
+            mission.textContent=t("Соло · ","Solo · ")+arena.goal(game,mode);
+            for(const item of modes.children)item.setAttribute("aria-pressed",String(item===button));
+            intro.querySelector("strong").textContent=detail;
+            rules.textContent=arena.rules[mode==="quick"?"pool":mode];
+          };
+        }
+        modes.firstElementChild.click();
+      }else if(arena.rules[game])el(body,"p","arena-guide",arena.rules[game]);
+      const objective=game!=="pool"&&arena.goal?.(game);
       if(objective)el(body,"p","arena-mission",t("Соло · ","Solo · ")+objective);
       const filter = new URLSearchParams(location.search);
       if (box.dataset.around || filter.get("q") || filter.get("before") || filter.get("saved")==="1") {
