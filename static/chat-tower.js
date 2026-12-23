@@ -132,6 +132,25 @@
     const center=(levels)=>levels.length*STEP;
     const side=(Math.floor(b.count/2)+b.seed)%2;
     function rate(n){return b.quick?2.24+.17*Math.floor(n/2):1.30+.11*Math.floor(n/2);}
+    // Match chat_tower.support: every joint supports all floors above it.
+    // A centred top floor alone does not guarantee a stable tower.
+    function landing(offset){
+      const top=anchor(b.levels);
+      const point=[top[0],top[1]];
+      point[side]+=Math.abs(offset)<.085?0:offset;
+      const load=[0,0], n=b.levels.length;
+      let margin=1.2;
+      for(let i=n;i>=0;i--){
+        const floor=i===n?point:b.levels[i], below=b.levels[i-1]||[0,0];
+        for(let a=0;a<2;a++){
+          load[a]+=floor[a];
+          const center=load[a]/(n+1-i);
+          margin=min(margin,1.2+center-max(floor[a],below[a]),1.2-center+min(floor[a],below[a]));
+        }
+        if(margin<.025)return margin;
+      }
+      return margin;
+    }
     function drawBase(levels){
       if(!base)return;
       base.clear();
@@ -224,6 +243,20 @@
         const x=side?0:1.81*sin(a),z=side?1.81*sin(a):0;
         needle.style.left=max(1,min(99,50+44*target))+"%";
         arm.clear();
+        if(hold){
+          const offset=target*1.81;
+          const margin=landing(offset);
+          const tint=margin<.025?"#ff5965":margin<.2?"#ffc35c":"#65f4cd";
+          // Project the footprint after momentum and the current swipe.
+          const dx=side?0:offset,dz=side?offset:0;
+          for(const edge of [-1.2,1.2]){
+            arm.box(dx+edge,.056,dz,.043,.04,2.4,tint);
+            arm.box(dx,.056,dz+edge,2.4,.04,.043,tint);
+          }
+          const message=margin<.025?t("Ризик обвалу","Collapse risk"):
+            margin<.2?t("На межі","Near the edge"):t("Стійко","Stable");
+          if(hint.textContent!==message)hint.textContent=message;
+        }
         module(arm,x,1.98,z,s.me,false);
         for(const off of [-.77,.77]){
           arm.box(x+off,2.98,z,.034,.93,.034,"#f8d89b");
