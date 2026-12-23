@@ -11576,6 +11576,28 @@ if (document.querySelector(".live-room")) {
 (() => {
   if (typeof location === "undefined") return;
   const {pathname,hash} = location;
+  // Keep only a public clip id and, for an isolated trial, its opaque code.
+  // Fragments survive the auth redirect without becoming a server-side next URL.
+  const watch = /^#watch=([1-9][0-9]{0,17})(?:\.([A-Za-z0-9_-]{32}))?$/.exec(hash);
+  if (watch) {
+    const target = "/watch?clip=" + watch[1] + (watch[2] ? "#ticket=" + watch[2] : "");
+    if ((pathname === "/" || pathname === "/welcome") &&
+        document.querySelector('meta[name="csrf-token"]')?.content) {
+      location.replace(target);
+    } else if (pathname === "/login" || pathname === "/register") {
+      const form = document.querySelector(".auth-card form");
+      if (!form) return;
+      form.action = pathname + hash;
+      const info = document.createElement("p");
+      info.className = "return-info";
+      info.textContent = document.documentElement.lang === "uk" ?
+        "Після входу повернемо тебе до відео." : "You’ll return to the video after signing in.";
+      form.before(info);
+      for (const link of document.querySelectorAll('a[href="/login"], a[href="/register"]'))
+        link.setAttribute("href", link.pathname + hash);
+    }
+    return;
+  }
   const match = /^#piece=([a-z0-9_]{1,48})(?:&runway=([1-6]))?$/.exec(hash);
   const piece = match?.[1];
   const variant = match?.[2] ? "&runway=" + match[2] : "";
