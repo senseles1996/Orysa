@@ -3,7 +3,10 @@ import argparse
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import platform
+import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -104,6 +107,13 @@ def connected(target):
     return bool(re.search(rf"^{re.escape(target)}\s+device\s*$", devices, re.M))
 
 
+def focused(windows):
+    # A launcher ANR can obscure even a resumed activity on an overloaded AVD.
+    focus = re.search(rb"(?m)^\s*mCurrentFocus=Window\{([^}\n]+)\}", windows)
+    return bool(focus and re.search(rb"\s" + re.escape(BUNDLE.encode()) + rb"/(?:[.\w]+)?MainActivity\s*$",
+                                    focus[1]))
+
+
 def cleanup(action, *args, **kwargs):
     active_error = sys.exc_info()[0] is not None
     try:
@@ -149,7 +159,13 @@ def android(project, output, serial):
                     activity = adb("shell", "dumpsys", "activity", "activities")
                     if not re.search(rb"(?i)resumedactivity[^\n]*" + re.escape(BUNDLE.encode()), activity):
                         raise RuntimeError("QA application must be in the foreground")
-                    return adb("exec-out", "screencap", "-p")
+                    for _ in range(8):
+                        if focused(adb("shell", "dumpsys", "window")):
+                            png = adb("exec-out", "screencap", "-p")
+                            if focused(adb("shell", "dumpsys", "window")):
+                                return png
+                        time.sleep(1)
+                    raise RuntimeError("A system window obscured Orysa during capture")
 
                 monitor(read, capture, output)
             finally:
@@ -180,6 +196,28 @@ def simulator(devices):
         c[0], "iPhone-16" in c[1], "SE" not in c[1], c[1]))[1:]
 
 
+def swift_simulator_build(project):
+    """Build the same Swift files for a local simulator when XcodeGen isn't installed."""
+    app = project / "build/Orysa.app"
+    app.mkdir(parents=True)
+    source = project / "Orysa"
+    info = plistlib.loads((source / "Info.plist").read_bytes())
+    info.update(CFBundleIdentifier=BUNDLE, CFBundleExecutable="Orysa",
+                CFBundleVersion="1", CFBundleShortVersionString="0.1.0",
+                MinimumOSVersion="16.0", UIDeviceFamily=[1],
+                CFBundleSupportedPlatforms=["iPhoneSimulator"], DTPlatformName="iphonesimulator")
+    (app / "Info.plist").write_bytes(plistlib.dumps(info))
+    sdk = command("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path").decode().strip()
+    arch = platform.machine()
+    if arch not in ("arm64", "x86_64"):
+        raise RuntimeError("Unsupported simulator architecture")
+    command("xcrun", "--sdk", "iphonesimulator", "swiftc", "-sdk", sdk,
+            "-target", arch + "-apple-ios16.0-simulator", "-parse-as-library", "-swift-version", "5",
+            "-D", "DEBUG", "-module-name", "Orysa", *sorted(source.glob("*.swift")),
+            "-o", app / "Orysa", cwd=project, timeout=600, build=True)
+    return app
+
+
 def ios(project, output):
     def sim(*args, **kwargs):
         return command("xcrun", "simctl", *args, **kwargs)
@@ -187,12 +225,16 @@ def ios(project, output):
     kind, runtime = simulator(json.loads(sim("list", "devices", "available", "-j"))["devices"])
     print("Selected", kind, runtime, flush=True)
     command(sys.executable, "../prepare.py", "ios", cwd=project, build=True)
-    command("xcodegen", "generate", cwd=project, build=True)
-    command("xcodebuild", "-quiet", "-project", "Orysa.xcodeproj", "-scheme", "Orysa",
-            "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
-            "-derivedDataPath", "build/Derived", "CODE_SIGNING_ALLOWED=NO", "build",
-            cwd=project, timeout=900, build=True)
-    app = project / "build/Derived/Build/Products/Debug-iphonesimulator/Orysa.app"
+    if shutil.which("xcodegen"):
+        command("xcodegen", "generate", cwd=project, build=True)
+        command("xcodebuild", "-quiet", "-project", "Orysa.xcodeproj", "-scheme", "Orysa",
+                "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
+                "-derivedDataPath", "build/Derived", "CODE_SIGNING_ALLOWED=NO", "build",
+                cwd=project, timeout=900, build=True)
+        app = project / "build/Derived/Build/Products/Debug-iphonesimulator/Orysa.app"
+    else:
+        print("Building the test target with the simulator SDK directly", flush=True)
+        app = swift_simulator_build(project)
     device = sim("create", "Orysa QA", kind, runtime).decode().strip()
     try:
         print("Booting disposable simulator", flush=True)

@@ -56,6 +56,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_2
+          disable-animations: true
           ram-size: 3072M
           cores: 2
           emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu off -feature -Vulkan -camera-back none -camera-front none -no-metrics
@@ -91,15 +92,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Prepare isolated test inputs
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
+      - run: python -m pip install --timeout 20 --retries 3 websockets==16.0
+      - run: python scripts/decode_assets.py
+      - name: Verify temporary native clients
         run: |
-          python -m pip install websockets==16.0
-          python scripts/decode_assets.py
           node --check scripts/native_qa/probe.js
           python -m unittest discover -s tests -p 'test_native_qa.py'
-          command -v xcodegen || brew install xcodegen
+          xcodebuild -version
       - name: Run all games inside WKWebView on a new iPhone simulator
         run: python3 scripts/native_qa/run.py ios
       - uses: actions/upload-artifact@v4

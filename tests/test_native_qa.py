@@ -1,5 +1,6 @@
 """No native SDK, device or server is required for these guardrail tests."""
 import json
+import plistlib
 from pathlib import Path
 import runpy
 import tempfile
@@ -12,6 +13,28 @@ from scripts.native_qa.stage import BUNDLE, HERE, stage
 
 
 class NativeQA(unittest.TestCase):
+    def test_simulator_sdk_uses_only_staged_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = stage(run.ROOT, Path(tmp), "ios")
+            info = runpy.run_path(str(project.parent / "prepare.py"))["ios_info"]()
+            (project / "Orysa/Info.plist").write_bytes(plistlib.dumps(info))
+            with patch.object(run, "command", return_value=b"/SDK") as command, \
+                    patch("platform.machine", return_value="x86_64"):
+                bundle = run.swift_simulator_build(project)
+            plist = plistlib.loads((bundle / "Info.plist").read_bytes())
+            self.assertEqual(plist["CFBundleIdentifier"], BUNDLE)
+            self.assertEqual(plist["OrysaHost"], "127.0.0.1")
+            args = command.call_args.args
+            self.assertIn("x86_64-apple-ios16.0-simulator", args)
+            self.assertIn(project / "Orysa/NativeQA.swift", args)
+
+    def test_require_window_focus_not_just_resumed_activity(self):
+        resumed = b"mResumedActivity=app.orysa.mobile.qa/app.orysa.mobile.MainActivity\n"
+        self.assertFalse(run.focused(resumed + b"mCurrentFocus=Window{3c3 u0 Application Not Responding: Pixel Launcher}"))
+        self.assertFalse(run.focused(resumed + b"mCurrentFocus=null"))
+        self.assertFalse(run.focused(b"mCurrentFocus=Window{17 u0 app.orysa.mobile/.MainActivity}"))
+        self.assertTrue(run.focused(resumed + b"  mCurrentFocus=Window{17 u0 app.orysa.mobile.qa/app.orysa.mobile.MainActivity}"))
+
     def test_loopback_only(self):
         url = "http://127.0.0.1:43123"
         path = "/qa-start/" + "ab_-" * 9
