@@ -26,7 +26,7 @@ def check(port):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("request", lambda r: writes.append(r.url) if r.method == "POST" else None)
         original = None
-        for piece in ("hoodie", "boots", "glasses", "aurora_room", "shirt"):
+        for piece in ("hoodie", "boots", "glasses", "penthouse", "shirt"):
             page.goto(url + "/avatar#piece=" + piece)
             expect(page).to_have_url(url + "/profile/studio_test#piece=" + piece)
             item = page.locator(f'.wc-rack button[data-piece="{piece}"]')
@@ -36,6 +36,12 @@ def check(port):
             if original is None:
                 original = saved
             assert saved == original
+        # An old shared link must not put a retired scene back on sale.
+        page.goto(url + "/avatar#piece=aurora_room")
+        expect(page.locator(".wc-message")).to_contain_text("недоступна")
+        expect(page.locator('#wc-tabs [aria-pressed=true]')).to_be_focused()
+        expect(page.locator('.wc-rack [data-piece="aurora_room"]')).to_have_count(0)
+        assert page.locator("#world-room").get_attribute("data-collection") == original
         page.keyboard.press("Escape")
         expect(page.locator(".profile-wardrobe")).to_be_hidden()
         page.goto(url + "/photo3d")
