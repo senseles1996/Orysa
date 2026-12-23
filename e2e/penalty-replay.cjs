@@ -52,3 +52,37 @@ for(const side of [-1,1])for(const x of [3.59,3.84]){
   assert.ok(py>=.11&&pz>0);
 }
 console.log('Both faces of both goal posts deflect in the expected direction');
+
+// Use the actual renderer pose and authoritative contact time on both wings.
+const {keeperPose}=require('../static/chat-penalty.js');
+const saves=JSON.parse(execFileSync('python3',['-c',`
+import chat_penalty as game, json
+out=[]
+for x in range(0,101,5):
+    for y in range(0,101,10):
+        for power in (15,55,95):
+            for spin in (-70,0,70):
+                shot=game._kick(dict(x=x,y=y,power=power,spin=spin),dict(x=x,y=y))
+                if shot["result"]=="save": out.append(shot)
+print(json.dumps(out))
+`],{cwd:__dirname+'/..'}));
+assert.ok(saves.length>500);
+for(const shot of saves){
+  const hit=flight(shot,shot.seconds);
+  const side=hit[0]<0?0:1;
+  for(const [t,land] of [[0,0],[.5,0],[.95,0],[1,0],[1,.18],[1,.6],[1,1]]){
+    const {hip,arms,angle,legs}=keeperPose(hit,t,land,false,true);
+    for(const [i,[,hand]] of arms.entries()){
+      const s=i?1:-1;
+      const sx=s*.232*Math.cos(angle)+.488*Math.sin(angle);
+      const sy=.488*Math.cos(angle)-s*.232*Math.sin(angle);
+      assert.ok(Math.hypot(hand[0]-sx,hand[1]-sy,hand[2])<=.71001);
+      assert.ok(hip[1]+legs[i][1][1]>=.0759);
+      if(i===side&&t===1&&!land){
+        const d=Math.hypot(...hand.map((v,k)=>v+hip[k]-hit[k]));
+        assert.ok(Math.abs(d-.215)<.0001,JSON.stringify({hit,d}));
+      }
+    }
+  }
+}
+console.log('Glove contact and limb bounds:',saves.length,'saves');

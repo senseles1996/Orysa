@@ -320,7 +320,7 @@
     oval(ctx,0,0,r,r,g);
     ctx.restore();
   }
-  function goalkeeper(draw,ctx,c,dive,t,land,positioning=false,save=false){
+  function keeperPose(dive,t,land,positioning=false,save=false){
     const [dx,dy]=dive, dir=dx<0?-1:1, extent=clamp(Math.abs(dx)/2.75);
     const travel=ease(t), fall=ease(land);
     // Recoil through the wrists after a parry. Push off before the reach
@@ -335,28 +335,47 @@
     const hipY=positioning ? .84+.12*(dy-1.2) :
       mix(.865,mix(height,.25+.43*(1-extent),fall),travel)+.15*sin(travel*PI)
         -.072*sin(PI*clamp(t*3))+.068*spring;
-    const hip=[hipX,hipY,.29], arms=[],legs=[];
-    shadow(ctx,c,hipX,max(0,hipY-.86),.29,.85+extent*travel);
+    // Shift the torso with the leading shoulder rather than stretching the arm
+    // to cover a far corner. Keep this correction through the first recoil.
+    const shoulderX=dir*.232*cos(angle)+.488*sin(angle);
+    const shoulderY=.488*cos(angle)-dir*.232*sin(angle);
+    const rx=dx-hipX-shoulderX, ry=dy-hipY-shoulderY;
+    const shift=save?max(0,1-.68/max(.001,hypot(rx,ry)))*travel*(1-fall):0;
+    const hip=[hipX+rx*shift,max(.23,hipY+ry*shift),.29], arms=[],legs=[];
     for(const side of [-1,1]){
       const lead=side===dir;
+      // At contact the server places the ball centre 45 cm from the line.
+      // The leading glove touches its surface, not the centre of the ball.
+      const lock=save&&lead;
+      const depth=lock ? .45-.11-.105-hip[2]:.155;
       const hand=vec([side*.663,positioning ? .19+.40*(dy-1.2) : .19,.094],
-        [dx-hipX+(lead ? .03 : -.26)*dir, mix(dy,.24,fall)-hipY+(lead?0:.17),.155],travel);
+        [dx-hip[0]+(lock?0:lead ? .03 : -.26)*dir, mix(dy,.24,fall)-hip[1]+(lead?0:.17),depth],travel);
       hand[0]-=dir*.16*recoil;
       hand[1]+=.083*recoil;
       hand[2]-=.17*recoil;
-      const shoulder=[side*.225*cos(angle)+.49*sin(angle),.49*cos(angle)-side*.225*sin(angle),0];
+      const shoulder=[side*.232*cos(angle)+.488*sin(angle),.488*cos(angle)-side*.232*sin(angle),0];
+      const reach=distance(shoulder,hand);
+      if(reach>.71){
+        const limited=vec(shoulder,hand,.71/reach);
+        hand.splice(0,3,...limited);
+      }
       const elbow=vec(shoulder,hand,.55);
       elbow[0]+=.095*side*(1-travel);
       elbow[1]-=.12*(1-travel)+.068;
       arms.push([elbow,hand]);
       const lift=travel*extent;
-      const foot=vec([side*.395,.076-hipY,0],
-        [-dir*.81+.05*side,max(.078-hipY,-.29+side*.22),lead ? .15 : -.12],lift);
+      const foot=vec([side*.395,.076-hip[1],0],
+        [-dir*.81+.05*side,max(.078-hip[1],-.29+side*.22),lead ? .15 : -.12],lift);
       foot[0]+=side*travel*(1-extent)*.18;
       const knee=vec([side*.119,0,0],foot,.50);
       knee[2]+=.16;knee[0]+=.051*side;
       legs.push([knee,foot]);
     }
+    return {hip,angle,arms,legs,spread:.85+extent*travel};
+  }
+  function goalkeeper(draw,ctx,c,...args){
+    const {hip,angle,arms,legs,spread}=keeperPose(...args);
+    shadow(ctx,c,hip[0],max(0,hip[1]-.86),hip[2],spread);
     draw(ctx,c,true,hip,angle,arms,legs);
   }
   function striker(draw,ctx,c,run,follow){
@@ -492,7 +511,7 @@
       pz+nz*(push-.86*spring)-(nz?0:.34*spring)];
   }
   if(typeof window==="undefined"&&typeof module!=="undefined"){
-    module.exports={netImpact,flight,path,flex};
+    module.exports={netImpact,flight,path,flex,keeperPose};
     return;
   }
   function crosshair(ctx,c,pick,shoot,locked){
@@ -825,7 +844,26 @@
       try{await send(choice);}
       finally{if(root.isConnected)confirm.disabled=false;}
     }
-    confirm.onclick=commit;
+    // Chromium may suppress the compatibility click after a drag on the pitch.
+    // Accept a tap released inside the button, then consume its synthetic click.
+    let pressed=null, touchEnd=-Infinity;
+    confirm.onpointerdown=e=>{
+      if(!e.isPrimary)return;
+      touchEnd=-Infinity;
+      pressed=e.pointerType==="touch"?e.pointerId:null;
+    };
+    confirm.onpointercancel=()=>{pressed=null;};
+    confirm.onpointerup=e=>{
+      if(e.pointerId!==pressed)return;
+      pressed=null;
+      touchEnd=e.timeStamp;
+      const r=confirm.getBoundingClientRect();
+      if(e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom)commit();
+    };
+    confirm.onclick=e=>{
+      if(e.detail&&e.timeStamp-touchEnd<800)return;
+      commit();
+    };
     function adjust(x,y){
       aim.x=Math.round(clamp(x,0,100));
       aim.y=Math.round(clamp(y,0,100));

@@ -124,10 +124,10 @@ def exercise(browser, width, height, video=0):
     assert not swipe()
     render(1, state)
     assert not swipe(start=(.5,.42), target=(.72,.31))
-    # Allow Chromium to end its touch scroll gesture before tapping a native button.
-    page.wait_for_timeout(440)
     capture("keeper")
     confirm.tap()
+    page.wait_for_function("moves.length > 0", timeout=1500)
+    page.wait_for_timeout(350)  # The synthetic click must not send another dive.
     dive, = page.evaluate("moves")
     assert set(dive)=={"x","y"} and dive["x"]>65
     render(1, state)
