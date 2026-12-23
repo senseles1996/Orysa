@@ -1086,8 +1086,14 @@
     else if(shelf?.active)show('personal');
     else if(root.studioWardrobe)show('portrait');
     else show('choose');
-    if(key&&!item&&key!=='dress')notice(t('Річ недоступна','Item unavailable'));
+    const unavailable = key && !item && key !== 'dress';
     expand(!sceneMode()&&!['personal','portrait','coats','choose'].includes(slot));
+    if (unavailable) {
+      expand(true);
+      notice(t('Ця річ уже недоступна. Обери іншу категорію.',
+               'This item is unavailable. Choose another category.'));
+      tabs.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+    }
     // Keep keyboard navigation anchored to the item from the shop or bookmark.
     if (key && item) {
       const linked = Array.from(rack.children).find(b => b.dataset.piece === key);
