@@ -8,7 +8,7 @@
   const keys={ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0],
     ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1]};
 
-  function mount(root,{game,me,send,t=(uk,en)=>en}){
+  function mount(root,{game,me,send,skin='classic',t=(uk,en)=>en}){
     const hockey=game==='hockey',side=me===0?1:-1;
     const [width,front,back,speed]=hockey?[2.475,.54,4.86,18]:[2.74,3.55,5.21,16];
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -32,7 +32,7 @@
       t('Торкнися поля або веди ракетку','Tap the table or move the paddle');
     hint.hidden=true;
     frame.append(host,count,hint);root.append(frame);
-    const court=window.OrysaRally.surface(host,hockey,true);
+    const court=window.OrysaRally.surface(host,hockey,true,skin);
     const held=new Set(),history=[],trail=[];
     let forehand=0;
     let wide=false,ready=false,closed=false,active=false,pressed=null;
@@ -242,7 +242,7 @@
       // Keep the destination visible during the bat's independent travel.
       const focus=pressed?.target||(goal&&now-lastInput<300?[goal.x,goal.z]:null);
       hint.hidden=!active||serveIndex!==0||!a?.countdown||!!goal||!!pressed;
-      const pose={players,ball,twist,focus,tail:trail,time:now,reduced,
+      const pose={players,ball,twist,focus,tail:trail,time:now,reduced,limit:a?.limit||5,
         scores:a?[a.scores[me],a.scores[1-me]]:null,spin:a?.ball.spin||0,
         incoming:!hockey&&active&&a&&!a.countdown?{
           vx:a.ball.vx*side,vy:a.ball.vy,vz:a.ball.vz*side,spin:a.ball.spin*side,

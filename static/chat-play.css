@@ -76,7 +76,8 @@ body.direct-chat .arena-film .together-bar::before{content:none}
 .together-hub .ob-just-solo {grid-template-columns:minmax(0,1fr)}
 .together-hub .ob-just-solo button.ob-solo {background:linear-gradient(110deg,#84f3d0,#7bd8ff);color:#111835}
 body.solo-page {min-height:100dvh;height:auto;overflow:auto;background:#0d1022;color:#f1f5ff}
-body.solo-page :is(.topbar,.bottom-nav,.footer){display:none}
+/* The full-screen game hall has its own Back control even in desktop navigation widths. */
+body.solo-page > :is(header.topbar,nav.bottom-nav,.footer){display:none!important}
 body.solo-page #main {width:min(100%,520px);height:auto;margin:0 auto;display:block;overflow:visible;
  padding:max(8px,env(safe-area-inset-top)) 12px max(20px,env(safe-area-inset-bottom));box-sizing:border-box}
 .together-hub.practice-hall {

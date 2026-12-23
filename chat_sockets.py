@@ -25,11 +25,11 @@ def target(value):
 
 
 class Table:
-    def __init__(self, game, scores, solo):
+    def __init__(self, game, scores, solo, *, level="club", long_set=False):
         self.lock = threading.Lock()
         import chat_live_physics as physics
         self.physics = physics
-        self.state = physics.new(game)
+        self.state = physics.new(game, level=level, long_set=long_set)
         self.state["scores"] = list(scores)
         self.saved = tuple(scores)
         self.solo = solo
@@ -115,7 +115,12 @@ class Tables:
                     if not idle:
                         raise LookupError
                     del self.rooms[min(idle)[1]]
-                self.rooms[room] = Table(game, scores, solo)
+                # Only the authenticated practice record can select these rules.
+                # The client cannot override a table at join or reconnect.
+                if solo:
+                    self.rooms[room] = Table(game.game, scores, True, level=game.level, long_set=game.long_set)
+                else:
+                    self.rooms[room] = Table(game, scores, False)
             table = self.rooms[room]
             table.join(seat, key)
             return table

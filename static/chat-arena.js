@@ -156,7 +156,11 @@
       const photo=add(circle,"img","");
       photo.alt="";photo.onerror=()=>photo.remove();photo.src=src;
     }
-    add(person,"b","",name);
+    const label=add(person,"b","",name);
+    if(!src)person.setLabel=text=>{
+      label.textContent=text;
+      circle.textContent=Array.from(text)[0].toUpperCase();
+    };
     return person;
   }
   const self=player(t("Ти","You"),box.dataset.selfPhoto,"arena-me");
@@ -279,6 +283,9 @@
     const old=(["hockey","tennis"].includes(s.game)&&!b.live)||(s.game==="tower"&&!b.quick);
     const mission=s.solo?goal(s.game,b.mode):"";
     info.textContent=(rules[variant||(old?"old":"")+s.game]||"")+(mission?" "+mission:"");
+    if(s.game==="tennis"&&b.limit===11){
+      info.textContent=t("Веди ракетку пальцем. Після двох подач черга переходить до суперника. Щоб виграти, набери 11 очок і випереди суперника на два. Від 10–10 подача змінюється після кожного очка.","Guide your paddle. Serve changes every two points. First to 11 wins by two. From 10–10, switch serve after every point.")+" "+mission;
+    }
     if(drill){
       info.textContent=t(...drill.objective)+" "+t("Торкнися столу, обери силу й натисни «Удар». Позначена луза дає одну зірку, зупинка битка у великому колі — дві, у меншому — три.","Tap the table, set power and tap Shoot. Pot into the marked pocket for one star. Stop the cue ball in the outer ring for two or the inner ring for three.");
       delete modal.dataset.rank;
@@ -289,6 +296,8 @@
     if(s.game==="pool")info.textContent+=" "+t("Натисни на биток біля кнопок прицілу, щоб вибрати точку удару.","Tap the ball beside the aim controls to set tip position.");
     note.textContent="";
     const single=s.solo&&individual.includes(s.game);
+    const rival=s.solo&&b.live&&b.level&&window.OrysaSports?.club?.levelName(b.level,t);
+    coach.setLabel(rival||t("Бот","Bot"));
     coach.hidden=!s.solo||single;other.hidden=!!s.solo;
     const scores=b.scores||b.score;
     score.textContent=Array.isArray(scores)?scores[s.me]+" : "+scores[1-s.me]:

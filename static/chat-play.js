@@ -16,7 +16,9 @@
   function connect({stage,s,t,modal,score,status,again,box,self,other}){
     let socket,timer,retry,latest,sample=null,last=0,seen=0,failures=0,done=false;
     const me=s.me;
-    const game=window.OrysaLive.mount(stage,{game:s.game,me,t,
+    const club=window.OrysaSports?.club;
+    const skin=stage.dataset.skin=club?.equipped(s.game)||"classic";
+    const game=window.OrysaLive.mount(stage,{game:s.game,me,t,skin,
       send(x,z){
         sample=[Math.round(x*10000)/10000,Math.round(z*10000)/10000];
         transmit();
@@ -80,12 +82,18 @@
           state("complete",message);again.hidden=false;
           modal.dataset.status="complete";
           game.destroy();close();result(stage,display,message);
+          if(s.solo)club?.finish(stage,s.game,frame,me,t);
           stage.sport?.offerReplay();
           stage.award?.(frame);
           if(!s.solo)box.dispatchEvent(new Event("chatrefresh"));
         }else if(active){
-          state("live",frame.rally>=2?
-            t("Серія · ","Rally · ")+frame.rally:t("Наживо · до 5","Live · first to 5"));
+          const deuce=frame.limit===11&&Math.min(...frame.scores)>=10;
+          const service=frame.serve===me?t("Твоя подача","Your serve"):t("Прийом","Receive");
+          const scoreLine=deuce?(frame.scores[0]===frame.scores[1]?t("Рівно","Deuce"):
+            frame.scores[me]>frame.scores[1-me]?t("Твоя перевага","Your advantage"):t("Їхня перевага","Advantage away")):
+            t("Наживо · до ","Live · first to ")+frame.limit;
+          state("live",frame.limit===11&&frame.countdown?service:frame.rally>=2?
+            t("Серія · ","Rally · ")+frame.rally:scoreLine);
         }else state("waiting",s.solo?t("Пауза","Paused"):t("Чекаємо на друга","Waiting for friend"));
       };
       ws.onclose=e=>{
