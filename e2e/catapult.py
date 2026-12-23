@@ -143,8 +143,11 @@ def run(port):
         canvas.press("ArrowUp")
         canvas.press("Space")
         expect(stage).to_have_attribute("data-phase", "flight")
-        canvas.tap()
+        touch("touchStart")
+        # A mid-air skill applies immediately, before the release, only once.
         expect(stage.locator(".mflight-ready")).to_have_count(0)
+        touch("touchEnd")
+        expect(stage).to_have_attribute("data-shots","1")
         stage.locator(".mflight-reset").tap()
         expect(stage).to_have_attribute("data-shots", "0")
         stage.locator(".mflight-choice").nth(2).tap()

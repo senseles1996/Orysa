@@ -191,7 +191,14 @@ export function create(world){
   const {t,sky,ctx:c,reduced,duel}=world;
   if(duel&&![0,1,4].includes(duel.reef))throw new RangeError('Unknown duel reef');
   const replay=duel?.replay;
-  const models=duel&&matchPieces();
+  let models=matchPieces();
+  // A standalone pet room does not load the arcade renderer at startup.
+  // Keep the playable fallback until the same local mesh atlas is ready.
+  if(!models&&!duel&&world.ctx&&/^https?:/.test(import.meta.url)){
+    const url=new URL('chat-table.js',import.meta.url);
+    url.search=new URL(import.meta.url).search;
+    import(url.href).then(()=>{models=matchPieces();}).catch(()=>{});
+  }
   let path;
   let w,h,wide,scale,left,top,depth=0,time=0,remainder=0,points,life,ammo,streak,total,objects,remaining;
   let angle,ball,pending,delay,petJump,trail,sparks,misses,combo,stars;
@@ -314,6 +321,7 @@ export function create(world){
       if(!restoring&&!replay)duel.onAim?.(shot.slice());
     }
     ammo--;ball=launch(angle,!!duel);
+    if(!restoring&&!replay)world.effect?.('fire');
     if(charged){ball.kick=2;charged=false;}
     trail=[];report();
     if(!restoring&&!replay&&!total)world.announce(t('Торкнись ліворуч чи праворуч від кульки','Tap left or right of the ball to nudge'),1.6);
@@ -329,6 +337,7 @@ export function create(world){
       if(!restoring&&!replay)duel.onAim?.(shot.slice());
     }
     redirect(ball,x);
+    if(!restoring&&!replay)world.effect?.('push');
     burst(ball.x,ball.y,'#84ffff','');
     petJump=.42;
   }
@@ -337,6 +346,7 @@ export function create(world){
   }
   function hit(o){
     const x=center(o,clock());
+    if(!restoring&&!replay&&o.type!=='pearl')world.effect?.(o.type==='pin'?'bank':o.type);
     if(o.type==='portal'){burst(x,o.y,'#67ffdf','');return;}
     if(o.type==='spring'){
       burst(x,o.y,'#fbbcff','');return;
@@ -396,7 +406,12 @@ export function create(world){
   }
   function fly(){
     if(duel){duelTicks++;shotTick++;}
+    const banks=ball.banks;
     if(advance(ball,objects,clock(),hit)||(duel&&shotTick>=duelLimit))finishShot();
+    else if(!restoring&&ball.banks!==banks&&(ball.x<R+7||ball.x>W-R-7)){
+      if(!replay)world.effect?.('bank');
+      burst(ball.x<W/2?0:W,ball.y,'#97ffec','');
+    }
   }
   function step(dt){
     // Contact duration never changes the simulation clock or spends a nudge.
@@ -450,7 +465,9 @@ export function create(world){
       c.strokeStyle='#ff97b0';c.lineWidth=3;c.stroke();
       return;
     }
-    const copy=objects.map(o=>({...o})),b=launch(angle,!!duel);
+    const copy=objects.map(o=>({...o})),b=ball?{...ball}:launch(angle,!!duel);
+    if(ball)redirect(b,aimX(gesture.x));
+    const startBanks=b.banks;
     let first;
     for(let i=1;i<=112;i++){
       const banks=b.banks;
@@ -464,7 +481,7 @@ export function create(world){
         const r=3.25*(1-i/200);
         oval(c,b.x,b.y,r,r,b.banks?'#81fff7':'#fff7cb');
       }
-      if(done||b.banks>2||first)break;
+      if(done||b.banks-startBanks>2||first)break;
     }
     if(first){
       oval(c,first.x,first.y,26,26,'#fff4b412');c.strokeStyle='#fffdda';c.lineWidth=1.4;c.stroke();
@@ -583,7 +600,9 @@ export function create(world){
         if(!o.hit)target(o);
         else if(o.type==='spring'||o.type==='portal'){c.globalAlpha=.2;target(o);c.globalAlpha=1;}
       }
-      if(!ball&&!delay&&!locked)guide();
+      // Preview a nudge against the live ball, using a clone of the
+      // collision state. Preview time never alters the replay clock.
+      if((!ball&&!delay&&!locked)||(ball&&gesture?.shot===ball&&canNudge()))guide();
       c.save();c.translate(W/2,START);c.rotate(-angle);
       if(models)c.drawImage(models.launch,-26.25,-26.25,52.5,52.5);
       else{oval(c,0,0,21,21,'#133551');c.strokeStyle='#ffe6a5';c.lineWidth=2.5;c.stroke();}
@@ -690,10 +709,14 @@ export function create(world){
     updateAction,
     down(p){
       if(replay||delay||locked||gesture||ball&&!canNudge())return;
-      gesture={start:p,before:angle,shot:ball};
+      gesture={start:p,before:angle,shot:ball,x:(w*p.x-left)/scale};
       if(!ball){extended=retract=false;aim(p);}
     },
-    move(p){if(gesture&&!gesture.shot)aim(p);},
+    move(p){
+      if(!gesture)return;
+      if(gesture.shot)gesture.x=(w*p.x-left)/scale;
+      else aim(p);
+    },
     up(p){
       if(!gesture)return;
       if(gesture.shot){

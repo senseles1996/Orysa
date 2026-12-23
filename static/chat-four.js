@@ -208,6 +208,11 @@
         slot.dataset.disc=disc;
         slot.classList.toggle('winner',!!(done && s.win.includes(i)) || (!visible && example.win.includes(i)));
         slot.classList.toggle('latest',!!(visible && i===last));
+        if(animate&&i===last){
+          slot.style.setProperty('--four-drop',-(y+1)*120+'%');
+          slot.style.setProperty('--four-time',142*Math.sqrt(y+1)+'ms');
+          slot.style.setProperty('--four-return',-(y+1)*120/36+'%');
+        }
         slot.classList.toggle('falling',!!(animate && i===last));
         if(disc) stack.unshift(disc==='me'?t('твоя','yours'):t('суперника','theirs'));
       });

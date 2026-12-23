@@ -143,6 +143,26 @@ async function localPractice(){
       stage.querySelector('.practice-again').onclick();
       assert.equal(select.disabled,false);
     }
+    // The rookie wins after a missed vertical four in column 1.
+    // Retry must restore the position, without paying out a second result.
+    select.value='0';
+    const board=stage.querySelector('.practice-slots'),retry=stage.querySelector('.practice-retry');
+    const awards=[];
+    stage.award=result=>awards.push(result);
+    for(const col of [0,0,3,0,1]){
+      board.children[col].click();
+      callback();
+    }
+    assert.equal(board.querySelectorAll('.practice-disc').length,10);
+    assert.equal(retry.hidden,false);
+    retry.click();
+    assert.equal(board.querySelectorAll('.practice-disc').length,8);
+    assert.equal(retry.hidden,true);
+    board.children[0].click();
+    assert.equal(stage.querySelector('.practice-title').textContent,"You won!");
+    assert.deepEqual(awards,[]);
+    stage.querySelector('.practice-again').click();
+    assert.equal(select.hidden,false);
     stage.replaceChildren();
     global.MutationObserver=class{observe(){}disconnect(){}};
     await games.duel(stage,{board:{}},noop,translate);

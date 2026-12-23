@@ -33,6 +33,10 @@ def check_taps(page, room, game, base):
             tap_at(paper, x, y)
         room.locator(".ob-undo").tap()
         expect(room.locator(".ob-help")).to_contain_text("3/16")
+        room.locator(".ob-redo").tap()
+        expect(room.locator(".ob-help")).to_contain_text("4/16")
+        expect(room.locator(".ob-redo")).to_be_disabled()
+        room.locator(".ob-undo").tap()
         points = move(room.locator(".ob-commit").tap)["points"]
         assert len(points) == 18 and all(0 <= v <= 255 for v in points), points
     elif game == "puzzle":
@@ -40,6 +44,7 @@ def check_taps(page, room, game, base):
         room.locator(".pz-zoom-in").tap()
         room.locator(".pz-zoom-in").tap()
         overview = room.locator(".pz-map")
+        expect(overview.locator("canvas")).to_be_visible()
         tap_at(overview, .07, .07)
         window = room.locator(".pz-window")
         start = window.evaluate("el=>el.scrollLeft+el.scrollTop")
@@ -63,7 +68,9 @@ def check_taps(page, room, game, base):
     elif game == "detective":
         room.locator(".adv-object").first.tap()
         expect(room.locator(".adv-note").last).to_contain_text("/2")
+        expect(room.locator(".adv-inspected")).to_have_count(1)
         room.locator(".adv-clue").tap()
+        expect(room.locator(".adv-inspected")).to_have_count(0)
         expect(room.locator(".adv-match")).to_have_count(2)
     elif game == "fleet":
         precise = room.locator(".fleet-precision")
@@ -71,8 +78,10 @@ def check_taps(page, room, game, base):
         cells = room.locator(".fleet-cell:enabled")
         cells.nth(2).tap()
         expect(precise).to_have_text("Вогонь C1")
+        expect(room.locator(".fleet-bearing")).to_have_count(11)
         cells.nth(2).tap()
         expect(room.locator(".fleet-locked")).to_have_count(0)
+        expect(room.locator(".fleet-bearing")).to_have_count(0)
         cells.nth(7).tap()
         expect(precise).to_have_text("Вогонь B2")
         assert move(precise.tap) == {"cell": 7}
@@ -86,6 +95,7 @@ def check_taps(page, room, game, base):
         first = room.locator(".oc-hand button:enabled").first
         first.tap()
         expect(room.locator(".oc-picked")).to_have_count(1)
+        expect(first).to_have_attribute("aria-pressed", "true")
         first.tap()
         expect(room.locator(".oc-confirm")).to_be_hidden()
         first.tap()

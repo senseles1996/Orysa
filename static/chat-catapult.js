@@ -151,7 +151,7 @@
       b.vx-=ix*b.inv;b.vy-=iy*b.inv;b.spin-=(nb*kick+tb*drag)*b.inertia;
       if(speed>49){
         hurt(a,speed);hurt(b,speed);
-        if(a===cat||b===cat)emit("bounce",{x,y,speed});
+        if(a===cat||b===cat)emit("bounce",{x,y,speed,type:(a===cat?b:a).type});
       }
     }
     function endpoint(a,b,end){
@@ -375,12 +375,37 @@
     }
     c.restore();
   }
+  // Bake each rigid capsule once at its physical aspect ratio. The beam
+  // endpoints are hemispheres, matching the two supports in course().
+  const capsules=new Map();
+  function material(p){
+    const scene=window.Orysa3D?.scene;
+    if(!scene)return null;
+    const key=p.type+":"+p.half+":"+p.r;
+    if(!capsules.has(key)){
+      const atlas=document.createElement("canvas");
+      const span=p.half/p.r;
+      const view=scene(atlas,{width:2*span+2,density:1,pixelWidth:4*(p.half+p.r),pixelHeight:p.r*4,
+        elevation:14,yaw:0,shadows:false});
+      if(!view)return null;
+      const [,base]=colours[p.type],finish={
+        metal:p.type==="copper"?.86:p.type==="ice"?.33:.05,
+        rough:p.type==="wood"||p.type==="rock"?.76:.18
+      };
+      view.cylinder(0,0,0,1,2*span,base,{...finish,rz:90});
+      for(const end of [-span,span])view.sphere(end,0,0,1,base,finish);
+      capsules.set(key,view.draw()?atlas:null);
+    }
+    return capsules.get(key);
+  }
   function beam(c,p){
     const [light,base,dark,edge]=colours[p.type];
     const width=p.half+p.r,r=p.r;
     c.save();c.translate(p.x,p.y);c.rotate(p.angle);
     line(c,edge,r*2+3,-p.half,1,p.half,1);
-    line(c,ramp(c,-r,r*2,light,base,dark),r*2,-p.half,0,p.half,0);
+    const shape=material(p);
+    if(shape)c.drawImage(shape,-width,-r,width*2,r*2);
+    else line(c,ramp(c,-r,r*2,light,base,dark),r*2,-p.half,0,p.half,0);
     line(c,light,2,-p.half,-r*.72,p.half,-r*.72);
     if(p.type==="ice"){
       for(let i=-p.half;i<=p.half;i+=24)line(c,"#f2ffff92",4,i+6,-r*.58,i-5,r*.56);
@@ -616,7 +641,7 @@
     const card=add(panel,"div","mflight-card");
     const c=canvas.getContext("2d"), layer=document.createElement("canvas");
     const sprites=[],history=[];
-    let trailTick=0;
+    let trailTick=0,launchTime=0;
     let level=unlocked(),game,kind=0,aim=null,drag=null,lastAim=null;
     let width,height,density,scale,top,bottom,world=0,time=0,next=0,dirty=true,frame=0,last=0,acc=0;
     function changeHint(msg){if(hint.textContent!==msg)hint.textContent=msg;}
@@ -652,7 +677,7 @@
       showPower();
       if(game.cat)changeHint(inAir?moveHints[kind]:t("Котик у польоті…","In flight…"));
       else if(aim)changeHint(t("Уточни дугу або торкнися рогатки для скасування","Fine-tune the arc or tap the sling to cancel"));
-      else changeHint(t("Торкнися цілі, потім — «Політ»","Tap a target, then Fly"));
+      else changeHint(t("Ціль і «Політ» або змах назад","Tap a target and Fly, or flick back"));
     }
     function burst(type,p){
       if(type==="rest"){
@@ -661,6 +686,10 @@
         return;
       }
       sound(type,p);
+      if(type==="bounce"&&!reduced&&p.speed>90){
+        const life=.12+.1*clamp(p.speed/460,0,1);
+        sprites.push({x:p.x,y:p.y,t:0,life,ring:14+Math.min(26,p.speed/18)});
+      }
       if(type==="bonus"){
         status();sprites.push({x:p.x,y:p.y,extra:true,t:0,life:.85});
       }
@@ -669,7 +698,9 @@
         if(p.type==="lamp")status();
         for(let i=0;i<(reduced?4:12)&&sprites.length<145;i++){
           const a=i*2.4;
-          sprites.push({x:p.x,y:p.y,vx:Math.cos(a)*(50+i*13),vy:Math.sin(a)*153-89,t:0,
+          const energy=clamp((p.impact||180)/260,.5,1.4);
+          sprites.push({x:p.x,y:p.y,vx:.36*p.vx+Math.cos(a)*(50+i*13)*energy,
+            vy:.36*p.vy+(Math.sin(a)*153-89)*energy,t:0,rotation:a,spin:p.spin+Math.sin(a)*11,
             life:.45+i*.02,size:2+i%5,colour:colours[p.type]?.[i%3]||"#fff68a",firefly:p.type==="lamp"});
         }
       }
@@ -767,7 +798,7 @@
     function shoot(){
       if(!aim||aim.speed<68||!panel.hidden||game.cat)return;
       acc=0;
-      lastAim=aim;
+      lastAim=aim;launchTime=time;
       history.length=0;
       trailTick=0;
       game.launch(aim.vx,aim.vy,kind);
@@ -809,18 +840,15 @@
     }
     canvas.onpointerdown=e=>{
       if(!panel.hidden||!e.isPrimary||e.button!==0||drag||!scale)return;
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:aim,cat:game.cat};
+      // An in-flight skill has a short timing window. Apply it on contact
+      // so lifting the finger a frame later cannot move the centre of a pulse.
+      if(game.cat){activate();return;}
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:aim};
       canvas.setPointerCapture(e.pointerId);status();dirty=true;
     };
-    canvas.onpointermove=e=>{if(e.pointerId===drag?.id&&!drag.cat)pull(e);};
+    canvas.onpointermove=e=>{if(e.pointerId===drag?.id)pull(e);};
     canvas.onpointerup=e=>{
       if(e.pointerId!==drag?.id)return;
-      if(drag.cat){
-        const same=drag.cat===game.cat;
-        drag=null;
-        if(same)activate();else status();
-        return;
-      }
       pull(e);
       const moved=drag.moved,previous=drag.old;
       drag=null;
@@ -867,7 +895,13 @@
         c.globalAlpha=1;
       }
       const vx=aim?.vx||0,vy=aim?.vy||0;
-      const px=sx-86*vx/maxSpeed,py=sy-86*vy/maxSpeed;
+      // A damped return is purely visual. The solver and the first
+      // preview point always start at the same world-space anchor.
+      const age=time-launchTime;
+      const recoil=flying&&!reduced&&age<.4?
+        .43*Math.sin(age*43)*Math.exp(-age*12):0;
+      const px=sx+86*(recoil*(lastAim?.vx||0)-vx)/maxSpeed;
+      const py=sy+86*(recoil*(lastAim?.vy||0)-vy)/maxSpeed;
       function fork(side){
         line(c,"#4b2945",18,sx,floor-4,sx,sy+57,sx+side*20,sy+22,sx+side*22,sy);
         line(c,"#d87e45",11,sx,floor-4,sx,sy+57,sx+side*20,sy+22,sx+side*22,sy);
@@ -954,7 +988,13 @@
         }else{
           const x=p.x+p.vx*p.t,y=p.y+p.vy*p.t+(p.firefly?-230:240)*p.t*p.t;
           if(p.firefly)halo(c,x,y,19,"#ffee98");
-          ellipse(c,x,y,p.size,p.size,p.colour);
+          if(p.firefly||reduced)ellipse(c,x,y,p.size,p.size,p.colour);
+          else{
+            c.save();c.translate(x,y);c.rotate(p.rotation+p.spin*p.t);
+            c.fillStyle=p.colour;c.fillRect(-p.size,-p.size*.5,p.size*2,p.size);
+            c.fillStyle="#fff5d885";c.fillRect(-p.size,-p.size*.5,p.size*2,1);
+            c.restore();
+          }
         }
       }
       c.globalAlpha=1;

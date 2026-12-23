@@ -26,7 +26,7 @@ function node(tag){
   const item={tag,children:[],style:{setProperty:noop},dataset:{},isConnected:true,
     className:"",get childElementCount(){return this.children.length;},
     append(child){child.previousElementSibling=this.children.at(-1);this.children.push(child);},
-    setAttribute(k,v){this[k]=v;},remove(){this.isConnected=false;},setPointerCapture:noop,
+    setAttribute(k,v){this[k]=v;},removeAttribute(k){delete this[k];},remove(){this.isConnected=false;},setPointerCapture:noop,
     addEventListener(k,f){listeners[k]=f;},dispatch(k,e){listeners[k]({...e,type:k});},
     contains(child){return this.children.includes(child);},
     click(){this.onclick();},cloneNode(){return node(tag);},
@@ -105,8 +105,50 @@ async function run(){
   show(tricks[4]);assert.deepEqual(ghosts(),["A♠","8♠"]);
   show(tricks[4]);assert.deepEqual(animations,[]);
   show(tricks[1]);show({...tricks[2],id:8});assert.deepEqual(animations,[]);
+  function study(s){
+    const shell=show(s),find=cls=>shell.children.find(c=>c.classList.contains(cls));
+    const actions=find("oc-actions"),hand=find("oc-hand");
+    const toggle=actions.children.find(c=>c.classList.contains("oc-study"));
+    if(toggle["aria-pressed"]!=="true")toggle.click();
+    const before=moves.length;
+    hand.children[0].click();
+    assert.equal(hand.children[0]["aria-pressed"],"true");
+    assert.equal(moves.length,before);
+    return {hint:actions.children[0].textContent,felt:find("oc-felt")};
+  }
+  assert.match(study(tricks[3]).hint,/Rival \+21/);
+  // Compare every ordered reply pair and every trump suit directly with
+  // server scoring. A spare off-suit card keeps the response legal before
+  // the last trick while the one-card hand also covers the +10 bonus.
   reduced=true;
+  const pairs=JSON.parse(execFileSync("python3",["-c",`
+from itertools import permutations
+import json, chat_cards as cards
+deck = [r+s for r in cards.PLAIN for s in cards.SUITS]
+pairs = []
+for suit in cards.SUITS:
+    for lead, response in permutations(deck, 2):
+        spare, peer = [c for c in deck if c != response and c[1] not in (suit, lead[1])][:2]
+        for last in (False, True):
+            hand = [response] if last else [response, spare]
+            state = dict(hands=[hand[:], [] if last else [peer]], table=[lead], trump=suit,
+                         turn=0, done=False, score=[0,0])
+            cards.move("deberts",state,0,dict(play=response))
+            pairs.append([suit, lead, hand, state['turn'], state['last_points']])
+print(json.dumps(pairs))
+`],{cwd:__dirname+"/.."}));
+  assert.equal(pairs.length,7936);
+  for(const [trump,lead,hand,winner,points] of pairs){
+    const {hint}=study({...tricks[3],board:{...tricks[3].board,
+      table:[lead],hand,trump,legal:[hand[0]]}});
+    const result=hint.split(" · ")[1].split(" (")[0];
+    assert.equal(result,(winner?"Rival +":"Yours +")+points,[trump,lead,hand].join(" "));
+  }
+  const cover=study({...defended[1],board:{...defended[1].board,
+    turn:0,attacker:1,hand:["8C"],legal:["8C","take"]}});
+  const pair=cover.felt.children.find(c=>c.classList.contains("oc-pair"));
+  assert.ok(pair.children[0].classList.contains("oc-target"));
   for(const round of rounds)for(const state of round){show(state);assert.deepEqual(animations,[]);}
-  console.log("Durak / Deberts: bidirectional flicks, cancel, take, pass, last trick, match isolation and reduced motion passed");
+  console.log("Durak / Deberts: bidirectional flicks, cancel, take, pass, 7936 scored replies, match isolation and reduced motion passed");
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});

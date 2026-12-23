@@ -88,6 +88,9 @@
     const trim=owner?"#854051":"#126477";
     put(0,0,0,2.32,.85,2.32,trim);
     put(0,-.395,0,2.4,.11,2.4,"#232540");
+    // Reflect the low sun along the sill. The brass line follows the block
+    // through the fall and remains attached to it when the joint tips.
+    put(0,-.329,0,2.39,.028,2.39,"#d49b67",{metal:.63,rough:.24});
     put(0,.388,0,2.4,.123,2.4,"#ffddac",{round:.026,edge:true});
     put(0,.455,0,2.27,.02,2.27,bright);
     put(0,.47,0,2.02,.02,2.02,trim);
@@ -107,6 +110,10 @@
         }
       }
       wall(0,.291,1.21,2.30,.064,.036,bright);
+      if(rich){
+        wall(0,.246,1.224,2.30,.028,.025,"#1a2e44");
+        for(const u of [-1.09,1.09])wall(u,0,1.204,.063,.57,.038,bright);
+      }
     }
   }
   // Same equal-mass contact test as chat_tower.support. Keep the critical
@@ -200,7 +207,7 @@
     const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
     let start=performance.now(),width=0,height=0,base,arm,raf=0,playing=false,ready=false,fired=false,phase=0,lastTime=0;
     const world=window.Orysa3D;
-    let hold=null,nudge=0;
+    let hold=null,nudge=0,pressed=null;
     const old=previous?[...b.levels,...previous.lost].slice(0,-1):[];
     const collapse=previous?.lost.length?topple([...b.levels,...previous.lost],b.levels.length):null;
     let contacted=false;
@@ -329,7 +336,11 @@
           }
         }
       }else if(turn&&!fired){
-        phase=Math.floor(4096*((b.seed/4096+elapsed*rate(b.count)*(reduce?.52:1)/TAU)%1));
+        // For a tap let the displayed placement at first contact stand.
+        // A swipe or a longer pause goes back to following the moving crane.
+        const touch=hold||pressed;
+        if(!touch||touch.moved||now-touch.at>175)
+          phase=Math.floor(4096*((b.seed/4096+elapsed*rate(b.count)*(reduce?.52:1)/TAU)%1));
         const a=phase*TAU/4096;
         const target=sin(a)+.09*rate(b.count)*cos(a)*fall+nudge*.007*fall/1.81;
         const x=side?0:1.81*sin(a),z=side?1.81*sin(a):0;
@@ -399,7 +410,7 @@
     }
     function place(){
       if(!ready)return;
-      fired=true;ready=false;drop.disabled=replay.disabled=true;showNudge();
+      pressed=null;fired=true;ready=false;drop.disabled=replay.disabled=true;showNudge();
       hint.style.color="";
       hint.textContent=t("Відпускаємо…","Releasing…");
       const data=b.parallel?{phase,index:b.count}:{phase};
@@ -407,6 +418,7 @@
       root.sound?.("strike");send(data);
     }
     function cancelPress(){
+      pressed=null;
       if(!hold)return;
       const {id,previous}=hold;
       nudge=previous;hold=null;
@@ -415,7 +427,7 @@
     }
     frame.onpointerdown=e=>{
       if(!ready||!e.isPrimary||e.button!==0||hold)return;
-      hold={id:e.pointerId,x:e.clientX,previous:nudge};
+      hold={id:e.pointerId,x:e.clientX,previous:nudge,at:performance.now()};
       frame.setPointerCapture(e.pointerId);
       drop.disabled=replay.disabled=true;
       showNudge();
@@ -423,6 +435,7 @@
     frame.onpointermove=e=>{
       if(hold?.id!==e.pointerId||!b.quick)return;
       const delta=e.clientX-hold.x;
+      if(Math.abs(delta)>=8)hold.moved=true;
       nudge=Math.abs(delta)<8?hold.previous:Math.round(max(-100,min(100,delta*420/width)));
       showNudge();
     };
@@ -432,6 +445,12 @@
     };
     frame.onpointercancel=frame.onlostpointercapture=e=>{
       if(e.pointerId===hold?.id)cancelPress();
+    };
+    drop.onpointerdown=e=>{
+      if(ready&&e.isPrimary&&e.button===0)pressed={id:e.pointerId,at:performance.now()};
+    };
+    drop.onpointercancel=drop.onpointerup=drop.onlostpointercapture=e=>{
+      if(pressed?.id===e.pointerId)pressed=null;
     };
     frame.onclick=e=>{if(!e.detail)place();};drop.onclick=place;replay.onclick=repeat;
     if(!world){hint.textContent=t("Не вдалося відкрити сцену","Scene unavailable");drop.disabled=true;return;}

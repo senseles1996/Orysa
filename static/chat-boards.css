@@ -233,8 +233,8 @@ body.direct-chat .conversation .ob-panel button.ob-again {margin-inline-start:au
 .ob-panel .ob-help:has(.ob-nodes) span {flex:1 1 100%;max-width:none;text-align:center}
 .ob-panel .ob-help:has(.ob-nodes) button {min-width:44px;min-height:44px;padding-inline:10px;touch-action:manipulation}
 .ob-panel .ob-help:has(.ob-nodes[aria-pressed=true]) .ob-angle,
-.ob-panel .ob-help :is(.ob-undo,.ob-commit)[hidden] {display:none}
+.ob-panel .ob-help :is(.ob-undo,.ob-redo,.ob-commit)[hidden] {display:none}
 .ob-panel .ob-help .ob-nodes[aria-pressed=true] {background:#14685f;color:white}
 .ob-panel .ob-help .ob-commit {background:#94f4dc;color:#15263b}
-.ob-panel .ob-help .ob-undo {font-size:22px}
-.ob-panel .ob-help :is(.ob-undo,.ob-commit):disabled {opacity:.45}
+.ob-panel .ob-help :is(.ob-undo,.ob-redo) {font-size:22px}
+.ob-panel .ob-help :is(.ob-undo,.ob-redo,.ob-commit):disabled {opacity:.45}

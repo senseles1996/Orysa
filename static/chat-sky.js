@@ -26,7 +26,7 @@
     const map=el(root,"div","sky-map"),canvas=el(map,"canvas","sky-field");
     const ctx=canvas.getContext("2d");
     canvas.tabIndex=0;
-    canvas.setAttribute("aria-label",t("Торкнися цілі або змахни для прицілу. Натисни «Залп». Клавіші напрямків регулюють кут і силу, Enter для пострілу.","Tap a target or swipe to aim. Tap Fire to launch. Use arrow keys to set angle and power, Enter to fire."));
+    canvas.setAttribute("aria-label",t("Торкнися цілі й натисни «Залп» або змахни швидко для пострілу. Клавіші напрямків регулюють кут і силу, Enter для пострілу.","Tap a target and Fire, or flick to shoot immediately. Use arrow keys to set angle and power, Enter to fire."));
     root.style.setProperty("--sky-team",side[me]);
     const hud=el(map,"div","sky-hud"),round=el(hud,"span","sky-round");
     const wind=el(hud,"span","sky-wind"),hint=el(map,"span","sky-hint");
@@ -117,15 +117,15 @@
         b.done?(b.winner==null?t("Нічия","Draw"):b.winner===me?t("Перемога!","Victory!"):t("Суперник переміг","Rival wins")):
         busy?t("Надсилаємо…","Launching…"):b.pick?t("Заряд готовий · чекаємо на суперника","Locked in · waiting for rival"):
         drag||message?(message||descriptions[charge])+"  ·  "+elevation()+"°  ·  "+power+"%":
-        t("Торкнися цілі, потім — «Залп»","Tap a target, then Fire");
+        t("Ціль і «Залп» або швидкий змах","Tap a target and Fire, or flick");
       request();
     }
     function replayShot(){
       if(!last||busy||drag||started!==null)return;
-      started=performance.now();sounded=false;show();root.sound?.("strike");
+      started=performance.now();impacts.clear();show();root.sound?.("strike");
     }
     replay.onclick=replayShot;
-    let sounded=false;
+    const impacts=new Set();
     function circle(x,y,r,fill){
       ctx.beginPath();ctx.arc(x,y,r,0,TAU);ctx.fillStyle=fill;ctx.fill();
     }
@@ -277,16 +277,28 @@
           }
           circle(X(x),Y(y),4*scale,"#fffbe7");
         }else if(f.impact){
-          const age=(time-peak)/480;
-          if(age<0){circle(X(x),Y(y),6*scale,side[i]);continue;}
+          // The two shells reach cover at different times. A short flight
+          // shouldn't hang in mid-air until the other shot hits the ground.
+          const age=(time-at*gap)/480;
           if(age>1)continue;
-          if(!sounded){sounded=true;root.sound?.("bump");}
-          ctx.save();ctx.globalAlpha=1-age;
-          circle(X(x),Y(y),scale*(18+52*age),side[i]+"8a");
-          circle(X(x),Y(y),scale*(10+32*age),"#fff4d3");
-          for(let j=0;j<17;j++){
-            const r=(40+j%5*16)*age*scale;
-            circle(X(x)+r*Math.cos(j*2.4),Y(y)+r*Math.sin(j*2.4)+age*age*56,scale*(3+j%3),j%2?"#ffe0a9":side[i]);
+          if(!impacts.has(i)){impacts.add(i);root.sound?.("bump");}
+          const radius=[83,108,74][f.kind];
+          ctx.save();ctx.translate(X(x),Y(y));ctx.globalAlpha=1-age;
+          const progress=1-(1-age)**3;
+          // Project the actual circular blast radius into map coordinates.
+          ctx.beginPath();
+          ctx.ellipse(0,0,radius*w/800*progress,radius*sy*progress,0,0,TAU);
+          ctx.fillStyle=side[i]+"4a";ctx.fill();
+          ctx.strokeStyle="#fff1be";ctx.lineWidth=scale*(3-2*age);ctx.stroke();
+          circle(0,0,scale*(4+20*(1-age)),"#fff4d3");
+          if(!reduced)for(let j=0;j<16;j++){
+            const phi=j*2.4,speed=radius*(.54+j%5*.19),z=Math.sin(phi);
+            const dx=speed*Math.cos(phi)*age;
+            const dy=-speed*(.7+.5*z)*age+92*age*age;
+            ctx.save();ctx.translate(dx*w/800,dy*sy);ctx.rotate(phi+age*5);
+            const size=(2.6+1.4*z)*scale;
+            ctx.fillStyle=j%3?colors[5]:side[i];
+            ctx.fillRect(-size,-.55*size,size*2,size*1.1);ctx.restore();
           }
           ctx.restore();
         }
@@ -301,7 +313,8 @@
       const time=started===null?null:now-started;
       if(time!==null&&time>end){
         started=null;show();
-        root.sound?.(b.done?(b.winner===me?"goal":"miss"):"bump");return;
+        if(b.done)root.sound?.(b.winner===me?"goal":"miss");
+        return;
       }
       if(!reduced&&now-frameTime<30&&time===null){request();return;}
       frameTime=now;
@@ -363,7 +376,7 @@
         const [x,y]=b.pilots[i],d=Math.hypot(e.clientX-r.left-X(x),e.clientY-r.top-Y(y));
         if(d<min){pilot=i;min=d;selected=true;}
       }
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:[angle,power],pilot:oldPilot,selected};show();
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,old:[angle,power],pilot:oldPilot,selected,at:e.timeStamp};show();
     };
     canvas.onpointermove=e=>{if(drag?.id===e.pointerId)aim(e);};
     canvas.onpointercancel=canvas.onlostpointercapture=e=>{
@@ -394,8 +407,13 @@
       aim(e);
       if(!drag.moved&&!drag.selected)tapAim(e);
       if(drag.moved&&!drag.ok)pilot=drag.pilot;
+      // Preserve the tap/precise path and restore a deliberate quick shot.
+      // A short slip or a slow adjustment must never spend the turn.
+      const elapsed=e.timeStamp-drag.at;
+      const d=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);
+      const flick=drag.ok&&d>=36&&elapsed<=240&&d>=elapsed*.42;
       drag=null;
-      show(descriptions[charge]);
+      if(flick)launch();else show(descriptions[charge]);
     };
     canvas.onkeydown=e=>{
       if(!ready||busy||started!==null||drag||e.repeat)return;

@@ -47,3 +47,33 @@ for(const board of boards)for([width,height] of [[390,844],[844,390]]){
   frame(performance.now()+5200);
 }
 console.log('Five tables in both orientations passed the replay smoke test');
+
+// The guide and the replay must agree on the side of the rebound. Use the
+// headless maths exports against genuine cloth/cushion server snapshots.
+delete global.window;
+delete require.cache[require.resolve('../static/chat-pool.js')];
+const {bankGuide,bankContacts,decode,trace}=require('../static/chat-pool.js');
+const results=JSON.parse(execFileSync('python3',['-c',`
+import chat_pool,json
+results=[]
+for angle in (0,900,1800,2700):
+    for side in (-90,0,90):
+        b=[[120,160]]
+        end,_,frames=chat_pool._simulate(b,angle,55,side=side)
+        results.append([angle,side,frames])
+print(json.dumps(results))
+`],{cwd:__dirname+'/..'}));
+for(const [angle,side,raw] of results){
+  const balls=[[120,160]],rad=angle*Math.PI/1800,dx=Math.sin(rad),dy=-Math.cos(rad);
+  const shot=trace(balls,dx,dy,14);
+  const guide=bankGuide(balls,dx,dy,shot,55,side,0,14);
+  const frames=decode(raw,1),hits=bankContacts(frames);
+  assert.ok(hits.length>0);
+  const at=frames.findIndex(f=>f.time===hits[0].time);
+  const [x,z]=frames[at].balls[0],[x2,z2]=frames[at+1].balls[0];
+  const ax=guide.x-shot.x,az=guide.y-shot.y;
+  const cos=(ax*(x2-x)+az*(z2-z))/(Math.hypot(ax,az)*Math.hypot(x2-x,z2-z));
+  assert.ok(cos>.999,[angle,side,cos]);
+  assert.ok(bankGuide(balls,dx,dy,shot,1,side,0,14).short<10);
+}
+console.log('Twelve direct banks agree with server snapshots and short shots stop on the cloth');

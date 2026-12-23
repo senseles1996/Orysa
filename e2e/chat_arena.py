@@ -107,6 +107,34 @@ def run(port):
                 body = snapshots[-1]["frame"]
                 assert body["tick"] > 0 and body["game"] == game
                 assert body["players"][0]["x"] > .25 and body["players"][1]["x"] < -.25, body
+            # Sliding the bat itself is continuous and does not wait for
+            # finger-up. Start on its projected centre, clear of either edge.
+            import math
+            w,h = court["width"],court["height"]
+            angle = min(math.asin(max(0.,min(1.,(7.48*h/w-1.45)/12))),
+                        math.radians(65 if game=="hockey" else 54))
+            angle = max(angle,math.radians(27))
+            k = min(w/7.48,h/(12*math.sin(angle)+2.6*math.cos(angle)+.4))
+            height = .31 if game=="hockey" else .87
+            dy = k*(math.sin(angle)*4.08-math.cos(angle)*height)
+            y = court["y"]+.46*h+dy/(1-.215*dy/h)
+            x = court["x"]+.5*w
+            a.touchscreen.tap(x,y)
+            a.wait_for_timeout(260)
+            targets.clear()
+            drag=a.context.new_cdp_session(a)
+            for off in (0.,-.11,-.19):
+                drag.send("Input.dispatchTouchEvent", dict(
+                    type="touchMove" if off else "touchStart",
+                    touchPoints=[dict(id=15,x=x+w*off,y=y)]))
+                a.wait_for_timeout(110)
+            assert len(targets)>=2 and targets[-1][0]<targets[0][0]<0, targets
+            assert streams[0][-1]["frame"]["players"][0]["x"]<-.35
+            n=len(targets)
+            drag.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+            a.wait_for_timeout(100)
+            assert len(targets)==n, targets
+            drag.detach()
             b.locator(".arena-back").tap()
             connected(a,"waiting")
             paused = streams[0][-1]["frame"]

@@ -97,10 +97,9 @@ body.direct-chat dialog.four-panel[open]:has(.practice-local) {justify-content:s
 @media(prefers-reduced-motion:no-preference) {
   .practice-layout .practice-disc {animation:practice-drop var(--fall) ease-in both}
   @keyframes practice-drop {
-    0% {transform:translateY(var(--drop));opacity:.35}
-    17% {opacity:1}
-    75% {transform:translateY(0);animation-timing-function:ease-out}
-    87.5% {transform:translateY(var(--rebound))}
+    0% {transform:translateY(var(--drop));opacity:.9;animation-timing-function:cubic-bezier(.333,0,.667,.333)}
+    75% {transform:translateY(0);opacity:1;animation-timing-function:cubic-bezier(.333,.667,.667,1)}
+    87.5% {transform:translateY(var(--rebound));animation-timing-function:cubic-bezier(.333,0,.667,.333)}
     100% {transform:translateY(0)}
   }
 }
@@ -147,4 +146,8 @@ body.direct-chat dialog.four-panel[open]:has(.practice-local) {justify-content:s
 
 .practice-four .practice-slot.practice-review {
   outline:3px dashed #ffe699;outline-offset:-3px;border-radius:50%;z-index:2
+}
+
+.practice-layout .practice-controls .practice-retry {
+  justify-self:start;font-size:13px;padding:0 10px;background:#ffdd98
 }

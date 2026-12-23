@@ -91,7 +91,13 @@ async function check(size){
   assert.equal(Boolean(c.firstChild.style.transform),!reduced);
   await Promise.resolve();
   assert.ok(!c.firstChild.style.transform);
-  grid.onpointerdown(event(23));grid.onpointerup(event(23));tap(a);tap(b);
+  // Touching the first piece again works even without a UA-generated click.
+  target=a;grid.onpointerdown(event(23));grid.onpointerup(event(23));
+  assert.equal(a["aria-pressed"],"true");
+  target=b;
+  const second={...event(71),target:b};
+  grid.onpointerdown(second);grid.onpointerup(second);tap(b);
+  assert.equal(moves.length,2);
   assert.equal(moves[1],'{"a":0,"b":1,"expect":[1,2]}');
   assert.deepEqual(tiles.slice(0,3),[1,2,0]);
 }

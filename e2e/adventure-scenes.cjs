@@ -60,9 +60,16 @@ for(const [dx,dy,pick] of [[84,0,0],[0,84,1],[0,-84,2],[-84,0,null],[2,0,null]])
  else{
   assert.equal(option.dataset.slot,String(pick));assert.match(root.querySelector('.adv-note').textContent,pick===1?/\+3.*\+5/:/\+2.*\+4/);
   verifyScene(root);
-  if(pick===1)assert.ok(Math.abs(cars[0][7].ry)>10);
+  if(pick===1){
+   assert.ok(Math.abs(cars[0][7].ry)>10);
+   assert.ok(cars[0][7].rz<0,"weight shifts forward on a drift");
+  }
   if(pick===2)assert.ok(cars[0][2]>-1.1);
-  if(pick===0)assert.ok(cars[0][0]>-1.1);
+  if(pick===0){
+   assert.ok(cars[0][0]>-1.1);
+   assert.ok(cars[0][7].rz>0,"the nose rises under acceleration");
+  }
+  assert.equal(cars[1][7].rz,0,"preview never tilts the rival's car");
  }
  drag.clear();flush();assert.equal(root.querySelector('.adv-note').textContent,guide);
  assert.equal(cars[0][0],cars[1][0]);assert.deepEqual(moves,[]);
@@ -82,7 +89,14 @@ for (let step=0;step<3;step++) for (const solo of [false,true]){
  const board={pick:null,case:0,lives:3,rows:sets[step],trail:sets.slice(0,step).map(r=>r[0]),clue:[0,1],extra:solo?[1,1]:null};
  root=start('detective',board,element(),0,solo);
  const clue=root.querySelector('.adv-clue'),tip=root.querySelector('.adv-note'),opt=root.querySelector('.adv-pairs');
+ const item=root.querySelector('.adv-object');
+ item.onclick();
+ assert.equal(item.getAttribute('aria-pressed'),'true');
+ assert.ok(opt.children[0].classList.contains('adv-inspected'));
+ assert.deepEqual(moves,[]);
  clue.onclick();assert.equal(opt.children.filter(o=>o.classList.contains('adv-match')).length,2);
+ assert.equal(item.getAttribute('aria-pressed'),'false');
+ assert.ok(!opt.children[0].classList.contains('adv-inspected'));
  const original=tip.textContent,drag=captures['.adv-clue,.adv-pairs button'](clue);
  opt.children.forEach((over,i)=>{
   assert.equal(drag.preview({x:55,y:34,drag:true,over}),over);

@@ -65,6 +65,8 @@ def run(port):
             expect(p.locator(".pearl-match")).to_have_attribute("data-phase", "run", timeout=12000)
 
         launch()
+        p.locator(".pearl-sound").tap()
+        expect(p.locator(".pearl-sound")).to_have_attribute("aria-pressed", "true")
         p.locator(".pearl-field").tap()
         expect(p.locator(".pearl-action")).to_have_text("Постріл")
         assert not state(a)["shots"]
