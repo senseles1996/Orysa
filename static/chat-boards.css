@@ -183,3 +183,47 @@ body.direct-chat .conversation .ob-panel button.ob-again {margin-inline-start:au
 .ob-panel .ob-paper.ob-angled {background:radial-gradient(ellipse,#69476c,#1b1830);box-shadow:inset 0 0 12px #12102663}
 .ob-panel .ob-help .ob-angle {background:#6359a2;color:#fff}
 .ob-panel .ob-help .ob-angle[aria-pressed=true] {background:#155f60}
+
+/* The collapsed medal collection takes a single row in the solo hall. */
+.practice-hall .ob-collection {
+  border-radius:19px;margin:6px 0 12px;color:#f1fbff;font:550 14px/1.3 system-ui;
+  background:radial-gradient(ellipse at 0 0,#225152,transparent 68%),#152337;
+  box-shadow:inset 0 0 0 1px #a4f1df24;overflow:hidden;flex:none
+}
+.ob-collection .ob-collection-head,.ob-collection .ob-goal {
+  display:flex;align-items:center;gap:12px;cursor:pointer;padding:11px 14px;
+  box-sizing:border-box;list-style:none;touch-action:manipulation
+}
+.ob-collection .ob-collection-head::-webkit-details-marker {display:none}
+.ob-collection .ob-collection-head::after,.ob-collection .ob-goal::after {
+  content:"";display:block;width:7px;height:7px;flex:none;border-right:2px solid #9fd7dc;
+  border-bottom:2px solid #9fd7dc;transform:rotate(-45deg);margin-right:3px
+}
+.ob-collection .ob-collection-head::after {transform:rotate(45deg)}
+.ob-collection[open] .ob-collection-head::after {transform:rotate(225deg)}
+.ob-collection :is(summary,button):focus-visible {outline:2px solid #ffe0a5;outline-offset:-3px}
+.ob-collection .ob-seal {
+  display:grid;place-items:center;flex:none;border-radius:50%;height:36px;width:36px;
+  color:#482711;font-size:18px;font-weight:850;box-shadow:0 2px 5px #03102080,inset 0 0 0 2px #fff7db91;
+  background:radial-gradient(circle,#ffe1a4 49%,#a76935 51%,#ffdf9c 60%,#af6536 75%)
+}
+.ob-collection .ob-collection-copy,.ob-collection .ob-goal-copy {flex:1;min-width:0;display:grid;gap:5px}
+.ob-collection .ob-rank-count {color:#ffe6b0;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ob-collection .ob-rank-track {border-radius:5px;height:5px;background:#030b1880;overflow:hidden}
+.ob-collection .ob-rank-track span {display:block;height:100%;background:linear-gradient(90deg,#64dec4,#cfefae)}
+.ob-collection .ob-collection-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.ob-collection p {margin:0;padding:2px 14px 13px;color:#bfd1dc;font:500 12px/1.45 system-ui}
+.practice-hall .ob-collection .ob-goal {
+  width:100%;min-height:62px;color:inherit;font:inherit;background:transparent;text-align:start;
+  border:0;border-top:1px solid #ffffff16;border-radius:0;gap:10px
+}
+.practice-hall .ob-collection .ob-goal:active {background:#defdff12}
+.ob-collection .ob-goal-copy small {color:#c6dadf;font:500 12px/1.3 system-ui}
+.ob-collection .ob-marks {display:flex;gap:2px}
+.ob-collection .ob-marks i {width:10px;height:14px;background:#ffffff14;border-radius:4px;box-shadow:inset 0 1px 1px #fff3}
+.ob-collection .ob-goal:not([data-medals="0"]) i:first-child {background:linear-gradient(125deg,#ffc298,#b66447)}
+.ob-collection :is([data-medals="2"],[data-medals="3"]) i:nth-child(2) {background:linear-gradient(125deg,#f6fcff,#91afcd)}
+.ob-collection [data-medals="3"] i:last-child {background:linear-gradient(125deg,#fff0b1,#e7a33d)}
+
+.ob-panel .ob-sketch-tools {flex-wrap:wrap}
+.ob-panel .ob-sketch-tools button {min-height:42px}

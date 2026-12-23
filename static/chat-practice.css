@@ -136,3 +136,11 @@ body.direct-chat dialog.four-panel[open]:has(.practice-local) {justify-content:s
   }
   .practice-layout .practice-disc:empty[data-side="2"]::after {inset:38%;background:CanvasText;forced-color-adjust:none}
 }
+
+.practice-layout .practice-choice {
+  justify-self:start;max-width:100%;min-width:0;min-height:42px;padding:5px 9px;
+  color:#b0ffeb;color-scheme:dark;background:#103346;border:1px solid #92eed85e;
+  border-radius:12px;font:650 14px system-ui;touch-action:manipulation;cursor:pointer
+}
+.practice-layout .practice-choice:focus-visible {outline:2px solid #ffdb97}
+.practice-layout .practice-choice:disabled {opacity:.85;cursor:default}

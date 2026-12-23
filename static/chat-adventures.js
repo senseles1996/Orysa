@@ -52,7 +52,7 @@
   }
 
   // Local axes for both coupés. The car's nose points along +X.
-  function coupe(w, x, z, yaw, paint, trim, power) {
+  function coupe(w, x, z, yaw, paint, trim, power, drift) {
     const a = yaw*Math.PI/180, c = Math.cos(a), s = Math.sin(a);
     const base = (u,y,v) => [x+u*c+v*s,y-.36,z+v*c-u*s];
     const box = (u,y,v,l,h,d,color,opt={}) =>
@@ -88,7 +88,7 @@
       box(-.07,.58,side*.764,.29,.038,.031,alloy);
       if(roadster)box(-.26,1.041,side*.526,1.02,.037,.051,paint);
       box(1.264,.684,side*.35,.28,.03,.115,black,{rz:-7});
-      box(-1.739,.55,side*.50,.06,.11,.39,'#ff3636');
+      box(-1.739,.55,side*.50,.06,.11,.39,drift>.3?'#ffab83':'#ff3636');
       box(-.04,.30,side*.76,1.45,.073,.035,trim);
       for (const axle of [-1.07,1.09]){
         const wheel = (v,r,h,color,metal) =>
@@ -98,20 +98,29 @@
         wheel(.856,.145,.023,black,.45);
         wheel(.871,.067,.018,trim,.56);
       }
-      if(power>.1)box(-1.76-power*.4,.302,side*.48,power*.83,.066,.11,'#ffe899');
+      if(power>.1){
+        box(-1.76-power*.52,.302,side*.48,power*1.05,.095,.13,'#64ceff');
+        box(-1.76-power*.29,.311,side*.48,power*.62,.11,.084,'#fffbcc');
+      }
+      if(drift>.05){
+        // Rubber marks trail the actual rear wheel, not the car centre.
+        const [px,,pz]=base(-1.07,0,side*.71);
+        w.box(px-1.08*drift,-.351,pz,2.16*drift,.013,.115,'#101323');
+      }
     }
   }
 
   function speedway(w, section, travel, finish) {
     const accent = ['#79e9ff','#ff7f49','#ac91ff'][section];
     w.box(0,-.46,0,16,.20,8,section===2?'#1a1f34':'#31364b');
-    for(let i=-7;i<=7;i++)w.box(i*1.18-travel*1.18,-.345,0,.71,.025,.052,'#bfd0de');
+    const offset=travel%1;
+    for(let i=-7;i<=7;i++)w.box((i-offset)*1.18,-.345,0,.71,.025,.052,'#bfd0de');
     for(const side of [-1,1]){
       w.box(0,-.338,side*2.48,16,.035,.062,'#d2e6f7');
       w.box(0,-.23,side*2.97,16,.26,.51,section===1?'#ba323d':'#3d516a');
       w.box(0,-.074,side*2.99,16,.044,.13,accent);
       for(let i=-6;i<=6;i++){
-        const u=(i-travel)*1.18;
+        const u=(i-offset)*1.18;
         w.box(u,-.093,side*2.72,.58,.055,.26,section===1?'#ffeed5':accent);
         if(side>0)continue;
         if(section===2){
@@ -121,23 +130,24 @@
           for(const flip of [-1,1])
             w.box(u,.29+flip*.116,-2.92,.44,.114,.085,'#ffbe4d',{rz:-flip*34});
         }else{
-          const h=.49+.32*(Math.abs(i)%3);
+          const h=.49+.32*((i+6+Math.floor(travel))%3);
           w.box(u,h/2-.35,-3.63,1.1,h,.55,'#346682');
           w.box(u,h-.5,-3.32,.76,.09,.04,'#94e6ff');
         }
       }
     }
-    if(finish){
+    if(finish!==null){
+      const line=finish+(3-travel)*1.18;
       for(let i=0;i<16;i++)for(let col=0;col<2;col++)
-        w.box(3.17+.30*col,-.325,(i-7.5)*.30,.30,.03,.3,(i+col)%2?'#0d0f1b':'#fffded');
+        w.box(line+.30*col,-.325,(i-7.5)*.30,.30,.03,.3,(i+col)%2?'#0d0f1b':'#fffded');
     }
   }
 
   function raceView(card, b, me, advance) {
-    const w=stage(card,'adv-track',{width:10.9,elevation:44,yaw:14});
+    const w=stage(card,'adv-track',{width:11.3,elevation:49,yaw:0});
     if(!w)return;
     const canvas=card.querySelector('.adv-track');
-    const end=b.track.length, sector=b.track[Math.min(b.lap,end-1)];
+    const end=b.track.length;
     const lead=b.scores[me]-b.scores[1-me];
     const gain=(b.last?.gain[me]||0)-(b.last?.gain[1-me]||0);
     // The moving camera keeps both competitors in frame. Only server-confirmed
@@ -145,27 +155,36 @@
     function paint(f,steer=0,throttle=0){
       w.clear();
       const paused=f===1&&!steer&&!throttle;
-      w.camera({density:paused?2:1,shadows:paused});
-      speedway(w,sector,f%1,b.lap===end);
-      const eased=f*f*(3-2*f), flash=Math.sin(Math.PI*f);
+      const eased=f*f*(3-2*f), flash=f===1?0:Math.sin(Math.PI*f);
+      const sector=b.track[f<1?b.lap-1:Math.min(b.lap,end-1)];
+      // Rest square to the line so perspective can't turn a tie into a lead.
+      w.camera({density:paused?2:1,shadows:paused,yaw:(sector===1?7:3)*flash});
+      speedway(w,sector,eased*3,b.lap===end?3.17:null);
       for(const i of [0,1]){
         const lane=i?1:-1, player=i?1-me:me;
-        const position=(lap,diff)=>lap===end ? 2.36-3.2*Math.tanh(Math.max(0,lane*diff)/4) :
+        const position=(lap,diff)=>lap===end ?
+          (lane*diff>0 ? 1.02-2.4*Math.tanh(lane*diff/4) : 2.28) :
           -1.56+lap*.56-lane*1.69*Math.tanh(diff/4);
         const x=position(b.lap-1,lead-gain)*(1-eased)+position(b.lap,lead)*eased;
         const action=b.last?.picks[player];
-        const turn=action===1?lane*13*Math.sin(2*Math.PI*f):0;
-        const z=lane*(1.25-(action===2 ? .27 : 0)*flash);
-        const slip=i?0:steer,boost=i?0:throttle;
-        coupe(w,x+boost*.49,z+slip*.23,turn-slip*12,i?'#e82d51':'#10b9ad',i?'#fff0b8':'#d2fffb',
-          Math.max(boost,action===0?flash:0));
+        const local=i?0:1-flash;
+        const drift=(action===1?flash:0)+local*Math.max(0,-steer);
+        const pass=(action===2?flash:0)+local*Math.max(0,steer);
+        const boost=(action===0?flash:0)+local*throttle;
+        // A drift swings the tail out, a pass cuts inside and straightens.
+        const counter=Math.cos(Math.PI*f);
+        const yaw=lane*((action===1?15:action===2?6:0)*flash*counter*2+
+          local*(steer<0?-14*steer:4*steer));
+        const z=lane*(1.30+.075*drift-.235*pass);
+        const surge=.56*boost+pass*(.38-.29*counter)-.15*drift;
+        coupe(w,x+surge,z,yaw,i?'#e82d51':'#10b9ad',i?'#fff0b8':'#d2fffb',boost,drift);
       }
       w.draw();
     }
     const rect=canvas.getBoundingClientRect();
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)return paint(1);
     const started=performance.now(),animate=advance&&rect.width&&rect.bottom>0&&rect.top<innerHeight;
-    let last=started-50,raf=0;
+    let last=started-50,raf=0,settled=false;
     // The local car settles toward the finger with damped steering. This
     // preview never moves the score marker or reveals a sealed rival pick.
     const wheel={value:0,v:0,target:0},gas={value:0,v:0,target:0};
@@ -182,10 +201,10 @@
       if(!canvas.isConnected)return;
       const f=animate?Math.min(1,Math.max(0,(now-started)/750)):1;
       if(document.hidden||!canvas.getClientRects().length)return paint(1);
-      if(now-last>30||f===1){
+      if(now-last>30||(f===1&&!settled)){
         const dt=Math.min(.05,Math.max(0,(now-last)/1000));
         settle(wheel,dt);settle(gas,dt);
-        paint(f,wheel.value,gas.value);last=now;
+        paint(f,wheel.value,gas.value);last=now;settled=f===1;
       }
       if(f<1||wheel.value!==wheel.target||gas.value!==gas.target)raf=requestAnimationFrame(frame);
     }
@@ -207,8 +226,9 @@
       lead > 0 ? t('Твоя перемога!','You win!') : t('Суперник попереду','Rival wins');
     const road = b.track[b.lap];
     const row = root.closest('.ob-row,.arena-room') || root;
-    const advance = b.last && displays.get(row)?.lap === b.lap - 1;
-    displays.set(row, {lap:b.lap});
+    const previous=displays.get(row);
+    const advance = b.last && previous?.id===s.id && previous?.lap===b.lap-1;
+    displays.set(row, {id:s.id,lap:b.lap});
     const head = add(card, 'div', 'adv-head', done ? result : roads[road]+' · '+moves[road]+' +1');
     add(head, 'span', '', Math.min(b.lap+1, b.track.length)+' / '+b.track.length);
     const route = add(card, 'div', 'adv-route');
@@ -238,13 +258,26 @@
         car.style.setProperty('--from', 100*previous/(b.track.length*5)+'%');
         car.classList.add('adv-boost');
       }
-      add(lane, 'strong', '', String(b.scores[player]));
+      const points=add(lane, 'strong', '', String(b.scores[player]));
+      if(lead && player===(lead>0?me:other) && card.querySelector('.adv-track')){
+        const gap=add(points,'small','', ' ↑'+Math.abs(lead));
+        gap.style.fontSize='11px';
+        gap.setAttribute('aria-label',t('Відрив ','Lead ')+Math.abs(lead));
+      }
     }
     if (done) return;
     const options = choices(card, s, move, moves, [t('б’є обгін','beats pass'), t('б’є газ','beats gas'),
       t('б’є дрифт','beats drift')], 'adv-trio');
     options.children[road].classList.add('adv-bonus');
     const circuit=card.querySelector('.adv-track')||scores;
+    const next = b.track[b.lap+1];
+    if (next !== undefined) {
+      add(card,'div','adv-next',t('Далі · ','Next · ')+roads[next]+' · '+moves[next]+' +1');
+    }
+    const guide=b.pick !== null ? t('Хід приховано до вибору друга.', 'Your move stays hidden until your friend picks.') :
+      t('Проведи по трасі. +2 за сектор, ще +2 за вдалий маневр.', 'Swipe the track. +2 per sector, +2 for beating their move.');
+    const note=add(card,'div','adv-note',guide);
+    note.setAttribute('role','status');
     if(b.pick===null){
       circuit.classList.add('adv-drive');
       const direction=[t('праворуч','right'),t('вниз','down'),t('вгору','up')];
@@ -254,24 +287,27 @@
         const scale=Math.max(44,circuit.clientWidth*.21);
         function clear(){
           target?.classList.remove('adv-pick');
+          note.textContent=guide;
           drive?.(0,0);
         }
         return {clear,preview({dx,dy}){
-          target?.classList.remove('adv-pick');
           const pick=Math.abs(dy)>Math.abs(dx)?(dy<0?2:1):dx>0?0:-1;
-          target=Math.hypot(dx,dy)>21?options.children[pick]:null;
-          target?.classList.add('adv-pick');
-          drive?.(Math.max(-1,Math.min(1,dy/scale)),Math.max(0,Math.min(1,dx/scale)));
+          const distance=Math.hypot(dx,dy);
+          const chosen=distance>21&&pick>=0?options.children[pick]:null;
+          if(target!==chosen){
+            target?.classList.remove('adv-pick');
+            target=chosen;
+            target?.classList.add('adv-pick');
+            const base=pick===road?3:2;
+            note.textContent=target ? moves[pick]+' · +'+base+t(' або +',' or +')+
+              (base+2)+t(' проти «',' against “')+moves[(pick+2)%3]+t('».','”.') : guide;
+          }
+          const strength=target?Math.min(1,distance/scale):0;
+          drive?.(pick===1?-strength:pick===2?strength:0,pick===0?strength:0);
           return target;
         }};
       });
     }
-    const next = b.track[b.lap+1];
-    if (next !== undefined) {
-      add(card,'div','adv-next',t('Далі · ','Next · ')+roads[next]+' · '+moves[next]+' +1');
-    }
-    add(card, 'div', 'adv-note', b.pick !== null ? t('Хід приховано до вибору друга.', 'Your move stays hidden until your friend picks.') :
-      t('Проведи по трасі. +2 за сектор, ще +2 за вдалий маневр.', 'Swipe the track. +2 per sector, +2 for beating their move.'));
   };
 
   const brass='#efb557', silver='#b0cadb', steel={metal:.68,rough:.22};
@@ -358,7 +394,7 @@
     strip.append(canvas);
     const badges=[];
     let selected=null,hover=null;
-    function paint(){
+    function paint(focus=null){
       w.clear();
       if(step===3)recovered(w,b.case);
       else{
@@ -366,7 +402,7 @@
         w.box(0,y,0,13,.12,10,['#734641','#17233e','#242338'][step]);
         for(let i=0;i<4;i++){
           const row=b.rows[i], x=(i-1.5)*2.88;
-          const active=i===(hover??selected)||b.pick===i||b.answer===i;
+          const active=i===(focus??hover??selected)||b.pick===i||b.answer===i;
           const matched=card.querySelector('.adv-match[data-slot="'+i+'"]');
           badges[i].classList.toggle('adv-lit',!!matched||active);
           badges[i].setAttribute('aria-pressed',String(selected===i));
@@ -374,6 +410,14 @@
           if(step===0)dossier(w,x,row[0],row[1],active);
           if(step===1)city(w,x,...row,active||matched);
           if(step===2)locker(w,x,row,active||matched);
+          if(active||matched){
+            // Framing follows the object in scene space, including on resize.
+            const ink=active?'#87ffed':'#ffc764';
+            for(const side of [-1,1]){
+              w.box(x+side*1.09,y+.17,1.69,.49,.085,.105,ink);
+              w.box(x+side*1.28,y+.17,1.46,.11,.085,.49,ink);
+            }
+          }
         }
       }
       w.draw();
@@ -453,53 +497,68 @@
     if (step === 2) options.classList.add('adv-codes');
     const tip = add(card, 'div', 'adv-note');
     tip.setAttribute('role','status');
-    const row = root.closest('.ob-row') || root;
+    const row = root.closest('.ob-row,.arena-room') || root;
     const previous = displays.get(row);
+    const traits=b.rows.map(([a,middle,c]) =>
+      [[middle,c%2],[middle,Number(c>4)],[Number(a>c),middle%2]][step]);
+    const gesture=t('Потягни лупу на відповідь.', 'Drag the lens to your answer.');
     // Mirror only this player's visible clue. Both possible answers stay in play.
     function compare(on) {
-      displays.set(row,{step,on});
+      displays.set(row,{id:s.id,step,on});
       clue.setAttribute('aria-pressed', String(on));
       toggle.textContent = on ? t('Сховати','Hide') : t('Зіставити','Compare');
-      b.rows.forEach(([a,middle,c], i) => {
-        const bit = [[middle,c%2],[middle,Number(c>4)],[Number(a>c),middle%2]][step][kind];
+      traits.forEach((bits, i) => {
         const option = options.children[i];
-        const match = on && bit === flag;
+        const match = on && bits[kind] === flag;
         option.classList.toggle('adv-match',match);
         if (match) option.setAttribute('aria-label',label(b.rows[i],step)+' '+(hints[i] || '')+t(' · збігається',' · matches'));
         else option.removeAttribute('aria-label');
       });
       inspect?.();
-      tip.textContent = s.solo ? t('Знайди збіг за обома підказками.', 'Match both clues.') : s.board.pick !== null ? t('Чекаємо на вибір друга.', 'Waiting for your friend.') :
+      tip.textContent = s.board.pick !== null ? t('Чекаємо на вибір друга.', 'Waiting for your friend.') :
+        s.solo ? (on ? t('Виділено збіги за першою підказкою. Перевір другу.', 'First clue matches highlighted. Check the second.') :
+          gesture+' '+t('Знайди збіг за обома підказками.', 'Match both clues.')) :
         on ? t('Два збіги. Звірте їх із доказом друга.', 'Two matches. Which fits your friend’s clue too?') :
-        t('Обміняйтеся доказами й оберіть однакову відповідь.', 'Share clues and choose the same answer.');
+        gesture+' '+t('Обміняйтеся доказами й оберіть однакову відповідь.', 'Share clues and choose the same answer.');
     }
-    compare(previous?.step === step && previous.on);
+    compare(previous?.id===s.id && previous?.step === step && previous.on);
     clue.onclick = () => compare(clue.getAttribute('aria-pressed') !== 'true');
     if(s.board.pick===null){
       clue.classList.add('adv-lens');
-      const gesture=t('Потягни лупу на відповідь.', 'Drag the lens to your answer.');
       clue.title=gesture;
-      const original=tip.textContent;
-      tip.textContent=gesture+' '+original;
       window.OrysaBoards.touchTrack(card,'.adv-clue,.adv-pairs button',source=>{
         if(source!==clue)return;
         const origin=card.getBoundingClientRect();
         const lens=add(card,'span','adv-glass');
         icon(lens,'glass');
         lens.hidden=true;
-        let target;
+        const original=tip.textContent;
+        let target=null;
+        function focus(next){
+          if(next===target)return;
+          target?.classList.remove('adv-pick');
+          target=next;
+          target?.classList.add('adv-pick');
+          const index=target?Number(target.dataset.slot):null;
+          inspect?.(index);
+          if(!target){tip.textContent=original;return;}
+          // Only evaluate the clues actually shown on this sheet.
+          const visible=b.extra?[b.clue,b.extra]:[b.clue];
+          const matches=visible.filter(([k,v])=>traits[index][k]===v).length;
+          const feedback=b.extra ? t('Збіги ','Matches ')+matches+'/2'+(matches===2?' ✓':'') :
+            matches ? t('Твоя підказка ✓','Your clue ✓') : t('Твоя підказка ✕','Your clue ✕');
+          tip.textContent=label(b.rows[index],step)+' · '+feedback+t(' · Відпусти для вибору.', ' · Release to choose.');
+        }
         return {
           preview({x,y,drag,over}){
             if(!drag)return over===clue?clue:null;
             lens.hidden=false;
             lens.style.transform='translate('+(x-origin.left-18)+'px,'+(y-origin.top-46)+'px)';
-            target?.classList.remove('adv-pick');
-            target=over!==clue&&options.contains(over)?over:null;
-            target?.classList.add('adv-pick');
+            focus(over!==clue&&options.contains(over)?over:null);
             return target;
           },
           clear(){
-            target?.classList.remove('adv-pick');
+            focus(null);
             lens.remove();
           }
         };

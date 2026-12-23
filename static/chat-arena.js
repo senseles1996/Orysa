@@ -1,5 +1,5 @@
 // One view per private thread. The message and the expanded stage share one
-// authenticated board revision. No persistent device state or second poller.
+// authenticated board revision. Only local cosmetic progress is persisted.
 (() => {
   "use strict";
   const games=window.OrysaBoards;
@@ -31,6 +31,11 @@
     switch(game){
       case "hockey":return lead(2,4);
       case "tennis":return lead(3,5);
+      case "duel":return lead(30,100);
+      case "four":return [win?1+Number(b.moves<=15)+Number(b.moves<=10):0,[1,2,3],
+        t("Збери чотири в ряд","Connect four discs"),
+        t("Переможи за 15 своїх ходів або менше","Win within 15 of your moves"),
+        t("Переможи за 10 своїх ходів або менше","Win within 10 of your moves")];
       case "pool":{
         if(b.mode==="nine")return [win?Math.max(1,3-(b.fouls?.[me]||0)):0,[1,2,3],
           t("Переможи","Win"),t("Виграй із максимум одним фолом","Win with at most one foul"),t("Виграй без фолів","Win without fouls")];
@@ -75,6 +80,7 @@
     if(!rank||rank<=best(game))return;
     medals.set(game,rank);
     try{if(owner)localStorage.setItem(medalKey(game),String(rank));}catch{}
+    games.refreshCollection?.();
     const color=["","#e69161","#c9e7ff","#ffcf59"][rank];
     const badge=add(modal,"div","arena-medal");
     badge.setAttribute("role","status");
@@ -252,7 +258,9 @@
   function show(entry){
     const {s,panel,body,label,ready,summary,move,full}=entry;
     if(!modal.isConnected||(!s.solo&&!panel.isConnected)||(document.hidden&&!current))return;
-    if(current?.s.id!==s.id && current)leave();
+    const sameAcademy=current?.s.solo&&s.solo&&s.game==="pool"&&current.s.game==="pool"&&
+      s.board.mode==="drill"&&current.s.board.mode==="drill";
+    if(current&&current.s.id!==s.id&&!sameAcademy)leave();
     const previous=current;
     const b=s.board;
     const continuous=previous && (b.live&&previous.live&&s.status==="active"||
@@ -268,19 +276,25 @@
     current=entry;
     modal.dataset.game=s.game;modal.dataset.revision=String(s.revision);
     modal.dataset.mid=String(s.id);modal.dataset.status=s.status;
+    const drill=s.solo&&s.game==="pool"&&b.mode==="drill"?b.drill:null;
     const variant=s.game==="pool"&&["eight","nine","pyramid"].includes(b.mode)?b.mode:null;
     title.textContent=variant==="nine"?t("Пул · 9","9-ball"):variant==="eight"?t("Пул · 8","8-ball"):variant==="pyramid"?t("Піраміда","Pyramid"):label[0];
-    title.title=label[0];
+    if(drill)title.textContent=t("Академія","Academy");
+    title.title=title.textContent;
     modal.dataset.solo=String(!!s.solo);
     help.hidden=!rules[s.game];audio.hidden=false;
     hints(!!previous&&!info.hidden);
     const old=(["hockey","tennis"].includes(s.game)&&!b.live)||(s.game==="tower"&&!b.quick);
     const mission=s.solo?goal(s.game,b.mode):"";
     info.textContent=(rules[variant||(old?"old":"")+s.game]||"")+(mission?" "+mission:"");
-    if(s.solo){
+    if(drill){
+      info.textContent=t(...drill.objective)+" "+t("Відтягни биток і відпусти. Позначена луза дає одну зірку, зупинка битка у великому колі — дві, у меншому — три.","Pull back the cue ball and release. Pot into the marked pocket for one star. Stop the cue ball in the outer ring for two or the inner ring for three.");
+      delete modal.dataset.rank;
+    }else if(s.solo){
       modal.dataset.rank=best(s.game);
       if(previous&&previous.s.status==="active"&&s.status==="complete")trophy(s.game,b,s.me);
     }
+    if(s.game==="pool")info.textContent+=" "+t("Натисни на биток біля кнопок прицілу, щоб вибрати точку удару.","Tap the ball beside the aim controls to set tip position.");
     note.textContent="";
     const single=s.solo&&individual.includes(s.game);
     coach.hidden=!s.solo||single;other.hidden=!!s.solo;
@@ -292,10 +306,16 @@
       s.game==="fleet"?b.ownLeft+" : "+b.enemyLeft:"•";
     if(single&&b.scores)score.textContent=b.scores[0]+" / "+(s.game==="tower"?36:b.tiles.length);
     status.textContent=summary;
+    if(drill){
+      coach.hidden=true;
+      score.textContent=drill.level+" / 30";
+      status.textContent=t(...drill.title);
+    }
     self.classList.toggle("arena-lit",ready);
     other.classList.toggle("arena-lit",s.status==="active"&&!ready);
     coach.classList.toggle("arena-lit",!!s.bot);
-    again.hidden=s.status!=="complete";
+    again.hidden=s.status!=="complete"||!!drill;
+    if(drill&&s.status==="complete")entry.unlocked=games.poolClub.record(drill);
     if(!modal.open){
       document.activeElement?.blur();
       modal.showModal();
@@ -331,6 +351,11 @@
     if(!full)stage.setAttribute("aria-label",label[0]);
     stage.dataset.status=s.status;
     if(full){
+      if(drill){
+        stage.startDrill=entry.startDrill;
+        stage.attempt=entry.attempt;
+        stage.unlocked=entry.unlocked;
+      }
       stage.award=board=>{
         if(s.solo&&current?.stage===stage&&stage.isConnected)trophy(s.game,board,s.me);
       };
@@ -343,7 +368,7 @@
         games.play.result(stage,score.textContent,summary);
       }else games[s.game](stage,s,data=>{
         // A rival's drop updates the card without resetting our moving crane.
-        if(current?.stage===stage)current.move(data);
+        if(current?.stage===stage)return current.move(data);
       },t);
     }else{
       // Opening a folded drawing must run its lazy first render as well.
@@ -373,7 +398,7 @@
       if(!document.hidden||current?.s.id===s.id)show(entry);
     }
   }
-  games.arena={rules,bind,goal,
+  games.arena={rules,bind,goal,best,
     isOpen(id){return modal.open&&current?.s.id===id;},
     practice(entry){entry.body=document.createElement("div");entry.body.className="ob-body";show(entry);},
     expect(id){
