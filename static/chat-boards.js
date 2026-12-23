@@ -46,6 +46,102 @@
   const photoURL = opt => opt.photo ? "/attach/" + opt.photo : "/static/" + images[opt.image] + ".webp";
   const known = new Map(), pending = new Set(), deleted = new Set();
   let blocked = false, opening = false;
+  function bambooGarden(){
+    const modal=el(document.body,"dialog","bamboo-garden");
+    modal.style.cssText="padding:0;border:0;background:#09242c;color:white;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0";
+    const canvas=el(modal,"canvas","");
+    canvas.width=800;canvas.height=1200;
+    canvas.style.cssText="display:block;width:min(100vw,66.666dvh);height:min(150vw,100dvh);margin:auto;position:absolute;inset:0;touch-action:none";
+    const close=el(modal,"button","", "×");
+    close.style.cssText="position:absolute;right:8px;top:calc(8px + env(safe-area-inset-top));border:none;border-radius:50%;background:#ffffff22;color:white;width:44px;height:44px;font-size:26px";
+    close.setAttribute("aria-label",t("Закрити","Close"));
+    close.onclick=()=>modal.close();
+    modal.onclose=()=>modal.remove();
+    modal.showModal();
+    const c=canvas.getContext("2d");
+    let level=1,step=0,drag=null,miss=false;
+    const key="orysa.bamboo.level";
+    try{level=Math.min(30,Math.max(1,parseInt(localStorage.getItem(key),10)||1));}catch{}
+    function layout(){
+      let seed=level*913;
+      const random=()=>((seed=seed*16807%2147483647)/2147483647);
+      const count=3+Math.floor((level-1)/10);
+      const stems=Array.from({length:count},(_,i)=>({x:(i+.5)*800/count,y:390+random()*430}));
+      for(let i=count-1;i>0;i--){
+        const j=Math.floor(random()*(i+1));
+        [stems[i],stems[j]]=[stems[j],stems[i]];
+      }
+      return stems;
+    }
+    let stems=layout();
+    function circle(x,y,r,color){
+      c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
+    }
+    function label(str,y,size,color="#fff6dc",x=400){
+      c.fillStyle=color;c.font="600 "+size+"px system-ui";c.textAlign="center";c.fillText(str,x,y);
+    }
+    function draw(){
+      const sky=c.createLinearGradient(0,0,0,1200);
+      sky.addColorStop(0,"#101934");sky.addColorStop(.6,"#26746a");sky.addColorStop(1,"#06222b");
+      c.fillStyle=sky;c.fillRect(0,0,800,1200);
+      circle(400,480,168,"#fff4bf18");circle(400,480,145,"#ffeeba");
+      for(let i=0;i<30;i++){
+        c.fillStyle="#06293238";c.fillRect(i*29,270+180*Math.sin(i*42),12,920);
+        circle((i*137)%800,280+i*23,3,"#ffffa780");
+      }
+      label(t("Бамбуковий сад","Bamboo Garden"),140,48);
+      label(t("Рівень ","Level ")+level+" / 30",198,32);
+      stems.forEach(({x,y},i)=>{
+        const done=i<step,top=done?y+52:y-125;
+        const green=c.createLinearGradient(x-39,0,x+39,0);
+        green.addColorStop(0,"#116652");green.addColorStop(.4,"#95cf76");green.addColorStop(1,"#146348");
+        c.fillStyle=green;c.fillRect(x-39,top,78,995-top);
+        for(let h=top+106;h<995;h+=145){
+          c.fillStyle="#305e44";c.fillRect(x-43,h,86,9);
+          c.fillStyle="#bcdf85";c.fillRect(x-42,h-4,84,5);
+        }
+        c.fillStyle="#def098";c.beginPath();c.ellipse(x,top,39,10,0,0,7);c.fill();
+        if(done){
+          c.shadowBlur=42;c.shadowColor="#ffae42";
+          circle(x,y-70,46,"#ffa245");c.shadowBlur=0;
+          circle(x,y-70,29,"#ffe78b");
+        }else{
+          const color=i===step?"#ffdb79":"#d3f5de";
+          c.fillStyle=color;c.fillRect(x-60,y-6,120,12);
+          circle(x,y-65,34,color);label(i+1,y-52,38,"#123846",x);
+        }
+      });
+      const won=step===stems.length;
+      label(won?(level===30?t("Сад сяє! Почати знову","Garden lit! Restart"):t("Далі  →","Next  →")):
+        miss?t("Спробуй по золотій лінії","Try the gold line"):t("Зріж по золотій лінії пальцем","Swipe across the gold line"),1090,36,"#ffdf8d");
+    }
+    function point(e){
+      const r=canvas.getBoundingClientRect();
+      return {x:(e.clientX-r.left)*800/r.width,y:(e.clientY-r.top)*1200/r.height};
+    }
+    canvas.onpointerdown=e=>{
+      if(!e.isPrimary)return;
+      const p=point(e);
+      if(step===stems.length){
+        if(p.y<995)return;
+        level=level%30+1;step=0;stems=layout();
+        try{localStorage.setItem(key,String(level));}catch{}
+        draw();return;
+      }
+      canvas.setPointerCapture(e.pointerId);drag=p;
+    };
+    canvas.onpointercancel=()=>{drag=null;};
+    canvas.onpointerup=e=>{
+      if(!drag||!e.isPrimary)return;
+      const a=drag,b=point(e),{x,y}=stems[step];
+      drag=null;
+      miss=!(Math.min(a.x,b.x)<=x-30&&Math.max(a.x,b.x)>=x+30&&
+        Math.abs(a.y-y)<62&&Math.abs(b.y-y)<62);
+      if(!miss)step++;
+      draw();
+    };
+    draw();
+  }
   function el(parent, tag, cls, text = "") {
     const node = document.createElement(tag);
     if (tag === "button") node.type = "button";
@@ -911,6 +1007,8 @@
       const care=el(featured,"a","sky-care",t("Догляд за Місо","Care for Miso")+"  ›");
       care.href="/me?tab=world&pet=miso";
     }
+    const garden=el(featured,"button","sky-care",t("🎋 Бамбуковий сад · Соло","🎋 Bamboo Garden · Solo"));
+    garden.onclick=bambooGarden;
     const shelf=el(body,"div","ob-resume-list");
     grid.before(shelf);
     const entries=new Map();
