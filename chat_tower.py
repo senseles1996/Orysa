@@ -16,8 +16,18 @@ def new(game):
                 count=0, done=False, winner=None, last=None)
 
 
+def dual():
+    lanes = [new("tower"), new("tower")]
+    for i, lane in enumerate(lanes):
+        lane.update(seed=lanes[0]["seed"], turn=i, quick=True)
+    return dict(lanes=lanes, done=False, scores=[0, 0], winner=None)
+
+
 def view(game, state, player):
-    return state
+    if "lanes" not in state:
+        return state
+    return dict(state["lanes"][player], parallel=True, scores=state["scores"],
+                other=state["lanes"][1-player]["count"], winner=state["winner"])
 
 
 def support(levels):
@@ -41,6 +51,19 @@ def support(levels):
 def move(game, state, player, data):
     if game != "tower" or type(player) is not int or player not in (0,1):
         raise ValueError
+    if "lanes" in state:
+        lane = state["lanes"][player]
+        if not isinstance(data, dict) or type(data.get("index")) is not int:
+            raise ValueError
+        if lane["count"] != data["index"]:
+            raise LookupError
+        move(game, lane, player, data)
+        lane["turn"] = player
+        state["scores"][player] = lane["scores"][player]
+        if all(row["done"] for row in state["lanes"]):
+            a, b = state["scores"]
+            state.update(done=True, winner=0 if a>b else 1 if b>a else None)
+        return
     if state["done"] or state["turn"] != player:
         raise LookupError
     phase = data.get("phase") if isinstance(data, dict) else None
@@ -50,7 +73,8 @@ def move(game, state, player, data):
     axis = (state["count"] // 2 + state["seed"]) % 2
     base = levels[-1][:2] if levels else [0., 0.]
     a = math.tau * phase / 4096
-    rate = 1.30 + .11 * (state["count"] // 2)
+    rate = (2.24 + .17 * (state["count"] // 2) if state.get("quick") else
+            1.30 + .11 * (state["count"] // 2))
     # Guide wheels damp lateral momentum at release. The same drop equation
     # drives the crane and the replay on both phones.
     center = base[:]

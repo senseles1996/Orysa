@@ -1,0 +1,318 @@
+"""Authoritative 120 Hz table sports. No clock, I/O or client-supplied impulses.
+
+The positive Z end belongs to player 0. Players send targets in *their own*
+camera view, with X from -1 to 1 and Z from 0 (forward) to 1 (back).
+All distances including collision radii use the 3D court's world units.
+"""
+from math import cos, hypot, isfinite, sin
+
+HZ = 120
+_DT = 1 / HZ
+_WIDTH, _END = 3., 5.4
+_PUCK, _BAT = .237, .515
+_BALL, _GRAVITY = .147, 24.
+# Left/right extent, near/far edges and maximum paddle speed.
+_BOUNDS = {'tennis': (2.74, 3.55, 5.21, 16.), 'hockey': (2.475, .54, 4.86, 18.)}
+
+
+def _clamp(value, low, high):
+    return max(low, min(high, value))
+
+
+def _sign(player):
+    return 1 - 2 * player
+
+
+def _event(s, kind, who=None):
+    b = s['ball']
+    s['event'] = dict(tick=s['tick'], kind=kind, by=who, x=round(b['x'], 3),
+                      z=round(b['z'], 3), y=round(b['y'], 3))
+
+
+def new(game):
+    if game not in ('hockey', 'tennis'):
+        raise ValueError('unknown live sport')
+    state = dict(game=game, tick=0, carry=0., scores=[0, 0], done=False,
+                 limit=5, winner=None, serve=0, event=None, ai=None,
+                 players=[dict(x=0., z=4.56*i, vx=0., vz=0.) for i in (1, -1)])
+    _ready(state)
+    return state
+
+
+def _ready(s):
+    s.update(countdown=1.2, launch=True, rally=0, slow=0, landed=False,
+             first_bounce=False, hitter=s['serve'], ai=None)
+    s['ball'] = dict(x=0., z=0., y=.176, vx=0., vz=0., vy=0., spin=0., angle=0.)
+    if s['game'] == 'tennis':
+        _toss(s)
+
+
+def _toss(s):
+    p = s['players'][s['serve']]
+    side = _sign(s['serve'])
+    # Hold the ball clear of the blade, then drop it to the striking height.
+    lift = min(1., s['countdown']/.21)
+    launch_z = _clamp(side*p['z']-.26, 4.08, 4.64)
+    z = launch_z + (side*p['z']-.43-launch_z)*lift
+    s['ball'].update(x=p['x']*.92, z=side*z, y=1.04+.89*lift)
+
+
+def _point(s, player):
+    _event(s, 'goal', player)
+    s['scores'][player] += 1
+    if s['scores'][player] >= s['limit']:
+        s.update(done=True, winner=player, countdown=0.)
+        return
+    # Serve alternates every two points. Face-offs go to the conceding side.
+    s['serve'] = (sum(s['scores']) // 2) % 2 if s['game'] == 'tennis' else 1-player
+    _ready(s)
+
+
+def _start(s):
+    ball, server = s['ball'], s['serve']
+    side = _sign(server)
+    index = sum(s['scores'])
+    s['launch'] = False
+    if s['game'] == 'hockey':
+        ball.update(vx=1.46*cos(index*2.35+.16), vz=5.45*side)
+    else:
+        # A serve starts downwards and must bounce on both halves.
+        _toss(s)
+        p = s['players'][server]
+        target = 1.08*cos(index*2.19+.16) - .32*p['x']
+        speed = 8.38
+        duration = (abs(ball['z'])+4.5)/speed
+        twist = _clamp(.41*p['vx'], -4., 4.)
+        ball.update(vz=-side*speed, vx=(target-ball['x'])/duration-.5*twist*duration,
+                    vy=(_BALL-ball['y'])/.15 + .075*_GRAVITY, spin=twist)
+        s['first_bounce'] = True
+    _event(s, 'strike', server)
+
+
+def _ai_target(s, player):
+    """A fallible opponent: limited reaction rate, imperfect lead and reach."""
+    if s['ai'] and s['tick'] < s['ai'][0]:
+        return s['ai'][1:]
+    side = _sign(player)
+    x, z = s['ball']['x']*side, s['ball']['z']*side
+    vx, vz = s['ball']['vx']*side, s['ball']['vz']*side
+    phase = s['tick']*.022 + sum(s['scores'])*1.36
+    if s['game'] == 'tennis':
+        if vz > 0:
+            lead = _clamp((4.25-z)/vz, 0., .38)
+            aim = x + vx*lead + .5*side*s['ball']['spin']*lead*lead + .39*sin(phase)
+            depth = .63 if z < 2.8 else .38
+        else:
+            aim, depth = .45*cos(phase*.48), .72
+    elif vz > .65:
+        # Guard a little in front of goal, react late to a bank shot.
+        lead = _clamp((3.54-z)/vz, 0., .23)
+        aim = _clamp(x+lead*vx, -1.58, 1.58) + .28*sin(phase)
+        depth = .81 if z < 2.05 else .66
+    elif z > .1 and vz > -2.2:
+        aim, depth = x + .22*sin(phase), (z-.7)/4.32
+    else:
+        aim, depth = x*.23, .79
+    target = [_clamp(aim/_BOUNDS[s['game']][0], -1., 1.), _clamp(depth, 0., 1.)]
+    s['ai'] = [s['tick']+12, *target]
+    return target
+
+
+def _move(s, i, target, bot):
+    p = s['players'][i]
+    if target is None:
+        p.update(vx=0., vz=0.)
+        return
+    width, front, back, speed = _BOUNDS[s['game']]
+    dx = _sign(i)*target[0]*width - p['x']
+    dz = _sign(i)*(front+target[1]*(back-front)) - p['z']
+    # Displacement per simulation step is bounded even if a client teleports
+    # its pointer mid-shot or delivers a batch of targets after a stall.
+    scale = min(1., (6.15 if bot else speed)*_DT/max(1.e-9, hypot(dx, dz)))
+    p.update(x=p['x']+dx*scale, z=p['z']+dz*scale, vx=dx*scale*HZ, vz=dz*scale*HZ)
+
+
+def _impact(s, nx, nz, vx=0., vz=0., who=None):
+    """Resolve a puck in the contact's moving frame, including surface slip."""
+    b = s['ball']
+    normal = (b['vx']-vx)*nx+(b['vz']-vz)*nz
+    if normal >= 0:
+        return
+    slip = (b['vz']-vz)*nx-(b['vx']-vx)*nz-b['spin']*_PUCK
+    drag = _clamp(slip*.117, -1.55, 1.55)
+    impulse = -normal*(1.92 if who is None else 1.86)
+    b['vx'] += impulse*nx + drag*nz
+    b['vz'] += impulse*nz - drag*nx
+    b['spin'] = _clamp(b['spin']+drag*2/_PUCK, -34., 34.)
+    speed = hypot(b['vx'], b['vz'])
+    if speed > 17.2:
+        b['vx'] *= 17.2/speed
+        b['vz'] *= 17.2/speed
+    if who is not None:
+        s['rally'] += 1
+        if normal < -.52:
+            _event(s, 'strike', who)
+    elif normal < -1.2:
+        _event(s, 'bump')
+
+
+def _hockey(s):
+    b = s['ball']
+    # Rolling drag is small. A slight curve survives a glancing blow.
+    spin = b['spin']*.006*_DT
+    b['vx'], b['vz'] = (.9991*b['vx'] - spin*b['vz'], .9991*b['vz'] + spin*b['vx'])
+    b['spin'] *= .988
+    b['x'] += b['vx']*_DT
+    b['z'] += b['vz']*_DT
+    for i, p in enumerate(s['players']):
+        x, z = b['x']-p['x'], b['z']-p['z']
+        dist = hypot(x,z)
+        if dist >= _BAT+_PUCK:
+            continue
+        nx, nz = (x/dist, z/dist) if dist else (0., -_sign(i))
+        b['x'] = p['x']+nx*(_BAT+_PUCK)
+        b['z'] = p['z']+nz*(_BAT+_PUCK)
+        _impact(s, nx, nz, p['vx'], p['vz'], i)
+    if abs(b['x']) > _WIDTH-_PUCK:
+        sign = 1 if b['x'] > 0 else -1
+        b['x'] = sign*(_WIDTH-_PUCK)
+        _impact(s, -sign, 0.)
+    if abs(b['z']) > _END-_PUCK:
+        sign = 1 if b['z'] > 0 else -1
+        # Circular metal goalposts leave a narrower opening for the puck's
+        # centre. A graze reflects along the post normal, not an axis.
+        post_x = 1.225 if b['x'] >= 0 else -1.225
+        x, z = b['x']-post_x, b['z']-5.43*sign
+        dist = hypot(x,z)
+        if 0 < dist < _PUCK+.14:
+            nx,nz = x/dist,z/dist
+            b['x'] = post_x+nx*(_PUCK+.14)
+            b['z'] = 5.43*sign+nz*(_PUCK+.14)
+            _impact(s, nx, nz)
+        if abs(b['x']) >= 1.12:
+            b['z'] = sign*(_END-_PUCK)
+            _impact(s, 0., -sign)
+        elif abs(b['z']) > 5.56:
+            _point(s, int(sign > 0))
+            return
+    # A tangential squeeze or nearly stopped puck must not deadlock a match.
+    s['slow'] = s['slow']+1 if abs(b['vz']) < .63 or hypot(b['vx'],b['vz']) < 1.35 else 0
+    if s['slow'] >= 2*HZ:
+        b['vz'] = -3.9 if b['z'] > 0 else 3.9
+        b['vx'] += .8*cos(s['tick'])
+        s['slow'] = 0
+
+
+def _return_ball(s, i, contact):
+    b, p = s['ball'], s['players'][i]
+    side = _sign(i)
+    # Relative forward motion controls pace. A lateral cut both turns the
+    # shot and curves it in flight. Contact near the rim increases the risk.
+    drive = _clamp(-side*p['vz'], -5., 11.)
+    speed = _clamp(8.72 + .12*s['rally'] + .32*drive, 7.6, 12.8)
+    depth = 2.05 + .055*drive
+    duration = (abs(b['z']) + depth)/speed
+    twist = _clamp(p['vx']*.65 + contact*4., -9., 9.)
+    target = -.52*p['x'] + contact*3.18 + .17*p['vx']
+    # Aim at the far baseline, with the first bounce at the chosen depth.
+    flight = (abs(b['z'])+4.6)/speed
+    b.update(vx=(target-b['x'])/flight-.5*twist*flight, vz=-side*speed, spin=twist,
+             vy=(_BALL-b['y'])/duration+.5*_GRAVITY*duration)
+    s.update(landed=False, hitter=i, rally=s['rally']+1)
+    _event(s, 'strike', i)
+
+
+def _tennis(s):
+    b = s['ball']
+    old_z = b['z']
+    b['x'] += (b['vx']+.5*b['spin']*_DT)*_DT
+    b['vx'] += b['spin']*_DT
+    b['z'] += b['vz']*_DT
+    b['y'] += (b['vy']-.5*_GRAVITY*_DT)*_DT
+    b['vy'] -= _GRAVITY*_DT
+    hitter = s['hitter']
+    other = 1-hitter
+    if old_z*b['z'] <= 0 and b['y'] <= .64+_BALL:
+        _point(s, other)
+        return
+    if abs(b['x']) > _WIDTH+_BALL or abs(b['z']) > _END+_BALL:
+        _point(s, hitter if s['landed'] else other)
+        return
+    if b['y'] <= _BALL and b['vy'] < 0:
+        b['y'] = _BALL
+        own = b['z']*_sign(hitter) >= 0
+        if s['landed']:
+            _point(s, hitter)
+            return
+        if own != s['first_bounce'] or abs(b['x']) > _WIDTH or abs(b['z']) > _END:
+            _point(s, other)
+            return
+        s['landed'] = not own
+        s['first_bounce'] = False
+        b['vy'] = min(7.25, -b['vy']*(.91 if own else .79))
+        b['vx'] += b['spin']*.043
+        b['spin'] *= .74
+        b['vz'] *= .985
+        _event(s, 'bump')
+    if s['landed']:
+        p = s['players'][other]
+        along = (p['z']-b['z'])*_sign(other)
+        offset = b['x']-p['x']
+        if -.12 <= along <= .255 and hypot(offset, b['y']-.87) < .59+_BALL:
+            _return_ball(s, other, offset)
+
+
+def _number(value):
+    return type(value) in (int, float) and -1.e6 < value < 1.e6 and isfinite(value)
+
+
+def step(state, seconds, targets, bot=None):
+    """Advance in place using trusted elapsed seconds and two local targets.
+
+    Pauses are handled by the session owner. Restoring countdown to 1.2 on
+    resume holds the existing ball in place without resetting its velocity.
+    """
+    if (not _number(seconds) or seconds < 0 or not isinstance(targets, (tuple, list))
+            or len(targets) != 2 or bot is not None and (type(bot) is not int or bot not in (0, 1))):
+        raise ValueError('invalid live frame')
+    for target in targets:
+        if target is not None and (not isinstance(target, (tuple, list)) or len(target) != 2
+                or not all(_number(v) for v in target)
+                or not (-1 <= target[0] <= 1 and 0 <= target[1] <= 1)):
+            raise ValueError('invalid paddle target')
+    if state['done']:
+        return
+    accumulated = state['carry'] + min(seconds, 1.)*HZ
+    count = int(accumulated+1.e-10)
+    state['carry'] = max(0., accumulated-count)
+    hockey = state['game']=='hockey'
+    for _ in range(count):
+        state['tick'] += 1
+        for i in (0,1):
+            _move(state, i, _ai_target(state, i) if bot == i else targets[i], bot == i)
+        if state['countdown'] > 0:
+            state['countdown'] = max(0., round(state['countdown']*HZ-1)/HZ)
+            if state['launch'] and not hockey:
+                _toss(state)
+            continue
+        if state['launch']:
+            _start(state)
+        b = state['ball']
+        b['angle'] = (b['angle'] + _DT*b['spin']) % 6.28318530718
+        if hockey:
+            _hockey(state)
+        else:
+            _tennis(state)
+        if state['done']:
+            break
+
+
+def view(state):
+    """Small detached snapshot for either camera. The transport owns identity."""
+    snapshot = {key: state[key] for key in ('game','tick','winner','done','limit','serve','rally')}
+    snapshot['scores'] = state['scores'][:]
+    snapshot['countdown'] = round(state['countdown'],3)
+    snapshot['event'] = dict(state['event']) if state['event'] else None
+    snapshot['ball'] = {key: round(value, 4) for key,value in state['ball'].items()}
+    snapshot['players'] = [{k:round(v,4) for k,v in p.items()} for p in state['players']]
+    return snapshot

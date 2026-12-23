@@ -1,20 +1,22 @@
 // Boards belong to real message IDs. The media session and draft stay mounted.
 (() => {
   "use strict";
-  const box = document.querySelector(".direct-chat .conversation[data-poll-user]");
+  const box = document.querySelector(".direct-chat .conversation[data-poll-user], [data-practice-hall]");
   const games = window.OrysaBoards;
   if (!box || !games || document.querySelector('[data-face="assistant"].chat-face')) return;
-  const path = "/messages/" + encodeURIComponent(box.dataset.pollUser) + "/board";
+  const hall=box.hasAttribute("data-practice-hall");
+  const path = hall?"/play":"/messages/" + encodeURIComponent(box.dataset.pollUser) + "/board";
   const t = (uk, en) => document.documentElement.lang === "uk" ? uk : en;
   const arena=games.arena;
   const extended=["pool","hockey","tennis","tower","penalty"];
+  const big=s=>extended.includes(s.game)||s.game==="puzzle"&&s.board?.tiles.length>=30;
   const labels = {
     pool: [t("Більярд","Pool"), t("Забий 4 із 7 куль","Pot 4 of 7 balls")],
-    hockey: [t("Аерохокей","Air hockey"), t("До 3 голів","First to 3 goals")],
-    tennis: [t("Настільний теніс","Table tennis"), t("До 3 очок","First to 3 points")],
-    tower: [t("Вежа маяка","Beacon House"), t("По 6 поверхів","6 drops each")],
+    hockey: [t("Аерохокей","Air hockey"), t("Наживо · до 5 голів","Live · first to 5 goals")],
+    tennis: [t("Настільний теніс","Table tennis"), t("Наживо · до 5 очок","Live · first to 5 points")],
+    tower: [t("Вежа маяка","Beacon House"), t("Наввипередки · 12 поверхів","Race · 12 floors")],
     penalty: [t("Пенальті","Penalty kicks"), t("По 5 ударів","5 kicks each")],
-    puzzle: [t("Пазл","Puzzle"), t("Зберіть фото вдвох","Solve a photo together")],
+    puzzle: [t("Пазл","Puzzle"), t("Від 9 до 50 частин","9 to 50 pieces")],
     sketch: [t("Домалюй","Draw together"),t("24 лінії по черзі","Take turns drawing 24 strokes")],
     fleet: [t("Морський бій","Sea battle"), t("4 кораблі · поле 6 × 6","4 ships · 6 × 6")],
     durak: [t("Дурень","Durak"), t("Підкидний · 36 карт","Throw-in · 36 cards")],
@@ -56,6 +58,8 @@
   function myMove(s) {
     const b=s.board;
     if(!b||s.status!=="active")return false;
+    if(b.live)return true;
+    if(b.parallel)return !b.done;
     if(s.game==="fleet")return b.turn;
     if(s.game==="race"||s.game==="detective"||s.game==="penalty")return b.pick===null;
     return s.game==="puzzle"||b.turn===null||b.turn===s.me;
@@ -63,15 +67,21 @@
   function summary(s){
     const b=s.board;
     if(s.status==="active"){
-      if(s.game==="puzzle")return t("Збираємо разом","Solve together");
+      if(b.live)return t("Матч наживо","Live match");
+      if(b.parallel)return b.done?t("Фініш · суперник ","Finished · rival ")+b.other+"/12":t("Суперник ","Rival ")+b.other+"/12";
+      if(s.solo&&s.bot)return t("Хід бота","Bot playing");
+      if(s.solo&&s.game==="puzzle")return t("Соло","Solo");
+      if(s.game==="puzzle")return t("Зібрано ","Solved ")+b.scores.reduce((a,b)=>a+b,0)+"/"+b.tiles.length;
       if(s.game==="race"||s.game==="detective"||s.game==="penalty")return myMove(s)?t("Твій вибір","Your pick"):t("Вибір прийнято","Pick saved");
       return myMove(s)?t("Твій хід","Your turn"):t("Хід друга","Their turn");
     }
+    if(s.solo&&s.game==="tower")return b.scores[0]+t(" з 36 очок"," out of 36");
+    if(s.solo&&s.game==="puzzle")return t("Пазл зібрано","Puzzle solved");
     if(s.game==="sketch")return t("Малюнок готовий","Drawing complete");
     if(s.game==="puzzle")return t("Зібрано разом","Solved together");
     if(s.game==="detective")return b.lives?t("Справу розкрито","Case solved"):t("Спроби вичерпано","Out of tries");
     const result=s.game==="race"?b.scores[s.me]-b.scores[1-s.me]:b.winner==null?0:b.winner===s.me?1:-1;
-    return result===0?t("Нічия","Draw"):result>0?t("Твоя перемога","You won"):t("Перемога друга","They won");
+    return result===0?t("Нічия","Draw"):result>0?t("Твоя перемога","You won"):s.solo?t("Бот переміг","Bot won"):t("Перемога друга","They won");
   }
   let paintShelf=()=>{};
   function refreshShelf(){
@@ -85,7 +95,7 @@
     const row=document.getElementById("msg-"+s.id);
     if(blocked||!row||!box.contains(row))return;
     hub.close();
-    if(extended.includes(s.game))return arena.expect(s.id);
+    if(big(s))return arena.expect(s.id);
     row.querySelector('.ob-fold[aria-expanded="false"]')?.click();
     requestAnimationFrame(()=>row.scrollIntoView({block:"center"}));
   }
@@ -146,7 +156,7 @@
       fold.setAttribute("aria-expanded", String(!value));
       body.hidden = value;
     }
-    const full=extended.includes(s.game);
+    const full=big(s);
     collapse(folded && !full);
     fold.onclick = () => collapse(!body.hidden);
     if (active) {
@@ -203,6 +213,7 @@
   }
 
   games.puzzle = (root, s, move) => {
+    if(s.solo || s.board.tiles.length>=30)return games.photoPuzzle(root,s,move,t,photoURL);
     const {tiles,size,scores,last} = s.board;
     const done = s.status === "complete";
     const field = el(root,"div","ob-puzzle");
@@ -439,11 +450,37 @@
       add(e);id=null;send({points});
     };
   };
+  function practice(s){
+    if(blocked||!box.isConnected)return;
+    let busy=false;
+    async function play(action,move){
+      if(busy||blocked||!arena.isOpen(s.id))return;
+      busy=true;
+      try{
+        const next=await request({action,id:s.id,revision:s.revision,move});
+        if(arena.isOpen(s.id))practice(next.board);
+      }catch(error){
+        if(blocked||!arena.isOpen(s.id))return;
+        if([401,403,423].includes(error.status))return clear();
+        try{
+          const current=await request({action:"solo-open",id:s.id});
+          if(arena.isOpen(s.id))practice(current.board);
+        }catch{arena.error(s.id,t("Відкрий гру заново.","Open a new game."));}
+      }finally{busy=false;}
+    }
+    arena.practice({s,move:data=>play("solo-move",data),full:big(s)||s.game==="puzzle",
+      summary:summary(s),label:labels[s.game],ready:myMove(s)});
+    if(s.bot){
+      const frames=s.board.last?.frames;
+      const wait=frames?450+1000*frames.at(-1)[0]/144:560;
+      setTimeout(()=>play("solo-bot"),wait);
+    }
+  }
   games.offer = ({hub,body,view,warning,grid},restart) => {
     function setup(game) {
       const [title, desc] = labels[game];
       view("board",title);
-      const options = {};
+      const options = game==="tower"?{quick:true}:["tennis","hockey"].includes(game)?{live:true}:{};
       const intro=el(body,"div","ob-intro");
       intro.dataset.activityArt=game;
       const cover=el(intro,"span","ob-cover");
@@ -458,44 +495,31 @@
         return;
       }
       const existing = [...known.values()].find(s=>s.game===game && s.status==="active" && s.until>Date.now());
-      if (game === "puzzle" && !existing) {
-        const strip = el(body,"div","ob-images");
-        const choices = Object.keys(images).map(image=>({image}));
-        for (const img of [...box.querySelectorAll(".mine img.chat-photo")].reverse().slice(0,6)) {
-          const id = Number(img.getAttribute("src")?.match(/^\/attach\/(\d+)$/)?.[1]);
-          if (id && !deleted.has(id)) choices.push({image:"photo",photo:id});
-        }
-        for (const item of choices) {
-          const btn = el(strip,"button","ob-choice");
-          const image = el(btn,"img","");
-          image.alt = ({journey:t("На заході сонця","Sunset"),loft:t("Лофт","Loft"),moon:t("Чотири образи Місо","Miso’s four looks")})[item.image] ||
-            t("Фото з чату ","Chat photo ") + (strip.childElementCount - 3);
-          image.src = photoURL(item);
-          btn.onclick = () => {
-            for (const choice of strip.children) choice.setAttribute("aria-pressed", String(btn === choice));
-            delete options.photo;
-            Object.assign(options,item);
-          };
-        }
-        strip.firstChild.click();
-        const sizes = el(body,"div","ob-sizes");
-        for (const n of [3,4]) {
-          const button = el(sizes,"button","",n+" × "+n);
-          button.onclick = () => {
-            options.size = n;
-            for (const b of sizes.children) b.setAttribute("aria-pressed",String(button === b));
-          };
-        }
-        sizes.firstChild.click();
-        el(body,"p","pair-help",choices.length > 3 ?
-          t("Проведи вбік, щоб вибрати своє фото з чату.","Swipe to pick a photo you sent in this chat.") :
-          t("Щоб зіграти зі своїм фото, спочатку надішли його в цей чат.","Send a photo here first to use it in a puzzle."));
-      }
-      const submit = el(body,"button","pair-primary ob-start",existing ? t("Повернутися до гри","Resume game") :
+      const puzzle=game==="puzzle" ?
+        games.puzzleOptions({body,options,hub,box,deleted,images,photoURL,t,warning,existing}) : null;
+      const buttons=el(body,"div","ob-starts");
+      const solo=el(buttons,"button","ob-solo",t("Грати самому","Play solo"));
+      const submit = el(buttons,"button","pair-primary ob-start",existing ? t("Повернутися до гри","Resume game") :
         t("Запросити в чаті","Invite in chat"));
+      if(hall||grid?.classList.contains("practice-list")){
+        submit.remove();buttons.classList.add("ob-just-solo");
+        solo.textContent=t("Почати гру","Start game");
+      }
       let attempt;
+      solo.onclick=async()=>{
+        if(opening||blocked||puzzle&&!puzzle.ready(true))return;
+        opening=solo.disabled=true;
+        try{
+          const res=await request({action:"solo",game,options});
+          if(blocked||!hub.open||!solo.isConnected)return;
+          puzzle?.bind(res.board.id);
+          hub.close();
+          practice(res.board);
+        }catch(err){warning.textContent=err.rejected?err.message:failed;}
+        finally{opening=solo.disabled=false;}
+      };
       submit.onclick = async () => {
-        if (opening || blocked || deleted.has(options.photo)) return;
+        if (opening || blocked || deleted.has(options.photo)||puzzle&&!puzzle.ready(false)) return;
         const key = JSON.stringify(options);
         if (attempt?.key !== key) attempt = {key,id:newMessageId()};
         opening = submit.disabled = true;
@@ -521,7 +545,7 @@
           } else {
             box.dispatchEvent(new CustomEvent("chatattachment",{detail:res.board.id}));
           }
-          if(foreground&&extended.includes(game))arena.expect(res.board.id);
+          if(foreground&&big(res.board))arena.expect(res.board.id);
         } catch (err) {
           if (submit.isConnected) warning.textContent = err.rejected ? err.message : failed;
         } finally { opening = submit.disabled = false; }
@@ -531,6 +555,21 @@
     const shelf=el(body,"div","ob-resume-list");
     grid.before(shelf);
     const entries=new Map();
+    grid.addEventListener("click",event=>{
+      const activity=event.target.closest("[data-activity]")?.dataset.activity;
+      if(!grid.classList.contains("practice-list")||!games.practiceOther||!["four","duel"].includes(activity))return;
+      event.stopPropagation();hub.close();games.practiceOther(activity,t);
+    },true);
+    const soloMenu=el(body,"button","ob-practice-menu",t("Грати самому","Play solo"));
+    if(hall)soloMenu.remove();else grid.before(soloMenu);
+    soloMenu.setAttribute("aria-pressed","false");
+    soloMenu.onclick=()=>{
+      const on=soloMenu.getAttribute("aria-pressed")!=="true";
+      soloMenu.setAttribute("aria-pressed",String(on));
+      soloMenu.textContent=on?t("← Ігри удвох","← Two players"):t("Грати самому","Play solo");
+      grid.classList.toggle("practice-list",on);
+      shelf.hidden=on;
+    };
     for(const game of [...extended,"puzzle","race","fleet","detective","sketch","durak","deberts"]){
       const [name,desc]=labels[game];
       const btn=el(grid,"button","pair-card ob-entry");
@@ -544,7 +583,7 @@
       btn.onclick=()=>{
         const open=[...known.values()].find(s=>s.game===game && s.status==="active" && s.board &&
           s.until>Date.now() && box.contains(document.getElementById("msg-"+s.id)));
-        if(open)resume(open,hub);else setup(game);
+        if(open&&!grid.classList.contains("practice-list"))resume(open,hub);else setup(game);
       };
       entries.set(game,btn);
     }
@@ -596,6 +635,34 @@
   box.addEventListener("chatdenied",clear);
   document.addEventListener("orysa:chat-locked",clear);
   window.addEventListener("orysa:depart",clear);
+  if(hall){
+    const hub=box,body=hub.querySelector(".practice-body"),warning=hub.querySelector(".pair-warning");
+    const back=hub.querySelector("a"),title=hub.querySelector("h1");
+    const view=(key,label)=>{
+      title.textContent=label;warning.textContent="";
+      body.replaceChildren();
+      back.setAttribute("aria-label",key==="home"?t("Чати","Chats"):t("Ігри","Games"));
+      back.onclick=key==="home"?null:event=>{event.preventDefault();home();};
+      window.scrollTo(0,0);
+    };
+    function home(){
+      view("home",t("Грати самому","Play solo"));
+      const grid=el(body,"div","pair-grid practice-list");
+      for(const [key,name] of [["four",t("Чотири в ряд","Four in a row")],["duel",t("Рикошет","Ricochet")]]){
+        const btn=el(grid,"button","pair-card");btn.dataset.activity=key;
+        const art=el(btn,"span","pair-art");
+        window.Orysa3D?.miniature(art,key);
+        el(btn,"strong","",name);
+      }
+      games.offer({hub,body,view,warning,grid});
+    }
+    hub.open=true;hub.close=home;
+    games.restart=game=>{
+      if(game==="four"||game==="duel")return games.practiceOther(game,t);
+      games.offer({hub,body,view,warning},game);
+    };
+    home();
+  }
   JSON.parse(box.dataset.boardCards || "[]").forEach(s=>remember(s));
   delete box.dataset.boardCards;
 })();

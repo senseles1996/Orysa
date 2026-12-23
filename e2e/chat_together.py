@@ -218,6 +218,28 @@ def run(port):
         assert all(float(player.get_attribute("data-from")) == 43 for player in players)
         print(f"YouTube countdown cancellation and synchronized fixture start ({skew} ms apart)", flush=True)
 
+        # The running iframe is adopted by the arena and never duplicated.
+        # Native controls and the same room clock remain available in-game.
+        choose(a, "hockey")
+        submit(a, ".ob-start", "invite", "board")
+        b.locator('.ob-panel[data-game="hockey"] .ob-open').tap()
+        for page, player in zip((a,b),players):
+            arena = page.locator(".arena-room[open]")
+            expect(arena).to_have_attribute("data-connection","live")
+            expect(arena.locator(".arena-sync")).to_be_visible()
+            frame = arena.locator(".together-youtube")
+            expect(frame).to_be_visible()
+            assert frame.evaluate("el=>el.clientHeight>=200 && el.clientWidth>=200")
+            expect(player).to_have_attribute("data-state","playing")
+            assert player.get_attribute("data-started") is not None
+        for page in (a,b):
+            page.locator(".arena-back").tap()
+            expect(page.locator(".conversation-head .together-youtube")).to_be_visible()
+        if a.evaluate("Boolean(Element.prototype.moveBefore)"):
+            assert all(len(hits)==1 for hits in requests.values()),requests
+            assert timestamps == [int(player.get_attribute("data-started")) for player in players]
+        print("Two connected courts sharing the original video frames",flush=True)
+
         # A browser can require a second gesture. Its recovery must seek to
         # the current clock without restarting the other device or the room.
         paused = submit(a, ".together-play", "pause")

@@ -1,0 +1,26 @@
+/* The controller owns only its court. The surrounding arena owns all
+   transport, score, pause and exit controls, including in a video dock. */
+.live-sport {
+  position:relative;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;
+  isolation:isolate;contain:layout paint;user-select:none;-webkit-user-select:none;
+  -webkit-touch-callout:none;touch-action:none;overscroll-behavior:contain;
+  background:radial-gradient(ellipse at 50% 40%,#27345988,transparent 68%);
+}
+.live-sport .live-court {
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  border-radius:14px;touch-action:none;overflow:hidden;
+}
+.live-sport .live-court,.live-sport .rally-table { transition-property:none!important }
+.live-sport.live-wide .live-court { transform:translate(-50%,-50%) rotate(-90deg) }
+.live-sport .live-court:focus-visible { outline:2px solid #7cfbf0;outline-offset:-3px }
+.live-sport.live-running .live-court { cursor:grab }
+.live-sport.live-touch .live-court { cursor:grabbing }
+.live-sport .live-count {
+  position:absolute;top:34%;left:50%;transform:translate(-50%,-50%);
+  display:grid;place-items:center;min-width:2.5em;padding:.26em .5em;
+  border-radius:2em;border:1px solid #bafff96b;background:#081529c9;color:#edfffd;
+  box-shadow:0 4px 12px #030d2240;font:750 clamp(13px,2.3vmin,19px)/1.2 system-ui;
+  font-variant-numeric:tabular-nums;pointer-events:none
+}
+.live-sport.live-wide .live-count { left:34%;top:50% }
+.live-sport .live-count[hidden] { display:none }

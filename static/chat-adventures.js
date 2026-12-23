@@ -379,7 +379,7 @@
         t('Перша цифра більша за останню','First digit larger than last')],
        [t('Середня цифра парна','Middle digit is even'), t('Середня цифра непарна','Middle digit is odd')]]
     ];
-    const clue = add(card, 'button', 'adv-clue', clues[step][kind][flag]);
+    const clue = add(card, 'button', 'adv-clue', clues[step][kind][flag] + (b.extra?' · '+clues[step][b.extra[0]][b.extra[1]]:''));
     icon(clue,'glass');
     const toggle = add(clue,'span','');
     if (b.last) add(card, 'div', 'adv-note', b.last.picks[0] === b.last.picks[1] ?
@@ -413,7 +413,7 @@
         else option.removeAttribute('aria-label');
       });
       inspect?.();
-      tip.textContent = s.board.pick !== null ? t('Чекаємо на вибір друга.', 'Waiting for your friend.') :
+      tip.textContent = s.solo ? t('Знайди збіг за обома підказками.', 'Match both clues.') : s.board.pick !== null ? t('Чекаємо на вибір друга.', 'Waiting for your friend.') :
         on ? t('Два збіги. Звірте їх із доказом друга.', 'Two matches. Which fits your friend’s clue too?') :
         t('Обміняйтеся доказами й оберіть однакову відповідь.', 'Share clues and choose the same answer.');
     }

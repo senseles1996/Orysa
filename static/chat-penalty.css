@@ -107,3 +107,35 @@
 @container penalty (max-height: 205px) {
   .op-penalty .op-attempts {display:none}
 }
+/* The camera strip may leave a square or shorter area. Keep the entire
+   pitch and both touch actions reachable without scrolling the dialog. */
+@container penalty (max-height: 385px) and (max-width: 499px) {
+  .op-penalty .op-layout {
+    gap:4px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  }
+  .op-penalty .op-field {border-radius:15px}
+  .op-penalty .op-panel {
+    grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;
+    padding:6px 10px;border-radius:14px;
+  }
+  .op-penalty :is(.op-title,.op-hint) {grid-column:1/-1}
+  .op-penalty .op-title strong {font-size:14px}
+  .op-penalty .op-round {font-size:11px}
+  .op-penalty .op-hint {font-size:12px;line-height:1.25;min-height:15px}
+  .op-penalty .op-controls {gap:6px}
+  .op-penalty .op-range[hidden]+.op-controls {grid-column:1/-1}
+  .op-penalty .op-power {gap:3px;font-size:12px}
+  .op-penalty .op-power .op-value {min-width:68px}
+  .op-penalty .op-controls button {min-height:40px;padding:0 12px}
+  .op-penalty .op-controls button.op-confirm {font-size:15px}
+  .op-penalty .op-range:not([hidden])+.op-controls .op-replay {
+    font-size:0;width:40px;padding:0;
+  }
+  .op-penalty .op-range:not([hidden])+.op-controls .op-replay::before {content:"↻";font-size:20px}
+  .op-penalty .op-range:not([hidden])+.op-controls .op-replay[data-playing]::before {content:"››"}
+  .op-penalty .op-attempts {inset-block-end:3px;padding:2px 9px;font-size:10px}
+  .op-penalty .op-feedback {padding:3px 9px;font-size:11px}
+}
+@container penalty (max-height: 270px) and (max-width: 499px) {
+  .op-penalty .op-attempts {display:none}
+}

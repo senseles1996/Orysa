@@ -45,9 +45,15 @@ def _number(value, start=1, stop=2**63):
     return value
 
 
-def _puzzle(conn, uid, pid, floor, options):
+def _puzzle(conn, uid, pid, floor, options, *, solo=False):
     image = options.get("image", "journey")
-    if image not in ("journey", "loft", "moon", "photo"):
+    if image not in ("journey", "loft", "moon", "photo") and not (solo and image == "local"):
+        raise ValueError
+    size = _number(options.get("size", 3))
+    wide = options.get("wide", False)
+    if size not in (3, 4, 30, 40, 50) or type(wide) is not bool:
+        raise ValueError
+    if image == "local" and set(options) - {"image", "size", "wide"}:
         raise ValueError
     photo = None
     if image == "photo":
@@ -58,23 +64,36 @@ def _puzzle(conn, uid, pid, floor, options):
                 AND NOT EXISTS(SELECT 1 FROM dm_hides WHERE user_id=? AND message_id=m.id)""",
                 (photo, floor, uid, pid, uid)).fetchone():
             raise LookupError
-    size = _number(options.get("size", 3), 3, 5)
-    tiles = list(range(size * size))
+    # Existing 3 and 4 are side lengths. The new sizes denote piece counts.
+    tiles = list(range(size if size >= 30 else size * size))
     rng = secrets.SystemRandom()
     while any(i == v for i, v in enumerate(tiles)):
         rng.shuffle(tiles)
-    return {"tiles": tiles, "image": image, "size": size, "scores": [0, 0]}, photo
+    state = {"tiles": tiles, "image": image, "size": size, "scores": [0, 0]}
+    if size >= 30:
+        state.update(cols=size//5 if wide else 5, rows=5 if wide else size//5)
+    return state, photo
 
 
 def _swap(state, player, data):
     tiles = state["tiles"]
     a, b = (_number(data.get(key), 0, len(tiles)) for key in ("a", "b"))
+    if "expect" in data and len(tiles) >= 30:
+        expected = data["expect"]
+        if not isinstance(expected, list) or len(expected) != 2:
+            raise ValueError
+        if [_number(piece, 0, len(tiles)) for piece in expected] != [tiles[a], tiles[b]]:
+            raise LookupError
     if a == b or tiles[a] == a or tiles[b] == b:
         raise LookupError
     tiles[a], tiles[b] = tiles[b], tiles[a]
     state["scores"][player] += (tiles[a] == a) + (tiles[b] == b)
     state["last"] = [a, b]
     state["done"] = sum(state["scores"]) == len(tiles)
+
+
+def live_card():
+    return dict(live=True, scores=[0, 0], limit=5, winner=None, done=False)
 
 
 def _describe(row, uid, now):
@@ -85,7 +104,9 @@ def _describe(row, uid, now):
     board = None
     if status in ("active", "complete"):
         state = json.loads(row["data"])
-        if game == "puzzle":
+        if state.get("live"):
+            board = state
+        elif game == "puzzle":
             board = state
             if state["image"] == "photo":
                 if row["visible_photo"]:
@@ -141,6 +162,10 @@ def change(conn, uid, pid, floor, data):
                 conn.execute("UPDATE chat_boards SET status='expired' WHERE message_id=?", (existing["message_id"],))
             state, photo = (_puzzle(conn, uid, pid, floor, options) if game == "puzzle"
                             else (RULES[game].new(game), None))
+            if game in ("tennis", "hockey") and options.get("live") is True:
+                state = live_card()
+            elif game == "tower" and options.get("quick") is True:
+                state = chat_tower.dual()
             stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
             mid = conn.execute("INSERT INTO messages(sender_id, recipient_id, body, created_at) VALUES(?,?,?,?)",
                                (uid, pid, NAMES[game] + " · Гра в чаті", stamp)).lastrowid
@@ -163,11 +188,21 @@ def change(conn, uid, pid, floor, data):
     simultaneous = (game in ("race", "detective", "penalty") and action == "move" and
                     revision + 1 == row["revision"] and state["picks"][player] is None and
                     state["picks"][1-player] is not None)
+    if (game == "puzzle" and action == "move" and len(state["tiles"]) >= 30
+            and revision + 1 == row["revision"]):
+        # Concurrent drags commute only on disjoint slots. _swap also verifies
+        # the identity of both pieces before applying a crossed request.
+        drag = data.get("move")
+        simultaneous = (isinstance(drag, dict) and "expect" in drag and
+                        all(drag.get(key) not in state["last"] for key in ("a", "b")))
+    if game == "tower" and "lanes" in state and action == "move":
+        # Drops on independent towers can cross. The lane index is checked in move().
+        simultaneous = revision < row["revision"]
     if row["revision"] != revision and not simultaneous:
         raise LookupError
     if action == "move":
         move = data.get("move")
-        if not isinstance(move, dict):
+        if not isinstance(move, dict) or state.get("live"):
             raise ValueError
         if game == "puzzle":
             _swap(state, player, move)

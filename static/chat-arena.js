@@ -3,16 +3,20 @@
 (() => {
   "use strict";
   const games=window.OrysaBoards;
-  const box=document.querySelector(".direct-chat .conversation[data-poll-user]");
+  const box=document.querySelector(".direct-chat .conversation[data-poll-user], [data-practice-hall]");
   if(!games||!box)return;
   const t=(uk,en)=>document.documentElement.lang==="uk"?uk:en;
   const peer=document.querySelector(".conversation-head .author-name")?.textContent.trim()||"@"+box.dataset.pollUser;
   const rules={
     pool:t("Прицілься, вибери силу й бий. Забий чотири з семи куль. Якщо в лузу падає біла, забиті кольорові кулі за цей удар дістануться супернику.","Aim, set the power and shoot. Pot four of seven balls. On a scratch, your opponent gets the colours pocketed on that shot."),
-    hockey:t("Наведи шайбу пальцем. Обери прямий удар або рикошет і влуч у зелену зону. П’ять поділок тиску або невдалий прийом суперника дають гол. Гра до трьох.","Aim the puck. Pick a straight or bank shot and time it in the green zone. Five pressure marks or a missed return mean a goal. First to three."),
-    tennis:t("Обери напрямок і обертання. Натисни або проведи вгору, коли позначка в зеленій зоні. Набери п’ять поділок тиску або змусь суперника помилитися на прийомі. Гра до трьох очок.","Set aim and spin. Tap or swipe up in the green zone. Earn five pressure marks or force a missed return to score. First to three points."),
-    tower:t("По черзі опускайте поверхи з крана. Врахуй інерцію та баланс верхніх поверхів. Точний центр дає 3 очки, близько до центру — 2, стійкий край — 1. За обвал — 0. У кожного шість спроб.","Take turns releasing floors. Allow for inertia and the weight of the upper floors. Score 3 at centre, 2 nearby, 1 for a stable edge, 0 for collapse. Six drops each."),
-    penalty:t("Торкнись воріт і підтвердь удар або стрибок. Обидва вибори приховані до розіграшу. По п’ять ударів, далі — до переваги після рівної кількості спроб.","Tap the goal to aim a shot or a dive. Choices stay secret until both commit. Five shots each, then sudden death after equal attempts.")
+    hockey:t("Тримай біту пальцем на своїй половині столу. Відбивай шайбу в русі або бий від борта. Перші п’ять голів приносять перемогу.","Drag your striker on your half. Strike through the puck or bank it off the wall. First to five goals."),
+    tennis:t("Веди ракетку пальцем за м’ячем. Рух уперед додає сили, убік — обертання. Гра до п’яти очок.","Move the racket under the ball. Push forward for speed or brush sideways for spin. First to five points."),
+    tower:t("Натисни на поле, щоб відпустити поверх. За точний центр отримуєш 3 очки, за стійкий край — 1. Кожен будує свою вежу, маєш 12 спроб.","Tap to release each floor. A centred drop earns 3 points, a stable edge earns 1. Build your own tower in 12 drops."),
+    puzzle:t("Перетягни дві частини, щоб поміняти їх місцями, або торкнися однієї, а потім другої. Правильні частини закріплюються.","Drag to swap two pieces or tap them in sequence. Correct pieces lock into place."),
+    penalty:t("Проведи від м’яча до воріт. Довжина та швидкість задають силу, дуга — закрутку. Або прицілься й натисни «Удар!». У захисті перетягни воротаря й натисни «Стрибок!». По п’ять спроб, потім до переваги.","Swipe from the ball to shoot. Speed and distance set power, a curved stroke adds spin. Or tap to aim and shoot. Drag the keeper and confirm the dive. Five kicks each, then sudden death."),
+    oldhockey:t("Наведи шайбу пальцем. Обери прямий удар або рикошет і влуч у зелену зону. П’ять поділок тиску або невдалий прийом суперника дають гол. Гра до трьох.","Aim the puck. Pick a straight or bank shot and time it in the green zone. Five pressure marks or a missed return mean a goal. First to three."),
+    oldtennis:t("Обери напрямок і обертання. Натисни або проведи вгору, коли позначка в зеленій зоні. Набери п’ять поділок тиску або змусь суперника помилитися на прийомі. Гра до трьох очок.","Set aim and spin. Tap or swipe up in the green zone. Earn five pressure marks or force a missed return to score. First to three points."),
+    oldtower:t("По черзі опускайте поверхи з крана. Врахуй інерцію та баланс верхніх поверхів. Точний центр дає 3 очки, близько до центру — 2, стійкий край — 1. За обвал — 0. У кожного шість спроб.","Take turns releasing floors. Allow for inertia and the weight of the upper floors. Score 3 at centre, 2 nearby, 1 for a stable edge, 0 for collapse. Six drops each."),
   };
   const icons={
     back:'M16 5l-7 7 7 7',expand:'M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6',
@@ -34,7 +38,7 @@
   modal.setAttribute("aria-labelledby","arena-title");
   const head=add(modal,"div","arena-head");
   const back=add(head,"button","arena-icon arena-back");
-  glyph(back,"back",t("Повернутися в чат","Back to chat"));
+  glyph(back,"back",box.hasAttribute("data-practice-hall")?t("До ігор","Back to games"):t("Повернутися в чат","Back to chat"));
   const title=add(head,"h2","arena-title");
   title.id="arena-title";
   const audio=add(head,"button","arena-icon arena-audio");
@@ -61,7 +65,9 @@
   const info=add(modal,"div","arena-instructions");
   const note=add(modal,"div","arena-error");
   note.setAttribute("role","alert");
-  let current=null,queued=null,ctx=null,enabled=false;
+  let current=null,queued=null,ctx=null,enabled=false,display=null;
+  const coach=player(t("Бот","Bot"),"","arena-peer arena-coach");
+  const individual=["sketch","tower","detective","puzzle"];
   const mute=()=>{
     glyph(audio,enabled?"sound":"mute",enabled?t("Вимкнути звуки","Mute sounds"):t("Увімкнути звуки","Enable sounds"));
     audio.setAttribute("aria-pressed",String(enabled));
@@ -107,16 +113,19 @@
     const entry=current;
     current=null;
     if(entry){
-      if(!entry.full && entry.panel.isConnected){
+      entry.live?.destroy();
+      if(!entry.full && !entry.s.solo && entry.panel.isConnected){
         entry.panel.insertBefore(entry.body,entry.panel.querySelector(".ob-note"));
         entry.body.hidden=entry.panel.classList.contains("ob-folded");
       }
       entry.stage.remove();
     }
+    display?.reset();
+    delete modal.dataset.connection;
     if(modal.open)modal.close();
     if(ctx){ctx.close().catch(()=>{});ctx=null;}
     enabled=false;mute();
-    if(entry?.launch.isConnected)entry.launch.focus({preventScroll:true});
+    if(entry?.launch?.isConnected)entry.launch.focus({preventScroll:true});
   }
   modal.oncancel=e=>{e.preventDefault();leave();};
   modal.onclose=()=>{if(!modal.open&&current)leave();};
@@ -128,45 +137,71 @@
   };
   function show(entry){
     const {s,panel,body,label,ready,summary,move,full}=entry;
-    if(!modal.isConnected||!panel.isConnected||(document.hidden&&!current))return;
+    if(!modal.isConnected||(!s.solo&&!panel.isConnected)||(document.hidden&&!current))return;
     if(current?.s.id!==s.id && current)leave();
     const previous=current;
-    previous?.stage.remove();
+    const b=s.board;
+    const continuous=previous && (b.live&&previous.live&&s.status==="active"||
+      b.parallel&&previous.s.board.count===b.count&&previous.s.status===s.status);
+    if(continuous){
+      Object.assign(entry,{stage:previous.stage,live:previous.live});
+    }else{
+      previous?.live?.destroy();
+      previous?.stage.remove();
+    }
     current=entry;
     modal.dataset.game=s.game;modal.dataset.revision=String(s.revision);
     modal.dataset.mid=String(s.id);modal.dataset.status=s.status;
     title.textContent=label[0];
     title.title=label[0];
-    help.hidden=audio.hidden=!full;
-    hints(!!previous&&!info.hidden);info.textContent=rules[s.game]||"";
+    modal.dataset.solo=String(!!s.solo);
+    help.hidden=!rules[s.game];audio.hidden=!full||s.game==="puzzle";
+    hints(!!previous&&!info.hidden);
+    const old=(["hockey","tennis"].includes(s.game)&&!b.live)||(s.game==="tower"&&!b.quick);
+    info.textContent=rules[(old?"old":"")+s.game]||"";
     note.textContent="";
-    const b=s.board;
+    const single=s.solo&&individual.includes(s.game);
+    coach.hidden=!s.solo||single;other.hidden=!!s.solo;
     const scores=b.scores||b.score;
     score.textContent=Array.isArray(scores)?scores[s.me]+" : "+scores[1-s.me]:
       s.game==="sketch"?b.lines.length+" / 24":
       s.game==="detective"?(b.trail.length+" / 3"):
       s.game==="durak"?b.hand.length+" : "+b.count:
       s.game==="fleet"?b.ownLeft+" : "+b.enemyLeft:"•";
+    if(single&&b.scores)score.textContent=b.scores[0]+" / "+(s.game==="tower"?36:b.tiles.length);
     status.textContent=summary;
     self.classList.toggle("arena-lit",ready);
     other.classList.toggle("arena-lit",s.status==="active"&&!ready);
+    coach.classList.toggle("arena-lit",!!s.bot);
     again.hidden=s.status!=="complete";
     if(!modal.open){
       document.activeElement?.blur();
       modal.showModal();
       back.focus({preventScroll:true});
     }
+    if(!display)display=games.play.layout({modal,head,title,add,t});
+    if(!previous)display.start(s);
+    if(continuous)return;
     const stage=entry.stage=add(modal,"div",full?"arena-stage":"arena-classic ob-panel");
     stage.dataset.game=s.game;
     if(!full)stage.setAttribute("aria-label",label[0]);
     stage.dataset.status=s.status;
     if(full){
       stage.sound=kind=>{if(stage.isConnected)sound(kind);};
-      games[s.game](stage,s,move,t);
+      if(b.live&&s.status==="active"){
+        entry.live=games.play.connect({stage,s,t,modal,score,status,again,box,self,other:s.solo?coach:other});
+      }else if(b.live){
+        modal.dataset.connection="complete";
+        games.play.result(stage,score.textContent,summary);
+      }else games[s.game](stage,s,data=>{
+        // A rival's drop updates the card without resetting our moving crane.
+        if(current?.stage===stage)current.move(data);
+      },t);
     }else{
       // Opening a folded drawing must run its lazy first render as well.
-      if(body.hidden)panel.querySelector(".ob-fold").click();
+      if(!s.solo&&body.hidden)panel.querySelector(".ob-fold").click();
       stage.append(body);
+      if(s.solo)games[s.game](body,s,move,t);
     }
   }
   function bind(entry){
@@ -191,6 +226,8 @@
     }
   }
   games.arena={rules,bind,
+    isOpen(id){return modal.open&&current?.s.id===id;},
+    practice(entry){entry.body=document.createElement("div");entry.body.className="ob-body";show(entry);},
     expect(id){
       queued=id;
       const button=box.querySelector("#msg-"+id+" .ob-open");

@@ -103,11 +103,12 @@
 
   // Transparent moving objects are rendered separately. Only the small moving
   // layer changes during a rally. The table and markings are baked on resize.
-  function surface(host,hockey){
+  function surface(host,hockey,live=false){
     const canvas=add(host,'canvas','rally-table');
     canvas.setAttribute('aria-hidden','true');
     const ctx=canvas.getContext('2d');
     const perspective=.215, shift=.04;
+    const sprites=new Map();
     let width,height,base,parts,w,k,angle;
     function make(density,shadows){
       const target=document.createElement('canvas');
@@ -180,8 +181,8 @@
         c.fillStyle=shade;c.fillRect(cx-3*k,cy,6*k,.43*k);
       }
     }
-    function size(){
-      width=host.clientWidth;height=host.clientHeight;
+    function size(cssWidth=host.clientWidth,cssHeight=host.clientHeight){
+      width=cssWidth;height=cssHeight;
       if(width<2||height<2)return false;
       const ratio=height/width;
       angle=clamp(Math.asin(clamp((ratio*7.48-1.45)/12,0,1))*180/Math.PI,27,hockey?65:54);
@@ -193,8 +194,9 @@
         (-perspective/height)+',0,0,1,0,0,0,0,1)';
       let table;
       [base,table]=make(2,true);
-      [parts,w]=make(1.55,false);
-      if(!table||!w)return false;
+      sprites.clear();
+      if(!live)[parts,w]=make(1.55,false);
+      if(!table||(!live&&!w))return false;
       (hockey?hockeyTable:tennisTable)(table);
       table.draw();
       const bg=base.getContext('2d');
@@ -205,11 +207,29 @@
       return true;
     }
 
+    // The orthographic camera makes a translated 3D mesh identical at any
+    // point on the court. Bake its few poses into small transparent canvases
+    // for continuous play instead of clearing a full-screen depth buffer.
+    function piece(key,d,x,y,z,build){
+      if(!live){build(w,x,y,z);return;}
+      let sprite=sprites.get(key);
+      if(!sprite){
+        sprite=document.createElement('canvas');
+        const n=clamp(Math.ceil(d*k*canvas.width/width),24,224);
+        const model=window.Orysa3D.scene(sprite,{width:d,elevation:angle,yaw:0,
+          pixelWidth:n,pixelHeight:n,density:1,shadows:false});
+        build(model,0,0,0);
+        model.draw();sprites.set(key,sprite);
+      }
+      const [u,v]=xy(x,y,z),side=k*d;
+      ctx.drawImage(sprite,u-side/2,v-side/2,side,side);
+    }
+
     function paint(frame){
-      if(!w)return;
+      if(!base||(!live&&!w))return;
       ctx.clearRect(0,0,width,height);
       ctx.drawImage(base,0,0,width,height);
-      const {players,ball,guide,tail,flash}=frame;
+      const {players,ball,guide,tail,flash,focus,twist}=frame;
       const [x,z,h]=ball;
       if(guide){
         ctx.save();
@@ -234,25 +254,48 @@
         ctx.beginPath();ctx.arc(...xy(fx,0,fz),k*(.19+.46*life),0,Math.PI*2);
         ctx.lineWidth=2.2;ctx.strokeStyle='rgba(255,240,174,'+(1-life)+')';ctx.stroke();
       }
-      w.clear();
+      if(focus){
+        const [fx,fz]=focus;
+        const center=xy(fx,.04,fz);
+        glow(ctx,...center,.95*k,.8*k,'#6cf7ff82');
+        ctx.beginPath();
+        ctx.ellipse(...center,.7*k,.7*k*Math.sin(angle*Math.PI/180),0,0,2*Math.PI);
+        ctx.lineWidth=1.6;ctx.strokeStyle='#8ffeffbd';ctx.stroke();
+      }
+      if(!live)w.clear();
+      const actors=[];
       for(const [px,pz,side,swing,grip] of players){
         glow(ctx,...xy(px+.068,.015,pz+.1),k*.85,k*.55,hockey?'#041228f7':'#021337ac');
-        if(hockey)mallet(w,px,pz,side,swing*.103);
-        else paddle(w,px,pz,side,swing,grip);
+        actors.push([pz,()=>{
+          if(hockey)piece('m'+side,2,px,swing*.103,pz,(scene,u,y,v)=>mallet(scene,u,v,side,y));
+          else{
+            const pose=live?Math.round(swing*4)/4:swing;
+            piece('p'+side+','+grip+','+pose,3.25,px,0,pz,
+              (scene,u,y,v)=>paddle(scene,u,v,side,pose,grip));
+          }
+        }]);
       }
       glow(ctx,...xy(x,0,z),k*.34,k*.163,'#021331be');
       glow(ctx,...xy(x,h,z),k*.48,k*.48,'#ffb32864');
-      if(hockey){
-        w.cylinder(x,.095,z,.236,.152,'#7a3921',steel);
-        w.cylinder(x,.174,z,.237,.072,'#ffd471',steel);
-        w.cylinder(x,.217,z,.151,.025,'#fb8736');
-        w.box(x,.244,z,.248,.015,.048,'#fff9b0',{ry:z*53});
-      }else{
-        w.sphere(x,h,z,.147,'#ffb332',{rough:.18});
-        w.sphere(x-.042,h+.086,z+.082,.047,'#fffcc1');
+      const rotation=live?(Math.round(twist*12/Math.PI)+240)%24:0;
+      actors.push([z,()=>piece('b'+rotation,hockey ? .87 : .44,x,hockey?0:h,z,(scene,u,y,v)=>{
+        const phi=rotation*Math.PI/12;
+        if(hockey){
+          scene.cylinder(u,.095,v,.236,.152,'#7a3921',steel);
+          scene.cylinder(u,.174,v,.237,.072,'#ffd471',steel);
+          scene.cylinder(u,.217,v,.151,.025,'#fb8736');
+          scene.box(u,.244,v,.248,.015,.048,'#fff9b0',{ry:live?rotation*15:z*53});
+        }else{
+          scene.sphere(u,y,v,.147,'#ffb332',{rough:.18});
+          scene.sphere(u-.042,y+.086,v+.082,.047,'#fffcc1');
+          if(live)scene.sphere(u+.13*Math.sin(phi),y+.066,v+.13*Math.cos(phi),.029,'#a04d20');
+        }
+      })]);
+      if(live)actors.sort((a,b)=>a[0]-b[0]);
+      for(const [,draw] of actors)draw();
+      if(!live){
+        w.draw();ctx.drawImage(parts,0,0,width,height);
       }
-      w.draw();
-      ctx.drawImage(parts,0,0,width,height);
     }
     function aimAt(clientX,clientY){
       const box=host.getBoundingClientRect();
@@ -260,7 +303,14 @@
       const x=(clientX-box.left-box.width/2)/scale;
       return Math.round(clamp(x/(k*2.54),-1,1)*100);
     }
-    return {size,paint,aimAt,canvas};
+    // Inverse of the same perspective and elevation used to project the
+    // court. Coordinates are CSS pixels local to the unrotated host.
+    function pick(px,py,elevation){
+      const dy=py-height*(.5-shift);
+      const scale=1+perspective*dy/height, a=angle*Math.PI/180;
+      return [(px-width/2)/(k*scale),(dy/(k*scale)+Math.cos(a)*elevation)/Math.sin(a)];
+    }
+    return {size,paint,aimAt,pick,canvas};
   }
 
   function play(root,s,send,t){
@@ -466,4 +516,5 @@
   }
   const games=window.OrysaBoards??={};
   games.hockey=games.tennis=play;
+  window.OrysaRally={surface};
 })();

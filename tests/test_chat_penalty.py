@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from chat_penalty import move, new, view
+from chat_penalty import bot, move, new, view
 
 
 class PenaltyTests(unittest.TestCase):
@@ -97,3 +97,53 @@ class PenaltyTests(unittest.TestCase):
         self.assertEqual(self.s["scores"], [12,11])
         self.assertEqual(self.s["winner"], 0)
         self.assertTrue(self.s["done"])
+
+    def test_curved_shots_change_save_and_post_outcomes(self):
+        for spin, expected in ((-100, "save"), (0, "goal"), (100, "post")):
+            state = new("penalty")
+            hidden = json.dumps(view("penalty", state, 1))
+            move("penalty", state, 0, dict(x=91, y=50, power=50, spin=spin))
+            self.assertEqual(hidden, json.dumps(view("penalty", state, 1)))
+            state = json.loads(json.dumps(state))
+            move("penalty", state, 1, dict(x=78, y=50))
+            last = state["last"]
+            self.assertEqual(expected, last["result"])
+            self.assertEqual(last["spin"], spin)
+            self.assertEqual(last["ax"], 13.5 * spin / 100)
+            self.assertEqual(view("penalty", state, 0), view("penalty", state, 1))
+
+    def test_curved_replay_reaches_the_same_point_as_server_physics(self):
+        for spin in (-100, 100):
+            state = new("penalty")
+            move("penalty", state, 1, dict(x=0, y=50))
+            move("penalty", state, 0, dict(x=50, y=50, power=50, spin=spin))
+            last = state["last"]
+            self.assertEqual(last["result"], "goal")
+            t = last["seconds"]
+            vx = last["velocity"][0]
+            # The ball first travels across the chord, then curls back.
+            self.assertLess(vx * spin, 0)
+            x = vx*t + .5*last["ax"]*t**2
+            self.assertAlmostEqual(x, .58*.5*(13.5 * spin / 100)*(11/25.5)**2, places=4)
+
+    def test_rejects_bad_spin_or_keeper_spin(self):
+        for spin in (True, False, 101, -101, 1.0, "1", None, [], {}, 10**100):
+            with self.assertRaises(ValueError):
+                move("penalty", self.s, 0, dict(x=20, y=45, power=50, spin=spin))
+        with self.assertRaises(ValueError):
+            move("penalty", self.s, 1, dict(x=60, y=44, spin=0))
+        self.assertEqual(self.s, new("penalty"))
+
+    def test_bot_needs_no_sealed_picks_and_always_returns_a_legal_move(self):
+        # Only pass public fields, even after the opponent has committed.
+        for _ in range(32):
+            state = new("penalty")
+            for first in (0, 1):
+                for player in (first, 1-first):
+                    public = {key: state[key] for key in ("shooter", "done")}
+                    move("penalty", state, player, bot(public, player))
+                self.assertEqual(state["last"]["shooter"], first)
+        with self.assertRaises(LookupError):
+            bot({"done": True, "shooter": 1}, 1)
+        with self.assertRaises(ValueError):
+            bot(self.s, False)
