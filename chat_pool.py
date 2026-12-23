@@ -1,4 +1,4 @@
-"""Seven-ball pool. One server-simulated shot and one compact shared replay."""
+"""Quick pool, club eight-ball and fixed-cue pyramid. One server-simulated shot and one compact shared replay."""
 import math
 
 WIDTH, LENGTH, RADIUS = 240, 420, 8
@@ -10,13 +10,26 @@ HOME = (WIDTH // 2, 315)
 GOAL = 4
 
 
-def new(game):
-    if game != "pool":
+def new(game, mode="quick"):
+    if game != "pool" or mode not in ("quick", "eight", "nine", "pyramid"):
         raise ValueError
     # Keep a hair of daylight between balls so the first contact is stable.
     balls = [list(HOME), [120, 124], [111.9, 110], [128.1, 110],
              [103.8, 96], [120, 96], [136.2, 96], [120, 79.8]]
-    return dict(balls=balls, scores=[0, 0], turn=1, done=False,
+    if mode == "nine":
+        rack = [1, 2, 3, 4, 9, 5, 6, 7, 8]
+        balls = [list(HOME)] + [None]*9
+        for row, width in enumerate((1, 2, 3, 2, 1)):
+            for col in range(width):
+                balls[rack.pop(0)] = [round(120+(col-(width-1)/2)*16.2, 2), 138-14*row]
+    elif mode != "quick":
+        # Black in the centre and opposite groups in the far corners.
+        rack = [1, 9, 2, 10, 8, 3, 4, 11, 5, 12, 6, 13, 7, 14, 15]
+        balls = [list(HOME)] + [None]*15
+        for row in range(5):
+            for col in range(row+1):
+                balls[rack.pop(0)] = [round(120+(col-row/2)*16.2, 2), 138-14*row]
+    return dict(mode=mode, balls=balls, scores=[0, 0], turn=1, done=False,
                 winner=None, last=None)
 
 
@@ -25,12 +38,12 @@ def view(game, state, player):
     return state
 
 
-def _respot(balls):
-    for y in (315, 336, 294, 357, 273):
+def _respot(balls, object_ball=False):
+    for y in ((110, 89, 131, 68, 152) if object_ball else (315, 336, 294, 357, 273)):
         for offset in (0, -21, 21, -42, 42, -63, 63):
             x = HOME[0] + offset
             if all(not p or (x-p[0])**2 + (y-p[1])**2 > (2*RADIUS+.2)**2
-                   for p in balls[1:]):
+                   for p in balls[0 if object_ball else 1:]):
                 return [x, y]
     raise ValueError("No free spot")
 
@@ -88,7 +101,7 @@ def _wall(p):
     return reflected
 
 
-def _simulate(balls, angle, power):
+def _simulate(balls, angle, power, pocket=POCKET, contacts=None):
     # The fastest ball moves less than one radius per step. No client
     # timestamps, coordinates, pocket counts or velocities are accepted.
     p = [list(xy)+[0., 0.] if xy else None for xy in balls]
@@ -120,7 +133,7 @@ def _simulate(balls, angle, power):
             ball[1] += ball[3]/HZ
             dx = min(ball[0], WIDTH-ball[0])
             dy = min(ball[1], abs(ball[1]-LENGTH/2), LENGTH-ball[1])
-            if dx*dx + dy*dy <= POCKET**2:
+            if dx*dx + dy*dy <= pocket**2:
                 p[i] = None
                 potted.append(i)
                 changed = True
@@ -133,6 +146,8 @@ def _simulate(balls, angle, power):
             for j in range(i+1, len(p)):
                 b = p[j]
                 if b and _contact(a, b):
+                    if i == 0 and contacts is not None and not contacts:
+                        contacts.append(j)
                     changed = True
         moving = False
         for ball in p:
@@ -166,14 +181,47 @@ def move(game, state, player, data):
         raise ValueError
     if type(power) is not int or not 1 <= power <= 100:
         raise ValueError
-    balls, potted, frames = _simulate(state["balls"], angle, power)
+    mode = state.get("mode", "quick")
+    contacts = []
+    target = next((i for i, p in enumerate(state["balls"]) if i and p), None)
+    balls, potted, frames = _simulate(state["balls"], angle, power,
+                                      12.5 if mode == "pyramid" else POCKET, contacts)
     scratch = 0 in potted
     colors = [i for i in potted if i]
     beneficiary = 1-player if scratch else player
-    state["scores"][beneficiary] += len(colors)
     state["balls"] = balls
     state["last"] = dict(player=player, angle=angle, power=power,
                          scratch=scratch, potted=colors, frames=frames)
+    if mode == "nine":
+        foul = scratch or contacts != [target]
+        state.setdefault("fouls", [0, 0])[player] += int(foul)
+        state["last"].update(foul=foul, target=target, first=contacts[0] if contacts else None)
+        state["turn"] = player if colors and not foul else 1-player
+        if 9 in colors:
+            if foul:
+                balls[9] = _respot(balls, object_ball=True)
+            else:
+                state["scores"][player] = 1
+                state.update(done=True, winner=player)
+        return
+    if mode == "eight":
+        # Groups are fixed by seat. The black needs a separate, clean shot.
+        cleared = state["scores"][player] == 7
+        own = False
+        for number in colors:
+            if number == 8:
+                continue
+            group = int(number > 8)
+            state["scores"][group] += 1
+            own |= group == player
+        if 8 in colors:
+            winner = player if cleared and not scratch else 1-player
+            state.update(done=True, winner=winner, turn=winner)
+            state["scores"][winner] += 1
+        else:
+            state["turn"] = player if own and not scratch else 1-player
+        return
+    state["scores"][beneficiary] += len(colors)
     state["turn"] = player if colors and not scratch else 1-player
-    if state["scores"][beneficiary] >= GOAL:
+    if state["scores"][beneficiary] >= (8 if mode == "pyramid" else GOAL):
         state.update(done=True, winner=beneficiary)
