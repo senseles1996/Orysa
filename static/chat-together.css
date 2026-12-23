@@ -350,3 +350,16 @@ dialog.together-hub .pair-other.pair-track-entry {
 .together-bar .pair-mount .together-clip {
   display:block;width:100%;height:100%;min-height:200px;object-fit:contain;background:#0b0b10
 }
+
+.together-hub .pair-grid .pair-art:has(.game-miniature) {
+  display:block;height:clamp(55px,17vw,70px);width:100%;transform:none;overflow:visible
+}
+.together-hub .pair-grid .pair-art:has(.game-miniature)::before {display:none}
+.together-hub .game-miniature {display:block;width:100%;height:100%;filter:drop-shadow(0 6px 4px #07051960)}
+.together-hub .pair-grid .pair-card:has(.game-miniature) {
+  border-radius:18px;gap:1px;box-shadow:inset 0 1px 1px #fff3,inset 0 -2px 6px #0b001a32
+}
+.together-hub .pair-grid .pair-card:has(.game-miniature)::before {
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(ellipse at 40% 0,#fff1,transparent 65%),linear-gradient(160deg,#050a2400,#0a061c59);
+}

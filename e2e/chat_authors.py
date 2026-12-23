@@ -1,5 +1,6 @@
 """Three isolated mobile sessions exercise author labels and private deletion."""
 import json
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -9,9 +10,18 @@ from playwright.sync_api import expect, sync_playwright
 from chat_flow import ROOT, register, social_app
 
 
-def check(port):
+def check(port, database):
     base = f"http://127.0.0.1:{port}"
     alice, bob, carol = [register(port, name) for name in ("alice", "bob", "carol")]
+    # Carol has only a published Orysa character, no uploaded profile photo.
+    db = sqlite3.connect(database)
+    try:
+        with db:
+            model = dict(social_app.model_studio.DEFAULT, active=1, model=8)
+            db.execute("INSERT INTO profile_models(user_id,settings,revision) "
+                       "SELECT id,?,1 FROM users WHERE username='carol'", (json.dumps(model),))
+    finally:
+        db.close()
     original = json.loads(alice.post_json("/messages/bob", {"body": "Привіт"})[2])["id"]
     carol.post_json("/messages/bob", {"body": "Коли зустрінемось?"})
     with sync_playwright() as pw:
@@ -43,6 +53,7 @@ def check(port):
             avatar = label.locator(".forwarded-avatar")
             expect(avatar).to_have_text("A")
             expect(avatar).to_have_css("border-radius", "50%")
+            expect(avatar).to_have_css("width", "32px")
             expect(avatar.locator("img")).to_have_attribute("src", picture)
             expect(avatar.locator("img")).to_have_js_property("naturalWidth", 512)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -67,6 +78,7 @@ def check(port):
         command(incoming, "forward")
         b.locator(".dm-sheet .dm-contact", has_text="carol").tap()
         b.locator(".confirm-sheet .btn-primary").tap()
+        expect(b.locator(".dm-open-forward")).to_have_attribute("href", "/messages/carol")
         check_forward(c)
         c.reload()
         check_forward(c)
@@ -116,6 +128,28 @@ def check(port):
         expect(c.locator(".bubble-row")).to_have_count(0)
         b.goto(base + "/messages/carol")
         expect(b.locator(".bubble-row")).to_have_count(2)
+
+        # Forward two different people's messages together, including a re-forward.
+        assert alice.post_json("/messages/bob", {"body": "Що нового?"})[0] == 201
+        command(b.locator(".bubble-row").last, "select")
+        b.locator(".bubble-row").first.tap()
+        expect(b.locator(".msg-selected")).to_have_count(2)
+        b.locator('.msg-select-bar [data-act="forward"]').tap()
+        b.locator(".dm-sheet .dm-contact", has_text="alice").tap()
+        b.locator(".confirm-sheet .btn-primary").tap()
+        b.locator(".dm-open-forward").tap()
+        expect(b).to_have_url(base + "/messages/alice")
+        for page in (a, b):
+            labels = page.locator(".forwarded-from")
+            expect(labels).to_have_count(2, timeout=12000)
+            expect(labels.first).to_contain_text("carol")
+            portrait = labels.first.locator("img")
+            expect(portrait).to_have_attribute("src", "/static/runway-8.webp")
+            expect(portrait).to_be_visible()
+            assert portrait.evaluate("img=>img.decode().then(()=>img.naturalWidth>0)")
+            expect(labels.last).to_contain_text("alice")
+            expect(labels.last.locator("img")).to_have_attribute("src", picture)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors, errors
         browser.close()
 
@@ -125,7 +159,7 @@ if __name__ == "__main__":
         server = social_app.make_server("127.0.0.1", 0, tmp + "/test.db")
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            check(server.server_port)
+            check(server.server_port, tmp + "/test.db")
         finally:
             server.shutdown()
             server.server_close()

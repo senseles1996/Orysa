@@ -53,3 +53,46 @@
   .ob-fleet .fleet-last {animation:fleet-wave .28s ease-out}
   @keyframes fleet-wave {from {scale:.8;filter:brightness(1.8)}}
 }
+
+/* The 6.72 × 6.00 viewport reserves space for a metal rail and coordinates.
+   Keep the actual buttons exactly over the six projected grid squares. */
+.ob-fleet .fleet-area {position:relative;width:100%;direction:ltr}
+.ob-fleet .fleet-grid {margin:auto}
+.ob-fleet .fleet-sea,.ob-fleet .fleet-col,.ob-fleet .fleet-axis {display:none;pointer-events:none}
+.ob-fleet .fleet-area.fleet-depth {
+  width:min(100%,292px);aspect-ratio:6.72/6;border-radius:15px;
+  background:radial-gradient(ellipse at 45% 0%,#14354e,#05172d);
+  box-shadow:0 5px 12px #050e213d,inset 0 1px #ffffff12
+}
+.ob-fleet .fleet-depth .fleet-sea {display:block;position:absolute;inset:0;width:100%;height:100%}
+.ob-fleet .fleet-depth :is(.fleet-col,.fleet-axis) {
+  display:block;position:absolute;color:#b6d6f2;font:650 9px/1 system-ui;
+  text-shadow:0 1px 2px #0c1a34;transform:translate(-50%,-50%);font-variant-numeric:tabular-nums
+}
+.ob-fleet .fleet-depth .fleet-col {top:2.6%}
+.ob-fleet .fleet-depth .fleet-axis {left:2.5%}
+.ob-fleet .fleet-depth .fleet-grid {
+  position:absolute;inset:6.699% 5.357%;z-index:1;width:auto;margin:0;padding:0;
+  grid-template-rows:repeat(6,minmax(0,1fr));gap:0;background:none;box-shadow:none
+}
+.ob-body .ob-fleet .fleet-depth .fleet-grid button.fleet-cell {
+  width:100%;height:100%;aspect-ratio:auto;background:none;box-shadow:none;border-radius:17%
+}
+.ob-fleet .fleet-depth .fleet-grid button.fleet-cell::before,
+.ob-fleet .fleet-depth .fleet-grid button.fleet-cell::after {display:none}
+.ob-body .ob-fleet .fleet-depth .fleet-grid .fleet-cell.fleet-last {
+  box-shadow:inset 0 0 0 2px #ffde85,0 0 8px #ffca6340
+}
+.ob-body .ob-fleet .fleet-depth .fleet-cell:enabled:is(:active,:focus-visible) {
+  background:#d7ffea38;box-shadow:inset 0 0 0 2px #b3ffeb
+}
+@media(hover:hover) {
+  .ob-body .ob-fleet .fleet-depth .fleet-grid .fleet-cell:enabled:hover {background:#c8fff437}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .ob-fleet .fleet-depth .fleet-grid .fleet-cell.fleet-last::before {
+    display:block;inset:5%;border:2px solid #fff9d9;border-radius:50%;
+    background:transparent;opacity:0;animation:fleet-splash .60s ease-out
+  }
+  @keyframes fleet-splash {from {opacity:1;transform:scale(.35)} to {opacity:0;transform:scale(1.42)}}
+}

@@ -44,12 +44,82 @@
   const columns = Array.from({length:7},(_,i)=>{
     const button = add(board,'button','four-column');
     button.dataset.column = i;
+    button.style.setProperty('--four-lane',i-3);
     for (let y=0;y<6;y++) add(button,'span','four-slot');
     button.onclick=()=>{
       if (shown?.turn && !pending && !confirm) send({action:'move',id:shown.id,revision:shown.revision,column:i});
     };
     return button;
   });
+
+  // The board is upright, tilted towards the viewer. The DOM grid stays
+  // in front for touch and keyboard controls, including for a full column.
+  const canvas=add(board,'canvas','four-table');
+  canvas.setAttribute('aria-hidden','true');
+  let table, dropFrame;
+  if(window.Orysa3D && !matchMedia('(forced-colors:active)').matches) {
+    try { table=window.Orysa3D.scene(canvas,{width:7.90,elevation:25,yaw:12}); }
+    catch { canvas.remove(); }
+  }
+  function renderBoard(pieces, last, winning, animate) {
+    if(!table)return;
+    cancelAnimationFrame(dropFrame);
+    board.classList.add('four-depth');
+    const face={rx:90,metal:.38,rough:.33};
+    const brass='#f1c186', edge='#545d86', recess='#090d29';
+    const fall=last==null?0:Math.floor(last/7)+1;
+    const motion=animate&&last!=null&&!matchMedia('(prefers-reduced-motion:reduce)').matches;
+    const start=performance.now();
+    function render(now){
+      try {
+        table.clear();
+        table.box(0,0,-.20,7.30,6.27,.38,'#343775',{round:.031,metal:.44});
+        table.box(0,0,-.065,7.15,6.13,.15,'#5b61a3',{metal:.15});
+        for(const side of [-1,1]){
+          table.box(3.58*side,-.05,0,.16,6.23,.43,edge,{round:.06,metal:.63});
+          table.box(3.58*side,0,.208,.063,5.88,.025,brass,{metal:.58});
+          table.box(3.41*side,-3.06,0,.76,.19,1.17,edge,{round:.08,metal:.47});
+          table.box(3.41*side,-3.065,.58,.56,.058,.04,brass,{metal:.65});
+          for(const end of [-1,1])
+            table.cylinder(3.58*side,2.92*end,.235,.085,.06,brass,face);
+        }
+        table.box(0,3.026,-.07,7.16,.13,.47,'#959ecf',{metal:.43,round:.012});
+        for(let col=-3;col<=3;col++)table.box(col,3.094,-.055,.77,.015,.219,'#121632');
+        table.box(0,-3.022,.033,7.09,.127,.27,'#272948',{round:.035});
+        for(let i=0;i<42;++i){
+          const x=i%7-3,y=2.5-Math.floor(i/7);
+          table.cylinder(x,y,.033,.466,.06,winning.includes(i)?'#ffedab':'#939bd8',face);
+          table.cylinder(x,y,.069,.422,.035,recess,face);
+        }
+        const phase=motion&&panel.open&&!document.hidden ?
+          Math.min(1,(now-start)/(220+fall*28)) : 1;
+        // Gravity through the chute and a short damped rebound at contact.
+        const lift=phase<.8 ? fall*(1-(phase/.8)**2) :
+          Math.max(0,.115*Math.sin((phase-.8)*Math.PI*5));
+        for(const [i,disc] of pieces.entries()){
+          if(!disc)continue;
+          const x=i%7-3, y=2.5-Math.floor(i/7)+(i===last?lift:0);
+          const violet=disc==='me', win=winning.includes(i)&&phase===1;
+          const rim=win?'#fff3ab':i===last?'#ffffff':violet?'#ad91fa':'#ffba52';
+          const color=violet?'#ad88ff':'#ffb344';
+          table.cylinder(x,y,.148,.392,.136,rim,face);
+          table.ellipsoid(x,y,.182,.357,.357,.112,color,{metal:.22,rough:.31});
+          // Distinct ring and pip motifs keep both sets identifiable
+          // without relying on colour.
+          if(violet){
+            table.cylinder(x,y,.283,.196,.017,'#e7d5ff',face);
+            table.cylinder(x,y,.293,.143,.011,color,face);
+          }else table.cylinder(x,y,.292,.084,.026,'#9b4929',face);
+        }
+        table.draw();
+        if(phase<1)dropFrame=requestAnimationFrame(render);
+      } catch {
+        table=null;
+        board.classList.remove('four-depth');
+      }
+    }
+    render(start);
+  }
   function label(s) {
     if (!s) return t('Гра на двох','Two players');
     if (s.status==='expired') return t('Час вийшов','Time’s up');
@@ -143,6 +213,7 @@
       button.setAttribute('aria-label',t('Стовпець ','Column ')+(x+1)+', '+
         (stack.length ? t('знизу вгору ','bottom up ')+stack.join(', ') : t('порожній','empty')));
     });
+    renderBoard(pieces,visible?last:null,done?s.win:visible?[]:example.win,animate);
     primary.hidden=active;
     primary.textContent=done?t('Запросити на реванш','Invite to rematch'):t('Запросити до гри','Send game invite');
     stop.hidden=!active;
@@ -244,6 +315,7 @@
   dismiss.onclick=()=>panel.close();
   panel.onclose=()=>{
     if(panel.open) return;
+    cancelAnimationFrame(dropFrame);
     clearTimeout(expiry);
     generation++;
     pending=false;
