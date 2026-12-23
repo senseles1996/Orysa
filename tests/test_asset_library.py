@@ -88,6 +88,23 @@ class AssetLibrary(unittest.TestCase):
         self.assertEqual(report["summary"]["errors"], 3)
         self.assertEqual([m["path"] for m in report["models"]], ["static/d.glb"])
 
+    def test_brand_and_figure_packages_start_at_one_and_reject_gaps(self):
+        raw = glb()
+        packed = base64.encodebytes(raw)
+        prefix = "assets-b64/static/models/brand-sneakers.glb.b64.part"
+        self.put(prefix+"003", packed[139:])
+        middle = self.put(prefix+"002", packed[67:139])
+        first = self.put(prefix+"001", packed[:67])
+        result = self.scan()
+        self.assertEqual(result["errors"], [])
+        model, = result["models"]
+        self.assertEqual(model["sha256"], library.digest(raw))
+        self.assertEqual(model["package"]["files"], [prefix+f"{i:03}" for i in (1, 2, 3)])
+        middle.unlink()
+        self.assertIn("part 2", self.scan()["errors"][0]["error"])
+        first.unlink()
+        self.assertIn("missing initial", self.scan()["errors"][0]["error"])
+
     def test_gltf_local_buffer_inline_and_packed_images(self):
         doc = basic()
         doc["buffers"][0]["uri"] = "a%20b.bin"

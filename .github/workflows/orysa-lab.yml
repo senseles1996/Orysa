@@ -1,8 +1,6 @@
 name: Orysa lab
 on:
   workflow_dispatch:
-  push:
-    branches: [qa/orysa-platform-lab]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 

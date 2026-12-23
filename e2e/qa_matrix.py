@@ -51,11 +51,14 @@ def check(browser, device, directory, base, clients):
     for orientation in ("portrait", "landscape", "portrait"):
         dims = sorted(device["viewport"].values(), reverse=orientation == "landscape")
         a.set_viewport_size(dict(zip(("width", "height"), dims)))
-        a.wait_for_function("""() => {
+        a.wait_for_function("""landscape => {
             const c = document.querySelector(".pool-canvas"), r = c.getBoundingClientRect();
-            return c.width > 100 && c.height > 100 && r.width>100 && r.height>100 &&
+            return (innerWidth > innerHeight) === landscape &&
+              (c.width > c.height) === landscape && (r.width > r.height) === landscape &&
+              c.width > 100 && c.height > 100 && r.width>100 && r.height>100 &&
               r.left >= -1 && r.right <= innerWidth+1 && r.top >= -1 && r.bottom <= innerHeight+1;
-        }""")
+        }""", arg=orientation == "landscape")
+        a.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
         a.screenshot(path=directory / (orientation + ".png"))
     with a.expect_response(lambda r: r.url == base + "/play" and r.request.method == "POST"
                            and r.request.post_data_json["action"] == "solo-move") as reply:

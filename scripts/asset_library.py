@@ -45,10 +45,20 @@ def read(root, path, limit=MAX_BYTES):
 def unpack(root, files):
     # decode_assets.py joins parts before decoding. A boundary may split
     # an individual base64 quartet. Fail on gaps instead of silently joining.
+    files = sorted(files)
+    _check(files, "missing base64 package")
     if len(files) != 1 or not files[0].name.endswith(".b64"):
+        # Runway packages start at 000; older brand and figure exports
+        # start at 001. Keep the decoder's lexical order for both formats.
+        first = None
         for i, path in enumerate(files):
             match = re.search(r"\.b64\.part(\d+)$", path.name)
-            _check(match and int(match[1]) == i, f"missing or conflicting base64 part {i}")
+            _check(match, f"invalid or conflicting base64 part: {path.name}")
+            part = int(match[1])
+            if first is None:
+                _check(part in (0, 1), f"missing initial base64 part: {path.name}")
+                first = part
+            _check(part == first+i, f"missing or conflicting base64 part {first+i}")
     packed = bytearray()
     for path in files:
         packed.extend(read(root, path, MAX_BYTES - len(packed)))

@@ -21,6 +21,37 @@
       "notice": "ASSETS_LICENSES.md",
       "note": "Вітрина базових речей. До перепродажу чи токенізації перевірити умови плану Creator."
     },
+    "brand": {
+      "origin": "Orysa · Hyper3D Rodin",
+      "url": "https://hyper3d.ai",
+      "license": null,
+      "notice": "CHANGELOG.md",
+      "note": "Текстуровані речі марки Orysa. Окремі умови розповсюдження моделей не підтверджено."
+    },
+    "figures": {
+      "origin": "Orysa · 3D-вітрина · Rodin",
+      "license": null,
+      "notice": "tests/test_brand3d.py",
+      "note": "Цілісна модель з одягом для огляду. Скелет відсутній."
+    },
+    "triposr": {
+      "origin": "Orysa · TripoSR · source-jacket.png",
+      "license": null,
+      "notice": "tools/triposr/README.md",
+      "note": "Стиснена демонстраційна копія з кольорами вершин."
+    },
+    "miso": {
+      "origin": "Grab3D · Maine Coon Cat · мобільна адаптація Orysa",
+      "url": "https://grab3d.com/models/animals/maine-coon-cat/",
+      "license": "CC0-1.0",
+      "notice": "CHANGELOG.md",
+      "note": "Позначка CC0 стосується базової моделі кота. Для вбрання потрібна окрема перевірка."
+    },
+    "aura": {
+      "origin": "Orysa · Three-Live 2.0.1 Furniture Kit · Blender",
+      "license": null,
+      "notice": "CHANGELOG.md"
+    },
     "ss27": {
       "origin": "Orysa SS27 · OpenAI ImageGen · Blender",
       "license": null,
@@ -69,8 +100,21 @@
     "static/models/runway-7.glb": {"source":"hsrd","category":"Подіум","nameUk":"Amara","sourceId":"HSR0102-Body-042"},
     "static/models/runway-8.glb": {"source":"hsrd","category":"Подіум","nameUk":"Nika","sourceId":"HSR0027-Body-053"},
     "static/models/runway-9.glb": {"source":"hsrd","category":"Подіум","nameUk":"Alex","sourceId":"HSR0040-Body-037"},
-    "static/models/orysa-aura.glb": {"category":"Предмети","nameUk":"Orysa Aura"},
-    "static/models/miso-maine-coon.glb": {"category":"Компаньйони","nameUk":"Місо · Мейн-кун"},
+    "static/models/brand-bomber.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Бомбер"},
+    "static/models/brand-cap.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Кепка"},
+    "static/models/brand-cargo.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Штани карго"},
+    "static/models/brand-denim.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Джинсова куртка"},
+    "static/models/brand-dress.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Сукня"},
+    "static/models/brand-leather.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Шкіряна куртка"},
+    "static/models/brand-sneakers.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Кросівки"},
+    "static/models/brand-sweater.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Светр"},
+    "static/models/brand-tracksuit.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Спортивний костюм"},
+    "static/models/brand-tshirt.glb": {"source":"brand","category":"Марка Orysa","nameUk":"Футболка"},
+    "static/models/person-man.glb": {"source":"figures","category":"Вітрина","nameUk":"Чоловіча фігура"},
+    "static/models/person-woman.glb": {"source":"figures","category":"Вітрина","nameUk":"Жіноча фігура"},
+    "static/models/triposr-jacket.glb": {"source":"triposr","category":"Вітрина","nameUk":"Куртка TripoSR"},
+    "static/models/orysa-aura.glb": {"source":"aura","category":"Предмети","nameUk":"Orysa Aura"},
+    "static/models/miso-maine-coon.glb": {"source":"miso","category":"Компаньйони","nameUk":"Місо · Мейн-кун"},
     "static/miso-gear.glb": {"category":"Компаньйони","nameUk":"Гардероб Місо"}
   }
 }
