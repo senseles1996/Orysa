@@ -4084,14 +4084,16 @@ def miso_wish(food, energy, mood, clean, rest):
                 ua="Місо хоче пестощів", en="Miso wants a cuddle")
 
 
-def miso_state(conn, uid, stamp):
+def miso_state(conn, uid, stamp, anchor=None):
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
     food, energy, mood, clean, revision, rest = 65, 75, 70, 80, 0, 0
+    sleep_until = 0
     if row:
         # Count time boundaries so frequent play cannot reset passive needs.
         start = min(stamp, row["updated_at"])
         asleep = max(0, min(stamp, row["sleep_until"]) - start)
         rest = max(0, row["sleep_until"] - stamp)
+        sleep_until = row["sleep_until"]
         food = max(20, row["food"] - (stamp // 900 - start // 900))
         mood = max(20, row["mood"] - (stamp // 1200 - start // 1200))
         # Cleanliness fades slowest of all: -1 per 30 minutes, same floor
@@ -4099,9 +4101,27 @@ def miso_state(conn, uid, stamp):
         clean = max(20, row["clean"] - (stamp // 1800 - start // 1800))
         energy = min(100, row["energy"] + stamp // 300 - start // 300 + asleep // 15)
         revision = row["revision"]
+    if anchor is None:
+        # Якір хронології життя — та сама мітка, від якої журнал «прокручує»
+        # відсутність власника; daily_state передає її явно ДО синхронізації
+        # журналу, щоб перший запит після повернення встиг показати welcome.
+        meta = conn.execute(
+            "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+            (uid,)).fetchone()
+        if meta is not None:
+            anchor = meta["generated_until"]
+        elif row:
+            anchor = row["updated_at"]
+        else:
+            anchor = stamp
+    tz_row = conn.execute(
+        "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
     return dict(food=food, energy=energy, mood=mood, clean=clean,
                 revision=revision, rest=rest,
-                wish=miso_wish(food, energy, mood, clean, rest))
+                wish=miso_wish(food, energy, mood, clean, rest),
+                activity=miso_activity(
+                    uid, stamp, energy, food, clean, sleep_until,
+                    tz_row["tz_offset_minutes"] if tz_row else 0, anchor))
 
 
 # ---------------------------------------------------------------------------
@@ -4233,6 +4253,113 @@ def miso_journal_events(uid, start, end, energy, food, sleep_until, tz_offset):
     return events
 
 
+# ---------------------------------------------------------------------------
+# Автономна поведінка Місо (Етап 2, дія 5): сервер віддає «чим Місо
+# займається просто зараз» (pet.activity), а клієнт вмикає відповідну
+# анімацію. Активність НЕ вигадує другу логіку життя: вона будується з тієї
+# самої детермінованої хронології, що й журнал (miso_journal_events) —
+# інтервал хронології, у якому перебуває stamp, і є поточним заняттям,
+# тож «зараз» на екрані збігається з тим, що журнал запише про цей період.
+# Виняток-чесно: журнал при доганянні бере знімок станів на момент
+# повернення, тож ретроспективний запис може зрідка відрізнятись, якщо
+# стани перетнули поріг усередині періоду; пріоритетні правила нижче
+# (сон/ніч/голод/втома) рахуються від поточних станів і не сперечаються
+# ніколи.
+# ---------------------------------------------------------------------------
+MISO_ACTIVITY_TEXT = {
+    "sleeping": ("Місо спить", "Miso is sleeping"),
+    "welcome": ("Місо радий тебе бачити!", "Miso is happy to see you!"),
+    "night_sleep": ("Спить і бачить сни про рибку",
+                    "Asleep, dreaming of fish"),
+    "bowl": ("Сидить біля миски", "Sitting by his bowl"),
+    "dozing": ("Дрімає", "Dozing"),
+    "sun_nap": ("Дрімає на сонці біля вікна", "Napping in a sunbeam"),
+    "morning_groom": ("Прокинувся, потягнувся й вмивається",
+                      "Woke up, stretched and is washing"),
+    "window": ("Дивиться у вікно. Здається, мріє",
+               "Watching the window, daydreaming"),
+    "play_ball": ("Грається м'ячиком сам", "Playing with his ball on his own"),
+    "stroll": ("Гуляє кімнатою", "Strolling around the room"),
+    "groom": ("Вичесує шерсть до блиску", "Grooming his coat until it shines"),
+    "daydream": ("Спостерігає за світом і думає про своє",
+                 "Watching the world, thinking his thoughts"),
+}
+# Журнальний вид події -> вид активності того самого інтервалу життя.
+# found_toy — це гра знайденим м'ячиком; morning — потягування й вмивання.
+_MISO_ACTIVITY_FROM_JOURNAL = {
+    "sleep_night": "night_sleep", "sleep": "dozing", "sun_nap": "sun_nap",
+    "morning": "morning_groom", "window": "window", "play_ball": "play_ball",
+    "found_toy": "play_ball", "groom": "groom", "bowl": "bowl",
+    "daydream": "daydream",
+}
+
+
+def _miso_life_timeline(uid, start, end, energy, food, sleep_until, tz_offset):
+    """Інтервали життя [seg_start, seg_end) з kind для вікна від start.
+
+    Спільне ядро хронології журналу й активності: події беруться з
+    miso_journal_events (той самий _miso_rng-seed і кроки 30–90 хв), а
+    інтервалом вважається відрізок від однієї події до наступної — саме
+    його журнал і запише про цей час. Записи повернення (waited/welcome)
+    інтервалами не є: welcome — пріоритетне правило miso_activity.
+    Горизонт генерації ширший за end, щоб останній інтервал мав кінець.
+    """
+    horizon = end + 72 * 3600
+    events = [(at, kind) for at, kind in miso_journal_events(
+        uid, start, horizon, energy, food, sleep_until, tz_offset)
+        if kind in _MISO_ACTIVITY_FROM_JOURNAL]
+    if not events:
+        local = datetime.fromtimestamp(start, timezone.utc) + timedelta(minutes=tz_offset)
+        kind = ("night_sleep" if local.hour >= 23 or local.hour < 5
+                else "morning_groom" if local.hour < 9 else "daydream")
+        return [(start, None, kind)]
+    bounds = [start] + [at for at, _ in events]
+    kinds = [_MISO_ACTIVITY_FROM_JOURNAL[events[0][1]]] + [
+        _MISO_ACTIVITY_FROM_JOURNAL[kind] for _, kind in events]
+    return [(seg_start, bounds[i + 1] if i + 1 < len(bounds) else None, kinds[i])
+            for i, seg_start in enumerate(bounds)]
+
+
+def miso_activity(uid, stamp, energy, food, clean=100, sleep_until=0,
+                  tz_offset=0, anchor=None):
+    """Чим Місо займається у момент stamp: {kind, since, until, ua, en}.
+
+    Пріоритет правил — як у miso_wish, зверху вниз: серверний сон, радість
+    повернення власника (відсутність >= 1 год, лише перший запит після
+    неї — якір anchor рухається далі при синхронізації журналу), ніч за
+    локальним годинником власника, голод, втома, і лише потім ротація
+    спільної хронології життя. clean прийнято на майбутнє (вага groom),
+    у v1 вибір kind цілком визначає спільне ядро — інакше активність
+    розійшлася б із журналом.
+    """
+    if anchor is None or anchor > stamp:
+        anchor = stamp
+    local = datetime.fromtimestamp(stamp, timezone.utc) + timedelta(minutes=tz_offset)
+    hour = local.hour
+    segments = _miso_life_timeline(uid, anchor, stamp, energy, food,
+                                   sleep_until, tz_offset)
+    seg = segments[-1]
+    for candidate in segments:
+        if candidate[0] <= stamp and (candidate[1] is None or stamp < candidate[1]):
+            seg = candidate
+            break
+    since, until = seg[0], seg[1]
+    if sleep_until > stamp:
+        kind, since, until = "sleeping", sleep_until - 600, sleep_until
+    elif anchor < stamp and stamp - anchor >= 3600:
+        kind = "welcome"
+    elif hour >= 23 or hour < 5:
+        kind = "night_sleep"
+    elif food < 35:
+        kind = "bowl"
+    elif energy < 35:
+        kind = "sun_nap" if 9 <= hour <= 17 else "dozing"
+    else:
+        kind = seg[2]
+    ua, en = MISO_ACTIVITY_TEXT[kind]
+    return dict(kind=kind, since=since, until=until, ua=ua, en=en)
+
+
 def miso_journal_sync(conn, uid, stamp):
     """Доганяє журнал до stamp: генерує «життя» від мітки generated_until.
 
@@ -4327,6 +4454,18 @@ def care_for_miso(conn, uid, pet, action, stamp):
 def daily_state(conn, uid, day, stamp=None):
     if stamp is None:
         stamp = int(datetime.fromisoformat(now_iso()).timestamp())
+    # Якір відсутності фіксуємо ДО синхронізації журналу: синхронізація
+    # посуває generated_until до stamp, і welcome-активність повернення
+    # інакше ніколи не встигла б показатись.
+    anchor_row = conn.execute(
+        "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+        (uid,)).fetchone()
+    if anchor_row is not None:
+        anchor = anchor_row["generated_until"]
+    else:
+        miso_row = conn.execute(
+            "SELECT updated_at FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+        anchor = miso_row["updated_at"] if miso_row else stamp
     # Повернення власника — момент, коли сервер «прокручує» життя Місо
     # без гравця в журнал. Дешевий no-op, доки не минуло 30 хв.
     miso_journal_sync(conn, uid, stamp)
@@ -4339,7 +4478,8 @@ def daily_state(conn, uid, day, stamp=None):
     journey = journey_state(conn, uid, day)
     owned.update(item["key"] for item in journey["awards"] if item["slot"] == "decor" and item["owned"])
     return {
-        "day": day, "balance": coin_balance(conn, uid), "pet": miso_state(conn, uid, stamp),
+        "day": day, "balance": coin_balance(conn, uid),
+        "pet": miso_state(conn, uid, stamp, anchor=anchor),
         "journal": miso_journal_list(conn, uid),
         "journey": journey, "wardrobes": pet_wardrobes(conn, uid),
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),

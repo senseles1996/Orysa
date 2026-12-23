@@ -13,6 +13,10 @@ _PUCK, _BAT = .237, .515
 _BALL, _GRAVITY = .147, 24.
 # Left/right extent, near/far edges and maximum paddle speed.
 _BOUNDS = {'tennis': (2.74, 3.55, 5.21, 16.), 'hockey': (2.475, .54, 4.86, 18.)}
+# Ticks between decisions and maximum bat speed. Skill changes only the
+# opponent's own inputs. Even the fastest bot stays below both player caps.
+_BOTS = {'rookie': (22, 4.0), 'club': (12, 6.15), 'master': (7, 8.3)}
+_BANK_LEAD = {'rookie': .15, 'club': .32, 'master': .48}
 
 
 def _clamp(value, low, high):
@@ -29,11 +33,16 @@ def _event(s, kind, who=None):
                       z=round(b['z'], 3), y=round(b['y'], 3))
 
 
-def new(game):
+def new(game, *, level='club', long_set=False):
     if game not in ('hockey', 'tennis'):
         raise ValueError('unknown live sport')
+    if not isinstance(level, str) or level not in _BOTS:
+        raise ValueError('unknown opponent level')
+    if type(long_set) is not bool or (long_set and game != 'tennis'):
+        raise ValueError('invalid set format')
     state = dict(game=game, tick=0, carry=0., scores=[0, 0], done=False,
-                 limit=5, winner=None, serve=0, event=None, ai=None,
+                 level=level, limit=11 if long_set else 5,
+                 winner=None, serve=0, event=None, ai=None,
                  players=[dict(x=0., z=4.56*i, vx=0., vz=0.) for i in (1, -1)])
     _ready(state)
     return state
@@ -60,11 +69,18 @@ def _toss(s):
 def _point(s, player):
     _event(s, 'goal', player)
     s['scores'][player] += 1
-    if s['scores'][player] >= s['limit']:
+    long_set = s['game'] == 'tennis' and s['limit'] == 11
+    lead = s['scores'][player] - s['scores'][1-player]
+    if s['scores'][player] >= s['limit'] and lead >= (2 if long_set else 1):
         s.update(done=True, winner=player, countdown=0.)
         return
-    # Serve alternates every two points. Face-offs go to the conceding side.
-    s['serve'] = (sum(s['scores']) // 2) % 2 if s['game'] == 'tennis' else 1-player
+    if s['game'] == 'hockey':
+        s['serve'] = 1-player
+    else:
+        # After ten pairs of serves (10–10), player zero serves once.
+        # At every subsequent tie, the same player serves again.
+        total = sum(s['scores'])
+        s['serve'] = total % 2 if long_set and total >= 20 else (total // 2) % 2
     _ready(s)
 
 
@@ -89,6 +105,22 @@ def _start(s):
     _event(s, 'strike', server)
 
 
+def _read_bank(x, vx, vz, spin, lead):
+    """Estimate one side-rail bounce in the opponent's local frame.
+
+    Reuse the same collision law on an isolated puck. Free flight here is
+    linear, so the player can still wrong-foot the bot with spin or two rails.
+    """
+    rail = (_WIDTH-_PUCK) * (1 if vx > 0 else -1)
+    if not vx or abs(x + lead*vx) <= _WIDTH-_PUCK:
+        return x + lead*vx, vx, vz
+    t = (rail-x)/vx
+    b = dict(x=rail, y=.176, z=0., vx=vx, vz=vz, spin=spin)
+    _impact(dict(ball=b, tick=0), -1. if vx > 0 else 1., 0.)
+    remaining = _clamp((lead-t)*vz/max(.65, b['vz']), 0., .48)
+    return rail + remaining*b['vx'], b['vx'], b['vz']
+
+
 def _ai_target(s, player):
     """A fallible opponent: limited reaction rate, imperfect lead and reach."""
     if s['ai'] and s['tick'] < s['ai'][0]:
@@ -97,8 +129,36 @@ def _ai_target(s, player):
     x, z = s['ball']['x']*side, s['ball']['z']*side
     vx, vz = s['ball']['vx']*side, s['ball']['vz']*side
     phase = s['tick']*.022 + sum(s['scores'])*1.36
+    level = s.get('level', 'club')
+    guard = s['players'][1-player]['x']*side
     if s['game'] == 'tennis':
-        if vz > 0:
+        if level == 'master' and s['launch'] and s['serve'] == player:
+            # Alternate wings within a service pair. Sweep on the toss so
+            # the usual serve calculation picks up the actual bat speed.
+            wing = 1 if sum(s['scores']) % 2 else -1
+            aim, depth = (1.27 if s['countdown'] > .1 else -.36)*wing, .6
+        elif vz > 0 and level == 'rookie':
+            # A new player follows the ball late and misses lateral spin.
+            aim = x + vx*_clamp((4.3-z)/vz, 0., .17) + .61*sin(phase)
+            depth = .55
+        elif vz > 0 and level == 'master':
+            # Read sidespin and aim away from the opponent with a small
+            # off-centre contact. Step in just before contact for topspin.
+            lead = _clamp((4.02-z)/vz, 0., .49)
+            intercept = x + vx*lead + .5*side*s['ball']['spin']*lead*lead
+            # Reserve space for the final lateral stroke. Aiming for the
+            # sideline before the brush gives away the return down the line.
+            lane = -.64 if guard >= 0 else .64
+            offset = _clamp((lane+.52*intercept)/3.70, -.45, .45)
+            aim = intercept - offset + .08*sin(phase)
+            depth = .59 if z < 3.12 else .16
+            if abs(intercept) > 2.32:
+                # Step up and block a wide ball before it leaves the table.
+                depth = .01
+                aim = intercept - .19*offset
+            elif z >= 3.28 and abs(intercept) < 1.8:
+                aim += .31 if lane > 0 else -.31
+        elif vz > 0:
             lead = _clamp((4.25-z)/vz, 0., .38)
             aim = x + vx*lead + .5*side*s['ball']['spin']*lead*lead + .39*sin(phase)
             depth = .63 if z < 2.8 else .38
@@ -109,28 +169,35 @@ def _ai_target(s, player):
         # Aim where the FRONT of the bat intercepts the puck. A fast
         # diagonal shot can otherwise move past the edge of the striker.
         lane_z = .54+4.32*.66
-        lead = _clamp((lane_z-_BAT-_PUCK-z)/vz, 0., .32)
-        intercept = x+lead*vx
+        lead = _clamp((lane_z-_BAT-_PUCK-z)/vz, 0., _BANK_LEAD[level])
+        intercept, dx, dz = x+lead*vx, vx, vz
+        if level == 'master':
+            intercept, dx, dz = _read_bank(x, vx, vz, s['ball']['spin'], lead)
         # Bisect the incoming and desired directions at the striking face.
         # Keep a bounded positioning error, larger at full puck speed.
-        guard = s["players"][1-player]["x"]*side
         lane = -.68 if guard >= 0 else .68
-        incoming = vx/hypot(vx, vz)
+        incoming = dx/hypot(dx, dz)
         outgoing = (lane-intercept)/hypot(lane-intercept, z+lead*vz+_END)
         offset = _clamp((incoming-outgoing)*.5, -.42, .42)*(_BAT+_PUCK)
         error = (.10+.01*min(16., hypot(vx, vz)))*sin(phase)
+        if level == 'rookie':
+            error *= 2.0
+            offset *= .4
+        elif level == 'master':
+            error *= .52
         aim = _clamp(intercept+offset, -1.85, 1.85) + error
         depth = .81 if z < .45 else .66
         # Commit to a through stroke on a slow return. Keep defending
         # against fast bank shots instead of chasing them up the table.
-        if vz < 8. and z+vz*.16 > lane_z-_BAT-_PUCK and z < lane_z:
+        attack = 5.5 if level == 'rookie' else 8.
+        if vz < attack and z+vz*.16 > lane_z-_BAT-_PUCK and z < lane_z:
             depth = .39
     elif z > .1 and vz > -2.2:
         aim, depth = x + .22*sin(phase), (z-.7)/4.32
     else:
         aim, depth = x*.23, .79
     target = [_clamp(aim/_BOUNDS[s['game']][0], -1., 1.), _clamp(depth, 0., 1.)]
-    s['ai'] = [s['tick']+12, *target]
+    s['ai'] = [s['tick']+_BOTS[level][0], *target]
     return target
 
 
@@ -140,11 +207,13 @@ def _move(s, i, target, bot):
         p.update(vx=0., vz=0.)
         return (0., 0.)
     width, front, back, speed = _BOUNDS[s['game']]
+    if bot:
+        speed = _BOTS[s.get('level', 'club')][1]
     dx = _sign(i)*target[0]*width - p['x']
     dz = _sign(i)*(front+target[1]*(back-front)) - p['z']
     # Displacement per simulation step is bounded even if a client teleports
     # its pointer mid-shot or delivers a batch of targets after a stall.
-    scale = min(1., (6.15 if bot else speed)*_DT/max(1.e-9, hypot(dx, dz)))
+    scale = min(1., speed*_DT/max(1.e-9, hypot(dx, dz)))
     # Targets arrive less often than simulation ticks. Preserve a short,
     # bounded swing through contact, including the ticks between samples.
     # Reversing direction immediately cancels the previous stroke.
@@ -156,7 +225,7 @@ def _move(s, i, target, bot):
         return carry if abs(carry) > .05 else 0.
 
     vx, vz = swing(dx, p['vx']), swing(dz, p['vz'])
-    limit = min(1., (6.15 if bot else speed)/max(1.e-9, hypot(vx, vz)))
+    limit = min(1., speed/max(1.e-9, hypot(vx, vz)))
     p.update(x=p['x']+dx*scale, z=p['z']+dz*scale, vx=vx*limit, vz=vz*limit)
     return (dx*scale, dz*scale)
 
@@ -494,6 +563,7 @@ def step(state, seconds, targets, bot=None):
 def view(state):
     """Small detached snapshot for either camera. The transport owns identity."""
     snapshot = {key: state[key] for key in ('game','tick','winner','done','limit','serve','rally')}
+    snapshot['level'] = state.get('level', 'club')
     snapshot['scores'] = state['scores'][:]
     snapshot['countdown'] = round(state['countdown'],3)
     snapshot['event'] = dict(state['event']) if state['event'] else None

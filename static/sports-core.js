@@ -120,8 +120,8 @@
       if(prev&&at<prev.at)return;
       if(prev&&at-prev.at<15&&!force)return;
       if(prev&&prev.at===at)frames.pop();
-      const {ball,players,twist,flash,spin,scores,reduced}=pose;
-      frames.push({at,pose:{ball,players,twist,flash,spin,scores,reduced,tail:[]}});
+      const {ball,players,twist,flash,spin,scores,limit,reduced}=pose;
+      frames.push({at,pose:{ball,players,twist,flash,spin,scores,limit,reduced,tail:[]}});
       while(frames.length>360||at-frames[0].at>5400)frames.shift();
     }
     function finish(at,ball,scores){
@@ -264,7 +264,7 @@
         if(closed)return;
         result.hidden=true;overlay.hidden=false;
         if(!court){
-          court=window.OrysaRally.surface(host,game==="hockey",true);
+          court=window.OrysaRally.surface(host,game==="hockey",true,stage.dataset.skin);
           observer=new ResizeObserver(size);observer.observe(view);
         }
         position=0;timer=clock(performance.now(),.5);replaying(true);
@@ -286,5 +286,191 @@
     return {clock:playClock,settled,replaying,offerReplay,record:tape.record,
       finish:tape.finish,clear:tape.clear,destroy};
   }
-  window.OrysaSports=Object.freeze({audio,clock,recording,mount});
+  // Cosmetic club wins are local to this account, device and sport.
+  // Save each tier separately so two tabs cannot erase each other's wins.
+  const club=(()=>{
+    const levels=["rookie","club","master"], skins=["classic","aurora","solar"];
+    const wins=new Set(), choices=new Map();
+    const levelName=(level,t)=>({
+      rookie:t("Новачок","Rookie"),club:t("Клуб","Club"),master:t("Майстер","Master")
+    })[level];
+    const skinName=(skin,t)=>({
+      classic:t("Класика","Classic"),aurora:t("Сяйво","Aurora"),solar:t("Зеніт","Zenith")
+    })[skin];
+    function storage(game){
+      const id=document.querySelector("[data-cat-user]")?.dataset.catUser;
+      const prefix="orysa:club:1:"+id+":"+game+":";
+      function read(key){
+        try{if(id)return localStorage.getItem(prefix+key);}catch{}
+        return null;
+      }
+      function save(key,value){
+        try{if(id)localStorage.setItem(prefix+key,value);}catch{}
+      }
+      function won(level){
+        return wins.has(prefix+level)||read(level)==="1";
+      }
+      const count=()=>levels.filter(won).length;
+      const unlocked=skin=>skin==="classic"||skin==="aurora"&&count()>=1||skin==="solar"&&count()===3;
+      function prefs(){
+        let pref=choices.get(prefix);
+        try{pref=JSON.parse(read("prefs"))||pref;}catch{}
+        const level=levels.includes(pref?.level)?pref.level:"club";
+        return {level,longSet:game==="tennis"&&pref?.longSet===true,
+          skin:unlocked(pref?.skin)?pref.skin:"classic"};
+      }
+      function choose(patch){
+        const next={...prefs(),...patch};
+        choices.set(prefix,next);
+        save("prefs",JSON.stringify(next));
+      }
+      function mark(level){
+        wins.add(prefix+level);save(level,"1");
+      }
+      return {prefs,choose,unlocked,won,count,mark};
+    }
+    function icon(which){
+      const paths={
+        lock:'<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>',
+        check:'<path d="m5 12 4.5 4.5L19 7"/>',
+        cup:'<path d="M6 4h12v4c0 4-2.5 7-6 7s-6-3-6-7V4Zm0 2H2c0 4 2 6 5.2 6M18 6h4c0 4-2 6-5.2 6M12 15v4m-5 2h10m-7-2h4"/>'
+      };
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[which]+'</svg>';
+    }
+    function menu({body,game,el,t,canInvite}){
+      const data=storage(game),options=data.prefs(),hockey=game==="hockey";
+      const root=el(body,"section","club-menu");
+      root.dataset.game=game;
+      const header=el(root,"div","club-head");
+      el(header,"span","club-cup").innerHTML=icon("cup");
+      el(header,"strong","",t("Кубок клубу","Club cup"));
+      const progress=el(header,"span","club-progress",data.count()+" / 3");
+      progress.setAttribute("aria-label",t("Перемоги на різних рівнях","Levels won")+" "+progress.textContent);
+      const hero=el(root,"div","club-hero");
+      const scene=el(hero,"div","club-scene");
+      const badge=el(hero,"span","club-tag");
+      const group=(name,cls)=>{
+        const row=el(root,"div","club-row "+cls);
+        row.setAttribute("role","group");row.setAttribute("aria-label",name);
+        return row;
+      };
+      const finishes=group(t("Оформлення столу","Court finish"),"club-skins");
+      const reward=el(root,"div","club-reward");
+      reward.setAttribute("aria-live","polite");
+      // Render one still with the actual match meshes. No observer, clock or
+      // idle animation survives closing the picker.
+      function preview(skin){
+        root.dataset.preview=skin;
+        scene.replaceChildren();
+        if(window.Orysa3D&&window.OrysaRally){
+          const model=window.OrysaRally.surface(scene,hockey,true,skin);
+          if(model.size(324,268))model.paint({players:[[-1.16,3.45,1,.22,1],[1.18,-3.8,-1,.12,-1]],
+            ball:[.63,.89,hockey ? .176 : 1.12],twist:.45,spin:0,tail:[],scores:[0,0],time:0,reduced:true});
+        }
+        const usable=data.unlocked(skin);
+        if(usable){options.skin=skin;data.choose({skin});}
+        for(const item of finishes.children){
+          item.setAttribute("aria-pressed",String(item.dataset.skin===options.skin));
+          item.classList.toggle("club-peek",item.dataset.skin===skin&&!usable);
+        }
+        badge.textContent=(usable?skinName(skin,t):t("Перегляд","Preview"))+(hockey?t(" · до 5"," · to 5"):"");
+        reward.textContent=!usable?
+          (skin==="solar"?t("Виграй на 3 рівнях.","Win on all three levels."):
+            t("Виграй матч.","Win your first match."))+" "+t("У грі — ","Playing on ")+skinName(options.skin,t)+".":
+          data.count()===0?t("Перша перемога відкриє стіл «Сяйво».","Win a match to unlock Aurora."):
+          data.count()<3?t("Переможи на всіх рівнях, щоб відкрити «Зеніт».","Win on every level to unlock Zenith."):
+          t("Кубок твій. Усі столи відкриті.","Cup won. All courts are yours.");
+      }
+      for(const skin of skins){
+        const button=el(finishes,"button","club-skin");
+        button.dataset.skin=skin;
+        el(button,"i","");el(button,"span","",skinName(skin,t));
+        if(!data.unlocked(skin)){
+          button.innerHTML+=icon("lock");
+          button.setAttribute("aria-label",skinName(skin,t)+t(" · закрито, переглянути"," · locked, preview"));
+        }
+        button.onclick=()=>preview(skin);
+      }
+      preview(options.skin);
+      el(root,"div","club-label",t("Суперник у соло","Solo opponent"));
+      const rivals=group(t("Складність","Difficulty"),"club-rivals");
+      const tip=el(root,"div","club-hint");
+      const hints=hockey?[
+        t("Бот реагує повільніше. Тренуй прямі удари.","A slower guard. Practise direct shots."),
+        t("Бот захищає центр. Спробуй удар від борту.","The bot guards centre. Try a bank shot."),
+        t("Бот читає рикошети. Змінюй темп атаки.","The bot reads banks. Vary your pace.")]:[
+        t("Веди ракетку до позначки відскоку.","More room to practise. Move to the marker."),
+        t("Змахуй убік, щоб закрутити м’яч.","Sweep sideways to add spin."),
+        t("Бот читає обертання. Змінюй фланг.","The bot reads spin. Alternate sides.")];
+      function selectLevel(level){
+        options.level=level;
+        for(const item of rivals.children)item.setAttribute("aria-pressed",String(item.dataset.level===level));
+        tip.textContent=hints[levels.indexOf(level)];
+      }
+      for(const level of levels){
+        const btn=el(rivals,"button","club-tier",levelName(level,t));
+        btn.dataset.level=level;
+        if(data.won(level)){
+          btn.innerHTML+=icon("cup");
+          btn.setAttribute("aria-label",levelName(level,t)+t(" · пройдено"," · won"));
+        }
+        btn.onclick=()=>selectLevel(level);
+      }
+      selectLevel(options.level);
+      if(!hockey){
+        const formats=group(t("Тривалість матчу","Match length"),"club-format");
+        const fast=el(formats,"button","",t("Швидка · 5","Quick · 5"));
+        const full=el(formats,"button","",t("Сет · 11","Set · 11"));
+        const rules=el(root,"div","club-format-note");
+        function format(longSet){
+          options.longSet=longSet;
+          fast.setAttribute("aria-pressed",String(!longSet));
+          full.setAttribute("aria-pressed",String(longSet));
+          rules.textContent=longSet?t("За 10–10 потрібна перевага у 2 очки.","At 10–10, win by two."):"";
+          rules.hidden=!longSet;
+        }
+        fast.onclick=()=>format(false);full.onclick=()=>format(true);
+        format(options.longSet);
+      }
+      if(canInvite)el(root,"div","club-format-note",t("З другом граємо до 5.","Play a friend to 5."));
+      return ()=>{
+        const {level,longSet}=options;
+        data.choose({level,longSet});
+        return {level,longSet};
+      };
+    }
+    function finish(stage,game,frame,me,t){
+      const group=stage.querySelector(".sport-result");
+      if(!group||!frame.done||!levels.includes(frame.level))return;
+      const data=storage(game);
+      const before=data.count();
+      if(frame.winner===me)data.mark(frame.level);
+      const n=data.count(),fresh=n>before;
+      const line=document.createElement("div");
+      line.className="club-summary";
+      line.innerHTML=icon("cup");
+      line.append(levelName(frame.level,t)+" · "+n+" / 3");
+      group.prepend(line);
+      const note=document.createElement("div");
+      note.className="club-next";
+      const missing=levels.find(level=>!data.won(level));
+      const next=missing?t("Далі — ","Next up · ")+levelName(missing,t):t("Кубок клубу здобуто","Club cup complete");
+      if(fresh&&(n===1||n===3)){
+        const skin=n===1?"aurora":"solar";
+        const equip=document.createElement("button");
+        equip.type="button";equip.className="club-equip";equip.dataset.skin=skin;
+        equip.textContent=t("Обрати стіл «","Equip “")+skinName(skin,t)+t("»","”");
+        equip.onclick=()=>{
+          data.choose({skin});equip.disabled=true;
+          equip.textContent=t("Обрано для наступної гри","Equipped for next match");
+        };
+        note.textContent=n===3?next:t("Новий стіл за першу перемогу","New court for your first win");
+        group.append(note,equip);
+      }else{
+        note.textContent=next;group.append(note);
+      }
+    }
+    return {levelName,menu,finish,equipped:game=>storage(game).prefs().skin};
+  })();
+  window.OrysaSports=Object.freeze({club,audio,clock,recording,mount});
 })();

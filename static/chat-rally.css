@@ -95,3 +95,15 @@
 .rally-short .rally-controls { gap:9px }
 .rally-short .rally-replay { padding:0 7px }
 .rally-short .rally-aimbar { gap:7px }
+
+/* The floor stays attached to the local court when the device rotates. */
+.rally-game .rally-host[data-finish="solar"] {
+  background:radial-gradient(ellipse at 50% 44%,#7c3b3f 0%,#3d122a 55%,#130e21 87%,transparent)
+}
+.rally-game .rally-host[data-finish="aurora"] {
+  background:radial-gradient(ellipse at 50% 82%,#04807861,transparent 58%),
+             radial-gradient(ellipse at 50% 13%,#6956fd5e,transparent 70%)
+}
+.rally-game .rally-host:is([data-finish="solar"],[data-finish="aurora"])::before {
+  background:radial-gradient(ellipse,#07051dd6 48%,transparent 70%)
+}
