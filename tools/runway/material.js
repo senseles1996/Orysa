@@ -64,6 +64,20 @@ export function material(map, number) {
       void main(){
         vec3 albedo = texture2D(atlas,vUV).rgb;
         albedo *= mix(vec3(1.),dye*dye,vZones.x)*mix(vec3(1.),hairDye*hairDye,vZones.y);
+        // Resolve existing atlas detail only at portrait distance. Bound the
+        // residual per channel to avoid halos at the lips and hairline.
+        vec2 texel=1./vec2(2048.,2560.);
+        vec2 footprint=fwidth(vUV)/texel;
+        float headLight=modelID>7.?smoothstep(.817,.883,bindPoint.y):0.;
+        float closeFace=headLight*(1.-smoothstep(1.25,3.,max(footprint.x,footprint.y)));
+        if(closeFace>.001 && vUV.y>.802 && vUV.x<.248 && vZones.y<.01){
+          vec3 around=texture2D(atlas,vUV+texel*vec2(1.,0.)).rgb+
+            texture2D(atlas,vUV-texel*vec2(1.,0.)).rgb+
+            texture2D(atlas,vUV+texel*vec2(0.,1.)).rgb+
+            texture2D(atlas,vUV-texel*vec2(0.,1.)).rgb;
+          vec3 band=clamp(albedo-.25*around,-.032,.032);
+          albedo=max(vec3(0.),albedo+.48*closeFace*band);
+        }
         // Keep the split neck and jacket islands continuous in bind space.
         if(modelID==3. && bindPoint.y>.838 && bindPoint.y<.89) {
           float side=abs(bindPoint.x);
@@ -119,7 +133,15 @@ export function material(map, number) {
             albedo = mix(albedo,skin*mix(.98,.32,lashes),aperture*clamp(lid+lashes,0.,1.)*smoothstep(0.,.28,blink));
             wet = aperture*(1.-blink);
             vec2 catchLight=(eye-vec2(glance*.115-.15+key.x*.06,-.24))*vec2(1.,.52);
-            sparkle=wet*exp(-170.*dot(catchLight,catchLight));
+            // The corneal highlight follows the iris. The tear line stays
+            // attached to the lower lid, including a partial recorded wink.
+            if(modelID>7.){
+              wet*=1.-clamp(lid+lashes,0.,1.);
+              catchLight.x-=glance*.081;
+              float tear=1.-smoothstep(.035,.16,abs(eye.y-lower+.18+.21*eye.x*eye.x));
+              sparkle=.095*tear*wet*closeFace;
+            }
+            sparkle+=wet*exp(-170.*dot(catchLight,catchLight));
           }
         }
         vec3 N = normalize(vN);
@@ -148,14 +170,21 @@ export function material(map, number) {
         vec3 ambient = mix(vec3(.41),tint*.56+.12,.62);
         vec3 light = ambient + diffuse*vec3(.74,.726,.70);
         vec3 col = albedo * light + vec3(D*G*F*max(nl,0.))*(.55+wet);
-        col += (rim*.22+fresnel*.18)*edge*(.7+.4*cloth);
+        // Damp grazing light on scanned hair and under the jaw. Keep
+        // the selected room light on textiles and the silhouette.
+        vec3 rimTint=mix(edge,mix(edge,vec3(.74),.32),headLight);
+        float edgeGain=1.-headLight*(.58+.17*max(0.,-N.y));
+        col += (rim*.22+fresnel*.18)*rimTint*edgeGain*(.7+.4*cloth);
         // Warm diffuse wrap at the cheek terminator, with separate corneal reflections.
         float wrap=smoothstep(-.52,.27,nl)*(1.-smoothstep(.02,.65,nl));
         col += skin*wrap*albedo*vec3(.17,.055,.026);
+        float tissue=headLight*skin*(1.-wet)*(1.-vZones.y);
+        col+=tissue*albedo*(vec3(.10,.054,.035)*wrap+.045*(1.-diffuse));
+        col+=headLight*vZones.y*albedo*rim*.16;
         col += sparkle*vec3(.41,.39,.35);
         float threads=pow(max(0.,1.-nv),4.)*cloth;
         col += threads*sqrt(albedo)*edge*.092;
-        col += max(N.y,0.)*tint*.015;
+        col += max(N.y,0.)*tint*.015*(1.-.61*headLight);
         col *= .78+.22*smoothstep(0.,.065,bindPoint.y);
         gl_FragColor = vec4(col,1.);
         #include <colorspace_fragment>

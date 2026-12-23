@@ -5031,6 +5031,15 @@ function Du({root:s,idle:e,motion:t,frames:n,emotes:i},r){if(![3,4,5,6,7].includ
 // Apply the six normalized scan controls after the existing broad face fit.
 // All masks use the unmodified bind pose so reapplying a look never drifts.
 // Keep controls independent from skinning, blinks and the recorded motion.
+// The uppermost hair patch in scan 13 was cut level during capture.
+// Reshape only the crown, with a smooth fade below the cropped patch.
+// Use original coordinates so UV seam twins move together on every fit.
+function crownHeight(x,y,z){
+  if(y<=.975)return y;
+  const t=Math.min(1,(y-.975)/.0075);
+  const radius=((x-.009)/.028)**2+((z-.024)/.046)**2;
+  return y+t*t*(3-2*t)*(.0022-.0065*Math.min(1,radius));
+}
 function refinePortrait(mesh,controls){
   if(!Array.isArray(controls)||controls.length!==6||
     !controls.every(v=>Number.isInteger(v)&&Math.abs(v)<=10))return;
@@ -5055,7 +5064,7 @@ function refinePortrait(mesh,controls){
     pos.array[k+2]+=face*(lip*.00014*mouth+cheek*.00026*pad);
   }
 }
-function zu(s,{body:e=0,jaw:t=0,face:n=0,tone:i=0,hair:r=0,features:o,contour}){let a=s.geometry.attributes.position,c=s.userData.base;s.material.uniforms.dye.value.fromArray(Uu[i]||Uu[0]),s.material.uniforms.hairDye.value.fromArray(Fu[r]||Fu[0]);for(let l=0;l<a.count;l++){let h=3*l,u=c[h],d=c[h+1],p=c[h+2],g=Ge(.847,.876,d)*(1-Ge(.888,.922,d)),_=Ge(.84,.9,d)*(1-Ge(.961,1,d)),m=Ge(.06,.43,d)*(1-Ge(.732,.857,d)),f=e*.012*m+n*.012*_+t*.013*g,b=0,T=0,M=0;if(o&&d>.835){let[R,w,C,N,v,S,I,F]=o,G=s.material.uniforms.modelID.value,z=[0,.921,.949,.939,.943,.941,.944,.943,.928,.933,.916,.925,.906,.923,.921][G],H=Ou[G],B=u-H,K=(ne,ce,Me,ee)=>Math.exp(-(((Math.abs(B)-ne)/Me)**2+((d-z-ce*(G>=13?1.27:1))/ee)**2)),V=Ge(.006,.039,p);b=V*B*(w*.011*K(.031,-.019,.023,.023)+C*.016*K(.016,0,.012,.009)+N*.024*K(.015,-.033,.012,.012)+v*.027*K(.005,-.018,.008,.008)),M=V*54e-5*(S*K(0,-.016,.009,.016)+w*.47*K(.023,-.013,.018,.015)+F*.45*K(0,-.036,.012,.007)+I*.5*K(0,-.051,.018,.014)),T=V*((d-z)*R*.009*_-4e-4*I*K(0,-.05,.02,.014))}a.setXYZ(l,u*(1+f)+b,d+T,p*(1+e*.011*m+t*.004*g)+M)}if(o&&contour)refinePortrait(s,contour);a.needsUpdate=!0,s.userData.fitted=!!(e||t||n||o)}// Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
+function zu(s,{body:e=0,jaw:t=0,face:n=0,tone:i=0,hair:r=0,features:o,contour}){let a=s.geometry.attributes.position,c=s.userData.base;s.material.uniforms.dye.value.fromArray(Uu[i]||Uu[0]),s.material.uniforms.hairDye.value.fromArray(Fu[r]||Fu[0]);const crown=s.material.uniforms.modelID.value===13;for(let l=0;l<a.count;l++){let h=3*l,u=c[h],d=c[h+1],p=c[h+2],g=Ge(.847,.876,d)*(1-Ge(.888,.922,d)),_=Ge(.84,.9,d)*(1-Ge(.961,1,d)),m=Ge(.06,.43,d)*(1-Ge(.732,.857,d)),f=e*.012*m+n*.012*_+t*.013*g,b=0,T=0,M=0;if(o&&d>.835){let[R,w,C,N,v,S,I,F]=o,G=s.material.uniforms.modelID.value,z=[0,.921,.949,.939,.943,.941,.944,.943,.928,.933,.916,.925,.906,.923,.921][G],H=Ou[G],B=u-H,K=(ne,ce,Me,ee)=>Math.exp(-(((Math.abs(B)-ne)/Me)**2+((d-z-ce*(G>=13?1.27:1))/ee)**2)),V=Ge(.006,.039,p);b=V*B*(w*.011*K(.031,-.019,.023,.023)+C*.016*K(.016,0,.012,.009)+N*.024*K(.015,-.033,.012,.012)+v*.027*K(.005,-.018,.008,.008)),M=V*54e-5*(S*K(0,-.016,.009,.016)+w*.47*K(.023,-.013,.018,.015)+F*.45*K(0,-.036,.012,.007)+I*.5*K(0,-.051,.018,.014)),T=V*((d-z)*R*.009*_-4e-4*I*K(0,-.05,.02,.014))}a.setXYZ(l,u*(1+f)+b,(crown?crownHeight(u,d,p):d)+T,p*(1+e*.011*m+t*.004*g)+M)}if(o&&contour)refinePortrait(s,contour);a.needsUpdate=!0,s.userData.fitted=!!(e||t||n||o)}// Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
 // Evaluate diffuse and rim lighting per vertex to keep the CPU path usable.
 // Fallback renderer with the same glTF joints, camera and depth order as WebGL2.
 // Evaluate diffuse and rim lighting per vertex to keep the CPU path usable.
@@ -5093,6 +5102,11 @@ function ku(canvas,wide) {
     const closure=recorded>=0?recorded:uniforms.blink.value;
     const curve=.28-.4*u*u, upper=-1.17+closure*(curve+1.17);
     const lower=1.08+closure*(curve-1.08);
+    // Preserve the iris while the lid is open. Occlude reflections on a wink.
+    const inside=v>upper+.1&&v<lower-.07;
+    const dx=u-uniforms.glance.value*.196+.19;
+    const dy=(v+.24)*.52;
+    const glint=inside?(1-closure)*Math.max(0,1-95*(dx*dx+dy*dy))**2:0;
     let tint=1;
     let color=texture[y*2048+x-Math.round(4.71*uniforms.glance.value)];
     if(closure>.04&&(v<upper+.1||v>lower-.07)){
@@ -5103,7 +5117,7 @@ function ku(canvas,wide) {
     let result=0;
     for(let shift=0;shift<=16;shift+=8){
       const a=(sample>>shift)&255,b=(color>>shift)&255;
-      result|=Math.round(a+(tint*b-a)*aperture)<<shift;
+      result|=Math.min(255,Math.round(a+(tint*b-a+glint*61)*aperture))<<shift;
     }
     return result;
   }
@@ -5249,6 +5263,20 @@ let t=new Zt({side:zt,uniforms:{atlas:{value:s},key:{value:new L},tint:{value:ne
       void main(){
         vec3 albedo = texture2D(atlas,vUV).rgb;
         albedo *= mix(vec3(1.),dye*dye,vZones.x)*mix(vec3(1.),hairDye*hairDye,vZones.y);
+        // Resolve existing atlas detail only at portrait distance. Bound the
+        // residual per channel to avoid halos at the lips and hairline.
+        vec2 texel=1./vec2(2048.,2560.);
+        vec2 footprint=fwidth(vUV)/texel;
+        float headLight=modelID>7.?smoothstep(.817,.883,bindPoint.y):0.;
+        float closeFace=headLight*(1.-smoothstep(1.25,3.,max(footprint.x,footprint.y)));
+        if(closeFace>.001 && vUV.y>.802 && vUV.x<.248 && vZones.y<.01){
+          vec3 around=texture2D(atlas,vUV+texel*vec2(1.,0.)).rgb+
+            texture2D(atlas,vUV-texel*vec2(1.,0.)).rgb+
+            texture2D(atlas,vUV+texel*vec2(0.,1.)).rgb+
+            texture2D(atlas,vUV-texel*vec2(0.,1.)).rgb;
+          vec3 band=clamp(albedo-.25*around,-.032,.032);
+          albedo=max(vec3(0.),albedo+.48*closeFace*band);
+        }
         // Keep the split neck and jacket islands continuous in bind space.
         if(modelID==3. && bindPoint.y>.838 && bindPoint.y<.89) {
           float side=abs(bindPoint.x);
@@ -5304,7 +5332,15 @@ let t=new Zt({side:zt,uniforms:{atlas:{value:s},key:{value:new L},tint:{value:ne
             albedo = mix(albedo,skin*mix(.98,.32,lashes),aperture*clamp(lid+lashes,0.,1.)*smoothstep(0.,.28,blink));
             wet = aperture*(1.-blink);
             vec2 catchLight=(eye-vec2(glance*.115-.15+key.x*.06,-.24))*vec2(1.,.52);
-            sparkle=wet*exp(-170.*dot(catchLight,catchLight));
+            // The corneal highlight follows the iris. The tear line stays
+            // attached to the lower lid, including a partial recorded wink.
+            if(modelID>7.){
+              wet*=1.-clamp(lid+lashes,0.,1.);
+              catchLight.x-=glance*.081;
+              float tear=1.-smoothstep(.035,.16,abs(eye.y-lower+.18+.21*eye.x*eye.x));
+              sparkle=.095*tear*wet*closeFace;
+            }
+            sparkle+=wet*exp(-170.*dot(catchLight,catchLight));
           }
         }
         vec3 N = normalize(vN);
@@ -5333,14 +5369,21 @@ let t=new Zt({side:zt,uniforms:{atlas:{value:s},key:{value:new L},tint:{value:ne
         vec3 ambient = mix(vec3(.41),tint*.56+.12,.62);
         vec3 light = ambient + diffuse*vec3(.74,.726,.70);
         vec3 col = albedo * light + vec3(D*G*F*max(nl,0.))*(.55+wet);
-        col += (rim*.22+fresnel*.18)*edge*(.7+.4*cloth);
+        // Damp grazing light on scanned hair and under the jaw. Keep
+        // the selected room light on textiles and the silhouette.
+        vec3 rimTint=mix(edge,mix(edge,vec3(.74),.32),headLight);
+        float edgeGain=1.-headLight*(.58+.17*max(0.,-N.y));
+        col += (rim*.22+fresnel*.18)*rimTint*edgeGain*(.7+.4*cloth);
         // Warm diffuse wrap at the cheek terminator, with separate corneal reflections.
         float wrap=smoothstep(-.52,.27,nl)*(1.-smoothstep(.02,.65,nl));
         col += skin*wrap*albedo*vec3(.17,.055,.026);
+        float tissue=headLight*skin*(1.-wet)*(1.-vZones.y);
+        col+=tissue*albedo*(vec3(.10,.054,.035)*wrap+.045*(1.-diffuse));
+        col+=headLight*vZones.y*albedo*rim*.16;
         col += sparkle*vec3(.41,.39,.35);
         float threads=pow(max(0.,1.-nv),4.)*cloth;
         col += threads*sqrt(albedo)*edge*.092;
-        col += max(N.y,0.)*tint*.015;
+        col += max(N.y,0.)*tint*.015*(1.-.61*headLight);
         col *= .78+.22*smoothstep(0.,.065,bindPoint.y);
         gl_FragColor = vec4(col,1.);
         #include <colorspace_fragment>

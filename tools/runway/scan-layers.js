@@ -79,10 +79,21 @@ function prepare(mesh){
     }
     float wet =`);
   m.uniforms.scanCut={value:0};
+  m.uniforms.smileFold={value:new Float32Array(2)};
   m.uniforms.scanLids={value:new Float32Array([-1,-1])};
   // One closure per eye on a captured smile or wink. A negative value
   // falls back to the shared idle blink for an unrecorded portrait.
-  m.fragmentShader='uniform float scanCut; uniform vec2 scanLids;\n'+m.fragmentShader
+  m.fragmentShader='uniform float scanCut; uniform vec2 scanLids, smileFold;\n'+m.fragmentShader
+    // A shallow crease in socket space follows each side of the smile.
+    // Fade it out below pixel resolution and leave the iris untouched.
+    .replace('float aperture =', `
+      float outer = (vUV.x < .125 ? -1. : 1.) * eye.x;
+      float tension = vUV.x < .125 ? smileFold.x : smileFold.y;
+      float nearEye = (1.-smoothstep(.17,.52,fwidth(eye.x)));
+      float fold = exp(-22.*pow(abs(eye.y-.46-.28*(outer-1.)),2.))
+        * smoothstep(.86,1.19,outer)*(1.-smoothstep(1.2,1.8,outer));
+      albedo *= 1.-.075*tension*fold*nearEye;
+      float aperture =`)
     .replace('float curve =', 'float recorded = vUV.x < .125 ? scanLids.x : scanLids.y; float closure = recorded < 0. ? blink : recorded; float curve =')
     .replaceAll('curve,blink)', 'curve,closure)')
     .replace('.28,blink)', '.28,closure)')
@@ -759,6 +770,8 @@ export function faceFollow(actor,time,blink,moving){
     bones[54+i].rotateX(-lift*(i?.9:1));
     if(natural)bones[56+i].rotateX(.077*blink);
     const lip=bones[58+i].quaternion.x,brow=bones[54+i].quaternion.x,lid=bones[56+i].quaternion.x;
+    const folds=actor.mesh.material.uniforms.smileFold;
+    if(folds)folds.value[i]=Math.min(1,Math.max(0,-lip*10));
     const lids=actor.mesh.material.uniforms.scanLids;
     if(lids)lids.value[i]=actor.emotes?Math.min(1,Math.max(0,lid*10.47)):-1;
     bones[60+i].rotation.x=lip*1.1;

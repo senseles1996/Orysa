@@ -35,6 +35,11 @@ export function software(canvas,wide) {
     const closure=recorded>=0?recorded:uniforms.blink.value;
     const curve=.28-.4*u*u, upper=-1.17+closure*(curve+1.17);
     const lower=1.08+closure*(curve-1.08);
+    // Preserve the iris while the lid is open. Occlude reflections on a wink.
+    const inside=v>upper+.1&&v<lower-.07;
+    const dx=u-uniforms.glance.value*.196+.19;
+    const dy=(v+.24)*.52;
+    const glint=inside?(1-closure)*Math.max(0,1-95*(dx*dx+dy*dy))**2:0;
     let tint=1;
     let color=texture[y*2048+x-Math.round(4.71*uniforms.glance.value)];
     if(closure>.04&&(v<upper+.1||v>lower-.07)){
@@ -45,7 +50,7 @@ export function software(canvas,wide) {
     let result=0;
     for(let shift=0;shift<=16;shift+=8){
       const a=(sample>>shift)&255,b=(color>>shift)&255;
-      result|=Math.round(a+(tint*b-a)*aperture)<<shift;
+      result|=Math.min(255,Math.round(a+(tint*b-a+glint*61)*aperture))<<shift;
     }
     return result;
   }
