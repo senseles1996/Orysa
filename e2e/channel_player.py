@@ -116,6 +116,18 @@ def check(port):
         expect(frame).to_have_count(0)
         page.set_viewport_size({"width": 320, "height": 568})
 
+        # Identical IDs must not hide a publisher correction or a category change.
+        original = edition["items"]
+        corrected = dict(clips[0], title="Оновлена назва", topic="science")
+        edition["items"] = [corrected, *clips[1:]]
+        with page.expect_response(api):
+            page.evaluate("dispatchEvent(new Event('online'))")
+        expect(cards.first).to_contain_text(corrected["title"])
+        edition["items"] = original
+        with page.expect_response(api):
+            page.evaluate("dispatchEvent(new Event('online'))")
+        expect(cards.first).to_contain_text(clips[0]["title"])
+
         # A temporary empty cache should not reset a populated page.
         edition.update(items=[], pending=True)
         with page.expect_response(api) as refresh:
