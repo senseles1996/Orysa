@@ -43,7 +43,8 @@ def server(tmp):
                            "--native-info", info], cwd=ROOT,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
         try:
-            for _ in range(150):
+            deadline = time.monotonic() + 150
+            while time.monotonic() < deadline:
                 if child.poll() is not None:
                     raise RuntimeError("QA server exited before startup. Check dependencies and decoded assets")
                 if info.is_file():
@@ -235,7 +236,14 @@ def ios(project, output):
     else:
         print("Building the test target with the simulator SDK directly", flush=True)
         app = swift_simulator_build(project)
-    device = sim("create", "Orysa QA", kind, runtime).decode().strip()
+    # Import the app and seed the DB before a cold simulator competes for
+    # runner memory and disk. The one-time URL remains local to this process.
+    with server(project.parents[1]) as (_, entry):
+        exercise_ios(sim, kind, runtime, app, entry, output)
+
+
+def exercise_ios(sim, kind, runtime, app, entry, output):
+    device = sim("create", "Orysa QA", kind, runtime, timeout=90).decode().strip()
     try:
         print("Booting disposable simulator", flush=True)
         sim("bootstatus", device, "-b", timeout=420)
@@ -244,17 +252,16 @@ def ios(project, output):
         home = Path(sim("get_app_container", device, BUNDLE, "data", timeout=90).decode().strip()) / "tmp"
         home.mkdir(exist_ok=True)
         marker = home / "native-status"
-        with server(project.parents[1]) as (_, entry):
-            (home / "native-entry").write_bytes(entry)
-            sim("launch", device, BUNDLE, timeout=120)
-            print("Launched installed QA app", flush=True)
+        (home / "native-entry").write_bytes(entry)
+        sim("launch", device, BUNDLE, timeout=120)
+        print("Launched installed QA app", flush=True)
 
-            def capture():
-                path = project / "academy.png"
-                sim("io", device, "screenshot", str(path))
-                return path.read_bytes()
+        def capture():
+            path = app.parent / "academy.png"
+            sim("io", device, "screenshot", str(path), timeout=90)
+            return path.read_bytes()
 
-            monitor(lambda: marker.read_text() if marker.exists() else "", capture, output)
+        monitor(lambda: marker.read_text() if marker.exists() else "", capture, output)
     finally:
         try:
             cleanup(sim, "shutdown", device, check=False, timeout=90)
