@@ -656,6 +656,21 @@
     }else player=audio;
     timer=setInterval(status,500);
   }
+  // Move the consented player as one unit. Rebuild at the shared clock on
+  // browsers without state-preserving DOM moves. Never load on invitation alone.
+  window.OrysaBoards.cinema={
+    active:()=>room?.kind==="youtube"&&!!player&&!!local&&!locked,
+    place(target){
+      if(!dock.isConnected)return;
+      const dest=target||header;
+      if(dock.parentElement===dest)return;
+      if(dest.moveBefore){dest.moveBefore(dock,null);return;}
+      const restore=this.active();
+      dest.append(dock);
+      if(restore){activate();align(null);}
+    },
+    bar:dock,suspend
+  };
   function align(prev){
     clearTimeout(launch);
     if(!local || !player || !room || document.hidden)return;

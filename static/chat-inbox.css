@@ -154,3 +154,12 @@ dialog.inbox-options::backdrop {background:rgba(6,8,26,.46);backdrop-filter:blur
   @keyframes inbox-rise {from {opacity:0;transform:translateY(14px)}}
   .inbox-options .inbox-choice:active,.inbox-folder:active {transform:scale(.97)}
 }
+main.chat-inbox .screen-head a.inbox-play {display:grid;place-items:center;color:inherit;background:var(--fluid-tint);
+  width:40px;height:40px;flex:none;border-radius:50%;text-decoration:none}
+main.chat-inbox.inbox-private .screen-head a.inbox-play{display:none}
+main.chat-inbox:not(.inbox-private) .screen-head:has(.inbox-play) {
+  display:flex;flex-wrap:nowrap;gap:5px;align-items:center
+}
+main.chat-inbox:not(.inbox-private) .screen-head:has(.inbox-play) h1 {
+  flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden
+}

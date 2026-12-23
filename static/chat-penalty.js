@@ -289,18 +289,21 @@
     oval(ctx,0,0,r,r,g);
     ctx.restore();
   }
-  function goalkeeper(draw,ctx,c,dive,t,land){
+  function goalkeeper(draw,ctx,c,dive,t,land,positioning=false){
     const [dx,dy]=dive, dir=dx<0?-1:1, extent=clamp(Math.abs(dx)/2.75);
     const travel=ease(t), fall=ease(land);
-    const angle=dir*mix(1.16*extent,1.51*extent,fall)*travel;
-    const hipX=dx*.623*travel+dir*.15*extent*fall;
+    // While aiming, move on the line with planted feet. The actual dive only
+    // appears when both players have made their choices.
+    const angle=positioning ? dx*.058 : dir*mix(1.16*extent,1.51*extent,fall)*travel;
+    const hipX=positioning ? dx*.78 : dx*.623*travel+dir*.15*extent*fall;
     const height=clamp(dy-.52+.28*extent,.40,1.64);
-    const hipY=mix(.865,mix(height,.24+.25*(1-extent),fall),travel)+.15*sin(travel*PI);
+    const hipY=positioning ? .84+.12*(dy-1.2) :
+      mix(.865,mix(height,.24+.25*(1-extent),fall),travel)+.15*sin(travel*PI);
     const hip=[hipX,hipY,.29], arms=[],legs=[];
     shadow(ctx,c,hipX,max(0,hipY-.86),.29,.85+extent*travel);
     for(const side of [-1,1]){
       const lead=side===dir;
-      const hand=vec([side*.663,.19,.094],
+      const hand=vec([side*.663,positioning ? .19+.40*(dy-1.2) : .19,.094],
         [dx-hipX+(lead ? .03 : -.26)*dir, mix(dy,.24,fall)-hipY+(lead?0:.17),.155],travel);
       const shoulder=[side*.225*cos(angle)+.49*sin(angle),.49*cos(angle)-side*.225*sin(angle),0];
       const elbow=vec(shoulder,hand,.55);
@@ -354,14 +357,14 @@
       return {p:points.map(b=>normal(vec(a,b,1/3))),e:points.map(b=>normal(vec(a,b,2/3)))};
     });
   })();
-  function football(ctx,c,[x,y,z],spin){
+  function football(ctx,c,[x,y,z],spin,yaw=.23){
     const [bx,by]=c.at(x,y,z),r=.11*c.scale(z);
     shadow(ctx,c,x,y-.11,z,.19);
     ctx.save();
     ctx.translate(bx,by);ctx.scale(r,r);
     const map=([a,b,d])=>{
       const u=b*cos(spin)-d*sin(spin),v=b*sin(spin)+d*cos(spin);
-      return [a*cos(.23)+v*sin(.23),u,v*cos(.23)-a*sin(.23)];
+      return [a*cos(yaw)+v*sin(yaw),u,v*cos(yaw)-a*sin(yaw)];
     };
     ctx.beginPath();ctx.arc(0,0,1,0,2*PI);ctx.clip();
     ctx.fillStyle="#f1fbff";ctx.fillRect(-1,-1,2,2);
@@ -379,19 +382,30 @@
     ctx.fillRect(-1,-1,2,2);
     ctx.restore();
   }
+  // The preview uses the same launch model as chat_penalty._kick. Every
+  // replay uses the server's resolved velocity and lateral acceleration.
+  function preview({x,y,power,spin=0}){
+    const force=power/100, speed=17+17*force, seconds=11/speed;
+    const ax=13.5*(speed/25.5)**1.25*spin/100;
+    const vx=((x-50)*.07*(1+.28*(force-.5))-.42*.5*ax*seconds**2)/seconds;
+    const vy=(y*.0219+4.905*(11/25.5)**2)/seconds;
+    return {velocity:[vx,vy,-speed],seconds,ax};
+  }
+  function flight({velocity:[vx,vy,vz],ax=0},time){
+    return [vx*time+.5*ax*time*time,max(.11,.11+vy*time-4.905*time*time),11+vz*time];
+  }
   function path(last,elapsed){
-    const {velocity:[vx,vy,vz],seconds:t,result}=last;
-    const at=s=>[vx*s,max(.11,.11+vy*s-4.905*s*s),11+vz*s];
-    if(elapsed<=t)return at(max(0,elapsed));
-    const [x,y,z]=at(t), f=elapsed-t;
+    const {velocity:[,,vz],seconds:t,result}=last;
+    if(elapsed<=t)return flight(last,max(0,elapsed));
+    const [x,y,z]=flight(last,t), f=elapsed-t;
     if(result==="save")return [x,y,z+.04];
     if(result==="post")return [x-5*Math.sign(x)*f,max(.11,y+f-4.905*f*f),z+11*f];
-    if(result==="miss")return at(elapsed);
+    if(result==="miss")return flight(last,elapsed);
     // The ball drives into the mesh, then drops back onto the grass.
     const depth=1.86-y*.28, impact=depth/-vz;
-    if(f<=impact)return at(elapsed);
-    const back=f-impact;
-    return [x+vx*impact,max(.11,y-2.5*back-4.905*back*back),-depth+min(1.1,4*back)-.64*sin(PI*clamp(back/.12))];
+    if(f<=impact)return flight(last,elapsed);
+    const back=f-impact, [netX,netY]=flight(last,t+impact);
+    return [netX,max(.11,netY-2.5*back-4.905*back*back),-depth+min(1.1,4*back)-.64*sin(PI*clamp(back/.12))];
   }
   function crosshair(ctx,c,pick,shoot,locked){
     const {x,y}=pick;
@@ -401,22 +415,26 @@
     const [bx,by]=c.at(0,.11,11);
     ctx.save();
     if(shoot){
-      // Preview only. Flight, contacts and scoring are always adjudicated remotely.
-      const force=pick.power/100;
-      const dx=(x-50)*.07*(1+.28*(force-.5));
-      const dy=max(.11,.11+y*.0219+4.905*((11/25.5)**2-(11/(17+17*force))**2));
+      const sim=preview(pick), [dx,dy]=flight(sim,sim.seconds);
       const [tx,ty]=c.at(dx,dy);
-      const control=(by+ty)*.5-clamp((by-ty)*(.225-.12*force),6,64);
-      for(let i=1;i<18;i++){
-        const t=i/18;
-        const xx=mix(bx,tx,t);
-        const yy=mix(mix(by,control,t),mix(control,ty,t),t);
+      const risk=Math.abs(dx)>=3.55||dy>=2.33;
+      const ink=risk?"#ffac79":pick.spin?"#9cfff0":"#f3ffffd1";
+      // Space markers evenly in perspective rather than clustering at the net.
+      const ratio=c.scale(11)/c.unit;
+      for(let i=1;i<19;i++){
+        const u=i/19;
+        const time=sim.seconds*u/(ratio-(ratio-1)*u);
+        const [xx,yy]=c.at(...flight(sim,time));
         if(hypot(xx-cx,yy-cy)>radius+4 && hypot(xx-bx,yy-by)>.15*c.scale(11))
-          oval(ctx,xx,yy,2.1-t,2.1-t,"#f3ffffc9");
+          oval(ctx,xx,yy,2.25-u,2.25-u,ink);
       }
       if(hypot(tx-cx,ty-cy)>5){
-        oval(ctx,tx,ty,5,Math.abs(dx)>3.55||dy>2.33?"#ff735b":"#d3fff6");
+        oval(ctx,tx,ty,5,risk?"#ff735b":"#d3fff6");
         oval(ctx,tx,ty,2,"#112031");
+      }
+      if(!locked){
+        ctx.strokeStyle="#a6fffbb0";ctx.lineWidth=1.5;
+        ctx.beginPath();ctx.arc(bx,by,c.scale(11)*.11+5,0,2*PI);ctx.stroke();
       }
     }
     ctx.translate(cx,cy);
@@ -444,7 +462,7 @@
     const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
     const key=[s.id,me,b.shot].join("/");
     const fresh=draft?.key!==key;
-    if(fresh)draft={key,aim:{x:shoot?75:29,y:shoot?69:46,power:50}};
+    if(fresh)draft={key,aim:{x:shoot?75:50,y:shoot?69:50,power:50,spin:0}};
     const aim=b.pick?{...b.pick}:draft.aim;
     const label=shoot?t("Твій удар","Your kick"):t("Ти на воротах","You're in goal");
     const outcome={
@@ -464,7 +482,7 @@
       const start=b.shot>10?10+2*Math.floor((b.shot-11)/2):0;
       for(const side of [me,1-me]){
         const group=make(row,"div","op-side");
-        make(group,"span","",side===me?t("Ти","You"):t("Друг","Rival"));
+        make(group,"span","",side===me?t("Ти","You"):s.solo?t("Бот","Bot"):t("Друг","Rival"));
         for(let i=start+side;i<start+(start?2:10);i+=2){
           const goal=b.history[b.history.length-b.shot+i];
           const dot=make(group,"b",goal==null?"":goal?"op-in":"op-out",goal==null?"":goal?"✓":"×");
@@ -499,7 +517,7 @@
     const ready=document.createElement("canvas");
     const readyCtx=ready.getContext("2d",{alpha:false});
     const back=turf.getContext("2d",{alpha:false});
-    let c, frame=0, timeline=null, pointer=null, announced=false, hit=false;
+    let c, frame=0, timeline=null, pointer=null, announced=false, hit=false, dragFrame=0;
     const direction=()=>[
       aim.x<36?t("ліворуч","left"):aim.x>64?t("праворуч","right"):t("по центру","centre"),
       aim.y<33?t("низ","low"):aim.y>66?t("верх","high"):t("середина","middle")
@@ -507,14 +525,17 @@
     function details(){
       if(b.done)hint.textContent=result;
       else if(!active)hint.textContent=t("Вибір зафіксовано · ","Locked · ")+direction();
-      else if(!shoot)hint.textContent=t("Торкнись воріт, куди стрибнути.","Tap the goal to choose where to dive.");
+      else if(!shoot)hint.textContent=t("Перетягни воротаря й натисни «Стрибок!»","Drag the keeper and press Dive!");
+      else if(aim.spin)hint.textContent=(aim.spin>0?t("Закрутка праворуч","Right curl"):t("Закрутка ліворуч","Left curl"))+" · "+Math.abs(aim.spin)+"%";
       else if(aim.power>67)hint.textContent=t("Сильний удар летить вище й ширше.","Hard shots fly higher and wider.");
       else if(aim.power<34)hint.textContent=t("Слабкий удар летить нижче.","Soft shots drop lower.");
-      else hint.textContent=t("Торкнись воріт або проведи від м’яча.","Tap the goal or swipe from the ball.");
+      else hint.textContent=t("Проведи м’яч до воріт по прямій чи дузі.","Swipe to the goal, straight or curved.");
+      power.value=aim.power??50;
       value.textContent=t("Сила ","Power ")+power.value+"%";
       power.style.setProperty("--power",power.value+"%");
       canvas.setAttribute("aria-label",active?label+". "+direction()+". "+
-        t("Стрілками зміни приціл. Enter для підтвердження.","Use arrow keys to aim. Enter to confirm."):
+        t("Стрілки для прицілу. Enter для підтвердження.","Arrow keys to aim. Enter to confirm.")+
+        (shoot?t(" Page Up і Page Down для закрутки."," Page Up and Page Down to curl."):""):
         b.done?result:hint.textContent);
     }
     // Keep the last successful outcome visible without covering the new target.
@@ -523,6 +544,15 @@
       cancelAnimationFrame(frame);
       feedback.hidden=!last || b.done;
       feedback.textContent=result;
+      if(pointer?.swipe&&pointer.length>4){
+        feedback.hidden=false;
+        const sim=preview(aim);
+        const [dx,dy]=flight(sim,sim.seconds);
+        const wide=Math.abs(dx)>=3.55||dy>=2.33;
+        feedback.textContent=(wide?t("Поза ціллю","Off target"):value.textContent)+
+          (aim.spin?"  ·  "+(aim.spin>0?"↷ ":"↶ ")+Math.abs(aim.spin)+"%":"");
+      }
+      replay.removeAttribute("data-playing");
       replay.textContent=t("↻ Повтор","↻ Replay");
       if(!ctx||!c)return;
       if(b.done&&last){
@@ -531,6 +561,12 @@
         moment(last.seconds);
       }else{
         ctx.drawImage(ready,0,0,c.w,c.h);
+        if(!shoot)goalkeeper(sprite,ctx,c,[(aim.x-50)*.068,.24+aim.y*.02],0,0,true);
+        if(pointer?.swipe&&pointer.trail.length>1){
+          ctx.lineJoin="round";
+          line(ctx,pointer.trail,"#62ffda4a",7);
+          line(ctx,pointer.trail,"#a3fff3ba",2);
+        }
         crosshair(ctx,c,aim,shoot,!active);
         football(ctx,c,[0,.11,11],.46);
       }
@@ -552,7 +588,13 @@
         striker(sprite,ctx,c,clamp(1+elapsed/.51),elapsed/.2);
         ctx.restore();
       }
-      football(ctx,c,pos,.46+max(0,min(elapsed,seconds+.1))*21);
+      const roll=clamp(elapsed,0,seconds+.1);
+      if(last.spin && elapsed>0 && after<.12 && !reduced){
+        const tail=[];
+        for(let i=0;i<=12;i++)tail.push(c.at(...path(last,max(0,elapsed-(12-i)*.009))));
+        line(ctx,tail,"#98ffef97",max(1.5,c.unit*.055));
+      }
+      football(ctx,c,pos,.46+roll*21,.23+roll*(last.spin||0)*.235);
     }
     function drawReplay(now){
       if(!root.isConnected || timeline===null || !c || !last)return;
@@ -581,6 +623,7 @@
       timeline=performance.now();
       feedback.hidden=false;
       feedback.textContent=t("Повтор","Replay");
+      replay.dataset.playing="";
       replay.textContent=t("Пропустити","Skip");
       if(reduced){
         // Show a single contact frame, still dismissible with the same button.
@@ -604,7 +647,7 @@
       // Cache the stationary meshes so touch aiming never re-rasterises the keeper.
       readyCtx.drawImage(turf,0,0,w,h);
       goal(readyCtx,c,null);
-      goalkeeper(sprite,readyCtx,c,[0,1],0,0);
+      if(shoot)goalkeeper(sprite,readyCtx,c,[0,1],0,0);
       idle();
     }
     details();
@@ -618,51 +661,114 @@
       aim.power=Number(power.value);
       details();idle();
     };
-    confirm.onclick=()=>{
+    function commit(){
       if(!root.isConnected)return;
       idle();
       const choice={x:aim.x,y:aim.y};
-      if(shoot)choice.power=aim.power;
+      if(shoot){
+        choice.power=aim.power;
+        if(aim.spin)choice.spin=aim.spin;
+      }
       send(choice);
-    };
+    }
+    confirm.onclick=commit;
     function adjust(x,y){
       aim.x=Math.round(clamp(x,0,100));
       aim.y=Math.round(clamp(y,0,100));
-      details();idle();
     }
     canvas.onkeydown=e=>{
       const n=e.shiftKey?1:5;
       const step={ArrowLeft:[-n,0],ArrowRight:[n,0],ArrowUp:[0,n],ArrowDown:[0,-n]}[e.key];
-      if(step){e.preventDefault();adjust(aim.x+step[0],aim.y+step[1]);}
-      else if(e.key==="Home"){e.preventDefault();adjust(50,50);}
-      else if(e.key==="Enter"||e.key===" "){e.preventDefault();confirm.click();}
+      if(step)adjust(aim.x+step[0],aim.y+step[1]);
+      else if(e.key==="Home"){adjust(50,50);aim.spin=0;}
+      else if(shoot&&(e.key==="PageUp"||e.key==="PageDown"))aim.spin=clamp(aim.spin+(e.key==="PageUp"?10:-10),-100,100);
+      else if(e.key==="Enter"||e.key===" "){e.preventDefault();if(!e.repeat)commit();return;}
+      else return;
+      e.preventDefault();
+      details();idle();
     };
     function point(event){
       const r=canvas.getBoundingClientRect();
       return [event.clientX-r.left,event.clientY-r.top];
     }
+    // Integrate the signed area between the stroke and its start/end chord.
+    // A straight diagonal has no spin, regardless of pointer sampling rate.
+    function trace(p,x,y,stamp){
+      const length=hypot(x-p.lastX,y-p.lastY);
+      if(length>0){
+        p.area+=((p.lastX+x)*.5-p.x)*(p.lastY-y);
+        p.length+=length;
+        p.lastX=x;p.lastY=y;
+        p.trail.push([x,y]);
+        if(p.trail.length>64)p.trail=p.trail.filter((_,i)=>i%2===0);
+      }
+      const up=p.y-y, right=x-p.x;
+      if(up<9)return;
+      const chord=hypot(up,right);
+      const bend=(right*up*.5-p.area)/chord;
+      const deadzone=max(2,.012*chord);
+      const fullBend=max(10,min(.20*chord,c.unit*.62));
+      aim.spin=Math.round(100*Math.sign(bend)*clamp((Math.abs(bend)-deadzone)/fullBend));
+      // Normalise by the distance to the middle of the goal so a short
+      // landscape drag and a long portrait drag are comparable.
+      const travel=min(p.length,chord*1.4)/p.reference;
+      const speed=travel*1000/max(65,stamp-p.start);
+      aim.power=Math.round(clamp(8+26*min(1.8,travel)+46*clamp(speed/6),0,100));
+    }
     function aimAt(event){
-      if(pointer?.id!==event.pointerId)return;
+      const p=pointer;
+      if(!p||p.id!==event.pointerId)return;
       const [x,y]=point(event);
       const [l,bottom]=shoot?c.at(-3.5,.11):c.at(-3.4,.24);
       const [r,top]=shoot?c.at(3.5,2.30):c.at(3.4,2.24);
-      const up=pointer.y-y;
-      if(pointer.swipe && up<9)return;
-      if(pointer.swipe && y>bottom){
-        const multiplier=(pointer.y-(top+bottom)/2)/up;
-        adjust(50+(x-pointer.x)*multiplier/(r-l)*100,clamp(up/(pointer.y-bottom),.10,1)*50);
-      }else adjust((x-l)/(r-l)*100,(bottom-y)/(bottom-top)*100);
+      if(p.swipe){
+        for(const sample of event.getCoalescedEvents?.()||[]){
+          const [sx,sy]=point(sample);
+          trace(p,sx,sy,sample.timeStamp);
+        }
+        trace(p,x,y,event.timeStamp);
+        const up=p.y-y;
+        p.release=up>=max(18,p.reference*.32)&&y<=bottom+min(12,c.h*.042)&&y>=0&&x>=0&&x<=c.w;
+        if(up<9)return;
+        if(y>bottom){
+          const multiplier=(p.y-(top+bottom)/2)/up;
+          adjust(50+(x-p.x)*multiplier/(r-l)*100,clamp(up/(p.y-bottom),.10,1)*50);
+          return;
+        }
+      }
+      adjust((x-l)/(r-l)*100,(bottom-y)/(bottom-top)*100);
+    }
+    function refresh(){
+      dragFrame=0;
+      if(root.isConnected){details();idle();}
     }
     canvas.onpointerdown=e=>{
       if(!c||e.button!==0||pointer)return;
       const [x,y]=point(e);
       canvas.setPointerCapture(e.pointerId);
       const [bx,by]=c.at(0,.11,11);
-      pointer={id:e.pointerId,x,y,swipe:shoot&&hypot(x-bx,y-by)<max(36,.24*c.scale(11))};
-      aimAt(e);
+      const swipe=shoot&&hypot(x-bx,y-by)<clamp(.24*c.scale(11),23,44);
+      pointer={id:e.pointerId,x,y,swipe,original:{...aim},start:e.timeStamp,
+        reference:max(1,by-c.at(0,1.205)[1]),length:0,area:0,lastX:x,lastY:y,trail:[[x,y]]};
+      if(!swipe)aim.spin=0;
+      aimAt(e);refresh();
     };
-    canvas.onpointermove=aimAt;
-    canvas.onpointerup=e=>{if(e.pointerId===pointer?.id){aimAt(e);pointer=null;}};
-    canvas.onlostpointercapture=canvas.onpointercancel=e=>{if(e.pointerId===pointer?.id)pointer=null;};
+    canvas.onpointermove=e=>{
+      if(pointer?.id!==e.pointerId)return;
+      aimAt(e);
+      if(!dragFrame)dragFrame=requestAnimationFrame(refresh);
+    };
+    function finish(event,cancelled){
+      const p=pointer;
+      if(!p||p.id!==event.pointerId)return;
+      cancelAnimationFrame(dragFrame);
+      if(!cancelled)aimAt(event);
+      pointer=null;
+      if(cancelled||(p.swipe&&!p.release))Object.assign(aim,p.original);
+      refresh();
+      if(p.swipe&&p.release&&!cancelled)commit();
+    }
+    canvas.onpointerup=e=>finish(e,false);
+    canvas.onlostpointercapture=canvas.onpointercancel=e=>finish(e,true);
   };
 })();

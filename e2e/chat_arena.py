@@ -1,6 +1,7 @@
 """Two authenticated mobile players using the real chat, renderer and board API."""
 from pathlib import Path
 from shutil import which
+import json
 import os
 import tempfile
 import threading
@@ -20,12 +21,18 @@ def run(port):
         browser = pw.chromium.launch(executable_path=which("chromium") or which("google-chrome"),
                                      args=["--disable-webgl"])
         pages, errors = [], []
+        streams = [[], []]
+
+        def stream(socket, index):
+            if socket.url.endswith("/api/arena"):
+                socket.on("framereceived",lambda payload: streams[index].append(json.loads(payload)))
         for i, user in enumerate(users):
             p = browser.new_page(viewport={"width": [390,320][i], "height": [844,600][i]},
                                  has_touch=True, is_mobile=True, service_workers="block",
                                  reduced_motion=["no-preference","reduce"][i])
             p.set_default_timeout(12000)
             p.on("pageerror", lambda error: errors.append(str(error)))
+            p.on("websocket", lambda socket, index=i: stream(socket,index))
             p.context.add_cookies([dict(name=k,value=v,url=base) for k,v in user.cookies.items()])
             p.goto(base+"/messages/"+people[1-i])
             pages.append(p)
@@ -50,15 +57,60 @@ def run(port):
             assert result.value.ok, result.value.status
             return result.value.json()["board"]
 
+        def connected(page, status):
+            expect(page.locator(".arena-room[open]")).to_have_attribute("data-connection", status)
+
+        def live_round(game):
+            for p in pages:
+                connected(p, "live")
+                expect(p.locator(".arena-stage .live-court canvas")).to_be_visible()
+                expect(p.locator(".rally-hit,.rally-style")).to_have_count(0)
+            court = a.locator(".live-court").bounding_box()
+            touch = a.context.new_cdp_session(a)
+            for i in range(8):
+                x = court["x"]+court["width"]*(.50+.032*i)
+                y = court["y"]+court["height"]*(.81-.017*i)
+                touch.send("Input.dispatchTouchEvent",dict(type="touchMove" if i else "touchStart",
+                           touchPoints=[dict(id=11,x=x,y=y)]))
+            touch.send("Input.dispatchTouchEvent",dict(type="touchEnd",touchPoints=[]))
+            touch.detach()
+            b.locator(".live-court").focus()
+            b.keyboard.down("ArrowRight")
+            b.wait_for_timeout(260)
+            b.keyboard.up("ArrowRight")
+            a.wait_for_timeout(280)
+            # Both clients receive one shared court. "Right" is opposite
+            # world X for the player at the far end.
+            for snapshots in streams:
+                body = snapshots[-1]["frame"]
+                assert body["tick"] > 0 and body["game"] == game
+                assert body["players"][0]["x"] > .25 and body["players"][1]["x"] < -.25, body
+            b.locator(".arena-back").tap()
+            connected(a,"waiting")
+            paused = streams[0][-1]["frame"]
+            a.wait_for_timeout(350)
+            assert streams[0][-1]["frame"] == paused
+            b.locator('.ob-panel[data-game="'+game+'"] .ob-open').tap()
+            for p in pages:
+                connected(p,"live")
+            resumed = streams[0][-1]["frame"]
+            assert resumed["countdown"] > 0 and resumed["tick"] >= paused["tick"]
+            assert resumed["scores"] == paused["scores"]
+            # Saves are emitted on point boundaries, never for paddle motion.
+            synced(game,sum(paused["scores"]))
+            print(game,"touch, keyboard, two live streams and reconnect OK",flush=True)
+
         draft = "До наступної партії!"
         a.locator("#reply-box").fill(draft)
-        for game, button in (("pool",".pool-shoot"), ("tennis",".rally-hit"), ("hockey",".rally-hit"),
+        for game, button in (("tennis",None), ("hockey",None), ("pool",".pool-shoot"),
                              ("penalty",".op-confirm"), ("tower",".tw-drop")):
             a.locator(".chat-more").tap()
             a.locator(".together-open:visible").tap()
             expect(a.locator(".pair-grid .game-miniature")).to_have_count(14)
             a.locator('[data-activity="'+game+'"]').tap()
             a.locator(".ob-start").tap()
+            if not button:
+                connected(a,"waiting")
             b.locator('.ob-panel[data-game="'+game+'"] .ob-open').tap()
             synced(game,0)
             a.locator(".arena-help").tap()
@@ -75,22 +127,31 @@ def run(port):
                     s.scrollWidth<=s.clientWidth+1 && s.scrollHeight<=s.clientHeight+1 &&
                     [...s.querySelectorAll('canvas')].some(c=>c.width>0&&c.height>0&&c.clientWidth>60)
                 }"""),(game,size)
+                if not button:
+                    assert b.locator(".live-court canvas").evaluate(
+                        "c=>Math.abs(c.width/c.height-c.clientWidth/c.clientHeight)<.01"), (game,size)
                 capture(b,game+str(size["width"]))
-            result = play(b,button)
-            synced(game,1)
-            assert result["revision"] == 1
-            if game=="penalty":
-                assert result["board"]["last"] is None
-                assert play(a,button)["board"]["last"]
+            if not button:
+                live_round(game)
             else:
-                assert result["board"]["turn"]==0
-                play(a,button)
-            synced(game,2)
+                result = play(b,button)
+                synced(game,1)
+                assert result["revision"] == 1
+                if game=="penalty":
+                    assert result["board"]["last"] is None
+                    assert play(a,button)["board"]["last"]
+                elif game=="tower":
+                    assert result["board"]["parallel"] and result["board"]["count"] == 1
+                    play(a,button)
+                else:
+                    assert result["board"]["turn"]==0
+                    play(a,button)
+                synced(game,2)
             for p in pages:
                 p.locator(".arena-back").tap()
                 expect(p.locator(".arena-stage")).to_have_count(0)
             expect(a.locator("#reply-box")).to_have_value(draft)
-            print(game,"two moves, rotation, return and draft OK",flush=True)
+            print(game,"rotation, return and draft OK",flush=True)
         b.reload()
         b.locator(".pair-gamepad").tap()
         b.locator('[data-activity=tower]').tap()

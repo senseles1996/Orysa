@@ -1,0 +1,119 @@
+/* Confine the two on-device rounds to the existing full-screen arena. */
+:is(.duel-offer,.four-panel) button.practice-local {
+  display:block;margin:7px 0 0;width:100%;min-height:43px;padding:8px 12px;
+  font:680 14px/1.2 system-ui;border:1px solid #97f7e950;color:#b3ffed;cursor:pointer;
+  border-radius:15px;background:linear-gradient(140deg,#164359,#193645);touch-action:manipulation;
+}
+body.direct-chat dialog.four-panel[open]:has(.practice-local) {justify-content:safe center}
+:is(.duel-offer,.four-panel)[aria-busy=true] button.practice-local {pointer-events:none;opacity:.55}
+.arena-stage:is([data-game=four],[data-game=duel]) {container:practice / size}
+.practice-layout {
+  height:100%;width:min(100%,1050px);margin:auto;display:grid;gap:8px;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
+  font:550 14px/1.35 system-ui;color:#edf8ff;
+}
+.practice-layout .practice-field {
+  container-type:size;display:grid;place-items:center;isolation:isolate;
+  position:relative;min-height:0;min-width:0;overflow:hidden;border-radius:21px;
+  background:radial-gradient(ellipse at 45% -7%,#24607687,transparent 55%),
+    radial-gradient(ellipse at 85% 97%,#50428b6b,transparent 62%),#0e1a33;
+  box-shadow:inset 0 0 0 1px #95cafa21;
+}
+.practice-layout .practice-controls {
+  display:flex;justify-content:space-between;align-items:center;gap:10px;min-width:0;
+  padding:13px 16px;border-radius:19px;background:linear-gradient(140deg,#20354e,#17213a);
+  box-shadow:inset 0 1px 0 #b8fff227;color:#fff;
+}
+.practice-layout .practice-copy {display:grid;gap:3px;min-width:0}
+.practice-layout .practice-title {font-size:16px;color:#91ffe7;font-variant-numeric:tabular-nums}
+.arena-stage[data-turn=bot] .practice-title {color:#ffcf8c}
+.practice-layout .practice-hint {font-size:13px;color:#d9edff}
+.practice-layout .practice-controls button {
+  touch-action:manipulation;flex:none;border:0;border-radius:14px;min-height:45px;
+  padding:0 16px;background:linear-gradient(150deg,#95ffef,#54d5b3);color:#042837;
+  font:760 15px/1 system-ui;box-shadow:inset 0 1px #ffffff95,inset 0 -2px #02192730;
+}
+.practice-layout .practice-controls button:disabled {opacity:.48;cursor:default}
+.practice-layout .practice-controls button:active {filter:brightness(.89)}
+.practice-layout .practice-controls button:focus-visible {outline:2px solid white;outline-offset:2px}
+.practice-layout .practice-four {
+  position:relative;width:min(99cqw,105cqh,660px);aspect-ratio:7.9/6.66;transform:translateY(-1.6%);
+  user-select:none;border-radius:5%;background:#344d77;box-shadow:0 13px 25px #03082377;
+}
+.practice-layout .practice-four.practice-depth {background:none;box-shadow:none}
+.practice-layout .practice-rack,.practice-layout .practice-disc canvas {
+  pointer-events:none;position:absolute;inset:0;width:100%;height:100%;display:block;
+}
+.practice-layout .practice-slots,.practice-layout .practice-labels {
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:absolute;left:5.696%;width:88.608%;
+}
+.practice-layout .practice-labels {
+  top:100%;justify-items:center;font-size:clamp(10px,3.4cqw,15px);color:#afc9e9;
+  font-variant-numeric:tabular-nums;pointer-events:none;
+}
+.practice-layout .practice-slots {top:6.63%;height:87.416%}
+.practice-layout button.practice-column {
+  display:grid;grid-template-rows:repeat(6,minmax(0,1fr));min-width:0;
+  border:0;border-radius:14px;touch-action:manipulation;padding:0;background:none;color:inherit;
+  appearance:none;opacity:1;
+}
+.practice-layout button.practice-column:enabled:is(:focus-visible,:active) {
+  outline:2px solid #94ffea;outline-offset:0;background:#b4ffed23;
+}
+@media(hover:hover) {
+  .practice-layout button.practice-column:enabled:hover {background:#92fff01c}
+}
+.practice-layout .practice-slot {position:relative;display:grid;place-items:center}
+.practice-layout .practice-four:not(.practice-depth) .practice-slot {
+  background:radial-gradient(ellipse,#081328 55%,#8691b8 56% 60%,transparent 61%);
+}
+.practice-layout .practice-disc {
+  width:83%;aspect-ratio:1;position:relative;border-radius:50%;
+  display:block;pointer-events:none;
+}
+.practice-layout .practice-disc:empty {background:radial-gradient(circle at 35% 25%,#9fffe7,#39d6b0 55%,#135068)}
+.practice-layout .practice-disc:empty[data-side="2"] {background:radial-gradient(circle at 35% 25%,#fff3bb,#ffc357 55%,#9c3b13)}
+.practice-layout .practice-last .practice-disc {outline:1.6px solid #f1ffff;outline-offset:-1px}
+.practice-layout .practice-win .practice-disc {outline:2px solid #fff0bb;box-shadow:0 0 14px 3px #ffdd7fa6}
+@media(prefers-reduced-motion:no-preference) {
+  .practice-layout .practice-disc {animation:practice-drop .315s ease-in both}
+  @keyframes practice-drop {
+    0% {transform:translateY(var(--drop));opacity:.35}
+    17% {opacity:1}
+    82% {transform:translateY(0)}
+    91% {transform:translateY(-10%)}
+    100% {transform:translateY(0)}
+  }
+}
+.practice-layout .practice-sea {
+  position:relative;width:min(100cqw,104cqh);height:100cqh;overflow:hidden;border-radius:inherit;
+}
+.practice-layout .practice-sea canvas {
+  display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;
+}
+.practice-layout .practice-aim {cursor:crosshair;outline-offset:-3px;border-radius:inherit}
+.practice-layout .practice-aim:focus-visible {outline:2px solid #b2fff6}
+.arena-stage[data-turn=bot] .practice-aim {cursor:wait}
+@container practice (min-aspect-ratio: 7/5) and (min-width: 460px) {
+  .practice-layout {
+    grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) clamp(175px,31%,290px);
+  }
+  .practice-layout .practice-controls {flex-direction:column;align-items:stretch;justify-content:safe center;overflow:auto}
+}
+@container practice (max-height: 400px) {
+  .practice-layout {gap:4px}
+  .practice-layout .practice-title {font-size:14px}
+  .practice-layout .practice-hint {font-size:12px}
+  .practice-layout .practice-controls {padding:7px 11px;gap:7px}
+  .practice-layout .practice-controls button {font-size:14px;min-height:42px;padding:0 12px}
+  .practice-layout .practice-labels {font-size:10px}
+}
+
+@media (forced-colors:active) {
+  .practice-layout .practice-slot {border:1px solid CanvasText;border-radius:50%}
+  .practice-layout .practice-disc:empty {outline:2px solid CanvasText}
+  .practice-layout .practice-disc:empty::after {
+    content:"";position:absolute;inset:25%;border:3px solid CanvasText;border-radius:50%;
+  }
+  .practice-layout .practice-disc:empty[data-side="2"]::after {inset:38%;background:CanvasText;forced-color-adjust:none}
+}

@@ -53,6 +53,8 @@ import chat_lock
 import pearl_duels
 import chat_four
 import chat_boards
+import chat_solo
+import chat_sockets
 import watch_together
 import studio_films
 import sealed_chat
@@ -91,7 +93,8 @@ _TAB_MODULES = {
     "settings": "clear-settings",
 }
 _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-arena", "chat-tower",
-                "chat-pool", "chat-rally", "chat-penalty", "chat-boards", "chat-moments")
+                "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
+                "chat-boards", "chat-moments")
 _TAB_FILES = tuple(f"{name}.{ext}" for name in
                    (*sorted(set(_TAB_MODULES.values())), *_CHAT_EXTRAS, "clear-feed", "clear-nav", "channel-player", "watch-friends",
                     "feed-video", "feed-feedback", "live-guests", "live-gifts", "orysa-world", "arrival", "welcome", "orysa-ui", "sealed")
@@ -4965,6 +4968,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/groups": self.page_groups,
             "/city": self.page_city,
             "/messages": self.page_messages,
+            "/play": self.page_practice,
             "/notifications": self.page_notifications,
             "/watch": self.page_watch,
             "/collections": self.page_collections,
@@ -5005,6 +5009,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             "/api/radio": self.api_radio,
             "/api/radio/library": self.api_radio_library,
             "/api/events": self.api_events,
+            "/api/arena": self.api_arena,
             "/calls/signal": self.api_call_signal_poll,
             "/offline": self.page_offline,
             "/forgot-password": self.page_forgot_password,
@@ -5566,6 +5571,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/(four|board|together)", path)
             if m:
                 return self.action_together(m[1].lower(), m[2])
+            if path == "/play":
+                return self.action_practice()
             if path == "/messages/inbox/organize":
                 return self.action_organize_chat()
             m = re.fullmatch(r"/messages/([A-Za-z0-9_]{3,30})/media", path)
@@ -5814,7 +5821,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         # this same document. Only the two opt-in chat embeds are permitted.
         view = getattr(self, "_radio_view", False)
         frames = "https://embed.music.apple.com https://www.youtube-nocookie.com" if direct or view else "'none'"
-        if not view and getattr(self, "_news_embeds", False):
+        if (not view and getattr(self, "_news_embeds", False)) or page == "/play":
             frames = "https://www.youtube-nocookie.com"
         thumbs = " https://i.ytimg.com" if getattr(self, "_channel_thumbs", False) else ""
         if view:
@@ -6344,6 +6351,8 @@ class SocialHandler(BaseHTTPRequestHandler):
                     clips += f' data-{scene}="/static/{file}?rev={clip.stat().st_mtime_ns}"'
             csrf_meta += (f'<meta name="orysa-world" content="{esc(json.dumps(choices))}"{clips}>'
                           '<link rel="preload" as="image" href="/static/sofia-feed.webp">')
+        if current_path == "/play" and user is not None:
+            assets += ("chat-together", *(module for module in _CHAT_EXTRAS if module != "chat-moments"))
         if section == "messages" and re.fullmatch(r"/messages/[A-Za-z0-9_]+", current_path):
             assets += ("video-notes", "duel-chat", "chat-gallery", "chat-four", "chat-together", *_CHAT_EXTRAS)
         if section == "messages" and re.fullmatch(r"/messages(?:/[A-Za-z0-9_]+)?", current_path):
@@ -15921,7 +15930,8 @@ class SocialHandler(BaseHTTPRequestHandler):
         conn, user, data = ctx
         uid, action = user["id"], data.get("action")
         try:
-            conn.execute("BEGIN IMMEDIATE")
+            solo = kind == "board" and action in ("solo", "solo-open", "solo-move", "solo-bot")
+            conn.execute("BEGIN" if solo else "BEGIN IMMEDIATE")
             peer = self._together_partner(conn, user, username, kind)
             if not peer:
                 return self._error("Спільна дія недоступна.", HTTPStatus.FORBIDDEN)
@@ -15929,6 +15939,13 @@ class SocialHandler(BaseHTTPRequestHandler):
             if not self._chat_allowed(conn, user, "direct", pid):
                 return self._send_json({"ok": False, "locked": True}, HTTPStatus.LOCKED)
             floor = chat_organization.state(conn, uid, pid)[1]
+            if (kind == "board" and action in ("invite", "solo")
+                    and data.get("game") in chat_solo.SPORTS and not self.server.wakeups.enabled):
+                return self._error("Ігри наживо тимчасово недоступні.", HTTPStatus.CONFLICT)
+            if solo:
+                state = self.server.practice.action(conn, uid, pid, floor, data)
+                conn.commit()
+                return self._send_json({"ok": True, "board": state, "id": state["id"]})
             if kind in ("four", "board"):
                 games = chat_boards if kind == "board" else chat_four
                 scope = f"{kind}:{pid}"
@@ -16308,6 +16325,40 @@ class SocialHandler(BaseHTTPRequestHandler):
                 f'data-tone="{avatar_hue(username) % 8}" data-initials="{esc(letters)}" '
                 f'aria-hidden="true">{image}</span>')
 
+    def page_practice(self):
+        with connect(self.db_path) as conn:
+            viewer = self._require_user(conn)
+            if viewer is None:
+                return
+            title = "Грати самому" if self._language(viewer) == "uk" else "Play solo"
+            content = f"""<section class="together-hub practice-hall" data-practice-hall>
+                <div class="pair-top"><a href="/messages" aria-label="{self._p('Повідомлення')}">‹</a>
+                <h1>{title}</h1></div>
+                <div class="pair-warning" role="alert"></div><div class="practice-body"></div>
+                </section>"""
+        self._send_html(self._page(title, content, viewer, body_class="direct-chat solo-page"))
+
+    def action_practice(self):
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            if (data.get("action") not in ("solo", "solo-open", "solo-move", "solo-bot")
+                    or user["is_ai"] or not isinstance(data.get("options", {}), dict)
+                    or data.get("options", {}).get("image") == "photo"):
+                raise ValueError
+            if data.get("game") in chat_solo.SPORTS and not self.server.wakeups.enabled:
+                return self._error("Ігри наживо тимчасово недоступні.", HTTPStatus.CONFLICT)
+            state = self.server.practice.action(conn, user["id"], 0, 0, data)
+            self._send_json({"ok": True, "board": state, "id": state["id"]})
+        except ValueError:
+            self._error("Перевірте хід.", HTTPStatus.BAD_REQUEST)
+        except LookupError:
+            self._error("Почніть нову партію.", HTTPStatus.CONFLICT)
+        finally:
+            conn.close()
+
     def page_messages(self) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
@@ -16474,6 +16525,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <div class="screen-head">
           <h1>{self._p('Повідомлення')}</h1>
+          <a class="inbox-play" href="/play" aria-label="{'Грати самому' if lang=='uk' else 'Play solo'}"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 5h8q4 0 5 6l1 6q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-6q1-6 5-6Z"/><path d="M6 10.5h4m-2-2v4m7-1h.1m2.3-2.4h.1"/></svg></a>
           <a class="btn btn-secondary" href="/calls">{icon("phone")} {self._p('Дзвінки')}</a>
           <details class="new-chat">
             <summary class="btn btn-primary btn-icon" aria-label="{self._p('Груповий чат')}">{icon("plus")}</summary>
@@ -24105,6 +24157,90 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _ring_cutoff() -> str:
         return (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat(timespec="seconds")
 
+    def api_arena(self):
+        """Same-site cookie + CSRF in the opening frame, never in the URL."""
+        origin = self.headers.get("Origin")
+        if not self.server.wakeups.enabled:
+            return self.send_error(503)
+        if (self.command != "GET" or self.headers.get("Upgrade", "").lower() != "websocket"
+                or origin not in self._allowed_origins() or len(self.headers.get_all("Origin", [])) != 1
+                or (os.getenv("COOKIE_SECURE") == "1" and not origin.startswith("https://"))):
+            return self.send_error(403)
+
+        def viewer(conn):
+            user = self.current_user(conn)
+            if (not self._chat_session(user) or self._is_restricted(user)
+                    or (user["banned_until"] and user["banned_until"] > now_iso())):
+                return None
+            return user
+
+        with connect(self.db_path) as conn:
+            user = viewer(conn)
+            if not user:
+                return self.send_error(401)
+            uid = user["id"]
+
+        def verify(conn, hello):
+            user = viewer(conn)
+            if (not user or user["id"] != uid or not isinstance(hello, dict)
+                    or not isinstance(hello.get("csrf"), str) or not hello["csrf"].isascii()
+                    or not hmac.compare_digest(hello["csrf"], user["csrf_token"])
+                    or not isinstance(hello.get("peer"), str)):
+                raise LookupError
+            if hello["peer"] == "" and type(hello.get("id")) is int and hello["id"] < 0:
+                mid = hello["id"]
+                game = self.server.practice.sport(uid, 0, mid)
+                return (uid, 0, mid), game, [0, 0], 0, True
+            peer = self._together_partner(conn, user, hello["peer"], "board")
+            if not peer or not self._chat_allowed(conn, user, "direct", peer["id"]):
+                raise LookupError
+            pid, mid = peer["id"], hello.get("id")
+            if type(mid) is not int or not 0 < abs(mid) < 2**53:
+                raise ValueError
+            if mid < 0:
+                game = self.server.practice.sport(uid, pid, mid)
+                return (uid, pid, mid), game, [0, 0], 0, True
+            floor = chat_organization.state(conn, uid, pid)[1]
+            found = chat_boards.cards(conn, uid, pid, [mid], floor)
+            if (not found or found[0]["status"] != "active"
+                    or found[0]["game"] not in chat_solo.SPORTS or not found[0]["board"].get("live")):
+                raise LookupError
+            card = found[0]
+            return (*sorted((uid, pid)), mid), card["game"], card["board"]["scores"], card["me"], False
+
+        def authenticate(hello):
+            nonlocal opening
+            with connect(self.db_path) as conn:
+                checked = verify(conn, hello)
+            opening = hello
+            return checked
+
+        def save(scores, done, winner):
+            # Persist only points, never pointer packets. Always recheck membership
+            # in the write transaction so a closed/hidden match cannot be revived.
+            with connect(self.db_path) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                (low, high, mid), _, before, _, _ = verify(conn, opening)
+                if sum(scores) != sum(before)+1 or min(a-b for a,b in zip(scores, before)) < 0:
+                    raise LookupError
+                state = dict(chat_boards.live_card(), scores=list(scores), winner=winner, done=done)
+                conn.execute("""UPDATE chat_boards SET data=?, status=?, revision=revision+1, expires=?
+                                WHERE message_id=? AND status='active'""",
+                             (json.dumps(state), "complete" if done else "active",
+                              int(time.time())+chat_boards.TTL, mid))
+                self._note_change(conn, low, high, mid)
+            for target in (low, high):
+                self.server.wakeups.notify(target, b"m")
+
+        opening = None
+        with self.server.tables.reserve(uid) as granted:
+            if not granted:
+                return self.send_error(503)
+            try:
+                chat_sockets.serve(self, origin, uid, authenticate, save)
+            except (OSError, sqlite3.Error):
+                self.close_connection = True
+
     def api_events(self):
         hub = self.server.wakeups
         if not hub.enabled:
@@ -29805,6 +29941,8 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     def __init__(self, *args, max_connections: int = 64, **kwargs):
         self.request_slots = threading.BoundedSemaphore(max_connections)
         self.wakeups = realtime.Wakeups()
+        self.practice = chat_solo.Practice()
+        self.tables = chat_sockets.Tables()
         self._worker = threading.local()
         self._chat_visits = {}
         self._chat_lock = threading.Lock()

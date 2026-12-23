@@ -1,0 +1,229 @@
+// A single mounted court for a live session. The transport owns identity,
+// reconnection and the match clock. Only normalized finger targets leave here.
+(() => {
+  'use strict';
+  const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
+  const lerp=(a,b,f)=>a+(b-a)*f;
+  const tickMs=1000/120;
+  const keys={ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0],
+    ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1]};
+
+  function mount(root,{game,me,send,t=(uk,en)=>en}){
+    const hockey=game==='hockey',side=me===0?1:-1;
+    const [width,front,back,speed]=hockey?[2.475,.54,4.86,18]:[2.74,3.55,5.21,16];
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const frame=document.createElement('div');
+    frame.className='live-sport rally-game';frame.dataset.game=game;
+    const host=document.createElement('div');
+    host.className='live-court rally-host';
+    host.tabIndex=0;
+    host.setAttribute('role','application');
+    const title=hockey?t('Аерохокей','Air hockey'):t('Настільний теніс','Table tennis');
+    const tool=hockey?t('біту','mallet'):t('ракетку','paddle');
+    host.setAttribute('aria-label',title+'. '+t('Рухай '+tool+' пальцем або клавішами WASD чи стрілками.',
+      'Move your '+tool+' by dragging, using WASD or the arrow keys.'));
+    host.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight W A S D');
+    const count=document.createElement('span');
+    count.className='live-count';count.hidden=true;
+    count.setAttribute('aria-hidden','true');
+    frame.append(host,count);root.append(frame);
+    const court=window.OrysaRally.surface(host,hockey,true);
+    const held=new Set(),history=[],trail=[];
+    let wide=false,ready=false,closed=false,active=false,pressed=null;
+    let local=null,goal=null,dirty=false,nextSend=0,lastInput=-Infinity;
+    let raf=0,stamp=0,cursor=0,latest=null,lastEvent=0,flash=null;
+    let serveIndex=0,localGrip=1,peerGrip=-1;
+    function reset(){
+      held.clear();
+      if(pressed!==null&&host.hasPointerCapture(pressed))host.releasePointerCapture(pressed);
+      pressed=null;dirty=false;goal=null;lastInput=-Infinity;
+      frame.classList.remove('live-touch');
+    }
+    function request(){
+      if(!raf&&!closed&&ready)raf=requestAnimationFrame(render);
+    }
+    function sendTarget(now){
+      if(!active||!dirty||now<nextSend||!goal)return;
+      dirty=false;nextSend=now+25;
+      send(Number((goal.x/width).toFixed(4)),Number(((goal.z-front)/(back-front)).toFixed(4)));
+    }
+    function setTarget(x,z){
+      const point={x:clamp(x,-width,width),z:clamp(z,front,back)};
+      if(!goal||Math.abs(point.x-goal.x)+Math.abs(point.z-goal.z)>.0005){
+        goal=point;dirty=true;lastInput=performance.now();
+        sendTarget(lastInput);request();
+      }
+    }
+    function follow(e){
+      const rect=host.getBoundingClientRect();
+      // In landscape the table turns with the device. The local player's
+      // half stays nearest their hand, on the right edge of the screen.
+      const px=wide?rect.bottom-e.clientY:e.clientX-rect.left;
+      const py=wide?e.clientX-rect.left:e.clientY-rect.top;
+      const lift=e.pointerType==='touch'?Math.min(18,host.clientHeight*.033):0;
+      const [x,z]=court.pick(px,py-lift,hockey ? .31 : .87);
+      setTarget(x,z);
+    }
+    host.onpointerdown=e=>{
+      if(!active||!ready||e.button!==0||!e.isPrimary||pressed!==null)return;
+      e.preventDefault();
+      held.clear();pressed=e.pointerId;
+      host.focus({preventScroll:true});
+      host.setPointerCapture(pressed);
+      frame.classList.add('live-touch');
+      follow(e);
+    };
+    host.onpointermove=e=>{
+      if(active&&pressed===e.pointerId)follow(e);
+    };
+    function release(e){
+      if(pressed!==e.pointerId)return;
+      pressed=null;frame.classList.remove('live-touch');
+    }
+    host.onpointerup=e=>{
+      if(active&&pressed===e.pointerId)follow(e);
+      release(e);
+    };
+    host.onpointercancel=host.onlostpointercapture=release;
+    host.onkeydown=e=>{
+      if(!active||!keys[e.code]||e.metaKey||e.ctrlKey||e.altKey||pressed!==null)return;
+      e.preventDefault();held.add(e.code);request();
+    };
+    host.onkeyup=e=>held.delete(e.code);
+    host.onblur=()=>held.clear();
+    host.oncontextmenu=e=>e.preventDefault();
+    function input(dt,now){
+      if(!active||!local)return;
+      if(held.size){
+        let dx=0,dy=0;
+        for(const key of held){dx+=keys[key][0];dy+=keys[key][1];}
+        const step=dt*7.4/Math.max(1,Math.hypot(dx,dy));
+        const from=goal||local;
+        setTarget(from.x+(wide?-dy:dx)*step,from.z+(wide?dx:dy)*step);
+      }
+      sendTarget(now);
+      // Predict only this player's bat, at the same bounded speed used by
+      // the simulation. The ball, all contacts and goals come from snapshots.
+      const server=latest.players[me];
+      const next=goal&&now-lastInput<285?goal:{x:side*server.x,z:side*server.z};
+      const dx=next.x-local.x,dz=next.z-local.z;
+      const rate=Math.min(1,dt*speed/Math.max(.0001,Math.hypot(dx,dz)));
+      local.x+=dx*rate;local.z+=dz*rate;
+    }
+    function onContact(event,now){
+      if(!event||event.tick<=lastEvent||event.tick>cursor)return;
+      lastEvent=event.tick;
+      if(!reduced)flash={x:event.x*side,z:event.z*side,start:now};
+      const kind=event.kind==='goal'&&event.by!==me?'miss':event.kind;
+      root.sound?.(kind);
+    }
+    function render(now){
+      raf=0;
+      if(closed||!ready||!frame.isConnected)return;
+      const dt=stamp?clamp((now-stamp)/1000,0,.05):1/60;
+      stamp=now;
+      input(dt,now);
+      // Interpolate about one incoming frame behind the server. Stop at the
+      // newest authoritative sample instead of inventing a late collision.
+      const newest=history.at(-1);
+      if(newest){
+        const estimate=latest.tick+(now-newest.time)/tickMs-4.4;
+        cursor=active?clamp(Math.max(cursor,estimate),history[0].s.tick,latest.tick):latest.tick;
+        while(history.length>1&&history[1].s.tick<=cursor)history.shift();
+      }
+      const a=history[0]?.s,b=history[1]?.s||a;
+      const f=a&&a!==b?clamp((cursor-a.tick)/(b.tick-a.tick),0,1):0;
+      const ball=[0,0,hockey ? .176 : .87];
+      let opponent={x:0,z:-4.56},twist=0;
+      if(a){
+        onContact(a.event,now);onContact(b.event,now);
+        const hit=b.event;
+        const bounce=hit&&hit.kind!=='goal'&&hit.tick>a.tick&&hit.tick<b.tick;
+        for(const [i,key] of ['x','z','y'].entries()){
+          // Split at the actual point of impact so a bank cannot cut a
+          // corner when the wall was reached between two network frames.
+          const pos=!bounce?lerp(a.ball[key],b.ball[key],f):
+            cursor<hit.tick?lerp(a.ball[key],hit[key],(cursor-a.tick)/(hit.tick-a.tick)):
+            lerp(hit[key],b.ball[key],(cursor-hit.tick)/(b.tick-hit.tick));
+          ball[i]=pos*(i===2?1:side);
+        }
+        const da=b.ball.angle-a.ball.angle;
+        twist=a.ball.angle+Math.atan2(Math.sin(da),Math.cos(da))*f+ball[1]*(hockey ? .68 : 3);
+        const u=a.players[1-me],v=b.players[1-me];
+        opponent={x:lerp(u.x,v.x,f)*side,z:lerp(u.z,v.z,f)*side};
+        const remaining=lerp(a.countdown,b.countdown,f);
+        count.hidden=!active||remaining<=0;
+        if(!count.hidden){
+          const text=remaining.toFixed(1);
+          if(count.textContent!==text)count.textContent=text;
+        }
+      }
+      const self=local||{x:0,z:4.56};
+      if(Math.abs(self.x)>1.7)localGrip=-Math.sign(self.x);
+      if(Math.abs(opponent.x)>1.7)peerGrip=-Math.sign(opponent.x);
+      const life=flash?clamp((now-flash.start)/240,0,1):1;
+      const swing=i=>a?.event?.kind==='strike'&&a.event.by===i&&!reduced?
+        Math.sin(Math.PI*clamp((cursor-a.event.tick)/22,0,1)):0;
+      const players=[[self.x,self.z,1,swing(me),localGrip],[opponent.x,opponent.z,-1,swing(1-me),peerGrip]];
+      const focus=pressed!==null||held.size?[self.x,self.z]:null;
+      court.paint({players,ball,twist,focus,tail:trail,
+        flash:life<1?[flash.x,flash.z,life]:null});
+      if(!reduced&&active&&latest?.countdown===0){
+        trail.push(ball);
+        if(trail.length>7)trail.shift();
+      }else trail.length=0;
+      if(active||life<1)request();
+    }
+    function update(snapshot,running=true){
+      if(closed||!snapshot||snapshot.game!==game)return;
+      if(latest&&snapshot.tick<latest.tick){
+        // A restarted server may recover a saved score with a fresh clock.
+        // Only a paused session may establish a new time origin.
+        if(active)return;
+        latest=null;lastEvent=0;
+      }
+      if(!running&&!active&&!snapshot.done&&latest?.tick===snapshot.tick)return;
+      const now=performance.now();
+      const enabled=!!running&&!snapshot.done;
+      const total=snapshot.scores[0]+snapshot.scores[1];
+      if(!latest||active!==enabled||!enabled||total!==serveIndex||snapshot.tick-latest.tick>24){
+        // A reconnect or a new point has no path from the old ball position.
+        history.length=0;trail.length=0;flash=null;cursor=snapshot.tick;
+        local={x:side*snapshot.players[me].x,z:side*snapshot.players[me].z};
+        if(!latest||!enabled||!active){
+          reset();
+          if(!snapshot.done)lastEvent=snapshot.event?.tick||0;
+        }
+      }
+      active=enabled;serveIndex=total;latest=snapshot;
+      // The transport replaces a finished court with a result immediately.
+      if(snapshot.done)onContact(snapshot.event,now);
+      if(history.at(-1)?.s.tick===snapshot.tick)history.pop();
+      history.push({s:snapshot,time:now});
+      if(history.length>10)history.shift();
+      frame.classList.toggle('live-running',active);
+      request();
+    }
+    function resize(){
+      if(closed)return;
+      const w=frame.clientWidth,h=frame.clientHeight;
+      ready=false;
+      if(!w||!h)return;
+      wide=w>h*1.22;
+      frame.classList.toggle('live-wide',wide);
+      const cw=wide?h:w,ch=wide?w:h;
+      host.style.width=cw+'px';host.style.height=ch+'px';
+      ready=court.size(cw,ch);
+      request();
+    }
+    const observer=new ResizeObserver(resize);
+    observer.observe(frame);
+    return {update,destroy(){
+      if(closed)return;
+      closed=true;active=false;reset();
+      observer.disconnect();cancelAnimationFrame(raf);
+      frame.remove();
+    }};
+  }
+  window.OrysaLive={mount};
+})();

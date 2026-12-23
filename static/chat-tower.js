@@ -130,7 +130,7 @@
     const anchor=(levels)=>levels.at(-1)||[0,0];
     const center=(levels)=>levels.length*STEP;
     const side=(Math.floor(b.count/2)+b.seed)%2;
-    function rate(n){return 1.30+.11*Math.floor(n/2);}
+    function rate(n){return b.quick?2.24+.17*Math.floor(n/2):1.30+.11*Math.floor(n/2);}
     function drawBase(levels){
       if(!base)return;
       base.clear();
@@ -191,7 +191,7 @@
       if(!root.isConnected)return;
       if(!arm||now-lastTime<31){raf=requestAnimationFrame(loop);return;}
       lastTime=now;
-      const elapsed=(now-start)*.001;
+      const elapsed=Math.max(0,now-start)*(b.quick&&playing?.00152:.001);
       if(playing){
         const time=min(elapsed,fall),p=previous,angle=TAU*p.phase/4096;
         const coords=[0,0];
@@ -242,7 +242,7 @@
       if(w<1||h<1||w===width&&h===height)return;
       width=w;height=h;const d=min(2,devicePixelRatio||1,Math.sqrt(520000/w/h));
       horizon(sky,Math.round(w*d),Math.round(h*d));
-      const camera={width:max(7.25,w/h*7.8),elevation:25,yaw:-39,density:1};
+      const camera={width:b.quick?max(9.65,w/h*9.4):max(7.25,w/h*7.8),elevation:25,yaw:-39,density:1};
       base=world.scene(fixed,{...camera,pixelWidth:Math.round(w*d),pixelHeight:Math.round(h*d)});
       const r=min(d,Math.sqrt(173000/w/h));
       arm=world.scene(motion,{...camera,pixelWidth:Math.round(w*r),pixelHeight:Math.round(h*r)});
@@ -259,9 +259,9 @@
       if(!ready)return;
       fired=true;ready=false;drop.disabled=replay.disabled=true;
       hint.textContent=t("Відпускаємо…","Releasing…");
-      root.sound?.("strike");send({phase});
+      root.sound?.("strike");send(b.parallel?{phase,index:b.count}:{phase});
     }
-    frame.onclick=place;drop.onclick=place;replay.onclick=repeat;
+    frame.onpointerdown=e=>{if(e.isPrimary&&e.button===0)place();};frame.onclick=e=>{if(!e.detail)place();};drop.onclick=place;replay.onclick=repeat;
     if(!world){hint.textContent=t("Не вдалося відкрити сцену","Scene unavailable");drop.disabled=true;return;}
     const resize=new ResizeObserver(refresh);
     resize.observe(frame);

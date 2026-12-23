@@ -1,0 +1,143 @@
+/* Photo chooser inside the existing game invitation. */
+.together-hub .pz-options {display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:6px}
+.together-hub .pz-caption {
+  display:flex;justify-content:space-between;align-items:center;gap:6px;
+  font-size:13px;font-weight:700
+}
+.together-hub button.pz-phone {
+  min-height:40px;gap:6px;display:flex;align-items:center;border-radius:13px;
+  padding:4px 9px;color:inherit;background:var(--pair-tint);font-size:13px
+}
+.together-hub button.pz-phone[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--dm-accent)}
+.pz-thumb {width:29px;height:29px;border-radius:9px}
+.together-hub .pz-options .ob-choice {min-width:0;height:auto;max-height:102px;padding:0;position:relative}
+.together-hub .pz-options .ob-choice img {display:block;width:100%;height:100%;object-fit:cover}
+.together-hub .pz-options .ob-choice[aria-pressed=true]::after {
+  position:absolute;content:"✓";top:5px;inset-inline-end:5px;
+  display:grid;place-items:center;color:#12342a;width:21px;height:21px;
+  background:#b6fce1;border-radius:50%;box-shadow:0 1px 5px #05021b66;font-weight:800
+}
+.together-hub .pz-options .pz-note {font-size:12px;margin:0 0 4px}
+.together-hub .pz-count {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.together-hub .pz-count :is(.ob-sizes,.pz-sizes) {display:contents}
+.together-hub .pz-count button {
+  display:flex;align-items:center;justify-content:center;min-width:0;min-height:43px;
+  border-radius:14px;color:inherit;background:var(--pair-tint);font:700 15px/1 system-ui
+}
+.together-hub .pz-count button[aria-pressed=true] {background:#7850bb;color:#fff}
+
+/* One scrollable photographic surface. Only the tile grid captures drags. */
+.pz-stage.pz-stage {
+  display:grid;grid-template-rows:minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);
+  gap:4px;color:#fff;min-width:0;min-height:0;box-sizing:border-box;
+  font:580 13px/1.28 system-ui;isolation:isolate;
+  background:radial-gradient(ellipse at 50% 40%,#38395799,#161a2a00 78%)
+}
+.pz-stage .pz-window {
+  position:relative;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:#6b6e8b77 transparent;direction:ltr
+}
+.pz-stage .pz-surface {
+  display:grid;place-items:center;width:max-content;height:max-content;
+  min-height:100%;min-width:100%;box-sizing:border-box;padding:6px
+}
+.pz-stage .pz-board {
+  box-sizing:border-box;position:relative;display:grid;
+  grid-template-columns:repeat(var(--cols),minmax(0,1fr));
+  grid-template-rows:repeat(var(--rows),minmax(0,1fr));
+  background:#10162c;border-radius:6px;box-shadow:0 0 0 1px #ffe7c950,0 0 0 5px #221f33,
+    0 0 0 6px #17d7db24,0 16px 32px #04091765;user-select:none;-webkit-user-select:none
+}
+.pz-stage .pz-board:not(.pz-loaded) {visibility:hidden}
+.pz-stage [hidden] {display:none!important}
+.pz-stage .pz-cell {
+  display:block;width:100%;height:100%;min-width:0;min-height:0;margin:0;
+  padding:0;border:0;background:transparent;position:relative;border-radius:0;
+  box-shadow:none;overflow:visible;opacity:1;filter:none;-webkit-tap-highlight-color:transparent
+}
+.pz-stage .pz-cell:enabled {touch-action:none;cursor:grab;-webkit-touch-callout:none}
+.pz-stage .pz-panning .pz-cell:enabled {touch-action:pan-x pan-y;cursor:move}
+.pz-stage .pz-cell:disabled {cursor:default}
+.pz-stage .pz-face {
+  pointer-events:none;position:absolute;inset:0;display:block;width:100%;height:100%;
+  object-fit:fill;max-width:none;max-height:none;transform-origin:50% 70%
+}
+.pz-stage .pz-cell:enabled .pz-face {
+  border-radius:6px;transform:translateY(-1.2px) scale(.965);
+  box-shadow:0 2.3px 0 #715e58,0 4px 5px #01001494
+}
+.pz-stage .pz-board:not(.pz-show) .pz-cell:enabled::after {
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:6px;
+  transform:translateY(-1.2px) scale(.965);
+  box-shadow:inset 1px 1px 0 #fff7dba9,inset -1px -1px 0 #1c0e2942;
+  background:linear-gradient(136deg,#ffffff23,transparent 40%,transparent 80%,#25042333)
+}
+.pz-stage .pz-board:not(.pz-show) .pz-cell:disabled::after {
+  content:"";position:absolute;pointer-events:none;top:1px;right:1px;
+  width:5px;height:5px;background:#8dffd6;border-radius:50%;box-shadow:0 0 0 1px #081f36a1
+}
+.pz-stage .pz-cell:enabled:is(.pz-pair,[aria-pressed=true],.pz-target) {z-index:2}
+.pz-stage .pz-cell:enabled:is(.pz-pair,[aria-pressed=true],.pz-target) .pz-face {
+  box-shadow:0 0 0 3px #80ffeb,0 0 14px #2fffe599;transform:translateY(-2px) scale(.9)
+}
+.pz-stage .pz-cell:enabled[aria-pressed=true] .pz-face {
+  box-shadow:0 0 0 3px #ffdf97,0 4px 15px #8e44065c;transform:translateY(-4px) scale(.97)
+}
+.pz-stage .pz-cell.pz-drag:enabled {z-index:5;cursor:grabbing}
+.pz-stage .pz-board .pz-cell.pz-drag:enabled .pz-face {
+  opacity:.9;transform:translate(var(--dx),var(--dy)) rotate(-4deg) scale(1.075);
+  box-shadow:0 0 0 2px #fff0c4,0 11px 16px #07071fa6;transition:none
+}
+.pz-stage .pz-board .pz-drag.pz-cell::after {outline:2px dashed #f2ce86;outline-offset:-4px}
+.pz-stage .pz-id {
+  position:absolute;inset:auto 3px 4px auto;pointer-events:none;display:none;
+  font:700 12px/1.4 system-ui;border-radius:6px;padding:0 4px;
+  color:#fff;background:#121121c9;font-variant-numeric:tabular-nums
+}
+.pz-stage .pz-numbered .pz-cell:enabled .pz-id {display:block}
+.pz-stage .pz-show .pz-cell .pz-face {transform:none;box-shadow:none;border-radius:0;transition:none}
+.pz-stage .pz-show .pz-cell {cursor:default}
+.pz-stage .pz-board.pz-show {background:transparent}
+.pz-stage .pz-tools {
+  display:grid;min-width:0;box-sizing:border-box;gap:7px;padding:3px 7px 5px;
+  margin:auto;width:min(100%,530px);align-content:center
+}
+.pz-stage .pz-summary {display:flex;align-items:center;gap:10px;color:#f6d697;font-size:13px}
+.pz-stage .pz-track {
+  flex:1;height:6px;min-width:0;border-radius:99px;background:#37384c;overflow:hidden
+}
+.pz-stage .pz-track i {display:block;height:100%;border-radius:99px;background:linear-gradient(95deg,#6bf2ce,#f9d69d)}
+.pz-stage .pz-actions {display:flex;flex-wrap:wrap;align-items:center;gap:5px;justify-content:center}
+.pz-stage .pz-tools button,.pz-stage .pz-retry {
+  min-width:39px;min-height:42px;padding:0 7px;flex:1;border-radius:14px;
+  background:#ffffff10;box-shadow:inset 0 0 0 1px #ffffff12;color:#efedff;
+  font:690 13px/1.1 system-ui;cursor:pointer;touch-action:manipulation
+}
+.pz-stage .pz-tools :is(.pz-zoom-in,.pz-zoom-out) {font-size:21px;font-weight:510}
+.pz-stage .pz-summary .pz-pan {flex:none;min-height:32px;font-size:12px;padding:0 9px}
+.pz-stage .pz-tools :is(.pz-preview,.pz-hint) {flex:1.8;min-width:max-content}
+.pz-stage .pz-tools .pz-hint {background:#ffe8b2;color:#402715}
+.pz-stage .pz-tools button[aria-pressed=true] {background:#8eedd8;color:#142535}
+.pz-stage .pz-tools button:disabled {opacity:.48;cursor:default}
+.pz-stage .pz-text {min-height:16px;text-align:center;font-size:12px;color:#c8d1e6}
+.pz-stage button:focus-visible {outline:2px solid #80ffeb;outline-offset:-3px;z-index:4}
+.pz-stage.pz-wide {grid-template-columns:minmax(0,1fr) clamp(140px,25%,212px);grid-template-rows:minmax(0,1fr)}
+.pz-stage.pz-wide .pz-tools {padding-inline:4px}
+.pz-stage.pz-wide .pz-summary {gap:4px}
+.pz-stage.pz-wide .pz-tools .pz-pan {padding-inline:4px;font-size:11px}
+.pz-stage.pz-wide .pz-actions {display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.pz-stage.pz-wide .pz-actions button {min-width:0;grid-column:span 2;padding:0 2px}
+.pz-stage.pz-wide .pz-actions :is(.pz-hint,.pz-preview) {grid-column:span 3;font-size:12px}
+@media (prefers-reduced-motion:no-preference) {
+  .pz-stage .pz-cell:not(.pz-drag) .pz-face {transition:transform .15s ease,box-shadow .16s}
+  .pz-stage .pz-cell.pz-last:not(.pz-drag) .pz-face {animation:pz-fit .25s ease-out}
+  @keyframes pz-fit {from{filter:brightness(1.4);opacity:.65}to{opacity:1}}
+}
+@media(max-width:355px) {
+  .pz-stage .pz-tools button {padding-inline:4px;font-size:12px;min-width:36px}
+}
+.arena-half .pz-stage .pz-text,.arena-with-video .pz-stage .pz-text {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
+}
+.arena-half .pz-stage .pz-tools,.arena-with-video .pz-stage .pz-tools {gap:3px;padding:0 3px}
+.arena-half .pz-stage .pz-summary,.arena-with-video .pz-stage .pz-summary {font-size:11px}
