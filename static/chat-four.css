@@ -131,3 +131,33 @@ body.direct-chat dialog.four-panel {
   .four-panel .four-hint {font-size:13px;margin-top:4px}
   .four-panel .four-foot {align-self:center}
 }
+
+/* 7.90 × 6.96 world units. Each button spans the full projected chute. */
+.four-panel .four-table {display:none}
+.four-panel .four-board.four-depth {
+  position:relative;width:100%;aspect-ratio:7.90/6.96;padding:0;overflow:hidden;
+  grid-template-columns:6.12% repeat(7,minmax(0,1fr)) 7.21%;
+  grid-template-rows:12.12% minmax(0,1fr) 9.75%;
+  background:radial-gradient(ellipse at center top,#415087,#17213f 77%,#10152f);
+  box-shadow:0 9px 18px #0b0c252e,inset 0 1px 1px #ffffff25
+}
+.four-panel .four-depth .four-table {
+  display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none
+}
+.four-depth::before {content:"";grid-area:2/1}
+.four-panel .four-depth button.four-column {
+  grid-row:2;position:relative;height:100%;aspect-ratio:auto;z-index:1;
+  translate:0 calc(var(--four-lane) * 1.616%)
+}
+.four-panel .four-depth .four-slot {visibility:hidden;animation:none}
+.four-panel .four-depth .four-slot.winner,
+.four-panel .four-depth .four-slot.latest {
+  visibility:visible;background:none;box-shadow:none;pointer-events:none;transform:scaleY(.91)
+}
+.four-panel .four-depth .four-slot::before,.four-panel .four-depth .four-slot::after {display:none}
+.four-panel .four-depth .four-slot.winner::after {
+  display:block;inset:-2px;box-shadow:0 0 0 1.7px #fff6c9,0 0 10px #ffdd7c9c
+}
+.four-panel .four-depth .four-column:enabled:is(:active,:focus-visible) {
+  background:#e4dcfb29;box-shadow:inset 0 0 0 1.5px #eee2ffa8
+}

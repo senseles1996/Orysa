@@ -12,10 +12,67 @@
     return item;
   }
 
+  // Only the visible stock size, completed tricks and opponent count are needed.
+  // No opponent ranks, order, face textures or hidden card data enter the scene.
+  function table(felt, durak, stock, count) {
+    if (!window.Orysa3D || matchMedia("(forced-colors:active)").matches) return;
+    const canvas = add(felt, "canvas", "oc-board");
+    canvas.setAttribute("aria-hidden","true");
+    const world = window.Orysa3D.scene(canvas, {width:10, elevation:53, yaw:0});
+    if (!world) { canvas.remove(); return; }
+    const {box, cylinder} = world;
+    const velvet = durak ? "#096052" : "#193d76";
+    const back = durak ? "#81243c" : "#112b59";
+    const foil = "#f2bd6a", ivory = "#fff5da", gold = {metal:.65, rough:.3};
+    box(0,-.15,0,10,.3,14,velvet,{rough:1});
+    // Narrow walnut rails with a brass fillet, recessed centre medallion.
+    for(const side of [-1,1]){
+      box(side*4.88,.02,0,.28,.28,14,"#5e3226",{round:.08});
+      box(side*4.74,.13,0,.047,.07,14,foil,gold);
+      box(side*4.55,.01,0,.023,.02,14,"#e4ad67");
+    }
+    cylinder(0,.008,0,1.65,.009,durak?"#399884":"#4578a5");
+    cylinder(0,.018,0,1.61,.01,velvet,{rough:1});
+    function blank(x,y,z,ry) {
+      const a = ry*Math.PI/180;
+      function layer(dy,w,h,d,tint,angle=0,u=0,v=0){
+        box(x+u*Math.cos(a)+v*Math.sin(a), y+dy, z+v*Math.cos(a)-u*Math.sin(a),
+            w,h,d,tint,{ry:ry+angle,rough:.65});
+      }
+      layer(0,1.19,.054,1.78,ivory);
+      layer(.031,1.09,.01,1.67,back);
+      layer(.042,.96,.009,1.54,foil);
+      layer(.051,.89,.008,1.47,back);
+      layer(.061,.5,.008,.5,foil,45);
+      layer(.07,.32,.008,.32,back,45);
+      layer(.076,.13,.006,.13,ivory,45);
+      for(const u of [-.31,.31]) for(const v of [-.56,.56])
+        layer(.061,.105,.009,.105,foil,45,u,v);
+    }
+    const dark = durak ? "#063d37" : "#10234c";
+    if(stock){
+      // One face-down pack for Durak, one pair of cards per won trick in Deberts.
+      const height = durak ? stock*.019 : stock*.036;
+      box(-3.53,.026,.28,1.34,.04,1.96,dark,{ry:12});
+      box(-3.61,.05+height/2,.2,1.19,height,1.78,"#d5c8ad",{ry:12});
+      for(let i=.08;i<height;i+=.1)
+        box(-3.61,.05+i,.2,1.2,.023,1.79,"#9c876d",{ry:12});
+      blank(-3.61,.09+height,.2,12);
+    }
+    const fan = Math.min(count,4);
+    if(fan)box(3.58,.024,.18,1.84,.039,1.92,dark,{ry:-7});
+    for(let i=0;i<fan;i++){
+      const offset=i-(fan-1)/2;
+      blank(3.54+offset*.19,.08+i*.12,.15+offset*offset*.068,-offset*10);
+    }
+    world.draw();
+  }
+
   function cards(root, s, move, t) {
     const b = s.board, durak = s.game === "durak";
     const done = s.status === "complete", mine = b.turn === s.me;
     const shell = add(root, "div", "ob-cards");
+    shell.dataset.deck = s.game;
     const trump = b.up ? label(b.up) : suits[b.trump];
     const stats = add(shell, "div", "oc-stats");
     add(stats, "span", "oc-trump", t("Козир ", "Trump ") + trump);
@@ -28,12 +85,24 @@
     }
     const felt = add(shell, "div", "oc-felt");
     felt.dir = "ltr";
+    const tricks = durak ? 0 : 9 - Math.max(b.hand.length, b.count);
+    table(felt, durak, durak ? b.stock : tricks, b.count);
     function card(parent, c, button = false) {
       const item = add(parent, button ? "button" : "span", "oc-card");
       item.classList.toggle("oc-red", "HD".includes(c[1]));
       add(item, "span", "", c[0] === "T" ? "10" : c[0]);
       add(item, "span", "oc-suit", suits[c[1]]);
       if (button) {
+        const columns = durak ? 6 : 5;
+        const i = parent.childElementCount-1;
+        const width = Math.min(columns,b.hand.length-i+i%columns);
+        const offset = i%columns-(width-1)/2;
+        item.style.setProperty("--oc-tilt", offset*2+"deg");
+        item.style.setProperty("--oc-rise", Math.abs(offset)*1.35+"px");
+        if (!s.revision) {
+          item.classList.add("oc-deal");
+          item.style.setProperty("--oc-delay", i*24+"ms");
+        }
         item.setAttribute("aria-label", label(c));
         item.disabled = !b.legal.includes(c);
         item.classList.toggle("oc-unavailable", mine && item.disabled);

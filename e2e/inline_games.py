@@ -47,6 +47,17 @@ def run(port):
         pages = (a,b)
         a.locator(".pair-gamepad").tap()
         expect(a.locator(".pair-grid button")).to_have_count(9)
+        # Check actual raster output even with WebGL disabled.
+        def rendered(page, selector, count=1):
+            page.wait_for_function("""([selector, count]) => {
+                const models=[...document.querySelectorAll(selector)];
+                return models.length===count && models.every(c=>{
+                    if (!c.clientWidth || !c.clientHeight) return false;
+                    const data=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+                    return data.some((value,i)=>i%4===3 && value!==0);
+                });
+            }""", arg=[selector, count])
+        rendered(a,".pair-grid .game-miniature",9)
         a.locator(".pair-top button:visible").last.tap()
         draft = "Уже бачу, де твій шматочок!"
         a.locator("#reply-box").fill(draft)
@@ -109,6 +120,7 @@ def run(port):
         for page, name in zip(pages, ("narrow","wide")):
             page.wait_for_timeout(450)
             capture(page,name)
+            expect(page.locator(".ob-puzzle .ob-solid .ob-face")).to_have_count(9)
             board = page.locator(".ob-puzzle").bounding_box()
             video = page.locator("iframe.together-youtube").bounding_box()
             composer = page.locator("#reply-box").bounding_box()
@@ -170,12 +182,21 @@ def run(port):
             result = post(page,".ob-paper","move")
             synced("sketch",rev,sketch["id"])
             assert len(result["board"]["lines"]) == rev
-        print("Two drawing turns synced", flush=True)
+        rendered(a,".ob-paper")
+        a.locator(".ob-angle").tap()
+        expect(a.locator(".ob-angle")).to_have_attribute("aria-pressed","true")
+        a.locator(".ob-paper").tap()
+        capture(a,"relief")
+        expect(b.locator(".ob-angle")).to_have_attribute("aria-pressed","false")
+        a.locator(".ob-angle").tap()
+        synced("sketch",2,sketch["id"])
+        print("Two drawing turns synced and tilt stays local", flush=True)
         for game, button in (("fleet",".fleet-cell:enabled"),("race",".adv-options button"),
                             ("detective",".adv-options button"),("durak",".oc-card:enabled"),("deberts",".oc-card:enabled")):
             start = invite(game)
             current = pages[start["board"].get("turn",1)] if game in ("durak","deberts") else b
             target = f'.ob-panel[data-game="{game}"] '
+            rendered(current,target+"canvas")
             if os.environ.get("BOARD_SHOTS"):
                 current.locator(target.strip()).scroll_into_view_if_needed()
                 current.wait_for_timeout(500)

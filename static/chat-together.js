@@ -183,6 +183,7 @@
       } else if(key==="youtube"){
         el(art,"i","").innerHTML=icon("play");
       } else { for(let i=0;i<4;i++)el(art,"i",""); }
+      window.Orysa3D?.miniature(art,key);
       el(btn,"strong","",label);
       el(btn,"small","",detail);
       btn.onclick=fn;

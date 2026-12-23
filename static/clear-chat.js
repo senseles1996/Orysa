@@ -1889,6 +1889,12 @@ function chatMusicCard(content, link, t) {
     update(change);
     syncPin([change]);
   }
+  function forwardedNotice(destination) {
+    const open = element("a","dm-open-forward",t("Відкрити","Open"));
+    open.href = destination.pathname;
+    open.setAttribute("aria-label",t("Відкрити чат із пересланим повідомленням","Open chat with forwarded message"));
+    showToast(t("Переслано", "Forwarded"), null, open);
+  }
   function forwardSource(row) {
     return {kind:group ? "group" : "direct", id:Number(row.id.slice(4))};
   }
@@ -2066,7 +2072,7 @@ function chatMusicCard(content, link, t) {
             const result = await postJson(target, {body:original,client_message_id:key,forward_from:forwardSource(row)});
             if (!result.ok || !result.id) throw new Error();
             dialog.close();
-            showToast(t("Переслано","Forwarded"));
+            forwardedNotice(source);
           });
           roster.append(button);
         }
@@ -2265,7 +2271,7 @@ function chatMusicCard(content, link, t) {
             }
             dialog.close();
             exitSelect();
-            showToast(t("Переслано", "Forwarded"));
+            forwardedNotice(source);
           } catch (error) {
             feedback.textContent = error.rejected ? error.message :
               t("Не вдалося підтвердити пересилання. Виберіть той самий чат, щоб повторити.",

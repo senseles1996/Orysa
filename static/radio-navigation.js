@@ -21,7 +21,7 @@
   const stable=new Set(["radio-navigation","radio-player","radio-library","together-music"]);
   const files=new Set(["app","phone-video","clear-nav","world-profile","world-closet","model-studio",
     "clear-feed","watch-friends","feed-video","feed-feedback","clear-search","clear-chat","clear-shop","connections","clear-settings","passkeys",
-    "together-video","video-notes","duel-chat","chat-gallery","chat-four","chat-together",
+    "together-video","video-notes","duel-chat","chat-gallery","chat-table","chat-four","chat-together",
     "chat-boards","chat-cards","chat-fleet","chat-adventures","chat-moments",
     "chat-portraits","orysa-ui","radio","radio-room",...stable]);
 

@@ -199,7 +199,11 @@
       tile.disabled = index === piece;
       tile.setAttribute("aria-label",t("Місце ","Slot ")+(index+1)+t(", фрагмент ",", piece ")+(piece+1));
       if (last?.includes(index)) tile.classList.add("ob-moved");
-      const crop = el(tile,"img","ob-crop");
+      // Move only the solid piece. Its touch target stays on the board so
+      // elementFromPoint can identify the destination under a captured finger.
+      const pieceBody = el(tile,"span","ob-solid");
+      pieceBody.setAttribute("aria-hidden","true");
+      const crop = el(el(pieceBody,"span","ob-face"),"img","ob-crop");
       crop.alt = "";
       crop.draggable = false;
       crop.src = src;
@@ -227,6 +231,8 @@
     function cancelDrag(){
       if(!drag)return;
       drag.tile.classList.remove("ob-drag");
+      drag.tile.style.removeProperty("--dx");
+      drag.tile.style.removeProperty("--dy");
       drag.over?.classList.remove("ob-drop");
       drag=null;
     }
@@ -246,6 +252,8 @@
       if(!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<9)return;
       drag.moved=true;
       drag.tile.classList.add("ob-drag");
+      drag.tile.style.setProperty("--dx",e.clientX-drag.x+"px");
+      drag.tile.style.setProperty("--dy",e.clientY-drag.y+"px");
       const tile=targetAt(e);
       if(tile!==drag.over){
         drag.over?.classList.remove("ob-drop");
@@ -305,6 +313,43 @@
     };
   };
 
+  // Stroke coordinates stay in the server's 0..255 space. Project them from
+  // directly above for drawing; only the read-only inspection camera tilts.
+  function relief(lines, angled) {
+    if(!window.Orysa3D)return;
+    const surface=document.createElement("canvas");
+    const view=window.Orysa3D.scene(surface,{width:angled?12.1:10,elevation:angled?37:90,
+      yaw:angled?-18:0,pixelWidth:640,pixelHeight:400,density:1});
+    if(!view)return;
+    const {box,cylinder,sphere}=view;
+    if(angled)box(.06,-.46,.04,10.12,.05,6.37,"#211829");
+    box(0,-.24,0,10.12,.32,6.37,"#995736",{edge:true,round:.09});
+    box(0,-.09,0,10.08,.11,6.31,"#edbe81",{edge:true,round:.05,metal:.42});
+    box(0,-.043,0,10,.086,6.25,"#fff9ef",{edge:true,round:.03});
+    // A fine dot grid sets scale without obscuring pencil lines.
+    for(let x=-9;x<=9;x++)for(let z=-5;z<=5;z++){
+      box(x*.5,.001,z*.5,.032,.001,.032,"#bdb3ac");
+    }
+    lines.forEach(([player,points],layer)=>{
+      const shade=player===0?"#2669b6":"#e84661";
+      const material={rough:.24,metal:.14};
+      const height=.061+layer*.009;
+      let x,z;
+      for(let i=0;i<points.length;i+=2){
+        const u=10*(points[i]/255-.5),v=6.25*(points[i+1]/255-.5);
+        if(i){
+          const len=Math.hypot(u-x,v-z);
+          if(!len)continue;
+          cylinder((x+u)/2,height,(z+v)/2,.069,len+.017,shade,
+            {...material,rx:90,ry:Math.atan2(u-x,v-z)*180/Math.PI});
+        }
+        sphere(u,height,v,.07,shade,material);
+        x=u;z=v;
+      }
+    });
+    if(view.draw())return surface;
+  }
+
   games.sketch = (root, s, send) => {
     const {lines,turn,done} = s.board;
     const mine = !done && (turn === null || turn === s.me);
@@ -323,12 +368,36 @@
       if(points.length===2)ctx.lineTo(points[0]+.1,points[1]);
       ctx.stroke();
     }
-    for(const [player,points] of lines)paint(player,points);
-    el(root,"div","ob-help",(done?t("Готово","Done"):mine?t("Твоя лінія","Your stroke"):
+    let id=null, points=[],angled=false,base;
+    function repaint(){
+      ctx.clearRect(0,0,256,256);
+      if(base)ctx.drawImage(base,0,0,255,255);
+      else for(const [player,line] of lines)paint(player,line);
+    }
+    const help=el(root,"div","ob-help");
+    el(help,"span","",(done?t("Готово","Done"):mine?t("Твоя лінія","Your stroke"):
       t("Черга друга","Friend’s turn"))+" · "+lines.length+"/24");
+    function render(){
+      base=relief(lines,angled);
+      repaint();
+      paper.classList.toggle("ob-angled",angled);
+      paper.style.touchAction=mine&&!angled?"none":"auto";
+    }
+    // Don't build models for folded drawings in old messages.
+    if(root.hidden)root.parentElement.querySelector(".ob-fold").addEventListener("click",render,{once:true});
+    else render();
+    if(lines.length&&window.Orysa3D){
+      const tilt=el(help,"button","ob-angle",t("Оглянути 3D","View in 3D"));
+      tilt.setAttribute("aria-pressed","false");
+      tilt.onclick=()=>{
+        if(id!==null||pending.has(s.id))return;
+        angled=!angled;
+        tilt.setAttribute("aria-pressed",String(angled));
+        tilt.textContent=angled?t("До полотна","Canvas"):t("Оглянути 3D","View in 3D");
+        render();
+      };
+    }
     if(!mine)return;
-    paper.style.touchAction="none";
-    let id=null, points=[];
     function add(e){
       const rect=paper.getBoundingClientRect();
       const unit=n=>Math.max(0,Math.min(255,Math.round(255*n)));
@@ -336,19 +405,17 @@
       if(x===points.at(-2)&&y===points.at(-1))return;
       if(points.length>=128)points=points.filter((_,i)=>i%4<2);
       points.push(x,y);
-      ctx.clearRect(0,0,256,256);
-      for(const [player,line] of lines)paint(player,line);
+      repaint();
       paint(s.me,points);
     }
     paper.onpointerdown=e=>{
-      if(id!==null||e.button!==0)return;
+      if(angled||id!==null||e.button!==0||pending.has(s.id))return;
       id=e.pointerId; paper.setPointerCapture(id); points=[]; add(e);
     };
     paper.onpointermove=e=>{if(e.pointerId===id)add(e);};
     paper.onpointercancel=paper.onlostpointercapture=e=>{
       if(e.pointerId!==id)return;
-      id=null;ctx.clearRect(0,0,256,256);
-      for(const [player,line] of lines)paint(player,line);
+      id=null;repaint();
     };
     paper.onpointerup=e=>{
       if(e.pointerId!==id)return;
@@ -362,7 +429,9 @@
       const options = {};
       const intro=el(body,"div","ob-intro");
       intro.dataset.activityArt=game;
-      el(intro,"span","ob-cover").innerHTML=artwork(game);
+      const cover=el(intro,"span","ob-cover");
+      if(window.Orysa3D)window.Orysa3D.miniature(cover,game);
+      else cover.innerHTML=artwork(game);
       el(intro,"strong","",desc);
       const filter = new URLSearchParams(location.search);
       if (box.dataset.around || filter.get("q") || filter.get("before") || filter.get("saved")==="1") {
@@ -447,7 +516,9 @@
       const btn=el(grid,"button","pair-card ob-entry");
       btn.dataset.activity=btn.dataset.activityArt=game;
       btn.title=desc;
-      el(btn,"span","pair-art").innerHTML=artwork(game);
+      const illustration=el(btn,"span","pair-art");
+      if(window.Orysa3D)window.Orysa3D.miniature(illustration,game);
+      else illustration.innerHTML=artwork(game);
       el(btn,"strong","",name);
       btn.onclick=()=>{
         const open=[...known.values()].find(s=>s.game===game && s.status==="active" && s.board &&

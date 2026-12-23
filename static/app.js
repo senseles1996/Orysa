@@ -10184,11 +10184,15 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       avatar.className = "forwarded-avatar";
       avatar.setAttribute("aria-hidden", "true");
       avatar.textContent = m.forwarded_initial;
-      if (/^\/profile-photo\/[a-f0-9]{32}\.jpg$/.test(m.forwarded_picture)) {
+      // Rebuild only server-issued chat portraits, including sanitized group rows.
+      const src = m.forwarded_picture;
+      if (/^\/profile-photo\/[a-f0-9]{32}\.jpg$/.test(src) ||
+          /^\/media\/[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/.test(src) ||
+          /^\/static\/runway-(?:8|9|10|13|14)\.webp$/.test(src)) {
         const picture = document.createElement("img");
         picture.alt = "";
         picture.loading = "lazy";
-        picture.src = m.forwarded_picture;
+        picture.src = src;
         avatar.append(picture);
       }
       label.append(avatar);

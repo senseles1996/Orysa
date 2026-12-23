@@ -1,5 +1,6 @@
 """Attribution is resolved by the server and respects access to source messages."""
 import json
+from pathlib import Path
 import unittest
 
 import test_chat_archive as archive
@@ -47,6 +48,44 @@ class ChatAuthorTests(unittest.TestCase):
             self.db.execute("UPDATE users SET is_private=1 WHERE id=?", (self.ids[0],))
         self.assertNotIn("Archive 0", self.poll(self.c, "archive1")[-1]["forwarded"])
         self.assertNotIn("Archive 0", self.c.request("GET", "/messages/archive1")[2])
+
+    def test_forward_uses_visible_chat_portrait_without_profile_photo(self):
+        public = dict(archive.social_app.model_studio.DEFAULT, active=1, model=8)
+        poster = "/static/runway-8.webp"
+        with self.db:
+            self.db.execute("INSERT INTO profile_models(user_id,settings,revision) VALUES(?,?,1)",
+                            (self.ids[0], json.dumps(public)))
+        mid = self.send(self.a, "/messages/archive1", "Разом")["id"]
+        ack = self.send(self.b, "/messages/archive2", "Разом", after=0,
+                        forward_from={"kind":"direct", "id":mid})
+        self.assertEqual(ack["message"].get("forwarded_picture"), poster)
+        self.assertEqual(self.poll(self.c, "archive1")[-1].get("forwarded_picture"), poster)
+        self.assertIn(f'aria-hidden="true">A<img src="{poster}"',
+                      self.c.request("GET", "/messages/archive1")[2])
+
+        # A private face draft must never be approximated with a catalogue model.
+        with self.db:
+            self.db.execute("UPDATE profile_models SET settings=? WHERE user_id=?",
+                            (json.dumps(dict(public, features=[1]*8)), self.ids[0]))
+        self.assertNotIn("forwarded_picture", self.poll(self.c, "archive1")[-1])
+
+        # The contact's own public pin follows the same rules as their chat header.
+        image = "b" * 32 + ".webp"
+        db_path = Path(self.db.execute("PRAGMA database_list").fetchone()[2])
+        media = db_path.parent / "media"
+        media.mkdir(exist_ok=True)
+        (media / image).write_bytes(b"test")
+        with self.db:
+            self.db.execute("INSERT INTO posts(author_id,image_name,pinned,created_at) VALUES(?,?,1,?)",
+                            (self.ids[0], image, archive.social_app.now_iso()))
+        self.assertEqual(self.poll(self.c, "archive1")[-1].get("forwarded_picture"), "/media/"+image)
+        with self.db:
+            self.db.execute("UPDATE posts SET held=1 WHERE author_id=?", (self.ids[0],))
+        self.assertNotIn("forwarded_picture", self.poll(self.c, "archive1")[-1])
+        with self.db:
+            self.db.execute("UPDATE posts SET held=0 WHERE author_id=?", (self.ids[0],))
+            self.db.execute("UPDATE users SET is_private=1 WHERE id=?", (self.ids[0],))
+        self.assert_anonymous("/media/"+image)
 
     def test_forward_photo_on_ack_poll_reload_and_second_forward(self):
         revision = "c" * 32
