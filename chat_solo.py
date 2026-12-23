@@ -8,6 +8,7 @@ import time
 import chat_boards as boards
 import chat_cards
 import chat_penalty
+import chat_pool_drills
 
 SPORTS = ("hockey", "tennis")
 TTL = 1800
@@ -77,6 +78,9 @@ def _bot(game, state):
 
 
 def _move(game, state, move):
+    if game == "pool" and state.get("mode") == "drill":
+        chat_pool_drills.move(state, move)
+        return
     if game == "puzzle":
         boards._swap(state, 0, move)
         return
@@ -114,6 +118,10 @@ class Practice:
                 state, photo = boards._puzzle(conn, uid, pid, floor, opts, solo=True)
                 if photo:
                     state["photo"] = photo
+            elif game == "pool" and opts.get("mode") == "drill":
+                if set(opts) != {"mode", "level"}:
+                    raise ValueError
+                state = chat_pool_drills.new(opts["level"])
             elif game in SPORTS:
                 state = boards.live_card()
             else:

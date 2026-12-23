@@ -48,7 +48,64 @@ def _respot(balls, object_ball=False):
     raise ValueError("No free spot")
 
 
-def _contact(a, b):
+def _tip(data):
+    """Signed percentages on a disc. Round diagonal overshoot inward."""
+    side, top = data.get("side", 0), data.get("top", 0)
+    if any(type(v) is not int or not -100 <= v <= 100 for v in (side, top)):
+        raise ValueError
+    distance = math.hypot(side, top)
+    if distance > 100:
+        side, top = int(side*100/distance), int(top*100/distance)
+    return side, top
+
+
+class _CueSpin:
+    """Extra cue-ball rotation, local to one shot at the fixed physics rate.
+
+    The static table, including all stored matches, needs no angular state.
+    Rolling contact of a solid sphere converts 2/7 of surface slip to linear
+    velocity (moment of inertia 2/5 m r²). The cloth takes several ticks to
+    bring the ball back to rolling after the initial object-ball collision.
+    """
+    def __init__(self, speed, side, top):
+        self.side = .62*speed*side/100
+        self.top = top/100
+        self.pending = 0.
+
+    def strike(self, cue, nx, ny, approach):
+        # Only the normal component lost to the hit can turn into follow/draw.
+        # A second impact interrupts sliding instead of applying the spin twice.
+        normal_speed = max(0., cue[2]*nx + cue[3]*ny)
+        self.pending = (2/7)*self.top*min(approach, normal_speed)
+        self.normal = nx, ny
+        self.top = 0.
+        self.side *= .92
+
+    def rail(self, cue, axis, outward):
+        # Right English sends a straight shot to the right off the far rail.
+        # Rotate the tangent with the rail and bound transfer by friction and
+        # the translational energy lost to the normal restitution impulse.
+        tangent = 3-axis
+        sign = outward if axis == 0 else -outward
+        vn, vt = cue[axis+2], cue[tangent]*sign
+        available = math.sqrt(vt*vt + (1-BOUNCE**2)*vn*vn)
+        impulse = math.copysign(min(abs(self.side)*2/7, .19*abs(vn)), self.side)
+        impulse = min(available-vt, max(-available-vt, impulse))
+        cue[tangent] += sign*impulse
+        self.side = .55*(self.side-2.5*impulse)
+        self.top = self.pending = 0.
+
+    def advance(self, cue):
+        self.side *= .997
+        self.top *= .996
+        if self.pending:
+            change = math.copysign(min(abs(self.pending), 1280/HZ), self.pending)
+            cue[2] += self.normal[0]*change
+            cue[3] += self.normal[1]*change
+            self.pending -= change
+
+
+def _contact(a, b, spin=None):
     dx, dy = b[0]-a[0], b[1]-a[1]
     square = dx*dx + dy*dy
     if square >= (2*RADIUS)**2:
@@ -74,6 +131,8 @@ def _contact(a, b):
     approach = vx*nx + vy*ny
     if approach <= 0:
         return False
+    if spin:
+        spin.strike(a, nx, ny, approach)
     impulse = approach*(1+CONTACT)*.5
     for axis, normal in enumerate((nx, ny)):
         delta = impulse*normal
@@ -85,31 +144,49 @@ def _contact(a, b):
     return True
 
 
-def _wall(p):
+def _wall(p, spin=None):
     reflected = False
     for axis, limit in ((0, WIDTH), (1, LENGTH)):
         if p[axis] < RADIUS:
             p[axis] = RADIUS
             if p[axis+2] < 0:
+                if spin:
+                    spin.rail(p, axis, -1)
                 p[axis+2] *= -BOUNCE
                 reflected = True
         elif p[axis] > limit-RADIUS:
             p[axis] = limit-RADIUS
             if p[axis+2] > 0:
+                if spin:
+                    spin.rail(p, axis, 1)
                 p[axis+2] *= -BOUNCE
                 reflected = True
     return reflected
 
 
-def _simulate(balls, angle, power, pocket=POCKET, contacts=None):
+def _simulate(balls, angle, power, pocket=POCKET, contacts=None, *, side=0, top=0, events=None):
     # The fastest ball moves less than one radius per step. No client
     # timestamps, coordinates, pocket counts or velocities are accepted.
     p = [list(xy)+[0., 0.] if xy else None for xy in balls]
     direction = math.radians(angle/10)
     speed = 45 + 5.75*power
+    spin = None
+    if side or top:
+        # With the same power, part of an off-centre stroke goes into rotation.
+        speed /= math.sqrt(1+.12*(side*side+top*top)/10000)
+        spin = _CueSpin(speed, side, top)
     p[0][2:] = [speed*math.sin(direction), -speed*math.cos(direction)]
     potted, frames = [], []
     previous = [None]*len(p)
+
+    def record_rail(index, ball):
+        # The cushion face ends 18 units short of a pocket (chat-pool.js).
+        # A brush against the jaw as a direct shot drops is not a bank.
+        x, y = ball[:2]
+        gap = (min(y, abs(y-LENGTH/2), LENGTH-y)
+               if x in (RADIUS, WIDTH-RADIUS) else min(x, WIDTH-x))
+        if gap >= 18:
+            events.append(["rail", index])
 
     def sample(step):
         # Sparse keyframes in tenths of a unit. Stationary balls cost nothing
@@ -136,24 +213,37 @@ def _simulate(balls, angle, power, pocket=POCKET, contacts=None):
             if dx*dx + dy*dy <= pocket**2:
                 p[i] = None
                 potted.append(i)
+                if events is not None:
+                    px = 0 if ball[0] < WIDTH/2 else WIDTH
+                    py = round(2*ball[1]/LENGTH)*(LENGTH//2)
+                    events.append(["pot", i, px, py])
                 changed = True
                 continue
-            if _wall(ball):
+            if _wall(ball, spin if i == 0 else None):
+                if events is not None:
+                    record_rail(i, ball)
                 changed = True
         for i, a in enumerate(p):
             if not a:
                 continue
             for j in range(i+1, len(p)):
                 b = p[j]
-                if b and _contact(a, b):
+                if b and _contact(a, b, spin if i == 0 else None):
+                    if events is not None:
+                        events.append(["hit", i, j])
                     if i == 0 and contacts is not None and not contacts:
                         contacts.append(j)
                     changed = True
         moving = False
-        for ball in p:
+        for i, ball in enumerate(p):
             if not ball:
                 continue
-            _wall(ball)
+            if _wall(ball, spin if i == 0 else None) and events is not None:
+                record_rail(i, ball)
+            if spin and i == 0:
+                spin.advance(ball)
+                if spin.pending:
+                    moving = True
             v = math.hypot(ball[2], ball[3])
             if v <= DRAG:
                 ball[2] = ball[3] = 0.
@@ -174,24 +264,32 @@ def _simulate(balls, angle, power, pocket=POCKET, contacts=None):
 def move(game, state, player, data):
     if state["done"] or type(player) is not int or player != state["turn"]:
         raise LookupError
-    if game != "pool" or not isinstance(data, dict) or set(data) != {"angle", "power"}:
+    if (game != "pool" or not isinstance(data, dict) or
+            set(data) - {"side", "top"} != {"angle", "power"}):
         raise ValueError
     angle, power = data["angle"], data["power"]
     if type(angle) is not int or not 0 <= angle < 3600:
         raise ValueError
     if type(power) is not int or not 1 <= power <= 100:
         raise ValueError
+    side, top = _tip(data)
     mode = state.get("mode", "quick")
+    events = [] if mode == "drill" else None
     contacts = []
     target = next((i for i, p in enumerate(state["balls"]) if i and p), None)
     balls, potted, frames = _simulate(state["balls"], angle, power,
-                                      12.5 if mode == "pyramid" else POCKET, contacts)
+                                      12.5 if mode == "pyramid" else POCKET, contacts,
+                                      side=side, top=top, events=events)
     scratch = 0 in potted
     colors = [i for i in potted if i]
     beneficiary = 1-player if scratch else player
     state["balls"] = balls
     state["last"] = dict(player=player, angle=angle, power=power,
                          scratch=scratch, potted=colors, frames=frames)
+    if "side" in data or "top" in data:
+        state["last"].update(side=side, top=top)
+    if events is not None:
+        state["last"]["events"] = events
     if mode == "nine":
         foul = scratch or contacts != [target]
         state.setdefault("fouls", [0, 0])[player] += int(foul)
