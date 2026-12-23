@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "sources": {
+    "makehuman": {
+      "origin": "MakeHuman system assets",
+      "url": "http://www.makehumancommunity.org",
+      "license": "CC0-1.0",
+      "notice": "ASSETS_LICENSES.md"
+    },
+    "character": {
+      "origin": "MakeHuman system assets · CharacterCreator collection",
+      "url": "https://github.com/kblood/CharacterCreator",
+      "license": "CC0-1.0",
+      "notice": "ASSETS_LICENSES.md",
+      "note": "Позначка CC0 стосується самих моделей. Код CharacterCreator не використано."
+    },
+    "rodin": {
+      "origin": "Hyper3D Rodin · Orysa optimize_glb",
+      "url": "https://hyper3d.ai",
+      "license": null,
+      "notice": "ASSETS_LICENSES.md",
+      "note": "Вітрина базових речей. До перепродажу чи токенізації перевірити умови плану Creator."
+    },
+    "ss27": {
+      "origin": "Orysa SS27 · OpenAI ImageGen · Blender",
+      "license": null,
+      "notice": "ASSETS_LICENSES.md",
+      "note": "Вихідні ілюстрації за умовами OpenAI для результатів генерації. Окремий перепродаж не передбачений."
+    },
+    "hsrd": {
+      "origin": "Digital Reality Lab, HSRD-100 (2025) · Orysa adaptation",
+      "url": "https://huggingface.co/datasets/digitalrealitylab/HSRD-100",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "notice": "static/scans-LICENSE.txt",
+      "note": "Вказати автора, джерело, ліцензію та зміни геометрії, скелета й текстур. Кисті адаптовано з MPFB2 (CC0). Права на особисті текстури облич до цієї ліцензії не входять."
+    }
+  },
+  "models": {
+    "static/models/body-female.glb": {"source":"character","category":"Аватари","nameUk":"Жіночий аватар"},
+    "static/models/body-male.glb": {"source":"character","category":"Аватари","nameUk":"Чоловічий аватар"},
+    "static/models/hair-short.glb": {"source":"makehuman","category":"Зачіски","nameUk":"Коротке волосся"},
+    "static/models/hair-long.glb": {"source":"character","category":"Зачіски","nameUk":"Довге волосся"},
+    "static/models/hair-bob.glb": {"source":"character","category":"Зачіски","nameUk":"Боб"},
+    "static/models/hair-buzz.glb": {"source":"character","category":"Зачіски","nameUk":"Коротка стрижка"},
+    "static/models/hair-ponytail.glb": {"source":"character","category":"Зачіски","nameUk":"Хвіст"},
+    "static/models/top-tshirt.glb": {"source":"makehuman","category":"Одяг","nameUk":"Футболка"},
+    "static/models/top-hoodie.glb": {"source":"character","category":"Одяг","nameUk":"Худі"},
+    "static/models/top-jacket.glb": {"source":"character","category":"Одяг","nameUk":"Куртка"},
+    "static/models/top-shirt.glb": {"source":"character","category":"Одяг","nameUk":"Сорочка"},
+    "static/models/bottoms-jeans.glb": {"source":"makehuman","category":"Одяг","nameUk":"Джинси"},
+    "static/models/bottoms-shorts.glb": {"source":"character","category":"Одяг","nameUk":"Шорти"},
+    "static/models/bottoms-skirt.glb": {"source":"character","category":"Одяг","nameUk":"Спідниця"},
+    "static/models/shoes.glb": {"source":"makehuman","category":"Взуття","nameUk":"Взуття"},
+    "static/models/shoes-boots.glb": {"source":"character","category":"Взуття","nameUk":"Черевики"},
+    "static/models/item-sneakers.glb": {"source":"rodin","category":"Вітрина","nameUk":"Кросівки"},
+    "static/models/item-puppy.glb": {"source":"rodin","category":"Вітрина","nameUk":"Цуценя"},
+    "static/models/item-car.glb": {"source":"rodin","category":"Вітрина","nameUk":"Автомобіль"},
+    "static/models/item-room.glb": {"source":"rodin","category":"Вітрина","nameUk":"Кімната"},
+    "static/models/item-jacket.glb": {"source":"rodin","category":"Вітрина","nameUk":"Куртка"},
+    "static/models/item-dress.glb": {"source":"rodin","category":"Вітрина","nameUk":"Сукня"},
+    "static/models/runway-0.glb": {"source":"ss27","category":"Подіум","nameUk":"SS27 · 01"},
+    "static/models/runway-1.glb": {"source":"ss27","category":"Подіум","nameUk":"SS27 · 02"},
+    "static/models/runway-2.glb": {"source":"ss27","category":"Подіум","nameUk":"SS27 · 03"},
+    "static/models/runway-3.glb": {"source":"hsrd","category":"Подіум","nameUk":"Iris","sourceId":"HSR0015-Body-032"},
+    "static/models/runway-4.glb": {"source":"hsrd","category":"Подіум","nameUk":"May","sourceId":"HSR0028-Body-058"},
+    "static/models/runway-5.glb": {"source":"hsrd","category":"Подіум","nameUk":"Dan","sourceId":"HSR0042-Body-011"},
+    "static/models/runway-6.glb": {"source":"hsrd","category":"Подіум","nameUk":"Lina","sourceId":"HSR0081-Body-004"},
+    "static/models/runway-7.glb": {"source":"hsrd","category":"Подіум","nameUk":"Amara","sourceId":"HSR0102-Body-042"},
+    "static/models/runway-8.glb": {"source":"hsrd","category":"Подіум","nameUk":"Nika","sourceId":"HSR0027-Body-053"},
+    "static/models/runway-9.glb": {"source":"hsrd","category":"Подіум","nameUk":"Alex","sourceId":"HSR0040-Body-037"},
+    "static/models/orysa-aura.glb": {"category":"Предмети","nameUk":"Orysa Aura"},
+    "static/models/miso-maine-coon.glb": {"category":"Компаньйони","nameUk":"Місо · Мейн-кун"},
+    "static/miso-gear.glb": {"category":"Компаньйони","nameUk":"Гардероб Місо"}
+  }
+}

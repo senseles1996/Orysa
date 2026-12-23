@@ -39,7 +39,7 @@ jobs:
           python scripts/decode_assets.py
           node --check scripts/native_qa/probe.js
           python -m unittest discover -s tests -p 'test_native_qa.py'
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
           if ! test -w /dev/kvm; then sudo chown "$USER" /dev/kvm; fi
       - name: Run all games inside the debug WebView
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
