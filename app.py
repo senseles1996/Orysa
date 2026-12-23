@@ -90,7 +90,7 @@ _TAB_MODULES = {
     "messages": "clear-chat", "chats": "clear-chat", "calls": "clear-chat",
     "model": "model-studio", "avatar": "clear-studio", "photo3d": "clear-studio",
     "marketplace": "clear-shop", "shop": "clear-shop",
-    "settings": "clear-settings",
+    "settings": "clear-settings", "card": "outfit-card",
 }
 _CHAT_EXTRAS = ("chat-cards", "chat-fleet", "chat-adventures", "chat-arena", "chat-tower",
                 "chat-pool", "chat-rally", "chat-penalty", "chat-live", "chat-puzzle", "chat-play", "chat-practice",
@@ -4554,6 +4554,11 @@ _ICON_PATHS = {
     "dots": '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
     "hanger": '<path d="M12 8a2.2 2.2 0 1 1 2.2-2.2c0 1.5-2.2 1.7-2.2 3.2"/><path d="M12 11 3.5 17.5a1 1 0 0 0 .6 1.8h15.8a1 1 0 0 0 .6-1.8Z"/>',
     "shoe": '<path d="M3 16.5c4 0 6.5-1 8.5-3.5l2 2c2 1.5 4.5 1.5 7.5 1.5v3.5H3Z"/><path d="M3 20h18"/>',
+    "wear-sunglasses": '<path d="M2 9h8v2a4 4 0 1 1-8 0zm12 0h8v2a4 4 0 1 1-8 0zM10 11q2-2 4 0M1 9h22" fill="currentColor"/>',
+    "wear-cap": '<path d="M3 15v-2a9 9 0 0 1 18 0v2M3 15c9-2 15-2 18 0l-5 3c-2 1-8-1-13-3ZM12 4q4 2 3 9"/>',
+    "wear-headphones": '<path d="M3 15v-3a9 9 0 0 1 18 0v3M7 13H5a2 2 0 0 0-2 2v3a3 3 0 0 0 3 3h1zm10 0h2a2 2 0 0 1 2 2v3a3 3 0 0 1-3 3h-1z"/>',
+    "wear-backpack": '<path d="M9 5a3 3 0 0 1 6 0M4 12a8 8 0 0 1 16 0v7q0 3-3 3H7q-3 0-3-3zm3 10v-8h10v8M7 17h10M10 9h4"/>',
+    "wear-watch": '<path d="M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0M8 6l1-5h6l1 5m0 12-1 5H9l-1-5m4-10v4l3 2"/>',
     "glasses": '<circle cx="6.5" cy="14" r="3.5"/><circle cx="17.5" cy="14" r="3.5"/><path d="M10 14h4M3 14 4.5 8M21 14l-1.5-6"/>',
     "hair": '<path d="M6 20V10a6 6 0 0 1 12 0v10M6 14c2-2 4-3 6-3s4 1 6 3"/>',
     "home": '<path d="m4 11 8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
@@ -11923,11 +11928,16 @@ class SocialHandler(BaseHTTPRequestHandler):
         ratings_section = self._profile_ratings(profile)
         more_section = ""
         if viewer is not None and is_own:
+            card_link = ""
+            if not profile["is_private"] and profile["age_band"] == "18+":
+                caption = "Картка образу" if uk else "Outfit card"
+                card_link = f'<a href="/card/{quote(profile["username"])}">{icon("hanger")} {caption}</a>'
             more_section = f"""
             <section class="card">
               <h2>{self._p('Ще')}</h2>
               <nav class="more-grid" aria-label="{"Обліковий запис" if uk else "Account"}">
                 <a href="#wardrobe" data-profile-closet>{icon('person')} {self._p('Гардероб')}</a>
+                {card_link}
                 <a href="/settings">{icon('gear')} {self._p('Налаштування')}</a>
                 <a href="/settings#privacy">{icon('lock')} {"Приватність" if uk else "Privacy"}</a>
                 <a href="/saved">{icon('bookmark')} {self._p('Збережене')}</a>
@@ -23430,54 +23440,96 @@ class SocialHandler(BaseHTTPRequestHandler):
                 "requested": requested, "imported_posts": imported})
         self._redirect(f"/profile/{quote(user['username'])}")
 
+    def _outfit_card_profile(self, conn, viewer, username):
+        # Both representations must recheck the audience on every request.
+        profile = conn.execute(
+            "SELECT id, username, display_name, bio, follower_count, avatar_config, is_ai "
+            "FROM users WHERE username = ? COLLATE NOCASE AND is_private = 0 AND age_band = '18+'",
+            (username,)).fetchone()
+        if profile and viewer and self._block_between(conn, viewer["id"], profile["id"]):
+            return None
+        return profile
+
     def page_outfit_card(self, username: str) -> None:
+        from collection_labels import ITEMS, RARITY
+
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
-            profile = conn.execute(
-                "SELECT * FROM users WHERE username = ? COLLATE NOCASE"
-                " AND is_private = 0 AND age_band = '18+'",
-                (username,)).fetchone()
-            if profile is not None and viewer is not None \
-                    and self._block_between(conn, viewer["id"],
-                                            profile["id"]):
-                profile = None
-            if profile is None:
-                return self._error("Картку не знайдено.", HTTPStatus.NOT_FOUND)
-            items = conn.execute(
-                "SELECT field, value FROM inventory WHERE user_id = ?"
-                f" AND field != 'pet_outfit' AND {_ACTIVE_ITEM} ORDER BY field, value LIMIT 30",
-                (profile["id"],)).fetchall()
-        item_html = "".join(
-            f'<span class="badge">{esc(i["field"])}: {esc(i["value"])}</span>'
-            for i in items) or '<span class="muted">Образ ще формується</span>'
+            profile = self._outfit_card_profile(conn, viewer, username)
+        if profile is None:
+            return self._error("Картку не знайдено.", HTTPStatus.NOT_FOUND)
+
+        uk = self._language(viewer) == "uk"
+        handle = quote(profile["username"])
+        config = avatar_config_of(profile)
+        # Public projection only. No inventory, measurements or private studio data.
+        looks = [runway.outfit(i) for i in range(len(runway.LOOKS))]
+        complete = next((i for i, look in enumerate(looks, 1)
+                         if all(config[k] == v for k, v in look.items())), None)
+        pieces = []
+        for field, dye, symbol in (("top", "top_color", "shirt"), ("bottoms", "bottom_color", "hanger"),
+                                   ("shoes", "shoe_color", "shoe"), ("accessory", "accessory_color", "glasses")):
+            key = config[field]
+            if key == "none":
+                continue
+            if field == "accessory" and key != "glasses":
+                symbol = f"wear-{key}" if f"wear-{key}" in _ICON_PATHS else "hanger"
+            label = dict(AVATAR_OPTIONS[field])[key]
+            tier = ITEM_RARITY[field][key]
+            rarity = RARITY_LABELS[tier]
+            if not uk:
+                label, rarity = ITEMS.get(label, label), RARITY[rarity]
+            # Shared catalogue entries can have different SS27 colourways.
+            variant = next((i for i, look in enumerate(looks, 1)
+                            if look.get(field) == key and look[dye] == config[dye]
+                            and (not complete or i == complete)), None)
+            variant_query = f"&amp;runway={variant}" if variant else ""
+            pieces.append(f"""
+              <a data-outfit-piece="{esc(key)}" href="/me?tab=wardrobe&amp;piece={quote(key)}{variant_query}"
+                 data-slot="{field}" data-tier="{tier}">
+                <span class="oc-art" aria-hidden="true">{icon(symbol)}</span>
+                <span class="oc-copy"><strong>{esc(label)}</strong>
+                  <span class="oc-tier"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                    <circle cx="6" cy="6" r="5" fill="{esc(config[dye])}" stroke="currentColor" stroke-opacity=".45"/>
+                  </svg>{esc(rarity)}</span>
+                </span>
+                <svg class="oc-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>
+              </a>""")
+        action = "Мій гардероб" if uk else "My wardrobe"
+        if not viewer:
+            action = "Увійти для примірки" if uk else "Sign in to try on"
+        set_attr = f' data-ss27="{complete}"' if complete and viewer else ""
+        title = "Картка образу" if uk else "Outfit card"
+        count = profile["follower_count"]
+        following = (f' · {"Читачі" if uk else "Followers"} {count}' if count else "")
         content = f"""
-        <section class="card empty">
-          <p class="muted">Orysa · картка образу</p>
-          <h1>{esc(profile["display_name"])}{self._ai_badge(profile)}</h1>
-          <p class="muted">@{esc(profile["username"])}{
-             f' · {profile["follower_count"]} підписників'
-             if profile["follower_count"] else ''}</p>
-          <p>{esc(profile["bio"])}</p>
-          <div class="badges">{item_html}</div>
-          <p><img src="/card/{quote(profile["username"])}.svg"
-               alt="Картка образу {esc(profile["display_name"])}" width="320" height="400" decoding="async"></p>
-          <p><a class="btn btn-primary" href="/profile/{quote(profile["username"])}">
-             Відкрити профіль в Orysa</a></p>
+        <section class="outfit-card" aria-labelledby="oc-author">
+          <div class="oc-title">
+            <span>{"Orysa · картка образу" if uk else "Orysa · outfit card"}</span>
+            <button type="button" data-outfit-share hidden aria-label="{"Поділитися образом" if uk else "Share outfit"}">
+              {icon("share")}
+            </button>
+          </div>
+          <a class="oc-author" href="/profile/{handle}">
+            {self._avatar(profile["display_name"], profile["username"])}
+            <div><h1 id="oc-author" dir="auto">{esc(profile["display_name"])}{self._ai_badge(profile)}</h1>
+            <span dir="auto">@{esc(profile["username"])}{following}</span></div>
+          </a>
+          {f'<p class="oc-bio" dir="auto">{esc(profile["bio"])}</p>' if profile["bio"] else ""}
+          <p id="oc-hint">{"Вибери річ, щоб приміряти її у своєму гардеробі." if uk else "Choose a piece to try it on in your wardrobe."}</p>
+          <div class="oc-grid" role="group" aria-labelledby="oc-hint">{"".join(pieces)}</div>
+          <a class="oc-action" href="/me?tab=wardrobe"{set_attr}>{icon("hanger")}<span>{action}</span></a>
+          <a class="oc-profile" href="/profile/{handle}">{"Відкрити профіль" if uk else "View profile"}</a>
+          <div class="oc-status" role="status"></div>
+          <input class="oc-link" readonly hidden aria-label="{"Посилання на образ" if uk else "Outfit link"}">
         </section>"""
-        self._send_html(self._page(
-            f"Образ {profile['display_name']} в Orysa", content, viewer))
+        self._send_html(self._page(f"{title} · {profile['display_name']}", content, viewer, "outfit-page"))
 
     def outfit_card_svg(self, username: str) -> None:
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
-            profile = conn.execute(
-                "SELECT * FROM users WHERE username = ? COLLATE NOCASE"
-                " AND is_private = 0 AND age_band = '18+'",
-                (username,)).fetchone()
-            if profile is not None and viewer is not None \
-                    and self._block_between(conn, viewer["id"],
-                                            profile["id"]):
-                profile = None
+            profile = self._outfit_card_profile(conn, viewer, username)
         if profile is None:
             return self._error("Картку не знайдено.", HTTPStatus.NOT_FOUND)
         config = avatar_config_of(profile)
@@ -23489,14 +23541,15 @@ class SocialHandler(BaseHTTPRequestHandler):
 <rect width="800" height="1000" fill="#12101A"/>
 <circle cx="400" cy="360" r="230" fill="none" stroke="#8B6FF0" stroke-width="18"/>
 <circle cx="575" cy="205" r="34" fill="#FF9E7A"/>
-<circle cx="400" cy="300" r="78" fill="{color("skin_color", "#E8B48C")}"/>
+<circle cx="400" cy="300" r="78" fill="{color("skin_tone", "#E8B48C")}"/>
 <rect x="300" y="385" width="200" height="230" rx="55" fill="{color("top_color", "#8B6FF0")}"/>
 <rect x="325" y="610" width="62" height="190" rx="28" fill="{color("bottom_color", "#2B2440")}"/>
 <rect x="413" y="610" width="62" height="190" rx="28" fill="{color("bottom_color", "#2B2440")}"/>
 <text x="400" y="880" text-anchor="middle" font-family="sans-serif" font-size="54" fill="#FAF6F0">{esc(profile["display_name"])}</text>
 <text x="400" y="940" text-anchor="middle" font-family="sans-serif" font-size="36" fill="#FF9E7A">@{esc(profile["username"])} · Orysa{ai_suffix}</text>
 </svg>"""
-        self._send_bytes(svg.encode("utf-8"), "image/svg+xml; charset=utf-8")
+        self._send_bytes(svg.encode("utf-8"), "image/svg+xml; charset=utf-8",
+                         extra_headers=[("Cache-Control", "private, no-store")])
 
     # -- AI-персонажі: завжди марковані, без імперсонації -------------------
     def page_ai_characters(self) -> None:

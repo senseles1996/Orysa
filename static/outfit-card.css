@@ -1,0 +1,96 @@
+/* Only the public /card/ route loads these styles. */
+.outfit-page main.container {
+  width: min(100%, 530px); padding: 8px 16px 24px; margin-inline: auto;
+  display: block; box-sizing: border-box;
+}
+.outfit-card {
+  --oc-ink: #221e30; --oc-paper: #ece8f3;
+  color: var(--text); text-align: start; overflow-wrap: anywhere;
+}
+.outfit-card [hidden] {display:none}
+.outfit-card a {text-decoration:none; color:inherit}
+.outfit-card :is(a,button,input):focus-visible {outline:3px solid var(--focus); outline-offset:3px}
+.outfit-card .oc-title {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  min-height:48px; color:var(--muted); font-size:.71rem; font-weight:700;
+  letter-spacing:.135em; text-transform:uppercase;
+}
+.oc-title button {
+  display:grid; place-items:center; min-height:44px; min-width:44px;
+  border:1px solid var(--border); border-radius:50%; background:var(--surface);
+  color:var(--text); cursor:pointer; padding:0;
+}
+.oc-title .icon,.oc-action .icon {width:21px;height:21px}
+.outfit-card .oc-author {display:flex; gap:14px; align-items:center; margin:8px 0; border-radius:18px}
+.oc-author .avatar {
+  display:grid; place-items:center; flex:0 0 57px; width:57px; height:57px; border-radius:50%;
+  color:#fffbf7; font-size:1.06rem; font-weight:700; border:2px solid transparent;
+  background:linear-gradient(#292536,#201d2c) padding-box,var(--gradient) border-box;
+  box-shadow:inset 0 0 0 3px #14121b;
+}
+.oc-author div {min-width:0}
+.outfit-card .oc-author h1 {
+  margin:0 0 3px; font-size:clamp(1.3rem,6.2vw,1.72rem); line-height:1.16;
+  font-weight:730; color:inherit; letter-spacing:-.035em; text-align:start;
+}
+.oc-author div > span, .outfit-card #oc-hint {font-size:.85rem; line-height:1.4; color:var(--muted)}
+.outfit-card .oc-bio {margin:10px 0 0; font-size:.94rem; line-height:1.45; white-space:pre-line}
+.outfit-card #oc-hint {margin:16px 0 11px}
+.outfit-card .oc-grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+.outfit-card [data-outfit-piece] {
+  display:flex; flex-direction:column; position:relative; isolation:isolate; min-width:0;
+  padding:12px 13px; border-radius:20px; color:var(--oc-ink); background:var(--oc-paper);
+  border:1px solid #36255114;
+}
+.outfit-card [data-slot=bottoms] {background:#e3e9f0}
+.outfit-card [data-slot=shoes] {background:#f2e6df}
+.outfit-card [data-slot=accessory] {background:#e7e7dc}
+.outfit-card .oc-arrow {position:absolute; inset-block-start:11px; inset-inline-end:11px; width:17px; height:17px}
+.outfit-card .oc-art {
+  --art-size:clamp(95px,15svh,150px);
+  display:grid; grid-template-columns:minmax(0,1fr); place-items:center; height:var(--art-size);
+  margin-block:4px 8px; color:#493f5d;
+}
+.outfit-card .oc-art > .icon {width:58%;height:58%;stroke-width:1.25}
+.outfit-card .oc-art .garment-photo {
+  width:min(100%,var(--art-size)); height:auto; aspect-ratio:1; margin:0;
+  background-repeat:no-repeat; filter:drop-shadow(0 7px 5px #2b1a372a);
+}
+.oc-art:has(.garment-photo) > .icon {display:none}
+.oc-grid [data-outfit-piece]:last-child:nth-child(3) {
+  grid-column:1/-1; flex-direction:row; align-items:center; gap:5%; padding-block:9px;
+}
+.oc-grid [data-outfit-piece]:last-child:nth-child(3) .oc-art {
+  flex:0 0 44%; --art-size:clamp(82px,13svh,128px); margin:0;
+}
+.oc-copy {margin-block-start:auto; min-width:0}
+.oc-grid [data-outfit-piece]:last-child:nth-child(3) .oc-copy {margin:0; padding-inline-end:15px}
+.oc-copy strong {display:block; font-size:.94rem; line-height:1.22; letter-spacing:-.018em}
+.oc-tier {display:flex; align-items:center; gap:5px; margin-top:5px; color:#554f61; font-size:.76rem; font-weight:560}
+[data-tier=rare] .oc-tier {color:#126050}
+[data-tier=epic] .oc-tier {color:#643b96}
+[data-tier=legendary] .oc-tier {color:#80470e}
+.outfit-card .oc-action,.outfit-card .oc-profile {
+  display:flex; align-items:center; justify-content:center; gap:8px; text-align:center;
+  min-height:48px; padding:10px 14px; border-radius:14px; font-weight:650;
+}
+.outfit-card .oc-action {background:#d8ccff; color:#231a37; margin-top:16px}
+.outfit-card .oc-profile {color:var(--link); font-size:.9rem; margin-top:4px}
+.oc-status:not(:empty) {
+  position:fixed; z-index:10; top:calc(env(safe-area-inset-top,0px) + 64px); left:50%; transform:translateX(-50%);
+  width:max-content; max-width:90vw; padding:12px 16px; color:var(--text); background:var(--surface-solid);
+  border:1px solid var(--border); box-shadow:var(--shadow); border-radius:14px; font-size:.9rem;
+}
+.outfit-card .oc-link {width:100%; font-size:1rem; margin:8px 0; padding:12px; border-radius:12px}
+@media (prefers-reduced-motion:no-preference) {
+  .oc-grid .oc-art {transition:transform 220ms var(--ease-pulse)}
+  .oc-grid a:active .oc-art {transform:scale(.94)}
+  @media (hover:hover) {
+    .oc-grid a:hover .oc-art {transform:translateY(-3px) scale(1.035)}
+  }
+}
+@media (max-width:359px) {
+  .outfit-page main.container {padding-inline:12px}
+  .outfit-card [data-outfit-piece] {padding:10px}
+  .oc-copy strong {font-size:.875rem}
+}
