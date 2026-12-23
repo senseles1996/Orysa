@@ -844,7 +844,26 @@
       try{await send(choice);}
       finally{if(root.isConnected)confirm.disabled=false;}
     }
-    confirm.onclick=commit;
+    // Chromium may suppress the compatibility click after a drag on the pitch.
+    // Accept a tap released inside the button, then consume its synthetic click.
+    let pressed=null, touchEnd=-Infinity;
+    confirm.onpointerdown=e=>{
+      if(!e.isPrimary)return;
+      touchEnd=-Infinity;
+      pressed=e.pointerType==="touch"?e.pointerId:null;
+    };
+    confirm.onpointercancel=()=>{pressed=null;};
+    confirm.onpointerup=e=>{
+      if(e.pointerId!==pressed)return;
+      pressed=null;
+      touchEnd=e.timeStamp;
+      const r=confirm.getBoundingClientRect();
+      if(e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=r.top&&e.clientY<r.bottom)commit();
+    };
+    confirm.onclick=e=>{
+      if(e.detail&&e.timeStamp-touchEnd<800)return;
+      commit();
+    };
     function adjust(x,y){
       aim.x=Math.round(clamp(x,0,100));
       aim.y=Math.round(clamp(y,0,100));
