@@ -55,6 +55,8 @@
     return node;
   }
   const request = data => postJson(path, data, AbortSignal.timeout(12000));
+  // A conflict is a server response. Keep the retry ID and write semantics unchanged.
+  const openingError = err => err.rejected || err.status === 409 ? err.message : failed;
   const failed = t("Немає відповіді. Спробуй ще раз.","No response. Please try again.");
   function myMove(s) {
     const b=s.board;
@@ -536,7 +538,7 @@
           puzzle?.bind(res.board.id);
           hub.close();
           practice(res.board);
-        }catch(err){warning.textContent=err.rejected?err.message:failed;}
+        }catch(err){warning.textContent=openingError(err);}
         finally{opening=solo.disabled=false;}
       };
       submit.onclick = async () => {
@@ -568,7 +570,7 @@
           }
           if(foreground&&big(res.board))arena.expect(res.board.id);
         } catch (err) {
-          if (submit.isConnected) warning.textContent = err.rejected ? err.message : failed;
+          if (submit.isConnected) warning.textContent = openingError(err);
         } finally { opening = submit.disabled = false; }
       };
     }
