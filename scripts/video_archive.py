@@ -41,8 +41,13 @@ def process_job(conn, root, job, transcode, ffmpeg, ffprobe):
         # The verified source doubles as the original in quarantine. Keep moderation frames.
         files = {src.name: stage / src.name}
         if complete:
-            for item in stage.rglob("*"):
-                if item.is_file() and "quarantine" not in item.relative_to(stage).parts:
+            # Players request the submitted file or HLS. The intermediate MP4
+            # ladder contains the same streams as HLS and stays in scratch.
+            for name in (src.stem + ".poster.jpg", src.stem + "-av1.webm"):
+                if (stage / name).is_file():
+                    files[name] = stage / name
+            for item in (stage / (src.stem + "-hls")).glob("*"):
+                if item.is_file() and item.suffix in {".ts", ".m3u8"}:
                     files[item.relative_to(stage).as_posix()] = item
             for frame in (stage / "quarantine" / "frames").glob("*.jpg"):
                 files[frame.name] = frame

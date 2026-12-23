@@ -152,11 +152,14 @@ class BucketTest(unittest.TestCase):
         self.upload()
         def transcode(conn, job, ffmpeg, ffprobe, uploads):
             (uploads / self.src.name).with_suffix(".poster.jpg").write_bytes(b"poster")
+            (uploads / (self.src.stem + "-480p.mp4")).write_bytes(b"intermediate")
             directory = uploads / (self.src.stem + "-hls")
             directory.mkdir()
             (directory / "master.m3u8").write_bytes(b"#EXTM3U")
             return "done"
         video_archive.drain(self.conn, self.root, transcode, "ffmpeg", None)
+        self.assertNotIn(b"intermediate", self.s3.files.values())
+        self.assertIn(self.data, self.s3.files.values())
         for suffix in (".poster.jpg", "-hls/master.m3u8"):
             self.assertEqual(self.guest.request("GET", self.url[:-4]+suffix)[0], 200)
         with self.conn:
