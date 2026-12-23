@@ -75,7 +75,7 @@ def check(pw, server, gpu):
             expect(spa).to_have_attribute("data-step", "dry")
     expect(bath).to_contain_text("100%")
     expect(pet.locator(".miso-routine b")).to_contain_text("3/4")
-    assert actions == ["state", "feed"], actions
+    assert actions == ["state", "feed", "bath"], actions
     pet.locator(".miso-play").tap()
     ball = pet.locator(".miso-ball")
     for i in range(3):
@@ -88,7 +88,7 @@ def check(pw, server, gpu):
         expect(ball).to_have_attribute("aria-label", f"М’ячик {i+1}/3")
         ball.tap()
     expect(pet.locator(".miso-msg")).to_contain_text("зловив")
-    assert actions == ["state", "feed", "play", "fetch"], actions
+    assert actions == ["state", "feed", "bath", "play", "fetch"], actions
     nap = pet.locator(".miso-nap")
     x, y = point(nap)
     drag(session, (x, y), (x, y+60), (x, y+104))
@@ -113,19 +113,20 @@ def check(pw, server, gpu):
     expect(bath).to_contain_text("100%")
     expect(pet.locator(".miso-routine b")).to_have_attribute("data-complete", "true")
     expect(pet.locator("header strong")).to_have_text("10 OC")
-    # Time affects the local coat only. The same phone must not merge care between accounts.
+    # Cleanliness lives on the server now: rewinding the device bath clock
+    # must not grubby the coat, and another account gets its own clean pet.
     page.evaluate("""() => {
         const clock = Object.keys(localStorage).find(key => key.endsWith(':bathAt'));
         localStorage.setItem(clock, String(Date.now() - 12*3600*1000));
     }""")
     page.goto(url + "/me?tab=world&pet=miso")
-    expect(bath).to_contain_text("76%")
+    expect(bath).to_contain_text("100%")
     expect(pet).not_to_have_attribute("aria-busy", "true")
     other = register(server.server_port, "other_live" if gpu else "other_poster")
     page.context.clear_cookies()
     page.context.add_cookies([{"name": k, "value": v, "url": url} for k, v in other.cookies.items()])
     page.goto(url + "/me?tab=world&pet=miso")
-    expect(bath).to_contain_text("68%")
+    expect(bath).to_contain_text("80%")
     expect(pet.locator(".miso-routine b")).to_contain_text("0/4")
     expect(pet.locator("header strong")).to_have_text("0 OC")
     expect(pet).not_to_have_attribute("aria-busy", "true")

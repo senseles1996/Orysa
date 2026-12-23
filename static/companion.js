@@ -456,9 +456,12 @@ export function install(root,hero,t,paint) {
     button.innerHTML=icon;
     node('span','',button,label);
   }
-  // The coat and daily cuddle are entirely cosmetic, like the local bests.
-  // Never let a device clock or a bath grant XP, currency or a care day.
+  // Cleanliness is a server need now (pet.clean): the server clock fades it
+  // and the bath action restores it, so every device shows the same coat.
+  // The local bathAt value below is only a display cache for responses from
+  // older servers. A bath still grants no XP, currency or care day.
   function freshness(){
+    if(Number.isFinite(data.pet.clean))return data.pet.clean;
     const washed=Number(recall('bathAt'));
     return washed>0&&Number.isFinite(washed)?
       Math.max(20,100-Math.floor(Math.max(0,Date.now()-washed)/1800000)):68;
@@ -476,7 +479,7 @@ export function install(root,hero,t,paint) {
       !loved?t('Погладь Місо','Give Miso a pat'):
       t('Потягни «Спати» вниз для сну','Pull Sleep down for a nap');
     labelCare(bath,sponge,t('Чистота ','Clean ')+clean+'%');
-    bath.title=t('Купання · чистота на цьому пристрої','Bath · cleanliness on this device');
+    bath.title=t('Купання · чистота Місо','Bath · Miso cleanliness');
     bath.disabled=!!data.pet.rest;
   }
   function cuddle(){
@@ -630,12 +633,12 @@ export function install(root,hero,t,paint) {
       spa.dataset.step='dry';
       if(active)active.phase='finished';
     }else if(!soap&&!spa.querySelector('[data-foam]')){
+      // The finished wash is confirmed by the server bath action; bathDay
+      // stays only as the local display cache for today's care checkmark.
       remember('bathAt',String(Date.now()));
       remember('bathDay',data.day);
       stopGame();draw();
-      msg.textContent=t('М’яка й пухнаста шерстка!','All soft and fluffy!');
-      model?.express('reunion');
-      sound.purr();
+      claim('bath');
       bath.focus({preventScroll:true});
       return;
     }
@@ -1087,6 +1090,10 @@ export function install(root,hero,t,paint) {
       else if(action==='fetch'&&gameName&&!result.replay)msg.textContent=gameName+t(' · зіграно',' · played');
       else if(action==='fetch'&&!result.replay)msg.textContent=t('Місо зловив м’ячик!','Miso caught the ball!');
       else if(action==='snack'&&!result.replay)model?.feed();
+      else if(action==='bath'&&!result.replay){
+        msg.textContent=t('М’яка й пухнаста шерстка!','All soft and fluffy!');
+        model?.express('reunion');sound.purr();
+      }
       else if(result.replay)msg.textContent=t('Уже отримано','Already claimed');
       else if(result.prize) {
         select(2);
