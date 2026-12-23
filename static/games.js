@@ -4,12 +4,18 @@
   "use strict";
   const form=document.getElementById("dance-form");
   if(!form)return;
-  const t=(uk,en)=>document.documentElement.lang==="uk"?uk:en;
+  const T = document.documentElement.lang === "uk" ? {
+    directions: ["Ліворуч", "Угору", "Праворуч", "Униз"],
+    undo: "Назад", reset: "Скинути", preview: "Показати", saving: "Зберігаю…"
+  } : {
+    directions: ["Left", "Up", "Right", "Down"],
+    undo: "Undo", reset: "Reset", preview: "Preview", saving: "Saving…"
+  };
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const moves=form.querySelector("#dance-moves"), progress=form.querySelector("#dance-progress");
   const submit=form.querySelector('[type="submit"]'), pad=form.querySelector(".dance-pad");
   const keys=[...pad.querySelectorAll("[data-dance-move]")];
-  const arrows=["←","↑","→","↓"], names=t(["Ліворуч","Угору","Праворуч","Униз"],["Left","Up","Right","Down"]);
+  const arrows=["←","↑","→","↓"], names=T.directions;
   const beats=8,sequence=[];
   pad.style.cssText="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px";
   const edit=document.createElement("div");
@@ -22,8 +28,8 @@
   }
   progress.style.cssText="letter-spacing:.05em;font-variant-numeric:tabular-nums;margin:4px 0";
   progress.after(edit);
-  const undo=control(t("Назад","Undo"),()=>{sequence.pop();render();});
-  const clear=control(t("Скинути","Reset"),()=>{sequence.length=0;render();});
+  const undo=control(T.undo,()=>{sequence.pop();render();});
+  const clear=control(T.reset,()=>{sequence.length=0;render();});
   let timer,beat=-1;
   function pulse(key){
     if(!reduced.matches)key.animate?.([{transform:"scale(.91)"},{transform:"scale(1)"}],{duration:175});
@@ -43,7 +49,7 @@
     progress.textContent=(beat+1)+" / "+sequence.length+" · "+names[sequence[beat]];
     timer=setTimeout(play,490);
   }
-  const replay=control(t("Показати","Preview"),()=>{stop();play();});
+  const replay=control(T.preview,()=>{stop();play();});
   function render(){
     stop();
     moves.value=sequence.join("");
@@ -81,7 +87,7 @@
     const button=vote.querySelector("button");
     const name=vote.closest(".game-card").querySelector("strong")?.textContent;
     if(name)button.setAttribute("aria-label",button.textContent+" · "+name);
-    vote.addEventListener("submit",()=>{button.disabled=true;button.textContent=t("Зберігаю…","Saving…");});
+    vote.addEventListener("submit",()=>{button.disabled=true;button.textContent=T.saving;});
     const original=button.textContent;
     window.addEventListener("pageshow",()=>{button.disabled=false;button.textContent=original;});
   }
