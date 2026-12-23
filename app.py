@@ -4366,7 +4366,22 @@ def miso_journal_sync(conn, uid, stamp):
     Вікно однієї синхронізації обмежене 3 добами. Повторні виклики з тим
     самим stamp нічого не додають: мітка рухається лише вперед.
     """
-    own_txn = not conn.in_transaction
+    if conn.in_transaction:
+        # apply_daily уже володіє транзакцією і відповідає за її завершення.
+        return _miso_journal_sync_locked(conn, uid, stamp)
+    meta = conn.execute(
+        "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+        (uid,)).fetchone()
+    if meta is not None and stamp - meta["generated_until"] < 1800:
+        return meta["generated_until"]
+    # Поки запит чекав на запис, інший профіль міг створити мітку або
+    # заповнити цей проміжок. Під блокуванням читаємо мітку заново.
+    with immediate(conn):
+        return _miso_journal_sync_locked(conn, uid, stamp)
+
+
+def _miso_journal_sync_locked(conn, uid, stamp):
+    """Повертає якір до оновлення, щоб лише перший запит показав привітання."""
     meta = conn.execute(
         "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
         (uid,)).fetchone()
@@ -4381,12 +4396,11 @@ def miso_journal_sync(conn, uid, stamp):
         conn.execute(
             "INSERT INTO world_miso_journal_meta(user_id,generated_until)"
             " VALUES(?,?)", (uid, anchor))
-        start = anchor
     else:
-        start = meta["generated_until"]
-    if stamp - start < 1800:
-        return
-    start = max(start, stamp - 3 * 86400)
+        anchor = meta["generated_until"]
+    if stamp - anchor < 1800:
+        return anchor
+    start = max(anchor, stamp - 3 * 86400)
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
     pet = miso_state(conn, uid, stamp)
     tz_row = conn.execute(
@@ -4406,8 +4420,7 @@ def miso_journal_sync(conn, uid, stamp):
         " (SELECT id FROM world_miso_journal WHERE user_id=?"
         "  ORDER BY at DESC, id DESC LIMIT ?)",
         (uid, uid, MISO_JOURNAL_KEEP))
-    if own_txn:
-        conn.commit()
+    return anchor
 
 
 def miso_journal_list(conn, uid, limit=20):
@@ -4454,21 +4467,7 @@ def care_for_miso(conn, uid, pet, action, stamp):
 def daily_state(conn, uid, day, stamp=None):
     if stamp is None:
         stamp = int(datetime.fromisoformat(now_iso()).timestamp())
-    # Якір відсутності фіксуємо ДО синхронізації журналу: синхронізація
-    # посуває generated_until до stamp, і welcome-активність повернення
-    # інакше ніколи не встигла б показатись.
-    anchor_row = conn.execute(
-        "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
-        (uid,)).fetchone()
-    if anchor_row is not None:
-        anchor = anchor_row["generated_until"]
-    else:
-        miso_row = conn.execute(
-            "SELECT updated_at FROM world_miso WHERE user_id=?", (uid,)).fetchone()
-        anchor = miso_row["updated_at"] if miso_row else stamp
-    # Повернення власника — момент, коли сервер «прокручує» життя Місо
-    # без гравця в журнал. Дешевий no-op, доки не минуло 30 хв.
-    miso_journal_sync(conn, uid, stamp)
+    anchor = miso_journal_sync(conn, uid, stamp)
     row = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
     today = row and row["day"] == day
     days = row["care_days"] if row else 0
