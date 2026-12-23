@@ -15,12 +15,11 @@ TTL = 1800
 RNG = secrets.SystemRandom()
 
 
-def _pool_shot(balls, targets=None):
-    """Choose a visible cut toward one of six pockets, with a little inaccuracy."""
-    x, y = balls[0]
-    candidates = []
-    for i, ball in enumerate(balls[1:], 1):
-        if not ball or (targets is not None and i not in targets):
+def _pool_cuts(balls, targets, cue, free):
+    """Yield pocket lines for one striker, penalising blocked paths."""
+    x, y = balls[cue]
+    for i, ball in enumerate(balls):
+        if not ball or i == cue or (targets is not None and i not in targets):
             continue
         u, v = ball
         for px in (0, 240):
@@ -31,19 +30,31 @@ def _pool_shot(balls, targets=None):
                 length = max(1., math.hypot(dx, dy))
                 alignment = (nx*dx + ny*dy)/length
                 cost = length + dist + (1-alignment)*440
-                for j, other in enumerate(balls[1:], 1):
-                    if not other or j == i:
+                for j, other in enumerate(balls):
+                    if not other or j == i or j == cue:
                         continue
                     a, b = other[0]-x, other[1]-y
                     if 0 < a*dx+b*dy < length**2 and abs(a*dy-b*dx)/length < 16:
                         cost += 600
-                candidates.append((cost, dx, dy, length+dist))
-    _, dx, dy, dist = min(candidates)
-    if not any(b is None for b in balls):
+                    if free:
+                        a, b = other[0]-u, other[1]-v
+                        if 0 < a*nx+b*ny < dist and abs(a*ny-b*nx) < 16:
+                            cost += 600
+                yield cost, dx, dy, length+dist, cue
+
+
+def _pool_shot(balls, targets=None, *, free=False):
+    """Choose a visible cut toward one of six pockets, with a little inaccuracy."""
+    if not free and all(balls):
         return dict(angle=RNG.randint(-12, 12) % 3600, power=89)
+    cues = (i for i, ball in enumerate(balls) if ball) if free else (0,)
+    _, dx, dy, dist, cue = min(cut for i in cues for cut in _pool_cuts(balls, targets, i, free))
     angle = math.degrees(math.atan2(dx, -dy))
-    return dict(angle=round(10*angle+RNG.uniform(-11, 11)) % 3600,
+    shot = dict(angle=round(10*angle+RNG.uniform(-11, 11)) % 3600,
                 power=min(90, int(30+dist/11)))
+    if free:
+        shot["cue"] = cue
+    return shot
 
 
 def _bot(game, state):
@@ -53,7 +64,8 @@ def _bot(game, state):
             targets = {next(i for i, ball in enumerate(state["balls"]) if i and ball)}
         elif state.get("mode") == "eight":
             targets = {i for i in range(9, 16) if state["balls"][i]} or {8}
-        return _pool_shot(state["balls"], targets)
+        free = state.get("mode") == "free" and state["last"] is not None
+        return _pool_shot(state["balls"], targets, free=free)
     # Use the bot's public view only, including the same fog of war as a human.
     view = boards.RULES[game].view(game, state, 1)
     if game == "fleet":

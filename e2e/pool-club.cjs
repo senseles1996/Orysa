@@ -6,7 +6,7 @@ const {execFileSync}=require('node:child_process');
 const boards=JSON.parse(execFileSync('python3',['-c',`
 import chat_pool,json
 boards=[]
-for mode in ('quick','eight','nine','pyramid'):
+for mode in ('quick','eight','nine','pyramid','free'):
     s=chat_pool.new('pool',mode)
     chat_pool.move('pool',s,1,dict(angle=0,power=90))
     boards.append(s)
@@ -46,4 +46,4 @@ for(const board of boards)for([width,height] of [[390,844],[844,390]]){
   frame(performance.now()+440);
   frame(performance.now()+5200);
 }
-console.log('Four tables in both orientations passed the replay smoke test');
+console.log('Five tables in both orientations passed the replay smoke test');

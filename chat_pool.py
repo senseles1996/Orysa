@@ -1,4 +1,4 @@
-"""Quick pool, club eight-ball and fixed-cue pyramid. One server-simulated shot and one compact shared replay."""
+"""Pool and pyramid variants. One server-simulated shot and one compact shared replay."""
 import math
 
 WIDTH, LENGTH, RADIUS = 240, 420, 8
@@ -11,7 +11,7 @@ GOAL = 4
 
 
 def new(game, mode="quick"):
-    if game != "pool" or mode not in ("quick", "eight", "nine", "pyramid"):
+    if game != "pool" or mode not in ("quick", "eight", "nine", "pyramid", "free"):
         raise ValueError
     # Keep a hair of daylight between balls so the first contact is stable.
     balls = [list(HOME), [120, 124], [111.9, 110], [128.1, 110],
@@ -164,7 +164,8 @@ def _wall(p, spin=None):
     return reflected
 
 
-def _simulate(balls, angle, power, pocket=POCKET, contacts=None, *, side=0, top=0, events=None):
+def _simulate(balls, angle, power, pocket=POCKET, contacts=None, *, side=0, top=0,
+              events=None, free=False):
     # The fastest ball moves less than one radius per step. No client
     # timestamps, coordinates, pocket counts or velocities are accepted.
     p = [list(xy)+[0., 0.] if xy else None for xy in balls]
@@ -256,7 +257,7 @@ def _simulate(balls, angle, power, pocket=POCKET, contacts=None, *, side=0, top=
         if not moving:
             break
     final = [[round(a[0], 3), round(a[1], 3)] if a else None for a in p]
-    if not final[0]:
+    if not final[0] and not (free and contacts):
         final[0] = _respot(final)
     return final, potted, frames
 
@@ -264,8 +265,11 @@ def _simulate(balls, angle, power, pocket=POCKET, contacts=None, *, side=0, top=
 def move(game, state, player, data):
     if state["done"] or type(player) is not int or player != state["turn"]:
         raise LookupError
+    mode = state.get("mode", "quick")
+    free = mode == "free"
+    optional = {"side", "top", "cue"} if free else {"side", "top"}
     if (game != "pool" or not isinstance(data, dict) or
-            set(data) - {"side", "top"} != {"angle", "power"}):
+            set(data) - optional != {"angle", "power"}):
         raise ValueError
     angle, power = data["angle"], data["power"]
     if type(angle) is not int or not 0 <= angle < 3600:
@@ -273,13 +277,22 @@ def move(game, state, player, data):
     if type(power) is not int or not 1 <= power <= 100:
         raise ValueError
     side, top = _tip(data)
-    mode = state.get("mode", "quick")
+    layout = state["balls"]
+    if free:
+        cue = data.get("cue", 0)
+        if (type(cue) is not int or not 0 <= cue < len(layout) or not layout[cue]
+                or (cue and state["last"] is None)):
+            raise ValueError
+        # The physics and the replay always use slot zero for the striker.
+        # Do not change the persisted order until the stroke succeeds.
+        layout = layout.copy()
+        layout[0], layout[cue] = layout[cue], layout[0]
     events = [] if mode == "drill" else None
     contacts = []
     target = next((i for i, p in enumerate(state["balls"]) if i and p), None)
-    balls, potted, frames = _simulate(state["balls"], angle, power,
-                                      12.5 if mode == "pyramid" else POCKET, contacts,
-                                      side=side, top=top, events=events)
+    balls, potted, frames = _simulate(layout, angle, power,
+                                      12.5 if mode in ("pyramid", "free") else POCKET, contacts,
+                                      side=side, top=top, events=events, free=free)
     scratch = 0 in potted
     colors = [i for i in potted if i]
     beneficiary = 1-player if scratch else player
@@ -290,6 +303,25 @@ def move(game, state, player, data):
         state["last"].update(side=side, top=top)
     if events is not None:
         state["last"]["events"] = events
+    if free:
+        foul = not contacts
+        # The eighth ball ends the round, even if a second ball follows
+        # it into a pocket. Return excess balls so the 7–7 finale always
+        # leaves a cue and the score matches the number of missing balls.
+        scored = [] if foul else potted[:8-state["scores"][player]]
+        for i in potted[len(scored):]:
+            if balls[i] is None:
+                balls[i] = _respot(balls, object_ball=True)
+        if balls[0] is None:
+            replacement = next(i for i, ball in enumerate(balls) if ball)
+            balls[0], balls[replacement] = balls[replacement], None
+        state["last"].update(cue=cue, cuePotted=scratch, foul=foul,
+                             scratch=foul and scratch, potted=scored)
+        state["scores"][player] += len(scored)
+        state["turn"] = player if scored else 1-player
+        if state["scores"][player] >= 8:
+            state.update(done=True, winner=player)
+        return
     if mode == "nine":
         foul = scratch or contacts != [target]
         state.setdefault("fouls", [0, 0])[player] += int(foul)

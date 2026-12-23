@@ -112,3 +112,46 @@ assert.equal(progress().stars.reduce((s,n)=>s+n,0),90);
 owner='b';record(1,2);assert.equal(progress().cue,0);
 owner='a';record(1,1);assert.equal(progress().stars[0],3);
 console.log('Pool gestures, rotation, tip, retries, 3-star server results and cue rewards passed');
+// In free pyramid only the replay puts the chosen ball at index zero.
+// Exercise the tap, release, selection change and interrupted gesture.
+const free=server(`
+import chat_pool
+s=chat_pool.new("pool","free")
+chat_pool.move("pool",s,1,dict(angle=0,power=80))
+s.update(scores=[7,6],turn=0,balls=[[180,210],None,[50,75],[120,210]]+[None]*12)
+print(json.dumps(s))
+`);
+const original=JSON.stringify(free);
+for([width,height] of [[390,844],[844,390]]){
+  for(const elevation of [70,46]){
+    mount(free);moves=[];
+    const board=element('pool-canvas'),camera=element('pc-camera');
+    if(camera.textContent!==elevation+'°')camera.onclick();
+    const at=(x,z)=>{
+      const r=board.getBoundingClientRect(),a=elevation*Math.PI/180;
+      const [u,v]=width>height?[210-z,x-120]:[x-120,z-210];
+      return pointer(r.left+r.width*(.5+2*u/board.width),
+        r.top+r.height*(.5+2*(v*Math.sin(a)-9.4*Math.cos(a))/board.height));
+    };
+    const tap=at(120,210);
+    board.onpointerdown(tap);board.onpointerup(tap);
+    assert.equal(element('pool-angle').textContent,'90.0°');
+    board.onpointerdown(at(50,75));board.onpointercancel(at(50,75));
+    assert.equal(element('pool-angle').textContent,'90.0°');
+    assert.deepEqual(moves,[]);
+    board.onpointerdown(tap);board.onpointerup(at(76,210));
+    assert.deepEqual(moves,[{angle:900,power:52,cue:3}]);
+    assert.equal(JSON.stringify(free),original);
+    const result=server('import chat_pool;b,shot=json.load(sys.stdin);chat_pool.move("pool",b,0,shot);print(json.dumps(b))',[free,moves[0]]);
+    assert.equal(result.winner,0);
+    assert.deepEqual(result.scores,[8,6]);
+    assert.deepEqual(result.last.frames[0].slice(1,4),[0,1200,2100]);
+    assert.equal(result.last.cue,3);
+    mount(free);moves=[];
+    board.onlostpointercapture(tap);
+    element('pool-canvas').onkeydown({key:'c',preventDefault:noop});
+    element('pool-shoot').onclick();
+    assert.equal(moves[0].cue,2);
+  }
+}
+console.log('Free pyramid selection, cancellation, keyboard, winning pot and replay passed');

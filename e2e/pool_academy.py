@@ -61,7 +61,7 @@ def exercise(page, base, width, height):
 
     page.goto(base+"/play")
     page.locator('[data-activity="pool"]').tap()
-    expect(page.locator(".pool-mode")).to_have_count(4)
+    expect(page.locator(".pool-mode")).to_have_count(5)
     page.locator(".pc-tabs button").last.tap()
     expect(page.locator(".pc-training")).to_be_visible()
     expect(page.locator(".pool-modes")).to_be_hidden()

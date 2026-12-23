@@ -109,6 +109,7 @@
     sky:t("Обери свого пілота й заряд. Проведи пальцем по небу в напрямку пострілу, далі — сильніше. Відпусти для залпу. Команди стріляють одночасно. Вітер зносить заряди, а після п’ятого раунду вода підіймається. Виграє команда з більшим запасом енергії.","Pick your pilot and charge. Swipe across the sky towards the target, further for more power. Release to fire. Both teams launch together. Watch the wind and rising tide after round five. Most remaining energy wins."),
     nine:t("Клубна дев’ятка. Спочатку влуч у кулю з найменшим номером. Можна забити 9 комбінацією. За промах, неправильний контакт або биток у лузі хід переходить, а забита 9 повертається.","Club nine-ball. Hit the lowest number first. A legal combination on 9 wins. Missing, hitting the wrong ball or scratching passes the turn and respots a sunk 9."),
     eight:t("Клубна вісімка. Забий свою групу, потім окремим ударом чорну 8. Рання 8 або 8 разом із битком — поразка. Чужі кулі зараховуються супернику. Після фолу хід переходить.","Club eight-ball. Clear your group, then pot the 8 on a separate shot. An early 8 or scratching on it loses. Opposing balls count for your rival. A scratch passes the turn."),
+    free:t("Вільна піраміда за клубними правилами. Після розбою обери будь-яку кулю дотиком. Відтягни її й відпусти. Після контакту зараховуються всі забиті кулі, включно з битком. Без контакту биток повертається на стіл, а хід отримує суперник. Перемога від 8 куль.","Free pyramid, club rules. After the break tap any ball, pull back and release. After contact, all potted balls count, including the cue ball. Without contact the cue ball is respotted if needed and the turn passes. First to 8 wins."),
     pyramid:t("Клубна піраміда. Відтягни червоний биток і відпусти. Вузькі лузи, 15 білих куль. Виграє перший, хто заб’є 8. Якщо впаде биток, білі з цього удару отримує суперник.","Club pyramid. Pull back the red cue ball and release. Narrow pockets, 15 whites, first to 8. On a scratch your opponent gets the whites potted on that shot."),
     pool:t("Відтягни пальцем білу кулю й відпусти. Поверни палець до кулі, щоб скасувати удар. Забий чотири з семи куль. Якщо в лузу падає біла, забиті кольорові кулі за цей удар дістануться супернику.","Pull the cue ball back and release. Return to the ball to cancel. Pot four of seven balls. On a scratch, your opponent gets the colours pocketed on that shot."),
     hockey:t("Тримай біту пальцем на своїй половині столу. Відбивай шайбу в русі або бий від борта. Перші п’ять голів приносять перемогу.","Drag your striker on your half. Strike through the puck or bank it off the wall. First to five goals."),
@@ -277,8 +278,8 @@
     modal.dataset.game=s.game;modal.dataset.revision=String(s.revision);
     modal.dataset.mid=String(s.id);modal.dataset.status=s.status;
     const drill=s.solo&&s.game==="pool"&&b.mode==="drill"?b.drill:null;
-    const variant=s.game==="pool"&&["eight","nine","pyramid"].includes(b.mode)?b.mode:null;
-    title.textContent=variant==="nine"?t("Пул · 9","9-ball"):variant==="eight"?t("Пул · 8","8-ball"):variant==="pyramid"?t("Піраміда","Pyramid"):label[0];
+    const variant=s.game==="pool"&&["eight","nine","pyramid","free"].includes(b.mode)?b.mode:null;
+    title.textContent=variant==="free"?t("Вільна піраміда","Free pyramid"):variant==="nine"?t("Пул · 9","9-ball"):variant==="eight"?t("Пул · 8","8-ball"):variant==="pyramid"?t("Піраміда","Pyramid"):label[0];
     if(drill)title.textContent=t("Академія","Academy");
     title.title=title.textContent;
     modal.dataset.solo=String(!!s.solo);
@@ -386,7 +387,7 @@
       window.Orysa3D?.miniature(art,s.game);
       const middle=add(launch,"span","arena-copy");
       add(middle,"strong","",s.status==="complete"?t("Переглянути","View result"):t("Грати","Play"));
-      add(middle,"small","",s.board.scores[s.me]+" : "+s.board.scores[1-s.me]+"  ·  "+(s.game==="pool"&&s.board.mode==="nine"?t("Пул · 9","9-ball"):s.game==="pool"&&s.board.mode==="eight"?t("Пул · 8","8-ball"):s.game==="pool"&&s.board.mode==="pyramid"?t("Піраміда","Pyramid"):entry.label[1]));
+      add(middle,"small","",s.board.scores[s.me]+" : "+s.board.scores[1-s.me]+"  ·  "+(s.game==="pool"&&s.board.mode==="free"?t("Вільна піраміда","Free pyramid"):s.game==="pool"&&s.board.mode==="nine"?t("Пул · 9","9-ball"):s.game==="pool"&&s.board.mode==="eight"?t("Пул · 8","8-ball"):s.game==="pool"&&s.board.mode==="pyramid"?t("Піраміда","Pyramid"):entry.label[1]));
       glyph(add(launch,"span","arena-chev"),"expand",t("Розгорнути","Expand"));
     }else{
       glyph(launch,"expand",t("На весь екран","Full screen"));

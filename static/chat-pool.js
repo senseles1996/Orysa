@@ -529,7 +529,13 @@
       camera.textContent=elevation+'°';
       back=null;layout();
     };
-    const pyramid=b.mode==='pyramid',eight=b.mode==='eight',mouth=pyramid?12.5:14;
+    const free=b.mode==='free',pyramid=free||b.mode==='pyramid',eight=b.mode==='eight',mouth=pyramid?12.5:14;
+    const canSelect=free&&!!last&&mine;
+    if(canSelect){
+      canvas.setAttribute('aria-keyshortcuts','ArrowDown ArrowUp ArrowLeft ArrowRight Space Enter C');
+      canvas.setAttribute('aria-label',t('Вільна піраміда. Обери биток дотиком або клавішею C. Стрілки для прицілу, пробіл для удару.',
+        'Free pyramid. Tap a ball or press C to choose the cue ball. Arrow keys aim, Space shoots.'));
+    }
     const stepAngle=drill?1:5;
     if(drill){
       left.setAttribute('aria-label',t('Ліворуч на 0,1°','Turn left 0.1°'));
@@ -538,11 +544,20 @@
     }
     const onBlack=eight&&b.scores[s.me]===7;
     const nine=b.mode==='nine',lowest=b.balls.findIndex((ball,i)=>i&&ball);
-    const targets=b.balls.filter((p,i)=>p&&i&&(!nine||i===lowest)&&(!eight||(onBlack?i===8:i!==8&&Number(i>8)===s.me)));
-    const [cx,cz]=b.balls[0];
-    const nearest=!last&&eight?b.balls[1]:targets.sort((p,q)=>Math.hypot(p[0]-cx,p[1]-cz)-Math.hypot(q[0]-cx,q[1]-cz))[0];
     const heading=(dx,dz)=>(Math.round(Math.atan2(dx,-dz)/DEG)+3600)%3600;
-    let angle=nearest?heading(nearest[0]-cx,nearest[1]-cz):0;
+    // The network board stays immutable. Only the local shot and the server
+    // simulation put the selected ball in slot zero.
+    let cue=0,rack,cx,cz,angle;
+    function selectBall(index){
+      cue=index;
+      rack=b.balls.slice();
+      [rack[0],rack[cue]]=[rack[cue],rack[0]];
+      [cx,cz]=rack[0];
+      const targets=rack.filter((p,i)=>p&&i&&(!nine||i===lowest)&&(!eight||(onBlack?i===8:i!==8&&Number(i>8)===s.me)));
+      const nearest=!last&&eight?rack[1]:targets.sort((p,q)=>Math.hypot(p[0]-cx,p[1]-cz)-Math.hypot(q[0]-cx,q[1]-cz))[0];
+      angle=nearest?heading(nearest[0]-cx,nearest[1]-cz):0;
+    }
+    selectBall(0);
     if(drill&&active&&root.attempt){
       const shot=root.attempt;
       angle=shot.angle;power.value=shot.power;side=shot.side||0;top=shot.top||0;
@@ -563,6 +578,12 @@
           last?.player!==b.winner?t('Передчасна вісімка','Early 8'):t('Чорна в лузі','8 ball down');
         const group=onBlack?t('Ціль · 8','Target · 8'):s.me?t('Смугасті · 9–15','Stripes · 9–15'):t('Суцільні · 1–7','Solids · 1–7');
         return (last?.scratch?t('Фол · ','Foul · '):'')+group;
+      }
+      if(free){
+        if(!active)return t('Партію завершено','Game over');
+        if(!last)return t('Розбий піраміду · до 8','Break the rack · first to 8');
+        const result=last.foul?t('Без контакту · ','No contact · '):last.cuePotted?t('Своя в лузі · ','Cue ball scored · '):'';
+        return result+(mine?t('Торкнися кулі, щоб вибрати биток','Tap any ball to select it'):t('Хід суперника','Opponent’s turn'));
       }
       if(pyramid)return last?.scratch?t('Биток у лузі · перехід ходу','Scratch · turn passed'):
         t('Червоний биток · до 8','Red cue ball · first to 8');
@@ -635,7 +656,7 @@
     }
     function guide(){
       const dx=Math.sin(angle*DEG),dz=-Math.cos(angle*DEG);
-      const shot=trace(b.balls,dx,dz,mouth);
+      const shot=trace(rack,dx,dz,mouth);
       plane(9);ctx.save();
       ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
       ctx.setLineDash([3.4,3.5]);
@@ -646,7 +667,7 @@
       if(shot.hit){
         // The line of centres at collision gives the object's launch angle.
         const [x,z]=shot.hit, vx=(x-shot.x)/(2*R),vz=(z-shot.y)/(2*R);
-        const path=trace(b.balls,vx,vz,mouth,shot.hit);
+        const path=trace(rack,vx,vz,mouth,shot.hit);
         const travel=Math.hypot(path.x-x,path.y-z);
         const length=path.pocket?travel:Math.min(53,travel);
         const color=nine&&shot.hit!==b.balls[lowest]?'#ff7768':path.pocket?'#92ffce':'#fcd381';
@@ -692,7 +713,7 @@
     }
     function paint(){
       if(!back)return;
-      const balls=current?.balls||b.balls;
+      const balls=current?.balls||rack;
       ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,width,height);
       ctx.drawImage(back,0,0,width,height);
       if(drill)paintGoal();
@@ -712,9 +733,16 @@
         if(radius<=0)continue;
         const pose=current?.spin[i]||upright;
         const rolling=pose!==upright;
-        const texture=pyramid?sphere(i?0:3):i>8&&rolling?band(i,pose,wide):sphere(i);
+        const texture=free?sphere(0):pyramid?sphere(i?0:3):i>8&&rolling?band(i,pose,wide):sphere(i);
+        if(free&&!i&&(current||mine)){
+          ctx.save();
+          ctx.lineWidth=1.35;ctx.strokeStyle='#ffdf81';
+          ctx.shadowColor='#ffcf68';ctx.shadowBlur=6;
+          circle(ctx,x,y,radius*1.27);ctx.stroke();
+          ctx.restore();
+        }
         ctx.drawImage(texture,x-radius,y-radius,2*radius,2*radius);
-        if(!i)continue;
+        if(!i||free)continue;
         const face=Math.abs(pose[2]);
         if(face<.22)continue;
         const u=wide?-pose[1]:pose[0],v=wide?pose[0]:pose[1];
@@ -737,7 +765,7 @@
       if(!root.isConnected){resize.disconnect();return;}
       const size=root.clientWidth+"x"+root.clientHeight;
       if(boundsKey&&boundsKey!==size){
-        if(drag){angle=drag.angle;power.value=drag.power;drag=null;update();}
+        if(drag){if(cue!==drag.cue)selectBall(drag.cue);angle=drag.angle;power.value=drag.power;drag=null;update();}
         if(aiming){position(aiming.side,aiming.top);aiming=null;}
       }
       boundsKey=size;
@@ -748,7 +776,7 @@
         wide=next;width=wide?464:284;
         height=elevation===70?(wide?278:446):(wide?222:346);
         canvas.width=width*2;canvas.height=height*2;
-        back=table(width,height,wide,tilt,b.mode,elevation);
+        back=table(width,height,wide,tilt,free?'pyramid':b.mode,elevation);
       }
       const ratio=Math.min(deck.clientWidth/width,deck.clientHeight/height);
       canvas.style.width=ratio*width+'px';canvas.style.height=ratio*height+'px';
@@ -820,6 +848,7 @@
       sent=true;drag=null;update();
       try{
         const move={angle,power:+power.value};
+        if(canSelect)move.cue=cue;
         if(side||top)Object.assign(move,{side,top});
         await send(move);
       }finally{
@@ -835,6 +864,13 @@
       if(!ready())return;
       const amount=e.shiftKey?50:stepAngle;
       switch(e.key){
+        case 'C':case 'c':
+          if(!canSelect||drag)return;
+          for(let i=1;i<b.balls.length;i++){
+            const candidate=(cue+i)%b.balls.length;
+            if(b.balls[candidate]){selectBall(candidate);update();paint();break;}
+          }
+          break;
         case 'ArrowLeft':aim(angle-amount);break;
         case 'ArrowRight':aim(angle+amount);break;
         case 'ArrowUp':power.stepUp(5);power.oninput();break;
@@ -862,8 +898,18 @@
     canvas.onpointerdown=e=>{
       if(!panel.hidden){closePad();return;}
       if(!ready()||!e.isPrimary||e.button!==0||drag)return;
+      const [dx,dz]=vector(e),oldCue=cue,oldAngle=angle;
+      if(canSelect){
+        let index=cue,best=13;
+        b.balls.forEach((p,i)=>{
+          if(!p)return;
+          const distance=Math.hypot(p[0]-cx-dx,p[1]-cz-dz);
+          if(distance<best){best=distance;index=i;}
+        });
+        if(index!==cue){selectBall(index);update();paint();}
+      }
       const pull=Math.hypot(...vector(e))<18;
-      drag={id:e.pointerId,pull,x:e.clientX,y:e.clientY,angle,power:power.value};
+      drag={id:e.pointerId,pull,x:e.clientX,y:e.clientY,cue:oldCue,angle:oldAngle,selectedAngle:angle,power:power.value};
       canvas.setPointerCapture(e.pointerId);
       if(!pull)dragAim(e);
     };
@@ -880,7 +926,8 @@
       if(!cancel&&Math.hypot(e.clientX-p.x,e.clientY-p.y)>=14&&Math.hypot(...vector(e))>=19){
         hit();return;
       }
-      power.value=p.power;aim(p.angle);
+      if(cancel&&cue!==p.cue)selectBall(p.cue);
+      power.value=p.power;aim(cancel?p.angle:p.selectedAngle);
     }
     canvas.onpointerup=e=>end(e,false);
     canvas.onlostpointercapture=canvas.onpointercancel=e=>end(e,true);

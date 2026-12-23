@@ -12,7 +12,7 @@
   const big=s=>s.game==="sky"||extended.includes(s.game)||s.game==="puzzle"&&s.board?.tiles.length>=30;
   const labels = {
     sky: [t("Хмарна варта","Sky Patrol"),t("3 на 3 · одночасні залпи","3 vs 3 · simultaneous volleys")],
-    pool: [t("Більярд","Pool"), t("4 режими · пул і піраміда","4 modes · pool and pyramid")],
+    pool: [t("Більярд","Pool"), t("5 режимів · пул і піраміда","5 modes · pool and pyramid")],
     hockey: [t("Аерохокей","Air hockey"), t("Наживо · до 5 голів","Live · first to 5 goals")],
     tennis: [t("Настільний теніс","Table tennis"), t("Наживо · до 5 очок","Live · first to 5 points")],
     tower: [t("Вежа маяка","Beacon House"), t("Наввипередки · 12 поверхів","Race · 12 floors")],
@@ -655,7 +655,8 @@
           ["quick",t("Швидка","Quick"),t("7 куль · до 4","7 balls · first to 4")],
           ["eight",t("Пул · 8","8-ball"),t("Суцільні та смугасті","Solids and stripes")],
           ["nine",t("Пул · 9","9-ball"),t("Від найменшої до 9","Lowest first, 9 wins")],
-          ["pyramid",t("Піраміда","Pyramid"),t("15 куль · до 8","15 balls · first to 8")]
+          ["pyramid",t("Піраміда","Pyramid"),t("Червоний биток · до 8","Red cue ball · first to 8")],
+          ["free",t("Вільна піраміда","Free pyramid"),t("Будь-який биток після розбою · до 8","Any cue ball after the break · first to 8")]
         ];
         for(const [mode,name,detail] of choices){
           const button=el(modes,"button","pool-mode",name);
