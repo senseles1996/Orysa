@@ -954,11 +954,28 @@ def check(port):
         assert page.evaluate("streams.length === 3")
         mic.click()
         expect(mic).to_have_attribute("data-state", "on")
+        # The OS ended an active mic in the background. The first accepted
+        # status arrives only after the phone's network handoff (>8 s).
+        page.evaluate("""() => {
+          window.micPermission = 'granted';
+          park(true); loseMic(); park(false);
+          window.jump += 12000;
+        }""")
+        expect(mic).to_have_attribute("data-state", "on", timeout=7000)
+        assert page.evaluate("streams.length === 5 && currentMic().enabled")
+        # A healthy mic that ends much later is an unrelated device loss.
+        # The longer network recovery window must not authorize capture here.
+        page.evaluate("park(true); park(false); window.jump += 12000; loseMic()")
+        page.wait_for_timeout(1800)
+        expect(mic).to_have_attribute("data-state", "lost")
+        assert page.evaluate("streams.length === 5")
+        mic.click()
+        expect(mic).to_have_attribute("data-state", "on")
         mic.click()
         expect(mic).to_have_attribute("data-state", "paused")
         page.evaluate("window.micPermission='granted'; park(true); loseMic(); park(false)")
         page.wait_for_timeout(1800)
-        assert page.evaluate("streams.length === 4 && !currentMic().enabled && rearmed === 0")
+        assert page.evaluate("streams.length === 6 && !currentMic().enabled && rearmed === 0")
         hangup.click()
         assert page.evaluate("callAudio.type === 'auto' && streams.every(s => !s.active)")
         page.goto(path)
