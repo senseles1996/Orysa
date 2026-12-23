@@ -1,13 +1,9 @@
-# Orysa на Railway — закрита бета (рішення Андрія 2026-12-14).
-# Деплой лише після оплати Андрієм; тут лише конфігурація як код.
-# У панелі Railway вручну: Volume на /data, змінні оточення з BETA.md,
-# публічний домен. PORT Railway підставляє сам — app.py його читає.
+# Orysa Lab only. Never merge this deployment branch into main.
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
-
 [deploy]
 healthcheckPath = "/health"
-healthcheckTimeout = 120
+healthcheckTimeout = 150
 restartPolicyType = "ON_FAILURE"
-restartPolicyMaxRetries = 5
+restartPolicyMaxRetries = 2
