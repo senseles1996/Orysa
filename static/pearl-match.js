@@ -54,6 +54,8 @@ async function scene({state,t,asset,save,close},replay){
   const tally=add(bar,'div','pearl-tally');
   add(tally,'small','',t('Очки','Score'));
   const score=add(tally,'strong','pearl-score','0');
+  const sound=replay?null:add(bar,'button','pearl-sound');
+  let audio;
   const pause=icon('pearl-pause',t('Пауза й правила','Pause and rules'),'M8 5v14M16 5v14');
   const ammo=add(stage,'div','pearl-ammo');
   const marbles=Array.from({length:replay?0:6},()=>add(ammo,'i',''));
@@ -109,6 +111,7 @@ async function scene({state,t,asset,save,close},replay){
   }
   const world={
     rank:1,t,mode:'run',reduced:reduced.matches,
+    effect(name){if(phase==='run')audio?.effect(name);},
     sky:sky.getContext('2d'),ctx:field.getContext('2d'),announce,
     duel:replay?{
       reef:state.reef,shots:state.shots.slice(0,-1),replay:state.shots.at(-1)
@@ -126,7 +129,10 @@ async function scene({state,t,asset,save,close},replay){
       companion.player.pose({speed,jump,hit,progress,look,riding:false,paused:!screen.hidden||phase==='pause'});
     },
     status(value,_lives,label,_progress,_combo,left){
-      if(phase==='run'&&value>lastScore)companion.player.celebrate();
+      if(phase==='run'&&value>lastScore){
+        companion.player.celebrate();
+        audio?.chime([[523,659,784,988,1047][Math.max(0,_combo-1)%5]]);
+      }
       lastScore=value;
       if(replay){
         // The remaining-ball bonus belongs to the round, not this shot.
@@ -158,6 +164,7 @@ async function scene({state,t,asset,save,close},replay){
     life.abort();
     release();clearTimeout(savingTimer);cancelAnimationFrame(raf);
     sizing.disconnect();
+    audio?.disposeAudio();
     companion?.dispose();
     dialog.close();
     dialog.remove();
@@ -384,10 +391,12 @@ async function scene({state,t,asset,save,close},replay){
   window.addEventListener('pearl:unavailable',()=>{if(!replay)remember(null);exit();},{signal});
   dialog.addEventListener('close',exit,{signal});
   try{
-    const [{create},{mountMiso}]=await Promise.all([
-      import(asset('/static/pet-bay.js')),import(asset('/static/miso-3d.js'))
+    const [{create},{mountMiso},soundModule]=await Promise.all([
+      import(asset('/static/pet-bay.js')),import(asset('/static/miso-3d.js')),
+      sound?import(asset('/static/pet-games.js')).catch(()=>null):null
     ]);
     if(signal.aborted)return;
+    if(soundModule?.petSound)audio=soundModule.petSound(sound,t);else sound?.remove();
     document.body.append(dialog);
     dialog.showModal();
     const spare=()=>document.createElement('button');

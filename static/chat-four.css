@@ -105,11 +105,11 @@ body.direct-chat dialog.four-panel {
   .four-panel .four-primary:enabled:hover,.four-card:hover .four-cta {filter:brightness(1.08)}
 }
 @media(prefers-reduced-motion:no-preference) {
-  .four-slot.falling {animation:four-drop .34s cubic-bezier(.35,.04,.77,.3)}
+  .four-slot.falling {animation:four-drop var(--four-time) cubic-bezier(.333,0,.667,.333)}
   @keyframes four-drop {
-    from {translate:0 -700%}
-    79% {translate:0 0}
-    90% {translate:0 -15%}
+    from {translate:0 var(--four-drop)}
+    75% {translate:0 0;animation-timing-function:cubic-bezier(.333,.667,.667,1)}
+    87.5% {translate:0 var(--four-return)}
     to {translate:0 0}
   }
   .four-panel[open] {animation:four-pop .22s ease-out}

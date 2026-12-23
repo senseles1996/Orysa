@@ -128,12 +128,16 @@
       const r=tint>>16,g=tint>>8&255,b=tint&255;
       const metal=o.metal??.06,rough=o.rough??.48;
       const shininess=6+(1-rough)**2*80;
+      // A cool area light grazes the varnish. Metals take on their own
+      // colour at the highlight, while plastic keeps a white reflection.
+      const gloss=1-rough,colour=metal*.65;
+      const sr=1-colour*(1-r/255),sg=1-colour*(1-g/255),sb=1-colour*(1-b/255);
       for(let i=0;i<v.length;i+=6){
         for(let j=0;j<2;j++){
           const index=i+j*3;
           let u=v[index]*(j?1:dx),k=v[index+1]*(j?1:dy),q=v[index+2]*(j?1:dz);
           // On a shallow table the edge radius is measured in world units.
-          if(!j && type==="box" && o.edge){
+          if(!j && type==="box" && o.round && o.edge!==false){
             const edge=min(dx,dy,dz);
             u=Math.sign(u)*(dx-edge+edge*Math.abs(v[index]));
             k=Math.sign(k)*(dy-edge+edge*Math.abs(v[index+1]));
@@ -155,11 +159,13 @@
             const highlight=max(0,-.27*right-.39*down+.879*near)**shininess;
             const edge=max(0,.82*right-.46*down+.33*near)**10;
             const rim=(1-min(1,Math.abs(near)))**3;
-            const light=.51+.58*diffuse+.08*py+(.13+.16*metal)*rim;
-            const spec=(36+88*metal+72*(1-rough))*highlight;
-            p[i+3]=r*light+spec+edge*22;
-            p[i+4]=g*light+spec+edge*41+2;
-            p[i+5]=b*light+spec+edge*66+5+rim*8;
+            const bounce=max(0,down)*max(0,near);
+            const light=.445+.625*diffuse+.085*py+(.12+.14*metal)*rim;
+            const strip=max(0,1-7*Math.abs(down+.22))*max(0,near-.5);
+            const spec=(36+88*metal+72*gloss)*highlight+strip*gloss*(32+66*metal);
+            p[i+3]=r*light+sr*spec+edge*22+bounce*13;
+            p[i+4]=g*light+sg*spec+edge*41+2+bounce*9;
+            p[i+5]=b*light+sb*spec+edge*66+6+rim*9+bounce*7;
           }
         }
       }
@@ -187,6 +193,22 @@
           if(occ){const shade=1-occ*.082,i=k*4;data[i]*=shade;data[i+1]*=shade;data[i+2]*=shade;}
         }
       }
+      // Resolve the supersampled launcher art into screen pixels. Direct
+      // CSS reduction otherwise aliases thin rails and diagonal card edges.
+      if(camera.miniature && density>(window.devicePixelRatio||1)+.25){
+        const factor=window.devicePixelRatio||1;
+        const source=document.createElement("canvas");
+        source.width=w;source.height=h;
+        const tmp=source.getContext("2d");
+        if(tmp){
+          tmp.putImageData(image,0,0);
+          canvas.width=max(1,Math.round(cw*factor));canvas.height=max(1,Math.round(ch*factor));
+          ctx.imageSmoothingQuality="high";
+          ctx.drawImage(source,0,0,canvas.width,canvas.height);
+          return true;
+        }
+      }
+      if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
       ctx.putImageData(image,0,0);
       return true;
     }
@@ -207,7 +229,7 @@
     const canvas=document.createElement("canvas");
     canvas.className="game-miniature";
     canvas.setAttribute("aria-hidden","true");
-    const view=scene(canvas,{width:8.3,elevation:36,yaw:-26,density:3,minDensity:3});
+    const view=scene(canvas,{width:8.3,elevation:36,yaw:-26,density:3,minDensity:3,miniature:true});
     if(!view)return;
     const {box,cylinder:disc,sphere}=view;
     const ivory="#ffedcf",gold="#e7ac50",navy="#132139",mint="#60e7c8",ruby="#ce3151";
@@ -296,7 +318,7 @@
     }else if(key==="race"){
       view.camera({width:9.4,elevation:24,yaw:34});
       box(0,-.41,0,5.85,.99,2.82,"#fa533a",{round:.32,metal:.45});
-      box(-.37,.24,0,3.15,1.16,2.39,"#23394a",{round:.48,metal:.68});
+      box(-.37,.24,0,3.15,1.16,2.39,"#23394a",{round:.48,edge:false,metal:.68});
       box(-.5,.83,0,2.21,.1,1.96,ruby,satin);
       for(const side of [-1,1]){
         for(const axle of [-1.87,1.87]){

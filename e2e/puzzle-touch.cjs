@@ -3,7 +3,7 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const path=require("node:path");
 const games={},frames=new Map();
-let serial=0,reduced=false,target;
+let serial=0,reduced=false,target,resized;
 class Element {
   constructor(){
     this.style={setProperty(k,v){this[k]=v;},removeProperty(k){delete this[k];}};
@@ -31,7 +31,7 @@ const env=vm.createContext({
   window:{OrysaBoards:games,addEventListener(){}},
   document:{createElement:()=>new Element(),addEventListener(){},querySelector(){},elementFromPoint:()=>target},
   Image:class {naturalWidth=300;naturalHeight=500;decode(){}},
-  ResizeObserver:class {observe(){}},
+  ResizeObserver:class {constructor(cb){resized=cb;} observe(){}},
   matchMedia:()=>({matches:reduced}),
   requestAnimationFrame:fn=>{frames.set(++serial,fn);return serial;},
   cancelAnimationFrame:id=>frames.delete(id)
@@ -91,7 +91,23 @@ async function check(size){
   assert.equal(Boolean(c.firstChild.style.transform),!reduced);
   await Promise.resolve();
   assert.ok(!c.firstChild.style.transform);
-  grid.onpointerdown(event(23));grid.onpointerup(event(23));tap(a);tap(b);
+  // Touching the first piece again works even without a UA-generated click.
+  target=a;grid.onpointerdown(event(23));grid.onpointerup(event(23));
+  assert.equal(a["aria-pressed"],"true");
+  // The old portrait centre can put the selected slot outside the
+  // landscape viewport. A resize must not change selection or send a move.
+  root.clientWidth=658;root.clientHeight=320;
+  view.clientWidth=440;view.clientHeight=218;
+  view.firstChild.offsetHeight=1120;
+  view.scrollTop=410;
+  resized();tick();
+  assert.ok(Math.abs(view.scrollTop-(1120*.5/board.rows-109))<1e-6);
+  assert.equal(a["aria-pressed"],"true");
+  assert.equal(moves.length,1);
+  target=b;
+  const second={...event(71),target:b};
+  grid.onpointerdown(second);grid.onpointerup(second);tap(b);
+  assert.equal(moves.length,2);
   assert.equal(moves[1],'{"a":0,"b":1,"expect":[1,2]}');
   assert.deepEqual(tiles.slice(0,3),[1,2,0]);
 }

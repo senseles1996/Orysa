@@ -112,8 +112,8 @@
     free:t("Вільна піраміда за клубними правилами. Після розбою обери будь-яку кулю дотиком. Прицілься дотиком, обери силу й натисни «Удар». Після контакту зараховуються всі забиті кулі, включно з битком. Без контакту биток повертається на стіл, а хід отримує суперник. Перемога від 8 куль.","Free pyramid, club rules. After the break tap any ball. Tap to aim, set power and shoot. After contact, all potted balls count, including the cue ball. Without contact the cue ball is respotted if needed and the turn passes. First to 8 wins."),
     pyramid:t("Клубна піраміда. Для червоного битка вкажи напрямок і силу дотиками, потім натисни «Удар». Вузькі лузи, 15 білих куль. Виграє перший, хто заб’є 8. Якщо впаде биток, білі з цього удару отримує суперник.","Club pyramid. Tap to set aim and power for the red cue ball, then shoot. Narrow pockets, 15 whites, first to 8. On a scratch your opponent gets the whites potted on that shot."),
     pool:t("Торкнися столу для прицілу, шкали для сили, потім натисни «Удар». Забий чотири з семи куль. Якщо в лузу падає біла, забиті кольорові кулі за цей удар дістануться супернику.","Tap the table to aim, the scale to set power, then shoot. Pot four of seven balls. On a scratch, your opponent gets the colours pocketed on that shot."),
-    hockey:t("Торкнися точки перехоплення на своїй половині. Змахом бий прямо або від борта. Гра до п’яти голів.","Tap a spot on your half to intercept. Flick to shoot straight or bank off the wall. First to five goals."),
-    tennis:t("Торкнися місця прийому. Змах уперед додає сили, убік — обертання. Гра до п’яти очок.","Tap where you want to receive. Flick forward for power or sideways for spin. First to five points."),
+    hockey:t("Торкнися точки на своїй половині або веди біту пальцем. Змахом бий прямо або від борта. Гра до п’яти голів.","Tap a spot on your half or guide the mallet directly. Flick to shoot straight or bank off the wall. First to five goals."),
+    tennis:t("Торкнися місця прийому або веди ракетку. Змах уперед додає сили, убік — обертання. Гра до п’яти очок.","Tap to intercept or guide the paddle. Flick forward for power or sideways for spin. First to five points."),
     tower:t("Стеж за опорою. Стрілками задай поштовх, дотиком скинь блок. Точний центр дає 3 очки, стійкий край — 1. У кожного 12 спроб.","Watch the support. Tap an arrow to set a nudge, then tap to drop. A centred drop earns 3 points, a stable edge earns 1. Each player has 12 drops."),
     puzzle:t("Торкнися однієї частини, потім іншої для обміну. Повторний дотик скасовує вибір. Правильні частини закріплюються.","Tap two pieces to swap. Tap a selected piece again to cancel. Correct pieces lock into place."),
     penalty:t("Торкнися воріт, вибери силу й закрутку та натисни «Удар!». Або змахни від м’яча. Воротар обирає точку й натискає «Стрибок!» або робить змах. По п’ять спроб, далі до переваги.","Tap a target, choose power and spin, then shoot. Or flick from the ball. The keeper can tap a target and dive or use a flick. Five kicks each, then sudden death."),
@@ -176,44 +176,101 @@
     audio.setAttribute("aria-pressed",String(enabled));
   };
   mute();
-  function sound(kind){
-    if(!ctx||!enabled||document.hidden||!modal.open||ctx.state!=="running")return;
-    const target=ctx;
-    const play=(a,b,d,start,vol,wave)=>{
-      const osc=target.createOscillator(),gain=target.createGain(),time=target.currentTime+start;
-      osc.type=wave;osc.frequency.setValueAtTime(a,time);osc.frequency.exponentialRampToValueAtTime(b,time+d);
-      gain.gain.setValueAtTime(.0001,time);gain.gain.exponentialRampToValueAtTime(vol,time+.004);
-      gain.gain.exponentialRampToValueAtTime(.0001,time+d);
-      osc.connect(gain).connect(target.destination);osc.start(time);osc.stop(time+d+.01);
-    };
-    if(kind==="goal"){
-      [493.88,622.25,739.99].forEach((f,i)=>play(f,f,.32,i*.074,.085,"sine"));
-    }else if(kind==="miss")play(228,76,.32,0,.095,"triangle");
-    else {
-      // Material, resonant frequency and decay for each playing surface.
-      const [hit,wall,decay]=({
-        hockey:[620,355,.09], tennis:[855,530,.065], pool:[1120,690,.056],
-        tower:[185,124,.19], penalty:[158,465,.16], sky:[122,91,.24],
-        puzzle:[660,880,.08], fleet:[112,235,.21], race:[142,215,.16],
-        durak:[410,312,.045], deberts:[490,370,.05], sketch:[710,570,.045],
-        detective:[590,380,.11]
-      })[current?.s.game]||[410,214,.12];
-      const tone=kind==="strike"?hit:wall;
-      play(tone,64,decay,0,.19,"sine");play(tone*5,tone,.055,0,.042,"triangle");
+  // Modal resonances (Hz), audible tail (ms), contact noise and pitch drop.
+  // Generate each mono sample only on first use. Nothing streams from a CDN.
+  const materials={
+    cue:[565,1920,3570,108,.46,.15], ivory:[1880,2860,4170,84,.2,.04],
+    cushion:[211,448,945,119,.53,.23], pocket:[134,364,720,180,.64,.35],
+    puck:[730,1730,3190,100,.41,.03], rail:[478,1160,2440,111,.37,.08],
+    paddle:[613,1400,2630,100,.28,.14], bounce:[899,1835,2420,89,.2,.13],
+    leather:[98,203,480,197,.55,.56], glove:[145,320,650,142,.8,.29],
+    post:[520,1124,2360,470,.13,.015], timber:[202,361,785,203,.42,.12],
+    pulley:[580,890,1330,91,.24,.31], tile:[875,1410,2370,100,.34,.06],
+    disc:[390,740,1180,127,.48,.17], pearl:[965,1618,2240,253,.11,.02],
+    splash:[208,349,750,263,.86,.37], salvo:[92,172,376,304,.7,.41],
+    motor:[124,244,486,223,.33,-.49], shutter:[932,1853,3772,74,.72,.25],
+    card:[314,723,1286,116,.94,.14], pencil:[976,1840,2812,137,.97,.1],
+    snap:[714,1040,1930,82,.36,.08], soft:[375,498,720,125,.18,.05],
+    chime:[660,1320,1976,310,.035,0]
+  };
+  const contacts={
+    pool:["cue","ivory"],tennis:["paddle","bounce"],hockey:["puck","rail"],
+    tower:["pulley","timber"],penalty:["leather","glove"],sky:["salvo","splash"],
+    duel:["pearl","tile"],four:["disc","tile"],puzzle:["tile","snap"],
+    fleet:["salvo","splash"],race:["motor","cushion"],detective:["shutter","snap"],
+    durak:["card","card"],deberts:["card","card"],sketch:["pencil","pencil"]
+  };
+  const buffers=new Map(),playedAt=new Map();
+  function sample(name){
+    if(buffers.has(name))return buffers.get(name);
+    const [lo,mid,hi,ms,noise,bend]=materials[name],rate=ctx.sampleRate;
+    const clip=ctx.createBuffer(1,Math.ceil(rate*ms/1000),rate);
+    const samples=clip.getChannelData(0);
+    const sliding=name==="card"||name==="pencil",rumble=name==="splash"||name==="salvo";
+    let seed=lo*1193+hi,slow=0,fast=0;
+    for(let i=0;i<samples.length;i++){
+      const time=i/rate,u=i/samples.length;
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const white=seed/2147483648-1;
+      fast+=.56*(white-fast);slow+=.115*(white-slow);
+      const strike=sliding?Math.sin(u*Math.PI)**2:Math.exp(-u*(rumble?5:22));
+      const texture=(rumble?slow*2.7:fast-slow)*strike;
+      const phase=2*Math.PI*time*(1-bend*u*.5);
+      const modes=.6*Math.sin(lo*phase)+.29*Math.sin(mid*phase)*Math.exp(-u*3)
+        +.19*Math.sin(hi*phase)*Math.exp(-u*7);
+      const fade=Math.min(1,time*2200,(samples.length-i-1)/48);
+      samples[i]=fade*((1-noise)*modes*Math.exp(-u*5.8)+noise*texture);
     }
-    if(kind!=="bump"&&!matchMedia("(prefers-reduced-motion: reduce)").matches)navigator.vibrate?.(kind==="goal"?20:9);
+    buffers.set(name,clip);return clip;
+  }
+  function sound(kind,intensity=.8){
+    if(!ctx||!enabled||document.hidden||!modal.open||ctx.state!=="running")return;
+    const game=current?.s.game,now=ctx.currentTime;
+    const force=Number.isFinite(intensity)?Math.max(0,Math.min(1,intensity)):.8;
+    if(!force||now-(playedAt.get(kind)??-1)<.027)return;
+    playedAt.set(kind,now);
+    const play=(name,level=1,delay=0,rate=1)=>{
+      const src=ctx.createBufferSource(),gain=ctx.createGain();
+      src.buffer=sample(name);
+      src.playbackRate.value=rate*(.95+force*.06);
+      gain.gain.value=level*(.12+.39*force);
+      src.connect(gain).connect(ctx.destination);
+      src.start(now+delay);
+    };
+    const pair=contacts[game]||["snap","soft"];
+    if(kind==="goal"||kind==="miss"){
+      if(game==="pool"){play("pocket");play("ivory",.51,.048,.82);}
+      if(game==="tower")play("timber");
+      if(kind==="goal"){
+        play("chime",.34,.035);play("chime",.29,.115,1.5);
+      }else play("soft",.56,.025,.73);
+    }else if(kind==="rail"||kind==="post"){
+      play(kind==="rail"&&game==="pool"?"cushion":kind);
+    }else{
+      const name=kind==="preview"?"soft":pair[kind==="strike"?0:1];
+      play(name,1,0,game==="deberts"?.86:1);
+      if(name==="card")play("snap",.33,.074);
+      if(name==="timber")play("timber",.28,.061,.84);
+      if(name==="shutter")play("shutter",.45,.051,.74);
+    }
+    if((kind==="strike"||kind==="goal")&&!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      navigator.vibrate?.(kind==="goal"?20:9);
+  }
+  function quiet(){
+    const old=ctx;
+    ctx=null;enabled=false;mute();buffers.clear();playedAt.clear();
+    old?.close().catch(()=>{});
   }
   audio.onclick=async()=>{
+    if(enabled&&ctx?.state==="running"){quiet();return;}
     try{
-      if(enabled){enabled=false;mute();return;}
       const Audio=window.AudioContext||window.webkitAudioContext;
       if(!Audio)throw new Error();
-      ctx??=new Audio();
-      const device=ctx;
+      const device=ctx??=new Audio();
       await device.resume();
       if(ctx!==device||!modal.open)return;
-      enabled=true;mute();sound("bump");
-    }catch{note.textContent=t("Звук недоступний","Audio unavailable");}
+      enabled=true;mute();sound("preview",.45);
+    }catch{quiet();note.textContent=t("Звук недоступний","Audio unavailable");}
   };
   function hints(show){
     info.hidden=!show;
@@ -236,8 +293,7 @@
     display?.reset();
     delete modal.dataset.connection;
     if(modal.open)modal.close();
-    if(ctx){ctx.close().catch(()=>{});ctx=null;}
-    enabled=false;mute();
+    quiet();
     if(entry?.launch?.isConnected)entry.launch.focus({preventScroll:true});
   }
   modal.oncancel=e=>{e.preventDefault();leave();};
@@ -352,6 +408,22 @@
     if(!full)stage.setAttribute("aria-label",label[0]);
     stage.dataset.status=s.status;
     if(full){
+      // During the kick keep the previous score on screen. Scoring is
+      // already authoritative. This changes only when the result is revealed.
+      if(s.game==="penalty"&&b.last){
+        const finalScore=score.textContent,finalStatus=status.textContent;
+        const prior=b.scores.slice();
+        if(b.last.result==="goal")prior[b.last.shooter]--;
+        let masked=false;
+        stage.setFlight=on=>{
+          if(current?.stage!==stage||on===masked)return;
+          masked=on;
+          score.textContent=on?prior[s.me]+" : "+prior[1-s.me]:finalScore;
+          status.textContent=on?t("М’яч у польоті","Ball in flight"):finalStatus;
+          again.hidden=on||s.status!=="complete";
+          for(const badge of modal.querySelectorAll(".arena-medal"))badge.hidden=on;
+        };
+      }
       if(drill){
         stage.startDrill=entry.startDrill;
         stage.attempt=entry.attempt;
@@ -361,7 +433,7 @@
         if(s.solo&&current?.stage===stage&&stage.isConnected)trophy(s.game,board,s.me);
       };
       stage.audio=()=>enabled&&ctx?.state==="running"&&!document.hidden&&modal.open&&stage.isConnected?ctx:null;
-      stage.sound=kind=>{if(stage.isConnected)sound(kind);};
+      stage.sound=(kind,force)=>{if(stage.isConnected)sound(kind,force);};
       if(b.live&&s.status==="active"){
         entry.live=games.play.connect({stage,s,t,modal,score,status,again,box,self,other:s.solo?coach:other});
       }else if(b.live){

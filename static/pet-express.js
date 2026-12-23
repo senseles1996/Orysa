@@ -30,7 +30,7 @@ export function create(world){
   const {sky,ctx:c,t,rank,reduced}=world;
   const names=[t('Затока','Bay'),t('Полярна ніч','Polar Night'),t('Світанок','Dawn')];
   let w,h,cx,top,floor,gap,palette,zone=0;
-  let slide,origin,airBuffer,rings,forced,seed;
+  let slide,origin,airBuffer,rings,forced,seed,landing=0;
   const rand=()=>((seed=seed*16807%2147483647)/2147483647);
   let time,scroll,lane,aim,air,hurt,shield,boost,score,combo,fish,life,serial,next,safe,drag;
   const rows=[],spark=[],points=[];
@@ -326,7 +326,12 @@ export function create(world){
       rect(c,'#133047b0',dest-gap*.25,floor-2,gap*.5,6);
       rect(c,'#9ffff2',dest-gap*.24,floor,gap*.48,2);
     }
-    board(x,floor-jump*gap*ringHeight,jump,run);
+    // Keep the shadow on the rails. The board suspension dips once on
+    // landing and settles before the next lane change.
+    const age=.24-landing;
+    const compression=run&&!reduced&&landing?
+      gap*.078*Math.sin(age*26)*Math.exp(-age*12):0;
+    board(x,floor-jump*gap*ringHeight+compression,jump,run);
     for(const p of points){
       const value='+'+p.gain;
       c.save();c.textAlign='center';c.font='800 '+Math.min(20,gap*.16)+'px system-ui';
@@ -391,14 +396,14 @@ export function create(world){
       }
       target.type=null;
     }else if(target?.type==='shield'){
-      shield=true;target.type=null;world.announce(t('Щит активний','Shield active'),1.45);
+      shield=true;world.effect?.('shield');target.type=null;world.announce(t('Щит активний','Shield active'),1.45);
     }
     // Even when the magnet is active, each row counts only once for the route.
     if(life&&(target?.type==='fish'||boost>0||ring)){
       fish++;combo++;
       let bonus=0;
       if(ring){
-        rings++;
+        rings++;world.effect?.('ring');
         const perfect=height()>.94&&Math.abs(target.lane-lane)<.18;
         bonus=perfect?80:45;
         if(rank>=9)shield=true;
@@ -420,7 +425,11 @@ export function create(world){
     time+=dt;scroll+=dt*(2.3+Math.min(1.4,time*.025));
     slide=Math.min(1,slide+dt/(.095+.086*Math.abs(aim-origin)));
     lane=origin+(aim-origin)*slide*slide*(3-2*slide);
-    air=Math.max(0,air-dt/.71);hurt=Math.max(0,hurt-dt);boost=Math.max(0,boost-dt);
+    const airborne=air>0;
+    landing=Math.max(0,landing-dt);
+    air=Math.max(0,air-dt/.71);
+    if(airborne&&!air){landing=.24;world.effect?.('land');}
+    hurt=Math.max(0,hurt-dt);boost=Math.max(0,boost-dt);
     if(airBuffer>0){
       if(!air)hop();
       airBuffer=Math.max(0,airBuffer-dt);
@@ -442,34 +451,41 @@ export function create(world){
     time=scroll=lane=aim=safe=air=hurt=score=combo=fish=serial=boost=0;
     life=3;shield=rank>=3;next=1.55;rows.length=spark.length=points.length=0;
     seed=1+Math.floor(Math.random()*2147483645);
-    origin=slide=airBuffer=rings=0;drag=forced=null;
+    origin=slide=airBuffer=rings=landing=0;drag=forced=null;
     if(zone){zone=0;city();}
     while(next<2.76)spawn();
     report();
   }
   function hop(){
-    if(!air){air=1;airBuffer=0;}
+    if(!air){air=1;airBuffer=landing=0;world.effect?.('jump');}
     else if(air<.18)airBuffer=.13;
   }
   function steer(x){
     const dest=clamp(x,-1,1);
     if(dest===aim)return;
-    origin=lane;aim=dest;slide=0;
+    origin=lane;aim=dest;slide=0;world.effect?.('drift');
   }
   function shift(direction){steer(aim+direction);}
-  function commit(p){
+  function move(p){
     if(!drag)return;
     const x=(p.x-drag.x)*w,y=(p.y-drag.y)*h;
-    drag=null;
-    // Resolve a flick once, on release, so cancellation has no effect.
-    if(Math.max(Math.abs(x),Math.abs(y))<21){
+    // Each axis commits once at threshold. Lifting after an obstacle
+    // must not start a second hop or move the rider another lane.
+    if(Math.abs(x)>=21&&!drag.turned){
+      drag.turned=true;shift(Math.sign(x));
+    }
+    if(y<=-21&&!drag.jumped){drag.jumped=true;hop();}
+    if(Math.abs(y)>=21)drag.moved=true;
+  }
+  function commit(p){
+    if(!drag)return;
+    move(p);
+    if(!drag.turned&&!drag.moved){
       // Match the perspective of the visible lane at this depth.
       const depth=clamp((p.y*h-top)/(floor-top),.28,1);
       steer(Math.round((p.x*w-cx)/(gap*depth)));
-      return;
     }
-    if(Math.abs(x)>=21)shift(Math.sign(x));
-    if(-y>=21)hop();
+    drag=null;
   }
   return {
     id:'express',title:t('Неоновий експрес','Neon Express'),kicker:t('НІЧНЕ МІСТО','NIGHT CITY'),
@@ -484,7 +500,7 @@ export function create(world){
     },
     reset,paint,step,
     start(resume){if(!resume)world.announce(t('8 рибок поспіль → турбо','8 fish in a row → turbo'),3);},
-    down(p){drag=p;},move(){},up:commit,
+    down(p){drag={x:p.x,y:p.y};},move,up:commit,
     cancel(){drag=null;},
     keyDown(e){
       if(e.repeat)return;

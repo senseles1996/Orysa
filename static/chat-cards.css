@@ -118,3 +118,11 @@ body.direct-chat .ob-body .ob-cards button.oc-option {
 .ob-body .ob-cards .oc-actions .oc-confirm[hidden] {display:none}
 .ob-body .ob-cards .oc-actions .oc-study[aria-pressed="false"] {background:#ffffff14;color:var(--oc-accent)}
 .ob-body .ob-cards .oc-hand .oc-picked:enabled {outline:3px solid #ffcc67;outline-offset:-2px;transform:translateY(-4px);background:#fff2cd}
+
+.ob-body .ob-cards .oc-pair .oc-target {
+  outline:2px solid #ffd379;outline-offset:1px;box-shadow:0 0 13px #ffc244b3
+}
+.ob-body .ob-cards .oc-hand button.oc-picked:enabled {
+  transform:perspective(280px) translateY(-4px) rotateX(-9deg) rotate(calc(var(--oc-tilt) * .5));
+  box-shadow:0 3px 0 #c9b58a,0 7px 9px #03091880
+}

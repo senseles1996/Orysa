@@ -185,6 +185,20 @@ def _impact(s, nx, nz, vx=0., vz=0., who=None):
         _event(s, 'bump')
 
 
+def _bank(s, axis, sign, limit):
+    """Spend the rest of the tick on the reflected path, including side slip."""
+    b = s["ball"]
+    speed = b["v"+axis]*sign
+    # A squeeze can start inside the cushion. Rewind at most one tick.
+    back = min(_DT, (b[axis]*sign-limit)/speed) if speed > 0 else 0.
+    tangent = "z" if axis == "x" else "x"
+    b[axis] = sign*limit
+    b[tangent] -= b["v"+tangent]*back
+    _impact(s, -sign if axis == "x" else 0., -sign if axis == "z" else 0.)
+    b["x"] += b["vx"]*back
+    b["z"] += b["vz"]*back
+
+
 def _hockey(s, travel=((0., 0.), (0., 0.))):
     b = s['ball']
     # Rolling drag is small. A slight curve survives a glancing blow.
@@ -230,8 +244,7 @@ def _hockey(s, travel=((0., 0.), (0., 0.))):
             b['z'] += penetration*nz
     if abs(b['x']) > _WIDTH-_PUCK:
         sign = 1 if b['x'] > 0 else -1
-        b['x'] = sign*(_WIDTH-_PUCK)
-        _impact(s, -sign, 0.)
+        _bank(s, 'x', sign, _WIDTH-_PUCK)
     # The posts protrude beyond the flat rail. Test their full front arc.
     if abs(b['z']) > 5.43-(_PUCK+.14):
         sign = 1 if b['z'] > 0 else -1
@@ -246,8 +259,7 @@ def _hockey(s, travel=((0., 0.), (0., 0.))):
             b['z'] = 5.43*sign+nz*(_PUCK+.14)
             _impact(s, nx, nz)
         if abs(b['x']) >= 1.12 and abs(b['z']) > _END-_PUCK:
-            b['z'] = sign*(_END-_PUCK)
-            _impact(s, 0., -sign)
+            _bank(s, 'z', sign, _END-_PUCK)
         elif abs(b['z']) > 5.56:
             _point(s, int(sign > 0))
             return
@@ -289,8 +301,42 @@ def _flight(b, dt):
     b['vy'] -= _GRAVITY*dt
 
 
-def _tennis(s):
+def _blade_entry(b, player, side, travel):
+    """Earliest blade contact within one step (as a fraction back from now).
+
+    Intersect the depth window with the swept disc on the vertical plane.
+    Deviation from the chord under gravity is below 0.00021 court units.
+    Only the paddle displacement, not its swing carry, moves the rim.
+    """
+    along = (player['z']-b['z'])*side
+    depth = (b['vz']*_DT-travel[1])*side
+    lo, hi = 0., 1.
+    if abs(depth) < 1.e-10:
+        if not -.12 <= along <= .255:
+            return None
+    else:
+        a, z = (-.12-along)/depth, (.255-along)/depth
+        lo, hi = max(0., min(a,z)), min(1., max(a,z))
+        if lo > hi:
+            return None
+    x, y = b['x']-player['x'], b['y']-.87
+    dx = travel[0] - (b['vx']-.5*b['spin']*_DT)*_DT
+    dy = -(b['vy']+.5*_GRAVITY*_DT)*_DT
+    length = dx*dx+dy*dy
+    radius = .59+_BALL
+    if length < 1.e-15:
+        return hi if x*x+y*y < radius*radius else None
+    dot = x*dx+y*dy
+    disc = dot*dot + length*(radius*radius-x*x-y*y)
+    if disc <= 0:
+        return None
+    entry = min(hi, (-dot+sqrt(disc))/length)
+    return entry if entry >= max(lo, (-dot-sqrt(disc))/length) else None
+
+
+def _tennis(s, travel=((0., 0.), (0., 0.))):
     b = s['ball']
+    landed = s['landed']
     old_z = b['z']
     _flight(b, _DT)
     hitter = s['hitter']
@@ -331,10 +377,18 @@ def _tennis(s):
         _flight(b, remaining)
     if s['landed']:
         p = s['players'][other]
-        along = (p['z']-b['z'])*_sign(other)
-        offset = b['x']-p['x']
-        if -.12 <= along <= .255 and hypot(offset, b['y']-.87) < .59+_BALL:
+        # A ball bouncing in this tick cannot be returned before landing.
+        if not landed:
+            if (-.12 <= (p['z']-b['z'])*_sign(other) <= .255
+                    and hypot(b['x']-p['x'], b['y']-.87) < .59+_BALL):
+                _return_ball(s, other, b['x']-p['x'])
+            return
+        back = _blade_entry(b, p, _sign(other), travel[other])
+        if back is not None:
+            _flight(b, -back*_DT)
+            offset = b['x']-(p['x']-back*travel[other][0])
             _return_ball(s, other, offset)
+            _flight(b, back*_DT)
 
 
 def _number(value):
@@ -378,7 +432,7 @@ def step(state, seconds, targets, bot=None):
         if hockey:
             _hockey(state, travel)
         else:
-            _tennis(state)
+            _tennis(state, travel)
         if state['done']:
             break
 

@@ -234,8 +234,16 @@
     function describe(c){
       const trump=c[1]===b.trump;
       if(!durak){
-        const points=({J:trump?20:2,"9":trump?14:0,A:11,T:10,K:4,Q:3})[c[0]]||0;
-        return label(c)+(trump?t(" · козир"," · trump"):"")+" · "+points+t(" очк."," pts");
+        // Preview a resolved trick only when the other card is already public.
+        const value=card=>({J:card[1]===b.trump?20:2,"9":card[1]===b.trump?14:0,
+          A:11,T:10,K:4,Q:3})[card[0]]||0;
+        const lead=b.table[0];
+        if(!lead)return label(c)+(trump?t(" · козир"," · trump"):"")+" · "+value(c)+t(" очк."," pts");
+        const ranks=trump?"78QKTA9J":"789JQKTA";
+        const wins=c[1]===lead[1]?ranks.indexOf(c[0])>ranks.indexOf(lead[0]):trump;
+        const last=b.hand.length===1;
+        return label(c)+(wins?t(" · Тобі +"," · Yours +"):t(" · Супернику +"," · Rival +"))+
+          (value(c)+value(lead)+(last?10:0))+(last?t(" (з +10)"," (incl. +10)"):"");
       }
       if(b.attacker===s.me)return label(c)+(b.table.length?t(" · збіг за рангом"," · matching rank"):
         trump?t(" · вихід козирем"," · trump lead"):t(" · перший хід"," · lead"));
@@ -268,6 +276,7 @@
       }
       if (button) {
         buttons.set(c,item);
+        if(scene.study)item.setAttribute("aria-pressed","false");
         const columns = durak ? 6 : 5;
         const i = parent.childElementCount-1;
         const width = Math.min(columns,b.hand.length-i+i%columns);
@@ -333,10 +342,17 @@
     const status=add(actions, "span", "", prompt);
     status.setAttribute("role","status");
     function select(c){
-      if(pick)buttons.get(pick).classList.remove("oc-picked");
       pick=c;
       confirm.hidden=!c;
-      if(c)buttons.get(c).classList.add("oc-picked");
+      for(const [face,button] of buttons){
+        button.classList.toggle("oc-picked",face===c);
+        if(scene.study)button.setAttribute("aria-pressed",String(face===c));
+        else button.removeAttribute("aria-pressed");
+      }
+      for(const [face,item] of faces){
+        const linked=durak&&c&&(b.attacker===s.me?face[0]===c[0]:face===b.table.at(-1));
+        item.classList.toggle("oc-target",!!linked);
+      }
       status.textContent=c?describe(c):scene.study?t("Обери карту для розбору","Pick a card to study"):prompt;
     }
     if(!done&&mine&&b.hand.some(c=>b.legal.includes(c))){

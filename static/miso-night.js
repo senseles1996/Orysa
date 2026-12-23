@@ -285,7 +285,7 @@ export function create(world){
   }
   function collectButterfly(){
     burst(visitor.x*w,high(),'#ffd3fe','+40');
-    visitor=null;score+=40;hit=.34;
+    visitor=null;score+=40;hit=.34;world.effect?.('butterfly');
     if(++flowers===3){
       flowers=0;bouquets++;bloom=bloomTime;
       for(const o of objects)if(o.kind==='thorn')o.kind='bloom';
@@ -296,7 +296,7 @@ export function create(world){
   function collect(obj,px,py){
     if(obj.kind==='thorn'){damage();return;}
     if(obj.kind==='frost'){
-      magnet=world.rank>=5?7:5;
+      magnet=world.rank>=5?7:5;world.effect?.('frost');
       announce(t('Магніт · ','Magnet · ')+magnet+t(' с',' s'));
     }
     miss=0;combo++;caught++;hit=.34;
@@ -311,7 +311,7 @@ export function create(world){
     }
   }
   function pathX(o,f){
-    const amp=o.drift*clamp(1.45*(1-f),0,1);
+    const amp=o.drift*(reduced?.35:1)*clamp(1.45*(1-f),0,1);
     let px=clamp(o.landing+amp*Math.sin(f*6.2+o.phase),.085,.915);
     if(magnet&&o.kind!=='thorn')px+=(x-px)*clamp((f-.4)*1.92,0,1);
     return px*w;
@@ -326,7 +326,9 @@ export function create(world){
     const dx=target-x;
     v+=(clamp(dx*12,-1.7,1.7)-v)*(1-Math.exp(-dt*22));
     x=clamp(x+v*dt,edge(),1-edge());
+    const airborne=air>0;
     air=Math.max(0,air-dt);
+    if(airborne&&!air)world.effect?.('land');
     jump=4*(air/JUMP)*(1-air/JUMP);
     hit=Math.max(0,hit-dt);magnet=Math.max(0,magnet-dt);shield=Math.max(0,shield-dt);
     bloom=Math.max(0,bloom-dt);
@@ -354,7 +356,9 @@ export function create(world){
       }
     }
     for(let i=particles.length-1;i>=0;i--){
-      const p=particles[i];p.life-=dt;p.px+=p.vx*dt;p.py+=p.vy*dt;
+      const p=particles[i];p.life-=dt;
+      if(!p.message)p.vy+=dt*230;
+      p.px+=p.vx*dt;p.py+=p.vy*dt;
       if(p.life<=0)particles.splice(i,1);
     }
     const focus=objects[0];
@@ -456,7 +460,19 @@ export function create(world){
     ctx.globalAlpha=1;
     if(running)progress(clock);
   }
-  function leap(){if(!air)air=JUMP;}
+  function leap(){
+    if(air)return;
+    air=JUMP;world.effect?.('jump');
+  }
+  function move(p){
+    if(!startTouch)return;
+    const dx=(p.x-startTouch.x)*w,dy=(p.y-startTouch.y)*h;
+    if(Math.hypot(dx,dy)>7)startTouch.moved=true;
+    // Direct steering follows a finger immediately. A tap still chooses
+    // a light's future landing point, rather than its current screen X.
+    if(startTouch.moved)target=p.x;
+    if(dy< -28&&!startTouch.jumped){startTouch.jumped=true;leap();}
+  }
   return {
     id:'meadow',title:t('Світлячки','Fireflies'),kicker:t('НІЧНА ПРИГОДА','NIGHT ADVENTURE'),
     controls:t('Торкнись цілі або керуй стрілками. Пробіл — стрибок, P — пауза','Tap a target or use the arrows. Space to jump, P to pause'),
@@ -468,16 +484,13 @@ export function create(world){
     layout,reset,paint,step,
     start(resume){if(!resume)announce(t('Стрибок подвоює очки','Jump for double points'));},
     cancel(){keys.clear();startTouch=null;},
-    down(p){startTouch=p;},
-    move(){},
+    down(p){startTouch={x:p.x,y:p.y};},move,
     up(p){
       if(!startTouch||!p)return;
       const from=startTouch;
-      startTouch=null;
-      const dx=(p.x-from.x)*w,dy=(p.y-from.y)*h;
+      move(p);startTouch=null;
       target=p.x;
-      if(dy< -28){leap();return;}
-      if(Math.hypot(dx,dy)>18)return;
+      if(from.moved)return;
       const px=p.x*w,py=p.y*h;
       if(visitor&&Math.hypot(visitor.x*w-px,high()-py)<=34){
         target=visitor.x;

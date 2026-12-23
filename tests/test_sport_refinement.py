@@ -93,3 +93,34 @@ class SportRefinement(unittest.TestCase):
         for _ in range(12):
             physics.step(other, TICK, REST)
         self.assertEqual(physics.view(state), physics.view(other))
+
+    def test_bank_continues_after_the_cushion_contact(self):
+        for sign in (-1,1):
+            state = court("hockey")
+            limit = physics._WIDTH-physics._PUCK
+            state["ball"].update(x=sign*(limit-.02), vx=sign*12, z=.4, vz=3.)
+            physics.step(state,TICK,REST)
+            b, event = state["ball"], state["event"]
+            self.assertEqual(event["kind"], "bump")
+            self.assertAlmostEqual(event["x"]*sign, limit, places=3)
+            self.assertLess(event["z"], b["z"])
+            self.assertLess(sign*b["x"], limit-.065)
+            self.assertGreater(sign*b["x"], limit-.08)
+            self.assertLess(sign*b["vx"], 0.)
+
+    def test_tennis_sweep_crossing_before_the_end_of_tick(self):
+        # Ball enters the blade depth window while still inside the rim.
+        # The rapidly moving racket has already passed it at the next tick.
+        for i, sign in enumerate((1,-1)):
+            for x, expected in ((.62, True),(.70,False)):
+                state = court("tennis")
+                state.update(landed=True, hitter=1-i)
+                state["ball"].update(x=x*sign,z=4.26*sign,y=.87,vz=10.*sign)
+                targets = REST[:]
+                targets[i] = [-1., (4.56-3.55)/(5.21-3.55)]
+                physics.step(state,TICK,targets)
+                self.assertEqual(state["rally"],int(expected))
+                if expected:
+                    self.assertEqual(state["event"]["by"],i)
+                    self.assertGreater(state["event"]["z"]*sign, state["ball"]["z"]*sign)
+                    self.assertLess(state["ball"]["vz"]*sign,0.)

@@ -240,7 +240,12 @@
     el(track,"i","").style.width=count/tiles.length*100+"%";
     const pan=el(summary,"button","pz-pan",t("Рухати фото","Pan image"));
     const map=el(summary,"button","pz-map");
+    const overview=el(map,"canvas","pz-overview");
+    overview.width=cols*12;overview.height=rows*12;
     const frameBox=el(map,"i","");
+    const marker=el(map,"b","pz-marker");
+    marker.style.width=100/cols+"%";
+    marker.style.height=100/rows+"%";
     map.setAttribute("aria-label",t("Торкнися мапи, щоб перемістити фото","Tap the map to move the image"));
     const actions=el(controls,"div","pz-actions");
     const minus=el(actions,"button","pz-zoom-out","−");
@@ -251,6 +256,7 @@
     numbers.setAttribute("aria-label",t("Номери частинок","Show piece numbers"));
     const hint=el(actions,"button","pz-hint ob-hint",t("Підказка","Hint"));
     const preview=el(actions,"button","pz-preview ob-preview");
+    games.tapButtons?.(actions);
     const text=el(controls,"div","pz-text");
     text.setAttribute("role","status");
     const instructions=t("Торкнися двох частинок для обміну.","Tap two pieces to swap.");
@@ -270,6 +276,11 @@
       plus.disabled=busy||view.zoom>=3;
       minus.disabled=busy||view.zoom===0;
       map.hidden=!view.zoom;
+      marker.hidden=show||view.pick==null;
+      if(!marker.hidden){
+        marker.style.left=(view.pick%cols)*100/cols+"%";
+        marker.style.top=Math.floor(view.pick/cols)*100/rows+"%";
+      }
       map.disabled=pan.disabled=busy;
       pan.hidden=!view.zoom||done||show;
       if(!view.zoom)view.pan=false;
@@ -314,11 +325,18 @@
       viewport.scrollTop=y*surface.offsetHeight-viewport.clientHeight/2;
       positionMap();
     }
+    function focusSelection(){
+      view.x=(view.pick%cols+.5)/cols;
+      view.y=(Math.floor(view.pick/cols)+.5)/rows;
+    }
     function layout(){
       if(!root.isConnected){resize.disconnect();return;}
       root.classList.toggle("pz-wide",root.clientWidth>root.clientHeight*1.23&&root.clientWidth>460);
       const w=viewport.clientWidth-14,h=viewport.clientHeight-14;
       if(w<=0||h<=0)return;
+      // Rotation can clamp scrollTop before the resize callback. Restore
+      // the selected slot in board coordinates rather than stale pixels.
+      if(view.zoom&&view.pick!==null&&!view.preview)focusSelection();
       const width=Math.min(w,h*ratio)*(1+view.zoom*.55);
       restoring=true;
       board.style.width=Math.floor(width)+"px";
@@ -340,10 +358,6 @@
       cancel();
       view.zoom=Math.min(3,Math.max(0,view.zoom+change));
       if(!view.zoom){view.x=view.y=.5;}
-      else if(view.pick!==null){
-        view.x=(view.pick%cols+.5)/cols;
-        view.y=(Math.floor(view.pick/cols)+.5)/rows;
-      }
       layout();update();
     }
     plus.onclick=()=>zoom(1);
@@ -361,6 +375,7 @@
       const sw=Math.min(w,h*ratio),sh=Math.min(h,w/ratio);
       const k=Math.min(1,1440/Math.max(sw,sh));
       const tw=Math.max(1,Math.round(k*sw/cols)),th=Math.max(1,Math.round(k*sh/rows));
+      const miniature=overview.getContext("2d");
       for(const [index,cell] of cells.entries()){
         const piece=view.preview?index:tiles[index];
         const face=cell.firstChild;
@@ -368,6 +383,7 @@
         face.getContext("2d").drawImage(picture,
           (w-sw)/2+piece%cols*sw/cols,(h-sh)/2+Math.floor(piece/cols)*sh/rows,
           sw/cols,sh/rows,0,0,tw,th);
+        miniature.drawImage(face,index%cols*12,Math.floor(index/cols)*12,12,12);
       }
       layout();
       board.hidden=false;
@@ -507,7 +523,15 @@
       if(drag.moved){drag.x=e.clientX;drag.y=e.clientY;position(true);}
       const {cell,moved,over}=drag;
       cancel(!!moved);
-      if(!moved)return;
+      if(!moved){
+        // A quick tap directly after a drag can arrive without a native click.
+        if(e.pointerType==="touch"){
+          blockClick=true;
+          if(document.elementFromPoint(e.clientX,e.clientY)?.closest(".pz-cell:enabled")===cell)
+            pick(+cell.dataset.slot);
+        }
+        return;
+      }
       if(over)swap(+cell.dataset.slot,+over.dataset.slot);
     };
     board.onpointercancel=board.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancel();};

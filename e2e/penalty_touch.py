@@ -40,7 +40,9 @@ def exercise(browser, width, height, video=0):
           const stage=document.createElement('div');
           stage.className='arena-stage';stage.style.height=s.height+'px';
           host.append(stage);
-          window.moves=[];
+          window.moves=[];window.phases=[];window.effects=[];
+          stage.setFlight=flag=>phases.push(flag);
+          stage.sound=(name,volume)=>effects.push([name,volume]);
           s.id=window.gameId=(window.gameId||0)+1;
           OrysaBoards.penalty(stage,s,choice=>moves.push(choice),uk=>uk);
         }""", dict(me=player, board=data, game="penalty", height=height))
@@ -134,8 +136,21 @@ def exercise(browser, width, height, video=0):
     assert set(flick)=={"x","y"} and flick["x"]>65
     chat_penalty.move("penalty", state, 1, dive)
     render(0, state)
+    if video:
+        assert not page.evaluate("phases.length")
+    else:
+        assert page.evaluate("phases[0]")
+        assert not page.locator(".op-in,.op-out").count()
     page.wait_for_timeout(850)
     capture("flight")
+    if not video:
+        page.wait_for_function("phases.length === 2")
+        assert page.evaluate("phases")==[True,False]
+        assert page.locator(".op-in,.op-out").count()==1
+        expected=state["last"]["result"]
+        sounds=page.evaluate("effects")
+        assert [s[0] for s in sounds]==["strike","bump" if expected=="save" else expected],sounds
+        assert all(0 < s[1] <= 1 for s in sounds)
     # Old saved replays have no spin or acceleration.
     del state["last"]["ax"], state["last"]["spin"]
     render(1, state)

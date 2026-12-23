@@ -30,17 +30,21 @@ def run(port):
             if os.getenv("ARENA_SHOTS"):
                 page.screenshot(path=os.path.join(os.environ["ARENA_SHOTS"],name+".png"))
 
-        def swipe(page, cancel=False):
+        def swipe(page, cancel=False, quick=False):
             field = page.locator(".sky-field")
             r = field.bounding_box()
             assert r["height"] > 70 and r["width"] > 200
             touch = page.context.new_cdp_session(page)
-            for i in range(6):
+            samples=1 if quick else 5
+            for n in range(samples+1):
+                i=5*n/samples
                 dx = .19+i*.048
                 p = dict(x=r["x"]+r["width"]*(dx if page==a else 1-dx),y=r["y"]+r["height"]*.63-i*9, id=5)
                 touch.send("Input.dispatchTouchEvent",dict(type="touchMove" if i else "touchStart",touchPoints=[p]))
             if cancel:
                 grab(page,"sky-aim")
+            elif not quick:
+                page.wait_for_timeout(260)
             touch.send("Input.dispatchTouchEvent",dict(type="touchCancel" if cancel else "touchEnd",touchPoints=[]))
             touch.detach()
 
@@ -70,6 +74,11 @@ def run(port):
         a.wait_for_timeout(260)
         grab(a,"sky-replay")
         expect(a.locator(".sky-fire")).to_be_enabled(timeout=6000)
+        # A deliberate flick must also work without the confirmation button.
+        with a.expect_response(lambda r:r.url.endswith("/play") and r.request.method=="POST") as flick:
+            swipe(a,quick=True)
+        assert flick.value.ok
+        expect(a.locator(".arena-room")).to_have_attribute("data-revision","2")
         a.locator(".arena-back").tap()
         a.set_viewport_size(dict(width=390,height=844))
         for i,p in enumerate(pages):

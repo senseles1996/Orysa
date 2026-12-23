@@ -264,6 +264,64 @@
     return {x,y,hit,pocket,rx:tx<ty?-dx:dx,ry:tx<ty?dy:-dy};
   }
 
+  // An aiming guide for the first bank, not a second game simulation.
+  // Integrate cloth drag to the first rail at the same 144 Hz as chat_pool,
+  // then split velocity into the normal and tangent of that cushion.
+  function bankGuide(balls,dx,dy,shot,power,side,top,mouth){
+    const speed=(45+5.75*power)/Math.sqrt(1+.12*(side*side+top*top)/10000);
+    const drag=157/144,reach=Math.hypot(shot.x-balls[0][0],shot.y-balls[0][1]);
+    const distance=(k,v)=>k*(v-(k-1)*drag/2)/144;
+    const range=v=>distance(Math.ceil(v/drag),v);
+    const run=range(speed);
+    if(reach>=run)return {short:run};
+    if(shot.hit||shot.pocket)return null;
+    // Number of completed steps before contact. Drag for the impact step is
+    // applied only after resolving the normal restitution and tangential slip.
+    const a=speed+drag/2;
+    const elapsed=Math.floor((a-Math.sqrt(Math.max(0,a*a-288*drag*reach)))/drag);
+    const v=Math.max(0,speed-elapsed*drag);
+    const wallX=shot.rx!==dx,sign=wallX?Math.sign(dx):-Math.sign(dy);
+    const vn=(wallX?dx:dy)*v,vt=(wallX?dy:dx)*v*sign;
+    const available=Math.sqrt(vt*vt+(1-.82**2)*vn*vn);
+    const spin=.62*speed*side/100*.997**elapsed;
+    const impulse=Math.sign(spin)*Math.min(Math.abs(spin)*2/7,.19*Math.abs(vn));
+    const tangent=sign*Math.min(available,Math.max(-available,vt+impulse));
+    const normal=-.82*vn;
+    const after=Math.hypot(normal,tangent);
+    if(after<drag)return null;
+    const ux=(wallX?normal:tangent)/after,uy=(wallX?tangent:normal)/after;
+    const next=trace(balls,ux,uy,mouth,[shot.x,shot.y]);
+    const d=Math.min(66,range(after-drag),Math.hypot(next.x-shot.x,next.y-shot.y));
+    return {x:shot.x+ux*d,y:shot.y+uy*d};
+  }
+
+  // A hard bank appears in a replay as a reversal of the incoming normal
+  // component at the exact rail coordinate. Ignore pocket and respot jumps.
+  function bankContacts(frames){
+    const hits=[];
+    for(let i=1;i+1<frames.length;i++){
+      const prev=frames[i-1],at=frames[i],next=frames[i+1];
+      at.balls.forEach((b,j)=>{
+        const a=prev.balls[j],c=next.balls[j];
+        if(!a||!b||!c)return;
+        for(const axis of [0,1]){
+          const end=axis?H:W;
+          if(b[axis]!==R&&b[axis]!==end-R)continue;
+          const incoming=b[axis]-a[axis],outgoing=c[axis]-b[axis];
+          if(incoming*outgoing>=0)continue;
+          const speed=Math.abs(incoming)/(at.time-prev.time);
+          if(speed<22)continue;
+          const point=b.slice();point[axis]=b[axis]===R?0:end;
+          hits.push({point,time:at.time,strength:Math.min(1,speed/440)});
+        }
+      });
+    }
+    return hits;
+  }
+  if(typeof window==='undefined'&&typeof module!=='undefined'){
+    module.exports={bankGuide,bankContacts,trace,decode};return;
+  }
+
   function decode(frames,count){
     let balls=Array(count).fill(null), spin=Array(count).fill(upright);
     return frames.map(frame=>{
@@ -583,6 +641,7 @@
     let wide=false,width=0,height=0,back,drag=null,force=null,sent=false;
     let animation=0,current=null,clock=0,begin=0,savedPower=power.value;
     const frames=last?decode(last.frames,b.balls.length):[];
+    const rebounds=bankContacts(frames);
     const idleText=()=>{
       if(sent)return t('Удар надіслано…','Shot sent…');
       if(drill){
@@ -716,6 +775,13 @@
       plane(9);ctx.save();
       ctx.beginPath();ctx.rect(0,0,W,H);ctx.clip();
       ctx.setLineDash([3.4,3.5]);
+      const bank=bankGuide(rack,dx,dz,shot,+power.value,side,top,mouth);
+      if(bank?.short!=null){
+        const x=cx+dx*bank.short,z=cz+dz*bank.short;
+        line(cx,cz,x,z,'#ffd499');
+        ctx.setLineDash([]);mark(x,z);
+        ctx.restore();return;
+      }
       line(cx,cz,shot.x,shot.y,shot.pocket?'#ffab91':'#fff9d9da');
       ctx.setLineDash([]);
       mark(shot.x,shot.y);
@@ -732,8 +798,8 @@
         ctx.setLineDash([]);
         halo(x,z,R+2.3,color);
         target=nine&&shot.hit!==b.balls[lowest]?null:path.pocket;
-      }else if(!shot.pocket&&!side){
-        line(shot.x,shot.y,shot.x+shot.rx*40,shot.y+shot.ry*40,'#b7fff4aa');
+      }else if(bank){
+        line(shot.x,shot.y,bank.x,bank.y,'#b7fff4db');
       }
       ctx.restore();
       if(target||shot.pocket){
@@ -777,6 +843,19 @@
         if(!current)shotTrace(active?(compare?previous:null):frames);
       }
       if(!current&&mine&&!sent)guide();
+      if(current&&!reduced.matches){
+        // Contact glints follow recorded rail positions rather than the cue.
+        plane(5.8);
+        for(const {point,time,strength} of rebounds){
+          const life=(clock-time)/.155;
+          if(life<0||life>=1)continue;
+          const [x,z]=point,r=7+life*9;
+          const glow=ctx.createRadialGradient(x,z,0,x,z,r);
+          glow.addColorStop(0,'#ffecb1');glow.addColorStop(1,'#ffffe800');
+          ctx.save();ctx.globalAlpha=(.31+.58*strength)*(1-life);
+          circle(ctx,x,z,r,glow);ctx.restore();
+        }
+      }
       plane(1.5);
       for(const p of balls)if(p){
         const shadow=ctx.createRadialGradient(p[0]+1,p[1]+1,2,p[0]+2,p[1]+2,12);
@@ -801,6 +880,20 @@
           ctx.restore();
         }
         ctx.drawImage(texture,x-radius,y-radius,2*radius,2*radius);
+        if(!i&&drill){
+          // A tiny reference mark on each side of the practice cue ball
+          // shows the rolling direction. Project it with the number normals.
+          for(const a of [0,3]){
+            const face=Math.abs(pose[a+2]);
+            if(face<.18)continue;
+            const u=wide?-pose[a+1]:pose[a],v=wide?pose[a]:pose[a+1];
+            const offset=Math.sign(pose[a+2])*radius*.93;
+            ctx.save();ctx.translate(x+u*offset,y+v*offset);
+            ctx.rotate(Math.atan2(v,u));
+            ctx.scale(face,1);circle(ctx,0,0,radius*.145,'#b5272b');
+            ctx.restore();
+          }
+        }
         if(!i||free)continue;
         const face=Math.abs(pose[2]);
         if(face<.22)continue;
@@ -868,7 +961,9 @@
           if(frames.at(-1).balls.filter(p=>!p).length>pots)root.sound?.(last.scratch||last.foul||drill&&!drill.stars?'miss':'goal');
           stop();return;
         }
-        if(before<0&&clock>=0)root.sound?.('strike');
+        if(before<0&&clock>=0)root.sound?.('strike',.3+.7*last.power/100);
+        for(const bank of rebounds)if(before<bank.time&&clock>=bank.time)
+          root.sound?.('rail',bank.strength);
         before=clock;
         const time=Math.max(0,clock);
         const i=Math.max(1,frames.findIndex(f=>f.time>=time));

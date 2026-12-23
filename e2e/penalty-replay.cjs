@@ -43,3 +43,12 @@ const legacy=shots.at(-1);
 delete legacy.ax; delete legacy.spin;
 assert.ok(path(legacy,legacy.seconds+.24,netImpact(legacy)).every(Number.isFinite));
 console.log('Penalty replay passed for rear, roof, both sides, save, post, miss and legacy shots');
+
+// Inside/outside hits on each upright should not all bounce towards centre.
+for(const side of [-1,1])for(const x of [3.59,3.84]){
+  const t=.5,shot={result:'post',seconds:t,velocity:[side*x/t,4,-22]};
+  const [px,py,pz]=path(shot,t+.02,null);
+  assert.equal(Math.sign(px*side-x),Math.sign(x-3.72));
+  assert.ok(py>=.11&&pz>0);
+}
+console.log('Both faces of both goal posts deflect in the expected direction');

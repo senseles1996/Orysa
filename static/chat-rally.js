@@ -97,6 +97,8 @@
     w.cylinder(x,lift+.44,z,.196,.32,carbon);
     w.ellipsoid(x,lift+.588,z,.256,.113,.256,color,steel);
     w.cylinder(x,lift+.69,z,.119,.02,edge);
+    w.cylinder(x,lift+.704,z,.071,.012,carbon);
+    w.cylinder(x,lift+.716,z,.031,.012,satin,steel);
   }
   function paddle(w,x,z,side,sweep,grip){
     const angle=grip*(51-sweep*11),a=angle*Math.PI/180;
@@ -108,6 +110,7 @@
     handle(.86,.93,.151,'#c79556');
     handle(.895,.762,.159,'#19233d');
     handle(.642,.063,.162,'#c8996e');
+    for(let i=0;i<4;i++)handle(.784+i*.091,.025,.162,'#735335');
     handle(1.18,.043,.166,'#f5ca87');
     handle(1.284,.073,.177,side>0?ice:pink);
     bat(0,.586,.153,'#fad18c');
@@ -210,6 +213,21 @@
           c.beginPath();c.rect(cx-2.97*k,cy,5.94*k,5.35*k*vertical*sign);c.clip();
           glow(c,...xy(-1.4,0,sign*2.86),4.75*k,3.7*k*vertical,'#45b6ff5d');
           glow(c,...xy(2.24,0,sign*4.2),4.65*k,4.3*k*vertical,'#07145955');
+          // The satin finish catches two banks of overhead strip lights.
+          // Cache the coating with the table, never with the moving ball.
+          for(const wing of [-1,1]){
+            const [x,y]=xy(wing*2.03,0,sign*3.91);
+            c.save();c.translate(x,y);c.rotate(-.24);
+            const gloss=c.createLinearGradient(-.56*k,0,.56*k,0);
+            for(const [u,alpha] of [[0,0],[.25,.025],[.33,.08],[.65,.046],[1,0]])
+              gloss.addColorStop(u,'rgba(163,222,255,'+alpha+')');
+            c.fillStyle=gloss;
+            c.fillRect(-.56*k,-3.6*k*vertical,1.12*k,7.2*k*vertical);
+            c.restore();
+          }
+          // White paint crosses the centre of each blue board. Preserve a
+          // fine hairline even at fractional device scales.
+          line(c,'#d4eeff91',Math.max(.7,k*.024),xy(0,0,sign*.08),xy(0,0,sign*5.29));
           c.restore();
           glow(c,...xy(2.54*sign,-1.82,4.84),.94*k,.23*k,'#03071fbc');
           // A narrow cast shadow on each half beneath the tension posts.
@@ -292,9 +310,20 @@
         disc(ctx,...xy(tx,th,tz),r,r,hockey?'#ffe49d5e':'#ffe7a67d');
       }
       if(flash){
-        const [fx,fz,life]=flash;
-        ctx.beginPath();ctx.arc(...xy(fx,0,fz),k*(.19+.46*life),0,Math.PI*2);
-        ctx.lineWidth=2.2;ctx.strokeStyle='rgba(255,240,174,'+(1-life)+')';ctx.stroke();
+        const [fx,fz,life,fy=0,kind]=flash;
+        const ground=kind==='bump'&&!hockey;
+        const [u,v]=xy(fx,ground?0:fy,fz),r=k*(.19+.46*life);
+        // Locate the wave on the receiving surface. A table bounce is
+        // foreshortened, a racket strike sits above the cloth.
+        ctx.save();ctx.globalAlpha=1-life;
+        if(kind==='bump'&&hockey){
+          const rail=Math.abs(fx)>2.71;
+          glow(ctx,u,v,k*(rail ? .38 : 1.1),k*(rail?1.1:.38),'#ffdb7bd8');
+        }
+        ctx.beginPath();
+        ctx.ellipse(u,v,r,ground?r*Math.sin(angle*Math.PI/180):r,0,0,Math.PI*2);
+        ctx.lineWidth=2.2;ctx.strokeStyle=ground?'#adfbff':'#fff0ae';ctx.stroke();
+        ctx.restore();
       }
       if(focus){
         const [fx,fz]=focus;
@@ -318,12 +347,24 @@
           if(hockey)piece('m'+side,2,px,swing*.103,pz,(scene,u,y,v)=>mallet(scene,u,v,side,y));
           else{
             const pose=live?Math.round(swing*4)/4:swing;
-            piece('p'+side+','+grip+','+pose,3.25,px,0,pz,
-              (scene,u,y,v)=>paddle(scene,u,v,side,pose,grip));
+            const wrist=live?Math.round(grip*2)/2:grip;
+            piece('p'+side+','+wrist+','+pose,3.25,px,0,pz,
+              (scene,u,y,v)=>paddle(scene,u,v,side,pose,wrist));
           }
         }]);
       }
-      glow(ctx,...xy(x,0,z),k*.34,k*.163,'#021331be');
+      // A high ball casts a softer displaced shadow. The narrow contact
+      // shadow meets the landing point precisely at the bounce.
+      if(hockey){
+        glow(ctx,...xy(x,0,z),k*.35,k*.185,'#021331df');
+        glow(ctx,...xy(x,.012,z+.084),k*.4,k*.25,'#ffb32840');
+      }else{
+        const lift=clamp(h-.147,0,2.8);
+        const [sx,sy]=xy(x+.086*lift,0,z+.13*lift);
+        ctx.save();ctx.globalAlpha=1/(1+.6*lift);
+        glow(ctx,sx,sy,k*(.24+.14*lift),k*(.137+.075*lift),'#010a26ec');
+        ctx.restore();
+      }
       glow(ctx,...xy(x,h,z),k*.48,k*.48,'#ffb32864');
       const rotation=live?(Math.round(twist*12/Math.PI)+240)%24:0;
       actors.push([z,()=>piece('b'+rotation,hockey ? .87 : .44,x,hockey?0:h,z,(scene,u,y,v)=>{

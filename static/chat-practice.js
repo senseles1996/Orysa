@@ -147,13 +147,13 @@
       self.classList.toggle("arena-lit",turn==="you");
       coach?.classList.toggle("arena-lit",turn==="bot");
     }
-    function finish(a,b,draw=false,moves){
+    function finish(a,b,draw=false,moves,training=false){
       const result=draw||a===b?t("Нічия","Draw"):a>b?t("Твоя перемога!","You won!"):t("Бот переміг","Bot won");
       update(a,b,"over",result);
       title.textContent=result;
       again.hidden=false;
       stage.sound?.(a>=b?"goal":"miss");
-      if(!draw&&a>b)stage.award?.({winner:0,scores:[a,b],moves});
+      if(!training&&!draw&&a>b)stage.award?.({winner:0,scores:[a,b],moves});
     }
     return {field,controls,title,hint,again,update,finish};
   }
@@ -275,7 +275,8 @@
     const cells=new Uint8Array(42), slots=[],columns=[];
     const labels=add(board,"div","practice-labels");
     labels.setAttribute("aria-hidden","true");
-    let n=0,turn=1,latest,delay,prior;
+    const retry=add(title.parentNode,"button","practice-retry",t("Змінити хід","Retry move"));
+    let n=0,turn=1,latest,delay,prior,training=false;
     // Replay just the final decision. Never promise a win for delaying a loss.
     function review(){
       if(!prior)return;
@@ -321,6 +322,21 @@
           (stack.length?stack.join(", "):t("порожній","empty")));
       });
     }
+    function evaluate(){
+      let win=null;
+      const score=[0,0];
+      for(const row of lines){
+        let last=0,count=0;
+        for(const i of row){
+          const side=cells[i];
+          count=side&&last===side?count+1:1;
+          last=side;
+          if(side)score[side-1]=Math.max(score[side-1],count);
+          if(count===4)win=row;
+        }
+      }
+      return {win,score};
+    }
     function place(col,player){
       if(!stage.isConnected||player!==turn||col<0||col>6)return;
       const slot=lowest(cells,col);
@@ -337,33 +353,24 @@
       const fall=1+Math.floor(slot/7);
       chip.style.setProperty("--drop",-fall*120+"%");
       chip.style.setProperty("--fall",Math.sqrt(fall)*142+"ms");
-      chip.style.setProperty("--rebound",-fall*3+"%");
+      chip.style.setProperty("--rebound",-fall*120/36+"%");
       const source=art[player];
       if(source){
         const icon=add(chip,"canvas","");
         icon.width=source.width;icon.height=source.height;
         icon.getContext("2d").drawImage(source,0,0);
       }
-      let win=null;
-      const score=[0,0];
-      for(const row of lines){
-        let last=0,count=0;
-        for(const i of row){
-          const side=cells[i];
-          count=side&&last===side?count+1:1;
-          last=side;
-          if(side)score[side-1]=Math.max(score[side-1],count);
-          if(count===4)win=row;
-        }
-      }
+      const {win,score}=evaluate();
       turn=win||n===42?0:3-player;
       refresh();
       if(!turn){
         for(const i of win||[])slots[i].classList.add("practice-win");
-        finish(...score,!win,Math.ceil(n/2));
+        finish(...score,!win,Math.ceil(n/2),training);
         hint.textContent=win?t("Чотири поспіль","Four in a row"):t("Поле заповнене","Board full");
         const alternative=win&&player===2&&review();
         if(alternative){
+          retry.hidden=false;
+          level.hidden=true;
           const number=alternative.col+1;
           slots[alternative.i].classList.add("practice-review");
           hint.textContent=alternative.win?
@@ -379,8 +386,28 @@
         },470);
       }
     }
+    retry.onclick=()=>{
+      if(turn!==0||!prior||retry.hidden)return;
+      // Restore only the previous decision and the bot's reply. A replay
+      // stays local and ineligible for awards until a fresh match begins.
+      slots.forEach((slot,i)=>{
+        slot.className="practice-slot";
+        if(!prior[i]&&cells[i])slot.replaceChildren();
+      });
+      cells.set(prior);
+      n=cells.filter(Boolean).length;
+      turn=1;
+      training=true;
+      retry.hidden=true;
+      refresh();
+      update(...evaluate().score,"you");
+      title.textContent=t("Хід ","Move ")+(n+1)+" / 42";
+      hint.textContent=t("Тренування без нагород. Спробуй інший стовпець.",
+        "Practice without rewards. Try a different column.");
+    };
     function start(){
       clearTimeout(delay);
+      training=false;retry.hidden=true;level.hidden=false;
       cells.fill(0);turn=1;n=0;prior=null;
       level.disabled=false;
       slots.forEach(slot=>{slot.replaceChildren();slot.className="practice-slot";});
@@ -430,6 +457,10 @@
       t,duel,reduced,rank:1,size:0,mode:"run",
       sky:sky.getContext("2d"),ctx:pitch.getContext("2d"),
       place(){},
+      effect(kind){
+        if(kind==="bank")stage.sound?.("rail",.53);
+        else if(kind==="push")stage.sound?.("strike",.48);
+      },
       announce(message){if(!side)hint.textContent=message;},
       status(points){
         if(!between&&points!==scores[side]){

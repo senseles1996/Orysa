@@ -468,10 +468,18 @@
       return [x+lateral*exit,bouncedHeight(y,1.15+.17*(vy-9.81*t),f),z-vz*.28*exit];
     }
     if(result==="post"){
-      const bar=y>=2.33;
-      const kickX=bar ? .22*vx : -Math.sign(x)*4;
-      const kickY=bar?-3.4:1.62+.25*(vy-9.81*t);
-      return [x+kickX*exit,bouncedHeight(y,kickY,f),z-vz*.51*exit];
+      // The adjudicator classifies a frame hit at the line. Resolve its
+      // visual rebound against the nearest round tube in goal coordinates.
+      // The outside edge deflects away from goal, unlike the inner edge.
+      const dx=x-clamp(x,-3.72,3.72),dy=y-2.50;
+      const post=Math.abs(Math.abs(x)-3.72)<hypot(dx,dy)&&y<=2.50;
+      const px=post?x-Math.sign(x)*3.72:dx, py=post?0:dy;
+      const r=hypot(px,py), lateral=min(.43,r/.17);
+      const nx=r?px*lateral/r:0,ny=r?py*lateral/r:0,nz=Math.sqrt(1-lateral*lateral);
+      const inX=vx+(last.ax||0)*t,inY=vy-9.81*t;
+      const impulse=1.64*max(0,-(nx*inX+ny*inY+nz*vz));
+      return [x+(inX+impulse*nx)*exit,
+        bouncedHeight(y,inY+impulse*ny,f),z+(vz+impulse*nz)*exit];
     }
     if(result==="miss")return flight(last,elapsed);
     if(!impact||elapsed<=impact.time)return flight(last,elapsed);
@@ -557,6 +565,7 @@
     canvas.tabIndex=active?0:-1;
     canvas.setAttribute("role",active?"group":"img");
     // Keep the two kick histories in the same order as the arena scoreboard.
+    let latestDot;
     if(b.shot&&b.history?.length){
       const row=make(field,"div","op-attempts");
       const start=b.shot>10?10+2*Math.floor((b.shot-11)/2):0;
@@ -566,6 +575,7 @@
         for(let i=start+side;i<start+(start?2:10);i+=2){
           const goal=b.history[b.history.length-b.shot+i];
           const dot=make(group,"b",goal==null?"":goal?"op-in":"op-out",goal==null?"":goal?"✓":"×");
+          if(i===b.shot-1)latestDot={dot,goal};
           dot.setAttribute("aria-label",goal==null?t("Далі","Pending"):goal?outcome.goal:t("Без гола","No goal"));
         }
       }
@@ -635,8 +645,21 @@
         (shoot?t(" Page Up і Page Down для закрутки."," Page Up and Page Down to curl."):""):
         b.done?result:hint.textContent);
     }
+    function flightStatus(pending){
+      if(root.classList.contains("op-flight")===pending)return;
+      root.classList.toggle("op-flight",pending);
+      root.setFlight?.(pending);
+      if(latestDot){
+        const {dot,goal}=latestDot;
+        dot.className=pending?"":goal?"op-in":"op-out";
+        dot.textContent=pending?"":goal?"✓":"×";
+        dot.setAttribute("aria-label",pending?t("Далі","Pending"):goal?outcome.goal:t("Без гола","No goal"));
+      }
+      if(b.done)hint.style.visibility=pending?"hidden":"";
+    }
     // Keep the last successful outcome visible without covering the new target.
     function idle(){
+      flightStatus(false);
       timeline=null;
       cancelAnimationFrame(frame);
       feedback.hidden=!last || b.done;
@@ -685,6 +708,22 @@
         striker(sprite,ctx,c,clamp(1+elapsed/.51),elapsed/.2);
         ctx.restore();
       }
+      if(!reduced&&elapsed>0&&elapsed<.34){
+        // Blades of turf follow short ballistic arcs from the boot. Draw in
+        // metre coordinates so the effect stays on the spot in both layouts.
+        const speed=-last.velocity[2];
+        ctx.save();
+        ctx.globalAlpha=.9*(1-elapsed/.34);
+        for(let i=0;i<13;i++){
+          const leaf=t=>[.07*sin(i*5)+t*.046*speed*sin(i*1.9),
+            (.77+.085*i)*t-4.905*t*t,11-.06*speed*t*(1+.44*cos(i*4))];
+          const p=leaf(elapsed);
+          if(p[1]<=0)continue;
+          line(ctx,[c.at(...leaf(max(0,elapsed-.019))),c.at(...p)],
+            i%2?"#ceea71":"#47953e",max(1,.009*c.scale(p[2])));
+        }
+        ctx.restore();
+      }
       const roll=clamp(elapsed,0,seconds)+after*(impact ? .18 : .42);
       if(last.spin && elapsed>0 && after<.12 && !reduced){
         const tail=[];
@@ -699,11 +738,13 @@
       const elapsed=(sec-.51)*.64;
       const after=elapsed-last.seconds;
       if(after>.66){idle();return;}
-      if(elapsed>=0&&!hit){hit=true;root.sound?.("strike");}
+      const force=clamp(-last.velocity[2]/34);
+      if(elapsed>=0&&!hit){hit=true;root.sound?.("strike",force);}
       if(after>=0&&!announced){
         announced=true;
+        flightStatus(false);
         feedback.textContent=result;
-        root.sound?.(last.result==="goal"?"goal":last.result==="miss"?"miss":"bump");
+        root.sound?.(last.result==="save"?"bump":last.result,force);
       }
       ctx.drawImage(turf,0,0,c.w,c.h);
       if(impact&&elapsed>impact.time)goal(ctx,c,impact,elapsed-impact.time);
@@ -711,10 +752,11 @@
       moment(elapsed);
       frame=requestAnimationFrame(drawReplay);
     }
-    function play(){
+    function play(first=false){
       if(timeline!==null){idle();return;}
       if(!last||!ctx||!c)return;
       hit=announced=false;
+      if(first&&!reduced)flightStatus(true);
       timeline=performance.now();
       feedback.hidden=false;
       feedback.textContent=t("Повтор","Replay");
@@ -756,8 +798,8 @@
     details();
     resize();
     if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);
-    if(last&&fresh&&!reduced)play();
-    replay.onclick=play;
+    if(last&&fresh&&!reduced)play(true);
+    replay.onclick=()=>play();
     if(!active)return;
 
     power.oninput=()=>{

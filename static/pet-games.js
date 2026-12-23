@@ -20,36 +20,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
   const points=node('strong','',tally);
   const streak=node('small','',tally);
   const sound=node('button','night-sound',hud);
-  let audio,muted=true;
-  const soundIcon=()=>{
-    sound.setAttribute('aria-pressed',String(!muted));
-    sound.setAttribute('aria-label',muted?t('Увімкнути звук','Enable sound'):t('Вимкнути звук','Mute sound'));
-    sound.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path d="'+
-      (muted?'M17 10l5 5m-5 0 5-5':'M16 8q4 4 0 8m3-11q7 7 0 14')+'"/></svg>';
-  };
-  function chime(notes){
-    if(!audio||muted||document.hidden||audio.state!=='running')return;
-    notes.forEach((freq,i)=>{
-      const osc=audio.createOscillator(),env=audio.createGain();
-      const start=audio.currentTime+i*.085;
-      osc.frequency.value=freq;
-      env.gain.setValueAtTime(0,start);
-      env.gain.linearRampToValueAtTime(.06,start+.008);
-      env.gain.exponentialRampToValueAtTime(.0001,start+.36);
-      osc.connect(env).connect(audio.destination);
-      osc.start(start);osc.stop(start+.38);
-    });
-  }
-  soundIcon();
-  sound.hidden=!(window.AudioContext||window.webkitAudioContext);
-  sound.onclick=async()=>{
-    if(!muted){muted=true;soundIcon();return;}
-    try{
-      audio??=new (window.AudioContext||window.webkitAudioContext)();
-      await audio.resume();
-      if(!closed){muted=false;soundIcon();chime([659,988]);}
-    }catch{muted=true;soundIcon();}
-  };
+  const {chime,effect,disposeAudio}=petSound(sound,t);
   const pause=node('button','night-pause',hud);
   pause.innerHTML='<svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor"><rect x="4" y="3" width="4" height="14" rx="1.5"/><rect x="12" y="3" width="4" height="14" rx="1.5"/></svg>';
   pause.setAttribute('aria-label',t('Пауза','Pause'));
@@ -85,7 +56,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
   let score=0,life=3,best=0,earned=false,remaining=0,game,key;
   let rankAtStart=0,goldSeen=false;
   const world={
-    t,rank,ctx:field.getContext('2d'),sky:sky.getContext('2d'),
+    t,rank,effect,ctx:field.getContext('2d'),sky:sky.getContext('2d'),
     reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
     get mode(){return mode;},
     place(x,y,speed=0,jump=0,hit=0,progress=0,look=0){
@@ -284,7 +255,7 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
   function close(){
     if(closed)return;
     closed=true;cancelAnimationFrame(raf);observer.disconnect();
-    audio?.close().catch(()=>{});
+    disposeAudio();
     if(key)world.save();
     document.removeEventListener('visibilitychange',suspend);
     window.removeEventListener('blur',suspend);
@@ -315,4 +286,84 @@ export function playGame({dialog,node,t,account,pet,create,reward,exit,mission,m
     observer.observe(stage);
     return close;
   }catch(error){close();throw error;}
+}
+
+// The solo scene and the chat duel each own their sound switch and audio context.
+export function petSound(sound,t){
+  let closed=false;
+  let audio,output,muted=true;
+  // Short pitch envelopes make launch, airborne movement and contact
+  // distinguishable without downloading samples or competing with chat.
+  const effects={
+    jump:[230,610,.14,.042],land:[159,52,.105,.062],
+    drift:[301,151,.10,.028],frost:[784,1568,.24,.036],
+    butterfly:[744,1175,.17,.04],fire:[342,111,.09,.06],
+    push:[390,795,.105,.039],bank:[490,338,.073,.054],
+    spring:[262,890,.16,.047],portal:[660,210,.22,.038],
+    shield:[436,1093,.22,.043],ring:[1320,1760,.18,.038]
+  };
+  let lastBank=-1;
+  function effect(name){
+    if(!output||muted||document.hidden||audio.state!=='running'||!effects[name])return;
+    const at=audio.currentTime;
+    if(name==='bank'){
+      if(at-lastBank<.048)return;
+      lastBank=at;
+    }
+    const [a,b,duration,peak]=effects[name];
+    const src=audio.createOscillator(),env=audio.createGain();
+    src.type=b<a?'triangle':'sine';
+    src.frequency.setValueAtTime(a,at);
+    src.frequency.exponentialRampToValueAtTime(b,at+duration);
+    env.gain.setValueAtTime(0,at);
+    env.gain.linearRampToValueAtTime(peak,at+.005);
+    env.gain.exponentialRampToValueAtTime(.0001,at+duration);
+    src.connect(env).connect(output);
+    src.start(at);src.stop(at+duration+.01);
+  }
+  const soundIcon=()=>{
+    sound.setAttribute('aria-pressed',String(!muted));
+    sound.setAttribute('aria-label',muted?t('Увімкнути звук','Enable sound'):t('Вимкнути звук','Mute sound'));
+    sound.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true"><path d="M3 9h4l6-5v16l-6-5H3Z"/><path d="'+
+      (muted?'M17 10l5 5m-5 0 5-5':'M16 8q4 4 0 8m3-11q7 7 0 14')+'"/></svg>';
+  };
+  function chime(notes){
+    if(!audio||muted||document.hidden||audio.state!=='running')return;
+    notes.forEach((freq,i)=>{
+      const osc=audio.createOscillator(),env=audio.createGain();
+      const start=audio.currentTime+i*.085;
+      osc.frequency.value=freq;
+      env.gain.setValueAtTime(0,start);
+      env.gain.linearRampToValueAtTime(.06,start+.008);
+      env.gain.exponentialRampToValueAtTime(.0001,start+.36);
+      osc.connect(env).connect(output);
+      osc.start(start);osc.stop(start+.38);
+    });
+  }
+  soundIcon();
+  sound.hidden=!(window.AudioContext||window.webkitAudioContext);
+  sound.onclick=async()=>{
+    if(!muted){
+      muted=true;
+      output.gain.setTargetAtTime(0,audio.currentTime,.004);
+      soundIcon();return;
+    }
+    try{
+      audio??=new (window.AudioContext||window.webkitAudioContext)();
+      await audio.resume();
+      if(!closed){
+        if(!output){
+          output=audio.createGain();
+          output.connect(audio.destination);
+        }
+        output.gain.setTargetAtTime(1,audio.currentTime,.004);
+        muted=false;soundIcon();chime([659,988]);
+      }
+    }catch{muted=true;soundIcon();}
+  };
+  return {chime,effect,disposeAudio(){
+    closed=true;
+    sound.onclick=null;
+    audio?.close().catch(()=>{});
+  }};
 }

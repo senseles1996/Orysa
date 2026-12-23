@@ -162,6 +162,7 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
   const target = add(tabs, 'button', '', t('Ціль', 'Target') + ' · ' + b.enemyLeft);
   const own = add(tabs, 'button', '', t('Мій флот', 'My fleet') + ' · ' + b.ownLeft);
   const precise = add(tabs,'button','fleet-precision',t('Приціл','Aim'));
+  window.OrysaBoards.tapButtons?.(tabs);
   let aiming=false,locked=null;
   const area = add(fleet, 'div', 'fleet-area');
   const grid = add(area, 'div', 'fleet-grid');
@@ -244,12 +245,17 @@ window.OrysaBoards.fleet = (root, s, move, t) => {
       if (i === last && fired !== mine) cell.classList.add('fleet-last');
       cell.setAttribute('aria-label', coord(i) + ' · ' + (mark === '-' && mine ? marks['.'] : marks[mark]));
       cell.disabled = !shoot || mark !== '-';
+      if(aiming&&!cell.disabled)cell.setAttribute('aria-pressed','false');
       if (!cell.disabled) cell.onclick = () => {
         if(!aiming)return move({cell:i});
         const same=locked===i;
-        if(locked!==null)grid.children[locked].classList.remove('fleet-locked');
         locked=same?null:i;
-        if(!same)cell.classList.add('fleet-locked');
+        // Keep the bearing visible after the temporary swipe reticle clears.
+        Array.from(grid.children).forEach((part,j)=>{
+          part.classList.toggle('fleet-bearing',!same&&(j%6===i%6||Math.floor(j/6)===Math.floor(i/6)));
+          part.classList.toggle('fleet-locked',j===locked);
+          if(!part.disabled)part.setAttribute('aria-pressed',String(j===locked));
+        });
         precise.textContent=same?t('Скасувати','Cancel'):t('Вогонь ','Fire ')+coord(i);
         hint.textContent=same?t('Обери ціль','Pick a target'):
           coord(i)+t(' · Зміни ціль або підтвердь постріл',' · Change target or confirm shot');

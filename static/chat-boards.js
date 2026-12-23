@@ -484,10 +484,13 @@
     if(!mine)return;
     // The draft is local to this turn. Submit a single ordinary stroke so
     // previous clients, replays and multiplayer limits need no new protocol.
+    games.tapButtons?.(help);
     const status=help.querySelector("span"), original=status.textContent;
     const tilt=help.querySelector(".ob-angle");
     const mode=el(help,"button","ob-nodes",t("Точки","Points"));
     const undo=el(help,"button","ob-undo","↶");
+    const redo=el(help,"button","ob-redo","↷"),undone=[];
+    redo.setAttribute("aria-label",t("Повернути точку","Redo point"));
     const commit=el(help,"button","ob-commit",t("Готово","Done"));
     undo.setAttribute("aria-label",t("Прибрати останню точку","Undo last point"));
     status.setAttribute("role","status");
@@ -512,7 +515,8 @@
     function showDraft(){
       const active=!!nodes;
       mode.setAttribute("aria-pressed",String(active));
-      undo.hidden=commit.hidden=!active;
+      redo.hidden=undo.hidden=commit.hidden=!active;
+      redo.disabled=!undone.length;
       undo.disabled=commit.disabled=!nodes?.length;
       if(tilt)tilt.disabled=active;
       status.textContent=!active?original:nodes.length?
@@ -524,24 +528,30 @@
       ctx.setTransform(1,0,0,1,0,0);
       for(const [x,y] of nodes){
         ctx.beginPath();ctx.arc(x*paper.width/255,y*paper.height/255,8,0,Math.PI*2);
-        ctx.fillStyle="#fff";ctx.fill();ctx.lineWidth=4;ctx.strokeStyle="#186f74";ctx.stroke();
+        ctx.fillStyle=x===nodes.at(-1)[0]&&y===nodes.at(-1)[1]?"#ffcb5d":"#fff";
+        ctx.fill();ctx.lineWidth=4;ctx.strokeStyle="#186f74";ctx.stroke();
       }
       ctx.restore();
     }
     mode.setAttribute("aria-pressed","false");
-    undo.hidden=commit.hidden=true;
+    redo.hidden=undo.hidden=commit.hidden=true;
     mode.onclick=()=>{
       if(id!==null||pending.has(s.id))return;
       if(angled)tilt.click();
       nodes=nodes?null:[];
+      undone.length=0;
       showDraft();
     };
     undo.onclick=()=>{
-      if(nodes&&id===null){nodes.pop();showDraft();}
+      if(nodes?.length&&id===null){undone.push(nodes.pop());showDraft();}
+    };
+    redo.onclick=()=>{
+      if(nodes&&undone.length&&id===null){nodes.push(undone.pop());showDraft();}
     };
     commit.onclick=()=>{
       if(!nodes?.length||id!==null||pending.has(s.id))return;
       const stroke=curve();
+      undone.length=0;
       nodes=[];showDraft();paint(s.me,stroke);send({points:stroke});
     };
     function add(e,immediate=true){
@@ -591,7 +601,9 @@
         const rect=paper.getBoundingClientRect();
         if(e.clientX<rect.left||e.clientY<rect.top||e.clientX>rect.right||e.clientY>rect.bottom)return;
         add(e,false);
-        if(nodes.length<16&&(!nodes.length||nodes.at(-1).some((v,i)=>v!==points[i])))nodes.push(points);
+        if(nodes.length<16&&(!nodes.length||nodes.at(-1).some((v,i)=>v!==points[i]))){
+          nodes.push(points);undone.length=0;
+        }
         showDraft();return;
       }
       add(e);send({points});

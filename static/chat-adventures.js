@@ -22,6 +22,7 @@
       button.disabled = s.status !== 'active' || s.board.pick !== null;
       button.onclick = () => move({pick});
     });
+    window.OrysaBoards.tapButtons?.(options);
     return options;
   }
   function icon(parent, name) {
@@ -52,16 +53,19 @@
   }
 
   // Local axes for both coupés. The car's nose points along +X.
-  function coupe(w, x, z, yaw, paint, trim, power, drift) {
+  function coupe(w, x, z, yaw, paint, trim, power, drift, distance) {
     const a = yaw*Math.PI/180, c = Math.cos(a), s = Math.sin(a);
     const base = (u,y,v) => [x+u*c+v*s,y-.36,z+v*c-u*s];
+    // Transfer load rearward under power. The axles stay on the road.
+    const pitch=.035*power-.021*drift;
+    const sprung=(u,y,v)=>base(u,y+pitch*u,v);
     const box = (u,y,v,l,h,d,color,opt={}) =>
-      w.box(...base(u,y,v),l,h,d,color,{ry:yaw,...opt});
+      w.box(...sprung(u,y,v),l,h,d,color,{ry:yaw,...opt,rz:(opt.rz||0)+pitch*180/Math.PI});
     const black='#0b1322', glass='#19334e', alloy='#c6ddea';
     const curve = (u,y,v,l,h,d,color,opt={}) =>
-      w.ellipsoid(...base(u,y,v),l,h,d,color,{ry:yaw,metal:.43,rough:.24,...opt});
+      w.ellipsoid(...sprung(u,y,v),l,h,d,color,{ry:yaw,metal:.43,rough:.24,...opt,rz:(opt.rz||0)+pitch*180/Math.PI});
     const coat={metal:.42,rough:.21,round:.044};
-    box(0,.018,0,3.28,.027,1.48,'#111625');
+    w.box(...base(0,.018,0),3.28,.027,1.48,'#111625',{ry:yaw});
     box(0,.23,0,3.46,.15,1.52,black);
     box(0,.44,0,3.49,.37,1.51,paint,coat);
     curve(.11,.49,0,1.68,.21,.79,paint);
@@ -96,7 +100,12 @@
         wheel(.71,.325,.245,'#080b14',.1);
         wheel(.837,.218,.023,alloy,.76);
         wheel(.856,.145,.023,black,.45);
-        wheel(.871,.067,.018,trim,.56);
+        // Spin derives from distance along the lane, independent of frame rate.
+        const spin=-distance/.325*180/Math.PI;
+        for(const spoke of [0,90]){
+          w.box(...base(axle,.326,.872*side),.356,.034,.014,alloy,{ry:yaw,rz:spin+spoke,metal:.7});
+        }
+        wheel(.886,.067,.018,trim,.56);
       }
       if(power>.1){
         box(-1.76-power*.52,.302,side*.48,power*1.05,.095,.13,'#64ceff');
@@ -177,7 +186,8 @@
           local*(steer<0?-14*steer:4*steer));
         const z=lane*(1.30+.075*drift-.235*pass);
         const surge=.56*boost+pass*(.38-.29*counter)-.15*drift;
-        coupe(w,x+surge,z,yaw,i?'#e82d51':'#10b9ad',i?'#fff0b8':'#d2fffb',boost,drift);
+        const distance=(b.lap-1+eased)*3*1.18+x+surge;
+        coupe(w,x+surge,z,yaw,i?'#e82d51':'#10b9ad',i?'#fff0b8':'#d2fffb',boost,drift,distance);
       }
       w.draw();
     }
@@ -244,7 +254,7 @@
     const drive=raceView(card,b,me,advance);
     const scores = add(card, 'div', 'adv-road');
     scores.setAttribute('aria-live','polite');
-    const limit = done ? Math.max(...b.scores) : b.track.length*5;
+    const limit = b.track.length*5;
     for (const player of [me, other]) {
       const lane = add(scores, 'div', 'adv-lane');
       const label = add(lane, 'div', 'adv-driver', player === me ? t('Ти','You') :
@@ -259,6 +269,7 @@
         car.classList.add('adv-boost');
       }
       const points=add(lane, 'strong', '', String(b.scores[player]));
+      if(advance)points.classList.add('adv-earned');
       if(lead && player===(lead>0?me:other) && card.querySelector('.adv-track')){
         const gap=add(points,'small','', ' ↑'+Math.abs(lead));
         gap.style.fontSize='11px';
@@ -447,7 +458,12 @@
       },
       clear(){preview(null);}
     }));
-    return paint;
+    return focus=>{
+      // Toggling comparison clears the local inspection. A cancelled swipe
+      // (explicit null focus) restores the item selected by the previous tap.
+      if(focus===undefined)selected=null;
+      paint(focus);
+    };
   }
 
   window.OrysaBoards.detective = (root, s, move, t) => {
@@ -517,6 +533,7 @@
       toggle.textContent = on ? t('Сховати','Hide') : t('Зіставити','Compare');
       traits.forEach((bits, i) => {
         const option = options.children[i];
+        option.classList.remove('adv-inspected');
         const match = on && bits[kind] === flag;
         option.classList.toggle('adv-match',match);
         if (match) option.setAttribute('aria-label',label(b.rows[i],step)+' '+(hints[i] || '')+t(' · збігається',' · matches'));
@@ -541,6 +558,7 @@
         return label(b.rows[index],step)+' · '+feedback;
       }
       report=index=>{
+        Array.from(options.children).forEach((button,i)=>button.classList.toggle('adv-inspected',i===index));
         if(index===null)compare(clue.getAttribute('aria-pressed')==='true');
         else tip.textContent=explain(index)+t(' · Обери відповідь унизу.',' · Choose below.');
       };

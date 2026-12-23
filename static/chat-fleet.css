@@ -114,5 +114,6 @@
 }
 
 .ob-body .ob-fleet .fleet-switch button.fleet-precision[aria-pressed=true] {background:#ffdc99;color:#192739}
-.ob-body .ob-fleet .fleet-grid button.fleet-locked {outline:2px solid #ffdd9d;outline-offset:-3px;background:radial-gradient(circle,#fff3bc 12%,transparent 15% 28%,#ffda86 30% 35%,transparent 38%)}
+.ob-body .ob-fleet .fleet-area .fleet-grid button.fleet-cell.fleet-bearing {background-color:#ffdb7e32}
+.ob-body .ob-fleet .fleet-area .fleet-grid button.fleet-cell.fleet-locked {outline:2px solid #ffdd9d;outline-offset:-3px;background:radial-gradient(circle,#fff3bc 12%,transparent 15% 28%,#ffda86 30% 35%,transparent 38%)}
 .ob-body .ob-fleet .fleet-switch button[hidden] {display:none}

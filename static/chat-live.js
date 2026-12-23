@@ -28,8 +28,8 @@
     count.setAttribute('aria-hidden','true');
     const hint=document.createElement('span');
     hint.className='live-hint';
-    hint.textContent=hockey?t('Дотик — перехоплення · Змах — удар','Tap to intercept · Flick to strike'):
-      t('Дотик — прийом · Змах убік — гвинт','Tap to return · Flick sideways for spin');
+    hint.textContent=hockey?t('Торкнися поля або веди біту','Tap the table or move the mallet'):
+      t('Торкнися поля або веди ракетку','Tap the table or move the paddle');
     hint.hidden=true;
     frame.append(host,count,hint);root.append(frame);
     const court=window.OrysaRally.surface(host,hockey,true);
@@ -38,7 +38,7 @@
     let wide=false,ready=false,closed=false,active=false,pressed=null;
     let local=null,goal=null,dirty=false,nextSend=0,lastInput=-Infinity;
     let raf=0,stamp=0,cursor=0,latest=null,lastEvent=0,flash=null;
-    let serveIndex=0,localGrip=1,peerGrip=-1;
+    let serveIndex=0,localGrip=1,peerGrip=-1,hand=1,rivalHand=-1;
     function cancelPreview(){
       const id=pressed?.id;
       pressed=null;
@@ -72,7 +72,7 @@
       // No vertical offset: the hand is already gone when the bat arrives.
       return court.pick(px,py,hockey ? .31 : .87);
     }
-    function preview(e){
+    function preview(e,move=false){
       const p=pressed;
       const [x,z]=point(e);
       // A tap is an absolute interception point. A flick anywhere on the
@@ -80,6 +80,15 @@
       // Only displacement matters. Holding longer cannot charge a shot.
       const length=Math.hypot(e.clientX-p.px,e.clientY-p.py);
       const dx=x-p.x,dz=z-p.z;
+      // A drag that starts on the bat must reach the simulation BEFORE
+      // release. Preserve the grab offset, even at the centre line. A
+      // stationary touch never submits anything until it becomes a tap.
+      if(p.grab&&(p.direct||length>=5)){
+        p.direct=true;
+        p.target=[clamp(p.fromX+dx,-width,width),clamp(p.fromZ+dz,front,back)];
+        if(move)setTarget(...p.target);
+        return;
+      }
       const reach=hockey?2.5:1.9;
       const gain=Math.min(1.6,reach/Math.max(.001,Math.hypot(dx,dz)));
       p.target=length<9?[clamp(p.x,-width,width),clamp(p.z,front,back)]:
@@ -91,13 +100,14 @@
       e.preventDefault();
       held.clear();
       const [x,z]=point(e);
-      pressed={id:e.pointerId,x,z,px:e.clientX,py:e.clientY,fromX:local.x,fromZ:local.z};
+      pressed={id:e.pointerId,x,z,px:e.clientX,py:e.clientY,fromX:local.x,fromZ:local.z,
+        grab:Math.hypot(x-local.x,z-local.z)<=(hockey ? .53 : .59)};
       host.focus({preventScroll:true});
       host.setPointerCapture(e.pointerId);
       preview(e);
     };
     host.onpointermove=e=>{
-      if(active&&pressed?.id===e.pointerId)preview(e);
+      if(active&&pressed?.id===e.pointerId)preview(e,true);
     };
     host.onpointerup=e=>{
       if(pressed?.id!==e.pointerId)return;
@@ -138,9 +148,11 @@
     function onContact(event,now){
       if(!event||event.tick<=lastEvent||event.tick>cursor)return;
       lastEvent=event.tick;
-      if(!reduced)flash={x:event.x*side,z:event.z*side,start:now};
+      if(!reduced)flash={x:event.x*side,z:event.z*side,start:now,y:event.y,kind:event.kind};
       const kind=event.kind==='goal'&&event.by!==me?'miss':event.kind;
-      root.sound?.(kind);
+      const velocity=latest.ball;
+      const speed=Math.hypot(velocity.vx,velocity.vy,velocity.vz);
+      root.sound?.(kind,event.kind==='goal'?1:clamp(speed/(hockey?17:13),.3,1));
     }
     // Sample positions from authoritative ticks. A stroke or bank inside a
     // network frame splits the path at the reported contact, including for
@@ -210,8 +222,12 @@
         }
       }
       const self=local||{x:0,z:4.56};
-      if(Math.abs(self.x)>1.7)localGrip=-Math.sign(self.x);
-      if(Math.abs(opponent.x)>1.7)peerGrip=-Math.sign(opponent.x);
+      if(Math.abs(self.x)>1.7)hand=-Math.sign(self.x);
+      if(Math.abs(opponent.x)>1.7)rivalHand=-Math.sign(opponent.x);
+      // Roll the wrist through a neutral grip instead of teleporting the
+      // handle from one edge of the blade to the other in a single frame.
+      const wrist=(pose,to)=>reduced?to:pose+clamp(to-pose,-dt*13,dt*13);
+      localGrip=wrist(localGrip,hand);peerGrip=wrist(peerGrip,rivalHand);
       const life=flash?clamp((now-flash.start)/240,0,1):1;
       const impact=b?.event?.tick<=cursor?b.event:a?.event;
       const swing=i=>impact?.kind==='strike'&&impact.by===i&&!reduced?
@@ -226,7 +242,7 @@
       const focus=pressed?.target||(goal&&now-lastInput<300?[goal.x,goal.z]:null);
       hint.hidden=!active||serveIndex!==0||!a?.countdown||!!goal||!!pressed;
       court.paint({players,ball,twist,focus,tail:trail,
-        flash:life<1?[flash.x,flash.z,life]:null});
+        flash:life<1?[flash.x,flash.z,life,flash.y,flash.kind]:null});
       if(active||life<1)request();
     }
     function update(snapshot,running=true){

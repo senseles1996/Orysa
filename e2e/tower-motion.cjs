@@ -115,4 +115,20 @@ surface.onpointerup(input);
 elements["tw-drop"].onclick();
 assert.equal(sent.length,1);
 assert.equal(sent[0].nudge,25);
-console.log("Tower impact, X/Z tipping, multi-storey stability, retry and reduced motion passed");
+// Lift delay must not move the landing on a quick tap. A cancelled
+// contact sends nothing and leaves the crane running normally.
+const preview={...boards[0],levels:[],count:0,last:null,turn:0,seed:0};
+function dropAt(delay){
+  start(preview);
+  tick(185);
+  const f=elements["tw-frame"];
+  f.onpointerdown(input);
+  if(delay)tick(185+delay);
+  f.onpointerup(input);
+  assert.equal(sent.length,1);
+  return sent[0].phase;
+}
+const instant=dropAt(0);
+assert.equal(dropAt(92),instant);
+assert.notEqual(dropAt(250),instant);
+console.log("Tower impact, X/Z tipping, multi-storey stability, retry, tap latency and reduced motion passed");
