@@ -654,6 +654,9 @@ export function install(root,hero,t,paint) {
     }
     hand.x=x;hand.y=y;
   }
+  // The final spot closes the bath on pointerup. A compatibility click at
+  // the old coordinates could otherwise start the care tool now underneath.
+  spa.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
   // Soap or dry on release only. A cancelled brush cannot complete care.
   handleDrag(spa,scrub,(e,hand)=>{
     scrub(e,hand);
@@ -671,6 +674,29 @@ export function install(root,hero,t,paint) {
     bubbles();
     spa.focus({preventScroll:true});
   };
+
+  // While the 3D scene redraws, a browser can drop the synthesized click
+  // after a swipe. Commit the next tap directly, keeping scrolling intact.
+  for(const button of [play,bath]){
+    let start,moved;
+    const displaced=t=>Math.hypot(start.clientX-t.clientX,start.clientY-t.clientY)>10;
+    button.addEventListener('touchstart',e=>{
+      moved=false;
+      start=e.touches.length===1?e.touches[0]:null;
+    },{passive:true});
+    button.addEventListener('touchmove',e=>{
+      if(start&&e.touches.length===1&&displaced(e.touches[0]))moved=true;
+    },{passive:true});
+    button.addEventListener('touchcancel',()=>{start=null;});
+    button.addEventListener('touchend',e=>{
+      const to=e.changedTouches[0];
+      if(!start||e.touches.length||start.identifier!==to.identifier||!e.cancelable)return;
+      const tap=!moved&&!displaced(to);
+      start=null;
+      e.preventDefault();
+      if(tap)button.click();
+    },{passive:false});
+  }
 
   function placeBall(x,y){
     ball.style.left=(100*x)+'%';

@@ -15,10 +15,11 @@
   };
   let serial=9000000000000;
 
-  // Ordinary taps keep the native click. Only after the finger starts
-  // sliding do we take capture and submit the final legal choice ourselves.
+  // A tap following a swipe can have pointerdown/up but no native click.
+  // Commit a touch once on release, including taps. Keep native activation
+  // for the keyboard, mouse and controls that this tracker did not claim.
   games.touchTrack=(surface,selector,grab)=>{
-    let held,dragged=false;
+    let held,dragged=false,consumed=false;
     function track(e){
       const x=e.clientX,y=e.clientY,dx=x-held.x,dy=y-held.y;
       if(!dragged&&Math.hypot(dx,dy)>7){
@@ -37,7 +38,7 @@
     }
     surface.addEventListener("pointerdown",e=>{
       if(held||!e.isPrimary||e.button!==0||surface.closest('[aria-busy="true"]'))return;
-      dragged=false;
+      dragged=consumed=false;
       const source=e.target.closest(selector);
       if(!source||!surface.contains(source)||source.disabled)return;
       const actions=grab(source);
@@ -51,11 +52,12 @@
       if(e.pointerId!==held?.id)return;
       const choice=track(e);
       stop();
-      if(dragged&&choice?.isConnected&&!choice.disabled&&!choice.closest('[aria-busy="true"]'))choice.click();
+      consumed=dragged||e.pointerType==="touch";
+      if(consumed&&choice?.isConnected&&!choice.disabled&&!choice.closest('[aria-busy="true"]'))choice.click();
     });
     // Some touch engines follow the drag with a delayed compatibility click.
     surface.addEventListener("click",e=>{
-      if(dragged&&e.isTrusted&&(e.pointerType||e.detail)){
+      if(consumed&&e.isTrusted&&(e.pointerType||e.detail)){
         e.preventDefault();e.stopImmediatePropagation();
       }
     },true);

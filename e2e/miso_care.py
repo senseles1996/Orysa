@@ -58,8 +58,13 @@ def check(pw, server, gpu):
     expect(feed).to_be_disabled()
     expect(pet.locator("header strong")).to_have_text("5 OC")
     assert actions.count("feed") == 1, actions
-    bath.tap()
     spa = pet.locator(".miso-spa")
+    # A cancelled gesture or a swipe out and back must not open a care tool.
+    x, y = point(bath)
+    drag(session, (x, y), cancel=True)
+    drag(session, (x, y), (x+48, y), (x, y))
+    expect(spa).to_be_hidden()
+    bath.tap()
     expect(spa).to_have_attribute("data-step", "soap")
     drag(session, point(spa, .34, .45), point(spa, .61, .5), cancel=True)
     expect(spa.locator("[data-foam]")).to_have_count(0)

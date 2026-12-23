@@ -281,7 +281,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   let reaction=0,reactionAge=1,patTime=0;
   let stroke=null,strokeTimer;
   const toy={x:0,y:0,tx:0,ty:0,swat:-1};
-  const hint=t('Затримай палець на голівці й проведи вбік','Hold Miso’s head, then stroke sideways');
+  const hint=t('Торкнися голівки, щоб Місо замуркотів','Tap Miso’s head to make him purr');
   let moment=null;
   function express(kind){
     if(game||sleeping||playing||fitting||reduced.matches)return;
@@ -444,7 +444,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   portrait.onpointerdown=e=>{
     if(!live||playing||!e.isPrimary||e.button!==0||gesture)return;
     portrait.setPointerCapture(e.pointerId);
-    gesture={id:e.pointerId,start:e.clientX,x:e.clientX,y:e.clientY,time:e.timeStamp,spot:headSpot(e)};
+    gesture={id:e.pointerId,start:e.clientX,x:e.clientX,y:e.clientY,spot:headSpot(e)};
   };
   portrait.onpointermove=e=>{
     if(gesture?.id!==e.pointerId||!portrait.hasPointerCapture(e.pointerId))return;
@@ -453,7 +453,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     if(!gesture.mode){
       const dx=Math.abs(gesture.start-e.clientX),dy=Math.abs(gesture.y-e.clientY);
       if(Math.max(dx,dy)<7)return;
-      gesture.mode=dy>dx?'scroll':gesture.spot&&e.timeStamp-gesture.time>=240?'stroke':'turn';
+      gesture.mode=dy>dx?'scroll':gesture.spot?'stroke':'turn';
     }
     if(gesture.mode==='turn')turn((e.clientX-gesture.x)*5.4/portrait.clientWidth);
     if(gesture.mode==='stroke')nuzzle(e,gesture.spot);
@@ -461,7 +461,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   };
   portrait.onpointerup=e=>{
     if(gesture?.id!==e.pointerId||!portrait.hasPointerCapture(e.pointerId))return;
-    if(!gesture.mode)pet();
+    if(!gesture.mode){
+      if(gesture.spot)nuzzle(e,gesture.spot);
+      else pet();
+    }
     gesture=null;
   };
   portrait.oncontextmenu=e=>{if(gesture?.spot&&e.pointerType!=='mouse')e.preventDefault();};
