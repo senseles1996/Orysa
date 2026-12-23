@@ -8,6 +8,12 @@
   const t=(uk,en)=>document.documentElement.lang==="uk"?uk:en;
   const peer=document.querySelector(".conversation-head .author-name")?.textContent.trim()||"@"+box.dataset.pollUser;
   const rules={
+    race:t("Шість секторів. Кожен маневр дає 2 очки, перемога над маневром суперника додає 2, а збіг із підказкою траси — ще 1.","Six sectors. Earn 2 for each move, 2 more for beating the rival’s move and 1 for matching the track."),
+    detective:t("Зіставте підказки й оберіть одну відповідь. Щоб пройти етап, обоє мають вгадати. На три етапи є три життя.","Compare clues and agree on one answer. Both must be right. You share three lives across three stages."),
+    sketch:t("Веди пальцем, щоб малювати. Відпусти, щоб завершити лінію. Спробуй закінчити малюнок за 24 лінії.","Drag to draw and lift to finish a stroke. Complete the picture in 24 strokes."),
+    fleet:t("Торкнись клітинки на полі суперника. Знайди й потопи всі чотири кораблі. Відстежуй промахи, щоб не стріляти двічі в одне місце.","Tap a square on the opposing grid. Sink all four ships. Use the miss markers to narrow your search."),
+    durak:t("Відбивайся старшою картою тієї ж масті або козирем. Підкидай карти тих рангів, які вже є на столі. Позбудься всіх карт.","Defend with a higher card of the same suit or a trump. Add ranks already on the table. Empty your hand."),
+    deberts:t("Зіграй дев’ять взяток. Ходи в масть, стеж за козирями й бережи сильні карти для дорогих взяток.","Play nine tricks. Follow suit, track the trumps and save strong cards for valuable tricks."),
     catapult:t("Потягни палець назад і відпусти, щоб запустити котика. Торкнися в польоті для особливого прийому. Розбий усі ліхтарі й звільни світлячків.","Drag back and release to launch a cat. Tap in flight for a special move. Break all lanterns to free the fireflies."),
     sky:t("Обери свого пілота й заряд. Проведи пальцем по небу в напрямку пострілу, далі — сильніше. Відпусти для залпу. Команди стріляють одночасно. Вітер зносить заряди, а після п’ятого раунду вода підіймається. Виграє команда з більшим запасом енергії.","Pick your pilot and charge. Swipe across the sky towards the target, further for more power. Release to fire. Both teams launch together. Watch the wind and rising tide after round five. Most remaining energy wins."),
     pool:t("Відтягни пальцем білу кулю й відпусти. Поверни палець до кулі, щоб скасувати удар. Забий чотири з семи куль. Якщо в лузу падає біла, забиті кольорові кулі за цей удар дістануться супернику.","Pull the cue ball back and release. Return to the ball to cancel. Pot four of seven balls. On a scratch, your opponent gets the colours pocketed on that shot."),
@@ -89,8 +95,13 @@
       [493.88,622.25,739.99].forEach((f,i)=>play(f,f,.32,i*.074,.085,"sine"));
     }else if(kind==="miss")play(228,76,.32,0,.095,"triangle");
     else {
-      const tone=kind==="strike"?410:214;
-      play(tone,64,.12,0,.19,"sine");play(tone*5,tone,.055,0,.042,"triangle");
+      // Material, resonant frequency and decay for each playing surface.
+      const [hit,wall,decay]=({
+        hockey:[620,355,.09], tennis:[855,530,.065], pool:[1120,690,.056],
+        tower:[185,124,.19], penalty:[158,465,.16], sky:[122,91,.24]
+      })[current?.s.game]||[410,214,.12];
+      const tone=kind==="strike"?hit:wall;
+      play(tone,64,decay,0,.19,"sine");play(tone*5,tone,.055,0,.042,"triangle");
     }
     if(kind!=="bump"&&!matchMedia("(prefers-reduced-motion: reduce)").matches)navigator.vibrate?.(kind==="goal"?20:9);
   }
