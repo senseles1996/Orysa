@@ -39,6 +39,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_arena_stream.py'
           node e2e/pool-preview.cjs
           node e2e/sports-core.cjs
+          node e2e/arcade-medals.cjs
           node e2e/tennis-studio.cjs
           python e2e/pool_banks.py
           python e2e/court_finishes.py
