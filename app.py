@@ -2186,6 +2186,7 @@ CREATE TABLE IF NOT EXISTS world_miso (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     food INTEGER NOT NULL, energy INTEGER NOT NULL, mood INTEGER NOT NULL,
     clean INTEGER NOT NULL DEFAULT 80,
+    health INTEGER NOT NULL DEFAULT 90, love INTEGER NOT NULL DEFAULT 70,
     wins INTEGER NOT NULL, revision INTEGER NOT NULL,
     updated_at INTEGER NOT NULL, sleep_until INTEGER NOT NULL
 );
@@ -2881,6 +2882,16 @@ def init_db(db_path: str) -> None:
         if "clean" not in miso_columns:
             conn.execute(
                 "ALTER TABLE world_miso ADD COLUMN clean INTEGER NOT NULL DEFAULT 80")
+            conn.commit()
+        # Міграція для баз до Етапу 3: здоров'я й любов/довіра стартують
+        # із нейтральних значень (90 / 70), як у нових улюбленців.
+        if "health" not in miso_columns:
+            conn.execute(
+                "ALTER TABLE world_miso ADD COLUMN health INTEGER NOT NULL DEFAULT 90")
+            conn.commit()
+        if "love" not in miso_columns:
+            conn.execute(
+                "ALTER TABLE world_miso ADD COLUMN love INTEGER NOT NULL DEFAULT 70")
             conn.commit()
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
@@ -4057,17 +4068,22 @@ def advance_journey(conn, uid, day, journey, data):
     return stage["xp"]
 
 
-def miso_wish(food, energy, mood, clean, rest):
+def miso_wish(food, energy, mood, clean, rest, health=100, love=100):
     # One active wish, derived only from the server-side needs in miso_state.
     # Every surface (room, journal, notifications, guests) reads the wish from
     # here, so the pet never asks for two things at once or contradicts itself.
     # The kind names the unmet need; action names the care action that answers
     # it (None while sleeping, "cuddle" for the client-side daily pat).
-    # Priority follows the brief: basic survival first (eat, sleep), then
-    # hygiene (bath), then play, then affection.
+    # Priority follows the brief: feeling unwell first (heal), then basic
+    # survival (eat, sleep), hygiene (bath), a real lack of affection
+    # (love < 45 -> the server "pet" action), then play, then affection.
     if rest:
         return dict(kind="sleeping", action=None,
                     ua="Місо спить", en="Miso is sleeping")
+    if health < 60:
+        return dict(kind="heal", action="heal",
+                    ua="Місо прихворів — треба теплий чай і ковдру",
+                    en="Miso feels unwell — time for warm tea and a blanket")
     if food < 45:
         return dict(kind="eat", action="feed",
                     ua="Місо хоче їсти", en="Miso wants a snack")
@@ -4077,6 +4093,9 @@ def miso_wish(food, energy, mood, clean, rest):
     if clean < 45:
         return dict(kind="bath", action="bath",
                     ua="Місо хоче купатись", en="Miso wants a bath")
+    if love < 45:
+        return dict(kind="cuddle", action="pet",
+                    ua="Місо сумує без пестощів", en="Miso misses your affection")
     if mood < 55:
         return dict(kind="play", action="play",
                     ua="Місо хоче гратися", en="Miso wants to play")
@@ -4084,9 +4103,45 @@ def miso_wish(food, energy, mood, clean, rest):
                 ua="Місо хоче пестощів", en="Miso wants a cuddle")
 
 
+# ---------------------------------------------------------------------------
+# Здоров'я Місо (Етап 3, дія 6): здоров'я саме не спадає. Воно падає лише
+# від довгого ігнорування інших потреб: шерсть, брудна понад добу
+# (чистота < 30), дає щоденний детермінований шанс легкої застуди
+# (-10 здоров'я, чхання в журналі). Дві страховки з брифа: застуда ніколи
+# не виникає через відсутність власника, коротшу за 7 днів (anchor —
+# остання присутність власника), і жодних незворотних наслідків: підлога
+# здоров'я 20, як в інших потреб, а чай, ковдра й сон усе лікують.
+# ---------------------------------------------------------------------------
+MISO_HEALTH_FLOOR = 20
+MISO_LOVE_FLOOR = 30
+
+
+def _miso_cold_times(uid, clean0, updated_at, stamp, anchor):
+    """Моменти застуд у вікні (updated_at, stamp] — детерміновано.
+
+    clean0 — чистота на момент updated_at; вона спадає -1/30 хв, тож
+    момент падіння нижче 30 відомий точно. Далі — одна перевірка на добу,
+    шанс із того самого _miso_rng, що й решта життя Місо.
+    """
+    if stamp - anchor < 7 * 86400:
+        return []  # Відсутність власника < 7 днів хвороби не спричиняє.
+    if clean0 < 30:
+        low_from = updated_at
+    else:
+        low_from = updated_at + (clean0 - 30) * 1800
+    times = []
+    t = low_from + 86400
+    while t <= stamp:
+        if _miso_rng(f"miso-cold:{uid}:{t // 86400}")() < 0.6:
+            times.append(t)
+        t += 86400
+    return times
+
+
 def miso_state(conn, uid, stamp, anchor=None):
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
     food, energy, mood, clean, revision, rest = 65, 75, 70, 80, 0, 0
+    health, love = 90, 70
     sleep_until = 0
     if row:
         # Count time boundaries so frequent play cannot reset passive needs.
@@ -4101,6 +4156,10 @@ def miso_state(conn, uid, stamp, anchor=None):
         clean = max(20, row["clean"] - (stamp // 1800 - start // 1800))
         energy = min(100, row["energy"] + stamp // 300 - start // 300 + asleep // 15)
         revision = row["revision"]
+        # Любов/довіра (Етап 3, дія 7): -1 за 6 годин, підлога 30 —
+        # довіра ніколи не обнуляється, скільки б власника не було.
+        love = max(MISO_LOVE_FLOOR,
+                   row["love"] - (stamp // 21600 - start // 21600))
     if anchor is None:
         # Якір хронології життя — та сама мітка, від якої журнал «прокручує»
         # відсутність власника; daily_state передає її явно ДО синхронізації
@@ -4114,11 +4173,19 @@ def miso_state(conn, uid, stamp, anchor=None):
             anchor = row["updated_at"]
         else:
             anchor = stamp
+    if row:
+        # Здоров'я: мінус лише за застуди вікна (див. _miso_cold_times);
+        # наступна дія догляду запише це значення назад у рядок, тож
+        # кожна застуда рахується рівно один раз.
+        health = max(MISO_HEALTH_FLOOR,
+                     row["health"] - 10 * len(_miso_cold_times(
+                         uid, row["clean"], row["updated_at"], stamp, anchor)))
     tz_row = conn.execute(
         "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
     return dict(food=food, energy=energy, mood=mood, clean=clean,
+                health=health, love=love, sick=health < 60,
                 revision=revision, rest=rest,
-                wish=miso_wish(food, energy, mood, clean, rest),
+                wish=miso_wish(food, energy, mood, clean, rest, health, love),
                 activity=miso_activity(
                     uid, stamp, energy, food, clean, sleep_until,
                     tz_row["tz_offset_minutes"] if tz_row else 0, anchor))
@@ -4174,11 +4241,20 @@ MISO_JOURNAL_TEXT = {
                    "You tucked Miso in for a sleep"),
     "care_wake": ("Місо прокинувся й солодко потягнувся",
                   "Miso woke up and stretched sweetly"),
+    # Етап 3: здоров'я та любов.
+    "sneeze": ("Тихенько чхав — мабуть, застудився. Теплий чай допоможе",
+               "Sneezed quietly — a little cold, most likely. Warm tea will help"),
+    "care_pet": ("Пестощі: Місо муркотів і терся об твою руку",
+                 "Affection: Miso purred and rubbed against your hand"),
+    "care_pet_stop": ("Місо м'яко відійшов — пестощів наразі досить",
+                      "Miso gently stepped away — enough petting for now"),
+    "care_heal": ("Одужав! Теплий чай, м'яка ковдра й сон зробили свою справу",
+                  "All better! Warm tea, a soft blanket and sleep did their work"),
 }
 MISO_CARE_JOURNAL = {
     "feed": "care_feed", "snack": "care_snack", "play": "care_play",
     "fetch": "care_fetch", "bath": "care_bath", "sleep": "care_sleep",
-    "wake": "care_wake",
+    "wake": "care_wake", "pet": "care_pet", "heal": "care_heal",
 }
 # Бриф: не більше 8 записів «життя» на добу, щоб журнал не став спамом.
 MISO_JOURNAL_DAILY_CAP = 8
@@ -4386,6 +4462,7 @@ def miso_journal_sync(conn, uid, stamp):
         start = meta["generated_until"]
     if stamp - start < 1800:
         return
+    origin = start  # Якір відсутності — до обрізки вікна (див. нижче).
     start = max(start, stamp - 3 * 86400)
     row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
     pet = miso_state(conn, uid, stamp)
@@ -4395,6 +4472,12 @@ def miso_journal_sync(conn, uid, stamp):
         uid, start, stamp, pet["energy"], pet["food"],
         row["sleep_until"] if row else 0,
         tz_row["tz_offset_minutes"] if tz_row else 0)
+    if row:
+        # Застуди цього вікна — ті самі моменти, що й мінус здоров'я в
+        # miso_state: журнал чесно показує, коли Місо захворів.
+        events += [(at, "sneeze") for at in _miso_cold_times(
+            uid, row["clean"], row["updated_at"], stamp, origin) if at >= start]
+        events.sort()
     conn.executemany(
         "INSERT INTO world_miso_journal(user_id,kind,source,at) VALUES(?,?,'life',?)",
         [(uid, kind, at) for at, kind in events])
@@ -4422,6 +4505,8 @@ def miso_journal_list(conn, uid, limit=20):
 
 def care_for_miso(conn, uid, pet, action, stamp):
     food, energy, mood, clean = pet["food"], pet["energy"], pet["mood"], pet["clean"]
+    health, love = pet.get("health", 90), pet.get("love", 70)
+    journal_kind = MISO_CARE_JOURNAL.get(action)
     if action in ("feed", "snack"):
         food = min(100, food + 40)
         mood = min(100, mood + 5)
@@ -4434,17 +4519,34 @@ def care_for_miso(conn, uid, pet, action, stamp):
     elif action == "bath":
         clean = 100
         mood = min(100, mood + 3)
+    elif action == "pet":
+        # Пестощі (Етап 3, дія 7): любов і настрій ростуть, але тваринка
+        # має межі — четверті пестощі за 10 хвилин Місо м'яко зупиняє,
+        # і вони вже нічого не дають, лише чесний запис у журналі.
+        recent = conn.execute(
+            "SELECT COUNT(*) AS n FROM world_miso_journal WHERE user_id=?"
+            " AND kind='care_pet' AND at>? ", (uid, stamp - 600)).fetchone()["n"]
+        if recent >= 3:
+            journal_kind = "care_pet_stop"
+        else:
+            love = min(100, love + 8)
+            mood = min(100, mood + 4)
+    elif action == "heal":
+        # Лікування (Етап 3, дія 6): чай, ковдра й спокій — безкоштовно,
+        # без валюти й XP, як купання. Запис care_heal і є «одужав».
+        health = min(100, health + 25)
+        mood = min(100, mood + 3)
     # Keep historical wins intact for existing pets. New rows start at zero.
     conn.execute(
-        "INSERT INTO world_miso(user_id,food,energy,mood,clean,wins,revision,updated_at,sleep_until)"
-        " VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+        "INSERT INTO world_miso(user_id,food,energy,mood,clean,health,love,wins,revision,updated_at,sleep_until)"
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
         " food=excluded.food,energy=excluded.energy,mood=excluded.mood,clean=excluded.clean,"
+        " health=excluded.health,love=excluded.love,"
         " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
-        (uid, food, energy, mood, clean, 0, pet["revision"] + 1, stamp,
+        (uid, food, energy, mood, clean, health, love, 0, pet["revision"] + 1, stamp,
          stamp + 600 if action == "sleep" else 0))
     # Реальні дії догляду теж стають записами журналу життя — історія
     # складається і з того, що власник робив разом із Місо.
-    journal_kind = MISO_CARE_JOURNAL.get(action)
     if journal_kind:
         conn.execute(
             "INSERT INTO world_miso_journal(user_id,kind,source,at)"
@@ -4549,7 +4651,7 @@ def apply_daily(conn, uid, data):
             return dict(state, ok=True, stale=True)
         # Reuse the existing, once-per-day play credit. XP and care commit together.
         action = "fetch" if state["played"] else "play"
-    if action in ("sleep", "wake", "snack", "fetch", "bath"):
+    if action in ("sleep", "wake", "snack", "fetch", "bath", "pet", "heal"):
         revision = data.get("revision")
         if type(revision) is not int or revision != pet["revision"]:
             return dict(state, ok=True, stale=True)
@@ -4559,7 +4661,11 @@ def apply_daily(conn, uid, data):
                 # A bath is pure care: no currency, XP or care day (same rule
                 # the local bath always had), and pointless while asleep or
                 # already spotless.
-                or (action == "bath" and (pet["rest"] or pet["clean"] >= 100))):
+                or (action == "bath" and (pet["rest"] or pet["clean"] >= 100))
+                # Petting and healing are pure care too (no rewards):
+                # no petting a sleeping cat, no healing a healthy one.
+                or (action == "pet" and pet["rest"])
+                or (action == "heal" and (pet["rest"] or pet["health"] >= 80))):
             return dict(state, ok=True, replay=True)
         care_for_miso(conn, uid, pet, action, stamp)
         if gained:
