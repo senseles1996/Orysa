@@ -5244,6 +5244,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             return
 
         if method == "POST":
+            if path == "/api/watch/link":
+                return self.action_watch_link()
             if path == "/api/radio/library":
                 return self.action_radio_library()
             if path in {"/moderation/radio/dismiss", "/moderation/radio/approve", "/moderation/radio/remove"}:
@@ -8932,6 +8934,9 @@ class SocialHandler(BaseHTTPRequestHandler):
 
     def page_watch(self) -> None:
         """Вертикальна стрічка відео з гортанням по одному ролику."""
+        clip_ids = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("clip")
+        if clip_ids is not None and self.query.get("play") != ["1"]:
+            return self.page_watch_link(clip_ids)
         mode = self.query.get("mode", ["foryou"])[0]
         if mode not in ("foryou", "following", "latest", "channels"):
             mode = "foryou"
@@ -8943,10 +8948,20 @@ class SocialHandler(BaseHTTPRequestHandler):
         per_page = 10
         with connect(self.db_path) as conn:
             viewer = self.current_user(conn)
-            if mode == "following" and viewer is None:
-                return self._redirect("/login")
             posts, learn = [], False
-            if mode != "channels":
+            if clip_ids is not None:
+                # Re-evaluate public visibility on playback as well as on the
+                # cover. Never substitute a recommended post when access changes.
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
+                number = clip_ids[0] if len(clip_ids) == 1 else ""
+                if not self._public_clip_author(conn, "post:" + number, viewer):
+                    return self._error("Відео недоступне.", HTTPStatus.NOT_FOUND)
+                posts, _ = self._posts_by_ids(conn, viewer["id"] if viewer else None, [int(number)])
+                mode, page, mood = "latest", 1, ""
+            elif mode == "following" and viewer is None:
+                return self._redirect("/login")
+            elif mode != "channels":
                 posts, _ = self._fetch_posts(
                     conn, viewer["id"] if viewer else None,
                     limit=per_page + 1, offset=(page - 1) * per_page, mode=mode,
@@ -9019,6 +9034,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                                f'<span>{icon("heart")}</span><span>{post["like_count"]}</span></a>')
             profile = "/profile/" + quote(post["username"])
             permalink = f'/posts/{post["id"]}/comments'
+            share_url = f'/watch?clip={post["id"]}' if clip_ids is not None else permalink
             name = esc(post["display_name"] or post["username"])
             gift, portrait = "", ""
             media = self._group_media_login(post, viewer) or self._post_image(post, autoplay=True)
@@ -9070,7 +9086,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                 {like_button}
                 <a class="rail-btn" href="{permalink}" aria-label="{t("comments")}">
                   <span>{icon("comment")}</span><span data-comment-count>{post["comment_count"]}</span></a>
-                <a class="rail-btn watch-share" href="{permalink}" aria-label="{"Поділитися" if uk else "Share"}">{icon("send")}</a>
+                <a class="rail-btn watch-share" href="{share_url}" aria-label="{"Поділитися" if uk else "Share"}">{icon("send")}</a>
                 {bookmark}
               </div>
             </section>""")
@@ -15721,6 +15737,98 @@ class SocialHandler(BaseHTTPRequestHandler):
             return None
         return peer
 
+    def _public_clip_author(self, conn, clip, viewer):
+        """Only an original, public video. Private access and owner privileges don't qualify."""
+        if not isinstance(clip, str) or not re.fullmatch(r"post:[1-9][0-9]{0,17}", clip):
+            return None
+        post_id = int(clip[5:])
+        row = conn.execute("""SELECT u.id, u.username, p.image_name
+            FROM posts p JOIN users u ON u.id=p.author_id
+            WHERE p.id=? AND p.status='published' AND p.held=0 AND p.audience='public'
+              AND p.group_id IS NULL AND p.duet_of_id IS NULL AND p.repost_of_id IS NULL
+              AND p.media_kind='video' AND u.age_band='18+' AND u.is_private=0 AND u.is_ai=0
+              AND (u.banned_until IS NULL OR u.banned_until<=?)
+              AND (u.restricted_until IS NULL OR u.restricted_until<=?)
+              AND NOT EXISTS (SELECT 1 FROM post_collaborators pc
+                              WHERE pc.post_id=p.id AND pc.status='accepted')
+        """, (post_id, now_iso(), now_iso())).fetchone()
+        if (not row or not (row["image_name"] or "").endswith((".mp4", ".webm"))
+                or not self._photo_available(row["image_name"])
+                or (viewer and not self._post_visible(conn, viewer["id"], post_id))):
+            return None
+        return row
+
+    def page_watch_link(self, values):
+        # Keep this page independent of room lifetime. Opening a link never sends
+        # a message, joins a room, loads the video, or discloses the post caption.
+        number = values[0] if len(values) == 1 else ""
+        with connect(self.db_path) as conn:
+            viewer = self.current_user(conn)
+            author = self._public_clip_author(conn, "post:" + number, viewer)
+        uk = self._language(viewer) == "uk"
+        if not author:
+            return self._error("Відео недоступне." if uk else "Video unavailable.", HTTPStatus.NOT_FOUND)
+        title = "Дивитися разом" if uk else "Watch together"
+        label = "Відкрити відео" if uk else "Open video"
+        if viewer:
+            action = f'<button type="button" class="wl-start">{title}</button>'
+            hint = ("Обери друга, щоб запросити його до перегляду." if uk else
+                    "Choose a friend to invite to this video.")
+        else:
+            action = f'<a class="wl-start" href="/login#watch={number}">{title}</a>'
+            hint = ("Увійди або створи акаунт, щоб подивитися відео з другом." if uk else
+                    "Sign in or create an account to watch with a friend.")
+        lab = " data-link-lab" if getattr(self.server, "watch_link_lab", None) else ""
+        play_url = f"/watch?clip={number}&amp;play=1"
+        content = f"""<section class="watch-link-card" data-clip="{number}"{lab}>
+          <a class="wl-cover" href="{play_url}" aria-label="{label}"><span></span></a>
+          <h1>{"Тобі надіслали відео" if uk else "Someone shared a video"}</h1>
+          <p class="wl-hint" role="status">{hint}</p>
+          {action}
+          <a class="wl-solo" href="{play_url}">{label}</a>
+        </section>"""
+        return self._send_html(self._page(title, content, viewer, body_class="watch-link-page"),
+                               extra_headers=[("X-Robots-Tag", "noindex, nofollow")])
+
+    def _watch_link_peer(self, conn, user, author):
+        if (user["id"] == author["id"] or user["age_band"] != "18+" or
+                self._is_restricted(user) or not self._mutual_follow(conn, user["id"], author["id"])
+                or chat_organization.state(conn, user["id"], author["id"])[0]
+                or not self._chat_allowed(conn, user, "direct", author["id"])):
+            return None
+        return self._together_partner(conn, user, author["username"], "together")
+
+    def action_watch_link(self):
+        # The optional short-lived invitation registry is installed only by
+        # the isolated loopback experiment. The deployed server has no registry.
+        lab = getattr(self.server, "watch_link_lab", None)
+        if lab is None:
+            return self._send_json({"ok": False}, HTTPStatus.NOT_FOUND)
+        ctx = self._authed_write()
+        if ctx is None:
+            return
+        conn, user, data = ctx
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            clip, action = data.get("clip"), data.get("action")
+            author = self._public_clip_author(conn, clip, user)
+            if author:
+                owner, post = author["id"], int(clip[5:])
+                if user["id"] == owner and action == "create":
+                    return self._send_json({"ok": True, "token": lab.create(owner, post)})
+                if action == "check" and lab.valid(owner, post, data.get("token")):
+                    peer = self._watch_link_peer(conn, user, author)
+                    return self._send_json({"ok": True, "peer": peer["username"] if peer else None})
+            # Owners can still revoke after a change of audience.
+            if action == "revoke" and isinstance(clip, str) and re.fullmatch(r"post:[1-9][0-9]{0,17}", clip):
+                post = int(clip[5:])
+                if conn.execute("SELECT 1 FROM posts WHERE id=? AND author_id=?", (post, user["id"])).fetchone():
+                    lab.revoke(user["id"], post)
+                    return self._send_json({"ok": True})
+            return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
+        finally:
+            conn.close()
+
     def api_watch_friends(self):
         """A private picker. Never surface a hidden chat outside its lock."""
         with connect(self.db_path) as conn:
@@ -15746,8 +15854,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                 ORDER BY f.created_at DESC, u.username LIMIT 50
             """, (uid, uid, uid, now_iso(), now_iso(), age, age, uid, uid, term.lower(), term.lower())).fetchall()
             pics = self._picture_urls(conn, uid, [r["username"] for r in rows])
-            self._send_json({"friends": [dict(username=r["username"], name=r["display_name"] or r["username"],
-                                               picture=pics.get(r["username"])) for r in rows]})
+            result = {"friends": [dict(username=r["username"], name=r["display_name"] or r["username"],
+                                       picture=pics.get(r["username"])) for r in rows]}
+            if "clip" in self.query:
+                author = self._public_clip_author(conn, self.query["clip"][0], user)
+                result["shareable"] = bool(author and author["id"] == uid)
+                if result["shareable"] and getattr(self.server, "watch_link_lab", None):
+                    result["link_lab"] = True
+            self._send_json(result)
 
     def _watch_clip(self, conn, uid, pid, state):
         """Resolve on every read. An invitation cannot grant access to a post."""
@@ -15831,6 +15945,14 @@ class SocialHandler(BaseHTTPRequestHandler):
                     self._note_change(conn, uid, pid, state["id"])
             else:
                 if action == "invite":
+                    if "watch_link" in data:
+                        lab = getattr(self.server, "watch_link_lab", None)
+                        clip = data.get("clip")
+                        author = self._public_clip_author(conn, clip, user)
+                        if (not lab or data.get("kind") != "clip" or not author or author["id"] != pid
+                                or not self._watch_link_peer(conn, user, author)
+                                or not lab.valid(pid, int(clip[5:]), data["watch_link"])):
+                            return self._send_json({"ok": False}, HTTPStatus.FORBIDDEN)
                     if data.get("kind") == "clip" or data.get("from_watch"):
                         if (self._is_restricted(user) or self._is_restricted(peer)
                                 or not self._mutual_follow(conn, uid, pid)

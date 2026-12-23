@@ -15,6 +15,52 @@
     return node;
   }
 
+  function shareTools(container, clip, lab) {
+    const url = location.origin + "/watch?clip=" + clip.slice(5);
+    const copy = add(container,"button","wf-copy");
+    copy.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.75 1.75M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.75-1.75"/></svg>';
+    add(copy,"span","",t("Скопіювати посилання","Copy video link"));
+    const status = add(container,"div","wf-note");
+    status.setAttribute("role","status");
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        status.textContent = t("Скопійовано. Посилання відкриває лише публічне відео.",
+          "Copied. The link opens only the public video.");
+      } catch (_) {
+        status.replaceChildren();
+        const input = add(status,"input","wf-search");
+        input.readOnly = true;
+        input.value = url;
+        input.setAttribute("aria-label",t("Посилання на відео","Video link"));
+        input.select();
+      }
+    };
+    if (!lab) return;
+    // The loopback test harness is the only server which issues tickets.
+    const issue = add(container,"button","wf-copy","Створити запрошення на 30 хв");
+    const revoke = add(container,"button","wf-copy","Відкликати запрошення");
+    const output = add(container,"div","wf-note");
+    for (const [button,action] of [[issue,"create"],[revoke,"revoke"]]) {
+      button.onclick = async () => {
+        issue.disabled = revoke.disabled = true;
+        output.replaceChildren();
+        try {
+          const result = await postJson("/api/watch/link",{action,clip},AbortSignal.timeout(9000));
+          if (action === "revoke") output.textContent = "Запрошення відкликано";
+          else {
+            const field = add(output,"input","wf-search");
+            field.readOnly = true;
+            field.value = url + "#ticket=" + result.token;
+            field.setAttribute("aria-label","Тимчасове запрошення");
+            field.select();
+          }
+        } catch (_) { output.textContent = "Дія недоступна"; }
+        finally { issue.disabled = revoke.disabled = false; }
+      };
+    }
+  }
+
   window.orysaWatchTogether = function (item) {
     if (!signedIn) {
       location.assign("/login");
@@ -43,6 +89,7 @@
     const note = add(sheet,"div","wf-note");
     note.setAttribute("role","status");
     const list = add(sheet,"div","wf-list");
+    const share = add(sheet,"div","wf-share");
     const keys = new Map();
     let busy = false, seq = 0, timer;
     sheet.oncancel = event => { if (busy) event.preventDefault(); };
@@ -52,6 +99,7 @@
     function wait(active) {
       busy = close.disabled = search.disabled = active;
       for (const btn of list.children) btn.disabled = active;
+      share.inert = active;
       sheet.setAttribute("aria-busy", String(active));
     }
     async function invite(peer) {
@@ -64,6 +112,7 @@
       note.textContent = t("Надсилаємо запрошення…","Sending invitation…");
       try {
         const source = item.kind === "youtube" ? {kind:"youtube",url:item.url} : {kind:"clip",clip:item.clip};
+        if (item.ticket) source.watch_link = item.ticket;
         const {together} = await postJson(path + "/together", {
           action:"invite", ...source, from_watch:true, client_id:keys.get(peer)
         }, AbortSignal.timeout(12000));
@@ -92,12 +141,15 @@
       const term = search.value.trim();
       note.textContent = t("Шукаємо друзів…","Finding friends…");
       try {
-        const response = await fetch("/api/watch/friends?q="+encodeURIComponent(term),
+        const clip = !term && /^post:[1-9][0-9]{0,17}$/.test(item.clip) ? item.clip : "";
+        const response = await fetch("/api/watch/friends?q="+encodeURIComponent(term) +
+          (clip ? "&clip="+encodeURIComponent(clip) : ""),
           {cache:"no-store",signal:AbortSignal.timeout(9000)});
         if (!response.ok) throw new Error();
-        const {friends} = await response.json();
+        const {friends,shareable,link_lab} = await response.json();
         if (!sheet.open || ticket !== seq) return;
         note.textContent = "";
+        if (shareable && clip) shareTools(share,clip,link_lab);
         if (!friends.length) {
           note.textContent = term ? t("Нікого не знайдено","No matches") :
             t("Тут з’являться взаємні підписки. ", "Mutual followers appear here. ");
@@ -130,11 +182,52 @@
       clearTimeout(timer);
       seq++;
       list.replaceChildren();
+      share.replaceChildren();
       timer = setTimeout(load,180);
     };
-    load();
+    if (item.ticket && item.peer) {
+      search.hidden = true;
+      sheet.querySelector(".wf-help").textContent = "@" + item.peer;
+      invite(item.peer);
+    } else load();
     return true;
   };
+
+  const card = document.querySelector(".watch-link-card[data-clip]");
+  if (card) {
+    const clip = "post:" + card.dataset.clip;
+    const start = card.querySelector(".wl-start");
+    const hint = card.querySelector(".wl-hint");
+    const ticket = card.hasAttribute("data-link-lab") &&
+      /^#ticket=([A-Za-z0-9_-]{32})$/.exec(location.hash)?.[1];
+    if (!signedIn) {
+      if (ticket) start.hash += "." + ticket;
+      for (const link of document.querySelectorAll('a[href="/login"],a[href="/register"]'))
+        link.setAttribute("href",link.pathname + start.hash);
+    } else if (ticket) {
+      start.disabled = true;
+      postJson("/api/watch/link",{action:"check",clip,token:ticket},AbortSignal.timeout(9000))
+        .then(({peer}) => {
+          if (!peer) {
+            start.hidden = true;
+            hint.textContent = t("Для перегляду разом потрібна взаємна підписка. Відео можна відкрити окремо.",
+              "Watching together requires mutual follows. You can still open the video.");
+            return;
+          }
+          start.textContent = t("Запросити @","Invite @") + peer;
+          hint.textContent = t("Запрошення з’явиться у вашому чаті.","The invitation will appear in your chat.");
+          start.onclick = () => window.orysaWatchTogether({kind:"clip",clip,ticket,peer});
+          start.disabled = false;
+        }).catch(() => {
+          start.hidden = true;
+          hint.textContent = t("Запрошення недоступне. Відео можна відкрити окремо.",
+            "This invitation is unavailable. You can still open the video.");
+        });
+    } else {
+      start.onclick = () => window.orysaWatchTogether({kind:"clip",clip});
+    }
+    return;
+  }
 
   const feed = document.querySelector(".watch-feed");
   if (!feed || !signedIn) return;
