@@ -108,6 +108,10 @@ def _ai_target(s, player):
         # Guard a little in front of goal, react late to a bank shot.
         lead = _clamp((3.54-z)/vz, 0., .23)
         aim = _clamp(x+lead*vx, -1.58, 1.58) + .28*sin(phase)
+        # Offset the mallet to steer returns away from the opposing guard.
+        guard = s["players"][1-player]["x"]*side
+        lane = -.68 if guard >= 0 else .68
+        aim += _clamp((aim-lane)*(_BAT+_PUCK)/max(1., z+_END), -.18, .18)
         depth = .81 if z < 2.05 else .66
     elif z > .1 and vz > -2.2:
         aim, depth = x + .22*sin(phase), (z-.7)/4.32
@@ -189,7 +193,8 @@ def _hockey(s):
         sign = 1 if b['x'] > 0 else -1
         b['x'] = sign*(_WIDTH-_PUCK)
         _impact(s, -sign, 0.)
-    if abs(b['z']) > _END-_PUCK:
+    # The posts protrude beyond the flat rail. Test their full front arc.
+    if abs(b['z']) > 5.43-(_PUCK+.14):
         sign = 1 if b['z'] > 0 else -1
         # Circular metal goalposts leave a narrower opening for the puck's
         # centre. A graze reflects along the post normal, not an axis.
@@ -201,7 +206,7 @@ def _hockey(s):
             b['x'] = post_x+nx*(_PUCK+.14)
             b['z'] = 5.43*sign+nz*(_PUCK+.14)
             _impact(s, nx, nz)
-        if abs(b['x']) >= 1.12:
+        if abs(b['x']) >= 1.12 and abs(b['z']) > _END-_PUCK:
             b['z'] = sign*(_END-_PUCK)
             _impact(s, 0., -sign)
         elif abs(b['z']) > 5.56:
@@ -244,7 +249,10 @@ def _tennis(s):
     b['vy'] -= _GRAVITY*_DT
     hitter = s['hitter']
     other = 1-hitter
-    if old_z*b['z'] <= 0 and b['y'] <= .64+_BALL:
+    # Evaluate the parabola at the net, not at the end of the tick.
+    since_net = b['z']/b['vz'] if b['vz'] else 0.
+    net_height = b['y'] - since_net*(b['vy']+.5*_GRAVITY*since_net)
+    if old_z*b['z'] <= 0 and net_height <= .64+_BALL:
         _point(s, other)
         return
     if abs(b['x']) > _WIDTH+_BALL or abs(b['z']) > _END+_BALL:
