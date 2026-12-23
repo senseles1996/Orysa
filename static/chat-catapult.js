@@ -220,6 +220,27 @@
         emit("rest",{});
       }
     }
+    // Trace the centre against the same capsules as the contact solver.
+    // Stop at first contact. Subsequent destruction depends on the chosen skill.
+    function preview(vx,vy){
+      const dots=[];
+      let x=sx,y=sy;
+      for(let tick=1;tick<=230;tick++){
+        if(y<floor-22)vx+=wind*dt;
+        vy+=g*dt;
+        x+=vx*dt;y+=vy*dt;
+        if(x>W||x<0)break;
+        const hit=y>=floor-21||all.some(p=>{
+          const u=x-p.x,v=y-p.y,r=p.r+21;
+          if(p.gone||Math.abs(u)>r+Math.abs(p.dx)||Math.abs(v)>r+Math.abs(p.dy))return false;
+          const k=p.half?clamp((u*p.dx+v*p.dy)/(p.half*p.half),-1,1):0;
+          return (u-k*p.dx)**2+(v-k*p.dy)**2<=r*r;
+        });
+        if(hit||tick%7===0)dots.push({x,y,hit});
+        if(hit)break;
+      }
+      return dots;
+    }
     function launch(vx,vy,kind){
       if(cat||shots>=limit||!targets)return;
       shots++;clock=waiting=0;
@@ -235,7 +256,7 @@
       if(cat.kind===2){cat.vx*=.21;cat.vy=710;cat.inv*=.33;}
       emit("skill",cat);
     }
-    return {all,step,launch,skill,wind,bonus,initial,get limit(){return limit;},
+    return {all,preview,step,launch,skill,wind,bonus,initial,get limit(){return limit;},
       get cat(){return cat;},get remaining(){return targets;},get shots(){return shots;},
       get stars(){
         if(targets)return 0;
@@ -789,10 +810,12 @@
       }
       if(!flying){
         if(aim?.speed>=68){
-          for(let n=1;n<=32;n++){
-            const sec=n*.06;
-            const x=sx+vx*sec+game.wind*sec*(sec+dt)/2,y=sy+vy*sec+g*sec*(sec+dt)/2;
-            if(y>floor-17||x>W)break;
+          const dots=aim.dots??=game.preview(vx,vy);
+          for(const {x,y,hit} of dots){
+            if(hit){
+              c.save();c.strokeStyle="#ffe791";c.lineWidth=3;
+              c.beginPath();c.arc(x,y,21,0,2*Math.PI);c.stroke();c.restore();
+            }
             ellipse(c,x,y,5,5,"#39223992");ellipse(c,x,y,3.7,3.7,"#ffffeb");
           }
         }else if(!game.shots&&!drag){
