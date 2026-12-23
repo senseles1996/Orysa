@@ -12,7 +12,7 @@
   const big=s=>s.game==="sky"||extended.includes(s.game)||s.game==="puzzle"&&s.board?.tiles.length>=30;
   const labels = {
     sky: [t("Хмарна варта","Sky Patrol"),t("3 на 3 · одночасні залпи","3 vs 3 · simultaneous volleys")],
-    pool: [t("Більярд","Pool"), t("Забий 4 із 7 куль","Pot 4 of 7 balls")],
+    pool: [t("Більярд","Pool"), t("4 режими · пул і піраміда","4 modes · pool and pyramid")],
     hockey: [t("Аерохокей","Air hockey"), t("Наживо · до 5 голів","Live · first to 5 goals")],
     tennis: [t("Настільний теніс","Table tennis"), t("Наживо · до 5 очок","Live · first to 5 points")],
     tower: [t("Вежа маяка","Beacon House"), t("Наввипередки · 12 поверхів","Race · 12 floors")],
