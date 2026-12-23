@@ -24,37 +24,54 @@ body.direct-chat dialog.together-hub {
 .together-hub .pair-top {display:flex;gap:5px;align-items:center}
 .together-hub .pair-top h2 {font:730 23px/1.15 system-ui;letter-spacing:-.03em;margin:0;flex:1;padding-inline-start:5px}
 :is(.together-hub,.together-bar) .pair-icon {height:44px;width:44px;flex:none;border-radius:50%;background:var(--pair-tint)}
-.together-hub .pair-with {margin:-2px 0 17px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dm-muted);font-size:14px}
-.pair-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-.together-hub .pair-card {align-items:flex-start;flex-direction:column;min-height:146px;text-align:start;overflow:hidden;
- border-radius:21px;padding:12px 13px 13px;color:white;position:relative;isolation:isolate;
- box-shadow:inset 0 0 0 1px #ffffff19;gap:3px;justify-content:flex-end}
-.pair-card strong {font:700 17px/1.14 system-ui;letter-spacing:-.028em;overflow-wrap:anywhere}
-.pair-card small {font:490 12.5px/1.3 system-ui;color:#ffffffd9}
+.together-hub .pair-with {margin:-2px 0 12px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dm-muted);font-size:14px}
+body.direct-chat .chat-write button.pair-gamepad {
+  display:grid;place-items:center;position:relative;min-width:42px;height:44px;padding:0;flex:none;
+  color:var(--dm-accent);background:none;border:none;border-radius:50%;cursor:pointer;touch-action:manipulation
+}
+body.direct-chat .message-form:is(.has-text,.chat-long,[data-recording]) .pair-gamepad,
+body.direct-chat .chat-write:has(textarea:focus) .pair-gamepad {display:none}
+body.direct-chat .pair-gamepad.pair-turn::after,.pair-grid .ob-ready::after {
+  content:"";position:absolute;right:5px;top:6px;width:8px;height:8px;background:#67ffcb;border-radius:50%;
+  box-shadow:0 0 0 2px #222543,0 0 8px #6effc897
+}
+.pair-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.together-hub .pair-card {flex-direction:column;min-height:96px;text-align:center;overflow:hidden;
+ border-radius:19px;padding:5px 2px 10px;color:white;position:relative;isolation:isolate;
+ box-shadow:inset 0 0 0 1px #ffffff20;gap:4px;justify-content:flex-end}
+.pair-card strong {font:670 clamp(11px,3.35vw,14px)/1.16 system-ui;letter-spacing:-.022em;overflow-wrap:anywhere}
+.pair-grid .pair-card small {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .pair-card .pair-art {display:flex;align-self:center;align-items:center;justify-content:center;
-  width:100%;height:75px;margin-bottom:auto;pointer-events:none;position:relative}
+  width:100%;height:58px;pointer-events:none;position:relative}
+.pair-media {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.together-hub .pair-media .pair-card {display:grid;grid-template-columns:42px 1fr;gap:2px 6px;
+  text-align:start;padding:8px;min-height:62px;align-content:center}
+.pair-media .pair-card strong {font-size:14px}
+.pair-media .pair-card small {font:490 11px/1.26 system-ui;color:#ffffffdc}
+.pair-media .pair-art {grid-row:1/3;height:40px}
+.pair-media .pair-track-entry {grid-column:1/-1}
 .together-hub [data-activity=four] {background:radial-gradient(ellipse at 63% -24%,#ae95ff,transparent 76%),#453272}
-[data-activity=four] .pair-art {display:grid;grid-template-columns:repeat(4,15px);grid-template-rows:repeat(4,15px);
-  align-content:center;gap:3px;transform:perspective(300px) rotateY(13deg) rotateZ(-12deg)}
-[data-activity=four] i {height:15px;border-radius:50%;background:#3a286e67;box-shadow:inset 1px 2px 3px #1c134881}
+[data-activity=four] .pair-art {display:grid;grid-template-columns:repeat(4,11px);grid-template-rows:repeat(4,11px);
+  align-content:center;gap:2px;transform:perspective(300px) rotateY(13deg) rotateZ(-12deg)}
+[data-activity=four] i {height:11px;border-radius:50%;background:#3a286e67;box-shadow:inset 1px 2px 3px #1c134881}
 [data-activity=four] i:not(.n0) {box-shadow:0 2px #533995,0 3px 6px #130e374d}
 [data-activity=four] i.n1 {background:radial-gradient(circle at 38% 20%,white,#cab7ff 45%,#9377f2 75%)}
 [data-activity=four] i.n2 {background:radial-gradient(circle at 38% 20%,#fff4c9,#ffca69 45%,#eb8158 75%)}
 .together-hub [data-activity=duel] {background:radial-gradient(ellipse at 30% -8%,#16818d,#0a364f 80%)}
-[data-activity=duel] .pair-art::before {content:'';position:absolute;width:105px;height:37px;transform:rotate(-23deg);
+[data-activity=duel] .pair-art::before {content:'';position:absolute;width:76px;height:30px;transform:rotate(-23deg);
  border:1.6px dashed #69ffdc9c;border-radius:50%}
-[data-activity=duel] i {position:absolute;width:46px;height:46px;border-radius:50%;box-shadow:0 6px 12px #08193350;
+[data-activity=duel] i {position:absolute;width:36px;height:36px;border-radius:50%;box-shadow:0 6px 12px #08193350;
  background:radial-gradient(circle at 30% 22%,#fff,#e4ffff 7%,#9ff5e2 25%,#1cb6b6 51%,#2870ad 67%,#afdaff 76%)}
-[data-activity=duel] i:nth-child(2) {translate:-38px 18px;scale:.49}
-[data-activity=duel] i:nth-child(3) {translate:40px -20px;scale:.34}
-[data-activity=duel] i:nth-child(4) {translate:28px 22px;scale:.23}
+[data-activity=duel] i:nth-child(2) {translate:-27px 13px;scale:.49}
+[data-activity=duel] i:nth-child(3) {translate:29px -14px;scale:.34}
+[data-activity=duel] i:nth-child(4) {translate:20px 18px;scale:.23}
 .together-hub [data-activity=youtube] {background:radial-gradient(ellipse at 72% 0,#bb4258,transparent 80%),#541f43}
-[data-activity=youtube] i {display:grid;place-items:center;width:73px;height:48px;border-radius:15px;
+[data-activity=youtube] i {display:grid;place-items:center;width:37px;height:26px;border-radius:9px;
  background:linear-gradient(165deg,#ff7271,#e72146 72%);box-shadow:inset 0 2px 3px #ffffff60,0 5px #a81645,0 14px 15px #360d3644;transform:rotate(-9deg)}
-[data-activity=youtube] i svg {width:26px;height:26px}
+[data-activity=youtube] i svg {width:16px;height:16px}
 .together-hub [data-activity=radio] {background:radial-gradient(ellipse at 32% -20%,#657dea,transparent 85%),#272e6c}
-[data-activity=radio] .pair-art {gap:4px;transform:rotate(-12deg)}
-[data-activity=radio] i {border-radius:6px;background:linear-gradient(#fff4d5 0%,#ffb3d9 33%,#b790ff);width:5px}
+[data-activity=radio] .pair-art {gap:2px;transform:rotate(-12deg) scaleY(.56)}
+[data-activity=radio] i {border-radius:6px;background:linear-gradient(#fff4d5 0%,#ffb3d9 33%,#b790ff);width:2px;flex:none}
 .together-hub .pair-other,.together-hub .pair-current {width:100%;border-radius:17px;gap:12px;padding:11px 13px;
   text-align:start;background:var(--pair-tint);font-size:14px;min-height:52px;margin-top:10px}
 .pair-other span {flex:1}
@@ -156,10 +173,10 @@ body.direct-chat .together-bar.pair-cinema .pair-eq {display:none}
 body.direct-chat .together-bar.pair-cinema .together-join {color:#231c48;background:linear-gradient(110deg,#a1e5ff,#dbc1ff)}
 @media (min-width:680px){body.direct-chat dialog.together-hub {margin:auto}}
 @media (max-width:359px){
- .together-hub .pair-card {padding:11px 9px;min-height:132px}
- .pair-card strong {font-size:15.5px}
- .pair-card small {font-size:11.5px}
- .pair-card .pair-art {height:70px}
+ .pair-grid {gap:6px}
+ .together-hub .pair-card {border-radius:16px;min-height:88px}
+ .together-hub .pair-media .pair-card {grid-template-columns:36px 1fr;padding:6px}
+ .pair-media .pair-card small {font-size:10.5px}
  body.direct-chat dialog.together-hub {padding:12px}
  .together-bar .together-join {font-size:12px;padding:6px 8px}
  .pair-about .pair-album {width:33px;height:33px}
@@ -320,7 +337,7 @@ body.direct-chat .together-bar:not(.local-music)::before {animation:none;opacity
 }
 
 dialog.together-hub .pair-other.pair-track-entry {
-  min-height:44px;width:100%;margin-top:8px;padding:6px 10px;gap:7px;
+  min-height:44px;width:100%;margin-top:0;padding:6px 10px;gap:7px;
   border-radius:15px;background:linear-gradient(110deg,#56dbff13,#ae8cff12);
   box-shadow:inset 0 0 0 1px #a8b0ee25
 }

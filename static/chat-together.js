@@ -26,6 +26,7 @@
     ["https://radio.garden/","Radio Garden"]
   ]);
   const symbols = {
+    game:'<path d="M8 5h8q4 0 5 6l1 6q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-6q1-6 5-6Z"/><path d="M6 10.5h4m-2-2v4m7-1h.1m2.3-2.4h.1"/>',
     close:'<path d="m6 6 12 12M6 18 18 6"/>',
     back:'<path d="m14 5-7 7 7 7"/>',
     play:'<path d="M6 4v16l14-8Z" fill="currentColor"/>',
@@ -131,6 +132,25 @@
     if(button!==duel) el(button,"small","",t("Ігри, YouTube, музика","Games, YouTube, music"));
     button.onclick=()=>home();
   });
+  // Keep the full writing area once a draft is started.
+  const field=menu.closest("form").querySelector(".chat-write");
+  const playNow=field && el(field,"button","pair-gamepad");
+  if(playNow){
+    field.querySelector(".emoji-toggle")?.before(playNow);
+    glyph(playNow,"game",t("Ігри та медіа удвох","Games and media together"));
+    playNow.setAttribute("aria-haspopup","dialog");
+    playNow.onclick=()=>{if(!locked)home();};
+  }
+  let boardReady=false;
+  function showTurn(){
+    const ready=boardReady || !!(currentGame?.status==="active" && currentGame.turn);
+    for(const btn of mediaLaunchers)btn.classList.toggle("pair-turn",ready);
+    if(playNow){
+      playNow.classList.toggle("pair-turn",ready);
+      glyph(playNow,"game",ready?t("Ігри · твій хід","Games · your turn"):t("Ігри та медіа удвох","Games and media together"));
+    }
+  }
+  box.addEventListener("boardturn",e=>{boardReady=e.detail;showTurn();});
   // Keep the original music picker wired, without two similar rows in the tray.
   if(musicOption)musicOption.hidden=true;
   const first=menu.querySelector(".attach-options .attach-option");
@@ -150,8 +170,9 @@
       open.onclick=()=>options();
     }
     const grid=el(body,"div","pair-grid");
+    const media=el(body,"div","pair-media");
     function card(key,label,detail,fn){
-      const btn=el(grid,"button","pair-card");
+      const btn=el(key==="youtube"||key==="radio"?media:grid,"button","pair-card");
       btn.dataset.activity=key;
       const art=el(btn,"span","pair-art");
       art.setAttribute("aria-hidden","true");
@@ -174,10 +195,10 @@
       const draft=document.getElementById("reply-box")?.value.trim()||"";
       if(room)options();else youtube(possibleVideo(draft)?draft:"");
     });
-    card("radio",t("Музика","Music"),t("Радіо наживо · слухати разом","Live radio · listen together"),()=>music());
-    window.OrysaBoards.offer?.({hub,body,view,warning});
+    card("radio",t("Музика","Music"),t("Радіо й треки","Radio & tracks"),()=>music());
+    window.OrysaBoards.offer?.({hub,body,view,warning,grid});
     if(musicOption) {
-      const more=el(body,"button","pair-other pair-track-entry");
+      const more=el(media,"button","pair-other pair-track-entry");
       more.innerHTML=icon("music");
       el(more,"span","",t("Додати трек","Add track"));
       el(more,"small","","Spotify · Apple Music");
@@ -193,7 +214,7 @@
     currentGame=detail;
     const label=hub.querySelector('[data-activity="four"] small');
     if(label) label.textContent=fourLabel();
-    mediaLaunchers.forEach(b=>b.classList.toggle("pair-turn",!!currentGame?.turn));
+    showTurn();
   });
   function inviteButton(fn) {
     const button=el(body,"button","pair-primary together-invite",t("Запросити","Invite"));
@@ -867,7 +888,7 @@
   }
   function deny(){
     locked=true;
-    hub.close();hub.remove();
+    hub.close();hub.remove();playNow?.remove();
     stopPreview();clearTimeout(expiry);stopLocal();room=null;
     dock.remove();pendingInvite=null;
     box.removeAttribute("data-together");

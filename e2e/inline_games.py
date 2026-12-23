@@ -45,14 +45,18 @@ def run(port):
         a = chat(owner, "mariia", 320, 680)
         b = chat(peer, "andrii", 390, 844)
         pages = (a,b)
+        a.locator(".pair-gamepad").tap()
+        expect(a.locator(".pair-grid button")).to_have_count(9)
+        a.locator(".pair-top button:visible").last.tap()
         draft = "Уже бачу, де твій шматочок!"
         a.locator("#reply-box").fill(draft)
+        expect(a.locator(".pair-gamepad")).to_be_hidden()
 
         def select(page, activity):
             page.locator(".chat-more").tap()
             page.locator(".together-open:visible").tap()
-            if activity not in ("radio","puzzle","youtube"):
-                page.locator(".ob-more").tap()
+            expect(page.locator(".pair-grid [data-activity]")).to_have_count(9)
+            assert page.locator(".together-hub").evaluate("n=>n.scrollWidth<=n.clientWidth+1")
             if activity == "puzzle":
                 page.wait_for_timeout(350)
                 capture(page, "menu")
@@ -113,7 +117,19 @@ def run(port):
         b.locator(".ob-preview").tap()
         expect(b.locator(".ob-show")).to_have_count(1)
         b.locator(".ob-preview").tap()
-        solve(start)
+        # Drag the correct piece home and verify a single synchronized swap.
+        b.locator(".ob-fold").tap()
+        b.locator(".pair-gamepad").tap()
+        expect(b.locator(".ob-resume-btn")).to_have_count(1)
+        b.locator('[data-activity="puzzle"]').tap()
+        expect(b.locator(".ob-fold")).to_have_attribute("aria-expanded","true")
+        idx = start["board"]["tiles"].index(0)
+        with b.expect_response(lambda r: r.request.method=="POST" and r.url.endswith("/board")) as result:
+            b.locator(f'.ob-tile[data-slot="{idx}"]').drag_to(b.locator('.ob-tile[data-slot="0"]'))
+        first = result.value.json()["board"]
+        assert first["board"]["tiles"][0] == 0
+        synced("puzzle",1,start["id"])
+        solve(first)
         for player,stamp in zip(players,initial):
             expect(player).to_have_attribute("data-state","playing")
             expect(player).to_have_attribute("data-started",stamp)
@@ -121,6 +137,7 @@ def run(port):
         a.locator(".together-end").tap()
         post(a,".together-confirm","end","together")
         select(a,"radio")
+        a.locator(".radio-send-link").tap()
         a.locator('[data-station="dusk"]').tap()
         post(a,".together-invite","invite","together")
         post(b,".together-join","join","together")
@@ -161,6 +178,12 @@ def run(port):
                 current.locator(target.strip()).scroll_into_view_if_needed()
                 current.wait_for_timeout(500)
                 capture(current,game)
+            if game=="race":
+                expect(current.locator(target+".adv-route span")).to_have_count(6)
+            if game=="detective":
+                current.locator(target+"button.adv-clue").tap()
+                expect(current.locator(target+".adv-match")).to_have_count(2)
+                expect(a.locator(target+".adv-match")).to_have_count(0)
             post(current,target+button,"move")
             synced(game,1,start["id"])
             if game in ("race","detective"):

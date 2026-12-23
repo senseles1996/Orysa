@@ -36,6 +36,8 @@ class ChatAuthorTests(unittest.TestCase):
         b = self.send(self.b, "/messages/archive2", "На зв'язку", forward_from=ref)["id"]
         forwarded = self.poll(self.c, "archive1")[-1]
         self.assertIn("Archive 0", forwarded["forwarded"])
+        self.assertEqual(forwarded["forwarded_initial"], "A")
+        self.assertNotIn("forwarded_picture", forwarded)
         self.assertNotIn("forwarded_author_id", forwarded)
         self.assertNotIn("forward_from", forwarded)
         self.assertEqual(self.b.post_json(f"/messages/archive2/{b}/edit", {"body": "Підміна"})[0], 403)
@@ -45,6 +47,48 @@ class ChatAuthorTests(unittest.TestCase):
             self.db.execute("UPDATE users SET is_private=1 WHERE id=?", (self.ids[0],))
         self.assertNotIn("Archive 0", self.poll(self.c, "archive1")[-1]["forwarded"])
         self.assertNotIn("Archive 0", self.c.request("GET", "/messages/archive1")[2])
+
+    def test_forward_photo_on_ack_poll_reload_and_second_forward(self):
+        revision = "c" * 32
+        photo = f"/profile-photo/{revision}.jpg"
+        with self.db:
+            self.db.execute("INSERT INTO profile_photos VALUES(?,?,?)", (self.ids[0], revision, b"test"))
+            self.db.execute("UPDATE users SET display_name=? WHERE id=?", ('яна <b>"&', self.ids[0]))
+        mid = self.send(self.a, "/messages/archive1", "Текст")["id"]
+        forwarded = self.send(self.b, "/messages/archive2", "Текст", after=0,
+                              forward_from={"kind":"direct", "id":mid})
+        received = self.poll(self.c, "archive1")[-1]
+        for message in (forwarded["message"], received):
+            self.assertEqual(message["forwarded_picture"], photo)
+            self.assertEqual(message["forwarded_initial"], "Я")
+            self.assertNotIn("archive0", json.dumps(message))
+        html = self.c.request("GET", "/messages/archive1")[2]
+        self.assertIn(f'class="forwarded-avatar" aria-hidden="true">Я<img src="{photo}"', html)
+        self.assertIn('яна &lt;b&gt;&quot;&amp;', html)
+        self.send(self.c, "/messages/archive0", "Текст",
+                  forward_from={"kind":"direct", "id":forwarded["id"]})
+        self.assertEqual(self.poll(self.a, "archive2")[-1]["forwarded_picture"], photo)
+        with self.db:
+            self.db.execute("UPDATE users SET is_private=1 WHERE id=?", (self.ids[0],))
+        self.assert_anonymous(photo)
+        with self.db:
+            self.db.execute("UPDATE users SET is_private=0 WHERE id=?", (self.ids[0],))
+        self.assertEqual(self.a.post_json("/users/archive2/block")[0], 200)
+        self.assert_anonymous(photo)
+        with self.db:
+            self.db.execute("PRAGMA foreign_keys=ON")
+            self.db.execute("DELETE FROM users WHERE id=?", (self.ids[0],))
+        self.assert_anonymous(photo)
+
+    def assert_anonymous(self, photo):
+        received = self.poll(self.c, "archive1")[-1]
+        self.assertNotIn("forwarded_picture", received)
+        self.assertNotIn("forwarded_initial", received)
+        self.assertNotIn("яна", received["forwarded"])
+        html = self.c.request("GET", "/messages/archive1")[2]
+        self.assertNotIn(photo, html)
+        self.assertNotIn('class="forwarded-avatar"', html)
+        self.assertNotIn("яна", html)
 
     def test_no_forging_or_forwarding_somebody_elses_or_hidden_message(self):
         mid = self.send(self.a, "/messages/archive1", "Текст")["id"]
@@ -66,8 +110,21 @@ class ChatAuthorTests(unittest.TestCase):
         self.send(self.b, group + "/messages", "Завтра", reply_to=mid)
         self.send(self.b, "/messages/archive2", "Коли?", forward_from={"kind": "group", "id": mid})
         self.assertIn("Archive 0", self.poll(self.c, "archive1")[-1]["forwarded"])
+        revision = "f" * 32
+        photo = f"/profile-photo/{revision}.jpg"
+        with self.db:
+            self.db.execute("INSERT INTO profile_photos VALUES(?,?,?)", (self.ids[2], revision, b"test"))
         dm = self.send(self.c, "/messages/archive1", "О восьмій")["id"]
-        self.send(self.b, group + "/messages", "О восьмій", forward_from={"kind": "direct", "id": dm})
+        copied = self.send(self.b, group + "/messages", "О восьмій",
+                           forward_from={"kind": "direct", "id": dm})["id"]
         html = self.a.request("GET", group)[2]
         self.assertIn('class="quote-author" dir="auto">Archive 0<', html)
-        self.assertRegex(html, r'class="forwarded-from"[^>]*>[^<]*Archive 2<')
+        self.assertIn(f'class="forwarded-avatar" aria-hidden="true">A<img src="{photo}"', html)
+        self.assertRegex(html, r'class="forwarded-caption">[^<]*Archive 2<')
+        self.send(self.a, "/messages/archive1", "О восьмій", forward_from={"kind": "group", "id": copied})
+        self.assertEqual(self.poll(self.b, "archive0")[-1]["forwarded_picture"], photo)
+        with self.db:
+            self.db.execute("UPDATE users SET is_private=1 WHERE id=?", (self.ids[2],))
+        hidden = self.a.request("GET", group)[2]
+        self.assertNotIn(photo, hidden)
+        self.assertNotIn('class="forwarded-avatar"', hidden)

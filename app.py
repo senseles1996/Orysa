@@ -16819,7 +16819,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             bubbles.append(f"""
             <div class="bubble-row{' mine' if mine else ''}{' grouped' if grouped else ''}" id="msg-{message["id"]}" data-pinned="{message["pinned"]}" data-dm-reaction="{esc(my_reactions.get(message["id"], ''))}" data-saved="{int(message["id"] in saved_ids)}">
               <div class="bubble{' bubble-mine' if mine else ''}">
-                {f'<span class="forwarded-from" dir="auto">{esc(forwards[message["id"]])}</span>' if message["id"] in forwards else ''}
+                {self._forward_html(forwards.get(message["id"]))}
                 {quote_html}
                 {voice_html}
                 {attach_html}
@@ -17885,7 +17885,7 @@ class SocialHandler(BaseHTTPRequestHandler):
              "reply_to_id": r["reply_to_id"], "quote_text": r["quote_text"], "world": bool(r["world_share"]),
              **({"original_author": (viewer if r["original_sender"] == viewer["id"] else partner)["display_name"]}
                 if r["reply_to_id"] else {}),
-             **({"forwarded": forwards[r["id"]]} if r["id"] in forwards else {}),
+             **forwards.get(r["id"], {}),
              "original": (r["original_file"] or ("Голосове повідомлення" if r["original_voice"]
                           else chat_preview(r["original_body"] or "")[:120])) if r["reply_to_id"] else None,
              "music": r["attach_label"] if r["attach_kind"] == "music" else None,
@@ -18121,29 +18121,51 @@ class SocialHandler(BaseHTTPRequestHandler):
         return row["sender_id"], ""
 
     def _forward_captions(self, conn, viewer, rows):
-        # Resolve only names this viewer may see. No link, account identifier
-        # or original thread appears in the browser or in a notification.
+        # Resolve the original author for this viewer, never the last sender.
+        # Do not expose a handle, account id or source conversation.
         forwarded = [row for row in rows if row["forwarded_label"] is not None]
         if not forwarded:
             return {}
         ids = {r["forwarded_author_id"] for r in forwarded if r["forwarded_author_id"]}
-        names = {}
+        authors = {}
+        pictures = {}
         if ids:
             uid = viewer["id"]
-            names = dict(conn.execute(f"""SELECT u.id, u.display_name FROM users u
+            visible = conn.execute(f"""SELECT u.id, u.display_name, u.username FROM users u
                 WHERE u.id IN ({','.join('?' * len(ids))})
-                  AND (u.id=? OR (u.age_band='18+' AND u.is_private=0)
-                       OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id))
+                  AND (u.id=? OR (u.age_band='18+' AND (u.is_private=0
+                       OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id=? AND f.following_id=u.id))))
                   AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
                       (b.blocker_id=u.id AND b.blocked_id=?) OR (b.blocker_id=? AND b.blocked_id=u.id))""",
-                (*ids, uid, uid, uid, uid)))
+                (*ids, uid, uid, uid, uid))
+            authors = {r["id"]: r for r in visible}
+            if authors:
+                pictures = self._picture_urls(conn, uid, (r["username"] for r in authors.values()))
         uk = self._language(viewer) == "uk"
-        text = {}
+        result = {}
         for row in forwarded:
-            name = names.get(row["forwarded_author_id"]) or row["forwarded_label"]
-            text[row["id"]] = (("Переслано · " if uk else "Forwarded · ") + name if name else
-                               ("Переслане повідомлення" if uk else "Forwarded message"))
-        return text
+            author = authors.get(row["forwarded_author_id"])
+            name = author["display_name"] if author else row["forwarded_label"]
+            fields = {"forwarded": "Переслане повідомлення" if uk else "Forwarded message"}
+            if name:
+                fields["forwarded"] = ("Переслано · " if uk else "Forwarded · ") + name
+                fields["forwarded_initial"] = initials(name, "")[0]
+                if author and author["username"] in pictures:
+                    fields["forwarded_picture"] = pictures[author["username"]]
+            result[row["id"]] = fields
+        return result
+
+    @staticmethod
+    def _forward_html(fields):
+        if not fields:
+            return ""
+        avatar = ""
+        if initial := fields.get("forwarded_initial"):
+            photo = fields.get("forwarded_picture")
+            image = f'<img src="{esc(photo)}" alt="" loading="lazy">' if photo else ""
+            avatar = f'<span class="forwarded-avatar" aria-hidden="true">{esc(initial)}{image}</span>'
+        return (f'<span class="forwarded-from" dir="auto">{avatar}'
+                f'<span class="forwarded-caption">{esc(fields["forwarded"])}</span></span>')
 
     def action_send_message(self, username: str) -> None:
         ctx = self._authed_write()
@@ -18331,7 +18353,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                     result["message"]["original_author"] = original_author
                 if forwarded[1] is not None:
                     forward = {"id":message_id, "forwarded_author_id":forwarded[0], "forwarded_label":forwarded[1]}
-                    result["message"]["forwarded"] = self._forward_captions(conn, user, [forward])[message_id]
+                    result["message"].update(self._forward_captions(conn, user, [forward])[message_id])
         conn.close()
         self.server.wakeups.notify(partner["id"], b"m")
         if self._wants_json():
@@ -18600,7 +18622,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <div id="msg-{mid}" class="bubble-row{' mine' if mine else ''}" data-saved="{m['saved']}" data-pinned="{m['pinned']}">
               <div class="bubble{' bubble-mine' if mine else ''}">
                 <span class="muted">{author}</span>
-                {f'<span class="forwarded-from" dir="auto">{esc(forwards[mid])}</span>' if mid in forwards else ''}
+                {self._forward_html(forwards.get(mid))}
                 {original}<p>{esc(m['body'])}</p>
                 <span class="msg-edited">{edited}</span>
                 <span class="bubble-time">{esc(format_datetime(m['created_at']))}</span>

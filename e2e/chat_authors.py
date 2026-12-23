@@ -1,11 +1,12 @@
 """Three isolated mobile sessions exercise author labels and private deletion."""
 import json
+import subprocess
 import tempfile
 import threading
 from shutil import which
 
 from playwright.sync_api import expect, sync_playwright
-from chat_flow import register, social_app
+from chat_flow import ROOT, register, social_app
 
 
 def check(port):
@@ -28,6 +29,23 @@ def check(port):
             return page
 
         a, b, c = session(alice, "bob"), session(bob, "alice"), session(carol, "bob")
+        photo = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-i", str(ROOT / "static/miso.webp"), "-vf", "scale=512:512",
+            "-frames:v", "1", "-threads", "1", "-f", "mjpeg", "pipe:1"])
+        upload = a.request.post(base + "/settings/profile-photo", data=photo, headers={
+            "X-CSRF-Token": alice.csrf(), "Content-Type": "image/jpeg", "X-Photo-Revision": "new"})
+        assert upload.ok, upload.text()
+        picture = f'/profile-photo/{upload.json()["revision"]}.jpg'
+
+        def check_forward(page):
+            label = page.locator(".forwarded-from")
+            expect(label.locator(".forwarded-caption")).to_contain_text("alice", timeout=12000)
+            avatar = label.locator(".forwarded-avatar")
+            expect(avatar).to_have_text("A")
+            expect(avatar).to_have_css("border-radius", "50%")
+            expect(avatar.locator("img")).to_have_attribute("src", picture)
+            expect(avatar.locator("img")).to_have_js_property("naturalWidth", 512)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
         def command(row, name):
             row.locator(".bubble > p").tap()
@@ -49,9 +67,26 @@ def check(port):
         command(incoming, "forward")
         b.locator(".dm-sheet .dm-contact", has_text="carol").tap()
         b.locator(".confirm-sheet .btn-primary").tap()
-        expect(c.locator(".forwarded-from")).to_contain_text("alice", timeout=12000)
+        check_forward(c)
         c.reload()
-        expect(c.locator(".forwarded-from")).to_contain_text("alice")
+        check_forward(c)
+
+        for client, peer in ((bob, "carol"), (carol, "bob")):
+            assert client.post_json(f"/users/{peer}/follow", {})[0] == 200
+        status, _, raw = bob.post_json("/chats", {"title": "Зустріч", "usernames": "carol"})
+        assert status == 201, raw
+        group = "/chats/" + str(json.loads(raw)["id"])
+        c.goto(base + group)
+        assert bob.post_json(group + "/messages", {
+            "body": "Привіт", "forward_from": {"kind": "direct", "id": original}})[0] == 201
+        c.locator(".chat-refresh").tap()
+        check_forward(c)
+        c.reload()
+        check_forward(c)
+        c.route(base + picture, lambda route: route.abort())
+        c.goto(base + "/messages/bob")
+        expect(c.locator(".forwarded-avatar img")).to_have_count(0)
+        expect(c.locator(".forwarded-avatar")).to_have_text("A")
 
         command(incoming, "delete-me")
         expect(b.locator('.dm-delete [data-scope="both"]')).to_have_count(0)
