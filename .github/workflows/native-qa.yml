@@ -1,0 +1,95 @@
+name: Orysa native QA
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform
+        type: choice
+        options: [both, android, ios]
+        required: true
+        default: both
+  push:
+    branches: ['qa/native-lab-run']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    if: github.event_name == 'push' || inputs.platform != 'ios'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.13'
+      - name: Prepare isolated test inputs
+        run: |
+          python -m pip install websockets==16.0
+          python scripts/decode_assets.py
+          node --check scripts/native_qa/probe.js
+          python -m unittest discover -s tests -p 'test_native_qa.py'
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          if ! test -w /dev/kvm; then sudo chown "$USER" /dev/kvm; fi
+      - name: Run all games inside the debug WebView
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          ram-size: 2048M
+          cores: 2
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect -feature -Vulkan -camera-back none -camera-front none -no-metrics
+          script: python3 scripts/native_qa/run.py android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-qa-android
+          path: |
+            build/native-qa/android/report.json
+            build/native-qa/android/academy.png
+          if-no-files-found: warn
+          retention-days: 5
+
+  ios:
+    if: github.event_name == 'push' || inputs.platform != 'android'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated test inputs
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          python -m pip install websockets==16.0
+          python scripts/decode_assets.py
+          node --check scripts/native_qa/probe.js
+          python -m unittest discover -s tests -p 'test_native_qa.py'
+          command -v xcodegen || brew install xcodegen
+      - name: Run all games inside WKWebView on a new iPhone simulator
+        run: python3 scripts/native_qa/run.py ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-qa-ios
+          path: |
+            build/native-qa/ios/report.json
+            build/native-qa/ios/academy.png
+          if-no-files-found: warn
+          retention-days: 5
