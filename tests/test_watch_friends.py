@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import unittest
+from urllib.parse import quote
 import test_watch_together as shared
 
 
@@ -17,10 +18,18 @@ class WatchFriendsTests(unittest.TestCase):
         self.invite = dict(action="invite", kind="clip", clip="sofia-feed", client_id="clip-once", from_watch=True)
 
     def friends(self, term=""):
-        code, h, body = self.a.request("GET", "/api/watch/friends?q="+term)
+        code, h, body = self.a.request("GET", "/api/watch/friends?q="+quote(term))
         self.assertEqual(code, 200, body)
         self.assertIn("no-store", h["cache-control"][0])
         return [f["username"] for f in json.loads(body)["friends"]]
+
+    def test_picker_matches_ukrainian_names_and_literal_search(self):
+        self.db.execute("UPDATE users SET display_name=? WHERE id=?", ("Марія Коваль", self.ids[1]))
+        self.db.commit()
+        for term in ("мАрІЯ", "КОВАЛЬ", "@ARCH"):
+            self.assertEqual(self.friends(term), ["archive1"], term)
+        for term in ("%", "_", "chive"):
+            self.assertEqual(self.friends(term), [], term)
 
     def test_friends_eligibility_and_hidden_threads(self):
         self.assertEqual(self.friends(), ["archive1"])
@@ -39,6 +48,14 @@ class WatchFriendsTests(unittest.TestCase):
             self.post(self.a, dict(self.invite, clip=invalid), 400)
         self.post(self.a, dict(self.invite, clip="post:9999"), 409)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 0)
+
+    def test_block_retracts_clip_and_removes_last_friend(self):
+        room = self.post(self.a, self.invite, 201)
+        self.assertEqual(self.b.post_json("/users/archive0/block")[0], 200)
+        self.assertEqual(self.friends(), [])
+        self.act(self.a, room, "play", 403)
+        self.act(self.b, room, "join", 403)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM dm_together").fetchone()[0], 0)
 
     def test_studio_countdown_and_idempotence(self):
         room = self.post(self.a, self.invite, 201)

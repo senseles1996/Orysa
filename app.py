@@ -15742,9 +15742,9 @@ class SocialHandler(BaseHTTPRequestHandler):
                   AND (u.age_band=? OR (u.age_band!='13-15' AND ?!='13-15'))
                   AND NOT EXISTS (SELECT 1 FROM blocks x WHERE
                     (x.blocker_id=u.id AND x.blocked_id=?) OR (x.blocker_id=? AND x.blocked_id=u.id))
-                  AND (LOWER(u.username) LIKE LOWER(?) OR LOWER(u.display_name) LIKE LOWER(?))
+                  AND (instr(ulower(u.username), ?)=1 OR instr(ulower(u.display_name), ?)>0)
                 ORDER BY f.created_at DESC, u.username LIMIT 50
-            """, (uid, uid, uid, now_iso(), now_iso(), age, age, uid, uid, term+"%", "%"+term+"%")).fetchall()
+            """, (uid, uid, uid, now_iso(), now_iso(), age, age, uid, uid, term.lower(), term.lower())).fetchall()
             pics = self._picture_urls(conn, uid, [r["username"] for r in rows])
             self._send_json({"friends": [dict(username=r["username"], name=r["display_name"] or r["username"],
                                                picture=pics.get(r["username"])) for r in rows]})

@@ -366,8 +366,7 @@
   mount.hidden=alert.hidden=true;
   const now=()=>performance.now();
   function position(){return room? Math.round(room.position+(room.playing?Math.max(0,now()-sample):0)):0;}
-  function clock(){
-    const seconds=Math.floor(position()/1000);
+  function clock(seconds=Math.floor(position()/1000)){
     return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
   }
   // Report only audible playback in a room this tab explicitly joined.
@@ -456,7 +455,8 @@
     song.hidden=true;
     const seconds=local && room.playing && Math.ceil((sample-now())/1000);
     desc.classList.toggle("pair-countdown",seconds>0);
-    const subtitle=missing(room)?reloadHint:!local?t("Запрошення в чаті","Invitation in chat"):
+    const subtitle=missing(room)?reloadHint:!local&&room.kind==="clip"&&room.joined?t("Повернись до перегляду","Resume watching"):
+      !local?t("Запрошення в чаті","Invitation in chat"):
       !room.peerJoined?t("Чекаємо на приєднання","Waiting for friend"):
       seconds>0?t("Старт за "+seconds+" с","Starting in "+seconds+"s"):
       room.playing && ["buffering","slow"].includes(videoState)?t("Відео завантажується…","Loading video…"):
@@ -471,7 +471,8 @@
     const youtube=isVideo(room);
     const radio=live(room);
     const active=radio?!!local && ["playing","loading"].includes(window.OrysaRadio.liveState):room.playing;
-    art.dataset.track=youtube?"youtube":radio?"live":room.station;
+    art.dataset.track=youtube?room.kind:radio?"live":room.station;
+    dock.classList.toggle("pair-cinema",room.kind==="clip");
     if(radio)air.tint(dock,tuneTarget||room.station);
     nextStation.hidden=!radio||!local;
     nextStation.disabled=busy&&!tuneTarget;
@@ -489,6 +490,10 @@
     play.disabled=busy&&!tuneTarget;
     join.hidden=!!local;
     join.disabled=busy;
+    if(room.kind==="clip"){
+      const card=document.getElementById("msg-"+room.id)?.querySelector(".pair-clip");
+      if(card)card.disabled=busy;
+    }
     join.textContent=missing(room)?reloadLabel:radio?t("Слухати","Listen"):room.joined?t("Відкрити","Open"):t("Приєднатися","Join");
     status();
   }
@@ -692,6 +697,8 @@
     render();
     align(same?prev:null);
     if(!same || consent)decorateAll();
+    else if(room.kind==="clip" && (prev.joined!==room.joined || prev.peerJoined!==room.peerJoined))
+      decorate(document.getElementById("msg-"+room.id));
   }
   async function send(action,extra={}){
     if(busy || locked || (action!=="invite" && !room))return;
@@ -741,6 +748,14 @@
       if(result.created)box.dispatchEvent(new CustomEvent("chatattachment",{detail:result.id}));
     }catch(err){
       if(locked || document.hidden)return;
+      // Native controls have already moved. Roll back to the last shared
+      // frame and let chatrefresh confirm access and playback before resuming,
+      // even if the server version didn't change. Never replay the command.
+      if(["play","pause","seek"].includes(action) && ticket===activated &&
+         room?.kind==="clip" && local===payload.session){
+        listening=false;
+        player?.pause(position());
+      }
       if(action==="tune" && ticket===activated && local && live(room)){
         resetTune();
         window.OrysaRadio.tuneLive(room.station);
@@ -770,6 +785,29 @@
   function possibleVideo(raw){
     return /^https:\/\/(?:(?:www\.)?youtu\.be\/|(?:(?:www\.|m\.|music\.)?youtube\.com|(?:www\.)?youtube-nocookie\.com)\/(?:watch\?|shorts\/|live\/|embed\/))\S+$/i.test(raw);
   }
+  function clipCard(button){
+    const session=room.session;
+    button.classList.add("pair-clip");
+    button.disabled=busy;
+    const art=el(button,"span","pair-clip-art");
+    art.innerHTML=icon(local?"together":"play");
+    const copy=el(button,"span","pair-clip-copy");
+    const caption=room.host ?
+      (room.peerJoined?t("Ви разом","Watching together"):t("Надіслано","Sent")) :
+      local||room.joined?t("Разом з ","With ")+peer:t("Запрошує ","Invited by ")+peer;
+    el(copy,"span","pair-clip-caption",caption);
+    el(copy,"span","pair-clip-action",local?t("Керування","Controls"):
+      room.joined?t("Повернутися","Rejoin"):t("Дивитися разом","Watch together"));
+    // Use only the authorized edit range. Never probe the media before consent.
+    const duration=(room.trimEnd-(room.trimStart||0))/(room.speed||1);
+    if(duration>0 && Number.isFinite(duration))
+      el(button,"span","pair-clip-time",clock(Math.ceil(duration)));
+    button.onclick=()=>{
+      if(locked||busy||document.hidden||room?.session!==session)return;
+      if(local)options();
+      else send("join");
+    };
+  }
   function decorate(row){
     const id=Number(row?.id?.slice(4));
     const original=row?.querySelector(".bubble > p");
@@ -789,6 +827,13 @@
     const button=old||document.createElement("button");
     button.type="button";
     button.className="pair-invite";
+    if(active && room.kind==="clip"){
+      button.replaceChildren();
+      clipCard(button);
+      if(!old)original.after(button);
+      return;
+    }
+    button.disabled=false;
     button.innerHTML=icon(video || active&&isVideo(room)?"youtube":"radio");
     el(button,"span","",active?(local?t("Керування","Controls"):t("До запрошення","Invitation")):t("Дивитися разом","Watch together"));
     button.onclick=()=>room?options():video && youtube(raw,id);
@@ -818,6 +863,7 @@
     stopPreview();
     stopLocal();
     render();
+    if(room?.kind==="clip")decorate(document.getElementById("msg-"+room.id));
   }
   function deny(){
     locked=true;
