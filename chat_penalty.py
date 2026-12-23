@@ -76,7 +76,8 @@ def _kick(aim, dive):
         result, duration = "save", contact
     elif abs(end_x) + _RADIUS < _HALF and end_y + _RADIUS < _BAR:
         result = "goal"
-    elif (abs(end_x) <= _HALF + .12 + _RADIUS and end_y <= _BAR + .12 + _RADIUS):
+    # A ball outside both frame edges must touch the rounded corner.
+    elif hypot(max(0., abs(end_x)-_HALF-.12), max(0., end_y-_BAR-.12)) <= _RADIUS:
         result = "post"
     else:
         result = "miss"
