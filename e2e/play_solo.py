@@ -37,6 +37,15 @@ def run(port):
             page.locator(".pair-gamepad").tap()
             page.locator(".ob-practice-menu").tap()
             page.locator('[data-activity="'+game+'"]').tap()
+            if game == "hockey":
+                message = "Live games are temporarily unavailable."
+                page.route("**/messages/oleh/board", lambda route: route.fulfill(
+                    status=409, json={"ok": False, "error": message}), times=1)
+                page.locator(".ob-solo").tap()
+                expect(page.get_by_text(message, exact=True)).to_be_visible()
+                expect(page.locator(".ob-solo")).to_be_enabled()
+                assert sent == ["solo"]
+                sent.clear()
             page.locator(".ob-solo").tap()
             expect(room).to_be_visible()
             expect(room).to_have_attribute("data-solo", "true")
