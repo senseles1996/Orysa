@@ -758,6 +758,13 @@ body:not(.in-loft) .miso-reply {display:none}
 .miso .miso-stats progress::-webkit-progress-bar {background:#e7ddcf}
 .miso .miso-stats progress::-webkit-progress-value {background:var(--tone)}
 .miso .miso-stats progress::-moz-progress-bar {background:var(--tone)}
+.miso .miso-journal {margin:16px 3px 4px;text-align:left}
+.miso .miso-journal h3 {font:700 14px/1.4 system-ui;color:#584438;margin:0 0 8px}
+.miso .miso-journal ul {list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.miso .miso-journal li {display:flex;gap:10px;align-items:baseline;background:#faf5ec;border:1px solid #eadfcd;border-radius:12px;padding:8px 12px}
+.miso .miso-journal time {flex:none;font:600 11px/1.4 system-ui;color:#956592;font-variant-numeric:tabular-nums}
+.miso .miso-journal li span {font:500 13px/1.45 system-ui;color:#584438}
+.miso .miso-journal-empty {font:500 12px/1.5 system-ui;color:#8a7663;margin:0}
 .miso .miso-pane.tossing :is(.miso-zoom,.miso-nap,.miso-tip),
 .miso .miso-pane.tossing>:not(.miso-field,h2,.miso-stats) {display:none}
 .miso .miso-bond {margin:10px auto 7px}
