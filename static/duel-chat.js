@@ -234,8 +234,8 @@
     for(const text of [t('6 кульок','6 balls'),t('1 спроба','1 try'),t('24 години','24 hours')]) add(strips,'span','',text);
     add(copy,'p','',t('Збери більше очок на спільному полі. За серію перлин отримаєш бонус, а якщо зловиш кульку мушлею, додаси ще 30 очок.',
       'Score more points on the same reef. Chain pearls for a bonus and catch the ball in the shell for 30 more.'));
-    add(copy,'p','',active?t('Наведи й відпусти. Під час польоту затисни палець і відпусти для одного поштовху.',
-      'Aim and release. Hold during flight and release to nudge once.'):
+    add(copy,'p','',active?t('Торкнись цілі й натисни «Постріл». У польоті торкнись поля для одного поштовху.',
+      'Tap to aim, then Shoot. Tap in flight to nudge once.'):
       t('Грайте у зручний час. Рівень і масть не дають переваг. Гра без ставок і витрат OC.',
         'Play at your own pace. Levels and looks have no effect. No stakes or OC cost.'));
     if (!active) {

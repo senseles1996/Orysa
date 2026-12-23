@@ -22,9 +22,17 @@ def run(port):
                                      args=["--disable-webgl"])
         pages, errors = [], []
         streams = [[], []]
+        targets = []
+
+        def record_target(payload):
+            sample = json.loads(payload)
+            if isinstance(sample, list):  # ignore keepalives and the handshake
+                targets.append(sample)
 
         def stream(socket, index):
             if socket.url.endswith("/api/arena"):
+                if index == 0:
+                    socket.on("framesent", record_target)
                 socket.on("framereceived",lambda payload: streams[index].append(json.loads(payload)))
         for i, user in enumerate(users):
             p = browser.new_page(viewport={"width": [390,320][i], "height": [844,600][i]},
@@ -67,6 +75,19 @@ def run(port):
                 expect(p.locator(".rally-hit,.rally-style")).to_have_count(0)
             court = a.locator(".live-court").bounding_box()
             touch = a.context.new_cdp_session(a)
+            targets.clear()
+            # No motion leaks to the server during preview or on cancellation.
+            touch.send("Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=[
+                dict(id=11, x=court["x"]+court["width"]*.25, y=court["y"]+court["height"]*.76)]))
+            a.wait_for_timeout(75)
+            touch.send("Input.dispatchTouchEvent", dict(type="touchCancel", touchPoints=[]))
+            a.wait_for_timeout(60)
+            assert not targets, targets
+            # A single tap chooses an absolute spot. A flick produces one
+            # additional destination regardless of how many samples it contains.
+            a.touchscreen.tap(court["x"]+court["width"]*.58, court["y"]+court["height"]*.78)
+            a.wait_for_timeout(170)
+            assert len(targets)==1 and 0 < targets[0][0] < 1 and 0 <= targets[0][1] <= 1, targets
             for i in range(8):
                 x = court["x"]+court["width"]*(.50+.032*i)
                 y = court["y"]+court["height"]*(.81-.017*i)
@@ -79,6 +100,7 @@ def run(port):
             b.wait_for_timeout(260)
             b.keyboard.up("ArrowRight")
             a.wait_for_timeout(280)
+            assert len(targets)==2 and targets[1][0] > targets[0][0], targets
             # Both clients receive one shared court. "Right" is opposite
             # world X for the player at the far end.
             for snapshots in streams:

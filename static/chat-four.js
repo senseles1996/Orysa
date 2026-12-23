@@ -223,8 +223,8 @@
       t('Завершити гру','End game');
     if (active) {
       const when=new Date(s.until).toLocaleString(t('uk-UA','en-US'),{weekday:'short',hour:'2-digit',minute:'2-digit'});
-      hint.textContent=mine ? t('Веди пальцем по полю й відпусти над стовпцем. Збери чотири в ряд.',
-        'Slide and release over a column. Connect four to win.') :
+      hint.textContent=mine ? t('Торкнися стовпця, щоб опустити фішку. Збери чотири в ряд.',
+        'Tap a column to drop a disc. Connect four to win.') :
         t('Можеш повернутися в чат. Хід суперника до ','Return to chat anytime. Their move is due by ')+when+'.';
       expiry=setTimeout(()=>{
         if (shown===s && panel.open && !pending) send({action:'open',id:s.id});

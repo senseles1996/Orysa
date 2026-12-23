@@ -299,6 +299,12 @@
       if(focus){
         const [fx,fz]=focus;
         const center=xy(fx,.04,fz);
+        const [bx,bz]=players[0];
+        if(Math.hypot(bx-fx,bz-fz)>.85){
+          ctx.save();ctx.setLineDash([3,5]);
+          line(ctx,'#a8fff7c7',1.5,xy(bx,.04,bz),center);
+          ctx.restore();
+        }
         glow(ctx,...center,.95*k,.8*k,'#6cf7ff82');
         ctx.beginPath();
         ctx.ellipse(...center,.7*k,.7*k*Math.sin(angle*Math.PI/180),0,0,2*Math.PI);

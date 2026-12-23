@@ -63,6 +63,9 @@ def exercise(browser, width, height, video=0):
             y = rect["y"] + rect["height"]*(start[1]+(target[1]-start[1])*t)
             touch.send("Input.dispatchTouchEvent", dict(type="touchMove" if i else "touchStart",
                        touchPoints=[dict(x=x, y=y, id=1)], timestamp=now+t*duration))
+        # End on the real timeline. A synthetic release in the future can
+        # suppress the following native confirmation tap in Chromium.
+        time.sleep(max(0,now+duration-time.time()))
         touch.send("Input.dispatchTouchEvent", dict(type="touchCancel" if cancel else "touchEnd",
                    touchPoints=[], timestamp=now+duration))
         return page.evaluate("moves")
@@ -92,6 +95,21 @@ def exercise(browser, width, height, video=0):
     assert not page.evaluate("moves")
     confirm.tap()
     assert set(page.evaluate("moves[0]")) == {"x","y","power"}
+    # Touch-only spin can be adjusted independently from power and aim.
+    for sign, side in ((1,"right"),(-1,"left")):
+        render()
+        page.locator(".op-curl-"+side).tap()
+        page.locator(".op-curl-reset").tap()
+        page.locator(".op-curl-"+side).tap()
+        page.locator(".op-curl-"+side).tap()
+        slider=page.locator(".op-slider")
+        slider.tap(position=dict(x=slider.bounding_box()["width"]*.66,y=20))
+        rect=pitch.bounding_box()
+        pitch.tap(position=dict(x=rect["width"]*.68,y=rect["height"]*.41))
+        assert not page.evaluate("moves")
+        confirm.tap()
+        choice, = page.evaluate("moves")
+        assert choice["spin"]==sign*40 and choice["power"]>55 and choice["x"]>65,choice
     render()
     pitch.press("PageUp")
     pitch.press("Enter")
@@ -104,6 +122,8 @@ def exercise(browser, width, height, video=0):
     assert not swipe()
     render(1, state)
     assert not swipe(start=(.5,.42), target=(.72,.31))
+    # Allow Chromium to end its touch scroll gesture before tapping a native button.
+    page.wait_for_timeout(440)
     capture("keeper")
     confirm.tap()
     dive, = page.evaluate("moves")

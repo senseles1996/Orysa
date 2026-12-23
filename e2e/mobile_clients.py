@@ -314,6 +314,9 @@ def verify_daily(page, base, name, writes, errors):
     game.locator(".night-go").tap()
     expect(game.locator(".night-target")).to_contain_text("/ 8")
     expect(game.locator(".night-tally strong")).not_to_have_text("0",timeout=14000)
+    expect(game.locator(".night-action")).to_have_text("Стрибок")
+    expect(game.locator(".night-action")).to_be_in_viewport(ratio=1)
+    game.locator(".night-action").tap()
     game.locator(".night-pause").tap()
     expect(game).to_have_attribute("data-state","pause")
     game.locator(".night-back").tap()
@@ -325,6 +328,9 @@ def verify_daily(page, base, name, writes, errors):
     game.locator(".night-go").tap()
     expect(game).to_have_attribute("data-state","run")
     expect(game.locator(".night-tally strong")).not_to_have_text("0",timeout=14000)
+    expect(game.locator(".night-action")).to_have_text("Стрибок")
+    expect(game.locator(".night-action")).to_be_in_viewport(ratio=1)
+    game.locator(".night-action").tap()
     game.locator(".night-pause").tap()
     expect(game).to_have_attribute("data-state","pause")
     game.locator(".night-go").tap()
@@ -361,7 +367,9 @@ def verify_daily(page, base, name, writes, errors):
     game.locator(".night-go").tap()
     field = game.locator(".night-field")
     # Center shot passes through the pearl (+50) and breaks a bumper (+5).
-    field.press("Enter")
+    field.tap()
+    expect(game.locator(".night-action")).to_have_text("Постріл")
+    game.locator(".night-action").tap()
     expect(game.locator(".night-tally strong")).to_have_text("55",timeout=12000)
     game.locator(".night-pause").tap()
     expect(game).to_have_attribute("data-state","pause")
@@ -388,6 +396,7 @@ def verify_daily(page, base, name, writes, errors):
                 const p={x:(195+Math.sin(a)*142*scale)/390, y:(top+(32+Math.cos(a)*142)*scale)/844}
                 game.down(p)
                 game.up(p)
+                game.keyDown({key:'Enter'})
                 for(let i=0;i<fps*7;i++){
                     if(i===fps/2)game.layout(844,390)
                     if(i===fps)game.layout(390,844)

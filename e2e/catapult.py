@@ -1,4 +1,6 @@
 """Miso's flight on touch and keyboard. Run with PYTHONPATH=e2e."""
+import json
+import math
 import os
 from pathlib import Path
 from shutil import which
@@ -59,6 +61,33 @@ def run(port):
         expect(stage.locator(".mflight-level:disabled")).to_have_count(59)
         capture("flight-map")
         stage.locator(".mflight-primary").tap()
+        # All campaign shots must be selectable with the actual dial width.
+        # Quantize tap locations to whole pixels as on a narrow display, then
+        # trim any remaining error with the step buttons. No simulator writes.
+        resize(320,568,"flight-short")
+        solutions = json.loads((Path(__file__).with_suffix(".cjs")).read_text()
+                               .split("const solutions=",1)[1].split(";",1)[0])
+        assert len(solutions) == 60
+        settings = set((angle,speed) for level in solutions for speed,angle,*_ in level)
+        for name, low, high, choices, ratio in [
+            ("angle", -23, 142, sorted({a for a,_ in settings}), 1.8/math.pi),
+            ("speed", 68, 574, sorted({v for _,v in settings}), 100/574),
+        ]:
+            shown = stage.locator(".mflight-"+name).evaluate("""(dial, {low,high,choices}) => {
+                const box = dial.getBoundingClientRect();
+                return choices.map(target=>{
+                    const clientX = Math.round(box.left+box.width*(target-low)/(high-low));
+                    dial.dispatchEvent(new MouseEvent('click',{detail:1,clientX}));
+                    const value = Math.round(low+(high-low)*(clientX-box.left)/box.width);
+                    const trim = dial.parentElement.querySelector(target<value?'.mflight-less':'.mflight-more');
+                    for(let i=0;i<Math.abs(target-value);i++)trim.click();
+                    return parseFloat(dial.textContent.split(' ').at(-1));
+                });
+            }""",dict(low=low, high=high, choices=choices))
+            assert all(abs(actual-target*ratio)<.051 for actual,target in zip(shown, choices))
+        expect(stage).to_have_attribute("data-shots", "0")
+        stage.locator(".mflight-reset").tap()
+        resize(390,844,"flight-tap-ready")
         arena.locator(".arena-audio").tap()
         expect(arena.locator(".arena-audio")).to_have_attribute("aria-pressed", "true")
         client = page.context.new_cdp_session(page)
@@ -83,6 +112,27 @@ def run(port):
         expect(stage).to_have_attribute("data-shots", "1")
         expect(stage.locator(".mflight-stars")).to_have_text("★★★")
         capture("flight-result")
+        stage.locator(".mflight-replay").first.tap()
+        # Only separated taps from this point through the complete first level.
+        lamp=dict(x=box["width"]*516/720,y=box["height"]*.72+(363-380*.72)*box["width"]/720)
+        canvas.tap(position=lamp)
+        expect(stage).to_have_attribute("data-phase", "aim")
+        angle = stage.locator(".mflight-angle").inner_text()
+        stage.locator(".mflight-more").first.tap()
+        assert stage.locator(".mflight-angle").inner_text()!=angle
+        stage.locator(".mflight-less").first.tap()
+        stage.locator(".mflight-more").last.tap()
+        expect(stage.locator(".mflight-angle")).to_have_text(angle)
+        touch("touchStart")
+        touch("touchMove",-40,31)
+        touch("touchCancel")
+        expect(stage.locator(".mflight-angle")).to_have_text(angle)
+        expect(stage).to_have_attribute("data-shots","0")
+        capture("flight-tap-aim")
+        stage.locator(".mflight-fly").tap()
+        expect(stage).to_have_attribute("data-shots","1")
+        expect(stage.locator(".mflight-stars")).to_have_text("★★★")
+        capture("flight-tap-result")
         stage.locator(".mflight-primary").tap()
         expect(stage).to_have_attribute("data-level", "2")
         arena.locator(".arena-back").tap()
@@ -105,7 +155,7 @@ def run(port):
         assert not requests, requests
         assert not errors, errors
         browser.close()
-        print("Miso in Flight: touch, keyboard, skills, stars, rotation and video slot OK")
+        print("Miso in Flight: tap-only win, all campaign angle/power settings, flick, keyboard, skills, stars, rotation and video slot OK")
 
 
 if __name__ == "__main__":

@@ -166,3 +166,14 @@ dialog.pearl-match::backdrop {background:#021638}
   .pearl-match[data-replay] .pearl-track {width:48px}
   .pearl-match[data-replay] .pearl-rival {max-width:max(0px,calc(50vw - 157px - env(safe-area-inset-left,0px)))}
 }
+
+.pearl-match .pearl-action {
+  position:absolute;bottom:max(8px,env(safe-area-inset-bottom));right:max(12px,env(safe-area-inset-right));
+  padding:0 14px;min-width:100px;min-height:44px;color:#083443;font-size:13px;
+  background:linear-gradient(145deg,#ecfff4,#83efdf);box-shadow:0 4px 18px #00182f75
+}
+.pearl-match .pearl-action:disabled {opacity:.58}
+.pearl-match .pearl-action:not([hidden])~.pearl-hint {
+  right:122px;left:max(10px,env(safe-area-inset-left));text-align:left;
+  bottom:max(13px,env(safe-area-inset-bottom));font-size:12px
+}

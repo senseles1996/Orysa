@@ -58,6 +58,9 @@ async function scene({state,t,asset,save,close},replay){
   const ammo=add(stage,'div','pearl-ammo');
   const marbles=Array.from({length:replay?0:6},()=>add(ammo,'i',''));
   const shotsLabel=add(ammo,'span','');
+  const action=add(stage,'button','pearl-action');
+  action.hidden=true;
+  action.onclick=()=>{if(phase==='run'&&!replay&&pointer===null)game.keyDown({key:'Enter'});};
   const hint=add(stage,'div','pearl-hint');
   hint.setAttribute('role','status');
   const screen=add(stage,'div','pearl-screen');
@@ -99,7 +102,7 @@ async function scene({state,t,asset,save,close},replay){
   const me=t('Ти','You');
   const basicHint=matchMedia('(pointer:fine)').matches?
     t('Приціл — стрілки · Постріл і поштовх — Enter','Aim with arrows · Enter to shoot or nudge'):
-    t('Наведи пунктир і відпусти','Aim the dots and release');
+    t('Торкнись цілі й натисни «Постріл»','Tap a target, then Shoot');
   function announce(message,duration=2.2){
     hint.textContent=message;
     noticeUntil=performance.now()+duration*1000;
@@ -145,7 +148,7 @@ async function scene({state,t,asset,save,close},replay){
     world.size=pet.clientWidth;
     game.layout(w,h,parseFloat(getComputedStyle(bar).top)||0);
   }
-  const sizing=new ResizeObserver(()=>{if(game&&!signal.aborted){layout();game.paint();}});
+  const sizing=new ResizeObserver(()=>{if(game&&!signal.aborted){if(pointer!==null)release();layout();game.paint();}});
   function release(){
     if(pointer!==null&&field.hasPointerCapture(pointer))field.releasePointerCapture(pointer);
     pointer=null;
@@ -171,6 +174,7 @@ async function scene({state,t,asset,save,close},replay){
     bar.inert=!screen.hidden;
     field.inert=!screen.hidden;
     pause.disabled=next==='sync';
+    action.hidden=!!replay||next!=='run';
     if(next!=='run')release();
     if(!screen.hidden){
       cancelAnimationFrame(raf);raf=0;
@@ -197,6 +201,7 @@ async function scene({state,t,asset,save,close},replay){
       game.step(Math.min(delta,.016));delta-=.016;
     }
     game.paint();
+    if(!action.hidden)game.updateAction(action);
     if(phase==='run'&&noticeUntil&&now>=noticeUntil){
       hint.textContent=basicHint;noticeUntil=0;
     }
@@ -206,6 +211,7 @@ async function scene({state,t,asset,save,close},replay){
     blurred=false;
     setPhase('run');
     game.resumeDuel();
+    game.updateAction(action);
     game.paint();
     field.focus({preventScroll:true});
     if(!raf){stamp=performance.now();raf=requestAnimationFrame(tick);}

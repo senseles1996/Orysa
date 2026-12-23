@@ -53,8 +53,14 @@ def run(port):
         a.locator(".sky-switch").tap()
         swipe(a,True)
         expect(a.locator(".arena-room")).to_have_attribute("data-revision","0")
+        swipe(a)
+        expect(a.locator(".arena-room")).to_have_attribute("data-revision","0")
+        a.locator(".sky-more").last.tap()
+        power = int(a.locator(".sky-power").inner_text().strip("%"))
+        expect(a.locator(".sky-fire")).to_be_enabled()
         with a.expect_response(lambda r:r.url.endswith("/play") and r.request.method=="POST") as res:
-            swipe(a)
+            a.locator(".sky-fire").tap()
+        assert res.value.request.post_data_json["move"]["power"] == power
         data=res.value.json()["board"]["board"]
         assert len(data["last"]["flights"])==2 and data["last"]["flights"][0]["kind"]==1
         expect(a.locator(".sky-repeat")).to_be_enabled(timeout=6000)
@@ -74,13 +80,19 @@ def run(port):
         a.locator(".ob-start").tap()
         b.locator(".ob-panel[data-game=sky] .ob-open").tap()
         b.locator(".sky-choice").nth(2).tap()
-        swipe(a)
+        a.locator(".sky-field").tap(position=dict(x=240,y=100))
+        a.locator(".sky-more").first.tap()
+        a.locator(".sky-power").tap()
+        expect(a.locator(".arena-room")).to_have_attribute("data-revision","0")
+        a.locator(".sky-fire").tap()
         for p in pages:
             expect(p.locator(".arena-room")).to_have_attribute("data-revision","1",timeout=14000)
         expect(b.locator(".sky-choice").nth(2)).to_have_attribute("aria-pressed","true")
         expect(a.locator(".sky-fire")).to_be_disabled()
         with b.expect_response(lambda r:r.url.endswith("/board") and r.request.post_data_json.get("action")=="move") as res:
-            swipe(b)
+            b.locator(".sky-field").tap(position=dict(x=90,y=130))
+            b.locator(".sky-less").first.tap()
+            b.locator(".sky-fire").tap()
         assert res.value.ok
         assert res.value.json()["board"]["board"]["last"]["flights"][1]["kind"]==2
         for p in pages:

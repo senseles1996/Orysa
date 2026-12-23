@@ -112,3 +112,7 @@
   }
   @keyframes fleet-splash {from {opacity:1;transform:scale(.35)} to {opacity:0;transform:scale(1.42)}}
 }
+
+.ob-body .ob-fleet .fleet-switch button.fleet-precision[aria-pressed=true] {background:#ffdc99;color:#192739}
+.ob-body .ob-fleet .fleet-grid button.fleet-locked {outline:2px solid #ffdd9d;outline-offset:-3px;background:radial-gradient(circle,#fff3bc 12%,transparent 15% 28%,#ffda86 30% 35%,transparent 38%)}
+.ob-body .ob-fleet .fleet-switch button[hidden] {display:none}

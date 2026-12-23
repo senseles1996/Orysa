@@ -65,7 +65,10 @@ def run(port):
             expect(p.locator(".pearl-match")).to_have_attribute("data-phase", "run", timeout=12000)
 
         launch()
-        p.locator(".pearl-field").press("Enter")
+        p.locator(".pearl-field").tap()
+        expect(p.locator(".pearl-action")).to_have_text("Постріл")
+        assert not state(a)["shots"]
+        p.locator(".pearl-action").tap()
         p.locator('.pearl-match[data-phase="retry"] .pearl-primary').tap()
         expect(p.locator(".pearl-match")).to_have_attribute("data-phase", "run")
         assert state(a)["shots"] == intercepted[0]["shots"] and len(intercepted[0]["shots"]) == 1

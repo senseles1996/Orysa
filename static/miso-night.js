@@ -214,7 +214,7 @@ export function create(world){
   const bloomTime=world.rank>=11?10:7;
   const names=[t('Лілова затока','Lilac bay'),t('Смарагдовий ліс','Emerald woods'),
     t('Персиковий захід','Peach sunset'),t('Срібна ніч','Silver night')];
-  let w,h,size,ground,dragY,skyTop;
+  let w,h,size,ground,startTouch=null,skyTop;
   let x,target,v,air,jump,hit,shield,magnet,miss,look;
   let score,combo,caught,life,time,next,serial,wave=1;
   let bloom,flowers,bouquets,visitor,previous;
@@ -268,7 +268,7 @@ export function create(world){
           best=cost;visitor={x:candidate,until:time+duration+.08};
         }
       }
-      if(serial===2)announce(t('Змахни вгору до метелика','Swipe up to catch a butterfly'),2);
+      if(serial===2)announce(t('Торкнись метелика для стрибка','Tap a butterfly to jump'),2);
     }
     next+=gap;
   }
@@ -311,7 +311,7 @@ export function create(world){
     }
   }
   function pathX(o,f){
-    const amp=o.drift*(reduced?.35:1)*clamp(1.45*(1-f),0,1);
+    const amp=o.drift*clamp(1.45*(1-f),0,1);
     let px=clamp(o.landing+amp*Math.sin(f*6.2+o.phase),.085,.915);
     if(magnet&&o.kind!=='thorn')px+=(x-px)*clamp((f-.4)*1.92,0,1);
     return px*w;
@@ -428,6 +428,12 @@ export function create(world){
       ctx.lineWidth=2.6;ctx.lineCap='round';ctx.strokeStyle='#fff5fd';ctx.stroke();
     }
     for(const o of objects)flight(o,clock);
+    if(running&&Math.abs(target-x)*w>8){
+      const tx=target*w;
+      oval(ctx,tx,ground,15,5,'#211b40a0');
+      ctx.lineWidth=1.8;ctx.strokeStyle='#ffedb2';ctx.stroke();
+      disk(ctx,tx,ground,2,'#fff7d4');
+    }
     const side=!running&&w>h&&h<=540;
     const cx=side?w*.75:x*w,cy=ground-h*HEIGHT*jump;
     oval(ctx,cx,ground,size*.37*(1-jump*.36),7,'#0a10299a');
@@ -453,21 +459,41 @@ export function create(world){
   function leap(){if(!air)air=JUMP;}
   return {
     id:'meadow',title:t('Світлячки','Fireflies'),kicker:t('НІЧНА ПРИГОДА','NIGHT ADVENTURE'),
-    controls:t('Стрілки — рух, пробіл — стрибок, P — пауза','Arrows to move, Space to jump, P to pause'),
-    instructions:t('Веди пальцем за вогниками. Блакитні вмикають магніт. Уникай колючок. Змахни вгору до метелика. Три метелики дадуть '+bloomTime+' с подвійних очок без колючок.',
-      'Drag to catch lights. Blue ones activate a magnet. Avoid thorns. Swipe up for butterflies. Catch three for '+bloomTime+' seconds of double points without thorns.'),
+    controls:t('Торкнись цілі або керуй стрілками. Пробіл — стрибок, P — пауза','Tap a target or use the arrows. Space to jump, P to pause'),
+    instructions:t('Торкнись вогника, щоб перехопити його, або метелика, щоб стрибнути. Блакитні вмикають магніт. Уникай колючок. Три метелики дадуть '+bloomTime+' с подвійних очок без колючок.',
+      'Tap a light to intercept it, or a butterfly to jump. Blue lights activate a magnet. Avoid thorns. Catch three for '+bloomTime+' seconds of double points without thorns.'),
     tip:t('Три пропуски поспіль забирають серце','Three misses in a row cost one heart'),
     stage:()=>names[(wave-1)%4]+' · '+t('Хвиля ','Wave ')+wave,
     summary:()=>t('Спіймано ','Caught ')+caught+(bouquets?t(' · Цвітіння ×',' · Blooms ×')+bouquets:''),
     layout,reset,paint,step,
     start(resume){if(!resume)announce(t('Стрибок подвоює очки','Jump for double points'));},
-    cancel(){keys.clear();dragY=null;},
-    down(p){target=p.x;dragY=p.y;},
-    move(p){
+    cancel(){keys.clear();startTouch=null;},
+    down(p){startTouch=p;},
+    move(){},
+    up(p){
+      if(!startTouch||!p)return;
+      const from=startTouch;
+      startTouch=null;
+      const dx=(p.x-from.x)*w,dy=(p.y-from.y)*h;
       target=p.x;
-      if(dragY!==null&&(dragY-p.y)*h>28){leap();dragY=null;}
+      if(dy< -28){leap();return;}
+      if(Math.hypot(dx,dy)>18)return;
+      const px=p.x*w,py=p.y*h;
+      if(visitor&&Math.hypot(visitor.x*w-px,high()-py)<=34){
+        target=visitor.x;
+        leap();
+        return;
+      }
+      // Tapping a moving light sends the pet to its projected landing.
+      // Plain ground taps still steer freely, including away from thorns.
+      let nearest=31;
+      for(const o of objects){
+        if(o.kind==='thorn')continue;
+        const f=o.age/o.duration;
+        const distance=Math.hypot(pathX(o,f)-px,pathY(f)-py);
+        if(distance<nearest){nearest=distance;target=o.landing;}
+      }
     },
-    up(p){if(p&&dragY!==null&&(dragY-p.y)*h>28)leap();dragY=null;},
     keyDown(e){
       if(e.key===' '||e.key==='ArrowUp')leap();
       else keys.add(e.key);

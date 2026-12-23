@@ -99,11 +99,20 @@ for(const b of boards.slice(1)){
 start({...boards[4],levels:[[1.07,0,1]],count:1,last:null,turn:0});
 const surface=elements["tw-frame"];
 const input={isPrimary:true,pointerId:7,clientX:90,button:0};
-surface.onpointerdown(input);
-tick(158);
+tick(158); // Forecast must be available before a finger even touches the game.
 assert.match(elements["tw-hint"].textContent,/Collapse risk.*joint 1/);
 assert.ok(shapes.some(s=>s.type==="cylinder"&&s.args[5]==="#ff5965"));
+elements["tw-push"].onclick(); // Last arrow is the right nudge.
+assert.equal(elements["tw-force"].textContent,"→ 25%");
+surface.onpointerdown(input);
+surface.onpointermove({...input,clientX:12});
 surface.onpointercancel(input);
+assert.equal(elements["tw-force"].textContent,"→ 25%");
 assert.deepEqual(sent,[]);
 assert.equal(elements["tw-drop"].disabled,false);
+surface.onpointerdown(input);
+surface.onpointerup(input);
+elements["tw-drop"].onclick();
+assert.equal(sent.length,1);
+assert.equal(sent[0].nudge,25);
 console.log("Tower impact, X/Z tipping, multi-storey stability, retry and reduced motion passed");

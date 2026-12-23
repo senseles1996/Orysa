@@ -1351,7 +1351,7 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;
   border-radius:18px;font:680 12px/1.24 system-ui;padding:5px 3px 8px;min-height:63px;touch-action:manipulation
 }
-.miso .miso-care button svg {width:37px;height:30px;filter:drop-shadow(0 2px 1px #482c5328)}
+.miso .miso-care button svg {pointer-events:none;width:37px;height:30px;filter:drop-shadow(0 2px 1px #482c5328)}
 .miso .miso-care button.miso-bath:not(:disabled) {background:#d4eeee;color:#204a58}
 .miso .miso-care button:disabled svg {filter:grayscale(.75);opacity:.65}
 .miso .miso-care button.miso-feed,.miso .miso-field :is(button.miso-nap,button.miso-spa,button.miso-ball) {
@@ -1403,7 +1403,7 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
   .miso .miso-care button,.miso .miso-routine {font-size:11px}
 }
 @media (orientation:landscape) and (max-height:540px) {
-  .miso .miso-pane:not([hidden],.tossing):has(.miso-field) {
+  .miso:not(.hunting) .miso-pane:not([hidden],.tossing):has(.miso-field) {
     display:grid;grid-template-columns:48% minmax(0,1fr);gap:3px 12px;align-items:center
   }
   dialog.miso:has(.miso-pane:not([hidden]) .miso-field):not(.hunting) {width:min(760px,calc(100vw - 18px))}
@@ -1414,4 +1414,21 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
   .miso .miso-pane.tossing .miso-field {width:min(88%,85dvh)}
   .miso .miso-pane.tossing .miso-field button.miso-cat {width:min(90%,61dvh)}
   dialog.miso:has(.tossing) :is(header,.miso-tabs) {display:none}
+}
+
+/* Keep the pet game action in thumb reach without covering the playfield. */
+.miso .night button.night-action {
+  position:absolute;right:max(12px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));
+  min-height:44px;min-width:100px;border-radius:32px;padding:0 14px;font:720 13px system-ui;
+  background:linear-gradient(140deg,#fff2ce,#ffc58a);box-shadow:0 4px 18px #13053070;color:#351c41;
+  touch-action:manipulation
+}
+.miso .night[data-game=bay] button.night-action,.miso .night[data-game=express] button.night-action {
+  background:linear-gradient(145deg,#ecfff4,#83efdf);color:#083443
+}
+.miso .night button.night-action:disabled {opacity:.58}
+.miso .night:not([data-state=run]) .night-action {display:none}
+.miso .night[data-state=run] .night-hint {
+  left:max(12px,env(safe-area-inset-left));right:122px;width:auto;text-align:left;
+  padding:0;bottom:max(12px,env(safe-area-inset-bottom));font-size:12px
 }

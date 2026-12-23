@@ -141,3 +141,13 @@
 }
 .arena-half .pz-stage .pz-tools,.arena-with-video .pz-stage .pz-tools {gap:3px;padding:0 3px}
 .arena-half .pz-stage .pz-summary,.arena-with-video .pz-stage .pz-summary {font-size:11px}
+
+.pz-stage .pz-summary button.pz-map {
+  position:relative;flex:0 1 86px;overflow:hidden;min-width:53px;min-height:40px;
+  padding:0;border:0;border-radius:8px;background-color:#25304c;
+  background-image:linear-gradient(#819dbe40 1px,transparent 1px),linear-gradient(90deg,#819dbe40 1px,transparent 1px);
+  background-size:25% 33.33%
+}
+.pz-map i {position:absolute;box-sizing:border-box;pointer-events:none;border-radius:5px;border:2px solid #81ebd5;background:#70e9c140}
+.pz-stage.pz-wide .pz-summary:has(.pz-map:not([hidden])) .pz-track {display:none}
+.pz-stage.pz-wide .pz-summary .pz-pan {max-width:63px}

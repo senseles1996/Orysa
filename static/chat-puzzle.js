@@ -239,6 +239,9 @@
     const track=el(summary,"div","pz-track");
     el(track,"i","").style.width=count/tiles.length*100+"%";
     const pan=el(summary,"button","pz-pan",t("Рухати фото","Pan image"));
+    const map=el(summary,"button","pz-map");
+    const frameBox=el(map,"i","");
+    map.setAttribute("aria-label",t("Торкнися мапи, щоб перемістити фото","Tap the map to move the image"));
     const actions=el(controls,"div","pz-actions");
     const minus=el(actions,"button","pz-zoom-out","−");
     const plus=el(actions,"button","pz-zoom-in","+");
@@ -250,7 +253,7 @@
     const preview=el(actions,"button","pz-preview ob-preview");
     const text=el(controls,"div","pz-text");
     text.setAttribute("role","status");
-    const instructions=t("Перетягни частинку або торкнися двох.","Drag a piece or tap two to swap.");
+    const instructions=t("Торкнися двох частинок для обміну.","Tap two pieces to swap.");
     let busy=false,drag=null,blockClick=false,suggestion=[],picture,ratio=cols/rows,frame=0;
     let restoring=false,settled=0;
     const cells=[];
@@ -266,7 +269,8 @@
       hint.hidden=preview.hidden=numbers.hidden=done;
       plus.disabled=busy||view.zoom>=3;
       minus.disabled=busy||view.zoom===0;
-      pan.disabled=busy;
+      map.hidden=!view.zoom;
+      map.disabled=pan.disabled=busy;
       pan.hidden=!view.zoom||done||show;
       if(!view.zoom)view.pan=false;
       pan.setAttribute("aria-pressed",String(!!view.pan));
@@ -276,18 +280,39 @@
       board.inert=show;
       text.textContent=done?t("Фото зібрано!","Photo complete!"):
         show?t("Оригінал фото","Original picture"):
-        view.pan?t("Проведи пальцем по фото. Торкнися двох частинок для обміну.",
-          "Swipe to pan. Tap two pieces to swap."):
+
         suggestion.length?t("Торкнися другої підсвіченої частинки.","Tap the other highlighted piece."):
-        view.pick!==null?t("Вибери місце для частинки №","Pick a spot for piece ")+(view.piece+1):instructions;
+        view.pick!==null?t("Вибери місце для частинки №","Pick a spot for piece ")+(view.piece+1):
+        view.zoom?t("Мапа переміщує фото. Торкнися двох частинок.","Tap the map to pan. Tap two pieces to swap."):instructions;
       for(const [i,cell] of cells.entries()){
         cell.setAttribute("aria-pressed",String(view.pick===i));
         cell.classList.toggle("pz-pair",suggestion.includes(i));
       }
     }
+    function positionMap(){
+      const w=surface.offsetWidth,h=surface.offsetHeight;
+      if(!view.zoom||!w||!h)return;
+      frameBox.style.width=Math.min(100,100*viewport.clientWidth/w)+"%";
+      frameBox.style.height=Math.min(100,100*viewport.clientHeight/h)+"%";
+      frameBox.style.left=100*viewport.scrollLeft/w+"%";
+      frameBox.style.top=100*viewport.scrollTop/h+"%";
+    }
+    map.onclick=event=>{
+      cancel();
+      const r=map.getBoundingClientRect();
+      if(event.detail){
+        view.x=Math.max(0,Math.min(1,(event.clientX-r.left)/r.width));
+        view.y=Math.max(0,Math.min(1,(event.clientY-r.top)/r.height));
+      }else{
+        if(view.x>=.5)view.y=view.y>=.5?0:1;
+        view.x=view.x>=.5?0:1;
+      }
+      centre(view.x,view.y);
+    };
     function centre(x,y){
       viewport.scrollLeft=x*surface.offsetWidth-viewport.clientWidth/2;
       viewport.scrollTop=y*surface.offsetHeight-viewport.clientHeight/2;
+      positionMap();
     }
     function layout(){
       if(!root.isConnected){resize.disconnect();return;}
@@ -305,6 +330,7 @@
     const resize=new ResizeObserver(layout);
     resize.observe(root);resize.observe(viewport);
     viewport.onscroll=()=>{
+      positionMap();
       if(!restoring&&root.isConnected){
         view.x=(viewport.scrollLeft+viewport.clientWidth/2)/surface.offsetWidth;
         view.y=(viewport.scrollTop+viewport.clientHeight/2)/surface.offsetHeight;

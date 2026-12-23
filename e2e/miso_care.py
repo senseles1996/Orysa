@@ -58,9 +58,16 @@ def check(pw, server, gpu):
     expect(feed).to_be_disabled()
     expect(pet.locator("header strong")).to_have_text("5 OC")
     assert actions.count("feed") == 1, actions
-    bath.tap()
     spa = pet.locator(".miso-spa")
+    # A cancelled gesture or a swipe out and back must not open a care tool.
+    x, y = point(bath)
+    drag(session, (x, y), cancel=True)
+    drag(session, (x, y), (x+48, y), (x, y))
+    expect(spa).to_be_hidden()
+    bath.tap()
     expect(spa).to_have_attribute("data-step", "soap")
+    drag(session, point(spa, .34, .45), point(spa, .61, .5), cancel=True)
+    expect(spa.locator("[data-foam]")).to_have_count(0)
     for phase in ("soap", "dry"):
         for y in (.45, .64):
             drag(session, point(spa, .23, y), point(spa, .55, y), point(spa, .77, y))
@@ -94,6 +101,10 @@ def check(pw, server, gpu):
     page.set_viewport_size({"width": 740, "height": 360})
     bath.tap()
     expect(spa).to_be_in_viewport()
+    # Soap the whole coat with separate taps, even with a short viewport.
+    for index in range(6):
+        page.touchscreen.tap(*point(spa.locator(".miso-foam").nth(index)))
+    expect(spa).to_have_attribute("data-step", "dry")
     pet.locator(".miso-stop").tap()
     expect(spa).to_be_hidden()
     pet.locator(".miso-x").tap()

@@ -265,7 +265,13 @@
         gap.setAttribute('aria-label',t('Відрив ','Lead ')+Math.abs(lead));
       }
     }
-    if (done) return;
+    const summary=b.last?moves[b.last.picks[me]]+' · '+t('сектор +2','sector +2')+
+      (b.last.gain[me]>=4?t(' · маневр +2',' · counter +2'):'')+
+      (b.last.picks[me]===b.track[b.lap-1]?t(' · траса +1',' · track +1'):'')+' = '+b.last.gain[me]:'';
+    if (done) {
+      if(summary)add(card,'div','adv-note',summary);
+      return;
+    }
     const options = choices(card, s, move, moves, [t('б’є обгін','beats pass'), t('б’є газ','beats gas'),
       t('б’є дрифт','beats drift')], 'adv-trio');
     options.children[road].classList.add('adv-bonus');
@@ -275,7 +281,7 @@
       add(card,'div','adv-next',t('Далі · ','Next · ')+roads[next]+' · '+moves[next]+' +1');
     }
     const guide=b.pick !== null ? t('Хід приховано до вибору друга.', 'Your move stays hidden until your friend picks.') :
-      t('Проведи по трасі. +2 за сектор, ще +2 за вдалий маневр.', 'Swipe the track. +2 per sector, +2 for beating their move.');
+      summary||t('Торкнися маневру. +2 за сектор, +2 за вдалий маневр.', 'Tap a move. +2 per sector, +2 for beating their move.');
     const note=add(card,'div','adv-note',guide);
     note.setAttribute('role','status');
     if(b.pick===null){
@@ -385,7 +391,7 @@
 
   // The four stations follow the exact public order on the player’s sheet.
   // Inspecting one is local. Only the four regular answer buttons send a pick.
-  function evidence(card,b,t,label) {
+  function evidence(card,b,t,label,report) {
     const step=b.trail.length;
     const w=stage(card,'adv-desk',{width:11.68,elevation:[63,20,23,53][step],yaw:[2,-9,10,11][step]});
     if(!w)return;
@@ -428,7 +434,7 @@
       const badge=add(strip,'button','adv-object');
       add(badge,'span','',name);
       badge.setAttribute('aria-label',t('Роздивитися · ','Inspect · ')+name);
-      badge.onclick=()=>{selected=selected===i?null:i;paint();};
+      badge.onclick=()=>{selected=selected===i?null:i;paint();report(selected);};
       badges.push(badge);
     });
     function preview(i){
@@ -459,7 +465,8 @@
     lives.setAttribute('aria-label',t('Спроби · ','Lives · ')+b.lives);
     for (let i=0; i<3; i++) icon(add(lives,'span',i < b.lives ? 'adv-full' : ''),'heart');
     if (step) add(card, 'div', 'adv-trail', b.trail.map(label).join('  →  '));
-    const inspect=evidence(card,b,t,label);
+    let report=()=>{};
+    const inspect=evidence(card,b,t,label,i=>report(i));
     if (!b.lives || step === 3) {
       inspect?.();
       add(card, 'div', 'adv-clue', step === 3 ? t('Справу розкрито! Пакунок у вас.', 'Case solved! Package recovered.') :
@@ -501,7 +508,8 @@
     const previous = displays.get(row);
     const traits=b.rows.map(([a,middle,c]) =>
       [[middle,c%2],[middle,Number(c>4)],[Number(a>c),middle%2]][step]);
-    const gesture=t('Потягни лупу на відповідь.', 'Drag the lens to your answer.');
+    const gesture=inspect?t('Торкнися предмета для перевірки.', 'Tap the scene to inspect.'):
+      t('Торкнися підказки.', 'Tap the clue.');
     // Mirror only this player's visible clue. Both possible answers stay in play.
     function compare(on) {
       displays.set(row,{id:s.id,step,on});
@@ -524,6 +532,18 @@
     compare(previous?.id===s.id && previous?.step === step && previous.on);
     clue.onclick = () => compare(clue.getAttribute('aria-pressed') !== 'true');
     if(s.board.pick===null){
+      function explain(index){
+        // Only evaluate the clues actually shown on this sheet.
+        const visible=b.extra?[b.clue,b.extra]:[b.clue];
+        const matches=visible.filter(([k,v])=>traits[index][k]===v).length;
+        const feedback=b.extra ? t('Збіги ','Matches ')+matches+'/2'+(matches===2?' ✓':'') :
+          matches ? t('Твоя підказка ✓','Your clue ✓') : t('Твоя підказка ✕','Your clue ✕');
+        return label(b.rows[index],step)+' · '+feedback;
+      }
+      report=index=>{
+        if(index===null)compare(clue.getAttribute('aria-pressed')==='true');
+        else tip.textContent=explain(index)+t(' · Обери відповідь унизу.',' · Choose below.');
+      };
       clue.classList.add('adv-lens');
       clue.title=gesture;
       window.OrysaBoards.touchTrack(card,'.adv-clue,.adv-pairs button',source=>{
@@ -542,12 +562,7 @@
           const index=target?Number(target.dataset.slot):null;
           inspect?.(index);
           if(!target){tip.textContent=original;return;}
-          // Only evaluate the clues actually shown on this sheet.
-          const visible=b.extra?[b.clue,b.extra]:[b.clue];
-          const matches=visible.filter(([k,v])=>traits[index][k]===v).length;
-          const feedback=b.extra ? t('Збіги ','Matches ')+matches+'/2'+(matches===2?' ✓':'') :
-            matches ? t('Твоя підказка ✓','Your clue ✓') : t('Твоя підказка ✕','Your clue ✕');
-          tip.textContent=label(b.rows[index],step)+' · '+feedback+t(' · Відпусти для вибору.', ' · Release to choose.');
+          tip.textContent=explain(index)+t(' · Відпусти для вибору.', ' · Release to choose.');
         }
         return {
           preview({x,y,drag,over}){
