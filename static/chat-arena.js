@@ -7,6 +7,85 @@
   if(!games||!box)return;
   const t=(uk,en)=>document.documentElement.lang==="uk"?uk:en;
   const peer=document.querySelector(".conversation-head .author-name")?.textContent.trim()||"@"+box.dataset.pollUser;
+  // Local cosmetic trophies only. No wallet or server inventory mutations.
+  const owner=document.querySelector("[data-cat-user]")?.dataset.catUser;
+  const medals=new Map();
+  const medalKey=game=>"orysa:arcade:medal:1:"+owner+":"+game;
+  function best(game){
+    let rank=medals.get(game)||0;
+    try{
+      const old=owner&&Number(localStorage.getItem(medalKey(game)));
+      if(Number.isInteger(old)&&old>rank&&old<=3)rank=old;
+    }catch{}
+    return rank;
+  }
+  const ranks=["",t("Бронза","Bronze"),t("Срібло","Silver"),t("Золото","Gold")];
+  // Each threshold describes a single finished game. Better results can
+  // unlock multiple tiers at once, without accumulating replayed snapshots.
+  function challenge(game,b={},me=0){
+    const score=b.scores||b.score||[0,0], margin=score[me]-score[1-me];
+    const win=b.winner===me;
+    const lead=(silver,gold)=>[margin,[1,silver,gold],
+      t("Переможи","Win"),t("Переможи з перевагою від ","Win by at least ")+silver,
+      t("Переможи з перевагою від ","Win by at least ")+gold];
+    switch(game){
+      case "hockey":return lead(2,4);
+      case "tennis":return lead(3,5);
+      case "pool":return lead(2,4);
+      case "penalty":return lead(2,3);
+      case "race":return lead(3,6);
+      case "deberts":return lead(20,50);
+      case "tower":return [score[me],[12,24,33],...[12,24,33].map(n=>n+t(" очок за 12 спроб"," points in 12 drops"))];
+      case "fleet":return [win?1+b.ownLeft:0,[1,3,5],t("Потопи флот","Sink the fleet"),
+        t("Переможи з двома кораблями або більше","Win with at least two ships"),t("Збережи всі чотири кораблі","Win with all four ships")];
+      case "durak":return [win?b.count:0,[1,3,5],t("Виграй партію","Win a hand"),
+        t("Залиш супернику 3+ карти","Leave 3+ cards"),t("Залиш супернику 5+ карт","Leave 5+ cards")];
+      case "detective":return [b.lives,[1,2,3],t("Розкрий справу","Solve the case"),
+        t("Збережи два життя","Keep two lives"),t("Без помилок","Make no mistakes")];
+      case "sky":return [win?score[me]:0,[1,100,200],t("Переможи","Win"),
+        t("Переможи зі 100+ енергії","Win with 100+ energy"),t("Переможи з 200+ енергії","Win with 200+ energy")];
+      case "puzzle":return [b.tiles?.length,[9,30,50],...[9,30,50].map(n=>t("Збери пазл із ","Solve a puzzle with ")+n+t("+ частин","+ pieces"))];
+      case "sketch":{
+        const zones=new Set();
+        for(const [,line] of b.lines||[])for(let i=0;i<line.length;i+=2)
+          zones.add((line[i]>>6)+4*(line[i+1]>>6));
+        return [zones.size,[1,8,14],t("Заверши малюнок","Finish the drawing"),
+          t("Заповни 8 із 16 зон","Draw in 8 of 16 zones"),t("Заповни 14 із 16 зон","Draw in 14 of 16 zones")];
+      }
+      case "catapult":return [b.cleared,[1,20,60],...[1,20,60].map(n=>t("Пройди рівнів · ","Levels cleared · ")+n)];
+    }
+  }
+  function goal(game){
+    const spec=challenge(game);
+    if(!spec)return "";
+    const rank=best(game);
+    return (rank?ranks[rank]+" · ":"")+(rank===3?t("Усі три рівні пройдено","All three tiers cleared"):
+      ranks[rank+1]+" — "+spec[rank+2]);
+  }
+  function trophy(game,b,me){
+    const spec=challenge(game,b,me);
+    if(!spec)return;
+    const rank=spec[1].filter(n=>spec[0]>=n).length;
+    if(!rank||rank<=best(game))return;
+    medals.set(game,rank);
+    try{if(owner)localStorage.setItem(medalKey(game),String(rank));}catch{}
+    const color=["","#e69161","#c9e7ff","#ffcf59"][rank];
+    const badge=add(modal,"div","arena-medal");
+    badge.setAttribute("role","status");
+    const canvas=add(badge,"canvas","");
+    canvas.setAttribute("aria-hidden","true");
+    add(badge,"strong","",ranks[rank]);
+    badge.style.setProperty("--metal",color);
+    modal.dataset.rank=rank;
+    const view=window.Orysa3D?.scene(canvas,{width:3.1,elevation:62,yaw:0,pixelWidth:108,pixelHeight:108});
+    if(view){
+      view.cylinder(0,0,0,1.3,.27,color,{metal:.85,rough:.25});
+      view.cylinder(0,.16,0,1.08,.12,"#182c47");
+      for(let i=0;i<rank;i++)view.box((i-(rank-1)/2)*.53,.29,0,.39,.22,1.1,color,{round:.1,rz:0,ry:11});
+      view.draw();
+    }
+    setTimeout(()=>badge.remove(),2700);
+  }
   const rules={
     race:t("Шість секторів. Кожен маневр дає 2 очки, перемога над маневром суперника додає 2, а збіг із підказкою траси — ще 1.","Six sectors. Earn 2 for each move, 2 more for beating the rival’s move and 1 for matching the track."),
     detective:t("Зіставте підказки й оберіть одну відповідь. Щоб пройти етап, обоє мають вгадати. На три етапи є три життя.","Compare clues and agree on one answer. Both must be right. You share three lives across three stages."),
@@ -128,6 +207,8 @@
   function leave(){
     const entry=current;
     current=null;
+    modal.querySelectorAll(".arena-medal").forEach(node=>node.remove());
+    delete modal.dataset.rank;
     if(entry){
       entry.live?.destroy();
       if(!entry.full && !entry.s.solo && entry.panel.isConnected){
@@ -184,7 +265,12 @@
     help.hidden=!rules[s.game];audio.hidden=false;
     hints(!!previous&&!info.hidden);
     const old=(["hockey","tennis"].includes(s.game)&&!b.live)||(s.game==="tower"&&!b.quick);
-    info.textContent=rules[(old?"old":"")+s.game]||"";
+    const mission=s.solo?goal(s.game):"";
+    info.textContent=(rules[(old?"old":"")+s.game]||"")+(mission?" "+mission:"");
+    if(s.solo){
+      modal.dataset.rank=best(s.game);
+      if(previous&&previous.s.status==="active"&&s.status==="complete")trophy(s.game,b,s.me);
+    }
     note.textContent="";
     const single=s.solo&&individual.includes(s.game);
     coach.hidden=!s.solo||single;other.hidden=!!s.solo;
@@ -235,6 +321,9 @@
     if(!full)stage.setAttribute("aria-label",label[0]);
     stage.dataset.status=s.status;
     if(full){
+      stage.award=board=>{
+        if(s.solo&&current?.stage===stage&&stage.isConnected)trophy(s.game,board,s.me);
+      };
       stage.audio=()=>enabled&&ctx?.state==="running"&&!document.hidden&&modal.open&&stage.isConnected?ctx:null;
       stage.sound=kind=>{if(stage.isConnected)sound(kind);};
       if(b.live&&s.status==="active"){
@@ -274,7 +363,7 @@
       if(!document.hidden||current?.s.id===s.id)show(entry);
     }
   }
-  games.arena={rules,bind,
+  games.arena={rules,bind,goal,
     isOpen(id){return modal.open&&current?.s.id===id;},
     practice(entry){entry.body=document.createElement("div");entry.body.className="ob-body";show(entry);},
     expect(id){
