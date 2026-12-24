@@ -70,11 +70,21 @@
     const score = item => (item.moods?.includes(mood) ? 2 : 0) + Number(item.topic === defaults[mood]);
     return matches.sort((a,b) => score(b) - score(a));
   }
+  function openPlayer() {
+    if (!dialog.showModal || innerWidth < 224 || innerHeight < 245) return false;
+    try {
+      dialog.showModal();
+      // Some embedded browsers expose showModal but never paint the sheet.
+      const box = dialog.getBoundingClientRect();
+      const style = getComputedStyle(dialog);
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      if (dialog.open && box.width && box.height && style.visibility === "visible" &&
+          style.opacity !== "0" && dialog.contains(hit)) return true;
+    } catch { /* Leave the original channel link usable. */ }
+    if (dialog.open) dialog.close();
+    return false;
+  }
   function play(item) {
-    if (!dialog.showModal || innerWidth < 224 || innerHeight < 245) {
-      location.assign(item.link);
-      return;
-    }
     selected = item;
     title.textContent = item.title;
     source.textContent = item.source;
@@ -82,6 +92,11 @@
     external.textContent = live ? t("Ефір на каналі ↗","Channel live ↗") : "YouTube ↗";
     if (!live) external.replaceChildren(make("span", "channel-text", external.textContent));
     next.hidden = current().length < 2;
+    if (dialog.open) dialog.scrollTop = 0;
+    else if (!openPlayer()) {
+      if (!live) location.assign(item.link);
+      return false;
+    }
     const frame = document.createElement("iframe");
     frame.title = item.title;
     frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
@@ -93,8 +108,7 @@
     url.searchParams.set("autoplay", "1");
     frame.src = url.href;
     screen.replaceChildren(frame);
-    if (!dialog.open) dialog.showModal();
-    else dialog.scrollTop = 0;
+    return true;
   }
   next.onclick = () => {
     const list = current();
@@ -109,7 +123,7 @@
   dialog.addEventListener("close", () => {
     if (!dialog.open) screen.replaceChildren();
   });
-  window.addEventListener("pagehide", () => { screen.replaceChildren(); dialog.close(); });
+  window.addEventListener("pagehide", () => { screen.replaceChildren(); dialog.close?.(); });
 
   if (live) {
     // Channel endpoints resolve rotating broadcasts at the moment of play.
@@ -126,12 +140,20 @@
     for (const [name, label, handle, channel, id] of stations) {
       const item = {title:label, source:name + " · YouTube", channel, id, link:"https://www.youtube.com/@" + handle + "/live"};
       items.push(item);
-      const tile = button("broadcast");
+      const tile = make("a", "broadcast");
+      tile.href = item.link;
+      tile.target = "_blank";
+      tile.rel = "external noopener noreferrer";
       const wave = make("span", "broadcast-wave");
       wave.setAttribute("aria-hidden", "true");
       for (let i=0; i<9; i++) wave.append(document.createElement("i"));
       tile.append(wave, make("strong","",name), make("small","",label));
-      tile.onclick = () => play(item);
+      tile.onclick = event => {
+        if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey) return;
+        // Native iOS accepts a tapped external link, not a scripted redirect.
+        if (play(item)) event.preventDefault();
+      };
       live.append(tile);
     }
     return;

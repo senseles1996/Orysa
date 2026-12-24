@@ -204,14 +204,11 @@
     input.click();
   }
   function live(){
-    const open=document.querySelector('.live-open');
-    if(open)open.click();
-    else if(location.pathname==='/live'&&document.getElementById('new-live')){
-      const controls=document.getElementById('new-live');
-      controls.scrollIntoView({block:'center'});
-      controls.focus({preventScroll:true});
-    }
-    else location.assign('/live#new-live');
+    const panel=document.getElementById('new-live');
+    if(location.pathname==='/live' && panel && location.hash==='#new-live'){
+      panel.scrollIntoView({block:'start'});
+      panel.focus({preventScroll:true});
+    } else location.assign('/live#new-live');
   }
   const actions=[
     ['post',t('Допис','Post'),t('Текст, фото або опитування','Text, photos or a poll'),'M14 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-7M9 15l1-4 9-9 3 3-9 9z',()=>compose(false)],

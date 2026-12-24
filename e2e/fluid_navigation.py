@@ -62,7 +62,7 @@ def check(port):
         expect(body).to_have_value("Тест чернетки")
         page.goto(base + "/messages")
         choose("live")
-        expect(page.locator("dialog.live-setup")).to_be_visible()
+        expect(page.locator("#new-live.live-setup")).to_be_visible()
         page.keyboard.press("Escape")
         page.emulate_media(reduced_motion="reduce")
         choose("post")

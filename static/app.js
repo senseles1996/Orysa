@@ -11559,102 +11559,52 @@ if (document.querySelector(".live-room")) {
   document.head.append(script);
 }
 
-// Keep the original forms and URLs, including the non-JS fallback.
+// Both Live entry points use #new-live. Keep the form in document flow:
+// no modal, autofocus, or script is required for the first tap to work.
 (() => {
   const grid = document.querySelector(".live-grid");
   if (!grid) return;
-  const header = grid.parentElement.querySelector(".screen-head");
-  const rings = grid.parentElement.querySelector(".live-rings");
-  const uk = document.documentElement.lang === "uk";
-  const tr = (a, b) => uk ? a : b;
-  const cards = grid.querySelectorAll(".live-card .person-photo");
-  for (const link of cards) {
-    const sub = link.querySelector(".person-sub");
-    if (!sub) continue;
-    const parts = sub.textContent.trim().match(/^(@\S+)\s+·\s+(\d+)/);
-    if (!parts) continue;
-    const name = rings?.querySelector('a[href="' + link.getAttribute("href") + '"] > span:last-child')?.textContent;
-    const title = link.querySelector(".author-name").textContent;
-    const count = document.createElement("span");
-    count.className = "live-chat-count";
-    count.textContent = parts[2];
-    count.setAttribute("aria-hidden", "true");
-    link.append(count);
-    link.setAttribute("aria-label", [title, name, sub.textContent, link.querySelector(".badge-ai")?.textContent]
-      .filter(Boolean).join(", "));
-    sub.textContent = parts[1];
+  if (grid.querySelector(".live-card")) grid.parentElement.querySelector(".live-rings")?.remove();
+  const open = document.querySelector(".live-directory-head .live-open");
+  const panel = document.querySelector("#new-live.live-setup");
+  const form = panel?.querySelector("form");
+  if (!open || !form) return;
+  const expanded = () => location.hash === "#new-live";
+  function sync() {
+    open.setAttribute("aria-expanded", String(expanded()));
+    if (location.hash === "#live-directory") open.focus({preventScroll:true});
   }
-  if (cards.length) rings?.remove();
-  const controls = document.getElementById("new-live");
-  const form = controls?.querySelector('form[action="/live/start"],form[action="/live/stop"]');
-  if (!header || !form || !window.HTMLDialogElement?.prototype.showModal) return;
-  const active = form.getAttribute("action") === "/live/stop";
-  const open = document.createElement("button");
-  open.type = "button";
-  open.className = "btn btn-primary live-open";
-  open.textContent = active ? tr("Мій ефір", "My live") : tr("+ Ефір", "+ Go live");
-  open.setAttribute("aria-haspopup", "dialog");
-  const sheet = document.createElement("dialog");
-  sheet.className = "broadcast-sheet live-setup";
-  sheet.id = "live-setup";
-  open.setAttribute("aria-controls", sheet.id);
-  open.setAttribute("aria-expanded", "false");
-  const head = document.createElement("div");
-  head.className = "sheet-head";
-  const title = controls.querySelector("h2") || document.createElement("h2");
-  if (active) title.textContent = open.textContent;
-  sheet.setAttribute("aria-label", title.textContent);
-  const close = document.createElement("button");
-  close.type = "button";
-  close.className = "broadcast-icon";
-  close.setAttribute("aria-label", tr("Закрити", "Close"));
-  close.textContent = "×";
-  close.addEventListener("click", () => sheet.close());
-  const fit = () => {
+  sync();
+  window.addEventListener("hashchange", sync);
+  window.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || !expanded() ||
+        document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    panel.querySelector(".live-collapse").click();
+  });
+  // iOS reduces the visual viewport while the keyboard is up. Scroll just
+  // enough to expose the action without moving the title above the header.
+  const input = form.querySelector("input[name=title]");
+  const submit = form.querySelector("button[type=submit]");
+  function fit() {
     const view = window.visualViewport;
-    if (view) sheet.style.setProperty("--live-keyboard",
-      Math.max(0, innerHeight - view.height - view.offsetTop) + "px");
-  };
-  open.addEventListener("click", () => {
-    if (sheet.open) return;
-    try {
-      sheet.showModal();
-    } catch {
-      // A partial dialog implementation must not make the native form unreachable.
-      head.remove();
-      controls.append(title, ...sheet.childNodes);
-      controls.hidden = false;
-      sheet.remove();
-      open.remove();
-      controls.focus();
-      return;
-    }
-    open.setAttribute("aria-expanded", "true");
-    fit();
-    window.visualViewport?.addEventListener("resize", fit);
-    window.visualViewport?.addEventListener("scroll", fit);
-  });
-  sheet.addEventListener("close", () => {
-    open.setAttribute("aria-expanded", "false");
-    window.visualViewport?.removeEventListener("resize", fit);
-    window.visualViewport?.removeEventListener("scroll", fit);
-    open.focus({preventScroll: true});
-  });
-  head.append(title, close);
-  sheet.append(head, ...controls.childNodes);
-  controls.hidden = true;
-  document.body.append(sheet);
-  header.classList.add("live-directory-head");
-  header.append(open);
-  // A back/forward cache restore may otherwise show the disabled submit button
-  // and the wrong start/stop action after the original POST succeeded.
-  window.addEventListener("pageshow", event => {
-    if (event.persisted && form.dataset.submitting) location.reload();
-  });
-  if (location.hash === "#new-live") {
-    open.click();
-    try { history.replaceState(history.state, "", location.pathname + location.search); } catch {}
+    if (!expanded() || !input || !view || document.activeElement !== input ||
+        !submit || view.scale !== 1) return;
+    const bottom = view.offsetTop + view.height;
+    const nav = document.querySelector("body > .bottom-nav")?.getBoundingClientRect();
+    const limit = nav && nav.height && nav.top > view.offsetTop ? Math.min(bottom, nav.top) : bottom;
+    const top = document.querySelector("body > .topbar")?.getBoundingClientRect().bottom || 0;
+    const delta = Math.min(submit.getBoundingClientRect().bottom + 10 - limit,
+                           input.getBoundingClientRect().top - Math.max(top, view.offsetTop) - 8);
+    if (delta > 1) window.scrollBy({top:Math.ceil(delta), behavior:"instant"});
   }
+  input?.addEventListener("focus", () => requestAnimationFrame(fit));
+  window.visualViewport?.addEventListener("resize", fit);
+  window.addEventListener("pageshow", event => {
+    // Reload start/stop state after a form submission restored from bfcache.
+    if (event.persisted && form.dataset.submitting) location.reload();
+    else sync();
+  });
 })();
 
 // Fixed destinations only. Pass the fragment through sign-in, passkeys and onboarding.

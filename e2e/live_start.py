@@ -7,6 +7,7 @@ import threading
 
 from playwright.sync_api import expect, sync_playwright
 from chat_flow import register, social_app
+from channel_player import check_live_cards
 
 
 def check(port):
@@ -19,9 +20,44 @@ def check(port):
             args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         errors = []
 
+        # A slow or missing script must not strand the top-right action.
+        plain = browser.new_page(locale="uk-UA", viewport={"width":393, "height":852},
+                                 is_mobile=True, has_touch=True, java_script_enabled=False,
+                                 service_workers="block")
+        plain.context.add_cookies([{"name": k, "value": v, "url": base} for k, v in host.cookies.items()])
+        plain.goto(base + "/live")
+        expect(plain.locator("#new-live")).to_be_hidden()
+        plain.locator("a.live-open").tap()
+        expect(plain.locator('#new-live form[action="/live/start"]')).to_be_visible()
+        plain.locator(".live-collapse").tap()
+        expect(plain.locator("#new-live")).to_be_hidden()
+        plain.close()
+
+        # Test channel taps on a disposable page with all embeds intercepted.
+        channels = browser.new_page(locale="uk-UA", viewport={"width":393, "height":852},
+                                    has_touch=True, is_mobile=True, service_workers="block")
+        channels.on("pageerror", lambda e: errors.append(str(e)))
+        embeds = []
+
+        def local_only(route):
+            url = route.request.url
+            if url.startswith(base + "/"):
+                return route.continue_()
+            if url.startswith("https://www.youtube-nocookie.com/embed/"):
+                embeds.append(url)
+                return route.fulfill(content_type="text/html", body="Test player")
+            errors.append(url)
+            route.abort()
+
+        channels.context.route("**/*", local_only)
+        channels.goto(base + "/live")
+        check_live_cards(channels, base, embeds, 0)
+        channels.close()
+
         def enter(client):
             page = browser.new_page(locale="uk-UA", viewport={"width":320, "height":568},
-                                    reduced_motion="reduce", service_workers="block")
+                                    reduced_motion="reduce", is_mobile=True, has_touch=True,
+                                    service_workers="block")
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.context.add_cookies([{"name": k, "value": v, "url": base}
                                       for k, v in client.cookies.items()])
@@ -55,25 +91,46 @@ def check(port):
                 page.goto(base + "/search")
                 page.locator(".fluid-plus").click()
                 page.locator('#fluid-create [data-create="live"]').click()
-                sheet = page.locator("dialog.live-setup")
-                expect(sheet).to_be_visible()
+                panel = page.locator("#new-live.live-setup")
+                expect(panel).to_be_visible()
                 launch = page.locator(".live-open")
                 expect(launch).to_have_attribute("aria-expanded", "true")
                 page.keyboard.press("Escape")
                 expect(launch).to_be_focused()
                 launch.press("Enter")
-                sheet.locator("input[name=title]").fill("Live")
-                submit = sheet.locator("button[type=submit]")
+                expect(panel).to_be_visible()
+                panel.locator(".live-collapse").tap()
+                expect(panel).to_be_hidden()
+
+                # Open the same directory directly and tap the header on a
+                # phone. Simulate a WebView that cannot paint modal sheets.
+                page.set_viewport_size({"width":393, "height":852})
+                page.goto(base + "/live")
+                page.evaluate("() => { HTMLDialogElement.prototype.showModal = () => {}; }")
+                expect(page.locator("[data-live-total]")).to_contain_text("0")
+                expect(launch).to_be_in_viewport(ratio=1)
+                title_input = panel.locator("input[name=title]")
+                launch.tap()
+                expect(title_input).to_be_visible()
+                title_input.fill("Live")
+                panel.locator(".live-collapse").tap()
+                expect(panel).to_be_hidden()
+                launch.tap()
+                expect(title_input).to_have_value("Live")
+
+                # The real form stays scrollable with the software keyboard.
+                page.set_viewport_size({"width":320, "height":568})
+                title_input.tap()
+                submit = panel.locator("button[type=submit]")
                 page.evaluate("""() => {
                   Object.defineProperty(visualViewport, 'height', {value:380, configurable:true});
                   visualViewport.dispatchEvent(new Event('resize'));
                 }""")
-                expect(sheet).to_have_css("bottom", "188px")
-                box = sheet.bounding_box()
-                assert box["y"] + box["height"] <= 381, box
                 expect(submit).to_be_in_viewport(ratio=1)
+                box = submit.bounding_box()
+                assert box["y"] + box["height"] <= 381, box
                 assert not writes and page.evaluate("mediaRequests === 0")
-                submit.click()
+                submit.tap()
                 page.wait_for_url(base + "/live/live_studio")
                 assert len(writes) == 1
             else:

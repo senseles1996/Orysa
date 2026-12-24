@@ -43,6 +43,56 @@ def check_layout(page, selector):
         assert not problems, (width, selector, problems)
 
 
+def check_live_cards(page, base, embeds, count):
+    dialog = page.locator(".channel-dialog")
+    frame = page.locator(".channel-screen iframe")
+    source = dialog.locator(".channel-link")
+    advance = dialog.locator(".channel-next")
+    tiles = page.locator('.broadcast-list a.broadcast[target="_blank"][href]')
+    expect(tiles).to_have_count(6)
+    expect(frame).to_have_count(0)
+    assert len(embeds) == count
+    for w, h in SIZES:
+        page.set_viewport_size({"width": w, "height": h})
+        assert tiles.evaluate_all("""buttons => document.documentElement.scrollWidth <= innerWidth &&
+            buttons.every(button => {
+              const r = button.getBoundingClientRect();
+              return r.x >= 0 && r.right <= innerWidth && r.width >= 44 && r.height >= 44;
+            })""")
+    page.set_viewport_size({"width": 320, "height": 568})
+    expect(page.locator(".live-public a")).to_have_count(2)
+    with page.expect_response("https://www.youtube-nocookie.com/embed/live_stream?*"):
+        tiles.first.tap()
+    assert parse_qs(urlparse(embeds[-1]).query)["channel"] == ["UCPY6gj8G7dqwPxg9KwHrj5Q"]
+    expect(source).to_have_attribute("href", "https://www.youtube.com/@SuspilneNews/live")
+    advance.tap()
+    expect(source).to_have_attribute("href", "https://www.youtube.com/@NASA/live")
+    assert urlparse(frame.get_attribute("src")).path == "/embed/-7rurBIgjgw"
+    dialog.locator(".channel-close").tap()
+    expect(frame).to_have_count(0)
+
+    # A webview can lack modal support, throw on showModal or open a
+    # hidden sheet. Let the same tap follow a genuine broadcaster link.
+    target = "https://www.youtube.com/@SuspilneNews/live"
+    page.context.route(target, lambda r: r.fulfill(content_type="text/html", body="Channel"))
+    count = len(embeds)
+    for mode in ("missing", "error", "hidden"):
+        dialog.evaluate("""(el, mode) => {
+          delete el.showModal;
+          if (mode === "missing") el.showModal = undefined;
+          if (mode === "error") el.showModal = () => { throw Error("Unsupported"); };
+          if (mode === "hidden") el.style.visibility = "hidden";
+        }""", mode)
+        with page.context.expect_page(timeout=5000) as opened:
+            tiles.first.tap()
+        expect(opened.value).to_have_url(target)
+        opened.value.close()
+        expect(page).to_have_url(base + "/live")
+        expect(dialog).to_have_js_property("open", False)
+        expect(frame).to_have_count(0)
+        assert len(embeds) == count
+
+
 def check(port):
     base = f"http://127.0.0.1:{port}"
     member = register(port, "channel_test")
@@ -189,28 +239,7 @@ def check(port):
         page.set_viewport_size({"width": 320, "height": 568})
         page.locator(".watch-live").tap()
         page.wait_for_url(base + "/live")
-        tiles = page.locator(".broadcast-list .broadcast")
-        expect(tiles).to_have_count(6)
-        expect(frame).to_have_count(0)
-        assert len(embeds) == count
-        for w, h in SIZES:
-            page.set_viewport_size({"width": w, "height": h})
-            assert tiles.evaluate_all("""buttons => document.documentElement.scrollWidth <= innerWidth &&
-                buttons.every(button => {
-                  const r = button.getBoundingClientRect();
-                  return r.x >= 0 && r.right <= innerWidth && r.width >= 44 && r.height >= 44;
-                })""")
-        page.set_viewport_size({"width": 320, "height": 568})
-        expect(page.locator(".live-public a")).to_have_count(2)
-        with page.expect_request("https://www.youtube-nocookie.com/embed/live_stream?*"):
-            tiles.first.tap()
-        assert parse_qs(urlparse(embeds[-1]).query)["channel"] == ["UCPY6gj8G7dqwPxg9KwHrj5Q"]
-        expect(source).to_have_attribute("href", "https://www.youtube.com/@SuspilneNews/live")
-        advance.tap()
-        expect(source).to_have_attribute("href", "https://www.youtube.com/@NASA/live")
-        assert urlparse(frame.get_attribute("src")).path == "/embed/-7rurBIgjgw"
-        dialog.locator(".channel-close").tap()
-        expect(frame).to_have_count(0)
+        check_live_cards(page, base, embeds, count)
         assert not any(thumbs)
         assert not errors, errors
         browser.close()

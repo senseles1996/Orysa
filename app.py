@@ -24831,6 +24831,18 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._send_json({"revision": revision, "viewer": audience})
             return self._send_json({"revision": revision, "viewer": audience,
                                     "items": items, "label": count_label})
+        # Fragment links reveal the existing POST form even before scripts load.
+        # Merely opening the panel must never start a session or request media.
+        launch = ""
+        if viewer and (viewer["age_band"] == "18+" or my_live):
+            action = (("Мій ефір" if uk else "My live") if my_live
+                      else ("+ Ефір" if uk else "+ Go live"))
+            launch = (f'<a class="btn btn-primary live-open" href="#new-live" '
+                      f'aria-controls="new-live">{action}</a>')
+            heading = action if my_live else self._p('Почати свій ефір')
+            panel_header = (f'<div class="live-setup-head"><h2 id="live-setup-title">{heading}</h2>'
+                            f'<a href="#live-directory" class="live-collapse" '
+                            f'aria-label="{"Закрити" if uk else "Close"}">×</a></div>')
         if viewer is None:
             controls = f"""
         <section class="card" id="new-live" tabindex="-1">
@@ -24849,13 +24861,13 @@ class SocialHandler(BaseHTTPRequestHandler):
                 hint = ("Ефір почнеться з аватаром. Камеру й мікрофон можна ввімкнути окремо в кімнаті."
                         if uk else "You’ll go live with your avatar. Turn on the camera and mic separately in the room.")
             controls = f"""
-        <section class="card" id="new-live" tabindex="-1">
-          <h2>{self._p('Почати свій ефір')}</h2>
+        <section class="card live-setup" id="new-live" tabindex="-1" aria-labelledby="live-setup-title">
+          {panel_header}
           <form method="post" action="/live/start" class="form" aria-describedby="live-hint">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
-            <label>Назва ефіру
+            <label>{"Назва ефіру" if uk else "Stream title"}
               <input type="text" name="title" maxlength="80"
-                     placeholder="Наприклад: показую новий образ">
+                     placeholder="{"Показую новий образ" if uk else "Showing my new look"}">
             </label>
             <p class="muted" id="live-hint">{hint}</p>
             <button type="submit" class="btn btn-primary">{icon('bolt')} {self._p('У ефір')}</button>
@@ -24863,8 +24875,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         </section>"""
         else:
             controls = f"""
-        <section class="card" id="new-live" tabindex="-1">
-          <p>Ви зараз у ефірі: <strong>{esc(my_live["title"])}</strong></p>
+        <section class="card live-setup" id="new-live" tabindex="-1" aria-labelledby="live-setup-title">
+          {panel_header}
+          <p><strong>{esc(my_live["title"] or viewer["display_name"])}</strong></p>
           <p><a class="btn btn-primary" href="/live/{quote(viewer["username"])}">До моєї кімнати</a></p>
           <form method="post" action="/live/stop">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
@@ -24872,8 +24885,10 @@ class SocialHandler(BaseHTTPRequestHandler):
           </form>
         </section>"""
         content = f"""
-        <div class="screen-head"><h1>{"Ефіри" if uk else "Live"}</h1>
-          <span class="balance-pill">{icon("sparkles", "icon")}<span data-live-total role="status">{count_label}</span></span></div>
+        <div class="screen-head live-directory-head" id="live-directory"><h1>{"Ефіри" if uk else "Live"}</h1>
+          <span class="balance-pill">{icon("sparkles", "icon")}<span data-live-total role="status">{count_label}</span></span>
+          {launch}
+        </div>
         <nav class="live-switch" aria-label="{"Огляд" if uk else "Explore"}">
           <a href="/?feed=news">{"Новини" if uk else "News"}</a>
           <a href="/watch">{"Відео" if uk else "Videos"}</a>
