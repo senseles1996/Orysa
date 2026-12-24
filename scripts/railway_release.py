@@ -50,7 +50,7 @@ CLIENT_FILES = (
     *(f"closet-{i}.webp" for i in (15, 16, 17, 25)),
     "portrait-25.webp",
     "portrait-26.webp", "portrait-27.webp", "models/zlata.glb", "models/taras.glb",
-    "portrait-emotions.js", "models/marta-closet.glb", "models/denys-closet.glb",
+    "portrait-emotions.js", "portrait-still.js", "portrait-card0-ao.jpg", "portrait-card1-ao.jpg", "models/marta-closet.glb", "models/denys-closet.glb",
     "models/marta-hair.glb", "models/denys-hair.glb",
     "models/solomiia-closet.glb", "models/maksym-closet.glb",
     "models/solomiia-hair.glb", "models/maksym-hair.glb",

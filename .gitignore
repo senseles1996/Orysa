@@ -22,6 +22,7 @@ static/source-jacket.png
 tools/runway/node_modules/
 static/starter-*.webp
 static/models/
+static/portrait-card*-ao.jpg
 static/movenet-v4-shard*.bin
 tools/pose/node_modules/
 
