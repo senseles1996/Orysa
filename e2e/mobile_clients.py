@@ -208,7 +208,7 @@ def verify_aura(browser, server, account, name, device, gpu):
         miso.tap()
         expect(page.locator("dialog.miso")).not_to_have_attribute("aria-busy","true")
         page.locator(".miso-invite").tap()
-        expect(miso).to_have_attribute("data-greeting","together")
+        expect(miso).to_have_attribute("data-greeting", "together" if gpu else "miso")
         page.emulate_media(reduced_motion="reduce")
         expect(page.locator(".miso-floor[data-greeting]")).to_have_count(0)
         expect(page.locator(".pm-set.pm-static")).to_be_visible()
