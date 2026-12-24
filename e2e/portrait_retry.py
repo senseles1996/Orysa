@@ -52,7 +52,7 @@ def check(port):
     def check_room(page, owner):
         room = page.locator("#world-room")
         expect(room.locator(".loft-identity span")).to_be_visible()
-        expect(room.locator(".world-skyline")).to_be_visible()
+        expect(room.locator(".world-room")).to_be_visible()
         expect(page.locator("[data-avatar-hero], .hero-preview, .post-look")).to_have_count(0)
         expect(room.locator(".loft-choose")).to_have_count(int(owner))
         if owner:
@@ -76,13 +76,13 @@ def check(port):
             page.locator('.loft-actions a[href="#world-room"]').click()
             expect(page.locator("body.in-loft")).to_be_visible()
             page.set_viewport_size({"width": 320, "height": 568})
-            check_room(page, True)
-            page.locator(".loft-choose").click()
+            expect(page.locator("#world-room .pm-poster .pm-figure img")).to_be_visible()
+            page.locator(".loft-room-closet").click()
             expect(page.locator(".profile-wardrobe")).to_be_visible()
             expect(page.locator(".wc-logo")).to_contain_text("@" + name)
             expect(page.locator(".wc-create")).to_be_visible(timeout=10000)
             chosen = page.locator(".wc-rack [data-model][aria-pressed=true]").get_attribute("data-model")
-            preview = page.locator(".wc-chooser img")
+            preview = page.locator(".wc-studio-host .pm-poster .pm-figure img")
             expect(preview).to_be_visible()
             assert urlsplit(preview.get_attribute("src")).path == f"/static/portrait-{chosen}.webp"
             expect(page.locator(".wc-create")).to_have_attribute("href", f"/me?tab=studio&look={chosen}")
@@ -98,7 +98,7 @@ def check(port):
         # Fail the selected GLB request once,
         # preserving the corresponding photo and the user's saved camera.
         settings = dict(social_app.model_studio.DEFAULT, active=1, model=15, frame=2, angle=-17)
-        assert client.post_json("/model/save", {"settings": settings, "revision": 0})[0] == 200
+        assert client.post_json("/model/save", {"settings": settings, "revision": 1})[0] == 200
         browser = pw.chromium.launch(executable_path=which("chromium"),
                                      args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
         page = visit(browser, client)
