@@ -542,17 +542,27 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   const chase={speed:0,jump:0,hit:0,paused:false,progress:0,look:0,riding:false};
   let outfit='natural',fitting=false,companionBase=0;
   function companion(id){
-    const next=id==='luna'?1:id==='leo'?2:0;
+    const next=id==='dachshund'?3:id==='luna'?1:id==='leo'?2:0;
     if(next===companionBase&&view.dataset.companion)return;
+    stopCall();
     companionBase=next;
-    view.dataset.companion=['miso','luna','leo'][companionBase];
+    feedTime=0;
+    if(next===3)yaw=-.93;
+    poster.src=url(next===3?'/static/dachshund.webp':'/static/miso.webp');
+    if(live){
+      view.classList.toggle('live',next!==3||!!live.dog);
+      live.cat.visible=next!==3;
+      if(live.dog)live.dog.root.visible=next===3;
+      if(next===3)loadDog(live);
+    }
+    view.dataset.companion=['miso','luna','leo','dachshund'][companionBase];
     updatePoster();
     render();
   }
   function updatePoster(){
     poster.style.filter=outfit!=='natural'?'':[
       '', 'grayscale(1) brightness(1.23) sepia(.2) hue-rotate(150deg)',
-      'sepia(.7) saturate(1.8) brightness(1.12)'
+      'sepia(.7) saturate(1.8) brightness(1.12)',''
     ][companionBase];
   }
   const motes=document.createElement('span');
@@ -575,7 +585,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
       }
     }
     if(!live){
-      const file=key==='natural'?'miso':'miso-'+key;
+      const file=companionBase===3?'dachshund':key==='natural'?'miso':'miso-'+key;
       const src=url('/static/'+file+'.webp');
       if(poster.getAttribute('src')!==src)poster.src=src;
       return;
@@ -620,8 +630,8 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     const layer=beckon(start);
     const shared=actor?.callMiso?.(layer);
     const move=live&&!reduced.matches;
-    const name=[t('Місо','Miso'),t('Луна','Luna'),t('Лео','Leo')][companionBase];
-    const message=days>=7?t(name+' муркоче поруч',name+' purrs beside you'):
+    const name=[t('Місо','Miso'),t('Луна','Luna'),t('Лео','Leo'),t('Бруно','Bruno')][companionBase];
+    const message=companionBase===3?t('Бруно махає хвостом','Bruno wags his tail'):days>=7?t(name+' муркоче поруч',name+' purrs beside you'):
       t(companionBase===1?'Луна відгукнулася':name+' відгукнувся',name+' answers you');
     room.dataset.greeting=shared?'together':'miso';
     room.setAttribute('aria-description',message);
@@ -680,12 +690,58 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
   };
   wake();
 
+  async function loadDog(actor){
+    if(actor.dog||actor.loadingDog)return;
+    actor.loadingDog=true;
+    try{
+      const response=await fetch(url('/static/models/dachshund.glb'),{signal});
+      if(!response.ok)throw Error('Dachshund');
+      const {scene:root,animations}=await new actor.api.GLTFLoader().parseAsync(await response.arrayBuffer(),'');
+      if(signal.aborted||actor!==live)return;
+      const mixer=new actor.api.AnimationMixer(root);
+      const actions=Object.fromEntries(animations.map(c=>[c.name,mixer.clipAction(c)]));
+      if(!['idle','walk','run','wag-tail','eat'].every(k=>actions[k]))throw Error('Dog clips');
+      actor.dog={root,mixer,actions};
+      actor.scene.add(root);
+      root.visible=companionBase===3;
+      if(root.visible){render();view.classList.add('live');}
+    }catch{
+      if(actor===live&&companionBase===3)view.classList.remove('live');
+    }finally{actor.loadingDog=false;}
+  }
+  function drawDog(dt,time){
+    const {dog,contacts,camera,renderer,scene}=live;
+    contacts.hidden=true;
+    if(!dog)return;
+    const {root,mixer,actions}=dog;
+    const moving=game&&!chase.riding&&Math.abs(chase.speed)>.04;
+    const kind=sleeping?'idle':feedTime>time?'eat':moving?
+      Math.abs(chase.speed)>.68?'run':'walk':playing||greeting||moment?'wag-tail':'idle';
+    if(dog.kind!==kind){
+      const prev=actions[dog.kind];
+      const next=actions[kind].reset().play();
+      if(prev)next.crossFadeFrom(prev,.22,false);
+      dog.kind=kind;
+      view.dataset.dogMotion=kind;
+    }
+    mixer.update(reduced.matches?0:dt*(sleeping?.18:1));
+    const target=game?(moving?Math.sign(chase.speed)*1.17:-.94):detail?yaw:-1.02;
+    angle+=Math.atan2(Math.sin(target-angle),Math.cos(target-angle))*(reduced.matches?1:1-Math.exp(-dt*11));
+    root.rotation.y=angle;
+    root.position.y=game&&chase.jump?.03:0;
+    const distance=game?1.91:detail&&closeUp?1.35:1.62;
+    camera.position.set(0,.44,distance);
+    camera.lookAt(0,.196,0);
+    view.style.setProperty('--step','0%');
+    renderer.render(scene,camera);
+  }
   function render(now=performance.now()) {
     if(!visible||!live)return;
     const {mixer,actions,cat,camera,renderer,scene,neck,head,fill}=live;
     const dt=Math.min(.09,Math.max(0,(now-last)/1000));
     last=now;
     const time=now/1000;
+    if(companionBase===3){drawDog(dt,time);return;}
     if(moment&&(!detail||fitting||game||playing||sleeping||closeUp||reduced.matches||
        gesture||feedTime>time||time-moment.start>=2.85))moment=null;
     const age=moment?time-moment.start:0;
@@ -994,7 +1050,9 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     portrait.title=tip.textContent=hint;
     portrait.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight');
     refresh();
-    view.classList.add('live');
+    live.cat.visible=companionBase!==3;
+    if(companionBase===3)loadDog(live);
+    else view.classList.add('live');
   }
   const sizing=new ResizeObserver(refresh);
   sizing.observe(view);
@@ -1019,6 +1077,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t}) 
     visible=false;
     portrait.onpointerdown=portrait.onpointermove=portrait.onpointerup=portrait.onpointercancel=null;
     portrait.onlostpointercapture=portrait.onkeydown=null;
+    live?.dog?.mixer.stopAllAction();
     live?.mixer.stopAllAction();
     live?.renderer.dispose();
     live=null;

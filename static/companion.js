@@ -4,13 +4,13 @@ export function install(root,hero,t,paint) {
   // Wardrobe, journey and the daily allowance belong to the account. The
   // selected animal owns its needs, memories, friendship and game records.
   const companion=()=>data.companion||'miso';
-  const names={miso:t('Місо','Miso'),luna:t('Луна','Luna'),leo:t('Лео','Leo')};
+  const names={miso:t('Місо','Miso'),luna:t('Луна','Luna'),leo:t('Лео','Leo'),dachshund:t('Бруно','Bruno')};
   const nameOf=(form='nom')=>companion()==='luna'&&form!=='nom'?
     t({acc:'Луну',gen:'Луни',ins:'Луною',dat:'Луні'}[form],'Luna'):names[companion()];
   const friendship=()=>data.pet.friendship?.days??data.days;
   const daily=payload=>postJson('/world/daily',{...payload,companion:companion(),companionRevision:data.companionRevision??0});
   const avatar=(el,image)=>el.style.setProperty('--face','url("'+versioned('/static/'+image+'.webp')+'")');
-  const face={miso:'miso',luna:'miso-silver',leo:'miso-amber'};
+  const face={miso:'miso',luna:'miso-silver',leo:'miso-amber',dachshund:'dachshund'};
   function node(tag,cls,parent,text='') {
     const el=document.createElement(tag);
     el.className=cls;
@@ -45,8 +45,8 @@ export function install(root,hero,t,paint) {
   node('h2','',friends,t('Мої компаньйони','My companions'));
   node('p','',friends,t('Кожен росте у своєму темпі. Обери, з ким проведеш час сьогодні.',
     'Each grows at their own pace. Choose who to spend time with today.'));
-  const favorites={miso:'bay',luna:'meadow',leo:'express'};
-  const cardsByPet=Object.keys(names).map(id=>{
+  const favorites={miso:'bay',luna:'meadow',leo:'express',dachshund:'express'};
+  const cardsByPet=['miso','dachshund'].map(id=>{
     const card=node('button','pet-friend',friends);
     card.dataset.companion=id;
     avatar(card,face[id]);
@@ -76,8 +76,8 @@ export function install(root,hero,t,paint) {
     };
     return {id,card,goal,favorite,value,check};
   });
-  node('p','pet-shared',friends,t('Їжа та гра разом додають день дружби. Гардероб, маршрут і монети спільні.',
-    'Feed and play for a friendship day. Outfits, route and coins are shared.'));
+  node('p','pet-shared',friends,t('Їжа та гра разом додають день дружби. Маршрут і монети спільні.',
+    'Feed and play for a friendship day. Route and coins are shared.'));
   function drawFriends(){
     const id=companion();
     avatar(picker,face[id]);
@@ -201,6 +201,7 @@ export function install(root,hero,t,paint) {
   let wardrobe,opening=false;
   const outfitColors={moon:2,lantern:9,aurora:3,amber:1,silver:2,chestnut:4,opal:5,lagoon:6,ember:7,nebula:8};
   function outfit(id=closet().equipped){
+    if(companion()==='dachshund')id='natural';
     const color=outfitColors[id]??0;
     model?.coat(color,id);
     field.dataset.coat=String(color);
@@ -221,7 +222,7 @@ export function install(root,hero,t,paint) {
   }).catch(()=>{
     room.hidden=invite.hidden=true;
     const photo=node('img','',portrait);
-    photo.alt=t('Мейн-кун','Maine Coon');
+    photo.alt=nameOf();
     photo.src=versioned('/static/'+face[companion()]+'.webp');
     portrait.disabled=false;
     portrait.setAttribute('aria-label',nameOf());
@@ -310,7 +311,7 @@ export function install(root,hero,t,paint) {
   goalCard.onclick=()=>openWardrobe(closet().goal);
   function renderGoal(){
     const item=closet().items.find(i=>i.id===closet().goal&&!i.owned);
-    goalCard.hidden=!item;
+    goalCard.hidden=companion()==='dachshund'||!item;
     goalCard.replaceChildren();
     if(!item)return;
     const laps=Math.max(0,(item.routes||0)-data.journey.routes);
@@ -716,7 +717,7 @@ export function install(root,hero,t,paint) {
     field.toggleAttribute('data-accept',nearCat(e));
   },e=>{
     if(nearCat(e))feed.click();
-    else instruction.textContent=t('Відпусти рибку над котиком','Release the fish over '+nameOf());
+    else instruction.textContent=t('Відпусти рибку над '+nameOf('ins'),'Release the fish over '+nameOf());
   });
   function shade(e,start){
     return clamp((e.clientY-start.y)*(data.pet.rest?-1:1)/Math.min(94,field.clientHeight*.55),0,1);
@@ -1035,6 +1036,7 @@ export function install(root,hero,t,paint) {
     outfit();
   }
   async function openWardrobe(initial){
+    if(companion()==='dachshund')return;
     if(opening||busy||!dlg.open||!panel.hidden)return;
     if(!friends.hidden)select(0);
     clearMoment();
@@ -1147,7 +1149,9 @@ export function install(root,hero,t,paint) {
     clearMoment();
     const {fed,played,care,spin,days,cases,until,decor,placed}=data;
     drawFriends();
+    outfits.hidden=clothes.hidden=companion()==='dachshund';
     const fallbackPhoto=portrait.querySelector(':scope > img');
+    if(fallbackPhoto)fallbackPhoto.alt=nameOf();
     if(fallbackPhoto)fallbackPhoto.src=versioned('/static/'+face[companion()]+'.webp');
     launch.querySelector('span').textContent=nameOf();
     dlg.setAttribute('aria-label',t(nameOf()+' й декор',nameOf()+' and decor'));
@@ -1159,7 +1163,7 @@ export function install(root,hero,t,paint) {
     invite.textContent=t('Покликати '+nameOf('acc'),'Call '+nameOf());
     const available=decor.filter(d=>!d[4]).length;
     balance.textContent=data.balance+' OC';
-    mood.textContent=fed&&played?t(nameOf()+' муркоче',nameOf()+' is purring'):t('Привіт, я '+nameOf(),'Hi, I’m '+nameOf());
+    mood.textContent=fed&&played?(companion()==='dachshund'?t('Бруно махає хвостом','Bruno is wagging his tail'):t(nameOf()+' муркоче',nameOf()+' is purring')):t('Привіт, я '+nameOf(),'Hi, I’m '+nameOf());
     const pet=data.pet;
     needs.forEach(update=>update(pet));
     // Стадія життя: серверне pet.stage; у старих відповідях без нього
@@ -1321,11 +1325,11 @@ export function install(root,hero,t,paint) {
       else if(action==='snack'&&!result.replay)model?.feed();
       else if(action==='bath'&&!result.replay){
         msg.textContent=t('М’яка й пухнаста шерстка!','All soft and fluffy!');
-        model?.express('reunion');sound.purr();
+        model?.express('reunion');if(companion()!=='dachshund')sound.purr();
       }
       else if(action==='heal'&&!result.replay){
         msg.textContent=t('Теплий чай і ковдра — '+nameOf()+' одужує','Warm tea and a blanket — '+nameOf()+' is recovering');
-        model?.express('reunion');sound.purr();
+        model?.express('reunion');if(companion()!=='dachshund')sound.purr();
       }
       else if(result.replay)msg.textContent=t('Уже отримано','Already claimed');
       else if(result.prize) {
