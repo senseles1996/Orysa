@@ -47,6 +47,33 @@ for(const board of boards)for([width,height] of [[390,844],[844,390]]){
   frame(performance.now()+5200);
 }
 console.log('Five tables in both orientations passed the replay smoke test');
+// Exercise the real pointer handlers in table coordinates, including a
+// retreat into the dead zone and an interrupted gesture.
+for([width,height] of [[390,844],[844,390]]){
+  const elements=[],sent=[],labels=[];
+  document.createElement=()=>{const n=node();elements.push(n);return n;};
+  context.fillText=t=>labels.push(t);
+  const board={mode:'quick',turn:1,balls:[[120,315],[120,124]]};
+  window.OrysaBoards.pool(node(),{board,id:++id,revision:1,me:1,status:'active'},
+    m=>sent.push(m),(uk,en)=>en);
+  const c=elements.find(n=>n.className==='pool-canvas'),wide=width>height;
+  c.setPointerCapture=noop;
+  c.getBoundingClientRect=()=>({left:0,top:0,width:c.width/2,height:c.height/2});
+  const a=70*Math.PI/180;
+  const at=d=>({pointerId:1,isPrimary:true,button:0,
+    clientX:c.width/4-(wide?105+d:0),
+    clientY:c.height/4+(wide?0:105+d)*Math.sin(a)-9.4*Math.cos(a)});
+  c.onpointerdown(at(0));c.onpointermove(at(54));
+  assert.equal(labels.at(-1),'65%');
+  c.onpointermove(at(2));assert.equal(labels.at(-1),'×');
+  c.onpointerup(at(2));
+  c.onpointerdown(at(0));c.onpointermove(at(54));c.onpointercancel(at(54));
+  assert.equal(sent.length,0);
+  c.onpointerdown(at(0));c.onpointermove(at(54));c.onpointerup(at(54));
+  c.onlostpointercapture(at(54));
+  assert.deepEqual(sent,[{angle:0,power:65}]);
+}
+console.log('Pull feedback, cancellation and single release passed in both orientations');
 
 // The guide and the replay must agree on the side of the rebound. Use the
 // headless maths exports against genuine cloth/cushion server snapshots.
