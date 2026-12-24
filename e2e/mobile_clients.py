@@ -130,13 +130,19 @@ def verify_aura(browser, server, account, name, device, gpu):
     frame = page.locator(".miso-field").bounding_box()
     portrait = page.locator(".miso-cat").bounding_box()
     height = device["viewport"]["height"]
-    cap = min(height * .32, 270) if height > 740 else min(height * .29, 235)
-    expected = max(size, min(frame["width"] * .80, cap))
+    expected = max(size, min(frame["width"] * .97, height * .38, 344))
     assert abs(portrait["width"] - expected) < 1, (portrait, frame)
     assert portrait["width"] < frame["width"] and portrait["y"] >= frame["y"] - 1
     assert abs(portrait["x"] + portrait["width"]/2 - frame["x"] - frame["width"]/2) < 1
     assert portrait["y"] + portrait["height"] <= frame["y"] + frame["height"] + 1
     expect(page.locator(".miso-nap")).to_be_in_viewport(ratio=1)
+    # A bigger portrait must leave the daily tools visible at first open.
+    tools = page.locator(".miso-care button")
+    expect(tools).to_have_count(5)
+    for button in tools.all():
+        expect(button).to_be_in_viewport(ratio=1)
+        box = button.bounding_box()
+        assert box["width"] >= 44 and box["height"] >= 44, box
     page.locator(".miso-x").tap()
     assert not models
     if name.startswith("WebKit"):
