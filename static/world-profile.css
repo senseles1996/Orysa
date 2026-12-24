@@ -1106,7 +1106,7 @@ dialog.miso.dressing[open] {
   content:"z ᶻ";position:absolute;bottom:38%;left:23%;font:700 20px Georgia;color:#fff;pointer-events:none
 }
 .miso .miso-field:before {z-index:0;opacity:.75}
-.miso .miso-love {position:absolute;left:35%;top:40%;pointer-events:none;color:#ffd3dc;font:700 28px system-ui;text-shadow:0 2px 7px #601432}
+.miso .miso-spark {position:absolute;left:35%;top:40%;pointer-events:none;color:#ffd3dc;font:700 28px system-ui;text-shadow:0 2px 7px #601432}
 .miso .miso-pane .miso-field button.miso-cat {width:min(80%,32dvh,270px);margin:0 auto}
 @media (orientation:portrait) {
   .miso .miso-pane .miso-field button.miso-cat {min-width:var(--miso-size)}
@@ -1116,12 +1116,11 @@ dialog.miso.dressing[open] {
 }
 .miso .miso-field .miso-view:before {height:13%;bottom:5%;opacity:.68}
 .miso .miso-field button.miso-cat {-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-.miso .miso-field:not([data-asleep]):has(.miso-zoom[aria-pressed=true],.miso-tip[data-purring]) .miso-tip {
+.miso .miso-field:not([data-asleep]):has(.miso-zoom[aria-pressed=true]) .miso-tip {
   bottom:7px;left:50%;transform:translateX(-50%);max-width:94%;width:max-content;height:auto;
   background:#211923ba;color:#fff;clip-path:none;padding:4px 10px;border-radius:16px;
   pointer-events:none;font-size:12px;text-align:center
 }
-.miso .miso-field:has(.miso-zoom[aria-pressed=false]) .miso-tip[data-purring] {top:9px;bottom:auto}
 .miso .miso-pane h2 {font-size:18px;margin-top:8px}
 .miso .miso-care {margin:6px auto 10px}
 .miso .miso-stats {margin:8px 4px 12px}
@@ -1497,7 +1496,7 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
 .miso .miso-stats label:nth-child(4) {--tone:#4977a0}
 .miso .miso-stats label:nth-child(5) {--tone:#cb4d7b}
 .miso .miso-stats progress {height:5px;overflow:hidden;margin:4px 0 0}
-.miso .miso-care {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch;gap:6px}
+.miso .miso-care {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:6px}
 .miso .miso-care button[class]:not(:disabled),.miso .miso-care button:disabled {
   background:linear-gradient(#fffcfa,#f7edea);color:#48364e;border:1px solid #eadfdf;
   box-shadow:0 2px 6px #60224709;font-size:12px;min-height:74px
@@ -1522,12 +1521,12 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
 /* Pet selector. Keep the cat's full touch area clear for gestures. */
 .miso:not(.dressing) header {gap:3px;padding-left:3px}
 .miso:not(.dressing) header strong {font-size:14px;overflow-wrap:anywhere}
-.miso button.pet-picker,.miso .pet-stroke button {
+.miso button.pet-picker {
   display:flex;align-items:center;justify-content:center;gap:6px;font-weight:690;padding:4px 7px;
   font-size:13px;color:#4e365c;min-width:0
 }
 .miso button.pet-picker {flex:0 0 auto}
-.miso button.pet-picker:before,.miso .pet-stroke button:before,.miso .pet-friend:before {
+.miso button.pet-picker:before,.miso .pet-friend:before {
   content:"";display:block;flex:none;width:32px;aspect-ratio:1;border-radius:50%;
   background:#f3e8dc var(--face) 19% 15% / 318% auto no-repeat;box-shadow:inset 0 0 0 1px #95405314
 }
@@ -1562,47 +1561,19 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
 .miso .pet-check b {font:700 14px/1.2 system-ui}
 .miso .pet-check small {font-size:9px;margin:0}
 .miso .pet-friends .pet-shared {margin:17px auto 0;font-size:12px}
-.miso .pet-stroke {
-  display:flex;align-items:center;gap:5px;background:#6534690b;padding:3px;margin:7px 0 0;border-radius:24px
-}
-.miso .pet-stroke>span {flex:1;font:620 12px/1.2 system-ui;color:#654969}
-.miso .pet-stroke button {background:#fffafc;box-shadow:0 2px 6px #75435a13}
-.miso .pet-stroke button:before {background-size:157%;background-position:50% 4%;background-color:#e6d6ea}
-.miso .pet-stroke button[aria-pressed=true],.miso button.pet-favorite {background:#52345e;color:#fff}
-.miso .pet-stroke button[aria-busy] {opacity:.65}
-.miso button.pet-favorite {font-size:12px;padding-inline:16px}
+.miso button.pet-favorite {background:#52345e;color:#fff;font-size:12px;padding-inline:16px}
 .miso .pet-rank .pet-growth {text-align:left;max-width:none}
-.miso .miso-pane:not(:has(.miso-field .live)) .pet-stroke,
-.miso .miso-pane:has(.miso-field[data-asleep]) .pet-stroke,
-.miso .miso-field:has(.miso-cat[data-pet-with]) :is(.miso-activity,.miso-firefly,.miso-fireflies) {display:none}
 @media(max-width:364px){
   .miso:not(.dressing) button.pet-open {font-size:12px;padding:5px 9px}
   .miso:not(.dressing) button.pet-open:before {display:none}
-  .miso button.pet-picker,.miso .pet-stroke button {font-size:12px;padding-inline:4px;gap:4px}
+  .miso button.pet-picker {font-size:12px;padding-inline:4px;gap:4px}
   .miso button.pet-picker:before {width:27px}
   .miso .pet-friends .pet-friend {padding:10px 8px;gap:7px}
   .miso .pet-friend:before {width:46px}
-  .miso .pet-stroke>span {font-size:11px}
 }
 @media(max-height:710px) and (orientation:portrait){
   .miso .miso-pane:not(.tossing) h2 {margin:7px auto;font-size:19px}
   .miso .miso-stats {margin:6px 2px}
-  .miso .pet-stroke {padding-block:1px;margin-top:4px}
   .miso .miso-field {margin-top:5px}
 }
-@media (max-height:539px) and (orientation:landscape) {
-  .miso .miso-pane:not(.tossing) .pet-stroke {grid-area:5/1/6/2;margin:0}
-  .miso .miso-pane:not(.tossing) .miso-bond {grid-area:5/2/6/3}
-  .miso .pet-stroke button {font-size:11px;padding:2px 4px;gap:2px}
-  .miso .pet-stroke button:before {width:24px}
-  .miso .pet-stroke>span {font-size:10px}
-}
-.miso .miso-pane .miso-field button.miso-cat[data-pet-with] {width:100%;min-width:0}
-.miso .miso-cat[data-pet-with] .miso-view:before {display:none}
-.miso .miso-field:has(.miso-cat[data-pet-with]) .miso-scenery {
-  filter:blur(4px) saturate(.9);transform:scale(1.05)
-}
-.miso .miso-pane:not(.tossing) .miso-field:has([data-pet-with]) {padding-top:0}
-.miso .miso-field:has([data-pet-with]) .miso-zoom {top:4px;left:4px;padding-inline:7px}
-.miso .miso-field:has([data-pet-with]) .miso-nap {top:4px;right:4px}
 .miso .miso-pane>button.pet-favorite {display:block;width:100%;margin:6px 0 10px}

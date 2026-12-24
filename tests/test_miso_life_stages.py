@@ -177,24 +177,20 @@ class MisoLifeStagesTests(unittest.TestCase):
         self.assertLess(pet["character"]["calm"], 50)
         self.assertLess(pet["character"]["bond"], 50)
 
-    def test_petting_forms_affection_and_sleep_forms_calm(self):
+    def test_feeding_forms_affection_and_sleep_forms_calm(self):
         self.seed_pet()
-        pet = self.care("pet")
-        self.assertEqual(pet["character"]["bond"], 53)
+        pet = self.care("feed")
+        self.assertEqual(pet["character"]["bond"], 52)
         self.assertEqual(pet["character"]["kind"], "balanced")
         pet = self.care("sleep")
-        # Сон: спокій +3, але пестощі перед тим уже зсунули осі на -1.
         self.assertEqual(pet["character"]["calm"], 52)
-        self.assertEqual(pet["character"]["bond"], 52)
+        self.assertEqual(pet["character"]["bond"], 51)
 
-    def test_stopped_petting_does_not_form_character(self):
+    def test_retired_action_does_not_form_character(self):
         self.seed_pet()
-        for _ in range(3):
-            self.care("pet")
-        before = social_app.miso_state(
-            self.conn, self.uid, self.stamp)["character"]
-        pet = self.care("pet")  # 4-ті за 10 хв Місо м'яко зупиняє.
-        self.assertEqual(pet["character"], before)
+        before = social_app.miso_state(self.conn, self.uid, self.stamp)
+        self.assertEqual(self.care("pet"), before)
+        self.assertEqual(self.journal_kinds(), [])
 
     def test_axes_regress_slowly_to_neutral(self):
         self.seed_pet(play=80, updated_at=self.stamp - 5 * DAY)

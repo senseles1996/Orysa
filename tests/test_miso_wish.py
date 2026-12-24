@@ -41,10 +41,10 @@ class MisoWishTests(unittest.TestCase):
         self.conn.commit()
         return social_app.miso_state(self.conn, self.uid, self.stamp)
 
-    def test_new_pet_wants_a_cuddle(self):
+    def test_content_pet_leaves_the_daily_routine_up_to_the_player(self):
         pet = social_app.miso_state(self.conn, self.uid, self.stamp)
-        self.assertEqual(pet["wish"]["kind"], "cuddle")
-        self.assertEqual(pet["wish"]["action"], "cuddle")
+        self.assertEqual(pet["wish"]["kind"], "content")
+        self.assertIsNone(pet["wish"]["action"])
 
     def test_hungry_wish_wins_over_play(self):
         pet = self.seed(food=30, mood=30)
@@ -75,7 +75,7 @@ class MisoWishTests(unittest.TestCase):
         pet = self.seed(food=100, energy=100, mood=100,
                         updated_at=self.stamp - 10 * 3600)
         self.assertEqual(pet["food"], 60)
-        self.assertEqual(pet["wish"]["kind"], "cuddle")
+        self.assertEqual(pet["wish"]["kind"], "content")
         pet = self.seed(food=50, energy=100, mood=100,
                         updated_at=self.stamp - 10 * 3600)
         self.assertEqual(pet["food"], 20)

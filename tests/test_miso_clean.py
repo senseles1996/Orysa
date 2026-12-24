@@ -50,7 +50,7 @@ class MisoCleanTests(unittest.TestCase):
     def test_new_pet_starts_neutral_clean(self):
         pet = social_app.miso_state(self.conn, self.uid, self.stamp)
         self.assertEqual(pet["clean"], 80)
-        self.assertEqual(pet["wish"]["kind"], "cuddle")
+        self.assertEqual(pet["wish"]["kind"], "content")
 
     def test_cleanliness_fades_one_per_half_hour(self):
         pet = self.seed(clean=100, updated_at=self.stamp - 10 * 3600)

@@ -80,7 +80,7 @@ class CompanionTests(unittest.TestCase):
         before = self.act()
         self.assertEqual((before["companion"], before["companionRevision"]), ("miso", 0))
         self.assertEqual(before["pet"]["friendship"], dict(days=4, score=440))
-        self.assertEqual(before["pet"]["care"], dict(fed=True, played=True, washed=True, loved=False))
+        self.assertEqual(before["pet"]["care"], dict(fed=True, played=True, washed=True))
         self.assertEqual(before["pet"]["rest"], 90)
         self.assertEqual(before["journal"][0]["kind"], "care_bath")
         luna = self.switch(before, "luna")
@@ -110,9 +110,8 @@ class CompanionTests(unittest.TestCase):
         luna = self.act("snack", luna)
         luna = self.act("play", luna)
         luna = self.act("bath", luna)
-        for _ in range(4):
-            luna = self.act("pet", luna)
-        self.assertEqual(luna["journal"][0]["kind"], "care_pet_stop")
+        self.assertEqual(luna["pet"]["love"], 78)
+        self.assertEqual(luna["journal"][0]["kind"], "care_bath")
         self.assertTrue(all(luna["pet"]["care"].values()))
         self.assertEqual(luna["pet"]["friendship"], dict(days=1, score=25))
         luna = self.act("sleep", luna)
@@ -122,10 +121,11 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(leo["pet"]["character"]["kind"], "play")
         self.assertEqual(leo["pet"]["rest"], 0)
         self.assertEqual(leo["journal"], [])
-        leo = self.act("pet", leo)
-        self.assertEqual(leo["journal"][0]["kind"], "care_pet")
-        self.assertIn("Лео", leo["journal"][0]["ua"])
-        self.assertEqual(leo["pet"]["love"], 78)
+        leo = self.act("fetch", leo)
+        self.assertEqual(leo["journal"][0]["kind"], "care_fetch")
+        self.assertIn("Лео", leo["pet"]["wish"]["ua"])
+        self.assertEqual(leo["pet"]["love"], 74)
+        self.assertEqual(self.act("fetch", leo)["pet"]["love"], 74)
         self.now += timedelta(seconds=30)
         back = self.switch(leo, "luna")
         self.assertEqual(back["pet"]["rest"], 570)
@@ -135,6 +135,32 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(back["journal"], miso["journal"])
         self.assertEqual(back["pet"]["friendship"]["days"], 0)
         self.assertEqual(self.act("fetch", back)["pet"]["friendship"]["days"], 1)
+
+    def test_retired_daily_flag_is_ignored_and_old_diary_preserved(self):
+        with self.db:
+            self.db.execute("INSERT INTO world_companion_care(user_id,companion,day,fed,played,"
+                            "washed,loved,days,xp) VALUES(?,'miso',?,0,0,0,1,4,120)",
+                            (self.uid, self.now.date().isoformat()))
+            self.db.execute("INSERT INTO world_miso_journal(user_id,kind,source,at)"
+                            " VALUES(?,'care_pet','care',?)", (self.uid, int(self.now.timestamp())))
+        initial = self.act()
+        self.assertEqual(initial["pet"]["care"], dict(fed=False, played=False, washed=False))
+        self.assertEqual(initial["companions"][0]["done"], 0)
+        self.assertEqual(initial["pet"]["friendship"], {"days": 4, "score": 220})
+        self.assertEqual(initial["journal"][0]["kind"], "care_pet")
+        for action in ("pet", "cuddle"):
+            self.assertIsNone(self.act(action, initial))
+        switched = self.switch(initial, "luna")
+        self.assertIsNone(self.act("pet", initial))
+        self.assertEqual(self.act()["companion"], "luna")
+        back = self.switch(switched, "miso")
+        self.assertEqual(back["journal"], initial["journal"])
+        for index, action in enumerate(("feed", "play", "bath"), start=1):
+            back = self.act(action, back)
+            self.assertEqual(back["companions"][0]["done"], index)
+        self.assertEqual(back["pet"]["friendship"], {"days": 5, "score": 245})
+        self.assertEqual(self.db.execute("SELECT loved FROM world_companion_care "
+                                        "WHERE user_id=? AND companion='miso'", (self.uid,)).fetchone()[0], 1)
 
     def test_picker_distinguishes_sleep_from_missing_daily_actions(self):
         asleep = self.act("sleep", self.act())
@@ -162,7 +188,7 @@ class CompanionTests(unittest.TestCase):
         state = self.act("play", initial)
         self.assertEqual(picker(state)["miso"]["done"], 1)
         state = self.switch(state, "luna")
-        for index, action in enumerate(("feed", "fetch", "bath", "pet"), start=1):
+        for index, action in enumerate(("feed", "fetch", "bath"), start=1):
             state = self.act(action, state)
             item = picker(state)["luna"]
             self.assertEqual(item["done"], index)
@@ -193,7 +219,7 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(self.submit(self.request("state"), uid=other)["companion"], "miso")
         self.assertEqual(first["pet"]["revision"], luna["pet"]["revision"])
         self.assertTrue(self.act("feed", luna, companionRevision=True)["stale"])
-        self.assertTrue(self.act("pet", luna, companion="leo")["stale"])
+        self.assertTrue(self.act("bath", luna, companion="leo")["stale"])
         self.assertTrue(self.act("feed", luna, revision=13)["stale"])
         self.assertTrue(self.act("spin", first)["stale"])
         self.assertTrue(self.act("switch_companion", luna, day="2030-01-01", value="leo")["expired"])
@@ -318,7 +344,9 @@ class CompanionHTTPTests(unittest.TestCase):
                                  companion="miso", companionRevision=initial["companionRevision"])
                 post(selection, 403, csrf=False)
                 post(dict(selection, value="unknown"), 400)
+                post(dict(selection, action="pet"), 400)
                 switched = post(selection)
+                post(dict(selection, action="pet"), 400)
                 self.assertEqual(switched["pet"]["id"], "leo")
                 self.assertEqual(switched["companionRevision"], 1)
                 self.assertTrue(post(selection)["stale"])

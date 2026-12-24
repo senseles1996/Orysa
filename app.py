@@ -115,7 +115,7 @@ def static_version() -> str:
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
                  "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-petting.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
                  "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
@@ -4169,9 +4169,9 @@ COMPANIONS = {
     "leo": ("Лео", "Leo", (80, 39, 55)),
 }
 COMPANION_ACTIONS = ("switch_companion", "journey", "feed", "play", "sleep",
-                     "wake", "snack", "fetch", "bath", "pet", "heal")
+                     "wake", "snack", "fetch", "bath", "heal")
 COMPANION_CARE = {"care_feed": "fed", "care_snack": "fed", "care_play": "played",
-                  "care_fetch": "played", "care_bath": "washed", "care_pet": "loved"}
+                  "care_fetch": "played", "care_bath": "washed"}
 
 
 def _companion_row(conn, uid, companion):
@@ -4195,7 +4195,7 @@ def _companion_progress(conn, uid, companion, day):
     """The first switch freezes Miso's previous account progress as his own."""
     row = conn.execute("SELECT * FROM world_companion_care WHERE user_id=? AND companion=?",
                        (uid, companion)).fetchone()
-    care = dict(fed=False, played=False, washed=False, loved=False)
+    care = dict(fed=False, played=False, washed=False)
     if row:
         if row["day"] == day:
             care = {k: bool(row[k]) for k in care}
@@ -4247,13 +4247,15 @@ def _save_companion_progress(conn, uid, pet, day, event=None, gained=0):
         care[key] = True
         if key in ("fed", "played") and care["fed"] and care["played"]:
             days += 1
+    # The retired loved column is NOT NULL in existing databases. Give
+    # new rows a neutral value without overwriting previous entries.
     conn.execute(
         "INSERT INTO world_companion_care(user_id,companion,day,fed,played,washed,loved,days,xp)"
-        " VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,companion) DO UPDATE SET"
+        " VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(user_id,companion) DO UPDATE SET"
         " day=excluded.day,fed=excluded.fed,played=excluded.played,washed=excluded.washed,"
-        " loved=excluded.loved,days=excluded.days,xp=excluded.xp",
+        " days=excluded.days,xp=excluded.xp",
         (uid, pet["id"], day, care["fed"], care["played"], care["washed"],
-         care["loved"], days, xp + gained))
+         days, xp + gained))
 
 
 def _switch_companion(conn, uid, state, target, stamp):
@@ -4282,15 +4284,12 @@ def _companion_seed(uid, companion):
     return uid if companion == "miso" else f"{uid}:{companion}"
 
 
-def miso_wish(food, energy, mood, clean, rest, health=100, love=100):
+def miso_wish(food, energy, mood, clean, rest, health=100):
     # One active wish, derived only from the server-side needs in miso_state.
     # Every surface (room, journal, notifications, guests) reads the wish from
     # here, so the pet never asks for two things at once or contradicts itself.
-    # The kind names the unmet need; action names the care action that answers
-    # it (None while sleeping, "cuddle" for the client-side daily pat).
-    # Priority follows the brief: feeling unwell first (heal), then basic
-    # survival (eat, sleep), hygiene (bath), a real lack of affection
-    # (love < 45 -> the server "pet" action), then play, then affection.
+    # Trust is earned through ordinary daily care. A content pet has
+    # no urgent action, so the UI can offer the next daily activity.
     if rest:
         return dict(kind="sleeping", action=None,
                     ua="Місо спить", en="Miso is sleeping")
@@ -4307,14 +4306,11 @@ def miso_wish(food, energy, mood, clean, rest, health=100, love=100):
     if clean < 45:
         return dict(kind="bath", action="bath",
                     ua="Місо хоче купатись", en="Miso wants a bath")
-    if love < 45:
-        return dict(kind="cuddle", action="pet",
-                    ua="Місо сумує без пестощів", en="Miso misses your affection")
     if mood < 55:
         return dict(kind="play", action="play",
                     ua="Місо хоче гратися", en="Miso wants to play")
-    return dict(kind="cuddle", action="cuddle",
-                ua="Місо хоче пестощів", en="Miso wants a cuddle")
+    return dict(kind="content", action=None,
+                ua="Місо муркоче", en="Miso is purring")
 
 
 # ---------------------------------------------------------------------------
@@ -4519,7 +4515,7 @@ def miso_state(conn, uid, stamp, anchor=None, companion="miso"):
     care, days, xp = _companion_progress(conn, uid, companion, day)
     stage = _growth_stage(days, xp)
     character = miso_character(char_play, char_calm, char_bond)
-    wish = miso_wish(food, energy, mood, clean, rest, health, love)
+    wish = miso_wish(food, energy, mood, clean, rest, health)
     activity = miso_activity(seed, stamp, energy, food, clean, sleep_until,
                              tz_row["tz_offset_minutes"] if tz_row else 0, anchor,
                              play=char_play, calm=char_calm)
@@ -4584,6 +4580,7 @@ MISO_JOURNAL_TEXT = {
     # Етап 3: здоров'я та любов.
     "sneeze": ("Тихенько чхав — мабуть, застудився. Теплий чай допоможе",
                "Sneezed quietly — a little cold, most likely. Warm tea will help"),
+    # Read-only descriptions for entries from earlier versions.
     "care_pet": ("Пестощі: Місо муркотів і терся об твою руку",
                  "Affection: Miso purred and rubbed against your hand"),
     "care_pet_stop": ("Місо м'яко відійшов — пестощів наразі досить",
@@ -4601,7 +4598,7 @@ MISO_JOURNAL_TEXT = {
 MISO_CARE_JOURNAL = {
     "feed": "care_feed", "snack": "care_snack", "play": "care_play",
     "fetch": "care_fetch", "bath": "care_bath", "sleep": "care_sleep",
-    "wake": "care_wake", "pet": "care_pet", "heal": "care_heal",
+    "wake": "care_wake", "heal": "care_heal",
 }
 # Бриф: не більше 8 записів «життя» на добу, щоб журнал не став спамом.
 MISO_JOURNAL_DAILY_CAP = 8
@@ -4948,6 +4945,13 @@ def care_for_miso(conn, uid, pet, action, stamp, gained=0):
     char_calm = character.get("calm", 50)
     char_bond = character.get("bond", 50)
     journal_kind = MISO_CARE_JOURNAL.get(action)
+    if not journal_kind:
+        return
+    # These flags are local to the companion and reset on the server day.
+    # Repeated snacks and rounds still change needs but cannot farm love.
+    care_key = COMPANION_CARE.get(journal_kind)
+    if care_key in ("fed", "played") and not pet["care"][care_key]:
+        love = min(100, love + 4)
     if action in ("feed", "snack"):
         food = min(100, food + 40)
         mood = min(100, mood + 5)
@@ -4960,33 +4964,17 @@ def care_for_miso(conn, uid, pet, action, stamp, gained=0):
     elif action == "bath":
         clean = 100
         mood = min(100, mood + 3)
-    elif action == "pet":
-        # Пестощі (Етап 3, дія 7): любов і настрій ростуть, але тваринка
-        # має межі — четверті пестощі за 10 хвилин Місо м'яко зупиняє,
-        # і вони вже нічого не дають, лише чесний запис у журналі.
-        recent = conn.execute(
-            "SELECT COUNT(*) AS n FROM world_miso_journal WHERE user_id=?"
-            " AND companion=? AND kind='care_pet' AND at>?",
-            (uid, companion, stamp - 600)).fetchone()["n"]
-        if recent >= 3:
-            journal_kind = "care_pet_stop"
-        else:
-            love = min(100, love + 8)
-            mood = min(100, mood + 4)
     elif action == "heal":
         # Лікування (Етап 3, дія 6): чай, ковдра й спокій — безкоштовно,
         # без валюти й XP, як купання. Запис care_heal і є «одужав».
         health = min(100, health + 25)
         mood = min(100, mood + 3)
-    # Характер (Етап 4, дія 9): стиль догляду зсуває свою вісь угору,
-    # а дві інші — на крок униз (лише коли зсув справді стався: зупинені
-    # пестощі характеру не формують). Межі 5..95 — характер завжди
-    # лишається «про Місо», а не карикатурою.
+    # Сильніша звичка трохи послаблює дві інші осі характеру.
     nudge = {"feed": ("bond", 2), "snack": ("bond", 1),
              "play": ("play", 3), "fetch": ("play", 3),
              "bath": ("calm", 2), "sleep": ("calm", 3), "wake": ("calm", 1),
-             "pet": ("bond", 3), "heal": ("bond", 2)}.get(action)
-    if nudge and journal_kind != "care_pet_stop":
+             "heal": ("bond", 2)}.get(action)
+    if nudge:
         axis, delta = nudge
         axes = {"play": char_play, "calm": char_calm, "bond": char_bond}
         axes[axis] = min(95, axes[axis] + delta)
@@ -5068,13 +5056,14 @@ def daily_state(conn, uid, day, stamp=None):
 
 
 def apply_daily(conn, uid, data):
-    # Called under BEGIN IMMEDIATE. Never trust the device clock, amount,
-    # choice of prize or ownership. Retries return state without a second grant.
+    # Reject obsolete clients before even advancing a companion's journal.
+    action = data.get("action")
+    if action in ("pet", "cuddle"):
+        return None
     now = now_iso()
     day = now[:10]
     stamp = int(datetime.fromisoformat(now).timestamp())
     state = daily_state(conn, uid, day, stamp)
-    action = data.get("action")
     if action == "state":
         return dict(state, ok=True)
     if data.get("day") != day:
@@ -5139,7 +5128,7 @@ def apply_daily(conn, uid, data):
             return dict(state, ok=True, stale=True)
         # Reuse the existing, once-per-day play credit. XP and care commit together.
         action = "fetch" if state["played"] else "play"
-    if action in ("sleep", "wake", "snack", "fetch", "bath", "pet", "heal"):
+    if action in ("sleep", "wake", "snack", "fetch", "bath", "heal"):
         revision = data.get("revision")
         if type(revision) is not int or revision != pet["revision"]:
             return dict(state, ok=True, stale=True)
@@ -5150,9 +5139,6 @@ def apply_daily(conn, uid, data):
                 # the local bath always had), and pointless while asleep or
                 # already spotless.
                 or (action == "bath" and (pet["rest"] or pet["clean"] >= 100))
-                # Petting and healing are pure care too (no rewards):
-                # no petting a sleeping cat, no healing a healthy one.
-                or (action == "pet" and pet["rest"])
                 or (action == "heal" and (pet["rest"] or pet["health"] >= 80))):
             return dict(state, ok=True, replay=True)
         care_for_miso(conn, uid, pet, action, stamp, gained)

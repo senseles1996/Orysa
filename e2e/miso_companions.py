@@ -27,7 +27,7 @@ def check(pw, server, gpu):
     picker = pet.locator(".pet-picker")
     balance = pet.locator("header strong")
     care = pet.locator(".miso-routine b")
-    heart = pet.locator(".miso-cuddle")
+    love = pet.locator(".miso-stats label").last.locator("b")
     feed = pet.locator(".miso-feed")
 
     def ready():
@@ -43,18 +43,18 @@ def check(pw, server, gpu):
         picker.tap()
         ready()
         choice = pet.locator(f".pet-friend[data-companion='{key}']")
-        expect(choice.locator(".pet-check b")).to_have_text(f"{count}/4")
+        expect(choice.locator(".pet-check b")).to_have_text(f"{count}/3")
         choice.tap()
         expect(picker).to_have_text(name, timeout=12000)
         ready()
         expect(cat.locator(".miso-view")).to_have_attribute("data-companion", key)
         expect(pet.locator(".miso-field")).to_be_visible()
-        expect(care).to_contain_text(f"{count}/4")
+        expect(care).to_contain_text(f"{count}/3")
 
     try:
         visit()
         expect(picker).to_have_text("Місо")
-        expect(heart).to_contain_text("70%")
+        expect(love).to_have_text("70")
         for width, height in ((390, 664), (320, 568), (412, 839), (740, 360), (390, 844)):
             page.set_viewport_size({"width": width, "height": height})
             for action in pet.locator(".miso-care button").all():
@@ -62,31 +62,21 @@ def check(pw, server, gpu):
                 assert box["width"] >= 44 and box["height"] >= 44, box
                 expect(action).to_be_in_viewport(ratio=1)
             assert pet.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-        if gpu:
-            # A new visitor affects love once, regardless of the number of strokes.
-            for index, partner in enumerate(("15", "17"), 1):
-                button = pet.locator(f"[data-partner='{partner}']")
-                button.tap()
-                expect(cat).to_have_attribute("data-pet-with", partner, timeout=35000)
-                expect(heart).to_contain_text(f"{70+8*index}%", timeout=20000)
-                expect(button).to_have_attribute("aria-pressed", "true")
-                ready()
-                assert abs(cat.bounding_box()["width"]-pet.locator(".miso-field").bounding_box()["width"]) < 1
-                cat.tap()
-                assert sum(r["action"] == "pet" for r in requests) == index
-        else:
-            expect(pet.locator(".pet-stroke")).to_be_hidden()
-            cat.tap()
-        expect(care).to_contain_text("1/4")
+        expect(pet.locator(".pet-stroke, .miso-cuddle, [data-partner]")).to_have_count(0)
+        expect(pet.locator(".miso-care button")).to_have_count(4)
+        cat.tap()
+        expect(care).to_contain_text("0/3")
+        expect(love).to_have_text("70")
+        assert not any(r["action"] == "pet" for r in requests)
         feed.tap()
         expect(balance).to_have_text("5 OC")
         ready()
-        expect(pet.locator("[data-pet-with]")).to_have_count(0)
+        expect(love).to_have_text("74")
         switch("luna", "Луна", 0)
-        expect(heart).to_contain_text("70%")
+        expect(love).to_have_text("70")
         expect(feed).to_be_enabled()
         feed.tap()
-        expect(care).to_contain_text("1/4")
+        expect(care).to_contain_text("1/3")
         ready()
         expect(balance).to_have_text("5 OC")
         assert requests[-1]["action"] == "snack"
@@ -96,6 +86,7 @@ def check(pw, server, gpu):
         expect(balance).to_have_text("10 OC")
         ready()
         expect(pet.locator(".miso-bond progress")).to_have_attribute("value", "1")
+        expect(love).to_have_text("78")
         pet.locator(".miso-nap").tap()
         expect(pet.locator(".miso-field[data-asleep]")).to_be_visible()
         ready()
@@ -111,9 +102,9 @@ def check(pw, server, gpu):
         visit()
         expect(picker).to_have_text("Луна")
         expect(pet.locator(".miso-field[data-asleep]")).to_be_visible()
-        switch("miso", "Місо", 2)
+        switch("miso", "Місо", 1)
         expect(balance).to_have_text("10 OC")
-        expect(heart).to_contain_text("86%" if gpu else "70%")
+        expect(love).to_have_text("74")
         expect(pet.locator(".miso-bond progress")).to_have_attribute("value", "0")
         assert all("companion" in r and "companionRevision" in r for r in requests)
         assert not errors, errors
