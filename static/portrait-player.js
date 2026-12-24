@@ -32,15 +32,84 @@ function sample(data, phase, stride, channel) {
   return (at(i)+(at(i+1)-at(i))*(p-i))*smooth(phase/.25)*smooth((3.46-phase)/.59);
 }
 
+// The SDK's two strip atlases have different root placement. The GLBs with
+// embedded occlusion already have the right UV channel. Share one copy of
+// each missing atlas per rig and dispose it with the other material textures.
+const cardAtlases={15:[0,null,null,0],16:[null,0],17:[1,1,null,0],19:[1],23:[0],25:[null,1,0,0],27:[1]};
+async function hairMaps(root,id,version,signal){
+  const sets=new Map();
+  if(!cardAtlases[id]||typeof createImageBitmap!=='function')return;
+  root.traverse(n=>{
+    const m=n.material;
+    if(m?.name!=='haircut'||!m.normalMap||m.aoMap)return;
+    const index=cardAtlases[id][n.userData.style??0];
+    if(index==null)return;
+    if(!sets.has(index))sets.set(index,[]);
+    sets.get(index).push(m);
+  });
+  await Promise.all(Array.from(sets,async ([i,materials])=>{
+    const request=new AbortController(),stop=()=>request.abort();
+    const timer=setTimeout(stop,2200);
+    signal.addEventListener('abort',stop,{once:true});
+    try{
+      const response=await fetch('/static/portrait-card'+i+'-ao.jpg?v='+version,{signal:request.signal});
+      if(!response.ok)return;
+      const image=await createImageBitmap(await response.blob(),{colorSpaceConversion:'none'});
+      if(signal.aborted||request.signal.aborted){image.close();return;}
+      const map=new materials[0].normalMap.constructor(image);
+      map.flipY=false;map.anisotropy=4;map.needsUpdate=true;
+      for(const mat of materials)mat.aoMap=map;
+    }catch{
+      // Offline and low-memory clients keep the original colour and normal maps.
+    }finally{clearTimeout(timer);signal.removeEventListener('abort',stop);}
+  }));
+}
+
+// Hair strands run along V on both MetaPerson cards. A narrow reflection
+// follows the fibre and a second, wider lobe picks up its colour. Use the
+// studio key and rim in view space. No extra lighting passes or draw calls.
+const fibreLight=`
+  #include <aomap_fragment>
+  #if defined(USE_NORMALMAP_TANGENTSPACE) && NUM_DIR_LIGHTS >= 3
+    vec3 fibre=tbn[1]-normal*dot(tbn[1],normal);
+    float length2F=dot(fibre,fibre);
+    fibre*=inversesqrt(max(1.e-6,length2F));
+    vec3 Vstrand=normalize(vViewPosition);
+    vec3 glint=vec3(0.0);
+    vec3 pigment=sqrt(max(vec3(0.),diffuseColor.rgb));
+    float density=.48+.52*smoothstep(.0,.55,weave);
+    for(int k=0;k<2;k++){
+      vec3 Lstrand=directionalLights[k*2].direction;
+      vec3 Hstrand=normalize(Lstrand+Vstrand);
+      float along=dot(fibre,Hstrand);
+      float tilt=dot(normal,Hstrand);
+      vec2 shift=vec2(along)+vec2(.065,-.18)*tilt;
+      vec2 sheen=exp2(-vec2(93.,21.)*shift*shift);
+      float wrap=clamp(.23+.77*dot(normal,Lstrand),0.,1.);
+      glint+=directionalLights[k*2].color*wrap*(.014*sheen.x+.027*pigment*sheen.y);
+    }
+    reflectedLight.directSpecular*=.37;
+    reflectedLight.directSpecular+=glint*density*smoothstep(0.,.002,length2F);
+    #ifdef USE_AOMAP
+      // The loft uses direct lights, so give the baked contact shadows a
+      // small contribution even without an indirect environment probe.
+      reflectedLight.directDiffuse*=mix(.62,1.,ambientOcclusion);
+      reflectedLight.directSpecular*=mix(.44,1.,ambientOcclusion);
+    #endif
+  #endif
+`;
+
 // Tint the fabric after reading its albedo, leaving normal maps and highlights
 // untouched. Zero selects the original texture with no colour conversion.
 function fabric(mat,slot) {
-  if(slot==='hair'&&mat.alphaTest>0&&mat.map){
+  const card=slot==='hair'&&mat.alphaTest>0&&mat.map&&mat.normalMap;
+  if(card){
     // The SDK HairCard textures encode partially transparent tips. Keep
     // depth testing against skin and clothing, then blend the hair ribbons.
     mat.transparent=true;mat.depthWrite=false;mat.opacity=.8784314;
     mat.alphaTest=.015;
-    mat.map.anisotropy=4;mat.roughness=.68;
+    mat.map.anisotropy=4;mat.roughness=.625;
+    mat.customProgramCacheKey=()=>'portrait-fibre-v1';
     if(mat.normalMap){mat.normalScale.multiplyScalar(1.25);mat.normalMap.anisotropy=4;}
   }
   const tint={value:mat.color.clone()}, mix={value:0};
@@ -51,6 +120,7 @@ function fabric(mat,slot) {
       shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n'+
         'float weave = dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));\n'+
         'diffuseColor.rgb = mix(diffuseColor.rgb,orysaTint*(.23+1.27*sqrt(weave)),orysaMix);');
+    if(card)shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>',fibreLight);
   };
   return settings=>{
     const swatch=slot==='shirt' ? colors.upper[settings.upper]||colors.tone[settings.tone]||0 :
@@ -398,6 +468,11 @@ function prepare(engine,asset,id,movement) {
     const slot=name==='AvatarHead'?-1:/^(Orysa_(Oxblood|Welt|Brass)|outfit_top)/.test(name)?0:
       name==='outfit_bottom'?1:name==='outfit_shoes'?2:null;
     if(slot===null)return;
+    if(slot===0){
+      const resize=movement.fitTop(n,height);
+      cuts.push((jaw,sizes)=>resize(bound(sizes[0],.12)));
+      return;
+    }
     const pos=n.geometry.getAttribute('position');
     let original,previous=0;
     cuts.push((jaw,sizes)=>{
@@ -413,7 +488,7 @@ function prepare(engine,asset,id,movement) {
         }else{
           // Keep seams and shoe centres stable. Never accumulate adjustments.
           const centre=slot===2?Math.sign(x)*.082:0;
-          const amount=slot===0?k*.46:slot===1?k*.32:k*.35;
+          const amount=slot===1?k*.32:k*.35;
           pos.setX(i,x+(x-centre)*amount);
           pos.setZ(i,z*(1+amount));
         }
@@ -649,7 +724,9 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
         const [asset,hairAsset]=await Promise.all([parse(bytes),hairBytes?parse(hairBytes):null]);
         if(disposed||sequence!==token){free(asset.scene);if(hairAsset)free(hairAsset.scene);return;}
         if(hairAsset)attachHair(asset.scene,hairAsset.scene);
-        actor=prepare(engine,asset,id,{portraitMotion:motion.portraitMotion,
+        await hairMaps(asset.scene,id,v,signal);
+        if(disposed||sequence!==token){free(asset.scene);return;}
+        actor=prepare(engine,asset,id,{fitTop:motion.fitTop,portraitMotion:motion.portraitMotion,
           clipSampler:bank.clipSampler,portraitGesture:hands.portraitGesture});
         actor.variant=variant;
         scene.add(actor.root);
@@ -681,6 +758,12 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
       key.color.setHex(a);fill.color.setHex(b);invalidate();
     },
     fit(sizes){actor?.fit(sizes);invalidate();},
+    async still(frame){
+      const current=actor,token=sequence;
+      const {portraitStill}=await import('./portrait-still.js?v='+encodeURIComponent(version));
+      if(!actor||current!==actor||token!==sequence||disposed)throw Error('Changed model');
+      return portraitStill({actor,scene,camera,renderer},frame);
+    },
     snapshot(){
       if(!actor)throw Error('Select a model');
       return {number:actor.id,sheet:'/static/models/'+actors[actor.id][0]+'.glb',original:true};

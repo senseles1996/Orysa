@@ -245,6 +245,17 @@ class ProfileModelTest(unittest.TestCase):
             draft = dict(model_studio.DEFAULT, **extras)
             self.assertEqual(owner.post_json("/model/save",{"settings":draft,"revision":0})[0],403)
 
+    def test_studio_materials_available(self):
+        for index in range(2):
+            name = f"portrait-card{index}-ao.jpg"
+            status, headers, _ = Client(self.port).request("GET", "/static/" + name)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["content-type"], ["image/jpeg"])
+            self.assertGreater(int(headers["content-length"][0]), 100000)
+        status, headers, _ = Client(self.port).request("GET", "/static/portrait-still.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", headers["content-type"][0])
+
     def test_scan_profiles_and_deep_links(self):
         user=self.account("studio_models")
         for local_id in (20, 21):
@@ -261,6 +272,11 @@ class ProfileModelTest(unittest.TestCase):
             status, headers, _ = user.request("GET",f"/me?tab=studio&look={number}")
             self.assertEqual(status,303)
             self.assertEqual(headers["location"],[f"/profile/studio_models?look={number}#studio"])
+        for model, style, expected in [(15, "3", "&hairStyle=3"), (17, "0", "&hairStyle=0"),
+                                       (16, "-1", ""), (25, "4", ""), (23, "2", "")]:
+            url = f"/me?tab=studio&look={model}&hairStyle={style}"
+            self.assertEqual(user.request("GET", url)[1]["location"],
+                             [f"/profile/studio_models?look={model}{expected}#studio"])
         for move in ("Clapping", "Talking", "Samba"):
             status, headers, _ = user.request("GET", f"/me?tab=studio&look=15&move={move}")
             self.assertEqual(status, 303)

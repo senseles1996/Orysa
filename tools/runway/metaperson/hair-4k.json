@@ -1,0 +1,8 @@
+{
+  "eventName": "set_export_parameters",
+  "format": "glb",
+  "lod": 1,
+  "textureProfile": "1K.jpg",
+  "useZip": false,
+  "exportTemplateJson": "{\"haircuts\":{\"textures\":{\"profile\":\"4K.png\",\"list\":[\"Color\",\"Alpha\",\"Normal\",\"AO\",\"GltfMetallicRoughness\"]}}}"
+}

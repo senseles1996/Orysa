@@ -5,6 +5,55 @@ const tracks=['Hips','Spine','Spine1','Neck','Head',
     'UpLeg','Leg','Foot','ToeBase'].map(s=>side+s))];
 const smooth=x=>x*x*(3-2*x);
 
+// A size change alters garment ease, not the length of the T-pose arms.
+// Keep the original anchors and measure sleeve radius along each bind arm
+// so the same cut follows both an extended hand and a bent elbow.
+export function fitTop(mesh,height){
+  const {position}=mesh.geometry.attributes;
+  let original,offset,previous=0;
+  function measure(){
+    const {bones,boneInverses}=mesh.skeleton;
+    const bind=name=>mesh.position.clone().setFromMatrixPosition(
+      boneInverses[bones.findIndex(b=>b.name===name)].clone().invert());
+    const neck=bind('Neck'),hips=bind('Hips');
+    const arms=['Left','Right'].map(side=>['Arm','ForeArm','Hand'].map(key=>bind(side+key)));
+    const ramp=x=>smooth(Math.max(0,Math.min(1,x)));
+    original=position.clone();
+    offset=new Float32Array(original.count*3);
+    let edge=0;
+    for(let i=0;i<original.count;i++)edge=Math.max(edge,Math.abs(original.getX(i)));
+    for(let i=0;i<original.count;i++){
+      const x=original.getX(i),y=original.getY(i),z=original.getZ(i),r=Math.abs(x);
+      const [arm,elbow,wrist]=arms[x>=0?0:1];
+      const sleeve=ramp((r-Math.abs(arm.x)+height*.026)/(height*.06))*
+        ramp((y-arm.y+height*.11)/(height*.05));
+      const neckLock=ramp((neck.y-y-height*.03)/(height*.055));
+      const hemLock=ramp((y-hips.y-height*.087)/(height*.053));
+      const trunk=(1-sleeve)*neckLock*hemLock;
+      const [a,b]=r<Math.abs(elbow.x)?[arm,elbow]:[elbow,wrist];
+      const u=Math.max(0,Math.min(1,(x-a.x)/(b.x-a.x)));
+      // Short sleeves end above the elbow. Jacket shell and stitching
+      // share one wrist anchor even when their outer edges differ.
+      const end=edge<Math.abs(elbow.x)?edge-height*.013:Math.abs(wrist.x)-height*.035;
+      const ease=sleeve*ramp((end-r)/(height*.055));
+      offset[3*i]=trunk*x;
+      offset[3*i+1]=ease*(y-a.y-(b.y-a.y)*u);
+      offset[3*i+2]=trunk*z+ease*(z-a.z-(b.z-a.z)*u);
+    }
+  }
+  return size=>{
+    if(size===previous)return;
+    if(!original)measure();
+    const k=size*.46;
+    for(let i=0;i<original.count;i++)position.setXYZ(i,
+      original.getX(i)+k*offset[3*i],
+      original.getY(i)+k*offset[3*i+1],
+      original.getZ(i)+k*offset[3*i+2]);
+    position.needsUpdate=true;
+    previous=size;
+  };
+}
+
 function soleHull(mesh,bind,height){
   const {position,skinIndex,skinWeight}=mesh.geometry.attributes;
   const {bones,boneInverses}=mesh.skeleton;

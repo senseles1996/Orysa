@@ -59,3 +59,21 @@ hair. Taras pairs an edited mp05 head with the mp03 glasses.
 The unmodified inputs remain in place. Rebuild both 468-point reference
 layouts with `python scripts/metaperson_atlas.py ./pair.json 26 27` and
 check them against the neutral portraits before replacing atlas entries.
+
+## Check hair textures before import
+
+[MetaPerson Desktop export parameters](https://docs.metaperson.avatarsdk.com/js_api/)
+in `hair-4k.json` request a direct LOD 1 GLB with the 4K PNG profile for the
+haircut only. The template is a JSON string as required by the desktop API.
+It is configuration for an authorized export. It sends no requests and
+does not change existing files. Availability varies by asset.
+
+With Pillow installed, run `python check_hair.py /path/to/export.glb` locally.
+The report checks the embedded color, normal and occlusion maps used by
+named hair meshes or materials. It ignores face and clothing resolution,
+never fetches external references and excludes runtime-only textures.
+Exit 0 requires all three maps at 4096 × 4096 on every hair primitive.
+Exit 1 means a missing or smaller map. Exit 2 means invalid or unsupported
+input, including files over 256 MiB, images larger than 4096 on either side
+or unidentified hair. The dimensions alone do not establish native detail,
+rights to redistribute, UV compatibility or rig fit.

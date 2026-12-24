@@ -66,7 +66,7 @@
       if(edit===!panel.hidden)return;
       const url=new URL(location.href);
       url.hash=edit?'studio':'';
-      if(!edit)url.searchParams.delete('look');
+      if(!edit){url.searchParams.delete('look');url.searchParams.delete('hairStyle');}
       history.pushState(history.state,'',url);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     }
@@ -257,6 +257,9 @@
        aria-valuemin="-180" aria-valuemax="180"></div>
     <div class="pm-guides" role="group" aria-label="${t('Керування сценою','Scene controls')}">
       ${['light','frame','scene'].map(key=>`<button type="button" data-guide="${key}"><span aria-hidden="true"></span></button>`).join('')}
+      ${editor?`<button type="button" class="pm-shutter" hidden aria-label="${t('Три ракурси у 4К','Three angles in 4K')}" title="${t('Три ракурси у 4К','Three angles in 4K')}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6H7L9 3h6l2 3h4a2 2 0 0 1 2 2v11q0 2-2 2H3q-2 0-2-2V8q0-2 2-2Z" fill="none" stroke="currentColor" stroke-width="1.4"/>
+        <text fill="currentColor" x="12" y="17" text-anchor="middle" font-size="10" font-weight="650">4K</text></svg></button>`:''}
       <span class="pm-announcement" role="status"></span>
     </div>
     <button class="pm-play" type="button"></button>
@@ -712,6 +715,7 @@
   });
   function syncButtons() {
     if (!editor) return;
+    find('.pm-shutter').hidden=!loaded||privateMode||posterOnly||!viewer?.still;
     editor.querySelectorAll('[data-key]').forEach(b=>{
       const key=b.dataset.key;
       const custom=key==='look'&&draft.fit||key==='partnerLook'&&draft.partnerFit;
@@ -1060,6 +1064,12 @@
     options.querySelector('.pm-joints')?.setAttribute('aria-pressed',String(enabled));
   }
   let category='topStyle',shapePage='emotions',facePage=0,dyeLayer='tone';
+  // Hair links are a preview only. An explicit dance keeps full-body framing.
+  const linkedCut=params.get('hairStyle');
+  if(editor&&!privateMode&&wardrobeModels.includes(look)&&/^[0-3]$/.test(linkedCut)){
+    draft.hairStyle=Number(linkedCut);
+    if(!requested){category='hairStyle';draft.frame=2;tab='style';}
+  }
   let movementPage=motionPageFor(draft.motion);
   const dressFields=['topStyle','bottomStyle','shoeStyle','hairStyle','tone','upper','lower','hair'];
   const sessionLooks=new Map();
@@ -1310,6 +1320,7 @@
     stopCapture();
     shelf?.stop();
     document.querySelector('dialog.pm-scanner[open]')?.close();
+    document.querySelector('dialog.pm-proof[open]')?.close();
   }
   editor.addEventListener('studiohidden',()=>{
     if(showJoints)setJoints(false);
@@ -1667,6 +1678,59 @@
     modal.showModal();
   }
 
+
+  // The preview, including any local likeness, exists only while the sheet is
+  // open. A separate tap on the download link is required to keep the PNG.
+  if(editor){
+    const shutter=find('.pm-shutter');
+    shutter.onclick=async e=>{
+      e.stopPropagation();
+      if(!loaded||busy||capture||privateMode||posterOnly||disposed)return;
+      const token=epoch,model=draft.model,frame=draft.frame;
+      const dialog=document.createElement('dialog');
+      dialog.className='pm-proof';
+      dialog.setAttribute('aria-label',t('Три ракурси у 4К','Three angles in 4K'));
+      dialog.innerHTML=`<header><strong>${t('Три ракурси','Three angles')}</strong>
+        <button type="button" aria-label="${t('Закрити','Close')}">${icon('M6 6l12 12M6 18 18 6')}</button></header>
+        <div><output role="status">${t('Готую кадр у 4К…','Rendering in 4K…')}</output></div>
+        <footer><small>${t('Лише на цьому пристрої','Only on this device')}</small>
+          <a hidden>${t('Зберегти PNG','Save PNG')}</a></footer>`;
+      let url;
+      const done=()=>{if(dialog.open)dialog.close();};
+      dialog.querySelector('button').onclick=done;
+      dialog.addEventListener('click',e=>{if(e.target===dialog)done();});
+      window.addEventListener('pagehide',done,{once:true});
+      dialog.onclose=()=>{
+        window.removeEventListener('pagehide',done);
+        if(url)URL.revokeObjectURL(url);
+        dialog.remove();
+        if(!disposed&&token===epoch)animate();
+      };
+      document.body.append(dialog);
+      dialog.showModal();
+      viewer.suspend(true);
+      const output=dialog.querySelector('output');
+      try{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+        if(!dialog.open||disposed||token!==epoch||editor.hidden)return done();
+        const blob=await viewer.still(frame);
+        if(!dialog.open||disposed||token!==epoch||editor.hidden)return done();
+        const img=new Image();
+        img.alt=t('Образ із трьох ракурсів','Look from three angles');
+        img.src=url=URL.createObjectURL(blob);
+        await img.decode();
+        if(!dialog.open)return;
+        output.replaceWith(img);
+        const link=dialog.querySelector('a');
+        link.href=url;
+        link.download='Orysa-'+model+'-4K.png';
+        link.hidden=false;
+        dialog.querySelector('small').textContent='3840 × 2160 · '+t('На пристрій','On device');
+      }catch{
+        output.textContent=t('Не вдалося створити кадр. Закрийте зайві вкладки й повторіть.','Could not render this shot. Close other tabs and retry.');
+      }
+    };
+  }
 
   function downloadModel() {
     if(privateMode||!loaded)return;

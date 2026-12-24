@@ -4,9 +4,9 @@ export function dispatch(version, options, legacy, engine) {
   let active, rigged, disposed=false, generation=0;
   const pending=new Map();
   const api={
-    async select(node,index) {
+    async select(node,index,display) {
       if(disposed)return;
-      const id=index+1, modern=id>=15 && id<=17;
+      const id=index+1, modern=id>=15 && id<=27;
       const token=++generation;
       if(active && modern!==rigged){active.dispose();active=null;}
       if(!active){
@@ -18,12 +18,13 @@ export function dispatch(version, options, legacy, engine) {
         rigged=modern;
         for(const [key,args] of pending)active[key]?.(...args);
       }
-      return active.select(node,index);
+      return active.select(node,index,display);
     },
     dispose(){disposed=true;generation++;active?.dispose();active=null;pending.clear();},
+    still(frame){if(!active?.still)throw Error('Select a model');return active.still(frame);},
     snapshot(){if(!active)throw Error('Select a model');return active.snapshot();}
   };
-  for(const key of ['turn','light','suspend','frame','react','gaze','pose','portrait','fit']){
+  for(const key of ['turn','light','suspend','frame','react','gaze','pose','portrait','fit','joints']){
     api[key]=(...args)=>{
       if(disposed)return;
       if(['light','suspend','frame'].includes(key))pending.set(key,args);

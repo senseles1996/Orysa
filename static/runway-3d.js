@@ -5427,6 +5427,7 @@ function dispatch(version, options, legacy, engine) {
       return active.select(node,index,display);
     },
     dispose(){disposed=true;generation++;active?.dispose();active=null;pending.clear();},
+    still(frame){if(!active?.still)throw Error('Select a model');return active.still(frame);},
     snapshot(){if(!active)throw Error('Select a model');return active.snapshot();}
   };
   for(const key of ['turn','light','suspend','frame','react','gaze','pose','portrait','fit','joints']){

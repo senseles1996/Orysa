@@ -136,7 +136,7 @@ def static_version() -> str:
                  *(f"closet-{i}.webp" for i in (15, 16, 17, 25)),
                  "portrait-25.webp",
                  "portrait-26.webp", "portrait-27.webp", "models/zlata.glb", "models/taras.glb",
-                 "portrait-emotions.js", "models/marta-closet.glb", "models/denys-closet.glb",
+                 "portrait-emotions.js", "portrait-still.js", "portrait-card0-ao.jpg", "portrait-card1-ao.jpg", "models/marta-closet.glb", "models/denys-closet.glb",
                  "models/marta-hair.glb", "models/denys-hair.glb",
                  "models/solomiia-closet.glb", "models/maksym-closet.glb",
                  "models/solomiia-hair.glb", "models/maksym-hair.glb",
@@ -8706,6 +8706,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             ".css": "text/css; charset=utf-8",
             ".js": "text/javascript; charset=utf-8",
             ".json": "application/manifest+json; charset=utf-8",
+            ".jpg": "image/jpeg",
             ".png": "image/png",
             ".webp": "image/webp",
             ".svg": "image/svg+xml",
@@ -12139,6 +12140,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 number = model_studio.RETIRED_MODELS.get(int(look), int(look))
                 if number in model_studio.ACTIVE_MODELS:
                     options["look"] = number
+                    style = self.query.get("hairStyle", [""])[0]
+                    if number in (model_studio.MARTA, model_studio.DENYS, model_studio.SOLOMIIA,
+                                  model_studio.MAKSYM) and re.fullmatch("[0-3]", style):
+                        options["hairStyle"] = style
             move = self.query.get("move", [""])[0]
             if move in ("Living", "Step", "Still", "Nod", "Glance", "Smile", "HipHop", "Salsa",
                         "Waving", "Waving-Gesture", "Idle", "Walking-InPlace", "Peace", "ThumbsUp", "Salute", "Clapping", "Talking", "Samba"):
