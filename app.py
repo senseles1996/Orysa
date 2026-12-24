@@ -115,7 +115,7 @@ def static_version() -> str:
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
                  "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-petting.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
                  "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
@@ -2236,13 +2236,45 @@ CREATE TABLE IF NOT EXISTS world_miso_journal (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     kind TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'life',
-    at INTEGER NOT NULL
+    at INTEGER NOT NULL,
+    companion TEXT NOT NULL DEFAULT 'miso'
 );
 CREATE INDEX IF NOT EXISTS idx_miso_journal_user_at
     ON world_miso_journal(user_id, at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS world_miso_journal_meta (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     generated_until INTEGER NOT NULL
+);
+-- Selection has its own monotonic revision. Two cats can have the same
+-- care revision and switching away and back must invalidate the old tab.
+CREATE TABLE IF NOT EXISTS world_companion_selection (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    companion TEXT NOT NULL CHECK(companion IN ('miso','luna','leo')),
+    revision INTEGER NOT NULL CHECK(revision > 0)
+);
+-- Keep world_miso and its single-user primary key intact, including wins
+-- and all historical journal cursors. Additional cats start on adoption.
+CREATE TABLE IF NOT EXISTS world_companion_pets (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    companion TEXT NOT NULL CHECK(companion IN ('luna','leo')),
+    food INTEGER NOT NULL DEFAULT 65, energy INTEGER NOT NULL DEFAULT 75,
+    mood INTEGER NOT NULL DEFAULT 70, clean INTEGER NOT NULL DEFAULT 80,
+    health INTEGER NOT NULL DEFAULT 90, love INTEGER NOT NULL DEFAULT 70,
+    char_play INTEGER NOT NULL, char_calm INTEGER NOT NULL, char_bond INTEGER NOT NULL,
+    stage_seen TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL, sleep_until INTEGER NOT NULL DEFAULT 0,
+    generated_until INTEGER NOT NULL,
+    PRIMARY KEY(user_id,companion)
+);
+-- Individual friendship and growth never grant coins, cases or inventory.
+-- The existing account tables remain the sole source of those entitlements.
+CREATE TABLE IF NOT EXISTS world_companion_care (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    companion TEXT NOT NULL CHECK(companion IN ('miso','luna','leo')),
+    day TEXT NOT NULL, fed INTEGER NOT NULL, played INTEGER NOT NULL,
+    washed INTEGER NOT NULL, loved INTEGER NOT NULL,
+    days INTEGER NOT NULL CHECK(days >= 0), xp INTEGER NOT NULL CHECK(xp >= 0),
+    PRIMARY KEY(user_id,companion)
 );
 CREATE TABLE IF NOT EXISTS world_choices (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2946,6 +2978,15 @@ def init_db(db_path: str) -> None:
             if column not in miso_columns:
                 conn.execute(ddl)
                 conn.commit()
+        # Earlier journal rows all belong to Miso. The constant default
+        # preserves their IDs, timestamps and ordering without copying them.
+        with immediate(conn):
+            if not any(row["name"] == "companion" for row in
+                       conn.execute("PRAGMA table_info(world_miso_journal)")):
+                conn.execute("ALTER TABLE world_miso_journal ADD COLUMN companion"
+                             " TEXT NOT NULL DEFAULT 'miso'")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_miso_journal_companion"
+                         " ON world_miso_journal(user_id, companion, at DESC, id DESC)")
         # Міграція для баз, створених до появи 3D-аватара.
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
         if "avatar_config" not in columns:
@@ -4121,6 +4162,126 @@ def advance_journey(conn, uid, day, journey, data):
     return stage["xp"]
 
 
+# Server-owned companions. UI labels and traits cannot be supplied by clients.
+COMPANIONS = {
+    "miso": ("Місо", "Miso", (50, 50, 50)),
+    "luna": ("Луна", "Luna", (42, 78, 59)),
+    "leo": ("Лео", "Leo", (80, 39, 55)),
+}
+COMPANION_ACTIONS = ("switch_companion", "journey", "feed", "play", "sleep",
+                     "wake", "snack", "fetch", "bath", "pet", "heal")
+COMPANION_CARE = {"care_feed": "fed", "care_snack": "fed", "care_play": "played",
+                  "care_fetch": "played", "care_bath": "washed", "care_pet": "loved"}
+
+
+def _companion_row(conn, uid, companion):
+    if companion == "miso":
+        return conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+    return conn.execute("SELECT * FROM world_companion_pets WHERE user_id=? AND companion=?",
+                        (uid, companion)).fetchone()
+
+
+def _journal_cursor(conn, uid, companion):
+    if companion == "miso":
+        row = conn.execute("SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+                           (uid,)).fetchone()
+    else:
+        row = conn.execute("SELECT generated_until FROM world_companion_pets"
+                           " WHERE user_id=? AND companion=?", (uid, companion)).fetchone()
+    return row["generated_until"] if row is not None else None
+
+
+def _companion_progress(conn, uid, companion, day):
+    """The first switch freezes Miso's previous account progress as his own."""
+    row = conn.execute("SELECT * FROM world_companion_care WHERE user_id=? AND companion=?",
+                       (uid, companion)).fetchone()
+    care = dict(fed=False, played=False, washed=False, loved=False)
+    if row:
+        if row["day"] == day:
+            care = {k: bool(row[k]) for k in care}
+        return care, row["days"], row["xp"]
+    if companion != "miso":
+        return care, 0, 0
+    # Pre-companion accounts may have accrued years of progress. Never infer
+    # their completed days or XP from the limited journal history.
+    daily = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
+    journey = conn.execute("SELECT xp FROM world_journey WHERE user_id=?", (uid,)).fetchone()
+    if day:
+        if daily and daily["day"] == day:
+            care.update(fed=bool(daily["fed"]), played=bool(daily["played"]))
+        start = int(datetime.fromisoformat(day).replace(tzinfo=timezone.utc).timestamp())
+        for event in conn.execute(
+                "SELECT kind FROM world_miso_journal WHERE user_id=? AND companion='miso'"
+                " AND source='care' AND at>=? AND at<?", (uid, start, start + 86400)):
+            key = COMPANION_CARE.get(event["kind"])
+            if key:
+                care[key] = True
+    return care, daily["care_days"] if daily else 0, journey["xp"] if journey else 0
+
+
+def _companion_list(conn, uid, day, current, stamp):
+    # Reading the picker must not adopt a cat, advance its journal or consume
+    # a welcome/celebration. A single indexed lookup per table is enough
+    # to avoid suggesting activities for a sleeping companion.
+    asleep = {row[0] for row in conn.execute(
+        "SELECT 'miso' FROM world_miso WHERE user_id=? AND sleep_until>?"
+        " UNION ALL SELECT companion FROM world_companion_pets WHERE user_id=? AND sleep_until>?",
+        (uid, stamp, uid, stamp))}
+    results = []
+    for key, (ua, en, _) in COMPANIONS.items():
+        if key == current["id"]:
+            care, days = current["care"], current["friendship"]["days"]
+        else:
+            care, days, _ = _companion_progress(conn, uid, key, day)
+        results.append(dict(id=key, ua=ua, en=en, care=care, days=days, done=sum(care.values()),
+                            sleeping=key in asleep))
+    return results
+
+
+def _save_companion_progress(conn, uid, pet, day, event=None, gained=0):
+    care = pet["care"].copy()
+    days = pet["friendship"]["days"]
+    xp = pet["friendship"]["score"] - days * MISO_CARE_DAY_SCORE
+    key = COMPANION_CARE.get(event)
+    if key and not care[key]:
+        care[key] = True
+        if key in ("fed", "played") and care["fed"] and care["played"]:
+            days += 1
+    conn.execute(
+        "INSERT INTO world_companion_care(user_id,companion,day,fed,played,washed,loved,days,xp)"
+        " VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,companion) DO UPDATE SET"
+        " day=excluded.day,fed=excluded.fed,played=excluded.played,washed=excluded.washed,"
+        " loved=excluded.loved,days=excluded.days,xp=excluded.xp",
+        (uid, pet["id"], day, care["fed"], care["played"], care["washed"],
+         care["loved"], days, xp + gained))
+
+
+def _switch_companion(conn, uid, state, target, stamp):
+    if not isinstance(target, str) or target not in COMPANIONS:
+        return None
+    if target == state["companion"]:
+        return dict(state, ok=True, earned=0, gained=0, replay=True)
+    if not state["companionRevision"]:
+        # Snapshot Miso before any other pet can earn account rewards.
+        _save_companion_progress(conn, uid, state["pet"], state["day"])
+    if target != "miso":
+        conn.execute(
+            "INSERT INTO world_companion_pets(user_id,companion,char_play,char_calm,char_bond,"
+            " updated_at,generated_until) VALUES(?,?,?,?,?,?,?)"
+            " ON CONFLICT(user_id,companion) DO NOTHING",
+            (uid, target, *COMPANIONS[target][2], stamp, stamp))
+    conn.execute(
+        "INSERT INTO world_companion_selection(user_id,companion,revision) VALUES(?,?,1)"
+        " ON CONFLICT(user_id) DO UPDATE SET companion=excluded.companion,revision=revision+1",
+        (uid, target))
+    return dict(daily_state(conn, uid, state["day"], stamp), ok=True, earned=0, gained=0)
+
+
+def _companion_seed(uid, companion):
+    # Retain Miso's deterministic timeline across upgrades.
+    return uid if companion == "miso" else f"{uid}:{companion}"
+
+
 def miso_wish(food, energy, mood, clean, rest, health=100, love=100):
     # One active wish, derived only from the server-side needs in miso_state.
     # Every surface (room, journal, notifications, guests) reads the wish from
@@ -4188,14 +4349,12 @@ MISO_STAGE_INDEX = {kind: i for i, (kind, *_rest) in enumerate(MISO_STAGES)}
 MISO_CARE_DAY_SCORE = 25
 
 
-def miso_stage(conn, uid):
-    """Стадія життя з сукупного прогресу: XP подорожі + дні догляду."""
-    jrow = conn.execute(
-        "SELECT xp FROM world_journey WHERE user_id=?", (uid,)).fetchone()
-    drow = conn.execute(
-        "SELECT care_days FROM world_daily WHERE user_id=?", (uid,)).fetchone()
-    xp = jrow["xp"] if jrow else 0
-    days = drow["care_days"] if drow else 0
+def miso_stage(conn, uid, companion="miso"):
+    _, days, xp = _companion_progress(conn, uid, companion, None)
+    return _growth_stage(days, xp)
+
+
+def _growth_stage(days, xp):
     score = xp + MISO_CARE_DAY_SCORE * days
     level = 1 + score // 100
     idx = 0
@@ -4254,23 +4413,29 @@ def _miso_stage_transition(conn, uid, pet, stamp):
     жодного свята заднім числом. Справжній перехід додає рівно один
     запис stage_<kind> у журнал і ставить celebration у відповіді.
     """
-    row = conn.execute(
-        "SELECT stage_seen FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+    companion = pet["id"]
+    row = _companion_row(conn, uid, companion)
     if row is None:
         return
     stage = pet["stage"]
     seen = row["stage_seen"]
-    if seen == stage["kind"]:
+    if MISO_STAGE_INDEX.get(seen, -1) >= MISO_STAGE_INDEX[stage["kind"]]:
         return
     own_txn = not conn.in_transaction
-    if seen and MISO_STAGE_INDEX.get(seen, -1) < MISO_STAGE_INDEX[stage["kind"]]:
+    if companion == "miso":
+        updated = conn.execute(
+            "UPDATE world_miso SET stage_seen=? WHERE user_id=? AND stage_seen=?",
+            (stage["kind"], uid, seen))
+    else:
+        updated = conn.execute(
+            "UPDATE world_companion_pets SET stage_seen=?"
+            " WHERE user_id=? AND companion=? AND stage_seen=?",
+            (stage["kind"], uid, companion, seen))
+    if updated.rowcount and seen:
         conn.execute(
-            "INSERT INTO world_miso_journal(user_id,kind,source,at)"
-            " VALUES(?,?,?,?)", (uid, f"stage_{stage['kind']}", "life", stamp))
+            "INSERT INTO world_miso_journal(user_id,companion,kind,source,at)"
+            " VALUES(?,?,?,?,?)", (uid, companion, f"stage_{stage['kind']}", "life", stamp))
         stage["celebration"] = True
-    conn.execute(
-        "UPDATE world_miso SET stage_seen=? WHERE user_id=?",
-        (stage["kind"], uid))
     if own_txn:
         conn.commit()
 
@@ -4310,8 +4475,9 @@ def _miso_cold_times(uid, clean0, updated_at, stamp, anchor):
     return times
 
 
-def miso_state(conn, uid, stamp, anchor=None):
-    row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+def miso_state(conn, uid, stamp, anchor=None, companion="miso"):
+    row = _companion_row(conn, uid, companion)
+    seed = _companion_seed(uid, companion)
     food, energy, mood, clean, revision, rest = 65, 75, 70, 80, 0, 0
     health, love = 90, 70
     sleep_until = 0
@@ -4336,35 +4502,33 @@ def miso_state(conn, uid, stamp, anchor=None):
         # Якір хронології життя — та сама мітка, від якої журнал «прокручує»
         # відсутність власника; daily_state передає її явно ДО синхронізації
         # журналу, щоб перший запит після повернення встиг показати welcome.
-        meta = conn.execute(
-            "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
-            (uid,)).fetchone()
-        if meta is not None:
-            anchor = meta["generated_until"]
-        elif row:
-            anchor = row["updated_at"]
-        else:
-            anchor = stamp
+        anchor = _journal_cursor(conn, uid, companion)
+        if anchor is None:
+            anchor = row["updated_at"] if row else stamp
     if row:
         # Здоров'я: мінус лише за застуди вікна (див. _miso_cold_times);
         # наступна дія догляду запише це значення назад у рядок, тож
         # кожна застуда рахується рівно один раз.
         health = max(MISO_HEALTH_FLOOR,
                      row["health"] - 10 * len(_miso_cold_times(
-                         uid, row["clean"], row["updated_at"], stamp, anchor)))
+                         seed, row["clean"], row["updated_at"], stamp, anchor)))
     tz_row = conn.execute(
         "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
     char_play, char_calm, char_bond = _miso_character_axes(row, stamp)
-    return dict(food=food, energy=energy, mood=mood, clean=clean,
+    day = datetime.fromtimestamp(stamp, timezone.utc).date().isoformat()
+    care, days, xp = _companion_progress(conn, uid, companion, day)
+    stage = _growth_stage(days, xp)
+    character = miso_character(char_play, char_calm, char_bond)
+    wish = miso_wish(food, energy, mood, clean, rest, health, love)
+    activity = miso_activity(seed, stamp, energy, food, clean, sleep_until,
+                             tz_row["tz_offset_minutes"] if tz_row else 0, anchor,
+                             play=char_play, calm=char_calm)
+    _companion_labels(companion, stage, character, wish, activity)
+    return dict(id=companion, food=food, energy=energy, mood=mood, clean=clean,
                 health=health, love=love, sick=health < 60,
-                revision=revision, rest=rest,
-                stage=miso_stage(conn, uid),
-                character=miso_character(char_play, char_calm, char_bond),
-                wish=miso_wish(food, energy, mood, clean, rest, health, love),
-                activity=miso_activity(
-                    uid, stamp, energy, food, clean, sleep_until,
-                    tz_row["tz_offset_minutes"] if tz_row else 0, anchor,
-                    play=char_play, calm=char_calm))
+                revision=revision, rest=rest, stage=stage, care=care,
+                friendship=dict(days=days, score=stage["score"]),
+                character=character, wish=wish, activity=activity)
 
 
 # ---------------------------------------------------------------------------
@@ -4631,29 +4795,96 @@ def miso_activity(uid, stamp, energy, food, clean=100, sleep_until=0,
     return dict(kind=kind, since=since, until=until, ua=ua, en=en)
 
 
-def miso_journal_sync(conn, uid, stamp):
+# Ukrainian verbs and adjectives agree with the selected cat. Preserve the
+# original journal event IDs so old saves and both UI languages stay readable.
+_LUNA_JOURNAL = {
+    "sleep_night": "Спала всю ніч і бачила сни про рибку",
+    "sleep": "Дрімала й тихенько муркотіла уві сні",
+    "sun_nap": "Задрімала на сонці біля вікна",
+    "morning": "Прокинулася, потягнулася й умилася",
+    "window": "Довго дивилася у вікно. Здається, мріяла",
+    "play_ball": "Гралася м’ячиком сама й перемогла",
+    "found_toy": "Знайшла під диваном старий м’ячик",
+    "groom": "Вичесала шерсть до блиску",
+    "bowl": "Поїла із запасної миски й попила води",
+    "daydream": "Спостерігала за світом і думала про своє",
+    "waited": "Чекала на тебе й дрімала біля дверей",
+    "welcome": "Зраділа твоєму поверненню!",
+    "care_feed": "Луна поїла досита й замуркотіла",
+    "care_snack": "Перекусила й задоволено облизалася",
+    "care_play": "Луна ганялася за м’ячиком разом із тобою",
+    "care_bath": "Після купання Луна чиста й пухнаста",
+    "care_sleep": "Луна вмостилася спати",
+    "care_wake": "Луна прокинулася й солодко потягнулася",
+    "sneeze": "Тихенько чхала. Мабуть, застудилась. Теплий чай допоможе",
+    "care_pet": "Луна муркотіла й терлася об твою руку",
+    "care_pet_stop": "Луна відійшла. Пестощів наразі досить",
+    "care_heal": "Одужала! Чай, тепла ковдра й сон допомогли",
+    "stage_junior": "Луна підросла! Тепер вона юніорка",
+    "stage_adult": "Луна стала дорослою!",
+    "stage_wise": "Луна стала мудрою. Її спокій передається всьому дому",
+}
+
+
+def _companion_labels(companion, stage, character, wish, activity):
+    if companion == "miso":
+        return
+    ua, en, _ = COMPANIONS[companion]
+    for label in (wish, activity):
+        label["ua"] = label["ua"].replace("Місо", ua)
+        label["en"] = label["en"].replace("Miso", en)
+    if companion != "luna":
+        return
+    stages = dict(baby="Малеча", junior="Юніорка", adult="Доросла", wise="Мудра")
+    for item in (stage, stage["next"]):
+        if item:
+            item["ua"] = stages[item["kind"]]
+    character["ua"] = character["ua"].replace("ий", "а")
+    wish["ua"] = wish["ua"].replace("прихворів", "прихворіла")
+    activity["ua"] = {
+        "welcome": "Луна рада тебе бачити!",
+        "morning_groom": "Прокинулася, потягнулася й умивається",
+        "play_ball": "Сама грається м’ячиком",
+    }.get(activity["kind"], activity["ua"])
+    activity["en"] = activity["en"].replace("his ", "her ")
+
+
+def _journal_entry(companion, row):
+    kind = row["kind"]
+    ua, en = MISO_JOURNAL_TEXT[kind]
+    if companion != "miso":
+        name, name_en, _ = COMPANIONS[companion]
+        ua = ua.replace("Місо", name)
+        en = en.replace("Miso", name_en)
+        if companion == "luna":
+            ua = _LUNA_JOURNAL.get(kind, ua)
+            en = (en.replace("himself", "herself").replace("his ", "her ")
+                  .replace("His ", "Her ").replace("handsome", "beautiful"))
+    return dict(kind=kind, source=row["source"], at=row["at"], ua=ua, en=en)
+
+
+def miso_journal_sync(conn, uid, stamp, companion="miso"):
     """Доганяє журнал до stamp: генерує «життя» від мітки generated_until.
 
     Вікно однієї синхронізації обмежене 3 добами. Повторні виклики з тим
     самим stamp нічого не додають: мітка рухається лише вперед.
     """
     if conn.in_transaction:
-        return _advance_miso_journal(conn, uid, stamp)
+        return _advance_miso_journal(conn, uid, stamp, companion)
     # Most profile reads need no writer lock. If two requests see the same
     # missing or stale row, recheck it inside BEGIN IMMEDIATE before writing.
-    if conn.execute(
-            "SELECT 1 FROM world_miso_journal_meta WHERE user_id=? AND generated_until>?",
-            (uid, stamp - MISO_JOURNAL_INTERVAL)).fetchone():
+    cursor = _journal_cursor(conn, uid, companion)
+    if cursor is not None and stamp - cursor < MISO_JOURNAL_INTERVAL:
         return
     with immediate(conn):
-        _advance_miso_journal(conn, uid, stamp)
+        _advance_miso_journal(conn, uid, stamp, companion)
 
 
-def _advance_miso_journal(conn, uid, stamp):
-    meta = conn.execute(
-        "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
-        (uid,)).fetchone()
-    if meta is None:
+def _advance_miso_journal(conn, uid, stamp, companion="miso"):
+    start = _journal_cursor(conn, uid, companion)
+    if start is None and companion != "miso":
+        return  # No history is invented before the first adoption.
+    if start is None:
         # Перший облік: якір — момент останньої дії догляду (історія до
         # початку обліку не вигадується), а далі у цьому ж виклику журнал
         # доганяє сьогодення від якоря. Новий улюбленець якоря не має —
@@ -4665,18 +4896,17 @@ def _advance_miso_journal(conn, uid, stamp):
             "INSERT INTO world_miso_journal_meta(user_id,generated_until)"
             " VALUES(?,?)", (uid, anchor))
         start = anchor
-    else:
-        start = meta["generated_until"]
     if stamp - start < MISO_JOURNAL_INTERVAL:
         return
     origin = start  # Якір відсутності — до обрізки вікна (див. нижче).
     start = max(start, stamp - 3 * 86400)
-    row = conn.execute("SELECT * FROM world_miso WHERE user_id=?", (uid,)).fetchone()
-    pet = miso_state(conn, uid, stamp)
+    row = _companion_row(conn, uid, companion)
+    seed = _companion_seed(uid, companion)
+    pet = miso_state(conn, uid, stamp, companion=companion)
     tz_row = conn.execute(
         "SELECT tz_offset_minutes FROM user_prefs WHERE user_id=?", (uid,)).fetchone()
     events = miso_journal_events(
-        uid, start, stamp, pet["energy"], pet["food"],
+        seed, start, stamp, pet["energy"], pet["food"],
         row["sleep_until"] if row else 0,
         tz_row["tz_offset_minutes"] if tz_row else 0,
         play=pet["character"]["play"], calm=pet["character"]["calm"])
@@ -4684,32 +4914,33 @@ def _advance_miso_journal(conn, uid, stamp):
         # Застуди цього вікна — ті самі моменти, що й мінус здоров'я в
         # miso_state: журнал чесно показує, коли Місо захворів.
         events += [(at, "sneeze") for at in _miso_cold_times(
-            uid, row["clean"], row["updated_at"], stamp, origin) if at >= start]
+            seed, row["clean"], row["updated_at"], stamp, origin) if at >= start]
         events.sort()
     conn.executemany(
-        "INSERT INTO world_miso_journal(user_id,kind,source,at) VALUES(?,?,'life',?)",
-        [(uid, kind, at) for at, kind in events])
+        "INSERT INTO world_miso_journal(user_id,companion,kind,source,at) VALUES(?,?,?,'life',?)",
+        [(uid, companion, kind, at) for at, kind in events])
+    if companion == "miso":
+        conn.execute("UPDATE world_miso_journal_meta SET generated_until=? WHERE user_id=?",
+                     (stamp, uid))
+    else:
+        conn.execute("UPDATE world_companion_pets SET generated_until=?"
+                     " WHERE user_id=? AND companion=?", (stamp, uid, companion))
     conn.execute(
-        "UPDATE world_miso_journal_meta SET generated_until=? WHERE user_id=?",
-        (stamp, uid))
-    conn.execute(
-        "DELETE FROM world_miso_journal WHERE user_id=? AND id NOT IN"
-        " (SELECT id FROM world_miso_journal WHERE user_id=?"
+        "DELETE FROM world_miso_journal WHERE user_id=? AND companion=? AND id NOT IN"
+        " (SELECT id FROM world_miso_journal WHERE user_id=? AND companion=?"
         "  ORDER BY at DESC, id DESC LIMIT ?)",
-        (uid, uid, MISO_JOURNAL_KEEP))
+        (uid, companion, uid, companion, MISO_JOURNAL_KEEP))
 
 
-def miso_journal_list(conn, uid, limit=20):
+def miso_journal_list(conn, uid, limit=20, companion="miso"):
     rows = conn.execute(
-        "SELECT kind, source, at FROM world_miso_journal WHERE user_id=?"
-        " ORDER BY at DESC, id DESC LIMIT ?", (uid, limit)).fetchall()
-    return [dict(kind=row["kind"], source=row["source"], at=row["at"],
-                 ua=MISO_JOURNAL_TEXT[row["kind"]][0],
-                 en=MISO_JOURNAL_TEXT[row["kind"]][1])
-            for row in rows if row["kind"] in MISO_JOURNAL_TEXT]
+        "SELECT kind, source, at FROM world_miso_journal WHERE user_id=? AND companion=?"
+        " ORDER BY at DESC, id DESC LIMIT ?", (uid, companion, limit)).fetchall()
+    return [_journal_entry(companion, row) for row in rows if row["kind"] in MISO_JOURNAL_TEXT]
 
 
-def care_for_miso(conn, uid, pet, action, stamp):
+def care_for_miso(conn, uid, pet, action, stamp, gained=0):
+    companion = pet["id"]
     food, energy, mood, clean = pet["food"], pet["energy"], pet["mood"], pet["clean"]
     health, love = pet.get("health", 90), pet.get("love", 70)
     character = pet.get("character") or {}
@@ -4735,7 +4966,8 @@ def care_for_miso(conn, uid, pet, action, stamp):
         # і вони вже нічого не дають, лише чесний запис у журналі.
         recent = conn.execute(
             "SELECT COUNT(*) AS n FROM world_miso_journal WHERE user_id=?"
-            " AND kind='care_pet' AND at>? ", (uid, stamp - 600)).fetchone()["n"]
+            " AND companion=? AND kind='care_pet' AND at>?",
+            (uid, companion, stamp - 600)).fetchone()["n"]
         if recent >= 3:
             journal_kind = "care_pet_stop"
         else:
@@ -4763,23 +4995,32 @@ def care_for_miso(conn, uid, pet, action, stamp):
                 if other != axis:
                     axes[other] = max(5, axes[other] - 1)
         char_play, char_calm, char_bond = axes["play"], axes["calm"], axes["bond"]
-    # Keep historical wins intact for existing pets. New rows start at zero.
-    conn.execute(
-        "INSERT INTO world_miso(user_id,food,energy,mood,clean,health,love,char_play,char_calm,char_bond,wins,revision,updated_at,sleep_until)"
-        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
-        " food=excluded.food,energy=excluded.energy,mood=excluded.mood,clean=excluded.clean,"
-        " health=excluded.health,love=excluded.love,"
-        " char_play=excluded.char_play,char_calm=excluded.char_calm,char_bond=excluded.char_bond,"
-        " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
-        (uid, food, energy, mood, clean, health, love,
-         char_play, char_calm, char_bond, 0, pet["revision"] + 1, stamp,
-         stamp + 600 if action == "sleep" else 0))
+    values = (food, energy, mood, clean, health, love, char_play, char_calm, char_bond,
+              pet["revision"] + 1, stamp, stamp + 600 if action == "sleep" else 0)
+    if companion == "miso":
+        # Keep historical wins intact for existing pets. New rows start at zero.
+        conn.execute(
+            "INSERT INTO world_miso(user_id,wins,food,energy,mood,clean,health,love,char_play,"
+            " char_calm,char_bond,revision,updated_at,sleep_until)"
+            " VALUES(?,0,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET"
+            " food=excluded.food,energy=excluded.energy,mood=excluded.mood,clean=excluded.clean,"
+            " health=excluded.health,love=excluded.love,"
+            " char_play=excluded.char_play,char_calm=excluded.char_calm,char_bond=excluded.char_bond,"
+            " revision=excluded.revision,updated_at=excluded.updated_at,sleep_until=excluded.sleep_until",
+            (uid, *values))
+    else:
+        conn.execute(
+            "UPDATE world_companion_pets SET food=?,energy=?,mood=?,clean=?,health=?,love=?,"
+            " char_play=?,char_calm=?,char_bond=?,revision=?,updated_at=?,sleep_until=?"
+            " WHERE user_id=? AND companion=?", (*values, uid, companion))
+    day = datetime.fromtimestamp(stamp, timezone.utc).date().isoformat()
+    _save_companion_progress(conn, uid, pet, day, journal_kind, gained)
     # Реальні дії догляду теж стають записами журналу життя — історія
     # складається і з того, що власник робив разом із Місо.
     if journal_kind:
         conn.execute(
-            "INSERT INTO world_miso_journal(user_id,kind,source,at)"
-            " VALUES(?,?,?,?)", (uid, journal_kind, "care", stamp))
+            "INSERT INTO world_miso_journal(user_id,companion,kind,source,at)"
+            " VALUES(?,?,?,?,?)", (uid, companion, journal_kind, "care", stamp))
 
 
 def daily_state(conn, uid, day, stamp=None):
@@ -4788,18 +5029,16 @@ def daily_state(conn, uid, day, stamp=None):
     # Якір відсутності фіксуємо ДО синхронізації журналу: синхронізація
     # посуває generated_until до stamp, і welcome-активність повернення
     # інакше ніколи не встигла б показатись.
-    anchor_row = conn.execute(
-        "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
-        (uid,)).fetchone()
-    if anchor_row is not None:
-        anchor = anchor_row["generated_until"]
-    else:
-        miso_row = conn.execute(
-            "SELECT updated_at FROM world_miso WHERE user_id=?", (uid,)).fetchone()
+    selected = conn.execute("SELECT companion,revision FROM world_companion_selection"
+                            " WHERE user_id=?", (uid,)).fetchone()
+    companion = selected["companion"] if selected else "miso"
+    anchor = _journal_cursor(conn, uid, companion)
+    if anchor is None:
+        miso_row = _companion_row(conn, uid, companion)
         anchor = miso_row["updated_at"] if miso_row else stamp
     # Повернення власника — момент, коли сервер «прокручує» життя Місо
     # без гравця в журнал. Дешевий no-op, доки не минуло 30 хв.
-    miso_journal_sync(conn, uid, stamp)
+    miso_journal_sync(conn, uid, stamp, companion)
     row = conn.execute("SELECT * FROM world_daily WHERE user_id=?", (uid,)).fetchone()
     today = row and row["day"] == day
     days = row["care_days"] if row else 0
@@ -4808,14 +5047,16 @@ def daily_state(conn, uid, day, stamp=None):
         "SELECT value FROM inventory WHERE user_id=? AND field='decor'", (uid,))}
     journey = journey_state(conn, uid, day)
     owned.update(item["key"] for item in journey["awards"] if item["slot"] == "decor" and item["owned"])
-    pet = miso_state(conn, uid, stamp, anchor=anchor)
+    pet = miso_state(conn, uid, stamp, anchor=anchor, companion=companion)
     # Етап 4: базова стадія фіксується мовчки, справжній перехід стадії
     # стає записом журналу й святом у цій самій відповіді.
     _miso_stage_transition(conn, uid, pet, stamp)
     return {
         "day": day, "balance": coin_balance(conn, uid),
+        "companion": companion, "companionRevision": selected["revision"] if selected else 0,
+        "companions": _companion_list(conn, uid, day, pet, stamp),
         "pet": pet,
-        "journal": miso_journal_list(conn, uid),
+        "journal": miso_journal_list(conn, uid, companion=companion),
         "journey": journey, "wardrobes": pet_wardrobes(conn, uid),
         "fed": bool(today and row["fed"]), "played": bool(today and row["played"]),
         "spin": row["spin"] if today else 0, "sectors": WORLD_SPIN, "care": WORLD_CARE,
@@ -4838,6 +5079,18 @@ def apply_daily(conn, uid, data):
         return dict(state, ok=True)
     if data.get("day") != day:
         return dict(state, ok=True, expired=True)
+    # A legacy Miso-only tab is safe until the first switch. Afterwards
+    # require both fields, even after switching back to the same pet.
+    # Gear remains shared, but respect a selection token if one was sent.
+    identified = "companion" in data or "companionRevision" in data
+    if (identified or action == "switch_companion"
+            or (action in COMPANION_ACTIONS and state["companionRevision"])):
+        if (data.get("companion") != state["companion"]
+                or type(data.get("companionRevision")) is not int
+                or data["companionRevision"] != state["companionRevision"]):
+            return dict(state, ok=True, stale=True)
+    if action == "switch_companion":
+        return _switch_companion(conn, uid, state, data.get("value"), stamp)
     if action == "pet_goal":
         pet, key = data.get("pet"), data.get("value")
         wardrobe = state["wardrobes"].get(pet) if isinstance(pet, str) else None
@@ -4857,6 +5110,8 @@ def apply_daily(conn, uid, data):
     if action == "wear_pet":
         return wear_pet_outfit(conn, uid, state, data)
     pet = state["pet"]
+    if pet["rest"] and action in ("feed", "play", "snack", "fetch"):
+        return dict(state, ok=True, replay=True)
     if action == "award":
         current = state["journey"]["equipped"]
         if type(data.get("revision")) is not int or current["revision"] != data["revision"]:
@@ -4900,14 +5155,16 @@ def apply_daily(conn, uid, data):
                 or (action == "pet" and pet["rest"])
                 or (action == "heal" and (pet["rest"] or pet["health"] >= 80))):
             return dict(state, ok=True, replay=True)
-        care_for_miso(conn, uid, pet, action, stamp)
+        care_for_miso(conn, uid, pet, action, stamp, gained)
         if gained:
             state["journey"] = journey_state(conn, uid, day)
-        # state знято до дії: журнал у відповіді освіжаємо, щоб власник
-        # одразу бачив новий запис про щойно зроблену турботу.
+        companion = state["companion"]
+        updated = miso_state(conn, uid, stamp, companion=companion)
+        _miso_stage_transition(conn, uid, updated, stamp)
         return dict(state, ok=True, earned=0, gained=gained,
-                    journal=miso_journal_list(conn, uid),
-                    pet=miso_state(conn, uid, stamp))
+                    companions=_companion_list(conn, uid, day, updated, stamp),
+                    journal=miso_journal_list(conn, uid, companion=companion),
+                    pet=updated)
     amount, prize = 0, ""
     if action in ("feed", "play", "spin"):
         flag = {"feed": "fed", "play": "played", "spin": "spin"}[action]
@@ -4916,7 +5173,10 @@ def apply_daily(conn, uid, data):
         if action == "spin":
             amount = state["spin"] = secrets.choice(WORLD_SPIN)
         else:
-            care_for_miso(conn, uid, pet, action, stamp)
+            if "revision" in data and (type(data["revision"]) is not int
+                                       or data["revision"] != pet["revision"]):
+                return dict(state, ok=True, stale=True)
+            care_for_miso(conn, uid, pet, action, stamp, gained)
             amount = WORLD_CARE
             state[flag] = True
             if state["fed"] and state["played"]:

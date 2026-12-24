@@ -46,20 +46,38 @@ function beckon(start) {
   };
 }
 
-// Tint the lit coat in the existing material pass. Miso's fur texture,
-// highlights and normal detail stay visible. No new texture or postprocess.
+// The lit coat and its silhouette fibres share Miso's existing atlas,
+// uniforms and lighting. No additional texture or postprocessing pass.
 function coatMaterial(cat,renderer) {
+  let skin;
+  const base={value:0};
   const style={value:0},phase={value:0},blink={value:0},alert={value:0},gaze={value:[0,0]};
   cat.traverse(obj=>{
     if(!obj.isMesh||!obj.material.map)return;
+    if(obj.isSkinnedMesh)skin=obj;
     obj.material.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     obj.material.onBeforeCompile=shader=>{
       shader.uniforms.uCoat=style;
+      shader.uniforms.uBase=base;
       shader.uniforms.uWave=phase;
       shader.uniforms.uBlink=blink;
       shader.uniforms.uAlert=alert;
       shader.uniforms.uGaze=gaze;
-      shader.vertexShader='varying vec3 vFur,vRuff;\n'+shader.vertexShader
+      shader.vertexShader=`
+        varying vec3 vFur,vRuff,vMaskNormal;
+        #ifdef MISO_FIBRES
+          attribute vec4 furLock;
+          varying float vTip;
+          uniform float uWave;
+        #endif
+      `+shader.vertexShader
+        .replace('#include <begin_vertex>',`#include <begin_vertex>
+          #ifdef MISO_FIBRES
+            vTip=furLock.w==0.?1.:0.;
+            vec3 sweep=furLock.xyz;
+            sweep.x+=sweep.y*.092*sin(1.87*uWave+position.y*15.+position.z*11.);
+            transformed+=sweep*vTip;
+          #endif`)
         .replace('#include <project_vertex>', `
           vFur=position;
           // The long chest tufts are flat cards. Give them the common
@@ -69,14 +87,59 @@ function coatMaterial(cat,renderer) {
             ruff=mat3(skinMatrix)*ruff;
           #endif
           vRuff=normalMatrix*ruff;
-          #include <project_vertex>`);
-      shader.fragmentShader='varying vec3 vFur,vRuff; uniform float uCoat; uniform float uWave,uBlink,uAlert;uniform vec2 uGaze;\n'+shader.fragmentShader
+          vec3 cheek=position-vec3(.018,.528,.391);
+          cheek.z=max(.021,cheek.z);
+          float pinna=smoothstep(.559,.591,position.y)*smoothstep(.28,.325,position.z)
+                        *smoothstep(.011,.043,abs(position.x-.018));
+          cheek=mix(cheek,vec3(cheek.x*.38,.01,.087),pinna);
+          #ifdef USE_SKINNING
+            cheek=mat3(skinMatrix)*cheek;
+          #endif
+          vMaskNormal=normalMatrix*cheek;
+          #include <project_vertex>
+          #ifdef MISO_FIBRES
+            // Expand perpendicular to the projected strand. Its width
+            // follows both the camera distance and companion scale.
+            vec2 tangent=(normalMatrix*mat3(skinMatrix)*sweep).xy;
+            vec2 wing=vec2(-tangent.y,tangent.x)/max(.00001,length(tangent));
+            mvPosition.xy+=wing*furLock.w*length(modelViewMatrix[0].xyz);
+            gl_Position=projectionMatrix*mvPosition;
+          #endif`);
+      shader.fragmentShader=`
+        varying vec3 vFur,vRuff,vMaskNormal;
+        uniform float uCoat,uBase,uWave,uBlink,uAlert;
+        uniform vec2 uGaze;
+        #ifdef MISO_FIBRES
+          varying float vTip;
+        #endif
+        // Smooth, irregular variation across locks. The origin and flow are
+        // in bind coordinates, so the coat cannot swim over a moving limb.
+        float rootColour(vec2 p){
+          vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+          q+=dot(q,q.yzx+33.33);
+          return fract((q.x+q.y)*q.z);
+        }
+        float strandNoise(vec2 p){
+          vec2 i=floor(p),f=fract(p);
+          f=f*f*(3.-2.*f);
+          return mix(mix(rootColour(i),rootColour(i+vec2(1.,0.)),f.x),
+            mix(rootColour(i+vec2(0.,1.)),rootColour(i+vec2(1.)),f.x),f.y)-.5;
+        }
+      `+shader.fragmentShader
         .replace('#include <color_fragment>',`#include <color_fragment>
           // Keep individual light and dark tufts visible at phone scale.
           diffuseColor.rgb=max(vec3(0.),diffuseColor.rgb*1.085-.009);
           float fur=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
           float bib=smoothstep(.38,.82,fur);
           float stripe=smoothstep(.022,.29,fur);
+          // Natural identities leave owned coats and their dyes untouched.
+          if(uCoat==0.&&uBase==1.){
+            float silver=fur*(1.04+.52*stripe);
+            diffuseColor.rgb=silver*mix(vec3(.56,.66,.85),vec3(.86,.93,1.),stripe);
+          }
+          if(uCoat==0.&&uBase==2.){
+            diffuseColor.rgb=fur*mix(vec3(2.22,.87,.225),vec3(1.13,.93,.65),bib);
+          }
           if(uCoat==1.) diffuseColor.rgb=fur*mix(vec3(1.75,.53,.13),vec3(1.14,.98,.78),bib);
           if(uCoat==2.) diffuseColor.rgb=fur*mix(vec3(.47,.62,.82),vec3(1.04,1.10,1.16),stripe);
           if(uCoat==4.) diffuseColor.rgb=fur*mix(vec3(.42,.23,.22),vec3(1.19,.81,.60),stripe);
@@ -106,10 +169,42 @@ function coatMaterial(cat,renderer) {
           diffuseColor.rgb*=mix(1.,roots+tuft,ruff);
           diffuseColor.rgb*=1.+locks*(.19*tips-.035*resolved);
 
+          // Fine comb lines follow the brow, cheeks and ear tufts. Keep
+          // their phase in bind space and filter them at the pixel footprint.
+          float ear=smoothstep(.559,.591,vFur.y)*smoothstep(.28,.325,vFur.z)
+                    *smoothstep(.011,.043,abs(vFur.x-.018));
+          float head=max(ear,smoothstep(.424,.50,vFur.y)*smoothstep(.325,.403,vFur.z));
+          float span=vFur.x-.018;
+          float h=vFur.y-.52;
+          float ridge=span/max(.76,1.+h*2.68);
+          ridge+=smoothstep(.022,.073,abs(span))*sign(span)*h*.42;
+          float warp=sin(182.*ridge+126.*h)+.37*sin(330.*ridge-284.*h);
+          vec2 groom=vec2(ridge*995.+.36*warp,232.*vFur.y+90.*vFur.z);
+          float width=fwidth(groom.x);
+          float coarse=1.-smoothstep(.61,1.75,width);
+          float fineScale=1.-smoothstep(.32,.79,width);
+          float fibreDetail=0.;
+          if(coarse*head>.01){
+            float clumps=strandNoise(groom);
+            float strands=strandNoise(groom*vec2(2.23,1.73)+clumps);
+            fibreDetail=.43*coarse*clumps+.51*fineScale*strands;
+          }
+          diffuseColor.rgb*=1.+fibreDetail*head;
+          // Soften the contrast of the pale inner-ear cards and preserve
+          // the dark tufts at the outer tips on each natural colour.
+          if(uCoat==0.){
+            float inside=ear*smoothstep(.353,.387,vFur.z)*(1.-smoothstep(.625,.658,vFur.y));
+            vec3 tuftColour=uBase==1.?vec3(.68,.625,.649):uBase==2.?vec3(.73,.41,.24):vec3(.52,.32,.235);
+            diffuseColor.rgb=mix(diffuseColor.rgb,tuftColour*(1.+fibreDetail),.50*inside);
+          }
+          #ifdef MISO_FIBRES
+            diffuseColor.a*=.68*(1.-smoothstep(.36,1.,vTip));
+          #endif
+
           // The single atlas includes the eyes. Anchor the iris, silhouette and
           // catchlights to the two eye sockets in *bind* coordinates so they
           // remain aligned through head turns, the sleep clip and coat changes.
-          if(vFur.z>.421 && vFur.y>.515 && vFur.y<.558){
+          if(vFur.z>.399 && vFur.y>.515 && vFur.y<.558){
             bool right=vFur.x>.021;
             vec2 eye=(vFur.xy-(right?vec2(.0468,.5376):vec2(-.009,.5367))) /
                      (right?vec2(.0110,.0083):vec2(.0125,.0086));
@@ -126,12 +221,15 @@ function coatMaterial(cat,renderer) {
               vec3 iris=mix(vec3(.32,.115,.02),vec3(1.,.81,.31),clamp(.5-.6*uv.y,0.,1.));
               if(uCoat==2.||uCoat==3.||uCoat==5.||uCoat==8.)
                 iris=mix(vec3(.024,.14,.27),vec3(.47,1.,.97),clamp(.5-.6*uv.y,0.,1.));
+              if(uBase==1.)iris=mix(vec3(.021,.17,.142),vec3(.55,.995,.72),clamp(.55-.62*uv.y,0.,1.));
+              if(uBase==2.)iris=mix(vec3(.11,.115,.018),vec3(.89,.99,.36),clamp(.51-.7*uv.y,0.,1.));
               iris*=.88+.12*spoke;
               float pupil=length(uv/vec2(.40+.11*uAlert,.75));
               iris=mix(vec3(.007,.005,.012),iris,smoothstep(.83,1.,pupil));
               iris*=1.-.72*smoothstep(.62,1.,rho);
-              float glint=1.-smoothstep(.095,.24,length(uv-vec2(-.21,.31)));
-              glint+=.65*(1.-smoothstep(.03,.14,length(uv-vec2(.30,-.38))));
+              float glint=1.-smoothstep(.079,.203,length(uv-vec2(-.21,.31)));
+              glint+=.14*(1.-smoothstep(.18,.54,length(uv-vec2(-.31,.47))));
+              glint+=.57*(1.-smoothstep(.03,.125,length(uv-vec2(.30,-.38))));
               iris=mix(iris,vec3(1.9,2.,2.2),glint);
               vec3 lash=vec3(.024,.012,.008);
               vec3 skin=mix(vec3(.078,.042,.022),vec3(.28,.155,.082),clamp(.5+.5*eye.y,0.,1.));
@@ -142,10 +240,18 @@ function coatMaterial(cat,renderer) {
             }
           }`)
         .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-          normal=normalize(mix(normal,normalize(vRuff),ruff*.72));`)
+          #ifdef MISO_FIBRES
+            normal=normalize(vNormal);
+          #else
+            normal=normalize(mix(normal,normalize(vRuff),ruff*.72));
+            normal=normalize(mix(normal,normalize(vMaskNormal),head*(.68+.23*ear)));
+          #endif`)
         .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
           float edge=1.-abs(dot(normal,normalize(vViewPosition)));
           float silk=edge*edge*(.015+.115*fur+locks*(.025+.16*tips));
+          #ifdef MISO_FIBRES
+            silk+=.033*(.4+stripe)*(.35+.65*vTip);
+          #endif
           if(uCoat!=3.)totalEmissiveRadiance+=vec3(1.,.87,.72)*silk;
           if(uCoat==5.)totalEmissiveRadiance+=vec3(.39,.81,1.)*edge*edge*.15;
           if(uCoat>=6.&&uCoat<=8.){
@@ -170,30 +276,104 @@ function coatMaterial(cat,renderer) {
           }`);
     };
   });
-  return {style,phase,blink,alert,gaze};
+  return {style,base,phase,blink,alert,gaze,fibres:skin&&coatFibres(skin)};
+}
+
+// Use actual bind vertices as roots so every fibre gets the exact UV, joint
+// indices and skin weights of the coat. One tapered triangle per lock, one
+// additional transparent draw. No extra textures, bones or per-frame uploads.
+function coatFibres(skin){
+  const a=skin.geometry.attributes;
+  if(!a.position||!a.uv||!a.skinWeight||!a.skinIndex||!skin.geometry.index)return;
+  // This pack uses normalized byte weights and 55 joints. Keep the base
+  // material on any replacement GLB with an incompatible joint layout.
+  if(skin.skeleton.bones.length>256||a.skinWeight.itemSize!==4||a.skinIndex.itemSize!==4)return;
+  const budget=Math.min(6800,a.position.count);
+  const count=budget*3,geometry=new skin.geometry.constructor();
+  const Attr=skin.geometry.index.constructor;
+  const position=new Float32Array(count*3),normal=new Float32Array(count*3);
+  const uv=new Uint16Array(count*2),index=new Uint8Array(count*4),weights=new Uint8Array(count*4);
+  const lock=new Float32Array(count*4);
+  let seed=16807,n=0;
+  const noise=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+  const getter=['getX','getY','getZ','getW'];
+  // The source is grouped by body region. Interleave roots across the whole
+  // animal so lowering the draw range preserves coverage everywhere.
+  for(let k=0;k<a.position.count&&n<count;k++){
+    const i=k*15589%a.position.count;
+    const x=a.position.getX(i),y=a.position.getY(i),z=a.position.getZ(i);
+    const ear=y>.58&&z>.32,cheek=y>.442&&z>.329;
+    const bib=y<.465&&z>.205,tail=z<-.20;
+    if(y<.106||(cheek&&z>.416&&Math.abs(x-.019)<.057&&y<.578))continue;
+    if(!cheek&&!bib&&noise()<(tail ? .61 : .35))continue;
+    const dx=x-(cheek ? .018 : tail ? .013 : 0),side=dx<0 ? -1 : 1;
+    const fuzz=noise(),fluff=noise();
+    // Comb the ears upward, the cheeks away from the eyes and the tail
+    // toward its tip. Retain the shorter, denser coat over the legs.
+    const nx=dx*(ear ? 15 : 10),ny=ear ? .52 : tail ? (y-.505)*3.2 : (y-.36)*4.5;
+    const nz=ear ? .94 : cheek ? (z-.354)*11 : bib ? (z-.257)*6 : tail ? -.49 : -.14;
+    const mag=Math.hypot(nx,ny,nz)||1;
+    const length=(ear ? .020 : cheek ? .025 : bib ? .036 : tail ? .031 : .021)*(.36+.64*fluff);
+    const vx=length*(nx/mag*.54+side*(cheek ? .35 : .09)+.35*(fuzz-.5));
+    const vy=length*((ear ? .95 : tail ? .4 : cheek ? -.75 : -.88)+.26*(noise()-.5)+ny/mag*.35);
+    const vz=length*(nz/mag*.41+(ear ? .06 : bib ? .09 : tail ? -.53 : -.31)+.17*(noise()-.5));
+    const width=(ear ? .00086 : .00115)*(.42+.58*fuzz);
+    for(let j=0;j<3;j++,n++){
+      position[n*3]=x;position[n*3+1]=y;position[n*3+2]=z;
+      normal[n*3]=nx/mag;normal[n*3+1]=ny/mag;normal[n*3+2]=nz/mag;
+      uv[n*2]=Math.round(a.uv.getX(i)*65535);
+      uv[n*2+1]=Math.round(a.uv.getY(i)*65535);
+      for(let b=0;b<4;b++){
+        index[n*4+b]=a.skinIndex[getter[b]](i);
+        weights[n*4+b]=Math.round(a.skinWeight[getter[b]](i)*255);
+      }
+      lock[4*n]=vx;lock[4*n+1]=vy;lock[4*n+2]=vz;
+      lock[4*n+3]=j===2?0:j===0?-width:width;
+    }
+  }
+  geometry.setAttribute('position',new Attr(position,3));
+  geometry.setAttribute('normal',new Attr(normal,3));
+  geometry.setAttribute('uv',new Attr(uv,2,true));
+  geometry.setAttribute('skinIndex',new Attr(index,4));
+  geometry.setAttribute('skinWeight',new Attr(weights,4,true));
+  geometry.setAttribute('furLock',new Attr(lock,4));
+  geometry.setDrawRange(0,n);
+  const mat=skin.material.clone();
+  mat.defines={...mat.defines,MISO_FIBRES:1};
+  mat.onBeforeCompile=skin.material.onBeforeCompile;
+  mat.transparent=true;mat.depthWrite=false;mat.forceSinglePass=true;
+  const fibres=new skin.constructor(geometry,mat);
+  fibres.name='miso-fibres';
+  fibres.bind(skin.skeleton,skin.bindMatrix);
+  fibres.frustumCulled=false;
+  fibres.userData.vertexCount=n;
+  skin.parent.add(fibres);
+  return fibres;
 }
 
 // Ten tapered whiskers in a single draw call, attached to the head joint of
 // this mesh. Each strand curves away from the muzzle and down at its tip.
-function whiskers(cat,head){
+function whiskers(cat,head,coat){
   let skin;
-  cat.traverse(o=>{if(o.isSkinnedMesh)skin=o;});
+  cat.traverse(o=>{if(o.isSkinnedMesh&&o.name!=='miso-fibres')skin=o;});
   const joint=skin?.skeleton.bones.indexOf(head);
   if(!(joint>=0)||!skin.geometry.index)return;
   const geometry=new skin.geometry.constructor(),Attr=skin.geometry.index.constructor;
-  const xyz=[],normals=[],joints=[],weights=[],faces=[];
+  const xyz=[],normals=[],joints=[],weights=[],faces=[],taper=[];
   for(const side of [-1,1]){
     for(let row=0;row<5;row++){
       const first=xyz.length/3;
-      const spread=(row-2)*.017;
+      const spread=(row-2)*.0155;
+      const reach=.127-.009*Math.abs(row-2)+side*.003*Math.cos(row*3.6);
+      const bend=.024+.004*Math.sin(row*2.9+side*.78);
       for(let i=0;i<=8;i++){
         const t=i/8;
-        const x=.024+side*(.020+(.126-.009*Math.abs(row-2))*t);
-        const y=.488+(row-2)*.0025+spread*t-.026*t*t;
+        const x=.024+side*(.020+reach*t);
+        const y=.487+(row-2)*.0024+spread*t+.009*Math.sin(t*2.85)-bend*t*t;
         const z=.473-side*.004+.041*Math.sin(t*2.48)-.007*t;
-        const radius=.00070*(1-.89*t);
+        const radius=.00049*(1-.83*t);
         for(const edge of [-1,1]){
-          xyz.push(x,y+edge*radius,z);
+          xyz.push(x,y+edge*radius,z);taper.push(t);
           normals.push(0,0,1);joints.push(joint,0,0,0);weights.push(1,0,0,0);
         }
         if(i){
@@ -208,9 +388,23 @@ function whiskers(cat,head){
   geometry.setAttribute('skinIndex',new Attr(new Uint16Array(joints),4));
   geometry.setAttribute('skinWeight',new Attr(new Float32Array(weights),4));
   geometry.setIndex(faces);
+  geometry.setAttribute('taper',new Attr(new Float32Array(taper),1));
   const mat=skin.material.clone();
   mat.map=null;mat.color.setHex(0xffedd4);
-  mat.transparent=true;mat.opacity=.69;mat.depthWrite=false;
+  mat.transparent=true;mat.opacity=.65;mat.depthWrite=false;mat.forceSinglePass=true;
+  if(coat)mat.onBeforeCompile=shader=>{
+    shader.uniforms.uWave=coat.phase;
+    shader.uniforms.uAlert=coat.alert;
+    shader.vertexShader='attribute float taper;varying float vReach;uniform float uWave,uAlert;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        vReach=taper;
+        float flex=taper*taper;
+        transformed.y+=flex*(.0024*sin(uWave*2.7+position.y*37.)+.005*uAlert);
+        transformed.z+=flex*.007*uAlert;`);
+    shader.fragmentShader='varying float vReach;\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        diffuseColor.a*=.99-.5*smoothstep(.49,1.,vReach);`);
+  };
   const strands=new skin.constructor(geometry,mat);
   strands.name='miso-whiskers';
   strands.bind(skin.skeleton,skin.bindMatrix);
@@ -281,7 +475,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   let reaction=0,reactionAge=1,patTime=0;
   let stroke=null,strokeTimer;
   const toy={x:0,y:0,tx:0,ty:0,swat:-1};
-  const hint=t('Торкнися голівки, щоб Місо замуркотів','Tap Miso’s head to make him purr');
+  const hint=t('Погладь голівку, і дивись на вушка','Stroke the head to get a purr');
   let moment=null;
   // Idle accents use the existing rig and clock. They never start a game,
   // spend a care action or put an awake pet into the server's sleep state.
@@ -347,13 +541,28 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   };
   let stageLight=null;
   const chase={speed:0,jump:0,hit:0,paused:false,progress:0,look:0,riding:false};
-  let outfit='natural',fitting=false;
+  let outfit='natural',fitting=false,companionBase=0;
+  function companion(id){
+    const next=id==='luna'?1:id==='leo'?2:0;
+    if(next===companionBase&&view.dataset.companion)return;
+    companionBase=next;
+    view.dataset.companion=['miso','luna','leo'][companionBase];
+    updatePoster();
+    render();
+  }
+  function updatePoster(){
+    poster.style.filter=outfit!=='natural'?'':[
+      '', 'grayscale(1) brightness(1.23) sepia(.2) hue-rotate(150deg)',
+      'sepia(.7) saturate(1.8) brightness(1.12)'
+    ][companionBase];
+  }
   const motes=document.createElement('span');
   motes.className='pet-motes';
   motes.setAttribute('aria-hidden','true');
   view.append(motes);
   function dress(key){
     outfit=key;
+    updatePoster();
     view.dataset.outfit=outfit;
     const count=key==='lantern'?7:key==='aurora'?12:0;
     if(motes.childElementCount!==count){
@@ -412,13 +621,65 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     const layer=beckon(start);
     const shared=actor?.callMiso?.(layer);
     const move=live&&!reduced.matches;
-    const message=days>=7?t('Місо муркоче поруч','Miso purrs beside you'):
-      t('Місо відгукнувся','Miso answers you');
+    const name=[t('Місо','Miso'),t('Луна','Luna'),t('Лео','Leo')][companionBase];
+    const message=days>=7?t(name+' муркоче поруч',name+' purrs beside you'):
+      t(companionBase===1?'Луна відгукнулася':name+' відгукнувся',name+' answers you');
     room.dataset.greeting=shared?'together':'miso';
     room.setAttribute('aria-description',message);
     reply.textContent=message;
     greeting={start,layer,actor,days,timer:setTimeout(stopCall,move||shared?5300:2400)};
     render();
+  }
+  let pair=null,pending=null;
+  function paired(id){
+    if(id)portrait.dataset.petWith=String(id);
+    else delete portrait.dataset.petWith;
+    portrait.dispatchEvent(new CustomEvent('petwithchange',{detail:id}));
+  }
+  function leavePair(){
+    if(!pending&&!pair)return;
+    pending?.abort();pending=null;
+    if(pair){
+      stopStroke();gesture=null;
+      pair.close();pair=null;
+      yaw=angle=-.65;
+      cuteTime=patTime=0;
+      if(live){
+        live.mixer.stopAllAction();pose='';
+        live.coat.gaze.value.fill(0);
+        live.coat.blink.value=live.coat.alert.value=0;
+      }
+    }
+    paired(0);
+  }
+  const canPair=()=>live&&detail&&dialog.open&&!home.hidden&&!fitting&&!game&&!playing&&
+    !sleeping&&!closeUp&&!signal.aborted;
+  async function petWith(id){
+    if(id===0){leavePair();render();return true;}
+    if((id!==15&&id!==17)||!canPair())return false;
+    pending?.abort();
+    if(pair?.id===id){pending=null;pair.pat(clock());render();return true;}
+    const request=pending=new AbortController();
+    try{
+      const {createPetting}=await import(url('/static/miso-petting.js'));
+      if(request.signal.aborted)return false;
+      const next=await createPetting(live,id,url,request.signal);
+      if(request.signal.aborted||!canPair()){next.close();return false;}
+      stopStroke();gesture=null;moment=null;
+      clearTimeout(resetPose);
+      feedTime=arrival=cuteTime=patTime=zoom=resting=0;
+      pair?.close();pair=next;
+      live.mixer.stopAllAction();pose='';
+      pair.mount(clock());
+      render();
+      paired(id);
+      return true;
+    }catch{
+      if(!request.signal.aborted&&pair?.id===id){leavePair();render();}
+      return false;
+    }finally{
+      if(pending===request)pending=null;
+    }
   }
   function wake() {
     sleeping=false;
@@ -427,6 +688,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   }
   function setSleep(on) {
     if(playing||sleeping===on)return;
+    if(on)leavePair();
     if(!on)wake();
     else {
       sleeping=true;
@@ -440,6 +702,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     if(playing||sleeping)return;
     stopStroke();
     onPet?.();
+    if(pair){pair.pat(clock());render();return;}
     patTime=clock()+1.45;
     if(closeUp){render();return;}
     cuteTime=clock()+6.3;
@@ -451,6 +714,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   // when switching between the portrait lens and a full-body turn.
   const sleepAngle=()=>resting*(closeUp?1.07:1.57);
   function turn(delta) {
+    if(pair)return;
     yaw+=delta;
     angle=yaw+sleepAngle();
     render();
@@ -461,7 +725,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     if(game||sleeping||fitting||!detail||feedTime>clock())return null;
     const rect=canvas.getBoundingClientRect();
     const {head,focus,camera}=live;
-    const point=head.getWorldPosition(focus);
+    const point=pair?focus.copy(pair.focus):head.getWorldPosition(focus);
     const radius=Math.max(32,.15*rect.height*camera.projectionMatrix.elements[5]/(2*point.distanceTo(camera.position)));
     point.project(camera);
     const x=rect.left+(1+point.x)*rect.width/2;
@@ -485,6 +749,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
       tip.setAttribute('data-purring','');
       patTime=0;
     }
+    pair?.pat(now);
     stroke.target=Math.max(-1,Math.min(1,(e.clientX-spot.x)/spot.radius));
     stroke.last=now;
     clearTimeout(strokeTimer);
@@ -502,10 +767,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     if(!gesture.mode){
       const dx=Math.abs(gesture.start-e.clientX),dy=Math.abs(gesture.y-e.clientY);
       if(Math.max(dx,dy)<7)return;
-      gesture.mode=dy>dx?'scroll':gesture.spot?'stroke':'turn';
+      gesture.mode=dy>dx?'scroll':gesture.spot||pair?'stroke':'turn';
     }
     if(gesture.mode==='turn')turn((e.clientX-gesture.x)*5.4/portrait.clientWidth);
-    if(gesture.mode==='stroke')nuzzle(e,gesture.spot);
+    if(gesture.mode==='stroke'&&gesture.spot)nuzzle(e,gesture.spot);
     gesture.x=e.clientX;
   };
   portrait.onpointerup=e=>{
@@ -558,6 +823,16 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     }
     live.coat.phase.value=reduced.matches?0:time*1.55;
     live.coat.style.value=coat;
+    live.coat.base.value=companionBase;
+    const fibres=live.coat.fibres;
+    if(fibres){
+      const width=canvas.width;
+      fibres.visible=!leanMode&&width>=320;
+      if(fibres.visible){
+        const count=fibres.userData.vertexCount;
+        fibres.geometry.setDrawRange(0,width<640?Math.min(count,2700*3):count);
+      }
+    }
     const gear=live.gear?.get(outfit);
     if(gear)gear.pulse.value=reduced.matches ? .34 : .5+.5*Math.cos(time*2.0944);
     if(game&&!chase.paused)reactionAge+=dt;
@@ -566,7 +841,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     const touch=game||reduced.matches?0:ease((time+1.45-patTime)/.24)*ease((patTime-time)/.58);
     const walking=game&&!chase.riding&&Math.abs(chase.speed)>.04;
     const sprint=game&&(chase.jump>0||Math.abs(chase.speed)>(pose==='run'?.45:.78));
-    const motion=game?(sprint?'run':walking?'walk':'idle'):coming||approach||retreat?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
+    const motion=pair?'idle':game?(sprint?'run':walking?'walk':'idle'):coming||approach||retreat?'walk':sleeping?'sleep':playing||cuteTime>time?'act-cute':'idle';
     const changed=pose!==motion;
     if(changed) {
       const prev=actions[pose],next=actions[motion];
@@ -606,6 +881,18 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
         actions.run.time=.035+.28*chase.progress;
         mixer.update(dt*.15);
       }else mixer.update(dt*(walking&&!sprint?1.45:1));
+    }
+    if(pair){
+      live.contacts.hidden=true;
+      if(live.whiskers)live.whiskers.visible=true;
+      try{
+        pair.draw(time,reduced.matches,stroke?stroke.side*purr:0);
+        renderer.render(scene,camera);
+      }finally{
+        pair.restore();
+        for(const {bone,rest} of live.parts)bone.quaternion.copy(rest);
+      }
+      return;
     }
     // Apply the secondary motions over the pose and restore the joints
     // after drawing. No rotation carries over into the next mixer step.
@@ -764,6 +1051,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   function refresh() {
     if(signal.aborted)return;
     detail=dialog.open&&(!home.hidden||fitting);
+    if(!detail||fitting||game)leavePair();
     if(!detail||document.hidden||game){
       moment=null;
       gesture=null;
@@ -795,6 +1083,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   }
   function fallback() {
     if(signal.aborted)return;
+    leavePair();
     stopStroke();
     gesture=null;
     stopCall();
@@ -805,7 +1094,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     view.classList.remove('live');
     dress(outfit);
     portrait.disabled=false;
-    portrait.title=t('Погладити Місо','Pet Miso');
+    portrait.title=t('Погладити','Pet');
     portrait.setAttribute('aria-label',portrait.title);
     tip.textContent=t('Фото 3D-моделі','3D model preview');
   }
@@ -839,7 +1128,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     });
     live={api,cat,camera,renderer,scene,actions,mixer,neck,parts,foreleg:parts.slice(6).map(p=>p.bone),head:cat.getObjectByName('head'),
       focus:cat.position.clone(),coat:coatMaterial(cat,renderer),fill,rim};
-    live.whiskers=whiskers(cat,live.head);
+    live.whiskers=whiskers(cat,live.head,live.coat);
     const contacts=document.createElement('span');
     contacts.className='miso-contacts';
     contacts.setAttribute('aria-hidden','true');
@@ -875,7 +1164,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   // download must not attach the old cat or keep a context alive.
   function dispose(){
     if(signal.aborted)return;
-    lifetime.abort();
+    lifetime.abort();leavePair();
     sizing.disconnect();visibility.disconnect();modals.disconnect();
     stopCall();stopStroke();clearTimeout(resetPose);cancelAnimationFrame(raf);
     visible=false;
@@ -890,7 +1179,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   }
   init().catch(fallback);
   return {
-    refresh,call,setSleep,setActivity,dispose,express,
+    refresh,call,setSleep,setActivity,dispose,express,petWith,
     follow(x=0,y=0){toy.tx=x;toy.ty=y;},
     catchToy(){toy.swat=clock();},
     player:{
@@ -921,6 +1210,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
       }
     },
     inspect(on){
+      if(on)leavePair();
       stopStroke();
       gesture=null;
       closeUp=on;
@@ -933,14 +1223,16 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
       fitting=on;
       refresh();
     },
+    companion,
     coat(index,key='natural'){
       coat=index;
       dress(key);
       view.dataset.coat=String(index);
       render();
     },
-    feed(){wake();feedTime=clock()+1.8;cuteTime=0;render();},
+    feed(){leavePair();wake();feedTime=clock()+1.8;cuteTime=0;render();},
     play(active,side=0){
+      if(active)leavePair();
       playing=active;
       nap.disabled=active;
       if(active){wake();cuteTime=feedTime=0;yaw=side*.72;}
