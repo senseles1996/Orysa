@@ -44,7 +44,7 @@ body.direct-chat dialog.arena-room[data-game=tower] {--arena-hue:#ffc290}
 .arena-photo {display:grid;place-items:center;flex:none;position:relative;width:31px;height:31px;
  border-radius:50%;overflow:hidden;font-size:14px;background:linear-gradient(150deg,#485283,#252d58);color:white}
 .arena-photo img {position:absolute;inset:0;height:100%;width:100%;object-fit:cover}
-.arena-photo img[src^="/static/runway-"] {object-position:50% 10%;transform-origin:50% 11%;transform:scale(2.9)}
+.arena-photo img:is([src^="/static/runway-"],[src^="/static/portrait-"]) {object-position:50% 10%;transform-origin:50% 11%;transform:scale(2.9)}
 .arena-lit .arena-photo {box-shadow:0 0 0 2px #0a0e1f,0 0 0 3.5px var(--arena-hue),0 1px 14px #66d8e533}
 .arena-score,.arena-status {grid-column:2;justify-self:center;line-height:1.15}
 .arena-score {font:780 21px/1.15 system-ui;font-variant-numeric:tabular-nums;letter-spacing:.05em}

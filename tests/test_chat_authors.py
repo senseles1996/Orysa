@@ -51,7 +51,7 @@ class ChatAuthorTests(unittest.TestCase):
 
     def test_forward_uses_visible_chat_portrait_without_profile_photo(self):
         public = dict(archive.social_app.model_studio.DEFAULT, active=1, model=8)
-        poster = "/static/runway-8.webp"
+        poster = "/static/portrait-15.webp"  # Existing public Iris resolves to Marta.
         with self.db:
             self.db.execute("INSERT INTO profile_models(user_id,settings,revision) VALUES(?,?,1)",
                             (self.ids[0], json.dumps(public)))

@@ -1643,12 +1643,14 @@ async function drainPosterQueue() {
   posterBusy = false;
 }
 // Share the same cast between profile cards, the studio and the wardrobe.
-const studioRoster = [8,10,13,14,9];
-const studioNames = {8:'Iris',10:'Dan',13:'Nika',14:'Alex',9:'May'};
-const retiredStudioModels = {1:8,2:14,3:10,4:10,5:8,6:10,7:8,11:8,12:8};
+const studioRoster = [15,16,17];
+const studioNames = document.documentElement.lang === 'uk'
+  ? {15:'Марта',16:'Соломія',17:'Денис'}
+  : {15:'Marta',16:'Solomiia',17:'Denys'};
+const retiredStudioModels = {1:15,2:17,3:17,4:17,5:15,6:17,7:15,8:15,9:16,10:17,11:15,12:15,13:16,14:17};
 const studioModelId = id => retiredStudioModels[id] ?? id;
 // SS27 numbers identify purchasable outfits, not the people showing them.
-const studioRunwayCast = Object.freeze({2:8,3:10,4:13,6:14});
+const studioRunwayCast = Object.freeze({2:15,3:17,4:16,6:17});
 
 // A person's card uses their published studio portrait or their initials.
 // Never render the wardrobe mannequin or its cached image as their identity.
@@ -1679,7 +1681,7 @@ function paintIdentity(canvas) {
     const width = w*.9;
     ctx.drawImage(image, (w-width)/2, h*.025, width, width*image.height/image.width);
   };
-  image.src = versioned("/static/runway-" + number + ".webp");
+  image.src = versioned("/static/portrait-" + number + ".webp");
 }
 function initPosters(root = document) {
   root.querySelectorAll("canvas[data-studio-preview], canvas[data-avatar-mini][data-initials]").forEach(canvas => {
@@ -10185,10 +10187,11 @@ function setupChatEditor(input, send, nearLatest, showLatest) {
       avatar.setAttribute("aria-hidden", "true");
       avatar.textContent = m.forwarded_initial;
       // Rebuild only server-issued chat portraits, including sanitized group rows.
-      const src = m.forwarded_picture;
+      const previous = /^\/static\/runway-(8|9|10|13|14)\.webp$/.exec(m.forwarded_picture);
+      const src = previous ? "/static/portrait-" + studioModelId(Number(previous[1])) + ".webp" : m.forwarded_picture;
       if (/^\/profile-photo\/[a-f0-9]{32}\.jpg$/.test(src) ||
           /^\/media\/[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/.test(src) ||
-          /^\/static\/runway-(?:8|9|10|13|14)\.webp$/.test(src)) {
+          /^\/static\/portrait-(?:15|16|17)\.webp$/.test(src)) {
         const picture = document.createElement("img");
         picture.alt = "";
         picture.loading = "lazy";

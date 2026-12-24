@@ -317,12 +317,6 @@
       stage.append(make("span","shop-fit",openLabel));
       go.replaceChildren(stage, title);
       card.prepend(go);
-      const coat=studioCoats.findIndex(c=>c[0]===piece);
-      if(coat>=0) {
-        const photo=make("a","shop-outfit",label("На Софії","On Sofia"));
-        photo.href="/?world=sofia&coat="+coat+"#style";
-        card.append(photo);
-      }
       if (looks.length) {
         if(buy?.form) {
           const context=make("input","");
@@ -335,12 +329,13 @@
         const row=make("div","shop-looks");
         row.append(make("span","",label("Подіум","Runway")));
         for(const number of looks) {
+          if(!studioRunwayCast[number])continue;
           const outfit = make("a","shop-outfit","0"+number);
           outfit.href = "/shop/runway?look="+number+"&piece="+encodeURIComponent(piece);
           outfit.setAttribute("aria-label",name+" · "+label("Образ ","Look ")+"0"+number);
           row.append(outfit);
         }
-        card.append(row);
+        if(row.childElementCount>1)card.append(row);
       }
     }
   });

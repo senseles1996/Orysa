@@ -96,7 +96,7 @@
       <h2>Orysa</h2>
       <button data-do="room">${room} ${svg('next')}</button>
       <button data-do="style">${wardrobeLabel} ${svg('next')}</button>
-      <a href="${user ? user.pathname+'#studio' : '/model?look=7'}">${studio} ${svg('arrow')}</a>
+      <a href="${user ? user.pathname+'#studio' : '/model?look=15'}">${studio} ${svg('arrow')}</a>
       <a class="ow-try-on" href="/me?tab=wardrobe">${t('До гардероба','Open wardrobe')} ${svg('arrow')}</a>
       <a href="/shop/runway">${runway} SS27 ${svg('arrow')}</a>
       <a href="/?feed=all">${t('Усі дописи','All posts')} ${svg('arrow')}</a>

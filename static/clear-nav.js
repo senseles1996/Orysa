@@ -145,7 +145,7 @@
     open.setAttribute("aria-label", t("Оглянути образ ","View look ") + name);
     for (const [i,img] of [...model.children].entries()) {
       const index = (current + (i === 2 ? 0 : i ? 1 : -1) + entries.length) % entries.length;
-      img.src = versioned("/static/runway-" + entries[index].model + ".webp");
+      img.src = versioned("/static/portrait-" + entries[index].model + ".webp");
     }
     if (!changed) return;
     renderTile();

@@ -117,6 +117,8 @@ def static_version() -> str:
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
                  "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
+                 "portrait-player.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
+                 "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
                  "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
                  "models/orysa-aura.glb", "orysa-aura.usdz",
                  "world-closet.js", "world-feed.css", "world-feed.js", "install.css", "install.js", "install-qr.svg",
@@ -1128,9 +1130,23 @@ STARTER_LOOKS = {
 # New sign-ups seed a private draft in the same catalogue as the studio.
 # Old invitation URLs and older clients can still send one of the outfit keys.
 STARTER_MODELS = {
-    "iris": (8, "Iris"), "ocean": (14, "Alex"),
-    "coral": (9, "May"), "onyx": (10, "Dan"),
+    "iris": (model_studio.MARTA, "Marta"),
+    "coral": (model_studio.SOLOMIIA, "Solomiia"),
+    "onyx": (model_studio.DENYS, "Denys"),
 }
+_STARTER_UK = {"Marta": "Марта", "Solomiia": "Соломія", "Denys": "Денис"}
+
+
+def starter_selection(value: str) -> tuple[int | None, str | None]:
+    """Accept old links and keep their original outfit without duplicate tiles."""
+    for outfit, (number, _) in STARTER_MODELS.items():
+        if value == f"model-{number}":
+            return number, outfit
+    for outfit, old in (("iris", 8), ("coral", 9), ("onyx", 10), ("ocean", 14)):
+        if value in (outfit, f"model-{old}"):
+            return model_studio.RETIRED_MODELS[old], outfit
+    return None, None
+
 
 # Реферальні набори (dir-growth P0-2): фіксований прозорий набір обом
 # сторонам — жодної випадковості, жодних монет, жодного спаму контактам.
@@ -4402,6 +4418,7 @@ MISO_CARE_JOURNAL = {
 # Бриф: не більше 8 записів «життя» на добу, щоб журнал не став спамом.
 MISO_JOURNAL_DAILY_CAP = 8
 MISO_JOURNAL_KEEP = 200
+MISO_JOURNAL_INTERVAL = 1800
 
 
 def _miso_rng(seed_text):
@@ -4596,7 +4613,19 @@ def miso_journal_sync(conn, uid, stamp):
     Вікно однієї синхронізації обмежене 3 добами. Повторні виклики з тим
     самим stamp нічого не додають: мітка рухається лише вперед.
     """
-    own_txn = not conn.in_transaction
+    if conn.in_transaction:
+        return _advance_miso_journal(conn, uid, stamp)
+    # Most profile reads need no writer lock. If two requests see the same
+    # missing or stale row, recheck it inside BEGIN IMMEDIATE before writing.
+    if conn.execute(
+            "SELECT 1 FROM world_miso_journal_meta WHERE user_id=? AND generated_until>?",
+            (uid, stamp - MISO_JOURNAL_INTERVAL)).fetchone():
+        return
+    with immediate(conn):
+        _advance_miso_journal(conn, uid, stamp)
+
+
+def _advance_miso_journal(conn, uid, stamp):
     meta = conn.execute(
         "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
         (uid,)).fetchone()
@@ -4614,7 +4643,7 @@ def miso_journal_sync(conn, uid, stamp):
         start = anchor
     else:
         start = meta["generated_until"]
-    if stamp - start < 1800:
+    if stamp - start < MISO_JOURNAL_INTERVAL:
         return
     origin = start  # Якір відсутності — до обрізки вікна (див. нижче).
     start = max(start, stamp - 3 * 86400)
@@ -4644,8 +4673,6 @@ def miso_journal_sync(conn, uid, stamp):
         " (SELECT id FROM world_miso_journal WHERE user_id=?"
         "  ORDER BY at DESC, id DESC LIMIT ?)",
         (uid, uid, MISO_JOURNAL_KEEP))
-    if own_txn:
-        conn.commit()
 
 
 def miso_journal_list(conn, uid, limit=20):
@@ -9142,10 +9169,16 @@ class SocialHandler(BaseHTTPRequestHandler):
     def _starter_looks(self, lang: str, selected: str) -> str:
         """Вибір аватара під час реєстрації без WebGL і JS."""
         options = []
-        for legacy, (number, name) in STARTER_MODELS.items():
+        chosen, outfit = starter_selection(selected)
+        # Two invitation outfits share Denys. Keep the alternative through
+        # the form round trip without offering the retired model as a choice.
+        if outfit and outfit not in STARTER_MODELS:
+            options.append(f'<input type="hidden" name="starter_outfit" value="{outfit}">')
+        for number, name in STARTER_MODELS.values():
+            name = _STARTER_UK[name] if lang == "uk" else name
             key = f"model-{number}"
-            src = f"/static/runway-{number}.webp?v={static_version()}"
-            checked = " checked" if selected in (key, legacy) else ""
+            src = f"/static/portrait-{number}.webp?v={static_version()}"
+            checked = " checked" if chosen == number else ""
             options.append(
                 f'<label title="{name}"><input type="radio" name="starter_look" '
                 f'value="{key}" aria-label="{name}"{checked}>'
@@ -13680,7 +13713,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             <h2 dir="auto">{t("Привіт", "Hi")}, <bdi>{display}</bdi>!</h2>
             <div class="tour-plane">
               <div class="tour-actor">
-                <img src="/static/runway-{draft["model"]}.webp?v={static_version()}" alt="{t("Твій аватар", "Your avatar")}" draggable="false">
+                <img src="/static/portrait-{draft["model"]}.webp?v={static_version()}" alt="{t("Твій аватар", "Your avatar")}" draggable="false">
               </div>
             </div>
             <div class="tour-rotate" role="slider" aria-label="{t("Обертання аватара", "Rotate avatar")}"
@@ -17004,7 +17037,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             # Use the same public catalogue allowlist as discovery. No custom face data.
             rest = [p for p in batch if p["username"] not in portraits]
             for name, model in self._public_portraits(conn, rest).items():
-                portraits[name] = ("model", f"/static/runway-{model}.webp")
+                portraits[name] = ("model", f"/static/portrait-{model}.webp")
         return portraits
 
     @staticmethod
@@ -21636,6 +21669,9 @@ class SocialHandler(BaseHTTPRequestHandler):
         email = normalize_email(data.get("email"))
         password = str(data.get("password") or "")
         starter = str(data.get("starter_look") or "")
+        outfit = str(data.get("starter_outfit") or "")
+        if outfit in STARTER_LOOKS and starter == f"model-{starter_selection(outfit)[0]}":
+            starter = outfit
         values = {"username": username, "display_name": display_name, "email": email,
                   "starter_look": starter, "ref": str(data.get("ref") or ""),
                   "acquisition_source": str(data.get("acquisition_source") or "")}
@@ -21768,12 +21804,10 @@ class SocialHandler(BaseHTTPRequestHandler):
                 conn.execute("INSERT INTO user_prefs (user_id, language) VALUES (?, ?)",
                              (new_user_id, self._language()))
                 grant_items(conn, new_user_id, STARTER_ITEMS, "starter")
-                for legacy, (number, _) in STARTER_MODELS.items():
-                    if starter in (legacy, f"model-{number}"):
-                        model_studio.save(conn, new_user_id, 0,
-                                          dict(model_studio.DEFAULT, model=number, active=0))
-                        starter = legacy
-                        break
+                number, starter = starter_selection(starter)
+                if number is not None:
+                    model_studio.save(conn, new_user_id, 0,
+                                      dict(model_studio.DEFAULT, model=number, active=0))
                 if starter in STARTER_LOOKS:
                     look = STARTER_LOOKS[starter]
                     if all((key, look[key]) in STARTER_ITEMS for key in ITEM_FIELDS):
@@ -30462,7 +30496,8 @@ class SocialHandler(BaseHTTPRequestHandler):
             viewer = self.current_user(conn)
         title, text = article
         sources = (
-            '<p><a href="/static/scans-LICENSE.txt">Джерела 3D-сканів і ліцензія CC BY 4.0</a></p>'
+            '<p><a href="/static/portrait-AvatarSDK-LICENSE.txt">Avatar SDK · BSD 3-Clause</a></p>'
+            '<p><a href="/static/scans-LICENSE.txt">HSRD-100 · Digital Reality Lab · CC BY 4.0</a></p>'
             if slug == "3d-studio" else ""
         )
         content = f"""

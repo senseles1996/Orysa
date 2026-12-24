@@ -52,7 +52,7 @@ def check(port, db_path):
         page.on("request", lambda req: orders.append(req.post_data_json)
                 if req.method == "POST" and req.url.endswith(("/shop/checkout", "/shop/buy")) else None)
         page.add_init_script("Object.defineProperty(navigator,'connection',{value:{saveData:true}})")
-        page.set_default_timeout(8500)
+        page.set_default_timeout(25000)
         page.goto(url + path, wait_until="domcontentloaded")
         return page
 
@@ -61,7 +61,7 @@ def check(port, db_path):
             page.screenshot(path=str(Path(os.environ["WARDROBE_SNAPSHOTS"]) / (name+".png")))
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=which("chromium"), args=["--disable-webgl"])
+        browser = pw.chromium.launch(executable_path=which("chromium"), args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'])
         guest = browser.new_page(service_workers="block")
         guest.goto(url + path + "#wardrobe", wait_until="domcontentloaded")
         expect(guest.locator("[data-collection], .loft-closet, .profile-wardrobe")).to_have_count(0)
@@ -90,9 +90,9 @@ def check(port, db_path):
             expect(photo).to_have_count(0)
 
         def expect_chooser(live=False):
-            expect(models).to_have_count(5, timeout=15000)
-            expect(models).to_have_text(["Iris","Dan","Nika","Alex","May"])
-            for index, number in enumerate((8,10,13,14,9)):
+            expect(models).to_have_count(3, timeout=15000)
+            expect(models).to_have_text(["Марта","Соломія","Денис"])
+            for index, number in enumerate((15,16,17)):
                 expect(models.nth(index)).to_have_attribute("data-model", str(number))
             if live:
                 expect(dialog.locator(".wc-studio-host .pm-figure.live canvas")).to_be_visible()
@@ -132,14 +132,14 @@ def check(port, db_path):
         expect(page).to_have_url(url + path + "#wardrobe")
         expect_chooser()
         capture(page, "phone")
-        choice = dialog.locator('.wc-rack [data-model="13"]')
+        choice = dialog.locator('.wc-rack [data-model="16"]')
         choice.click()
         expect(choice).to_have_attribute("aria-pressed", "true")
-        expect(dialog.locator(".wc-create")).to_have_attribute("href", "/me?tab=studio&look=13")
-        assert urlsplit(dialog.locator(".wc-display img").get_attribute("src")).path == "/static/runway-13.webp"
+        expect(dialog.locator(".wc-create")).to_have_attribute("href", "/me?tab=studio&look=16")
+        assert urlsplit(dialog.locator(".wc-display img").get_attribute("src")).path == "/static/portrait-16.webp"
         dialog.locator(".wc-create").click()
         expect(page.locator("#portrait-editor")).to_be_visible()
-        expect(page.locator('[data-key="model"][data-value="13"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator('[data-key="model"][data-value="16"]')).to_have_attribute("aria-pressed", "true")
         assert not writes and current() == initial
         page.goto(url + path + "#wardrobe")
         expect_chooser()
@@ -237,7 +237,7 @@ def check(port, db_path):
         expect_chooser(live=True)
         assert dialog.evaluate("el=>el.querySelector('canvas')===window.draftCanvas")
         chosen = dialog.locator('.wc-rack [aria-pressed="true"]').get_attribute("data-model")
-        models.nth(1 if chosen=="8" else 0).click()
+        models.nth(1 if chosen=="15" else 0).click()
         expect(dialog.locator(".wc-chooser img")).to_be_visible()
         dialog.locator(f'.wc-rack [data-model="{chosen}"]').click()
         expect_chooser(live=True)
@@ -290,7 +290,7 @@ def check(port, db_path):
         slot("looks")
         assert rack.evaluate_all("bs => bs.map(b => b.dataset.piece)") == ["2","3","4","6"]
         assert rack.evaluate_all("bs => bs.map(b => new URL(b.querySelector('img').src).pathname)") == [
-            f"/static/runway-{number}.webp" for number in (8,10,13,14)]
+            f"/static/portrait-{number}.webp" for number in (15,17,16,17)]
         dialog.locator('[data-piece="4"]').click()
         runway = dict(changed, **social_app.runway.outfit(3))
         expect_layout("jacket", "cargo", "boots", config=runway)
@@ -300,7 +300,7 @@ def check(port, db_path):
         expect(compare).to_have_attribute("aria-pressed", "true")
         expect(save).to_be_hidden()
         expect(dialog.locator(".wc-display.wc-runway")).to_be_visible()
-        assert urlsplit(dialog.locator(".wc-runway img").get_attribute("src")).path == "/static/runway-13.webp"
+        assert urlsplit(dialog.locator(".wc-runway img").get_attribute("src")).path == "/static/portrait-16.webp"
         for w,h in [(390,844),(568,320),(844,390)]:
             page.set_viewport_size({"width":w,"height":h})
             box=dialog.locator(".wc-runway").bounding_box()
@@ -353,7 +353,7 @@ def check(port, db_path):
 
         # A public studio portrait supersedes the chooser. Its actual mounted
         # actor returns to the profile when the wardrobe closes.
-        portrait = dict(social_app.model_studio.DEFAULT, active=1, model=14, tone=3)
+        portrait = dict(social_app.model_studio.DEFAULT, active=1, model=17, tone=3)
         assert owner.post_json("/model/save", {"settings": portrait, "revision": 1})[0] == 200
         # Simulate a profile pinned before the cast changed. Browsing should
         # show the replacement, preserving the user's tone, set and revision.
@@ -365,7 +365,7 @@ def check(port, db_path):
         expect(dialog.locator('.wc-rack[data-mode="portrait"] button')).to_have_count(7, timeout=15000)
         expect(dialog.locator(".wc-studio-host .pm-set")).to_be_visible()
         assert page.locator("#world-room").evaluate("e=>JSON.parse(e.dataset.studio)") == portrait
-        expect(dialog.locator(".wc-shop")).to_have_attribute("href", "/shop/runway?look=6")
+        expect(dialog.locator(".wc-shop")).to_have_attribute("href", "/shop/runway?look=3")
         expect(rack.nth(3)).to_have_attribute("aria-pressed", "true")
         expect_profile()
         dialog.locator(".wc-close").click()

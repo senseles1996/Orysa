@@ -187,7 +187,7 @@ class SocialNetworkTest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn('name="ref" value="abc123"', page)
         self.assertRegex(page, r'name="acquisition_source"\s+value="brand"')
-        self.assertRegex(page, r'value="model-9"[^>]+ checked')
+        self.assertRegex(page, r'value="model-16"[^>]+ checked')
         self.assertNotIn("private-pass", page)
 
     def test_featured_world_preferences(self):

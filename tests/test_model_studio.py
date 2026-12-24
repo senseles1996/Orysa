@@ -119,7 +119,7 @@ class ProfileModelTest(unittest.TestCase):
             self.assertNotIn("data-avatar-hero", html)
             self.assertNotIn('class="loft-choose"', html)
             portrait = html.split('data-portrait="', 1)[1].split('"', 1)[0]
-            self.assertIn('&quot;model&quot;: 8', portrait)
+            self.assertIn('&quot;model&quot;: 15', portrait)
             collection = WardrobePage(html).collection
             if client is owner:
                 self.assertEqual(collection["outfit"]["top"], new_top)
@@ -135,13 +135,16 @@ class ProfileModelTest(unittest.TestCase):
             checked = [option for option in options.split("</label>") if " checked" in option]
             self.assertEqual(len(checked), 1)
             self.assertIn(f'value="model-{number}"', checked[0])
-            self.assertIn(f'/static/runway-{number}.webp', checked[0])
+            self.assertIn(f'/static/portrait-{number}.webp', checked[0])
             owner = Client(self.port)
             name = "starterdraft_" + old_key
             status, _, _ = owner.request("POST", "/register", data={
                 "username": name, "display_name": name, "starter_look": f"model-{number}",
                 "password": "testing-orysa-local", "date_of_birth": "1990-03-12", "rules_accepted": "1"})
             self.assertEqual(status, 303)
+            welcome = owner.request("GET", "/welcome")[2]
+            self.assertIn(f'/static/portrait-{number}.webp', welcome)
+            self.assertIn('class="tour-face" href="/model#scan"', welcome)
             path = "/profile/" + name
             profile = owner.request("GET", path)[2]
             self.assertIn(f'&quot;model&quot;: {number}', profile.split('data-studio="')[1].split('"')[0])
@@ -155,6 +158,16 @@ class ProfileModelTest(unittest.TestCase):
             draft.update(features=[0]*8)
             self.assertEqual(owner.post_json("/model/save", {"settings":draft, "revision":2})[0], 200)
             self.assertIn('data-studio-preview="0"', guest.request("GET", "/people?q=" + name)[2])
+
+    def test_studio_lists_current_and_archived_model_credits(self):
+        guest = Client(self.port)
+        article = guest.request("GET", "/help/3d-studio")[2]
+        for filename, credit in (("portrait-AvatarSDK-LICENSE.txt", "Avatar SDK"),
+                                 ("scans-LICENSE.txt", "HSRD-100")):
+            self.assertIn(f'href="/static/{filename}"', article)
+            status, _, license_text = guest.request("GET", "/static/" + filename)
+            self.assertEqual(status, 200)
+            self.assertIn(credit, license_text)
 
     def test_motion_settings_and_visibility(self):
         owner = self.account("motion_owner")
@@ -193,16 +206,17 @@ class ProfileModelTest(unittest.TestCase):
             conn.execute("UPDATE users SET age_band='16-17' WHERE username='studio_scan'")
             conn.commit()
         self.assertIn('data-scan=""',owner.request("GET",page)[2])
+        self.assertNotIn('/model#scan', owner.request("GET", "/welcome?preview=1")[2])
         for extras in (dict(features=[1]*8),dict(motion=5,gesture=[0]*96,emotes=[1]*144)):
             draft = dict(model_studio.DEFAULT, **extras)
             self.assertEqual(owner.post_json("/model/save",{"settings":draft,"revision":0})[0],403)
 
     def test_scan_profiles_and_deep_links(self):
         user=self.account("studio_models")
-        for revision,number in enumerate((8,10,13,14,9)):
-            draft=dict(model_studio.DEFAULT,model=number,active=1)
-            if number in (13,14):
-                draft.update(base=1,upper=2,lower=3,vest=1,motion=9)
+        self.assertEqual(model_studio.ACTIVE_MODELS, (15, 16, 17))
+        self.assertIn('&quot;model&quot;: 15', user.request("GET","/model")[2])
+        for revision,number in enumerate(model_studio.ACTIVE_MODELS):
+            draft=dict(model_studio.DEFAULT,model=number,active=1,upper=2,lower=3,motion=9)
             self.assertEqual(user.post_json("/model/save",{"settings":draft,"revision":revision})[0],200)
             self.assertIn(f'&quot;model&quot;: {number}', user.request("GET","/model")[2])
             status, headers, _ = user.request("GET",f"/me?tab=studio&look={number}")
@@ -214,9 +228,11 @@ class ProfileModelTest(unittest.TestCase):
         guest = Client(self.port)
         with social_app.connect(self.db) as conn:
             uid = conn.execute("SELECT id FROM users WHERE username='studio_models'").fetchone()[0]
-            for old, current in ((1,8), (2,14), (3,10), (4,10), (5,8), (6,10), (7,8), (11,8), (12,8)):
+            for old, current in enumerate((15,17,17,17,15,17,15,15,16,17,15,15,16,17), 1):
                 settings = dict(model_studio.DEFAULT, model=old, active=1, motion=5,
                                 gesture=[1]*96, emotes=[2]*144, angle=29, body=-3)
+                if old in (8,10,13,14):
+                    settings.update(base=1, upper=2, lower=3, vest=1)
                 raw = json.dumps(settings)
                 conn.execute("INSERT OR REPLACE INTO profile_models(user_id,settings,revision)"
                              " VALUES (?,?,7)", (uid,raw))
@@ -226,14 +242,18 @@ class ProfileModelTest(unittest.TestCase):
                 self.assertIn(f'data-studio-preview="{current}"', guest.request("GET","/people?q=studio_models")[2])
                 headers = user.request("GET",f"/me?tab=studio&look={old}")[1]
                 self.assertEqual(headers["location"],[f"/profile/studio_models?look={current}#studio"])
-                self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":7})[0],400)
                 self.assertEqual(conn.execute("SELECT settings FROM profile_models WHERE user_id=?",
                                               (uid,)).fetchone()[0], raw)
+                # Previously open tabs can still save, while older retired IDs stay read-only.
+                compatible = old in (8,9,10,13,14)
+                response = user.post_json("/model/save",{"settings":settings,"revision":7})
+                self.assertEqual(response[0], 200 if compatible else 400)
+                self.assertEqual(model_studio.load(conn,uid), (dict(settings,model=current),8 if compatible else 7))
 
     def test_untrusted_input(self):
         user = self.account("portrait_input")
         for key,value in (("file","bad"),("angle",181),("active",True),
-                          ("model","1"),("jaw",-11),("model",15),("model",[]),("hair",1.5)):
+                          ("model","1"),("jaw",-11),("model",18),("model",[]),("model",15.0),("hair",1.5)):
             settings=dict(model_studio.DEFAULT, **{key:value})
             self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":0})[0],400)
 

@@ -17,7 +17,7 @@ def check(port):
     settings=dict(model_studio.DEFAULT,active=1,model=8,frame=2,angle=-30)
     assert user.post_json("/model/save",{"settings":settings,"revision":0})[0]==200
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(executable_path=which('chromium') or which('google-chrome'),args=['--disable-webgl'])
+        browser=pw.chromium.launch(executable_path=which('chromium') or which('google-chrome'),args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'])
         page=browser.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True,
                               locale="uk-UA",service_workers="block",reduced_motion="reduce")
         errors=[]
@@ -76,8 +76,9 @@ def check(port):
                     expect(studio.locator('.pm-figure')).not_to_have_attribute('aria-busy','true')
                 if name=='style':
                     hair=studio.locator('[data-hair-row]')
-                    if number==10: expect(hair).to_be_hidden()
-                    else: expect(hair).to_be_visible()
+                    expect(hair).to_be_visible()
+                    expect(studio.locator('[data-key=base],[data-key=vest]')).to_have_count(0)
+                    expect(studio.locator('.pm-scan')).to_be_hidden()
                 camera(2,10)
         studio.locator('.pm-tabs [aria-selected=true]').press('Home')
         expect(studio.locator('[data-tab=cast]')).to_be_focused()

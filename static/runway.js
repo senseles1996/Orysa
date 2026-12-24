@@ -18,8 +18,8 @@ if (previewOnly) {
 // Keys are zero-based SS27 collection indices. Only the renderer, posters
 // and studio drafts take actor IDs. Prices and saved bags use the collection.
 const cast = {
-  1:{model:8,name:'Iris'}, 2:{model:10,name:'Dan'},
-  3:{model:13,name:'Nika'}, 5:{model:14,name:'Alex'}
+  1:{model:15,name:t('Марта','Marta')}, 2:{model:17,name:t('Денис','Denys')},
+  3:{model:16,name:t('Соломія','Solomiia')}, 5:{model:17,name:t('Денис','Denys')}
 };
 const visible = Object.keys(cast).map(Number);
 const step = dir=>visible[(visible.indexOf(current)+dir+visible.length)%visible.length];
@@ -30,7 +30,7 @@ function outfitUrl(index, key) {
   return '/me?tab=wardrobe&'+(key?'piece='+encodeURIComponent(key)+'&':'')+'runway='+(index+1);
 }
 const draftUrl = i=>(uid?'/me?tab=studio&look=':'/model?look=')+cast[i].model;
-const previewUrl = (i,key)=>'/shop/runway?studio=1&model='+cast[i].model+(key?'&piece='+encodeURIComponent(key):'');
+const previewUrl = (i,key)=>'/shop/runway?studio=1&model='+cast[i].model+'&look='+(i+1)+(key?'&piece='+encodeURIComponent(key):'');
 const runwayUrl = (i,key)=>'/shop/runway?look='+(i+1)+(key?'&piece='+encodeURIComponent(key):'');
 const shopUrl = key=>key?'/shop?piece='+encodeURIComponent(key)+'&look='+(current+1):'/shop?collection=ss27';
 const previewEntry = $('nav a[href*="studio"]');
@@ -67,7 +67,7 @@ const num = n => String(n).padStart(2,'0');
 const coin = n => n.toLocaleString(uk?'uk-UA':'en-US')+' OC';
 const stage = $('.stage'), dialog = $('dialog'), bagButton = $('#bag'), checkout = $('#checkout');
 const figures = [], ticks = [], pins = [];
-const posterUrl=i=>'/static/runway-'+cast[i].model+'.webp?v='+version;
+const posterUrl=i=>'/static/portrait-'+cast[i].model+'.webp?v='+version;
 const params = new URLSearchParams(location.search);
 const inStudio = params.get('studio')==='1' || location.pathname==='/avatar';
 const credits = $('#credits');
@@ -81,7 +81,7 @@ $('.credits-open').onclick = () => {
   model.querySelector('img').src=posterUrl(current);
   const list=$('.compare-pieces');
   list.replaceChildren();
-  // The scan is illustrative. Show the exact catalogue sprites used in the bag.
+  // The avatar is illustrative. Show the exact catalogue sprites used in the bag.
   for(const p of trio()) {
     const link=node('a');
     link.href=outfitUrl(p.look,p.id);
@@ -102,7 +102,7 @@ const inventory = new Set(owned);
 const choices = [['S','M','L','XL'],['S','M','L','XL'],['38','40','42','44']];
 const cart = new Map();
 let wallet = balance, current = 0, selected = -1, expanded = -1, detail = false;
-let autoplay, viewer, pending = false, angle = 0, orderKey, drag;
+let autoplay, viewer, syncRunwayMotion, pending = false, angle = 0, orderKey, drag;
 const storage = 'orysa-runway-' + uid;
 
 function node(tag, cls, text) {
@@ -543,6 +543,7 @@ async function draw() {
   try {
     await viewer.select(figures[index],cast[index].model-1);
     if (request!==drawRevision) return;
+    syncRunwayMotion?.();
     applySizes();
     viewer.turn(angle);
     if (figures[index].classList.contains('live')) {
@@ -550,7 +551,7 @@ async function draw() {
       $('#rotate').disabled = false;
       $('.copy p').textContent = t('Перетягніть, щоб повернути. Торкніться, щоб обрати річ.',
         'Drag to rotate. Tap to explore the pieces.');
-    }
+    } else stage.classList.add('poster');
   } catch {
     // Retain the matching actor poster when 3D is unavailable.
     if(request===drawRevision)stage.classList.add('poster');
@@ -559,7 +560,7 @@ async function draw() {
 function show(i,manual=true) {
   if (manual) stop();
   if (detail) back();
-  current = visible.includes(i)?i:2;
+  current = visible.includes(i)?i:visible[0];
   if (history.state?.runwayLook !== current) {
     history.replaceState({...history.state,runwayLook:current},'');
   }
@@ -712,10 +713,14 @@ new ResizeObserver(camera).observe(stage);
 window.addEventListener('pageshow',event=>{ if(event.persisted) location.reload(); });
 // Older 360° links used the collection number in the model parameter.
 const requestedId = Number(params.get(inStudio?'model':'look'));
-const requested = inStudio ? visible.find(i=>cast[i].model===requestedId) ?? requestedId-1 : requestedId-1;
+// Denys presents two outfits. Preserve the chosen collection when entering 360°.
+const requestedLook = Number(params.get('look')) - 1;
+const oldLooks = {8:1,10:2,13:3,14:5};
+const requested = !inStudio || cast[requestedLook]?.model===requestedId ? requestedLook :
+  visible.find(i=>cast[i].model===requestedId) ?? oldLooks[requestedId] ?? requestedId-1;
 const piece = params.get('piece');
 show(returning && Number.isInteger(guest.current) && looks[guest.current] ? guest.current :
-  looks[requested] ? requested : looks[history.state?.runwayLook] ? history.state.runwayLook : 2);
+  looks[requested] ? requested : looks[history.state?.runwayLook] ? history.state.runwayLook : visible[0]);
 if(!inStudio&&!returning&&piece){
   const index=looks[current].items.indexOf(piece);
   if(index>=0)focusPiece(index);
@@ -731,7 +736,7 @@ if (returning || resumeBag) {
 if (inStudio) openStudio();
 else import('/static/runway-3d.js?v='+version).then(module=>{
   viewer = module.viewer(version,{wide:true,preview:mobile.matches,onLandmarks});
-  motionTools(stage,()=>viewer,0);
+  syncRunwayMotion=motionTools(stage,()=>viewer,0);
   if (!viewer) stage.classList.add('poster');
   draw();
 }).catch(()=>stage.classList.add('poster'));
@@ -867,9 +872,10 @@ async function openStudio() {
       if (revision!==request) return;
       applySizes(object);
       syncMotion();
-      slider.disabled = spin.disabled = false;
+      const live=model.classList.contains('live');
+      slider.disabled = spin.disabled = !live;
       object.turn(phi);
-      status.textContent='';
+      status.textContent=live?'':t('Статичний перегляд','Still preview');
     } catch {
       if (revision!==request) return;
       object?.dispose();
@@ -895,10 +901,9 @@ function motionTools(area, get, preset, stopSpin=stop) {
   group.setAttribute('role','group');
   group.setAttribute('aria-label',t('Рух і світло','Motion and lighting'));
   const reduced=matchMedia('(prefers-reduced-motion:reduce)');
-  let walk=false, paused=reduced.matches, manual=false;
+  let walk=false, paused=reduced.matches, motion=0;
   reduced.addEventListener('change',()=>{
     paused=reduced.matches;
-    manual=true;
     if(paused)stopSpin();
     sync();
   });
@@ -913,9 +918,10 @@ function motionTools(area, get, preset, stopSpin=stop) {
     return btn;
   }
   const choices=[
-    ['Idle',t('Спокій','Idle')],['Walking-InPlace',t('Хода','Walk')],
-    ['Waving',t('Помах','Wave')],['Waving-Gesture',t('Привітання','Greeting')],
-    ['HipHop',t('Хіп-хоп','Hip-hop')],['Salsa',t('Сальса','Salsa')]
+    ['Idle',t('Живий образ','Living portrait'),0],['Walking-InPlace',t('Крок','Step'),1],
+    ['Nod',t('Кивок','Nod'),3],['Glance',t('Погляд','Glance'),4],
+    ['Smile',t('Усмішка','Smile'),7],['Waving',t('Помах','Wave'),10],
+    ['Waving-Gesture',t('Привітання','Greeting'),11]
   ];
   const picker=node('label','move-picker');
   const caption=node('span','',t('Рухи','Moves'));
@@ -924,44 +930,27 @@ function motionTools(area, get, preset, stopSpin=stop) {
   choices.forEach(([id,title])=>menu.add(new Option(title,id)));
   picker.append(caption,menu);
   group.prepend(picker);
-  let layer,request=0,chosen='';
   menu.onkeydown=menu.onclick=e=>e.stopPropagation();
-  async function choose(id) {
-    const rev=++request;
-    manual=true; paused=false;
+  function choose(id) {
+    paused=false;
     stopSpin();
     menu.value=id;
-    caption.textContent='…';
-    try {
-      if (!layer) {
-        const mod=await import('./runway-moves.js?v='+version);
-        if(rev!==request)return;
-        layer=mod.movement();
-      }
-      layer.select(id);
-      chosen=id;
-      walk=id==='Walking-InPlace';
-      caption.textContent=menu.selectedOptions[0].text;
-      picker.title=caption.textContent;
-    } catch {
-      if(chosen)menu.value=chosen;else menu.selectedIndex=-1;
-      caption.textContent=t('Повторити','Retry');
-      picker.title=t('Рухи не завантажились','Moves unavailable');
-      return;
-    }
+    motion=choices[menu.selectedIndex][2];
+    walk=motion===1;
+    caption.textContent=menu.selectedOptions[0].text;
+    picker.title=caption.textContent;
     sync();
   }
   menu.onchange=()=>choose(menu.value);
   menu.selectedIndex=-1;
-  if(!reduced.matches && choices.some(([key])=>key===params.get('move')))choose(params.get('move'));
-  const gait=tool('gait',t('Хода','Walk'),'<circle cx="13.5" cy="4" r="2"/><path d="m5 13 2.5-4L12 8l-2.1 6 4.7 2.4L16 22M12 8l4 4 3 .4M9.6 16.5l-1.5 3-3.6 2"/>',()=>{
+  const gait=tool('gait',t('Крок','Step'),'<circle cx="13.5" cy="4" r="2"/><path d="m5 13 2.5-4L12 8l-2.1 6 4.7 2.4L16 22M12 8l4 4 3 .4M9.6 16.5l-1.5 3-3.6 2"/>',()=>{
     choose(walk?'Idle':'Walking-InPlace');
   });
   const light=tool('light',t('Змінити освітлення','Change lighting'),'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',()=>{
     preset=(preset+1)%3;sync();
   });
   const pause=tool('still','','<path d="M9 6v12m6-12v12"/><path d="M7 4 19 12 7 20Z"/>',()=>{
-    manual=true;paused=!paused;
+    paused=!paused;
     if(paused)stopSpin();
     sync();
   });
@@ -969,10 +958,11 @@ function motionTools(area, get, preset, stopSpin=stop) {
     const view=get();
     area.dataset.lighting=preset;
     area.classList.toggle('paused',paused);
-    group.hidden=!view;
+    group.hidden=!view||!area.querySelector('.live canvas');
     if (!view) return;
     view.light(preset);
-    if (manual&&!paused) view.pose(layer?'idle':walk?'walk':'idle',layer);
+    view.portrait({motion});
+    view.pose(walk?'walk':'idle');
     suspend();
     gait.setAttribute('aria-pressed',String(walk && !paused));
     pause.setAttribute('aria-pressed',String(paused));
@@ -993,6 +983,7 @@ function motionTools(area, get, preset, stopSpin=stop) {
   }
   credits.addEventListener('toggle',suspend);
   new MutationObserver(suspend).observe(dialog,{attributes:true,attributeFilter:['open']});
-  sync();
+  if(!reduced.matches && choices.some(([key])=>key===params.get('move')))choose(params.get('move'));
+  else sync();
   return sync;
 }

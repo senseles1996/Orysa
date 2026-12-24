@@ -144,7 +144,7 @@ def check(port, database):
             expect(labels).to_have_count(2, timeout=12000)
             expect(labels.first).to_contain_text("carol")
             portrait = labels.first.locator("img")
-            expect(portrait).to_have_attribute("src", "/static/runway-8.webp")
+            expect(portrait).to_have_attribute("src", "/static/portrait-15.webp")
             expect(portrait).to_be_visible()
             assert portrait.evaluate("img=>img.decode().then(()=>img.naturalWidth>0)")
             expect(labels.last).to_contain_text("alice")

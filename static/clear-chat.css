@@ -1055,7 +1055,7 @@ body.group-chat .bubble-mine .bubble-quote {border-color:white;}
   position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 38%;
   border-radius:inherit;pointer-events:none;
 }
-body:is(.direct-chat,.group-chat) main .conversation .forwarded-avatar > img[src^="/static/runway-"] {
+body:is(.direct-chat,.group-chat) main .conversation .forwarded-avatar > img:is([src^="/static/runway-"],[src^="/static/portrait-"]) {
   top:-5%;left:-27%;width:154%;height:auto;max-width:none;border-radius:0;
 }
 .conversation .bubble-mine :is(.quote-author,.forwarded-from) {color:#f1e5ff}

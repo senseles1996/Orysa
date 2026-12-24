@@ -6,6 +6,7 @@ CC0 — пріоритет для всього, що користувач мож
 
 | Асет | Файл | Автор/джерело | URL | Дата | Ліцензія | Експорт/перепродаж |
 |---|---|---|---|---|---|---|
+| Марта, Соломія, Денис та три портрети | `static/models/{marta,solomiia,denys}.glb`, `static/portrait-{15,16,17}.webp` | Avatar SDK (2024), MetaPerson 4, 2, 1 та карта волосся 5. Orysa адаптувала зовнішність, одяг та анімації | [Вихідні матеріали](https://github.com/avatarsdk/metaperson-unity-rendering-sample/tree/7c0e72b8ec285adc2ea579c40df030ef191f8fbc) | 2026-12-23 | [BSD 3-Clause](static/portrait-AvatarSDK-LICENSE.txt) | Зберігати повідомлення, умови та відмову від гарантій. Ліцензія також вбудована в GLB |
 | Перлинна орбіта | `assets-b64/static/pearl-orbit.mp4.b64.part*` | Orysa Studio, процедурний 3D-рендер кінетичної скульптури | Власний рендер без сторонніх матеріалів | 2026-12-22 | Оригінальна анімація для Orysa | Для перегляду, поза магазином |
 | Виверження гейзера Сомілл у Єллоустоні | `assets-b64/static/sawmill-geyser.mp4.b64.part*` | NPS / Neal Herbert, Yellowstone National Park, вертикальний фрагмент без звуку | [National Park Service](https://www.nps.gov/media/video/view.htm?id=7D9426C2-155D-451F-67C4F10DB688CCF4) | 2026-12-22 | Public domain за явною позначкою Copyright Info у описі відео | Для перегляду, поза магазином |
 | Ніч над гірським озером | `assets-b64/static/midnight-inlet.mp4.b64.part*` | Orysa Studio, процедурна анімація гірського озера | Власний рендер без сторонніх матеріалів | 2026-12-22 | Оригінальна анімація для Orysa | Для перегляду, поза магазином |

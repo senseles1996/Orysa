@@ -66,8 +66,11 @@ class Brand3DTest(unittest.TestCase):
         self.assertIn("NeutralToneMapping", bundle)
         closet = open(os.path.join(ROOT, "static", "world-closet.js"),
                       encoding="utf-8").read()
-        self.assertIn("product.textured", closet)
-        self.assertIn("переодягання недоступне", closet)
+        # Keep the previous figures on disk and in the legacy payload, but
+        # only garment previews may appear in the active shop display.
+        self.assertTrue(all(key.startswith("person-") for key, *_ in app.BRAND_3D_FIGURES))
+        self.assertFalse(any(key.startswith("person-") for key, *_ in app.BRAND_3D_ITEMS))
+        self.assertIn("product.textured&&!key.startsWith('person-')", closet)
 
 
 if __name__ == "__main__":

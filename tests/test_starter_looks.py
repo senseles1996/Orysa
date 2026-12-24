@@ -31,12 +31,12 @@ class StarterLookTest(unittest.TestCase):
         return json.loads(data)["avatar"]
 
     def test_only_starter_inventory_and_rendered_previews(self):
-        self.assertEqual(set(app.STARTER_LOOKS), set(app.STARTER_MODELS))
-        for key, look in app.STARTER_LOOKS.items():
+        self.assertEqual([n for n, _ in app.STARTER_MODELS.values()], [15, 16, 17])
+        for key, (number, _) in app.STARTER_MODELS.items():
+            look = app.STARTER_LOOKS[key]
             with self.subTest(key=key):
                 self.assertEqual(app.validate_avatar_config(look), look)
                 self.assertTrue(all((k, look[k]) in app.STARTER_ITEMS for k in app.ITEM_FIELDS))
-                number, _ = app.STARTER_MODELS[key]
                 for prefix, choice in (("pick_", key), ("model_", f"model-{number}")):
                     username = prefix + key
                     self.assertEqual(self.register(username, starter_look=choice), look)
@@ -44,7 +44,7 @@ class StarterLookTest(unittest.TestCase):
                         uid = conn.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()[0]
                         draft, revision = app.model_studio.load(conn, uid)
                         self.assertEqual((draft["model"], draft["active"], revision), (number, 0, 1))
-                status, headers, _ = Client(self.port).request("GET", f"/static/runway-{number}.webp")
+                status, headers, _ = Client(self.port).request("GET", f"/static/portrait-{number}.webp")
                 self.assertEqual(status, 200)
                 self.assertEqual(headers["content-type"], ["image/webp"])
                 status, headers, _ = Client(self.port).request("GET", f"/static/starter-{key}.webp")
@@ -59,11 +59,34 @@ class StarterLookTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn("untrusted", body)
 
+    def test_signup_shows_only_three_live_models_and_keeps_old_outfits(self):
+        client = Client(self.port)
+        for key, old, live in (("iris", 8, 15), ("coral", 9, 16), ("onyx", 10, 17), ("ocean", 14, 17)):
+            for value in (key, f"model-{old}"):
+                with self.subTest(value=value):
+                    self.assertEqual(app.starter_selection(value), (live, key))
+                    page = client.request("GET", "/register?starter_look=" + value,
+                                          headers={"Accept-Language":"uk"})[2]
+                    options = page.split('class="starter-looks"', 1)[1].split('</fieldset>', 1)[0]
+                    self.assertEqual(options.count('name="starter_look"'), 3)
+                    self.assertEqual(options.count(' checked'), 1)
+                    self.assertRegex(options, f'value="model-{live}" [^>]* checked>')
+                    self.assertEqual('name="starter_outfit" value="ocean"' in options, key == "ocean")
+                    self.assertNotIn('/static/runway-', options)
+                    for title in ("Марта", "Соломія", "Денис"):
+                        self.assertIn(f'aria-label="{title}"', options)
+            self.assertEqual(self.register("legacy_" + key, starter_look=f"model-{old}"),
+                             app.STARTER_LOOKS[key])
+        self.assertEqual(self.register("legacy_form", starter_look="model-17", starter_outfit="ocean"),
+                         app.STARTER_LOOKS["ocean"])
+        self.assertEqual(self.register("legacy_change", starter_look="model-15", starter_outfit="ocean"),
+                         app.STARTER_LOOKS["iris"])
+
     def test_keep_choice_after_validation_error(self):
         status, _, body = Client(self.port).request("POST", "/register", data={
             "starter_look": "coral", "username": "x", "password": "temporary123"})
         self.assertEqual(status, 400)
-        self.assertRegex(body, r'value="model-9" [^>]* checked>')
+        self.assertRegex(body, r'value="model-16" [^>]* checked>')
         self.assertNotIn("temporary123", body)
 
     def test_guest_content_and_localized_counters(self):

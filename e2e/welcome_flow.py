@@ -19,7 +19,7 @@ def check(port):
         user = Client(port)
         assert user.request("POST", "/register", data={
             "username":name, "display_name":"Оксана" if name.startswith("o") else "Дарина",
-            "starter_look":"model-14", "password":"temporary123", "date_of_birth":"1990-01-01", "rules_accepted":"1",
+            "starter_look":"model-17", "password":"temporary123", "date_of_birth":"1990-01-01", "rules_accepted":"1",
         })[0] == 303
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=which("chromium"), args=["--enable-unsafe-swiftshader"])
@@ -33,7 +33,7 @@ def check(port):
         tabs = page.locator(".welcome-progress [role=tab]")
         expect(tabs).to_have_count(3)
         expect(page.locator(".welcome-step:visible")).to_have_count(1)
-        expect(page.locator(".tour-actor img")).to_have_attribute("src", re.compile("runway-14[.]webp"))
+        expect(page.locator(".tour-actor img")).to_have_attribute("src", re.compile("portrait-17[.]webp"))
         expect(page.locator(".tour-actor.live canvas")).to_be_visible(timeout=20000)
         expect(page.locator(".tour-play")).to_have_attribute("aria-label", "Відтворити")
         slider = page.locator(".tour-rotate")
@@ -72,7 +72,7 @@ def check(port):
         # confirm that no other account received a portrait or draft.
         owner = Client(port)
         assert owner.request("POST", "/register", data={
-            "username":"owner_demo", "display_name":"Олена", "starter_look":"model-9",
+            "username":"owner_demo", "display_name":"Олена", "starter_look":"model-16",
             "password":"temporary123", "date_of_birth":"1990-01-01", "rules_accepted":"1",
         })[0] == 303
         room = browser.new_page(locale="uk-UA", viewport={"width":390,"height":844},
@@ -88,7 +88,7 @@ def check(port):
         room.locator(".tour-enter button").click()
         expect(room).to_have_url(url + "/profile/owner_demo#world-room")
         expect(room.locator(".pm-badge")).to_be_visible(timeout=10000)
-        expect(room.locator(".pm-figure img")).to_have_attribute("src", re.compile("runway-9[.]webp"))
+        expect(room.locator(".pm-figure img")).to_have_attribute("src", re.compile("portrait-16[.]webp"))
         expect(room.locator(".pm-figure.live canvas")).to_be_visible(timeout=20000)
         expect(room.locator(".pm-credit")).to_have_count(0)
         assert '/help/3d-studio' in owner.request("GET", "/help")[2]

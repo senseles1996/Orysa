@@ -64,7 +64,7 @@ def run(port, db, media):
             db.execute("INSERT INTO profile_models(user_id,settings,revision) VALUES(?,?,1)",
                        (peer, json.dumps(public)))
         p.reload()
-        expect(face.locator("img")).to_have_attribute("src", "/static/runway-8.webp")
+        expect(face.locator("img")).to_have_attribute("src", "/static/portrait-15.webp")
         with db:
             db.execute("UPDATE profile_models SET settings=? WHERE user_id=?",
                        (json.dumps(dict(public, features=[1] * 8)), peer))

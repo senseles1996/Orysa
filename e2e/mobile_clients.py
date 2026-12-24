@@ -208,7 +208,7 @@ def verify_aura(browser, server, account, name, device, gpu):
         miso.tap()
         expect(page.locator("dialog.miso")).not_to_have_attribute("aria-busy","true")
         page.locator(".miso-invite").tap()
-        expect(miso).to_have_attribute("data-greeting","together")
+        expect(miso).to_have_attribute("data-greeting", "together" if gpu else "miso")
         page.emulate_media(reduced_motion="reduce")
         expect(page.locator(".miso-floor[data-greeting]")).to_have_count(0)
         expect(page.locator(".pm-set.pm-static")).to_be_visible()
@@ -488,10 +488,18 @@ def verify_daily(page, base, name, writes, errors):
     print("Scenes:",name,"care, case, decor placement, checkout, spin and reload OK",flush=True)
 
 
+def room_portrait(page):
+    # Legacy model 14 now resolves to Denys. Software-only phones keep the
+    # full-length poster when moving the actor between the room and wardrobe.
+    if page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
+        return '.pm-figure.live canvas[data-model="17"]'
+    return '.pm-figure:not(.live):not([aria-busy]) img[src^="/static/portrait-17.webp"]'
+
+
 def verify_premium(page,base,name,writes):
     before=len(writes)
     page.goto(base + "/me?tab=world&room=penthouse")
-    expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
+    expect(page.locator("#world-room " + room_portrait(page))).to_be_visible(timeout=20000)
     page.locator(".ph-enter").tap()
     expect(page.locator(".ph-save")).to_contain_text("300 OC")
     page.locator(".ph-save").tap()
@@ -523,7 +531,7 @@ def verify_penthouse(page, base, name, writes, errors):
     dialog = page.locator(".ph-editor")
     expect(enter).to_be_visible(timeout=10000)
     expect(page.locator(".aura-choice")).to_be_hidden()
-    expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
+    expect(page.locator("#world-room " + room_portrait(page))).to_be_visible(timeout=20000)
     before = len(writes)
     def tap(target):
         if not name.startswith("WebKit"):
@@ -577,7 +585,7 @@ def verify_penthouse(page, base, name, writes, errors):
     tap(dialog.locator(".ph-save"))
     expect(dialog).to_be_hidden()
     page.goto(base + "/me?tab=world&room=penthouse")
-    expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
+    expect(page.locator("#world-room " + room_portrait(page))).to_be_visible(timeout=20000)
     tap(enter)
     expect(dialog).to_be_visible()
     expect(dialog.locator(".ph-swatch").last).to_have_attribute("aria-pressed","true")
@@ -638,12 +646,12 @@ def verify_riviera(browser, server, device, name):
     room = page.locator("#world-room .pm-set.pm-riviera:not([hidden])")
     expect(stage).to_have_attribute("data-scene","studio")
     expect(room.locator(".pm-place")).to_have_attribute("data-scene","riviera")
-    expect(room.locator(".pm-figure.live canvas")).to_be_visible(timeout=20000)
+    expect(room.locator(room_portrait(page))).to_be_visible(timeout=20000)
     expect(page.locator(".aura-choice")).to_be_hidden()
     expect(page.locator(".aura-art")).to_have_count(0)
     assert any("/riviera.webp" in url for url in images), images
     assert not any("riviera-wide" in url for url in images)
-    print("Riviera:",name,"portrait, live actor, isolated preview OK",flush=True)
+    print("Riviera:",name,"portrait, actor, isolated preview OK",flush=True)
     for w,h in [(844,390),(320,568),(390,844)]:
         page.set_viewport_size({"width":w,"height":h})
         page.wait_for_function("""([w,h,url])=>{
@@ -674,7 +682,7 @@ def verify_riviera(browser, server, device, name):
     panel = rack.locator('.wc-bottom')
     compare = rack.locator('.wc-compare')
     full = rack.locator('.wc-focus-scene')
-    live = rack.locator('.wc-studio-host .pm-figure canvas')
+    live = rack.locator('.wc-studio-host ' + room_portrait(page))
     expect(live).to_be_visible()
     live.evaluate("c=>window.fittingActor=c")
     expect(rack.locator('#wc-tabs')).to_be_hidden()
@@ -729,7 +737,7 @@ def verify_riviera(browser, server, device, name):
     expect(compare).to_have_attribute("aria-pressed","false")
     assert live.evaluate('c=>c===window.fittingActor')
     assert not writes
-    print("Scenes:",name,"full view, comparison, locked scene, same canvas, no writes OK",flush=True)
+    print("Scenes:",name,"full view, comparison, locked scene, same actor, no writes OK",flush=True)
     rack.locator(".wc-save").tap()
     expect(stage).to_have_attribute("data-scene","riviera")
     expect(compare).to_be_disabled()

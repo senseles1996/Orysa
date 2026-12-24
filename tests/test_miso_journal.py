@@ -9,8 +9,11 @@ on every device, repeated fetches never duplicate entries, event kinds
 agree with the time of day and the pet's needs, and no entry ever blames
 the owner for being away.
 """
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
@@ -113,6 +116,38 @@ class MisoJournalSyncTests(unittest.TestCase):
     def test_first_fetch_only_sets_the_watermark(self):
         state = social_app.daily_state(self.conn, self.uid, "2031-01-05", self.stamp)
         self.assertEqual(state["journal"], [])
+        self.assertFalse(self.conn.in_transaction)
+
+    def test_simultaneous_first_fetch_and_catch_up(self):
+        # Mobile tabs can reach their first write after both have seen the
+        # same missing or expired watermark. Synchronize before lock acquisition.
+        def fetch(stamp):
+            with closing(social_app.connect(self.db_path)) as conn, conn:
+                def before_write(sql):
+                    if sql.startswith("BEGIN"):
+                        writers.wait()
+                conn.set_trace_callback(before_write)
+                state = social_app.daily_state(conn, self.uid, "2031-01-05", stamp)
+                return state["journal"]
+
+        with ThreadPoolExecutor(2) as pool:
+            for stamp in (self.stamp, self.stamp + 5 * 3600):
+                writers = threading.Barrier(2, timeout=5)
+                first, second = pool.map(fetch, (stamp, stamp))
+                self.assertFalse(writers.broken)
+                self.assertEqual(first, second)
+                self.assertEqual(bool(first), stamp > self.stamp)
+                self.assertEqual(len(first), len({(e["kind"], e["at"]) for e in first}))
+                self.assertEqual(self.conn.execute(
+                    "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
+                    (self.uid,)).fetchone()[0], stamp)
+
+    def test_sync_respects_caller_transaction(self):
+        self.conn.execute("BEGIN IMMEDIATE")
+        social_app.miso_journal_sync(self.conn, self.uid, self.stamp)
+        self.conn.rollback()
+        self.assertIsNone(self.conn.execute(
+            "SELECT 1 FROM world_miso_journal_meta WHERE user_id=?", (self.uid,)).fetchone())
 
     def test_return_generates_life_and_never_duplicates(self):
         self.seed_pet(updated_at=self.stamp - 5 * 3600)
