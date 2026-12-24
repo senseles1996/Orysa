@@ -120,7 +120,7 @@ function danceCloth(root,bones,bind,garments){
   const p=vec(),speed=vec(),accel=vec();
   let samples=0,lastDt=0;
   return (mode,dt)=>{
-    const dance=mode===8||mode===9||mode===19;
+    const dance=mode===8||mode===9||(mode>=19&&mode<=23);
     if(mode===2||dt>.15||(!dance&&samples<2)){
       if(samples){
         for(const s of sites){s.shift.setScalar(0);s.velocity.setScalar(0);}

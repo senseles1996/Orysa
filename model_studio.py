@@ -26,7 +26,7 @@ FITTED_MODELS = (*ACTIVE_MODELS, 8, 10, 13, 14)
 # Explicit integer ranges prevent URLs, face images and arbitrary user strings
 # from entering public profile markup. Dyes and scenes are local assets.
 RANGES = {
-    "model": (1, max(ACTIVE_MODELS)), "light": (0, 2), "motion": (0, 19),
+    "model": (1, max(ACTIVE_MODELS)), "light": (0, 2), "motion": (0, 23),
     "scene": (0, 2), "frame": (0, 2), "angle": (-180, 180),
     "body": (-10, 10), "jaw": (-10, 10), "face": (-10, 10),
     "tone": (0, 6), "hair": (0, 4), "active": (0, 1),
@@ -51,7 +51,7 @@ def initial(cfg):
 def is_model(value):
     if not isinstance(value, dict) or value.get("model") not in ACTIVE_MODELS + PREVIOUS_MODELS:
         return False
-    if value.get("motion") in (12, 13, 14, 15, 16, 17, 18, 19) and value["model"] not in ACTIVE_MODELS:
+    if value.get("motion") in (12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23) and value["model"] not in ACTIVE_MODELS:
         return False
     # Optional keys preserve compatibility with profiles saved before modular outfits.
     choices = {"emotion": 20}

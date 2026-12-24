@@ -926,7 +926,11 @@ function motionTools(area, get, preset, stopSpin=stop) {
     ['Idle',t('Стійка','Idle'),12],['Walking-InPlace',t('Хода','Walk'),13],
     ['Peace',t('Знак миру','Peace'),14],['ThumbsUp',t('Клас','Thumbs up'),15],
     ['Salute',t('Привіт','Say hi'),16],['Clapping',t('Оплески','Clap'),17],
-    ['Talking',t('Розмова','Talking'),18],['Samba',t('Самба','Samba'),19]
+    ['Talking',t('Розмова','Talking'),18],['Samba',t('Самба','Samba'),19],
+    ['ArmWave',t('Хвиля','Arm Wave'),20],
+    ['RunningMan',t('Running Man','Running Man'),21],
+    ['Charleston',t('Чарльстон','Charleston'),22],
+    ['Bboy',t('Бі-бой','Bboy'),23]
   ];
   const picker=node('label','move-picker');
   const caption=node('span','',t('Рухи','Moves'));

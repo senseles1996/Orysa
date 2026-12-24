@@ -12392,7 +12392,7 @@ class SocialHandler(BaseHTTPRequestHandler):
                         options["hairStyle"] = style
             move = self.query.get("move", [""])[0]
             if move in ("Living", "Step", "Still", "Nod", "Glance", "Smile", "HipHop", "Salsa",
-                        "Waving", "Waving-Gesture", "Idle", "Walking-InPlace", "Peace", "ThumbsUp", "Salute", "Clapping", "Talking", "Samba"):
+                        "Waving", "Waving-Gesture", "Idle", "Walking-InPlace", "Peace", "ThumbsUp", "Salute", "Clapping", "Talking", "Samba", "ArmWave", "RunningMan", "Charleston", "Bboy"):
                 options["move"] = move
             if options:
                 fragment = "?" + urlencode(options) + fragment

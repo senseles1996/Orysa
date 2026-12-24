@@ -469,7 +469,7 @@ function secondaryMotion(root,bones,faces,id,shape){
         expression(0,key,time,choice,blink,true);
         return;
       }
-      const dance=key===8||key===9||key===19,wave=key===10||key===11;
+      const dance=key===8||key===9||(key>=19&&key<=23),wave=key===10||key===11;
       const beat=wave?time%(key===10?6.8:6.1):time;
       const target=engage??(wave?smooth(beat/.48)*smooth((3.05-beat)/1.1):dance?.48:0);
       clock+=dt;
@@ -657,7 +657,7 @@ function prepare(engine,asset,id,movement) {
     if(motion===1)t=backAndForth(time,9.36,11.92);
     if(motion===2)t=.12;
     if([3,4,5].includes(motion))t=backAndForth(time,0,2.5);
-    const active=motionRig&&((motion>=8&&motion<=13)||motion===18||motion===19);
+    const active=motionRig&&((motion>=8&&motion<=13)||motion===18||(motion>=19&&motion<=23));
     if(active)t=backAndForth(time,0,2.5);
     else if([6,7,10,11].includes(motion)){
       const [from,to]=motion===7?[2.4,5.63]:motion===11?[0,9.39]:[5.55,9.39];
@@ -691,7 +691,7 @@ function prepare(engine,asset,id,movement) {
   return {root,bones,id,tick,play,
     portrait(draft,patch){face?.(patch,draft.hair);settings={...draft};play(Number(draft.motion)||0);dress();},
     fit(values){sizes=values||[];dress();},
-    get space(){return motion===8?.84:motion===9?.74:motion===18?.81:motion===19?.91:0;},
+    get space(){return motion===8?.84:motion===9?.74:motion===18?.81:(motion>=19&&motion<=23)?.91:0;},
     get moving(){return motion!==2;},
     close(){face?.(null);mixer.stopAllAction();mixer.uncacheRoot(root);root.removeFromParent();free(root);}
   };

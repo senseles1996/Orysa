@@ -277,14 +277,14 @@ class ProfileModelTest(unittest.TestCase):
             url = f"/me?tab=studio&look={model}&hairStyle={style}"
             self.assertEqual(user.request("GET", url)[1]["location"],
                              [f"/profile/studio_models?look={model}{expected}#studio"])
-        for move in ("Clapping", "Talking", "Samba"):
+        for move in ("Clapping", "Talking", "Samba", "ArmWave", "RunningMan", "Charleston", "Bboy"):
             status, headers, _ = user.request("GET", f"/me?tab=studio&look=15&move={move}")
             self.assertEqual(status, 303)
             self.assertEqual(headers["location"], [f"/profile/studio_models?look=15&move={move}#studio"])
         self.assertEqual(user.request("GET", "/me?tab=studio&move=unlisted")[1]["location"],
                          ["/profile/studio_models#studio"])
         for number in model_studio.ACTIVE_MODELS:
-            for mode in range(14, 20):
+            for mode in range(14, 24):
                 self.assertTrue(model_studio.is_model(dict(model_studio.DEFAULT, model=number, motion=mode)))
         self.check_retired_portraits(user)
 
@@ -317,7 +317,7 @@ class ProfileModelTest(unittest.TestCase):
     def test_untrusted_input(self):
         user = self.account("portrait_input")
         for key,value in (("file","bad"),("angle",181),("active",True),
-                          ("model","1"),("jaw",-11),("model",28),("emotion",21),("emotion",True),("emotion",4.5),("topStyle",3),("hairStyle",-1),("motion",20),("model",[]),("model",15.0),("hair",1.5)):
+                          ("model","1"),("jaw",-11),("model",28),("emotion",21),("emotion",True),("emotion",4.5),("topStyle",3),("hairStyle",-1),("motion",24),("model",[]),("model",15.0),("hair",1.5)):
             settings=dict(model_studio.DEFAULT, **{key:value})
             self.assertEqual(user.post_json("/model/save",{"settings":settings,"revision":0})[0],400)
 

@@ -199,7 +199,7 @@
   }
   const clips={0:'Living',1:'Step',2:'Still',3:'Nod',4:'Glance',7:'Smile',8:'HipHop',9:'Salsa',
     10:'Waving',11:'Waving-Gesture',12:'Idle',13:'Walking-InPlace',
-    14:'Peace',15:'ThumbsUp',16:'Salute',17:'Clapping',18:'Talking',19:'Samba'};
+    14:'Peace',15:'ThumbsUp',16:'Salute',17:'Clapping',18:'Talking',19:'Samba',20:'ArmWave',21:'RunningMan',22:'Charleston',23:'Bboy'};
   const fullBody=mode=>mode===0||mode===1||mode>=8;
   const requested=Object.keys(clips).find(id=>clips[id]===params.get('move'));
   if(editor && requested && !privateMode && studioRoster.includes(draft.model)){
@@ -1075,7 +1075,7 @@
   const sessionLooks=new Map();
   const readStyle=look=>Object.fromEntries(dressFields.map(k=>[k,look[k]??0]));
   function motionPageFor(id){
-    if([8,9,19].includes(id))return 'dance';
+    if([20,21,22,23,8,9,19].includes(id))return 'dance';
     if(id===5)return 'own';
     return [3,7,10,11,14,15,16,17,18].includes(id)?'gestures':'calm';
   }
@@ -1251,7 +1251,11 @@
     names[17]=t('Оплески','Clap');
     names[18]=t('Розмова','Talking');
     names[19]=t('Самба','Samba');
-    const groups={calm:[0,12,2,1,13,4],gestures:[3,7,10,11,14,15,16,17,18],dance:[8,9,19],own:draft.gesture?[5]:[]};
+    names[20]=t('Хвиля','Arm Wave');
+    names[21]=t('Running Man','Running Man');
+    names[22]=t('Чарльстон','Charleston');
+    names[23]=t('Бі-бой','Bboy');
+    const groups={calm:[0,12,2,1,13,4],gestures:[3,7,10,11,14,15,16,17,18],dance:[20,21,22,23,8,9,19],own:draft.gesture?[5]:[]};
     const chooser=strip('movegroup',[
       ['calm',t('Спокій','Basics')],['gestures',t('Жести','Gestures')],
       ['dance',t('Танці','Dance')],['own',t('Свій рух','Custom')]],movementPage,t('Види рухів','Motion type'));
@@ -1903,7 +1907,7 @@
   // Sign-in can return to an account that already has its own scan. Carry
   // only editable guest controls. Never read face data or consent from storage.
   const stash='orysa:pending-portrait';
-  const ranges={model:[1,Math.max(...studioRoster)],light:[0,2],motion:[0,19],scene:[0,2],frame:[0,2],
+  const ranges={model:[1,Math.max(...studioRoster)],light:[0,2],motion:[0,23],scene:[0,2],frame:[0,2],
     angle:[-180,180],body:[-10,10],jaw:[-10,10],face:[-10,10],tone:[0,6],hair:[0,4]};
   function guestLook(value) {
     const look={};
