@@ -116,3 +116,7 @@ Adapted from Digital Reality Lab, [HSRD-100](https://huggingface.co/datasets/dig
 | ericade.radio | [Додавання до каталогу](https://erik.zalitis.se/amiga/how-to-get-ericade-radio-on-your-web-directory/) |
 | Music by MDK – MDK Space Radio | [Оригінальний ефір](https://radio.mdkband.com/) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | Music by Wolfgang Ruthner – Sinfonia Technica | [Оригінальний ефір](https://sinfonia-technica.com/) · [Умови](https://sinfonia-technica.com/lizenz/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+### Танці студії
+
+`static/runway-moves.js` містить рухи Adobe Mixamo, адаптовані для скелета Orysa. Hip Hop Dancing (Arm Wave, Running Man, Bboy Variation One) і Swing Dancing (Charleston). Вихідні FBX не входять до проєкту. [Умови Mixamo](https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html).
