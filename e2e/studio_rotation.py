@@ -25,7 +25,11 @@ def check(port):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(url + "/profile/studio_rotation")
-        expect(page.locator("#world-room .pm-figure.live canvas")).to_be_visible(timeout=20000)
+        poster = page.locator("#world-room .pm-poster .pm-figure img")
+        expect(poster).to_be_visible(timeout=20000)
+        assert "/static/portrait-17.webp" in poster.get_attribute("src")
+        expect(page.locator("#world-room .pm-play")).to_be_hidden()
+        expect(page.locator("#world-room .pm-touch")).to_be_hidden()
         expect(page.locator(".pm-credit")).to_have_count(0)
         page.evaluate("async () => {" + AVATAR_JS + """
             const owner = document.querySelector('#world-room').dataset.scan;

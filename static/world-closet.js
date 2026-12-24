@@ -298,7 +298,8 @@
   }
   function sync() {
     if(personal)return;
-    const preview=slot==='models'||slot==='choose'||editorial;
+    const preview=slot==='models'||slot==='choose'||editorial||studio?.posterOnly;
+    if(studio?.posterOnly)notice(t('Статичний перегляд. Для зміни кольору потрібен WebGL 2.','Still preview. Color changes require WebGL 2.'));
     const unavailable=studio&&!studio.ready&&!studio.failed;
     const blocked=failed||studio?.failed;
     const unchanged=activeFit()?Object.entries(layer).every(([k,v])=>shelf.active[actor?'partnerFit':'fit']?.[k]===v):
@@ -322,7 +323,7 @@
     if(sceneMode())sceneControls(waiting);
     for(const [i,b] of Array.from(rack.children).entries()){
       b.setAttribute('aria-pressed',String(i===selected));
-      b.disabled=!!(busy||studio?.failed);
+      b.disabled=!!(busy||studio?.failed||studio?.posterOnly);
     }
     modal.setAttribute('aria-busy',String(!!waiting));
   }
@@ -456,7 +457,7 @@
       const image=new Image();
       image.alt=label;
       image.draggable=false;
-      image.src=versioned('/static/runway-'+key+'.webp');
+      image.src=versioned('/static/portrait-'+key+'.webp');
       await image.decode();
       if(id!==token)return;
       // The current actor stays mounted until the replacement is ready.
@@ -487,9 +488,6 @@
     const instance=await window.OrysaAvatar3D.mountItem3D(target,{...product,src:versioned(product.src)});
     if(id!==token){instance.stop();return;}
     viewer=instance;img.remove();
-    if(key.startsWith('person-'))
-      notice(t('Цілісна 3D-фігура в своєму одязі: переодягання недоступне, лише огляд.',
-               'A full 3D figure in its own outfit: view only, no outfit changes.'));
   }
 
   function mark(label) {
@@ -600,7 +598,7 @@
         if(editorial) {
           identify(coat?t('Фото колекції','Collection photo'):t('Модель подіуму','Runway model'));
           const image=new Image();
-          image.src=versioned('/static/'+(coat?'sofia-'+index:'runway-'+studioRunwayCast[key])+'.webp');
+          image.src=versioned('/static/'+(coat?'sofia-'+index:'portrait-'+studioRunwayCast[key])+'.webp');
           image.alt=label;image.draggable=false;
           await image.decode();
           if(id!==token)return;
@@ -726,7 +724,7 @@
 
     if(slot==='choose') {
       choices=cast;
-      key=seen.choose??String(starter.model);
+      key=seen.choose??String(studioModelId(starter.model));
     } else if(slot==='portrait') {
       studio=root.studioWardrobe;
       studio.mount(display);
@@ -735,13 +733,12 @@
       key=String(studio.tone);
     } else if(slot==='models') {
       choices=[['jacket',t('Куртка','Jacket')],['sneakers',t('Кросівки','Sneakers')],['dress',t('Сукня','Dress')]];
-      // Текстуровані моделі марки Orysa й цілісні фігури людей — той самий
-      // огляд без переодягання; підписи чесно кажуть, що це фігури.
+      // Retire the old display-only figures without removing owned items.
       for(const [key,product] of Object.entries(models))
-        if(product.textured)choices.push([key,product.label||key]);
+        if(product.textured&&!key.startsWith('person-'))choices.push([key,product.label||key]);
     } else if(slot==='looks') {
       choices=looks.flatMap((_,i)=>studioRunwayCast[i+1]?[[String(i+1),lookNames[i]]]:[]);
-      if(!choices.some(([id])=>id===key))key='3';
+      if(!choices.some(([id])=>id===key))key=choices[0][0];
     } else if(slot==='coats')choices=coats;
     else choices=items.filter(([field,value])=>field===slot&&coatIndex(value)<0).map(row=>[row[1],nameOf(row),row[3]]);
     if(key==null&&fitEligible()&&slot!=='looks') {
@@ -766,7 +763,7 @@
       } else if(['choose','looks','models'].includes(slot)) {
         const img=new Image();
         const number=slot==='looks'?studioRunwayCast[value]:value;
-        img.src=versioned(slot==='models'?'/static/item-'+value+'.png':'/static/runway-'+number+'.webp');
+        img.src=versioned(slot==='models'?'/static/item-'+value+'.png':'/static/portrait-'+number+'.webp');
         img.alt='';
         b.append(img);
       } else if(['accessory','hair_style','scene'].includes(slot)) {

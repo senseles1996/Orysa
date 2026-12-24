@@ -15,7 +15,7 @@ from test_personal_format import AVATAR_JS
 def check(port):
     owner = Client(port)
     assert owner.request("POST", "/register", data={
-        "username": "studio_return", "display_name": "Studio", "starter_look": "model-9",
+        "username": "studio_return", "display_name": "Studio", "starter_look": "model-16",
         "password": "temporary123", "date_of_birth": "1990-01-01",
         "rules_accepted": "1"})[0] == 303
     url = f"http://127.0.0.1:{port}"

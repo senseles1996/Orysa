@@ -77,7 +77,7 @@ function runwayClock(cpu,thumbnail){
 }
 
 const sheetFor=num=>num>7?num-5:Math.floor((num-1)/3);
-export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
+function legacyViewer(version, {preview=false,wide=false,onLandmarks} = {}) {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden','true');
   const context = canvas.getContext('webgl2', { alpha:true, antialias:true });
@@ -412,4 +412,13 @@ export function viewer(version, {preview=false,wide=false,onLandmarks} = {}) {
       render();
     }
   };
+}
+
+
+import { dispatch } from './dispatch.js';
+import { DirectionalLight } from 'three';
+export { AnimationMixer };
+export function viewer(version, options) {
+  return dispatch(version, options, legacyViewer,
+    { Scene, PerspectiveCamera, WebGLRenderer, GLTFLoader, AnimationMixer, DirectionalLight });
 }

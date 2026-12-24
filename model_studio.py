@@ -8,11 +8,18 @@ COATS = (
     ("sofia_trench", "Молочний тренч", "Ivory trench", "#e7dac6"),
 )
 
-# IDs are never reused. Old covers keep their controls and revision, with a
-# replacement portrait resolved in memory only. New writes use the live cast.
-ACTIVE_MODELS = (8, 10, 13, 14, 9)
-FITTED_MODELS = (8, 10, 13, 14)
-RETIRED_MODELS = {1: 8, 2: 14, 3: 10, 4: 10, 5: 8, 6: 10, 7: 8, 11: 8, 12: 8}
+# Never reuse an ID. Remap in memory only so an archived selection, its
+# controls, garment entitlements and revision survive a catalogue change.
+MARTA, SOLOMIIA, DENYS = ACTIVE_MODELS = (15, 16, 17)
+RETIRED_MODELS = {
+    **dict.fromkeys((1, 5, 7, 8, 11, 12), MARTA),
+    **dict.fromkeys((9, 13), SOLOMIIA),
+    **dict.fromkeys((2, 3, 4, 6, 10, 14), DENYS),
+}
+# Previously open clients may still submit a draft from the previous roster.
+# Keep old vest/base flags as bounded data. The new rigs wear their own outfits.
+PREVIOUS_MODELS = (8, 9, 10, 13, 14)
+FITTED_MODELS = (*ACTIVE_MODELS, 8, 10, 13, 14)
 
 # Explicit integer ranges prevent URLs, face images and arbitrary user strings
 # from entering public profile markup. Dyes and scenes are local assets.
@@ -23,12 +30,12 @@ RANGES = {
     "tone": (0, 6), "hair": (0, 4), "active": (0, 1),
 }
 DEFAULT = dict.fromkeys(RANGES, 0)
-DEFAULT.update(model=8, light=1, frame=0)
+DEFAULT.update(model=MARTA, light=1, frame=0)
 
 
 def initial(cfg):
     """A first draft comes from the owner's avatar, never a campaign bookmark."""
-    draft = dict(DEFAULT, model=8 if cfg["body"] == "female" else 10)
+    draft = dict(DEFAULT, model=MARTA if cfg["body"] == "female" else DENYS)
     for key, field, scale in (("face","face_width",60),("jaw","jaw_width",60),("body","build",100)):
         draft[key] = min(10, max(-10, round((cfg[field]-1) * scale)))
     for index, (item, *_) in enumerate(COATS, 1):
@@ -40,7 +47,7 @@ def initial(cfg):
 
 
 def is_model(value):
-    if not isinstance(value, dict) or value.get("model") not in ACTIVE_MODELS:
+    if not isinstance(value, dict) or value.get("model") not in ACTIVE_MODELS + PREVIOUS_MODELS:
         return False
     # Only bounded, editable parameters may appear in profile markup.
     # Never accept a photo, personal texture or landmark array.

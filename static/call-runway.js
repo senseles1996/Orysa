@@ -3,7 +3,7 @@
 window.attachRunway = function (pc, caller, card) {
   // Call pages can attach a channel before app.js has initialized.
   // Keep the wire values as zero-based SS27 look numbers for older peers.
-  const cast=typeof studioRunwayCast==='undefined'?{2:8,3:10,4:13,6:14}:studioRunwayCast;
+  const cast=typeof studioRunwayCast==='undefined'?{2:15,3:17,4:16,6:17}:studioRunwayCast;
   const visible=Object.keys(cast).map(n=>Number(n)-1);
   const uk = document.documentElement.lang === 'uk';
   const text = (ua,en) => uk ? ua : en;
@@ -57,7 +57,7 @@ window.attachRunway = function (pc, caller, card) {
       const n = index+1, actor=cast[n], ordinal=visible.indexOf(index)+1;
       link.textContent = text('Відкрити образ 0','Open look 0')+ordinal;
       link.href = '/shop/runway?look='+n;
-      poster.src = '/static/runway-'+actor+'.webp?v='+version;
+      poster.src = '/static/portrait-'+actor+'.webp?v='+version;
       poster.alt = 'SS27 / 0'+ordinal;
       try {
         if (!viewer) {

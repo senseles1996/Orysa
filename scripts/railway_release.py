@@ -31,6 +31,8 @@ urlopen = build_opener(NoRedirect()).open
 
 
 CLIENT_FILES = (
+    "portrait-player.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
+    "portrait-AvatarSDK-LICENSE.txt", "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
     "revision.txt", "styles.css", "app.js", "studio-export.js", "calls.js", "group-calls.js",
     "passkeys.js", "photo3d.js", "avatar3d.js", "showroom.js",
     "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "pearl-match.js", "pearl-match.css",

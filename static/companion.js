@@ -841,8 +841,8 @@ export function install(root,hero,t,paint) {
   const awardTitle=node('h2','',prizes);
   const awardHint=node('p','award-hint',prizes);
   const awardGrid=node('div','award-grid',prizes);
-  const wearNote=node('p','award-note',prizes,t('Одяг для Iris, Dan, Nika й Alex видно в кімнаті та профілі. Зніми його, щоб повернути звичайний образ.',
-    'Outfits appear in the room and profile on Iris, Dan, Nika and Alex. Remove one to restore your original look.'));
+  const wearNote=node('p','award-note',prizes,t('Колір одягу змінюється в кімнаті та профілі. Зніміть річ, щоб повернути початковий вигляд.',
+    'The outfit color changes in your room and profile. Remove the item to restore the original look.'));
   const showRoom=node('button','award-room',prizes,t('Подивитись у кімнаті','View in room'));
   showRoom.onclick=()=>{
     if(busy)return;

@@ -104,7 +104,7 @@
   const saved=preview ? {model:preview,light:1,scene:0,frame:1,motion:0,angle:0} :
     JSON.parse(roomDraft ? profile.dataset.studio : editor?.dataset.settings || profile?.dataset.portrait || 'null');
   if(saved)saved.model=studioModelId(saved.model);
-  if(saved && !studioRoster.includes(saved.model))saved.model=8;
+  if(saved && !studioRoster.includes(saved.model))saved.model=studioRoster[0];
   const owner=profile?.querySelector('.loft-owner');
   const active=!!saved?.active;
   if (owner && !roomDraft) {
@@ -159,8 +159,10 @@
     return;
   }
   const ownerKey=(editor||profile).dataset.scan;
-  let openOnLoad=!!editor&&!!ownerKey&&location.pathname==='/model'&&location.hash==='#scan';
-  let exporting=false,capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
+  // Existing face patches belong to a different UV layout. Keep them private and dormant.
+  const canScan=!!ownerKey && !studioRoster.includes(saved?.model);
+  let openOnLoad=!!editor&&canScan&&location.pathname==='/model'&&location.hash==='#scan';
+  let capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
   let fitting=null,disposed=false,guestView=false,restoreFailed=false;
   // Keep the saved original available for Reset, but retire superseded
   // scans and temporary outfit bitmaps as soon as the editor drops them.
@@ -171,7 +173,7 @@
     patch=source;
     fittedPatch=fitted;
   }
-  const restorePatch=!cover && ownerKey && saved.features ? (async()=>{
+  const restorePatch=!cover && canScan && saved.features ? (async()=>{
     try{
       const api=await import(versioned('/static/portrait-scan.js'));
       const record=await api.loadFace(ownerKey,Number((editor||profile).dataset.revision));
@@ -192,51 +194,39 @@
     draft.angle=0;
     draft.tone=0;
     draft.hair=0;
+    draft.upper=0;
+    draft.lower=0;
   }
-  const clips={8:'HipHop',9:'Salsa',10:'Waving',11:'Waving-Gesture'};
+  const clips={0:'Idle',1:'Walking-InPlace',2:'Still',3:'Nod',4:'Glance',7:'Smile',10:'Waving',11:'Waving-Gesture'};
   const requested=Object.keys(clips).find(id=>clips[id]===params.get('move'));
   if(editor && requested && studioRoster.includes(look)){
     draft.motion=Number(requested);
     tab='motion';
   }
-  function syncLayers() {
-    if([8,10,13,14].includes(draft.model)){
-      draft.base??=0;
-      draft.upper??=0;
-      draft.lower??=0;
-      draft.vest??=0;
-      if(draft.base){
-        draft.upper ||= 1;
-        draft.lower ||= 1;
-      }
-    } else {
-      delete draft.upper;
-      delete draft.lower;
-      delete draft.vest;
-      delete draft.base;
+  function normalizeDraft() {
+    if(!studioRoster.includes(draft.model))return;
+    draft.upper??=0;
+    draft.lower??=0;
+    // Archived vest/base selections stay in saved data without fitting this rig.
+    if(draft.motion===8||draft.motion===9)draft.motion=0;
+    if(draft.motion===6)draft.motion=10;
+  }
+  if(!privateMode)normalizeDraft();
+  if(editor && studioRoster.includes(look)){
+    for(const field of ['upper','lower']){
+      if(!/^[0-3]$/.test(params.get(field)))continue;
+      draft[field]=Number(params.get(field));
+      tab='style';
     }
   }
-  if(editor)syncLayers();
-  if(editor && [8,10,13,14].includes(look) && ['1','2'].includes(params.get('vest'))){
-    draft.vest=Number(params.get('vest'));
-    draft.upper=2;
-    draft.lower=2;
-    tab='style';
+  // Only Marta has a separate jacket and shirt. On the others, choosing
+  // a dye replaces the shirt override and vice versa.
+  function dye(config,tone) {
+    config.tone=tone;
+    if(config.model!==15)config.upper=0;
   }
-  if(editor && [8,10,13,14].includes(look) && params.get('base')==='1'){
-    const choice=(key,max,fallback)=>{
-      const n=Number(params.get(key));
-      return Number.isInteger(n)&&n>=1&&n<=max?n:fallback;
-    };
-    draft.base=1;
-    draft.upper=choice('upper',3,1);
-    draft.lower=choice('lower',3,1);
-    draft.vest=choice('vest',2,0);
-    tab='style';
-  }
-  const coatKeys=studioCoats.map(c=>c[0]);
-  const palette=['','#27242e','#565666','#b59ae1','#f5e5ce','#ab4b45','#438e95'];
-  const hair=['','#281e25','#915037','#dbb880','#805593'];
+  const palette=['','#201f25','#545663','#b7a7ce','#e9e0d6','#7c2540','#187671'];
+  const hair=['','#292324','#9c5031','#d4b07a','#613248'];
   const roster=studioRoster, models=studioNames;
   const tones=t(['Оригінал','Чорний','Графіт','Лаванда','Айворі','Гранат','Бірюза'],
                 ['Original','Black','Graphite','Lavender','Ivory','Garnet','Turquoise']);
@@ -245,7 +235,7 @@
   const frames=t(['На весь зріст','До пояса','Портрет'],['Full length','Waist up','Portrait']);
   const lights=t(['День','Захід','Неон'],['Day','Sunset','Neon']);
   const places=t(['Лофт','Зала','Місто'],['Loft','Hall','City']);
-  const motions=t(['Дихання','Хода','Без руху'],['Breathing','Walk','Still']);
+  const motions=t(['Живий образ','Крок','Без руху'],['Living portrait','Step','Still']);
   const names={cast:t('Образ','Look'),shape:t('Риси','Shape'),style:t('Стиль','Style'),scene:t('Сцена','Scene'),motion:t('Рух','Motion')};
   const icon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   const wrap=document.createElement('div');
@@ -295,7 +285,7 @@
         </div>`:''}
         ${ownerKey?`<button type="button" class="pm-mine" aria-label="${t('Мої 3D','My 3D')}">${icon('M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10')}<span>${t('Мої 3D','My 3D')}</span></button>`:''}
         <a class="pm-source"></a>
-        ${ownerKey?`<button class="pm-scan" type="button">${icon('M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M8 9v2m8-2v2m-7 4q3 3 6 0')}<span></span></button>`:''}</div>
+        ${canScan?`<button class="pm-scan" type="button">${icon('M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M8 9v2m8-2v2m-7 4q3 3 6 0')}<span></span></button>`:''}</div>
       ${ownerKey?`<output class="pm-refit-note" hidden role="status">${t('Фото не завантажилося. Натисніть «Бачу я», щоб повторити.','Photo unavailable. Select My view to retry.')}</output>`:''}
       <div class="pm-tabs" role="tablist" aria-label="${t('Налаштування аватара','Avatar controls')}">${Object.keys(names).map(key=>
         `<button type="button" role="tab" id="pm-tab-${key}" aria-controls="pm-options" data-tab="${key}">${names[key]}</button>`).join('')}</div>
@@ -350,36 +340,22 @@
   const inFitting=()=>!!wrap.closest('.wc-studio-host');
   const inRoom=()=>inline && document.body.classList.contains('in-loft') && !inFitting();
   let greeting=null;
-  let layer,loadingMoves,manualPlay=false,motionError=false;
-  function playStudio(stopped,behind){
+  let manualPlay=false,posterOnly=false;
+  function setPosterOnly(value) {
+    if(posterOnly===value)return;
+    posterOnly=value;
+    wrap.classList.toggle('pm-poster',value);
+    if(!editor)return;
+    editor.classList.toggle('pm-poster-only',value);
+    if(value&&['shape','motion'].includes(tab))tab='cast';
+    build();
+  }
+  function playStudio(){
     if(!viewer||!loaded)return;
-    const clip=clips[draft.motion];
-    const pose=draft.motion===1?'walk':draft.motion===2?'still':'idle';
-    if(!clip){
-      if(motionError){state.textContent='';motionError=false;}
-      if(pose==='still')layer=null;
-      layer?.select(null);
-      viewer.pose(pose,layer);
-      return;
-    }
-    if(layer){
-      layer.select(clip);
-      viewer.pose('idle',layer);
-    }else if(!stopped&&!behind&&!loadingMoves){
-      loadingMoves=import(versioned('/static/runway-moves.js')).then(mod=>{
-        if(disposed||privateMode||!clips[draft.motion])return;
-        layer=mod.movement();
-        if(motionError){state.textContent='';motionError=false;}
-        animate();
-      }).catch(()=>{
-        if(disposed||privateMode||!clips[draft.motion])return;
-        motionError=true;
-        state.textContent=t('Рух не завантажився. Виберіть його ще раз.','Could not load motion. Select it again.');
-      }).finally(()=>{loadingMoves=null;syncButtons();});
-    }
+    viewer.pose(draft.motion===1?'walk':draft.motion===2?'still':'idle');
   }
   function animate() {
-    const stopped=paused||draft.motion===2||(reduced.matches&&!(manualPlay&&!privateMode&&clips[draft.motion]));
+    const stopped=paused||draft.motion===2||(reduced.matches&&!(manualPlay&&!privateMode));
     const behind=inline ? document.body.classList.contains('pm-editing') ||
       (!inFitting() && !!document.querySelector('.profile-wardrobe[open]')) : editor.hidden;
     if(greeting) {
@@ -389,18 +365,26 @@
         return;
       }
       greeting=null;
+      applyPortrait();
     }
     viewer?.suspend(stopped||behind||!loaded||(roomDraft&&!inRoom()&&!inFitting()));
     if(privateMode)viewer?.pose(draft.motion,draft.gesture,draft.emotes);
-    else playStudio(stopped,behind);
+    else playStudio();
     play.setAttribute('aria-label',stopped?t('Відтворити','Play'):t('Пауза','Pause'));
-    play.hidden=(reduced.matches && (privateMode||!clips[draft.motion])) || (inline && draft.motion===2) || (privateMode && (!loaded||!viewer?.animated));
+    play.hidden=(reduced.matches && privateMode) || (inline && draft.motion===2) || (privateMode && (!loaded||!viewer?.animated));
     play.innerHTML=icon(stopped?'M7 4l12 8-12 8Z':'M9 5v14M15 5v14');
     wrap.classList.toggle('pm-static',stopped||behind);
   }
   play.onclick=()=>{
-    if(reduced.matches && !manualPlay && clips[draft.motion]){manualPlay=true;paused=false;}
-    else if(draft.motion===2) { draft.motion=0;paused=false; }
+    if(draft.motion===2) {
+      draft.motion=0;
+      paused=false;
+      manualPlay=true;
+      applyPortrait();
+    } else if(reduced.matches && !manualPlay && !privateMode){
+      manualPlay=true;
+      paused=false;
+    }
     else paused=!paused;
     animate();syncButtons();
   };
@@ -504,7 +488,7 @@
   function frameScene() {
     const frame=cameraFrame();
     wrap.dataset.frame=frame;
-    if(frame!==0&&greeting){greeting=null;animate();}
+    if(frame!==0&&greeting){greeting=null;applyPortrait();animate();}
     viewer?.frame(frame);
     // The waist shot targets the midpoint between the head and torso.
     const zoom=[0,.97,inline?3.9:3.56][frame];
@@ -580,8 +564,9 @@
     // A prize is an equipped overlay. Keep the original saved outfit and the
     // wardrobe preview intact so unequipping works across reloads and devices.
     const wear=!inFitting()&&profile?.dataset.journeyWear;
-    const enabled=wear&&[8,10,13,14].includes(draft.model);
-    viewer.portrait(enabled?{...draft,wear,upper:wear==='surf'?2:3,vest:0,tone:0}:draft,guestView?null:fittedPatch);
+    const enabled=wear&&studioRoster.includes(draft.model);
+    const settings=enabled?{...draft,wear,upper:wear==='surf'?2:3,tone:0}:draft;
+    viewer.portrait(greeting?{...settings,motion:11}:settings,guestView?null:fittedPatch);
   }
   if(profile){
     profile.addEventListener('journey-dress',applyPortrait);
@@ -600,7 +585,7 @@
     animate();
   }
   async function load() {
-    layer=null;manualPlay=false;
+    manualPlay=false;
     const token=++epoch, model=draft.model;
     fitting?.abort();
     fitting=null;
@@ -617,11 +602,12 @@
     viewer?.suspend(true);
     fig.classList.remove('live');
     frameScene();
-    if(!privateMode)fig.querySelector('img').src=versioned('/static/runway-'+model+'.webp');
+    if(!privateMode)fig.querySelector('img').src=versioned('/static/portrait-'+model+'.webp');
     state.textContent=t('Завантаження 3D…','Loading 3D…');
     syncButtons();
     try {
       if(privateMode) {
+        if(posterOnly){posterOnly=false;wrap.classList.remove('pm-poster');editor?.classList.remove('pm-poster-only');}
         if(draft.id) {
           const ids=draft.partner?[draft.id,draft.partner]:[draft.id];
           const [module,buffers,clothes]=await Promise.all([
@@ -675,6 +661,7 @@
       setFace(source,source?.num===model?source:pending);
       pending=null;
       loaded=true;
+      setPosterOnly(!fig.classList.contains('live'));
       compose();
       fig.removeAttribute('aria-busy');
       state.textContent='';
@@ -729,22 +716,11 @@
       b.setAttribute('aria-selected',String(selected));
       b.tabIndex=selected?0:-1;
     });
-    // Dan's scan has no hair material to dye. Preserve the choice for the next look.
-    const fitting=editor.querySelector('[data-scan-layers]');
-    if(fitting){
-      fitting.hidden=![8,10,13,14].includes(draft.model);
-      for(const scan of fitting.querySelectorAll('[data-key=upper][data-value="0"],[data-key=lower][data-value="0"]')){
-        scan.hidden=!!draft.base;
-      }
-    }
-    const dye=editor.querySelector('[data-hair-row]');
-    if(dye)dye.hidden=draft.model===10;
     editor.querySelector('h2').textContent=models[draft.model];
     const link=editor.querySelector('.pm-source');
-    const piece=coatKeys[draft.tone-1];
-    editor.querySelector('.pm-ident small').textContent=draft.model>7?t('3D-СКАН','3D SCAN'):t('3D-ОБКЛАДИНКА','3D COVER');
-    link.href=draft.model>7?'/shop':draft.model===7?'/shop?'+(piece?'piece='+piece:'collection=sofia'):'/shop/runway?look='+draft.model;
-    link.textContent=draft.model>7?t('Магазин','Shop'):t('Речі образу','Shop look');
+    editor.querySelector('.pm-ident small').textContent=t('3D-АВАТАР','3D AVATAR');
+    link.href='/shop';
+    link.textContent=t('Магазин','Shop');
     const scan=editor.querySelector('.pm-scan');
     link.hidden=!!scan&&tab!=='style';
     if(scan) {
@@ -768,16 +744,11 @@
     const submit=editor.querySelector('.pm-save');
     if(collection?.active)submit.textContent=t('Зберегти для інших','Save for visitors');
     if(submit.tagName==='A')submit.inert=!!capture;
-    else submit.disabled=!loaded||busy||!!capture||!!(clips[draft.motion]&&motionError);
+    else submit.disabled=!loaded||busy||!!capture;
     const reset=editor.querySelector('.pm-remove');
     if(reset)reset.disabled=!!capture;
     const download=editor.querySelector('.pm-glb');
-    if(download) {
-      download.disabled=!loaded||busy||exporting;
-      download.hidden=!!(draft.base||draft.upper||draft.lower||draft.vest||clips[draft.motion]);
-      download.textContent=!patch?t('Експорт GLB','Export GLB'):
-        guestView?t('GLB без фото','GLB without photo'):t('GLB з фото','GLB with photo');
-    }
+    if(download)download.disabled=!loaded||busy;
   }
   if (inline) {
     let started=false;
@@ -823,17 +794,18 @@
         // One temporary gesture using the existing renderer and skeleton.
         // No change to the saved pose, chosen clip, outfit or camera.
         callMiso(gesture) {
-          if(privateMode || !loaded || !viewer || paused || reduced.matches ||
+          if(privateMode || posterOnly || !loaded || !viewer || paused || reduced.matches ||
              !inRoom() || cameraFrame()!==0 || Math.abs(draft.angle)>65 ||
              ![0,1,2].includes(draft.motion))return false;
           greeting=gesture;
+          applyPortrait();
           animate();
           return true;
         },
         releaseMiso(gesture) {
           if(greeting!==gesture)return;
           greeting=null;
-          if(!disposed)animate();
+          if(!disposed){applyPortrait();animate();}
         },
         framing() {
           if(room)return {frame:room.frame,light:room.light,angle:(prior?.draft||draft).angle};
@@ -902,29 +874,32 @@
       const validTone=value=>Number.isInteger(value) && value>=0 && value<tones.length;
       profile.studioWardrobe={
         tones,palette,model:saved.model,canSave:active && !preview,
-        get ready(){return loaded && !disposed && fig.classList.contains('live');},
+        get posterOnly(){return posterOnly;},
+        get ready(){return loaded && !disposed && (posterOnly||fig.classList.contains('live'));},
         get failed(){return !loaded && !!state.querySelector('button') && !fig.hasAttribute('aria-busy');},
         get tone(){return saved.tone||0;},
         ...profile.roomActor,
         preview(tone) {
-          if(!host || !validTone(tone))return;
-          draft.tone=tone;
+          if(posterOnly || !host || !validTone(tone))return;
+          if(tone===saved.tone)Object.assign(draft,{tone,upper:saved.upper??0});
+          else dye(draft,tone);
           applyPortrait();
         },
         async save(tone) {
-          if(!host || !this.canSave || !this.ready || busy || !validTone(tone))throw Error();
+          if(posterOnly || !host || !this.canSave || !this.ready || busy || !validTone(tone))throw Error();
           if(saved.tone===tone)return;
           busy=true;
           try {
             // Commit just the dye, never the fitting camera or temporary
             // rotation. Only the server's committed revision can advance.
             const revision=Number(profile.dataset.revision);
-            const settings={...saved,tone};
+            const settings={...saved};
+            dye(settings,tone);
             const response=await postJson('/model/save',{settings,revision});
             if(!response.ok || response.revision!==revision+1)throw Error();
-            saved.tone=tone;
-            draft.tone=tone;
-            if(prior)prior.draft.tone=tone;
+            dye(saved,tone);
+            dye(draft,tone);
+            if(prior)dye(prior.draft,tone);
             profile.dataset.portrait=profile.dataset.studio=JSON.stringify(saved);
             profile.dataset.revision=String(response.revision);
             const panel=document.getElementById('portrait-editor');
@@ -1033,7 +1008,7 @@
   tabs.onkeydown=e=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)||busy)return;
     e.preventDefault();
-    const items=Array.from(tabs.children);
+    const items=Array.from(tabs.children).filter(b=>!posterOnly||!['shape','motion'].includes(b.dataset.tab));
     const index=items.indexOf(e.target)+(e.key==='ArrowLeft'?-1:1);
     const next=e.key==='Home'?items[0]:e.key==='End'?items[items.length-1]:items[(index+items.length)%items.length];
     next.click();next.focus({preventScroll:true});
@@ -1043,10 +1018,11 @@
       // Carry a wardrobe change into a pristine field. An independently
       // styled editor draft must survive switching tabs.
       const current=privateMode?previous.draft:draft;
-      const follow=current.model===saved.model && current.tone===saved.tone;
-      saved.tone=tone;
+      const follow=current.model===saved.model && current.tone===saved.tone &&
+        (current.model===15 || (current.upper??0)===(saved.upper??0));
+      dye(saved,tone);
       if(!follow)return;
-      current.tone=tone;
+      dye(current,tone);
       if(!privateMode){applyPortrait();syncButtons();}
     });
     editor.addEventListener('studio-outfits',({detail})=>{
@@ -1063,24 +1039,24 @@
     options.setAttribute('aria-labelledby','pm-tab-'+tab);
     if(tab==='cast') {
       options.innerHTML=`<div class="pm-roster">${roster.map(i=>
-        `<button data-key="model" data-value="${i}"><span><img src="${versioned('/static/runway-'+i+'.webp')}" alt="" loading="${i>=8?'eager':'lazy'}"></span>${models[i]}</button>`).join('')}</div>
-        <p>${t('Поверніть модель пальцем. Подвійний дотик повертає її в центр.','Drag to rotate. Double tap to face forward.')}</p>`;
+        `<button data-key="model" data-value="${i}"><span><img src="${versioned('/static/portrait-'+i+'.webp')}" alt="" loading="eager"></span>${models[i]}</button>`).join('')}</div>
+        <p>${posterOnly?t('Статичний перегляд. Для руху й налаштування зовнішності потрібен WebGL 2.','Still preview. Motion and appearance controls require WebGL 2.'):
+          t('Поверніть модель пальцем. Подвійний дотик повертає її в центр.','Drag to rotate. Double tap to face forward.')}</p>`;
     } else if(tab==='shape') {
       options.innerHTML=slider('face',t('Обличчя','Face'))+slider('jaw',t('Щелепа','Jaw'))+slider('body',t('Статура','Build'));
     } else if(tab==='style') {
-      const caption=t('Змінити весь образ разом з основою','Switch full look and base');
+      const caption=t('Змінити персонажа','Change character');
+      const shades=t(['Оригінал','Графіт','Індиго','Олива'],['Original','Graphite','Indigo','Olive']);
       options.innerHTML=`<div data-scan-layers>
-      <div class="pm-line">${t('Основа','Body')}${buttons('base',t(['Оригінал','Спортивна'],['Original','Athletic']))}</div>
-      <div class="pm-line">${t('Верх','Top')}${buttons('upper',t(['Скан','База','Світшот','Бомбер'],['Scan','Base','Sweater','Bomber']))}</div>
-      <div class="pm-line">${t('Низ','Bottom')}${buttons('lower',t(['Скан','База','Джогери','Чиноси'],['Scan','Base','Joggers','Chinos']))}</div>
-      <div class="pm-line">${t('Жилет','Vest')}${buttons('vest',t(['Зняти','Графіт','Шавлія'],['None','Graphite','Sage']))}</div>
+      <div class="pm-line">${t('Верх','Top')}${buttons('upper',shades)}</div>
+      <div class="pm-line">${t('Низ','Bottom')}${buttons('lower',shades)}</div>
       </div>
       <div class="pm-line pm-look-row">${t('Весь образ','Full look')}<div class="pm-outfits" role="group" aria-label="${caption}">
-      ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="${versioned('/static/runway-'+i+'.webp')}" alt=""></button>`).join('')}
+      ${roster.map(i=>`<button type="button" title="${caption} · ${models[i]}" aria-label="${caption} · ${models[i]}" data-key="model" data-value="${i}"><img src="${versioned('/static/portrait-'+i+'.webp')}" alt=""></button>`).join('')}
       </div></div>
       <div class="pm-line">${t('Колір','Dye')}${buttons('tone',tones,palette)}</div>
       <div class="pm-line" data-hair-row>${t('Волосся','Hair')}${buttons('hair',hairLabels,hair)}</div>
-      <div class="pm-links"><button class="pm-glb" type="button" title="Blender · Unreal Engine">${t('Експорт GLB','Export GLB')}</button>
+      <div class="pm-links"><button class="pm-glb" type="button" title="${t('Оригінал без ваших змін','Original without your edits')}">${t('Оригінал GLB','Original GLB')}</button>
       <a class="pm-garments" href="${editor.closest('body.pm-own')?'#wardrobe':auth?'/me?tab=wardrobe':'/login#wardrobe'}">${t('Мої речі','My items')}</a></div>`;
       for (const i of options.querySelectorAll('[data-color]')) i.style.backgroundColor=i.dataset.color;
     } else if(tab==='motion') {
@@ -1104,9 +1080,8 @@
         <output aria-live="polite"></output>
       </div>`;
     const grid=options.querySelector('.pm-moves .pm-choices');
-    for(const [idx,name] of [[6,t('Привіт','Wave')],[7,t('Усмішка','Smile')],
-      [10,t('Помах','Wave hand')],[11,t('Вітання','Greeting')],
-      [8,t('Хіп-хоп','Hip-hop')],[9,t('Сальса','Salsa')]]) {
+    for(const [idx,name] of [[7,t('Усмішка','Smile')],
+      [10,t('Помах','Wave')],[11,t('Вітання','Greeting')]]) {
       const button=document.createElement('button');
       button.type='button';button.textContent=name;button.dataset.key='motion';button.dataset.value=idx;
       grid.append(button);
@@ -1118,7 +1093,9 @@
                  'Choose your own clip. Face and shoulders, first 3 s. Video stays on this device.');
     const info=t('У профілі буде видно рух. Відео на сервер не передається.',
                  'The motion will appear on your profile. The video stays here.');
-    note.textContent=clips[draft.motion]?t('Збережіть рух для профілю.','Save the motion to your profile.'):draft.motion===5?info:hint;
+    start.title=hint;
+    note.textContent=draft.motion===5?info:draft.motion===0?
+      t('Моргання, усмішка, помах рукою та крок.','Blink, smile, wave and step.'):hint;
     start.onclick=()=>{
       if(capture) {stopCapture();return;}
       input.click();
@@ -1170,7 +1147,7 @@
   window.addEventListener('pagehide',cancelScan);
 
   function openScanner() {
-    if(privateMode||busy||!loaded||capture||!ownerKey)return;
+    if(privateMode||busy||!loaded||capture||!canScan)return;
     const modal=document.createElement('dialog');
     const angles=t(['Прямо','Ліворуч','Праворуч'],['Front','Left','Right']);
     modal.className='pm-scanner';
@@ -1518,28 +1495,16 @@
   }
 
 
-  async function downloadModel() {
-    if (privateMode || !loaded || exporting) return;
-    const token=epoch, face=fittedPatch, guest=guestView;
-    exporting=true;
-    syncButtons();
-    try {
-      const snapshot=viewer.snapshot();
-      if(snapshot.number!==draft.model)throw Error('model');
-      if(guest||!face)snapshot.atlas=null;
-      const {exportModel}=await import(versioned('/static/model-export.js'));
-      const blob=await exportModel(snapshot);
-      if(token!==epoch||guest!==guestView||face!==fittedPatch)return;
-      const link=document.createElement('a');
-      link.href=URL.createObjectURL(blob);
-      link.download='Orysa-Model.glb';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-    } catch {
-      state.textContent=t('Не вдалося підготувати GLB','Could not prepare the GLB');
-    } finally { exporting=false;syncButtons(); }
+  function downloadModel() {
+    if(privateMode||!loaded)return;
+    const slug={15:'marta',16:'solomiia',17:'denys'}[draft.model];
+    if(!slug)return;
+    const link=document.createElement('a');
+    link.href=versioned('/static/models/'+slug+'.glb');
+    link.download=slug+'.glb';
+    document.body.append(link);
+    link.click();
+    link.remove();
   }
   editor.addEventListener('click',e=>{
     if(busy) return;
@@ -1588,7 +1553,7 @@
     }
     if(b.classList.contains('pm-reset')){
       const reload=!loaded || draft.model!==saved.model || (initialPatch && initialPatch.num!==saved.model);
-      draft={...saved};syncLayers();paused=false;guestView=false;
+      draft={...saved};normalizeDraft();paused=false;guestView=false;
       setFace(initialPatch);remember=!!patch;state.textContent='';
       if(reload)load();else compose();
       build();return;
@@ -1596,29 +1561,20 @@
     const key=b.dataset.key;
     if(!key) return;
     if(key==='motion'){
-      paused=false;manualPlay=!!clips[b.dataset.value];
-      if(manualPlay)draft.frame=0;
+      paused=false;manualPlay=true;
+      if([0,1,10,11].includes(+b.dataset.value))draft.frame=0;
     }
     if(key==='model' && draft.model===+b.dataset.value) {
       if(!loaded && !fig.hasAttribute('aria-busy'))load();
       return;
     }
-    if(key==='base'){
-      if(draft.base===+b.dataset.value)return;
-      draft.base=+b.dataset.value;
-      if(draft.base){
-        draft.upper ||= 1;
-        draft.lower ||= 1;
-      } else {
-        if(draft.upper===1)draft.upper=0;
-        if(draft.lower===1)draft.lower=0;
-      }
-      compose();syncButtons();
-      return;
+    if(key==='tone')dye(draft,+b.dataset.value);
+    else {
+      draft[key]=+b.dataset.value;
+      if(key==='upper'&&draft.model!==15)draft.tone=0;
     }
-    draft[key]=+b.dataset.value;
     if (key==='model') {
-      syncLayers();
+      normalizeDraft();
       draft.angle=0;
       draft.frame=0;
       load();
@@ -1657,7 +1613,7 @@
           const local=active&&remember&&patch;
           const data=local?{num:patch.num,x:patch.x,y:patch.y,w:patch.w,h:patch.h,blob:patch.blob}:null;
           // A failed restore is not consent to erase the previous scan.
-          const preserve=!!config.features&&!patch&&restoreFailed;
+          const preserve=!!config.features&&!patch&&(!canScan||restoreFailed);
           await api.saveFace(ownerKey,Number(editor.dataset.revision)+1,data,{preserve});
         } catch {
           window.alert(t('Профіль збережено. Не вдалося оновити локальне фото. Щоб видалити його, очистьте дані сайту в цьому браузері.',
@@ -1673,7 +1629,7 @@
   // Sign-in can return to an account that already has its own scan. Carry
   // only editable guest controls. Never read face data or consent from storage.
   const stash='orysa:pending-portrait';
-  const ranges={model:[1,14],light:[0,2],motion:[0,11],scene:[0,2],frame:[0,2],
+  const ranges={model:[1,17],light:[0,2],motion:[0,11],scene:[0,2],frame:[0,2],
     angle:[-180,180],body:[-10,10],jaw:[-10,10],face:[-10,10],tone:[0,6],hair:[0,4]};
   function guestLook(value) {
     const look={};
@@ -1684,9 +1640,9 @@
     }
     look.model=studioModelId(look.model);
     if(!studioRoster.includes(look.model))return null;
-    if([8,10,13,14].includes(look.model))for(const field of ['upper','lower','vest','base']){
+    for(const field of ['upper','lower']){
       const id=value[field];
-      look[field]=Number.isInteger(id)&&id>=0&&id<=(field==='base'?1:field==='vest'?2:3)?id:0;
+      look[field]=Number.isInteger(id)&&id>=0&&id<=3?id:0;
     }
     if(look.motion===5) {
       const clip=value.gesture;
@@ -1705,6 +1661,7 @@
         if(pending) {
           if(pending.gesture)delete draft.emotes;
           Object.assign(draft,pending);
+          normalizeDraft();
         }
       }
     } catch { /* Invalid or unavailable storage leaves the saved profile intact. */ }

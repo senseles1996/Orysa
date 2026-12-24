@@ -34,11 +34,11 @@ def check(port):
                     expect(option.locator("input")).to_be_checked()
                     portrait = option.locator("img")
                     portrait.evaluate("img => img.decode()")
-                    assert f"runway-{number}.webp" in portrait.get_attribute("src")
+                    assert f"portrait-{number}.webp" in portrait.get_attribute("src")
             if locale == "uk-UA":
                 selected = page.locator('input[name="starter_look"]:checked')
                 selected.press("ArrowLeft")
-                expect(selected).to_have_value("model-9")
+                expect(selected).to_have_value("model-16")
                 page.fill('input[name=username]', "test_look")
                 page.fill('input[name=password]', "temporary123")
                 page.fill('input[name=display_name]', "Тест")
@@ -48,7 +48,7 @@ def check(port):
                 page.wait_for_url(url + "/welcome")
                 page.goto(url + "/profile/test_look")
                 config = page.locator("[data-studio]").first.get_attribute("data-studio")
-                assert json.loads(config)["model"] == 9
+                assert json.loads(config)["model"] == 16
             page.close()
         # The new entry point and avatar selection also work without script.
         page = browser.new_page(java_script_enabled=False, locale="uk-UA", reduced_motion="reduce",
@@ -56,11 +56,11 @@ def check(port):
         page.goto(url)
         page.locator(".arrival-create").tap()
         page.wait_for_url(url + "/register")
-        choice = page.locator('.starter-looks label:has(input[value="model-14"])')
+        choice = page.locator('.starter-looks label:has(input[value="model-17"])')
         choice.scroll_into_view_if_needed()
         box = choice.bounding_box()
         page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        expect(page.locator('input[name="starter_look"]:checked')).to_have_value("model-14")
+        expect(page.locator('input[name="starter_look"]:checked')).to_have_value("model-17")
         assert not errors, errors
         browser.close()
 

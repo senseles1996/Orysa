@@ -16,7 +16,7 @@ def check(port):
     assert owner.post_json("/model/save", {"settings": config, "revision": 0})[0] == 200
     with sync_playwright() as pw:
         gpu = os.getenv("MODEL_GPU")
-        args = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"] if gpu else ["--disable-webgl"]
+        args = ['--use-angle=swiftshader','--enable-unsafe-swiftshader']
         browser = pw.chromium.launch(executable_path=which("chromium"), args=args)
         page = browser.new_page(locale="uk-UA", viewport={"width":390, "height":844},
                                 has_touch=True, service_workers="block",

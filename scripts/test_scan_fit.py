@@ -17,12 +17,13 @@ class ScanTest(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         db.row_factory = sqlite3.Row
         db.execute("CREATE TABLE profile_models(user_id INTEGER PRIMARY KEY,settings TEXT,revision INTEGER)")
-        for model in (8,10,13,14):
+        for model in (8,10,13,14,15,16,17):
             for revision in range(96):
                 data = dict(studio.DEFAULT, active=1, model=model, upper=revision//4%4, lower=revision%4, vest=revision//16%3, base=revision//48)
                 self.assertTrue(studio.is_model(data))
                 self.assertTrue(studio.save(db, model, revision, data))
-                self.assertEqual(studio.load(db, model), (data,revision+1))
+                shown = dict(data, model=studio.RETIRED_MODELS.get(model,model))
+                self.assertEqual(studio.load(db, model), (shown,revision+1))
                 for invalid in (dict(data,upper=True), dict(data,lower=4), dict(data,model=3),
                                 dict(data,vest=True), dict(data,vest=3), dict(data,vest=-1),
                                 dict(data,base=True), dict(data,base=2), dict(data,base=-1)):

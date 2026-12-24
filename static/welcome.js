@@ -8,6 +8,7 @@
   const play = stage.querySelector(".tour-play");
   const load = stage.querySelector(".tour-load");
   const draft = JSON.parse(stage.dataset.draft);
+  draft.model = studioModelId(draft.model);
   const uk = document.documentElement.lang === "uk";
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   const manual = navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType);
@@ -51,7 +52,7 @@
       viewer.pose("idle");
       turn(draft.angle);
       ready = true;
-      rotate.hidden = play.hidden = false;
+      rotate.hidden = play.hidden = !actor.classList.contains("live");
       sync();
     } catch {
       viewer?.dispose();

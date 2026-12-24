@@ -84,7 +84,7 @@ def check(port):
             chosen = page.locator(".wc-rack [data-model][aria-pressed=true]").get_attribute("data-model")
             preview = page.locator(".wc-chooser img")
             expect(preview).to_be_visible()
-            assert urlsplit(preview.get_attribute("src")).path == f"/static/runway-{chosen}.webp"
+            assert urlsplit(preview.get_attribute("src")).path == f"/static/portrait-{chosen}.webp"
             expect(page.locator(".wc-create")).to_have_attribute("href", f"/me?tab=studio&look={chosen}")
             expect(page.locator(".wc-display canvas[data-avatar-editor]")).to_have_count(0)
             page.close()
@@ -95,9 +95,9 @@ def check(port):
         browser.close()
         assert not classic, classic
 
-        # Model 5 belongs to the second three-model sheet. Fail only the mesh,
+        # Fail the selected GLB request once,
         # preserving the corresponding photo and the user's saved camera.
-        settings = dict(social_app.model_studio.DEFAULT, active=1, model=5, frame=2, angle=-17)
+        settings = dict(social_app.model_studio.DEFAULT, active=1, model=15, frame=2, angle=-17)
         assert client.post_json("/model/save", {"settings": settings, "revision": 0})[0] == 200
         browser = pw.chromium.launch(executable_path=which("chromium"),
                                      args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
@@ -109,7 +109,7 @@ def check(port):
             if len(attempts) == 1:
                 route.abort()
 
-        sheet = "**/static/models/runway-1.glb*"
+        sheet = "**/static/models/marta.glb*"
         page.route(sheet, pause)
         page.goto(base + f"/profile/{name}#world-room", wait_until="domcontentloaded")
         room = page.locator("#world-room.pm-active")
@@ -122,7 +122,7 @@ def check(port):
         expect(image).to_be_visible()
         image.evaluate("img => img.decode()")
         picture = image.get_attribute("src")
-        assert urlsplit(picture).path == "/static/runway-5.webp"
+        assert urlsplit(picture).path == "/static/portrait-15.webp"
         with page.expect_request(sheet):
             retry.press("Enter")
         expect(figure).to_have_attribute("aria-busy", "true")

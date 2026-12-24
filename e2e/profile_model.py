@@ -17,21 +17,21 @@ def run(port):
             page.wait_for_timeout(600)
             page.screenshot(path=str(Path(folder) / (name+'.png')))
     with sync_playwright() as pw:
-        args=['--use-angle=swiftshader','--enable-unsafe-swiftshader'] if os.getenv('MODEL_GPU') else ['--disable-webgl']
+        args=['--use-angle=swiftshader','--enable-unsafe-swiftshader']
         browser=pw.chromium.launch(executable_path=which('chromium'),args=args)
         page=browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True,
-                              locale='uk-UA',service_workers='block')
+                              locale='uk-UA',service_workers='block',reduced_motion='reduce')
         page.context.add_cookies([{'name':k,'value':v,'url':url} for k,v in user.cookies.items()])
         page.on('pageerror',lambda err: errors.append(str(err)))
         page.on('console',lambda msg: print(msg.text[:280]) if msg.type=='error' else None)
-        page.set_default_timeout(15000)
+        page.set_default_timeout(30000)
         page.goto(url+'/me')
         capture('owner')
         page.locator("[data-account]").click()
         page.locator('[data-edit-profile]').click()
         page.locator('form[action="/profile/edit"] [name=display_name]').fill('Софія Марчук')
         page.locator('form[action="/profile/edit"] textarea').fill('Створюю власний стиль.')
-        page.locator('form[action="/profile/edit"] button').click()
+        page.locator('form[action="/profile/edit"] button[type=submit]').click()
         expect(page.locator('#world-room h1')).to_contain_text('Софія Марчук')
         expect(page.locator('.profile-bio')).to_have_text('Створюю власний стиль.')
         page.get_by_role('tab',name='3D-студія').click()
@@ -40,7 +40,9 @@ def run(port):
         model=page.locator('.pm-figure.live canvas:visible')
         expect(model).to_be_visible(timeout=30000)
         capture('start')
-        page.locator('[data-key=model][data-value="13"]').tap()
+        expect(page.locator('.pm-roster button')).to_have_text(['Марта','Соломія','Денис'])
+        expect(page.locator('.pm-scan')).to_have_count(0)
+        page.locator('[data-key=model][data-value="16"]').tap()
         expect(model).to_be_visible(timeout=30000)
         page.locator('[data-tab=shape]').tap()
         page.locator('[data-range=face]').press('End')
@@ -59,14 +61,14 @@ def run(port):
         with page.expect_download() as file:
             page.locator('.pm-glb').click()
         download=file.value
-        assert download.suggested_filename=='Orysa-Model.glb'
+        assert download.suggested_filename=='solomiia.glb'
         if folder: download.save_as(Path(folder)/download.suggested_filename)
         import struct, json
         raw=download.path().read_bytes()
         assert raw[:4]==b'glTF' and struct.unpack_from('<I',raw,8)[0]==len(raw)
         data=json.loads(raw[20:20+struct.unpack_from('<I',raw,12)[0]])
-        assert len(data['skins'])==1 and len(data['meshes'])==1
-        assert [anim['name'] for anim in data['animations']]==['Idle13','Stride13']
+        assert len(data['skins'])==1 and len(data['meshes'])>1
+        assert [anim['name'] for anim in data['animations']]==['SolomiiaGreeting']
         page.locator('[data-tab=motion]').tap()
         page.locator('[data-key=motion][data-value="1"]').tap()
         capture('movement')
@@ -80,6 +82,8 @@ def run(port):
         with page.expect_response('**/model/save') as write:
             page.locator('.pm-save').click()
         assert write.value.ok
+        config = write.value.request.post_data_json["settings"]
+        assert (config['model'],config['tone'],config['motion']) == (16,3,1)
         page.wait_for_url('**/profile/sofia_model')
         expect(model).to_be_visible(timeout=30000)
         expect(page.locator('.pm-touch')).to_have_attribute('aria-valuenow','-10')
@@ -96,7 +100,7 @@ def run(port):
         page.get_by_role('tab',name='3D-студія').click()
         expect(page).to_have_url(url+'/profile/sofia_model#studio')
         expect(page.locator('#portrait-editor')).to_be_visible()
-        expect(page.locator('[data-key=model][data-value="13"]')).to_have_attribute('aria-pressed','true')
+        expect(page.locator('[data-key=model][data-value="16"]')).to_have_attribute('aria-pressed','true')
         page.locator('[data-tab=shape]').click()
         expect(page.locator('[data-range=face]')).to_have_value('10')
         page.locator('.pm-remove').click()
