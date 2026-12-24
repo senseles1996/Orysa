@@ -10,13 +10,13 @@ COATS = (
 
 # Never reuse an ID. Remap in memory only so an archived selection, its
 # controls, garment entitlements and revision survive a catalogue change.
-MARTA, SOLOMIIA, DENYS, OSTAP, ROMAN, EVA, EMILIA, YARYNA, MAKSYM, ZLATA, TARAS = ACTIVE_MODELS = (
-    15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27,
-)
+MARTA, SOLOMIIA, DENYS, MAKSYM = ACTIVE_MODELS = (15, 16, 17, 25)
+OSTAP, ROMAN, EVA, EMILIA, YARYNA, ZLATA, TARAS = (18, 19, 22, 23, 24, 26, 27)
 RETIRED_MODELS = {
-    **dict.fromkeys((1, 5, 7, 8, 11, 12), MARTA),
-    **dict.fromkeys((9, 13), SOLOMIIA),
-    **dict.fromkeys((2, 3, 4, 6, 10, 14, 20, 21), DENYS),
+    **dict.fromkeys((1, 5, 7, 8, 11, 12, EMILIA, ZLATA), MARTA),
+    **dict.fromkeys((9, 13, EVA, YARYNA), SOLOMIIA),
+    **dict.fromkeys((2, 3, 4, 6, 10, 14, 20, 21, ROMAN, TARAS), DENYS),
+    OSTAP: MAKSYM,
 }
 # Previously open clients may still submit a draft from the previous roster.
 # Keep old vest/base flags as bounded data. The new rigs wear their own outfits.

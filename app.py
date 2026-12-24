@@ -111,6 +111,7 @@ def static_version() -> str:
         return _static_version_cache[1]
     parts = []
     for name in ("styles.css", "app.js", "phone-video.js", "local-video.js", "local-video-worker.js", "orysa-ui.js",
+                 "live-room.js", "live-sfu.js", "camera-tools.js",
                  "apple-picker.js", "video-notes.css", "video-notes.js", "avatar3d.js", "face-morphs.js",
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
                  "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
@@ -9325,7 +9326,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             if live:
                 self._picture_urls(conn, viewer["id"], [r["username"] for r in live])
                 cards = "".join(
-                    f'<a class="rail-card rail-live" href="/live/{r["id"]}">'
+                    f'<a class="rail-card rail-live" href="/live/{quote(r["username"])}">'
                     f'{self._mini_avatar(r)}'
                     f'<span class="live-badge">LIVE</span>'
                     f'<strong>{esc(r["title"] or r["display_name"])}</strong>'
@@ -24830,23 +24831,39 @@ class SocialHandler(BaseHTTPRequestHandler):
                 return self._send_json({"revision": revision, "viewer": audience})
             return self._send_json({"revision": revision, "viewer": audience,
                                     "items": items, "label": count_label})
-        controls = ""
-        if viewer is not None and my_live is None:
+        if viewer is None:
             controls = f"""
-        <section class="card">
+        <section class="card" id="new-live" tabindex="-1">
+          <a class="btn btn-primary" href="/login">{"Увійти, щоб почати ефір" if uk else "Sign in to go live"}</a>
+        </section>"""
+        elif viewer["age_band"] != "18+" and my_live is None:
+            controls = f"""
+        <section class="card" id="new-live" tabindex="-1">
+          <p>{"Вести прямі ефіри можна з 18 років." if uk else "You must be 18 or older to go live."}</p>
+        </section>"""
+        elif my_live is None:
+            if viewer["is_private"] and not self._livekit_config():
+                hint = ("У приватному профілі доступні аватар і чат. Для відео потрібен публічний профіль."
+                        if uk else "Private profiles can use an avatar and chat. Video requires a public profile.")
+            else:
+                hint = ("Ефір почнеться з аватаром. Камеру й мікрофон можна ввімкнути окремо в кімнаті."
+                        if uk else "You’ll go live with your avatar. Turn on the camera and mic separately in the room.")
+            controls = f"""
+        <section class="card" id="new-live" tabindex="-1">
           <h2>{self._p('Почати свій ефір')}</h2>
-          <form method="post" action="/live/start" class="form">
+          <form method="post" action="/live/start" class="form" aria-describedby="live-hint">
             <input type="hidden" name="csrf_token" value="{esc(viewer["csrf_token"])}">
             <label>Назва ефіру
               <input type="text" name="title" maxlength="80"
                      placeholder="Наприклад: показую новий образ">
             </label>
+            <p class="muted" id="live-hint">{hint}</p>
             <button type="submit" class="btn btn-primary">{icon('bolt')} {self._p('У ефір')}</button>
           </form>
         </section>"""
-        elif viewer is not None and my_live is not None:
+        else:
             controls = f"""
-        <section class="card">
+        <section class="card" id="new-live" tabindex="-1">
           <p>Ви зараз у ефірі: <strong>{esc(my_live["title"])}</strong></p>
           <p><a class="btn btn-primary" href="/live/{quote(viewer["username"])}">До моєї кімнати</a></p>
           <form method="post" action="/live/stop">
@@ -24862,9 +24879,9 @@ class SocialHandler(BaseHTTPRequestHandler):
           <a href="/watch">{"Відео" if uk else "Videos"}</a>
           <a href="/live" aria-current="page">{"Ефіри" if uk else "Live"}</a>
         </nav>
+        {controls}
         {f'<nav class="live-rings" aria-label="Live">{ring_row}</nav>' if ring_row else ''}
         <section class="discover-grid live-grid" data-revision="{revision}" data-viewer="{esc(audience)}">{items}</section>
-        {controls}
         <section class="channel-live" aria-labelledby="broadcasts">
           <h2 id="broadcasts">{"Трансляції" if uk else "Broadcasts"} <small>YouTube</small></h2>
           <div class="broadcast-list"></div>
@@ -24953,7 +24970,7 @@ class SocialHandler(BaseHTTPRequestHandler):
         content = f"""
         <h1><span class="live-dot" aria-hidden="true"></span> {esc(live["title"] or host["display_name"])}{self._ai_badge(host)}</h1>
         {'<p class="ai-label">' + icon("sparkles") + ' Ефір ШІ-персонажа, не реальної людини. ' + esc(host["ai_disclosure"]) + '</p>' if host["is_ai"] else ""}
-        <section class="card live-room" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if os.environ.get("LIVEKIT_URL") and not host["is_ai"] else ""}>
+        <section class="card live-room" data-live-viewer="{esc(viewer['username']) if viewer else ''}" data-live-public="{int(not host['is_private'])}" data-live-session="{live['id']}"{' data-sfu="1"' if self._livekit_config() and not host["is_ai"] else ""}>
           <canvas class="avatar-3d avatar-3d-large" width="420" height="500"
                   data-avatar-3d="{config_json}" data-avatar-hero="1"
                   role="img" aria-label="3D-аватар ведучого {esc(host["display_name"])}"></canvas>
@@ -25782,14 +25799,22 @@ class SocialHandler(BaseHTTPRequestHandler):
                         "взаємними підписниками.")
         return None
 
-    def _livekit_token(self, room, user, can_publish: bool,
-                       room_name: str | None = None,
-                       publish_data: bool = True) -> dict | None:
+    @staticmethod
+    def _livekit_config() -> tuple[str, str, str] | None:
         url = os.environ.get("LIVEKIT_URL", "").strip()
         api_key = os.environ.get("LIVEKIT_API_KEY", "").strip()
         api_secret = os.environ.get("LIVEKIT_API_SECRET", "")
-        if not (url and api_key and api_secret):
+        if not (url and api_key and api_secret.strip()):
             return None
+        return url, api_key, api_secret
+
+    def _livekit_token(self, room, user, can_publish: bool,
+                       room_name: str | None = None,
+                       publish_data: bool = True) -> dict | None:
+        config = self._livekit_config()
+        if not config:
+            return None
+        url, api_key, api_secret = config
         now = int(time.time())
 
         def encoded(value: dict) -> str:

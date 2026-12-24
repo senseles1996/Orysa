@@ -7,6 +7,7 @@ from threading import Thread
 from playwright.sync_api import expect, sync_playwright
 
 from chat_flow import register, social_app
+from studio_scan import check_scan
 from test_personal_format import AVATAR_JS
 
 
@@ -121,6 +122,7 @@ def check(port):
             assert w > .4 * width and h > .4 * height, (width, height, w, h)
         assert not errors, errors
         browser.close()
+        check_scan(pw, port)
 
 
 if __name__ == "__main__":

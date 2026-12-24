@@ -41,8 +41,7 @@ def run(port):
         expect(model).to_be_visible(timeout=30000)
         capture('start')
         expect(page.locator('.pm-roster button')).to_have_text([
-            'Марта', 'Денис', 'Соломія', 'Максим', 'Остап', 'Роман',
-            'Єва', 'Емілія', 'Ярина', 'Злата', 'Тарас'])
+            'Марта', 'Денис', 'Соломія', 'Максим'])
         expect(page.locator('.pm-scan')).to_be_visible()
         for actor in [15, 17, 16, 25]:
             page.locator(f'.pm-roster [data-value="{actor}"]').tap()
@@ -165,6 +164,16 @@ def run(port):
         page.locator('.pm-remove').click()
         page.wait_for_url('**/profile/sofia_model')
         expect(page.locator('.pm-figure')).to_have_count(0)
+        # A guest draft may come from a tab with the old, longer catalogue.
+        page.evaluate("""() => {
+          const draft=JSON.parse(document.querySelector('#world-room').dataset.studio);
+          draft.model=27;
+          draft.angle=40;
+          sessionStorage.setItem('orysa:pending-portrait',JSON.stringify(draft));
+        }""")
+        page.goto(url+'/model#draft')
+        expect(page.locator('.pm-roster [aria-pressed=true]')).to_have_text('Денис')
+        expect(page.locator('.pm-touch')).to_have_attribute('aria-valuenow','40')
         assert not errors,errors
         browser.close()
         print('Profile, personalization, guest view and restore passed.')

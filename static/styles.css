@@ -6974,7 +6974,9 @@ body.broadcast main.container {
 
 .live-directory-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .live-directory-head .live-open { margin-inline-start:auto; min-height:44px; width:auto; border-radius:24px; }
-.live-setup { overflow-wrap:anywhere; }
+#new-live { scroll-margin-top:96px; }
+#new-live[hidden] { display:none; }
+.live-setup { --live-keyboard:0px; overflow-wrap:anywhere; }
 .live-setup .sheet-head { margin-bottom:14px; }
 .live-setup .broadcast-icon { font-size:24px; }
 .live-setup .btn { width:100%; min-height:46px; text-align:center; }

@@ -13,7 +13,6 @@ def check(port):
     base = f"http://127.0.0.1:{port}"
     host = register(port, "live_studio")
     guest = register(port, "live_guest")
-    assert host.post_json("/live/start", {"title": "Live"})[0] == 201
     with sync_playwright() as pw:
         browser = pw.chromium.launch(
             executable_path=which("google-chrome" if os.getenv("GITHUB_ACTIONS") else "chromium"),
@@ -32,7 +31,11 @@ def check(port):
               window.allPeers = [];
               const media = navigator.mediaDevices;
               const get = media.getUserMedia.bind(media);
-              media.getUserMedia = opts => { mediaRequests++; return get(opts); };
+              media.getUserMedia = opts => {
+                if (window.denyCamera) return Promise.reject(new DOMException("Denied", "NotAllowedError"));
+                mediaRequests++;
+                return get(opts);
+              };
               window.RTCPeerConnection = class extends RTCPeerConnection {
                 constructor() {
                   super({iceServers:[]});
@@ -45,8 +48,38 @@ def check(port):
                 }
               };
             """)
-            page.goto(base + "/live/live_studio")
+            if client is host:
+                writes = []
+                page.on("request", lambda r: writes.append(r.url) if r.method == "POST" and
+                        r.url.endswith("/live/start") else None)
+                page.goto(base + "/search")
+                page.locator(".fluid-plus").click()
+                page.locator('#fluid-create [data-create="live"]').click()
+                sheet = page.locator("dialog.live-setup")
+                expect(sheet).to_be_visible()
+                launch = page.locator(".live-open")
+                expect(launch).to_have_attribute("aria-expanded", "true")
+                page.keyboard.press("Escape")
+                expect(launch).to_be_focused()
+                launch.press("Enter")
+                sheet.locator("input[name=title]").fill("Live")
+                submit = sheet.locator("button[type=submit]")
+                page.evaluate("""() => {
+                  Object.defineProperty(visualViewport, 'height', {value:380, configurable:true});
+                  visualViewport.dispatchEvent(new Event('resize'));
+                }""")
+                expect(sheet).to_have_css("bottom", "188px")
+                box = sheet.bounding_box()
+                assert box["y"] + box["height"] <= 381, box
+                expect(submit).to_be_in_viewport(ratio=1)
+                assert not writes and page.evaluate("mediaRequests === 0")
+                submit.click()
+                page.wait_for_url(base + "/live/live_studio")
+                assert len(writes) == 1
+            else:
+                page.goto(base + "/live/live_studio")
             expect(page.locator(".live-camera")).to_be_visible()
+            assert page.evaluate("mediaRequests === 0")
             return page
 
         def start(page):
@@ -54,6 +87,12 @@ def check(port):
             page.locator("dialog[open] .btn-primary").click()
 
         a, b = enter(host), enter(guest)
+        a.evaluate("window.denyCamera = true")
+        start(a)
+        expect(a.locator(".broadcast-status")).to_contain_text("Дозвольте доступ до камери")
+        expect(a.locator(".live-camera")).to_have_attribute("aria-pressed", "false")
+        expect(a.locator(".live-camera")).to_be_enabled()
+        a.evaluate("window.denyCamera = false")
         start(a)
         expect(a.locator(".live-video")).to_be_visible(timeout=15000)
         offers = []
