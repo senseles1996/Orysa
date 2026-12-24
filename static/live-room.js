@@ -739,7 +739,10 @@
     return art;
   }
   function previewChoice() {
-    if (selected) preview.replaceChildren(artwork(selected));
+    if (!selected) return;
+    const sample = artwork(selected);
+    sample.classList.add("orysa-gift-preview");
+    preview.replaceChildren(sample);
   }
   function showEffect(item) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
