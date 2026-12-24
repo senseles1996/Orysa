@@ -91,13 +91,12 @@ export function install(root,hero,t,paint) {
       card.setAttribute('aria-pressed',String(key===id));
       favorite.textContent=t('Гра · ','Game · ')+adventures.get(favorites[key]).name;
       const care=item.care||{};
-      const loved=care.loved||recall('cuddle',key)===data.day;
-      const done=(item.done||0)+(loved&&!care.loved?1:0);
-      check.style.setProperty('--done',done*25+'%');
-      value.textContent=done+'/4';
+      const done=[care.fed,care.played,care.washed].filter(Boolean).length;
+      check.style.setProperty('--done',done*100/3+'%');
+      value.textContent=done+'/3';
       goal.textContent=t('Днів дружби ','Days together ')+(item.days||0)+' · '+
-        (item.sleeping?t('Спить','Sleeping'):done===4?t('Усе зроблено','All done'):!care.fed?t('Час їсти','Feed'):!care.played?t('Пограймо','Play'):
-         !loved?t('Погладь мене','Pet me'):t('Час купатися','Bath time'));
+        (item.sleeping?t('Спить','Sleeping'):done===3?t('Усе зроблено','All done'):!care.fed?t('Час їсти','Feed'):
+         !care.played?t('Пограймо','Play'):t('Час купатися','Bath time'));
     }
   }
   picker.onclick=()=>{
@@ -137,7 +136,7 @@ export function install(root,hero,t,paint) {
   room.onclick=()=>launch.click();
   const portrait=node('button','miso-cat',field);
   portrait.disabled=true;
-  portrait.setAttribute('aria-label',t('Погладити','Pet'));
+  portrait.setAttribute('aria-label',nameOf());
   const activity=node('span','miso-activity',field);
   const fireflies=node('span','miso-fireflies',field);
   fireflies.setAttribute('aria-hidden','true');
@@ -163,54 +162,6 @@ export function install(root,hero,t,paint) {
   const tip=node('small','miso-tip',field,t('Мейн-кун','Maine Coon'));
   let model,restTimer;
   inspect(false);
-  const strokeBar=node('div','pet-stroke',home);
-  strokeBar.setAttribute('role','group');
-  strokeBar.setAttribute('aria-label',t('Хто погладить компаньйона','Who will pet your companion'));
-  const strokeLabel=node('span','',strokeBar,t('Погладити','Pet with'));
-  let strokeRequest=0;
-  const partners=[[15,t('Марта','Marta')],[17,t('Денис','Denys')]].map(([id,name])=>{
-    const button=node('button','',strokeBar,name);
-    avatar(button,'portrait-'+id);
-    button.dataset.partner=id;
-    button.setAttribute('aria-pressed','false');
-    button.onclick=async()=>{
-      if(busy||!model?.petWith||data.pet.rest||home.hidden||home.classList.contains('tossing'))return;
-      if(portrait.dataset.petWith===String(id)||button.hasAttribute('aria-busy')){stopStroke();return;}
-      clearMoment();
-      if(zoom.getAttribute('aria-pressed')==='true')inspect(false);
-      const token=++strokeRequest;
-      for(const partner of partners)partner.removeAttribute('aria-busy');
-      button.setAttribute('aria-busy','true');
-      strokeLabel.textContent=t('Завантажую…','Loading…');
-      const ok=await model.petWith(id);
-      if(token!==strokeRequest)return;
-      button.removeAttribute('aria-busy');
-      strokeLabel.textContent=t('Погладити','Pet with');
-      if(!ok){
-        instruction.textContent=t('Не вдалося завантажити персонажа. Спробуй ще раз.','Unable to load. Try again.');
-        return;
-      }
-      // Acknowledge a single successful invitation. The looping contact
-      // animation and local strokes must never send repeated care requests.
-      if(dlg.open&&!home.hidden&&!busy&&!data.pet.rest)await claim('pet');
-    };
-    return button;
-  });
-  function stopStroke(){
-    ++strokeRequest;
-    const pending=partners.some(btn=>btn.hasAttribute('aria-busy'));
-    for(const button of partners)button.removeAttribute('aria-busy');
-    strokeLabel.textContent=t('Погладити','Pet with');
-    if(portrait.dataset.petWith||pending)model?.petWith?.(0);
-  }
-  portrait.addEventListener('petwithchange',e=>{
-    for(const button of partners)button.setAttribute('aria-pressed',String(button.dataset.partner===String(e.detail)));
-    if(!e.detail){
-      ++strokeRequest;
-      for(const button of partners)button.removeAttribute('aria-busy');
-      strokeLabel.textContent=t('Погладити','Pet with');
-    }
-  });
   const stats=node('div','miso-stats',home);
   const needs=['food','energy','mood','health','love'].map((key,i)=>{
     const label=node('label','',stats,[t('Ситість','Food'),t('Енергія','Energy'),t('Настрій','Mood'),t('Здоров’я','Health'),t('Любов','Love')][i]);
@@ -261,7 +212,7 @@ export function install(root,hero,t,paint) {
   outfit();
 
   import(versioned('/static/miso-3d.js')).then(({mountMiso})=>{
-    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t,onPet,onStroke:cuddle});
+    model=mountMiso({room,portrait,dialog:dlg,home,hero,nap,tip,reply,url:versioned,t});
     model.companion?.(companion());
     outfit();
     model.setSleep(!!data.pet.rest);
@@ -273,8 +224,7 @@ export function install(root,hero,t,paint) {
     photo.alt=t('Мейн-кун','Maine Coon');
     photo.src=versioned('/static/'+face[companion()]+'.webp');
     portrait.disabled=false;
-    portrait.setAttribute('aria-label',t('Погладити '+nameOf('acc'),'Pet '+nameOf()));
-    portrait.onclick=onPet;
+    portrait.setAttribute('aria-label',nameOf());
   });
   const mood=node('h2','',home);
   mood.setAttribute('aria-live','polite');
@@ -282,10 +232,10 @@ export function install(root,hero,t,paint) {
   // Like personal bests, these memories belong to one pet and account on
   // this device. Never touch a shared key if the account ID is unavailable.
   const account=root.dataset.scan;
-  const memoryKey=(id=companion())=>'orysa:pet:v1:'+encodeURIComponent(id)+':'+account+':';
+  const memoryKey=()=>'orysa:pet:v1:'+encodeURIComponent(companion())+':'+account+':';
   const memories={};
-  function recall(name,id){
-    const key=memoryKey(id)+name;
+  function recall(name){
+    const key=memoryKey()+name;
     if(account)try{return localStorage.getItem(key)??memories[key];}catch{}
     return memories[key];
   }
@@ -327,7 +277,7 @@ export function install(root,hero,t,paint) {
     model?.express(mood.dataset.moment);
     if(gold&&field.animate){
       for(const [left,delay,drift] of [[17,0,-14],[65,170,14],[45,395,9],[79,620,10]]){
-        const star=node('span','miso-love miso-spark',field,'✦');
+        const star=node('span','miso-spark',field,'✦');
         star.setAttribute('aria-hidden','true');
         star.style.left=left+'%';
         star.style.color='#ffefaf';
@@ -337,18 +287,6 @@ export function install(root,hero,t,paint) {
           {delay,duration:1380,easing:'ease-out',fill:'both'}).finished.then(()=>star.remove(),()=>star.remove());
       }
     }
-  }
-  // Cosmetic feedback belongs to the portrait only. It never writes a care
-  // action or a reward, and moving the portrait to the fitting room stops it.
-  function onPet(){
-    if(home.hidden||portrait.parentNode!==field||data.pet.rest||busy||home.classList.contains('tossing'))return;
-    cuddle();
-    if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
-    const heart=node('span','miso-love',field,'♥');
-    heart.setAttribute('aria-hidden','true');
-    heart.animate([{opacity:0,transform:'translateY(8px) scale(.4)'},{opacity:1,offset:.23},
-      {opacity:0,transform:'translateY(-46px) scale(1.17) rotate(12deg)'}],
-      {duration:1150,easing:'ease-out'}).finished.then(()=>heart.remove(),()=>heart.remove());
   }
   const feed=node('button','miso-feed',care);
   const play=node('button','miso-play',care);
@@ -572,7 +510,6 @@ export function install(root,hero,t,paint) {
     }
     btn.onclick=async()=>{
       if(busy||loading||endGame||data.pet.rest||home.hidden)return;
-      stopStroke();
       loading=true;
       btn.setAttribute('aria-busy','true');
       try{
@@ -601,19 +538,14 @@ export function install(root,hero,t,paint) {
   story.after(preferred);
   preferred.onclick=()=>adventures.get(favorites[companion()]).btn.click();
   home.append(invite);
-  field.after(strokeBar,mood);
+  field.after(mood);
   stats.after(care);
   care.after(bond,journey);
   const ball=node('button','miso-ball',field);
   const bath=node('button','miso-bath',care);
   care.insertBefore(bath,play);
-  // Stage 3 care: affection (server "pet" action) and healing (server
-  // "heal" action) join the same care row — pure care, no rewards.
-  const cuddleBtn=node('button','miso-cuddle',care);
   const healBtn=node('button','miso-heal',care);
-  care.insertBefore(cuddleBtn,play);
   care.insertBefore(healBtn,play);
-  cuddleBtn.onclick=()=>{if(!busy&&!data.pet.rest)claim('pet');};
   healBtn.onclick=()=>{if(!busy&&!data.pet.rest)claim('heal');};
   const routine=node('div','miso-routine',home);
   care.before(routine);
@@ -656,7 +588,6 @@ export function install(root,hero,t,paint) {
   const sponge='<svg aria-hidden="true" viewBox="0 0 48 40"><g transform="rotate(-14 24 22)"><rect fill="#e89754" x="3" y="11" width="42" height="25" rx="9"/><rect fill="#fee39a" x="3" y="8" width="42" height="22" rx="9"/><path stroke="#e7b26b" stroke-width="4" stroke-linecap="round" d="M12 18h1m7 5h1m2-9h1m8 6h1"/></g><circle cx="33" cy="7" r="5" fill="#96dcff"/><circle cx="41" cy="15" r="3" fill="#82d7f2"/></svg>';
   const towel='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#8290d7" d="M6 9Q9 5 17 7L46 10L41 35L4 32Z"/><path fill="#ccf4f3" d="M4 8L34 4L38 32L6 35Z"/><path stroke="#6dc6ce" stroke-width="2" d="M6 27L37 24M6 30L37 27"/></svg>';
   const yarn='<svg aria-hidden="true" viewBox="0 0 48 40"><circle cx="24" cy="20" r="17" fill="#bb5577"/><path fill="none" stroke="#ffbb99" stroke-width="3.8" d="M11 12L32 33M9 19L24 36M16 7L37 28M22 5L39 22M10 25L18 33M29 5L39 15"/><path fill="none" stroke="#ffead0" stroke-width="2.4" d="M13 32Q14 13 36 9M16 34Q17 16 38 12"/></svg>';
-  const heart='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#e56b8c" d="M24 37C11 27 6 20 6 13 6 6 11 2 17 2c4 0 7 2 7 2s3-2 7-2c6 0 11 4 11 11 0 7-5 14-18 24Z"/></svg>';
   const tea='<svg aria-hidden="true" viewBox="0 0 48 40"><path fill="#7fb6d9" d="M8 14h26v8c0 8-5 13-13 13S8 30 8 22Z"/><path fill="none" stroke="#7fb6d9" stroke-width="3.4" d="M34 16c5-1 8 2 8 6s-3 7-8 6"/><path fill="none" stroke="#cfe8f7" stroke-width="2.6" stroke-linecap="round" d="M15 8c0-3 3-3 3-6M24 8c0-3 3-3 3-6"/></svg>';
   function labelCare(button,icon,label){
     button.innerHTML=icon;
@@ -676,25 +607,19 @@ export function install(root,hero,t,paint) {
   }
   function routineStatus(){
     const clean=freshness();
-    const {fed,played,washed=recall('bathDay')===data.day,loved=false}=data.pet.care||data;
-    const cuddled=loved||recall('cuddle')===data.day;
-    const done=[fed,played,washed,cuddled].filter(Boolean).length;
-    status.textContent=done===4?t('День разом ✓','Together ✓'):t('Турбота ','Care ')+done+'/4';
-    status.dataset.complete=String(done===4);
+    const {fed,played,washed=recall('bathDay')===data.day}=data.pet.care||data;
+    const done=[fed,played,washed].filter(Boolean).length;
+    status.textContent=done===3?t('День разом ✓','Together ✓'):t('Турбота ','Care ')+done+'/3';
+    status.dataset.complete=String(done===3);
     labelCare(bath,sponge,t('Ванна\n','Bath\n')+clean+'%');
     bath.title=t('Купання · чистота '+nameOf('gen'),'Bath · '+nameOf()+' cleanliness');
     bath.disabled=!!data.pet.rest;
-    const love=Number.isFinite(data.pet.love)?data.pet.love:70;
-    labelCare(cuddleBtn,heart,t('Ласка\n','Pet\n')+love+'%');
-    cuddleBtn.title=t('Погладити '+nameOf('acc'),'Pet '+nameOf());
-    cuddleBtn.disabled=!!data.pet.rest;
     const health=Number.isFinite(data.pet.health)?data.pet.health:90;
     labelCare(healBtn,tea,t('Чай\n','Tea\n')+health+'%');
     healBtn.title=t('Лікування · теплий чай і ковдра','Healing · warm tea and a blanket');
     healBtn.disabled=!!data.pet.rest||health>=80;
 
     // Respect a critical server wish before suggesting the next daily action.
-    // Petting the model is local. The heart also updates love on the server.
     const wish=data.pet.wish?.action;
     const actions={
       wake:[nap,t('Потягни вгору, щоб розбудити','Slide up to wake '+nameOf())],
@@ -702,13 +627,11 @@ export function install(root,hero,t,paint) {
       heal:[healBtn,t('Зігрій '+nameOf('acc')+' чаєм і ковдрою','Offer warm tea and a blanket')],
       feed:[feed,t('Перетягни рибку до '+nameOf('gen'),'Drag the fish to '+nameOf())],
       bath:[bath,t('Вимий і витри лапки','Wash and dry those paws')],
-      pet:[cuddleBtn,t('Торкнись сердечка','Tap the heart')],
-      cuddle:[cuddleBtn,t('Погладь '+nameOf('acc')+' або торкнись серця','Pet '+nameOf()+' or tap the heart')],
       play:[play,t('Кинь '+nameOf('dat')+' м’ячик','Toss the ball to '+nameOf())]
     };
     const next=data.pet.rest?'wake':
-      wish!=='cuddle'&&actions[wish]&&!actions[wish][0].disabled?wish:
-      !cuddled?'cuddle':!fed&&!feed.disabled?'feed':!washed?'bath':!played?'play':null;
+      actions[wish]&&!actions[wish][0].disabled?wish:
+      !fed&&!feed.disabled?'feed':!played?'play':!washed?'bath':null;
     const [tool,hint]=actions[next]||[null,t('Зіграємо? ','Play next? ')+adventures.get(favorites[companion()]).name];
     instruction.textContent=hint;
     preferred.hidden=!!data.pet.rest||['heal','sleep','feed','bath'].includes(wish);
@@ -716,17 +639,8 @@ export function install(root,hero,t,paint) {
     // the animal's game here without modifying the shared route or XP.
     if(fed&&!played&&!preferred.hidden)bond.after(preferred);
     else if(preferred.parentNode!==track)story.after(preferred);
-    for(const button of [feed,bath,cuddleBtn,healBtn,play,nap])
+    for(const button of [feed,bath,healBtn,play,nap])
       button.toggleAttribute('data-wanted',button===tool);
-    if(!['cuddle','wake'].includes(next)&&wish==='cuddle'&&!data.pet.stage?.celebration&&data.pet.mood<90)
-      mood.textContent=t(nameOf()+' муркоче',nameOf()+' is purring');
-  }
-  function cuddle(){
-    if(recall('cuddle')!==data.day){
-      remember('cuddle',data.day);
-      routineStatus();
-    }
-    sound.purr();
   }
   const follow=(x,y)=>model?.follow(x,y);
   const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
@@ -829,7 +743,6 @@ export function install(root,hero,t,paint) {
     model?.play(false);
   }
   function enter(kind){
-    stopStroke();
     clearMoment();
     inspect(false);
     msg.textContent='';
@@ -1124,7 +1037,6 @@ export function install(root,hero,t,paint) {
   async function openWardrobe(initial){
     if(opening||busy||!dlg.open||!panel.hidden)return;
     if(!friends.hidden)select(0);
-    stopStroke();
     clearMoment();
     if(home.classList.contains('tossing')){stopGame();draw();}
     opening=true;
@@ -1211,7 +1123,6 @@ export function install(root,hero,t,paint) {
     wardrobe.close();
   }
   function select(active) {
-    stopStroke();
     tabs.hidden=false;
     friends.hidden=true;
     picker.setAttribute('aria-expanded','false');
@@ -1242,11 +1153,10 @@ export function install(root,hero,t,paint) {
     dlg.setAttribute('aria-label',t(nameOf()+' й декор',nameOf()+' and decor'));
     if(panel.hidden)clothes.setAttribute('aria-label',wardrobeName());
     room.setAttribute('aria-label',t('Відкрити догляд · ','Open care · ')+nameOf());
-    portrait.setAttribute('aria-label',t('Погладити '+nameOf('acc')+'. Стрілки обертають модель','Pet '+nameOf()+'. Arrow keys rotate the model'));
+    portrait.setAttribute('aria-label',nameOf()+t('. Стрілки обертають модель','. Arrow keys rotate the model'));
     spark.setAttribute('aria-label',t('Показати '+nameOf('dat')+' світлячка','Show '+nameOf()+' a firefly'));
     meter.setAttribute('aria-label',t('Дружба з '+nameOf('ins'),'Friendship with '+nameOf()));
     invite.textContent=t('Покликати '+nameOf('acc'),'Call '+nameOf());
-    for(const button of partners)button.disabled=!!data.pet.rest;
     const available=decor.filter(d=>!d[4]).length;
     balance.textContent=data.balance+' OC';
     mood.textContent=fed&&played?t(nameOf()+' муркоче',nameOf()+' is purring'):t('Привіт, я '+nameOf(),'Hi, I’m '+nameOf());
@@ -1275,7 +1185,7 @@ export function install(root,hero,t,paint) {
     story.textContent=t('Ріст · ','Growth · ')+(stage.score||0)+t(' балів. Їжа й гра за один день додають 25 балів. XP маршруту отримує той, хто пройшов етап.',
       ' points. Feed and play on the same day for 25 points. Route XP goes toward the active companion’s growth.');
     if(resting)mood.textContent=t(nameOf()+' спить · ще ',nameOf()+' is sleeping · ')+Math.ceil(pet.rest/60)+t(' хв',' min left');
-    else if(pet.wish&&pet.wish.kind==='cuddle'&&pet.mood>=90)mood.textContent=t(nameOf()+' в захваті',nameOf()+' is delighted');
+    else if(pet.wish&&pet.wish.kind==='content'&&pet.mood>=90)mood.textContent=t(nameOf()+' в захваті',nameOf()+' is delighted');
     else if(pet.wish)mood.textContent=t(pet.wish.ua,pet.wish.en);
     else if(pet.food<45)mood.textContent=t(nameOf()+' хоче їсти',nameOf()+' is hungry');
     else if(pet.energy<30)mood.textContent=t(nameOf()+' хоче подрімати',nameOf()+' needs a nap');
@@ -1342,7 +1252,6 @@ export function install(root,hero,t,paint) {
   }
   function accept(result) {
     if(!result.ok||!Array.isArray(result.decor))throw Error();
-    if(companion()!==(result.companion||'miso')||data.companionRevision!==result.companionRevision)stopStroke();
     data=result;
     model?.companion?.(companion());
     scheduleWake();
@@ -1384,7 +1293,6 @@ export function install(root,hero,t,paint) {
   }
   function claim(action,value,gameName) {
     return run(async()=>{
-      if(['sleep','feed','snack','heal'].includes(action))stopStroke();
       const result=await daily({action,value,day:data.day,opened:data.opened,revision:data.pet.revision});
       const animate=!matchMedia('(prefers-reduced-motion: reduce)').matches;
       if(action==='spin'&&result.earned&&animate&&wheel.animate) {
@@ -1414,15 +1322,6 @@ export function install(root,hero,t,paint) {
       else if(action==='bath'&&!result.replay){
         msg.textContent=t('М’яка й пухнаста шерстка!','All soft and fluffy!');
         model?.express('reunion');sound.purr();
-      }
-      else if(action==='pet'&&!result.replay&&result.journal?.[0]?.kind==='care_pet_stop'){
-        stopStroke();
-        msg.textContent=t(nameOf()+' хоче трохи перепочити',nameOf()+' would like a short break');
-      }
-      else if(action==='pet'&&!result.replay){
-        msg.textContent=t(nameOf()+' муркотить від задоволення',nameOf()+' purrs happily');
-        if(!portrait.dataset.petWith)model?.express('reunion');
-        cuddle();
       }
       else if(action==='heal'&&!result.replay){
         msg.textContent=t('Теплий чай і ковдра — '+nameOf()+' одужує','Warm tea and a blanket — '+nameOf()+' is recovering');
@@ -1479,7 +1378,6 @@ export function install(root,hero,t,paint) {
     else scheduleWake();
   });
   dlg.addEventListener('close',()=>{
-    stopStroke();
     active?.rollback?.();active=null;resetTouch();sound.close();
     clearMoment();
     resetWardrobe();

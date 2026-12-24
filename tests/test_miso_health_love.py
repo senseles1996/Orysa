@@ -4,8 +4,7 @@ Health never fades on its own: it only drops through deterministic
 colds when cleanliness stays under 30 for over a day AND the owner has
 been absent at least 7 days — and even then the floor is 20 and warm
 tea heals for free. Love/trust fades slowly (-1 per 6 hours) with a
-floor of 30, so trust never reaches zero; petting (with the pet's own
-boundaries) and care raise it again.
+floor of 30. The first meal and first game each day earn trust.
 """
 import sqlite3
 import sys
@@ -73,46 +72,39 @@ class MisoHealthLoveTests(unittest.TestCase):
         pet = self.seed(love=35, updated_at=self.stamp - 400 * 21600)
         self.assertEqual(pet["love"], social_app.MISO_LOVE_FLOOR)
 
-    def test_low_love_wishes_for_server_petting(self):
+    def test_low_love_does_not_require_a_gesture(self):
         pet = self.seed(food=100, energy=100, mood=100, clean=100,
                         health=100, love=40)
-        self.assertEqual(pet["wish"]["kind"], "cuddle")
-        self.assertEqual(pet["wish"]["action"], "pet")
+        self.assertEqual(pet["wish"]["kind"], "content")
+        self.assertIsNone(pet["wish"]["action"])
+        self.assertEqual(self.seed(mood=40, love=35)["wish"]["action"], "play")
 
-    def test_petting_raises_love_and_mood_without_rewards(self):
-        self.seed(love=50, mood=50)
-        stamp = int(time.time())
-        pet = social_app.miso_state(self.conn, self.uid, stamp)
-        result = self.apply("pet", pet)
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["earned"], 0)
-        self.assertEqual(result["pet"]["love"], 58)
-        self.assertEqual(result["pet"]["mood"], 54)
-        kinds = [e["kind"] for e in result["journal"]]
-        self.assertIn("care_pet", kinds)
+    def test_first_meal_and_game_build_love_once_per_day(self):
+        self.seed(love=50)
+        for offset, action, expected in [(0, "feed", 54), (0, "play", 58),
+                                         (0, "fetch", 58), (0, "bath", 58),
+                                         (DAY, "feed", 58), (DAY, "play", 62)]:
+            # One point fades per six hours. A new day also resets credit.
+            stamp = self.stamp + offset
+            pet = social_app.miso_state(self.conn, self.uid, stamp)
+            social_app.care_for_miso(self.conn, self.uid, pet, action, stamp)
+            self.assertEqual(social_app.miso_state(
+                self.conn, self.uid, stamp)["love"], expected, action)
 
-    def test_petting_has_boundaries(self):
-        pet = self.seed(love=50)
-        for i in range(3):
-            social_app.care_for_miso(self.conn, self.uid, pet, "pet",
-                                     self.stamp + i)
-            pet = social_app.miso_state(self.conn, self.uid, self.stamp + i)
-        self.assertEqual(pet["love"], 74)
-        social_app.care_for_miso(self.conn, self.uid, pet, "pet",
-                                 self.stamp + 3)
-        pet = social_app.miso_state(self.conn, self.uid, self.stamp + 3)
-        self.assertEqual(pet["love"], 74)  # 4th pat in 10 min gives nothing.
-        kinds = [row["kind"] for row in self.conn.execute(
-            "SELECT kind FROM world_miso_journal WHERE user_id=?", (self.uid,))]
-        self.assertEqual(kinds.count("care_pet"), 3)
-        self.assertEqual(kinds.count("care_pet_stop"), 1)
+    def test_love_capped_at_100(self):
+        pet = self.seed(love=99)
+        social_app.care_for_miso(self.conn, self.uid, pet, "play", self.stamp)
+        state = social_app.miso_state(self.conn, self.uid, self.stamp)
+        self.assertEqual(state["love"], 100)
 
-    def test_petting_blocked_while_sleeping(self):
-        stamp = int(time.time())
-        self.seed(sleep_until=stamp + 300)
-        pet = social_app.miso_state(self.conn, self.uid, stamp)
-        result = self.apply("pet", pet)
-        self.assertTrue(result.get("replay"))
+    def test_old_gestures_have_no_effect_while_awake_or_asleep(self):
+        for until in (0, self.stamp + 300):
+            pet = self.seed(sleep_until=until)
+            before = self.conn.total_changes
+            for action in ("pet", "cuddle"):
+                self.assertIsNone(self.apply(action, pet))
+                social_app.care_for_miso(self.conn, self.uid, pet, action, self.stamp)
+            self.assertEqual(self.conn.total_changes, before)
 
     # -- здоров'я ---------------------------------------------------------
     def test_health_does_not_fade_on_its_own(self):

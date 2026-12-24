@@ -61,7 +61,7 @@ CLIENT_FILES = (
     "chat-cards.js", "chat-cards.css", "chat-fleet.js", "chat-fleet.css", "chat-adventures.js", "chat-adventures.css",
     "connections.css", "connections.js",
     "radio.css", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js", "radio.js", "chat-together.css", "chat-together.js", "together-music.js", "together-video.js",
-    "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-petting.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+    "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
     "riviera.webp", "riviera-wide.webp", "personal-viewer.js",
     "aura-room.js", "aura-room.webp", "aura-on.webp", "aura-off.webp",
     "models/orysa-aura.glb", "orysa-aura.usdz",

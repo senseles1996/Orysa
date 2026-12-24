@@ -138,7 +138,7 @@ def verify_aura(browser, server, account, name, device, gpu):
     expect(page.locator(".miso-nap")).to_be_in_viewport(ratio=1)
     # A bigger portrait must leave the daily tools visible at first open.
     tools = page.locator(".miso-care button")
-    expect(tools).to_have_count(5)
+    expect(tools).to_have_count(4)
     for button in tools.all():
         expect(button).to_be_in_viewport(ratio=1)
         box = button.bounding_box()
@@ -305,9 +305,11 @@ def verify_daily(page, base, name, writes, errors):
         zoom.tap()
         expect(zoom).to_have_attribute("aria-pressed", "true")
         zoom.tap()
+        expect(portrait).to_have_attribute("aria-keyshortcuts", "ArrowLeft ArrowRight")
         portrait.press("ArrowRight")
         portrait.tap()
-        expect(cat).to_have_attribute("data-motion", "act-cute")
+        expect(cat).to_have_attribute("data-motion", "idle")
+        expect(pet.locator(".pet-stroke, .miso-cuddle, [data-pet-with]")).to_have_count(0)
         pet.locator(".miso-nap").tap()
         expect(cat).to_have_attribute("data-motion", "sleep")
         pet.locator(".miso-nap").tap()
