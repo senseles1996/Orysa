@@ -4418,6 +4418,7 @@ MISO_CARE_JOURNAL = {
 # Бриф: не більше 8 записів «життя» на добу, щоб журнал не став спамом.
 MISO_JOURNAL_DAILY_CAP = 8
 MISO_JOURNAL_KEEP = 200
+MISO_JOURNAL_INTERVAL = 1800
 
 
 def _miso_rng(seed_text):
@@ -4612,7 +4613,19 @@ def miso_journal_sync(conn, uid, stamp):
     Вікно однієї синхронізації обмежене 3 добами. Повторні виклики з тим
     самим stamp нічого не додають: мітка рухається лише вперед.
     """
-    own_txn = not conn.in_transaction
+    if conn.in_transaction:
+        return _advance_miso_journal(conn, uid, stamp)
+    # Most profile reads need no writer lock. If two requests see the same
+    # missing or stale row, recheck it inside BEGIN IMMEDIATE before writing.
+    if conn.execute(
+            "SELECT 1 FROM world_miso_journal_meta WHERE user_id=? AND generated_until>?",
+            (uid, stamp - MISO_JOURNAL_INTERVAL)).fetchone():
+        return
+    with immediate(conn):
+        _advance_miso_journal(conn, uid, stamp)
+
+
+def _advance_miso_journal(conn, uid, stamp):
     meta = conn.execute(
         "SELECT generated_until FROM world_miso_journal_meta WHERE user_id=?",
         (uid,)).fetchone()
@@ -4630,7 +4643,7 @@ def miso_journal_sync(conn, uid, stamp):
         start = anchor
     else:
         start = meta["generated_until"]
-    if stamp - start < 1800:
+    if stamp - start < MISO_JOURNAL_INTERVAL:
         return
     origin = start  # Якір відсутності — до обрізки вікна (див. нижче).
     start = max(start, stamp - 3 * 86400)
@@ -4660,8 +4673,6 @@ def miso_journal_sync(conn, uid, stamp):
         " (SELECT id FROM world_miso_journal WHERE user_id=?"
         "  ORDER BY at DESC, id DESC LIMIT ?)",
         (uid, uid, MISO_JOURNAL_KEEP))
-    if own_txn:
-        conn.commit()
 
 
 def miso_journal_list(conn, uid, limit=20):
@@ -13707,7 +13718,7 @@ class SocialHandler(BaseHTTPRequestHandler):
             </div>
             <div class="tour-rotate" role="slider" aria-label="{t("Обертання аватара", "Rotate avatar")}"
                  aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0" tabindex="0" hidden></div>
-            {f'<a class="tour-face" href="/me?tab=studio">{icon("person")}{t("3D-студія", "3D Studio")}</a>' if viewer["age_band"] == "18+" and not viewer["is_ai"] else ""}
+            {f'<a class="tour-face" href="/model#scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3M8 21H5q-2 0-2-2v-3M7.5 8v2m9-2v2M12 8v4l-1 .5M8 15a6 6 0 0 0 8 0"/></svg>{t("Моє обличчя", "My face")}</a>' if viewer["age_band"] == "18+" and not viewer["is_ai"] else ""}
             <div class="tour-tools">
               <a href="/me?tab=wardrobe" aria-label="{t("Гардероб", "Wardrobe")}">{icon("hanger")}</a>
               <button type="button" class="tour-play" hidden></button>

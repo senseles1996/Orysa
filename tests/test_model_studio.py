@@ -144,8 +144,7 @@ class ProfileModelTest(unittest.TestCase):
             self.assertEqual(status, 303)
             welcome = owner.request("GET", "/welcome")[2]
             self.assertIn(f'/static/portrait-{number}.webp', welcome)
-            self.assertIn('class="tour-face" href="/me?tab=studio"', welcome)
-            self.assertNotIn('/model#scan', welcome)
+            self.assertIn('class="tour-face" href="/model#scan"', welcome)
             path = "/profile/" + name
             profile = owner.request("GET", path)[2]
             self.assertIn(f'&quot;model&quot;: {number}', profile.split('data-studio="')[1].split('"')[0])
@@ -207,6 +206,7 @@ class ProfileModelTest(unittest.TestCase):
             conn.execute("UPDATE users SET age_band='16-17' WHERE username='studio_scan'")
             conn.commit()
         self.assertIn('data-scan=""',owner.request("GET",page)[2])
+        self.assertNotIn('/model#scan', owner.request("GET", "/welcome?preview=1")[2])
         for extras in (dict(features=[1]*8),dict(motion=5,gesture=[0]*96,emotes=[1]*144)):
             draft = dict(model_studio.DEFAULT, **extras)
             self.assertEqual(owner.post_json("/model/save",{"settings":draft,"revision":0})[0],403)

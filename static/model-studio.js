@@ -159,8 +159,8 @@
     return;
   }
   const ownerKey=(editor||profile).dataset.scan;
-  // Existing face patches belong to a different UV layout. Keep them private and dormant.
-  const canScan=!!ownerKey && !studioRoster.includes(saved?.model);
+  // Only an eligible owner receives this key in the server-rendered page.
+  const canScan=!!ownerKey;
   let openOnLoad=!!editor&&canScan&&location.pathname==='/model'&&location.hash==='#scan';
   let capture=null,patch=null,fittedPatch=null,initialPatch=null,remember=false;
   let fitting=null,disposed=false,guestView=false,restoreFailed=false;
@@ -732,9 +732,9 @@
     editor.dataset.localFace=String(local);
     const audience=editor.querySelector('.pm-audience');
     if(audience) {
-      audience.hidden=!patch;
-      editor.querySelector('.pm-title').hidden=!!patch;
-      editor.querySelector('.pm-refit-note').hidden=!loaded||!patch||local;
+      audience.hidden=!patch||posterOnly;
+      editor.querySelector('.pm-title').hidden=!!patch&&!posterOnly;
+      editor.querySelector('.pm-refit-note').hidden=posterOnly||!loaded||!patch||local;
       for(const b of audience.children) {
         b.disabled=!loaded||busy||!!capture;
         b.setAttribute('aria-pressed',String(guestView===(b.dataset.view==='guest')));
@@ -1170,8 +1170,8 @@
           <p>${t('Тримайте телефон на рівні очей. Поверніться до світла. Перевірте три ракурси перед перенесенням рис на 3D-модель.',
             'Hold the phone at eye level and face the light. Review three angles before mapping your face to the 3D model.')}</p>
           <div class="scan-policy">${icon('M12 3l8 3v5c0 5-4 9-8 11-4-2-8-6-8-11V6zM8.5 12l2.4 2.4 4.6-5')}
-            <span>${t('Кадри й точки залишаються на пристрої. Після збереження інші бачитимуть риси й рухи. «GLB з фото» міститиме текстуру.',
-            'Frames and landmarks stay on your device. Saving shares proportions and motion. “GLB with photo” includes your texture.')}</span></div>
+            <span>${t('Кадри, текстура й точки залишаються на пристрої. Після збереження інші бачитимуть риси й рухи. Оригінал GLB не містить вашого фото.',
+            'Frames, texture and landmarks stay on your device. Saving shares proportions and motion. The original GLB excludes your photo.')}</span></div>
         </div>
         <div class="scan-actions">
           <label><input type="checkbox" class="scan-own"><span>${t('Це моє обличчя. Мені є 18 років. Погоджуюся на локальну обробку.','This is my face. I am 18 or older and agree to on-device processing.')}</span></label>
@@ -1461,13 +1461,14 @@
         }
         delete draft.contour;
         Object.assign(draft,result.settings,{frame:2,angle:0});
-        tab=draft.emotes?'motion':'shape';
+        tab=posterOnly?'cast':draft.emotes?'motion':'shape';
         paused=false;
         capture=null;
         job.abort();
         compose();build();
         modal.close();
-        state.textContent=source?'':t('Чернетка готова. Перевірте риси перед збереженням.','Draft ready. Review your features before saving.');
+        state.textContent=posterOnly?t('Для перегляду рис на моделі потрібен WebGL 2.','Previewing facial features requires WebGL 2.'):
+          source?'':t('Чернетка готова. Перевірте риси перед збереженням.','Draft ready. Review your features before saving.');
       } catch(error) {
         if(capture!==job)return;
         reset(({
@@ -1613,7 +1614,7 @@
           const local=active&&remember&&patch;
           const data=local?{num:patch.num,x:patch.x,y:patch.y,w:patch.w,h:patch.h,blob:patch.blob}:null;
           // A failed restore is not consent to erase the previous scan.
-          const preserve=!!config.features&&!patch&&(!canScan||restoreFailed);
+          const preserve=!!config.features&&!patch&&restoreFailed;
           await api.saveFace(ownerKey,Number(editor.dataset.revision)+1,data,{preserve});
         } catch {
           window.alert(t('Профіль збережено. Не вдалося оновити локальне фото. Щоб видалити його, очистьте дані сайту в цьому браузері.',

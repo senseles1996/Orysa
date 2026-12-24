@@ -56,7 +56,61 @@ function free(root) {
   bitmaps.forEach(image=>image?.close?.());
 }
 
+// The 468 reference positions in face-atlas.json were detected on neutral,
+// unskinned heads, rendered front-on in an 800px square covering 30 cm.
+// Bind the local photo in those same coordinates before any morph or skinning.
+// A second UV channel preserves the original brows, eyes and animated jaw.
+function faceLayer(mesh,id){
+  const mat=mesh.material, geometry=mesh.geometry, pos=geometry.attributes.position;
+  const centre=id===17?1.65:1.60;
+  const source={value:null};
+  let current=null;
+  mat.customProgramCacheKey=()=>source.value?'portrait-face-v1':'portrait-base-v1';
+  mat.onBeforeCompile=shader=>{
+    if(!source.value)return;
+    shader.uniforms.localFace=source;
+    shader.vertexShader='attribute vec3 scanCoords;\nvarying vec3 scanPoint;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nscanPoint = scanCoords;');
+    shader.fragmentShader='uniform sampler2D localFace;\nvarying vec3 scanPoint;\n'+
+      shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n'+
+        'vec4 localSkin=texture2D(localFace,scanPoint.xy);\n'+
+        'vec3 localMean=texture2D(localFace,scanPoint.xy,4.0).rgb;\n'+
+        'vec3 micro=clamp((localSkin.rgb+.045)/(localMean+.045),.35,1.90);\n'+
+        'vec3 fitted=mix(diffuseColor.rgb*micro,localSkin.rgb,.29);\n'+
+        'vec2 edge=min(scanPoint.xy,1.0-scanPoint.xy);\n'+
+        'float mask=smoothstep(.0,.20,edge.x)*smoothstep(.0,.18,edge.y);\n'+
+        'diffuseColor.rgb=mix(diffuseColor.rgb,fitted,localSkin.a*scanPoint.z*mask*.87);');
+  };
+  return patch=>{
+    if(patch?.num!==id)patch=null;
+    if(patch===current)return;
+    current=patch;
+    source.value?.dispose();
+    source.value=null;
+    if(patch?.image){
+      const attribute=pos.clone();
+      const scale=512/Math.max(patch.w,patch.h);
+      for(let i=0;i<pos.count;i++){
+        const x=(.5+pos.getX(i)/.3)*800, y=(.5+(centre-pos.getY(i))/.3)*800;
+        const u=(x-patch.x)*scale/patch.image.width, v=(y-patch.y)*scale/patch.image.height;
+        const front=smooth((pos.getZ(i)-.028)/.048);
+        attribute.setXYZ(i,u,v,u>0&&u<1&&v>0&&v<1?front:0);
+      }
+      if(geometry.hasAttribute('scanCoords'))geometry.attributes.scanCoords.copyArray(attribute.array);
+      else geometry.setAttribute('scanCoords',attribute);
+      geometry.attributes.scanCoords.needsUpdate=true;
+      const texture=new mat.map.constructor(patch.image);
+      texture.flipY=false;
+      texture.colorSpace=mat.map.colorSpace;
+      texture.needsUpdate=true;
+      source.value=texture;
+    }
+    mat.needsUpdate=true;
+  };
+}
+
 function prepare(engine, asset, id) {
+  let face;
   const root=asset.scene, clip=asset.animations[0], mixer=new engine.AnimationMixer(root);
   const bones={}, faces=[], dyes=[], cuts=[];
   const height=actors[id][1], scale=.966/height;
@@ -68,6 +122,7 @@ function prepare(engine, asset, id) {
     n.frustumCulled=false;
     if(n.morphTargetInfluences)faces.push(n);
     const mat=n.material, name=mat.name;
+    if(name==='AvatarHead')face=faceLayer(n,id);
     if(/^(haircut|Honey|Brown|Biscuit)/i.test(name))dyes.push(fabric(mat,'hair'));
     if(/^Orysa_(Oxblood|Welt)/.test(name))dyes.push(fabric(mat,'tone'));
     if(name==='outfit_top')dyes.push(fabric(mat,id===15?'upper':'shirt'));
@@ -161,10 +216,10 @@ function prepare(engine, asset, id) {
     if(reaction)for(const side of ['Left','Right'])shape('mouthSmile'+side,Math.abs(reaction)*.65);
   }
   return {root,bones,id,tick,play,
-    portrait(draft){settings={...draft};play(Number(draft.motion)||0);dress();},
+    portrait(draft,patch){face?.(patch);settings={...draft};play(Number(draft.motion)||0);dress();},
     fit(values){sizes=values||[];dress();},
     get moving(){return motion!==2;},
-    close(){mixer.stopAllAction();mixer.uncacheRoot(root);root.removeFromParent();free(root);}
+    close(){face?.(null);mixer.stopAllAction();mixer.uncacheRoot(root);root.removeFromParent();free(root);}
   };
 }
 
@@ -296,7 +351,7 @@ export function portraitPlayer(engine,version,{preview=false,wide=false,onLandma
         detach();throw error;
       }
     },
-    portrait(draft){actor?.portrait(draft);invalidate();},
+    portrait(draft,patch){actor?.portrait(draft,patch);invalidate();},
     pose(mode){if(mode==='walk')actor?.play(1);if(mode==='still')actor?.play(2);invalidate();},
     turn(angle){turn=Number(angle)||0;invalidate();},
     gaze(value){gaze=bound(value);invalidate();},

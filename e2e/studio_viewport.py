@@ -77,7 +77,8 @@ def check(port):
                 if name=='style':
                     hair=studio.locator('[data-hair-row]')
                     expect(hair).to_be_visible()
-                    expect(studio.locator('[data-key=base],[data-key=vest],.pm-scan')).to_have_count(0)
+                    expect(studio.locator('[data-key=base],[data-key=vest]')).to_have_count(0)
+                    expect(studio.locator('.pm-scan')).to_be_hidden()
                 camera(2,10)
         studio.locator('.pm-tabs [aria-selected=true]').press('Home')
         expect(studio.locator('[data-tab=cast]')).to_be_focused()
