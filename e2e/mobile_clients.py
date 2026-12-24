@@ -493,7 +493,7 @@ def room_portrait(page):
     # full-length poster when moving the actor between the room and wardrobe.
     if page.evaluate("!!document.createElement('canvas').getContext('webgl2')"):
         return '.pm-figure.live canvas[data-model="17"]'
-    return '.pm-poster .pm-figure img[src^="/static/portrait-17.webp"]'
+    return '.pm-figure:not(.live):not([aria-busy]) img[src^="/static/portrait-17.webp"]'
 
 
 def verify_premium(page,base,name,writes):
