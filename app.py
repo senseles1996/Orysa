@@ -115,7 +115,7 @@ def static_version() -> str:
                  "chat-table.js", "chat-four.css", "chat-four.js", "chat-together.css", "chat-together.js", "together-video.js", "together-music.js",
                  "radio.css", "radio.js", "radio-player.js", "radio-library.js", "radio-navigation.js", "radio-room.js",
                  "world-profile.css", "world-profile.js", "world-closet.css", "duel-chat.js", "duel-chat.css", "chat-gallery.js", "chat-gallery.css", "chat-portraits.js", "chat-portraits.css", "chat-inbox.css", "chat-lock.css", "chat-lock.js", "passkeys.js", "pearl-match.js", "pearl-match.css",
-                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "penthouse.webp", "penthouse-wide.webp",
+                 "dressing.webp", "dressing-wide.webp", "penthouse.js", "companion.js", "pet-wardrobe.js", "miso-3d.js", "miso-gear.glb", "miso-collection.webp", "miso-journey.webp", "miso-moon.webp", "miso-lantern.webp", "miso-aurora.webp", "miso-amber.webp", "miso-silver.webp", "miso-chestnut.webp", "miso-opal.webp", "miso-lagoon.webp", "miso-ember.webp", "miso-nebula.webp", "miso-lantern.mp4", "miso-aurora.mp4", "miso-night.js", "pet-games.js", "pet-bay.js", "pet-express.js", "miso.webp", "models/miso-maine-coon.glb", "models/dachshund.glb", "dachshund.webp", "penthouse.webp", "penthouse-wide.webp",
                  "riviera.webp", "riviera-wide.webp", "personal-viewer.js", "model-studio.js", "model-studio.css",
                  "portrait-player.js", "portrait-motion.js", "portrait-gestures.js", "personal-studio.js", "personal-motion.js", "runway.js", "runway-moves.js", "portrait-15.webp", "portrait-16.webp", "portrait-17.webp",
                  "models/marta.glb", "models/solomiia.glb", "models/denys.glb",
@@ -2249,14 +2249,14 @@ CREATE TABLE IF NOT EXISTS world_miso_journal_meta (
 -- care revision and switching away and back must invalidate the old tab.
 CREATE TABLE IF NOT EXISTS world_companion_selection (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    companion TEXT NOT NULL CHECK(companion IN ('miso','luna','leo')),
+    companion TEXT NOT NULL CHECK(companion IN ('miso','luna','leo','dachshund')),
     revision INTEGER NOT NULL CHECK(revision > 0)
 );
 -- Keep world_miso and its single-user primary key intact, including wins
 -- and all historical journal cursors. Additional cats start on adoption.
 CREATE TABLE IF NOT EXISTS world_companion_pets (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    companion TEXT NOT NULL CHECK(companion IN ('luna','leo')),
+    companion TEXT NOT NULL CHECK(companion IN ('luna','leo','dachshund')),
     food INTEGER NOT NULL DEFAULT 65, energy INTEGER NOT NULL DEFAULT 75,
     mood INTEGER NOT NULL DEFAULT 70, clean INTEGER NOT NULL DEFAULT 80,
     health INTEGER NOT NULL DEFAULT 90, love INTEGER NOT NULL DEFAULT 70,
@@ -2270,7 +2270,7 @@ CREATE TABLE IF NOT EXISTS world_companion_pets (
 -- The existing account tables remain the sole source of those entitlements.
 CREATE TABLE IF NOT EXISTS world_companion_care (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    companion TEXT NOT NULL CHECK(companion IN ('miso','luna','leo')),
+    companion TEXT NOT NULL CHECK(companion IN ('miso','luna','leo','dachshund')),
     day TEXT NOT NULL, fed INTEGER NOT NULL, played INTEGER NOT NULL,
     washed INTEGER NOT NULL, loved INTEGER NOT NULL,
     days INTEGER NOT NULL CHECK(days >= 0), xp INTEGER NOT NULL CHECK(xp >= 0),
@@ -2945,11 +2945,35 @@ def ensure_ai_assistant(db_path: str) -> None:
         pass
 
 
+def _upgrade_pet_catalog(conn):
+    # SQLite cannot widen a CHECK in place. These three leaf tables have
+    # no external references. Copy by column name in one atomic operation.
+    conn.execute("SAVEPOINT pet_catalog")
+    try:
+        for table in ("world_companion_selection", "world_companion_pets", "world_companion_care"):
+            ddl = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
+            if "'dachshund'" in ddl:
+                continue
+            start = SCHEMA.index("CREATE TABLE IF NOT EXISTS " + table + " (")
+            create = SCHEMA[start:SCHEMA.index(";", start)]
+            conn.execute(f"ALTER TABLE {table} RENAME TO {table}_previous")
+            conn.execute(create)
+            cols = ",".join(r[1] for r in conn.execute(f"PRAGMA table_info({table})"))
+            conn.execute(f"INSERT INTO {table} ({cols}) SELECT {cols} FROM {table}_previous")
+            conn.execute(f"DROP TABLE {table}_previous")
+    except Exception:
+        conn.execute("ROLLBACK TO pet_catalog")
+        raise
+    finally:
+        conn.execute("RELEASE pet_catalog")
+
+
 def init_db(db_path: str) -> None:
     with connect(db_path) as conn:
         conn.executescript(SCHEMA + pearl_duels.SCHEMA + chat_organization.SCHEMA + chat_lock.SCHEMA
                            + chat_four.SCHEMA + chat_boards.SCHEMA + watch_together.SCHEMA + radio_library.SCHEMA
                            + live_guests.SCHEMA + live_gifts.SCHEMA)
+        _upgrade_pet_catalog(conn)
         # Міграція для баз, створених до серверної чистоти Місо: наявні
         # улюбленці стартують із нейтрального значення 80, як нові.
         miso_columns = {row["name"] for row in conn.execute("PRAGMA table_info(world_miso)")}
@@ -4167,6 +4191,7 @@ COMPANIONS = {
     "miso": ("Місо", "Miso", (50, 50, 50)),
     "luna": ("Луна", "Luna", (42, 78, 59)),
     "leo": ("Лео", "Leo", (80, 39, 55)),
+    "dachshund": ("Бруно", "Bruno", (85, 45, 70)),
 }
 COMPANION_ACTIONS = ("switch_companion", "journey", "feed", "play", "sleep",
                      "wake", "snack", "fetch", "bath", "heal")
@@ -4830,6 +4855,10 @@ def _companion_labels(companion, stage, character, wish, activity):
     for label in (wish, activity):
         label["ua"] = label["ua"].replace("Місо", ua)
         label["en"] = label["en"].replace("Miso", en)
+    if companion == "dachshund":
+        for label in (wish, activity):
+            label["ua"] = label["ua"].replace("муркоче", "махає хвостом")
+            label["en"] = label["en"].replace("is purring", "is wagging his tail")
     if companion != "luna":
         return
     stages = dict(baby="Малеча", junior="Юніорка", adult="Доросла", wise="Мудра")
@@ -4853,6 +4882,9 @@ def _journal_entry(companion, row):
         name, name_en, _ = COMPANIONS[companion]
         ua = ua.replace("Місо", name)
         en = en.replace("Miso", name_en)
+        if companion == "dachshund":
+            ua = ua.replace("муркотів", "махав хвостом")
+            en = en.replace("purred", "wagged his tail")
         if companion == "luna":
             ua = _LUNA_JOURNAL.get(kind, ua)
             en = (en.replace("himself", "herself").replace("his ", "her ")

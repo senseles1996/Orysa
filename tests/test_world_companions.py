@@ -100,9 +100,22 @@ class CompanionTests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT companion FROM world_miso_journal WHERE id=74").fetchone()[0], "miso")
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
+    def test_dachshund_round_trip(self):
+        miso = self.act("feed")
+        dog = self.switch(miso, "dachshund")
+        self.assertIn("Бруно", dog["pet"]["wish"]["ua"])
+        self.assertFalse(any(dog["pet"]["care"].values()))
+        dog = self.act("snack", dog)
+        dog = self.act("play", dog)
+        self.assertEqual(dog["pet"]["friendship"]["days"], 1)
+        back = self.switch(dog, "miso")
+        self.assertFalse(back["pet"]["care"]["played"])
+        again = self.switch(back, "dachshund")
+        self.assertEqual(again["pet"]["friendship"], dog["pet"]["friendship"])
+
     def test_switch_keeps_separate_needs_journals_names_and_care(self):
         miso = self.act("feed")  # legacy Miso-only client
-        self.assertEqual([c["id"] for c in miso["companions"]], ["miso", "luna", "leo"])
+        self.assertEqual([c["id"] for c in miso["companions"]], ["miso", "luna", "leo", "dachshund"])
         luna = self.switch(miso, "luna")
         self.assertEqual(luna["pet"]["character"]["kind"], "calm")
         self.assertIn("Луна", luna["pet"]["wish"]["ua"])
