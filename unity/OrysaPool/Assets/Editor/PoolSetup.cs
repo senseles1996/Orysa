@@ -10,7 +10,7 @@ public static class PoolSetup
     [MenuItem("Orysa/Prepare Pool")]
     public static void Prepare()
     {
-        if(!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        if(!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
         if(AssetDatabase.LoadAssetAtPath<SceneAsset>(Path)==null)
         {
             var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
@@ -27,6 +27,29 @@ public static class PoolSetup
         else EditorSceneManager.OpenScene(Path);
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(Path,true)};
         Check();
+    }
+
+    // Unity Build Automation: Advanced settings > Pre-export method.
+    public static void BeforeExport()
+    {
+        Prepare();
+        if(!AssetDatabase.LoadAssetAtPath<SceneAsset>(Path) ||
+           EditorBuildSettings.scenes.Length!=1 ||
+           EditorBuildSettings.scenes[0].path!=Path ||
+           !EditorBuildSettings.scenes[0].enabled)
+            throw new Exception("Pool scene is missing from build settings");
+        AssetDatabase.SaveAssets();
+    }
+
+    // Local batch-mode build with the WebGL module installed.
+    public static void BuildWeb()
+    {
+        if(EditorUserBuildSettings.activeBuildTarget!=BuildTarget.WebGL)
+            throw new Exception("Start Unity with -buildTarget WebGL");
+        BeforeExport();
+        var report=BuildPipeline.BuildPlayer(new[]{Path}, "Build/Web", BuildTarget.WebGL, BuildOptions.None);
+        if(report.summary.result!=UnityEditor.Build.Reporting.BuildResult.Succeeded)
+            throw new Exception("Pool build failed: "+report.summary.result);
     }
 
     [MenuItem("Orysa/Check physics")]
@@ -50,7 +73,7 @@ public static class PoolSetup
                t.turn!=int.Parse(fields[22])) throw new Exception($"Case {count} scoring mismatch");
             count++;
         }
-        if(count<1) throw new Exception("Empty suite");
+        if(count!=48) throw new Exception("Expected 48 server cases");
         Debug.Log($"Pool server checks passed: {count}");
     }
 }
