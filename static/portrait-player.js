@@ -313,10 +313,138 @@ function faceLayer(mesh,id,root){
   };
 }
 
+// Measure the actual shirt or hood behind the tail in the bind pose. A soft
+// envelope carries the lower cards around bulky collars without moving roots.
+// Only the active outfit changes this fit; the animated offsets remain additive.
+function fitPonytail(root,mesh){
+  const p=mesh.geometry.attributes.position,base=new Float32Array(p.count);
+  const near=new Float32Array(25).fill(-1),profiles=new Map();
+  const row=y=>Math.max(0,Math.min(24,Math.round((y-1.10)*50)));
+  for(let i=0;i<p.count;i++){
+    const z=base[i]=p.getZ(i),j=row(p.getY(i));
+    if(z<-.095&&p.getY(i)<1.535)near[j]=Math.max(near[j],z);
+  }
+  root.traverse(n=>{
+    if(!n.isMesh||!/^(outfit_top|Orysa_Oxblood|Orysa_Welt)/.test(n.material.name))return;
+    const tag=n.userData.orysaSlot?n.userData:n.parent.userData;
+    const style=tag.orysaLook??0;
+    if(!profiles.has(style))profiles.set(style,new Float32Array(25));
+    const back=profiles.get(style),a=n.geometry.attributes.position;
+    for(let i=0;i<a.count;i++){
+      if(Math.abs(a.getX(i))>.092||a.getY(i)>1.545)continue;
+      const j=row(a.getY(i));
+      back[j]=Math.max(back[j],near[j]-a.getZ(i)+.012);
+    }
+  });
+  for(const back of profiles.values()){
+    // Limit slope between adjacent 2 cm slices and round the transitions.
+    for(let i=1;i<25;i++)back[i]=Math.max(back[i],back[i-1]-.008);
+    for(let i=23;i>=0;i--)back[i]=Math.max(back[i],back[i+1]-.008);
+    const raw=back.slice();
+    for(let i=1;i<24;i++)back[i]=(raw[i-1]+2*raw[i]+raw[i+1])*.25;
+  }
+  let last;
+  return style=>{
+    const back=profiles.get(style)??profiles.get(0);
+    if(!back||last===back)return;
+    last=back;
+    for(let i=0;i<p.count;i++){
+      const y=p.getY(i),z=base[i];
+      if(y>1.616||z>-.078)continue;
+      const f=Math.max(0,Math.min(23.999,(y-1.1)*50)),j=Math.floor(f);
+      const d=back[j]+(back[j+1]-back[j])*(f-j);
+      p.setZ(i,z-d*smooth((1.616-y)/.113)*smooth((-z-.078)/.022));
+    }
+    p.needsUpdate=true;
+  };
+}
+
+// Sample motion in the model's metre-scale frame. Turning the preview, zooming
+// or changing body width must not add momentum to the hair.
+function hairMotion(root,head,chest,faces){
+  const groups=new Map(),fits=[];
+  for(const mesh of faces){
+    const names=mesh.morphTargetDictionary;
+    for(const prefix of ['Sweep','BobSweep','Plait']){
+      let r=names[prefix+'Right'],l=names[prefix+'Left'];
+      if(r==null||l==null)continue;
+      // Some SDK cuts label right from the wearer's point of view, others
+      // from the viewer's. Measure the signed displacement once at load.
+      const delta=mesh.geometry.morphAttributes.position?.[r];
+      if(!delta)continue;
+      let tip=0;
+      for(let i=1;i<delta.count;i++)if(Math.abs(delta.getX(i))>Math.abs(delta.getX(tip)))tip=i;
+      if(delta.getX(tip)<0)[r,l]=[l,r];
+      // Plait channels are shared by the back ponytail and front braids.
+      const side=prefix==='Plait'?Math.sign(delta.getZ(tip)):0;
+      if(side<0)fits.push(fitPonytail(root,mesh));
+      const key=prefix+side;
+      if(!groups.has(key)){
+        const short=prefix==='Sweep';
+        const rate=short?24:prefix==='BobSweep'?17:side>0?13:10;
+        groups.set(key,{side,rate,z:side?side*.094:short?.045:-.054,
+          gain:short?.44:side<0?1:.79,previous:head.position.clone(),
+          velocity:head.position.clone(),locks:[],x:0,v:0,lift:0});
+      }
+      groups.get(key).locks.push({values:mesh.morphTargetInfluences,r,l});
+    }
+  }
+  const frame=root.matrixWorld.clone(),torso=frame.clone();
+  const right=head.position.clone(),forward=right.clone(),anchor=right.clone(),accel=right.clone();
+  let primed=false;
+  function update(dt,reset=false){
+    if(!groups.size)return;
+    head.updateWorldMatrix(true,false);
+    frame.copy(root.matrixWorld).invert();
+    torso.copy(frame).multiply(chest.matrixWorld);
+    frame.multiply(head.matrixWorld);
+    right.set(1,0,0).transformDirection(frame);
+    forward.set(0,0,1).transformDirection(torso);
+    const turn=Math.abs(right.dot(forward));
+    const step=primed&&dt>0&&dt<=.125;
+    for(const k of groups.values()){
+      anchor.set(0,.075,k.z).applyMatrix4(frame);
+      if(reset||!primed||dt>.125){
+        k.x=k.v=k.lift=0;
+        k.velocity.setScalar(0);
+      }else if(step){
+        // Low-pass the sampled velocity before differentiating. The moving
+        // anchor captures both translation and rotation of the head.
+        accel.subVectors(anchor,k.previous).multiplyScalar(1/dt).sub(k.velocity)
+          .multiplyScalar(-Math.expm1(-dt/.06)/dt);
+        k.velocity.addScaledVector(accel,dt);
+        const force=.055*accel.dot(right)+.25*k.velocity.dot(right)+.72*right.y;
+        const target=-Math.tanh(k.gain*force);
+        // Closed-form underdamped spring, damping ratio .6. A shorter cut
+        // settles sooner, without an Euler overshoot on a slow device.
+        const a=.6*k.rate,w=.8*k.rate,decay=Math.exp(-a*dt);
+        const c=decay*Math.cos(w*dt),s=decay*Math.sin(w*dt)/w,d=k.x-target;
+        k.x=target+d*c+(k.v+a*d)*s;
+        k.v=k.v*c-(k.rate*k.rate*d+a*k.v)*s;
+        if(k.side){
+          // Both authored channels lift the tips away from the clothing.
+          // Mix that shared component on bends, shoulder turns and landings.
+          const away=-k.side*(.052*accel.dot(forward)+.2*k.velocity.dot(forward));
+          const lift=bound(Math.max(0,away)+.53*turn+.028*Math.max(0,-accel.y));
+          k.lift+=(lift-k.lift)*(-Math.expm1(-dt*k.rate));
+        }
+      }
+      k.previous.copy(anchor);
+      const x=bound(k.x),common=.5*Math.max(0,k.lift-Math.abs(x));
+      for(const lock of k.locks){
+        lock.values[lock.r]=common+Math.max(0,x);
+        lock.values[lock.l]=common+Math.max(0,-x);
+      }
+    }
+    primed=!reset;
+  }
+  return {update,fit(style){for(const fn of fits)fn(style);}};
+}
+
 // Secondary motion runs on one continuous clock across the whole action.
 // Capture the raw head and chest for the outgoing pose to prevent double
 // application of their offsets when the next action starts immediately.
-function secondaryMotion(bones,faces,id,shape){
+function secondaryMotion(root,bones,faces,id,shape){
   const head=bones.Head,chest=bones.Spine2,eyes=[bones.LeftEye,bones.RightEye];
   const rawHead=head.quaternion.clone(),rawChest=chest.quaternion.clone(),restY=chest.scale.y;
   const seed=id*.61803398875%1,sign=id%2?1:-1;
@@ -326,41 +454,17 @@ function secondaryMotion(bones,faces,id,shape){
     const i=m.morphTargetDictionary[name];
     return i==null?[]:[{values:m.morphTargetInfluences,i}];
   }));
-  const locks=[];
-  for(const mesh of faces){
-    const names=mesh.morphTargetDictionary;
-    for(const prefix of ['Sweep','BobSweep','Plait']){
-      const r=names[prefix+'Right'],l=names[prefix+'Left'];
-      if(r==null||l==null)continue;
-      locks.push({values:mesh.morphTargetInfluences,r,l,x:0,v:0,rate:prefix==='Plait'?11:prefix==='Sweep'?21:16});
-    }
-  }
-  const anchor=head.position.clone(),previous=anchor.clone(),right=anchor.clone();
-  let clock=0,effort=0,phase=0,emotion=0,primed=false;
-  function hair(dt){
-    if(!locks.length)return;
-    head.localToWorld(anchor.set(0,.075,.105));
-    right.set(1,0,0).transformDirection(head.matrixWorld);
-    const speed=primed&&dt>0?bound(previous.sub(anchor).dot(right)/dt,1.2):0;
-    previous.copy(anchor);primed=true;
-    for(const k of locks){
-      for(let left=Math.min(.125,dt);left>0;){
-        const h=Math.min(.012,left);
-        k.v+=h*k.rate*(k.rate*(speed*(k.rate===11?1.4:1)-k.x)-1.26*k.v);
-        k.x+=k.v*h;left-=h;
-      }
-      k.values[k.r]=Math.max(0,bound(k.x));
-      k.values[k.l]=Math.max(0,bound(-k.x));
-    }
-  }
+  const hair=hairMotion(root,head,chest,faces);
+  let clock=0,effort=0,phase=0,emotion=0;
   return {
+    fitHair:hair.fit,
     release(){head.quaternion.copy(rawHead);chest.quaternion.copy(rawChest);},
     restore(){chest.scale.y=restY;},
     update(dt,key,time,engage,choice=0,frozen=false){
       rawHead.copy(head.quaternion);rawChest.copy(chest.quaternion);
       if(key===2){
-        clock=effort=emotion=phase=0;primed=false;
-        for(const k of locks)k.x=k.v=0;
+        clock=effort=emotion=phase=0;
+        hair.update(0,true);
         blink[0]=blink[1]=0;
         expression(0,key,time,choice,blink,true);
         return;
@@ -406,7 +510,7 @@ function secondaryMotion(bones,faces,id,shape){
         head.rotateZ(.027*sign*emotion);
       }
       expression(dt,key,time,choice,blink,frozen);
-      hair(dt);
+      hair.update(frozen?0:dt);
     }
   };
 }
@@ -436,7 +540,7 @@ function attachHair(scene,pack){
 function prepare(engine,asset,id,movement) {
   let face,shoes;
   const root=asset.scene, clip=asset.animations[0], mixer=new engine.AnimationMixer(root);
-  const bones={}, faces=[], dyes=[], cuts=[], parts=[];
+  const bones={}, faces=[], dyes=[], cuts=[], parts=[], garments=[];
   const height=actors[id][1], scale=.966/height;
   root.scale.setScalar(scale);
   root.position.y=.015;
@@ -470,6 +574,7 @@ function prepare(engine,asset,id,movement) {
     if(slot===null)return;
     if(slot===0){
       const resize=movement.fitTop(n,height);
+      garments.push(resize);
       cuts.push((jaw,sizes)=>resize(bound(sizes[0],.12)));
       return;
     }
@@ -504,7 +609,7 @@ function prepare(engine,asset,id,movement) {
   neutral.setEffectiveWeight(0).play();
   mixer.setTime(.12);
   const hand=movement.portraitGesture(bones);
-  const motionRig=shoes&&movement.portraitMotion(root,bones,shoes,height,movement.clipSampler);
+  const motionRig=shoes&&movement.portraitMotion(root,bones,shoes,height,movement.clipSampler,garments);
   const rest=[bones.Head,bones.LeftEye,bones.RightEye,bones.Spine2];
   const rotations=rest.map(b=>b.quaternion.clone());
   const weights=faces.map(m=>m.morphTargetInfluences.slice());
@@ -514,7 +619,7 @@ function prepare(engine,asset,id,movement) {
       if(i!=null)m.morphTargetInfluences[i]=Math.max(m.morphTargetInfluences[i],bound(value));
     }
   };
-  const life=secondaryMotion(bones,faces,id,shape);
+  const life=secondaryMotion(root,bones,faces,id,shape);
   let settings={},sizes=[],time=0,motion=0;
   function dress(){
     for(const {mesh,key,value} of parts){
@@ -530,6 +635,7 @@ function prepare(engine,asset,id,movement) {
     const jaw=bound(settings.jaw/10);
     dyes.forEach(fn=>fn(settings));
     cuts.forEach(fn=>fn(jaw,sizes));
+    life.fitHair(settings.topStyle??0);
   }
   function play(key){
     if(motion===key)return;

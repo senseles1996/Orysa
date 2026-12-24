@@ -283,6 +283,55 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   const toy={x:0,y:0,tx:0,ty:0,swat:-1};
   const hint=t('Торкнися голівки, щоб Місо замуркотів','Tap Miso’s head to make him purr');
   let moment=null;
+  // Idle accents use the existing rig and clock. They never start a game,
+  // spend a care action or put an awake pet into the server's sleep state.
+  let activity='',activityAt=0;
+  const accent={yaw:0,nod:0,roll:0,lids:0,paw:0,tail:0};
+  function setActivity(kind){
+    kind=kind||'';
+    if(activity===kind)return;
+    activity=kind;
+    activityAt=clock();
+    view.dataset.activity=kind||'idle';
+  }
+  function animateActivity(time,enabled,blend){
+    let yaw=0,nod=0,roll=0,lids=0,paw=0,tail=0;
+    const age=time-activityAt;
+    const wave=Math.sin(age*1.24);
+    if(enabled)switch(activity){
+      case 'morning_groom':case 'groom':{
+        const beat=age%8;
+        const groom=ease(beat/.8)*ease((4.8-beat)/.92);
+        yaw=-.29*groom;roll=-.14*groom;
+        nod=(.29+.075*Math.cos(beat*5.3))*groom;
+        paw=.8*groom;lids=.54*groom;
+        break;
+      }
+      case 'play_ball':{
+        const phase=age%5.2;
+        yaw=.25*Math.sin(phase*2.4166);nod=.16;
+        paw=ease((phase-.75)/.3)*ease((1.63-phase)/.43);
+        tail=.25*Math.sin(phase*3.625);
+        break;
+      }
+      case 'daydream':case 'window':
+        yaw=.22+.11*wave;nod=-.105;roll=.067*wave;break;
+      case 'stroll':
+        yaw=.25*wave;nod=.062*Math.cos(age*1.8);tail=.21*wave;break;
+      case 'bowl':
+        nod=.15+.1*wave;roll=.075*wave;break;
+      case 'dozing':case 'sun_nap':case 'night_sleep':
+        nod=.16+.026*wave;roll=-.08;lids=activity==='night_sleep'?1:.7+.25*wave;break;
+      case 'welcome':
+        roll=.17*wave*ease((5-age)/2);tail=.28*Math.sin(age*3.7)*ease((6-age)/3);nod=-.065;break;
+    }
+    accent.yaw+=(yaw-accent.yaw)*blend;
+    accent.nod+=(nod-accent.nod)*blend;
+    accent.roll+=(roll-accent.roll)*blend;
+    accent.lids+=(lids-accent.lids)*blend;
+    accent.paw+=(paw-accent.paw)*blend;
+    accent.tail+=(tail-accent.tail)*blend;
+  }
   function express(kind){
     if(game||sleeping||playing||fitting||reduced.matches)return;
     moment={kind,start:clock()};
@@ -497,6 +546,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     const attention=moment?ease(age/.42)*ease((2.85-age)/.86):0;
     const gold=moment?.kind==='gold'?attention:0;
     const hello=moment?.kind==='reunion'?attention:0;
+    const spark=moment?.kind==='firefly'?attention:0;
     if(detail||reduced.matches)arrival=0;
     const s=greeting?time-greeting.start:-1;
     const approach=s>=.52&&s<1.23;
@@ -570,6 +620,10 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     const hunting=detail&&!fitting&&!game&&!sleeping&&!still;
     toy.x+=((hunting?toy.tx:0)-toy.x)*blend;
     toy.y+=((hunting?toy.ty:0)-toy.y)*blend;
+    const available=!still&&!sleeping&&!game&&!fitting&&!closeUp&&!greeting&&!coming&&
+      !playing&&!moment&&!gesture&&!stroke&&motion==='idle'&&patTime<=time&&feedTime<=time&&
+      !toy.tx&&!toy.ty&&time-toy.swat>.55&&!home.classList.contains('tossing');
+    animateActivity(time,available,available?blend:1);
     const gazeX=game?Math.max(-1,Math.min(1,chase.look||chase.speed)):scan*.62*(1-Math.abs(toy.x))+toy.x;
     const gazeY=game ? .12+Math.max(0,chase.jump)*.09 : .085*Math.cos(time*1.8)-.12*toy.y;
     gaze[0]+=((still?0:gazeX*.125*(1-attention))-gaze[0])*blend;
@@ -579,8 +633,9 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     const blink=still?0:ease(cycle/.085)*ease((.235-cycle)/.135);
     const eyes=live.coat;
     const slowBlink=hello*ease((age-.49)/.34)*ease((1.43-age)/.49);
-    eyes.blink.value=Math.max(resting,blink*(1-attention),slowBlink,flinch*.86,touch*.91,.98*purr);
+    eyes.blink.value=Math.max(resting,accent.lids,blink*(1-attention),slowBlink,flinch*.86,touch*.91,.98*purr);
     eyes.alert.value=Math.max(reward,focus,lean,attention);
+    if(spark){gaze[0]+=.13*spark*blend;gaze[1]+=.12*spark*blend;}
     if(!still&&!sleeping){
       for(const part of live.parts)part.rest.copy(part.bone.quaternion);
       const [left,right,tail,tip]=live.parts;
@@ -600,7 +655,18 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
       }else if(!approach&&!retreat&&!coming){
         // Let him make eye contact in the default three-quarter portrait;
         // dragging to inspect the coat still gives a full turn.
-        head.rotateY(.37*toy.x);
+        head.rotateY(.37*toy.x+accent.yaw);
+        if(available){
+          head.rotateZ(accent.roll);
+          neck.rotateX(accent.nod);
+          tip.bone.rotateY(accent.tail);
+          if(accent.paw>0){
+            const [upper,elbow,wrist]=live.foreleg;
+            upper.rotateX(-.48*accent.paw);
+            elbow.rotateX(-.37*accent.paw);
+            wrist.rotateX(.57*accent.paw);
+          }
+        }
         neck.rotateX(.2*toy.y);
         const turnToViewer=Math.max(0,Math.cos(angle))*(1-lean);
         const idle=1-attention;
@@ -632,7 +698,12 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
           // then settles back while the ears and tail finish the gesture.
           tail.bone.rotateX(.24*attention);
           tip.bone.rotateY(.34*attention*Math.sin(age*(gold?5.4:2.9)));
-          const paw=gold*ease((age-.17)/.49)*ease((1.95-age)/.62);
+          if(spark){
+            head.rotateY(.42*spark);
+            neck.rotateX(-.19*spark);
+            head.rotateZ(.12*spark);
+          }
+          const paw=(gold+spark)*ease((age-.17)/.49)*ease((1.95-age)/.62);
           if(paw){
             const [upper,elbow,wrist]=live.foreleg;
             upper.rotateX(-.54*paw);
@@ -654,6 +725,19 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     }
     if(live.whiskers)live.whiskers.visible=detail&&!game;
     renderer.render(scene,camera);
+    // Project the four toes behind the transparent canvas. A raised paw
+    // casts a softer shadow on the cushion. No extra GPU pass or RAF.
+    const grounded=detail&&!sleeping&&!game&&!closeUp&&!playing&&!fitting&&motion==='idle';
+    if(live.contacts.hidden===grounded)live.contacts.hidden=!grounded;
+    if(grounded)for(const {bone,dot,point} of live.paws){
+      point.setFromMatrixPosition(bone.matrixWorld);
+      const height=point.y;
+      point.y=.012;
+      point.project(camera);
+      dot.style.transform='translate('+((1+point.x)*500-50).toFixed(1)+'%,'+
+        ((1-point.y)*1250-50).toFixed(1)+'%)';
+      dot.style.opacity=String(.82*ease((.12-height)/.085));
+    }
     if(!still&&!sleeping)for(const part of live.parts)part.bone.quaternion.copy(part.rest);
   }
   // Downshift after repeated missed frames. Keep the mesh and fur atlas
@@ -756,7 +840,16 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
     live={api,cat,camera,renderer,scene,actions,mixer,neck,parts,foreleg:parts.slice(6).map(p=>p.bone),head:cat.getObjectByName('head'),
       focus:cat.position.clone(),coat:coatMaterial(cat,renderer),fill,rim};
     live.whiskers=whiskers(cat,live.head);
-    view.append(canvas);
+    const contacts=document.createElement('span');
+    contacts.className='miso-contacts';
+    contacts.setAttribute('aria-hidden','true');
+    live.contacts=contacts;
+    live.paws=['frontToeL','frontToeR','rearToeL','rearToeR'].map(name=>{
+      const bone=cat.getObjectByName(name),dot=document.createElement('i');
+      contacts.append(dot);
+      return {bone,dot,point:cat.position.clone()};
+    }).filter(({bone})=>bone);
+    view.append(contacts,canvas);
     dress(outfit);
     canvas.addEventListener('webglcontextlost',fallback,{once:true,signal});
     portrait.disabled=false;
@@ -797,7 +890,7 @@ export function mountMiso({room,portrait,dialog,home,hero,nap,tip,reply,url,t,on
   }
   init().catch(fallback);
   return {
-    refresh,call,setSleep,dispose,express,
+    refresh,call,setSleep,setActivity,dispose,express,
     follow(x=0,y=0){toy.tx=x;toy.ty=y;},
     catchToy(){toy.swat=clock();},
     player:{

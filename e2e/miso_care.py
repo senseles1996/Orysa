@@ -107,10 +107,16 @@ def check(pw, server, gpu):
     expect(spa).to_have_attribute("data-step", "dry")
     pet.locator(".miso-stop").tap()
     expect(spa).to_be_hidden()
+    # Both play and fetch cost 5 cleanliness points. Stopping during the
+    # soap phase must not grant a second wash. Read the actual server value
+    # to also cover a passive half-hour boundary during a slow browser run.
+    assert actions.count("bath") == 1
+    saved_clean = bath.locator("small").text_content()
+    assert saved_clean in ("90%", "89%"), saved_clean
     pet.locator(".miso-x").tap()
     expect(audio).to_have_attribute("aria-pressed", "false")
     page.goto(url + "/me?tab=world&pet=miso")
-    expect(bath).to_contain_text("100%")
+    expect(bath).to_contain_text(saved_clean)
     expect(pet.locator(".miso-routine b")).to_have_attribute("data-complete", "true")
     expect(pet.locator("header strong")).to_have_text("10 OC")
     # Cleanliness lives on the server now: rewinding the device bath clock
@@ -120,7 +126,7 @@ def check(pw, server, gpu):
         localStorage.setItem(clock, String(Date.now() - 12*3600*1000));
     }""")
     page.goto(url + "/me?tab=world&pet=miso")
-    expect(bath).to_contain_text("100%")
+    expect(bath).to_contain_text(saved_clean)
     expect(pet).not_to_have_attribute("aria-busy", "true")
     other = register(server.server_port, "other_live" if gpu else "other_poster")
     page.context.clear_cookies()
@@ -130,6 +136,16 @@ def check(pw, server, gpu):
     expect(pet.locator(".miso-routine b")).to_contain_text("0/4")
     expect(pet.locator("header strong")).to_have_text("0 OC")
     expect(pet).not_to_have_attribute("aria-busy", "true")
+    if gpu:
+        view = pet.locator(".miso-view")
+        expect(view).to_have_attribute("data-activity", field.get_attribute("data-activity"))
+        expect(view.locator(".miso-contacts i")).to_have_count(4)
+    heart = pet.locator(".miso-cuddle")
+    expect(heart).to_have_attribute("data-wanted", "")
+    heart.tap()
+    expect(heart).to_contain_text("78%")
+    expect(pet.locator(".miso-routine b")).to_contain_text("1/4")
+    expect(pet.locator(".miso-feed")).to_have_attribute("data-wanted", "")
     assert not errors, errors
     browser.close()
     print("Miso care OK", "WebGL" if gpu else "poster", flush=True)

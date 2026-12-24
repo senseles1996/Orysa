@@ -1442,3 +1442,79 @@ dialog.picture-dialog::backdrop {background:#090713a6;backdrop-filter:blur(8px);
   left:max(12px,env(safe-area-inset-left));right:122px;width:auto;text-align:left;
   padding:0;bottom:max(12px,env(safe-area-inset-bottom));font-size:12px
 }
+
+/* One quiet live portrait, one prompt and five reachable care tools. */
+.miso .miso-activity {
+  position:absolute;top:12px;left:50%;translate:-50% 0;z-index:1;pointer-events:none;
+  padding:5px 10px 6px;border-radius:20px;color:#fff;background:#332031a3;
+  font:600 11px/1.3 system-ui;backdrop-filter:blur(9px);white-space:nowrap;
+}
+.miso .miso-activity:before {
+  content:"";display:inline-block;width:6px;height:6px;margin:0 6px 1px 0;
+  border-radius:50%;background:#adf3dc;box-shadow:0 0 9px #86ffdb
+}
+.miso .miso-fireflies {position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+.miso .miso-fireflies i {
+  position:absolute;left:13%;top:57%;width:5px;height:5px;border-radius:100%;background:#edfffa;
+  box-shadow:0 0 4px 2px #a2ffe4,0 0 14px 5px #7afad588;
+}
+.miso .miso-fireflies i:nth-child(2) {left:86%;top:44%;animation-delay:-3s}
+/* The warm spark is tappable. Blue points are only atmosphere. */
+.miso .miso-field .miso-firefly {
+  position:absolute;top:20%;left:70%;background:radial-gradient(circle,#fff 0 4%,#ffe191 8%,#ffb73844 29%,transparent 66%);
+  width:44px;height:44px;min-height:44px;padding:0;box-shadow:none;z-index:1;touch-action:manipulation
+}
+.miso .miso-field .miso-firefly:before,.miso .miso-field .miso-firefly:after {
+  content:"";position:absolute;left:12px;top:12px;width:10px;height:6px;rotate:35deg;
+  border:1px solid #fff1ad;background:#fff3be88;border-radius:70% 70% 20% 70%
+}
+.miso .miso-field .miso-firefly:after {left:22px;rotate:-35deg;border-radius:70% 70% 70% 20%}
+.miso .miso-pane.tossing .miso-firefly,.miso .miso-field:not(:has(.live)) .miso-firefly,
+.miso .miso-field:is([data-asleep],[data-drag],:has(.miso-zoom[aria-pressed=true])) .miso-firefly {display:none}
+.miso-contacts {position:absolute;inset:0;pointer-events:none}
+.miso-contacts i {position:absolute;left:0;top:0;width:10%;height:4%;
+  background:radial-gradient(ellipse closest-side,#27141bdb 12%,#351e2a80 54%,transparent)}
+@media (prefers-reduced-motion:reduce) {.miso .miso-field .miso-firefly {display:none}}
+.miso .miso-pane.tossing :is(.miso-fireflies,.miso-activity),
+.miso .miso-field:is([data-asleep],[data-drag],:has(.miso-zoom[aria-pressed=true])) .miso-fireflies {display:none}
+@media (prefers-reduced-motion:no-preference) {
+  .miso .miso-fireflies i {animation:miso-drift 7s ease-in-out infinite alternate}
+  @keyframes miso-drift {
+    0% {translate:-6px 11px;opacity:.32}
+    40% {translate:10px -7px;opacity:1}
+    75% {translate:2px -19px;opacity:.55}
+    100% {translate:-11px -23px;opacity:.88}
+  }
+}
+@media (orientation:portrait) {
+  .miso .miso-pane:not(.tossing) .miso-field button.miso-cat {width:min(97%,38dvh,344px)}
+  .miso .miso-pane:not(.tossing) .miso-field {padding-top:12px}
+  .miso .miso-pane:not(.tossing) h2 {font:600 23px/1.15 Georgia,serif;letter-spacing:-.5px;margin:14px auto 10px}
+}
+.miso .miso-stats {grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:10px 2px 12px}
+.miso .miso-stats label {text-align:center;color:#665466;font:570 11px/1.3 system-ui}
+.miso .miso-stats b {display:block;float:none;color:#372c3b;font:700 14px/1.35 system-ui}
+.miso .miso-stats label:nth-child(4) {--tone:#4977a0}
+.miso .miso-stats label:nth-child(5) {--tone:#cb4d7b}
+.miso .miso-stats progress {height:5px;overflow:hidden;margin:4px 0 0}
+.miso .miso-care {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch;gap:6px}
+.miso .miso-care button[class]:not(:disabled),.miso .miso-care button:disabled {
+  background:linear-gradient(#fffcfa,#f7edea);color:#48364e;border:1px solid #eadfdf;
+  box-shadow:0 2px 6px #60224709;font-size:12px;min-height:74px
+}
+.miso .miso-care button small {font:600 11px/1.2 system-ui;opacity:.85}
+.miso .miso-care button[class][data-wanted]:not(:disabled) {
+  background:linear-gradient(150deg,#644472,#33213f);color:#fff;border-color:#533865;box-shadow:0 3px 10px #511e552c
+}
+.miso .miso-field button.miso-nap[data-wanted] {box-shadow:0 0 0 2px #fff9e6}
+.miso .miso-bond {color:#65476b;font-size:11px;margin:8px 0 11px}
+.miso .miso-bond progress {width:23%;accent-color:#a0579a}
+.miso .miso-bond progress::-webkit-progress-value {background:#a0579a}
+.miso .pet-rank .miso-stage-line {justify-content:flex-start;margin:4px 0 9px}
+.miso .pet-rank .miso-stage-line span {white-space:normal}
+@media (max-width:364px),(orientation:landscape) and (max-width:660px) {
+  .miso .miso-stats,.miso .miso-care {gap:3px}
+  .miso .miso-activity {display:none}
+  .miso .miso-stats label {font-size:10px}
+  .miso .miso-care button[class]:not(:disabled),.miso .miso-care button:disabled {font-size:11px;padding-inline:1px}
+}
